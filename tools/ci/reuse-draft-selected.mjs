@@ -6,6 +6,7 @@
  *
  *   reuse-draft-selected.mjs --record --sel sel.json   # every run's select job: record this plan (annotation + plan_key output)
  *   reuse-draft-selected.mjs --sel sel.json            # the reuse question on a non-draft PR run (stdout: GITHUB_OUTPUT lines)
+ *   reuse-draft-selected.mjs --defer --sel sel.json    # D-061: defer this ready run's legs to the merge train? (defer= to GITHUB_OUTPUT)
  *
  * WHY (#5426, orchestration review 2026-11-11 P3 first half, decision 2). A ready flip re-ran every selected browser
  * leg its draft run had just proven on the same commit: 108 of 117 flips in the review window, 684 of 1,000 legs,
@@ -207,6 +208,35 @@ export function decide(q) {
   return { reuse: true, run: id, why: `reusing run ${id}: ${how}, same base ${q.base.slice(0, 12)} (the deploy tip), same plan, ${legs.length} leg(s) green on attempt 1, ${matched.length - 1} other run(s) on this tree clean` };
 }
 
+/**
+ * DEFERRED TO THE MERGE TRAIN (D-061). Bryce 2026-12-04 04:38Z: "Let's do those as well (#4: skip the full
+ * ready-stage CI run when the train will run the same tests anyway)"; 04:48Z "Approve, one PR". A `land` PR rides a
+ * train (D-057), and the train runs the selected specs on its fold, so a ready run's legs were paid twice. A ready,
+ * non-train PR run now skips its legs; the train's run is the browser verdict, and merge-gate's ci row reads a
+ * deferred run as no verdict for a PR landing alone (TRAIN_DEFER, `ci=TRAIN`). Not on: a draft (it runs no legs
+ * anyway), a Pages call, a train or stacked-train head (its legs ARE the train's), a run whose legs were reused, a
+ * plan that dropped specs (the verdict judges that as today), or a PR carrying an exempt label (the fixer and
+ * `priority` routes may land alone). `land` itself is not read: a ready PR without it cannot merge, and with it
+ * boards a train, so the label adds no safety and the ready flip precedes it (ship-pr).
+ */
+export const DEFER_EXEMPT_LABELS = Object.freeze(["priority", "deploy:red"]);
+const TRAIN_HEADS = Object.freeze(["train/", "train-next/"]);
+/** → { defer: boolean, why } Pure. `labels`: the event's label names. */
+export function deferVerdict({ event = "", draft = false, called = false, headRef = "", labels = [], sel = null, reused = false } = {}) {
+  const no = (why) => ({ defer: false, why });
+  if (event !== "pull_request") return no(`event ${event || "?"}: only a pull_request run defers`);
+  if (called) return no("a Pages call: the gate runs its own legs");
+  if (draft) return no("a draft runs no selected leg");
+  if (TRAIN_HEADS.some((p) => String(headRef).startsWith(p))) return no(`head ${headRef} is a train: its legs are the train's verdict`);
+  const exempt = (labels || []).map(String).filter((l) => DEFER_EXEMPT_LABELS.includes(l));
+  if (exempt.length) return no(`label ${exempt.join(", ")}: this PR may land alone, so its own run runs the legs`);
+  if (reused) return no("the legs were reused from a passed run on this tree");
+  if (!sel || !Array.isArray(sel.shards) || sel.shards.length === 0) return no("the plan has no browser legs");
+  const dropped = droppedCount(sel);
+  if (dropped !== 0) return no(`the plan dropped ${dropped} spec(s); the verdict judges that as before`);
+  return { defer: true, why: `deferring ${sel.shards.length} selected leg(s) to the merge train (D-061): the train runs them on its fold; this run lands the PR only as a train car` };
+}
+
 function gh(args) {
   const r = spawnSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
   return r.status === 0 ? r.stdout : null;
@@ -245,6 +275,17 @@ function main(argv = process.argv.slice(2)) {
   try { sel = JSON.parse(fs.readFileSync(selPath, "utf8")); } catch { /* below */ }
   const env = process.env;
   const base = env.CURRENT_BASE || (env.GITHUB_EVENT_NAME === "pull_request" ? currentBase() : "");
+  if (argv.includes("--defer")) {
+    let labels = [];
+    try { labels = JSON.parse(env.LABELS || "[]"); } catch { labels = []; }
+    const v = deferVerdict({ event: env.GITHUB_EVENT_NAME || "", draft: env.DRAFT === "true", called: env.CALLED === "true",
+      headRef: env.PR_HEAD_REF || "", labels: Array.isArray(labels) ? labels : [], sel, reused: env.REUSED === "true" });
+    console.error(`reuse-draft-selected --defer: ${v.why}`);
+    if (v.defer) console.log(`::notice title=apex-selected-deferred::${v.why}`);
+    if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `defer=${v.defer}\n`);
+    else out(`defer=${v.defer}\n`);
+    return;
+  }
   if (argv.includes("--record")) {
     if (!sel) { console.error(`reuse-draft-selected: ${selPath} unreadable; no plan record`); return; }
     const key = planKey(sel);

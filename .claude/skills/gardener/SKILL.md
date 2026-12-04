@@ -35,7 +35,7 @@ read-only Bash are agent `gardener` §apex-lsp is the method (its one home); cal
    rows cite the query behind each number); a non-JS slice (`tools/`, `css/`, tests) gets `code-hunter` with
    `focus: duplication` or `mess`. Do the parent's own fan-in checks with the apex-lsp tools too.
 4. Agent `finding-verifier` on the cited rows before any of them enters the plan; unread rows stay PLAUSIBLE.
-5. File ONE tracking issue per area (`issue_write`, labels `tracking` plus its `area:*`; never `ready`, which would
+5. File ONE tracking issue per area (`gh api -X POST repos/brycejmurrin/f1-game/issues`, then the one-label recipe in skill `steward` `references/labels.md`; labels `tracking` plus its `area:*`; never `ready`, which would
    launch it): a checklist of items ranked by payoff ÷ risk, each with What/where, Hurts, Shape, PRs (one carve
    each), Pin first, Frees (ratchet lines, `gMembers`, `topLets`), Risk, Collides (the open PRs on the same files);
    each number cites its LSP query. The body ends with `Re-measure-by: <date>` and one line
@@ -51,7 +51,7 @@ rules and skill `steward`. Before the first edit:
 - **Quiet queue.** Carve only when the deploy tip is green (no open `deploy:red`, the latest Pages run on the tip
   passed) AND at most 10 PRs are ready or labelled `land` (`node tools/ci/pr-board.mjs --json`) AND no other
   Gardener PR is open. Otherwise stop and report the count.
-- **No collisions.** List the files of every open non-docs PR (`pull_request_read` `get_files`, or the survey's
+- **No collisions.** List the files of every open non-docs PR (`gh api repos/brycejmurrin/f1-game/pulls/<n>/files`, or the survey's
   Collides line refreshed). Skip any file one of them touches until it lands. D-033 allows parallel edits; the
   Gardener declines them on purpose, because a cleanup that conflicts with a feature costs the feature.
 - **`G` sub-façade moves** follow the E-then-A decision in `G-FACADE-REVIEW-2026-11-20.md`: a lane already in that

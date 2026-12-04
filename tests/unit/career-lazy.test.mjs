@@ -8,8 +8,8 @@ import { fileURLToPath } from "url";
 import path from "path";
 import vm from "vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
 const m = require("../../tools/manifest.cjs");
 const FILES = ["js/career/regulations.js", "js/career/ai-dev.js", "js/career/experience.js"];

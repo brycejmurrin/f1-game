@@ -68,7 +68,7 @@ test("feed coverage records windows and gaps without implying retirement", () =>
 });
 
 function loadModule(api) {
-  const sb = { Math, Array, Object, Number, String, Boolean, isFinite, console, Promise, F1API: api };
+  const sb = { Math, Array, Object, Number, String, Boolean, isFinite, console, Promise, F1API: { placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "), ...api } };
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedDom(ctx);   // results.js formats lap times through Dom.fmtLap

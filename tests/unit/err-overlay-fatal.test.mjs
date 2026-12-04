@@ -13,11 +13,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const HTML = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const SHELL = /<script>\s*\/\/ ── ON-SCREEN ERROR CATCHER[\s\S]*?<\/script>/.exec(HTML);
 assert.ok(SHELL, "index.html still carries the inline error-catcher script");

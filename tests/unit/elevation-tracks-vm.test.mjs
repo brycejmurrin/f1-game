@@ -42,7 +42,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
@@ -61,7 +61,6 @@ const gte = (a, b, m) => assert.ok(a >= b, m || `${a} >= ${b}`);
 // statically (circuitDefCount), so the declared count stays exact — and the
 // first test below pins it to Tracks.LIST itself, so a def that is not in the
 // roster (or a roster entry with no def) reds here instead of going unswept.
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ELEVATION_TRACKS = fs.readdirSync(path.join(ROOT, "js/circuits"))
   .filter((f) => f.endsWith(".js")).map((f) => f.slice(0, -3)).sort();
 const BANKED_TRACKS = ["zandvoort", "madrid"];

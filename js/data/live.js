@@ -159,7 +159,7 @@ const DataLive = (function () {
       const stateBadge = el("span", "dh-live-state");
       infoTitle.appendChild(stateBadge);
       info.appendChild(infoTitle);
-      const place = DataTabUtils.placeLabel(meta.circuit, meta.country, " · ");
+      const place = F1API.placeLabel(meta.circuit, meta.country, " · ");
       if (place) info.appendChild(el("div", "dh-live-sub", place));
       const timeLabel = el("div", "dh-live-sub");
       if (meta.dateStart) info.appendChild(timeLabel);

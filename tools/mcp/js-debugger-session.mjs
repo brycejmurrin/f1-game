@@ -153,12 +153,14 @@ const REGISTRY = "__apexDbgClients";
 const registerExpression = (gen, pid) => `(()=>{var M=globalThis.${REGISTRY}||(Object.defineProperty(globalThis,"${REGISTRY}",{value:{},configurable:true}),globalThis.${REGISTRY});var o=Object.entries(M).map(function(e){return {gen:e[0],pid:e[1].pid,since:e[1].since}});M[${JSON.stringify(gen)}]={pid:${pid},since:Date.now()};return o})()`;
 const unregisterExpression = gen => `(()=>{var M=globalThis.${REGISTRY};if(M)delete M[${JSON.stringify(gen)}];return true})()`;
 const activeOperation = operation => ["pending", "paused", "unknown"].includes(operation.status);
+const MAX_OPERATION_WAITERS = 16;
 export class DebugSession {
   constructor({ discover = targets, open = Cdp.open, sharedEndpoint = runningEndpoint, evidenceRoot = DEBUGGER_EVIDENCE_ROOT } = {}) {
     this.discover = discover; this.open = open; this.sharedEndpoint = sharedEndpoint;
     this.cdp = null; this.pause = null; this.autoResumePause = null; this.sequence = 0;
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
     this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0; this.clientGeneration = 0;
+    this.operationWaiters = new Set();
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
     this.recentEvidence = [];
@@ -173,8 +175,10 @@ export class DebugSession {
   // T8/T11: a run whose context or target is gone can never finish; say so instead of staying pending.
   abortOperations(reason) {
     for (const o of this.operations.values()) if (activeOperation(o)) Object.assign(o, { status: "aborted", error: reason });
+    this.notifyOperationWaiters();
   }
   markOperations(from, to) { for (const o of this.operations.values()) if (o.status === from) o.status = to; }
+  notifyOperationWaiters() { for (const notify of this.operationWaiters) notify(); }
   connected() {
     const client = this.cdp;
     if (!client || client.closed) throw Error("Attach a target first");
@@ -249,12 +253,17 @@ export class DebugSession {
     bp.locations.push(p);
     if (bp.locations.length > 5) bp.locations.shift();
   }
-  // Only one operation carries its result. Other rows retain status and artifact references.
-  state(withResults = false, operationId) {
-    const ops = [...this.operations.values()];
-    if (operationId !== undefined && !this.operations.has(operationId)) {
+  retainedOperation(operationId) {
+    const operation = this.operations.get(operationId);
+    if (!operation) {
       throw Error(`Operation ${operationId} is not retained. Read debugger_state without operationId for available IDs.`);
     }
+    return operation;
+  }
+  // Only one operation carries its result. Other rows retain status and artifact references.
+  state(withResults = false, operationId) {
+    if (operationId !== undefined) this.retainedOperation(operationId);
+    const ops = [...this.operations.values()];
     const detailedId = withResults ? operationId ?? ops.at(-1)?.id : undefined;
     return { connected: !!this.cdp && !this.cdp.closed, target: this.target || null,
       ...(this.lost && !this.cdp ? { detached: `target gone: ${this.lost}` } : {}),
@@ -265,6 +274,37 @@ export class DebugSession {
       operations: ops.map(o => o.id === detailedId ? o : { id: o.id, status: o.status,
         ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}),
         ...(o.cancelRequested ? { cancelRequested: true } : {}) }) };
+  }
+  async waitForOperation({ operationId, until = "settled", timeoutMs = 5000 }) {
+    const client = this.connected(), generation = this.attachGeneration;
+    const operation = this.retainedOperation(operationId);
+    const observe = expired => {
+      // Keep the reply pinned to the original attachment even if another
+      // target connects before the owner reads the reply.
+      if (!this.ownsAttachment(client, generation)) return { operationId, outcome: "detached" };
+      if (this.operations.get(operationId) !== operation) return { operationId, outcome: "operation-evicted" };
+      if (!activeOperation(operation)) return { operationId, outcome: "settled", operation: { ...operation } };
+      if (until === "pause" && operation.status === "paused" && this.pause) {
+        const { token, reason, cause } = this.pause;
+        return { operationId, outcome: "paused", operation: { ...operation }, pause: { token, reason, cause } };
+      }
+      if (expired) return { operationId, outcome: "wait-expired", operation: { ...operation } };
+    };
+    const immediate = observe(timeoutMs === 0);
+    if (immediate) return immediate;
+    if (this.operationWaiters.size >= MAX_OPERATION_WAITERS) throw Error("Too many pending debugger_wait calls; retry after a wait ends");
+    return new Promise(resolve => {
+      const finish = expired => {
+        const result = observe(expired);
+        if (!result) return;
+        clearTimeout(timer);
+        this.operationWaiters.delete(notify);
+        resolve(result);
+      };
+      const notify = () => finish(false);
+      const timer = setTimeout(() => finish(true), timeoutMs);
+      this.operationWaiters.add(notify);
+    });
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
   async stateWithHealth(probeMs = 1500, operationId) {
@@ -379,6 +419,7 @@ export class DebugSession {
             line: f.location.lineNumber + 1, column: f.location.columnNumber + 1, callFrameId: f.callFrameId,
             scopes: f.scopeChain.slice(0, 6).map(s => ({ type: s.type, name: clip(s.name, 100), object: this.remember(s.object) })) })) };
         client.emit(SESSION_PAUSED);
+        this.notifyOperationWaiters();
       };
       client.on("Debugger.paused", event => {
         if (this.cdp !== client) return;
@@ -423,7 +464,7 @@ export class DebugSession {
         if (this.cdp !== client) return;
         this.resetPause(); this.scripts.clear(); this.breakpoints.clear(); this.operationGroups.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.exceptionLog = null; this.profiling = null;
         if (!this.deliberate) this.lost = this.lost || "CDP connection closed (Chrome exited, the page closed, or the container resumed)";
-        this.abortOperations("aborted: target disconnected"); this.cdp = null; this.target = null;
+        this.cdp = null; this.target = null; this.abortOperations("aborted: target disconnected");
       });
       await client.send("Runtime.enable");
       current();
@@ -473,6 +514,7 @@ export class DebugSession {
   }
   async detachClient(client, deadlineMs) {
     const detachGeneration = ++this.attachGeneration;
+    this.notifyOperationWaiters();
     this.connecting = false;
     if (!client) { this.resetPause(); this.operations.clear(); return { detached: true, cleanupErrors: [] }; }
     const cleanupErrors = [], cleanupWarnings = [];
@@ -713,6 +755,7 @@ export class DebugSession {
     this.operationGroups.add(objectGroup);
     const operation = { id, status: "pending", startedAt: Date.now() }; this.operations.set(id, operation);
     if (this.operations.size > 10) this.operations.delete(this.operations.keys().next().value);
+    if (abandoned.length) this.notifyOperationWaiters();
     // T9: a response past timeoutMs marks the op timedOut/unknown but stays tracked; a late
     // response (the page finished after the deadline) still lands here.
     let completion;
@@ -745,6 +788,7 @@ export class DebugSession {
             Object.assign(operation, { status: "unknown", error: `Could not retain operation result: ${clip(e.message)}`,
               ...(cleanupError ? { cleanupError } : {}) });
           }
+          this.notifyOperationWaiters();
         }
       })();
       return completion;

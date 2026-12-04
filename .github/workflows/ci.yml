@@ -384,11 +384,15 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         with:
           scenery-catalog: "true"   # #6569 rank 7: the guard shards' on-demand scenery catalog
-      # GUARDS SCOPE (#3951): a pull request whose diff touches none of tools/,
-      # tests/, .github/ or package.json runs `tooling-fast --changed` (still
-      # sharded here). Ratchet deltas, the generated impact map and already-pinned
-      # same-named game unit tests qualify too. Other tooling PRs and other events run the whole
-      # floor (guardsScope in tools/ci/tooling-fast.mjs). The JOB always runs:
+      # GUARDS SCOPE (#3951, #8526): a pull request runs `tooling-fast --changed`
+      # (still sharded here) unless a path decides what every test sees
+      # (GUARDS_HARD_FULL: tests/helpers, tools/lib, tools/ci, tools/hooks,
+      # tools/gen, tools/manifest.cjs, .github, package files, ratchets.json),
+      # a tooling path no listed test covers (its own listed unit test, a tool a
+      # test names exactly and pinned tests/data narrow; tests/data sweeps ride
+      # along), or `--changed` itself widens. A train/* head and every other
+      # event run the whole floor: the fold is the net under any narrowing hole
+      # (guardsScope in tools/ci/tooling-fast.mjs). The JOB always runs:
       # a path-filtered required workflow stays "Pending" and blocks the merge
       # (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks).
       # The mode is part of the verdict-cache key, so a narrowed green never
@@ -2212,6 +2216,10 @@ jobs:
       # the selected legs then skip and selected-verdict reports the reuse.
       selected_reused: ${{ steps.reuse_selected.outputs.reuse }}
       selected_reused_run: ${{ steps.reuse_selected.outputs.run }}
+      # `true` only on a ready, non-train PR run that deferred its selected legs to the merge train (D-061,
+      # reuse-draft-selected.mjs deferVerdict): the legs then skip, selected-verdict says so, and merge-gate's ci row
+      # reads the run as no verdict for a PR landing alone.
+      selected_deferred: ${{ steps.defer_selected.outputs.defer }}
       # The dropped spec FILES (space-separated), so a ready verdict can ask whether a same-head browser-group run
       # ran each one green (#5480, tools/ci/dropped-group-runs.mjs). Empty when the plan dropped nothing.
       dropped_specs: ${{ steps.dropped_names.outputs.dropped_specs }}
@@ -2516,6 +2524,21 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: node tools/ci/reuse-draft-selected.mjs --sel sel.json >> "$GITHUB_OUTPUT"
+      # DEFERRED TO THE MERGE TRAIN (D-061; Bryce 2026-12-04 04:38Z "skip the full ready-stage CI run when the train
+      # will run the same tests anyway", 04:48Z "Approve, one PR"). A ready PR's legs were paid twice: here, then on the
+      # train's fold. A ready, non-train PR run with no `priority` / `deploy:red` label, no reuse and nothing dropped
+      # skips them; the train is the browser verdict, and merge-gate.mjs (TRAIN_DEFER) refuses this run's green for a
+      # PR landing alone (`ci=TRAIN`). The fixer or a priority PR labelled after this run: push a fresh commit.
+      - name: Defer the selected legs to the merge train?
+        id: defer_selected
+        if: ${{ steps.sel.outcome == 'success' && github.event_name == 'pull_request' && !github.event.pull_request.draft && inputs.concurrency_key == '' }}
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          CALLED: ${{ inputs.concurrency_key != '' }}
+          REUSED: ${{ steps.reuse_selected.outputs.reuse }}
+        run: node tools/ci/reuse-draft-selected.mjs --defer --sel sel.json
       # THE TRAIN'S VM TWINS (audit4 D1 / ci-7d C2, 2026-10-26). The plan drops
       # every VM-twinned browser spec (coveredByVmTwin) on the premise that the
       # node job runs its twin, but node-suites skips a Pages call (decision
@@ -2831,7 +2854,7 @@ jobs:
     needs: [select]
     # Drafts publish their selection plan. Request a browser group with remote-group.mjs
     # or mark the PR ready to run its change-aware matrix.
-    if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.select.outputs.any == 'true' && needs.select.outputs.selected_reused != 'true' }}
+    if: ${{ !(inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft) && needs.select.outputs.any == 'true' && needs.select.outputs.selected_reused != 'true' && needs.select.outputs.selected_deferred != 'true' }}
     # THE RUNNER IS A REPO VARIABLE (D-RUNNER, 2026-11-20), separate from browser-group.yml's so a trial can start there
     # alone. Unset or empty, every leg runs on `ubuntu-latest` exactly as before. Only this repo's own code may run
     # on it, and only where a managed runner's outage cannot block a deploy: this repo's own pull_request and ci.yml's
@@ -3263,6 +3286,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           REUSED: ${{ needs.select.outputs.selected_reused }}
           REUSED_RUN: ${{ needs.select.outputs.selected_reused_run }}
+          DEFERRED: ${{ needs.select.outputs.selected_deferred }}
           GROUP_ACCEPT: ${{ steps.group_runs.outputs.accept }}
           GROUP_RUNS: ${{ steps.group_runs.outputs.runs }}
           GROUP_WHY: ${{ steps.group_runs.outputs.why }}
@@ -3275,6 +3299,12 @@ jobs:
           JUNIT_ROOT=carry
           if [ ! -d "$JUNIT_ROOT" ]; then JUNIT_ROOT=""; fi
           node tools/ci/selected-gate-verdict.mjs ${JUNIT_ROOT:+--junit-root "$JUNIT_ROOT"} --junit-in junit-in --started-in started-in
+      # THE DEFERRAL MARK (D-061). merge-gate.mjs TRAIN_DEFER reads this step by name from the jobs API: concluded
+      # success = this run's legs were deferred to the train, so its green `CI` lands the PR only as a train car.
+      # It runs only after the verdict above passed; tests/unit/merge-gate.test.mjs pins the job and step names.
+      - name: Selected legs deferred to the merge train
+        if: ${{ needs.select.outputs.selected_deferred == 'true' && needs.selected.result == 'skipped' }}
+        run: echo "::notice title=apex-selected-deferred::selected legs deferred to the merge train (D-061); this run lands the PR only as a train car"
       # THE FAILING-SPEC CARRY-FORWARD, ONCE PER RUN (2026-10-04). Every
       # shard's junit (the timings artifacts above) is read here and saved
       # under one key, so a failure in ANY selected/overbudget/oversize job

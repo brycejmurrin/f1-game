@@ -23,6 +23,7 @@ const host = (v) => JSON.parse(JSON.stringify(v));
 
 function load(extra = {}) {
   const sb = { Math, Array, Object, Number, String, Boolean, Date, isFinite, isNaN, console, Promise, JSON, Set, Map, RegExp, Float32Array, ...extra };
+  if (sb.F1API && !sb.F1API.placeLabel) sb.F1API.placeLabel = (c, n, sep) => [c, n].filter(Boolean).join(sep || ", ");   // F1API owns the label (#7932 10a)
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx);
