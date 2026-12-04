@@ -11,13 +11,13 @@ map, and gap bounds without writing them to the saved layout. `js/game.js codeLi
 `js/ui/settings-export-body.js lines` 1302 → **1312** (+10) for serialized restore actions and section receipts.
 `js/net/lobby.js lines` 2348 → **2349** (+1) keeps pending invites actionable in the correct room view.
 
-`(tree) eagerCodeBytes` 4011816 → **4022996** (+11180) across the existing startup modules. The added checks
+`(tree) eagerCodeBytes` 4011816 → **4023030** (+11214) across the existing startup modules. The added checks
 protect the timing display, fixed-car scoring, picker selection, and career-slot state at their first use.
 The menu-placement and Photo review work remains in the existing lazy modules. `(tree) shellNodes` 2338 → **2340**
 (+2) adds the Screen Layouts door and its description. `(tree) cssClasses` 670 → **673** (+3) marks layout
 states whose existing classes carry different semantics. `(tree) dynamicIdReads` 76 → **77** (+1) and
 `(tree) typeofGuards` 2372 → **2373** (+1) support UI paths whose targets or optional modules are loaded on demand.
-`(tree) assertPins` 8460 → **8477** (+17) and `(tree) assertPinsAll` 10901 → **10918** (+17)
+`(tree) assertPins` 8460 → **8475** (+15) and `(tree) assertPinsAll` 10901 → **10916** (+15)
 cover the mode-specific labels, restore outcomes, and re-entry states. Fragment:
 `ratchets.d/cursor--apex-ux-integration-b8320a4.json`.
 

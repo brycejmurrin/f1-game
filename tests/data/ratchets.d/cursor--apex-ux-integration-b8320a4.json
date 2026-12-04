@@ -28,11 +28,11 @@
     }
   },
   "tree": {
-    "assertPins": 17,
-    "assertPinsAll": 17,
+    "assertPins": 15,
+    "assertPinsAll": 15,
     "cssClasses": 3,
     "dynamicIdReads": 1,
-    "eagerCodeBytes": 11180,
+    "eagerCodeBytes": 11214,
     "shellNodes": 2,
     "typeofGuards": 1
   }

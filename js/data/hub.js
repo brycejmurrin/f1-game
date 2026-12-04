@@ -406,7 +406,7 @@ const DataHub = (function () {
     const cached = state[id];
     const keepRetry = !!retry && !!cached?.node && cached.hasData !== false;
     if (keepRetry) {
-      retry.textContent = "REFRESHING…";
+      retry.textContent = I18n.t("hub.refreshing", null, "REFRESHING…");
       retry.setAttribute("aria-disabled", "true");
     } else {
       clear(contentEl);

@@ -472,7 +472,7 @@ function create(G) {
     const nav = el("div", "chip-row");
     nav.id = "cr-mode-switch";
     nav.setAttribute("role", "group");
-    nav.setAttribute("aria-label", "Career mode");
+    nav.setAttribute("aria-label", I18n.t("career.modes.title", null, "CAREER MODES"));
     for (const [mode, label] of [["driver", "DRIVER CAREER"], ["myteam", "MY TEAM"]]) {
       const button = el("button", "sel-chip" + (mode === pickerMode ? " active" : ""), label);
       button.type = "button";

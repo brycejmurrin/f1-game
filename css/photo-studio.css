@@ -215,7 +215,7 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   body.photo-mode.photo-studio-open .pc-altcol .pc-btn { width: max(56px, var(--tap-min)); height: max(56px, var(--tap-min)); }
 }
 #photo-studio[data-review="true"] { pointer-events: auto; }
-body.photo-mode.photo-studio-open:has(#photo-studio[data-review="true"]) #photo-controls { visibility: hidden; }
+body.photo-mode.photo-studio-open:has(> #photo-studio[data-review="true"]) > #photo-controls { visibility: hidden; }
 @media (max-height: 500px) and (min-width: 641px) {
   #photo-studio[data-review="true"] #ps-panel { width: min(580px, calc(78 * var(--vwz))); }
   #ps-group-photo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }

@@ -81,7 +81,7 @@ var PitLane = {
     lossS: () => 0,
     compoundDue: () => false, nextCode: () => "", nextFor: () => null, replan: function () {},
     laneX: (_c, _hw, x) => x, laneCentre: () => 0, laneDrive: () => 0, laneUniform: () => null, boxUniform: () => null,
-    lastCue: () => null, canWork: () => false, addWork: () => 0,
+    lastCue: () => null, canWork: () => false, addWork: () => 0, workS: 15,
     cue: () => null, windowOf: () => null, worthStopping: () => false,
     estimate: () => ({ lossS: 0, gapS: null, marginS: null, caution: false, estimated: true }),
     status: () => ({}), info: () => ({}), arm: function () {}, setNext: function () {},
@@ -129,7 +129,7 @@ var SessionRecords = {
     _stub: true,
     begin: function () {}, current: () => null, config: () => ({}), sample: function () {}, sampleInput: function () {},
     accept: () => false, board: () => [], invalidate: function () {}, finish: function () {},
-    prepareDaily: function () {}, restoreDaily: function () {}, key: () => "",
+    prepareDaily: function () {}, restoreDaily: function () {}, key: () => "", matchesContext: () => false,
   }),
 };
 

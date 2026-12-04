@@ -23,6 +23,7 @@
   "hub.icsReminder": "Reminder before each session",
   "hub.raceStarted": "Race started",
   "hub.raceStarts": "Race starts in {in}",
+  "hub.refreshing": "REFRESHING…",
   "hub.retry": "Retry {list} list",
   "hub.sections": "Data hub sections",
   "hud.aero.auto": "Active aero automatic",

@@ -30,7 +30,7 @@
 #ss-pool > [data-season-section] { display: contents; }
 #ss-sections { margin-top: var(--gap); }
 #ss-summary { margin: 0; }
-#ss-inner[data-pair="on"] #ss-sections,
+#ss-inner[data-pair="on"] #ss-sections { display: none; }
 #ss-inner:not([data-pair="on"])[data-season-section="calendar"] #ss-pool > [data-season-section="rules"],
 #ss-inner:not([data-pair="on"])[data-season-section="rules"] :is(#ss-cal, #ss-pool > [data-season-section="calendar"]) {
   display: none;
