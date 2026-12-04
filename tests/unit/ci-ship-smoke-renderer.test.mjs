@@ -430,7 +430,12 @@ function runMesaFixture(t, prelude = "Xvfb() { return 0; }; seq() { echo 1; }; s
 }
 
 test("Mesa setup fails before exporting a missing Xvfb display, after one restart", (t) => {
-  const {r, root} = runMesaFixture(t, "Xvfb() { echo start >> $ROOT/starts; }; seq() { echo 1; }; sleep() { :; };");
+  // start_xvfb backgrounds the stub and sleep is a no-op, so a real `kill` could reap the first start before it
+  // writes, and the script could exit before the second one does (CI run 47371342003 read one start). The stub
+  // `kill` waits for that child instead of signalling it (and `kill -0` reports it gone); `trap wait EXIT` holds
+  // the exit for the restart's child. The assertions below stay exact.
+  const {r, root} = runMesaFixture(t, "Xvfb() { echo start >> $ROOT/starts; }; seq() { echo 1; }; sleep() { :; }; " +
+    "kill() { [ \"$1\" = -0 ] && return 1; wait \"$1\" 2>/dev/null || true; }; trap wait EXIT;");
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
   const lines = r.stdout.trim().split("\n");
   assert.equal(lines.at(-1), "::error::mesa-xvfb: Xvfb :99 has no socket after 5 s and one restart (10 s)", r.stdout);
