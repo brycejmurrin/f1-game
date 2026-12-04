@@ -82,6 +82,26 @@ test("a cold layout search waits for the picker and respects a later navigation"
     }
   }
 });
+test("the Screen layouts shortcut opens the hidden section and focuses its screen picker", () => {
+  const h = boot();
+  const appearance = h.dom.document.querySelector("#pm-panel-appearance");
+  const layouts = h.el("section", "appearance-screen-layouts", appearance);
+  layouts.setAttribute("data-settings-section", "");
+  layouts.hidden = true;
+  h.ctx.Event = class { constructor(type) { this.type = type; } };
+  layouts.dispatchEvent = event => h.dom.dispatch(layouts, event);
+  layouts.addEventListener("apex:settings-reveal", () => { layouts.hidden = false; });
+  const picker = h.el("select", "appearance-arrange-screen", layouts);
+  const shortcut = h.el("button", "pm-open-screen-layouts", h.index);
+  shortcut.setAttribute("data-settings-jump", "appearance");
+  shortcut.setAttribute("data-jump-target", picker.id);
+  h.dom.dispatch(shortcut, { type: "click", bubbles: true });
+  assert.equal(h.nav.current(), "appearance");
+  assert.equal(layouts.hidden, false);
+  assert.equal(h.dom.document.activeElement, picker);
+  h.nav.back();
+  assert.equal(h.dom.document.activeElement, shortcut);
+});
 test("search destinations use navigation titles instead of internal page ids", () => {
   const h = boot();
   for (const [query, title] of [["motion", "ACCESSIBILITY"], ["HUD size", "HUD & CAMERA"], ["braking beep", "DRIVING AIDS"], ["music volume", "MUSIC & SOUND"], ["deadzone", "ADVANCED INPUT & HANDLING"]]) {

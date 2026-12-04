@@ -151,7 +151,7 @@ const HudArrange = (() => {
     let shown = null;      // dialogs WE hid: { settings, pause }
     let preview = null;    // title-screen HUD shell visibility, never saved as a preference
     let revealed = [];     // [{ el, hidden, text:[{el, text}] }] pieces we unhid with sample content
-    let move, bar = null, nameEl = null, hintEl = null, picker = null, visibilityRow = null, notch, switchButton;
+    let move, bar = null, nameEl = null, hintEl = null, scope, picker = null, visibilityRow = null, notch, switchButton;
     let focusGeneration = 0;
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
@@ -161,6 +161,7 @@ const HudArrange = (() => {
     let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [];
     let phonePreset, useShared, copyNotch;
     const oppositeSide = () => editSide === "left" ? "right" : "left";
+    const bankName = side => side === "off" ? "Shared" : "Notch " + side;
     const geometryButtons = [];
     function visibility(id) {
       const state = HudLayout.visibility(id);
@@ -295,6 +296,9 @@ const HudArrange = (() => {
         parent.appendChild(el);
         return el;
       };
+      scope = document.createElement("span");
+      scope.className = "arrange-scope";
+      bar.appendChild(scope);
       const header = row(bar, "hud-arrange-header");
       nameEl = document.createElement("output");
       nameEl.id = "hud-arrange-name";
@@ -309,7 +313,7 @@ const HudArrange = (() => {
         "white-space:normal;overflow-wrap:anywhere;";   // no inline display: [hidden] must still win
       picker = document.createElement("select");
       picker.id = "hud-arrange-element";
-      picker.setAttribute("aria-label", "HUD element; use arrow keys on Arrange to position");
+      picker.setAttribute("aria-label", "HUD element; use arrow keys on Tools to position");
       picker.setAttribute("data-arrows", "own");
       picker.style.cssText = selectCss + "width:152px;max-width:100%;";
       picker.onchange = () => { flush(); selected = picker.value; after(); };
@@ -327,7 +331,7 @@ const HudArrange = (() => {
       notch.style.cssText = selectCss;
       for (const side of ["off", "left", "right"]) {
         const option = document.createElement("option");
-        option.value = side; option.textContent = side === "off" ? "Shared" : "Notch " + side;
+        option.value = side; option.textContent = bankName(side);
         notch.appendChild(option);
       }
       notch.onchange = () => {
@@ -339,14 +343,14 @@ const HudArrange = (() => {
       };
       header.appendChild(notch);
       header.appendChild(move);
-      previewButton = mk("Preview", "Preview expanded race HUD panels", () => {
+      previewButton = mk("Preview", "Preview race samples for expanded HUD panels", () => {
         setExpandedPreview(true);
         expanded = false;
         after();
         endPreview.focus();
       }, "hud-arrange-expanded-preview");
       header.appendChild(previewButton);
-      endPreview = mk("End preview", "End preview of expanded HUD panels", () => {
+      endPreview = mk("End preview", "End preview of sample HUD panels", () => {
         setExpandedPreview(false);
         after();
         move.focus();
@@ -541,7 +545,7 @@ const HudArrange = (() => {
       const fitButton = mk("Fit panels", "Fit panels around my controls", fitAroundControls, "hud-arrange-fit");
       for (const control of [lockButton, fitButton]) fitting.appendChild(control);
       const presets = row(sections.presets.panel, "hud-arrange-presets");
-      phonePreset = mk("iPhone HUD preset", "iPhone HUD preset: apply the aligned iPhone 15 Helmet HUD to the selected layout", applyPhoneHud, "hud-arrange-phone-preset");
+      phonePreset = mk("Stage iPhone HUD preset", "Stage iPhone HUD preset for this bank. The preset is sized for iPhone 15 landscape.", applyPhoneHud, "hud-arrange-phone-preset");
       useShared = mk("Use Shared HUD", "Use Shared HUD", () => stageNotchLayout(true), "hud-arrange-use-shared");
       copyNotch = mk("", "", () => stageNotchLayout(false), "hud-arrange-copy-notch");
       for (const button of [phonePreset, useShared, copyNotch]) presets.appendChild(button);
@@ -626,21 +630,29 @@ const HudArrange = (() => {
         : vis && vis.value === "mixed" ? "some tower readouts are hidden"
         : selected && !vis ? "shown automatically with race events"
         : ""));
-      hintEl.textContent = !expanded && message ? message : [sampleUndo.length && "Expanded sample", status, overlaps].filter(Boolean).join(" · ");
+      const camera = { helmet: "Helmet", cockpit: "Cockpit", other: "Other cameras" }[context.set];
+      const style = context.profile[0].toUpperCase() + context.profile.slice(1);
+      const inherits = editSide !== "off" && !!layoutSnapshot()?._inherit;
+      const bank = bankName(editSide) + (inherits ? " (follows Shared)" : "");
+      const scopeText = [sampleUndo.length ? "Sample preview" : "HUD draft", bank, camera, style, editSide === "off" ? "Both orientations" : "Landscape"].join(" · ");
+      if (scope.textContent !== scopeText) scope.textContent = scopeText;
+      hintEl.textContent = !expanded && message ? message : [status, overlaps].filter(Boolean).join(" · ");
       hintEl.hidden = !hintEl.textContent || (!expanded && !message);
       if (visibilityRow) {
         SettingRow.paint(visibilityRow, vis ? vis.value : "", vis ? vis.choices : []);
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
       }
-      move.textContent = "Tools";
-      move.setAttribute("aria-label", expanded ? "Close tools" : "Open arrange tools. Arrow keys move the selected HUD element");
+      move.textContent = expanded ? "Close tools" : "Tools";
+      move.setAttribute("aria-label", expanded ? "Close tools" : "Open layout tools. Arrow keys move the selected HUD element");
       move.setAttribute("aria-expanded", String(expanded));
       toolPanel.hidden = !expanded;
       phonePreset.hidden = !canApplyPhoneHud();
-      useShared.hidden = !expanded || editSide === "off" || !!layoutSnapshot()?._inherit;
+      useShared.hidden = !expanded || editSide === "off" || inherits;
       copyNotch.hidden = !expanded || editSide === "off" || !!layoutSnapshot(oppositeSide())?._inherit;
-      copyNotch.textContent = "Copy from Notch " + oppositeSide();
+      useShared.textContent = "Use Shared for " + bankName(editSide);
+      useShared.setAttribute("aria-label", useShared.textContent);
+      copyNotch.textContent = "Copy " + bankName(oppositeSide()) + " to " + bankName(editSide);
       copyNotch.setAttribute("aria-label", copyNotch.textContent);
       sections.presets.option.disabled = phonePreset.hidden && useShared.hidden && copyNotch.hidden;
       if (expanded && toolSection === "presets" && sections.presets.option.disabled) toolSection = "place";
@@ -859,18 +871,18 @@ const HudArrange = (() => {
       if (editSide === "off") return;
       if (locks[editSide]?.length) { after("Unlock panels on Notch " + editSide + " to replace its layout."); return; }
       flush(); drag = null; pinch = null; pointers.clear();
-      const source = shared ? "Shared" : "Notch " + oppositeSide();
-      const scope = "Notch " + editSide + " · " + context.set + " · " + context.profile;
+      const source = shared ? "Shared" : bankName(oppositeSide());
+      const destination = bankName(editSide);
       const before = layoutSnapshot(), next = shared ? { _inherit: 1 } : layoutSnapshot(oppositeSide());
       if (!shared && next?._inherit) return;
       const current = !shared && before?._inherit ? layoutSnapshot("") : before;
-      if (JSON.stringify(current) === JSON.stringify(next)) { after(scope + " already matches " + source + "."); return; }
+      if (JSON.stringify(current) === JSON.stringify(next)) { after(destination + " already matches " + source + "."); return; }
       remember();
       HudLayout.restoreSnapshot(context.set, context.profile, next);
       // Transferring geometry must not switch on the global mirror. A later direct edit can.
       bankMirrors = { ...bankMirrors, [editSide]: HudLayout.get("mirror", context.set, context.profile) };
       ghosts();
-      after(scope + (shared ? " now follows Shared." : " copied from " + source + "."));
+      after(shared ? destination + " will follow Shared on Apply." : source + " staged for " + destination + ".");
       if (shared) undo.focus?.();
     }
 
@@ -885,7 +897,7 @@ const HudArrange = (() => {
       remember();
       const changed = HudLayout.stagePlacements(placements, context.set, context.profile);
       dropIfUnchanged();
-      after(changed ? "iPhone HUD staged for " + (editSide === "off" ? "Shared" : "Notch " + editSide) + "." : "This layout already matches the iPhone HUD preset.");
+      after(changed ? "iPhone HUD staged for " + bankName(editSide) + "." : "This layout already matches the iPhone HUD preset.");
     }
 
     function placeForFit(id, rect, zone, obstacles, alignRight) {

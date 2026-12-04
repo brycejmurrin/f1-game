@@ -25,11 +25,20 @@ const UiExperience = (function () {
       return { title: real.name || t.name || t.id,
         detail: (real.reel || (replay && replay.reel) ? "HIGHLIGHTS" : "WATCH") + (replay && replay.follow ? " · FOLLOWING " + replay.follow : "") };
     }
+    const daily = G.daily?.current();
+    const activePractice = G.timeTrial ? G.coach?.practiceActive() : G.practice;
+    const mode = daily ? (daily.class === "standard" ? "DAILY STANDARD" : "DAILY OPEN")
+      : G.timeTrial ? (isPracticePick() ? "PRACTICE" : "TIME TRIAL")
+      : G.session === "quali" ? "QUALIFYING" : "RACE";
     const rank = (G.ranked || []).indexOf(p);
-    const parts = [G.session === "tt" ? "TIME TRIAL" : G.session === "quali" ? "QUALIFYING" : "RACE"];
+    const parts = [mode];
     if (rank >= 0 && !G.timeTrial) parts.push("P" + (rank + 1));
-    parts.push("LAP " + Math.max(1, G.timeTrial ? (p.lap || 1) : Math.min(p.lap || 1, G.lapsTarget)) + (G.timeTrial ? "" : " / " + G.lapsTarget));
-    if (G.practice) parts.push("PRACTICE");
+    if (p.finished || p.retired) parts.push(p.finished ? "FINISHED" : "RETIRED");
+    else if (G.state === "count") parts.push("ON THE GRID");
+    else if (daily || !G.timeTrial) parts.push("LAP " + Math.max(1, Math.min(p.lap || 1, G.lapsTarget)) + " / " + G.lapsTarget);
+    else parts.push("LAP " + Math.max(1, p.lap || 1));
+    if (!daily && activePractice) parts.push("PRACTICE ACTIVE · UNSCORED");
+    else if (G.timeTrial) parts.push("VALID LAPS SAVED");
     if (G.netPlay && G.netPlay.active()) parts.push("ONLINE · RACE CONTINUES");
     // A career round's brief stays on the pause card with whether it is on
     // target (js/career/experience.js): before 2026-10-10 the player saw it on
@@ -147,7 +156,10 @@ const UiExperience = (function () {
     }
     const wasPaused = G.paused;
     const pauseMenu = G.$("pausemenu"), wasPauseHidden = pauseMenu?.hidden;
-    const callers = [G.$("pmsettings"), G.$("carsetup")].filter((e) => e && !e.hidden);
+    const garage = G.$("carsetup");
+    const callers = [G.$("pmsettings"), garage].filter((e) => e && !e.hidden);
+    const coveredGarage = callers.includes(garage) ? garage : null;
+    const uncoverGarage = () => coveredGarage?.removeAttribute("data-photo-cover");
     const unhide = () => {
       for (const e of callers) e.hidden = false;
       if (callers.length) G.$("pausemenu").hidden = true;
@@ -157,6 +169,7 @@ const UiExperience = (function () {
       unhide();
       if (deps.onDone) deps.onDone();
     };
+    coveredGarage?.setAttribute("data-photo-cover", "");
     for (const e of callers) e.hidden = true;
     if (["race", "watch"].includes(source)) { deps.setPaused(true, "photo-studio"); G.$("pausemenu").hidden = true; }
     const team = Teams.LIST[G.teamIdx];
@@ -182,13 +195,13 @@ const UiExperience = (function () {
       } finally { if (resume) resume(swapped); }
     } : null;
     const failed = () => {
-      restore();
+      try { restore(); } finally { uncoverGarage(); }
       if (pauseMenu) pauseMenu.hidden = wasPauseHidden;
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
       return false;
     };
     try {
-      const opened = deps.photoStudio.open({ source, returnFocus: trigger, metadata: { title, subtitle }, back: restore, subject,
+      const opened = deps.photoStudio.open({ source, returnFocus: trigger, metadata: { title, subtitle }, back: restore, onClose: uncoverGarage, subject,
         view: source === "home-track" && deps.photoView ? deps.photoView() : null });
       if (opened && typeof opened.then === "function") return opened.then(ok => ok || failed(), failed);
       return opened || failed();
@@ -348,14 +361,28 @@ const UiExperience = (function () {
       const watching = typeof RealRace !== "undefined" && !!RealRace.status().watch;
       const strategyDoor = $("pm-strategy");
       if (strategyDoor) { strategyDoor.hidden = watching; strategyDoor.disabled = watching; }
+      const practiceDoor = $("pm-practice");
+      if (practiceDoor) practiceDoor.hidden = watching || !!G.daily?.current();
+      const checkpoints = $("pm-checkpoint");
+      if (checkpoints) {
+        checkpoints.hidden = watching || !!G.daily?.current();
+        const summary = checkpoints.querySelector("summary");
+        if (summary) summary.textContent = "PRACTICE CHECKPOINTS";
+      }
+      const restart = $("pm-restart"), quit = $("pm-quit");
+      const sessionName = watching ? "REPLAY" : G.daily?.current() ? "DAILY"
+        : G.timeTrial ? (isPracticePick() ? "PRACTICE" : "TIME TRIAL") : G.session === "quali" ? "QUALIFYING" : "RACE";
+      if (restart && !restart.classList.contains("armed")) restart.textContent = "RESTART " + sessionName;
+      if (quit && !quit.classList.contains("armed")) quit.textContent = watching ? "LEAVE REPLAY" : "QUIT TO MENU";
       const strategy = $("pm-pit-estimate");
       const next = $("pm-pit-help");
-      if (!watching && next && G.tyres.on()) context.appendChild(node("small", next.textContent.split("Drive into")[0]));
+      if (!watching && next && G.tyres.on()) context.appendChild(node("small", next.textContent));
       if (!watching && strategy && G.tyres.on()) context.appendChild(node("small", strategy.textContent));
       const retry = $("pm-checkpoint-retry"), save = $("pm-checkpoint-save");
-      if (retry) retry.disabled = !!$("pm-practice-retry").disabled;
-      if (save) save.disabled = !!$("pm-practice-set").disabled;
-      const rewind = $("pm-checkpoint-rewind"); if (rewind) rewind.disabled = !!$("pm-practice-rewind").disabled;
+      if (retry) { retry.disabled = !!$("pm-practice-retry").disabled; retry.textContent = "RESTORE STARTING POINT"; }
+      if (save) { save.disabled = !!$("pm-practice-set").disabled; save.textContent = "SAVE STARTING POINT"; }
+      const rewind = $("pm-checkpoint-rewind");
+      if (rewind) { rewind.disabled = !!$("pm-practice-rewind").disabled; rewind.textContent = "REWIND ~10s"; }
       const practice = $("pm-practice-state");
       const hint = $("pm-checkpoint-state");
       if (hint) hint.textContent = practice ? practice.textContent : "Open Practice to choose a goal.";

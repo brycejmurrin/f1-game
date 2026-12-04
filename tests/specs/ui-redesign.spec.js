@@ -286,111 +286,27 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
       && inner?.dataset.pair === "off" && inner.dataset.density === "compact"
       && document.querySelectorAll('#cs-tabs [role="tab"]').length > 10;
   }, null, { polling: 100, timeout: 10_000 });
-  const compactWideGarage = await page.evaluate(() => {
-    const tabsEl = document.getElementById("cs-tabs");
-    const opts = document.getElementById("cs-options");
-    const tcs = getComputedStyle(tabsEl);
-    return {
-      pair: document.getElementById("cs-inner").dataset.pair,
-      density: document.getElementById("cs-inner").dataset.density,
-      tabsOY: tcs.overflowY,
-      tabsOX: tcs.overflowX,
-      rowDisplay: [...tabsEl.querySelectorAll(".cs-tab-row")].map((row) => getComputedStyle(row).display),
-      optsOY: getComputedStyle(opts).overflowY,
-    };
-  });
-  expect(compactWideGarage.pair).toBe("off");
-  expect(compactWideGarage.density).toBe("compact");
-  expect(["auto", "scroll"]).not.toContain(compactWideGarage.tabsOY);
-  // A COMPACT stacked garage is ONE pan-x strip: #cs-tabs is the sideways
-  // scroller and both named rows are `display: contents`, so they flatten into
-  // it with no scroll of their own (the pair rail's mechanism). It replaced the
-  // 7×2 grid of 31px tabs because one 52px-floor strip, with BACK/DONE riding
-  // beside it, gives the options list ~2× the height — measured 2026-10-05
-  // (layout-audit): #cs-options 80 -> 182 px landscape, 62 -> 229 px portrait.
-  // This assertion was last rewritten when the grid landed; it moves with the
-  // design, never the CSS with it.
-  expect(["auto", "scroll"]).toContain(compactWideGarage.tabsOX);
-  expect(compactWideGarage.rowDisplay.every((d) => d === "contents"), JSON.stringify(compactWideGarage.rowDisplay)).toBe(true);
-  expect(["auto", "scroll", "overlay"]).toContain(compactWideGarage.optsOY);
+  const chooser = page.locator("#cs-category"), options = page.locator("#cs-options");
+  await expect(chooser).toBeVisible();
+  await expect(page.locator("#cs-tabs")).toBeHidden();
+  expect(await options.evaluate(el => getComputedStyle(el).overflowY)).toMatch(/auto|scroll|overlay/);
+  await chooser.selectOption("tune");
+  await expect(options).toHaveAttribute("aria-labelledby", "cs-tab-tune");
 
-  // Garage stacked: portrait sheet is under --pair-at 400 — a strip, not a grid.
   await page.setViewportSize({ width: 390, height: 844 });
-  // Wait for the SHAPE to settle, not just the pair flag: pair was already
-  // "off" in the compact-wide state above, so a pair-only wait passes before
-  // SheetShape's ResizeObserver reclassifies — and the measure below then
-  // still sees the compact 7×2 grid (overflow hidden) instead of the strip.
-  // Also require tabs still present: a shape-only wait can win the same
-  // openSetup rAF race if the compact wait above ever regresses.
-  await page.waitForFunction(() => {
-    const setup = document.getElementById("carsetup");
-    const inner = document.getElementById("cs-inner");
-    return setup && !setup.hidden && !setup.hasAttribute("aria-busy")
-      && inner && inner.dataset.pair !== "on" && inner.dataset.shape === "tall"
-      && document.querySelectorAll('#cs-tabs [role="tab"]').length > 10;
-  }, null, { polling: 100, timeout: 10_000 });
-  const tabs = await page.evaluate(() => {
-    const all = [...document.querySelectorAll('#cs-tabs [role="tab"]')];
-    const selected = all.filter((tab) => tab.getAttribute("aria-selected") === "true");
-    return {
-      count: all.length,
-      stops: all.filter((tab) => tab.tabIndex === 0).length,
-      selected: selected.length,
-      controls: selected[0]?.getAttribute("aria-controls"),
-      labelled: document.getElementById("cs-options").getAttribute("aria-labelledby"),
-      selectedId: selected[0]?.id,
-    };
-  });
-  expect(tabs.count).toBeGreaterThan(10);
-  expect(tabs.stops).toBe(1);
-  expect(tabs.selected).toBe(1);
-  expect(tabs.controls).toBe("cs-options");
-  expect(tabs.labelled).toBe(tabs.selectedId);
-  await page.evaluate(() => window.ScrollFade && window.ScrollFade.refresh());
-  const stackedGarage = await page.evaluate(() => {
-    const tabsEl = document.getElementById("cs-tabs");
-    const opts = document.getElementById("cs-options");
-    const body = document.getElementById("cs-body");
-    const tcs = getComputedStyle(tabsEl);
-    const rowOX = [...tabsEl.querySelectorAll(".cs-tab-row")].map((row) => getComputedStyle(row).overflowX);
-    const rowDisplay = [...tabsEl.querySelectorAll(".cs-tab-row")].map((row) => getComputedStyle(row).display);
-    return {
-      pair: document.getElementById("cs-inner").dataset.pair,
-      density: document.getElementById("cs-inner").dataset.density,
-      rowDisplay,
-      tabsOY: tcs.overflowY,
-      tabsOX: tcs.overflowX,
-      rowOX,
-      optsOY: getComputedStyle(opts).overflowY,
-      bodyOY: getComputedStyle(body).overflowY,
-      tabsSf: tabsEl.classList.contains("sf-scroll"),
-      optsSf: opts.classList.contains("sf-scroll"),
-      role: tabsEl.getAttribute("role"),
-    };
-  });
-  expect(stackedGarage.pair).not.toBe("on");
-  expect(["auto", "scroll"]).not.toContain(stackedGarage.tabsOY);
-  // Tall stacked is ONE pan-x strip at every density: #cs-tabs scrolls
-  // sideways and both named rows are `display: contents`. A roomy tall sheet
-  // (this 390×844 window) used to keep two sideways rows inside a clipped
-  // #cs-tabs — measured SUSP mid-clip + #cs-options 145px with DRIVER on
-  // CLOSE. Compact already used the strip; tall extends it (css/carsetup.css).
-  expect(["auto", "scroll"]).toContain(stackedGarage.tabsOX);
-  expect(stackedGarage.rowDisplay.every((d) => d === "contents")).toBe(true);
-  expect(["auto", "scroll", "overlay"]).toContain(stackedGarage.optsOY);
-  expect(["auto", "scroll"]).not.toContain(stackedGarage.bodyOY);
-  expect(stackedGarage.tabsSf).toBe(false);
-  expect(stackedGarage.role).toBe("tablist");
-  await page.evaluate(() => /** @type {HTMLElement} */ (document.querySelector('#cs-tabs [role="tab"]')).focus());
+  await expect(page.locator("#cs-inner")).toHaveAttribute("data-shape", "tall");
+  await expect(chooser).toBeVisible();
+  await expect(chooser).toHaveValue("tune");
+  await expect(chooser).toHaveAttribute("aria-controls", "cs-options");
+  expect(await chooser.locator("option").count()).toBeGreaterThan(10);
+  await expect(page.locator("#cs-tabs")).toBeHidden();
+  expect(await options.evaluate(el => getComputedStyle(el).overflowY)).toMatch(/auto|scroll|overlay/);
+  expect(await page.locator("#cs-body").evaluate(el => getComputedStyle(el).overflowY)).not.toMatch(/auto|scroll/);
+  await chooser.focus();
   await page.keyboard.press("End");
-  const endTab = await page.evaluate(() => ({
-    id: document.activeElement?.id,
-    selected: document.activeElement?.getAttribute("aria-selected"),
-    labelled: document.getElementById("cs-options").getAttribute("aria-labelledby"),
-  }));
-  expect(endTab.id).toBe("cs-tab-livery");
-  expect(endTab.selected).toBe("true");
-  expect(endTab.labelled).toBe("cs-tab-livery");
+  await expect(chooser).toBeFocused();
+  await expect(chooser).toHaveValue("livery");
+  await expect(options).toHaveAttribute("aria-labelledby", "cs-tab-livery");
 
   // Settings: at 200%, the grouped index keeps every door visible in landscape.
   await page.setViewportSize(LANDSCAPE);
@@ -420,14 +336,17 @@ test("catalogue, garage, settings, data table, and compact multiplayer fit", asy
     };
   });
   expect(settings.categories).toEqual([
-    ["Controls and driving", "pm-open-controls"],
-    ["Display and sound", "pm-open-display"],
-    ["Player and data", "pm-open-progress"],
+    ["Driving and controls", "pm-open-controls"],
+    ["Interface", "pm-open-display"],
+    ["Graphics and sound", "pm-audio"],
+    ["Progress and data", "pm-open-progress"],
   ]);
   expect(settings.doorIds).toEqual([
     "pm-open-controls", "pm-open-driving", "pm-open-display",
     "pm-arrange-layout", // #8351: Arrange HUD & Controls, built by DockLayout after DISPLAY (opens the editor, not a page)
-    "pm-open-appearance", "pm-open-a11y", "pm-audio", "pm-open-graphics", "pm-open-visual", "pm-open-progress", "pm-open-files",
+    "pm-open-appearance",
+    "pm-open-screen-layouts", // #8590: a jump door into APPEARANCE's screen arranger
+    "pm-open-a11y", "pm-audio", "pm-open-graphics", "pm-open-visual", "pm-open-progress", "pm-open-files",
     "pm-open-credits",
     "pm-claude-link", // #5259: the phone-bridge door, built at boot as the LAST hub tile (not a settings page)
   ]);

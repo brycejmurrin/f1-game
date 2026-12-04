@@ -111,6 +111,16 @@
 /* Equal-width tabs: flex-basis auto sized each chip to its label, so DESIGN /
    MY CIRCUITS / HOW TO jumped width when the selected border changed. */
 .td-tabs { position: sticky; top: 0; z-index: 3; background: var(--bg); padding-block: calc(var(--gap) / 2); display: flex; flex-wrap: nowrap; gap: calc(var(--gap) / 2); }
+.td-workspace-picker { display: none; }
+@container designer-shell (max-width: 760px) or (max-height: 500px) {
+  .td-tabs { display: none; }
+  .td-workspace-picker {
+    position: sticky; top: 0; z-index: 3; background: var(--bg);
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+    gap: calc(var(--gap) / 2);
+  }
+  .td-workspace-picker > select { min-width: 0; min-height: var(--tap-paint); }
+}
 .td-chips[data-role="height-shift"] { display: grid; grid-template-columns: 1fr minmax(64px, 0.7fr) 1fr; }
 [data-role="height-shift"] .td-input { width: 100%; text-align: center; }
 .td-chips { display: flex; flex-wrap: wrap; gap: calc(var(--gap) / 2); min-width: 0; }

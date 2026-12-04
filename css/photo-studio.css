@@ -9,14 +9,14 @@ body.photo-studio-open { background: var(--bg); }
 #ps-panel { --fit-at: 260px; position: absolute; right: calc(var(--safe-r) / var(--sheet-scale, var(--ui-scale))); top: calc(var(--safe-t) / var(--sheet-scale, var(--ui-scale))); width: min(340px, calc(42 * var(--vwz))); height: calc((100svh - var(--safe-t) - var(--safe-b)) / var(--sheet-scale, var(--ui-scale))); max-height: none; pointer-events: auto; }
 /* Sheet busy: DONE / CAPTURE take the main thread on software GL. Disable
    immediately and veil the sheet (same --scrim / --red tokens as .dh-spinner). */
-#ps-panel[aria-busy="true"] { cursor: progress; }
-#ps-panel[aria-busy="true"]::after {
+#ps-panel[data-busy="true"] { cursor: progress; }
+#ps-panel[data-busy="true"]::after {
   content: "";
   position: absolute; inset: 0;
   background: color-mix(in oklab, var(--scrim) 45%, transparent);
   pointer-events: none;
 }
-#ps-panel[aria-busy="true"] .sheet-foot .bigbtn { opacity: 0.55; }
+#ps-panel[data-busy="true"] .sheet-foot .bigbtn { opacity: 0.55; }
 #ps-panel .sheet-head { flex-wrap: nowrap; }
 /* DOCK / HIDE (#7017): portrait-phone sheet placement only; the side dock has no use for them. */
 #ps-sheet-tools { display: none; gap: calc(var(--gap) * .5); flex: none; }
@@ -26,8 +26,24 @@ body.photo-studio-open { background: var(--bg); }
 #ps-body { display: flex; flex-direction: column; gap: var(--gap); overscroll-behavior: contain; }
 /* Scroll-thumb lane (components.css .sheet-body.sf-scroll::before) at -6px, not 6px - var(--pad): the thumb sits in the padding without pushing scrollWidth 10px past the clipped x-axis (#3338). */
 #ps-body.sf-scroll::before { margin-right: calc(var(--gap) / -2); }
-#ps-body > section { display: flex; flex-direction: column; gap: calc(var(--gap) * .6); min-width: 0; }
+#ps-camera-controls > section { display: flex; flex-direction: column; gap: calc(var(--gap) * .6); min-width: 0; }
 #ps-body .adv-sec { margin: 0; }
+#ps-camera-controls, #ps-review-controls, #ps-review-frame {
+  display: flex; flex-direction: column; gap: calc(var(--gap) * .6); min-width: 0;
+}
+#ps-group-photo {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  align-items: start; gap: calc(var(--gap) * .55);
+}
+#ps-preview { max-height: min(29svh, 250px); }
+#ps-background-slot { margin: 0; }
+#ps-background-slots > button { display: block; width: 100%; }
+#ps-panel .sheet-foot { gap: calc(var(--gap) * .45); }
+#ps-panel .sheet-foot #ps-review { flex: 1 1 0; padding-inline: calc(var(--gap) * .45); }
+#ps-panel .sheet-foot .bigbtn { padding-inline: calc(var(--gap) * .55); }
+#ps-message { flex: 0 0 100%; }
+#ps-message:empty { block-size: 0; flex-basis: 0; position: absolute; }
+
 #ps-panel .balanced-row { gap: calc(var(--gap) * .5); --balance-basis: 6rem; }
 #ps-shots { --balance-basis: 4rem; }
 #ps-panel button:not(.bigbtn):not([data-step]) { min-height: var(--tap); padding: calc(var(--gap) * .5) var(--gap); font-size: var(--fs-micro); }
@@ -154,6 +170,9 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
     overflow: visible;
   }
   /* Head may wrap to two rows: title, MOVE CAMERA, DOCK and HIDE do not fit 360-393 px on one. */
+  #photo-studio[data-review="true"] #ps-panel {
+    height: calc(min(76svh, 100svh - var(--safe-t) - var(--safe-b)) / var(--sheet-scale, var(--ui-scale)));
+  }
   #ps-panel .sheet-head { flex-wrap: wrap; row-gap: calc(var(--gap) * .5); }
   #ps-sheet-tools { display: flex; margin-inline-start: auto; }
   /* Docked top (#7017): the sheet sits under safe-t and the preview band is
@@ -195,7 +214,13 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   body.photo-mode.photo-studio-open .pc-altcol { left: calc((var(--safe-l) + var(--safe-w) / 2) / var(--ps-touch-z) - max(56px, var(--tap-min)) / 2); right: auto; flex-direction: column; }
   body.photo-mode.photo-studio-open .pc-altcol .pc-btn { width: max(56px, var(--tap-min)); height: max(56px, var(--tap-min)); }
 }
+#photo-studio[data-review="true"] { pointer-events: auto; }
+body.photo-mode.photo-studio-open:has(> #photo-studio[data-review="true"]) > #photo-controls { visibility: hidden; }
 @media (max-height: 500px) and (min-width: 641px) {
+  #photo-studio[data-review="true"] #ps-panel { width: min(580px, calc(78 * var(--vwz))); }
+  #ps-group-photo { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+  #ps-review-title { grid-column: 1 / -1; }
+  #ps-preview { max-height: 44svh; }
   #ps-panel { width: calc(34 * var(--vwz)); }
   body.photo-studio-open { --ps-dock-px: calc(34vw + var(--safe-r)); }
 }

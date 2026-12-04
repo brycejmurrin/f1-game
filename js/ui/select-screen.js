@@ -533,7 +533,7 @@ if (trackFilter !== "all" && trackFilter !== "season" && trackFilter !== "classi
 // MY CIRCUITS: the player's own designs (js/editor/custom-tracks.js, `custom: true`,
 // appended after the 52). Like FAVOURITES the chip exists only once there is one.
 const trackFilters = [["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"]];
-let trackQuery = "";
+let trackQuery = "", filterExplicit = false;
 const hasCustom = () => Tracks.LIST.some((t) => t.custom);
 const practicePick = () => typeof UiExperience !== "undefined" && UiExperience.isPracticePick && UiExperience.isPracticePick();
 const leavePracticePick = () => {
@@ -547,11 +547,10 @@ const ttChrome = () => G.timeTrial && !practicePick();
 let keepActiveId = null;
 const pinnedActive = (t) => !!t && t.id === keepActiveId && Tracks.LIST[G.trackIdx] === t;
 const visibleTrackFilter = () => {
-  if (((!G.timeTrial || practicePick()) && trackFilter === "daily-open") || (trackFilter === "fav" && !favList().length) || (trackFilter === "custom" && !hasCustom())) return "all";
-  // The ACTIVE tile is never filtered out: RACE from the designer lands here on
-  // a custom circuit whatever chip the player last left pressed.
-  const cur = Tracks.LIST[G.trackIdx];
-  if (cur && cur.custom && trackFilter !== "all" && trackFilter !== "custom") return "all";
+  const dailyClass = ttChrome() ? G.daily?.current()?.class : null;
+  if ((trackFilter === "daily-open" && dailyClass !== "open") || (trackFilter === "fav" && !favList().length) || (trackFilter === "custom" && !hasCustom())) return "all";
+  if (dailyClass === "standard") return "all";
+  if (!filterExplicit && Tracks.LIST[G.trackIdx]?.custom && trackFilter !== "custom") return "all";
   return trackFilter;
 };
 
@@ -607,27 +606,29 @@ window.addEventListener("keydown", (e) => {
   const t = e.target;
   if (!t || t.id !== "sel-track-search" || !t.value) return;
   t.value = "";
-  applyTrackSearch("");
+  applyTrackSearch("", true);
   e.preventDefault();
   e.stopPropagation();
 }, true);
 
+const normalTrackQuery = () => trackQuery.trim().toLocaleLowerCase();
+function trackSearchText(t, group) {
+  return [t.name, t.country, group === "custom" ? "custom mine" : group, t.street ? "street" : "", t.night ? "night" : ""]
+    .filter(Boolean).join(" ").toLocaleLowerCase();
+}
+
 function applyTrackSearch(value, pick) {
-  trackQuery = String(value || "").trim().toLocaleLowerCase();
+  trackQuery = value;
+  const query = normalTrackQuery();
   const rows = Array.from(els.selTracks.querySelectorAll(".track-row"));
-  for (const r of rows) r.hidden = !!trackQuery && !r.dataset.search.includes(trackQuery);
-  // A divider shows while ITS run (not group) has a match ("spa" finds Spain).
-  for (const head of els.selTracks.querySelectorAll(".track-group-head")) {
-    let live = false;
-    for (let el = head.nextElementSibling; el && !live && !el.classList.contains("track-group-head"); el = el.nextElementSibling) {
-      live = el.classList.contains("track-row") && !el.hidden;
-    }
-    head.hidden = !live;
-  }
+  for (const r of rows) r.hidden = !r.dataset.search.includes(query);
+  const first = rows.find((r) => !r.hidden);
   const empty = document.getElementById("sel-track-empty");
-  if (empty) empty.hidden = rows.some((r) => !r.hidden);
-  // Typing hid the active circuit (#5889): take the 1st match.
-  if (pick && trackQuery && !rows.some((r) => r.classList.contains("active") && !r.hidden)) rows.find((r) => !r.hidden)?.click();
+  if (empty) empty.hidden = !!first;
+  const preview = $("sel-track-preview");
+  if (preview) preview.hidden = !first;
+  els.selGo.disabled = !first;
+  if (pick && first && !rows.some((r) => !r.hidden && r.classList.contains("active"))) first.click();
   ScrollFadeRefresh();
 }
 
@@ -645,37 +646,33 @@ function trackInFilter(t, filter, favs, ids) {
   return true;
 }
 
-// CLASSICS (and the other chips) hide tiles that are not in the group. The
-// hero still read Tracks.LIST[G.trackIdx], so Bahrain stayed in the detail
-// panel with nothing highlighted (apex10). Snap to the first tile that the
-// chip actually shows.
-function snapTrackToFilter(filter = visibleTrackFilter()) {
-  const favs = favList();
-  const ids = seasonIds();
-  const cur = Tracks.LIST[G.trackIdx];
-  if (keepActiveId && !pinnedActive(cur)) keepActiveId = null;
-  if (trackInFilter(cur, filter, favs, ids) || pinnedActive(cur)) return;
-  const i = Tracks.LIST.findIndex((t) => trackInFilter(t, filter, favs, ids));
+// Apply the chip and search together. Keep the current selection when the
+// intersection is empty, so clearing the search can recover the player's pick.
+function snapTrackToFilter(filter, favs, ids) {
+  const query = normalTrackQuery();
+  const matches = (t) => (trackInFilter(t, filter, favs, ids) || pinnedActive(t))
+    && (!query || trackSearchText(t, calendarGroup(t, ids)).includes(query));
+  if (matches(Tracks.LIST[G.trackIdx])) return;
+  const i = Tracks.LIST.findIndex(matches);
   if (i < 0) return;
   G.trackIdx = i;
   store.set("trackId", Tracks.LIST[i].id);
   store.set("track", i);
 }
 
-function setTrackFilter(id, focus, keepDaily) {
+function setTrackFilter(id, focus, keepDaily = false) {
+  if (id === "daily-open") {
+    trackQuery = "";
+    G.daily.select(undefined, "open");
+    leavePracticePick();
+    keepDaily = true;
+  }
   trackFilter = id;
+  filterExplicit = true;
   keepActiveId = null;
   if (id !== "daily-open") store.set("trackFilter", id);
   if (!keepDaily && G.daily && G.daily.isActive()) G.daily.stop();
   if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
-  // Explicit choices leave a custom circuit too. The passive-entry fallback
-  // keeps a designer's custom pick visible, but must not override this click.
-  snapTrackToFilter(id);
-  updateTrackPreview();   // the hero must not keep describing the circuit the filter just hid
-  // IN PLACE: a view transition crossfaded the whole page and the bar was
-  // rebuilt (the flash on ALL/SEASON/CLASSICS/MY CIRCUITS), and the build
-  // restarted for the snapped circuit. Tiles swap in one task; the bar keeps
-  // its buttons (so focus stays) and RACE SETUP prepares the world.
   buildSelect({ inPlace: true });
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
 }
@@ -702,15 +699,7 @@ function trackFilterBar() {
     b.textContent = label;
     b.onclick = (e) => {
       e.stopPropagation();
-      // buildSelect() replaces the bar, so the pressed chip is destroyed. Arrow
-      // keys already pass focus:true; Enter/Space (and pointer click) used to
-      // leave document.activeElement on <body>, killing the roving tabindex.
-      // Always restore onto the rebuilt chip for this filter.
-      if (id === "daily-open") {
-        G.daily.select(undefined, "open");
-        leavePracticePick();
-        setTrackFilter(id, true, true);
-      } else setTrackFilter(id, true, false);
+      setTrackFilter(id, true);
     };
     b.onkeydown = (e) => {
       let next = null;
@@ -720,12 +709,7 @@ function trackFilterBar() {
       else if (e.key === "End") next = filters.length - 1;
       if (next == null) return;
       e.preventDefault(); e.stopPropagation();
-      const nextId = filters[next][0];
-      if (nextId === "daily-open") {
-        G.daily.select(undefined, "open");
-        leavePracticePick();
-        setTrackFilter(nextId, true, true);
-      } else setTrackFilter(nextId, true, false);
+      setTrackFilter(filters[next][0], true);
     };
     bar.appendChild(b);
   });
@@ -763,10 +747,6 @@ function trackFilterBar() {
   search.id = "sel-track-search";
   search.type = "search";
   search.value = trackQuery;
-  // "Search circuit or country" truncated inside the pinned 12rem compact
-  // width ("Search circuit or countr"). The short form fits every shape;
-  // country search still works (data-search carries it) and the aria-label
-  // below still says circuits.
   search.placeholder = "Search circuit";
   search.setAttribute("aria-label", "Search circuits");
   search.autocomplete = "off";
@@ -792,16 +772,14 @@ function trackTile(t, i, opts) {
   row.dataset.trackIdx = String(i);
   row.dataset.kind = t.custom ? "custom" : classic ? "classic" : t.night ? "night" : t.street ? "street" : "season";
   row.setAttribute("aria-label", t.name);
-  // The country is the tooltip: five USA tiles and three Italian ones need
-  // it, and the strip has no room for a second line of text under each flag.
-  // Season calendar tiles are read-only and packed: a native `title` pops
-  // over the neighbour's name (Baku over Mexico). data-tip paints above.
+  // Calendar tooltips use data-tip so they do not cover the adjacent tile.
   const tip = t.name + (t.country ? " · " + t.country : "");
   if (opts && opts.readOnly) row.dataset.tip = tip;
   else row.title = tip;
   const fl = document.createElement("span");
   fl.className = "track-row-meta";
   fl.innerHTML = Flags.svg(t.country);
+  row.dataset.flag = fl.innerHTML.match(/data-flag="([^"]+)"/)?.[1] || t.country || "xx";
   if (typeof A11yOpts !== "undefined" && A11yOpts.cuesOn && A11yOpts.cuesOn()
       && typeof Flags !== "undefined" && Flags.code) {
     const cc = Flags.code(t.country);
@@ -822,6 +800,13 @@ function trackTile(t, i, opts) {
   if (t.custom) { const b = document.createElement("span"); b.className = "trb trb-custom"; b.textContent = "CUSTOM"; nm.appendChild(b); }
   row.appendChild(nm);
   return row;
+}
+
+function markSharedFlags() {
+  const rows = Array.from(els.selTracks.querySelectorAll(".track-row"));
+  const counts = new Map();
+  for (const row of rows) counts.set(row.dataset.flag, (counts.get(row.dataset.flag) || 0) + 1);
+  for (const row of rows) row.classList.toggle("shares-flag", counts.get(row.dataset.flag) > 1);
 }
 
 // The toolbar lives on the SHELF, before the strip — a sibling of #sel-tracks,
@@ -845,11 +830,28 @@ function revealActiveTile() {
   if (on && on.scrollIntoView) on.scrollIntoView({ inline: "center", block: "nearest" });
 }
 
+function paintPickerCar(hidden = false) {
+  const selCar = $("sel-car");
+  if (!selCar) return;
+  const fixed = G.daily?.current()?.class === "standard";
+  const team = Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
+  selCar.hidden = hidden;
+  selCar.disabled = fixed;
+  if (selCar.firstElementChild) selCar.firstElementChild.textContent = fixed ? "FIXED CAR" : "CHANGE CAR";
+  const current = $("sel-car-current"), name = team ? team.name : "Current car";
+  if (current) current.textContent = name.toUpperCase();
+  selCar.setAttribute("aria-label", fixed ? "Fixed car, " + name + " works build" : "Change car, " + name);
+}
+
 function buildSelect(opts) {
   const inPlace = !!(opts && opts.inPlace);
   // A menu door (the title is still up) opens a fresh picker: last visit's
   // search must not reopen it pre-filtered. Returns and in-place rebuilds keep it.
-  if (!inPlace && els.overlay && !els.overlay.hidden) trackQuery = "";
+  if (!inPlace && els.overlay && !els.overlay.hidden) {
+    trackQuery = "";
+    filterExplicit = false;
+  }
+  if (!pinnedActive(Tracks.LIST[G.trackIdx])) keepActiveId = null;
   // ONE QUESTION: WHERE. WHO and WHAT are chosen in the garage via YOUR CAR.
   // NEXT opens race settings. The only thing that differs between modes here
   // is what the screen is called and what the foot button promises next.
@@ -862,13 +864,7 @@ function buildSelect(opts) {
     : G.timeTrial ? "SESSION SETUP"
     : "RACE SETUP";
   els.selGo.dataset.seasonComplete = seasonComplete ? "1" : "";
-  const selCar = $("sel-car");
-  if (selCar) {
-    selCar.hidden = seasonComplete || room;
-    const current = $("sel-car-current"), team = Teams.LIST[G.teamIdx];
-    if (current) current.textContent = team ? team.name.toUpperCase() : "CURRENT CAR";
-    selCar.setAttribute("aria-label", "Change car" + (team ? ": " + team.name : ""));
-  }
+  paintPickerCar(seasonComplete || room);
   const count = $("sel-track-count");
   if (count) count.textContent = G.seasonMode ? "SWIPE ROUNDS →" : Tracks.LIST.length + " CIRCUITS · MORE →";
   els.selTitle.textContent = room ? "THE RACE"
@@ -881,13 +877,9 @@ function buildSelect(opts) {
   els.selTracks.textContent = "";
   els.selTracks.dataset.mode = G.seasonMode ? "season" : "pick";
   if (G.seasonMode) {
-    // THE STRIP IS THE CALENDAR: every round as a flag, raced rounds dimmed,
-    // the next race lit. Read-only — the calendar decides where you race, so
-    // the tiles are not buttons. The way in to SEASON SETUP is the one control
-    // on the shelf. Built here rather than put in index.html so it exists ONLY
-    // in the season branch — #select's pixel golden is captured through GRAND
-    // PRIX (tests/specs/menu-baseline.spec.js), and a button in the shell
-    // would have moved it.
+    els.selGo.disabled = false;
+    if ($("sel-track-preview")) $("sel-track-preview").hidden = false;
+    // The read-only calendar determines the next circuit.
     const bar = document.createElement("div");
     bar.id = "sel-track-filter";
     bar.className = "sel-chip-row";
@@ -903,7 +895,7 @@ function buildSelect(opts) {
     custom.id = "sel-customise";
     custom.className = "sel-chip";
     custom.type = "button";
-    custom.textContent = seasonComplete ? "START NEW SEASON" : "CUSTOMISE SEASON";
+    custom.textContent = seasonComplete ? "START NEW SEASON" : "SEASON SETUP";
     custom.onclick = (e) => { e.stopPropagation(); G.openSeasonSetup(); };
     bar.appendChild(custom);
     mountToolbar(bar);
@@ -923,7 +915,7 @@ function buildSelect(opts) {
     }
     updateTrackPreview();       // …which also writes the "Round n of N" caption
   } else {
-    if (inPlace && mountedToolbar() && !mountedToolbar().querySelector("#sel-daily")) {   // the daily chip carries state the loop below does not
+    if (inPlace && !opts.refreshToolbar && mountedToolbar() && !mountedToolbar().querySelector("#sel-daily")) {   // the daily chip carries state the loop below does not
       const vis = visibleTrackFilter();
       mountedToolbar().querySelectorAll("[data-filter]").forEach((b) => {
         const on = b.dataset.filter === vis;
@@ -932,14 +924,8 @@ function buildSelect(opts) {
         b.tabIndex = on ? 0 : -1;
       });
     } else mountToolbar(trackFilterBar());
-    // Two groups: the championship calendar, then the retired circuits. Only the
-    // divider changes — every tile is a normal, selectable circuit either way.
-    // Filter chips (ALL / SEASON / CLASSICS) hide a group rather than renumber
-    // Tracks.LIST — selection still indexes into the full list.
-    snapTrackToFilter();
-    const favs = favList();
-    const filter = visibleTrackFilter();
-    const calIds = seasonIds();
+    const favs = favList(), filter = visibleTrackFilter(), calIds = seasonIds();
+    snapTrackToFilter(filter, favs, calIds);
     const ttc = ttChrome(), cues = !!(typeof A11yOpts !== "undefined" && A11yOpts.cuesOn && A11yOpts.cuesOn());
     const shown = [];
     Tracks.LIST.forEach((t, i) => { if (trackInFilter(t, filter, favs, calIds) || (i === G.trackIdx && pinnedActive(t))) shown.push(i); });
@@ -961,12 +947,9 @@ function buildSelect(opts) {
       const t = Tracks.LIST[i];
       const grp = calendarGroup(t, calIds);
       const g = grp === "custom" ? "MY CIRCUITS" : grp === "classic" ? "CLASSIC CIRCUITS" : "CURRENT SEASON";
-      // Filter chips name the view. A vertical CLASSICS/SEASON divider squeezed
-      // the ~500 strip, ate end slack, and clipped the last flag (apex7/11).
       const row = trackTile(t, i, { active: i === G.trackIdx, calIds });
       row.dataset.trackGroup = g;
-      row.dataset.search = [t.name, t.country, grp === "custom" ? "custom mine" : grp, t.street ? "street" : "", t.night ? "night" : ""]
-        .filter(Boolean).join(" ").toLocaleLowerCase();
+      row.dataset.search = trackSearchText(t, grp);
       row.setAttribute("aria-pressed", i === G.trackIdx ? "true" : "false");
       if (favs.includes(t.id)) row.dataset.fav = "1";   // the ♥ badge (css/menus.css) — no DOM of its own
       if (ttc) {
@@ -978,12 +961,14 @@ function buildSelect(opts) {
         row.appendChild(recEl);
       }
       row.onclick = () => {
+        if (row.hidden || Tracks.LIST[i]?.id !== t.id) return;
         // The headline choice of this screen was the one silent control on it
         // (the filter chips beside it click) — a soundless tap reads as a miss.
         if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
         const armedDaily = G.daily && G.daily.current();
         if (armedDaily && armedDaily.trackId !== t.id) {
           G.daily.stop();
+          paintPickerCar();
           const dailyChip = mountedToolbar() && mountedToolbar().querySelector("#sel-daily");
           if (dailyChip) {
             dailyChip.classList.remove("active");
@@ -1018,12 +1003,13 @@ function buildSelect(opts) {
     empty.className = "season-upcoming-head";
     empty.textContent = "NO CIRCUITS MATCH";
     empty.hidden = true;
+    empty.setAttribute("role", "status");
     els.selTracks.appendChild(empty);
     applyTrackSearch(trackQuery);
     updateTrackPreview();
   }
-  // Prepare the initial/current tile too, even when no tile is clicked.
-  if (!seasonComplete && !inPlace) preparePickerTrack();
+  markSharedFlags();
+  if (!seasonComplete && !inPlace && !els.selGo.disabled) preparePickerTrack();
   // buildSelect runs while #select is still hidden at every entry point, so
   // the synchronous preview pass can only draw against placeholder geometry.
   // Refit after two frames: the first exposes and classifies the sheet, the
@@ -1287,6 +1273,39 @@ function scheduleTrackPreviewMaps(t) {
   }
 }
 
+async function editCustomCircuit(button, id) {
+  if (G.soundOn) GameAudio.uiSelect();
+  const layers = typeof UiLayers !== "undefined" ? UiLayers : null;
+  const owner = layers?.top();
+  let cancelled = false;
+  const cancel = (event) => { if (event.type === "click" || event.key === "Escape") cancelled = true; };
+  document.addEventListener("click", cancel, true);
+  document.addEventListener("keydown", cancel, true);
+  try {
+    const ok = await CustomTracks.ensureEditor();
+    if (cancelled || els.select.hidden || els.selGo.disabled || layers?.top() !== owner || layers?.inRace()
+        || Tracks.LIST[G.trackIdx]?.id !== id) return;
+    const design = CustomTracks.get(id);
+    if (!ok || !design || typeof TrackDesigner === "undefined") {
+      G.announce?.("COULD NOT OPEN TRACK DESIGNER");
+      return;
+    }
+    const before = Tracks.LIST[G.trackIdx];
+    TrackDesigner.open({ design, originId: id, onClose(starting) {
+      if (els.select.hidden) return;
+      if (starting) { trackQuery = ""; filterExplicit = false; return; }
+      if (before !== Tracks.LIST[G.trackIdx]) buildSelect({ inPlace: true, refreshToolbar: true });
+      if (els.selGo.disabled) return $("sel-track-search");
+      return button.isConnected ? button : els.selTracks.querySelector(".track-row.active") || $("sel-track-search");
+    } });
+  } catch (_) {
+    if (!cancelled && !els.select.hidden && layers?.top() === owner) G.announce?.("COULD NOT OPEN TRACK DESIGNER");
+  } finally {
+    document.removeEventListener("click", cancel, true);
+    document.removeEventListener("keydown", cancel, true);
+  }
+}
+
 function updateTrackPreview() {
   if (!els.selPreviewMap) return;
   const t = Tracks.LIST[G.trackIdx];
@@ -1333,10 +1352,7 @@ function updateTrackPreview() {
       detail.after(edit);
     }
     edit.setAttribute("aria-label", "Edit " + t.name + " in the track designer");
-    edit.onclick = () => {
-      if (G.soundOn) GameAudio.uiSelect();
-      CustomTracks.ensureEditor().then((ok) => { if (ok && typeof TrackDesigner !== "undefined") TrackDesigner.open({ design: CustomTracks.get(t.id), originId: t.id }); });
-    };
+    edit.onclick = () => editCustomCircuit(edit, t.id);
   } else if (edit) edit.remove();
   if (G.seasonMode) {
     els.selPreviewRec.textContent = G.season && !SeasonCal.canRace(G.season)

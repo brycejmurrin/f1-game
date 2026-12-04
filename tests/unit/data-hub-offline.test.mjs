@@ -68,8 +68,16 @@ for (const online of [false, true]) for (const cached of [false, true]) {
     if (cached) assert.equal(h.panel().querySelector('.schedule-data').textContent, 'Race at Monza');
     const before = h.calls();
     h.navigator.onLine = true;
-    h.click(error.querySelector('.dh-retry'));
+    const retry = error.querySelector('.dh-retry');
+    h.click(retry);
     assert.equal(h.calls(), before + 1, 'RETRY starts a new request');
+    if (cached) {
+      assert.equal(h.panel().querySelector('.schedule-data').textContent, 'Race at Monza');
+      assert.equal(h.panel().querySelector('.dh-retry'), retry, 'the focused control stays mounted');
+      assert.equal(retry.textContent, 'REFRESHING…');
+      h.click(retry);
+      assert.equal(h.calls(), before + 1, 'retry remains single-flight');
+    }
     await h.answer(true, 'Fresh race at Spa');
     assert.equal(h.panel().querySelector('.dh-error'), null);
     assert.equal(h.panel().querySelector('.schedule-data').textContent, 'Fresh race at Spa');

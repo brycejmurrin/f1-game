@@ -8,7 +8,7 @@
 import { test, expect, clickLive } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay, presentAndPause } from "../helpers/shared-page.js";
 import { LANDSCAPE } from "../helpers/iphone15.mjs";
-import { reveal } from "../helpers/garage-ui.js";
+import { reveal, pickGarageCategory } from "../helpers/garage-ui.js";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
@@ -24,10 +24,10 @@ async function openLiveryEditor(page, wheels, manualPreview = false) {
   await clickLive(page, "sel-car");
   await page.locator("#carsetup").waitFor({ state: "visible" });
   if (wheels) {
-    await page.locator('#cs-tabs [data-cs-cat="wheels"]').evaluate(b => b.click());
+    await pickGarageCategory(page, "wheels");
     await page.locator(`#cs-options [data-cs-opt="${wheels}"]`).evaluate(b => b.click());
   }
-  await page.locator('#cs-tabs [data-cs-cat="livery"]').evaluate(b => b.click());
+  await pickGarageCategory(page, "livery");
   await page.locator(".cs-liv-create").evaluate(b => b.click());
   await expect(page.locator(".cs-liv-editor")).toBeVisible();
   if (manualPreview) await presentAndPause(page);

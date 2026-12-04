@@ -893,7 +893,15 @@ const HudLayout = (function () {
       const edge = el.hasAttribute("data-hl-edge");
       if (id === "announce" && !edge) continue;   // ordinary radio placement belongs to HudRadioLane
       if (editing || !fixedReadout(el) || el.hidden) continue;
-      const r = maxRect(id, el), area = (r.right - r.left) * (r.bottom - r.top);
+      let r = maxRect(id, el);
+      // The portrait overlay is fitted after this base correction. Measure the
+      // saved spot so a repeated keep pass cannot follow its own translation.
+      if (el.hasAttribute("data-hl-portrait-fit") && portraitPhone() && shown() === "helmet") {
+        const x = parseFloat(el.style.getPropertyValue("--hud-portrait-x"));
+        const y = parseFloat(el.style.getPropertyValue("--hud-portrait-y"));
+        r = { left: r.left - x, right: r.right - x, top: r.top - y, bottom: r.bottom - y };
+      }
+      const area = (r.right - r.left) * (r.bottom - r.top);
       if (!(area > 0)) continue;
       // PARKED is a choice: a piece saved mostly off the screen stays there (unrestricted placement, hud-layout.spec).
       if ((Math.max(0, Math.min(r.right, W) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, H) - Math.max(r.top, 0))) * 2 < area) continue;
@@ -928,6 +936,45 @@ const HudLayout = (function () {
       }
     }
   }
+  // Portrait can paint a landscape v4 map or gaps over the timing row.
+  // Measure after normal placement, including safe-area and control corrections.
+  function fitPortraitTiming(W, H, map, box) {
+    const gaps = doc.querySelector(".hud-gaps");
+    for (const el of [map, gaps]) {
+      if (!el?.hasAttribute("data-hl-portrait-fit")) continue;
+      el.removeAttribute("data-hl-portrait-fit");
+      el.style.removeProperty("--hud-portrait-x");
+      el.style.removeProperty("--hud-portrait-y");
+    }
+    if (!(map?.hasAttribute("data-hl-v4") || gaps?.hasAttribute("data-hl-v4"))
+      || shown() !== "helmet" || Dom.isDesktop(doc) || bodyAttr("data-hud-arrange") || !portraitPhone()) return;
+    const tower = box(doc.querySelector(".hud-top"));
+    if (!tower) return;
+    const hits = (a, b) => a.left < b.right - .5 && a.right > b.left + .5 && a.top < b.bottom - .5 && a.bottom > b.top + .5;
+    const lane = screenBounds(W, H);
+    const controls = ctrlRects();
+    const priority = [tower];
+    for (const el of [map, gaps]) {
+      const r = box(el);
+      if (!r) continue;
+      const hit = priority.some(b => hits(r, b));
+      if (hit) {
+        // Keep the map near the timing row and away from the driving controls.
+        // Gaps may use the space alongside the map, or below it.
+        const bounds = { ...lane, top: Math.max(lane.top, tower.bottom + EDGE) };
+        const obstacles = [...priority, ...controls];
+        const { dx, dy } = keepClear(r, bounds, obstacles);
+        const next = { left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy };
+        if (!obstacles.some(b => hits(next, b))) {
+          el.style.setProperty("--hud-portrait-x", dx + "px");
+          el.style.setProperty("--hud-portrait-y", dy + "px");
+          el.setAttribute("data-hl-portrait-fit", "");
+        }
+      }
+      priority.push(box(el) || r);
+    }
+  }
+
   let _blkBounds = new Float64Array(128);
   function clearReadouts(W = vp()[0], H = vp()[1]) {
     if (!doc.querySelectorAll) return;
@@ -943,6 +990,7 @@ const HudLayout = (function () {
     const bounds = screenBounds(W, H);
     const inside = (r) => r.left >= bounds.left && r.top >= bounds.top && r.right <= bounds.right && r.bottom <= bounds.bottom;
     const mapEl = doc.querySelector("#minimap");
+    fitPortraitTiming(W, H, mapEl, box);
     const mapBox = mapEl && !Dom.isDesktop(doc) && has("hud-prof-broadcast") && W > H
       && !mapEl.hasAttribute("data-hl-user") ? box(mapEl) : null;
     const autoMap = mapBox && Array.from(doc.querySelectorAll(".touchbtn, .steerbtn, .shiftbtn")).some((el) => {
@@ -1097,7 +1145,7 @@ const HudLayout = (function () {
       if (typeof window !== "undefined" && vp()[0]) clearReadouts();
     });
     for (const [id, , sel] of ELEMENTS) {
-      if (CLEAR_READOUTS.indexOf(id) < 0) continue;
+      if (CLEAR_READOUTS.indexOf(id) < 0 && id !== "tower" && id !== "gaps") continue;
       const el = doc.querySelector(sel);
       if (el) clearanceObserver.observe(el, { box: "border-box" });
     }

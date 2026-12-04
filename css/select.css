@@ -333,10 +333,17 @@
 }
 #sel-tracks .track-row[data-done] { opacity: 0.45; }
 #sel-tracks .sur-rnd { min-width: 0; }
-/* Compact: flags only — the name moves to the hero — and the strip drops to
-   one tap-height row so the hero under it keeps its still (a 393px-tall phone
-   has ~200px of body to split between the two). */
-#sel-inner[data-density="compact"] #sel-tracks .track-row-name { display: none; }
+/* Keep a name under repeated flags so the circuit can be picked from the strip. */
+#sel-inner[data-density="compact"] #sel-tracks .track-row:not(.shares-flag) .track-row-name {
+  display: none;
+}
+#sel-inner[data-density="compact"] #sel-tracks .shares-flag .track-row-name {
+  max-width: 15ch;
+  font-size: var(--fs-micro);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+}
 #sel-inner[data-density="compact"] #sel-tracks .track-row {
   min-width: 0;
   /* Flags-only row still floors at --tap-paint: padding-only sizing painted
@@ -385,8 +392,7 @@
 :root[data-look-select-rows="2"] #sel-tracks { grid-template-rows: repeat(2, auto); }
 :root[data-look-select-rows="3"] #sel-tracks { grid-template-rows: repeat(3, auto); }
 :root[data-look-select-rows] #sel-tracks > :is(.track-group-head, #sel-track-empty) { grid-row: 1 / -1; max-height: none; }
-/* TILE NAMES: flags only, as compact already does on a short phone; the name
-   still reads in the hero caption. */
+/* Explicit flags-only also hides the names of circuits with shared flags. */
 :root[data-look-select-names="hide"] #sel-tracks .track-row-name { display: none; }
 /* STRIP POSITION: #sel-body is a flex column of shelf then hero, so order
    moves the shelf under the hero without touching the DOM. Visual only — the

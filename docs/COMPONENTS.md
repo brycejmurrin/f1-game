@@ -135,7 +135,7 @@ not tabled: they move with every edit and nothing reads them.
 | `cr-` | `career.css` | `career-experience.css` |  |
 | `cs-` | `carsetup.css` | `components.css`, `garage-experience.css`, `player-tools.css`, `tokens.css` |  |
 | `cz-` | `race-setup.css` | `components.css`, `dialogs.css`, `settings-controls.css` |  |
-| `arrange-` | `screen-arranger.css` | — | Live layout editor controls and selection |
+| `arrange-` | `screen-arranger.css` | `touch-controls.css` | Live layout editor controls and selection |
 | `dh-` | `data.css` | `components.css`, `dialog-platform.css`, `dialogs.css`, `screen-arranger.css`, `tokens.css` |  |
 | `dock-` | `touch-controls.css` | `overlays.css` |  |
 | `duel-` | `race-setup.css` | — |  |
@@ -176,6 +176,7 @@ not tabled: they move with every edit and nothing reads them.
 | `set-` | `settings-controls.css` | `appearance-studio.css`, `experience.css`, `race-setup.css`, `select.css`, `settings.css`, `tuner.css` |  |
 | `settings-` | `player-tools.css` | — |  |
 | `sf-` | `components.css` | `data.css`, `menu-destinations.css`, `photo-studio.css`, `race-setup.css`, `tuner.css` |  |
+| `shares-` | `select.css` | — | Keeps a circuit name beneath a repeated flag in the compact picker |
 | `sheet-` | `overlays.css` | `appearance-studio.css`, `career.css`, `carsetup.css`, `components.css`, `data.css`, `dialog-platform.css`, `dialogs.css`, `editor.css`, `hud.css`, `photo-studio.css`, `player-tools.css`, `race-setup.css`, `screen-arranger.css`, `select.css`, `settings.css`, `tuner.css` | the shared sheet head / body / foot |
 | `sp-` | `tuner.css` | — |  |
 | `steer-` | `touch-controls.css` | — |  |
@@ -336,18 +337,7 @@ them for components; the test exempts this line from the file-set check.
 
 ## Dead classes
 
-None — no class is defined in `css/` and referenced from neither `index.html`
-nor any `js/` file. The three this section used to name (`dh-leg-swatch`,
-`dh-sectors`, `foot-end`) have since been deleted from `css/`, and the last of
-them took its whole class family with it — which is why no "foot" prefix is
-listed above any more.
-
-That the list reached empty is the real headline of this exercise: the
-stylesheet was never carrying rot, it was just carrying no map. Keep this
-section even when empty — `tests/unit/component-inventory.test.mjs` asserts that
-every dead class is named here, so a new one is a prompt to decide whether the
-class is unfinished work or a leftover, and an empty list is a claim worth
-being held to.
+- `track-group-head` styles the legacy circuit dividers. The current picker identifies each group in its filter toolbar.
 
 ---
 
