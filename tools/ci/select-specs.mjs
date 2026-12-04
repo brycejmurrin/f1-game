@@ -1081,6 +1081,23 @@ export function shards(r, db = timings(), quarantine = loadQuarantine(), base = 
   return out.sort((a, b) => (isSel(a) === isSel(b) ? 0 : isSel(a) ? -1 : 1));
 }
 
+/** A TRAIN STARTS ITS LIKELIEST RED FIRST (research-ci row 8, 2026-12-04). The 40-job pool starts a matrix in the
+ *  order it is listed, and a red train is closed by its first failure (p50 17.7 min to that failure, 12-03b #9). So
+ *  a train's legs are listed by the lowest select() rank among their specs: 0 a car edited the spec, 1 it failed on
+ *  the deploy branch's last run or a red train before this one (--failed-from, --must-run-from: the recent root
+ *  failures), 2 it imports or is pinned to a changed path, 3 merely routed. Meta's predictive test selection, used to
+ *  ORDER only: the same legs, specs, names, caps and retries run; a tie keeps shards()'s order (stable sort).
+ *  @param {Array<{specs: string}>} legs shards() output
+ *  @param {(file: string) => number} rank select()'s rank scale; a spec it does not know is 3
+ *  @returns the same leg objects, reordered */
+export function riskOrder(legs, rank) {
+  const risk = (j) => Math.min(3, ...String(j.specs || "").split(/\s+/).filter(Boolean).map((f) => {
+    const n = rank(f);
+    return Number.isFinite(n) ? n : 3;
+  }));
+  return legs.map((j, i) => ({ j, i, r: risk(j) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.j);
+}
+
 // TRACKED (infra) PATHS — a change here makes the SELECTION ITSELF untrustworthy,
 // so the honest answer is "this job cannot help; the gates cover it", never a
 // quiet empty selection. Named after Datadog TIA's "tracked files" and Fowler's
@@ -1851,7 +1868,10 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
               changedSpecs, imported, racing, failed: failedInScope, failedDropped, mustRun, ...cut,
               selected: prioritise(cut.selected, { changedSpecs, failed: failedInScope, imported }) };
   r.shards = shards(r);
-  if (trainHead()) for (const j of r.shards) j.lane = NO_LANE; // a merge train never queues in the PR lanes (PR #5809)
+  if (trainHead()) {
+    for (const j of r.shards) j.lane = NO_LANE; // a merge train never queues in the PR lanes (PR #5809)
+    r.shards = riskOrder(r.shards, rank);
+  }
   r.coverageGaps = lightDiff ? [] : jsCoverageGaps(changed, { impactPins });
   // AGENTS.md rule 3's pre-push floor is ONE spec. Name it only when the diff evidences one (edited, failed before,
   // imports or is pinned to a changed file: rank <= 2); a routed-only group member is no better than its peers.

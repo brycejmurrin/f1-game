@@ -8,7 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import {
   GENERATED_FILES, GENERATED_SEED_TESTS, generatedOnlyPaths, generatorSourceTests, isGenShellOnlyChange, selectSyncMerge, selectToolingFastChanged,
-  stripGenShellBlocks, syncMergePaths, syncMergeScope, SYNC_REGEN_SUBJECT, runToolingFast,
+  stripGenShellBlocks, syncMergePaths, syncMergeScope, SYNC_REGEN_SUBJECT, runToolingFast, cleanAutoMerged,
 } from "../../tools/ci/tooling-fast.mjs";
 import {
   NEW_MODULE_CHECKLIST, addedGlobals, assetSpecs, extraSpecs, newModuleTriggers, sharedUiSpecs, standaloneSpecs,
@@ -138,10 +138,16 @@ test("syncMergeScope: names what the MERGE decided — both-sides paths and non-
     put("digest.json", "regenerated\n"); git("add", "."); git("commit", "-q", "--no-edit");
     const s = syncMergeScope(dir, { tipRef: "tip" });
     assert.deepEqual(s.paths.sort(), ["a.txt", "b.txt", "digest.json", "shared.txt"]);
-    assert.deepEqual(s.impure, ["digest.json", "shared.txt"], "the regenerated file and the auto-merged file; a.txt and b.txt hold the tip's content");
+    assert.deepEqual(s.impure, ["digest.json"], "the conflicted, regenerated file; a.txt and b.txt hold the tip's content");
+    assert.deepEqual(s.clean, ["shared.txt"], "git merged shared.txt with no conflict and HEAD kept git's result: CI proves it, not the floor");
     assert.equal(syncMergePaths(dir, { tipRef: "tip" }), null, "the strict shortcut (CI) still refuses an impure sync");
     put("gen.txt", "g\n"); git("add", "."); git("commit", "-qm", SYNC_REGEN_SUBJECT);
-    assert.deepEqual(syncMergeScope(dir, { tipRef: "tip" }).impure, ["digest.json", "gen.txt", "shared.txt"], "deploy.mjs's regen commit on top is part of the sync");
+    assert.deepEqual(syncMergeScope(dir, { tipRef: "tip" }).impure, ["digest.json", "gen.txt"], "deploy.mjs's regen commit on top is part of the sync");
+    put("shared.txt", "MINE\nl2\nl3\nl4\nl5\nl6\nHAND\nTHEIRS\n"); git("add", "."); git("commit", "-qm", SYNC_REGEN_SUBJECT);
+    git("reset", "-q", "--soft", "HEAD~2"); git("commit", "-qm", SYNC_REGEN_SUBJECT);
+    const hand = syncMergeScope(dir, { tipRef: "tip" });
+    assert.deepEqual(hand.impure, ["digest.json", "gen.txt", "shared.txt"], "a clean auto-merge edited by hand afterwards is the syncer's decision again");
+    assert.deepEqual(hand.clean, []);
     put("more.txt", "x\n"); git("add", "."); git("commit", "-qm", "authored after the sync");
     assert.equal(syncMergeScope(dir, { tipRef: "tip" }), null, "an authored commit on top is not a sync");
     git("reset", "-q", "--hard", "HEAD~1"); put("dirty.txt", "x\n");
@@ -149,6 +155,18 @@ test("syncMergeScope: names what the MERGE decided — both-sides paths and non-
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const deploy = fs.readFileSync(new URL("../../tools/ci/deploy.mjs", import.meta.url), "utf8");
   assert.equal(deploy.includes(`REGEN_MESSAGE = ${JSON.stringify(SYNC_REGEN_SUBJECT)}`), true, "SYNC_REGEN_SUBJECT is deploy.mjs's REGEN_MESSAGE");
+});
+
+test("cleanAutoMerged fails safe: no merge-tree, no tree, or a conflicted path keeps every path impure", () => {
+  const head = () => "b1";
+  assert.deepEqual([...cleanAutoMerged(() => { throw Object.assign(new Error("old git"), { status: 129 }); }, "p1", "p2", ["x"], head)], []);
+  assert.deepEqual([...cleanAutoMerged(() => "not-a-tree", "p1", "p2", ["x"], head)], []);
+  const conflicted = () => { throw Object.assign(new Error("conflicts"), { status: 1, stdout: `${"a".repeat(40)}\nx\n` }); };
+  assert.deepEqual([...cleanAutoMerged(conflicted, "p1", "p2", ["x"], head)], [], "a path merge-tree could not merge is the syncer's decision");
+  const tree = "a".repeat(40);
+  const ok = (...a) => (a[0] === "merge-tree" ? tree : "b1");
+  assert.deepEqual([...cleanAutoMerged(ok, "p1", "p2", ["x"], head)], ["x"], "HEAD holds exactly git's clean result");
+  assert.deepEqual([...cleanAutoMerged(ok, "p1", "p2", ["x"], () => "b2")], [], "HEAD changed git's result");
 });
 
 test("selectSyncMerge: impure paths add only their own tests; a run-all impure path still widens", () => {
