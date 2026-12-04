@@ -168,6 +168,16 @@ test("attach a live Node target: Break on start, debugger_break returns locals, 
     const finished = (await settling).structuredContent;
     assert.equal(finished.outcome, "settled");
     assert.equal(finished.operation.result.result.value, 42);
+
+    for (const bp of [...s.breakpoints.values()]) await s.removeBreakpoint(bp.id);
+    const start = await callTool(s, "debugger_collect", { async: true,
+      logpoints: [{ url: `${FX}/live.fixture.cjs`, line: 4, expression: "product" }],
+      trigger: "new Promise(resolve => setTimeout(() => resolve(mul(4, 7)), 100))", waitMs: 3000 });
+    assert.equal(start.structuredContent.status, "running");
+    const asyncResult = await callTool(s, "debugger_collect_status", { collectionId: start.structuredContent.collectionId, waitMs: 3000 });
+    assert.equal(asyncResult.structuredContent.status, "done");
+    assert.deepEqual(asyncResult.structuredContent.result.logpoints[0].values, [28]);
+    assert.equal(asyncResult.structuredContent.cleanup.complete, true);
   } finally {
     await s.detach();
     p.kill("SIGKILL");

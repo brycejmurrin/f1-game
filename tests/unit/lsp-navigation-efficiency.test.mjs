@@ -1,4 +1,5 @@
 import "../helpers/git-fixture-env.mjs";
+import { commitAll, initRepo } from "../helpers/git-fixture-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -227,11 +228,14 @@ test("diagnostic cleanup preserves failures and leaves a replacement server alon
     };
     await assert.rejects(lsp.diagnose("src/ui/panel.js", true), /primary diagnostic failure/);
     assert.equal(lsp.open.size, 0, "local cleanup runs even if didClose fails");
+    assert.equal(lsp.proc, null, "a failed close retires the contaminated compiler");
+    lsp.proc = pipe();
     lsp.request = async () => ({ items: [] });
     await assert.rejects(lsp.diagnose("src/ui/panel.js", true), /secondary cleanup failure/, "a cleanup failure is visible when there is no primary failure");
     assert.equal(lsp.open.size, 0);
 
     let closes = 0;
+    lsp.proc = pipe();
     lsp.notify = (method, args) => { if (method === "textDocument/didClose") closes++; else notify(method, args); };
     lsp.request = async () => {
       lsp.reset(); lsp.proc = pipe();
@@ -244,6 +248,56 @@ test("diagnostic cleanup preserves failures and leaves a replacement server alon
     assert.equal(lsp.open.get("src/ui/panel.js"), 9);
     assert.deepEqual(lsp.syms.get("src/ui/panel.js"), { replacement: true });
     lsp.proc = null; // owned fake pipe has no child lifecycle
+  });
+});
+
+test("diagnostic overlays prefetch all blobs and close every touched document after partial sends", async () => {
+  await fixture(async (lsp, root) => {
+    const target = "src/ui/panel.js", first = "src/core/ops.js", second = "src/engine/weird\nname.js";
+    fs.writeFileSync(path.join(root, second), 'const Unicode = "été";\n');
+    initRepo(root);
+    commitAll(root, "overlay baseline");
+    for (const file of [first, second]) fs.appendFileSync(path.join(root, file), "\n// current source\n");
+
+    const notify = [], closes = [];
+    const fake = { stdin: { destroyed: false, write() {} } };
+    let starts = 0, omitSecond = true, failCleanup = false;
+    lsp.prepare = async () => { starts++; lsp.proc = fake; };
+    lsp.request = async () => ({ items: [] });
+    const read = lsp.readDiagnosticBlobs.bind(lsp);
+    lsp.readDiagnosticBlobs = async (revision, files) => {
+      assert.deepEqual(files, [first, second]);
+      const data = await read(revision, files);
+      assert.equal(data.get(second), 'const Unicode = "été";\n');
+      if (omitSecond) data.delete(second);
+      return data;
+    };
+    lsp.notify = (method, args) => {
+      const uri = args?.textDocument?.uri;
+      notify.push(method);
+      if (method === "textDocument/didChange" && uri === lsp.uriOf(second)) throw Error("second overlay notification failed");
+      if (method === "textDocument/didClose") {
+        closes.push(uri);
+        if (failCleanup && uri === lsp.uriOf(first)) throw Error("first overlay close failed");
+      }
+    };
+    await assert.rejects(lsp.diagnose(target), /Missing Git diagnostic baseline/);
+    assert.equal(starts, 0, "prefetch failure happens before opening any compiler document");
+    assert.deepEqual(notify, []);
+
+    omitSecond = false;
+    const expectedClosures = [target, first, second].map(file => lsp.uriOf(file));
+    await assert.rejects(lsp.diagnose(target), /second overlay notification failed/);
+    assert.deepEqual(closes, expectedClosures);
+    assert.equal(lsp.open.size, 0);
+    assert.equal(lsp.proc, fake, "successful cleanup keeps the compiler reusable");
+
+    failCleanup = true;
+    closes.length = 0;
+    await assert.rejects(lsp.diagnose(target), /second overlay notification failed/, "cleanup preserves the initiating failure");
+    assert.deepEqual(closes, expectedClosures);
+    assert.equal(lsp.open.size, 0);
+    assert.equal(lsp.proc, null, "uncertain cleanup retires only this compiler");
   });
 });
 

@@ -86,12 +86,12 @@ export function recordException(session, event) {
 export function traceMethods() {
   return {
     notPaused() { if (this.pause) throw Error("Page is paused: resume first (this tool evaluates on the running page)"); },
-    async setLogpoint({ url, line, column = 1, expression, maxHits = 100, maxChars = 200 }) {
+    async setLogpoint({ url, line, column = 1, expression, maxHits = 100, maxChars = 200 }, installing) {
       const cdp = this.connected(), generation = this.attachGeneration;
       this.notPaused();
       const id = `lp${++this.logpointSequence}`;
       const key = logpointRingKey(this.generation, id);
-      const bp = await this.setBreakpoint(url, line, column, logpointCondition(key, expression, maxHits, maxChars), { logpoint: id });
+      const bp = await this.setBreakpoint(url, line, column, logpointCondition(key, expression, maxHits, maxChars), { logpoint: id }, installing);
       this.assertAttachment(cdp, generation);
       this.logpoints.set(id, { id, breakpointId: bp.id, url, line, column, expression: clip(expression, 300), maxHits, maxChars });
       return { id, breakpointId: bp.id, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}),
