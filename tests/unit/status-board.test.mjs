@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { admitOf, collect, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
+import { admitOf, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -178,4 +178,40 @@ test("#8022 m-a/m-b: collect() records failed GETs, prints input ages and frees 
     assert.match(line, /^Inputs: state\.json 3 min ago · sessions\.json missing · pr-board\.json missing · GitHub read now \(\d+ GETs failed: repos\/brycejmurrin\/f1-game\/actions\/workflows\/pages\.yml\/runs: HTTP 502/);
     assert.ok(renderBoard(m).includes(line), "the footer prints the inputs line");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Spend by role (#1780 c7405520684 rank 9).
+test("costOf reads row cost and the get_session usage shapes; missing is null, never 0", () => {
+  assert.equal(costOf({ cost: 1.5 }), 1.5);
+  assert.equal(costOf({ external_metadata: { usage: { cost_usd: 2.25 } } }), 2.25);
+  assert.equal(costOf({ usage: { cost_usd: "3" } }), 3);
+  assert.equal(costOf({}), null);
+  assert.equal(costOf({ cost: null }), null);
+});
+
+test("spendByRole: orchestrator chain, sentinel and workers; costs.json wins by id; unpriced counted", () => {
+  const NOW = Date.parse("2026-12-04T09:00:00Z");
+  const state = { orchestrator: "session_orch2", orchestrators: ["session_orch1"] };
+  const sessions = [
+    { id: "session_orch2", title: "orchestrator 6/8", updated_at: "2026-12-04T08:50:00Z", external_metadata: { usage: { cost_usd: 40 } } },
+    { id: "session_sent", title: "TASK pr-sentinel", tags: ["apex:task-pr-sentinel"], updated_at: "2026-12-04T08:00:00Z", cost: 9.35 },
+    { id: "session_w1", title: "ISSUE 1", tags: ["apex:issue-1"], updated_at: "2026-12-04T08:00:00Z", cost: 2 },
+    { id: "session_w2", title: "CONTINUE PR 2", tags: ["apex:pr-2"], updated_at: "2026-12-04T08:00:00Z" },
+  ];
+  const costs = [
+    { id: "session_orch1", cost: 28.47, updated_at: "2026-12-02T07:00:00Z" },
+    { id: "session_w1", cost: 3, updated_at: "2026-12-04T08:30:00Z" },
+  ];
+  assert.equal(spendRoleOf({ id: "x", title: "Fresh orchestrator root" }, {}), "Orchestrator");
+  const rows = spendByRole({ sessions, costs, state, now: NOW });
+  assert.deepEqual(rows.map((r) => [r.role, r.total, r.day, r.priced, r.unpriced]), [
+    ["Orchestrator", 68.47, 40, 2, 0], ["Sentinel", 9.35, 9.35, 1, 0], ["Workers", 3, 3, 1, 1]]);
+  const html = spendRows(rows);
+  assert.match(html, /<b>All<\/b><\/td><td>\$52\.35<\/td><td>\$80\.82<\/td><td>4<\/td><td><span class="is-red">1<\/span>/);
+});
+
+test("renderBoard prints the spend section with the quota state", () => {
+  const html = renderBoard({ state: { quota: "allowed_warning" }, sessions: [{ id: "session_w1", title: "ISSUE 1", tags: ["apex:issue-1"], cost: 1 }], now: Date.parse("2026-12-04T09:00:00Z") });
+  assert.match(html, /Spend by role · quota <span class="is-red">allowed_warning<\/span>/);
+  assert.match(html, /<td data-l="Role">Workers<\/td>/, "the phone table labels the cell");
 });
