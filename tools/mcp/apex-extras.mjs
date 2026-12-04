@@ -94,6 +94,8 @@ export function createExtras(ctx) {
     knownCircuits, runSpawn, log, mockMode, captureLockPath, spawnJob = spawn } = ctx;
   const killJobTree = ctx.killJobTree || killTreeAndWait;
   const spawnChild = ctx.spawnChild || spawn;   // tests inject a fake track-session child
+  const bindCaptureLease = ctx.bindCaptureLease || bindCaptureBrowserLease;   // tests inject a failed lease transfer
+  const logLine = log;   // jobStart's local `log` is the job's log PATH; logging from there goes through this
   const isGraphParityRun = (job) => job.kind === "graph_parity_all" && job.argv?.includes("--json");
   /** verify-change --fast exits 2 for a "partial" verdict (the browser groups are not run by design): a result, not a failure — the sync tool allowed 0 and 2 too. */
   const jobExitOk = (job, code) => isGraphParityRun(job)
@@ -1352,8 +1354,8 @@ export function createExtras(ctx) {
     // owner dies in the spawn/publication window, EOF prevents any workload.
     let published = writeJobManifest(j);
     if (published && captureLease) {
-      try { published = bindCaptureBrowserLease(captureLease, j.pid, birth); }
-      catch (error) { log(`capture lease publication failed: ${error.message}`); published = false; }
+      try { published = bindCaptureLease(captureLease, j.pid, birth); }
+      catch (error) { logLine(`capture lease publication failed: ${error.message}`); published = false; }
     }
     if (!published) {
       child.stdin?.on("error", () => {}); child.stdin?.end();
