@@ -164,6 +164,23 @@ test("CAMERA FEEL and VR mount lazily in the existing display order (#4798)", ()
   assert.deepEqual(order(), ["pm-hud-details", "pm-camfeel", "pm-xr-block", "pm-cockpit"]);
 });
 
+// #7924 m12: the defer trap. A "loading" document used to hop through DOMContentLoaded
+// before reaching the gate; now neither file adds a DCL listener in any readyState, and
+// the fold builds only when the gate flushes (the first Settings enter).
+for (const file of ["js/camera/feel.js", "js/xr/xr-opts.js"]) {
+  test(`${file}: no DOMContentLoaded listener; builds only on the gate flush (#7924 m12)`, () => {
+    assert.doesNotMatch(read(file), /addEventListener\(\s*"DOMContentLoaded"/, "no DOMContentLoaded listener in source");
+    for (const readyState of ["loading", "interactive"]) {
+      const { at, atDcl, flushed, dclCount } = boot(file, { M4: {} }, { readyState });
+      assert.equal(dclCount, 0, `${readyState}: no DOMContentLoaded listener`);
+      const marker = { id: "pm-panel-display" };
+      assert.equal(has(at, marker), false, `${readyState}: not at eval`);
+      assert.equal(has(atDcl, marker), false, `${readyState}: not before the gate`);
+      assert.equal(has(flushed, marker), true, `${readyState}: builds on the gate flush`);
+    }
+  });
+}
+
 test("metrics settings build only through the gate, with no independent boot timers (#4798)", () => {
   const scheduled = [];
   const { atDcl, flushed } = boot("js/perf/metrics-overlay.js", {
