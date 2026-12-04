@@ -152,7 +152,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   let stderrArtifact, stderrFd, retentionError = false;
   const ownsLocalBrowser = Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, server) && !process.env[EXTERNAL_BROWSER_ENDPOINTS[server]];
   const browserLockPath = path.resolve(root, process.env.APEX_BROWSER_LOCK || 'scratch/apex-browser.lock');
-  let browserLease, browserEpoch = 0;
+  // closeSeen: a successful browser_close, the newest browser call, is waiting for overlapping calls to settle.
+  let browserLease, browserEpoch = 0, closeSeen = false;
   function reserveBrowser() {
     if (browserLease) return true;
     fs.mkdirSync(path.dirname(browserLockPath), { recursive: true });
@@ -178,6 +179,12 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       if (error.code === 'ENOENT') browserLease = undefined;
       else process.stderr.write('output-level-mcp: browser reservation could not be updated\n');
     }
+  }
+  // Release once the close is acknowledged and no other browser call is still in flight (#8560).
+  function settleBrowser() {
+    if (!closeSeen || [...pending.values()].some(other => other.epoch !== undefined)) return;
+    closeSeen = false;
+    finishBrowserLease();
   }
   const cancelled = new Set(), discovering = new Set();
   const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -280,7 +287,11 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       const id = key(message.params?.requestId);
       if (discovering.has(id)) cancelled.add(id);
       // Apex suppresses the reply to every dispatched tool call after abort.
-      if (server === 'apex-tools' && pending.get(id)?.method === 'tools/call') pending.delete(id);
+      const call = pending.get(id);
+      if (server === 'apex-tools' && call?.method === 'tools/call') pending.delete(id);
+      // The SDK sends no reply for an aborted call, so a cancelled browser call must stop holding the lease (#8560).
+      else if (call?.method === 'tools/call' && call.epoch !== undefined) pending.set(id, { ...call, epoch: undefined });
+      settleBrowser();
     }
     if (message.method === 'tools/call') {
       const name = message.params?.name;
@@ -330,10 +341,17 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         }
         const closesBrowser = server === 'playwright-official' && name === 'browser_close';
         const browserCall = ownsLocalBrowser && schemas.has(name) && (!closesBrowser || !!browserLease);
-        if (browserCall && !reserveBrowser()) {
-          if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text: 'The shared Apex browser reservation is held. Close the owning browser or wait for its cleanup.'}]}});
+        let reserved = true, reserveError;
+        if (browserCall) { try { reserved = reserveBrowser(); } catch (e) { reserved = false; reserveError = e; } }
+        if (!reserved) {
+          // A lock-file failure is not the caller's arguments: report it as a tool error, never -32602 (#8561).
+          const text = reserveError ? `The shared Apex browser reservation at ${browserLockPath} could not be written: ${reserveError.message}`
+            : 'The shared Apex browser reservation is held. Close the owning browser or wait for its cleanup.';
+          if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text}]}});
           return;
         }
+        // Any browser call after a close reopens the browser, so the pending release no longer applies.
+        if (browserCall && !closesBrowser) closeSeen = false;
         const epoch = browserCall ? ++browserEpoch : undefined;
         if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser });
       } catch (e) {
@@ -370,8 +388,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       if (typeof message.id === 'string' && message.id.startsWith(discoveryPrefix)) return;
       const request = pending.get(key(message.id));
       pending.delete(key(message.id)); cancelled.delete(key(message.id));
-      if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError &&
-          ![...pending.values()].some(other => other.epoch !== undefined)) finishBrowserLease();
+      if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError) closeSeen = true;
+      if (request?.epoch !== undefined) settleBrowser();
       if (request && own(message, 'result')) {
         if (request.method === 'initialize') {
           const upstreamText = typeof message.result?.instructions === 'string' && message.result.instructions ? message.result.instructions : SERVER_PREFACES[server] ?? '';
