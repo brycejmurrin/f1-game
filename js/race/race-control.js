@@ -426,8 +426,14 @@ const RaceControl = (function () {
       // total/sectors ride in the payload, so they must be in the change key —
       // an evolving hazard picture at a constant level went un-republished and
       // froze the guest's counts.
+      // stormSince / wxHeld / capHoldLevel ride the key too (#8342 row 1): a storm
+      // that starts under a debris safety car, or a window that ends while the
+      // level stays put, must still leave the host. capHoldT and stormLastT stay
+      // out — both move every frame, and a guest ages the hold itself.
       const key = st.caution.level + "|" + st.caution.sector + "|" + st.caution.cause + "|" + st.caution.phase +
-        "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "");
+        "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "") +
+        "|" + (st.stormSince == null ? "" : st.stormSince) + "|" + (st.stormAtStart ? 1 : 0) +
+        "|" + st.wxHeld + "|" + st.capHoldLevel;
       if (key === st.sent) return;
       st.sent = key;
       port.reportCaution({
@@ -496,6 +502,13 @@ const RaceControl = (function () {
       }
       // Aged on a guest too (#7077 K6): apply() lands only on a change.
       if (st.caution.level !== LEVEL.GREEN) { st.caution.sinceT += dt; st.flagAgeT += dt; }
+      // Same reason for the re-arm hold (#7077 K5, #8342 row 1). It is not in
+      // the publish key, so the peer who has been in the session already holds
+      // the host's remainder when race control changes hands.
+      if (st.capHoldT > 0) {
+        st.capHoldT = Math.max(0, st.capHoldT - dt);
+        if (st.capHoldT === 0) st.capHoldLevel = 0;
+      }
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
@@ -511,11 +524,6 @@ const RaceControl = (function () {
         st.holdOwned = true;
         flag(prev, st.held);
         publish();
-      }
-      // The re-arm hold ages every tick (#7077 K5): the quiet returns below froze it.
-      if (st.capHoldT > 0) {
-        st.capHoldT = Math.max(0, st.capHoldT - dt);
-        if (st.capHoldT === 0) st.capHoldLevel = 0;
       }
       // A RED FLAG RUNS ITS PROCEDURE WHATEVER THE SWITCH SAYS: apply() can land
       // one with CAUTIONS off, and a red that never ages never restarts.

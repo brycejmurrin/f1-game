@@ -1701,3 +1701,90 @@ test("#8342 row 1: a CAUTION hand-off keeps the storm window and the cap hold", 
   adv(capRc, capPeer, 2);
   assert.equal(capRc.level, 0, "capHoldT on the snapshot suppresses the same hazard picture");
 });
+
+// The row above hands off a snapshot that was sent because the LEVEL changed.
+// A storm that starts while a debris safety car is already out does not change
+// that key, and capHoldT ages for the whole re-arm with the picture stable.
+test("#8342 row 1: a storm under an existing safety car is on the snapshot the peer receives", () => {
+  let hz = hazards(12, 2);
+  const { RaceControl, Storm } = loadStormControl({ active: () => true, hazards: () => hz });
+  const saved = new Map([["caution", true]]);
+  const sent = [];
+  const G = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 30, raceWeather: "dry",
+    announce: () => true,
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution: (d) => sent.push({ ...d }) },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  const host = RaceControl.create(G);
+  const adv = (world, rc, secs) => {
+    const n = Math.round(secs * 60);
+    for (let i = 0; i < n; i++) { world.raceT += 1 / 60; rc.update(1 / 60); }
+  };
+  adv(G, host, 1);
+  assert.equal(host.level, 3, "debris already has the safety car out");
+  const before = sent.length;
+  G.raceWeather = "storm";
+  adv(G, host, 1);
+  const stormMsg = sent.slice(before).find((d) => d.level === 3 && d.wxHeld === 3 && typeof d.stormSince === "number");
+  assert.ok(stormMsg, "the storm clock is broadcast even though the level stayed 3");
+
+  hz = hazards(0, 0);
+  const notes = [];
+  let owns = false;
+  const peerG = makeCtx({
+    state: "race", ranked: [{ lap: 3 }], raceT: G.raceT, raceWeather: "storm",
+    announce: (text) => { notes.push(text); return true; },
+    netPlay: { active: () => true, ownsRaceControl: () => owns, reportCaution() {} },
+  });
+  const peer = RaceControl.create(peerG);
+  assert.equal(peer.apply(sent.at(-1)), true);
+  owns = true;
+  adv(peerG, peer, 5);
+  assert.equal(peer.level, 3, "the carried storm hold keeps the safety car out");
+  assert.deepEqual(notes, [], "taking over does not announce a second deployment");
+  const end = stormMsg.stormSince + Storm.SC_ROLL_S + 1;
+  while (peerG.raceT < end) adv(peerG, peer, 1);
+  assert.equal(peer.level, 0, "the window ends on the host's stormSince, not a fresh clock");
+  assert.deepEqual(notes, [], "the elapsed window does not deploy again");
+});
+
+test("#8342 row 1: a guest ages capHoldT, so a late hand-off keeps the host's remainder", () => {
+  let hz = hazards(12, 2);
+  const { RaceControl } = loadStormControl({ active: () => true, hazards: () => hz });
+  const saved = new Map([["caution", true]]);
+  const sent = [];
+  const G = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 10, raceWeather: "dry",
+    announce: () => true,
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution: (d) => sent.push({ ...d }) },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  const host = RaceControl.create(G);
+  const adv = (world, rc, secs) => {
+    const n = Math.round(secs * 60);
+    for (let i = 0; i < n; i++) { world.raceT += 1 / 60; rc.update(1 / 60); }
+  };
+  adv(G, host, 1);
+  assert.equal(host.level, 3, "twelve hazards deploy the safety car");
+  let guard = 0;
+  while (host.level !== 0 && guard < 120) { adv(G, host, 1); guard++; }
+  assert.equal(host.level, 0, "the safety-car cap drops the flag");
+  const capped = sent.filter((d) => d.level === 0 && d.capHoldT > 0).at(-1);
+  assert.ok(capped && capped.capHoldT > 40, "the drop snapshot is a fresh hold (" + (capped && capped.capHoldT) + ")");
+
+  let owns = false;
+  const peerG = makeCtx({
+    state: "race", ranked: [{ lap: 3 }], raceT: G.raceT, raceWeather: "dry",
+    announce: () => true,
+    netPlay: { active: () => true, ownsRaceControl: () => owns, reportCaution() {} },
+  });
+  const peer = RaceControl.create(peerG);
+  assert.equal(peer.apply(capped), true);
+  adv(peerG, peer, 40);
+  owns = true;
+  adv(peerG, peer, 2);
+  assert.equal(peer.level, 0, "two seconds into the remainder the same picture stays down");
+  adv(peerG, peer, 10);
+  assert.equal(peer.level, 3, "the hold was the host's remainder, not a fresh 45 s");
+});
