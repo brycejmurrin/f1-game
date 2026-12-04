@@ -552,6 +552,23 @@ const TyreModel = (function () {
     return clamp(1 - lapsDone(c.fuelLap == null ? c.lap : c.fuelLap) / n, 0, 1);
   }
 
+  // ── COUNTERFACTUAL FREEZES (the LEARN Stint drill, #6559 step 16) ───────────
+  // A what-if branch holds one of the two curves still to show the other:
+  // { fuel: true } holds the PACE at the tank it had when frozen (wear only;
+  // the wear load still reads the real tank), { wear: true } stops the wear
+  // integral (fuel only). ONLY
+  // DrillFork.freeze writes it, inside a branch, and DrillFork's restore thaws
+  // every car, so a live race never sees an entry: with nothing frozen every
+  // lookup misses and every number is byte-identical.
+  const frozen = new WeakMap();
+  function freeze(c, spec) {
+    if (!c || !spec || !(spec.fuel || spec.wear)) return thaw(c);
+    frozen.set(c, Object.freeze({ fuelLap: spec.fuel ? (c.fuelLap == null ? c.lap : c.fuelLap) || 0 : null, wear: !!spec.wear }));
+    return true;
+  }
+  function thaw(c) { if (c) frozen.delete(c); return false; }
+  const frozenOf = (c) => (c ? frozen.get(c) || null : null);
+
   // ── COMPOUND RECORDS ──────────────────────────────────────────────────────
   // Every car carries the same shape whether its compound came from the garage
   // catalog (the player and the MY TEAM team-mate) or from an AI class draw.
@@ -964,6 +981,8 @@ const TyreModel = (function () {
       // next tick's `c.tyreWear || 0` reads NaN as 0, so a single bad tick (a
       // NaN accSm through aiLoad) would wipe the set's accumulated wear.
       if (!Number.isFinite(dw)) return;
+      const fz = frozenOf(c);
+      if (fz && fz.wear) return;   // a drill branch's frozen set: fuel-only
       c.tyreWear = (c.tyreWear || 0) + dw;
       const d0 = axleTilt(c, aTop);
       const d = Number.isFinite(d0) ? d0 : 0;
@@ -1006,11 +1025,18 @@ const TyreModel = (function () {
     // for neither.
     function quali() { return env.session === "quali"; }
     function fuelOf(c) { return quali() ? 0 : fuelFrac(c, env.lapsTarget); }
+    // The tank the PACE reads. A drill branch's held tank (wear only) holds the
+    // pace at the start load while the wear still reads the real tank, so the
+    // held branch's set wears exactly as the real stint's does.
+    function paceFuel(c) {
+      const fz = frozenOf(c);
+      return fz && fz.fuelLap != null && !quali() ? fuelFrac({ lap: fz.fuelLap }, env.lapsTarget) : fuelOf(c);
+    }
     function fuelAccelMul(c) {
-      return on() && c ? 1 / (1 + FUEL_ACCEL * fuelOf(c)) : 1;
+      return on() && c ? 1 / (1 + FUEL_ACCEL * paceFuel(c)) : 1;
     }
     function fuelVmaxMul(c) {
-      return on() && c ? 1 / (1 + FUEL_VMAX * fuelOf(c)) : 1;
+      return on() && c ? 1 / (1 + FUEL_VMAX * paceFuel(c)) : 1;
     }
 
     // Laps this set has run, and how far through its life that is. `wearOf` is
@@ -1142,7 +1168,7 @@ const TyreModel = (function () {
 
   return {
     LEVELS, isLevel, lateralCurve, CURVE_PEAK_X, CURVE_PEAK_X_F, CURVE_FLOOR, CURVE_FALL_W, CURVE_FLOOR_R, CURVE_FALL_W_R, CURVE_HOLD_R, lifeLaps, MIN_LIFE_LAPS,
-    gripFor, humanLoad, aiLoad, fuelFrac,
+    gripFor, humanLoad, aiLoad, fuelFrac, freeze, thaw, frozen: (c) => frozenOf(c),
     optTemp, warmRate, stepTemp, tempGrip, stepGrain, stepBlister,
     axleShare, AXLE_LONG, AXLE_REST, BB_REF, brakeBeta, brakeFront,
     T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_OPT_MID, T_WINDOW,

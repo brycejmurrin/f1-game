@@ -141,3 +141,4 @@
     },
   });
 })();
+if (typeof LearnAppearance !== "undefined") LearnAppearance.drill?.("stint", "Stint: Two Curves");
