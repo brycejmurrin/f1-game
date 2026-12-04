@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 import { assertContainedPath, assertOutputDir } from "../lib/output-paths.mjs";
 import { alive, killTreeAndWait, processTree } from "../lib/process-tree.mjs";
 import { compareJobBirth, jobCleanupProcesses, processBirth } from "../mcp/job-admission.mjs";
-import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_VIEWPORT, captureSetReportPath, groupCaptureSetCells, planCaptureSet } from "../mcp/capture-set-plan.mjs";
+import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_SEED, CAPTURE_SET_VIEWPORT, captureSetRecipe,
+  captureSetReportPath, groupCaptureSetCells, planCaptureSet, validCaptureSetSeed } from "../mcp/capture-set-plan.mjs";
 import { invoked, pixelEvidence } from "./capture-contract.mjs";
 
 const ENTRY = fileURLToPath(import.meta.url);
@@ -30,7 +31,7 @@ export function captureCellCommand(cell, dir, plan, root) {
   }
   return node("tools/shot/shot.mjs", cell.track, String(cell.fraction), "park", join(dir, "shot.png"),
     "--backend", plan.backend, "--gpu", plan.gpu, "--width", "1280", "--height", "720", "--dpr", "1",
-    "--scope", "page", "--tod", "day", "--hud", "--race-camera", cell.raceCamera, "--visor", cell.visor);
+    "--scope", "page", "--tod", "day", "--seed", String(plan.seed), "--hud", "--race-camera", cell.raceCamera, "--visor", cell.visor);
 }
 
 async function captureMenuCell(screenId, dir) {
@@ -101,6 +102,7 @@ export async function verifyCellEvidence(root, dir, cell, plan) {
     if (!renderer?.positive || renderer.actual !== plan.backend || renderer.api !== "webgl2" || !pixels?.meaningful || !/swiftshader/i.test(gpu ?? "")) {
       throw new Error("Race WebGL2 renderer or SwiftShader did not verify.");
     }
+    if (!validCaptureSetSeed(state?.seed) || state.seed !== plan.seed) throw new Error("Race simulation seed did not verify.");
     const actual = state?.visor;
     const visible = cell.visor !== "off";
     if (frame?.camera?.mode !== cell.raceCamera || !actual?.helmet || actual.setting !== cell.visor ||
@@ -113,7 +115,7 @@ export async function verifyCellEvidence(root, dir, cell, plan) {
     }
     file = imagePath(dir, "shot.png");
     observed = { track: state.info.track, fraction: state.lapFraction, rendering: "race", backend: renderer.actual,
-      gpu, raceCamera: frame.camera.mode, visor: actual.setting, visorPortDisplayed: actual.portDisplayed,
+      gpu, seed: state.seed, raceCamera: frame.camera.mode, visor: actual.setting, visorPortDisplayed: actual.portDisplayed,
       visorEvidence: "page-compositor-state" };
   }
   const { default: sharp } = await import("sharp");
@@ -163,11 +165,11 @@ function beforeDeadline(work, timeoutMs) {
 
 // The same durable browser job owns this worker and its Chromium descendants.
 // One request at a time lets the parent enforce the current cell's budget.
-function openWarmProcess(root, logPath) {
+function openWarmProcess(root, logPath, seed) {
   const log = openSync(logPath, "wx");
   let child;
   try {
-    child = spawn(process.execPath, [ENTRY, "--serve-cells"], {
+    child = spawn(process.execPath, [ENTRY, "--serve-cells", String(seed)], {
       cwd: root, stdio: ["ignore", log, log, "ipc"],
     });
   } finally { closeSync(log); }
@@ -279,17 +281,18 @@ async function openWarmMenu() {
   }
 }
 
-async function openWarmRace(cell, dir) {
-  const { openShotSession } = await import("./shot.mjs");
+export async function openWarmRace(cell, dir, seed, openSession) {
+  const open = openSession ?? (await import("./shot.mjs")).openShotSession;
   const { parseShotArgv } = await import("./shot-jobs.mjs");
+  const settings = { backend: CAPTURE_SET_BACKEND, gpu: CAPTURE_SET_GPU, seed };
   const parse = (c, out) => parseShotArgv(
-    captureCellCommand(c, out, { backend: CAPTURE_SET_BACKEND, gpu: CAPTURE_SET_GPU }, ROOT).slice(2), ROOT,
+    captureCellCommand(c, out, settings, ROOT).slice(2), ROOT,
   );
-  const session = await openShotSession(parse(cell, dir));
+  const session = await open(parse(cell, dir));
   return { close: session.close, capture: (c, out) => session.capture(parse(c, out).jobs[0]) };
 }
 
-async function serveWarmCells() {
+async function serveWarmCells(seed) {
   if (!process.send) throw new Error("Capture-set warm workers require a parent IPC channel.");
   let opening;
   let closing = false;
@@ -319,7 +322,7 @@ async function serveWarmCells() {
       try {
         assertOutputDir(dir, ROOT);
         console.error(`[capture-set] ${cell.id}`);
-        opening ??= cell.surface === "menu" ? openWarmMenu() : openWarmRace(cell, dir);
+        opening ??= cell.surface === "menu" ? openWarmMenu() : openWarmRace(cell, dir, seed);
         const session = await opening;
         await session.capture(cell, dir);
       } catch (error) {
@@ -347,9 +350,10 @@ export async function runCaptureSet(root, id, plan, {
     renameSync(temporary, join(dir, REPORT_NAME));
   };
   const cells = plan.cells.map((cell) => ({ ...cell, status: "pending" }));
+  const receipt = { version: 1, out, report, recipe: captureSetRecipe(plan) };
   const deadline = now() + plan.timeoutS * 1000;
   let cleanupComplete = true;
-  publish({ version: 1, out, report, state: "running", plan, cells });
+  publish({ ...receipt, state: "running", plan, cells });
   for (const group of groupCaptureSetCells(cells)) {
     let warm, warmLog;
     const shared = openWarm && group.length > 1;
@@ -369,7 +373,7 @@ export async function runCaptureSet(root, id, plan, {
           if (shared) {
             if (!warm) {
               warmLog = join(cellDir, "capture.log");
-              warm = openWarm(root, warmLog);
+              warm = openWarm(root, warmLog, plan.seed);
             }
             log = relative(root, warmLog);
             status = await warm.capture(cell, cellDir, timeout).catch((error) => ({
@@ -394,7 +398,7 @@ export async function runCaptureSet(root, id, plan, {
           Object.assign(cell, { status: "failed", error: "cell_evidence_unverified",
             message: String(error.message ?? error).split("\n")[0].slice(0, 250), log });
         }
-        publish({ version: 1, out, report, state: "running", plan, cells });
+        publish({ ...receipt, state: "running", plan, cells });
       }
     } finally {
       if (warm) cleanupComplete &&= await warm.close();
@@ -403,7 +407,7 @@ export async function runCaptureSet(root, id, plan, {
   const verified = cells.filter((cell) => cell.status === "verified").length;
   const ok = verified === cells.length && cleanupComplete;
   const state = ok ? "verified" : verified > 0 ? "partial" : "failed";
-  const result = { version: 1, ok, state, out, report, cleanupComplete, verified, requested: cells.length, cells };
+  const result = { ...receipt, ok, state, cleanupComplete, verified, requested: cells.length, cells };
   publish({ ...result, plan });
   return result;
 }
@@ -414,7 +418,11 @@ async function main(argv) {
     console.log("Usage: node tools/shot/capture-set.mjs <UUID> <typed capture-set JSON>");
     return;
   }
-  if (first === "--serve-cells" && second === undefined) return serveWarmCells();
+  if (first === "--serve-cells" && third === undefined) {
+    const seed = Number(second ?? CAPTURE_SET_SEED);
+    if (!validCaptureSetSeed(seed)) throw new Error("Capture-set worker needs a valid simulation seed.");
+    return serveWarmCells(seed);
+  }
   if (first === "--menu-cell" && second && third && extra.length === 0) {
     const dir = assertOutputDir(third, ROOT);
     return captureMenuCell(second, dir);

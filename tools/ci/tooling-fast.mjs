@@ -304,11 +304,16 @@ export const TEST_ISOLATION_FLAG = NODE_MAJOR > 23 || (NODE_MAJOR === 23 && NODE
 
 const PER_TEST_TIMEOUT_MS = (Number(process.env.APEX_TOOLING_TEST_TIMEOUT_S) || 540) * 1000;
 const PER_FILE_TIMEOUT_MS = (Number(process.env.APEX_TOOLING_FILE_TIMEOUT_S) || 600) * 1000;
+const LOCAL_PREFLIGHT_FILES = [
+  "tests/unit/docs-integrity.test.mjs",
+  "tests/unit/git-fixture-env.test.mjs",
+  "tests/unit/test-helper-ratchets.test.mjs",
+];
 
 /**
  * Run the structural suites one file at a time.
  * @param {string[]} [files]
- * @param {{ logPath?: string, isolatedFiles?: string[], workflowAnnotations?: boolean }} [opts]
+ * @param {{ logPath?: string, preflightFiles?: string[], isolatedFiles?: string[], workflowAnnotations?: boolean }} [opts]
  * @returns {{ ok: boolean, passed: number, failed: number, results: object[], notStarted: number }}
  */
 export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {}) {
@@ -337,8 +342,11 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // measured 40.5 s alongside other VM files versus 8.03 s alone. Run these
   // performance contracts exclusively; assertions, deadlines and pool limits stay intact.
   const isolated = new Set((opts.isolatedFiles || loadGroups().isolatedFiles || []).map(rel));
-  const isolatedFiles = files.filter((file) => isolated.has(rel(file)));
-  files = [...isolatedFiles, ...files.filter((file) => !isolated.has(rel(file)))];
+  const preflight = new Set((opts.preflightFiles || []).map(rel));
+  const preflightFiles = files.filter((file) => preflight.has(rel(file)));
+  const isolatedFiles = files.filter((file) => !preflight.has(rel(file)) && isolated.has(rel(file)));
+  const serialCount = preflightFiles.length + isolatedFiles.length;
+  files = [...preflightFiles, ...isolatedFiles, ...files.filter((file) => !preflight.has(rel(file)) && !isolated.has(rel(file)))];
   const ran = new Set(files.map(rel));
   const fullSuite = ran.size === TOOLING_FAST_FILES.length && TOOLING_FAST_FILES.every((f) => ran.has(f));
   const source = opts.verification ? verificationIdentity(ROOT) : null;
@@ -356,6 +364,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     `order=longest-first (${files.length - unmeasured} with a recorded duration, ${unmeasured} unmeasured scheduled first) ` +
     `test-timeout=${fmtDur(testTimeoutMs)} file-timeout=${fmtDur(fileTimeoutMs)}`);
 
+  if (preflightFiles.length) emit(`preflight prefix=${preflightFiles.map(rel).join(",")} node=${process.version}`);
   if (isolatedFiles.length) emit(`isolated prefix=${isolatedFiles.map(rel).join(",")} before parallel pool; order applies within each phase`);
 
   const results = [];
@@ -461,8 +470,8 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // mean 5.9 min after its first failure. The verdict line is unchanged.
   const bail = opts.bail === true;
   const entries = files.map((file, index) => ({ file, index }));
-  const serialEntries = entries.filter((entry) => isolated.has(rel(entry.file)));
-  const parallelEntries = entries.filter((entry) => !isolated.has(rel(entry.file)));
+  const serialEntries = entries.slice(0, serialCount);
+  const parallelEntries = entries.slice(serialCount);
   let started = 0;
   for (const entry of serialEntries) {
     if (bail && failed > 0) break;
@@ -1893,6 +1902,8 @@ if (isMain) {
   const { ok, failed: nFailed } = await runToolingFast(files, {
     verification: true,
     workflowAnnotations: true,
+    preflightFiles: changedMeta?.widened && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
+      ? LOCAL_PREFLIGHT_FILES : undefined,
     jobs: parsed.jobs,
     bail: parsed.bail,
     quiet: parsed.quiet,
