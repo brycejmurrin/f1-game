@@ -141,7 +141,7 @@ const TTLB_TRACK_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 // old 64-track cap refused our own exports once 13 customs joined 52 natives.
 // Keep the legacy floor for backups from builds with a different roster.
 function ttlbTracksMax() {
-  const tr = dep.Tracks, ct = dep.CustomTracks, native =tr && Array.isArray(tr.LIST) ? tr.LIST.filter((t) => t && !t.custom).length : 0;
+  const tr = dep.Tracks, ct = dep.CustomTracks, native = tr && Array.isArray(tr.LIST) ? tr.LIST.filter((t) => t && !t.custom).length : 0;
   const custom = ct && ct.LIMITS ? ct.LIMITS.items : 0;
   return Math.max(64, native + custom);
 }
@@ -657,8 +657,8 @@ async function applyCareer(file, revisions) {
   const bag = file.careers;
   if (!bag || typeof bag !== "object" || Array.isArray(bag)) return refused("invalid careers");
   if (Object.keys(bag).length > CAREER_BAG_KEYS_MAX) return refused("too many careers");
-  const CareerBackup = dep.CareerBackup;   // shadows the global for the rest of applyCareer
-  if (!CareerBackup) return refused("career backup unavailable");
+  const cb = dep.CareerBackup;
+  if (!cb) return refused("career backup unavailable");
   const slots = [];
   let skipped = 0, liveSlot;
   const skippedSlots = new Set();
@@ -667,9 +667,9 @@ async function applyCareer(file, revisions) {
     const sheet = CAREER_SHEET_RE.exec(k);
     if (!sheet && !isCareerKey(k)) { skipped++; continue; }
     if (sheet) {
-      const id = sheet[1] + ":" + sheet[2], v = CareerBackup.sheetValue(sheet[3], bag[k]);
+      const id = sheet[1] + ":" + sheet[2], v = cb.sheetValue(sheet[3], bag[k]);
       const row = sheets[id] || (sheets[id] = {});
-      if (v === undefined || Object.keys(row).length >= CareerBackup.SHEETS_PER_SLOT) skipped++;
+      if (v === undefined || Object.keys(row).length >= cb.SHEETS_PER_SLOT) skipped++;
       else row[sheet[3]] = v;
       continue;
     }
@@ -693,7 +693,7 @@ async function applyCareer(file, revisions) {
   }
   // Never point the device at a slot this file's own row was skipped for.
   if (liveSlot != null && skippedSlots.has(liveSlot)) { liveSlot = undefined; skipped++; }
-  const envelope = { format: CareerBackup.FORMAT, slots };
+  const envelope = { format: cb.FORMAT, slots };
   for (const name of Object.keys(CAREER_EXTRA_KEYS)) if (file[name] != null) envelope[name] = file[name];
   const hasExtras = Object.keys(envelope).length > 2;
   if (!slots.length && liveSlot == null && !hasExtras) return { ok: true, applied: 0, skipped, failed: 0, reason: null };
@@ -701,7 +701,7 @@ async function applyCareer(file, revisions) {
   // destination revisions. No slot is written if any destination changed.
   // applyWithUndo keeps each replaced slot as a restore point first, or refuses.
   // applyWithUndo merges the extras: a newer local season stays, badges combine, daily bests are kept.
-  const r = await CareerBackup.applyWithUndo(envelope,
+  const r = await cb.applyWithUndo(envelope,
     Object.assign({}, revisions || careerRevisions(), { liveSlot, includeExtras: hasExtras }));
   if (!r.ok) return refused(r.reason);
   const failed = r.failed || 0;
@@ -1032,7 +1032,7 @@ function create(G) {
       const started = { n: 0 };
       const decoded = sc.decode(shareIn.value);
       if (!decoded.ok) {
-        shareStatus.textContent = ShareCode.messageFor(decoded);
+        shareStatus.textContent = sc.messageFor(decoded);
         return;
       }
       const opensTrial = decoded.kind === "lap" || decoded.kind === "daily";
@@ -1044,7 +1044,7 @@ function create(G) {
         if (G.closeSettings) G.closeSettings();
         G.openTimeTrialPicker(request);
       };
-      const applied = ShareCode.apply(decoded, {
+      const applied = sc.apply(decoded, {
         store: G.store,
         startRace: () => { started.n++; },
         selectTeam: (teamId) => {
@@ -1056,7 +1056,7 @@ function create(G) {
         openDaily: (_decoded, staged) => openPicker(staged),
         openTrack: openPicker,
       });
-      shareStatus.textContent = ShareCode.messageFor(started.n ? { ok: false } : applied);
+      shareStatus.textContent = sc.messageFor(started.n ? { ok: false } : applied);
       if (opensTrial && applied.ok && G.announce) G.announce(shareStatus.textContent, 3, "info");
     };
 
