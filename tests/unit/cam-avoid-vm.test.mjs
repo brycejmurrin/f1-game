@@ -7,7 +7,7 @@
  * Monza LOW at s=5 was judged inside the start gantry (+10 m), Monaco
  * CINEMATIC inside a 51 m `structure` (+35 m), Bahrain LOW +11 / +13 m — each
  * dropping back a few metres later. With the race damper that is a ~6 m heave
- * per overhead structure per lap. The road is always clear (FlybySeq.onRoadPose
+ * per overhead structure per lap. The road is always clear (FlybyClear.onRoadPose
  * says the same for the planner), so a corridor eye is never lifted.
  *
  * WHY A VM SUITE. camVantage(mode, s, …) is a pure function of the built track,
@@ -106,7 +106,7 @@ for (const id of PITWALL_TRACKS) {
     const bad = [];
     for (let s = 0; s < L; s += 5) {
       const eye = g.G.camVantage("pitwall", s, 1.5, 60, 0, OPTS).eye;
-      const hit = sb.FlybySeq.insideProp(T, eye, 0);
+      const hit = sb.FlybyClear.insideProp(T, eye, 0);
       if (hit && !sb.CamAvoid.roadClear(T, eye, 0)) bad.push(`s=${s} ${hit.kind}`);
     }
     assert.deepEqual(bad.slice(0, 5), [], `${id} pitwall eye inside ${bad.length} props`);
@@ -116,7 +116,7 @@ for (const id of PITWALL_TRACKS) {
 for (const id of ["vegas", "singapore"]) {
   test(`${id} __apex.cinematic({clear}): every lap sample has a clear eye and sightline`, () => {
     const g = games[id], T = g.G.track, sb = g.sandbox, a = g.apex;
-    const vis = (r) => (sb.FlybySeq.insideProp(T, r.eye, 1) ? 0 : sb.FlybySight.transmit(T, r.eye, r.target).T);
+    const vis = (r) => (sb.FlybyClear.insideProp(T, r.eye, 1) ? 0 : sb.FlybySight.transmit(T, r.eye, r.target).T);
     let before = 0;
     const after = [];
     for (let i = 0; i < 50; i++) {

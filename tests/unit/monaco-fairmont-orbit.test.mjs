@@ -30,7 +30,7 @@ test("Monaco mid-lap orbit sightline clears the Fairmont-cliff plane crowns (#33
   for (const cell of MID_LAP) {
     const r = a.orbit(cell.frac, cell.az, cell.el, cell.dist, 1.5);
     assert.ok(r && r.eye && r.target, `${cell.name}: orbit returned a pose`);
-    const inside = sb.FlybySeq.insideProp(G.track, r.eye, 1);
+    const inside = sb.FlybyClear.insideProp(G.track, r.eye, 1);
     assert.equal(inside, null, `${cell.name}: eye must not sit inside a solid (${inside && inside.kind})`);
     const { T } = sb.FlybySight.transmit(G.track, r.eye, r.target);
     assert.ok(T >= 0.5, `${cell.name}: transmit T=${T} (want ≥ 0.5 so asphalt is visible)`);

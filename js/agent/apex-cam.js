@@ -18,7 +18,7 @@ function clearShot(n, place) {
   for (let i = 0; i < n; i++) {
     const r = place(i);
     if (!r) return null;
-    const T = FlybySeq.insideProp(G.track, r.eye, 1) ? 0 : FlybySight.transmit(G.track, r.eye, r.target).T;
+    const T = FlybyClear.insideProp(G.track, r.eye, 1) ? 0 : FlybySight.transmit(G.track, r.eye, r.target).T;
     if (T >= 0.5) return { T: +T.toFixed(2), tries: i + 1 };
     if (T > bestT) { bestT = T; best = i; }
   }
@@ -85,7 +85,7 @@ flybyCam(u, shots) {
     if (!G.track || typeof FlybySeq === "undefined") return false;
     const list = (shots && shots.length) ? shots : (G.flybyShots || FlybySeq.DEFAULT);
     const v = FlybySeq.solve(G.track, +u || 0, list);
-    const sh = list[v.index], onRoad = !!(sh && sh.eye && FlybySeq.onRoadPose(sh.eye[0]) && FlybySeq.onRoadPose(sh.eye[1]));
+    const sh = list[v.index], onRoad = !!(sh && sh.eye && FlybyClear.onRoadPose(sh.eye[0]) && FlybyClear.onRoadPose(sh.eye[1]));
     const pr = onRoad ? Tracks.project(G.track, v.eye[0], v.eye[2], null, v.eye[1]) : null;
     // FlybySeq.FAR/FOG, not photo mode's own numbers: this preview IS the
     // editor's picture, and it has to be rendered the way the loading screen
@@ -99,7 +99,7 @@ flybyCam(u, shots) {
       eye: v.eye.slice(), target: v.tgt.slice(), fov: v.fov,
       far: FlybySeq.FAR, fog: FlybySeq.FOG, cine: true,
     };
-    const hit = FlybySeq.insideProp(G.track, v.eye, 0);
+    const hit = FlybyClear.insideProp(G.track, v.eye, 0);
     return {
       u: +(+u || 0).toFixed(4), shot: v.id, index: v.index, cut: v.cut,
       eye: v.eye.map((n) => +n.toFixed(2)), target: v.tgt.map((n) => +n.toFixed(2)),

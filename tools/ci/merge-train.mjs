@@ -27,8 +27,11 @@
 // Bisect on red (trainHistory): a closed, unmerged train of n cars lets at most floor(n/2) of ITS cars ride the next
 // train, so the suspect set halves each round; a car that was alone in a red train is left out until its head changes.
 // SPLIT BISECT (#8353 row 4): the bisect train carries only that suspect half, and every other car rides the train
-// stacked on it (bisectAccept modes), so a red bisect never holds a green car that was not a suspect. A red no car caused (a test that also fails on the base, a stale
-// baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED); a red on specs first runs them on the base (BASE RUN). A train
+// stacked on it (bisectAccept modes, bisectMode), so a red bisect never holds a green car that was not a suspect. A build
+// stacked on a train that carries NO suspect is itself the bisect train, and only a merged train that carried a suspect
+// ends the bisect (STACKED TRAINS, 2026-12-03). A red no car caused (a test that also fails on the base, a stale
+// baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED); a red on specs first runs them on the
+// base (BASE RUN). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
 // (stuckGreen, T1 of the #6379 land-trigger note). A train that goes red while its base (the deploy tip
 // it was built on) is itself red is `stale` too (redOnRedTip): its cars were never the suspects. One train PR is open at a time;
@@ -218,6 +221,9 @@ export function waitingRows({ cands, aboard, named, cap, suspects = new Set() })
   const seen = new Set([...aboard.map((c) => c.pr), ...named.map((d) => d.pr)]);
   return cands.filter((c) => !seen.has(c.pr)).map((c) => ({ pr: c.pr, why: `${WAITING}: the next train (${suspects.has(c.pr) && cap < TRAIN_MAX ? `it rode the red train; this one takes ${cap} of its cars (bisect)` : "this one is full"})` }));
 }
+/** What a red close tells its cars. Not "the next train": with a stack in flight the next train is that stack, rebuilt
+ *  on the tip with none of them (#8485 after red #8484, 2026-12-03). */
+export const BISECT_NEXT = "A bisect train takes half these cars (the next train built, or the one stacked on a train that is still running)";
 /** The reason prefix of a green car that did not ride the red train, left out of the bisect train: it rides the train
  *  stacked on it (SPLIT BISECT). Not WAITING: it is not passed over, so it counts toward no starvation bound. */
 export const PARALLEL = "parallel";
@@ -230,6 +236,7 @@ export const PARALLEL = "parallel";
  *  "others" is that stacked train: no suspect boards it (they wait on the bisect's verdict), every other car at full
  *  size. "all" (default) is the old mixed train. */
 export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = null, mode = "all", under = 0 }) {
+  // "others" is chosen by bisectMode only when train #`under` holds a suspect, so its refusal text is true.
   if (!suspects.size || cap >= TRAIN_MAX) return accept;
   let took = 0;
   return (x) => {
@@ -241,6 +248,17 @@ export function bisectAccept({ suspects = new Set(), cap = TRAIN_MAX, accept = n
     if (a?.ok && sus) took++;
     return a;
   };
+}
+/** Which bisectAccept mode a fold takes. `bisecting`: a halved cap is on; `under`: the PRs aboard the open train this
+ *  fold is stacked on (empty: a fold onto the tip); `suspects`: the red train's cars.
+ *  STACKED TRAINS (2026-12-03, red #8484 of 11 cars): "others" used to be every stacked fold, so #8488, stacked on
+ *  #8485 (a rebased stack holding none of the 11), refused all of them as "train #8485 under this one carries the
+ *  bisect half" (land.yml job 144670166625) and no train took the half. "others" now needs a suspect aboard the train
+ *  underneath; a fold stacked on a train with none is the bisect train itself ("suspects", with planTrain's mixed
+ *  fallback when no suspect boards). Pure. */
+export function bisectMode({ bisecting = false, under = new Set(), suspects = new Set() } = {}) {
+  if (!bisecting) return "all";
+  return [...under].some((pr) => suspects.has(pr)) ? "others" : "suspects";
 }
 /** PRs named WAITING in at least `bound` of the given train bodies (newest trains, closed or open). Pure. */
 export function starvedPrs(bodies, bound = STARVE_TRAINS) {
@@ -364,7 +382,8 @@ export function carVerdict(v, head = "") {
 }
 
 /** Closed trains ({cars, outcome, closed, cause?}) → the next train's cap on the red train's own cars (`suspects`), and
- *  the cars left out. A red with a recorded `cause` (NOT THE CARS' RED: tip-carried, stale baseline) is no car red: it
+ *  the cars left out. The newest red or stale close decides; a merged train after it ends a bisect only by carrying a
+ *  suspect. A red with a recorded `cause` (NOT THE CARS' RED: tip-carried, stale baseline) is no car red: it
  *  ends a bisect like a stale close and halves nothing. Cars outside `suspects` board at full size (planTrain). Pure. */
 export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max = TRAIN_MAX } = {}) {
   // GitHub lists pulls by last update; edits to an older train can move it ahead of a later closure.
@@ -373,13 +392,17 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
   const exclude = new Set();
   const carRed = (t) => t.outcome === "red" && !t.cause;
   for (const t of recent) if (carRed(t) && t.cars.length === 1) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
-  // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A REBASED train (a stacked
-  // train rebuilt on the tip after the one under it closed: none of its cars were suspects) that merges does not end it:
-  // the train after it still takes half the red train's cars.
-  const last = recent.find((t) => ["red", "stale"].includes(t.outcome) || (t.outcome === "merged" && !t.rebased));
-  const red = last && carRed(last);
+  // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A MERGED train ends it only
+  // when it carried one of the red train's cars (the bisect half went green: the rest ride at full size, as before). A
+  // merged train with none of them (a stacked train rebuilt on the tip, `rebased`, or one promoted from a stack) proves
+  // nothing about the suspects: the train after it still takes half the red train's cars. 2026-12-03: #8488 (2 cars,
+  // neither a suspect, not `rebased`) merged, ended red #8484's bisect, and #8500 took all 11 suspects un-halved.
+  const at = recent.findIndex((t) => ["red", "stale"].includes(t.outcome));
+  const last = at < 0 ? null : recent[at];
+  const sus = new Set(last && carRed(last) ? last.cars.map((c) => c.pr) : []);
+  const red = sus.size > 0 && !recent.slice(0, at).some((t) => t.outcome === "merged" && t.cars.some((c) => sus.has(c.pr)));
   const cap = red ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
-  return { cap: Math.min(cap, max), exclude, suspects: new Set(red ? last.cars.map((c) => c.pr) : []) };
+  return { cap: Math.min(cap, max), exclude, suspects: red ? sus : new Set() };
 }
 
 // ---- git: fold and verify -------------------------------------------------------------------------------
@@ -988,9 +1011,10 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   }
   // SPLIT BISECT (#8353 row 4): the bisect train takes only suspects; the train stacked on it takes only the others. A
   // bisect train with no suspect left to board (excluded, conflicting, screened red) folds as the old mixed train, so
-  // the other cars never wait on a bisect that cannot run.
+  // the other cars never wait on a bisect that cannot run. A fold stacked on a train with no suspect aboard is the
+  // bisect train too (bisectMode).
   const bisecting = bisect && hist.suspects.size > 0 && suspectCap < max;
-  const mode = !bisecting ? "all" : onto ? "others" : "suspects";
+  const mode = bisectMode({ bisecting, under, suspects: hist.suspects });
   const acceptOn = acceptFor ? acceptFor(base) : null;
   let fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
   if (!fold.error && mode === "suspects" && !fold.cars.length && ready.some((c) => !hist.suspects.has(c.pr))) {
@@ -1382,11 +1406,12 @@ export function baseRunStep({ request, train, base, specs, now, runFailed, log }
  *   N merged (its head is on the tip)        → promote: open N+1's `train/*` PR from the very fold. Its base, N's head,
  *                                              is on the deploy branch, so the gate's verifyTrain proves it as usual;
  *   N red, stale or closed (head not on tip) → rebase: refold N+1's cars, without N's, on the tip and open that,
- *                                              marked `rebased` so its merge keeps N's bisect for the train after it.
+ *                                              marked `rebased`. Its merge keeps N's bisect for the train after it
+ *                                              unless it carried a suspect of an older red (trainHistory).
  *                                              With --screen-file it waits for a screen of THAT fold (#6652 nit 2: the
  *                                              next screen job, seeing a rebase due, measures the kept cars onto the
  *                                              tip, `rebase: <ref>` in its file), as the build of any other train does.
- *                                              Its cap stays full (none of its cars were suspects; trainHistory) and
+ *                                              Its cap stays full (the fold is not re-planned; trainHistory) and
  *                                              `exclude` cannot name one (only a 1-car red train adds a head, and the
  *                                              only train that closed while it was stacked is N, whose cars it lacks).
  * Merges stay in order: N+1 has no PR, so no CI, gate or arm, until N has merged or closed. */
@@ -1940,7 +1965,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
         if (b.cause) { d = redOnRedTip(d, null, b.cause); failed = []; baseRed = b.cause; }
       }
       const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
-      for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? "The next train takes half these cars (bisect); a car alone in a red train waits for a new head." : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
+      for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? `${BISECT_NEXT}; a car alone in a red train waits for a new head.` : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
       }
@@ -1955,7 +1980,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       if (d.outcome === "red" && m?.cars?.length) { // CULPRIT COMMENT (#8075 row 6): each car hears the first failure
         const first = firstFailure({ request, sha: t.head.sha, ciRun, failed, jobLog, gateWhy: g.why });
         for (const c of m.cars) {
-          const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. The next train takes half these cars (bisect), so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+          const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. ${BISECT_NEXT}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
           if (r.error) log(`  (culprit comment on #${c.pr} not posted: ${r.error})`);
         }
       }
