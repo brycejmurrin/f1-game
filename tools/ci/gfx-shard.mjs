@@ -81,8 +81,16 @@ export function parseArgs(argv) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const argv = process.argv.slice(2);
+  const own = argv.includes("--") ? argv.slice(0, argv.indexOf("--")) : argv;
+  if (own.includes("--help") || own.includes("-h")) {
+    console.log("usage: node tools/ci/gfx-shard.mjs test:<group> <i>/<n> [--print] [-- <playwright options>]\n"
+      + "  Runs piece i of n of a browser group's spec files (packed longest-first by measured Metal seconds)\n"
+      + "  through tools/ci/run-playwright.mjs. --print lists the piece and runs nothing. --help: this text.");
+    process.exit(0);
+  }
   let a;
-  try { a = parseArgs(process.argv.slice(2)); } catch (e) { console.error(String(e.message)); process.exit(2); }
+  try { a = parseArgs(argv); } catch (e) { console.error(String(e.message)); process.exit(2); }
   const all = pieces(groupFiles(a.group), a.total);
   const mine = all[a.index - 1];
   if (a.print) { console.log(mine.join("\n")); process.exit(0); }
