@@ -15,3 +15,11 @@ export async function reveal(page, sel) {
   }, sel);
   return page.locator(sel);
 }
+
+/** Activate a Garage category through the visible control for the current layout. */
+export async function pickGarageCategory(page, id) {
+  const chooser = page.locator("#cs-category");
+  await chooser.waitFor({ state: "attached" });
+  if (await chooser.isVisible()) await chooser.selectOption(id);
+  else await page.locator(`#cs-tab-${id}`).click();
+}

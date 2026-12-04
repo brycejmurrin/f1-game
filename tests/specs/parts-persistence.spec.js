@@ -13,6 +13,7 @@
 // live one, which pinFreePlay + #mb-race now does in place. openSetup() walks
 // back to the title first and starts from forgotten parts, as clearState on a
 // fresh page did..
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { sharedTest as test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { toMenu, forgetStored, pinFreePlay, freeBuildOff } from "../helpers/shared-page.js";
@@ -69,7 +70,7 @@ async function openSetup(page, team = "mclaren", opts) {
 }
 
 async function pickOpt(page, catId, optId) {
-  await page.locator(`#cs-tabs [data-cs-cat="${catId}"]`).click();
+  await pickGarageCategory(page, catId);
   await page.locator(`#cs-options [data-cs-opt="${optId}"]`).click();
 }
 
@@ -146,7 +147,7 @@ test.describe("Parts persistence — survives page reload", () => {
     await waitReady(page);
     await reopenSetup(page);
 
-    await page.locator('#cs-tabs [data-cs-cat="gearbox"]').click();
+    await pickGarageCategory(page, "gearbox");
     await expect(page.locator('#cs-options [data-cs-opt="carbon_case"]')).toHaveClass(/active/);
     await page.screenshot({ path: galleryPath("parts-persistence", "persistence-gearbox-reload.png") });
   });
@@ -160,7 +161,7 @@ test.describe("Parts persistence — survives page reload", () => {
     await waitReady(page);
     await reopenSetup(page);
 
-    await page.locator('#cs-tabs [data-cs-cat="fuel"]').click();
+    await pickGarageCategory(page, "fuel");
     await expect(page.locator('#cs-options [data-cs-opt="quali_mix"]')).toHaveClass(/active/);
     await page.screenshot({ path: galleryPath("parts-persistence", "persistence-fuel-reload.png") });
   });
@@ -226,7 +227,7 @@ test.describe("Parts persistence — team isolation", () => {
     // for the first team.
     const works = await page.evaluate((o) => Parts.getFactorySetup(Teams.LIST[o]).gearbox, other);
     expect(works, "the other team's works gearbox is not the first team's pick").not.toBe("f1_spec");
-    await page.locator('#cs-tabs [data-cs-cat="gearbox"]').click();
+    await pickGarageCategory(page, "gearbox");
     await expect(page.locator(`#cs-options [data-cs-opt="${works}"]`)).toHaveClass(/active/);
     await expect(page.locator('#cs-options [data-cs-opt="f1_spec"]')).not.toHaveClass(/active/);
   });

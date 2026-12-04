@@ -17,6 +17,9 @@ const SessionPhys = (function () {
   }
   function controls(base) { return Object.assign(base, assists()); }
 
-  return { PHYS, assists, controls };
+  const DAILY_STANDARD = Object.freeze({ teamId: "mclaren", driverIdx: 0, difficulty: "normal" });
+  function standardTeamIndex() { return Teams.LIST.findIndex(t => t.id === DAILY_STANDARD.teamId); }
+
+  return { PHYS, assists, controls, DAILY_STANDARD, standardTeamIndex };
 })();
 Object.freeze(SessionPhys);

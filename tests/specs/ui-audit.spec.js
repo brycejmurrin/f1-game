@@ -13,6 +13,7 @@
 // tools/ci/assert-audit.mjs allow-lists this file by name. If it ever grows real
 // assertions, tests/unit/assert-audit.test.mjs fails and says so — the exemption is
 // not allowed to quietly cover a file that stopped being a harness.
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
 import { setupApiMocks, MOCK_NOW } from "../helpers/f1-api-mock.js";
 import { galleryPath } from "../helpers/output-paths.js";
@@ -89,7 +90,7 @@ for (const [orient, vp] of [["portrait", PORTRAIT], ["landscape", LANDSCAPE]]) {
       // MY TEAM lives in the garage's TEAM tab now, not on the select screen.
       await page.locator("#sel-car").click();
       await page.locator("#carsetup").waitFor({ state: "visible" });
-      await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+      await pickGarageCategory(page, "team");
       await page.locator("#cs-customize").click();
       await page.locator("#customize").waitFor({ state: "visible" });
       await shot(page, `${orient}-03-customize`);

@@ -1,8 +1,7 @@
 "use strict";
 /* PhotoLibrary — the device photo album and file hand-off behind Photo Studio (#7923 m6, carved out
- * of js/ui/photo-studio-ui.js). LAZY_UI_PRESETS, evaluated before PhotoStudioBody, which destructures
- * it at eval. IndexedDB `apex26.photoLibrary` holds at most LIMIT photos, newest first; a cursor
- * lists rows without their blobs, and only "get" reads one. No DOM beyond the download anchor. */
+ * of js/ui/photo-studio-ui.js). The lazy Studio UI reads its image composition and export functions at call time.
+ * IndexedDB `apex26.photoLibrary` holds at most LIMIT photos, newest first. Only "get" reads photo blobs. */
 const PhotoLibrary = (function () {
 const DB = "apex26.photoLibrary", LIMIT = 6;
 function openDb() {
@@ -82,6 +81,96 @@ async function download(blob, name) {
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download });
+// Composed canvases and encoded versions of the same capture.
+const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max);
+function copyCapture(source, maxEdge) {
+  const scale = Math.min(1, maxEdge / source.width, maxEdge / source.height);
+  if (scale === 1 && source.tagName === "CANVAS") return source;
+  const copy = document.createElement("canvas");
+  copy.width = Math.max(1, Math.round(source.width * scale)); copy.height = Math.max(1, Math.round(source.height * scale));
+  copy.getContext("2d").drawImage(source, 0, 0, copy.width, copy.height);
+  return copy;
+}
+function compose(source, opts) {
+  const box = PhotoStudio.crop(source.width, source.height, opts.aspect), scale = Math.min(1, opts.maxEdge / box.width, opts.maxEdge / box.height), out = document.createElement("canvas");
+  out.width = Math.round(box.width * scale); out.height = Math.round(box.height * scale);
+  const ctx = out.getContext("2d"); if (!ctx) throw new Error("Image composition is unavailable");
+  ctx.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
+  if (opts.postcard) {
+    const h = Math.max(54, out.height * 0.11), pad = Math.max(16, out.width * 0.025);
+    ctx.fillStyle = "rgba(12,12,20,0.9)"; ctx.fillRect(0, out.height - h, out.width, h);
+    ctx.fillStyle = "#f6f6f9"; ctx.font = "bold " + Math.round(h * 0.32) + "px sans-serif";
+    ctx.fillText("APEX 26 · " + text(opts.metadata.title, 70), pad, out.height - h * 0.5, out.width - pad * 2);
+    ctx.font = Math.round(h * 0.22) + "px sans-serif";
+    ctx.fillText(text(opts.metadata.subtitle, 90), pad, out.height - h * 0.18, out.width - pad * 2);
+  }
+  return out;
+}
+function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
+  const thumb = document.createElement("canvas"), scale = Math.min(1, maxWidth / canvas.width, maxHeight / canvas.height);
+  thumb.width = Math.max(1, Math.round(canvas.width * scale)); thumb.height = Math.max(1, Math.round(canvas.height * scale));
+  thumb.getContext("2d").drawImage(canvas, 0, 0, thumb.width, thumb.height);
+  const url = thumb.toDataURL("image/jpeg", quality);
+  thumb.width = 0; thumb.height = 0;   // release the backing store now (iOS counts canvas memory; homeImage loops)
+  return url;
+}
+function homeImage(canvas) {
+  // One selected image lives in localStorage. Bound the encoded size as well as the dimensions.
+  let edge = Math.min(3840, Math.max(canvas.width, canvas.height));
+  while (edge > 640) {
+    const image = thumbnail(canvas, edge, edge, 0.9);
+    if (image.length < 1.5e6) return image;
+    edge = Math.floor(edge * 0.75);
+  }
+  return thumbnail(canvas);
+}
+async function contactSheet(times, seek, cancelled, readFrame) {
+  const out = document.createElement("canvas"); out.width = 1536; out.height = 342;
+  const ctx = out.getContext("2d"); if (!ctx) throw new Error("Image composition is unavailable");
+  for (let i = 0; i < times.length; i++) {
+    if (cancelled()) throw new Error("Contact sheet cancelled");
+    seek(times[i]); const image = await readFrame();
+    if (cancelled()) throw new Error("Contact sheet cancelled");
+    const box = PhotoStudio.crop(image.width, image.height, "wide");
+    ctx.drawImage(image, box.x, box.y, box.width, box.height, i * 512, 0, 512, 288);
+    ctx.fillStyle = "#0c0c14"; ctx.fillRect(i * 512, 288, 512, 54); ctx.fillStyle = "#f6f6f9"; ctx.font = "18px sans-serif";
+    ctx.fillText(["BEFORE", "MOMENT", "AFTER"][i] + " · " + times[i].toFixed(2) + "s", i * 512 + 16, 322);
+  }
+  const blob = await blobOf(out); if (cancelled()) throw new Error("Contact sheet cancelled");
+  await download(blob, "apex26-replay-moment.png"); return true;
+}
+async function saveCapture(canvas, title, aspect, session) {
+  const blob = await blobOf(canvas, "image/jpeg", 0.88);
+  if (blob.size > 3 * 1024 * 1024) throw new Error("This photo is too large. Download the PNG instead");
+  const at = Date.now(), id = at + "-" + Math.random().toString(36).slice(2, 7);
+  const entry = { id, at, title, blob, background: homeImage(canvas), aspect, thumb: thumbnail(canvas) };
+  try { await library("save", entry, session); return true; }
+  catch (_) {
+    session.unshift({ ...entry, at: Math.max(entry.at, session.length ? session[0].at + 1 : 0), needsOrder: true });
+    session.splice(LIMIT);
+    return false;
+  }
+}
+// Hammersley points at the centres of equally spaced strata on both axes.
+// Every prefix used here is a power of two, with a zero-mean pixel offset.
+function capturePass(count) {
+  let projection, view, width, height;
+  return {
+    index: 0, draws: 0, pump: false, garageTime: null,
+    project(p, v, w, h) {
+      if (!projection) {
+        projection = p.slice(); view = v.slice(); width = w; height = h;
+      }
+      if (!w || !h || w !== width || h !== height) throw new Error("The scene size changed during capture");
+      let reversed = 0;
+      for (let bit = 1; bit < count; bit *= 2) reversed = reversed * 2 + ((this.index & bit) ? 1 : 0);
+      p.set(projection); v.set(view);
+      p[8] += (2 * (this.index + 0.5) / count - 1) / w;
+      p[9] += (2 * (reversed + 0.5) / count - 1) / h;
+      this.draws++;
+    },
+  };
+}
+return Object.freeze({ LIMIT, newestPhotoFirst, orderVisitPhotos, library, blobOf, download, copyCapture, compose, thumbnail, homeImage, saveCapture, contactSheet, capturePass });
 })();
 Object.freeze(PhotoLibrary);

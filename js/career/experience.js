@@ -62,7 +62,6 @@ const CareerExperience = (function () {
     image.alt = (t.name || t.id || "Next race") + " circuit";
     image.loading = "lazy"; image.decoding = "async";
     image.onerror = () => { image.hidden = true; };
-    card.appendChild(image);
     const body = el("div");
     body.append(el("div", "cr-nr-round", "ROUND " + (c.season.round + 1) + " OF " + st.rounds),
       el("h3", "cr-nr-name", t.name), el("p", "cr-nr-country", (typeof SeasonCal !== "undefined" && SeasonCal.gpName ? SeasonCal.gpName(t, seasonCal().map((x) => x.id)) : t.gp) || t.country || ""));
@@ -70,14 +69,26 @@ const CareerExperience = (function () {
     if (t.lengthKm) facts.appendChild(el("span", "", t.lengthKm + " km"));
     if (t.country) facts.appendChild(el("span", "", t.country));
     facts.appendChild(el("span", "", team ? team.name : c.team));
-    body.appendChild(facts);
     const objective = st.obj;
     if (objective) {
       const brief = part("p", "objective");
-      brief.append(el("strong", "", "Your next objective"), el("span", "", Career.objectiveLabel(objective)));
+      brief.append(el("strong", "", "Objective"), el("span", "", Career.objectiveLabel(objective)));
       body.appendChild(brief);
+      if (Career.objectiveLocked()) {
+        body.appendChild(el("p", "cr-note", "Locked for this weekend"));
+      } else {
+        const change = el("button", "sel-chip", "CHANGE OBJECTIVE");
+        change.type = "button";
+        change.setAttribute("aria-controls", "cr-objective-choices");
+        change.onclick = () => {
+          const choices = G.$("cr-objective-choices");
+          (choices?.querySelector('[aria-pressed="true"]') || choices)?.focus();
+        };
+        body.appendChild(change);
+      }
     }
-    card.appendChild(body);
+    body.appendChild(facts);
+    card.append(body, image);
     return card;
   }
 

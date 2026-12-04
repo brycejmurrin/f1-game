@@ -619,7 +619,8 @@ test("dock tools open compact and keep Done available in both states", () => {
   const { api, made } = bootCreate();
   api.setEditing(true);
   const bar = made[0], control = key => bar.querySelector("[data-k=" + key + "]");
-  const [header, tools] = bar.children;
+  const [scope, header, tools] = bar.children;
+  assert.equal(scope.textContent, "Touch draft · Shared · Button steering · Both orientations");
   assert.ok(header.children.includes(control("done")) && header.children.includes(control("cancel")));
   assert.equal(control("tools").getAttribute("aria-controls"), tools.id);
   assert.equal(tools.hidden, true);
@@ -670,7 +671,7 @@ test("copy other notch is a reversible edit in the current bank and steering sch
   choose("right");
   field("section").value = "presets"; field("section").onchange();
   assert.equal(field("copyPreset").hidden, false);
-  assert.equal(field("copyPreset").textContent, "Copy Notch left");
+  assert.equal(field("copyPreset").textContent, "Copy Notch left to Notch right");
   field("copyPreset").onclick();
   assert.deepEqual(api.bag().byIsland.right.buttons, api.bag().byIsland.left.buttons);
   assert.equal(sets.length, 0, "copy remains a draft");

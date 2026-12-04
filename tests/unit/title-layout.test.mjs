@@ -594,7 +594,7 @@ test("shell: UI SIZE lives in APPEARANCE › READABILITY, before TEXT SIZE, and 
   const help = look.match(/<p id="pm-uiscale-help"[^>]*>([^<]*)<\/p>/)[1];
   assert.ok(!/below/.test(help), "no 'HUD fold below': the HUD fold is on another page now");
   assert.match(help, /HUD &amp; CAMERA/);
-  assert.match(SHELL, /id="pm-open-appearance"[^>]*>APPEARANCE&hellip;<small>[^<]*UI size/, "the door names it");
+  assert.match(SHELL, /id="pm-open-appearance"[^>]*>APPEARANCE&hellip;<small>Themes, text size &amp; backgrounds<\/small>/, "the door describes Appearance");
 });
 
 test("shell: every title-screen knob sits in ONE TITLE SCREEN fold; REDUCE MOTION is Accessibility", () => {
@@ -748,7 +748,7 @@ test("screen arrangement cancels a captured drag, isolates rotated drafts and re
   side = "portrait";
   dom.dispatch(events, {type:"resize"});
   assert.deepEqual(live, {});
-  button("Copy from landscape").click();
+  button("Copy landscape to portrait").click();
   assert.equal(live.calendar.y, -5);
   button("Reset region").click();
   assert.deepEqual(live, {});
@@ -874,7 +874,7 @@ test("the arranger browses tabs, disclosures and scrollable regions without invo
   assert.equal(win.ScreenArranger.open("datahub", first), true);
   const dialog = dom.document.querySelector("#screen-arranger");
   const button = name => dialog.querySelectorAll("button").find(el => el.textContent === name);
-  button("Controls").click();
+  button("Tools").click();
   const selects = dialog.querySelectorAll("select");
   const regions = selects.find(el => el.getAttribute("aria-label") === "Region");
   const browse = selects.find(el => el.querySelectorAll("option").some(o => o.textContent === "Choose a section"));

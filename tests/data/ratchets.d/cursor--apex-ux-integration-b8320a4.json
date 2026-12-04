@@ -1,0 +1,39 @@
+{
+  "files": {
+    "css/carsetup.css": {
+      "lines": 35
+    },
+    "css/hud.css": {
+      "codeLines": 6,
+      "lines": 7
+    },
+    "js/game.js": {
+      "codeLines": 8,
+      "lines": 9
+    },
+    "js/net/lobby.js": {
+      "lines": 1
+    },
+    "js/ui/hud-layout.js": {
+      "lines": 48
+    },
+    "js/ui/photo-studio-ui.js": {
+      "lines": -3
+    },
+    "js/ui/select-screen.js": {
+      "lines": 16
+    },
+    "js/ui/settings-export-body.js": {
+      "lines": 10
+    }
+  },
+  "tree": {
+    "assertPins": 15,
+    "assertPinsAll": 15,
+    "cssClasses": 3,
+    "dynamicIdReads": 1,
+    "eagerCodeBytes": 11212,
+    "shellNodes": 2,
+    "typeofGuards": 1
+  }
+}

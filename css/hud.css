@@ -893,6 +893,13 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
   .hud-gaps {
     top: calc(8px + var(--sat) / var(--hud-z) + var(--hud-top-h, var(--hud-top-h-0)) + 8px);
   }
+  /* Compose the temporary portrait fit with any saved translation and the
+     ordinary screen bounds correction. The arranger shows the saved anchors. */
+  body[data-hl-set="helmet"]:not(.desktop, [data-hud-arrange]) :is(#minimap, .hud-gaps)[data-hl-portrait-fit] {
+    translate:
+      calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hud-portrait-x, 0px)) / var(--hud-z, 1))
+      calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px) + var(--hud-portrait-y, 0px)) / var(--hud-z, 1));
+  }
   /* Helmet touch: the PLAN row under TYRES read as a plate on GEAR (390×844). */
   body[data-hl-set="helmet"]:not(.desktop) #hud-plan:not(:empty) { display: none; }
   /* BOTTOM CLUSTER vs SIDE COLUMNS. Portrait keeps the ladder buttons

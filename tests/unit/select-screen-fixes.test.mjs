@@ -91,6 +91,7 @@ function boot(disk = {}, o = {}) {
   if (o.loadTrackDetail) {
     sb.ScriptLoader = { create: () => ({ load: o.loadTrackDetail.bind(null, installTrackDetail) }) };
   } else installTrackDetail();
+  vm.runInNewContext(src("js/race/session-phys.js"), sb, { filename: absSrc("js/race/session-phys.js") });
   vm.runInNewContext(src("js/ui/select-screen.js"), sb, { filename: absSrc("js/ui/select-screen.js") });
   const $ = (id) => dom.byId(id);
   const selTracks = $("sel-tracks");
@@ -111,7 +112,7 @@ function boot(disk = {}, o = {}) {
   const menus = sb.Menus.create(G);
   menus.buildSelect();
   const tiles = () => selTracks.querySelectorAll(".track-row");
-  return { dom, data, G, menus, tiles, selTeams, built: () => built, appearanceApplied: () => appearanceApplied, LIST,
+  return { sb, dom, data, G, menus, tiles, selTeams, built: () => built, appearanceApplied: () => appearanceApplied, LIST,
     teamPicker: () => dom.byId("teampicker") };
 }
 
@@ -223,7 +224,7 @@ function dailyStub(G) {
   const plan = { day: "2026-11-20", trackId: "spa", trackName: "Spa", weather: "dry", tod: "day" };
   return {
     plan: () => plan, today: () => null, current: () => cur, isActive: () => !!cur,
-    select() { cur = { day: plan.day, class: "standard" }; G.trackIdx = 1; },
+    select(_day, mode = "standard") { cur = { ...plan, class: mode }; G.trackIdx = 1; },
     stop() { cur = null; },
   };
 }
@@ -242,6 +243,106 @@ test("#5889 regression: TODAY'S CHALLENGE with a search typed still arms the dai
   const chip = h.dom.byId("sel-daily");
   assert.equal(chip.getAttribute("aria-pressed"), "true");
   assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), "DAILY STANDARD · SPA");
+});
+
+test("filters select the first visible search result and keep exact query text", () => {
+  const h = boot({}, { trackIdx: 1 });
+  const chip = (id) => h.dom.body.querySelectorAll(".sel-chip").find((c) => c.dataset.filter === id);
+  h.LIST.push({ id: "mugello", name: "Mugello", country: "Italy", classic: true });
+  h.menus.buildSelect();
+  const search = h.dom.byId("sel-track-search");
+  search.value = "  ITALY ";
+  search.oninput();
+  assert.equal(h.G.els.selPreviewName.textContent, "Monza");
+  chip("classic").onclick({ stopPropagation() {} });
+  assert.equal(h.G.els.selPreviewName.textContent, "Imola");
+  assert.equal(h.dom.byId("sel-track-search").value, "  ITALY ");
+  assert.deepEqual(h.tiles().filter((r) => !r.hidden).map((r) => r.getAttribute("aria-label")), ["Imola", "Mugello"]);
+  search.value = "spa";
+  search.oninput();
+  assert.equal(h.G.els.selGo.disabled, true);
+  assert.equal(h.dom.byId("sel-track-preview").hidden, true);
+  assert.equal(JSON.parse(h.data.get("trackId")), "imola", "an empty search does not save another pick");
+  search.value = "";
+  search.oninput();
+  assert.equal(h.G.els.selGo.disabled, false);
+  assert.equal(h.dom.byId("sel-track-preview").hidden, false);
+});
+
+test("DAILY OPEN clears previous search for pointer and keyboard activation", () => {
+  for (const key of [null, "End"]) {
+    const h = boot({}, { trackIdx: 1, timeTrial: true });
+    h.G.daily = dailyStub(h.G);
+    h.menus.buildSelect();
+    const chip = (id) => h.dom.body.querySelectorAll(".sel-chip").find((c) => c.dataset.filter === id);
+    const search = h.dom.byId("sel-track-search");
+    search.value = "monza";
+    search.oninput();
+    const event = { key, preventDefault() {}, stopPropagation() {} };
+    if (key) chip("all").onkeydown(event); else chip("daily-open").onclick(event);
+    assert.equal(h.dom.byId("sel-track-search").value, "");
+    assert.equal(h.G.daily.current().class, "open");
+    assert.deepEqual(h.tiles().filter((r) => !r.hidden).map((r) => r.getAttribute("aria-label")), ["Spa"]);
+    assert.equal(h.G.els.selGo.disabled, false);
+  }
+});
+
+test("compact labels mark repeated rendered flags including country aliases and the fallback", () => {
+  const h = boot();
+  h.sb.Flags.svg = (country) => `<svg data-flag="${{ Italy: "it", IT: "it", Belgium: "be" }[country] || "xx"}"></svg>`;
+  h.LIST.push(
+    { id: "custom-1", name: "Track One", country: "IT", custom: true },
+    { id: "custom-2", name: "Track Two", country: "Unknown", custom: true },
+    { id: "custom-3", name: "Track Three", country: "", custom: true },
+  );
+  h.menus.buildSelect();
+  const shared = () => h.tiles().filter((r) => r.classList.contains("shares-flag")).map((r) => r.getAttribute("aria-label"));
+  assert.deepEqual(shared(), ["Monza", "Imola", "Track One", "Track Two", "Track Three"]);
+  const search = h.dom.byId("sel-track-search");
+  search.value = "monza";
+  search.oninput();
+  assert.equal(h.tiles()[0].classList.contains("shares-flag"), true, "search does not move the label");
+  search.value = "";
+  search.oninput();
+  h.dom.body.querySelectorAll(".sel-chip").find((c) => c.dataset.filter === "season").onclick({ stopPropagation() {} });
+  assert.deepEqual(shared(), [], "unique flags in this filter need no extra labels");
+});
+
+test("a delayed edit respects picker navigation and refreshes removed custom rows on return", async () => {
+  const h = boot({ trackId: "custom-a" }, { trackIdx: 1 });
+  const a = { id: "custom-a", name: "Track A", custom: true };
+  const b = { id: "custom-b", name: "Track B", custom: true };
+  const detail = h.dom.byId("sel-detail-chip");
+  detail.after = (node) => detail.parentNode.appendChild(node);
+  h.LIST.push(a, b);
+  h.G.trackIdx = 3;
+  h.G.els.select.hidden = false;
+  let finish, opened;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  h.sb.CustomTracks = { badge: () => null, ensureEditor: () => pending, get: (id) => h.LIST.find((t) => t.id === id) };
+  h.sb.TrackDesigner = { open: (options) => { opened = options; } };
+  h.menus.buildSelect();
+
+  const edit = h.dom.byId("sel-edit-chip");
+  const request = edit.onclick();
+  h.G.els.select.hidden = true;
+  finish(true);
+  await request;
+  assert.equal(opened, undefined, "back cancels a cold pending edit");
+
+  h.G.els.select.hidden = false;
+  await edit.onclick();
+  assert.equal(opened.design, a);
+  const oldTile = h.tiles().find((r) => r.getAttribute("aria-label") === "Track A");
+  h.LIST.splice(3, 1);
+  h.G.trackIdx = 0;
+  h.G.store.set("trackId", "monza");
+  oldTile.onclick();
+  assert.equal(JSON.parse(h.data.get("trackId")), "monza", "a stale row cannot select its removed track");
+  opened.onClose(false);
+  assert.equal(h.G.els.selPreviewName.textContent, "Monza");
+  assert.equal(h.tiles().some((r) => r.getAttribute("aria-label") === "Track A"), false);
+  assert.equal(h.tiles().some((r) => r.getAttribute("aria-label") === "Track B"), true);
 });
 
 test("CLASSICS filter refreshes the hero preview when the active circuit is hidden", () => {
