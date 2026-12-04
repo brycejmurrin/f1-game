@@ -399,7 +399,7 @@ function currentCacheName() {
       return r.json();
     })
     .then((v) => {
-      if (isKillFlag(v)) throw new Error("Service worker retired by version.json swKill");
+      if (isKillFlag(v)) throw Object.assign(new Error("Service worker retired by version.json swKill"), { swKill: true });
       const build = Number(v && v.build);
       if (!Number.isSafeInteger(build) || build <= 0) throw new Error("Invalid deployed build");
       _cacheNameKnown = CACHE_PREFIX + build;
@@ -1768,7 +1768,17 @@ function maybeRepair(force) {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    const name = await currentCacheName();
+    // OFFLINE WITH A FORGOTTEN NAME (#7918 m13, #8328 row 6): a worker restarted after
+    // install lost its memoised name, and the no-store read rejects offline. That must not
+    // skip clients.claim(): name the newest settled generation (localGeneration) for the
+    // log and claim. The sweep needs the KNOWN name, so it waits for a later online read.
+    // A swKill answer is not offline: it still fails the activation.
+    const name = await currentCacheName().catch(async (e) => {
+      const local = e && e.swKill ? 0 : await localGeneration().catch(() => 0);
+      if (!(local > 0)) throw e;
+      swLog("info", "activate offline: " + errMsg(e) + "; serving " + CACHE_PREFIX + local);
+      return CACHE_PREFIX + local;
+    });
     // Activation follows a SETTLED install (skipWaiting is install's last step,
     // and the spec activates only once install has settled), so this is the
     // ordinary stale sweep — the SAME guarded one the fetch path runs. There is
