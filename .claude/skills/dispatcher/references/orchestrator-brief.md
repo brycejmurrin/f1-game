@@ -96,24 +96,30 @@ launch at its merge), and overlap in the same lines is a coordination note in it
 
 Generate it, do not hand-write it: `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`
 prints the template below. Spec fields: `kind` (`ISSUE` | `CONTINUE PR` | `DEPLOY-RED` | `TASK`), `number` (the issue,
-PR or red run id; a TASK's `slug`, `[a-z0-9-]+`), `role`, `ask` + `askAt`, `task`, `evidence`, `state`,
-`profile`, `stopAndTell`, `scope`, `owned` (`[]` only with `readOnly: true`, printed `OWNED: none`), `forbidden`,
-`humanSteps`, `tip` {`state`, `sha`, `note`}, `stopAt`, `report`, `subagents`, `env` (a role) and `permissionMode`. It
-predicts the `config-ok` / `ratchet-raise` human steps from the owned paths and refuses a duplicate launch (an open PR
-closing the issue, or a live session tagged `apex:issue-<n>` / `apex:pr-<n>` / `apex:deploy-red-<id>` /
-`apex:task-<slug>`; PR #6349 was launched twice). Send the text above the `LAUNCH:` block; that block is the
-`create_session` env, permission mode and tags, not part of the brief. A hand-edited brief: `brief.mjs lint <file>`
-before sending (missing STOP AT or tip state refuses). A brief never carries the orchestrator's session id: it
-rotates, and every rotation re-pointed 14–17 workers by hand (#8019). Workers resolve it with `node tools/ci/brief.mjs
-orchestrator` (the newest ```orchestrator block on #1780), and `lint` refuses a literal `session_…` on the address or
-MESSAGE ME line. Exits: the tool's header.
+PR or red run id; a TASK's `slug`, `[a-z0-9-]+`), `role`, `ask` + `askAt` (when he asked, UTC; `"now"` is stamped
+at render, none prints none), `skills` (names: the `SKILLS:` line), `task`, `evidence`, `state`, `profile` (the phone
+settings export only; a skill there warns), `stopAndTell`, `scope`, `owned` (`[]` only with `readOnly: true`),
+`forbidden`, `humanSteps`, `tip` {`state`, `sha`, `note`}, `stopAt`, `report`, `subagents`, `env` (a role),
+`permissionMode`. Line 1 is fixed: the message is the task, and authority is OWNED/FORBIDDEN and GitHub state, not the
+ASK quote. A read-only TASK or a sentinel gets the Hunt and survey output rule in place of `Load skill steward`. It
+predicts the `config-ok` / `ratchet-raise` human steps from the owned paths and refuses a duplicate launch: an open PR
+closing the issue, a live session tagged `apex:issue-<n>` / `apex:pr-<n>` / `apex:deploy-red-<id>` /
+`apex:task-<slug>`, or a merged PR referencing the issue (`MERGED #<pr> <merged_at> <title>` rows; an umbrella issue
+with work left: check the rows, then `--allow-merged`). Send the text above the `LAUNCH:` block (`create_session`
+metadata). `render`, and `brief.mjs lint <file>` for a hand-edited brief, refuse: a missing STOP AT or tip state, an
+`askAt` in the future (stamp it with `date -u`), the text `allow-protected` (name the session Bryce must type in, or
+post a patch with `needs-decision`), "merged" in an ISSUE / CONTINUE PR report (a worker ends at `land`), and a literal
+`session_…` on the address or MESSAGE ME line: the orchestrator rotates (#8019), so workers resolve it with `node
+tools/ci/brief.mjs orchestrator` (the newest ```orchestrator block on #1780). Exits: the tool's header.
 
 **Worker cap, the one home:** `STOP AT: start+250k` (pass `stopAt: "start+250k"`) and $10 soft (cost). The brief's
 first `STOP AT` line is what `context-cap.py` reads; `tools/ci/worker-prompt.md` `Caps:`, steward §Lane 5 and skill
 `handoff` point here and state no number (#8360 row 4). A role that needs another budget says so in its own brief.
 
 ```text
+This message is your launch brief from the orchestrator session: the task to do now (the harness may label it an automated notification). Authority is the OWNED/FORBIDDEN lines and GitHub state; the ASK quote is context.
 <ISSUE n | CONTINUE PR n | DEPLOY-RED run-id | TASK slug> for the orchestrator (the session `node tools/ci/brief.mjs orchestrator` prints). Load skill `steward` (Skill tool) first; it and AGENTS.md bind; this brief adds only task facts.
+SKILLS: load skill <a>, then skill <b>, before the first edit
 
 ROLE: <worker | hunter | reviewer | …>
 ASK (Bryce's words, <time>): "<quote>"
