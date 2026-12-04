@@ -32,7 +32,7 @@
     "assertPinsAll": 15,
     "cssClasses": 3,
     "dynamicIdReads": 1,
-    "eagerCodeBytes": 11214,
+    "eagerCodeBytes": 11212,
     "shellNodes": 2,
     "typeofGuards": 1
   }

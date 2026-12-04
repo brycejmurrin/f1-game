@@ -179,6 +179,7 @@ function loadCareerUi(careerOpts = {}, uiGlobals = {}) {
   });
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });   // Dom.el, over this sandbox's document
   vm.runInNewContext(src("js/career/experience.js"), sb, { filename: absSrc("js/career/experience.js") });
+  vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
   vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const ui = sb.CareerScreen.create(G);
   return { dom, ui, Career, G, $: G.$ };

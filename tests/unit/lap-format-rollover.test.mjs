@@ -82,6 +82,8 @@ test("the results sheet rounds the PB delta before choosing a tie, sign or colou
     GhostShare: { hasGuest: () => false },
   });
   seedLog(ctx);
+  // results-sheet.js reads the lazy ResultsCoach at eval time (#7923 m9b carved it out).
+  vm.runInContext(read("js/ui/results-coach.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/results-coach.js") });
   vm.runInContext(read("js/ui/results-sheet.js"), ctx, { filename: absSrc("js/ui/results-sheet.js") });
   const { create } = vm.runInContext("GameResultsSheet", ctx);
   let best = 80;

@@ -40,7 +40,7 @@ function boot(opt = {}) {
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
-  const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isMobile: false, softwareGL: false });
+  const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false });
   return { sys, S: sys.S, state, renderer };
 }
 
@@ -111,7 +111,7 @@ function bootWgpu(isMobile) {
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
-  const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isMobile, softwareGL: false });
+  const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile, softwareGL: false });
   return { sys, S: sys.S };
 }
 
@@ -323,7 +323,7 @@ function bootGL({ isMobile, bound = true, gl: glOn = true } = {}) {
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
-  const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isMobile, softwareGL: false });
+  const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile, softwareGL: false });
   return { sys, S: sys.S, inv };
 }
 
@@ -367,7 +367,7 @@ test("A-P2W: on WebGPU every shadow map hints its unread R8 colour discard (vend
     const made = [], base = mk();
     function RT() { const o = { texture: {} }; made.push(o); return new Proxy(o, { get: (t, k) => (k in t ? t[k] : k === "then" ? undefined : mk()) }); }
     const T = new Proxy(base, { get: (t, k) => (k === "RenderTarget" ? RT : base[k]) });
-    ctx.window.TLXShaders.shadowSys(T, mk(), { renderer, isMobile: true, softwareGL: false, tagDiscard: handed });
+    ctx.window.TLXShaders.shadowSys(T, mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, softwareGL: false, tagDiscard: handed });
     const sun = made.find((rt) => rt.texture && rt.texture.name === "TLXSunShadow.color");
     assert.ok(sun, "the sun map was built");
     assert.equal(sun.apexDiscardColor, want, handed ? "bit 0 = the R8 colour" : "switch off: stored");

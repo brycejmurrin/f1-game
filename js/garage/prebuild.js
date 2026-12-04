@@ -39,9 +39,15 @@
    world's own hidden frames have drawn, while Settings (#pmsettings) is open
    (D·IP2: the 3.7 s Settings freeze was this prep overlapping the sheet), or —
    on the title, where it is speculative — under Save-Data / prefers-reduced-data,
-   or on a phone / low-deviceMemory client (PERF item 13: the idle title otherwise
-   holds ~11 MB; race settings still prebuilds because RACE! needs that garage).
-   A phone that already holds a prebuild releases it while the title idles.
+   or on a low-deviceMemory client (< 4 GB: PERF item 13, the idle title holds
+   ~11 MB; race settings still prebuilds because RACE! needs that garage).
+   PHONES (#7706 Phase 4, #7700: a blanket hold made the first GARAGE tap build
+   everything cold, 2.3-2.6 s of black vs 37-56 ms prebuilt, headless): the
+   title runs the same plan after the intro, under PHONE_BUDGET_MS of build time
+   per page visit (team/part re-keys cannot churn the battery), and holds ONE
+   prebuild (item 13's ~11 MB); it is freed on pagehide and at race start.
+   INTENT (intent()): a press on GARAGE, the select screen's car card or START
+   RACE builds the car and room before the click lands, budget or not.
    The car/room CPU steps run while the material pack downloads; only the
    hidden program frames wait for packSettled, because a draw before the pack
    lands compiles the programs again. Car/room steps yield before each sync
@@ -61,6 +67,9 @@ const GaragePrebuild = (function () {
   // title: no pointer, key, wheel or visibility change. Input never starts it.
   const QUIET_MS = 3000;
   const GIVE_UP_MS = 30000;  // a hidden frame withheld this long (a TLX compile) is logged as pending
+  // A phone's speculative title builds (car + room, sync ms) per page visit: one full
+  // prebuild (~1.0-1.5 s car at 4x CPU) plus a re-key; then the title waits for intent.
+  const PHONE_BUDGET_MS = 3000;
 
   // Settled = uploaded, failed or unsupported (js/render/shared/assets.js state()).
   function packSettled(s) {
@@ -76,17 +85,18 @@ const GaragePrebuild = (function () {
     } catch (_) { return false; }
   }
 
-  // Phones (isMobile / mobileTier) and low-RAM clients (deviceMemory < 4 GB)
-  // must not keep the title's speculative garage prebuild — ~11 MB idle in the
-  // menu (PERF-KNOWN-WINS item 13 / LIVE-MEMORY-H12 #4). `hint` is G.gfx, GLX,
-  // or any object exposing isMobile / mobileTier. Race settings ignores this.
-  function phoneHold(nav, hint) {
-    try {
-      if (hint && (hint.isMobile || hint.mobileTier)) return true;
-      if (nav && typeof nav.deviceMemory === "number" && nav.deviceMemory > 0 && nav.deviceMemory < 4) return true;
-    } catch (_) { /* no navigator / gfx */ }
-    return false;
+  // Phones: `hint` is G.gfx, GLX, or any object exposing isMobile / mobileTier.
+  function isPhone(hint) {
+    try { return !!(hint && (hint.isMobile || hint.mobileTier)); } catch (_) { return false; }
   }
+  // Low-RAM clients (deviceMemory < 4 GB) must not keep the title's speculative
+  // garage prebuild — ~11 MB idle in the menu (PERF-KNOWN-WINS item 13 /
+  // LIVE-MEMORY-H12 #4). Race settings ignores this.
+  function lowMemory(nav) {
+    try { return !!(nav && typeof nav.deviceMemory === "number" && nav.deviceMemory > 0 && nav.deviceMemory < 4); } catch (_) { return false; }
+  }
+  // Phone OR low RAM: TitleWarm's "once per update" gate reads this.
+  const phoneHold = (nav, hint) => isPhone(hint) || lowMemory(nav);
 
   // What the title draws under its buttons (UiExperience.state()).
   function homeKind(st) {
@@ -116,7 +126,8 @@ const GaragePrebuild = (function () {
       if (e.off) out.push("off");
       if (e.intro) out.push("title-intro");
       if (e.saveData) out.push("save-data");
-      if (e.phoneHold) out.push("phone-hold");
+      if (e.lowMemory) out.push("low-memory");
+      if (e.phone && e.phoneSpentMs >= PHONE_BUDGET_MS) out.push("phone-budget");
       if (e.quietMs < QUIET_MS) out.push("input-recent");
       // Speculative title work must not run under Settings — the overlay still
       // counts as surface "title", so sheetOpen is its own gate (D·IP2).
@@ -154,6 +165,7 @@ const GaragePrebuild = (function () {
     let enabled = readSwitch();
     let running = false, warmed = false, last = null, open = null, firstFrame = null, timer = 0, visits = 0;
     let prepped = null;   // { key, room }: built on the CPU by a frameless plan, frames NOT drawn
+    let phoneSpent = 0, intentBusy = false, intents = 0;   // a phone's speculative build ms this visit; intent() in flight
     // Quiet clock: reset by input, a visibility change, and every poll that finds
     // the title not showing, so the title's own first seconds count as noisy.
     let quietSince = null;   // first read starts it: the clock may not exist yet at create()
@@ -175,20 +187,17 @@ const GaragePrebuild = (function () {
       return ov && !ov.hidden && !ov.inert ? "title" : "";
     }
     const starting = () => !!(G.loadingScreen && G.loadingScreen.active()) || !!d.studio();
+    const navNow = () => typeof navigator !== "undefined" ? navigator : null;
+    // Prefer the live gfx façade (isMobile / mobileTier); fall back to GLX.
+    const phoneNow = () => isPhone(G.gfx) || (typeof GLX !== "undefined" && isPhone(GLX));
     function env(want) {
-      const ov = $("overlay"), st = ui(), k = homeKind(st);
-      const nav = typeof navigator !== "undefined" ? navigator : null;
-      // Prefer the live gfx façade (isMobile / mobileTier); fall back to GLX.
-      const gfx = G.gfx;
-      const hint = (gfx && (gfx.isMobile || gfx.mobileTier)) ? gfx
-        : (typeof GLX !== "undefined" && GLX && (GLX.isMobile || GLX.mobileTier)) ? GLX
-          : (gfx || null);
+      const ov = $("overlay"), st = ui(), k = homeKind(st), nav = navNow();
       return {
         want, kind: k, off: !enabled, state: G.state, setupOpen: !!G.setupPreviewOn, starting: starting(),
         tabHidden: typeof document !== "undefined" && !!document.hidden, headless: !!G.headlessMode,
         surface: surface(), intro: !!(ov && ov.hasAttribute("data-intro")),
         saveData: saveData(nav, typeof matchMedia === "function" ? matchMedia : null),
-        phoneHold: phoneHold(nav, hint),
+        phone: phoneNow(), lowMemory: lowMemory(nav), phoneSpentMs: phoneSpent,
         packSettled: packNow(),
         worldReady: !!d.worldReady(), homePainted: !!(st && st.painted),
         worldWarm: gate.warm > 0, warming: !!(G.gfx && G.gfx.warming && G.gfx.warming()),
@@ -213,7 +222,11 @@ const GaragePrebuild = (function () {
       if (gate.garageReady) return true;
       return want === "title" && !!prepped && prepped.key === gate.garageKey && !plan(want, kind()).frames;
     }
+    // A phone's TITLE build is charged to its budget; race settings and intent are not speculative.
+    const spends = (want) => want === "title" && phoneNow();
+    const overBudget = (want) => spends(want) && phoneSpent >= PHONE_BUDGET_MS;
     function finish(rec, result) {
+      if (spends(rec.want)) phoneSpent += rec.carMs + rec.roomMs;
       rec.result = result; rec.ms = ms(now() - rec.t0); delete rec.t0;
       last = rec;
       Log.info("game", `garage prewarm ${result} in ${rec.ms} ms (${rec.want}, home ${rec.kind}: car ${rec.carMs} ms, ` +
@@ -248,7 +261,13 @@ const GaragePrebuild = (function () {
           await d.menuSlice();
           if (!stillOn(current, want)) return finish(rec, "superseded");
         }
-        if (p.room && !(had && had.room)) {
+        const roomOwed = p.room && !(had && had.room);
+        // A phone whose car step spent the budget stops here; the car stays in the LRU, the tap (or intent) builds the room.
+        if (roomOwed && spends(want) && phoneSpent + rec.carMs >= PHONE_BUDGET_MS) {
+          prepped = { key: rec.key, room: !!(had && had.room) };
+          return finish(rec, "budget");
+        }
+        if (roomOwed) {
           if (!(await yieldBeforeHeavy(current, want))) return finish(rec, "superseded");
           t = now(); cam.prebuild("room"); rec.roomMs = ms(now() - t);
           await d.menuSlice();
@@ -305,15 +324,60 @@ const GaragePrebuild = (function () {
       if (away) { away = false; noisy(); }
       if (surface() !== "title" || sheetOpenNow()) noisy();
       if (running || sheetOpenNow()) return;
-      // Phones: never start a title prebuild, and free one already held so the
-      // idle menu does not keep ~11 MB (PERF item 13). Race settings still runs,
+      // Low-RAM clients: never start a title prebuild, and free one already held so
+      // the idle menu does not keep ~11 MB (PERF item 13). Race settings still runs,
       // and keeps its build: freeing it there made RACE! pay the cold build (#7720).
-      if (env("title").phoneHold) {
+      // Phones run the budgeted plan instead (blockers: phone-budget) and keep ONE prebuild.
+      if (lowMemory(navNow())) {
         if (surface() !== "settings" && (prepped || gate.garageReady || gate.garageKey)) release();
         return;
       }
-      if (ready("title")) return;
+      if (ready("title") || overBudget("title")) return;
       run(titleCurrent, "title").catch((e) => Log.warn("game", "garage prewarm failed", e));
+    }
+    // A phone leaving the page (tab switch, app switch, bfcache) frees its title prebuild; the
+    // next visit gets a fresh budget. Refused under an open garage (release() says so).
+    if (typeof addEventListener === "function") {
+      // Menu only: mid-race the pit-garage room stays for the next stop (#5051, #7720).
+      addEventListener("pagehide", () => { if (!phoneNow() || G.state !== "menu") return; phoneSpent = 0; release(); });
+    }
+    // INTENT PREFETCH (#7706 Phase 4). A pointerdown on a door into the garage (GARAGE, the
+    // select car card, START RACE) starts the CPU steps a few hundred ms before the click
+    // lands. No idle, quiet or budget wait: the player is going there, and the tap would
+    // build the same car and room synchronously. One macrotask first so the pressed state
+    // paints, the room one task later; either stops once the garage or a race has opened.
+    // The programs stay the tap's (or the idle title's hidden frames').
+    const later = (fn) => setTimeout(fn, 0);
+    function intent(from) {
+      if (!enabled || intentBusy || G.state !== "menu" || G.setupPreviewOn || starting() || G.headlessMode || sheetOpenNow()) return false;
+      const key = cam.prebuildKey(), want = surface() === "settings" ? "settings" : "title";
+      if (gate.garageKey === key && gate.garageReady && cam.meshKey === cam.previewKey()) return false;   // drawn already
+      intentBusy = true; intents++;
+      const live = () => G.state === "menu" && !G.setupPreviewOn && !starting() && cam.prebuildKey() === key;
+      const rec = { want: "intent", from, kind: kind(), key, t0: now(), carMs: 0, roomMs: 0, frameMs: 0, room: false, frames: false };
+      // try/finally: a build that throws must not leave intent switched off for the page.
+      const room = () => {
+        try {
+          if (!live()) return void finish(rec, "superseded");
+          const t = now(); cam.prebuild("room"); rec.roomMs = ms(now() - t); rec.room = true;
+          prepped = { key, room: true };
+          finish(rec, "ready");
+        } finally { intentBusy = false; }
+      };
+      later(() => {
+        let queued = false;
+        try {
+          if (!live()) return void finish(rec, "superseded");
+          if (gate.garageKey !== key) { gate.garageReady = false; gate.garageKey = key; }
+          const t = now();
+          if (cam.meshKey !== cam.previewKey()) { cam.prebuild("car"); rec.carMs = ms(now() - t); }
+          const roomHad = !!(prepped && prepped.key === key && prepped.room) || !!cam.roomReady();
+          prepped = { key, room: roomHad };
+          if (roomHad || !plan(want, kind()).room) return void finish(rec, "ready");
+          queued = true; later(room);
+        } finally { if (!queued) intentBusy = false; }
+      });
+      return true;
     }
     function start() { if (!timer) timer = setTimeout(tick, POLL_MS); }
     function stop() { clearTimeout(timer); timer = 0; try { unwatch(); } catch (_) { /* once */ } unwatch = () => {}; }
@@ -396,6 +460,7 @@ const GaragePrebuild = (function () {
       return { enabled, ready: ready(), garageReady: !!gate.garageReady, prepped: !!prepped, garageWarm: gate.garageWarm, key: gate.garageKey || "",
         running, kind: kind(), blockers: blockers(env("title")), programsWarm: warmed, room: !!cam.roomReady(),
         previewMeshes: dbg ? dbg.previewMeshes : null, exterior: cam.exteriorState ? cam.exteriorState() : null, last, firstFrame,
+        phone: phoneNow() ? { spentMs: phoneSpent, budgetMs: PHONE_BUDGET_MS } : null, intents,
         cover: !cover ? "down" : cover.gen >= 0 ? "drawn" : "up" };
     }
     // true also RE-ARMS: readiness and the last run are forgotten, so the next idle
@@ -420,13 +485,14 @@ const GaragePrebuild = (function () {
     }
     // RACE SETTINGS moved its circuit, weather or hour: key the drive-out's exterior on it now (#5660).
     const prewarmExterior = () => { if (cam.prewarmExterior) cam.prewarmExterior(); };
-    _instance = { run, start, stop, markOpen, timed, holdCover, state, setEnabled, release, prewarmExterior };
+    _instance = { run, start, stop, markOpen, timed, holdCover, state, setEnabled, release, prewarmExterior, intent };
     return _instance;
   }
   // The page's one instance, for __apex.garagePrebuild() (the MirrorPass.instance() idiom: no G member).
   let _instance = null;
 
-  // blockers, plan, homeKind, readSwitch and QUIET_MS are exported for the garage-prebuild tests.
-  return { create, instance: () => _instance, readSwitch, blockers, plan, homeKind, packSettled, saveData, phoneHold, sheetOpenNow, QUIET_MS };
+  // blockers, plan, homeKind, readSwitch, QUIET_MS and PHONE_BUDGET_MS are exported for the garage-prebuild tests.
+  return { create, instance: () => _instance, readSwitch, blockers, plan, homeKind, packSettled, saveData, phoneHold, isPhone, lowMemory,
+    sheetOpenNow, QUIET_MS, PHONE_BUDGET_MS };
 })();
 Object.freeze(GaragePrebuild);

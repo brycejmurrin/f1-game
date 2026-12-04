@@ -1026,6 +1026,8 @@ body.in-race:not(.hud-hidden) > #btn-cam {
   background: var(--surf-1); color: var(--text); border: 1px solid var(--card-line);
   border-radius: var(--r-md); box-shadow: var(--edge);
   font-family: inherit; font-size: 14px; line-height: 1.15;
+  /* Unzoomed bar: the touch-field 16px floor must not divide by UI SIZE here. */
+  --_sheet-z: 1;
 }
 #dock-edit-bar:not([hidden]) {
   top: var(--safe-t); left: var(--safe-l); right: var(--safe-r); margin-inline: auto;
@@ -1043,8 +1045,9 @@ body.in-race:not(.hud-hidden) > #btn-cam {
 :is(#hud-arrange-bar, #dock-edit-bar) select { font-size: 16px; }
 :is(#hud-arrange-header, #dock-edit-header) > select:first-child {
   border-inline-start: 3px solid var(--text); background-color: var(--surf-3);
+  width: min(154px, 42vw);
 }
-:is(#hud-arrange-header, #dock-edit-header) button[aria-expanded="true"] {
+:is(#hud-arrange-header, #dock-edit-header) button:is([aria-expanded="true"], [aria-pressed="true"]) {
   box-shadow: inset 0 -3px var(--text); background: var(--surf-3);
 }
 :is(#hud-arrange-cancel, #dock-edit-cancel) { margin-inline-start: auto; }
@@ -1053,7 +1056,7 @@ body.in-race:not(.hud-hidden) > #btn-cam {
 }
 :is(#hud-arrange-tools, #dock-edit-tools):not([hidden]) {
   display: flex; align-items: flex-start; gap: .3em; min-height: 0;
-  max-height: min(36svh, 140px);
+  max-height: min(36svh, 140px); overflow-y: auto; overscroll-behavior-y: contain;
   padding-block-start: .23em; border-top: 1px solid var(--card-line);
 }
 :is(#hud-arrange-tools, #dock-edit-tools) > select { flex: 0 1 auto; min-width: 80px; max-width: 32%; }
@@ -1076,10 +1079,8 @@ body[data-dock-edit] [data-dock-selected], body[data-hud-arrange] [data-hl-arr][
 }
 
 /* The device guide uses the side preview in either layout editor. */
-#dock-edit-bar select[data-k="notch"] {
-  height: 46px;
-  max-height: 46px;
-  font-size: var(--fs-micro);
+:is(#hud-arrange-notch-guide, #dock-edit-bar select[data-k="notch"]) {
+  width: min(142px, 38vw); font-size: 14px;
 }
 @media (orientation: landscape) {
   :root:not([data-hud-cutout-guide="safe"]):has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden])) {

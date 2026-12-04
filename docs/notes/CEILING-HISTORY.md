@@ -11,7 +11,8 @@ map, and gap bounds without writing them to the saved layout. `js/game.js codeLi
 `js/ui/settings-export-body.js lines` 1302 → **1312** (+10) for serialized restore actions and section receipts.
 `js/net/lobby.js lines` 2348 → **2349** (+1) keeps pending invites actionable in the correct room view.
 
-`(tree) eagerCodeBytes` 4011816 → **4023030** (+11214) across the existing startup modules. The added checks
+`(tree) eagerCodeBytes` 4011816 → **4023030** (+11214) across the existing startup modules (+11212 after the
+2026-12-04 sync onto #8566's unified race arrange editor, whose toolbar labels the merge kept). The added checks
 protect the timing display, fixed-car scoring, picker selection, and career-slot state at their first use.
 The menu-placement and Photo review work remains in the existing lazy modules. `(tree) shellNodes` 2338 → **2340**
 (+2) adds the Screen Layouts door and its description. `(tree) cssClasses` 670 → **673** (+3) marks layout

@@ -838,13 +838,13 @@ test("a failed Controls handoff leaves a visible retry message in the compact HU
   const e = editor("piece", { desktop: false, switchToButtons: async () => false });
   e.api.setEditing(true);
   const button = e.ids.get("hud-arrange-switch"), status = e.ids.get("hud-arrange-hint");
-  assert.equal(button.textContent, "Apply & edit touch");
+  assert.equal(button.textContent, "Controls");
   await button.onclick();
   assert.equal(e.api.isEditing(), true);
   assert.equal(e.ids.get("hud-arrange-tools").hidden, true);
   assert.equal(status.parentNode, e.ids.get("hud-arrange-bar"));
   assert.equal(status.hidden, false);
-  assert.equal(status.textContent, "Could not open touch controls. Tap Apply & edit touch to retry.");
+  assert.equal(status.textContent, "Could not open touch controls. Tap Controls to retry.");
   assert.equal(button.disabled, false);
   assert.equal(e.doc.activeElement, button);
 });

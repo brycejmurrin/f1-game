@@ -123,3 +123,14 @@ for (const std of [15, 25]) {
     assert.equal(at[1], std * 0.15 >= 3 ? 1 : 0, "the default pace keeps the shipped WALL_SEV_MIN = 3 decision");
   });
 }
+
+// #8343 row 1: WallClamp hands DebrisWorld the lateral speed into the wall (overrun / dt), not
+// the step's overrun (scaled *60 there), so 30 / 60 / 120 Hz make the same debris call.
+test("#8343: DebrisWorld.wallImpact reads a lateral speed: same debris at 30, 60 and 120 Hz", () => {
+  const sev = (vIn) => { const M = debris(DEF_PACE); M.wallImpact(car(0), 1, vIn); return M.status().queued; };
+  for (const lat of [2, 3.5, 6]) {
+    const at = [30, 60, 120].map((hz) => { const dt = 1 / hz, xOver = lat * dt; return sev(xOver / dt); });
+    assert.deepEqual(at, [at[1], at[1], at[1]], `lateral ${lat} m/s queued at 30/60/120 Hz: ${at.join(" / ")}`);
+  }
+  assert.deepEqual([2, 4].map(sev), [0, 1], "WALL_SEV_MIN = 3 still splits at the default pace, as overrun*60 did at 60 Hz");
+});

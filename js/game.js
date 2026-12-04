@@ -3551,6 +3551,8 @@ const garagePre = GaragePrebuild.create(G, { gate: _menuGate, setupCam, menuIdle
   ui: () => uiExperience, studio: () => _studio, worldReady: () => menuWorld() });
 const renderSetupPreview = garagePre.timed(setupCam.renderSetupPreview);
 garagePre.start();
+// INTENT PREFETCH (#7706 Phase 4): a press on a door into the garage starts its car and room before the click lands.
+for (const el of [$("mb-garage"), $("sel-car"), $("rs-go")]) el?.addEventListener?.("pointerdown", () => garagePre.intent(el.id), { passive: true });
 // The same prep and program warm on an idle TITLE, once per update on a phone (js/perf/title-warm.js, A·W50).
 const titleWarm = TitleWarm.create(G, { $, ui: () => uiExperience, schedule: () => scheduleFlybyTrack(true), idleMs: MENU_IDLE_MS,
   warmable: () => !!gfx.warm, prepReady: () => { const p = menuPrep(); return p.world && p.done && p.warmed && p.warmFrames === 0 && !p.warming; } });
@@ -4344,6 +4346,7 @@ function syncRotateBlocker(moveFocus) {
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
   box.setAttribute("aria-hidden", active ? "false" : "true");
+  if (active && typeof DockLayout !== "undefined") DockLayout.cancelArrange?.();
   // The pause CARD and an active blocker never share the screen. #pausemenu is
   // a modal <dialog> (TopModal), so left open it sits in the top layer ABOVE
   // the z-9000 blocker — visually over it, and refusing focus to anything
