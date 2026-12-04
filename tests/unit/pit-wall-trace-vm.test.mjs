@@ -69,10 +69,13 @@ const GOLDEN = {
   // dry c5dc4eff149e5bac → a9e57c688d51c3d1: at 480 s LEC SM/1 → S/0 and PIA M/0 → MS/1.
   // wet f57cab077cfcb06c → 43e34a0fa7346453: the 480 s fitted row is still all inters, so an earlier checkpoint moved.
   // #8151 39a1c712 (no AI yield to a car alongside that queues on it): dry 0f5f51886b70a335 → 86493e3cfe9e88d4; wet, safety car, red flag held.
-  dry: "86493e3cfe9e88d4",
-  wet: "1367abf8906f2f72",
-  "safety car": "e59965c46b46b731",
-  "red flag": "37494a58a8bfa080",
+  // #8470 (Bryce pick A, c7393057657: pathK through linked fast esses + the lag-aware on-line test; PIT_TRACE_PRINT=1):
+  // all four move. Red Bull's lap is ~0.7 s quicker, so the fixed 120-480 s checkpoints land at different points in
+  // each lap and stint. At 480 s: dry 8 cars have stopped once, wet 3, safety car 1, red flag 0.
+  dry: "88e19dd5f34220c3",
+  wet: "82b32248756c7523",
+  "safety car": "ba0c36a0e7883826",
+  "red flag": "87bf8f7337af4aac",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

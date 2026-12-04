@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8");
@@ -42,6 +43,7 @@ function rig() {
   ctx.globalThis = ctx; ctx.window = ctx; ctx.devicePixelRatio = 2;
   Object.defineProperty(ctx, "csViewGen", { get: () => viewGen });
   vm.createContext(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924): livUiKey reads UiScale.env
   vm.runInContext(code, ctx, { filename: absSrc("js/garage/setup-sheet.js") });
   return { fit: (t) => ctx.__t.fit(container, t || { id: "t" }), box: () => ctx.__t.box(), reads: () => reads, resize: () => { viewGen++; }, setUi: (v) => { ui = v; } };
 }

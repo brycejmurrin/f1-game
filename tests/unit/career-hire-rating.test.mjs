@@ -43,7 +43,7 @@ function load() {
   });
   seedLog(ctx);
   seedHash32(ctx);
-  for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career.js"])
+  for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-market.js", "js/career/career.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   return vm.runInContext("({ Career, DriverRatings })", ctx);
 }

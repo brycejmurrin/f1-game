@@ -17,8 +17,8 @@
                  progress?: {v, data: {ttlb?, progress?}} }
      skipped:  [{ section, key, reason }]   a row or section the file carries but cannot be read (P4)
 
-   SaveFile.write is the ONE builder of a save file (#7933 m6 retired the legacy writers: the SAVES & DATA
-     buttons hand their collectors' files to it); SaveFile.toStorage is the seed emulation the phone tools use. */
+   SaveFile.write is the ONE builder of a save file and SaveFile.download its ONE sink (#7933 m6, #8404: the SAVES &
+     DATA buttons, CAREER MODES' EXPORT and the broken-storage recovery export hand their collectors' files to it); SaveFile.toStorage is the seed emulation the phone tools use. */
 "use strict";
 
 const SaveFile = (function () {
@@ -409,15 +409,24 @@ const SaveFile = (function () {
       skipped.splice(j, 1);
     }
   }
+  // kind "recovery" (#8404): the broken-storage export. It writes ONLY a recovery file (one live career, no slot of its
+  // own: RECOVER SLOT picks the target) and carries its `persistence` note; a backup never takes one.
   function write(files, opts) {
     const o = opts || {}, want = (n) => !Array.isArray(o.only) || o.only.includes(n);
+    const kind = o.kind === "recovery" ? "recovery" : "backup";
     const sections = {}, skipped = [];
-    let device = null;   // the settings file's: apply keeps device-specific preferences local by it
+    let device = null, persistence = null;   // the settings file's device: apply keeps device-specific preferences local by it
     for (const f of Object.values(isObj(files) ? files : {})) {
-      if (!isObj(f) || typeof f.format !== "string" || !has(LEGACY, f.format) || f.format === "apex26-recovery-v1") continue;
+      if (!isObj(f) || typeof f.format !== "string" || !has(LEGACY, f.format) || (f.format === "apex26-recovery-v1") !== (kind === "recovery")) continue;
+      if (!persistence && isObj(f.persistence)) persistence = f.persistence;
       const mark = skipped.length;
       const got = LEGACY[f.format](f, skipped);
       keepNewer(f, got.sections.career, skipped, mark);
+      // A recovery with no live career still carries the standalone season (RECOVER SLOT restores it alone).
+      if (kind === "recovery" && f.career == null && isObj(f.season) && !got.sections.career) {
+        skipped.splice(mark);
+        got.sections.career = { v: careerV(), data: {}, recovery: { season: f.season } };
+      }
       if (!device && isObj(f.device) && (want("settings") || want("progress"))) device = f.device;
       for (const name of Object.keys(got.sections)) {
         if (!want(name) || has(sections, name)) continue;
@@ -427,9 +436,10 @@ const SaveFile = (function () {
     }
     const rows = skipped.filter((r) => want(r.section));
     if (!Object.keys(sections).length) return { ok: false, reason: "nothing-to-save", skipped: rows };
-    const file = { format: FORMAT, v: V, kind: "backup", exportedAt: str(o.exportedAt) || new Date().toISOString() };
+    const file = { format: FORMAT, v: V, kind, exportedAt: str(o.exportedAt) || new Date().toISOString() };
     if (str(o.build)) file.build = o.build;
     if (device) file.device = device;
+    if (persistence) file.persistence = persistence;
     file.sections = sections;
     if (rows.length) file.skipped = rows;
     let bytes;
@@ -447,6 +457,25 @@ const SaveFile = (function () {
     const w = write({ file: f }, { exportedAt: isObj(f) ? f.exportedAt : null, build: isObj(f) ? f.build : null });
     if (w.skipped.some((r) => r.reason === "too-large" && r.key == null) || w.reason === "too-large") return { ok: false, reason: "too-large" };
     return w.ok ? { ok: true, file: w.file } : { ok: false, reason: w.reason };
+  }
+  // ── THE SINK (#8404): every save file's download, as write measured it (SAVE_INDENT) ─────────────────
+  // download(file, name) → Promise<{ ok: true, name }>. A native failure or a dismissed chooser rejects and never
+  // falls back to an anchor (that would run the native click interceptor twice). The anchor's URL lives 10 s:
+  // Safari and several Android browsers fetch the href after click(), so a 0 ms revoke can lose the save.
+  async function download(file, name) {
+    const blob = new Blob([JSON.stringify(file, null, SAVE_INDENT)], { type: "application/json" });
+    if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
+      await NativeDownload.saveBlob(blob, name);
+      return { ok: true, name };
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return { ok: true, name };
   }
   // settingsView(file) → the settings-file shape SETTINGS' review reads ({ settings, ttlb, progress }), from a
   // settings file or an envelope; null for anything else.
@@ -475,6 +504,6 @@ const SaveFile = (function () {
     return out;
   }
 
-  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, settingsView, toStorage, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
+  return Object.freeze({ migrate, read, apply, applyDoor, recovery, preview, write, saveable, download, settingsView, toStorage, ttlbVersion, FORMAT, V, SECTIONS, MAX_BYTES,
     FILE_CAP, SECTION_CAP, SAVE_INDENT, LEGACY_FORMATS: Object.freeze(Object.keys(LEGACY)) });
 })();

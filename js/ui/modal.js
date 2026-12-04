@@ -12,7 +12,7 @@ window.TopModal = (function () {
   function syncMenuIsolation() {
     const menu = document.getElementById("overlay");
     if (!menu) return false;
-    const ids = (window.UiLayers && window.UiLayers.LAYER_IDS) || [];
+    const ids = window.UiLayers?.LAYER_IDS || [];
     const covered = ids.some((id) => {
       // #tl-editor edits the title page itself: it must stay live under it.
       if (id === "overlay" || id === "rotate-device" || id === "photo-controls" || id === "tl-editor") return false;
@@ -47,7 +47,7 @@ window.TopModal = (function () {
     wired.add(el);
     // Native browsers are tracked at their prototype; isolated hosts may only
     // provide dialog instances. Do not wrap an inherited native wrapper twice.
-    if (typeof HTMLDialogElement === "undefined" && window.UiLayers && window.UiLayers.trackDialog) window.UiLayers.trackDialog(el);
+    if (typeof HTMLDialogElement === "undefined") window.UiLayers?.trackDialog?.(el);
     // Let the dialog itself take focus when Tab wraps past the last control
     // (otherwise Chromium lands on <body> for a blank step).
     if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
@@ -151,7 +151,7 @@ window.TopModal = (function () {
     if (e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.target && e.target.dataset && e.target.dataset.editEscape === "cancel") return;
-    const layer = window.UiLayers && window.UiLayers.top();
+    const layer = window.UiLayers?.top();
     if (!layer) return;
     // A NESTED DIALOG OWNS ITS OWN ESCAPE. The Data Hub's telemetry popup is a
     // showModal() <dialog> built inside #datahub and not a UiLayers entry, so
@@ -185,7 +185,7 @@ window.TopModal = (function () {
      answer Escape gives the top layer — a nested dialog closes itself, else
      the layer's own door. True when a layer took the press. */
   function escapeTop() {
-    const layer = window.UiLayers && window.UiLayers.top();
+    const layer = window.UiLayers?.top();
     if (!layer) return false;
     if (topModalInside(layer)) {
       const inner = Array.from(document.querySelectorAll(":modal")).filter((m) => m !== layer && layer.contains(m)).pop();
@@ -204,7 +204,7 @@ window.TopModal = (function () {
      button) is a silent no-op, so the containment below would read as done
      while focus stayed outside the layer. */
   const focusableSel = () => Dom.FOCUSABLE;
-  const shown = (el) => (window.UiLayers && window.UiLayers.shown) ? window.UiLayers.shown(el) : !el.hidden;
+  const shown = (el) => window.UiLayers?.shown ? window.UiLayers.shown(el) : !el.hidden;
   const usable = (el) => !!el && !el.disabled &&
     !(el.getAttribute && el.getAttribute("aria-hidden") === "true") && shown(el);
   // A text field is never chosen as a landing spot: focusing one on open raises
@@ -212,16 +212,9 @@ window.TopModal = (function () {
   const TEXTY = /^(text|search|url|email|password|tel|number)$/;
   const isTexty = (el) => el.tagName === "TEXTAREA" ||
     (el.tagName === "INPUT" && TEXTY.test((el.type || "text").toLowerCase()));
-  // The rotate blocker places its own focus (onFocusIn contains it). Photo mode remembers its own
-  // opener because the toolbar and its dock are separate sibling layers.
-  const LAYER_SKIP = {
-    "rotate-device": 1, "photo-controls": 1,
-    // The dock editor restores its own opener. Its editable buttons sit outside
-    // the toolbar and must stay reachable by Tab for keyboard nudging.
-    "dock-edit-bar": 1,
-    "thumb-trainer": 1,   // its drill is pressed on the race buttons outside the panel
-    "ceremony-cooldown": 1, // keep the cooldown driving controls reachable
-  };
+  // Layers that place their own focus: the `selfFocus` flag on UiLayers DEFS
+  // (js/ui/layers.js says why each one carries it). Read live: layers.js loads first.
+  const selfFocus = (id) => (window.UiLayers?.SELF_FOCUS_IDS || []).includes(id);
   function firstFocusable(layer, skipTexty) {
     for (const el of layer.querySelectorAll(focusableSel())) {
       if (!usable(el) || (skipTexty && isTexty(el))) continue;
@@ -238,7 +231,7 @@ window.TopModal = (function () {
     // wraps the last control — pull that back. #carsetup stays
     // pointer-events:none for the turntable — still contain keyboard focus to
     // its chrome.
-    const layer = window.UiLayers && window.UiLayers.top();
+    const layer = window.UiLayers?.top();
     if (!layer) return;
     const t = e.target;
     if (layer.id === "photo-controls" || layer.id === "photo-studio") {
@@ -254,7 +247,7 @@ window.TopModal = (function () {
       const first = firstFocusable(layer, false); if (first) focusShown(first);
       return;
     }
-    if (LAYER_SKIP[layer.id]) return;
+    if (selfFocus(layer.id)) return;
     if (layer.tagName === "DIALOG") {
       if (t && t !== document.body && layer.contains(t)) return;
       const focusable = firstFocusable(layer, true) || firstFocusable(layer, false) || layer;
@@ -383,7 +376,7 @@ window.TopModal = (function () {
     }
   }
   function homeLayer(el) {
-    const ids = (window.UiLayers && window.UiLayers.LAYER_IDS) || [];
+    const ids = window.UiLayers?.LAYER_IDS || [];
     for (let p = el.parentElement; p; p = p.parentElement) if (p.id && ids.indexOf(p.id) >= 0) return p;
     return null;
   }
@@ -399,7 +392,7 @@ window.TopModal = (function () {
     if (inside(layer, a)) lastFocus.set(layer, a);
     const back = opener.get(layer);
     opener.delete(layer);
-    const top = window.UiLayers && window.UiLayers.top ? window.UiLayers.top() : null;
+    const top = window.UiLayers?.top?.() || null;
     if (!connected(back) || !usable(back)) {
       // Its opener's screen is gone (a race started, or a RETURNING plate
       // opened from inside the GARAGE). If focus fell to <body>, hand it to
@@ -446,9 +439,9 @@ window.TopModal = (function () {
   }
 
   function scanLayers() {
-    const ids = (window.UiLayers && window.UiLayers.LAYER_IDS) || [];
+    const ids = window.UiLayers?.LAYER_IDS || [];
     for (const id of ids) {
-      if (LAYER_SKIP[id]) continue;
+      if (selfFocus(id)) continue;
       const el = document.getElementById(id);
       if (el && el.tagName !== "DIALOG") wireLayer(el);
     }
