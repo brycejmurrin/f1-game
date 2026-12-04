@@ -61,11 +61,14 @@ test.describe.parallel("Career — the modes screen", () => {
     const download = await waiting;
     const path = info.outputPath("daily-career-backup.json");
     await download.saveAs(path);
+    // #8404: EXPORT saves SaveFile.write's apex26-save envelope; LOAD FILE (SaveFile.apply) restores it.
     const saved = JSON.parse(await readFile(path, "utf8"));
-    expect(saved.slots).toHaveLength(6);
-    expect(saved.daily).toEqual(expected);
-    expect(Object.keys(saved.daily.days["2026-10-16"].classes)).toHaveLength(9);
-    const restored = await page.evaluate(saved => CareerBackup.applyWithUndo(saved), saved);
+    expect(saved.format).toBe("apex26-save");
+    const career = saved.sections.career.data;
+    expect(Object.keys(career).filter(k => /^career\.(driver|myteam)\.[0-2]$/.test(k))).toHaveLength(6);
+    expect(career["daily.v1"]).toEqual(expected);
+    expect(Object.keys(career["daily.v1"].days["2026-10-16"].classes)).toHaveLength(9);
+    const restored = await page.evaluate(saved => SaveFile.apply(SaveFile.read(saved), {}), saved);
     expect(restored.ok).toBe(true);
     expect(errors).toEqual([]);
     await info.attach("Daily backup after class merge", { path, contentType: "application/json" });

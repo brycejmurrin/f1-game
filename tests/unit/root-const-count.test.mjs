@@ -9,8 +9,8 @@ import { ROOT } from "../helpers/root.mjs";
 const UNIT = path.join(ROOT, "tests", "unit");
 // Built from parts so this file is not one of the files it counts.
 const OWN_ROOT = new RegExp(["const", "ROOT", "="].join(" "));
-// Lower this number when a batch migrates; never raise it (910 on 1a51d399, 810 after the first batch).
-const OWN_ROOT_CEILING = 810;
+// Lower this number when a batch migrates; never raise it (910 on 1a51d399, 810 after the first batch, 809 after the 5920fd2d sync).
+const OWN_ROOT_CEILING = 809;
 
 test("tests/unit files that declare their own ROOT only get fewer (shrink-only)", () => {
   const own = fs.readdirSync(UNIT).filter((f) => /\.(m?js|cjs)$/.test(f))

@@ -229,6 +229,21 @@ if ($("pm-fullscreen")) {
   }).observe(note);
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (shown) refresh(); else stale = true; });
 })();
+// BOOT DIAGNOSTICS (#7918 m9): the boot stage and first boot error index.html's guard kept,
+// across its retry reload too. Hidden on a clean boot; repainted until the boot trail closes.
+(function bootDiagnostics() {
+  const anchor = $("pm-install");
+  if (!anchor || !anchor.parentNode) return;
+  const row = document.createElement("p");
+  row.id = "pm-boot-diag"; row.className = "adv-help"; row.hidden = true;
+  anchor.parentNode.insertBefore(row, anchor);
+  let tries = 0;
+  (function paint() {
+    const trail = window.__apexBoot, text = UpdateCheck.bootReport(trail);
+    row.textContent = text; row.hidden = !text;
+    if (trail && !trail.done && ++tries < 30) setTimeout(paint, 2000);
+  })();
+})();
 }
 
 function paintTiltCalibration() {

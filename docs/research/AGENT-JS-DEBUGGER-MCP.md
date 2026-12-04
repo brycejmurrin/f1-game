@@ -141,7 +141,7 @@ mode, pass the same name and a JSON argument object to the wrapper's `call`.
 | `debugger_source` | Read a bounded source excerpt using one-based line numbers. Needs a `scriptId` (from `debugger_scripts`, or a stack frame in `pause.frames[].scriptId`), never a URL. |
 | `debugger_breakpoint` | Set an exact-URL breakpoint with one-based line/column and optional condition. Setting the same location again removes the old CDP breakpoint by id first. `locations:[]` returns a `warning` with the exact parsed URLs to try. |
 | `debugger_remove_breakpoint` | Remove a breakpoint owned by this debugger session. |
-| `debugger_control` | Request pause, resume, step over/into/out, or `cancel` (`Runtime.terminateExecution`: ends the running script, marks pending ops `cancelled`); inspect state afterward. |
+| `debugger_control` | Pause, resume, step over/into/out, or request `cancel` via `Runtime.terminateExecution`. An acknowledgment sets `cancelRequested` on the operations active when it was sent. Inspect `debugger_state` for the evaluation result. |
 | `debugger_exceptions` | Set exception pauses to `none`, `uncaught` or `all`. |
 | `debugger_evaluate` | Inspect an expression in a paused frame; side effects require explicit opt-in. |
 | `debugger_properties` | Read current-pause object property descriptors without invoking getters. |
@@ -357,10 +357,11 @@ launch marker before signalling its process group, so a reused PID is skipped.
 - CDP command deadlines do not cancel JavaScript. A running evaluation returns
   `unknown` if its response times out (10 minutes). A new `debugger_run` is then
   allowed and marks the old operation `abandoned` (its late result is dropped; the
-  page JavaScript it started keeps running: there is no `cancel`, and no
-  `Runtime.terminateExecution`). A run is still refused while the page is paused.
+  page JavaScript it started keeps running). A run is still refused while the page is paused.
   A run stopped at a breakpoint reports `paused`, and `pending` again after resume.
-  No automatic `Runtime.terminateExecution` is used.
+  `debugger_control cancel` sends an explicit termination request. An evaluation
+  can still return normally or throw after acknowledgment, especially while
+  awaiting a Promise. An explicit CDP termination error reports `cancelled`.
 - Keep captures bounded: first10 frames/6 scopes per frame,200 script rows,
   100 breakpoints (first 20 summarized), 10 operation rows (only the newest carries its
   result, so a response does not re-send old ones), 4KB per stored result,
@@ -386,7 +387,7 @@ test that fails on the #2535 head and passes now (`tests/unit/js-debugger-mcp.te
 | T7 | Service-worker and worker targets were invisible | `targetType` on `debugger_targets`; attach accepts them | `T7:`, smoke |
 | T8 | A run pending across a reload never completed | `executionContextsCleared`/`globalObjectCleared`/disconnect mark it `aborted: context destroyed` | `T8:`, smoke |
 | T9 | `awaitPromise` past the deadline read `unknown`, result lost | `timeoutMs` per call; the op stays tracked with `timedOut:true`, and a late result is recorded (`late:true`). Page JS is **not** cancelled by a timeout or detach | `T9:` ×2, smoke |
-| T10 | A long loop wedged the page and the tool | `debugger_state` probes the page when a run is pending > 2 s and reports `pageUnresponsive`; `debugger_control cancel` ends the script | `T10:`, smoke |
+| T10 | A long loop wedged the page and the tool | `debugger_state` probes the page when a run is pending > 2 s and reports `pageUnresponsive`. `debugger_control cancel` requests termination, and the evaluation reply establishes its outcome. | `T10:`, smoke |
 | T11 | Attachment lost when Chrome died/the container resumed, silently | `detached: "target gone: <reason>"` in state; `debug-chrome status` reports `chromeAlive`, `cdpResponding`, `viewport` | `T11:`, smoke |
 | T12 | Guessable parameters cost failed calls (`endpoint` again, `frameIndex`, `mode`, `source` by URL) | `attach` remembers the last endpoint; aliases `frameIndex`→`frame`, `mode`→`state`, `token`→`pauseToken`; `debugger_source {url,startLine,endLine}`; every rejection lists the valid argument names and a missing one is described | `T12:`, smoke |
 | T13 | After a timed-out evaluate, detach/attach failed and needed a daemon restart | `detach` always drops the local session under one 4 s deadline (reports `cleanupErrors`, never waits behind a stuck command) so the daemon stays attachable | `T13:` |
@@ -395,8 +396,8 @@ test that fails on the #2535 head and passes now (`tests/unit/js-debugger-mcp.te
 
 **Chunk long loops.** A run that holds the main thread (a `race()` loop, `headless(false)` for
 minutes) blocks every `Runtime.evaluate`, so state reads show `pageUnresponsive`. Run work in bounded
-chunks (one `debugger_run` per few seconds of simulation, `awaitPromise` for each), and use `cancel` as
-the escape hatch; it can leave game state half-updated, so reload after it.
+chunks (one `debugger_run` per few seconds of simulation, `awaitPromise` for each). After requesting
+`cancel`, check the operation outcome before relying on the page state.
 
 **Keep `headless(true)` for logic hunts.** Un-headless software GLX pegs the GPU process at about
 350% CPU and CDP stops answering, so every tool times out. `__apex.headless(true)` suppresses drawing,

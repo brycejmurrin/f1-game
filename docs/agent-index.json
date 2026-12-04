@@ -1715,6 +1715,7 @@
       "kind": "node",
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
+        "tests/unit/boot-trail.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs"
@@ -2790,6 +2791,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/car/decal-cache.js",
+      "global": "DecalCache",
+      "roster": "LAZY_DECAL_CACHE"
+    },
+    {
       "path": "js/car/field-lod.js",
       "global": "FieldLod",
       "roster": "tag"
@@ -2863,6 +2869,11 @@
       "path": "js/career/career-backup.js",
       "global": "CareerBackup",
       "roster": "LAZY_CAREER_UI"
+    },
+    {
+      "path": "js/career/career-market.js",
+      "global": "CareerMarket",
+      "roster": "tag"
     },
     {
       "path": "js/career/career-planning-ui.js",
@@ -4667,6 +4678,11 @@
     {
       "path": "js/race/pit-lane.js",
       "global": "PitLane",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
+      "path": "js/race/pit-strategy.js",
+      "global": "PitStrategy",
       "roster": "LAZY_RACE_SESSION"
     },
     {

@@ -42,7 +42,7 @@ function boot(opts = {}) {
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     GameStore: { store },
     GameAudio: { tuneDefaults: () => ({ gain: 1, bass: 0.5, air: 0.2 }), layerDefaults: () => ({ wind: true, turbo: true }) },
-    GfxQuality: { defaultId: (m) => (m ? "medium" : "high") },
+    GfxQuality: { defaultId: (m) => (m ? "medium" : "high"), isIPhone: () => false },   // the real surface scale.js defaultResMode reads (#7924 m3)
     Input: { keysAreDefault: () => opts.keysDefault !== false, padsAreDefault: () => true },
     navigator: { userAgent: "test" },
     // The garage half is the one place anything enumerates the namespace, so

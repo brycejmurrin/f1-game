@@ -58,11 +58,12 @@ test.describe("persistence failure on screen", () => {
     expect(item.suggestedFilename()).toMatch(/^apex26-recovery-\d+\.json$/);
     const path = await item.path();
     const text = await import("node:fs/promises").then((fs) => fs.readFile(path, "utf8"));
+    // #8404: SaveFile.write's envelope, kind "recovery" (RECOVER SLOT reads it).
     const recovery = JSON.parse(text);
-    expect(recovery.format).toBe("apex26-recovery-v1");
+    expect([recovery.format, recovery.kind]).toEqual(["apex26-save", "recovery"]);
     expect(recovery.persistence.durable).toBe(false);
     expect(recovery.persistence.reason).toBe("QuotaExceededError");
-    expect(recovery.career).toEqual(expectedCareer);
+    expect(recovery.sections.career.recovery.career).toEqual(expectedCareer);
     expect(recovery).not.toHaveProperty("cache");
   });
 });

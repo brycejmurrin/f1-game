@@ -88,6 +88,44 @@ test("doctor detects missing resources and wrong symlinks without repairing them
   assert.equal(fs.readlinkSync(link), "../../.claude/skills/absent");
 });
 
+test("doctor ignores inline and fenced Markdown examples while checking real destinations", (t) => {
+  const dir = fixture(t);
+  skillTree(dir);
+  const guide = ".claude/skills/demo/references/guide.md";
+  put(dir, ".claude/skills/demo/references/example image.svg", "");
+  const examples = [
+    "Example: `- [<what>](<link>) — <the exact decision>`.",
+    "Example: `` `[link](nested-example.md)` and",
+    "![image](multiline-example.svg) ``.",
+    "",
+    "   ````md",
+    "[link](fenced-example.md)",
+    "   ```",
+    "![image](still-fenced.svg)",
+    "   ````",
+    "~~~ markdown",
+    "[link](tilde-example.md)",
+    "~~~~",
+    "[Valid `guide`](guide.md 'Guide title') and ![Image](<example image.svg> \"`Image title`\")",
+    "",
+  ];
+  const check = () => diagnose({ root: dir }).checks.find((c) => c.id === "skills.demo.refs.references/guide.md");
+  put(dir, guide, examples.join("\n"));
+  assert.equal(check().status, "pass");
+
+  put(dir, guide, [...examples,
+    "`[Example](same-line-example.md)` [Missing](<missing guide.md> 'Link title').",
+    "Unmatched ` and ![Missing](missing.svg \"Image title\").",
+    "",
+    "\\` [Escaped opener](missing-after-escape.md) `",
+    "",
+    "[Backtick in a destination](<missing`file`.md>)",
+  ].join("\n"));
+  const result = check();
+  assert.equal(result.status, "fail");
+  assert.deepEqual(result.details.missing, ["missing guide.md", "missing.svg", "missing-after-escape.md", "(unnamed)"]);
+});
+
 test("doctor diagnoses supplied host capabilities and conflicting connector metadata without leaking credentials", (t) => {
   const dir = fixture(t);
   skillTree(dir);

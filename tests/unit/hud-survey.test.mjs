@@ -16,7 +16,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { analyzeOverlap, controlClash, probeHudElements, rectHit } from "../../tools/lib/hud-geometry.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import * as M from "../../tools/lib/hud-survey-matrix.mjs";
-import { REPAINT_FRAMES, applyCell, bootStore, chromiumArgs, hudFitState, parseArgs, probeWithTransients, repaintFrames, runExtras, shotTimeoutMs } from "../../tools/shot/hud-survey.mjs";
+import { applyCell, bootStore, chromiumArgs, hudFitState, parseArgs, probeWithTransients, runExtras, runHudShotCell, shotTimeoutMs, waitForHudShotFrame } from "../../tools/shot/hud-survey.mjs";
+import { mutateCaptureScene } from "../../tools/shot/probe-page.mjs";
 import { analyzeSamples, parseArgs as parseLive, summarize } from "../../tools/shot/hud-live-sample.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -446,20 +447,77 @@ test("classifier viewport: offscreen and lead onScreen judge the measured innerW
   assert.equal(sev({ w: 1366, h: 768 }), "high");
 });
 
-test("repaintFrames: the 3D loop back on, then N animation frames before the cell goes headless", async () => {
-  const calls = [];
-  let raf = 0;
+function shotFrameFixture({ fresh = true, lit = true, native = false } = {}) {
+  const reads = [], waits = [];
+  const state = { submittedGen: 4, shownGen: 3 };
   const ctx = vm.createContext({
-    window: { __apex: { headless: (v) => calls.push(["headless", v]) } },
-    requestAnimationFrame: (cb) => { raf++; calls.push(["raf", raf]); setImmediate(cb); return raf; },
+    window: { __apex: { garageCam: () => ({ on: native }) } },
+    setTimeout, clearTimeout,
+    GLX: {
+      softPresent: () => !native,
+      softPresentState: () => state,
+      awaitSoftPresent: async (budget, clock) => {
+        waits.push(budget);
+        if (native) return clock === "frame" ? "frame" : false;
+        if (!fresh) return false;
+        state.shownGen = ++state.submittedGen;
+        return state.shownGen;
+      },
+    },
+    document: { getElementById: () => ({ width: 1, height: 1,
+      getContext: () => ({ getImageData: () => { reads.push(state.shownGen); return { data: [lit ? 255 : 0, 0, 0, 255] }; } }),
+    }) },
   });
-  vm.runInContext("window.window = window; window.requestAnimationFrame = requestAnimationFrame;", ctx);
-  await vm.runInContext(`(${repaintFrames.toString()})(${REPAINT_FRAMES})`, ctx);
-  assert.deepEqual(calls[0], ["headless", false]);
-  assert.equal(raf, REPAINT_FRAMES);
-  assert.ok(REPAINT_FRAMES >= 2, "one frame can be the previous camera's");
-  const src = read("tools/shot/hud-survey.mjs");
-  assert.match(src, /if \(lit < 0\) \{ await page\.evaluate\(repaintFrames, REPAINT_FRAMES\); repainted = true; \}/, "a -1 lit check forces the repaint");
+  const page = { evaluate(fn, arg) { return vm.runInContext(`(${fn.toString()})(${JSON.stringify(arg)})`, ctx); } };
+  return { page, reads, waits };
+}
+
+test("HUD capture refuses an old bright frame and accepts the current scene generation", async () => {
+  const stale = shotFrameFixture({ fresh: false });
+  await mutateCaptureScene(stale.page, () => {});
+  await assert.rejects(waitForHudShotFrame(stale.page, () => 1000), { code: "frame-unready" });
+  assert.deepEqual(stale.reads, [], "an old bright framebuffer never counts as a shot");
+
+  const fresh = shotFrameFixture();
+  await mutateCaptureScene(fresh.page, () => {});
+  const shot = await waitForHudShotFrame(fresh.page, () => 1000);
+  assert.deepEqual({ ...shot.presentation }, { mode: "source-generation", required: 5, shown: 5 });
+  assert.equal(shot.lit, 1);
+  assert.deepEqual(fresh.reads, [5]);
+
+  const native = shotFrameFixture({ native: true, lit: false });
+  await mutateCaptureScene(native.page, () => {});
+  const nativeShot = await waitForHudShotFrame(native.page, () => 1000);
+  assert.deepEqual({ ...nativeShot.presentation }, { mode: "native-frame", presents: 2 });
+  assert.equal(nativeShot.lit, -1);
+  assert.deepEqual(native.reads, []);
+});
+
+test("HUD dark frames share the same monotonic deadline and cap every retry", async () => {
+  const dark = shotFrameFixture({ lit: false });
+  const sleeps = [];
+  let now = 0;
+  await mutateCaptureScene(dark.page, () => {});
+  await assert.rejects(runHudShotCell(600, (remaining) => waitForHudShotFrame(dark.page, remaining, async (ms) => {
+    sleeps.push(ms);
+    now += ms;
+  }), () => now), { code: "cell-deadline" });
+  assert.deepEqual(sleeps, [500, 100]);
+  assert.deepEqual(dark.reads, [5, 6]);
+  assert.equal(dark.waits.length, 2);
+  assert.ok(dark.waits[0] <= 600 && dark.waits[1] <= 100);
+});
+
+test("a blocked HUD page call expires the cell budget and late work cannot move to another phase", async () => {
+  let resume, lateWork;
+  const stalled = new Promise((resolve) => { resume = resolve; });
+  await assert.rejects(runHudShotCell(20, (remaining) => {
+    remaining("capture-png");
+    lateWork = stalled.then(() => remaining("write-png"));
+    return lateWork;
+  }), /HUD shot cell deadline exceeded .* capture-png/);
+  resume();
+  await assert.rejects(lateWork, { code: "cell-deadline" });
 });
 
 test("lead checks decide from the numbers, and merge re-decides across shards", () => {

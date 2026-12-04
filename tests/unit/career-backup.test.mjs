@@ -123,6 +123,7 @@ function loadHarness(options = {}) {
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   }
   vm.runInContext(src("js/career/team-identity.js"), ctx, { filename: absSrc("js/career/team-identity.js") });
+  vm.runInContext(src("js/career/career-market.js"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(src("js/career/career.js"), ctx, { filename: absSrc("js/career/career.js") });
   vm.runInContext(src("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
   return {
@@ -1948,6 +1949,30 @@ test("Daily merge preserves nine classes and remains exportable", async () => {
   const target = loadHarness();
   assert.equal(target.CareerBackup.apply(JSON.parse(h.CareerBackup.serialize(exported.envelope))).ok, true);
   assert.deepEqual(JSON.parse(target.disk.get("apex26.daily.v1")), merged);
+});
+
+test("EXPORT saves SaveFile.write's envelope of the backup (#8404): LOAD FILE reads it as the backup itself", async () => {
+  const h = loadHarness();
+  fillSix(h);
+  const exported = await h.CareerBackup.exportAll();
+  assert.equal(exported.ok, true);
+  const SF = vm.runInContext("SaveFile", h.ctx);
+  assert.deepEqual([exported.file.format, exported.file.kind, exported.file.build], ["apex26-save", "backup", "test-build"]);
+  const back = JSON.parse(JSON.stringify(SF.read(JSON.stringify(exported.file))));
+  assert.deepEqual(back.sections, JSON.parse(JSON.stringify(SF.read(exported.envelope).sections)));
+  assert.equal(Object.keys(back.sections.career.data).filter((k) => /^career\.(driver|myteam)\.[0-2]$/.test(k)).length, 6);
+});
+
+test("RECOVER SLOT plans the recovery export's season-only envelope (#8404): no live career, the season still restores", () => {
+  const h = loadHarness();
+  const SF = vm.runInContext("SaveFile", h.ctx);
+  const season = h.store.get("season", null) || { round: 0 };
+  const w = SF.write({ recovery: { format: "apex26-recovery-v1", career: null, season } }, { kind: "recovery" });
+  assert.equal(w.ok, true);
+  const plan = SF.recovery(JSON.stringify(w.file), { flavour: "driver", i: 0 });
+  assert.equal(plan.ok, true, String(plan.reason));
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.skipped)), []);
+  assert.ok(plan.envelope && plan.envelope.season, "the planned envelope carries the season");
 });
 
 test("merging valid Daily histories preserves their entire day union", async () => {

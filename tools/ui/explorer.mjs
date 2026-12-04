@@ -11,7 +11,7 @@ import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs"
 import { chromiumArgsForBackend } from "../shot/probe-page.mjs";
 import { SCREENS } from "./menu-screens.mjs";
 import { validateScenario } from "./explorer/core.mjs";
-import { MODE_TITLES, MISSIONS, missionBrief } from "./explorer/catalog.mjs";
+import { MODE_TITLES, MISSIONS, MISSION_REPLAY_BOUNDS, missionBrief, missionReplayOutcome, missionReplayPlan, missionRunDirectory } from "./explorer/catalog.mjs";
 import { explore } from "./explorer/modes.mjs";
 import { writeReport, missingEvidence } from "./explorer/report.mjs";
 import { openSession } from "./explorer/browser.mjs";
@@ -27,6 +27,8 @@ const HELP = `UI explorer — one Chromium, bounded captures, offline HTML evide
   node tools/ui/explorer.mjs all [--out DIR] [--max-shots 25]
   node tools/ui/explorer.mjs missions|atlas|transitions|responsive|faults|accessibility|scene
   node tools/ui/explorer.mjs replay scenario.json [--url http://127.0.0.1:3456/]
+  node tools/ui/explorer.mjs replay --mission settings-persistence [--out NEW-DIR] [--max-shots 1..5]
+    [--timeout-seconds 30..180] [--dry-run]   # deadline for guided actions and evidence after page boot
   node tools/ui/explorer.mjs minimize scenario.json [--max-attempts 8]
   node tools/ui/explorer.mjs scene --repro scene.repro.json [--reference image.jpg]
   node tools/ui/explorer.mjs brief --url <reachable-preview> [--mission first-race]
@@ -41,11 +43,12 @@ Flags: --device "iPhone 13" --settings FILE  # descriptor + baseline; no inferre
        --max-attempts 1..30 --track ID --frac 0..1 --repro FILE --reference IMAGE
        --scene-views original,45,225 --scene-backend webgl2|three
 --group-unmapped (summarize, or inspect --summary): list unmapped controls by stable group id (status stays unknown).
-Browser-free commands: --help, --list, brief, report, summarize. Native motion; isolated saves.
+Browser-free commands: --help, --list, brief, report, summarize, and named replay --dry-run. Native motion; isolated saves.
 Reports distinguish guided missions from exported blind Browser Use briefs.
 Exit 0: probes completed (inspect advisories); 1: failed probe; 2: invalid invocation; 75: deferred (load >= 3 or browser lock held), retry later.
 `;
-const FLAGS = ["--device", "--settings", "--out", "--url", "--modes", "--scenario", "--max-shots", "--max-attempts", "--track", "--frac", "--repro", "--reference", "--mission", "--scene-views", "--scene-backend", "--screen", "--selector", "--styles", "--viewports", "--roundtrip", "--audit", "--touch", "--boot", "--safe", "--summary", "--group-unmapped", "--list", "--help"];
+const FLAGS = ["--device", "--settings", "--out", "--url", "--modes", "--scenario", "--max-shots", "--max-attempts", "--track", "--frac", "--repro", "--reference", "--mission", "--timeout-seconds", "--dry-run", "--scene-views", "--scene-backend", "--screen", "--selector", "--styles", "--viewports", "--roundtrip", "--audit", "--touch", "--boot", "--safe", "--summary", "--group-unmapped", "--list", "--help"];
+const NAMED_REPLAY_FLAGS = new Set(["--mission", "--out", "--max-shots", "--timeout-seconds", "--dry-run", "--list", "--help"]);
 
 export function parseOptions(argv) {
   const f = makeFlags(argv, FLAGS);
@@ -60,7 +63,7 @@ export function parseOptions(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith("--")) {
-      if (!a.includes("=") && !["--help", "--list", "--roundtrip", "--touch", "--summary", "--group-unmapped"].includes(a)) {
+      if (!a.includes("=") && !["--help", "--list", "--dry-run", "--roundtrip", "--touch", "--summary", "--group-unmapped"].includes(a)) {
         if (!argv[i + 1] || argv[i + 1].startsWith("--")) throw new Error(`${a} requires a value`);
         i++;
       }
@@ -70,6 +73,17 @@ export function parseOptions(argv) {
   if (!["all", "replay", "brief", "report", "summarize", "inspect", ...Object.keys(MODE_TITLES)].includes(command)) throw new Error(`Unknown command ${command}`);
   if (positional.length > (["replay", "minimize", "report", "summarize"].includes(command) ? 2 : 1)) throw new Error("Unexpected positional argument");
   if (f.has("--scenario") && !["all", "missions", "replay", "minimize"].includes(command)) throw new Error("--scenario is supported by missions, replay, minimize or all");
+  const mission = flag("--mission", "first-race");
+  let namedMission = null;
+  if (command === "replay" && f.has("--mission")) {
+    namedMission = MISSIONS.find(m => m.id === mission);
+    if (!namedMission) throw new Error("Unknown --mission; use --list");
+    if (positional[1] || FLAGS.some(name => f.has(name) && !NAMED_REPLAY_FLAGS.has(name))) {
+      throw new Error("Named replay accepts only --mission, --out, --max-shots, --timeout-seconds and --dry-run");
+    }
+  }
+  if (!namedMission && (f.has("--timeout-seconds") || f.has("--dry-run"))) throw new Error("--timeout-seconds and --dry-run require replay --mission");
+  if (argv.some(a => a.startsWith("--dry-run="))) throw new Error("--dry-run is a boolean flag without a value");
   const numeric = (name, fallback, min, max, integer = false) => {
     const raw = flag(name, String(fallback)), n = Number(raw);
     if (!raw.trim() || !Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) throw new Error(`${name} must be ${min}..${max}${integer ? " integer" : ""}`);
@@ -116,20 +130,34 @@ export function parseOptions(argv) {
   if (!sceneViews.length || sceneViews.length > 8 || sceneViews.some((v) => v !== null && (!Number.isFinite(v) || Math.abs(v) > 360))) throw new Error("--scene-views requires original or angles -360..360 (max8)");
   const sceneBackend = flag("--scene-backend", "webgl2");
   if (!["three", "webgl2"].includes(sceneBackend)) throw new Error("--scene-backend must be webgl2 or three");
-  const outDir = path.resolve(flag("--out", path.join(ROOT, "artifacts/ui-explorer")));
+  const output = flag("--out", null);
+  const outDir = path.resolve(output ?? (namedMission
+    ? path.join(missionRunDirectory(path.join(ROOT, "artifacts/ui-missions", mission)), "run")
+    : path.join(ROOT, "artifacts/ui-explorer")));
   const relative = path.relative(ROOT, outDir);
   const outside = relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
   if (!outside && !/^(artifacts|scratch)([\\/]|$)/.test(relative)) throw new Error("Inside the repository, --out must be under artifacts/ or scratch/");
   return { command, file: positional[1] || flag("--scenario", null), help: f.has("--help"), list: f.has("--list"), modes: [...new Set(modes)], url, screen, selector, styles, viewports, roundTrip: f.has("--roundtrip"), audit,
     device, settingsFile, touch: f.has("--touch"), boot, safe, summary: f.has("--summary"), groupUnmapped: f.has("--group-unmapped"),
-    outDir, maxShots: numeric("--max-shots", 25, 0, 25, true), maxAttempts: numeric("--max-attempts", 8, 1, 30, true),
-    track, sceneViews, sceneBackend, frac: numeric("--frac", 0.4, 0, 1), repro: flag("--repro", null), reference: flag("--reference", null), mission: flag("--mission", "first-race") };
+    outDir, maxShots: namedMission ? numeric("--max-shots", MISSION_REPLAY_BOUNDS.maxShots, MISSION_REPLAY_BOUNDS.minShots, MISSION_REPLAY_BOUNDS.maxShots, true) : numeric("--max-shots", 25, 0, 25, true),
+    maxAttempts: numeric("--max-attempts", 8, 1, 30, true),
+    timeoutSeconds: namedMission ? numeric("--timeout-seconds", MISSION_REPLAY_BOUNDS.maxTimeoutSeconds, MISSION_REPLAY_BOUNDS.minTimeoutSeconds, MISSION_REPLAY_BOUNDS.maxTimeoutSeconds, true) : undefined,
+    track, sceneViews, sceneBackend, frac: numeric("--frac", 0.4, 0, 1), repro: flag("--repro", null), reference: flag("--reference", null), mission, namedMission, dryRun: f.has("--dry-run") };
 }
 
 /** Retryable refusals exit 75 (EX_TEMPFAIL) so a batch can tell "try later" from a failed probe (1). */
 export function deferral(reason) { return Object.assign(new Error(reason), { exitCode: 75 }); }
 export function loadDeferral(load = os.loadavg()[0]) {
   return load >= 3 ? deferral("Browser deferred: load average is >=3; do not start another software-rendered run") : null;
+}
+
+function replayOutputOccupied(outDir) {
+  return `Named replay output already exists: ${outDir}. Choose a fresh --out directory or request a new mission plan.`;
+}
+
+export function claimMissionOutput(outDir) {
+  fs.mkdirSync(path.dirname(outDir), { recursive: true });
+  fs.mkdirSync(outDir);
 }
 
 /** Coverage per observation, then issue lines; no findings never implies complete verification. */
@@ -187,8 +215,16 @@ export async function main(argv = process.argv.slice(2)) {
     }
     return 0;
   }
-  if (["replay", "minimize"].includes(opts.command) && !opts.file) throw new Error(`${opts.command} requires a scenario JSON file`);
-  const scenario = opts.file ? validateScenario(readJSON(opts.file)) : null;
+  if (["replay", "minimize"].includes(opts.command) && !opts.file && !opts.namedMission) throw new Error(`${opts.command} requires a scenario JSON file`);
+  let plan;
+  if (opts.namedMission) {
+    const { assertSafeOut } = await import("../mcp/apex-tools-mcp.mjs");
+    try { assertSafeOut(opts.outDir); } catch (e) { console.error(e.message); return 2; }
+    if (fs.lstatSync(opts.outDir, { throwIfNoEntry: false })) { console.error(replayOutputOccupied(opts.outDir)); return 2; }
+    plan = missionReplayPlan(opts.namedMission, opts.outDir, opts);
+    if (opts.dryRun) { console.log(JSON.stringify({ ok: true, browser: false, planOnly: true, ...plan })); return 0; }
+  }
+  const scenario = opts.namedMission ? validateScenario(opts.namedMission) : opts.file ? validateScenario(readJSON(opts.file)) : null;
   const blob = opts.repro ? readJSON(opts.repro) : null;
   const sceneRepro = blob?.repro || blob;
   if (sceneRepro && (typeof sceneRepro !== "object" || Array.isArray(sceneRepro))) throw new Error("--repro must contain an __apex.repro() object");
@@ -201,6 +237,13 @@ export async function main(argv = process.argv.slice(2)) {
   const refused = acquireLock("ui-explorer"); if (refused) throw deferral(`Browser occupied: ${JSON.stringify(refused)}`);
   let browser;
   try {
+    if (plan) {
+      try { claimMissionOutput(opts.outDir); }
+      catch (e) {
+        if (e.code !== "EEXIST") throw e;
+        console.error(replayOutputOccupied(opts.outDir)); return 2;
+      }
+    }
     const server = opts.url ? null : await startStaticServer(ROOT);
     const url = opts.url || server.url;
     browser = await launchChromium({ args: chromiumArgsForBackend("three") });
@@ -232,11 +275,13 @@ export async function main(argv = process.argv.slice(2)) {
       fs.mkdirSync(path.join(opts.outDir, "evidence"), { recursive: true });
       opts.referenceName = `evidence/reference${ext}`; fs.copyFileSync(opts.reference, path.join(opts.outDir, opts.referenceName));
     }
-    const bundle = await explore(browser, url, { ...opts, settings, gitHead, catalog: SCREENS, sceneRepro,
+    const bundle = await explore(browser, url, { ...opts, settings, gitHead, catalog: SCREENS, sceneRepro, sessionTimeoutMs: plan?.limits.timeoutMs,
       scenarios: ["replay", "missions", "all"].includes(opts.command) && scenario ? [scenario] : undefined,
       minimizeScenario: ["minimize", "all"].includes(opts.command) ? scenario : undefined });
     const html = await writeReport(bundle, opts.outDir);
-    console.log(JSON.stringify({ report: html, screenshots: bundle.meta.screenshots, findings: bundle.findings.length, capabilities: bundle.capabilities.map(({ id, status, reason }) => ({ id, status, reason })) }, null, 2));
+    console.log(JSON.stringify({ report: html, screenshots: bundle.meta.screenshots, findings: bundle.findings.length,
+      capabilities: bundle.capabilities.map(({ id, status, reason }) => ({ id, status, reason })),
+      ...(plan ? { namedReplay: missionReplayOutcome(plan, bundle), sourceRevision: gitHead } : {}) }, null, 2));
     return bundle.capabilities.some((c) => c.status === "failed") ? 1 : 0;
   } finally { if (browser) await browser.close().catch(() => {}); await shutdown(); releaseLock(); }
 }

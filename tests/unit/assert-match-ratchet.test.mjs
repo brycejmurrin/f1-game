@@ -23,7 +23,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pinVerdict, pinSites, pinPatterns } from "../../tools/check/ratchets.mjs";
+import { pinVerdict, pinSites, pinPatterns, pinDeltaText } from "../../tools/check/ratchets.mjs";
 
 const count = (t) => (t.match(pinPatterns.ASSERT_PIN) || []).length;
 
@@ -39,7 +39,8 @@ test("pin-shaped asserts under tests/unit never grow (convert source pins to beh
   const v = await pinVerdict("assertPins");
   const biggest = async () => (await pinSites("assertPins")).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([f, n]) => `${f} ${n}`).join(", ");
   assert.ok(v.ok,
-    `${v.value} pin-shaped asserts (ceiling ${v.ceiling}${v.base ? `; base ${v.base.value}/${v.base.ceiling}` : ""}) — ` +
+    `${v.value} pin-shaped asserts (ceiling ${v.ceiling}${v.base ? `; base ${v.base.value}/${v.base.ceiling}` : ""})` +
+    `${v.base ? ` [delta by file: ${pinDeltaText(v.deltaFiles)}]` : ""} — ` +
     `this change adds pins: convert a source pin to a VM/behaviour assertion (#1682 / gfx-backend-canary). Biggest: ${await biggest()}`);
   if (v.inherited) console.log(`assert-match-ratchet: over by ${v.over}, inherited from the base (${v.why})`);
   assert.ok(v.looseOk,

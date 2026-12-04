@@ -51,6 +51,17 @@
       "expires": "2026-12-12",
       "review": "CI review #8353 next-in-line (re-run-hidden reds, rule 9). The blank-capture investigation is #8215 (diagnostics in a93ba231: a blank capture now appends the renderer facts and keeps blank-motion.png). Exit: a fix for the blank first presented garage frame on the vt path, then three cold CI passes of this spec without retry, then remove this row; any extension needs fresh failed-run evidence and a new deadline.",
       "why": "branch claude/7922-parts-copy at 864cba89 (a parts-copy diff, no garage renderer change): run 46685403101 attempt 1 red at 16:10:36Z on 2026-12-01, attempt 2 green on the same sha. The vt-path case spent 27.5 s in Wait for function and 3.5 s in Fixture browser, then the presented capture was blank (fc.nonblank false); the reduce-motion on case in the same leg passed in 31.1 s. The signature is the assertion's custom message, so any other failure of this test still blocks."
+    },
+    {
+      "spec": "tests/specs/garage-first-frame.spec.js",
+      "title": "garage first frame on entry (no panel input) › reduce-motion on: bay is non-black after Home → GARAGE",
+      "signature": "^reduce: actual presented garage pixels must contain visible detail",
+      "owner": "brycejmurrin",
+      "since": "2026-12-03",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/47180697045/job/144519227350",
+      "expires": "2026-12-12",
+      "review": "Bryce chose A (relayed on PR #8436, c7390763409, 2026-12-03 11:55 AM PT): quarantine this twin of the vt-path row. Root-cause issue #8462 (TLX soft present: intermittent flat luma 11-14 blit). Exit: a fix for #8462, then three cold CI passes of this spec without retry, then remove this row and the vt-path row; any extension needs fresh failed-run evidence and a new deadline.",
+      "why": "PR #8436 bfcade52 ready run 47180697045 attempt 1 red, retry green: the first soft blit itself was flat (soft gen 1, avg 11.93, max 13.94). Pre-existing on the tip: a local 9-run probe of cold Home -> GARAGE on TLX WebGPU gave a flat first blit 1/9 on tip 141bdbf7 (no lazy DecalCache/PackDecode loaded) and 2/9 on bfcade52; trains #8238 (run 46855927805) and #8240 (run 46865282675) failed the same assertion without #8436. The signature is the assertion custom message, so any other failure of this test still blocks."
     }
   ]
 }

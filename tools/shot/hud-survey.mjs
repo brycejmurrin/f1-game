@@ -83,7 +83,7 @@ import {
   applyChecks, estimateMinutes, expandMatrix, filterOnly, mergeReports, normalizeCell, parseShard, portraitBlocked, rankFindings,
   renderFindingsMd, renderIndexHtml, selfTest, shardCells,
 } from "../lib/hud-survey-matrix.mjs";
-import { awaitPresentedFrame, chromiumArgsForBackend, installProbeInit } from "./probe-page.mjs";
+import { awaitCaptureReady, chromiumArgsForBackend, installProbeInit, mutateCaptureScene } from "./probe-page.mjs";
 import { loadAllModels } from "./capture-fallbacks.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -252,6 +252,7 @@ export function applyCell(c) {
   step("snapCam", () => a.snapCam());
   // Only on a change: hud(true) also re-derives #pausebtn from G.state.
   step("hud", () => { if (a.hud() !== (c.hud !== "off")) a.hud(c.hud !== "off"); });
+  if (c.renderForShot) a.headless(false);
   const body = document.body.classList;
   const m = a.mirror ? a.mirror() : null;
   return {
@@ -357,6 +358,9 @@ export async function runExtras(checks) {
 }
 
 function litFraction() {
+  // Native rendering has no software framebuffer to sample. Its render clock
+  // is still required by awaitCaptureReady.
+  if (typeof GLX !== "undefined" && GLX.softPresent?.() === false) return -1;
   const c = document.getElementById("game-soft");
   if (!c || !c.width) return -1;
   const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
@@ -371,31 +375,83 @@ const round = (recs) => recs.map((r) => {
   return o;
 });
 
-/** How long one CDP capture may take. Software GL (SwiftShader) paints a 1920x1080 frame several times slower than a phone
+/** How long a shot cell or a standalone CDP capture may take. Software GL (SwiftShader) paints a 1920x1080 frame several times slower than a phone
  *  frame: lead10-announce-s150-1920 failed the old flat 60 s cap on an idle box twice (2026-10-10) and passed under llvmpipe, so
  *  the cap scales with the pixel count. Phones and 1280-wide desktops keep 60 s. */
 export function shotTimeoutMs(w, h) {
   return w * h > 1.5e6 ? 180000 : 60000;
 }
 
-async function cdpShot(page, file, dpr = 1) {
+class HudCaptureError extends Error {
+  constructor(code, message, cause) {
+    super(message, { cause });
+    this.code = code;
+  }
+}
+
+/** One monotonic budget for a shot cell, even if a page call stops yielding. */
+export async function runHudShotCell(timeoutMs, work, now = () => performance.now()) {
+  const end = now() + timeoutMs;
+  let phase = "apply-scene", expired = false, timer;
+  const timeout = () => new HudCaptureError("cell-deadline", `HUD shot cell deadline exceeded after ${timeoutMs} ms at ${phase}`);
+  const remaining = (nextPhase) => {
+    phase = nextPhase;
+    const budget = Math.floor(end - now());
+    if (expired || budget <= 0) { expired = true; throw timeout(); }
+    return budget;
+  };
+  try {
+    return await Promise.race([
+      Promise.resolve().then(() => work(remaining)),
+      new Promise((_, reject) => { timer = setTimeout(() => { expired = true; reject(timeout()); }, timeoutMs); }),
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
+export async function waitForHudShotFrame(page, remaining, nap = sleep) {
+  for (;;) {
+    const budget = remaining("fresh-frame");
+    let presentation;
+    try { presentation = await awaitCaptureReady(page, { timeoutMs: budget }); }
+    catch (error) {
+      remaining("fresh-frame");
+      throw new HudCaptureError("frame-unready", `HUD frame readiness failed: ${error?.message ?? error}`, error);
+    }
+    remaining("frame-brightness");
+    const lit = await page.evaluate(litFraction);
+    if (lit > 0.3 || lit < 0) return { lit, presentation };
+    await nap(Math.min(500, remaining("lighting-settle")));
+  }
+}
+
+async function cdpShot(page, file, dpr = 1, remaining) {
   // CDP directly, not page.screenshot(): Playwright's path waits on
   // document.fonts.ready, which hung GHA smoke shards (probe-page.mjs).
   // file null: a 1x1 capture whose only job is to PRODUCE a frame (see the
   // measure step) — measure-only runs need the frame, not the pixels.
+  remaining?.("open-cdp");
   const session = await page.context().newCDPSession(page);
   try {
     const opts = { format: "png", captureBeyondViewport: false };
     if (!file) opts.clip = { x: 0, y: 0, width: 1, height: 1, scale: 1 };
-    const vp = page.viewportSize() || { width: 0, height: 0 };
-    const cap = shotTimeoutMs(vp.width * dpr, vp.height * dpr);
-    // A CLEARED timer: a bare sleep(cap) kept node alive 60-180 s after the last capture (2026-10-10).
-    let timer;
-    const { data } = await Promise.race([
-      session.send("Page.captureScreenshot", opts),
-      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`CDP captureScreenshot timed out after ${cap / 1000} s at ${vp.width}x${vp.height} (software GL; --gl llvmpipe is faster)`)), cap); }),
-    ]).finally(() => clearTimeout(timer));
-    if (file) fs.writeFileSync(file, Buffer.from(data, "base64"));
+    remaining?.(file ? "capture-png" : "layout-flush");
+    const capture = session.send("Page.captureScreenshot", opts);
+    let data;
+    if (remaining) ({ data } = await capture); // The shot cell already owns the watchdog.
+    else {
+      const vp = page.viewportSize() || { width: 0, height: 0 };
+      const cap = shotTimeoutMs(vp.width * dpr, vp.height * dpr);
+      // A cleared timer lets measure-only runs actually exit after the last flush.
+      let timer;
+      ({ data } = await Promise.race([
+        capture,
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`CDP captureScreenshot timed out after ${cap / 1000} s at ${vp.width}x${vp.height} (software GL; --gl llvmpipe is faster)`)), cap); }),
+      ]).finally(() => clearTimeout(timer)));
+    }
+    if (file) {
+      remaining?.("write-png");
+      fs.writeFileSync(file, Buffer.from(data, "base64"));
+    }
   } finally { try { await session.detach(); } catch { /* closed */ } }
 }
 
@@ -406,15 +462,6 @@ export function bootStore(c) {
   const raw = c.portrait === "race" && portraitBlocked(DEVICES[c.device]) ? { portraitOk: "1" } : {};
   return { json, raw };
 }
-
-/** In-page: render `frames` frames with the 3D loop on, so the canvas shows THIS cell's camera.
- *  GLX.awaitSoftPresent is a no-op without a soft canvas, so frames are counted by rAF. */
-export async function repaintFrames(frames) {
-  window.__apex.headless(false);
-  for (let i = 0; i < frames; i++) await new Promise((r) => requestAnimationFrame(() => r()));
-  try { if (window.GLX && GLX.awaitSoftPresent) await GLX.awaitSoftPresent(12000); } catch { /* no soft present */ }
-}
-export const REPAINT_FRAMES = 4;
 
 async function runGroup(browser, group, plan, log) {
   const c0 = group.cells[0];
@@ -468,25 +515,19 @@ async function runGroup(browser, group, plan, log) {
       current = cell.id;
       const t1 = Date.now();
       const rec = { id: cell.id, cell, shot: null, shotRel: null };
-      try {
-        const applied = await page.evaluate(applyCell, { ...cell, frac: plan.frac });
-        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-        await sleep(300);
-        let lit = null, repainted = false;
-        // Measure-only skips the lit-frame wait: the DOM boxes do not depend
-        // on the canvas, and that wait is most of a cell's cost here.
+      let deadlineError;
+      const measureCell = async (remaining) => {
+        let applied, lit = null, presentation;
+        const settings = { ...cell, frac: plan.frac };
         if (plan.shots) {
-          await page.evaluate(() => window.__apex.headless(false));
-          for (let t = 0; t < 30; t++) {
-            await awaitPresentedFrame(page, 12000);
-            lit = await page.evaluate(litFraction);
-            if (lit > 0.3 || lit < 0) break;
-            await sleep(500);
-          }
-          // -1: nothing to read, so nothing proved a frame of THIS cell was drawn (under llvmpipe
-          // awaitPresentedFrame returns at once, and headless(true) below froze the previous cell's frame:
-          // a chase cell showing cockpit). Paint several frames before going headless.
-          if (lit < 0) { await page.evaluate(repaintFrames, REPAINT_FRAMES); repainted = true; }
+          remaining("apply-scene");
+          applied = await mutateCaptureScene(page, applyCell, { ...settings, renderForShot: true });
+          ({ lit, presentation } = await waitForHudShotFrame(page, remaining));
+        } else {
+          // Measure-only retains its DOM-settle path and skips the shot budget.
+          applied = await page.evaluate(applyCell, settings);
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          await sleep(300);
         }
         const targets = HUD_TARGETS.map((t) => ({ ...t }));
         // SHOT FIRST, MEASURE AFTER. Here (headless, frozen sim) a MOVE & SIZE
@@ -494,8 +535,8 @@ async function runGroup(browser, group, plan, log) {
         // the capture read the PREVIOUS cell's layout every time (2026-10-04,
         // HUD_SURVEY_DEBUG: corners cell probed big's boxes, light probed
         // corners'), while the PNG was right. The capture produces that frame;
-        // measure-only runs force one with a 1x1 capture (awaitPresentedFrame
-        // did not: its probe still read the previous cell). Then re-probe
+        // measure-only runs force one with a 1x1 capture (a present wait
+        // alone still read the previous cell's geometry). Then re-probe
         // until two reads agree (fitHud re-fits on its own tick), 3 s cap.
         // ONE HUD REFRESH, FRAMED. The sim is frozen, so the HUD's own ~10 Hz tick
         // (fitHud: band caps, the radio card's slot, --mir-paint-b) does not run
@@ -514,6 +555,7 @@ async function runGroup(browser, group, plan, log) {
         // measure-only cell went 32 s -> ~13 s (844x390 llvmpipe, 2026-10-10).
         // --render-every-frame restores the old behaviour.
         if (!plan.renderAll) {
+          remaining?.("pause-rendering");
           await page.evaluate(async (painted) => {
             const a = window.__apex;
             if (!painted) {
@@ -524,11 +566,12 @@ async function runGroup(browser, group, plan, log) {
             a.headless(true);
           }, !!plan.shots);
         }
-        await cdpShot(page, null);
+        await cdpShot(page, null, 1, remaining);
         // THREE REFRESHES, not one: fitHud settles its gap-strip rungs over consecutive ticks (shorten the
         // strip, then drop it under the map — each change re-keys the fit), and the sim is frozen here, so
         // the game's own 10 Hz tick never supplies them. One pass left the strip in the tower's row on a
         // cell where play drops it (2026-10-10, phoneL-cockpit: tower x gaps, gapShort/gapDrop both false).
+        remaining?.("refresh-hud");
         await page.evaluate((frac) => {
           const a = window.__apex;
           for (let pass = 0; pass < 3; pass++) {
@@ -536,49 +579,70 @@ async function runGroup(browser, group, plan, log) {
             a.freeze(false); a.jump(frac, 60, 0); if (a.step) a.step(1 / 60, 2); a.freeze(true);
           }
         }, plan.frac);
-        await cdpShot(page, null);
+        await cdpShot(page, null, 1, remaining);
         if (plan.shots) {
           const file = path.join(plan.out, "shots", `${cell.id}.png`);
-          await cdpShot(page, file, dpr);
+          await cdpShot(page, file, dpr, remaining);
+          remaining("record-png");
           rec.shot = path.relative(ROOT, file);
           rec.shotRel = path.relative(plan.out, file);
         }
+        remaining?.("measure-hud");
         let records = await page.evaluate(probeHudElements, { targets, fonts: true });
         for (let k = 0, prev = JSON.stringify(round(records)); k < 20; k++) {
           await sleep(150);
+          remaining?.("settle-hud");
           records = await page.evaluate(probeHudElements, { targets, fonts: true });
           const cur = JSON.stringify(round(records));
           if (cur === prev) break;
           prev = cur;
         }
+        remaining?.("transient-probes");
         const transientRecords = await page.evaluate(probeWithTransients, { src: probeHudElements.toString(), arg: { targets } });
         // The fit pass's own outputs, read at measure time (fitHud writes them on its tick, not in applyCell).
+        remaining?.("fit-state");
         const fit = await page.evaluate(hudFitState);
         // Lead extras LAST: a `settle` check mutates the HUD (the next cell resets it).
+        remaining?.("lead-checks");
         const extras = cell.checks && cell.checks.length ? await page.evaluate(runExtras, cell.checks) : undefined;
         const viewport = await page.evaluate(() => ({ w: window.innerWidth, h: window.innerHeight }));
-        Object.assign(rec, { lit: lit == null ? null : +lit.toFixed(3), ...(repainted ? { repainted: REPAINT_FRAMES } : {}), viewport,
+        remaining?.("cell-result");
+        Object.assign(rec, { lit: lit == null ? null : +lit.toFixed(3), ...(presentation ? { presentation } : {}), viewport,
           applyErrors: applied.errors, state: { ...applied.state, ...fit },
           ctx: applied.ctx, records: round(records), transientRecords: round(transientRecords), extras });
+      };
+      try {
+        if (plan.shots) {
+          const viewport = page.viewportSize() ?? { width: dev.w, height: dev.h };
+          await runHudShotCell(shotTimeoutMs(viewport.width * dpr, viewport.height * dpr), measureCell);
+        } else await measureCell();
       } catch (e) {
         rec.cellError = String(e && e.message || e).slice(0, 400);
+        if (e instanceof HudCaptureError) {
+          rec.cellErrorCode = e.code;
+          if (e.code === "cell-deadline") deadlineError = e;
+        }
       }
       rec.pageErrors = errs.filter((x) => x.cell === cell.id).map((x) => x.msg);
       rec.findings = classifyFindings(cell, rec, { minFontPx: plan.minFont, analyze: analyzeOverlap });
       for (const msg of rec.applyErrors || []) rec.findings.push({ cell: cell.id, kind: "pageError", elements: [], detail: "knob failed: " + msg, severity: "medium" });
       rec.ms = Date.now() - t1;
-      log(`${cell.id}: ${rec.findings.length} findings${rec.lit != null ? `, lit ${rec.lit}${rec.repainted ? ` (repainted ${rec.repainted} frames)` : ""}` : ""}, ${(rec.ms / 1000).toFixed(0)} s${rec.cellError ? " ERROR " + rec.cellError : ""}`);
+      log(`${cell.id}: ${rec.findings.length} findings${rec.lit != null ? `, lit ${rec.lit}` : ""}, ${(rec.ms / 1000).toFixed(0)} s${rec.cellError ? " ERROR " + rec.cellError : ""}`);
       results.push(rec);
+      if (deadlineError) throw deadlineError; // Retire the context before a late page operation can affect another cell.
     }
   } catch (e) {
-    // The boot failed: every cell of the group reports it, none is silently dropped.
+    const retired = e instanceof HudCaptureError && e.code === "cell-deadline";
+    const reason = retired ? "context retired after a cell deadline" : "boot failed";
+    // Record unmeasured cells rather than silently dropping them.
     for (const cell of group.cells.filter((c) => !results.some((r) => r.id === c.id))) {
-      const rec = { id: cell.id, cell, cellError: "boot failed: " + String(e && e.message || e).slice(0, 300),
+      const rec = { id: cell.id, cell, cellError: reason + ": " + String(e && e.message || e).slice(0, 300),
+        ...(retired ? { cellErrorCode: "context-retired" } : {}),
         pageErrors: errs.filter((x) => x.cell === "boot").map((x) => x.msg) };
       rec.findings = classifyFindings(cell, rec, { minFontPx: plan.minFont });
       results.push(rec);
     }
-    log(`boot ${group.bootKey} FAILED: ${e && e.message || e}`);
+    log(`group ${group.bootKey} FAILED: ${e && e.message || e}`);
   } finally {
     await ctx.close().catch(() => {});
   }
@@ -628,7 +692,8 @@ function writeReport(plan, report, log) {
       indexHtml: rel("index.html"), sheets: sheets.sheets || [], counts: report.counts, meta: report.meta.matrix,
       measured, cellFailed, cells: report.cells.map((c) => ({
         id: c.id, shot: c.shotRel ? path.relative(ROOT, path.join(plan.out, c.shotRel)) : null, lit: c.lit ?? null, viewport: c.viewport || null,
-        error: c.cellError || null, state: c.state || null, findings: c.findings || [],
+        error: c.cellError || null, ...(c.cellErrorCode ? { errorCode: c.cellErrorCode } : {}),
+        ...(c.presentation ? { presentation: c.presentation } : {}), state: c.state || null, findings: c.findings || [],
         measurements: (c.records || []).filter((r) => r.exists).map((r) => ({ key: r.key, visible: r.visible && !r.fadedByAncestor,
           hiddenBy: r.hiddenBy, rect: r.visible ? [r.x, r.y, r.w, r.h] : null, minFontPx: r.minFontPx ?? null })),
       })),

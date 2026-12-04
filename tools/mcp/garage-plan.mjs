@@ -4,11 +4,12 @@ import path from 'node:path';
 import { STATIONS, CAM_ALIAS } from '../shot/lib/garage-camera-catalog.mjs';
 import { validateCarFilters, discoverCatalog } from './catalog-discovery.mjs';
 
-export const GARAGE_PLAN_SCHEMA = { type: 'object', additionalProperties: false, properties: {
+export const GARAGE_PLAN_SCHEMA = { type: 'object', additionalProperties: false,
+  dependentRequired: { field: ['options'], options: ['field'] }, properties: {
   team: { type: 'string', description: 'Canonical team id, default mclaren.' },
   frames: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string', enum: [...Object.keys(STATIONS), ...Object.keys(CAM_ALIAS)] }, description: 'Canonical station or camera alias ids; default spineTop.' },
-  field: { type: 'string', description: 'Canonical livery enum field (including bodyStyle and finishes), or part.<category> from apex_catalog section parts.' },
-  options: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string' }, description: 'Explicit canonical enum values for field; no arbitrary design objects.' },
+  field: { type: 'string', description: 'Supply with options. Canonical livery enum field (including bodyStyle and finishes), or part.<category> from apex_catalog section parts.' },
+  options: { type: 'array', minItems: 1, maxItems: 4, uniqueItems: true, items: { type: 'string' }, description: 'Supply with field. Explicit canonical enum values; no arbitrary design objects.' },
   maxShots: { type: 'integer', minimum: 1, maximum: 16 },
   budgetSeconds: { type: 'integer', minimum: 30, maximum: 180 },
   dryRun: { type: 'boolean' }, target: { type: 'string', enum: ['local', 'deploy'] }, url: { type: 'string' },

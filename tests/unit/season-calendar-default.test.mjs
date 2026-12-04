@@ -73,7 +73,7 @@ function boot(stored0 = {}) {
   seedSaveMigrate(ctx);
   ctx.GameStore.migrateCareer = vm.runInContext("SaveMigrate.migrateCareer", ctx);
   for (const f of ["js/core/mat4.js", "js/data/driver-ratings.js", "js/career/season-cal.js",
-    "js/career/career-planning.js", "js/career/career.js"]) {
+    "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"]) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
   return { ...vm.runInContext("({ Career, SeasonCal, SaveMigrate })", ctx), stored, store };
