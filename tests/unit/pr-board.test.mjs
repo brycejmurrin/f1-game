@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded,
+  brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded, taps, tapLines, TAP_ROWS,
 } from "../../tools/ci/pr-board.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -698,4 +698,73 @@ test("CLI: --pr list and --merged-since usage errors exit 2 before any read", ()
     catch (e) { code = e.status; }
     assert.equal(code, 2, args.join(" "));
   }
+});
+
+// pr-board --taps (#7739 R6, #7905 m2, #8022): the ready + `land` PRs whose merge gate refused ONLY `config` and/or
+// `raise`, so the orchestrator asks Bryce for those taps in one batch.
+
+const TAP_NOW = Date.parse("2026-12-03T23:00:00Z");
+const GATE_ROWS = ["open", "hold", "plan", "ci", "base", "config", "raise", "gen", "ratchets", "retest"];
+/** The `gate` status line land.yml posts (merge-gate's `= merge-gate refused — row=ok|FAIL …`), cut at 140 chars. */
+const gateLine = (fail) => `= merge-gate refused — ${GATE_ROWS.map((r) => `${r}=${fail.includes(r) ? "FAIL" : "ok"}`).join(" ")}`.slice(0, 140);
+const tapItem = (n, { fail, ci = "success", jobs = [], labels = ["land"], draft = false, description } = {}) => ({
+  pr: { number: n, title: `PR ${n}`, draft, body: "", labels: labels.map((name) => ({ name })), head: { ref: `claude/b${n}`, sha: SHA(n) }, auto_merge: null, mergeable_state: "blocked" },
+  runs: [{ id: n, status: "completed", conclusion: ci, created_at: "2026-12-03T21:00:00Z" }],
+  jobs,
+  jobsRunId: n,
+  checkRuns: [{ name: "Structural guards", status: "completed", conclusion: "success", head_sha: SHA(n) }],
+  statuses: [{ context: "gate", state: "failure", description: description ?? gateLine(fail), created_at: "2026-12-03T22:00:00Z" }],
+});
+
+test("the gate line keeps every row within 140 chars, so a full refusal reads as complete", () => {
+  assert.ok(gateLine(["config"]).length <= 140);
+  assert.equal(gateLine(["config"]).split(" ").at(-1), "retest=ok");
+});
+
+test("Done-when (#7739 R6): of config only, raise only and config + ci red, the first two are due", () => {
+  const { rows } = evaluate([
+    tapItem(1, { fail: ["config"] }),
+    tapItem(2, { fail: ["raise"] }),
+    tapItem(3, { fail: ["ci", "config"], ci: "failure", jobs: [{ name: "Smoke", conclusion: "failure" }] }),
+  ], { now: TAP_NOW });
+  const t = taps(rows);
+  assert.deepEqual(t.due.map((d) => [d.number, d.needs]), [[1, ["config-ok"]], [2, ["ratchet-raise"]]]);
+  assert.deepEqual(t.cut, []);
+  assert.deepEqual(tapLines(t, { now: TAP_NOW }), [
+    "TAP #1 config-ok — PR 1 (refused 1h)",
+    "TAP #2 ratchet-raise — PR 2 (refused 1h)",
+    "= taps: 2 due",
+  ]);
+});
+
+test("config + raise together is one PR needing both taps", () => {
+  const t = taps(evaluate([tapItem(4, { fail: ["config", "raise"] })], { now: TAP_NOW }).rows);
+  assert.deepEqual(t.due.map((d) => d.needs), [["config-ok", "ratchet-raise"]]);
+  assert.deepEqual(TAP_ROWS, { config: "config-ok", raise: "ratchet-raise" });
+});
+
+test("a red ci.yml keeps a config-only refusal off the list (the gate line can lag the head)", () => {
+  const t = taps(evaluate([tapItem(5, { fail: ["config"], ci: "failure" }), tapItem(6, { fail: ["config"], jobs: [{ name: "Smoke", conclusion: "failure" }] })], { now: TAP_NOW }).rows);
+  assert.deepEqual(t.due, []);
+});
+
+test("drafts, PRs without land, hold, other refused rows and passed gates are never due", () => {
+  const rows = evaluate([
+    tapItem(7, { fail: ["config"], draft: true }),
+    tapItem(8, { fail: ["config"], labels: [] }),
+    tapItem(9, { fail: ["config"], labels: ["land", "hold"] }),
+    tapItem(10, { fail: ["config", "gen"] }),
+    tapItem(11, { fail: ["retest"] }),
+  ], { now: TAP_NOW }).rows;
+  assert.deepEqual(taps(rows), { due: [], cut: [] });
+});
+
+test("a gate line cut before retest= cannot prove 'only': it is TAP?, not due", () => {
+  const description = "= merge-gate refused — open=ok hold=ok plan=ok ci=ok base=ok config=FAIL raise=ok gen=ok ratchets=ok (a long why that pushes the rest";
+  const t = taps(evaluate([tapItem(12, { description })], { now: TAP_NOW }).rows);
+  assert.deepEqual(t, { due: [], cut: [{ number: 12, rows: ["config"] }] });
+  assert.deepEqual(tapLines(t, { now: TAP_NOW }), [
+    "TAP? #12 config=FAIL (gate line cut before retest=: read it with --pr 12)",
+    "= taps: 0 due, 1 unsure",
+  ]);
 });

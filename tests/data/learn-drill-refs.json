@@ -151,7 +151,7 @@
         "variant": "trail",
         "script": "trail",
         "args": [],
-        "value": 47.1,
+        "value": 47.6,
         "clean": true,
         "reason": "",
         "gateS": 17.62
@@ -185,7 +185,7 @@
         "value": 40.7,
         "clean": true,
         "reason": "",
-        "gateS": 17.72
+        "gateS": 17.82
       },
       {
         "variant": "vline",
@@ -206,7 +206,7 @@
           8,
           128
         ],
-        "value": 46.1,
+        "value": 46.4,
         "clean": true,
         "reason": "",
         "gateS": 17.52
@@ -219,7 +219,7 @@
           16,
           128
         ],
-        "value": 46.1,
+        "value": 46.6,
         "clean": true,
         "reason": "",
         "gateS": 17.52
@@ -232,7 +232,7 @@
           8,
           128
         ],
-        "value": 45.6,
+        "value": 45.5,
         "clean": true,
         "reason": "",
         "gateS": 17.42
@@ -245,7 +245,7 @@
           16,
           128
         ],
-        "value": 44.9,
+        "value": 44.6,
         "clean": true,
         "reason": "",
         "gateS": 17.52
@@ -376,9 +376,9 @@
         "variant": "late",
         "counted": true,
         "miss": 0.83,
-        "vMin": 29.99,
-        "vExit": 45.38,
-        "gateS": 23.62
+        "vMin": 30.12,
+        "vExit": 45.43,
+        "gateS": 23.6
       }
     ],
     "tiers": {
@@ -689,25 +689,25 @@
         "fix": null
       },
       "early": {
-        "value": 0.194,
+        "value": 0.193,
         "clean": true,
         "reason": "",
         "medal": "silver",
-        "total": 0.206,
+        "total": 0.204,
         "window": {
-          "from": 90,
-          "to": 190,
-          "loss": 0.194
+          "from": 60,
+          "to": 160,
+          "loss": 0.193
         },
         "cause": "brake",
         "fix": null
       },
       "picked": {
         "medal": "silver",
-        "value": 0.194
+        "value": 0.193
       },
       "fix": {
-        "value": 0.194,
+        "value": 0.193,
         "clean": true,
         "reason": "",
         "medal": "gold",
@@ -719,7 +719,7 @@
         },
         "cause": null,
         "fix": {
-          "won": 0.194,
+          "won": 0.193,
           "frac": 1,
           "faster": true
         }
@@ -729,16 +729,16 @@
         "clean": true,
         "reason": "",
         "medal": null,
-        "total": 0.357,
+        "total": 0.355,
         "window": {
           "from": 130,
           "to": 230,
-          "loss": 0.368
+          "loss": 0.369
         },
         "cause": "throttle",
         "fix": {
-          "won": 0.184,
-          "frac": 0.948,
+          "won": 0.193,
+          "frac": 1,
           "faster": false
         }
       }

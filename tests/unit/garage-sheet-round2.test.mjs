@@ -16,6 +16,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -35,6 +36,7 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
   };
   sb.window = sb;
   vm.createContext(sb);
+  loadUiScale(sb);   // HudEnv (#7924)
   const run = (f) => vm.runInContext(src(f), sb, { filename: absSrc(f) });
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/car/parts.js", "js/data/teams.js", "js/career/regulations.js"]) run(f);
   run("js/garage/experience.js");
@@ -313,6 +315,7 @@ function sceneBoard({ unlimited = false, owned = false, tdev = 0 } = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924)
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/track/core/geom.js", "js/track/core/pit.js",
                    "js/garage/setup-tune.js",
                    "js/garage/scene-prims.js", "js/garage/scene-equipment.js", "js/garage/scene-live.js", "js/garage/scene-dress.js",

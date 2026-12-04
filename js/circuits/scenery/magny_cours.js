@@ -9,7 +9,7 @@
       const { K, lapBounds, out, MAT, n, ds, hw, pyMin, hash, every, along, anchor, vadd, onTrack,
         pine, tree, bush, hedge, ridge, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost,
-        fence, guardrail, tyreWall, groundPatch, modelGroup, seat, terrainYAt,
+        fence, guardrail, tyreWall, groundPatch, modelGroup, seat, terrainYAt, groundAt,
         cameraTower, sponsorHoarding, signBoard,
         addBox, addCyl, addCone, addPrism, addFrustum, forestEdge, bakedModel } = api;
 
@@ -103,6 +103,7 @@
         for (let i = 0; i < 12; i++) {
           const a = anchor(K(s + (i - 6) * 0.004), side, gap);
           const foot = a.c.slice();
+          // Raw on purpose (#7874): a miss keeps the anchor height with no lift (2 misses).
           const ty = terrainYAt(foot[0], foot[2]);
           if (ty != null) foot[1] = Math.max(foot[1], ty) + 0.06;
           else foot[1] += 0.06;
@@ -142,8 +143,7 @@
           const a = anchor(K(sf), side, gap), b = [a.r, a.u, a.t];
           if (onTrack(a.c[0], a.c[2], 22)) continue;
           const foot = a.c.slice();
-          const ty = terrainYAt(foot[0], foot[2]);
-          if (ty != null) foot[1] = Math.max(foot[1], ty);
+          foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }));
           const w = 10 + hash(i * 7) * 8, h = 4.5 + hash(i * 13) * 3.5, d = 12 + hash(i * 19) * 10;
           out._mat = MAT.CONCRETE;
           seat.box(out, foot, [w, h, d], i & 1 ? TECH : TECH_D, b);
@@ -217,8 +217,7 @@
           // Stack with seat.* from a terrain foot — old addBox centres left a
           // 0.15 m air gap under the glazed deck (unsupportedFootprint 11.55 m).
           const foot = a.c.slice();
-          const ty = terrainYAt(foot[0], foot[2]);
-          if (ty != null) foot[1] = Math.max(foot[1], ty);
+          foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }));
           const PAD = 0.45, MAIN_H = 10.5, DECK_H = 4.0, CAP_H = 0.55;
           const mainTop = PAD + MAIN_H;
           const deckTop = mainTop + DECK_H;
@@ -232,8 +231,7 @@
           addBox(stage, vadd(vadd(foot, a.r, -6.2), a.u, mainTop + DECK_H * 0.5),
             [0.3, 3.4, 16], [0.88, 0.82, 0.52], b);
           const wingFoot = vadd(foot, a.t, -22);
-          const wty = terrainYAt(wingFoot[0], wingFoot[2]);
-          if (wty != null) wingFoot[1] = Math.max(wingFoot[1], wty);
+          wingFoot[1] = Math.max(wingFoot[1], groundAt(wingFoot[0], wingFoot[2], { fallback: wingFoot[1] }));
           const WING_H = 7.0;
           stage._mat = MAT.CONCRETE;
           seat.box(stage, wingFoot, [10, WING_H, 12], RENDER, b);
@@ -279,8 +277,7 @@
           const b = [a.r, a.u, a.t];
           const emitMainTribuna = (stage) => {
             const foot = a.c.slice();
-            const ty = terrainYAt(foot[0], foot[2]);
-            if (ty != null) foot[1] = Math.max(foot[1], ty);
+            foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }));
             stage._mat = MAT.CONCRETE;
             seat.box(stage, foot, [14, 0.5, 120], RENDER, b);
             // Three-step rear shell — breaks the monolithic slab silhouette.
@@ -344,8 +341,7 @@
         if (onTrack(a.c[0], a.c[2], 20)) continue;
         const b = [a.r, a.u, a.t];
         const foot = a.c.slice();
-        const ty = terrainYAt(foot[0], foot[2]);
-        if (ty != null) foot[1] = Math.max(foot[1], ty);
+        foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }));
         const w = 11 + hash(Math.round(sf * 1000)) * 5;
         const h = 4.8 + hash(Math.round(sf * 700)) * 2.8;
         const d = 12 + hash(Math.round(sf * 900)) * 6;
@@ -465,8 +461,7 @@
           // call floated every vault roof ~11 m (ground-audit :448/:457).
           const legFoot = (lat) => {
             const p = vadd(a.c, a.r, lat);
-            const gy = terrainYAt(p[0], p[2]);
-            if (gy != null) p[1] = Math.max(p[1], gy);
+            p[1] = Math.max(p[1], groundAt(p[0], p[2], { fallback: p[1] }));
             return p;
           };
           for (const f of [0.02, 0.98]) {
