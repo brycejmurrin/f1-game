@@ -1,8 +1,10 @@
 // merge-train: manifest, car picking, bisect history, the git fold and the purity proof the gate reads for a train/ PR (docs/notes/MERGE-TRAIN-2026-11-18.md).
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import { test } from "node:test";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -19,7 +21,8 @@ import {
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
-import { targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
+import { tipDeletions, tipGone, targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
+import { pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
 import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX } from "../../tools/ci/merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -743,7 +746,7 @@ test("#6528: a genuine overage (the car grows past its own budget) is not re-sna
 
 // ---- #6584: two trains in flight — the next train is stacked on the open one's head as a bare train-next/ ref ----
 
-const gitIn = (cwd) => (args) => spawnSync("git", args, { cwd, encoding: "utf8" });
+const gitIn = (cwd) => (args, extra = {}) => spawnSync("git", args, { cwd, encoding: "utf8", ...extra });
 
 test("#6584: stackRef round-trips through parseStackRef; anything else is not a stacked train", () => {
   const ref = stackRef(sha("a"), [{ pr: 12 }, { pr: 7 }]);
@@ -2186,4 +2189,79 @@ test("broad-car lane (#8583 A2): #8496 alone, then #8572 alone, then the normal 
   const body = (rows) => `## Not in this train\n\n${rows}`;
   assert.deepEqual([...broadStarvedPrs([body("- #7: retest bound ~900 s alone (x)\n- #8: conflicts in a.js"), body("- #7: red alone on the fold: retest bound ~400 s with this car"), body("- #7: waiting: the next train")], 2)], [7]);
   assert.equal(broadStarvedPrs([body("- #7: retest bound ~900 s alone"), body("- #7: retest bound ~900 s alone")]).size, 0, `fewer than ${STARVE_TRAINS} trains`);
+});
+
+// ---- research-ci row 6, fold half (#8583; the sync-pr half is #8616): the tip's deletion of a BUILT path ----------
+// A path the tip made BUILT or RETIRED conflicts with an older car only as modify/delete; the train fold takes the
+// tip's deletion (tipDeletions, the deploy.mjs cureableConflicts builtF cure) instead of leaving the car out for a sync.
+const TIP_LISTS = (built, generated = []) => [
+  `export const GENERATED_PATHS = Object.freeze([${generated.map((p) => JSON.stringify(p)).join(", ")}]);`,
+  `export const BUILT_PATHS = Object.freeze([${built.map((p) => JSON.stringify(p)).join(", ")}]);`,
+  "export const ON_DEMAND_PATHS = Object.freeze([]);",
+  "export const RETIRED_PATHS = Object.freeze([]);", ""].join("\n");
+
+/** base tracks js/roster.js, fx/a.js and tools/README.md; the tip makes js/roster.js BUILT (deletes it, lists it) and
+ *  rewrites tools/README.md (GENERATED); car 1 edits js/roster.js only, car 2 edits js/roster.js and fx/a.js (which the
+ *  tip also edits), car 3 edits tools/README.md, car 4 edits js/roster.js with no list naming it on the tip. */
+function tipCureRepo() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apex-tipcure-"));
+  const g = initRepo(dir, { branch: "main" });
+  const write = (p, t) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); };
+  write("tools/lib/generated-paths.mjs", TIP_LISTS([], ["tools/README.md"]));
+  write("js/roster.js", "const roster = [1];\n"); write("fx/a.js", "a\n"); write("tools/README.md", "readme\n");
+  g("add", "."); g("commit", "-qm", "base");
+  const base = g("rev-parse", "HEAD");
+  const branch = (name, from, edits) => { g("switch", "-qc", name, from); for (const [p, t] of edits) t === null ? g("rm", "-q", p) : write(p, t); g("add", "-A"); g("commit", "-qm", name); return g("rev-parse", "HEAD"); };
+  const tip = branch("tip", base, [["js/roster.js", null], ["tools/lib/generated-paths.mjs", TIP_LISTS(["js/roster.js"], ["tools/README.md"])], ["fx/a.js", "a tip\n"], ["tools/README.md", "readme tip\n"]]);
+  const c1 = branch("c1", base, [["js/roster.js", "const roster = [1, 2];\n"], ["fx/b.js", "b\n"]]);
+  const c2 = branch("c2", base, [["js/roster.js", "const roster = [1, 3];\n"], ["fx/a.js", "a car\n"]]);
+  const c3 = branch("c3", base, [["tools/README.md", "readme car\n"]]);
+  // a tip that deletes js/roster.js without listing it: not the cure's to take
+  const bare = branch("bare", base, [["js/roster.js", null]]);
+  g("switch", "-q", "main");
+  const git = gitIn(dir);
+  return { dir, g, git, base, tip, bare, c1, c2, c3, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("row 6 fold: a car that still edits a path the tip made BUILT boards; the fold takes the deletion and verifyTrain proves it", () => {
+  const r = tipCureRepo();
+  try {
+    // without the cure this is the #8595 drop: `conflicts in js/roster.js (sync-pr.mjs)`
+    assert.equal(r.git(["merge-tree", "--write-tree", "--name-only", "--no-messages", r.tip, r.c1]).status, 1);
+    const cars = [{ pr: 1, head: r.c1, ref: "c1" }];
+    const f = foldCars({ base: r.tip, cars, cwd: r.dir });
+    assert.deepEqual(f.dropped, []);
+    assert.deepEqual(f.cars.map((c) => c.pr), [1]);
+    assert.equal(r.git(["cat-file", "-e", `${f.head}:js/roster.js`]).status === 0, false, "the tip's deletion stands");
+    assert.equal(r.g("show", `${f.head}:fx/b.js`), "b", "the car's other edits ride");
+    assert.match(r.g("log", "-1", "--format=%B", f.head), /the tip's deletion taken on the fold: js\/roster\.js$/);
+    assert.equal(verifyTrain({ base: r.tip, head: f.head, cars, tip: r.tip, cwd: r.dir }).ok, true, "the gate re-derives the cure");
+  } finally { r.rm(); }
+});
+
+test("row 6 fold: a real conflict beside the BUILT one, a GENERATED path, or an unlisted deletion still leaves the car out", () => {
+  const r = tipCureRepo();
+  try {
+    const f = foldCars({ base: r.tip, cars: [{ pr: 2, head: r.c2, ref: "c2" }, { pr: 3, head: r.c3, ref: "c3" }], cwd: r.dir });
+    assert.deepEqual(f.cars, []);
+    assert.deepEqual(f.dropped.map((d) => d.pr), [2, 3]);
+    assert.match(f.dropped[0].why, /conflicts in .*fx\/a\.js/, "fx/a.js is a real conflict: the car syncs");
+    assert.match(f.dropped[1].why, /conflicts in tools\/README\.md/, "a GENERATED path regenerates with PR code: sync-pr's, not the fold's");
+    const t = carTree({ parent: r.bare, car: { pr: 1, head: r.c1 }, base: r.bare, git: r.git });
+    assert.deepEqual(t.conflict, ["js/roster.js"], "a deletion no list names is a real modify/delete");
+    assert.deepEqual(tipDeletions({ tree: "x", parent: r.tip, conflicted: [], git: r.git }), { tree: "x", removed: [] }, "nothing conflicted reads nothing");
+  } finally { r.rm(); }
+});
+
+test("research-ci row 6: the fold's inlined tipGone is conflict-cure's planTipCures `remove` with no branch lists", () => {
+  // merge-train.mjs inlines the remove half (an import would put conflict-cure.mjs in the gate's import closure).
+  const src = TIP_LISTS(["js/roster.js", "fx/kept.js"], ["tools/README.md"])
+    .replace("export const RETIRED_PATHS = Object.freeze([]);", 'export const RETIRED_PATHS = Object.freeze(["old/gone.js"]);');
+  const tracked = new Set(["fx/kept.js", "tools/README.md"]);
+  const tipTracks = (f) => tracked.has(f);
+  const conflicted = ["js/roster.js", "fx/kept.js", "tools/README.md", "old/gone.js", "package.json", "fx/a.js", "js/roster.js"];
+  const ref = planTipCures({ conflicted, tip: pathListsFromSource(src), local: {}, tipTracks }).remove;
+  assert.deepEqual(tipGone({ conflicted, src, tipTracks }), ref);
+  assert.deepEqual(ref, ["js/roster.js", "old/gone.js"], "BUILT and RETIRED untracked paths only; GENERATED, tracked and unlisted stay conflicts");
+  assert.deepEqual(tipGone({ conflicted: ["package.json"], src: src.replace('"fx/kept.js"', '"package.json"'), tipTracks: () => false }), [], "never a partly authored file");
 });

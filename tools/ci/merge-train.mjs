@@ -719,21 +719,67 @@ export function shrinkTree({ tree, parent, car, base, git, conflicted = [] }) {
   } finally { fs.rmSync(env.GIT_INDEX_FILE, { force: true }); }
 }
 
-/** One car's merge onto `parent` as the build and verifyTrain both make it: merge-tree, resnapTree, shrinkTree. A
- *  conflict only in registered fixtures that shrinkTree resolves is clean (both parents' trees, so deterministic). → { tree, resnapped, refused, regenerated }
- *  or { conflict: [path], status }. */
+/* THE TIP'S DELETION ON THE FOLD (research-ci row 6, #8583 A3 evidence c7404837003). A path the tip made BUILT
+ * (gitignored, rebuilt by ensure-built), ON_DEMAND or RETIRED conflicts with an older car only as modify/delete: the
+ * tip deleted it, the car still edits it. js/roster.js left git at #8548 and every open car that touched it was left out
+ * of train #8595 with `conflicts in js/roster.js (sync-pr.mjs)`; three of those syncs existed for nothing else. The
+ * cure is deploy.mjs cureableConflicts' builtF (take the deletion) and needs no PR code, so the fold runs it: the lists
+ * come from the PARENT's tools/lib/generated-paths.mjs, and the choice is the `remove` half of conflict-cure.mjs
+ * planTipCures with no branch lists (the fold has none) and `tipTracks` = the parent's tree holds the path. Only
+ * `remove`: a GENERATED path's cure regenerates, which runs PR code, so it stays sync-pr's (#8616) and the car is
+ * still left out. INLINED, NOT IMPORTED: this module is in the gate's import closure, and an import would make
+ * conflict-cure.mjs a gate module that merge-gate's PROTECTED_CONFIG_PATH must name; merge-train.test.mjs pins this
+ * copy to planTipCures on the same inputs. */
+const PATH_LISTS = "tools/lib/generated-paths.mjs";
+const GONE_LISTS = Object.freeze(["BUILT_PATHS", "ON_DEMAND_PATHS", "RETIRED_PATHS"]);
+const NEVER_WHOLE = Object.freeze(["package.json", "index.html", "tests/data/ratchets.json"]);
+
+/** The conflicted paths the tip lists as BUILT, ON_DEMAND or RETIRED (in generated-paths.mjs's SOURCE `src`) and no
+ *  longer tracks (`tipTracks(f)` false); never a partly authored file (NEVER_WHOLE). Pure. */
+export function tipGone({ conflicted = [], src = "", tipTracks = () => true } = {}) {
+  const listed = new Set(GONE_LISTS.flatMap((name) => {
+    const m = new RegExp(`export\\s+const\\s+${name}\\s*=\\s*Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\)`).exec(String(src || ""));
+    return m ? [...m[1].matchAll(/["']([^"'\n]+)["']/g)].map((x) => x[1]) : [];
+  }));
+  return [...new Set(conflicted)].filter((f) => !NEVER_WHOLE.includes(f) && listed.has(f) && !tipTracks(f));
+}
+
+/** The conflicted paths the fold cures by the tip's deletion, and `tree` without them. Writes only git objects.
+ *  → { tree, removed: [path] } (removed [] leaves `tree` as is). */
+export function tipDeletions({ tree, parent, conflicted, git }) {
+  const src = conflicted.length ? git(["cat-file", "blob", `${parent}:${PATH_LISTS}`]) : null;
+  if (!src || src.status !== 0) return { tree, removed: [] };
+  const remove = tipGone({ conflicted, src: src.stdout, tipTracks: (f) => git(["cat-file", "-e", `${parent}:${f}`]).status === 0 });
+  if (!remove.length) return { tree, removed: [] };
+  const gd = git(["rev-parse", "--absolute-git-dir"]);
+  if (gd.status !== 0) return { tree, removed: [] };
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(gd.stdout.trim(), `apex-tipcure-${process.pid}.index`) };
+  try {
+    if (git(["read-tree", tree], { env }).status !== 0) return { tree, removed: [] };
+    if (git(["update-index", "--force-remove", "--", ...remove], { env }).status !== 0) return { tree, removed: [] };
+    const wt = git(["write-tree"], { env });
+    return wt.status === 0 ? { tree: wt.stdout.trim(), removed: remove } : { tree, removed: [] };
+  } finally { fs.rmSync(env.GIT_INDEX_FILE, { force: true }); }
+}
+
+/** One car's merge onto `parent` as the build and verifyTrain both make it: merge-tree, tipDeletions, resnapTree,
+ *  shrinkTree. A conflict only in registered fixtures that shrinkTree resolves, or in paths the tip deleted as BUILT or
+ *  RETIRED (tipDeletions), is clean (both parents' trees, so deterministic). → { tree, resnapped, refused,
+ *  regenerated, cured } or { conflict: [path], status }. */
 export function carTree({ parent, car, base, git }) {
   const mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", parent, car.head]);
   const lines = String(mt.stdout || "").split("\n");
-  const conflicted = mt.status === 1 ? [...new Set(lines.slice(1).filter(Boolean))] : [];
-  if (mt.status !== 0) {
+  const all = mt.status === 1 ? [...new Set(lines.slice(1).filter(Boolean))] : [];
+  const td = mt.status === 1 ? tipDeletions({ tree: lines[0].trim(), parent, conflicted: all, git }) : { tree: lines[0].trim(), removed: [] };
+  const conflicted = all.filter((p) => !td.removed.includes(p));
+  if (mt.status !== 0 && !(mt.status === 1 && td.removed.length && !conflicted.length)) {
     const fixtures = new Set(shrinkEntries(base, git).map((e) => e.fixture));
-    if (mt.status !== 1 || !conflicted.length || !conflicted.every((p) => fixtures.has(p))) return { conflict: conflicted, status: mt.status, stderr: String(mt.stderr || "") };
+    if (mt.status !== 1 || !conflicted.length || !conflicted.every((p) => fixtures.has(p))) return { conflict: all, status: mt.status, stderr: String(mt.stderr || "") };
   }
-  const rs = resnapTree({ tree: lines[0].trim(), parent, car, base, git });
+  const rs = resnapTree({ tree: td.tree, parent, car, base, git });
   const sh = shrinkTree({ tree: rs.tree, parent, car, base, git, conflicted });
-  if (sh.unresolved.length) return { conflict: conflicted, status: 1, stderr: "" };
-  return { tree: sh.tree, resnapped: rs.resnapped, refused: rs.refused, regenerated: sh.regenerated };
+  if (sh.unresolved.length) return { conflict: all, status: 1, stderr: "" };
+  return { tree: sh.tree, resnapped: rs.resnapped, refused: rs.refused, regenerated: sh.regenerated, cured: td.removed };
 }
 
 /** Fold the car heads onto `base` in order: one clean merge commit each, a conflicting car is dropped. Writes only
@@ -765,7 +811,8 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     if (!a?.ok && a?.defer && !lead) { late.push({ car: c, why: String(a.why || "deferred by the screen") }); continue; }
     if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen") }); continue; }
     const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "")
-      + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "");
+      + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "")
+      + (rs.cured?.length ? `\n\nthe tip's deletion taken on the fold: ${rs.cured.join(", ")}` : "");
     const ct = git(["commit-tree", tree, "-p", cur, "-p", c.head, "-m", msg], { env: cenv });
     if (ct.status !== 0) return { error: `commit-tree for #${c.pr} failed: ${String(ct.stderr || "").trim()}` };
     cur = ct.stdout.trim();
