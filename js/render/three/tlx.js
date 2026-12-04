@@ -1907,7 +1907,7 @@ const TLX = (function () {
       let fx = null;
       try {
         if (window.TLXShaders && TLXShaders.fx) {
-          fx = TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: _sharedUniforms, lit });
+          fx = TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: _sharedUniforms, lit, lampGlareHi: _apexTier && _gfxx("lampGlareHi") });   // APEX #7919 m2
         }
       } catch (e) {
         try { Log.warn("gfx", "TLX: fx factory failed, FX paths off —", e); } catch (_) {}
@@ -6200,6 +6200,8 @@ const TLX = (function () {
         warmSettled() { return _warmPending || Promise.resolve(); },
         cancelWarmRetry() { _warmRequested = false; },
         warmQueued() { return !_deviceLost && !!_rigWarm && !_rigWarm.started; },
+        // The warm's current stage (+ post jobs done): game.js prepStall counts a change as progress (#7706 F3).
+        warmStage() { return _gpuLastOperation + ":" + (_warmStages.postJobs ? _warmStages.postJobs.completed : 0); },
         primeChunkMerge() { _chunkPrime = true; return _chunkPrimeN; },   // car-draw primeRace (#5387): the next present's main pass   // a rig job waits for the next present, which paints nothing (game.js: never the menu's last warm frame)
         warmDraws,   // the cockpit rig's programs under the race-entry cover (car-draw.js warmCockpitRig)
         // --- WebXR (Phase 0): tlx-xr.js (the layer, foveation, the eye matrices and the stereo loop) ---------

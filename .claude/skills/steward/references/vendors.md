@@ -27,9 +27,9 @@ The whole of SKILL.md. `subscribe_pr_activity` on the PR while CI runs on your h
 flip, `post_comment`, `resolve_comment`, `get_ci_status`, `set_pr_status`; it cannot set `draft: true`) and `EditPullRequestLabels`, plus `git push` — they work
 (used on #6114, #6127, #6130). `cursor-github` is read-only for agents. Labels only through `EditPullRequestLabels`; never `land`,
 `priority` or `ratchet-raise` by `gh api` (it reads as Bryce's own click; #7854 G1). Call them directly; never search
-`GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no issue-write tool (cannot comment on, create or label
-issues). Put issue claims in the Hand-off `next:` line; DAD or a Claude lane posts them. Never use `gh api`,
-a token read, or a browser to write issues.
+`GetDynamicTools` (Cursor's MCP discovery) for them. **Issues:** Cursor has no built-in issue-write tool; claim, comment
+on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.md`](labels.md) (#8087). The ban
+above still holds: never `land`, `priority` or `ratchet-raise` by `gh api`. Never a token read or a browser.
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
 `subscribe_github_pr` (the PR). A CI notification is not a new task. A red on its own head: fix it, at most

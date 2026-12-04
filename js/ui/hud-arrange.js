@@ -641,14 +641,13 @@ const HudArrange = (() => {
       const r = HudLayout.maxRect ? HudLayout.maxRect(id, el) : el.getBoundingClientRect();
       return { id, l: r.left, t: r.top, r: r.right, b: r.bottom };
     }
-    function cutoutBox() {
-      if (editSide === "off" || document.documentElement.getAttribute?.("data-hud-cutout-guide") === "safe") return null;
-      const s = globalThis.getComputedStyle?.(document.documentElement, "::after");
+    function cutoutBox(side, pseudo) {
+      const s = globalThis.getComputedStyle?.(document.documentElement, pseudo);
       if (!s) return null;
       const w = parseFloat(s.width), h = parseFloat(s.height), t = parseFloat(s.top) - h / 2;
-      const l = editSide === "right" ? layoutWH()[0] - w - parseFloat(s.right) : parseFloat(s.left);
+      const l = side === "right" ? layoutWH()[0] - w - parseFloat(s.right) : parseFloat(s.left);
       if (s.content === "none" || !(w > 0 && h > 0) || !Number.isFinite(l + t)) return null;
-      return { id: "#cutout", l, t, r: l + w, b: t + h };
+      return { id: "#cutout-" + side, l, t, r: l + w, b: t + h };
     }
     function rectsNow() {
       const out = [];
@@ -664,8 +663,14 @@ const HudArrange = (() => {
         const r = el.getBoundingClientRect();
         out.push({ id: "#" + (el.id || el.className), l: r.left, t: r.top, r: r.right, b: r.bottom });
       }
-      const cutout = cutoutBox();
-      if (cutout) out.push(cutout);
+      const root = document.documentElement;
+      if (root.getAttribute?.("data-hud-cutout-guide") !== "safe") {
+        const shared = root.getAttribute?.("data-hud-island") === "shared";
+        const cutout = (shared || editSide !== "off") && cutoutBox(shared ? "left" : editSide, "::after");
+        const other = shared && cutoutBox("right", "::before");
+        if (cutout) out.push(cutout);
+        if (other) out.push(other);
+      }
       return out;
     }
     function markClashes(rects) {
@@ -889,7 +894,7 @@ const HudArrange = (() => {
         r: Math.min(safe.right, Math.max(map.r, w * .34)), b: Math.min(safe.bottom, h * .8) };
       if (axis === "top") return { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t),
         r: Math.min(safe.right, tower.l - FIT_GAP), b: Math.min(safe.bottom, h * .28) };
-      const band = edge && island === "right" && above && DockLayout.islandHudBand(w);
+      const band = edge && above && DockLayout.islandHudBand(w);
       return { l: Math.max(safe.left, w * .55), t: safe.top,
         r: band ? band.right : Math.min(safe.right, pedalRight), b: Math.min(safe.bottom, band ? band.bottom : h * .55) };
     }
@@ -932,20 +937,15 @@ const HudArrange = (() => {
       const island = document.documentElement.getAttribute?.("data-hud-island");
       const geometry = { w, h, map, tower, island, pedalRight: pedals.length ? envelope(pedals).r : w };
       const above = { ...geometry, above: true };
-      const stock = (island === "left" || island === "right") && canApplyPhoneHud() ? HudLayoutEditor.phoneHelmetPreset(editSide) : {};
+      const stock = island && island !== "safe" && canApplyPhoneHud() ? HudLayoutEditor.phoneHelmetPreset(editSide) : {};
       const matchesStock = id => {
         const value = current(id);
         return stock[id] && Object.entries(stock[id]).every(([key, expected]) => value[key] === expected);
       };
       const stockMap = !stock.map || matchesStock("map"), stockTower = !stock.tower || matchesStock("tower");
       const stockPedals = island !== "left" || !pedals.length || Math.abs(geometry.pedalRight - DockLayout.islandHudBand(w).right) < 1;
-      const gaps = boxes.get("gaps");
-      // Edge space and a position under the map identify a custom left stack.
-      const gapsBelowMap = island === "right" && gaps && current("gaps").edge &&
-        gaps.t >= map.b && gaps.l < map.r && gaps.r > map.l;
       const groups = [
-        ["left", gapsBelowMap ? ["flag", "announce", "gaps"] : ["flag", "announce"]],
-        ["top", gapsBelowMap ? [] : ["gaps"]],
+        ["left", ["flag", "announce"]], ["top", ["gaps"]],
         ["right", ["sectors", "limits"]], ["right", ["tyre", "damage"]],
       ];
       remember();
@@ -961,7 +961,7 @@ const HudArrange = (() => {
           count += stack.length;
           continue;
         }
-        const fitAbove = axis === "right" && island === "right" && stack.every(({ id }) => current(id).edge);
+        const fitAbove = axis === "right" && (island === "right" || island === "shared") && stack.every(({ id }) => current(id).edge);
         const placedStack = stack.length > 1 && !clashes(stack).length &&
           ((fitAbove && placeStack(axis, stack, others, above)) || placeStack(axis, stack, others, geometry));
         if (placedStack) {
@@ -972,16 +972,9 @@ const HudArrange = (() => {
         }
         for (const rect of stack) {
           const obstacles = [...boxes.values()].filter(o => o.id !== rect.id);
-          // A crowded steering row can block Gaps without disturbing the two panels above it.
-          if (axis === "left" && gapsBelowMap && matchesStock(rect.id)
-            && !clashes([rect, ...obstacles]).some(([id]) => id === rect.id)) {
-            count++;
-            continue;
-          }
-          const aboveRoom = axis === "right" && island === "right" && current(rect.id).edge;
+          const aboveRoom = axis === "right" && (island === "right" || island === "shared") && current(rect.id).edge;
           const placed = (aboveRoom && placeForFit(rect.id, rect, fitLane(axis, rect, above), obstacles, true))
-            || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right")
-            || (rect.id === "gaps" && gapsBelowMap && placeForFit(rect.id, rect, fitLane("top", rect, geometry), obstacles, false));
+            || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right");
           if (placed) {
             boxes.set(rect.id, placed); count++;
             if (placed !== rect) moved++;

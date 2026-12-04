@@ -600,7 +600,8 @@ interface GameCtx {
   sectorStartT: number;
   readonly skyViewOverride: SkyViewOverride | null;
   /** Owner commands (#6920 U2.4): the only writers of state / paused; `why` lands in the State log line. */
-  readonly cmd: { setState(next: GameState, why?: string): void; pause(v: boolean, why?: string): void };
+  /** Owner commands. clearRaceControl: raceCtl.reset() plus the red-flag order, SimState's "raceControl" part clear (js/core/sim-state.js). */
+  readonly cmd: { setState(next: GameState, why?: string): void; pause(v: boolean, why?: string): void; clearRaceControl(): void };
   /** Agent control: the only writers of frozen / skyViewOverride, plus park and a camera snap. */
   readonly agentCtl: { freeze(v: boolean): boolean; park(minRaceT: number): void; setSkyOverride(o: SkyViewOverride | null): void; snapCam(paint?: boolean): void };
   trackIdx: number;
@@ -834,7 +835,7 @@ interface GameCtx {
   readonly daily: any;
   /** Fly a flag by script — level 1-3 holds it at least that high; 0 releases it (js/race/race-control.js hold). */
   readonly holdCaution: (level: number, cause?: string) => number;
-  /** Clear race-control, incident and debris ownership before a deterministic episode restart. */
+  /** Clear race-control, incident and debris ownership before a deterministic episode restart (Scopes "episode" → SimState.clear). */
   readonly resetEpisodeOwners: () => void;
   /** The live per-node AI pace profile (js/race/pace-math.js paceRef); js/core/sim-state.js captures and restores it. */
   readonly paceRef: () => Float32Array;

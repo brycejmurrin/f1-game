@@ -728,7 +728,8 @@ const DrivingCoachBody = (function () {
       if (scoredElsewhere(G) || championship(G.flow)) return false;
       if (!driving()) return false;
       if (G.practice) return true;
-      G.practice = true; G.records.invalidate();
+      // practiceActive() too: game.js times laps by it (#8345 F2).
+      G.practice = true; practice = true; G.records.invalidate();
       G.announce("PRACTICE ARMED — THIS SESSION IS NOT SCORED", 3, "practice");
       return true;
     }

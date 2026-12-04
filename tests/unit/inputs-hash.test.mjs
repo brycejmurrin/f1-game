@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { parse as parseYAML } from "yaml";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -59,8 +60,18 @@ test("expandInputPaths walks directories and skips missing leaves", () => {
 test("ci.yml wires lookup-only verdict cache for guards shards and honours NO_MEMO", () => {
   assert.match(CI_YML, /tools\/ci\/inputs-hash\.mjs guards/);
   assert.match(CI_YML, /lookup-only:\s*true/);
-  // Nightly schedule forces NO_MEMO so the auditor always runs the work.
-  assert.match(CI_YML, /NO_MEMO: \$\{\{ github\.event_name == 'schedule' && '1' \|\| '' \}\}/);
+  // Nightly schedule and the pages.yml deploy gate (concurrency_key pages-<run_id>) force NO_MEMO: neither trusts
+  // a cached verdict. Every job with a verdict-cache lookup carries the same expression.
+  const jobs = parseYAML(CI_YML).jobs;
+  const memoJobs = Object.entries(jobs).filter(([, j]) => (j.steps || []).some((st) => st.name === "Verdict cache lookup"));
+  assert.deepEqual(memoJobs.map(([id]) => id).length, 4, "the four guards shard jobs look the memo up");
+  for (const [id, j] of memoJobs) {
+    assert.equal(j.env?.NO_MEMO, "${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}", id);
+  }
+  // …and pages.yml's call is the one that passes a `pages-` key.
+  const pages = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8")).jobs;
+  const calls = Object.values(pages).filter((j) => j.uses === "./.github/workflows/ci.yml").map((j) => j.with?.concurrency_key);
+  assert.deepEqual(calls, ["pages-${{ github.run_id }}"]);
   // sweeps-parts path set is declared here; ci.yml wiring waits on a follow-up
   // (deploy-tool.test.mjs pins that job's filter `if:` line).
   assert.ok(JOB_INPUTS["sweeps-parts"].length > 0);

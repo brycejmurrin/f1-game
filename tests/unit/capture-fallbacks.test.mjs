@@ -5,15 +5,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import {
   FALLBACKS, formatCaptureFallbacks, loadAllModels, loadPlayerModels, prefetchCaptureModels,
   readCaptureFallbacks, reportCaptureFallbacks, summarizeCaptureFallbacks,
 } from "../../tools/shot/capture-fallbacks.mjs";
 
 const LACKS = FALLBACKS.map(([, why]) => why);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // A stubbed page: TLX bound on a software adapter, the fallback sky on, tlxForceHw=env, and the whole pack resident
 // although the circuit's scenery names one model.

@@ -13,7 +13,7 @@
               bleacher, broadleafFall, plane,
               groundedSegments, recordBarrier, circuitKit, landmarkKit,
               signBoard, seat, bankedKerbStrip,
-              spectatorHill, cameraTower, sponsorHoarding, bakedModel, along, terrainYAt,
+              spectatorHill, cameraTower, sponsorHoarding, bakedModel, along, terrainYAt, groundAt,
               bush } = api;
       // backdrop() seats green hills on groundYAt (road-extrapolated floor at
       // large dist). Silverstone's mountain rings raise real terrain well above
@@ -30,6 +30,7 @@
           const H = sz[1] * (0.9 + hash(kk * 3.7 + side * 1.3) * 0.35);
           const floor = a.c[1] - 2;                       // engine groundYAt skirt
           let crest = floor + 2 + H;                      // default top (= gy≈floor)
+          // Raw on purpose (#7874): crest probes under far backdrops; a missed sample is skipped (744 misses).
           const gy = terrainYAt(a.c[0], a.c[2]);
           if (gy != null) crest = Math.max(crest, gy + H);
           for (let q = 0; q < 4; q++) {
@@ -53,6 +54,7 @@
       const flash = (kk, side, dist, sz, col) => {
         const a = anchor(kk, side, dist);
         if (onTrack(a.c[0], a.c[2], sz[0] / 2 + 1.5)) return;
+        // Raw on purpose (#7874): an off-ribbon strip keeps the anchor's height (8 misses).
         const gy = terrainYAt(a.c[0], a.c[2]);
         const lift = (gy != null ? gy - a.c[1] : 0) + sz[1] / 2 + 0.03;
         addBox(out, vadd(a.c, a.u, lift), sz, col, [a.r, a.u, a.t]);
@@ -848,8 +850,7 @@
           const NX = 4, NZ = 5, tw = w / NX, tl = ln / NZ;
           for (let ix = 0; ix < NX; ix++) for (let iz = 0; iz < NZ; iz++) {
             const c = vadd(vadd(a.c, a.r, (ix + 0.5) * tw - w / 2), a.t, (iz + 0.5) * tl - ln / 2);
-            const gy = terrainYAt(c[0], c[2]);
-            if (gy != null) c[1] = gy;
+            c[1] = groundAt(c[0], c[2], { fallback: c[1] });
             addBox(out, vadd(c, a.u, -0.01), [tw, 0.22, tl], col, [a.r, a.u, a.t]);
           }
         }
@@ -1043,7 +1044,7 @@
                          a.t, (slot - 1.5) * 12);
           // Each pitch follows its own patch of field, rather than extending
           // the centre's tilted plane across all eight tents and campers.
-          const ground = terrainYAt(c[0], c[2]);
+          const ground = groundAt(c[0], c[2]);
           if (Number.isFinite(ground)) {
             // Camper floors clear the wheat field tiles and stand on wheels;
             // the tent's fabric skirt remains embedded in the grass.
@@ -1055,7 +1056,7 @@
           const wheels = [];
           if (!tent) for (const side of [-1, 1]) for (const along of [-1.8, 1.8]) {
             const wheel = vadd(vadd(vadd(c, a.u, -0.05), a.r, side * 1.6 - 0.09), a.t, along);
-            const wheelGround = terrainYAt(wheel[0], wheel[2]);
+            const wheelGround = groundAt(wheel[0], wheel[2]);
             if (Number.isFinite(wheelGround)) wheel[1] = wheelGround + 0.21;
             minUp = Math.min(minUp, localUp(wheel) - 0.3); maxUp = Math.max(maxUp, localUp(wheel) + 0.3);
             wheels.push(wheel);

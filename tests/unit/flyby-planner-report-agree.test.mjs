@@ -8,9 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function frameReport(id) {
   return new Promise((resolve, reject) => {

@@ -11,11 +11,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { kinkNodes, nearestTurn } = require("../../tools/lib/centreline-kinks.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const pinned = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/centreline-kinks.json"), "utf8")).counts;
 
 const loop = (pts, hw) => ({ n: pts.length, px: pts.map((p) => p[0]), pz: pts.map((p) => p[1]), hw: pts.map(() => hw) });

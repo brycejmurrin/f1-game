@@ -1251,6 +1251,8 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
       }
     });
     await page.locator("#pm-hud-arrange").click();
+    // The first tap loads hud-arrange.js through ScriptLoader; data-hl-arr is tagged only once Arrange is on (#8574).
+    await expect(page.locator("#pm-hud-arrange")).toHaveAttribute("aria-pressed", "true");
     await page.evaluate(() => {
       for (const id of ["rel", "strat", "inputs"]) HudLayout.set(id, { s: 200 });
       GameHud.invalidateFit();

@@ -16,14 +16,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import vm from "node:vm";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const M = loadParts({ shade: true }), C = M.Car3D;
 const team = M.Teams.LIST[0];
 const parts = M.Parts.getVisualTiers(M.Parts.getFactorySetup(team), team);

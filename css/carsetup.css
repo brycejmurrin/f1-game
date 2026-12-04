@@ -1046,7 +1046,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
        leading one (not reachable by anything).
      wrap        — and in a rail this narrow the honest answer is to let them
        stack rather than to shave a tap target below --tap. */
-/* The foot spans the sheet now (`.pair-foot-full`, css/components.css), so this
+/* The foot spans the sheet now (`.pair-foot-full`, css/overlays.css), so this
    is an ordinary action bar again: BACK at the leading edge, DONE at the
    trailing one. `safe center` + `flex-wrap` were compensating for a 124px box
    that no longer exists — 161px of buttons in a ~460px bar has nothing to
@@ -1059,7 +1059,7 @@ body:not(.desktop) #cs-options.cs-liv-grid .cs-liv-edit { opacity: 0.95; }
 #carsetup[data-cs-exit="one"] .sheet-foot { justify-content: stretch; }
 #carsetup[data-cs-exit="one"] #cs-done { flex: 1 1 auto; }
 
-/* THE COLUMNS COME FROM `.pane-pair` (css/components.css) — the shared
+/* THE COLUMNS COME FROM `.pane-pair` (css/overlays.css) — the shared
    list-detail primitive. This screen used to spell the whole thing out itself,
    as did #select and #career, which is why the same "action bar steals a row
    from the list" bug had to be found three times. All that is left here is what

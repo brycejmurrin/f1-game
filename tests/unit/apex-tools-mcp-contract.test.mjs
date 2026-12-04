@@ -8,6 +8,12 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK } from "../helpers/apex-tools-mcp.mjs";
+import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
+import sharp from "sharp";
+import { pngBytesProblem } from "../../tools/lib/track-shot-survey.mjs";
+import { createEvidencePack, EVIDENCE_PACK_SCHEMA } from "../../tools/mcp/apex-evidence-pack.mjs";
+import { completedGraphParity } from "../../tools/mcp/graph-parity-receipt.mjs";
 
 // Regression evidence from the tool survey: malformed callers must fail at
 // the seam, before any tree command, browser occupancy check or VM boot.
@@ -352,6 +358,118 @@ test("graph-parity cleans partial archives and every load/build failure using sm
   }
 });
 
+test("graph-parity JSON distinguishes completed comparisons from failures and pins the archived commit", () => {
+  const require = createRequire(import.meta.url);
+  const { main } = require("../../tools/track/graph-parity.cjs");
+  const baseCommit = "b".repeat(40), headCommit = "a".repeat(40);
+  const baseRef = "fixture-baseline";
+  const baseGeometry = {
+    propsGeo: { pos: new Float32Array(6) }, glassGeo: { pos: [] }, waterGeo: { pos: [] },
+    roadGeo: { pos: [0, 0, 0], idx: [0] }, terrainGeo: { pos: [] },
+  };
+  const changedGeometry = {
+    ...baseGeometry,
+    propsGeo: { pos: new Float32Array(3 * 166) },
+    roadGeo: { pos: [0.01, 0, 0], idx: [1], col: [] },
+  };
+  const log = console.log, error = console.error;
+  fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
+  const scratch = fs.mkdtempSync(path.join(ROOT, "scratch", "graph-parity-report-"));
+  function run({ args = ["fixture", "--json"], changed = false, broken = false, explicitBase = true, unknownBase = false } = {}) {
+    const stdout = [], stderr = [], archives = [];
+    console.log = line => stdout.push(line);
+    console.error = line => stderr.push(line);
+    try {
+      const exit = main({
+        args, baseRef, explicitBase,
+        runGit(command, argv) {
+          assert.equal(command, "git");
+          if (argv[0] === "status") return explicitBase ? "?? scratch-input.js\n" : "";
+          if (argv.at(-1) === "HEAD^{commit}") return headCommit + "\n";
+          assert.deepEqual(argv, ["rev-parse", "--verify", "--end-of-options", `${baseRef}^{commit}`]);
+          if (unknownBase) throw new Error("fixture ref not found");
+          return baseCommit + "\n";
+        },
+        materialise(ref) {
+          archives.push(ref);
+          return fs.mkdtempSync(path.join(scratch, "archive-"));
+        },
+        loadContext(root) {
+          const onHead = root === ROOT;
+          return {
+            LIST: [{ id: "fixture" }, ...(broken ? [{ id: "broken" }] : [])],
+            setKeepGeometry() {},
+            build(def) {
+              if (onHead && def.id === "broken") throw new Error("fixture head build failed");
+              return onHead && changed ? changedGeometry : baseGeometry;
+            },
+          };
+        },
+      });
+      assert.deepEqual(fs.readdirSync(scratch), [], "the temporary baseline is cleaned");
+      if (args.includes("--json")) assert.equal(stdout.length, 1, "exactly one JSON document on stdout");
+      return { exit, archives, stdout, stderr, out: args.includes("--json") ? JSON.parse(stdout[0]) : null };
+    } finally {
+      console.log = log;
+      console.error = error;
+    }
+  }
+  try {
+    const equal = run();
+    assert.equal(equal.exit, 0);
+    assert.deepEqual(equal.archives, [baseCommit]);
+    assert.deepEqual(equal.out.base, { ref: baseRef, commit: baseCommit });
+    assert.deepEqual(equal.out.head, { kind: "working_tree", commit: headCommit, dirty: true });
+    assert.deepEqual(equal.out.summary, { total: 1, equal: 1, different: 0, failed: 0 });
+    assert.equal(equal.out.kind, "graph_parity");
+    assert.equal(equal.out.schemaVersion, 1);
+    assert.equal(equal.out.ok, true);
+    assert.equal(equal.out.verdict, "equal");
+
+    const different = run({ changed: true });
+    assert.equal(different.exit, 1);
+    assert.equal(different.out.ok, true);
+    assert.equal(different.out.verdict, "different");
+    const track = different.out.tracks[0];
+    assert.deepEqual(track.buffers.find(buffer => buffer.name === "propsGeo"), {
+      name: "propsGeo", baselineVertices: 2, currentVertices: 166, deltaVertices: 164, maxPositionDelta: null,
+      changes: [{ field: "pos", metric: "vertex_count", baseline: 2, current: 166, delta: 164 }],
+    });
+    assert.deepEqual(track.buffers.find(buffer => buffer.name === "roadGeo").changes, [
+      { field: "pos", metric: "max_delta", value: 0.01, tolerance: 0.000001 },
+      { field: "col", metric: "length", baseline: null, current: 0 },
+      { field: "idx", metric: "slot_delta", differingSlots: 1, maxDelta: 1, tolerance: 0 },
+    ]);
+    assert.deepEqual(different.stderr, [`FAIL fixture: ${track.problems.join("; ")}`]);
+
+    const partial = run({ args: ["--json", "--all"], changed: true, broken: true });
+    assert.equal(partial.exit, 1);
+    assert.equal(partial.out.ok, false);
+    assert.equal(partial.out.verdict, undefined);
+    assert.deepEqual(partial.out.summary, { total: 2, equal: 0, different: 1, failed: 1 });
+    assert.deepEqual(partial.out.tracks[1], {
+      id: "broken", error: { stage: "build_track", arm: "head", message: "fixture head build failed" },
+    });
+
+    const missing = run({ unknownBase: true });
+    assert.equal(missing.exit, 1);
+    assert.equal(missing.out.ok, false);
+    assert.equal(missing.out.stage, "resolve_baseline");
+    assert.deepEqual(missing.archives, []);
+    const vacuous = run({ explicitBase: false });
+    assert.equal(vacuous.exit, 2);
+    assert.equal(vacuous.out.error, "no_comparison");
+
+    const text = run({ args: ["fixture"], changed: true });
+    assert.equal(text.exit, 1);
+    assert.deepEqual(text.archives, [baseRef]);
+    assert.deepEqual(text.stdout, [`\n0/1 tracks at parity with ${baseRef}`]);
+    assert.deepEqual(text.stderr, different.stderr);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
 test("splitOut takes the trailing JSON block, never a number from inside it", async () => {
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
   const parseOut = (stdout) => splitOut(stdout).out;
@@ -403,4 +521,187 @@ test("tree-tool schemas do not advertise target or url; browser tools keep them"
     assert.ok(!("target" in by(n)) && !("url" in by(n)), n);
   }
   assert.ok("target" in by("apex_shot"));
+});
+
+function receipt(verdict) {
+  const different = Number(verdict === "different");
+  return { kind: "graph_parity", schemaVersion: 1, ok: true, verdict,
+    tracks: [{ id: "bahrain", verdict }], summary: { total: 1, different, equal: 1 - different, failed: 0 } };
+}
+
+test("completed graph differences are verdicts alongside the comparator's normal success", () => {
+  assert.equal(completedGraphParity(receipt("equal"), 0), true);
+  assert.equal(completedGraphParity(receipt("different"), 1), true);
+  assert.equal(completedGraphParity(receipt("different"), 0), false);
+  assert.equal(completedGraphParity(receipt("equal"), 1), false);
+});
+
+test("a build failure or incomplete receipt cannot masquerade as a graph difference", () => {
+  const out = receipt("different");
+  assert.equal(completedGraphParity(null, 1), false);
+  assert.equal(completedGraphParity({ ...out, ok: false }, 1), false);
+  assert.equal(completedGraphParity({ ...out, tracks: [] }, 1), false);
+  assert.equal(completedGraphParity({ ...out, tracks: [{ id: "bahrain", verdict: "failed" }] }, 1), false);
+});
+
+const capture = { jobId: "capture_shot-l8l8l8-100-a1234bcd7890", role: "capture" };
+const shot = { jobId: "hud_shot-l8l8l8-101-b1234bcd7890", role: "shot" };
+const report = { jobId: shot.jobId, role: "report" };
+const findings = { jobId: "hud_survey-l8l8l8-102-c1234bcd7890", role: "findings" };
+const previous = `sha256:${"0".repeat(64)}`;
+const versionOf = bytes => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+function packWith(resolveEvidence) {
+  const toolResult = body => ({ structuredContent: body, content: [{ type: "text", text: JSON.stringify(body) }] });
+  const refuse = (error, message, fix) => ({ ...toolResult({ ok: false, error, message, fix }), isError: true });
+  return createEvidencePack({ resolveEvidence, toolResult, refuse });
+}
+
+function png({ width = 96, height = 54, background = "#ff0000" } = {}) {
+  return sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
+}
+
+test("the whole request is validated before resolving any evidence", async () => {
+  let calls = 0;
+  const pack = packWith(() => calls++);
+  const maxSources = EVIDENCE_PACK_SCHEMA.properties.sources.maxItems;
+  const invalid = [
+    undefined,
+    {},
+    { sources: [] },
+    { sources: Array(maxSources + 1).fill(capture) },
+    { sources: Array(1) },
+    { sources: [capture], path: "/test/private" },
+    { sources: [capture], contactSheet: "true" },
+    { sources: [capture, { ...shot, path: "../../test/private" }] },
+    { sources: [capture, { ...shot, uri: "file:///test/private" }] },
+    { sources: [capture, { jobId: "../../test/private", role: shot.role }] },
+    { sources: [{ ...capture, jobId: `${capture.jobId}\n` }] },
+    { sources: [{ ...capture, role: "constructor" }] },
+    { sources: [{ ...capture, version: "latest" }] },
+    { sources: [{ ...capture, version: `${previous}\n` }] },
+    { sources: [{ ...capture, version: null }] },
+  ];
+  for (const args of invalid) {
+    const result = await pack(args);
+    const expected = { ok: false, error: "bad_args", message: "Invalid evidence pack arguments.",
+      fix: "Pass one to twelve sources with jobId, role and an optional version." };
+    assert.deepEqual(result.structuredContent, expected);
+    assert.deepEqual(result.content, [{ type: "text", text: JSON.stringify(expected) }]);
+    assert.equal(result.isError, true);
+  }
+  assert.equal(calls, 0);
+});
+
+test("the manifest carries ordered originals with exact versions and typed missing and changed entries", async () => {
+  const image = await png();
+  const json = Buffer.from('  { "driver": "Élodie 🏁" }\r\n');
+  const originalImage = Buffer.from(image);
+  const calls = [];
+  const pack = packWith((jobId, role) => {
+    calls.push({ jobId, role });
+    if (role === "findings") return null;
+    if (role === "report") return { bytes: json, mimeType: "application/json", name: "survey-2.json", file: "/fixture/private/secret" };
+    return { bytes: image, mimeType: "image/png", name: "C:\\fixture\\private\\secret.png", file: "/fixture/private/secret" };
+  });
+  const result = await pack({ contactSheet: false, sources: [capture, findings, { ...shot, version: previous }, { ...report, version: versionOf(json) }] });
+  const { entries, contactSheet, ok } = result.structuredContent;
+  assert.equal(ok, true);
+  assert.equal(contactSheet, null);
+  assert.deepEqual({ width: entries[0].width, height: entries[0].height }, { width: 96, height: 54 });
+  assert.equal(Object.hasOwn(entries[3], "width"), false);
+  assert.deepEqual(calls, [capture, findings, shot, report]);
+  assert.deepEqual(entries.map(({ status }) => status), ["ready", "missing", "changed", "ready"]);
+  assert.deepEqual(entries[1], { ...findings, status: "missing" });
+  assert.deepEqual(entries[2], { ...shot, status: "changed", expectedVersion: previous, currentVersion: versionOf(image) });
+  for (const [entry, original, bytes, name] of [[entries[0], capture, image, "capture.png"], [entries[3], report, json, "survey-2.json"]]) {
+    const version = versionOf(bytes);
+    assert.equal(entry.version, version);
+    assert.equal(entry.name, name);
+    assert.equal(entry.totalBytes, bytes.length);
+    assert.deepEqual(entry.read, { tool: "apex_job_status", arguments: { jobId: original.jobId, evidence: { role: original.role, version } } });
+    assert.equal(entry.uri, `apex://job-evidence/${original.jobId}/${original.role}`);
+  }
+  assert.deepEqual(result.content.slice(1).map(({ uri }) => uri), [entries[0].uri, entries[3].uri]);
+  assert.doesNotMatch(JSON.stringify(result), /private|secret|description.*file:\/\/|Élodie/);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.deepEqual(image, originalImage);
+});
+
+test("the bounded JPEG preview is deterministic and places screenshots in source order", async () => {
+  const red = await png();
+  const green = await png({ background: "#00ff00" });
+  const pack = packWith((_jobId, role) => role === "findings" ? null : {
+    bytes: role === "capture" ? red : green,
+    name: "frame.png",
+    mimeType: "image/png",
+  });
+  const args = { sources: [capture, findings, shot] };
+  const result = await pack(args);
+  const contact = result.structuredContent.contactSheet;
+  const image = result.content.at(-1);
+  assert.equal(image.type, "image");
+  assert.equal(contact.mimeType, "image/jpeg");
+  assert.equal(image.mimeType, contact.mimeType);
+  assert.deepEqual(contact.tiles.map(({ sourceIndex }) => sourceIndex), [0, 2]);
+  assert.equal(result.structuredContent.entries[0].version, versionOf(red));
+  assert.equal(result.structuredContent.entries[2].version, versionOf(green));
+  assert.deepEqual(await pack(args), result);
+
+  const jpeg = Buffer.from(image.data, "base64");
+  assert.ok(jpeg.length < 512 * 1024);
+  const { data, info } = await sharp(jpeg).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.width, contact.width);
+  assert.equal(info.height, contact.height);
+  const colors = contact.tiles.map(({ left, top, width, height }) => {
+    const start = (Math.floor(top + height / 2) * info.width + Math.floor(left + width / 2)) * info.channels;
+    return [...data.subarray(start, start + 3)];
+  });
+  assert.ok(colors[0][0] > 240 && colors[0][1] < 15);
+  assert.ok(colors[1][0] < 15 && colors[1][1] > 240);
+});
+
+test("unrenderable and oversized previews leave the original manifests and version links available", async () => {
+  const oversized = await png({ width: 9000, height: 1 });
+  const corrupt = await png();
+  corrupt[24] = 42; // IHDR bit depth unsupported by the decoder.
+  corrupt.writeUInt32BE(crc32(corrupt.subarray(12, 29)), 29);
+  assert.equal(pngBytesProblem(corrupt), null);
+  const renderable = await png();
+  const pack = packWith((jobId) => ({
+    name: "frame.png", mimeType: "image/png",
+    bytes: jobId === capture.jobId ? oversized : jobId === shot.jobId ? corrupt : renderable,
+  }));
+  const other = { ...capture, jobId: "capture_shot-l8l8l8-103-d1234bcd7890" };
+  const result = await pack({ sources: [capture, shot, other, { ...other, version: previous }] });
+  const { entries, previewOmitted, contactSheet } = result.structuredContent;
+  assert.deepEqual(entries.map(({ status }) => status), ["ready", "ready", "ready", "changed"]);
+  assert.deepEqual(entries.slice(0, 3).map(({ version }) => version), [oversized, corrupt, renderable].map(versionOf));
+  assert.deepEqual({ width: entries[0].width, height: entries[0].height }, { width: 9000, height: 1 });
+  assert.deepEqual(previewOmitted, [0, 1]);
+  assert.deepEqual(contactSheet.tiles.map(({ sourceIndex }) => sourceIndex), [2]);
+  assert.equal(result.content.filter(({ type }) => type === "resource_link").length, 3);
+});
+
+test("resolver failures and cancellation do not expose host paths or partial pack contents", async () => {
+  const failure = await packWith(() => { throw new Error("cannot read /fixture/private/file"); })({ sources: [capture] });
+  const expected = { ok: false, error: "evidence_pack_failed", message: "The job evidence resolver could not complete the request.",
+    fix: "Retry the request or check apex_job_status for the job." };
+  assert.deepEqual(failure.structuredContent, expected);
+  assert.deepEqual(failure.content, [{ type: "text", text: JSON.stringify(expected) }]);
+
+  const controller = new AbortController();
+  const calls = [];
+  const pack = packWith((jobId) => {
+    calls.push(jobId);
+    controller.abort();
+    return null;
+  });
+  const result = await pack({ sources: [capture, shot] }, { signal: controller.signal });
+  assert.equal(result.structuredContent.error, "cancelled");
+  assert.equal(result.content.length, 1);
+  assert.deepEqual(calls, [capture.jobId]);
+  const before = await pack({ sources: [shot] }, { signal: controller.signal });
+  assert.equal(before.structuredContent.error, "cancelled");
+  assert.deepEqual(calls, [capture.jobId]);
 });
