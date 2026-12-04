@@ -161,6 +161,7 @@ export class DebugSession {
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
     this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0; this.clientGeneration = 0;
     this.operationWaiters = new Set();
+    this.collections = new Map(); this.activeCollection = null;
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
     this.recentEvidence = [];
@@ -275,7 +276,7 @@ export class DebugSession {
         ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}),
         ...(o.cancelRequested ? { cancelRequested: true } : {}) }) };
   }
-  async waitForOperation({ operationId, until = "settled", timeoutMs = 5000 }) {
+  async waitForOperation({ operationId, until = "settled", timeoutMs = 5000 }, signal) {
     const client = this.connected(), generation = this.attachGeneration;
     const operation = this.retainedOperation(operationId);
     const observe = expired => {
@@ -283,6 +284,7 @@ export class DebugSession {
       // target connects before the owner reads the reply.
       if (!this.ownsAttachment(client, generation)) return { operationId, outcome: "detached" };
       if (this.operations.get(operationId) !== operation) return { operationId, outcome: "operation-evicted" };
+      if (signal?.aborted) return { operationId, outcome: "wait-cancelled" };
       if (!activeOperation(operation)) return { operationId, outcome: "settled", operation: { ...operation } };
       if (until === "pause" && operation.status === "paused" && this.pause) {
         const { token, reason, cause } = this.pause;
@@ -292,18 +294,20 @@ export class DebugSession {
     };
     const immediate = observe(timeoutMs === 0);
     if (immediate) return immediate;
-    if (this.operationWaiters.size >= MAX_OPERATION_WAITERS) throw Error("Too many pending debugger_wait calls; retry after a wait ends");
+    if (!signal && this.operationWaiters.size >= MAX_OPERATION_WAITERS) throw Error("Too many pending debugger_wait calls; retry after a wait ends");
     return new Promise(resolve => {
       const finish = expired => {
         const result = observe(expired);
         if (!result) return;
         clearTimeout(timer);
         this.operationWaiters.delete(notify);
+        signal?.removeEventListener("abort", notify);
         resolve(result);
       };
       const notify = () => finish(false);
       const timer = setTimeout(() => finish(true), timeoutMs);
       this.operationWaiters.add(notify);
+      signal?.addEventListener("abort", notify, { once: true });
     });
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
@@ -395,7 +399,8 @@ export class DebugSession {
       client = await this.open(ws.href); current(); this.cdp = client; this.clientGeneration = attachGeneration;
       this.lastEndpoint = endpoint;   // stored only after a successful connect
       this.lost = null; this.target = { id: target.id, type: target.type, url: clip(target.url, 1000), title: clip(target.title, 200) };
-      this.generation = randomUUID(); this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
+      this.generation = randomUUID(); this.operations.clear(); this.collections.clear(); this.scripts.clear(); this.logpointRings.clear();
+      if (this.activeCollection?.status === "detaching") this.activeCollection = null;
       client.on("Debugger.scriptParsed", s => {
         if (this.cdp !== client) return;
         if (this.scripts.size >= 2000 && !this.scripts.has(s.scriptId)) this.forgetScript(this.evictable());
@@ -462,6 +467,11 @@ export class DebugSession {
       client.on("Debugger.globalObjectCleared", () => { if (this.cdp !== client) return; this.resetPause(); this.clearScripts(); this.abortOperations("aborted: context destroyed (page reload or navigation)"); });
       client.on("disconnect", () => {
         if (this.cdp !== client) return;
+        const task = this.activeCollection;
+        if (task && task.status !== "detaching") {
+          task.controller.abort(Error("Collection target disconnected"));
+          this.finishCollection(task, "detached", { cleanup: { complete: false, reason: "connection-lost" } });
+        }
         this.resetPause(); this.scripts.clear(); this.breakpoints.clear(); this.operationGroups.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.exceptionLog = null; this.profiling = null;
         if (!this.deliberate) this.lost = this.lost || "CDP connection closed (Chrome exited, the page closed, or the container resumed)";
         this.cdp = null; this.target = null; this.abortOperations("aborted: target disconnected");
@@ -518,6 +528,12 @@ export class DebugSession {
     this.connecting = false;
     if (!client) { this.resetPause(); this.operations.clear(); return { detached: true, cleanupErrors: [] }; }
     const cleanupErrors = [], cleanupWarnings = [];
+    const task = this.activeCollection;
+    if (task) {
+      task.status = "detaching";
+      task.controller.abort(Error("Collection target detached"));
+      if (task.installing) cleanupErrors.push(`Logpoint ${task.installing} installation was not acknowledged before detach`);
+    }
     let resumedEventObserved = false, timer;
     const observed = () => { resumedEventObserved = true; };
     client.on("Debugger.resumed", observed);
@@ -565,6 +581,8 @@ export class DebugSession {
         this.cdp = null; this.target = null; this.resetPause(); this.exceptionLog = null; this.profiling = null;
         this.breakpoints.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.scripts.clear(); this.operationGroups.clear(); this.operations.clear(); this.connecting = false;
       }
+      if (task) this.finishCollection(task, "detached", { cleanup: { complete: cleanupErrors.length === 0,
+        ...(cleanupErrors.length ? { errors: [...cleanupErrors] } : {}) } });
     }
     return { detached: true, cleanupErrors: [...cleanupErrors], cleanupWarnings, cleanupAcknowledged: cleanupErrors.length === 0, resumedEventObserved };
   }
@@ -622,6 +640,7 @@ export class DebugSession {
       try {
         const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, silent: true }, 5000);
         if (result?.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "page evaluation failed");
+        this.assertAttachment(client, generation);
         this.logpointRings.delete(bp.logpoint);
       } catch {}
     }
@@ -629,13 +648,19 @@ export class DebugSession {
   breakpointAt(url, line, column = 1) {
     return [...this.breakpoints.values()].find(b => b.url === url && b.line === line && b.column === column);
   }
-  async setBreakpoint(url, line, column = 1, condition = "", extra = {}) {
+  async setBreakpoint(url, line, column = 1, condition = "", extra = {}, installing) {
     const client = this.connected(), generation = this.attachGeneration;
     const same = this.breakpointAt(url, line, column);
     if (same) await this.dropBreakpoint(same).catch(e => { throw Error(`Cannot replace breakpoint ${same.id} (old condition may still be armed): ${e.message}`); });
     this.assertAttachment(client, generation);
     if (this.breakpoints.size >= 100) throw Error("Breakpoint limit 100 reached; remove unused breakpoints");
     const spec = breakpointTarget(url, this.target);
+    // A background collection can be detached before CDP acknowledges the
+    // breakpoint. Keep its ring key available to detach cleanup.
+    if (installing) {
+      this.logpointRings.add(extra.logpoint);
+      installing(extra.logpoint);
+    }
     const r = await client.send("Debugger.setBreakpointByUrl", { ...spec, lineNumber: line - 1,
       columnNumber: column - 1, condition });
     this.assertAttachment(client, generation);

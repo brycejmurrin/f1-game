@@ -668,6 +668,136 @@ test("collection preserves logpoints when its trigger pauses the session", async
   assert.ok(!client.calls.some(request => request.method === "Debugger.removeBreakpoint"));
 });
 
+const asyncProbe = { url: "http://127.0.0.1:3456/app.js", line: 1, expression: "1" };
+const collectStatus = (s, collectionId, waitMs = 0) => callTool(s, "debugger_collect_status", { collectionId, waitMs });
+
+test("async collection starts before CDP acknowledges and exposes local status while installing", async t => {
+  const { session, client } = await attachedPage();
+  const gate = deferred(), send = client.send.bind(client);
+  t.after(() => { gate.resolve(); return session.detach(); });
+  client.send = async (method, params = {}) => {
+    if (method === "Debugger.setBreakpointByUrl") await gate.promise;
+    return send(method, params);
+  };
+  const start = await callTool(session, "debugger_collect", { logpoints: [asyncProbe], async: true, waitMs: 50 });
+  assert.equal(start.isError, false);
+  const { collectionId, status } = start.structuredContent;
+  assert.equal(status, "running");
+  assert.equal((await collectStatus(session, collectionId, 1)).structuredContent.waitExpired, true);
+  const calls = client.calls.length;
+  const state = await callTool(session, "debugger_state", { probe: false });
+  assert.equal(state.structuredContent.connected, true);
+  assert.equal(client.calls.length, calls, "local state never sends a CDP command");
+  assert.equal((await callTool(session, "debugger_run", { expression: "2" })).structuredContent.error,
+    "An asynchronous collection is in progress; use debugger_collect_status or debugger_collect_cancel");
+  gate.resolve();
+  const final = (await collectStatus(session, collectionId, 1000)).structuredContent;
+  assert.equal(final.status, "done");
+  assert.deepEqual(Array.from(final.result.logpoints[0].values), [1]);
+  assert.equal(final.cleanup.complete, true);
+  assert.deepEqual((await collectStatus(session, collectionId)).structuredContent, final);
+});
+
+test("async collection cancellation removes even keep:true probes without terminating its trigger", async t => {
+  const { session, client } = await attachedPage();
+  const started = deferred(), evaluation = deferred();
+  t.after(() => { evaluation.resolve({}); return session.detach(); });
+  const send = client.send.bind(client);
+  client.send = (method, params = {}) => {
+    if (method === "Runtime.evaluate" && params.expression === "heldTrigger()") {
+      started.resolve();
+      return evaluation.promise;
+    }
+    return send(method, params);
+  };
+  const owner = await session.setLogpoint({ ...asyncProbe, line: 2, expression: "5" });
+  const { collectionId } = (await callTool(session, "debugger_collect", {
+    async: true, logpoints: [asyncProbe], keep: true, trigger: "heldTrigger()", waitMs: 30000,
+  })).structuredContent;
+  await started.promise;
+  [...session.operations.values()][0].startedAt -= 3000;
+  const priorCalls = client.calls.length;
+  const localState = await callTool(session, "debugger_state", { probe: false });
+  assert.equal(localState.structuredContent.operations[0].status, "pending");
+  assert.equal(client.calls.length, priorCalls, "probe:false skips even a due health check");
+  const status = collectStatus(session, collectionId, 1000);
+  const cancellation = await callTool(session, "debugger_collect_cancel", { collectionId });
+  assert.equal(cancellation.structuredContent.status, "cancelling");
+  const terminal = (await status).structuredContent;
+  assert.equal(terminal.status, "cancelled");
+  assert.equal(terminal.cleanup.complete, true);
+  assert.deepEqual(client.rings(), [logpointRingKey(session.generation, owner.id)]);
+  const { operations } = (await callTool(session, "debugger_state", { probe: false })).structuredContent;
+  assert.equal(operations[0].status, "pending");
+  assert.ok(!client.calls.some(row => row.method === "Runtime.terminateExecution" || row.method === "Debugger.resume"));
+  evaluation.resolve({ result: { type: "number", value: 42 } });
+  const wait = await callTool(session, "debugger_wait", { operationId: operations[0].id, timeoutMs: 1000 });
+  assert.equal(wait.structuredContent.operation.result.result.value, 42);
+});
+
+test("async collection cancellation reports failed ring deletion and detach retries it", async t => {
+  const { session, client } = await attachedPage();
+  const installed = deferred(), send = client.send.bind(client);
+  t.after(() => session.detach());
+  client.send = async (method, params = {}) => {
+    const result = await send(method, params);
+    if (method === "Debugger.setBreakpointByUrl") installed.resolve();
+    return result;
+  };
+  const { collectionId } = (await callTool(session, "debugger_collect", { async: true, logpoints: [asyncProbe], waitMs: 30000 })).structuredContent;
+  await installed.promise;
+  client.failRingCleanupOnce = true;
+  await callTool(session, "debugger_collect_cancel", { collectionId });
+  const final = (await collectStatus(session, collectionId, 1000)).structuredContent;
+  assert.equal(final.status, "cancelled");
+  assert.deepEqual(final.cleanup, { complete: false, remainingLogpoints: [], remainingRings: ["lp1"] });
+  assert.equal((await session.detach()).cleanupAcknowledged, true);
+  assert.deepEqual(client.rings(), []);
+});
+
+test("detaching an installing collection reports uncertainty and prevents old receipts crossing attachment", async t => {
+  const gate = deferred(), oldClient = new PageCdp(), newClient = new PageCdp();
+  const clients = [oldClient, newClient];
+  const session = new DebugSession({ discover: async () => [target], open: async () => clients.shift() });
+  t.after(() => { gate.resolve(); return session.detach(); });
+  await session.attach(endpoint, "t");
+  const send = oldClient.send.bind(oldClient);
+  oldClient.send = async (method, params = {}) => {
+    const result = await send(method, params);
+    if (method === "Debugger.setBreakpointByUrl") await gate.promise;
+    return result;
+  };
+  const { collectionId } = (await callTool(session, "debugger_collect", { async: true, logpoints: [asyncProbe] })).structuredContent;
+  const waiting = collectStatus(session, collectionId, 1000);
+  const detach = await callTool(session, "debugger_detach");
+  assert.equal(detach.structuredContent.cleanupAcknowledged, false);
+  assert.deepEqual(detach.structuredContent.cleanupErrors, ["Logpoint lp1 installation was not acknowledged before detach"]);
+  const lost = (await waiting).structuredContent;
+  assert.equal(lost.status, "detached");
+  assert.equal(lost.cleanup.complete, false);
+  assert.deepEqual(oldClient.rings(), [], "detach cleaned the pre-registered ring key");
+  await session.attach(endpoint, "t");
+  gate.resolve();
+  assert.equal((await collectStatus(session, collectionId)).isError, true);
+  const next = (await callTool(session, "debugger_collect", { async: true, logpoints: [asyncProbe], waitMs: 50 })).structuredContent;
+  assert.equal((await collectStatus(session, next.collectionId, 1000)).structuredContent.cleanup.complete, true);
+});
+
+test("async collection retains only the eight most recent receipts", async t => {
+  const { session } = await attachedPage();
+  t.after(() => session.detach());
+  const ids = [];
+  for (let i = 0; i < 9; i++) {
+    const args = { async: true, logpoints: [], trigger: "42", waitMs: 100 };
+    const start = await callTool(session, "debugger_collect", args);
+    const { collectionId } = start.structuredContent;
+    assert.equal((await collectStatus(session, collectionId, 1000)).structuredContent.status, "done");
+    ids.push(collectionId);
+  }
+  assert.equal((await collectStatus(session, ids[0])).isError, true);
+  assert.equal((await collectStatus(session, ids[1])).structuredContent.status, "done");
+});
+
 test("an oversized collection retains all Unicode values before removing its rings", async t => {
   const { session, client } = await attachedPage();
   const dir = "artifacts/agent-output";
