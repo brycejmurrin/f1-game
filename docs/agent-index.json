@@ -749,6 +749,7 @@
         "tests/unit/merge-surveyor.test.mjs",
         "tests/unit/parent-protocol.test.mjs",
         "tests/unit/pre-commit-guards.test.mjs",
+        "tests/unit/readonly-bash-write-flags.test.mjs",
         "tests/unit/rulebook-guards.test.mjs",
         "tests/unit/skill-descriptions.test.mjs",
         "tests/unit/skill-progressive.test.mjs",

@@ -122,10 +122,12 @@ test("hostile titles and links are escaped in the rendered page", () => {
   assert.equal(count("Live now"), 1, "the one try card is live");
 });
 
-test("the orchestrator line prints lineage depth and context, flagged at depth 6 and at 400k (#8019 B1, B2)", () => {
+test("the orchestrator line prints lineage depth and context, flagged at depth 6 and at 700k (#8019 B1, B2; D-060)", () => {
   assert.equal(orchHealth({ orchestrator: "session_o", lineage: "3/8", ctx: 250000 }), "<span>lineage 3/8 · context 250k</span>");
   assert.equal(orchHealth({ orchestrator: "session_o", lineage: "6/8" }, [{ id: "session_o", ctx: 557000 }]),
-    '<span class="is-red">lineage 6/8 (fresh root due) · context 557k (rotate: over 400k)</span>');
+    '<span class="is-red">lineage 6/8 (fresh root due) · context 557k</span>');
+  assert.equal(orchHealth({ orchestrator: "session_o", lineage: "3/8" }, [{ id: "session_o", ctx: 712000 }]),
+    '<span class="is-red">lineage 3/8 · context 712k (rotate: over 700k)</span>');
   assert.equal(orchHealth({}), "<span>lineage ? · context ?</span>");
   assert.equal(renderBoard({ state: { orchestrator: "session_o", lineage: "2/8", ctx: 120000 } }).split("<span>lineage 2/8 · context 120k</span>").length, 2, "the footer carries it once");
 });

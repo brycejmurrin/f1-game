@@ -600,11 +600,12 @@ export async function presentedCanvasClip(page) {
  * soft-present; after `__apex.headless(true)` the WebGL backbuffer keeps the
  * last frame and toDataURL works even without preserveDrawingBuffer.
  * Returns `{ b64, id }` or null. Optional `clip` is CSS-viewport pixels.
+ * `exactSize` refuses a resized backing buffer so the caller can capture the compositor.'"
  */
 export async function readSoftCanvasBytes(page, {
-  type = "png", quality = 92, preferView = false, clip = null,
+  type = "png", quality = 92, preferView = false, clip = null, exactSize = null,
 } = {}) {
-  return page.evaluate(({ fmt, q, preferView: pv, clip: cl }) => {
+  return page.evaluate(({ fmt, q, preferView: pv, clip: cl, exact }) => {
     const soft = document.getElementById("game-soft");
     const view = document.getElementById("view");
     const game = document.getElementById("game");
@@ -637,6 +638,7 @@ export async function readSoftCanvasBytes(page, {
       : (windowSized(game) && flat(game)) ? game
       : null;
     if (!g || typeof g.toDataURL !== "function") return null;
+    if (exact && (g.width !== exact.width || g.height !== exact.height)) return null;
     try {
       const mime = fmt === "jpeg" ? "image/jpeg" : "image/png";
       const q01 = Math.min(1, Math.max(0.05, q / 100));
@@ -662,7 +664,7 @@ export async function readSoftCanvasBytes(page, {
       const b64 = url.split(",")[1] || null;
       return b64 ? { b64, id: g.id || "canvas" } : null;
     } catch (_) { return null; }
-  }, { fmt: type, q: quality, preferView, clip });
+  }, { fmt: type, q: quality, preferView, clip, exact: exactSize });
 }
 
 /**
@@ -901,7 +903,8 @@ export async function screenshotPresentedCanvas(page, opts = {}) {
  * Fall back to freeze + CDP Page.captureScreenshot — never the Playwright
  * screenshot API (document.fonts.ready hung GHA smoke shards 2/3).
  * CDP budget: `opts.timeout` / `opts.shotTimeout`, else area-scaled via
- * `resolveShotTimeoutMs` (1920×1080 → 180 s). */
+ * `resolveShotTimeoutMs` (1920×1080 → 180 s). `exactViewport` uses the whole
+ * CSS viewport for the CDP fallback when the 1× raw buffer has a different size. */
 export async function screenshotGameCanvas(page, outPath, opts = {}) {
   await page.evaluate(() => {
     const c = document.getElementById("carsetup");
@@ -910,7 +913,9 @@ export async function screenshotGameCanvas(page, outPath, opts = {}) {
   if (!opts.skipVisible) await waitGameVisible(page);
   const timeout = resolveShotTimeoutMs(opts, page.viewportSize?.() || null);
   if (!opts.skipAwait) await awaitCaptureReady(page, { timeoutMs: opts.awaitMs ?? Math.min(timeout, 30000) });
-  const soft = await readSoftCanvasBytes(page, { type: "png" });
+  const exactSize = opts.exactViewport ? page.viewportSize() : null;
+  if (opts.exactViewport && !exactSize) throw new Error("probe: exact garage capture needs a viewport");
+  const soft = await readSoftCanvasBytes(page, { type: "png", exactSize });
   if (soft) {
     const buf = Buffer.from(soft.b64, "base64");
     writeFileSync(outPath, buf);
@@ -922,6 +927,7 @@ export async function screenshotGameCanvas(page, outPath, opts = {}) {
   const shot = await screenshotPresentedCanvas(page, {
     path: outPath, skipAwait: true, forceCdp: true, pauseRender: true,
     timeout, tileFallback: opts.tileFallback,
+    ...(exactSize ? { clip: { x: 0, y: 0, ...exactSize } } : {}),
   });
   return { bytes: shot.bytes, clip: shot.clip, via: shot.via || shot.id || "cdp" };
 }

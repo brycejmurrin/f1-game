@@ -398,6 +398,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
+| `apex_evidence_pack` | `mcp/apex-evidence-pack.mjs` | tree | check-changes |
 | `apex_job_status` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_job_cancel` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_ui_fit` | `ui/layout-audit.mjs` | browser | ui-menu-a11y |
@@ -408,6 +409,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_agent` | `shot/agent.mjs` | browser | agent-view |
 | `apex_shot` | `shot/shot.mjs` | browser | playwright-probe |
 | `apex_shot_survey` | `shot/track-session.mjs` | browser | survey-track |
+| `apex_capture_set` | `shot/capture-set.mjs` | browser | survey-ui-matrix |
 | `apex_garage` | `shot/garage-angles.mjs` | browser | garage-parts-livery |
 | `apex_hud_shot` | `shot/hud-survey.mjs` | browser | survey-ui-matrix |
 | `apex_hud_survey` | `shot/hud-survey.mjs` | browser | survey-ui-matrix |
@@ -467,6 +469,12 @@ For fresh job history, `apex_job_status` combines `state` and `kind` filters. Us
 
 Completed HUD job details can include verified `apex://job-evidence/` links for reports, findings, indexes, and screenshots. Use the returned URI with `resources/read` on the Apex server or local chat gateway. Tool-only clients can call `apex_job_status {jobId,evidence:{role}}` to get base64-encoded bytes. For the next page, pass `nextOffset` as `evidence.offset` and keep the returned `evidence.version`. A changed file requires a new first page.
 
+Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
+
+Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. `apex_evidence_pack` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
+
+On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
+
 Pins the wrap always applies (you cannot override them):
 
 - `apex_doctor` → `--tree --json` (diagnostics only; never installs or launches)
@@ -475,7 +483,8 @@ Pins the wrap always applies (you cannot override them):
 - `apex_pick_tests` / `apex_select_specs` → `--json` (never `--bg`)
 - `apex_graph_parity` → requires `base` (never vacuous HEAD-vs-clean); `all:true`
   outlasts the 180 s cap (killed at ~46 of 52 circuits, 2026-10-05), so it starts the
-  `graph_parity_all` job (`BASE` by env, `--all` pinned) and returns its `jobId`
+  `graph_parity_all` job (`BASE` by env, `--json --all` pinned) and returns its `jobId`.
+  A completed comparison returns `out.verdict` as `equal` or `different`. Build failures use the error path.
 - `apex_frame_report` → one circuit: `track` must be a `Tracks.LIST` id, `u`
   (numbers in 0..1, ≤ 64) or `frames` (1..120) but not both, `shots` must be an
   existing JSON file under `artifacts/` or `scratch/` (symlinks resolved); never

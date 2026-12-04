@@ -315,33 +315,33 @@ export const LAZY_BUNDLES = ["LAZY_AGENT", "LAZY_RACE", "LAZY_RACE_SESSION", "LA
   "LAZY_CAREER_UI", "LAZY_CAREER", "LAZY_UI_PRESETS", "LAZY_SAVES_DATA", "LAZY_RESULTS_SHEET", "LAZY_GFX_HI", "LAZY_PACK_DECODE", "LAZY_DECAL_CACHE",
   "LAZY_PERF", "LAZY_REAL_RACE", "LAZY_LEARN", "LAZY_DRILL_FORK"];
 
-export function listFiles() {
+export function listFiles(catalog = manifest) {
   // LAZY_AGENT (dev/test surface) + LAZY_RACE (race payload). Both are tagless
   // and injected at runtime, and both ASSIGN globals other files read at call
   // time — light-presets.js assigns window.LightPresets, which light-store.js
   // and game.js read. Leaving a lazy roster out of the scan does not make the
   // read safe, it makes it invisible.
   const lazyBundles = {};
-  for (const name of LAZY_BUNDLES) lazyBundles[name] = (manifest[name] || []).slice();
+  for (const name of LAZY_BUNDLES) lazyBundles[name] = (catalog[name] || []).slice();
   const lazy = Object.values(lazyBundles).flat();
   return {
-    full: manifest.FULL.slice(),
-    deferred: Object.fromEntries(Object.entries(manifest.DEFERRED).map(([k, v]) => [k, v.slice()])),
+    full: catalog.FULL.slice(),
+    deferred: Object.fromEntries(Object.entries(catalog.DEFERRED).map(([k, v]) => [k, v.slice()])),
     lazy,
     lazyBundles,
-    all: [...manifest.FULL, ...Object.values(manifest.DEFERRED).flat(), ...lazy],
+    all: [...catalog.FULL, ...Object.values(catalog.DEFERRED).flat(), ...lazy],
   };
 }
 
 /** Scan every FULL + DEFERRED + LAZY_AGENT file. Returns { files, order, assignedBy, graph }. */
-export function scanRepo(root = ROOT) {
-  const { full, deferred, lazy, lazyBundles, all } = listFiles();
+export function scanRepo(root = ROOT, { catalog = manifest, scanFile } = {}) {
+  const { full, deferred, lazy, lazyBundles, all } = listFiles(catalog);
   const files = new Map();
   const errors = [];
-  for (const rel of all) {
-    const src = fs.readFileSync(path.join(root, rel), "utf8");
+  for (const rel of new Set(all)) {
+    const src = scanFile ? null : fs.readFileSync(path.join(root, rel), "utf8");
     try {
-      files.set(rel, scanSource(src, rel));
+      files.set(rel, scanFile ? scanFile(rel) : scanSource(src, rel));
     } catch (e) {
       errors.push({ file: rel, error: String(e && e.message || e) });
     }

@@ -7,13 +7,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { loadQuarantine, flakyVerdict, armed, QUARANTINE, signatureOk, errorLine, bareMatcherSignature, windowProblem } from "../helpers/flaky-policy.mjs";
 import { shards, fit } from "../../tools/ci/select-specs.mjs";
 import { gitIn } from "../helpers/git-fixture-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FILE = JSON.parse(fs.readFileSync(QUARANTINE, "utf8"));
 
 test("every quarantine row names a spec that exists and carries since/owner/why", () => {

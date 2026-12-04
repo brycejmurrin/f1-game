@@ -28,12 +28,11 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { stageSite } from "../../tools/desktop/stage.mjs";
-import { fileURLToPath } from "node:url";
 import { STAGE_DIRS, STAGE_EXCLUDE, STAGE_ROOT_FILES, stageExcluded, stagedNames } from "../../tools/desktop/stage-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const { LAZY_DATA, SW_LEARN, SW_LOCALES } = createRequire(import.meta.url)("../../tools/manifest.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const workflow = read(".github/workflows/pages.yml");

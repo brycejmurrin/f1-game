@@ -155,8 +155,10 @@ export async function resetToTitle(page, base, hideGame, lang = null) {
   }
 }
 
-export async function waitScreenReady(page, screen) {
-  await page.waitForFunction(menuReady, screen.root, { polling: 100, timeout: 5000 }).catch(() => {});
+export async function waitScreenReady(page, screen, { requireReady = false } = {}) {
+  await page.waitForFunction(menuReady, screen.root, { polling: 100, timeout: 5000 }).catch((error) => {
+    if (requireReady) throw error;
+  });
   await page.waitForTimeout(150);
   if (screen.id.split("#")[0] === "select") {
     await page.waitForFunction(previewMapSettled, null, { polling: 100, timeout: 5000 }).catch(() => {});
@@ -176,9 +178,9 @@ export async function applyInsets(page, insets) {
   await page.waitForTimeout(150);
 }
 
-export async function captureOpenScreen(page, screen, { insets } = {}) {
+export async function captureOpenScreen(page, screen, { insets, requireReady } = {}) {
   await screen.open(page, screen.circuit);
-  await waitScreenReady(page, screen);
+  await waitScreenReady(page, screen, { requireReady });
   await applyInsets(page, insets);
 }
 
@@ -313,7 +315,7 @@ export async function runMenuGallery(opts = {}) {
       }
       try {
         await resetToTitle(page, srv.url, true, opts.lang);
-        await captureOpenScreen(page, screen, { insets });
+        await captureOpenScreen(page, screen, { insets, requireReady: opts.requireReady });
         const written = await writeMenuCapture(page, screen, outDir, vpName);
         cell.shot = written.relShot;
         cell.dom = written.relDom;

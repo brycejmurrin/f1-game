@@ -35,7 +35,8 @@ optional precache seed and `js/roster.js` (the lazy rosters `js/game.js`
 injects at runtime, one frozen `ApexRoster` global) are all GENERATED from it
 by `tools/gen/gen-shell.mjs`; `tests/unit/load-order.test.mjs` (run via
 `npm run test:tooling-fast`) asserts every generated block is byte-identical
-to a fresh run. Adding a file means an entry in `FULL` (the eager shell) or in one of the
+to a fresh run. `js/roster.js` is a build product, not committed (`BUILT_PATHS`,
+gitignored): `tools/gen/ensure-built.mjs` builds it in every checkout and the deploy stage. Adding a file means an entry in `FULL` (the eager shell) or in one of the
 tagless rosters the manifest exports — `DEFERRED` (the renderer backends), `LAZY_AGENT`
 (`apex.js` / `agentview*` — injected when `wantAgentSurface()` in `js/core/lazy-bundles.js` says so),
 `LAZY_RACE`, `LAZY_SCENERY` (`js/circuits/scenery/<id>.js`, fetched per build) and the other
@@ -266,7 +267,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `cvd-palette.js` | `CvdPalette` | tag | CvdPalette: the one JS table of semantic colours. |
 | `appearance-opts.js` | `AppearanceOpts` | tag | AppearanceOpts: THEME + MENU ACCENT + HUD ACCENT preferences, and READABILITY (TEXT SIZE / HIGH CONTRAST / SPEED UNITS / HELP TEXT). |
 | `a11y-opts.js` | `A11yOpts` | tag | A11yOpts: SETTINGS › ACCESSIBILITY. |
-| `hud-elements.js` | `HudElements` | tag | per-element HUD visibility toggles (SETTINGS › DISPLAY › HUD). |
 | `hud-tyres.js` | `HudTyres` | tag | HUD tyre temperature state. |
 | `hud-damage.js` | `HudDamage` | tag | HUD DAMAGE CHIP: paints Damage (js/race/damage.js) on #hud-damage, a small car-outline glyph whose parts are tinted by level, with a short text fallback ("FW… |
 | `live-region.js` | `LiveRegion` | tag | LiveRegion: the ONE writer of #announce-live, the always-present polite region screen readers hear the race through. |
@@ -275,6 +275,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `hud-relative.js` | `HudRelative` | tag | Opt-in RELATIVE HUD. |
 | `hud-strategy.js` | `HudStrategy` | tag | the opt-in STRATEGY panel for GameHud. |
 | `hud-layout.js` | `HudLayout` | tag | Race HUD storage contract: docs/notes/SCREEN-LOOKS-STORAGE.md. |
+| `hud-elements.js` | `HudElements` | tag | per-element HUD visibility toggles (SETTINGS › DISPLAY › HUD). |
 | `title-layout.js` | `TitleLayout` | tag | Title layout owns viewport offsets, fit, and separate wide/tall v2 snapshots. |
 | `pause-opts.js` | `PauseOpts` | tag | PauseOpts: the PAUSE MENU fold under SETTINGS › APPEARANCE, and the two-press confirm on its QUIT TO MENU / RESTART RACE buttons. |
 | `screen-looks.js` | `ScreenLooks` | tag | Per-screen appearance settings and preview. |

@@ -13,6 +13,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
 const src = (f) => fs.readFileSync(absSrc(f), "utf8");
 
@@ -30,6 +31,7 @@ function boot({ w, h, coarse }) {
   const ctx = vm.createContext({ console, Math, window: win, document: { body: null, readyState: "complete", getElementById: () => null, addEventListener() {} },
     GameStore: { store } });
   loadUiShape(ctx);
+  stubHudLayout(ctx);
   for (const f of ["js/ui/scale.js", "js/ui/hud-elements.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   vm.runInContext("this.UiScale = UiScale; this.HudElements = HudElements;", ctx);
   const fire = (n) => { for (const l of on[n] || []) l.fn({ type: n }); };

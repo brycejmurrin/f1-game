@@ -1090,7 +1090,7 @@ body[data-radio-corner][data-radio-corner][data-radio-corner][data-radio-corner]
    the caution step-down and the touch lane: five attributes plus :has(#hud-flag) are (2,6,1). */
 body[data-radio-placed][data-radio-placed][data-radio-placed][data-radio-placed][data-radio-placed]:has(> :where(#hud) > #hud-flag) #announce:not([hidden]) {
   top: calc(25svh / var(--hud-z)); left: calc(50vw / var(--hud-z)); right: auto;
-  transform: none; min-width: 0; width: max-content;
+  transform: none; min-width: var(--hl-alert-min-width, 0px); width: max-content;
   max-width: calc(min(360px, 45vw) / var(--hud-z));
 }
 body:is(.hud-radio-top, [data-radio-corner]) #announce-body {
@@ -1697,7 +1697,7 @@ body:has(> #pmsettings:not([hidden]) > :where(#pmsettings-inner) > :where(#pm-se
 }
 /* fit() publishes screen-pixel clearance independently of the saved layout. */
 :is(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs), [data-hl] {
-  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
+  translate: calc((var(--hl-x, 0) * 1vw + var(--hud-clear-x, 0px) + var(--hl-phone-right, 0px)) / var(--hud-z, 1)) calc((var(--hl-y, 0) * 1svh + var(--hud-clear-y, 0px)) / var(--hud-z, 1));
   scale: var(--hl-s, 1);
   transform-origin: var(--hl-o, center);
 }
@@ -2543,6 +2543,12 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 #announce[data-hl-v4] { top: calc(25svh / var(--hud-z)) !important; left: calc(50vw / var(--hud-z)) !important; right: auto !important; transform: none !important; width: max-content !important; min-height: 0 !important; }
 
 /* Keep the placed phone alerts inside the map rail. The live region still reads the full call. */
+:root[data-hud-island="shared"] [data-hl-set="helmet"] :is(#hud-tyre, #hud-damage, #hud-sectors, #hud-limits)[data-hl-edge] {
+  --hl-phone-right: max(0px, var(--sar) - 16px);
+}
+:root[data-hud-island="right"] [data-hl-set="helmet"] #announce[data-hl-edge]:not([data-lane-collapsed], [data-hl-width]) {
+  --hl-alert-min-width: calc(88px / var(--hud-z, 1) / var(--hl-s, 1));
+}
 :root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] #announce[data-hl-edge] {
   --hl-alert-max-width: calc(174px / var(--hud-z, 1) / var(--hl-s, 1));
 }
