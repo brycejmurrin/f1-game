@@ -16,13 +16,17 @@
 // printed for the lease owner to run by hand. No orchestrator or host exception. It checks the NAME only, not the
 // lease's `until` time (a lapsed lease is renewed with gh-body first). A body with two ```handoff fences is refused:
 // handoffLease reads the first, which could be an example.
+// --apply also needs --unsubscribed (#8502 row 4: ~240 no-op wakes a day, the owner's own flip and `land` echoing
+// back as PR events): a script cannot call the host's unsubscribe_pr_activity, so the owner calls it FIRST and says
+// so with the flag; without it --apply refuses before anything runs. A gate that then refuses prints the
+// re-subscribe line, since the owner still has work on the PR.
 // First it runs closing-refs (#5929): a body line like "fix #5800" naming an OPEN pull request would close that PR on
 // merge, so ship refuses until it is reworded (ready-gate is PROTECTED, so the check lives here, a routine path).
 // Then the lease (#6887 phase 4, lib/lease.mjs): when the newest `adopts PR #<n>` comment names a session the Hand-off
 // `owner:` line does not (ADOPTED-UNLEASED: #6849 at 05:52Z, an adoption over `owner: none`), ship refuses until the
 // adopter writes its lease (`owner: <host>:<session> until <ISO>`, skill steward §Lane 3). Unreadable PR: no refusal.
 //
-//   node tools/ci/ship-pr.mjs --pr <n> [--apply] [--repo owner/name]
+//   node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]
 //
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
@@ -39,17 +43,18 @@ import { adoptedUnleased, handoffLease, leaseWord } from "./lib/lease.mjs";
 import { sessionOwner } from "./lib/write-guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.";
+const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.";
 
 /** A shell-safe single-quoted argument. Pure. */
 export const sq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
-/** The two calls after a passing ready-gate, as lines to print: literal `gh api` REST. Pure. */
+/** The two calls after a passing ready-gate, as lines to print: literal `gh api` REST, after the unsubscribe. Pure. */
 export function nextCalls(pr, repo = REPO) {
   return [
+    `0. unsubscribe_pr_activity on #${pr} FIRST (host tool): your own flip and \`land\` otherwise wake you for nothing (#8502 row 4)`,
     `1. gh api -X POST repos/${repo}/pulls/${pr}/ccr/ready_for_review   (now, on the head ready-gate just judged; receipt good for ${MAX_AGE_MIN} min; a later push: re-run ship-pr)`,
     `2. gh api -X POST repos/${repo}/issues/${pr}/labels -f 'labels[]=land'   (after the flip: \`land\` on a draft does nothing; one label per call, skill steward references/labels.md)`,
-    `or both in one call: node tools/ci/ship-pr.mjs --pr ${pr} --apply (the Hand-off owner only); then node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>' and unsubscribe_pr_activity; GitHub merges it, not you.`,
+    `or both in one call, after step 0: node tools/ci/ship-pr.mjs --pr ${pr} --apply --unsubscribed (the Hand-off owner only); then node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'; GitHub merges it, not you.`,
   ];
 }
 
@@ -108,7 +113,7 @@ export function applyOwnerRefusal(pr, body, me) {
   if (!why) return [];
   return [`ship --apply refused #${pr}: owner-only — ${why}. Nothing written.`,
     "  the lease owner makes the two calls (after ready-gate exits 0):",
-    ...nextCalls(pr).slice(0, 2).map((l) => `  ${l}`)];
+    ...nextCalls(pr).slice(1, 3).map((l) => `  ${l}`)];
 }
 
 const ghFlip = (n) => {
@@ -131,7 +136,7 @@ function apply(pr, p, { flip, label, log }) {
     if (l.error) { log(`ship --apply: adding land to #${pr} failed: ${l.error}; add it: gh api -X POST repos/${REPO}/issues/${pr}/labels -f 'labels[]=land'`); return 3; }
     log(`ship --apply: land added to #${pr}`);
   }
-  log(`land requested on #${pr}: refresh the Hand-off (node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'), unsubscribe_pr_activity, end; GitHub merges it, not you.`);
+  log(`land requested on #${pr}: refresh the Hand-off (node tools/ci/gh-body.mjs --pr ${pr} --set 'owner: landing <host>:<id>'), send UNOWNED #${pr} <head7>, end the turn; GitHub merges it, not you.`);
   return 0;
 }
 
@@ -150,6 +155,10 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
     const refuse = p0.error ? [`ship --apply refused #${pr}: owner-only, and the PR could not be read to check its Hand-off owner (${p0.error}). Nothing written.`]
       : applyOwnerRefusal(Number(pr), p0.json?.body || "", sessionOwner(env));
     if (refuse.length) { refuse.forEach((l) => log(l)); return 1; }
+    if (!argv.includes("--unsubscribed")) {
+      log(`ship --apply refused #${pr}: call unsubscribe_pr_activity on #${pr} first, then re-run with --apply --unsubscribed (your own flip and \`land\` would otherwise wake you for nothing, #8502 row 4). Nothing written.`);
+      return 1;
+    }
   }
   const c = closing(Number(pr));
   if (c.error) { log(`closing-refs could not judge #${pr} (${c.error}): re-run ship-pr`); return 3; }
@@ -164,6 +173,7 @@ export function main(argv, { run = (a) => spawnSync(process.execPath, [path.join
   if (doApply && p0.json?.draft === false) return apply(pr, p0.json, { flip, label, log });
   const code = run(["--pr", pr]);
   if (code === 0 && doApply) return apply(pr, p0.error ? null : p0.json, { flip, label, log });
+  if (code !== 0 && doApply) log(`ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #${pr} again before you end the turn`);
   if (code === 0) nextCalls(pr).forEach((l) => log(l));
   else if (code === 1) {
     const r = getPr(Number(pr));
