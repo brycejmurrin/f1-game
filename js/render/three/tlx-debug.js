@@ -200,7 +200,7 @@ const TLXDebug = (function () {
       swRaceShed(on) { S.setSwRaceShed(on); },
       backendState() {
         return {
-          api: (S.renderer.backend && S.renderer.backend.isWebGPUBackend) ? "webgpu" : "webgl2",
+          api: S.isWebGPU() ? "webgpu" : "webgl2",
           forceWebGL: S.forceWebGL, initSwapGL: S._initSwapGL, pin: S._glPin, autoStayGL: S._autoStayGL, webkitStayGL: S._webkitStayGL, hasGpu: S._hasGpu,
           gpuAdapterOk: S._gpuAdapterOk, gpuCanvasOk: S._gpuCanvasOk,
           // Read back off the LIVE context, not inferred from what we

@@ -5,7 +5,7 @@
  * dropVelocity read the post chain's live state) and arrive through env, so a frame whose post reads an attachment
  * always has it. No three.js at eval: tlx-post.js postChain calls create() when it builds a chain, so this file loads
  * before it (DEFERRED.three).
- * create(env): env = { renderer, sceneRT: () => the scene RenderTarget, tagDiscard (ctx.tagDiscard), tagOn,
+ * create(env): env = { renderer, isWebGPU (tlx.js's one isWebGPU()), sceneRT: () => the scene RenderTarget, tagDiscard (ctx.tagDiscard), tagOn,
  * needsDepth(opts, F), needsTag(opts, F), dropVelocity(F) }. */
 "use strict";
 
@@ -46,7 +46,7 @@
     const _tagDiscard = env.tagDiscard !== false;   // create()'s one read (TLXUtil.tagDiscardOn), shared with the shadow system
     let _tagKeep = true, _tagDiscards = 0, _invTag = null, _invBoth = null;
     let _velocityDiscards = 0;
-    const isGpu = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);
+    const isGpu = env.isWebGPU;   // tlx.js's one isWebGPU() (#7926 m2)
     let _gpuArmed = false;   // A-P2W: depthBegin put patch 17's hint on sceneRT
     // Is fb one of three's per-target FBOs? A keyed walk: `Object.values(…).indexOf` built an array on every
     // discard, twice a frame (hunt #5777 R17c).
