@@ -390,9 +390,10 @@ const RaceControl = (function () {
       if (port.stoppedReset) port.stoppedReset();
     }
     // The whole race-control state, copied (#7397 P3). load() takes a copy
-    // too, so a snapshot can be loaded twice. Not wired to SimState yet: the
-    // part's registration is #7931 member 2 (D2 A keeps RETRY LAP and the
-    // practice rewind from rewinding a deployed safety car).
+    // too, so a snapshot can be loaded twice. SimState's "raceControl" part
+    // (#7931 member 2) is life "continues": D2 A keeps RETRY LAP and the
+    // practice rewind from rewinding a deployed safety car, so it captures
+    // nothing and only its clear() (the episode reset) calls reset().
     function snapshot() { return copyState(st); }
     function load(s) {
       if (!s || typeof s !== "object" || !s.caution) return false;
