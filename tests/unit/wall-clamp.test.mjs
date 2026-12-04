@@ -521,3 +521,23 @@ test("wall scrubs bleed the same fraction of vStd at any PACE", () => {
     assert.ok(Math.abs(f8 - f14) < 1e-12, `human=${human}: notch 8 ${f8} vs notch 14 ${f14}`);
   }
 });
+
+// #8343 row 1: the debris hook gets the lateral speed into the wall (this step's overrun / dt),
+// so a 30, 60 or 120 Hz step at the same lateral speed hands DebrisWorld the same number.
+test("#8343: wall debris gets the same lateral speed at 30, 60 and 120 Hz", () => {
+  for (const lat of [3, 9]) {
+    const got = [30, 60, 120].map((hz) => {
+      const { ctx, WallClamp } = load();
+      const seen = [];
+      ctx.DebrisWorld.active = () => true;
+      ctx.DebrisWorld.wallImpact = (_c, side, v) => seen.push([side, v]);
+      const c = { s: 10, x: 5 + lat / hz, human: false, isPlayer: false, speed: 40,
+        vLat: 0, head: 0, wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 };
+      WallClamp.apply(c, baseCtx({ dt: 1 / hz }));
+      assert.equal(seen.length, 1, `one debris call at ${hz} Hz`);
+      assert.equal(seen[0][0], 1, "right wall");
+      return seen[0][1];
+    });
+    for (const v of got) assert.ok(Math.abs(v - lat) < 1e-9, `lateral ${lat} m/s at 30/60/120 Hz: ${got.join(" / ")} (fails before: the raw overrun, ${lat / 60} at 60 Hz)`);
+  }
+});
