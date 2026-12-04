@@ -18,10 +18,12 @@ import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/physics/debris-world.js"), "utf8");
+// The pools (spawn / cull / wake gates, marble grip): LAZY_DEBRIS since #8255.
+const POOLS = fs.readFileSync(path.join(ROOT, "js/physics/debris-pools.js"), "utf8");
 
 function extractFn(src, name) {
   const i = src.indexOf(`function ${name}(`);
-  assert.ok(i >= 0, `${name}() not found in js/physics/debris-world.js — was it renamed?`);
+  assert.ok(i >= 0, `${name}() not found in js/physics/debris-world.js / debris-pools.js — was it renamed?`);
   let depth = 0;
   for (let k = src.indexOf("{", i); k < src.length; k++) {
     if (src[k] === "{") depth++;
@@ -41,8 +43,11 @@ test("a fresh create() imports no Rapier: the boot burst stays clear until ready
   assert.equal(d.imports(), 1, "a race arriving first starts it at once");
 });
 
-function lateRapier({ enabled = true } = {}) {
-  let finish, fail, imports = 0, builds = 0, solves = 0, imported;
+// pools: "eager" (the script evaluated first; the loader stub answers resident), "lazy" (LazyBundles.live()
+// .ensureBundle evaluates it when asked, resolved by hand: d.land()) or "missing" (no loader in the realm at all).
+function lateRapier({ enabled = true, pools = "eager" } = {}) {
+  let finish, fail, imports = 0, builds = 0, solves = 0, imported, land;
+  const asks = [];
   const urls = [], timers = [];
   const arm = () => { imported = new Promise((resolve, reject) => { finish = resolve; fail = reject; }); };
   arm();
@@ -60,21 +65,27 @@ function lateRapier({ enabled = true } = {}) {
     __solve: () => { solves++; },
     Tracks: { sample(_t, _s, out) { out.p = [0, 0, 0]; out.r = [1, 0, 0]; out.t = [0, 0, 1]; return out; } },
   });
+  const poolsSrc = POOLS.replace("return { build, drop,",
+    "return { __marbles: () => _marbles, __panels: () => _panels, __seat() { _panelHandles = new Map(); }, build, drop,");
+  if (pools === "lazy") ctx.LazyBundles = { live: () => ({ ensureBundle: (id) => { asks.push({ id, imports }); return new Promise((resolve) => {
+    land = (ok = true) => { if (ok) vm.runInContext(poolsSrc, ctx, { filename: absSrc("js/physics/debris-pools.js") }); resolve(ok); }; }); } }) };
+  if (pools === "eager") ctx.LazyBundles = { live: () => ({ ensureBundle: (id) => { asks.push({ id, imports }); return Promise.resolve(true); } }) };
   // Mock only the external import and costly WASM construction. All readiness,
   // activation and first-step decisions execute the real module.
   // __marbles exposes the private pool so a test can seat a settled body without Rapier.
-  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", "return { __marbles: () => _marbles, __panels: () => _panels, create, active,")
+  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", "return { __marbles: () => _P.__marbles(), __panels: () => _P.__panels(), create, active,")
     .replace(extractFn(SRC, "buildWorld"), `function buildWorld(track, cars) {
       __build(); world = { timestep: FIXED_DT, step() { __solve(); } }; _worldTrack = track;
       _mirrors = cars.map(() => ({ setNextKinematicTranslation() {}, setNextKinematicRotation() {} }));
-      _panelHandles = new Map();
+      _P.__seat();
     }`);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // M4.rng32 binds at eval
+  if (pools === "eager") vm.runInContext(poolsSrc, ctx, { filename: absSrc("js/physics/debris-pools.js") });
   vm.runInContext(src, ctx);
   const M = vm.runInContext("DebrisWorld", ctx);
   M.create(G);
   return { M, G, ctx, solves: () => solves, finish: () => finish({ default: { init: () => Promise.resolve() } }), fail: (e) => fail(e), arm,
-    imports: () => imports, builds: () => builds, urls, timers,
+    imports: () => imports, builds: () => builds, urls, timers, asks, land: (ok) => land(ok),
     fire: () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } } };
 }
 
@@ -117,6 +128,48 @@ test("race readiness waits for a late import: setup builds once and the first gr
   assert.equal(d.builds(), 1);
   d.M.step(1 / 60);
   assert.equal(d.builds(), 1, "the first race step reuses the setup world");
+});
+
+// LAZY_DEBRIS (#8255): js/physics/debris-pools.js is ensured inside _load, in the same call as the Rapier import,
+// so race entry (game.js awaits ready() beside ensureScenery) waits on one round trip, not two; and a pools miss is a
+// load failure like a Rapier one: debris stays off, race entry never rejects, the next race or toggle retries.
+test("LAZY_DEBRIS: the pools load beside the Rapier import, and a pools miss leaves debris off (#8255)", async () => {
+  const d = lateRapier({ pools: "lazy" });
+  const p = d.M.ready();
+  assert.equal(d.imports(), 1, "the Rapier import starts at once");
+  await Promise.resolve();   // the ask is one microtask in (inside the load's chain), not after the import
+  assert.deepEqual(d.asks.map((a) => a.id), ["debrisPools"], "the pools bundle is asked for by the same load");
+  assert.equal(d.asks[0].imports, 1, "beside the import, not after it");
+  d.finish();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(d.M.status().loadState, 1, "Rapier alone does not finish the load");
+  d.land();
+  assert.equal(await p, true);
+  assert.equal(d.M.prime(), true, "the world builds once both landed");
+
+  const miss = lateRapier({ pools: "lazy" });
+  const q = miss.M.ready();
+  await Promise.resolve();
+  miss.finish(); miss.land(false);
+  assert.equal(await q, false, "a pools miss never rejects race entry");
+  const st = miss.M.status();
+  assert.equal(st.loadState, -1); assert.equal(miss.M.active(), false); assert.equal(miss.M.prime(), false);
+  assert.deepEqual([st.live, st.queued, st.marbles, st.panels], [0, 0, 0, 0], "status() answers with the idle pools");
+  assert.equal(miss.M.hazards().total, 0); assert.equal(miss.M.marbleGrip({ s: 0, x: 0 }), 1); assert.equal(miss.M.burst(3), 0);
+  assert.equal(miss.M.positions().length, 0);
+  assert.doesNotThrow(() => { miss.M.draw(); miss.M.reset(); miss.M.tyreMarble({ s: 0, x: 0 }, { lock: 1, slip: 1, speed: 40 }); });
+  miss.arm();
+  const again = miss.M.ready();
+  await Promise.resolve();
+  assert.equal(miss.asks.length, 2, "the next race entry asks for the pools again");
+  miss.finish(); miss.land();
+  assert.equal(await again, true);
+  assert.equal(miss.M.active(), true);
+
+  const none = lateRapier({ pools: "missing" });
+  const n = none.M.ready(); none.finish();
+  assert.equal(await n, false, "no loader and no pools: debris stays off");
+  assert.equal(none.M.status().loadState, -1);
 });
 
 test("race readiness leaves debris disabled and degrades a failed import without rejecting", async () => {
@@ -185,12 +238,13 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
     GameStore: { store: { raw: () => "1" } }, localStorage: { getItem: () => null },
     requestIdleCallback() {}, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
     __importRapier: () => Promise.resolve(rapier),
+    LazyBundles: { live: () => ({ ensureBundle: () => Promise.resolve(true) }) },   // debris-pools.js is evaluated eagerly below
     Tracks: { sample(track, s, out) {
       out.p = [s, track.height, 0]; out.r = [0, 0, -1]; out.t = [1, 0, 0]; out.hw = 7;
       return out;
     }, wallAt: () => 7 },
   });
-  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js",
+  for (const file of ["js/core/mat4.js", "js/physics/debris-pools.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js",
     "js/race/race-control.js", "js/physics/incident-sim.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx);
   // Only substitute module loading; promotion, stepping and handback use the
@@ -229,14 +283,15 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
 
 test("settled marble grip applies only on the car's road deck", () => {
   const constants = ["MARBLE_GRIP_R", "MARBLE_GRIP_PER", "MARBLE_GRIP_MIN", "HAZARD_Y_TOL"]
-    .map(name => SRC.match(new RegExp(`const ${name} = [^;]+;`))[0]).join("\n");
+    .map(name => POOLS.match(new RegExp(`const ${name} = [^;]+;`))[0]).join("\n");
   const G = { track: { height: 0 } }, c = { s: 10, x: 0 };
   const marbles = Array.from({ length: 9 }, () => ({ live: true, sleeping: true,
     position: { x: 0, y: 0.025, z: 0 } }));
   for (const marble of marbles) marble.body = {
     isSleeping: () => marble.sleeping, translation: () => marble.position,
   };
-  const ctx = vm.createContext({ PhysicsConsts, G, _marbles: marbles, world: {}, _marbleGripOn: true,
+  const W = { world: {}, marbleGripOn: true };   // DebrisWorld's façade, cut to what marbleGrip reads
+  const ctx = vm.createContext({ PhysicsConsts, G, _marbles: marbles, W,
     _smp: {}, _bankScratch: {}, Tracks: {
       sample(track, s, out) { out.p = [0, track.height, 0]; out.r = [1, 0, 0]; },
       banking(track, s, x, out) {
@@ -245,7 +300,7 @@ test("settled marble grip applies only on the car's road deck", () => {
       },
     },
   });
-  vm.runInContext(`${constants}\n${extractFn(SRC, "_anyLive")}\n${extractFn(SRC, "marbleGrip")}`, ctx);
+  vm.runInContext(`${constants}\n${extractFn(POOLS, "_anyLive")}\n${extractFn(POOLS, "marbleGrip")}`, ctx);
   const grip = vm.runInContext("marbleGrip", ctx);
   assert.equal(grip(c), 0.93, "same-deck cluster keeps the existing grip floor");
   G.track.height = 12;
@@ -267,9 +322,9 @@ test("settled marble grip applies only on the car's road deck", () => {
   assert.equal(grip(c), 0.93, "same-deck marbles on an 18-degree bank still reduce grip");
   G.track.height = 12;
   assert.equal(grip(c), 1, "bank lift does not admit marbles on the lower deck");
-  G.track.height = 0; ctx._marbleGripOn = false;
+  G.track.height = 0; W.marbleGripOn = false;
   assert.equal(grip(c), 1, "disabled marble grip stays inert");
-  ctx._marbleGripOn = true; ctx.world = null;
+  W.marbleGripOn = true; W.world = null;
   assert.equal(grip(c), 1, "cold/disabled side-world stays inert");
 });
 
@@ -279,7 +334,7 @@ test("settled marble grip applies only on the car's road deck", () => {
 // for good and kept the asleep-skip off. The cull now has a kill plane.
 test("_ageAndCullPool retires a body that fell below the floor, keeps one resting on it", () => {
   const ctx = vm.createContext({ PhysicsConsts });
-  vm.runInContext(`let _floorY = -30; ${extractFn(SRC, "_ageAndCullPool")}; globalThis.cull = _ageAndCullPool;`, ctx);
+  vm.runInContext(`const W = { floorY: -30 }; ${extractFn(POOLS, "_ageAndCullPool")}; globalThis.cull = _ageAndCullPool;`, ctx);
   const mk = (y, asleep) => ({ live: true, restT: 0, body: {
     isSleeping: () => asleep, translation: () => ({ x: 0, y, z: 0 }), enabled: true,
     setEnabled(v) { this.enabled = v; } } });
@@ -297,7 +352,7 @@ test("_ageAndCullPool retires a body that fell below the floor, keeps one restin
 });
 
 test("the cone wake gate's sorted lookup answers exactly as the cones × cars scan (#3109)", () => {
-  const body = ["_furnArcs", "_nearArc", "_carNearFurn"].map((n) => extractFn(SRC, n)).join("\n");
+  const body = ["_furnArcs", "_nearArc", "_carNearFurn"].map((n) => extractFn(POOLS, n)).join("\n");
   const make = new Function("FURN_WAKE_M", `let _furn = []; let _furnSortedFor = null, _furnSortedN = -1, _furnS = new Float64Array(0);
     ${body}
     return { set(f) { _furn = f; }, near: _carNearFurn };`);
@@ -428,12 +483,12 @@ test("AI marble drops read the AI car's own state, never curvature (arc rule)", 
 // a VM over a stub world; step() never runs.
 const MAT4 = fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8");
 const constOf = (name) => {
-  const m = SRC.match(new RegExp("^const " + name + " = ([^;]+);", "m"));
-  assert.ok(m, name + " not found in js/physics/debris-world.js");
+  const m = POOLS.match(new RegExp("^const " + name + " = ([^;]+);", "m"));
+  assert.ok(m, name + " not found in js/physics/debris-pools.js");
   return "const " + name + " = " + m[1] + ";";
 };
 // Every counter the seed may read, declared so base and fix both evaluate.
-const COUNTERS = [...SRC.matchAll(/^let (_\w+) = 0;/gm)].map((m) => "let " + m[1] + " = 0;").join("\n");
+const COUNTERS = [...POOLS.matchAll(/^let (_\w+) = 0;/gm)].map((m) => "let " + m[1] + " = 0;").join("\n");
 
 function harness() {
   const ctx = vm.createContext({ PhysicsConsts, Math, spawned: 0 });
@@ -441,10 +496,10 @@ function harness() {
     extractFn(MAT4, "rng32"),
     constOf("MARBLE_MIN_SPEED"), constOf("MARBLE_LOCK_GATE"), constOf("MARBLE_SLIP_GATE"),
     COUNTERS,
-    "const world = {}; const _marbles = [{}]; const G = { cars: [] };",
+    "const W = { world: {}, tick: 0 }; const _marbles = [{}]; const G = { cars: [] };",
     "function spawnMarble() { spawned++; }",
-    extractFn(SRC, "tyreMarble"),
-  ].join("\n"), ctx, { filename: absSrc("js/physics/debris-world.js") });
+    extractFn(POOLS, "tyreMarble"),
+  ].join("\n"), ctx, { filename: absSrc("js/physics/debris-pools.js") });
   return ctx;
 }
 
