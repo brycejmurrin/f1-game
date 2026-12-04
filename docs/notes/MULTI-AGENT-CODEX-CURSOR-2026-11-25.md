@@ -11,7 +11,7 @@ A vendor fact marked *unverified* was not found on an official page. The playboo
 
 ## 1. What each host can do today
 
-Cursor cloud sessions do not start the `.cursor/environment.json` "Apex static server" terminal (measured 2026-12-04, bc-f48c806e, environment c4d446d7: `curl http://127.0.0.1:3456/` refused, `ss` showed no listener, `environment-info` still listed the terminal); a session runs `bash tools/env/cloud-agent-install.sh --ensure-static-server`, which starts `python3 -m http.server -b 127.0.0.1 3456` only when that port is unserved.
+Cursor cloud sessions do not start the `.cursor/environment.json` "Apex static server" terminal (measured 2026-12-04, bc-f48c806e, environment c4d446d7: `curl -sI http://127.0.0.1:3456/` exited 7, `ss` is not installed so there was no listener listing, `environment-info` still listed the terminal); a session runs `bash tools/env/cloud-agent-install.sh --ensure-static-server`, which starts `python3 -m http.server -b 127.0.0.1 3456` only when that port is unserved.
 
 | Capability | Claude Code cloud (today's flow) | OpenAI Codex (CLI, app, cloud) | Cursor (IDE agent, cloud agents) |
 |---|---|---|---|
