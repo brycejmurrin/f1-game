@@ -5,8 +5,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import {
   pearson,
@@ -18,7 +16,7 @@ import {
   QUALITY_AXES,
 } from "../../tools/lib/ai-ratings-math.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("pearson: perfect, anti, and independent", () => {
   assert.equal(pearson([1, 2, 3], [2, 4, 6]), 1);

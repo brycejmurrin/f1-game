@@ -28,10 +28,9 @@ import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const { facesOf, overlapArea, planeGap } = createRequire(import.meta.url)("../../tools/track/coplanar-audit.cjs");
 
 // SPOTS = distinct 40 m locations carrying at least one same-facing coplanar

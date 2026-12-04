@@ -11,9 +11,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const HOOK = path.join(ROOT, ".claude/hooks/bash-guard.sh");
 const run = (command, extra = {}, env = {}) => spawnSync("bash", [HOOK], {
   input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, ...extra }),

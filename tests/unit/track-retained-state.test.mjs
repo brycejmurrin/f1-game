@@ -3,11 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {fileURLToPath} from 'node:url';
+import {ROOT} from '../helpers/root.mjs';
 import path from 'node:path';
 
 const require=createRequire(import.meta.url);
-const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const {buildContext}=require(path.join(ROOT,'tools/track/verify-track.cjs'));
 
 test('production track releases graph while late ribbon upload keeps required channels',()=>{
