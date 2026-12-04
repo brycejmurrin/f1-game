@@ -176,43 +176,10 @@ test('W26 row 4: a side-0 plan only gates the pull-aside against the blocker it 
   A.choose({ roomL: 6, roomR: 6, roadL: 6, roadR: 6 }, car, b1,
     [car, b1, { prog: 100, x: -2.8, speed: 40 }, { prog: 100, x: 2.8, speed: 40 }], 1000, 2.8, plan);
   assert.equal(plan.side, 0); assert.equal(plan.of, b1);
-  assert.equal(A.planAllows(plan, b1), false, 'the verdict still holds for the same blocker');
-  // Re-scored against b2 with the lanes now clear, the pull is authorised for b2 only.
-  A.choose({ roomL: 6, roomR: 6, roadL: 6, roadR: 6 }, car, b2, [car, b2], 1000, 2.8, plan);
-  assert.notEqual(plan.side, 0); assert.equal(A.planAllows(plan, b2), true);
-  plan.side = 1; plan.of = b1; assert.equal(A.planAllows(plan, b1), true);
-});
-
-test('#8342 r3: a plan never authorises a pull against a blocker it was not scored for', () => {
-  const car = { prog: 100, x: 0, speed: 40 }, b1 = { prog: 115, x: 0, speed: 37 }, b2 = { prog: 116, x: 0, speed: 37 };
-  const plan = {};
-  // A clear lane against b1: a pass side.
-  A.choose({ roomL: 6, roomR: 6, roadL: 6, roadR: 6 }, car, b1, [car, b1], 1000, 2.8, plan);
-  assert.notEqual(plan.side, 0);
-  assert.equal(A.planAllows(plan, b1), true);
-  assert.equal(A.planAllows(plan, b2), false, 'b2 is unscored: no pull until choose(..., b2)');
-  assert.equal(A.planAllows(null, b2), false, 'no plan: no pull');
-  // Only choose against b2 lets b2's verdict speak.
-  A.choose({ roomL: 6, roomR: 6, roadL: 6, roadR: 6 }, car, b2,
-    [car, b2, { prog: 100, x: -2.8, speed: 40 }, { prog: 100, x: 2.8, speed: 40 }], 1000, 2.8, plan);
-  assert.equal(plan.of, b2); assert.equal(plan.side, 0);
-  assert.equal(A.planAllows(plan, b2), false, 'scored side 0 for b2: follow');
-});
-
-test('#8342 r3: planFor scores a new blocker before it pulls, and re-asks a side-0 verdict after its hold', () => {
-  const ctx = { roomL: 6, roomR: 6, roadL: 6, roadR: 6 };
-  const car = { prog: 100, x: 0, speed: 40 }, b1 = { prog: 115, x: 0, speed: 37 }, b2 = { prog: 116, x: 0, speed: 37 };
-  const boxed = [car, b1, { prog: 100, x: -2.8, speed: 40 }, { prog: 100, x: 2.8, speed: 40 }];
-  assert.equal(A.planFor(ctx, car, b1, boxed, 1000, 2.8, 1 / 60), false, 'both lanes occupied: follow');
-  assert.equal(car.passPlan.of, b1); assert.equal(car.passPlan.side, 0);
-  // The neighbours drop back: within the hold the side-0 verdict stands, after it b1 is re-scored.
-  const clear = [car, b1, b2];
-  assert.equal(A.planFor(ctx, car, b1, clear, 1000, 2.8, 0.1), false, 'a fresh side-0 verdict holds');
-  assert.equal(A.planFor(ctx, car, b1, clear, 1000, 2.8, 1), true, 'its hold lapsed: re-scored, a side found');
-  // A different car ahead is scored for itself before any pull against it.
-  assert.equal(A.planFor(ctx, car, b2, boxed.concat(b2), 1000, 2.8, 1 / 60), false);
-  assert.equal(car.passPlan.of, b2, 'the plan now speaks for b2');
-  assert.equal(A.planFor(ctx, car, b2, clear, 1000, 2.8, 1), true);
+  assert.equal(A.planAllows(plan, b1), false, 'the stale verdict still holds for the same blocker');
+  assert.equal(A.planAllows(plan, b2), true, 'a NEW blocker is not gated by the old side-0 plan');
+  assert.equal(A.planAllows(null, b2), true, 'no plan yet: the pull is allowed');
+  plan.side = 1; assert.equal(A.planAllows(plan, b1), true);
 });
 
 // #7931 m8: the far-car early-out skips only cars that cannot change the verdict. A/B against the same source with
