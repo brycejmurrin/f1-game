@@ -131,12 +131,38 @@ export const isRed = (r) => r.ci === "failure" || r.suggest === "FIX" || (r.fail
 export const tipStateOf = (tipRun) => !tipRun ? "unknown" : tipRun.status !== "completed" ? "running" : tipRun.conclusion;
 
 /**
+ * Merges per hour over the last `hours` (default 6) from collect()'s merged rows ({at}); merge-train PRs are left out:
+ * a train and its members both read merged, and the members are the throughput. Pure.
+ */
+export function mergeRate(merged = [], now = Date.now(), hours = 6) {
+  const from = now - hours * 3600e3;
+  const n = (merged || []).filter((m) => !/^merge train\b/i.test(String(m.title || "")) && Date.parse(m.at) >= from && Date.parse(m.at) <= now).length;
+  return n / hours;
+}
+
+/**
+ * Launch admission (transcript review 2026-12-03 item 2, PR #8502: waves at 19:36–23:02Z merged 4 of 25 while the
+ * queue held 18–28 at 5.4 merges/h): admit = clamp(round(2 h × R) − landQ − activeDrafts, 0, 5), where R is
+ * mergeRate, landQ the ready+land PRs and activeDrafts the drafts whose lease is not `parked` (a park waits on Bryce
+ * or another PR, so it holds no merge slot). An empty pipe (landQ + activeDrafts = 0) admits at least 1, so a fleet
+ * with no merges in 6 h can restart. Advice only: Bryce's own N wins. Pure.
+ */
+export function admitOf({ board = [], merged = [], now = Date.now() } = {}) {
+  const rate = mergeRate(merged, now);
+  const landQ = board.filter((r) => !r.draft && r.land).length;
+  const activeDrafts = board.filter((r) => r.draft && r.lease !== "parked").length;
+  const raw = Math.round(2 * rate) - landQ - activeDrafts;
+  const admit = Math.max(landQ + activeDrafts === 0 ? 1 : 0, Math.min(5, raw));
+  return { admit, rate: Math.round(rate * 10) / 10, landQ, activeDrafts };
+}
+
+/**
  * What to launch now, as [["go"|"wait"|"stop", text]] — the §Launch precedence of the orchestrator brief applied to
  * this build's numbers: a non-green tip stops everything but its fixer; then a CONTINUE PR per red PR with no live
- * owner; then workers (fewer than 10 in flight, at most 5 a cycle, only for unclaimed batches); then hunters (under
- * 20 open batches), a gardener (under 20 and no red); 30+ open batches is the intake pause.
+ * owner; then workers (at most admitOf's `admit`, fewer than 10 in flight, only for unclaimed batches); then hunters
+ * (under 20 open batches), a gardener (under 20 and no red); 30+ open batches is the intake pause.
  */
-export function launchVerdict({ tipState, board = [], batches = [], live = [] }) {
+export function launchVerdict({ tipState, board = [], batches = [], live = [], merged = [], now = Date.now() }) {
   const verdict = [];
   if (tipState !== "success") {
     verdict.push(tipState === "running" ? ["wait", "Hold launches until the deploy tip finishes building"] : ["stop", "Deploy tip red: launch ONE fixer, nothing else"]);
@@ -146,13 +172,14 @@ export function launchVerdict({ tipState, board = [], batches = [], live = [] })
   const ownerless = (r) => !String(r.owner || "").split(/[\s:]/).some((w) => liveIds.has(w));
   const reds = board.filter(isRed);
   const drafts = board.filter((r) => r.draft);
-  const landing = board.filter((r) => !r.draft && r.land && !isRed(r));
   for (const r of reds.filter(ownerless)) verdict.push(["go", `CONTINUE PR worker for #${r.number} (red, no live owner)`]);
   const unclaimed = batches.filter((b) => !b.claimed).length;
   const inFlight = Math.max(drafts.length, live.filter((x) => x.role === "Worker").length);
-  const nW = Math.max(0, Math.min(5, 10 - inFlight, unclaimed));
-  if (landing.length > 6 && drafts.length >= 8) verdict.push(["wait", `No new workers: ${landing.length} PRs already waiting to land`]);
-  else if (nW > 0) verdict.push(["go", `Launch ${nW} batch worker${nW === 1 ? "" : "s"} (${inFlight} in flight, ${unclaimed} unclaimed batches)`]);
+  const a = admitOf({ board, merged, now });
+  const nW = Math.max(0, Math.min(a.admit, 10 - inFlight, unclaimed));
+  const admitWhy = `admit ${a.admit} = round(2 h × ${a.rate}/h) − ${a.landQ} landing − ${a.activeDrafts} active drafts`;
+  if (a.admit === 0) verdict.push(["wait", `No new workers: ${admitWhy}; only red-fix CONTINUE PRs and read-only TASKs`]);
+  else if (nW > 0) verdict.push(["go", `Launch ${nW} batch worker${nW === 1 ? "" : "s"} (${admitWhy}; ${inFlight} in flight, ${unclaimed} unclaimed batches)`]);
   else verdict.push(["wait", unclaimed ? `Workers at the in-flight limit (${inFlight} of 10)` : "No unclaimed batches for workers"]);
   if (batches.length >= 30) verdict.push(["stop", "Intake pause: 30+ batches open, no hunters, gardeners or planners"]);
   else if (batches.length < 20) verdict.push(["go", "Up to 2 hunters on uncovered slices"]);
@@ -189,7 +216,8 @@ export function renderBoard({ state = {}, board = [], sessions = [], merged = []
   const readyOnly = board.filter((r) => !r.draft && !r.land && !isRed(r));
   const live = sessions.map((x) => ({ ...x, role: roleOf(x), bucket: bucketOf(x) }));
   const ROLES = ["Worker", "PR owner", "Hunter", "Planner", "Gardener", "Architect", "Surveyor", "Sentinel", "Fixer", "Task"];
-  const verdict = launchVerdict({ tipState, board, batches, live });
+  const verdict = launchVerdict({ tipState, board, batches, live, merged, now });
+  const adm = admitOf({ board, merged, now });
   const needs = state.needs || [];
   const claimedN = batches.filter((b) => b.claimed).length;
 
@@ -202,6 +230,7 @@ export function renderBoard({ state = {}, board = [], sessions = [], merged = []
     ["Landing", landing.length, "ready + land, gate green"],
     ["Red", reds.length, "PRs with a failing head"],
     ["Drafts", drafts.length, "target 8–14"],
+    ["Admit", adm.admit, `${adm.rate} merges/h over 6 h`],
     ["Merged 24 h", merged.length, "since " + pt(since)],
     ["Open batches", batches.length, `${claimedN} claimed, cap 30`],
     ["Live sessions", live.length, `${live.filter((x) => x.bucket === "working").length} working`],
@@ -420,7 +449,7 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
   const sessions = readJson(path.join(dir, "sessions.json"), []);
   const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
   const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
-  const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=50`)?.items || [])
+  const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`)?.items || [])
     .map((i) => ({ n: i.number, title: i.title, at: i.pull_request?.merged_at || i.closed_at }))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const batches = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`)?.items || [])
@@ -471,7 +500,9 @@ export function main(argv) {
   if (pw) console.error(`status-board: warning: ${pw}`);
   const qw = quarantineExpiryWarning(model.quarantine, model.now);
   if (qw) console.error(`status-board: warning: ${qw}`);
+  const adm = admitOf(model);
   console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
+  console.log(`admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`);
   return 0;
 }
 

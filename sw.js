@@ -82,6 +82,7 @@ const STAMPED_LAZY = [
   "js/car/car-hero.js",
   "js/car/decal-cache.js",
   "js/career/ai-dev.js",
+  "js/career/career-backup-merge.js",
   "js/career/career-backup.js",
   "js/career/career-planning-ui.js",
   "js/career/career-ui.js",
@@ -170,7 +171,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
   "assets/stills/abudhabi-1600.webp": "c016ac9fe64b",
@@ -1075,6 +1076,7 @@ async function precacheAssetLists() {
     "js/camera/tuner-panel.js",
     "js/camera/flyby-editor.js",
     // LAZY_CAREER_UI — CAREER screen behind the title CAREER door
+    "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
     "js/career/career-planning-ui.js",
     "js/career/career-ui.js",

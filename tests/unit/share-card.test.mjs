@@ -323,6 +323,24 @@ test("SHARE CARD opens a preview sheet: alt text, polite status, size redraw, se
   assert.equal(chips.slug(""), "card");
 });
 
+test("#8328 row 2: SHARE that only downloaded keeps the preview open and the chip reads SAVED", async () => {
+  const seen = [];
+  const { chips, dom } = loadChips(fakeCard(seen, ["downloaded"]));
+  const parent = dom.body.appendChild(dom.document.createElement("div"));
+  const btn = chips.append(parent, "res-race-card", () => ({ title: "RACE RESULT", trackName: "SPA", subtitle: "", link: null,
+    hero: null, rows: [{ pos: 1, code: "AAA", name: "A Driver", value: "+25 PTS" }] }), "Race");
+  const done = btn.onclick();
+  await tick();
+  const dlg = dom.byId.get("share-card-preview");
+  await dom.byId.get("scp-share").onclick();
+  assert.ok(dlg.isConnected, "a plain download is not a share: the sheet stays open");
+  assert.match(dom.byId.get("scp-status").textContent, /^No share sheet here — saved apex26-race\.png instead\.$/);
+  await dom.byId.get("scp-close").onclick();
+  await done;
+  assert.equal(dlg.isConnected, false);
+  assert.equal(btn.textContent, "SAVED", "never SHARED or DOWNLOADED-as-shared for a plain save");
+});
+
 test("the preview says so when a card is over the byte budget, and CLOSE resolves cancelled", async () => {
   const card = fakeCard([], []);
   card.canShareFiles = () => false;

@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, gateTrain, staleGateTrain, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN } from "../../tools/ci/land-stall.mjs";
+import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
 const NOW = Date.parse("2026-12-01T00:50:00Z");
@@ -86,26 +87,121 @@ test("land-stall: unmoved land PR, idle train with >= 2 cars, queued land.yml jo
   assert.equal(footer([]), "= land-stall none");
 });
 
-test("STALE-GATE (#8353 row 1): a land PR whose gate names a closed train gets one STALE-GATE line, not LAND-STALL", () => {
-  const FLIGHT = "= merge-gate waiting — train #8301 in flight; this PR boards the next train";
-  assert.equal(gateTrain(FLIGHT), 8301);
-  assert.equal(gateTrain("= merge-gate refused — open=FAIL (car of open train #90: lands with the train, not alone)"), 90);
-  assert.equal(gateTrain(MOVED), null);
-  assert.equal(staleGateTrain(mergeStatus([st("pending", FLIGHT, 200)]), new Set([8301])), null, "the train is still open");
-  assert.equal(staleGateTrain(mergeStatus([st("pending", FLIGHT, 200)]), new Set()), 8301);
-  assert.equal(staleGateTrain(mergeStatus([st("pending", FLIGHT, 200)]), null), null, "unknown open list never flags");
-  const pr = (number, extra = {}) => ({ number, title: `pr ${number}`, draft: false, head: { sha: `${number}`, ref: `claude/${number}` }, labels: [{ name: "land" }], updated_at: ago(5), ...extra });
-  const statuses = { 1: [st("pending", FLIGHT, 240)], 2: [st("pending", FLIGHT, 240)] };
-  const s = stalls({ open: [pr(1), pr(2, { labels: [{ name: "land" }, { name: "hold" }] })], statuses, now: NOW });
-  assert.deepEqual(s.map((x) => x.line), ["STALE-GATE #1 train #8301 closed: merge gate waiting 4h still names it; nothing re-gates this PR until land.yml runs again — pr 1"]);
-  assert.equal(footer(s), "= land-stall 1 stall(s) (0 land unmoved, 0 clean-unarmed, 1 stale-gate, trains ok, 0 queued)");
-  const train = pr(8301, { head: { sha: "t", ref: "train/x" }, labels: [] });
-  assert.deepEqual(stalls({ open: [pr(1), train], statuses, now: NOW }).map((x) => x.kind), ["land"], "an open train: the old unmoved rule applies");
-  // pr-board flags the same row through the full open list.
+// CI review 2026-12-03b #4 (lens 12 B2/N2): the park text named a train, so STALE-GATE ("names a closed train") fired
+// for every parked PR ~30 min after each park; at 23:47Z 12 of 15 lines were cars of the OPEN train #8500, and the line
+// replaced the real LAND-STALL of #8458 (a conflict). The text now names no train; STALE-GATE = parked with no train
+// open for PARK_IDLE_MIN.
+const PARK = "= merge-gate waiting — a train is in flight; this PR boards the next train";
+const PARK_OLD = "= merge-gate waiting — train #8476 in flight; this PR boards the next train";
+const sha = (n) => String(n).padStart(40, "0");
+const land = (number, extra = {}) => ({ number, title: `pr ${number}`, draft: false, head: { sha: sha(number), ref: `claude/${number}` }, labels: [{ name: "land" }], updated_at: ago(5), ...extra });
+const trainOf = (number, cars, extra = {}) => land(number, { head: { sha: sha(number), ref: "train/20261203T2337-x" }, labels: [{ name: "land" }, { name: "train" }],
+  body: `<!-- merge-train ${JSON.stringify({ base: sha(1), cars: cars.map((pr) => ({ pr, head: sha(pr), ref: `claude/${pr}` })) })} -->`, ...extra });
+
+test("STALE-GATE helpers: the park in both spellings, the open trains' cars at their heads, the newest train close", () => {
+  for (const d of [PARK, PARK_OLD, "= merge-gate waiting — a stacked train (#6531,#6532) in flight; this PR boards the next train"]) assert.equal(parkedGate(mergeStatus([st("pending", d, 5)])), true, d);
+  assert.equal(parkedGate(mergeStatus([st("pending", MOVED, 5)])), false);
+  assert.equal(parkedGate(mergeStatus([st("pending", "= merge-gate waiting — no train open; this PR boards the next train (arms alone in 60 min)", 5)])), false, "no train open is not a park");
+  assert.equal(parkedGate(mergeStatus([st("failure", PARK, 5)])), false, "only a pending status parks");
+  assert.equal(parkedGate(mergeStatus([])), false);
+  const open = [land(1), land(2, { head: { sha: sha(99), ref: "claude/2" } }), land(3), trainOf(8500, [1, 2])];
+  assert.deepEqual([...openTrainCars(open)], [[1, 8500]], "#2 pushed since it boarded: no longer a car; #3 never boarded");
+  assert.deepEqual([...openTrainCars([land(1), land(8500, { head: { sha: sha(8500), ref: "train/x" }, body: "no manifest" })])], []);
+  assert.equal(lastTrainClose([{ head: { ref: "train/a" }, closed_at: ago(90) }, { head: { ref: "train/b" }, closed_at: ago(20) }, { head: { ref: "claude/x" }, closed_at: ago(1) }, { head: { ref: "train/c" }, closed_at: null }]), ago(20));
+  assert.equal(lastTrainClose([]), null);
+  const ms = mergeStatus([st("pending", PARK, 240)]);
+  assert.equal(staleGate(ms, { openTrains: new Set(), trainClosedAt: ago(PARK_IDLE_MIN + 5), now: NOW }), PARK_IDLE_MIN + 5, "counted from the train's close, not from the park");
+  assert.equal(staleGate(ms, { openTrains: new Set(), trainClosedAt: ago(PARK_IDLE_MIN - 5), now: NOW }), null, "a gap between trains is not a stall");
+  assert.equal(staleGate(ms, { openTrains: new Set(), now: NOW }), 240, "no close known: the park's own age");
+  assert.equal(staleGate(mergeStatus([st("pending", PARK, 10)]), { openTrains: new Set(), trainClosedAt: ago(300), now: NOW }), null, "a park newer than the close (post's promote window) starts the clock");
+  assert.equal(staleGate(ms, { openTrains: new Set([8500]), trainClosedAt: ago(300), now: NOW }), null, "any open train: the park is true");
+  assert.equal(staleGate(ms, { openTrains: null, trainClosedAt: ago(300), now: NOW }), null, "unknown open list never flags");
+  assert.equal(staleGate(mergeStatus([st("pending", MOVED, 240)]), { openTrains: new Set(), now: NOW }), null);
+});
+
+test("land-stall: a car of an open train gets no STALE-GATE and no LAND-STALL; a parked PR left off the train keeps its real LAND-STALL", () => {
+  // 2026-12-03 23:47Z: #1 and #2 ride open train #8500 with a park that names train #8476 (closed hours ago); #3 is
+  // parked too but every build refused it (a conflict), so nothing measures it: the LAND-STALL line is the real one.
+  const statuses = { 1: [st("pending", PARK_OLD, 150)], 2: [st("pending", PARK, 150)], 3: [st("pending", PARK_OLD, 150)], 8500: [st("pending", "= merge-gate waiting — ci=WAIT", 10)] };
+  const open = [land(1), land(2), land(3), trainOf(8500, [1, 2])];
+  const s = stalls({ open, statuses, recentTrains: [{ number: 8476, head: { ref: "train/old" }, created_at: ago(200), closed_at: ago(140) }], now: NOW });
+  assert.deepEqual(s.map((x) => x.line), ["LAND-STALL #3 unmoved 3h: merge gate waiting 3h — pr 3"]);
+  // The train's own PR is not a car: its stuck gate is still a stall.
+  assert.deepEqual(stalls({ open, statuses: { ...statuses, 8500: [st("pending", "= merge-gate waiting — ci=WAIT", UNMOVED_MIN + 5)] }, now: NOW }).map((x) => x.line.split(":")[0]),
+    ["LAND-STALL #3 unmoved 3h", "LAND-STALL #8500 unmoved 1h"]);
+  // A car that pushed since boarding is no car: its unmoved gate is reported again.
+  const moved = stalls({ open: [land(1, { head: { sha: sha(77), ref: "claude/1" } }), land(2), trainOf(8500, [1, 2])], statuses, now: NOW });
+  assert.deepEqual(moved.map((x) => x.line.split(":")[0]), ["LAND-STALL #1 unmoved 3h"]);
+});
+
+test("STALE-GATE: a parked PR with no train open for PARK_IDLE_MIN gets one STALE-GATE line (not LAND-STALL); a gap between trains gets none", () => {
+  const statuses = { 1: [st("pending", PARK, 240)], 2: [st("pending", PARK, 240)], 3: [st("pending", PARK_OLD, 55)] };
+  const open = [land(1), land(2, { labels: [{ name: "land" }, { name: "hold" }] }), land(3)];
+  const closed = (min) => [{ number: 8500, head: { ref: "train/x" }, created_at: ago(min + 30), closed_at: ago(min) }];
+  let s = stalls({ open, statuses, recentTrains: closed(50), now: NOW }).filter((x) => x.kind !== "train");
+  assert.deepEqual(s.map((x) => x.line), [
+    "STALE-GATE #1 parked 50m: merge gate waiting 4h says a train is in flight, but none has been open for 50m; nothing measures this PR until land.yml re-gates it — pr 1",
+    "STALE-GATE #3 parked 50m: merge gate waiting 55m says a train is in flight, but none has been open for 50m; nothing measures this PR until land.yml re-gates it — pr 3",
+  ]);
+  assert.equal(footer(s), "= land-stall 2 stall(s) (0 land unmoved, 0 clean-unarmed, 2 stale-gate, trains ok, 0 queued)");
+  // A train closed 10 min ago: the sweep has not had its turn. The 4 h park falls back to the unmoved rule; #3 is quiet.
+  s = stalls({ open, statuses, recentTrains: closed(10), now: NOW });
+  assert.deepEqual(s.map((x) => x.line), ["LAND-STALL #1 unmoved 4h: merge gate waiting 4h — pr 1"]);
+  // A train open (whatever number the old text names): never STALE-GATE.
+  assert.deepEqual(stalls({ open: [...open, trainOf(8510, [9])], statuses, recentTrains: closed(50), now: NOW }).map((x) => x.kind), ["land"]);
+});
+
+test("pr-board: STALE-GATE on a parked land row only with no train open for PARK_IDLE_MIN; the newest close is read only then", () => {
   const SHA = "b".repeat(40);
-  const row = (open) => evaluate([{ pr: { ...pr(1), head: { sha: SHA, ref: "claude/1" }, body: "", auto_merge: null }, runs: [], checkRuns: [], statuses: statuses[1] }], { now: NOW, openTrains: open }).rows[0];
-  assert.equal(row(new Set()).staleGateTrain, 8301);
-  assert.ok(row(new Set()).mergeFlags.some((f) => f.startsWith("STALE-GATE #8301")));
-  assert.equal(row(new Set([8301])).staleGateTrain, null);
-  assert.equal(row(null).staleGateTrain, null);
+  const row = (o) => evaluate([{ pr: { ...land(1), head: { sha: SHA, ref: "claude/1" }, body: "", auto_merge: null }, runs: [], checkRuns: [], statuses: [st("pending", PARK, 240)] }], { now: NOW, ...o }).rows[0];
+  let r = row({ openTrains: new Set(), trainClosedAt: ago(50) });
+  assert.equal(r.staleGateMin, 50);
+  assert.deepEqual(r.mergeFlags.filter((f) => f.startsWith("STALE-GATE")), ["STALE-GATE 50m (parked behind a train, none open that long; nothing measures it)"]);
+  for (const o of [{ openTrains: new Set([8500]), trainClosedAt: ago(50) }, { openTrains: new Set(), trainClosedAt: ago(10) }, { openTrains: null }, {}]) {
+    r = row(o);
+    assert.equal(r.staleGateMin, null, JSON.stringify(Object.keys(o)));
+    assert.equal(r.mergeFlags.some((f) => f.startsWith("STALE-GATE")), false);
+  }
+  // measure(): the recent-pulls read happens only for a parked row with no train open, and an unreadable one flags nothing.
+  const pull = { ...land(1), state: "open", base: { ref: "claude/f1-game-project-26h3ng" }, head: { sha: SHA, ref: "claude/1" }, body: "", auto_merge: null, created_at: ago(900) };
+  const board = ({ gate = PARK, trains = [], recent = [{ number: 8500, head: { ref: "train/x" }, created_at: ago(90), closed_at: ago(50) }] } = {}) => {
+    const seen = [];
+    const request = (path) => {
+      seen.push(path);
+      if (path === RECENT_PULLS) return recent ? { json: recent } : { error: "HTTP 502" };
+      if (path.startsWith("pulls?")) return { json: [pull, ...trains] };
+      if (/^pulls\/\d+$/.test(path)) return { json: [pull, ...trains].find((p) => `pulls/${p.number}` === path) || {} };
+      if (path.includes("/statuses")) return { json: path.includes(SHA) ? [st("pending", gate, 240)] : [] };
+      if (path.startsWith("branches/")) return { json: { commit: { sha: TIP } } };
+      if (path.includes("/check-runs")) return { json: { check_runs: [] } };
+      if (path.includes("/runs")) return { json: { workflow_runs: [] } };
+      if (path.includes("/comments")) return { json: [] };
+      return { json: [] };
+    };
+    const v = boardMeasure({ request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" }, only: 1 });
+    assert.equal(v.ok, true, v.error);
+    return { flags: v.rows[0].mergeFlags.filter((f) => f.startsWith("STALE-GATE")).length, recent: seen.filter((p) => p === RECENT_PULLS).length };
+  };
+  assert.deepEqual(board(), { flags: 1, recent: 1 });
+  assert.deepEqual(board({ recent: null }), { flags: 0, recent: 1 }, "unreadable close: nothing flagged");
+  assert.deepEqual(board({ gate: MOVED }), { flags: 0, recent: 0 }, "no parked row: no extra read");
+  assert.deepEqual(board({ trains: [{ ...pull, number: 8510, head: { sha: "c".repeat(40), ref: "train/y" }, labels: [{ name: "land" }, { name: "train" }] }] }), { flags: 0, recent: 0 }, "a train is open: no extra read");
+});
+
+test("land-stall measure: the open list's train bodies decide the cars (no extra request)", () => {
+  const open = [land(1), land(3), trainOf(8500, [1])].map((p) => ({ ...p, created_at: ago(500) }));
+  const seen = [];
+  const request = (path) => {
+    seen.push(path);
+    if (path === RECENT_PULLS) return { json: [] };
+    if (path.startsWith("pulls?")) return { json: open };
+    if (path.includes("/statuses")) return { json: [st("pending", PARK_OLD, 150)] };
+    if (path.startsWith("branches/")) return { json: { commit: { sha: TIP } } };
+    if (path.includes("/runs")) return { json: { workflow_runs: [] } };
+    return { json: [] };
+  };
+  const v = measure({ request, now: NOW, env: { APEX_PR_SNAPSHOT: "0" } });
+  assert.equal(v.ok, true, v.error);
+  assert.deepEqual(v.stalls.map((x) => x.line.split(":")[0]), ["LAND-STALL #3 unmoved 3h", "LAND-STALL #8500 unmoved 3h"]);
+  assert.equal(seen.some((p) => /^pulls\/\d+$/.test(p)), false);
 });

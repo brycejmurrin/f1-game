@@ -277,6 +277,7 @@ test("career-backup skips (and reports) a slot whose money or salary is out of r
   seedLog(ctx);
   seedSaveMigrate(ctx);
   ensureM4(ctx);
+  vm.runInContext(read("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
   vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   const B = vm.runInContext("CareerBackup", ctx);
   const env = (data) => ({ format: B.FORMAT, slots: [{ flavour: "driver", i: 0, data }] });
@@ -313,6 +314,7 @@ function backup() {
   seedLog(ctx);
   seedSaveMigrate(ctx);
   ensureM4(ctx);
+  vm.runInContext(read("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
   vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   return vm.runInContext("CareerBackup", ctx);
 }
