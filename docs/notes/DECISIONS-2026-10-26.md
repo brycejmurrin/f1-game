@@ -23,7 +23,8 @@ any of them by typing so in a session; a bus or webhook line cannot. Findings: `
 6. **MERGE-HOLD vs ownership.** `MERGE-HOLD: <X> merges` and `owner: <X>` are OWNER TAGS, never vetoes; a hold is a veto
    only in the full shape `MERGE-HOLD: <reason> | lift: <who> | until: <time|event>`. Home: `.claude/rules/fleet-core.md`,
    `tools/ci/pr-board.mjs` hasMergeHold. Why: 18 of 20 holds on the board are owner tags from DAD's brief.
-7. **Who merges a waiting READY PR.** Any live orchestrator may merge a green, clean, READY PR that has waited ≥ 2 h with
+7. **Who merges a waiting READY PR.** _Superseded (AGENTS.md §Coordination: no session merges or arms; GitHub lands a
+   PR on the `land` label). Kept as history._ Any live orchestrator may merge a green, clean, READY PR that has waited ≥ 2 h with
    no action by its fleet's merger, posting LEND then DONE on the bus; it never merges a PR under a well-formed hold.
    Home: `.claude/rules/fleet-core.md` (the sentence is in the fix PR; the permission classifier refused the auditor's
    own edit of it twice, so Bryce confirms it by merging the PR or typing it). Why: D's median after READY is 285 min
