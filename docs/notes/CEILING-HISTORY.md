@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-04 — PR #8659 (claude/evening-run-8619): Evening Run tile, #8619 (decision 1A, ratchet-raise)
+
+`(tree) shellNodes` 2338 → **2343** (+5): the static `#mb-evening` title tile in `#menu-retention` (button, svg, path,
+two spans). The shell rule keeps static screen ids in `index.html`, and the tip sat at the ceiling with no absorb.
+`(tree) eagerCodeBytes` 3998382 → **3998536** (+154): the tile's one-line click wiring in `js/ui/title-flow.js`, on top
+of the evening plan the absorb already booked. Fragment: `ratchets.d/claude--evening-run-8619.json`. Human step:
+`ratchet-raise` (relayed decision 1A, Bryce 2026-12-04 08:53 PT).
+
 ## 2026-12-03 — PR #8388 (claude/a11y-waves-8334): a11y waves (#8334, #8339)
 
 `(tree) eagerCodeBytes` 4032239 → **4033884** (+1645): the HUD aero chip names its zone and distance, the post-restart
