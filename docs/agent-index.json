@@ -5212,6 +5212,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/core/build-run.js",
+      "global": "TrackBuildRun",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/core/def.js",
       "global": "TrackDef",
       "roster": "tag"
