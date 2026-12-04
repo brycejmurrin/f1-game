@@ -750,6 +750,8 @@
     "tests/unit/import-hardening-apxc1.test.mjs",
     "tests/unit/import-models-workflow.test.mjs",
     "tests/unit/import-models.test.mjs",
+    "// #7930 m9: SportingRegs.inPit is the one in-pits predicate; pins its four states and RaceFacts reading it. ~0.05 s.",
+    "tests/unit/in-pits-leaf.test.mjs",
     "tests/unit/incident-gate.test.mjs",
     "tests/unit/init-owner-resize-observer.test.mjs",
     "tests/unit/input-ghost.test.mjs",
