@@ -281,22 +281,22 @@ const HudLayoutEditor = (() => {
 
   const PHONE_MODES = [
     ["off", "OFF"], ["safe", "SAFE"], ["iphone15", "AUTO"],
-    ["island-left", "LEFT"], ["island-right", "RIGHT"],
+    ["iphone15-shared", "SHARED"], ["island-left", "LEFT"], ["island-right", "RIGHT"],
   ];
   const PHONE_HELMET = {
     tower: { x: 7.71225, y: 0, s: 63.82815 },
     map: { x: -5.2887323, y: 0, s: 135.9375, edge: true },
     gaps: { x: -0.1338065, y: 0, s: 76, width: 12.9, textSize: 95 },
-    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
+    flag: { x: -36.9790225, y: 21.63, s: 84, width: 24.314, edge: true },
     announce: { x: -47.1901474, y: 29.75965, s: 64, edge: true },
-    tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
+    tyre: { x: 27.9367314, y: -69.55471, s: 64.61538, edge: true },
     // Reserve a two-line damage slot level with the Limits chip on the iPhone 15.
-    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, minHeight: 14.7, edge: true },
-    sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
-    limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
+    damage: { x: -6.3355646, y: -37.582698, s: 55.5, width: 17.764243, minHeight: 14.7, textSize: 115, edge: true },
+    sectors: { x: 5.2841504, y: -5.633747, s: 68, width: 15.879591, edge: true },
+    limits: { x: 5.2841574, y: -14.040553, s: 66, width: 16.360791, textSize: 90, edge: true },
   };
   const PHONE_BUTTONS = {
-    L: { x: -0.0640284, y: -0.091546 },
+    L: { x: -0.074928, y: -0.091546 },
     R: { x: -0.0573556, y: -0.0516166 },
     gap: 4,
     controls: {
@@ -317,26 +317,51 @@ const HudLayoutEditor = (() => {
   function phoneHelmetPreset(side) {
     const helmet = Object.fromEntries(Object.entries(PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
     if (side !== "left" && side !== "right") {
-      // Shared lines up with the outside edges of the steering and pedal banks
-      // at the 59 px safe insets on the 852 × 393 reference viewport.
+      // Shared stores the browser-safe positions. The measured iPhone profile
+      // paints the upper right group farther out without saving that offset.
       offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], 35.10);
       offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], -35.06);
-      // Recenter the wider flag box on the same left edge.
-      helmet.flag = { ...helmet.flag, x: -32.859304, width: 24.314 };
-      helmet.damage = { ...helmet.damage, y: -37.073792, textSize: 115 };
-      helmet.limits = { ...helmet.limits, y: -13.531647, textSize: 90 };
       return helmet;
     }
     offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
     offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
     if (side === "right") {
-      // Fill the open strip between the 174 px map and the steering pair at 852 × 393.
-      // Flag, Radio and Gaps start at about y=184, 210 and 243 on the 16 px rail.
+      // Keep Flag and Radio under the 174 px map and Gaps in the top row.
+      helmet.flag = { ...helmet.flag, x: -37.915, y: 21.35, textSize: 86 };
+      helmet.announce = { ...helmet.announce, y: 28.31, s: 50 };
+    }
+    return helmet;
+  }
+
+  // The notch banks the previous stock preset saved. Reapplying refreshes an entry that still
+  // matches it and keeps a hand-edited one.
+  const LEGACY_PHONE_HELMET = {
+    ...PHONE_HELMET,
+    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
+    tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
+    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, minHeight: 14.7, edge: true },
+    sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
+    limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
+  };
+  const LEGACY_STEER_X = { left: -0.0640284, right: -0.0640284 - 8 / 734 };
+
+  function legacyPhoneHelmetPreset(side) {
+    const helmet = Object.fromEntries(Object.entries(LEGACY_PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
+    offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+    offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
+    if (side === "right") {
       helmet.flag = { ...helmet.flag, x: -38.466, y: 21.35, width: 23, textSize: 86 };
       helmet.announce = { ...helmet.announce, y: 28.31, s: 50 };
       helmet.gaps = { ...helmet.gaps, x: -22.19, y: 59.67, s: 64, edge: true };
     }
     return helmet;
+  }
+
+  function sameStock(a, b) {
+    if (!a || !b) return false;
+    const keys = Object.keys(b);
+    return Object.keys(a).length === keys.length && keys.every((key) =>
+      typeof b[key] === "number" ? Math.abs(a[key] - b[key]) < 1e-6 : a[key] === b[key]);
   }
 
   function applyPhonePreset(store) {
@@ -362,17 +387,31 @@ const HudLayoutEditor = (() => {
     const dock = DockLayout.load(store);
     dock.buttons = { ...PHONE_BUTTONS, controls: { ...dock.buttons.controls, ...PHONE_BUTTONS.controls } };
     const leftButtons = { ...dock.buttons, R: { ...PHONE_BUTTONS.R, x: PHONE_BUTTONS.R.x - 8 / 734 } };
-    // Shift steering to the map gutter and keep its Shared height on the 734 × 373 px pad.
+    // Keep steering at the Shared height below the cutout.
     const rightButtons = {
       ...dock.buttons,
-      L: { x: PHONE_BUTTONS.L.x - 8 / 734, y: PHONE_BUTTONS.L.y + 12 / 373 },
+      L: { ...PHONE_BUTTONS.L, y: PHONE_BUTTONS.L.y + 12 / 373 },
     };
     const byIsland = { ...layout?.byIsland };
     dock.byIsland ||= {};
     for (const [side, sideButtons] of [["left", leftButtons], ["right", rightButtons]]) {
       const bank = byIsland[side];
-      if (!bank?.standard?.helmet) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...phoneHelmetPreset(side) } } };
-      (dock.byIsland[side] ||= {}).buttons ??= sideButtons;
+      const saved = bank?.standard?.helmet;
+      const fresh = phoneHelmetPreset(side);
+      if (!saved) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...fresh } } };
+      else {
+        const legacy = legacyPhoneHelmetPreset(side);
+        const refreshed = { ...saved };
+        for (const id of Object.keys(fresh)) if (sameStock(saved[id], legacy[id])) refreshed[id] = fresh[id];
+        byIsland[side] = { ...bank, standard: { ...bank.standard, helmet: refreshed } };
+      }
+      const dockBank = dock.byIsland[side] ||= {};
+      dockBank.buttons ??= sideButtons;
+      // Reapplying replaces the former stock inset without moving hand-edited steering.
+      const steer = dockBank.buttons.L;
+      if (typeof steer?.x === "number" && Math.abs(steer.x - LEGACY_STEER_X[side]) < 1e-6) {
+        dockBank.buttons = { ...dockBank.buttons, L: { ...steer, x: sideButtons.L.x } };
+      }
     }
     return SettingsExport.applySettings({
       format: SettingsExport.FORMAT, mode: "changes", device: { desktop: false },
@@ -429,7 +468,7 @@ const HudLayoutEditor = (() => {
     stepper("pm-hl-island", "PHONE EDGE LAYOUT", PHONE_MODES,
       () => store?.get("hudIslandLayout", "off") || "off",
       (value) => store?.set("hudIslandLayout", value));
-    const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Left and Right use that side when it matches the phone. Safe uses browser insets." });
+    const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Shared clears the island on either side. Safe uses browser insets." });
     const phoneStatus = el("p", { className: "adv-help", attrs: { role: "status" } });
     const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "APPLY ALIGNED PHONE PRESET" });
     phoneApply.onclick = async () => {

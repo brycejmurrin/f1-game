@@ -162,10 +162,16 @@ test("a cold HUD shares the editor request, retries after failure and restores s
 test("the aligned phone HUD presets reserve damage height and have independent notch offsets", () => {
   const { H, ctx, els } = load({}, { phone: true, editor: true });
   const preset = ctx.HudLayoutEditor.phoneHelmetPreset;
-  const left = preset("left"), right = preset("right");
+  const left = preset("left"), right = preset("right"), shared = preset();
   assert.ok(left.map.x > right.map.x && left.gaps.x > right.gaps.x);
   assert.equal(left.sectors.x, right.sectors.x);
-  assert.equal(left.map.y, left.gaps.y);
+  for (const bank of [left, right, shared]) {
+    assert.equal(bank.map.y, bank.gaps.y, "Gaps shares the map's top row");
+    assert.ok(Math.abs((bank.gaps.x - bank.map.x) - (shared.gaps.x - shared.map.x)) < .001,
+      "Gaps keeps the same horizontal offset from the map");
+    assert.equal(bank.damage.y, shared.damage.y);
+    assert.equal(bank.limits.y, shared.limits.y);
+  }
   assert.equal(left.damage.minHeight, right.damage.minHeight);
   H.restoreSnapshot("helmet", "standard", right);
   H.setCam("helmet");
@@ -1503,6 +1509,39 @@ test("automatic Strategy clears visible Metrics and returns to its slot when Met
   assert.deepEqual(fit(), base, "turning Metrics off removes its temporary clearance");
 });
 
+test("automatic phone Relative follows the map and uses the Gaps column when tall", () => {
+  const els = {};
+  const make = (sel, x, y, width, height) => {
+    const el = els[sel] = fakeEl();
+    el.id = sel.slice(1);
+    el.height = height;
+    el.getBoundingClientRect = () => {
+      const left = x + (parseFloat(el.props["--hud-clear-x"]) || 0);
+      const top = y + (parseFloat(el.props["--hud-clear-y"]) || 0);
+      return { left, top, right: left + width, bottom: top + el.height, width, height: el.height };
+    };
+    return el;
+  };
+  const map = make("#minimap", 16, 8, 174, 174), rel = make("#hud-rel", 63, 210, 66, 22);
+  const flag = make("#hud-flag", 16, 186, 174, 24), radio = make("#announce", 16, 214, 112, 22);
+  const gaps = make(".hud-gaps", 196, 8, 84, 31), tower = make(".hud-top", 330, 8, 322, 34);
+  const steer = make("#btn-steer-left", 16, 270, 228, 103);
+  const { H } = load({}, { phone: true, ctx: { HudRelative: { phoneStackMap: () => map } }, doc: {
+    querySelector: (sel) => els[sel] || null,
+    querySelectorAll: (sel) => sel.includes("#pausebtn") ? [map, flag, gaps, tower, steer] : [],
+  } });
+  const fit = () => { H.clearReadouts(852, 393); const r = rel.getBoundingClientRect(); return [r.left, r.top]; };
+  assert.deepEqual(fit(), [16, 240], "the compact board follows the map edge below radio");
+  rel.height = 77;
+  assert.deepEqual(fit(), [196, 43], "the full board fits directly under Gaps beside the map");
+  rel.height = 22;
+  assert.deepEqual(fit(), [16, 240], "the compact slot is restored without saving a position");
+  radio.hidden = true;
+  assert.deepEqual(fit(), [16, 214], "a hidden message leaves no empty slot");
+  rel.setAttribute("data-hl-user", "");
+  assert.deepEqual(fit(), [63, 210], "manual placement takes ownership");
+});
+
 test("all temporarily corrected readouts restrict transitions to paint properties", () => {
   const block = CSS.match(/:is\(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs\)\s*\{([^}]+)\}/);
   assert.ok(block, "an unconditional rule covers every measured clearance target");
@@ -2342,7 +2381,7 @@ test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDes
 });
 
 const PHONE_CONSTS = EDITOR.match(/  const PHONE_HELMET = \{[\s\S]*?\n  \};\n  const PHONE_BUTTONS = \{[\s\S]*?\n  \};/)[0];
-const PHONE_PRESET_HELPERS = EDITOR.match(/  function offsetPhoneHud\(helmet, ids, pixels\) \{[\s\S]*?\n  \}\n\n  function phoneHelmetPreset\(side\) \{[\s\S]*?\n  \}/)[0];
+const PHONE_PRESET_HELPERS = EDITOR.match(/  function offsetPhoneHud\(helmet, ids, pixels\) \{[\s\S]*?\n  \}\n\n  function phoneHelmetPreset\(side\) \{[\s\S]*?\n  function sameStock\(a, b\) \{[\s\S]*?\n  \}/)[0];
 const APPLY_PHONE_PRESET = EDITOR.match(/function applyPhonePreset\(store\) \{[\s\S]*?\n  \}/)[0];
 
 function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
@@ -2355,7 +2394,7 @@ function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
       body: { classList: { contains: (c) => cls.has(c) } },
     },
   });
-  ctx.DockLayout = { load: () => ({ buttons: { controls: {} } }) };
+  ctx.DockLayout = { load: () => ctx.GameStore.store.get("dockLayout") || { buttons: { controls: {} } } };
   ctx.SettingsExport = {
     FORMAT: "apex26-settings-v1",
     applySettings(file) {
@@ -2377,7 +2416,7 @@ function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
 }
 
 const SHIPPED_SPEED = { x: -22.451413341158062, y: -4.60209892602974, s: 100 };
-// On the reference phone the Shared map shifts 35.1 px to meet the steering edge.
+// The stored Shared map uses the browser-safe position.
 const PHONE_MAP = { x: -5.2887323 + 35.10 * 100 / 852, y: 0, s: 135.9375, edge: true };
 const assertSpeedShipped = (speed, label) => {
   assert.equal(speed?.x, SHIPPED_SPEED.x, label + " x");
@@ -2416,6 +2455,46 @@ test("#8140 aligned phone preset seeds Standard Helmet, keeps off-preset SPEED a
   assert.equal(refused.ok, false);
   assert.equal(refused.applied, 0);
   assert.deepEqual(desktopDisk, beforeDesktop, "a refused desktop apply writes nothing");
+});
+
+test("reapplying the phone preset updates old stock gaps and steering while preserving edits", () => {
+  for (const edited of [false, true]) {
+    const gaps = { x: -22.19, y: edited ? 60 : 59.67, s: 64, width: 12.9, textSize: 95, edge: true };
+    const steering = { x: edited ? -0.02 : -0.0640284, y: -.12 };
+    const helmet = { gaps, mirror: { x: 17, y: 0, s: 100 } };
+    const layout = { v: 4, standard: { helmet: {}, other: {} }, byIsland: { right: { standard: { helmet } } } };
+    const dock = { buttons: { controls: {} }, byIsland: { left: { buttons: { L: steering } } } };
+    const { applyPhonePreset, store } = bootPhoneApply({ disk: new Map([
+      ["apex26.hudLayout", JSON.stringify(layout)], ["apex26.dockLayout", JSON.stringify(dock)],
+    ]) });
+    assert.equal(applyPhonePreset().ok, true);
+    const notch = store.get("hudLayout").byIsland.right.standard.helmet;
+    assert.equal(notch.gaps.y, edited ? 60 : 0);
+    assert.equal(notch.mirror.x, 17);
+    const left = store.get("dockLayout").byIsland.left.buttons.L;
+    assert.equal(left.x, edited ? steering.x : store.get("dockLayout").buttons.L.x);
+    assert.equal(left.y, steering.y);
+  }
+});
+
+test("reapplying the phone preset refreshes every old stock notch entry and keeps edited ones", () => {
+  const ctx0 = bootPhoneApply().ctx;
+  vm.runInContext("this.__legacy = legacyPhoneHelmetPreset; this.__fresh = phoneHelmetPreset;", ctx0);
+  for (const side of ["left", "right"]) {
+    const legacy = JSON.parse(JSON.stringify(ctx0.__legacy(side)));
+    const fresh = JSON.parse(JSON.stringify(ctx0.__fresh(side)));
+    const edited = { ...legacy.sectors, y: legacy.sectors.y + 1 };
+    const helmet = { ...legacy, sectors: edited, mirror: { x: 17, y: 0, s: 100 } };
+    const layout = { v: 4, standard: { helmet: {}, other: {} }, byIsland: { [side]: { standard: { helmet } } } };
+    const { applyPhonePreset, store } = bootPhoneApply({ disk: new Map([["apex26.hudLayout", JSON.stringify(layout)]]) });
+    assert.equal(applyPhonePreset().ok, true);
+    const bank = store.get("hudLayout").byIsland[side].standard.helmet;
+    for (const id of ["tyre", "damage", "limits", "flag", "gaps"]) {
+      assert.deepEqual({ ...bank[id] }, fresh[id], side + " " + id + " takes the new stock");
+    }
+    assert.deepEqual({ ...bank.sectors }, edited, side + " edited Sectors survives");
+    assert.equal(bank.mirror.x, 17, side + " a non-preset entry survives");
+  }
 });
 
 test("#8141 notch undo restores inherit so only the edited bank is owned", () => {
