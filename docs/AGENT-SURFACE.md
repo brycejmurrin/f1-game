@@ -469,9 +469,11 @@ Use `apex_agent {vm:true}` for structured local game data such as track corners,
 
 For fresh job history, `apex_job_status` combines `state` and `kind` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
+Use `apex_job_status {jobIds,detail:"summary"}` for up to 16 distinct IDs. Results follow input order and unknown IDs have their own errors. Use `{jobId,detail:"summary"}` for one job. Summary mode returns lifecycle metadata without decoding images or collecting evidence. Use full status when a job flags that cleanup or a recovered verdict needs detail.
+
 Completed HUD job details can include verified `apex://job-evidence/` links for reports, findings, indexes, and screenshots. Use the returned URI with `resources/read` on the Apex server or local chat gateway. Tool-only clients can call `apex_job_status {jobId,evidence:{role}}` to get base64-encoded bytes. For the next page, pass `nextOffset` as `evidence.offset` and keep the returned `evidence.version`. A changed file requires a new first page.
 
-Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
+Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Consecutive menu cells and consecutive race cells on the same track can share a warm browser. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
 
 Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. `apex_evidence_pack` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
 
@@ -480,6 +482,8 @@ For a verified capture-set cell, use its PNG resource link or pass `evidence:{ro
 Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable cells after a terminal capture-set failure. It keeps the completed cells' original references and offers retry arguments once cleanup is confirmed. `apex_track_model_usage` runs one circuit build in the Node VM and reports model lookups, placements and declared pack metadata.
 
 On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
+
+Use `lsp_query_batch` to group up to six small definition, reference, caller, outline, symbol or hover queries. Each row takes `id`, `tool` and `args`. Results preserve order, identify per-query errors and flag truncated replies. The batch shares one compiler refresh. Full `lsp_script_edges` scans run independently of compiler requests.
 
 Pins the wrap always applies (you cannot override them):
 
@@ -598,6 +602,8 @@ to the parent's existing local Chrome, never launches a browser, and must not
 drive a target during a Playwright group. Detach before ending the session.
 The complete [tool reference and debugging workflow](research/AGENT-JS-DEBUGGER-MCP.md)
 covers discovery, breakpoints, locals, stepping, exception pauses and cleanup.
+
+Start a long collection with `debugger_collect {async:true,...}` and save its collection ID. Use `debugger_collect_status {collectionId}` for a snapshot or add `waitMs` for a bounded wait. Use `debugger_collect_cancel {collectionId}` to stop the collection and observe probe cleanup while keeping the attachment. The trigger remains a separate debugger operation. Collection handles belong to the running debugger session. Use `debugger_state {probe:false}` for the attachment state without a runtime probe.
 
 If an oversized logpoint clear loses its reply, `debugger_state {evidenceOnly:true}` can recover its saved artifact reference without repeating the clear. The debugger keeps eight recent receipts across target detach and reattach for up to 48 hours or until its process exits. Use `output_read` to retrieve the saved values.
 

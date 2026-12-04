@@ -20,7 +20,8 @@ export function captureSetEvidenceCells(result, report) {
   if (!result || result.version !== 1 || report?.version !== 1 ||
       result.state !== report.state || result.ok !== report.ok ||
       result.report !== report.report || result.out !== report.out ||
-      result.requested !== report.requested || result.verified !== report.verified) return [];
+      result.requested !== report.requested || result.verified !== report.verified ||
+      result.cleanupComplete !== report.cleanupComplete) return [];
   const { cells } = result;
   if (!Array.isArray(cells) || cells.length < 1 || cells.length > cellSchema.maxItems ||
       cells.length !== result.requested || !Array.isArray(report.cells) || report.cells.length !== cells.length ||
@@ -29,7 +30,8 @@ export function captureSetEvidenceCells(result, report) {
       new Set(cells.map((cell) => cell.id)).size !== cells.length) return [];
   const verified = cells.filter((cell) => cell.status === "verified");
   if (verified.length === 0 || verified.length !== result.verified ||
-      (result.state === "verified" ? verified.length !== cells.length : verified.length === cells.length)) return [];
+      (result.state === "verified" ? verified.length !== cells.length || result.cleanupComplete === false
+        : verified.length === cells.length && result.cleanupComplete !== false)) return [];
   return verified;
 }
 

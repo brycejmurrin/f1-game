@@ -6,10 +6,11 @@ import { execFileSync } from "node:child_process";
  *  starts Chromium in its own process group, so killing the CLI's group left
  *  the browser running ~7 s after the lock read free (2026-10-03 re-test), and
  *  once its parent exits a browser is re-parented to init and unreachable. */
-export function processTree(rootPid) {
+export function processTree(rootPid, { strict = false } = {}) {
   if (!rootPid) return [];
   let rows;
-  try { rows = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 5000 }); } catch { return [rootPid]; }
+  try { rows = execFileSync("ps", ["-eo", "pid=,ppid="], { encoding: "utf8", timeout: 5000 }); }
+  catch (error) { if (strict) throw error; return [rootPid]; }
   const kids = new Map();
   for (const line of rows.split("\n")) {
     const [pid, ppid] = line.trim().split(/\s+/).map(Number);

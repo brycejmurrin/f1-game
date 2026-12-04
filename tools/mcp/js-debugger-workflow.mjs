@@ -2,19 +2,22 @@
 // One call replaces the set-breakpoint → run → state → properties → resume round trips
 // (CDP: Debugger.setBreakpointByUrl, Debugger.paused, Runtime.getProperties).
 import { fileURLToPath } from "node:url";
+import { randomUUID } from "node:crypto";
 import { saveOutputArtifact } from "../agent/output.mjs";
 
 const clip = (s, max = 2000) => String(s ?? "").slice(0, max);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const DEBUGGER_RESULT_BYTES = 128000;
+const MAX_COLLECTIONS = 8;
+const MAX_COLLECTION_WAITERS = 16;
 
-function retainCollection(body, probes, keep) {
+function retainCollection(body, probes, keep, reserve = 0) {
   const serialized = JSON.stringify(body);
   // Cleanup replies include each breakpoint ID and may add a 200-character error.
   // A JSON-escaped code unit can take up to six bytes.
   const cleanupBytes = keep ? 0 : probes.reduce((bytes, { breakpointId }) =>
     bytes + Buffer.byteLength(JSON.stringify(breakpointId ?? null), "utf8") + 1210, 64);
-  if (Buffer.byteLength(serialized, "utf8") + cleanupBytes <= DEBUGGER_RESULT_BYTES) return body;
+  if (Buffer.byteLength(serialized, "utf8") + cleanupBytes + reserve <= DEBUGGER_RESULT_BYTES) return body;
   let artifact;
   try {
     artifact = saveOutputArtifact(serialized, {
@@ -88,10 +91,16 @@ function validateTemporaryPositions(session, points, label, kind) {
   }
 }
 
+function collectionView({ collectionId, status, startedAt, endedAt, result, error, cleanup }) {
+  return { collectionId, status, startedAt, ...(endedAt === undefined ? {} : { endedAt }),
+    ...(result ? { result } : {}), ...(error ? { error } : {}), ...(cleanup ? { cleanup } : {}) };
+}
+
 export function workflowMethods() {
   return {
     // Wait for an inspectable pause, including one surfaced after automatic resume fails.
-    waitForPause(ms, triggerCompletion) {
+    waitForPause(ms, triggerCompletion, signal) {
+      if (signal?.aborted) return Promise.resolve("cancelled");
       if (this.pause) return Promise.resolve("paused");
       const client = this.cdp, generation = this.attachGeneration;
       return new Promise(resolve => {
@@ -99,14 +108,17 @@ export function workflowMethods() {
         const done = reason => {
           clearTimeout(timer); client.removeListener(SESSION_PAUSED, hit); client.removeListener("disconnect", lost);
           triggerCompletion?.removeEventListener("settled", settled);
+          signal?.removeEventListener("abort", cancelled);
           resolve(reason);
         };
         const hit = () => queueMicrotask(() => { if (isPaused()) done("paused"); });
         const lost = () => done("disconnected");
+        const cancelled = () => done("cancelled");
         const settled = () => done(isPaused() ? "paused" : "triggerCompleted");
         const timer = setTimeout(() => done(isPaused() ? "paused" : "timeout"), ms);
         client.on(SESSION_PAUSED, hit); client.once("disconnect", lost);
         triggerCompletion?.addEventListener("settled", settled);
+        signal?.addEventListener("abort", cancelled, { once: true });
       });
     },
     async pauseDigest(frames = 1, maxLocals = 40) {
@@ -209,39 +221,104 @@ export function workflowMethods() {
       }
       return { removed, ...(removeErrors.length ? { removeErrors } : {}) };
     },
+    startCollection(args) {
+      const client = this.connected(), generation = this.attachGeneration;
+      this.notPaused();
+      if (this.activeCollection) throw Error("A collection is already running; use debugger_collect_status or debugger_collect_cancel");
+      validateTemporaryPositions(this, args.logpoints, "Collection", "logpoint");
+      const task = { collectionId: randomUUID(), status: "running", startedAt: Date.now(),
+        controller: new AbortController(), waiters: new Set(), probes: [], ringIds: new Set() };
+      this.activeCollection = task;
+      this.collections.set(task.collectionId, task);
+      if (this.collections.size > MAX_COLLECTIONS) this.collections.delete(this.collections.keys().next().value);
+      const finish = (result, error) => {
+        if (!this.ownsAttachment(client, generation)) return; // Detach or connection loss owns the final receipt.
+        const remainingLogpoints = task.probes.filter(p => this.breakpoints.get(p.breakpointId)?.logpoint === p.id);
+        const remainingRings = [...task.ringIds].filter(id => this.logpointRings.has(id));
+        const cleanup = { complete: !remainingLogpoints.length && !remainingRings.length && !task.installing,
+          remainingLogpoints, remainingRings, ...(task.installing ? { unconfirmedInstall: task.installing } : {}) };
+        if (task.removeErrors?.length) cleanup.errors = task.removeErrors;
+        const cancelled = task.controller.signal.aborted;
+        const status = cancelled ? "cancelled" : error ? "failed" : result.paused ? "paused" : "done";
+        this.finishCollection(task, status, { result, cleanup, ...(!cancelled && error ? { error: clip(error.message, 1000) } : {}) });
+      };
+      void this.collect(args, task).then(result => finish(result), error => finish(undefined, error));
+      return collectionView(task);
+    },
+    finishCollection(task, status, details) {
+      Object.assign(task, { status, endedAt: Date.now(), ...details });
+      if (this.activeCollection === task) this.activeCollection = null;
+      for (const notify of task.waiters) notify();
+    },
+    collectionTask(collectionId) {
+      const task = this.collections.get(collectionId);
+      if (!task) throw Error("Unknown or expired collectionId; start with debugger_collect {async:true}");
+      return task;
+    },
+    async collectionStatus({ collectionId, waitMs = 0 }) {
+      const task = this.collectionTask(collectionId);
+      if (!waitMs || task.endedAt !== undefined) return collectionView(task);
+      if (task.waiters.size >= MAX_COLLECTION_WAITERS) throw Error("Too many pending collection status waits; retry after a wait ends");
+      return new Promise(resolve => {
+        const done = () => {
+          clearTimeout(timer); task.waiters.delete(done);
+          resolve({ ...collectionView(task), ...(task.endedAt === undefined ? { waitExpired: true } : {}) });
+        };
+        const timer = setTimeout(done, waitMs);
+        task.waiters.add(done);
+      });
+    },
+    cancelCollection(collectionId) {
+      const task = this.collectionTask(collectionId);
+      if (task === this.activeCollection && task.status === "running") {
+        task.status = "cancelling";
+        task.controller.abort(Error("Collection cancelled"));
+      }
+      return collectionView(task);
+    },
     // debugger_collect: logpoints + trigger + wait + read + remove in one call (page must run).
-    async collect({ logpoints = [], trigger, awaitPromise = true, waitMs = 2000, limit = 20, keep = false }) {
+    async collect({ logpoints = [], trigger, awaitPromise = true, waitMs = 2000, limit = 20, keep = false }, task) {
       const client = this.connected(), generation = this.attachGeneration;
       this.notPaused();
       validateTemporaryPositions(this, logpoints, "Collection", "logpoint");
       const set = [];
       const current = () => this.assertAttachment(client, generation);
+      const signal = task?.controller.signal;
+      const ready = () => { current(); signal?.throwIfAborted(); };
       const dropMine = () => this.dropAll(set.map(s => ({ id: s.breakpointId, logpoint: s.id })), current);
+      const installing = task && (id => { task.installing = id; task.ringIds.add(id); });
       let body;
       try {
         for (const lp of logpoints) {
-          current();
-          set.push(await this.setLogpoint({ url: lp.url, line: lp.line, column: lp.column, expression: lp.expression,
-            maxHits: Math.max(limit, 1), maxChars: 200 }));
+          ready();
+          const point = await this.setLogpoint({ url: lp.url, line: lp.line, column: lp.column, expression: lp.expression,
+            maxHits: Math.max(limit, 1), maxChars: 200 }, installing);
+          set.push(point);
+          if (task) {
+            task.installing = undefined;
+            task.probes.push({ id: point.id, breakpointId: point.breakpointId });
+          }
         }
-        current();
+        ready();
         let op = null;
         const started = Date.now();
         if (trigger) {
           const { operationId } = this.run(trigger, awaitPromise, Math.max(waitMs, 1000));
           op = this.operations.get(operationId);
-          while (Date.now() - started < waitMs && ["pending", "unknown"].includes(op.status) && !this.pause) {
+          if (task) await this.waitForOperation({ operationId, timeoutMs: waitMs, until: "pause" }, signal);
+          else while (Date.now() - started < waitMs && ["pending", "unknown"].includes(op.status) && !this.pause) {
             await sleep(25);
             current();
           }
-        } else await sleep(waitMs);
-        current();
+        } else if (task) await this.waitForPause(waitMs, undefined, signal);
+        else await sleep(waitMs);
+        ready();
         if (this.pause) {
           return { paused: true, note: "A breakpoint or exception paused the page during collection; logpoints left in place. Inspect debugger_state, resume, then debugger_logpoint_read.",
             logpoints: set.map(s => ({ id: s.id, breakpointId: s.breakpointId })) };
         }
         const read = await this.readLogpoints({ limit });
-        current();
+        ready();
         const mine = new Map(set.map(s => [s.id, s]));
         body = { waitedMs: Date.now() - started,
           ...(op ? { operation: { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) } } : {}),
@@ -250,7 +327,12 @@ export function workflowMethods() {
             ...(mine.get(l.id).warning ? { warning: mine.get(l.id).warning } : {}) })) };
       } catch (e) {
         current();
-        if (!keep && !this.pause) await dropMine();
+        if (signal?.aborted) {
+          // Scoped cancellation removes acknowledged probes even with keep:true.
+          // While paused, CDP may defer ring deletion. Leave those rings owned for detach.
+          const cleanup = await Promise.all(set.map(p => this.dropAll([{ id: p.breakpointId, logpoint: p.id }], current)));
+          task.removeErrors = cleanup.flatMap(outcome => outcome.removeErrors ?? []);
+        } else if (!keep && !this.pause) await dropMine();
         current();
         const remaining = set.filter(s => this.breakpoints.get(s.breakpointId)?.logpoint === s.id);
         if (remaining.length) {
@@ -260,7 +342,7 @@ export function workflowMethods() {
         throw e;
       }
       // Persist a large snapshot before removing the logpoints and their page-side rings.
-      body = retainCollection(body, set, keep);
+      body = retainCollection(body, set, keep, task ? 20000 : 0);
       if (!keep) Object.assign(body, await dropMine());
       return body;
     },
