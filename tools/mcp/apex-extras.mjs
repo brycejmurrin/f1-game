@@ -966,7 +966,7 @@ export function createExtras(ctx) {
   }
   function readJobEvidence(uri) {
     if (typeof uri !== "string") return null;
-    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})(?:\/([a-z0-9-]{1,32}))?$/.exec(uri);
+    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})(?:\/([a-z0-9][a-z0-9-]{0,31}))?$/.exec(uri);
     if (!match || match[0] !== uri) return null;
     const [, id, role, cellId] = match;
     const evidence = resolveJobEvidence(id, role, cellId);

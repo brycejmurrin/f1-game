@@ -12,7 +12,9 @@ function recipeArgs({ cells, viewport, backend, gpu, timeoutS }) {
   return { cells: cells.map(({ timeoutS: _cellTimeout, ...cell }) => cell), viewport, backend, gpu, timeoutS };
 }
 
-/** Accepts the saved report or terminal stdout plus the original typed job args. */
+/** Accepts the saved report or terminal stdout plus the original typed job args.
+ * A legacy stdout-only report has no `cleanupComplete`: it is retried only when the job state itself
+ * confirms cleanup (`cleanupComplete: true`); otherwise it reads `cleanup-unconfirmed`. */
 export function planCaptureSetRetry(report, { jobState, cleanupPending, cleanupComplete, originalArgs } = {}) {
   if (jobState === "starting" || jobState === "running") {
     return { retry: null, preserved: [], reason: "job-active" };
