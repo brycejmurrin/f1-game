@@ -137,8 +137,13 @@ for (const touch of [false, true]) {
       const button = name => page.locator("#screen-arranger").getByRole("button", { name, exact: true });
       const career = page.locator("#cr-left");
       const arrange = async id => {
-        await activate(page.locator("#mb-settings"));
-        await activate(page.locator("#pm-open-appearance"));
+        // The Home editor opened from Settings returns there on Done
+        // (TitleLayout returnSettings): only open what is not already open.
+        await expect(page.locator("#tl-editor")).toBeHidden();
+        if (await page.locator("#pmsettings").isHidden()) await activate(page.locator("#mb-settings"));
+        const appearance = page.locator("#pm-open-appearance");
+        await expect(appearance.or(page.locator("#appearance-show-screen-layouts")).first()).toBeVisible();
+        if (await appearance.isVisible()) await activate(appearance);
         await activate(page.locator("#appearance-show-screen-layouts"));
         await page.getByLabel("Screen to arrange").selectOption(id);
         await activate(page.locator(id === "home" ? "#pm-tl-edit" : ".arrange-route"));

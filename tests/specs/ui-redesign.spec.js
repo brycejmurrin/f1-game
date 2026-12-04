@@ -960,6 +960,8 @@ test("settings offers concise throttle help and separate backup actions", async 
   await region.selectOption("share-code-in");
   await editor.getByLabel("Browse section").selectOption({ label: "Tab · Restore" });
   await expect(region.locator('option[value="share-code-in"]')).toHaveCount(0);
+  // Single-file loads sit in the Restore tab's closed fold (#8590): open it first.
+  await editor.getByLabel("Browse section").selectOption({ label: "Open Restore individual sections" });
   await region.selectOption("settings-load");
   await expect(page.locator("#pm-settings-load")).toHaveText("LOAD SETTINGS FILE");
   await editor.getByRole("button", { name: "Cancel", exact: true }).click();
