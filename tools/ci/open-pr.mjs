@@ -33,8 +33,10 @@ const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --bo
 export const refsIssue = (body, n) => new RegExp(`\\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\\s+#${n}\\b`, "i").test(String(body || ""));
 /** A claim comment (skill steward §Lane 1). */
 export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
-/** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252). */
-export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+(\\S+))?`, "m");
+/** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252).
+ *  The owner is `<host>:<id>` (the claim shape); any other text after the dash is a reason, so the release is bare:
+ *  `releases #8343 — claim hygiene` once read as owner `claim` and voided nothing (#8591 was refused, #8584). */
+export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+([a-z]+:[^\\s,;)]+))?`, "m");
 /** An id a scoped claim names: `8`, `#8`, `m5`, `R7`, `member 3`, `pick 2` (#8471 widened the prefixes). */
 const ID = String.raw`(?:(?:picks?|members?|m|r)\s*)?#?\d+`;
 /** The joiners between ids: `,` `and` `&` `+` `/` `then` (#8471). */
