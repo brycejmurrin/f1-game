@@ -1309,8 +1309,9 @@ test("retestBudget (#6686 finding 5): the screen stops adding cars once the fold
     const asked = [];
     const bound = (paths) => { asked.push(paths); return { ms: paths.length * 200_000, files: paths.map((p) => `tests/unit/${p}.test.mjs`), how: "the PR side" }; };
     const b = retestBudget({ base: r.base, cwd: r.dir, bound, limitMs: 336_000 });
-    assert.deepEqual(b({ tree: tree(r.h1), kept: 0 }), { ok: true }, "the first car rides whatever its bound");
+    assert.deepEqual(b({ tree: tree(r.h1), kept: 0, lead: true }), { ok: true }, "the lead car rides whatever its bound");
     assert.deepEqual(asked, [], "and is not measured");
+    assert.deepEqual(b({ tree: tree(r.h1), kept: 0 }), { ok: true, ms: 200_000 }, "a first car under the line alone rides");
     assert.deepEqual(b({ tree: tree(r.h1), kept: 1 }), { ok: true, ms: 200_000 });
     const m = r.g("merge-tree", "--write-tree", r.h1, r.h2);
     assert.deepEqual(b({ tree: m, kept: 1 }), { ok: false, ms: 400_000, why: "retest bound ~400 s with this car (2 unit file(s), the PR side), over the gate's 336 s line: it rides a later train" });
@@ -1331,6 +1332,40 @@ test("retestBudget (#6686 finding 5): the screen stops adding cars once the fold
     assert.deepEqual(out.map((v) => [v.pr, v.ok]), [[1, true], [2, false]]);
     affix(out[1].why, "retest bound ~400 s with this car");
     assert.deepEqual(checked, ["a.txt,b.txt,c.txt"], "car 2 never reached the ratchets");
+  } finally { r.rm(); }
+});
+
+test("a broad first car never leads others (2026-12-04, #8496): over the line alone it is deferred, the narrower cars form the train, and it leads only when none boards", () => {
+  const r = repo();
+  try {
+    r.g("switch", "-qc", "four", r.base); fs.writeFileSync(path.join(r.dir, "e.txt"), "four\n"); r.g("add", "."); r.g("commit", "-qm", "four");
+    const h4 = r.g("rev-parse", "HEAD"); r.g("switch", "-q", "main");
+    // c.txt stands for tests/groups.json: any fold holding it re-tests the full suite (~900 s); the others cost 100 s each.
+    const bound = (paths) => ({ ms: paths.includes("c.txt") ? 900_000 : paths.length * 100_000, files: paths, how: "the PR side" });
+    const run = (cars) => {
+      const out = [], checked = [];
+      const sf = screenFold({ tip: r.base, cwd: r.dir, check: ({ cwd }) => { checked.push(fs.readdirSync(cwd).filter((x) => x.endsWith(".txt")).sort().join(",")); return { ok: true }; }, prepare: () => ({ ok: true }), out, retest: retestBudget({ base: r.base, cwd: r.dir, bound, limitMs: 336_000 }) });
+      const f = foldCars({ base: r.base, cars, cwd: r.dir, accept: sf.accept });
+      sf.cleanup();
+      return { f, out, checked };
+    };
+    const broad = { pr: 1, head: r.h1, ref: "one" }, two = { pr: 2, head: r.h2, ref: "two" }, four = { pr: 4, head: h4, ref: "four" };
+    const why = "retest bound ~900 s alone (1 unit file(s), the PR side), over the gate's 336 s line: too broad to share a train, it leads one only when no other car boards";
+    // The oldest car is the broad one: before, it led and every other car was refused on the cumulative bound.
+    const a = run([broad, two, four]);
+    assert.deepEqual(a.f.cars.map((c) => c.pr), [2, 4], "the narrower cars form the train");
+    assert.deepEqual(a.f.dropped, [{ pr: 1, why }]);
+    assert.deepEqual(a.out.map((v) => [v.pr, v.ok]), [[1, false], [2, true], [4, true]], "one verdict a car; the build's screenAccept leaves the broad car out");
+    assert.deepEqual(a.checked, ["a.txt,b.txt,d.txt", "a.txt,b.txt,d.txt,e.txt"], "the deferred car cost no ratchet run");
+    // Alone (or with nothing else boarding) it still leads its own fold, as the first car always did.
+    const solo = run([broad]);
+    assert.deepEqual(solo.f.cars.map((c) => c.pr), [1]);
+    assert.deepEqual(solo.f.dropped, []);
+    assert.deepEqual(solo.out, [{ pr: 1, head: r.h1, ok: true, why: "" }], "its deferred verdict is replaced, not doubled");
+    // Two broad cars and nothing narrower: both are deferred, the older one leads, the other meets the fold as before.
+    const b = run([broad, { pr: 3, head: r.h3, ref: "three" }]);
+    assert.deepEqual(b.f.cars.map((c) => c.pr), [1]);
+    assert.deepEqual(b.f.dropped, [{ pr: 3, why: "conflicts in c.txt (sync-pr.mjs)" }]);
   } finally { r.rm(); }
 });
 
