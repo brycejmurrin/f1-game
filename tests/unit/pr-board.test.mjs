@@ -155,7 +155,9 @@ test("decide returns a reason with every action", () => {
   }
 });
 
-test("ciState: none, live beats finished, newest conclusion otherwise", () => {
+test("ciState: none, live beats finished, newest conclusion otherwise", async () => {
+  // #7935 m6: defined in needs-sync.mjs (pr-board imports it; the reverse import made a cycle) and re-exported here.
+  assert.equal(ciState, (await import("../../tools/ci/needs-sync.mjs")).ciState);
   assert.deepEqual(ciState([]), { state: "none", runId: null, green: false, retried: false });
   assert.equal(ciState([{ id: 1, status: "completed", conclusion: "failure" }, { id: 2, status: "in_progress" }]).state, "in_progress");
   assert.equal(ciState([{ id: 1, status: "queued" }]).state, "queued");

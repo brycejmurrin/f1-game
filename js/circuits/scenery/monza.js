@@ -18,7 +18,7 @@
         wall, fence, guardrail, tyreWall,
         addBox, addCyl, addPrism, anchor, along, vadd,
         modelGroup, overheadSpan, waterSurface, waterBand, groundPatch, groundedSegments,
-        terrainYAt,
+        groundAt,
         bakedModel } = api;
 
       {
@@ -351,8 +351,7 @@
           const b = [a.r, a.u, a.t];
           const WHITE = [0.90, 0.90, 0.88], RED_CAP = [0.78, 0.14, 0.12];
           const GLASS = [0.55, 0.72, 0.88];
-          const gy = terrainYAt(a.c[0], a.c[2]);
-          const baseY = Number.isFinite(gy) ? gy : a.c[1];
+          const baseY = groundAt(a.c[0], a.c[2], { fallback: a.c[1] });
           const base = [a.c[0], baseY, a.c[2]];
           modelGroup("monza-podium-tower", {
             center: vadd(base, a.u, 24), size: [8, 52, 8], basis: b,
@@ -472,7 +471,7 @@
         let top = af.c[1];
         for (const fr of [-0.5, 0, 0.5]) for (const ft of [-0.5, 0, 0.5]) {
           const q = vadd(vadd(af.c, af.r, fr * size[0]), af.t, ft * size[2]);
-          const g = terrainYAt(q[0], q[2]);
+          const g = groundAt(q[0], q[2]);
           if (g != null && g > top) top = g;
         }
         addPrism(out, [af.c[0], top - 0.03, af.c[2]], size, col, [af.r, af.u, af.t]);
@@ -914,7 +913,7 @@
             let y = a.c[1] + 0.3;
             for (const off of [-1.3, 0, 1.3]) {
               const end = vadd(a.c, a.t, off);
-              const surface = terrainYAt(end[0], end[2]);
+              const surface = groundAt(end[0], end[2]);
               if (surface != null) y = Math.max(y, surface - a.t[1] * off);
             }
             const foot = [a.c[0], y, a.c[2]];
@@ -986,12 +985,10 @@
       function tifosiCamp(id, s, side, gap) {
         const a = anchor(K(s), side, gap);
         if (!a || onTrack(a.c[0], a.c[2], 16)) return;
-        const gy = terrainYAt(a.c[0], a.c[2]);
-        const base = [a.c[0], Number.isFinite(gy) ? gy : a.c[1], a.c[2]];
+        const base = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }), a.c[2]];
         const b = [a.r, a.u, a.t];
         const onTerrain = (p) => {
-          const y = terrainYAt(p[0], p[2]);
-          return [p[0], Number.isFinite(y) ? y : p[1], p[2]];
+          return [p[0], groundAt(p[0], p[2], { fallback: p[1] }), p[2]];
         };
         modelGroup(id, {
           center: vadd(base, a.u, 2.2),

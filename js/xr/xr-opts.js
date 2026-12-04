@@ -196,8 +196,7 @@ const XROpts = (function () {
     const atGate = () => {
       if (typeof SettingsNav !== "undefined" && SettingsNav.lazy) SettingsNav.lazy(initUI); else initUI();
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", atGate, { once: true });
-    else atGate();
+    atGate();   // SettingsNav.lazy queues for any readyState: no DCL hop ahead of the gate (#4798)
   }
 
   return {

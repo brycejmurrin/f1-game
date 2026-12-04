@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue } from "../../tools/ci/brief.mjs";
+  adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
 
 const SPEC = {
   kind: "ISSUE", number: 6400, orchestrator: "session_017Yzwxzch8ixiVZuLUxQGt6", role: "worker", ask: "fix all of those", askAt: "2026-11-25 02:47Z",
@@ -25,8 +27,9 @@ test("render: hunters, reviewers, auditors, verifiers and read-only briefs get t
   const rows = [["worker", {}, 0], ["code-hunter", {}, 1], ["pr-reviewer", {}, 1], ["auditor", {}, 1], ["finding-verifier", {}, 1],
     ["planner", { readOnly: true, owned: [] }, 1]];
   assert.deepEqual(rows.map(([role, over]) => first({ role, ...over }).length), rows.map(([, , n]) => n));
-  assert.deepEqual(first({ role: "code-hunter" }), [COUNT_FIRST]);
-  const lines = renderBrief({ ...SPEC, role: "code-hunter" }).split("\n");
+  const JS = { owned: ["js/core/log.js"] };
+  assert.deepEqual(first({ role: "code-hunter", ...JS }), [COUNT_FIRST], "a js/ scope counts with apex-lsp");
+  const lines = renderBrief({ ...SPEC, role: "code-hunter", ...JS }).split("\n");
   const taskAt = lines.findIndex((l) => l.startsWith("TASK:"));
   assert.equal(lines[taskAt + 1], COUNT_FIRST, "right after TASK");
   assert.deepEqual(lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })).missing ?? lintBrief(renderBrief({ ...SPEC, role: "code-hunter" })), lintBrief(renderBrief(SPEC)).missing ?? lintBrief(renderBrief(SPEC)));
@@ -582,4 +585,74 @@ test("a string where a list is expected is a usage error naming the field, never
   assert.deepEqual(out.map((l) => l.split(" (")[0]), ["spec: humanSteps must be a list of strings", "spec: report must be a list of strings", "= brief spec-shape — 2 field(s) of the wrong shape"]);
   assert.deepEqual(specProblems({ ...SPEC, tip: "green" }), ['tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }']);
   assert.deepEqual(specProblems({ ...SPEC, owned: ["a", 3] }), ["owned must be a list of strings (an item is not a string)"]);
+});
+
+// send (#1780 c7405520684 rank 3; retro #8584 D2: a DONE reached a retired orchestrator 4 min after its rotation).
+test("resolveRecipient: orchestrator and a retired orchestrator resolve to the newest block; others pass through", () => {
+  const { blocks } = parseOrchestratorBlocks([block("session_old111", "2026-12-04T07:31:00Z"), block("session_new222", "2026-12-04T07:35:00Z")]);
+  assert.equal(resolveRecipient("orchestrator", blocks).session, "session_new222");
+  const retired = resolveRecipient("session_old111", blocks);
+  assert.equal(retired.session, "session_new222");
+  assert.match(retired.why, /session_old111 is a retired orchestrator/);
+  assert.equal(resolveRecipient("session_sentinel9", blocks).session, "session_sentinel9", "a non-orchestrator session is sent as given");
+  assert.equal(resolveRecipient("orchestrator", []).code, "no-orchestrator");
+  assert.equal(resolveRecipient("bob", blocks).code, "usage");
+});
+
+test("CLI send: prints the resolved id, the call and the message; --json the send_message args", () => {
+  const blocksText = [block("session_old111", "2026-12-04T07:31:00Z"), block("session_new222", "2026-12-04T07:35:00Z")].join("\n");
+  const run = (args) => { const out = []; const rc = main(["send", ...args, "--blocks", "b"], { log: (l) => out.push(l), read: () => blocksText, api: () => { throw new Error("no network"); } }); return [rc, out]; };
+  const [rc, out] = run(["session_old111", "DONE", "#8601", "land", "added"]);
+  assert.equal(rc, 0);
+  assert.equal(out[0], "session_new222");
+  assert.match(out[1], /^= brief send session_new222 — session_old111 is a retired orchestrator/);
+  assert.equal(out[2], "DONE #8601 land added");
+  const [rcJ, outJ] = run(["orchestrator", "UNOWNED #8601 abc1234", "--json"]);
+  assert.equal(rcJ, 0);
+  assert.deepEqual(JSON.parse(outJ[0]), { session_id: "session_new222", message: "UNOWNED #8601 abc1234" });
+  assert.equal(run(["orchestrator"])[0], 2, "no message is usage");
+});
+
+// #8584 B2 (the adoption line) and B3 (a count-first step outside js/).
+const CONT = {
+  kind: "CONTINUE PR", number: 8526, role: "worker", task: "sync and land", scope: "ONE PR",
+  owned: ["tools/ci/brief.mjs"], forbidden: [], stopAt: "start+150k", tip: { state: "green", sha: "c8eca723aa" },
+};
+
+test("B2: the CONTINUE brief prints the adoption line, and ADOPT_RE reads its PR and owner once filled in", () => {
+  const b = renderBrief({ ...CONT, head: "bf258191deadbeef" });
+  const adopt = lineOf(b, "ADOPT:");
+  assert.ok(adopt, "a CONTINUE PR brief carries an ADOPT: line");
+  const shown = /`(adopts PR [^`]+)`/.exec(adopt)[1];
+  assert.equal(shown, "adopts PR #8526 — <host>:<your session id> head bf25819");
+  const m = ADOPT_RE.exec(shown.replace("<host>:<your session id>", "cloud:session_01X"));
+  assert.deepEqual([m[1], m[2]], ["8526", "cloud:session_01X"]);
+  assert.equal(lineOf(renderBrief(CONT), "ADOPT:").includes("head <head sha7>"), true, "no head in the spec: a placeholder");
+  assert.equal(lineOf(renderBrief({ ...CONT, kind: "ISSUE" }), "ADOPT:"), undefined, "only a CONTINUE PR adopts");
+  assert.deepEqual(lintBrief(b), [], "the rendered brief lints clean");
+});
+
+test("B2: adoptLine is the shape ADOPT_RE reads; lint refuses the sha-before-dash shape from the retro", () => {
+  const m = ADOPT_RE.exec(adoptLine(8428, "cloud:session_A", "bf258191"));
+  assert.deepEqual([m[1], m[2]], ["8428", "cloud:session_A"]);
+  const ok = renderBrief(CONT);
+  const bad = `${ok}\nFirst: comment adopts PR #8428 at head bf258191 — cloud:session_A (orchestrator CONTINUE)`;
+  const miss = lintBrief(bad);
+  assert.ok(miss.some((x) => x.includes("adopts PR #8428 — <host>:<session id>")), miss.join("\n"));
+  assert.ok(!ADOPT_RE.test("adopts PR #8428 at head bf258191 — cloud:session_A"), "why: ADOPT_RE cannot read that shape");
+});
+
+test("B3: the FIRST STEP follows the scope: lsp for js/ or no path, grep outside js/, both when mixed", () => {
+  const isDir = (seg) => ["js", "tools", "tests", ".claude"].includes(seg);
+  const line = (over) => countFirstLine({ role: "pr-reviewer", scope: "", owned: [], task: "", ...over }, isDir);
+  assert.equal(line({}), COUNT_FIRST, "no path named: unchanged");
+  assert.equal(line({ owned: ["js/core/log.js"] }), COUNT_FIRST);
+  assert.equal(line({ scope: "tools/ci merge-train", owned: ["tools/ci/merge-train.mjs"] }), COUNT_FIRST_GREP);
+  assert.equal(line({ owned: ["js/core/log.js", "tools/ci/brief.mjs"] }), COUNT_FIRST_MIXED);
+  assert.equal(line({ task: "review and/or fix" }), COUNT_FIRST, "a slash that names no repo dir is no path");
+  assert.deepEqual(scopePaths({ scope: "the .claude/skills/steward/ refs", owned: [] }, isDir), [".claude/skills/steward/"]);
+  assert.deepEqual([COUNT_FIRST_GREP, COUNT_FIRST_MIXED, COUNT_FIRST].map((l) => [l.includes("grep -rnw"), l.includes("lsp_")]),
+    [[true, false], [true, true], [false, true]], "outside js/ apex-lsp answers `symbol not found`");
+  const b = renderBrief({ ...CONT, kind: "ISSUE", role: "pr-reviewer", owned: ["tools/ci/merge-train.mjs"] });
+  assert.equal(lineOf(b, "FIRST STEP:"), COUNT_FIRST_GREP, "renderBrief uses the real repo dirs");
 });

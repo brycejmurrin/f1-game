@@ -11,9 +11,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const HOOK = path.join(ROOT, ".claude/hooks/bash-guard.sh");
 const run = (command, extra = {}, env = {}) => spawnSync("bash", [HOOK], {
   input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, ...extra }),
@@ -343,10 +342,16 @@ test("settings.json wires the guard on Bash with onFailure block, and the deny/a
   // Bare Bash makes a Bash(...) allow dead in the default mode, but auto mode drops broad allows (bare Bash) and keeps
   // narrow ones, so TWO narrow entries live, each one an act the auto-mode classifier refused and Bryce then granted:
   // the REST ready flip (2026-12-01 "Add the allow rule") and closing an issue (2026-12-03 "Add standing rule", after
-  // the #7914 close). bash-guard and the ready-gate still judge both.
+  // the #7914 close). bash-guard and the ready-gate still judge both. Two more are the orchestrator's run acts
+  // (cancel, refused at 07:04Z 2026-12-04 on #8594's run, and re-run failed jobs): bash-guard refuses both for a
+  // worker, and force-cancel and `gh run cancel` stay refused for every session.
   assert.deepEqual(s.permissions.allow.filter((p) => p.startsWith("Bash(")),
     ["Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
-      "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)"], "the narrow Bash(...) allows: the ready flip and an issue close");
+      "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
+      "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/cancel)",
+      "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)"],
+    "the narrow Bash(...) allows: the ready flip, an issue close, the orchestrator's run cancel and re-run");
+  assert.ok(!s.permissions.allow.some((p) => /force-cancel/.test(p)), "force-cancel is never allowed");
   assert.equal(s.enabledPlugins, undefined, "the ten false enabledPlugins entries did nothing");
   for (const t of [...s.permissions.deny, ...s.permissions.ask]) assert.ok(!s.permissions.allow.includes(t), `${t} is both allowed and gated`);
 });

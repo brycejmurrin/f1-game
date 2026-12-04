@@ -58,6 +58,10 @@ test.describe("jump start (false start)", () => {
   // RC2-14: a MANUAL launch inside the 0.2 s reaction window. Throttle is released through the lights
   // (so the early-throttle rule is not what fires) and pressed on the very first green step; the
   // penalty must follow from the launch itself — read from what the car did, not from a build name.
+  // WILLIAMS: parts read over the works build (Parts.playerMods, #6565). Its works car is the
+  // softest, so this kit is a real upgrade (accel x2.7). McLaren's works car leaves the same kit
+  // near x1.4, which no longer clears the reaction-speed gate. The VM twin seats Williams for
+  // the same reason (tests/unit/jump-start-vm.test.mjs).
   test("a manual launch inside the reaction window is a false start, and only when the car really moved", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem("apex26.unlimitedBudget", JSON.stringify(true));
@@ -68,7 +72,7 @@ test.describe("jump start (false start)", () => {
       exhaust: "hyper_scav", floor: "venturi", cockpit: "open_cell", wheels: "mag_forged",
     };
     await toMenu(page);
-    await pinFreePlay(page, { parts: fast, race: ["monza", "day", "dry"] });
+    await pinFreePlay(page, { team: "williams", parts: fast, race: ["monza", "day", "dry"] });
     await page.waitForFunction(() => window.__apex.info().state === "count", null, { polling: 100, timeout: 30_000 });
     const out = await page.evaluate(() => {
       const a = window.__apex;
@@ -104,11 +108,12 @@ test.describe("jump start (false start)", () => {
     };
     for (const [name, setup] of [["stock", {}], ["fast", fast]]) {
       await toMenu(page);
-      await pinFreePlay(page, { parts: setup, race: ["monza", "day", "dry"] });
+      // Same Williams seat as the manual case and the VM twin: stock stays under the gate, the kit clears it.
+      await pinFreePlay(page, { team: "williams", parts: setup, race: ["monza", "day", "dry"] });
       await page.waitForFunction(() => window.__apex.info().state === "count",
         null, { polling: 100, timeout: 30_000 });
       const out = await page.evaluate((requested) => {
-        const a = window.__apex, team = Teams.LIST.find((t) => t.id === "mclaren");
+        const a = window.__apex, team = Teams.LIST.find((t) => t.id === "williams");
         const resolved = Parts.resolveSetup(requested, team);
         a.clearInput();
         const grid = { state: a.info().state, speed: a.physState().speed };

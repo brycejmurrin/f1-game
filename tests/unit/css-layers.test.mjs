@@ -27,11 +27,10 @@ import { test } from "node:test";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { CSS_SOURCES } from "../helpers/css-source.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const CSS_DIR = path.join(ROOT, "css");
 
 test("split stylesheet families retain contiguous cascade order and loading mode", () => {

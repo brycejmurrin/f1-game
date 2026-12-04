@@ -16,6 +16,7 @@ import { changedPaths, firstParentChanges, PAGES_HISTORY_LIMIT } from "../../too
 import { ciWorkflow, pagesWorkflow, selectedJob, shipFilter } from "../helpers/ci-workflow.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("no workflow demotes the change-aware gate to advisory", () => {
   assert.doesNotMatch(pagesWorkflow, /^\s+advisory:/m);
@@ -232,7 +233,7 @@ test("a deploy-only rerun publishes the artifact from the successful staging att
     for (const attempt of [1, 4]) {
       const output = path.join(dir, "outputs-" + attempt);
       cp.execFileSync("bash", ["-ec", name.run], {
-        env: { ...process.env, GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_OUTPUT: output },
+        env: { ...cleanEnv(), GITHUB_RUN_ATTEMPT: String(attempt), GITHUB_OUTPUT: output },
       });
       assert.equal(fs.readFileSync(output, "utf8").trim(), "name=github-pages-" + attempt);
     }
@@ -267,7 +268,7 @@ test("pages-publishable.sh: forward-only, and a CDN hiccup cannot wedge deploys"
   const script = new URL("../../tools/ci/pages-publishable.sh", import.meta.url).pathname;
   const verdict = (sha, live) => cp.execFileSync("bash", [script, sha, "https://example.test/site/"], {
     cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LIVE_SHA: live, PAGES_READ_DELAY: "0" },
+    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE_LIVE_SHA: live, PAGES_READ_DELAY: "0" },
   }).trim();
   assert.equal(verdict(C, B), "true", "live is an ancestor: publishing moves the site forward");
   assert.equal(verdict(B, B), "false", "already live");
@@ -313,7 +314,7 @@ test("pages-publishable.sh retries the live-sha read 3 times before an unreadabl
     fs.rmSync(calls, { force: true });
     const r = cp.spawnSync("bash", [script, B, "https://example.test/site/", ...flags], {
       cwd: dir, encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LIVE_SHA: A, FAKE_FAILS: String(fails),
+      env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE_LIVE_SHA: A, FAKE_FAILS: String(fails),
         FAKE_CALLS: calls, PAGES_READ_DELAY: "0" },
     });
     assert.equal(r.status, 0, r.stderr);
@@ -449,7 +450,7 @@ test("pages-reuse-verdict.sh: same tree + a successful gate run, nothing else", 
   const run = (over) => ({ id: 7, run_attempt: 1, status: "completed", conclusion: "success", path: ".github/workflows/ci.yml", event: "pull_request", head_branch: "feature", html_url: "https://example.test/run/7", ...over });
   const verdict = (sha, runs, env = {}) => Object.fromEntries(cp.execFileSync("bash", [script, sha], {
     cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy", FAKE_RUNS: JSON.stringify(runs), FAKE_JOBS: JSON.stringify(fullJobs), ...env },
+    env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy", FAKE_RUNS: JSON.stringify(runs), FAKE_JOBS: JSON.stringify(fullJobs), ...env },
   }).trim().split("\n").map((l) => l.split(/=(.*)/s).slice(0, 2)));
 
   assert.deepEqual(verdict(M2, { [D]: [run()] }), { reuse: "true", source: D, run: "https://example.test/run/7" },

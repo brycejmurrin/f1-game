@@ -17,14 +17,15 @@ import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a gi
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import vm from "node:vm";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { parse as parseYAML } from "yaml";
 import { capOverride, verdict, legReport, readArtifacts, main, LEGS, lsDetail, tierGate } from "../../tools/gfx/census-verdict.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 const TOOL = path.join(ROOT, "tools/gfx/census-verdict.mjs");
 const WF = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/gpu-census.yml"), "utf8"));
 
@@ -354,8 +355,10 @@ test("the plan gate: the nightly skips an unchanged renderer, an inherited push 
 // where the path has no signal). FEATURES here is the real table, read from js/perf/quality-preset.js.
 const FEATURES = (() => {
   const src = fs.readFileSync(path.join(ROOT, "js/perf/quality-preset.js"), "utf8");
-  const body = src.match(/const FEATURES = Object\.freeze\(\{([\s\S]*?)\}\);/)[1].replace(/\/\/.*$/gm, "");
-  return Object.fromEntries([...body.matchAll(/(\w+):\s*(\d)/g)].map((m) => [m[1], +m[2]]));
+  // Evaluated, not parsed: its scenery rows are derived from GfxQuality.LodLadder (#7919 m10).
+  const ctx = vm.createContext({ Log: { info() {}, warn() {} } });
+  vm.runInContext(src + "\nthis.GfxQuality = GfxQuality;", ctx, { filename: absSrc("js/perf/quality-preset.js") });
+  return { ...ctx.GfxQuality.FEATURES };
 })();
 const SHED = ["lightsHi", "raysHi", "ssaoHi", "gtao", "ssrHi", "superSample", "ssgi"];
 const tierRec = (detail, ran = () => true, { shed = 0, cinema = false } = {}) => ({ detail, shed, cinema, shedOrder: SHED,

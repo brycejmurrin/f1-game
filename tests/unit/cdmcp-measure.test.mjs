@@ -6,9 +6,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const MEASURE = path.join(ROOT, "tools/mcp/cdmcp-measure.py");
 const LAMPS = path.join(ROOT, "tools/mcp/cdmcp-lamps.py");
 const LAMPS_TUNE = path.join(ROOT, "tools/mcp/cdmcp-lamps-tune.py");

@@ -638,7 +638,7 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
     if (id === "thumb-trainer") continue; // thumb-trainer.test.mjs: data-esc-close names its BACK
     if (id === "hud-arrange-bar") {
       assert.match(read("js/ui/hud-arrange.js"), /setAttribute\("data-esc-close", "hud-arrange-cancel"\)/);
-      assert.match(read("js/ui/hud-arrange.js"), /mk\("Cancel", "Cancel: discard HUD edits", \(\) => setEditing\(false, true, false\), "hud-arrange-cancel"\)/);
+      assert.match(read("js/ui/hud-arrange.js"), /mk\("Cancel", "[^"]+", \(\) => requestClose\(false\), "hud-arrange-cancel"\)/);
       continue;
     }
     const tag = openTag(id);
@@ -1346,13 +1346,12 @@ test("garage camera bar and red labels clear AA over light and dark ground (#833
   const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
   const over = (h, a, ground) => "#" + rgb(h).map((v, i) => hex2(v * a + rgb(ground)[i] * (1 - a))).join("");
   const AA = (ink, ground, what) => assert.ok(contrast(ink, ground) >= 4.5, `${what}: ${contrast(ink, ground).toFixed(2)}:1`);
-  // Row 5: CAMERA / PHOTO resting = 62% --text on (½ the 74% carbon plate + ½ --bg).
+  // Row 5: CAMERA / PHOTO resting = 62% --text on (½ the opaque carbon plate + ½ --bg, #7923 m13),
+  // so the ground behind no longer enters the ratio.
   assert.equal(decl(cs, "#cs-cam, #cs-photo", "background"), "color-mix(in srgb, var(--plate-strong) 50%, var(--bg))");
-  assert.match(decl(tokens, ":root", "--plate-strong"), /var\(--carbon\) 74%, transparent/);
-  for (const ground of ["#ffffff", bg]) {
-    const camPlate = "#" + rgb(ground).map((g, i) => hex2(0.37 * rgb(carbon)[i] + 0.5 * rgb(bg)[i] + 0.13 * g)).join("");
-    AA(over(text, 0.62, camPlate), camPlate, `CAMERA resting over ${ground}`);
-  }
+  assert.equal(decl(tokens, ":root", "--plate-strong"), "var(--carbon)");
+  const camPlate = "#" + rgb(bg).map((b, i) => hex2(0.5 * rgb(carbon)[i] + 0.5 * b)).join("");
+  AA(over(text, 0.62, camPlate), camPlate, "CAMERA resting");
   // Row 5 expanded: an opaque fill, so a light car behind it cannot lower the ratio.
   const open = ruleFor(cs, '#cs-cam[aria-expanded="true"]');
   const fill = open.decls.get("background");

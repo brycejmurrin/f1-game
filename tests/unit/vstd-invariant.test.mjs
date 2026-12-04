@@ -236,7 +236,7 @@ const ALLOWED = [
     why: "already PACE-scaled by hand (the A5 repair): GRASS_V is a pace-1 number and the bound multiplies it by max(PACE, 0.05) to clear the pace-scaled grass-drag floor",
   },
   {
-    file: "js/physics/debris-world.js", expr: "(m.speed || 0) < MARBLE_MIN_SPEED",
+    file: "js/physics/debris-pools.js", expr: "(m.speed || 0) < MARBLE_MIN_SPEED",
     code: "if ((m.speed || 0) < MARBLE_MIN_SPEED) return;",
     why: "a debris MARBLE's own ground speed (8 m/s, 'no marbles when crawling') — world-space emission, not a car-envelope fraction",
   },

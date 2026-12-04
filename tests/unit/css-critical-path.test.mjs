@@ -13,9 +13,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
 const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");

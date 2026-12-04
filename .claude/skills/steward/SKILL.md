@@ -17,7 +17,7 @@ Cursor/Codex notes and `LAND_TOKEN`: [`references/vendors.md`](references/vendor
 A fired session gets one line: `ISSUE <n>`, `CONTINUE PR <n>`, `DEPLOY-RED` or `TASK <slug>` (read-only hunter/auditor/planner: its brief names the output; the default and its one home is [`references/labels.md`](references/labels.md) §Hunt and survey output, which is all of this skill a TASK reads). It reads the issue or PR itself
 with `gh api` REST (`repos/brycejmurrin/f1-game/issues/<n>` or `pulls/<n>`, plus comments; in a cloud session the GitHub MCP read tools are not the working route); the Plan and the Hand-off block are the whole brief. Claude writes with `gh api`
 REST and watches with `subscribe_pr_activity`; first call on start or resume: `node tools/ci/session-status.mjs --summary --pr [<n>]`, not hand-rolled `git`/`gh api` reads; a Cursor, Codex or Grok lane: [`references/vendors.md`](references/vendors.md), same owner format.
-Report to the session `node tools/ci/brief.mjs orchestrator` prints when you send, never a brief's id (it rotates, #8019).
+Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolves at send time (it prints the `send_message` target), never a brief's id or one kept from earlier (it rotates, #8019, #8584 D2).
 
 1. **Claim.** Comment `claims #<n> — <host>:<session id>` on the issue and add `claimed`. An older claim comment wins:
    stand down, unless a later `releases #<n>` voids it (bare: every earlier claim; `releases #<n> — <owner>`: that
@@ -25,7 +25,7 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 3) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner` and comment `adopts PR #<n> — <host>:<session id>`
    yourself (the launching orchestrator may have done both). `ADOPT_RE` reads the owner right after the dash: a head sha
-   goes AFTER it (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —`. Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
+   goes AFTER it (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —` (a CONTINUE brief prints the line on `ADOPT:`). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
    wins (stand down if a newer one appears), the opposite of issue claims. **Ownership is a lease**, one format for every host: the
    Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
    `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the

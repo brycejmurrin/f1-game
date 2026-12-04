@@ -34,8 +34,10 @@ const read = (f) => fs.readFileSync(new URL(f, ROOT), "utf8");
 // module must assign every listed let in its reset().
 const OWNED = {
   "js/physics/incident-sim.js": { part: "incidents", lets: ["_fallbacks", "_forced", "_handbacks", "_incidents", "_lastKind", "_promoted", "_seq", "_tick"] },
-  "js/physics/debris-world.js": { part: "debris", lets: ["_active", "_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
-    "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal", "_stepSkips", "_tick"] },
+  "js/physics/debris-world.js": { part: "debris", lets: ["_active", "_stepSkips", "_tick"] },
+  // The pools' counters (LAZY_DEBRIS, #8255): DebrisWorld.reset() calls DebrisPools' reset(), which assigns them.
+  "js/physics/debris-pools.js": { part: "debris", lets: ["_furnBuilt", "_lastForce", "_lastImpact", "_marbleRoll", "_marbleSeq",
+    "_panelSeq", "_panelsBroken", "_seq", "_spawnedTotal"] },
   "js/race/race-control.js": { part: "raceControl", lets: ["st"] },
 };
 // KNOWN_UNOWNED: file → lets no part owns yet. Shrink-only. A file with none
@@ -61,12 +63,14 @@ const KNOWN_UNOWNED = {
   "js/race/jump-start-penalty.js": ["cueHold", "cueShown"],
   "js/physics/incident-sim.js": ["G", "_c1", "_r2", "_r3", "onLapInvalidated"],
   "js/physics/debris-world.js": [
-    "G", "RAPIER", "_breakBarriers", "_cap", "_capOverride", "_capRev", "_carForce", "_cnx", "_cnz",
-    "_colliderCar", "_drawPoseGen", "_dynCars", "_enabled", "_events", "_floorY", "_furn", "_furnHandles",
-    "_furnList", "_furnS", "_furnSortedFor", "_furnSortedN", "_furnTrack", "_loadErr", "_loadPromise",
-    "_loadState", "_loadTries", "_loadUnsupported", "_marbleCap", "_marbleGripOn", "_marbles", "_mirrors",
-    "_mpH", "_mpHum", "_mpOk", "_mpS", "_mpX", "_panelHandles", "_panels", "_queue", "_slots", "_spallCool",
-    "_worldGen", "_worldTrack", "n", "sourcedTotal", "timer", "world"
+    "G", "RAPIER", "_P", "_breakBarriers", "_capOverride", "_capRev", "_colliderCar", "_drawPoseGen", "_dynCars",
+    "_enabled", "_events", "_floorY", "_furnList", "_furnTrack", "_loadErr", "_loadPromise", "_loadState",
+    "_loadTries", "_loadUnsupported", "_marbleGripOn", "_mirrors", "_mpH", "_mpHum", "_mpOk", "_mpS", "_mpX",
+    "_worldGen", "_worldTrack", "timer", "world"
+  ],
+  "js/physics/debris-pools.js": [
+    "_cap", "_carForce", "_cnx", "_cnz", "_furn", "_furnHandles", "_furnS", "_furnSortedFor", "_furnSortedN",
+    "_marbleCap", "_marbles", "_panelHandles", "_panels", "_slots", "_spallCool", "n", "sourcedTotal"
   ],
   "js/physics/collide.js": [
     "_arcL", "_arcNB", "_arcWidth", "_colCbLast", "_colCbRub", "_colShifted", "_colTouched", "motion",

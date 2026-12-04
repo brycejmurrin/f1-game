@@ -98,11 +98,10 @@ function debris(PACE) {
     setTimeout: () => 0, clearTimeout() {}, Log: { warn() {}, info() {} },
   });
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });   // M4.rng32 binds at eval
-  vm.runInContext(readFileSync(join(ROOT, "js/physics/debris-world.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-world.js") });
-  const M = vm.runInContext("DebrisWorld", ctx);
-  const G = { cars: [], PACE };
-  M.create(G);
-  return M;
+  // The gates live with the pools (js/physics/debris-pools.js, LAZY_DEBRIS); W is DebrisWorld's façade, cut to what they read.
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/debris-pools.js"), "utf8"), ctx, { filename: absSrc("js/physics/debris-pools.js") });
+  const P = vm.runInContext("DebrisPools", ctx).create({ G: { cars: [], PACE }, RAPIER: null });
+  return { carImpact: P.carImpact, wallImpact: P.wallImpact, status: P.stats };
 }
 const DEF_PACE = Math.pow(1.06, -3);   // the shipped OVERALL SPEED notch (collide.js sevRef)
 const car = (speed) => ({ s: 10, x: 0, speed, num: 1 });
@@ -123,3 +122,14 @@ for (const std of [15, 25]) {
     assert.equal(at[1], std * 0.15 >= 3 ? 1 : 0, "the default pace keeps the shipped WALL_SEV_MIN = 3 decision");
   });
 }
+
+// #8343 row 1: WallClamp hands DebrisWorld the lateral speed into the wall (overrun / dt), not
+// the step's overrun (scaled *60 there), so 30 / 60 / 120 Hz make the same debris call.
+test("#8343: DebrisWorld.wallImpact reads a lateral speed: same debris at 30, 60 and 120 Hz", () => {
+  const sev = (vIn) => { const M = debris(DEF_PACE); M.wallImpact(car(0), 1, vIn); return M.status().queued; };
+  for (const lat of [2, 3.5, 6]) {
+    const at = [30, 60, 120].map((hz) => { const dt = 1 / hz, xOver = lat * dt; return sev(xOver / dt); });
+    assert.deepEqual(at, [at[1], at[1], at[1]], `lateral ${lat} m/s queued at 30/60/120 Hz: ${at.join(" / ")}`);
+  }
+  assert.deepEqual([2, 4].map(sev), [0, 1], "WALL_SEV_MIN = 3 still splits at the default pace, as overrun*60 did at 60 Hz");
+});

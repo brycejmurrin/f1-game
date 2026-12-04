@@ -26,9 +26,10 @@ const doc = loadGroups();
 test("package.json and the tooling-fast list match tests/groups.json", () => {
   const r = spawnSync("node", ["tools/gen/gen-test-groups.mjs", "--check"], { cwd: ROOT, encoding: "utf8" });
   assert.equal(r.status, 0, `generated files are stale — run \`node tools/gen/gen-test-groups.mjs\`\n${r.stdout}${r.stderr}`);
-  const tf = fs.readFileSync(path.join(ROOT, "tools/ci/tooling-fast.mjs"), "utf8");
-  assert.doesNotMatch(tf, /@gen-test-groups:begin/, "tooling-fast reads groups.json at runtime; no generated copy to merge-conflict on");
-  assert.match(tf, /TOOLING_FAST_FILES = Object\.freeze\(filesOnly\(loadGroups\(\)\.toolingFast\)\)/);
+  // The list moved to tools/ci/lib/node-floor.mjs (#7935 m6); tooling-fast.mjs re-exports it.
+  for (const f of ["tools/ci/tooling-fast.mjs", "tools/ci/lib/node-floor.mjs"])
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), "utf8"), /@gen-test-groups:begin/, `${f} reads groups.json at runtime; no generated copy to merge-conflict on`);
+  assert.match(fs.readFileSync(path.join(ROOT, "tools/ci/lib/node-floor.mjs"), "utf8"), /TOOLING_FAST_FILES = Object\.freeze\(filesOnly\(loadGroups\(\)\.toolingFast\)\)/);
 });
 
 test("every test:* script is a group, and every group is a script", () => {

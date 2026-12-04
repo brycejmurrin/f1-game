@@ -1407,6 +1407,7 @@ into a copy of `player-forces.js` and require red). Files with hits that are not
 - `js/circuits/scenery/indianapolis.js` — **surface** — `lineK` is a local index into the scenery spline's knots, not the line LUT.
 - `js/render/glx/glx.js` — **surface** — `lineK` is the DRIVING LINE ribbon's uniform cache, a name collision.
 - `js/editor/insight.js` — **broadcast-only** — the track designer's insight panel reads the built `curv` LUT to draw corner bands in a menu.
+- `js/editor/randomise.js` — **broadcast-only** — DESIGNED RANDOMISE's `features` reads the built `curv` LUT to score a candidate circuit's corner-radius variety in the editor (moved from insight.js, #8338 m6); no car reads it.
 - `js/editor/scenery-preview.js` — **surface** — hands `Tracks.curvature` to `TrackPit.build` for an editor preview.
 - `js/track/core/line.js` — **surface** — the racing-line producer (`TrackLine` bakes `line`, `lineK`, `lineRoadK` from `curv`).
 - `js/track/core/pit.js` — **surface** — `straightRun` walks an injected `curvature` once per circuit to open the pit lane (the `js/race/pit-geom.js` row).

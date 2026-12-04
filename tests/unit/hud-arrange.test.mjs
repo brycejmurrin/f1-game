@@ -492,7 +492,7 @@ test("expanded preview opens a compact view and restores real suffixes and panel
   const end = e.ids.get("hud-arrange-end-preview");
   tools.onclick();
   preview.onclick();
-  assert.equal(tools.textContent, "Arrange");
+  assert.equal(tools.textContent, "Tools");
   assert.equal(tools.getAttribute("aria-expanded"), "false");
   assert.equal(e.doc.activeElement, end);
   assert.equal(ahead.getAttribute("data-pit"), "P12");
@@ -574,7 +574,7 @@ test("Presets can be selected when the iPhone HUD preset is available", () => {
     const panel = e.ids.get("hud-arrange-preset-tools-panel");
     const button = e.ids.get("hud-arrange-phone-preset");
     assert.ok(panel.contains(button));
-    assert.equal(option.disabled, !available);
+    assert.equal(option.disabled, false, "driving views remain available without the iPhone placement preset");
     assert.equal(panel.hidden, true);
     if (available) {
       e.chooseTool("presets");
@@ -601,7 +601,7 @@ test("Notch layout actions preview, undo across sides and commit only the select
   const open = () => { e.api.setEditing(true); click("move"); e.chooseTool("presets"); };
   open();
   assert.equal(e.ids.get("hud-arrange-phone-preset").hidden, true);
-  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy from Notch right");
+  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy layout from Notch right");
   assert.equal(e.ids.get("hud-arrange-preset-tools-panel").hidden, false);
   click("lock"); click("use-shared");
   assert.equal(e.ids.get("hud-arrange-hint").textContent.split(" · ")[0], "Unlock panels on Notch left to replace its layout.");
@@ -843,7 +843,7 @@ test("a failed Controls handoff leaves a visible retry message in the compact HU
   assert.equal(e.ids.get("hud-arrange-tools").hidden, true);
   assert.equal(status.parentNode, e.ids.get("hud-arrange-bar"));
   assert.equal(status.hidden, false);
-  assert.equal(status.textContent, "Could not open touch controls. Tap Save → Controls to retry.");
+  assert.equal(status.textContent, "Could not open touch controls. Tap Controls to retry.");
   assert.equal(button.disabled, false);
   assert.equal(e.doc.activeElement, button);
 });
@@ -1099,6 +1099,22 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
     }
   }
   assert.equal(e.ids.get('hud-arrange-vis').parentNode.parentNode.id, 'hud-arrange-appearance');
+  const colorGroup = e.ids.get('hud-arrange-colors');
+  assert.equal(colorGroup.hidden, true);
+  e.ids.get('hud-arrange-color-tools').onclick();
+  assert.equal(colorGroup.hidden, false);
+  const target = e.ids.get('hud-arrange-look-target');
+  const raceButtons = target.children.find(el => el.label === 'Race buttons');
+  assert.deepEqual(raceButtons.children.map(el => el.value), ['camera', 'pause']);
+  const colors = colorGroup.children.find(el => el.getAttribute('aria-label') === 'Part color for the style target');
+  for (const id of ['camera', 'pause']) {
+    target.value = id;
+    target.onchange();
+    assert.deepEqual(colors.children.map(el => el.value), [id + '-fill', id + '-text', id + '-border']);
+    assert.ok(e.ids.get('hud-arrange-panel-layout').children.some(el => el.value === 'square'));
+    assert.equal(e.ids.get('hud-arrange-vis').parentNode.hidden, true);
+    assert.equal(e.ids.get('hud-arrange-element').value, 'map');
+  }
   toggle.onclick();
   assert.equal(tools.hidden, true);
 });

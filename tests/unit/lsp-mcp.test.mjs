@@ -17,6 +17,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol } from "../../tools/mcp/lsp-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -81,7 +82,7 @@ test("argument errors come back as tool errors before tsc starts", async () => {
 });
 
 test("MCP client: manifest edges page in both directions without a TypeScript worker", { timeout: 30000 }, async t => {
-  const c = client({ ...process.env, APEX_LSP_TSC: path.join(ROOT, "scratch", "missing-edge-test-tsc") });
+  const c = client(cleanEnv({ APEX_LSP_TSC: path.join(ROOT, "scratch", "missing-edge-test-tsc") }));
   t.after(() => c.close());
   await c.req("initialize", { protocolVersion: "2025-06-18" });
   const { result: { tools } } = await c.req("tools/list", {});
@@ -456,7 +457,7 @@ test("lsp-hint.py (PostToolUse) names the apex-lsp call after a symbol search, a
   const hook = path.join(ROOT, ".claude/hooks/lsp-hint.py");
   assert.ok(fs.statSync(hook).mode & 0o111, "hook must be executable");
   const run = input => {
-    const r = spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", ...input }), encoding: "utf8", env: { ...process.env, APEX_LSP_HINT: "" } });
+    const r = spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", ...input }), encoding: "utf8", env: { ...cleanEnv(), APEX_LSP_HINT: "" } });
     return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput : null;
   };
   let h = run({ tool_name: "Grep", tool_input: { pattern: "Tracks\\.curvature", path: "js" } });
@@ -518,7 +519,7 @@ test("process lifecycle: a failed start is not cached; stop() and a tsc crash bo
 
 test("lsp-hint.py: builtins and lowercase heads stay quiet; option values are not patterns", () => {
   const hook = path.join(ROOT, ".claude/hooks/lsp-hint.py");
-  const hint = input => !!spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", ...input }), encoding: "utf8", env: { ...process.env, APEX_LSP_HINT: "" } }).stdout.trim();
+  const hint = input => !!spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", ...input }), encoding: "utf8", env: { ...cleanEnv(), APEX_LSP_HINT: "" } }).stdout.trim();
   for (const quiet of [{ tool_name: "Grep", tool_input: { pattern: "Math.max" } }, { tool_name: "Bash", tool_input: { command: "grep -n 'head.replace(' lib-x.mjs" } },
     { tool_name: "Grep", tool_input: { pattern: "GameHud", path: "docs", glob: "*.js" } },
     // A path outside js/ is text, not a script global (audit 2026-10-26 row 16).
@@ -546,7 +547,7 @@ test("lsp-hint.py: builtins and lowercase heads stay quiet; option values are no
 test("lsp-hint.py: every segment of a compound command is read; a subagent gets the exact lsp_references call", () => {
   const hook = path.join(ROOT, ".claude/hooks/lsp-hint.py");
   const ctx = (command, extra = {}) => {
-    const r = spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, ...extra }), encoding: "utf8", env: { ...process.env, APEX_LSP_HINT: "" } });
+    const r = spawnSync("python3", [hook], { input: JSON.stringify({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, ...extra }), encoding: "utf8", env: { ...cleanEnv(), APEX_LSP_HINT: "" } });
     return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : null;
   };
   const sub = { agent_id: "a1", agent_type: "code-hunter" };

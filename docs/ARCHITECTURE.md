@@ -244,7 +244,6 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `select-screen.js` | `Menus` | tag | the select-screen UI for js/game.js: the circuit picker as a flag strip over a hero (the in-game still of the chosen circuit with its lap outline drawn on top… |
 | `loading-card.js` | `LoadingCard` | tag | LOADING CARD MODEL. |
 | `loading-screen.js` | `LoadingScreen` | tag | PRE-RACE LOADING SCREEN. |
-| `survey-hud.js` | `SurveyHud` | tag | APEX_SURVEY_HUD survey fixture. |
 | `scroll-fade.js` | `ScrollFade` | tag | ScrollFade — the "there is more below" affordance for every menu scroll region. |
 | `css-zoom.js` | `CssZoom` | tag | CssZoom — one place for zoom ↔ viewport ↔ local conversions. |
 | `ui-shape.js` | `UiShape` | tag | UI SHAPE — the one home of the phone / screen-shape answers (#7259, decision 7234-P3 B). |
@@ -300,6 +299,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `controller-profile-controls.js` | `ControllerProfileControls` | tag | Explicit current-device reset; Input owns automatic per-device selection. |
 | `condition-cue-controls.js` | `ConditionCueControls` | tag | Cue targets that account for current driving conditions: ON by default since the #2177 calibration (docs/notes/BRAKE-CUE-CALIBRATION-2026-10-27.md); the… |
 | `race-mix-controls.js` | `RaceMixControls` | tag | A short explicit audition, with the same live sound settings as the race. |
+| `survey-hud.js` | `SurveyHud` | LAZY_AGENT | APEX_SURVEY_HUD survey fixture. |
 | `companion-return.js` | `—` | OVERLAY_PAGE | Companion previews open separately so a running session stays in the game tab. |
 | `podium-beat.js` | `PodiumBeat` | LAZY_RACE_SESSION | PodiumBeat: ceremony podium overlay (#4070 / plan slice 4). |
 | `hud-inputs.js` | `HudInputs` | LAZY_RACE_SESSION | the opt-in INPUTS trace for GameHud (learning braking points). |
@@ -322,6 +322,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `progress-backup.js` | `ProgressBackup` | LAZY_SAVES_DATA | ProgressBackup: the `progress` section of the SAVES & DATA settings file (#5992). |
 | `save-file-ui.js` | `SaveFileUI` | LAZY_SAVES_DATA | SaveFileUI: the SAVES & DATA buttons over SaveFile. |
 | `settings-export-body.js` | `SettingsExportBody` | LAZY_SAVES_DATA | SAVES & DATA body (SettingsExportBody, LAZY_SAVES_DATA, #4748): collect / apply for the SETTINGS, GARAGE and CAREER files, the optional time-trial ttlb… |
+| `results-coach.js` | `ResultsCoach` | LAZY_RESULTS_SHEET | ResultsCoach: the results sheet's INCIDENTS & PENALTIES and COACH INSIGHT cards (#7923 m9b). |
 | `results-sheet.js` | `GameResultsSheet` | LAZY_RESULTS_SHEET | results / time-trial / championship-standings DOM builders for js/game.js. |
 | `quali-sheet.js` | `QualiSheet` | LAZY_RESULTS_SHEET | the QUALIFYING sheet (`#quali`): pure DOM assembly of a classification the model in js/race/quali-model.js has already produced. |
 | `watch-transport.js` | `WatchTransport` | LAZY_REAL_RACE | Visible controls for the real-race replay. |
@@ -342,6 +343,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
 | `hidden-faces.js` | `TrackHiddenFaces` | LAZY_TRACK_BUILD | build-time strip of prop triangles no camera can see (enclosed in an opaque box, buried under terrain, down-facing on the ground), then compaction of the… |
 | `terrain-query.js` | `TrackTerrainQuery` | LAZY_TRACK_BUILD | terrain height queries over a built track: terrainY, the 8 m cell grid behind it, and the tallest-prop measures (propTop / instTop) the shadow anchor reads. |
+| `build-run.js` | `TrackBuildRun` | LAZY_TRACK_BUILD | the paced-build lifecycle: run Tracks.buildSteps straight through (build) or a few ms per frame (buildPaced), the generation counter by which a newer build… |
+| `start-line.js` | `TrackStartLine` | LAZY_TRACK_BUILD | the start gantry (gate) and the start-line decal: the chequered line, then the pit lane, the pit boxes and the grid boxes painted onto the same buffer (the… |
 
 **`js/track/scenery/`**
 
@@ -374,7 +377,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `circuit-meta.js` | `TrackDefs` | tag | GENERATED circuit meta (tools/gen/gen-circuit-meta.mjs): picker TrackDefs for the title/menu wall; full defs hydrate via LAZY_CIRCUIT. |
 | `circuit-elevations.js` | `—` | tag | surveyed circuit elevation profiles (metres relative to the start/finish line, 64 samples by arc-fraction around the lap). |
-| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js). |
+| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js, the paced-build lifecycle to core/build-run.js, the… |
 | `build-client.js` | `TrackBuildClient` | tag | the page side of the track build Worker (js/track/build-worker.js). |
 
 **`js/race/`**
@@ -579,6 +582,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `collide.js` | `Collide` | tag | Collide — car-to-car contact in the Frenet (prog, x) plane: the arc-bucket broadphase, the mass-weighted relaxation passes, the hard separation pass, the… |
 | `wall-end-face.js` | `WallEndFace` | tag | WALL END FACE: the one case the lateral wall clamp gets wrong. |
 | `wall-clamp.js` | `WallClamp` | tag | WALL CLAMP: per-side barrier / pit-wall / gantry limits, human slide-along + scrub, lane-side pit clamp, and the conditional road→world writeback when xPinned. |
+| `debris-pools.js` | `DebrisPools` | LAZY_DEBRIS | DebrisPools: the Rapier debris side-world's pools (impact shards, A2 marbles, A3 cones, B2 barrier panels), their spawn / cull / wake helpers, the… |
 
 **`js/lighting/`**
 
@@ -742,6 +746,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-viewport.js` | `TLXShaders` | DEFERRED:three | TLXShaders.viewport: the ONE place TLX maps a screen position to a texture position when a render target is drawn into a SUB-VIEWPORT of a fixed, larger… |
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
+| `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |
 | `tsl-fx.js` | `TLXShaders` | DEFERRED:three | TLXShaders.fx: the FX materials for the TLX backend (M6). |
 | `tsl-gi.js` | `TLXShaders` | DEFERRED:three | TLXShaders.gi: the desktop-tier screen-space passes of the TLX backend (GTAO, SSGI, DoF, motion blur) and their tier plan. |
@@ -794,6 +799,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `scan.js` | `NetScan` | LAZY_NET | NetScan — reading a QR code with the device camera, in the page. |
 | `ice.js` | `NetIce` | LAZY_NET | NetIce — the STUN/TURN list NetTransport.rtc() gathers with. |
 | `transport.js` | `NetTransport` | LAZY_NET | NetTransport — the wire under multiplayer, and the seam that keeps the netcode testable. |
+| `transport-rtc.js` | `NetRtc` | LAZY_NET | NetRtc — the WebRTC wire behind NetTransport.rtc(): two DataChannels on one RTCPeerConnection (state unreliable, event reliable with a critical-type… |
 | `handshake.js` | `NetHandshake` | LAZY_NET | NetHandshake — getting two browsers connected with NO server of ours. |
 | `lobby-codes.js` | `LobbyCodes` | LAZY_NET | lobby invite/answer paste, copy, share, scan, and QR helpers. |
 | `lobby-roster.js` | `LobbyRoster` | LAZY_NET | LobbyRoster: the stateless leaves of the VS FRIEND room's roster DOM (team lookup, css colour, span/replace/summaryRow helpers, driver/team labels, the seat… |
@@ -851,6 +857,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `dive.js` | `DiveDrill` | LAZY_LEARN | DIVE TEST: the Suspension & Anti-Dive lesson on track (#6559 step 9, #6555 §2; Bryce's decision D2, #6559). |
 | `sim-drill.js` | `SimDrill` | LAZY_LEARN | SimDrill: the runtime the strategy drills share (#6559 kind "sim", steps 16-17; design #6554 §0). |
 | `vsc.js` | `VscDrill` | LAZY_LEARN | VSC: BOX OR STAY, the VSC Pit Strategy drill (#6559 step 17, design #6554 §1). |
+| `stint.js` | `StintDrill` | LAZY_LEARN | STINT: TWO CURVES, the Fuel & Tyre Degradation drill (#6559 step 16, design #6554 §3). |
 <!-- /@gen-arch:modules -->
 
 ---
@@ -1298,7 +1305,7 @@ def = { id, name, gp, country, night, theme, lengthKm, baseHW,
 
 ## js/track/tracks.js — `Tracks` (engine shell)
 
-`tracks.js` keeps the registry and drives the build; `js/track/core/def.js`
+`tracks.js` drives the build and exports the registry that `TrackDef.circuitRegistry` builds; `js/track/core/def.js`
 `TrackDef.fromRaw` copies each def field-by-field (palette from the `night` flag, geometry from
 the def's `path` — a def without one is a build error naming the circuit, there
 is no authored-segment fallback) and exposes the lazy `points` getter. The shell samples the

@@ -23,6 +23,16 @@
  * and whether the deployed sha contains it). Read-only on GitHub: `gh api` GETs only (Pages runs, merged PRs, batch
  * issues, changelog fragments, compare). The page is a view; GitHub is the record.
  *
+ * Spend (#1780 c7405520684 rank 9): a "Spend by role" row per Orchestrator, Sentinel and Workers (every other role),
+ * from each session's saved cumulative cost: a sessions.json row's `cost`, else its `external_metadata.usage.cost_usd`
+ * or `usage.cost_usd` (the get_session shape), plus optional costs.json in --dir: an array of get_session results or
+ * `{id, cost, title?, tags?, updated_at?}` rows for sessions the live list no longer shows (archived workers, a rotated
+ * orchestrator; a costs.json row wins over a sessions.json one). A session is Orchestrator when it is state.json's
+ * `orchestrator` or one of `orchestrators` (the block chain), or its title or tags say orchestrator. The row counts
+ * sessions with no saved cost as unpriced, never as $0, and prints state.json `quota` (the rate-limit status, e.g.
+ * allowed_warning) beside it. Nothing reaches the API: the costs come from the claude-code-remote MCP, saved by the
+ * orchestrator.
+ *
  * Playbook size (#8019 D2): state.json `playbook: {comment, bytes}` (orch-restore.mjs writes it) names the living-playbook
  * mirror on #1780; collect() re-reads that comment's size, and the page and stderr warn when it is over
  * PLAYBOOK_MAX_BYTES (8 KB): stable rules belong in skill dispatcher references/orchestrator-brief.md, the mirror keeps
@@ -127,6 +137,41 @@ export function roleOf(x) {
 export const bucketOf = (x) => String(x.status_bucket || "").replace("SESSION_STATUS_BUCKET_", "").toLowerCase().replace(/_/g, " ") || "unknown";
 export const isRed = (r) => r.ci === "failure" || r.suggest === "FIX" || (r.failing || []).length > 0;
 
+/** A session's saved cumulative cost in USD, else null (row `cost`, or the get_session usage shapes). Pure. */
+export function costOf(x) {
+  const v = [x?.cost, x?.external_metadata?.usage?.cost_usd, x?.usage?.cost_usd].filter((n) => n != null && n !== "").map(Number).find((n) => Number.isFinite(n) && n >= 0);
+  return v ?? null;
+}
+/** The spend bucket of a session: Orchestrator, Sentinel or Workers (every other role). Pure. */
+export function spendRoleOf(x, state = {}) {
+  const orch = new Set([state.orchestrator, ...(state.orchestrators || [])].filter(Boolean));
+  if (orch.has(x.id) || /orchestrator/i.test([...(x.tags || []), x.title || ""].join(" "))) return "Orchestrator";
+  return roleOf(x) === "Sentinel" ? "Sentinel" : "Workers";
+}
+export const SPEND_ROLES = Object.freeze(["Orchestrator", "Sentinel", "Workers"]);
+/** Spend per role (#1780 c7405520684 rank 9) from sessions.json rows and costs.json rows (costs win by id): total,
+ *  the part updated in the last 24 h, sessions priced and unpriced. Pure.
+ *  @returns {{ role: string, total: number, day: number, priced: number, unpriced: number }[]} */
+export function spendByRole({ sessions = [], costs = [], state = {}, now = Date.now() } = {}) {
+  const byId = new Map();
+  for (const x of [...(sessions || []), ...(costs || [])]) if (x && x.id) byId.set(x.id, { ...(byId.get(x.id) || {}), ...x });
+  const rows = SPEND_ROLES.map((role) => ({ role, total: 0, day: 0, priced: 0, unpriced: 0 }));
+  for (const x of byId.values()) {
+    const r = rows[SPEND_ROLES.indexOf(spendRoleOf(x, state))];
+    const c = costOf(x);
+    if (c == null) { r.unpriced++; continue; }
+    r.priced++; r.total += c;
+    if (now - Date.parse(x.updated_at || "") <= 24 * 3600e3) r.day += c;
+  }
+  return rows;
+}
+const usd = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+/** The spend table's rows plus a total row, HTML-escaped. Pure. */
+export function spendRows(spend) {
+  const all = spend.reduce((a, r) => ({ total: a.total + r.total, day: a.day + r.day, priced: a.priced + r.priced, unpriced: a.unpriced + r.unpriced }), { total: 0, day: 0, priced: 0, unpriced: 0 });
+  return [...spend, { role: "All", ...all }].map((r) => `<tr><td>${r.role === "All" ? "<b>All</b>" : esc(r.role)}</td><td>${usd(r.day)}</td><td>${usd(r.total)}</td><td>${r.priced}</td><td>${r.unpriced ? `<span class="is-red">${r.unpriced}</span>` : "0"}</td></tr>`).join("");
+}
+
 /** The deploy tip's state from the newest pages.yml run: unknown | running | <conclusion>. */
 export const tipStateOf = (tipRun) => !tipRun ? "unknown" : tipRun.status !== "completed" ? "running" : tipRun.conclusion;
 
@@ -201,7 +246,7 @@ export function labelStackTables(html) {
  * The page from collected data; pure apart from formatting `now`. Model: {state, board, sessions, merged, batches,
  * tries, quietMerges, tipRun, deployedSha, since, now}.
  */
-export function renderBoard({ state = {}, board = [], sessions = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [] }) {
+export function renderBoard({ state = {}, board = [], sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
   const cards = dedupeTries(tries);
@@ -383,6 +428,9 @@ ${col("Landing", landing, "land.yml merges these")}
 <div class="rcs">${sessStrip}</div>
 <p class="legend2"><span><span class="dot b-working"></span>working</span><span><span class="dot b-review-ready"></span>waiting on CI or a merge</span><span><span class="dot b-blocked"></span>blocked, failed or quiet 45+ min</span></p>
 <div class="scroll"><table class="stack"><thead><tr><th>Role</th><th>On</th><th>Status</th><th>Doing now</th><th>Started</th><th>Last activity</th><th>Context</th><th>Model</th></tr></thead><tbody>${liveRows}</tbody></table></div>
+<h3 id="spend">Spend by role${state.quota ? ` · quota <span class="${/warning|rejected/i.test(state.quota) ? "is-red" : ""}">${esc(state.quota)}</span>` : ""}</h3>
+<p class="meta">Saved cumulative session costs (sessions.json, costs.json); a session with no saved cost is unpriced, not free.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Role</th><th>Last 24 h</th><th>All saved</th><th>Priced</th><th>Unpriced</th></tr></thead><tbody>${spendRows(spendByRole({ sessions, costs, state, now }))}</tbody></table></div>
 </div></section>
 
 <section class="band" id="launch" style="padding-top:0"><div class="wrap two">
@@ -447,6 +495,7 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
   const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
   const board = readJson(path.join(dir, "pr-board.json"), {}).rows || [];
   const sessions = readJson(path.join(dir, "sessions.json"), []);
+  const costs = readJson(path.join(dir, "costs.json"), []);
   const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
   const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
   const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`)?.items || [])
@@ -484,7 +533,7 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
   }
   try { fs.writeFileSync(cachePath, JSON.stringify(cache)); } catch {}
   const quarantine = readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "data", "flaky-quarantine.json"), {}).quarantine || [];
-  return { state, board, sessions, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine };
+  return { state, board, sessions, costs: Array.isArray(costs) ? costs : costs?.data || [], merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine };
 }
 
 export function main(argv) {

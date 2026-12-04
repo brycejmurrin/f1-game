@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, SH, MCP_JSON, rpc, callCli } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("apex-tools-mcp.mjs and shell entry exist", () => {
   assert.ok(fs.existsSync(MCP));
@@ -379,7 +380,7 @@ test("serve stdout is JSON-RPC only (no log lines)", () => {
           clientInfo: { name: "t", version: "1" },
         },
       }) + "\n",
-    env: { ...process.env, APEX_MCP_MOCK: "1" },
+    env: { ...cleanEnv(), APEX_MCP_MOCK: "1" },
     cwd: ROOT,
     timeout: 10000,
   });

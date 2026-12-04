@@ -13,11 +13,11 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const run = (args, opts = {}) => {
   try {
     return { out: execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", ...opts }), status: 0 };
@@ -39,9 +39,9 @@ if (tool === "tools/ci/bump-cache.mjs") console.log(JSON.stringify({consistent: 
 else if (tool !== "tools/ci/tooling-fast.mjs") process.exit(90);
 `, { mode: 0o755 });
   }
-  // Hermetic against the runner's own PR head: a train/* GITHUB_HEAD_REF short-circuits tooling-fast's scope (#8526).
-  const { GITHUB_HEAD_REF: _headRef, ...base } = process.env;
-  return { ...base, PATH: dir + path.delimiter + process.env.PATH };
+  // Hermetic against the runner's own PR head: a train/* GITHUB_HEAD_REF short-circuits tooling-fast's scope (#8526);
+  // cleanEnv drops every runner variable, GITHUB_HEAD_REF included (#8547).
+  return { ...cleanEnv(), PATH: dir + path.delimiter + process.env.PATH };
 }
 
 // ── verify-change --plan ─────────────────────────────────────────────────────

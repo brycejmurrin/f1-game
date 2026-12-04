@@ -11,6 +11,10 @@ const HudArrange = (() => {
     ["#steering", "Steering edge", ["#btn-steer-left", "#btn-steer-right"]],
     ["#race-menu", "Pause / Camera edge", ["#pausebtn", "#btn-cam"]],
   ];
+  const SAMPLES = [["all", "All together"], ["timing", "Long timings"], ["service", "Pit and damage"], ["alerts", "Limits and flags"],
+    ["mirror-open", "Mirror open"], ["mirror-chip", "Mirror collapsed"]];
+  const FIT_GROUPS = [["left", ["flag", "announce", "rel"]], ["top", ["gaps"]],
+    ["right", ["sectors", "limits"]], ["right", ["tyre", "damage"]]];
   const T = 44;        // every toolbar control's touch target, CSS px — fixed chrome, never scaled (#5198)
   const BAR_H = T + 2 * 2 + 2 * 2;   // the one-row strip: 44 px controls + 2 px padding + 2 px border, each side = 52
   const finite = (value, fallback) => Number.isFinite(value) ? value : fallback;
@@ -136,12 +140,13 @@ const HudArrange = (() => {
     return { l: best.l, t: best.t };
   }
 
-  function create(G, { previewControls, switchToButtons } = {}) {
+  function create(G, { previewControls, switchToButtons, close } = {}) {
     if (typeof document === "undefined" || typeof HudLayout === "undefined" || !HudLayout.ELEMENTS) return null;
     Log.info("ui", "HudArrange.create");
     const { $ } = G;   // game.js's literal-id lookup (no dynamic getElementById here: tree ratchet)
     const ELEMENTS = HudLayout.ELEMENTS;   // [id, label, selector, origin]
-    let editing = false;
+    let editing = false, draftOpen = false;
+    const requestClose = (accept, restore = true) => close ? close(accept, restore) : setEditing(false, restore, accept);
     let drag = null;       // { id, pid, startX, startY, orig }
     let pinch = null;      // { id, pid, d0, s0 } — the second pointer
     const pointers = new Map();   // pointerId -> {x, y}
@@ -155,11 +160,14 @@ const HudArrange = (() => {
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     const history = [], sections = {};
-    let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, undo, edgeToggle;
+    let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, panelDraft = {}, undo, edgeToggle;
     let toolPanel, sectionPicker, toolSection = "place", referencePick, referenceAction, applyAlignment, referenceChoices = [];
-    let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [];
-    let phonePreset, useShared, copyNotch;
+    let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [], sample = "", samplePicker;
+    let guide = "idle", issues = [], issuePicker, issueButton, issueKey = "", issueFit;
+    let comparedEdges = {};
+    let phonePreset, useShared, copyNotch, copyFormat, resetHud, parked = {}, parkButton, restoreParked, drivingView, reserveSpace;
     const oppositeSide = () => editSide === "left" ? "right" : "left";
+    const sideLabel = side => side === "off" ? "Shared" : "Notch " + side;
     const geometryButtons = [];
     function visibility(id) {
       const state = HudLayout.visibility(id);
@@ -167,8 +175,8 @@ const HudArrange = (() => {
     }
     const layoutSnapshot = (side = undefined) => HudLayout.arrangeSnapshot(context.set, context.profile, side);
     const locked = id => !!locks[editSide]?.includes(id);
-    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft},
-      locks: { ...locks }, bankMirrors, colors: HudLayout.colors?.snapshot() });
+    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft}, panels: panelDraft,
+      locks: { ...locks }, parked, bankMirrors, colors: HudLayout.colors?.snapshot() });
     function selectIsland(side) {
       editSide = notch.value = side;
       notch.setAttribute("data-notch-guide", side);
@@ -176,14 +184,8 @@ const HudArrange = (() => {
       if (!Object.hasOwn(initial, side)) initial[side] = layoutSnapshot();
     }
     function changedOnAnotherSide() {
-      let changed = false;
-      for (const [side, before] of Object.entries(initial)) {
-        if (side === editSide) continue;
-        document.body.setAttribute("data-hud-edit-island", side);
-        changed ||= JSON.stringify(before) !== JSON.stringify(layoutSnapshot());
-      }
-      document.body.setAttribute("data-hud-edit-island", editSide);
-      return changed;
+      return Object.entries(initial).some(([side, before]) => side !== editSide
+        && JSON.stringify(before) !== JSON.stringify(layoutSnapshot(side === "off" ? "" : side)));
     }
     function remember() {
       const snap = snapshot(), last = history[history.length - 1];
@@ -203,29 +205,88 @@ const HudArrange = (() => {
       selectIsland(previous.side);
       HudLayout.restoreSnapshot(context.set, context.profile, previous.layout);
       visibilityDraft = previous.choices;
+      setPanelDraft(previous.panels);
       locks = previous.locks;
+      parked = previous.parked;
       bankMirrors = previous.bankMirrors;
       HudLayout.colors?.preview(previous.colors);
       if (colorPart) paintColor();
       ghosts(); after();
     }
-    let colorElement, colorPart, colorInput, colorReset;
+    let lookTarget, colorElement, colorPart, colorInput, colorReset, colorGroup, colorToggle, pickingRef = false, pickReferenceButton;
+    const lookId = () => lookTarget?.value || selected;
+    const raceButtonSelectors = { camera: "#btn-cam", pause: "#pausebtn" };
+    const lookLabel = id => id === "camera" ? "Camera button" : id === "pause" ? "Pause button" : labelOf(id);
     function paintColor() {
       const value = HudLayout.colors.read()[colorPart.value];
       colorInput.value = value || "#ffffff";
+      colorInput.title = value ? "Custom color " + value : "Using the default color";
+      colorInput.setAttribute("aria-label", value ? "Custom color for the selected part" : "Choose color. The selected part uses its default color.");
       colorReset.disabled = !value;
     }
     function selectColors() {
-      if (!colorPart || selected === colorElement) return;
-      colorElement = selected;
+      const target = lookId();
+      if (!colorPart || target === colorElement) return;
+      colorElement = target;
       colorPart.textContent = "";
-      for (const part of HudLayout.colors.options(selected)) {
-        const option = document.createElement("option");
-        option.value = part.id;
-        option.textContent = part.label;
-        colorPart.appendChild(option);
-      }
+      for (const part of HudLayout.colors.options(target)) appendOption(colorPart, part.id, part.label);
       paintColor();
+    }
+    function panelContrast(fix) {
+      const target = lookId(), button = raceButtonSelectors[target];
+      const panel = button ? document.querySelector(button) : elOf(target);
+      const colors = HudLayout.colors, options = colors.options(target);
+      const ink = options.find(part => part.id === target + "-text");
+      const fill = options.find(part => part.id === target + "-fill");
+      if (!panel || !ink || !fill) return after("This element uses its own text or frame colors.");
+      const query = selector => button ? panel : [...document.querySelectorAll(selector)].find(node => node.getClientRects().length) || panel;
+      function rgba(value, fallback) {
+        if (!value) return fallback;
+        if (value.startsWith("color(srgb ")) {
+          const [r, g, b, a = 1] = value.match(/[\d.]+/g).map(Number);
+          return [r * 255, g * 255, b * 255, a];
+        }
+        if (!/^rgba?\(/.test(value)) return fallback;
+        const [r, g, b, a = 1] = value.match(/[\d.]+/g).map(Number);
+        return [r, g, b, a];
+      }
+      const plate = rgba(getComputedStyle(query(fill.selector)).backgroundColor, [0, 0, 0, 0]);
+      const text = rgba(getComputedStyle(query(ink.selector)).color, [255, 255, 255, 1]);
+      const blend = ([r, g, b, a], backing) => [r, g, b].map((v, i) => v * a + backing[i] * (1 - a));
+      const luminance = rgb => rgb.reduce((sum, value, i) => {
+        const srgb = value / 255;
+        return sum + [.2126, .7152, .0722][i] * (srgb <= .04045 ? srgb / 12.92 : ((srgb + .055) / 1.055) ** 2.4);
+      }, 0);
+      const ratios = [20, 135, 235].map(bg => {
+        const background = blend(plate, [bg, bg, bg]), y = luminance(background), contrast = luminance(blend(text, background));
+        return (Math.max(y, contrast) + .05) / (Math.min(y, contrast) + .05);
+      });
+      if (fix && Math.min(...ratios) < 4.5) {
+        remember(); colors.save(fill.id, "#16181c"); colors.save(ink.id, "#f8fafc"); paintColor();
+        after("A high-contrast background and text are staged for " + lookLabel(target) + ".");
+      } else after("Contrast on dark, middle and bright backgrounds " + ratios.map(value => value.toFixed(1)).join(" / ") + " · Text target 4.5");
+    }
+    let panelPicker, panelElement, panelView;
+    function setPanelDraft(draft) {
+      panelDraft = draft;
+      HudLayout.colors?.panels?.preview(draft);
+    }
+    function paintPanelPicker() {
+      if (!panelPicker) return;
+      const target = lookId(), panels = HudLayout.colors.panels, view = panels.view();
+      if (target !== panelElement || view !== panelView) {
+        panelElement = target;
+        panelView = view;
+        const options = panels.choices(target);
+        panelPicker.hidden = !options.length;
+        panelPicker.textContent = "";
+        if (options.length) {
+          appendOption(panelPicker, "auto", "Format: Auto");
+          if (panels.followsView(target)) appendOption(panelPicker, "view-default", "Format: Follow driving view");
+          for (const [id, label] of options) appendOption(panelPicker, id, "Format: " + label);
+        }
+      }
+      if (!panelPicker.hidden) panelPicker.value = panels.value(target);
     }
 
     const hasEls = () => typeof HudElements !== "undefined" && HudElements && typeof HudElements.isOn === "function";
@@ -306,7 +367,7 @@ const HudArrange = (() => {
       move.setAttribute("aria-controls", "hud-arrange-tools");
       notch = document.createElement("select");
       notch.id = "hud-arrange-notch-guide";
-      notch.setAttribute("aria-label", "Layout and cutout side");
+      notch.setAttribute("aria-label", "Layout to edit");
       notch.setAttribute("data-arrows", "own");
       notch.style.cssText = selectCss;
       for (const side of ["off", "left", "right"]) {
@@ -323,6 +384,10 @@ const HudArrange = (() => {
       };
       header.appendChild(notch);
       header.appendChild(move);
+      issueButton = mk("Issues", "Review HUD overlaps", () => {
+        expanded = true; toolSection = "fit"; after(); issuePicker.focus?.();
+      }, "hud-arrange-issues");
+      header.appendChild(issueButton);
       previewButton = mk("Preview", "Preview expanded race HUD panels", () => {
         setExpandedPreview(true);
         expanded = false;
@@ -337,21 +402,22 @@ const HudArrange = (() => {
       }, "hud-arrange-end-preview");
       header.appendChild(endPreview);
       if (switchToButtons) {
-        switchButton = mk("Save → Controls", "Save → Controls. Save HUD edits and arrange touch controls", async () => {
-          const from = context;
-          const active = () => editing && context === from;
+        switchButton = mk("Controls", "Arrange touch controls", async () => {
+          const generation = focusGeneration;
+          const active = () => editing && generation === focusGeneration;
           switchButton.disabled = true;
           const switched = await switchToButtons(() => ({ side: notch.value, opener }), active);
           switchButton.disabled = false;
           if (!switched && active()) {
-            after("Could not open touch controls. Tap Save → Controls to retry.");
+            after("Could not open touch controls. Tap Controls to retry.");
             switchButton.focus?.();
           }
         }, "hud-arrange-switch");
+        switchButton.setAttribute("aria-pressed", "false");
         header.appendChild(switchButton);
       }
-      header.appendChild(mk("Cancel", "Cancel: discard HUD edits", () => setEditing(false, true, false), "hud-arrange-cancel"));
-      const apply = mk("Apply", "Apply HUD edits", () => setEditing(false), "hud-arrange-done");
+      header.appendChild(mk("Cancel", "Cancel arrangement edits", () => requestClose(false), "hud-arrange-cancel"));
+      const apply = mk("Apply", "Apply arrangement edits", () => requestClose(true), "hud-arrange-done");
       header.appendChild(apply);
 
       toolPanel = document.createElement("div");
@@ -421,7 +487,7 @@ const HudArrange = (() => {
       const reset = mk("Reset panel", "Reset panel to the shipped layout", () => { if (selected && !locked(selected)) { flush(); remember(); HudLayout.resetEl(selected, context.set, context.profile, true); after(); } }, "hud-arrange-reset");
       measure.appendChild(reset);
       geometryButtons.push(smaller, larger, recover, reset);
-      sections.fit.panel.appendChild(mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
+      resetHud = mk("Reset HUD", "Reset HUD: restore this HUD profile and camera group", () => {
         flush();
         remember();
         const before = layoutSnapshot(), keep = locks[editSide] || [];
@@ -432,7 +498,8 @@ const HudArrange = (() => {
           HudLayout.restoreSnapshot(context.set, context.profile, reset);
         }
         after("Restored " + context.profile + " · " + context.set);
-      }, "hud-arrange-reset-screen"));
+      }, "hud-arrange-reset-screen");
+      sections.fit.panel.appendChild(resetHud);
       edgeToggle = mk("Edge space", "Edge space for the selected panel", () => {
         if (!selected || locked(selected)) return;
         flush(); remember();
@@ -442,6 +509,24 @@ const HudArrange = (() => {
       }, "hud-arrange-edge");
       sections.fit.panel.appendChild(edgeToggle);
       const appearance = row(sections.look.panel, "hud-arrange-appearance");
+      if (HudLayout.colors?.panels) {
+        lookTarget = document.createElement("select");
+        lookTarget.id = "hud-arrange-look-target";
+        lookTarget.setAttribute("aria-label", "Style target");
+        lookTarget.setAttribute("data-arrows", "own");
+        lookTarget.style.cssText = selectCss + "width:190px;max-width:100%;";
+        appendOption(lookTarget, "", "Selected panel");
+        const elements = document.createElement("optgroup");
+        elements.label = "HUD elements";
+        for (const [id, label] of ELEMENTS) appendOption(elements, id, label);
+        lookTarget.appendChild(elements);
+        const buttons = document.createElement("optgroup");
+        buttons.label = "Race buttons";
+        for (const id of Object.keys(raceButtonSelectors)) appendOption(buttons, id, lookLabel(id));
+        lookTarget.appendChild(buttons);
+        lookTarget.onchange = () => after();
+        appearance.appendChild(lookTarget);
+      }
       visibilityRow = document.createElement("label");
       // No visible "VISIBILITY" caption: the select names itself (aria-label) and paints SHOW / HIDE / AUTO.
       visibilityRow.style.cssText = "display:flex;flex:none;align-items:center;";
@@ -460,9 +545,33 @@ const HudArrange = (() => {
         ghosts(); after();
       } });
       appearance.appendChild(visibilityRow);
+      if (HudLayout.colors?.panels) {
+        panelPicker = document.createElement("select");
+        panelPicker.id = "hud-arrange-panel-layout";
+        panelPicker.setAttribute("aria-label", "Panel layout");
+        panelPicker.setAttribute("data-arrows", "own");
+        panelPicker.style.cssText = selectCss + "width:200px;max-width:100%;";
+        panelPicker.onchange = () => {
+          remember();
+          setPanelDraft({ ...panelDraft, [lookId()]: panelPicker.value });
+          after();
+        };
+        appearance.appendChild(panelPicker);
+      }
       if (HudLayout.colors) {
+        colorGroup = row(appearance, "hud-arrange-colors");
+        colorGroup.style.display = "";
+        colorGroup.hidden = true;
+        colorToggle = mk("Colors", "Colors and contrast controls", () => {
+          colorGroup.hidden = !colorGroup.hidden;
+          colorToggle.setAttribute("aria-expanded", String(!colorGroup.hidden));
+          after();
+        }, "hud-arrange-color-tools");
+        colorToggle.setAttribute("aria-controls", colorGroup.id);
+        colorToggle.setAttribute("aria-expanded", "false");
+        appearance.insertBefore(colorToggle, colorGroup);
         colorPart = document.createElement("select");
-        colorPart.setAttribute("aria-label", "Color to edit for selected HUD element");
+        colorPart.setAttribute("aria-label", "Part color for the style target");
         colorPart.setAttribute("data-arrows", "own");
         colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;
@@ -476,9 +585,9 @@ const HudArrange = (() => {
           HudLayout.colors.save(colorPart.value, null);
           paintColor();
         }, "hud-arrange-color-reset");
-        appearance.appendChild(colorPart);
-        appearance.appendChild(colorInput);
-        appearance.appendChild(colorReset);
+        for (const control of [colorPart, colorInput, colorReset,
+          mk("Check contrast", "Check contrast over dark and bright backdrops", () => panelContrast(false), "hud-arrange-contrast"),
+          mk("Fix contrast", "Fix contrast for this panel", () => panelContrast(true), "hud-arrange-contrast-fix")]) colorGroup.appendChild(control);
       }
       const alignment = row(sections.align.panel, "hud-arrange-alignment");
       const referenceSelect = (id, aria) => {
@@ -493,12 +602,16 @@ const HudArrange = (() => {
       referencePick = referenceSelect("hud-arrange-reference", "Reference HUD element or control edge");
       appendOption(referencePick, "", "Reference");
       referencePick.onchange = paintReferenceActions;
+      pickReferenceButton = mk("Pick reference", "Pick reference by tapping another HUD panel", () => {
+        pickingRef = !pickingRef; after(pickingRef ? "Tap a reference panel." : "Reference picking ended.");
+      }, "hud-arrange-pick-reference");
+      alignment.appendChild(pickReferenceButton);
       referenceAction = referenceSelect("hud-arrange-reference-action", "Align or match to reference");
       for (const [value, label] of [["", "Choose action"], ...REFERENCE_ACTIONS]) {
         appendOption(referenceAction, value, label);
       }
       referenceAction.onchange = paintReferenceActions;
-      applyAlignment = mk("Align", "Apply alignment to the selected HUD panel", () => {
+      applyAlignment = mk("Preview align", "Preview alignment to the selected HUD reference", () => {
         if (!applyAlignment.disabled) applyReference(referenceAction.value, referencePick.value);
       }, "hud-arrange-apply-alignment");
       alignment.appendChild(applyAlignment);
@@ -506,11 +619,77 @@ const HudArrange = (() => {
       lockButton = mk("Lock panel", "Lock panel position and size for this edit", toggleLock, "hud-arrange-lock");
       const fitButton = mk("Fit panels", "Fit panels around my controls", fitAroundControls, "hud-arrange-fit");
       for (const control of [lockButton, fitButton]) fitting.appendChild(control);
+      reserveSpace = mk("Reserve height", "Reserve height for the selected panel's expanded readings", reservePanelHeight, "hud-arrange-reserve-height");
+      fitting.appendChild(reserveSpace);
+      const fitSelect = (id, label, choices, change) => {
+        const field = document.createElement("select");
+        field.id = id;
+        field.setAttribute("aria-label", label);
+        field.setAttribute("data-arrows", "own");
+        field.style.cssText = selectCss + "width:174px;max-width:100%;";
+        for (const [value, name] of choices) appendOption(field, value, name);
+        field.onchange = () => change(field.value);
+        fitting.appendChild(field);
+        return field;
+      };
+      samplePicker = fitSelect("hud-arrange-sample", "Sample readings", [["", "Live readings"], ...SAMPLES], value => {
+        setExpandedPreview(!!value, value); after();
+      });
+      fitSelect("hud-arrange-cutout", "Cutout clearance preview", [["idle", "Idle island"], ["expanded", "Expanded island"],
+        ["safe", "Browser safe area"]], value => {
+        guide = value;
+        document.documentElement.setAttribute?.("data-arrange-cutout-preview", guide);
+        after();
+      });
+      fitting.appendChild(mk("Compare edges", "Compare edges across inspected notch layouts", () => {
+        const [width] = layoutWH(), boxes = new Map(rectsNow().map(rect => [rect.id, rect]));
+        const steering = boxes.get("#btn-steer-left"), brake = boxes.get("#btn-brake"), gas = boxes.get("#btn-throttle");
+        const distance = value => Math.round(value) + " px";
+        const edges = [steering && "steer " + distance(steering.l), brake && "brake " + distance(width - brake.r), gas && "gas " + distance(width - gas.r)];
+        comparedEdges[editSide] = edges.filter(Boolean).join(", ");
+        after(Object.entries(comparedEdges).filter(([, detail]) => detail).map(([side, detail]) => sideLabel(side) + " · " + detail).join(" | ") || "Show touch controls to compare their edges.");
+      }, "hud-arrange-compare-edges"));
+      issuePicker = fitSelect("hud-arrange-issue", "Overlap to inspect", [], value => { issueKey = value; after(); });
+      issueFit = mk("Preview fit", "Preview fit for the selected overlap. Undo restores its prior position.", previewIssue, "hud-arrange-issue-fit");
+      fitting.appendChild(issueFit);
+      parkButton = mk("Park panel", "Park panel temporarily while arranging", () => {
+        if (!selected || locked(selected)) return;
+        remember();
+        const ids = parked[editSide] || [];
+        parked = { ...parked, [editSide]: ids.includes(selected) ? ids.filter(id => id !== selected) : [...ids, selected] };
+        after();
+      }, "hud-arrange-park");
+      restoreParked = mk("Restore parked", "Restore temporarily parked panels on this side", () => {
+        remember(); parked = { ...parked, [editSide]: [] }; after();
+      }, "hud-arrange-restore-parked");
+      fitting.appendChild(parkButton); fitting.appendChild(restoreParked);
       const presets = row(sections.presets.panel, "hud-arrange-presets");
+      if (HudLayout.colors?.panels) {
+        drivingView = document.createElement("select");
+        drivingView.id = "hud-arrange-driving-view";
+        drivingView.setAttribute("aria-label", "Driving view");
+        drivingView.setAttribute("data-arrows", "own");
+        drivingView.style.cssText = selectCss + "max-width:100%;";
+        for (const [value, label] of [["custom", "Custom content"], ["race", "Race content"], ["trial", "Time Trial content"]]) appendOption(drivingView, value, label);
+        drivingView.onchange = () => {
+          remember(); setPanelDraft({ ...panelDraft, view: drivingView.value });
+          after("Driving view staged. Panel overrides and positions are preserved.");
+        };
+        presets.appendChild(drivingView);
+      }
       phonePreset = mk("iPhone HUD preset", "iPhone HUD preset: apply the aligned iPhone 15 Helmet HUD to the selected layout", applyPhoneHud, "hud-arrange-phone-preset");
       useShared = mk("Use Shared HUD", "Use Shared HUD", () => stageNotchLayout(true), "hud-arrange-use-shared");
       copyNotch = mk("", "", () => stageNotchLayout(false), "hud-arrange-copy-notch");
-      for (const button of [phonePreset, useShared, copyNotch]) presets.appendChild(button);
+      copyFormat = mk("Copy panel size", "Copy panel size from the other notch layout", () => {
+        const other = layoutSnapshot(oppositeSide())?.[selected];
+        if (!other || locked(selected)) return;
+        const { s, width, minHeight, textSize } = other;
+        remember();
+        dragOrig(selected);
+        HudLayout.set(selected, { s, width, minHeight, textSize }, context.set, context.profile, true);
+        dropIfUnchanged(); after(labelOf(selected) + " dimensions copied from " + sideLabel(oppositeSide()) + ".");
+      }, "hud-arrange-copy-format");
+      for (const button of [phonePreset, useShared, copyNotch, copyFormat]) presets.appendChild(button);
       bar.appendChild(hintEl);
       bar.hidden = true;
       document.body.appendChild(bar);
@@ -570,7 +749,9 @@ const HudArrange = (() => {
     }
     function paintBar(clash, message, rects) {
       if (!bar) return;
+      if (lookTarget) lookTarget.children[0].textContent = selected ? "Selected: " + labelOf(selected) : "Selected panel";
       selectColors();
+      paintPanelPicker();
       const cur = selected ? current(selected) : null;
       if (picker && selected) picker.value = selected;
       const card = HudLayout.cardSizing?.(selected);
@@ -584,38 +765,57 @@ const HudArrange = (() => {
       nameEl.textContent = reading;
       nameEl.hidden = !cur;
       undo.disabled = !history.length;
+      undo.setAttribute("aria-label", history.length ? "Undo edit in " + sideLabel(history.at(-1).side) : "Undo last HUD edit");
       const vis = selected && visibility(selected);
       const off = vis && vis.value === "off";
-      const overlaps = clash?.length ? "Overlap (" + clash.length + ") · " + clash.slice(0, 2).map(p => p.map(labelOf).join(" × ")).join(", ") : "";
+      const overlaps = clash?.length ? "Overlap (" + clash.length + ") · " + clash.slice(0, 2).map(p => p.map(issueLabel).join(" × ")).join(", ") : "";
       const status = message || (!overlaps && (off ? "hidden in the race \u00b7 SHOW brings it back"
         : vis && vis.value === "mixed" ? "some tower readouts are hidden"
         : selected && !vis ? "shown automatically with race events"
         : ""));
-      hintEl.textContent = !expanded && message ? message : [sampleUndo.length && "Expanded sample", status, overlaps].filter(Boolean).join(" · ");
+      hintEl.textContent = !expanded && message ? message : [SAMPLES.find(([key]) => key === sample)?.[1], status, overlaps].filter(Boolean).join(" · ");
       hintEl.hidden = !hintEl.textContent || (!expanded && !message);
       if (visibilityRow) {
+        visibilityRow.hidden = lookId() !== selected;
         SettingRow.paint(visibilityRow, vis ? vis.value : "", vis ? vis.choices : []);
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
       }
-      move.textContent = expanded ? "Close tools" : "Arrange";
+      move.textContent = "Tools";
       move.setAttribute("aria-label", expanded ? "Close tools" : "Open arrange tools. Arrow keys move the selected HUD element");
       move.setAttribute("aria-expanded", String(expanded));
       toolPanel.hidden = !expanded;
       phonePreset.hidden = !canApplyPhoneHud();
       useShared.hidden = !expanded || editSide === "off" || !!layoutSnapshot()?._inherit;
       copyNotch.hidden = !expanded || editSide === "off" || !!layoutSnapshot(oppositeSide())?._inherit;
-      copyNotch.textContent = "Copy from Notch " + oppositeSide();
+      copyNotch.textContent = "Copy layout from Notch " + oppositeSide();
       copyNotch.setAttribute("aria-label", copyNotch.textContent);
-      sections.presets.option.disabled = phonePreset.hidden && useShared.hidden && copyNotch.hidden;
+      copyFormat.hidden = copyNotch.hidden || !layoutSnapshot(oppositeSide())?.[selected];
+      copyFormat.disabled = locked(selected);
+      if (drivingView) drivingView.value = HudLayout.colors.panels.view();
+      sections.presets.option.disabled = !drivingView && phonePreset.hidden && useShared.hidden && copyNotch.hidden;
       if (expanded && toolSection === "presets" && sections.presets.option.disabled) toolSection = "place";
       sectionPicker.value = toolSection;
       for (const [key, { panel }] of Object.entries(sections)) panel.hidden = toolSection !== key;
+      pickReferenceButton.setAttribute("aria-pressed", String(pickingRef && toolSection === "align"));
       edgeToggle.disabled = !cur || locked(selected);
       edgeToggle.setAttribute("aria-pressed", String(!!cur?.edge));
       for (const button of geometryButtons) button.disabled = edgeToggle.disabled;
       lockButton.disabled = !cur;
       lockButton.setAttribute("aria-pressed", String(locked(selected)));
+      samplePicker.value = sample;
+      resetHud.textContent = "Reset " + sideLabel(editSide) + " HUD";
+      resetHud.setAttribute("aria-label", resetHud.textContent + " for " + context.set);
+      const parkedOnSide = parked[editSide] || [];
+      parkButton.disabled = !cur || locked(selected);
+      reserveSpace.hidden = !card;
+      reserveSpace.disabled = parkButton.disabled || parkedOnSide.includes(selected);
+      parkButton.textContent = parkedOnSide.includes(selected) ? "Restore panel" : "Park panel";
+      parkButton.setAttribute("aria-label", parkButton.textContent + " in Arrange");
+      restoreParked.hidden = !parkedOnSide.length;
+      restoreParked.textContent = "Restore parked (" + parkedOnSide.length + ")";
+      restoreParked.setAttribute("aria-label", restoreParked.textContent + " panels on this side");
+      paintIssues(clash || []);
       previewButton.hidden = !!sampleUndo.length;
       endPreview.hidden = !sampleUndo.length;
       if (switchButton) switchButton.hidden = Dom.isDesktop();
@@ -628,6 +828,29 @@ const HudArrange = (() => {
     function readBox(id, el) {
       const r = HudLayout.maxRect ? HudLayout.maxRect(id, el) : el.getBoundingClientRect();
       return { id, l: r.left, t: r.top, r: r.right, b: r.bottom };
+    }
+    const issueLabel = id => id.startsWith("#cutout-") ? "Cutout " + id.slice(8)
+      : id.startsWith("#") ? ({ "#pausebtn": "Pause", "#btn-cam": "Camera", "#btn-throttle": "Gas" }[id] || id.replace(/^#(?:btn-)?/, "").replaceAll("-", " ")) : labelOf(id);
+    const issueId = pair => pair.join("|");
+    function paintIssues(pairs) {
+      issueButton.hidden = !pairs.length;
+      issueButton.textContent = "Issues (" + pairs.length + ")";
+      issueButton.setAttribute("aria-label", issueButton.textContent + " · Review HUD overlaps");
+      if (issues.map(issueId).join(";") !== pairs.map(issueId).join(";")) {
+        issues = pairs;
+        issuePicker.textContent = "";
+        for (const pair of issues) appendOption(issuePicker, issueId(pair), pair.map(issueLabel).join(" × "));
+      }
+      if (!issues.some(pair => issueId(pair) === issueKey)) issueKey = issues.length ? issueId(issues[0]) : "";
+      issuePicker.value = issueKey;
+      issueFit.hidden = issuePicker.hidden = !issues.length;
+      const pair = expanded && toolSection === "fit" && issueKey ? issueKey.split("|") : [];
+      issueFit.disabled = !pair.some(id => !id.startsWith("#") && !locked(id) && !["map", "tower"].includes(id));
+      for (const el of document.querySelectorAll("[data-hl-issue]")) el.removeAttribute("data-hl-issue");
+      for (const id of pair) {
+        const el = id.startsWith("#") ? document.querySelector(id) : elOf(id);
+        el?.setAttribute("data-hl-issue", "");
+      }
     }
     function cutoutBox(side, pseudo) {
       const s = globalThis.getComputedStyle?.(document.documentElement, pseudo);
@@ -652,7 +875,7 @@ const HudArrange = (() => {
         out.push({ id: "#" + (el.id || el.className), l: r.left, t: r.top, r: r.right, b: r.bottom });
       }
       const root = document.documentElement;
-      if (root.getAttribute?.("data-hud-cutout-guide") !== "safe") {
+      if (guide !== "safe" && root.getAttribute?.("data-hud-cutout-guide") !== "safe") {
         const shared = root.getAttribute?.("data-hud-island") === "shared";
         const cutout = (shared || editSide !== "off") && cutoutBox(shared ? "left" : editSide, "::after");
         const other = shared && cutoutBox("right", "::before");
@@ -676,11 +899,17 @@ const HudArrange = (() => {
         if (hot.has(id)) el.setAttribute("data-hl-clash", "");
         else if (el.hasAttribute("data-hl-clash")) el.removeAttribute("data-hl-clash");
       }
-      return pairs.map((p) => p.map((id) => (id[0] === "#" ? id.slice(1).toUpperCase() : id)));
+      const priority = p => p.some(id => id.startsWith("#cutout-")) ? 0 : p.some(id => id.startsWith("#")) ? 1 : 2;
+      return pairs.sort((a, b) => priority(a) - priority(b));
     }
     function after(message) {
       if (typeof RetiredCard !== "undefined") RetiredCard.preview(editing && selected === "finish");
       if (typeof GameHud !== "undefined" && GameHud && GameHud.invalidateFit) GameHud.invalidateFit();
+      for (const [id, , selector] of ELEMENTS) {
+        const el = document.querySelector(selector);
+        if (parked[editSide]?.includes(id)) el?.setAttribute("data-hl-parked", "");
+        else el?.removeAttribute("data-hl-parked");
+      }
       const rects = rectsNow();
       paintBar(markClashes(rects), message, rects);
     }
@@ -874,23 +1103,36 @@ const HudArrange = (() => {
     }
 
     function fitLane(axis, rect, { w, h, map, tower, pedalRight, island, above }) {
-      const edge = current(rect.id).edge && island !== "safe";
+      const edge = current(rect.id).edge && island !== "safe" && guide !== "safe";
       const box = { left: rect.l, right: rect.r, top: rect.t, bottom: rect.b };
       const safe = HudLayout.screenBounds(w, h, 4, edge ? box : null);
       if (edge && island === "left") DockLayout.islandWidget(rect.id, box, safe, island, w, document, true, true);
       if (axis === "left") return { l: Math.max(safe.left, map.l), t: map.b + FIT_GAP,
         r: Math.min(safe.right, Math.max(map.r, w * .34)), b: Math.min(safe.bottom, h * .8) };
-      if (axis === "top") return { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t),
-        r: Math.min(safe.right, tower.l - FIT_GAP), b: Math.min(safe.bottom, h * .28) };
+      if (axis === "top" || axis === "relative") return { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.t),
+        r: Math.min(safe.right, tower.l - FIT_GAP), b: Math.min(safe.bottom, h * (axis === "top" ? .28 : .76)) };
+      if (axis === "gap-under") return { l: Math.max(safe.left, map.r + FIT_GAP), t: Math.max(safe.top, tower.b + FIT_GAP),
+        r: Math.min(safe.right, Math.max(tower.l, w * .46)), b: Math.min(safe.bottom, map.b) };
       const band = edge && above && DockLayout.islandHudBand(w);
       return { l: Math.max(safe.left, w * .55), t: safe.top,
         r: band ? band.right : Math.min(safe.right, pedalRight), b: Math.min(safe.bottom, band ? band.bottom : h * .55) };
     }
 
     function placeStack(axis, stack, obstacles, geometry) {
-      const hull = envelope(stack);
-      // Every member keeps its own edge permission and its position within the stack.
-      const ranges = stack.map(rect => {
+      const old = envelope(stack);
+      let top = old.t;
+      const aligned = stack.every((rect, i) => Math.abs(axis === "right" ? old.r - rect.r : old.l - rect.l) < 1
+        && (!i || stack[i - 1].b <= rect.t));
+      const packed = aligned ? stack : stack.map(rect => {
+        const width = rect.r - rect.l, height = rect.b - rect.t;
+        const left = axis === "right" ? old.r - width : old.l;
+        const packedRect = { ...rect, l: left, t: top, r: left + width, b: top + height };
+        top = packedRect.b + FIT_GAP;
+        return packedRect;
+      });
+      const hull = envelope(packed);
+      // Intersect the translations allowed by the individual members' edge permissions.
+      const ranges = packed.map(rect => {
         const lane = fitLane(axis, rect, geometry);
         return { l: lane.l + hull.l - rect.l, t: lane.t + hull.t - rect.t,
           r: lane.r + hull.r - rect.r, b: lane.b + hull.b - rect.b };
@@ -900,24 +1142,63 @@ const HudArrange = (() => {
       const goal = fitBox(hull.r - hull.l, hull.b - hull.t, zone, obstacles, axis === "right");
       if (!goal) return null;
       const dx = goal.l - hull.l, dy = goal.t - hull.t;
-      if (Math.abs(dx) < 1 && fitsPainted(hull, zone, obstacles)) return stack;
+      if (aligned && Math.abs(dx) < 1 && fitsPainted(old, zone, obstacles)) return stack;
+      if (packed.every((rect, i) => Math.abs(rect.l + dx - stack[i].l) < 1 && Math.abs(rect.t + dy - stack[i].t) < 1)) return stack;
       const before = layoutSnapshot();
-      for (const { id } of stack) HudLayout.set(id, dragTo(dragOrig(id), dx, dy, geometry.w, geometry.h), context.set, context.profile, true);
+      for (const rect of packed) {
+        const origin = dragOrig(rect.id), currentRect = readBox(rect.id, elOf(rect.id));
+        HudLayout.set(rect.id, dragTo(origin, rect.l + dx - currentRect.l, rect.t + dy - currentRect.t, geometry.w, geometry.h), context.set, context.profile, true);
+      }
       const painted = stack.map(({ id }) => readBox(id, elOf(id)));
       if (fitsPainted(envelope(painted), zone, obstacles)) return painted;
       HudLayout.restoreSnapshot(context.set, context.profile, before);
       return null;
     }
 
+    function previewIssue() {
+      const pair = issueKey.split("|");
+      const id = [selected, ...pair].find(id => pair.includes(id) && !id.startsWith("#") && !locked(id) && !["map", "tower"].includes(id));
+      if (!id) return;
+      flush(); drag = null; pinch = null; pointers.clear();
+      const boxes = rectsNow(), rect = boxes.find(box => box.id === id);
+      if (!rect) return;
+      const [w, h] = layoutWH(), safe = HudLayout.screenBounds(w, h, 4, current(id).edge && guide !== "safe"
+        ? { left: rect.l, right: rect.r } : null);
+      const zone = { l: safe.left, t: safe.top, r: safe.right, b: safe.bottom };
+      remember();
+      const placed = placeForFit(id, rect, zone, boxes.filter(box => box.id !== id), rect.r > w * .65);
+      dropIfUnchanged();
+      selected = id;
+      after(placed ? labelOf(id) + " fit staged. Apply keeps it, Undo restores it." : "No clear slot for " + labelOf(id) + ". Try resizing or unlocking nearby panels.");
+    }
+
+    function reservePanelHeight() {
+      if (!HudLayout.cardSizing?.(selected) || locked(selected) || parked[editSide]?.includes(selected)) return;
+      flush();
+      const before = sample;
+      const el = elOf(selected);
+      setExpandedPreview(true, "all");
+      if (visible(el)) {
+        const box = readBox(selected, el), cur = current(selected);
+        const height = (box.b - box.t) / layoutWH()[1] * 10000 / cur.s;
+        remember();
+        dragOrig(selected);
+        HudLayout.set(selected, { minHeight: Math.max(cur.minHeight || 0, Math.round(height * 10) / 10) }, context.set, context.profile, true);
+        dropIfUnchanged();
+      }
+      setExpandedPreview(!!before, before);
+      after(labelOf(selected) + " expanded height staged for " + sideLabel(editSide) + ".");
+    }
+
     function fitAroundControls() {
       flush(); drag = null; pinch = null; pointers.clear();
-      const previewWasOn = !!sampleUndo.length;
-      setExpandedPreview(true);
+      const previewWas = sample;
+      setExpandedPreview(true, "all");
       const [w, h] = layoutWH();
       const boxes = new Map(rectsNow().filter(r => visibility(r.id)?.value !== "off").map(r => [r.id, r]));
       const map = boxes.get("map"), tower = boxes.get("tower");
       if (!map || !tower) {
-        setExpandedPreview(previewWasOn);
+        setExpandedPreview(!!previewWas, previewWas);
         after("Show the track map and timing tower before fitting.");
         return;
       }
@@ -932,16 +1213,12 @@ const HudArrange = (() => {
       };
       const stockMap = !stock.map || matchesStock("map"), stockTower = !stock.tower || matchesStock("tower");
       const stockPedals = island !== "left" || !pedals.length || Math.abs(geometry.pedalRight - DockLayout.islandHudBand(w).right) < 1;
-      const groups = [
-        ["left", ["flag", "announce"]], ["top", ["gaps"]],
-        ["right", ["sectors", "limits"]], ["right", ["tyre", "damage"]],
-      ];
       remember();
-      const skipped = [];
-      let count = 0, moved = 0;
-      for (const [axis, ids] of groups) {
+      let eligible = 0, count = 0, moved = 0;
+      for (const [axis, ids] of FIT_GROUPS) {
         const stack = ids.filter(id => !locked(id)).map(id => boxes.get(id)).filter(Boolean);
         if (!stack.length) continue;
+        eligible += stack.length;
         const others = [...boxes.values()].filter(o => !stack.includes(o));
         const overlaps = clashes([...stack, ...others]).some(([id]) => stack.some(r => r.id === id));
         const railsMatch = axis === "right" ? stockPedals : stockMap && (axis === "left" || stockTower);
@@ -950,7 +1227,7 @@ const HudArrange = (() => {
           continue;
         }
         const fitAbove = axis === "right" && (island === "right" || island === "shared") && stack.every(({ id }) => current(id).edge);
-        const placedStack = stack.length > 1 && !clashes(stack).length &&
+        const placedStack = stack.length > 1 &&
           ((fitAbove && placeStack(axis, stack, others, above)) || placeStack(axis, stack, others, geometry));
         if (placedStack) {
           for (const rect of placedStack) boxes.set(rect.id, rect);
@@ -961,21 +1238,31 @@ const HudArrange = (() => {
         for (const rect of stack) {
           const obstacles = [...boxes.values()].filter(o => o.id !== rect.id);
           const aboveRoom = axis === "right" && (island === "right" || island === "shared") && current(rect.id).edge;
-          const placed = (aboveRoom && placeForFit(rect.id, rect, fitLane(axis, rect, above), obstacles, true))
+          let placed = (aboveRoom && placeForFit(rect.id, rect, fitLane(axis, rect, above), obstacles, true))
             || placeForFit(rect.id, rect, fitLane(axis, rect, geometry), obstacles, axis === "right");
+          if (!placed && rect.id === "rel") placed = placeForFit(rect.id, rect, fitLane("relative", rect, geometry), obstacles, false);
+          if (!placed && rect.id === "gaps" && HudLayout.colors?.panels?.mode("gaps") === "inline") {
+            const before = panelDraft;
+            setPanelDraft({ ...before, gaps: "stacked" });
+            const stacked = readBox(rect.id, elOf(rect.id));
+            placed = placeForFit(rect.id, stacked, fitLane(axis, stacked, geometry), obstacles, false)
+              || placeForFit(rect.id, stacked, fitLane("gap-under", stacked, geometry), obstacles, false);
+            if (!placed) setPanelDraft(before);
+          }
+          if (!placed && rect.id === "gaps") placed = placeForFit(rect.id, rect, fitLane("gap-under", rect, geometry), obstacles, false);
           if (placed) {
             boxes.set(rect.id, placed); count++;
             if (placed !== rect) moved++;
           }
-          else skipped.push(labelOf(rect.id));
         }
       }
       dropIfUnchanged();
-      setExpandedPreview(previewWasOn);
+      const remaining = clashes(rectsNow().filter(rect => visibility(rect.id)?.value !== "off"));
+      setExpandedPreview(!!previewWas, previewWas);
       const result = moved ? moved + (moved === 1 ? " panel adjusted." : " panels adjusted.")
-        : count ? "Panels already fit." : "";
-      const blocked = skipped.length ? "No room for " + skipped.join(", ") + "." : "";
-      after([result, blocked].filter(Boolean).join(" ") || "No visible, unlocked panels to fit.");
+        : count ? "Panels already fit." : eligible ? "No clear placement found." : "No visible, unlocked panels to fit.";
+      const blocked = remaining.length ? remaining.length + (remaining.length === 1 ? " overlap remains in" : " overlaps remain in") + " the expanded sample." : "";
+      after([result, blocked].filter(Boolean).join(" "));
     }
 
     // Recovery is an explicit move, never an automatic placement constraint.
@@ -1071,13 +1358,18 @@ const HudArrange = (() => {
       revealed = [];
     }
 
-    function setExpandedPreview(on) {
-      if (on === !!sampleUndo.length) return;
-      if (!on) {
+    function setExpandedPreview(on, scenario = "all") {
+      if (sample && (!on || sample !== scenario)) {
         for (const restore of sampleUndo.reverse()) restore();
         sampleUndo = [];
-        return;
+        sample = "";
+        HudLayout.colors?.panels?.preview(panelDraft);
       }
+      if (!on || sample === scenario) return;
+      sample = scenario;
+      const timings = scenario === "all" || scenario === "timing";
+      const service = scenario === "all" || scenario === "service";
+      const alerts = scenario === "all" || scenario === "alerts";
       const q = selector => document.querySelector(selector);
       const attr = (el, key, value) => {
         if (!el) return;
@@ -1129,44 +1421,68 @@ const HudArrange = (() => {
         }
       };
       attr(document.body, "data-hud-expanded-preview", "");
+      if (scenario.startsWith("mirror-")) {
+        const [mirror, chip] = HudLayoutEditor.mirrorSample(document);
+        const open = scenario === "mirror-open";
+        const shown = open ? mirror : chip, hidden = open ? chip : mirror;
+        show(shown);
+        if (hidden && !hidden.hidden) {
+          hidden.hidden = true;
+          sampleUndo.push(() => { if (hidden.hidden) hidden.hidden = false; });
+        }
+        return;
+      }
       const delta = q("#hud-delta"), gaps = elOf("gaps"), tyres = elOf("tyre"), damage = elOf("damage");
       const limits = elOf("limits"), flag = elOf("flag"), radio = elOf("announce");
-      for (const el of [delta, gaps, tyres, damage, limits, flag, radio]) show(el);
-      attr(delta, "data-pending", null);
-      attr(delta, "data-sign", "slow");
-      attr(delta, "data-ref", "best");
-      attr(gaps, "data-empty", null);
-      attr(q("#hud-gap-ahead"), "data-pit", "P12");
-      attr(q("#hud-gap-behind"), "data-pit", "IN");
-      attr(tyres, "data-plan", "soon");
-      attr(flag, "data-flag-cue", "vsc");
-      if (flag) {
-        const style = (flag.getAttribute("class") || "").replace(/\bflag-(?:vsc|sc|red|blue)\b/g, "");
-        attr(flag, "class", (style + " flag-vsc").trim());
+      if (timings) {
+        for (const el of [delta, gaps]) show(el);
+        attr(delta, "data-pending", null);
+        attr(delta, "data-sign", "slow");
+        attr(delta, "data-ref", "best");
+        attr(gaps, "data-empty", null);
+        attr(q("#hud-gap-ahead"), "data-pit", "P12");
+        attr(q("#hud-gap-behind"), "data-pit", "IN");
       }
-      attr(radio, "data-kind", "warning");
-      attr(radio, "data-lane-collapsed", null);
-      attr(q('#hud-damage [data-part="fwL"]'), "data-lvl", "3");
-      for (const [selector, value] of [
+      if (service) {
+        for (const el of [tyres, damage]) show(el);
+        attr(tyres, "data-plan", "soon");
+        attr(damage, "data-damage-severe", "");
+        attr(q('#hud-damage [data-part="fwL"]'), "data-lvl", "3");
+      }
+      if (alerts) {
+        for (const el of [limits, flag, radio]) show(el);
+        attr(flag, "data-flag-cue", "vsc");
+        if (flag) {
+          const style = (flag.getAttribute("class") || "").replace(/\bflag-(?:vsc|sc|red|blue)\b/g, "");
+          attr(flag, "class", (style + " flag-vsc").trim());
+        }
+        attr(radio, "data-kind", "warning");
+        attr(radio, "data-lane-collapsed", null);
+      }
+      for (const [selector, value] of [...(timings ? [
         ["#hud-pos", "22/22"], ["#hud-lap", "78/78"], ["#hud-time", "10:00.00"],
         ["#hud-best", "2:59.99"], ["#hud-delta-n", "+12.456"], ["#hud-gap-ahead", "▲ NOR 12.8s"],
-        ["#hud-gap-behind", "▼ PIA 99.9s"], ["#hud-tyre-code", "S"], ["#hud-plan", "BOX NEXT LAP"],
-        ["#hud-damage [data-dmg-text]", "FW L 100%\nSUSP"], ["#hud-limits .limits-dots", "●●●● +105s"],
+        ["#hud-gap-behind", "▼ PIA 99.9s"],
+      ] : []), ...(service ? [
+        ["#hud-tyre-code", "S"], ["#hud-plan", "BOX NEXT LAP"], ["#hud-damage [data-dmg-text]", "FW L 100%\nSUSP"],
+      ] : []), ...(alerts ? [
+        ["#hud-limits .limits-dots", "●●●● +105s"],
         ["#hud-flag", "VIRTUAL SAFETY CAR"], ["#announce-num", "3"], ["#announce-who", "RACE CONTROL"],
         ["#announce-text", "VSC. SLOW DOWN.\nHOLD POSITION."],
-      ]) text(q(selector), value);
-      sampleRows(elOf("rel"), [
-        [{ "data-lap": "up" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
+      ] : [])]) text(q(selector), value);
+      if (timings) sampleRows(elOf("rel"), [
+        [{ "data-lap": "up", "data-rel-outer": "" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
         [{}, ["P12", "NOR", "−0.824", "M", ""]],
         [{ "data-self": "", "data-col-row": "" }, ["P13", "YOU", "·", "S", ""]],
         [{}, ["P14", "PIA", "+1.296", "PIT", ""]],
-        [{ "data-lap": "down" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
+        [{ "data-lap": "down", "data-rel-outer": "" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
       ].map(([attributes, cells]) => [{ role: "listitem", ...attributes },
         cells.map((value, i) => ["span", value, ["pos", "code", "gap", "tyre", "lap"][i]])]));
-      sampleRows(elOf("strat"), [
+      if (service) sampleRows(elOf("strat"), [
         ["tyre", "TYRES", "S 5 L"], ["loss", "PIT LOSS", "15 s · EST WINDOW +4 s · CAUTION"],
         ["next", "NEXT", "L12 H · EST TYRES SHORT OF L12"], ["uc", "▲ UNDERCUT", "NOR"], ["cov", "▼ COVER", "PIA"],
       ].map(([key, label, value]) => [{ "data-k": key }, [["span", label], ["b", value]]]));
+      if (!timings) return;
       const sectorValues = document.querySelectorAll("#hud-sectors .sec-val");
       for (const el of sectorValues) text(el, "▲1:01.980");
       const sectors = elOf("sectors");
@@ -1218,26 +1534,43 @@ const HudArrange = (() => {
       else focus();
     }
 
+    function finishDraft(accept) {
+      if (!draftOpen) return;
+      draftOpen = false;
+      HudLayout.colors?.finish(accept);
+      HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
+        accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
+      if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
+      if (accept && Object.keys(panelDraft).length) HudLayout.colors?.panels?.save(panelDraft);
+      setPanelDraft({});
+      history.length = 0; visibilityDraft = {};
+      HudLayout.holdArrangePreview(false);
+    }
+
     function setEditing(on, restore, accept = true, entry) {
       const was = editing;
       editing = !!on;
       if (editing !== was) focusGeneration++;
       if (editing && !was) {
         ensureBar();
-        expanded = false;
-        toolSection = "place";
-        referencePick.value = referenceAction.value = "";
-        opener = entry?.opener || document.activeElement;
-        context = { set: HudLayout.shown(), profile: HudLayout.profile() };
-        history.length = 0; visibilityDraft = {};
-        locks = {};
-        HudLayout.colors?.preview({});
-        initial = {}; bankMirrors = {};
-        HudLayout.holdArrangePreview(true);
+        if (!draftOpen) {
+          draftOpen = true;
+          expanded = false;
+          toolSection = "place";
+          referencePick.value = referenceAction.value = "";
+          opener = entry?.opener || document.activeElement;
+          context = { set: HudLayout.shown(), profile: HudLayout.profile() };
+          history.length = 0; visibilityDraft = {};
+          locks = {}; parked = {}; comparedEdges = {}; pickingRef = false;
+          HudLayout.colors?.preview({});
+          initial = {}; bankMirrors = {};
+          HudLayout.holdArrangePreview(true);
+        }
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }
         document.body.setAttribute("data-hud-arrange", "1");
+        document.documentElement.setAttribute?.("data-arrange-cutout-preview", guide);
         const side = entry?.side ?? document.documentElement.getAttribute?.("data-hud-island");
         selectIsland(side === "left" || side === "right" ? side : "off");
         HudLayout.apply?.();
@@ -1245,7 +1578,7 @@ const HudArrange = (() => {
         // OVERTAKE / AERO / BRAKE BIAS are carried by the touch buttons: no box to arrange on touch (#5256).
         const touch = !!document.body.classList && !Dom.isDesktop();
         const rows = ELEMENTS.filter(([id]) => !(touch && TOUCH_CARRIED.includes(id)));
-        selected = (rows.find(([id]) => visible(elOf(id))) || rows.find(([id]) => HudLayout.visibility(id)))?.[0] || null;
+        if (!entry?.resume) selected = (rows.find(([id]) => visible(elOf(id))) || rows.find(([id]) => HudLayout.visibility(id)))?.[0] || null;
         colorElement = undefined;
         picker.textContent = "";
         for (const [id, label] of rows) {
@@ -1261,19 +1594,18 @@ const HudArrange = (() => {
         if (typeof RetiredCard !== "undefined") RetiredCard.preview(false);
         flush();
         setExpandedPreview(false);
-        HudLayout.colors?.finish(accept);
-        HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide], accept && changedOnAnotherSide(), bankMirrors[editSide]);
-        if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
-        history.length = 0; visibilityDraft = {};
         if (reflow) { cancelAnimationFrame(reflow); reflow = 0; }
         document.body.removeAttribute("data-hud-arrange");
         document.body.removeAttribute("data-hud-edit-island");
+        document.documentElement.removeAttribute?.("data-arrange-cutout-preview");
+        for (const el of document.querySelectorAll("[data-hl-issue]")) el.removeAttribute("data-hl-issue");
         for (const [, , sel] of ELEMENTS) {
           const el = document.querySelector(sel);
           if (!el) continue;
           el.removeAttribute("data-hl-arr");
           el.removeAttribute("data-hl-arr-selected");
           el.removeAttribute("data-hl-arr-locked");
+          el.removeAttribute("data-hl-parked");
           if (el.hasAttribute("data-hl-clash")) el.removeAttribute("data-hl-clash");
           if (el.hasAttribute("data-hl-off")) el.removeAttribute("data-hl-off");
         }
@@ -1286,7 +1618,7 @@ const HudArrange = (() => {
           preview = null;
         }
         if (restore === false) shown = null; else restoreDialogs();
-        HudLayout.holdArrangePreview(false);
+        if (!entry?.suspend) finishDraft(accept);
         if (HudLayout.apply) HudLayout.apply();
         else HudLayout.fit();
         drag = null; pinch = null; pointers.clear();
@@ -1318,6 +1650,12 @@ const HudArrange = (() => {
       // selection when the second lands on the empty race surface.
       const background = t === document.body || t.id === "game" || t.id === "hud";
       const id = drag && !pinch && e.pointerType === "touch" && background ? drag.id : idAt(t);
+      if (pickingRef && expanded && toolSection === "align" && id && id !== selected) {
+        e.preventDefault(); e.stopImmediatePropagation?.();
+        pickingRef = false; referencePick.value = id;
+        after(labelOf(id) + " selected as the alignment reference.");
+        return;
+      }
       const dock = $("hud-dock");
       if (!id) {
         // A press on a touch control while arranging must not drive the car (THROTTLE = LATCH).
@@ -1397,15 +1735,15 @@ const HudArrange = (() => {
     document.addEventListener("lostpointercapture", cancelGesture, true);
     const watched = [$("pmsettings"), $("pausemenu")].filter(Boolean);
     if (watched.length && typeof MutationObserver !== "undefined") {
-      const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) setEditing(false, false, false); });
+      const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) requestClose(false, false); });
       for (const el of watched) mo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
     }
     if (typeof MutationObserver !== "undefined") {
       const rotate = $("rotate-device");
       const mo = new MutationObserver(() => {
-        if (!editing) return;
-        if (HudLayout.shown() !== context.set || HudLayout.profile() !== context.profile) setEditing(false, true, false);
-        else if (rotate && rotate.getAttribute("aria-hidden") === "false") setEditing(false, true, false);
+        if (!draftOpen) return;
+        if (HudLayout.shown() !== context.set || HudLayout.profile() !== context.profile) requestClose(false);
+        else if (rotate && rotate.getAttribute("aria-hidden") === "false") requestClose(false);
       });
       mo.observe(document.body, { attributes: true, attributeFilter: ["class", "data-hl-set"] });
       if (rotate) mo.observe(rotate, { attributes: true, attributeFilter: ["aria-hidden"] });
@@ -1421,7 +1759,7 @@ const HudArrange = (() => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      setEditing(false, true, false);
+      requestClose(false);
     }, true);
     if (typeof window !== "undefined" && window.addEventListener) {
       const resize = () => {
@@ -1443,7 +1781,7 @@ const HudArrange = (() => {
       }
     }
 
-    return Object.freeze({ setEditing, isEditing: () => editing, selected: () => selected });
+    return Object.freeze({ setEditing, finishDraft, isEditing: () => editing, selected: () => selected });
   }
 
   return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, barSlot, fitBox, create });

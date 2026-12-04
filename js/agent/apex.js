@@ -98,7 +98,7 @@ function simCareerRound() {
     const car = byId.get(rows[i].driverId);
     if (!car) continue;
     car.gridPos = i + 1; delete car.classified; delete car.dsq;   // this simulated round owns its result
-    if (car.dnfAt != null) { car.retired = true; car.dnf = car.dnfWhy; car.dnfAt = null; }
+    if (car.dnfAt != null) CarFields.retire(car, car.dnfWhy);
     const rt = DriverRatings.get(car.code, car.tier, Career.devFor(car.team && car.team.id, car.seat));
     // Race day is not qualifying. Pace order is a strong prior; craft is how much
     // of it survives first-lap contact and a long run, so a racer moves forward

@@ -571,6 +571,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
   seedLog(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/results-coach.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/results-coach.js") });
   const source = fs.readFileSync(path.join(ROOT, "js/ui/results-sheet.js"), "utf8").replace(/^const\b/gm, "var");
   vm.runInContext(source, ctx, { filename: absSrc("js/ui/results-sheet.js") });
   const G = {

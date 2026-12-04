@@ -24,6 +24,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
@@ -1341,7 +1342,7 @@ test("bake-synthetic produces a dual-tier Apex26-Procedural pack with no network
     }));
     const r = cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-synthetic", "--no-hd"],
-      { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8" });
+      { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8" });
     assert.equal(r.status, 0, `bake-synthetic failed:\n${r.stdout}\n${r.stderr}`);
     const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
     assert.equal(m.materials.size, 256);
@@ -1369,7 +1370,7 @@ test("bake-synthetic --hd writes a hashed, separately budgeted hd tier that veri
   const dir = mkTmpDir("apex-synth-hd-");
   try {
     fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ version: 1, materials: null, models: {}, env: {}, credits: [] }));
-    const tool = path.join(ROOT, "tools", "gen", "assets.mjs"), env = { ...process.env, APEX_PACK_DIR: dir };
+    const tool = path.join(ROOT, "tools", "gen", "assets.mjs"), env = { ...cleanEnv(), APEX_PACK_DIR: dir };
     const r = cp.spawnSync(process.execPath, [tool, "bake-synthetic", "--size", "32", "--hd", "64"], { env, encoding: "utf8" });
     assert.equal(r.status, 0, `bake-synthetic --hd failed:\n${r.stdout}\n${r.stderr}`);
     const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
@@ -1513,7 +1514,7 @@ test("bake-synthetic-models drops retired procedural bins and keeps CC0 imports"
     }));
     const r = cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-synthetic-models"],
-      { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8" });
+      { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8" });
     assert.equal(r.status, 0, `bake-synthetic-models failed:\n${r.stdout}\n${r.stderr}`);
     const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
     assert.ok(!m.models["kenney_construction-cone"], "retired procedural id must be dropped");
@@ -1572,7 +1573,7 @@ test("bake-model round-trips glTF into the game's own vertex format", async () =
 
     const r = cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-model", "tri", glb, "--mat", "CONCRETE"],
-      { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8" });
+      { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8" });
     assert.equal(r.status, 0, `bake-model failed: ${r.stderr || r.stdout}`);
 
     // Read it with the GAME'S reader, not a copy of it — see tests/helpers/ax26.mjs.
@@ -1602,7 +1603,7 @@ test("bake-model round-trips glTF into the game's own vertex format", async () =
     fs.writeFileSync(glb, Buffer.concat([head, dataChunk]));
     const dataResult = cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-model", "data-tri", glb, "--mat", "CONCRETE"],
-      { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8", timeout: 10000 });
+      { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8", timeout: 10000 });
     assert.equal(dataResult.status, 0, `data-URI bake failed: ${dataResult.stderr || dataResult.stdout}`);
     assert.deepEqual(fs.readFileSync(path.join(dir, "models", "data-tri.bin")), fs.readFileSync(binPath),
       "data-URI and BIN inputs must emit identical geometry, colours, normals, MAT ids and indices");
@@ -1671,7 +1672,7 @@ test("bake-atlas slices a 4x4 sheet onto the named MAT layer", async () => {
       path.join(ROOT, "tools", "gen", "assets.mjs"), "bake-atlas",
       "--albedo", atlas, "--grid", "4", "--inset", "0",
       "--size", "8", "--low", String(low), "--map", "BRICK=1,0",
-    ], { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8", timeout: 10000 });
+    ], { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8", timeout: 10000 });
     const r = runBake(4);
     assert.equal(r.status, 0, `bake-atlas failed:\n${r.stdout}\n${r.stderr}`);
 
@@ -1752,7 +1753,7 @@ test("bake-atlas slices a 4x4 sheet onto the named MAT layer", async () => {
       "a mobile backend must upload the current high pixels after low is disabled");
     assert.equal(highMobile.requests.some(url => url.endsWith("-4.png")), false);
     const verified = cp.spawnSync(process.execPath, [path.join(ROOT, "tools", "gen", "assets.mjs"), "verify"],
-      { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8", timeout: 10000 });
+      { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8", timeout: 10000 });
     assert.equal(verified.status, 0, verified.stderr || verified.stdout);
     assert.equal(verified.stdout, "pack: 0 KB / 8 MB budget\nverify: OK\n");
   } finally {
@@ -2325,7 +2326,7 @@ test("ensureScenery awaits THIS circuit's models (Assets.modelsReady with the cl
       Tracks: { LIST: [def], circuitPayloadResident: () => true },
       TrackScenery: mode === "resident" ? { monza: scenery } : {},
       TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
-      FlybySeq: { solve() {} },
+      FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {},
       Assets: { modelsReady(cap, source) {
         calls.push({ cap, source }); enterModelWait(); return modelBarrier;
       } },
@@ -2408,7 +2409,7 @@ test("verify refuses model files outside the pack, unhashed, or with out-of-rang
       for (const [f, b] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), b);
       fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify({ version: 1, materials: null, models, env: {}, credits: [] }));
       const r = cp.spawnSync(process.execPath, [path.join(ROOT, "tools", "gen", "assets.mjs"), "verify"],
-        { env: { ...process.env, APEX_PACK_DIR: dir }, encoding: "utf8" });
+        { env: { ...cleanEnv(), APEX_PACK_DIR: dir }, encoding: "utf8" });
       return { status: r.status, out: r.stdout + r.stderr };
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   };

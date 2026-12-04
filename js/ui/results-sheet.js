@@ -8,6 +8,8 @@ const tr = (key, vars, def) => typeof I18n !== "undefined" ? I18n.t(key, vars, d
 
 const trN = (x) => typeof I18n !== "undefined" ? I18n.n(x) : x.toLocaleString();   // prose numbers localise; lap times and gaps stay "."-formatted
 
+const { appendCoachCards } = ResultsCoach;   // results-coach.js, LAZY_RESULTS_SHEET_EDGES
+
 const medalName = (medal) => tr("results.medal." + medal, null, medal.toUpperCase());
 
 const PODIUM = ["", " p1", " p2", " p3"];   // indexed by 1-based position; 4th place on has none
@@ -415,6 +417,7 @@ function buildResults(order, race) {
     const data = Object.assign({}, c);
     data.finishT = typeof e.t === "number" && isFinite(e.t) ? e.t : null;
     data.penalty = typeof e.p === "number" && isFinite(e.p) ? e.p : null;
+    data.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null;
     data.lap = typeof e.lap === "number" && isFinite(e.lap) ? e.lap : null;
     data.retired = !!e.r;
     return data;
@@ -471,25 +474,7 @@ function buildResults(order, race) {
     card.append(heading, detail); els.resultsTable.appendChild(card);
   }
   if (badges && badges.length) els.resultsTable.appendChild(badgeCard(badges));
-  const incidents = G.coach && G.coach.insights && !watched ? G.coach.insights.settle() : [];
-  if (incidents.length) {
-    const card = document.createElement("div"); card.className = "res-personal"; card.id = "res-incidents";
-    const heading = document.createElement("strong"); heading.textContent = tr("results.incidents", null, "INCIDENTS & PENALTIES");
-    const detail = document.createElement("span");
-    detail.textContent = incidents.slice(-8).map((e) => tr("results.lapN", { lap: trN(Math.max(1, e.lap | 0)) }, "LAP {lap}") + " · " + e.text).join("  ·  ");
-    card.append(heading, detail); els.resultsTable.appendChild(card);
-  }
-  const coaching = G.coach && G.coach.feedback && G.coach.feedback();
-  if (coaching && coaching.enabled && coaching.latest) {
-    const card = document.createElement("div"); card.className = "res-personal";
-    const heading = document.createElement("strong"); heading.textContent = tr("results.coach", null, "COACH INSIGHT");
-    const detail = document.createElement("span");
-    detail.textContent = (coaching.latest.turn ? tr("results.turnN", { turn: trN(coaching.latest.turn) }, "Turn {turn}") + " · " : "") + coaching.latest.detail;
-    const more = document.createElement("button"); more.type = "button";
-    more.textContent = tr("results.viewCoach", null, "VIEW IN DRIVING SETTINGS");
-    more.onclick = () => { if (G.openCoachDetails) G.openCoachDetails(); };
-    card.append(heading, detail, more); els.resultsTable.appendChild(card);
-  }
+  appendCoachCards(G, els.resultsTable, watched, tr, trN);   // INCIDENTS + COACH INSIGHT (results-coach.js)
   const classification = rankingList(els.resultsTable, tr("results.raceClassification", null, "Race classification"), "race");
   order.forEach((c, i) => {
     const dnf = dnfOf(c);
