@@ -23,6 +23,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 // VM timers are UNREF'd: they still fire while a test awaits, but a cue the
@@ -788,6 +789,7 @@ function recordedCaptions() {
     getElementById: (id) => id === "ld-caption" ? loading : null };
   const b = load({ clock, document });
   b.context.GameStore = { store: b.G.store };
+  seedDom(b.context);   // captions.js reads mode through Dom.oneOf at eval
   vm.runInContext(read("js/ui/captions.js"), b.context, { filename: absSrc("js/ui/captions.js") });
   const captions = vm.runInContext("Captions", b.context);
   let volume = 0.8, recorded = true, accepts = true;
