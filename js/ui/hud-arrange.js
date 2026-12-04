@@ -156,7 +156,7 @@ const HudArrange = (() => {
     let expanded = false, coarse = false, metricPicker, metric = "s";
     const metricUnits = {width: "vw", minHeight: "vh", textSize: "%"};
     const history = [], sections = {};
-    let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, undo, edgeToggle;
+    let editSide = "off", initial = {}, bankMirrors = {}, visibilityDraft = {}, panelDraft = {}, undo, edgeToggle;
     let toolPanel, sectionPicker, toolSection = "place", referencePick, referenceAction, applyAlignment, referenceChoices = [];
     let locks = {}, lockButton, previewButton, endPreview, sampleUndo = [];
     let phonePreset, useShared, copyNotch;
@@ -168,7 +168,7 @@ const HudArrange = (() => {
     }
     const layoutSnapshot = (side = undefined) => HudLayout.arrangeSnapshot(context.set, context.profile, side);
     const locked = id => !!locks[editSide]?.includes(id);
-    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft},
+    const snapshot = () => ({ layout: layoutSnapshot(), side: editSide, choices: {...visibilityDraft}, panels: panelDraft,
       locks: { ...locks }, bankMirrors, colors: HudLayout.colors?.snapshot() });
     function selectIsland(side) {
       editSide = notch.value = side;
@@ -198,6 +198,7 @@ const HudArrange = (() => {
       selectIsland(previous.side);
       HudLayout.restoreSnapshot(context.set, context.profile, previous.layout);
       visibilityDraft = previous.choices;
+      setPanelDraft(previous.panels);
       locks = previous.locks;
       bankMirrors = previous.bankMirrors;
       HudLayout.colors?.preview(previous.colors);
@@ -214,13 +215,33 @@ const HudArrange = (() => {
       if (!colorPart || selected === colorElement) return;
       colorElement = selected;
       colorPart.textContent = "";
-      for (const part of HudLayout.colors.options(selected)) {
-        const option = document.createElement("option");
-        option.value = part.id;
-        option.textContent = part.label;
-        colorPart.appendChild(option);
+      for (const part of HudLayout.colors.options(selected)) appendOption(colorPart, part.id, part.label);
+      const raceButtons = document.createElement("optgroup");
+      raceButtons.label = "Race buttons";
+      for (const id of ["camera", "pause"]) {
+        for (const part of HudLayout.colors.options(id)) appendOption(raceButtons, part.id, part.label);
       }
+      colorPart.appendChild(raceButtons);
       paintColor();
+    }
+    let panelPicker, panelElement;
+    function setPanelDraft(draft) {
+      panelDraft = draft;
+      HudLayout.colors?.panels?.preview(draft);
+    }
+    function paintPanelPicker() {
+      if (!panelPicker) return;
+      if (selected !== panelElement) {
+        panelElement = selected;
+        const options = HudLayout.colors.panels.choices(selected);
+        panelPicker.hidden = !options.length;
+        panelPicker.textContent = "";
+        if (options.length) {
+          appendOption(panelPicker, "auto", "Layout: Auto");
+          for (const [id, label] of options) appendOption(panelPicker, id, "Layout: " + label);
+        }
+      }
+      if (!panelPicker.hidden) panelPicker.value = HudLayout.colors.panels.value(selected);
     }
 
     const hasEls = () => typeof HudElements !== "undefined" && HudElements && typeof HudElements.isOn === "function";
@@ -460,9 +481,22 @@ const HudArrange = (() => {
         ghosts(); after();
       } });
       appearance.appendChild(visibilityRow);
+      if (HudLayout.colors?.panels) {
+        panelPicker = document.createElement("select");
+        panelPicker.id = "hud-arrange-panel-layout";
+        panelPicker.setAttribute("aria-label", "Panel layout");
+        panelPicker.setAttribute("data-arrows", "own");
+        panelPicker.style.cssText = selectCss + "width:200px;max-width:100%;";
+        panelPicker.onchange = () => {
+          remember();
+          setPanelDraft({ ...panelDraft, [selected]: panelPicker.value });
+          after();
+        };
+        appearance.appendChild(panelPicker);
+      }
       if (HudLayout.colors) {
         colorPart = document.createElement("select");
-        colorPart.setAttribute("aria-label", "Color to edit for selected HUD element");
+        colorPart.setAttribute("aria-label", "Color to edit for the selected HUD panel or race buttons");
         colorPart.setAttribute("data-arrows", "own");
         colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;
@@ -571,6 +605,7 @@ const HudArrange = (() => {
     function paintBar(clash, message, rects) {
       if (!bar) return;
       selectColors();
+      paintPanelPicker();
       const cur = selected ? current(selected) : null;
       if (picker && selected) picker.value = selected;
       const card = HudLayout.cardSizing?.(selected);
@@ -1076,6 +1111,7 @@ const HudArrange = (() => {
       if (!on) {
         for (const restore of sampleUndo.reverse()) restore();
         sampleUndo = [];
+        HudLayout.colors?.panels?.preview(panelDraft);
         return;
       }
       const q = selector => document.querySelector(selector);
@@ -1156,11 +1192,11 @@ const HudArrange = (() => {
         ["#announce-text", "VSC. SLOW DOWN.\nHOLD POSITION."],
       ]) text(q(selector), value);
       sampleRows(elOf("rel"), [
-        [{ "data-lap": "up" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
+        [{ "data-lap": "up", "data-rel-outer": "" }, ["P3", "LEC", "−1.843", "H", "+1L"]],
         [{}, ["P12", "NOR", "−0.824", "M", ""]],
         [{ "data-self": "", "data-col-row": "" }, ["P13", "YOU", "·", "S", ""]],
         [{}, ["P14", "PIA", "+1.296", "PIT", ""]],
-        [{ "data-lap": "down" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
+        [{ "data-lap": "down", "data-rel-outer": "" }, ["P20", "GAS", "+4.687", "H", "−1L"]],
       ].map(([attributes, cells]) => [{ role: "listitem", ...attributes },
         cells.map((value, i) => ["span", value, ["pos", "code", "gap", "tyre", "lap"][i]])]));
       sampleRows(elOf("strat"), [
@@ -1225,6 +1261,8 @@ const HudArrange = (() => {
       HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
         accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
       if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
+      if (accept && Object.keys(panelDraft).length) HudLayout.colors?.panels?.save(panelDraft);
+      setPanelDraft({});
       history.length = 0; visibilityDraft = {};
       HudLayout.holdArrangePreview(false);
     }

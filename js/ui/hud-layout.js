@@ -1341,12 +1341,10 @@ const HudLayout = (function () {
     return editorLoad;
   }
   function restoreColors() {
-    if (!colors && store?.get("hudColors", null)) ensureEditor();
+    if (!colors && (store?.get("hudColors", null) || store?.get("hudElements", null)?.panelLayouts)) ensureEditor();
   }
   restoreColors();
-  store?.subscribe?.(change => {
-    if (change.key === "hudColors" || change.keys?.includes("hudColors")) restoreColors();
-  });
+  store?.subscribe?.(restoreColors);
 
   function build() {
     const host = doc?.getElementById("pm-hud-details");
