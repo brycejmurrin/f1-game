@@ -733,7 +733,8 @@ function buildTTResults() {
     btn.type = "button";
     btn.className = "sel-chip";
     btn.id = "res-daily-share";
-    btn.textContent = tr("results.copyDailyResult", null, "COPY DAILY RESULT");
+    const evening = !!(G.daily.current && (G.daily.current() || {}).evening);   // the Evening Run shares its own line (#8664)
+    btn.textContent = evening ? tr("results.copyEveningResult", null, "COPY EVENING RESULT") : tr("results.copyDailyResult", null, "COPY DAILY RESULT");
     btn.onclick = () => {
       const text = G.daily.shareText();   // today's medal, from today's best (daily-challenge.js)
       ApexClipboard.write(text).then((ok) => {
@@ -771,7 +772,8 @@ function buildTTResults() {
     const shareOpts = {
       track: track.def.id,
       context: Ghost.context(),
-      day: activeDaily && activeDaily.day ? activeDaily.day : null,
+      // An Evening Run is no Daily: a day tag would restage the plain Daily on the receiving side (#8664).
+      day: activeDaily && activeDaily.day && !activeDaily.evening ? activeDaily.day : null,
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track

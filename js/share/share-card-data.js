@@ -221,7 +221,7 @@ const ShareCardData = (function () {
     const model = {
       v: 1,
       kind: "daily",
-      title: "DAILY CHALLENGE",
+      title: plan.evening === true ? "EVENING RUN" : "DAILY CHALLENGE",   // #8664: the evening plan's card
       subtitle: conditions.join(" · "),
       trackId: text(plan.trackId, 48),
       trackName: text(plan.trackName || plan.trackId || "CIRCUIT", 72),
