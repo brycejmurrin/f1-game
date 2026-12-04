@@ -4337,13 +4337,13 @@ function syncRotateBlocker(moveFocus) {
   // Pause a live race behind the blocker so the field and touch auto-throttle stop.
   // rotateBlockMql as well as the box: a DOM with no stylesheet (the node
   // game-vm harness) reads every display as shown, and would pause every race.
-  if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) { setPaused(true, "rotate-block"); rotatePauseOnly = paused; }
+  if (active && rotateBlockMql.matches && !paused && (state === "race" || state === "count") && !netPlay.active()) setPaused(true, "rotate-block");
   if (paused && !(garageReturn === "pit" && !$("carsetup").hidden)) {
     // ARRANGE temporarily hides Settings. Reopening Pause would cancel the editor on rotation.
     const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
-    els.pausemenu.hidden = hide;
+    els.pausemenu.hidden = hide; if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
   if (active && moveFocus) requestAnimationFrame(() => {
@@ -9389,7 +9389,7 @@ function setPaused(p, why) {
   // with the wake lock released (bug-hunt 3, 2026-10-10). The garage is the screen; it stays paused.
   if (p && garageReturn === "pit" && !$("carsetup").hidden) { paused = true; return; }
   if (paused && !p) Input.invalidateRemoteDrive();
-  if (!p) rotatePauseOnly = false;
+  if (!paused || !p) rotatePauseOnly = !!p && why === "rotate-block";   // set on entry, so a direct `paused = false` (quit, race start) never leaves it stale
   if (paused !== !!p) Log.info("game", "Race " + (p ? "paused" : "resumed") + " why=" + (why || "button") + " state=" + state + " raceT=" + raceT.toFixed(1));
   if (paused !== !!p && typeof TouchButtonActions !== "undefined") TouchButtonActions.cancelAll();
   paused = p; GameAudio.resetReplayScrub(); replayBuf.onPause(!!p); // REPLAY overlay while paused
