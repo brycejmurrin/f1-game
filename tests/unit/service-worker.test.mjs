@@ -1121,7 +1121,7 @@ test("activate on a swKill version.json does not fall back to a local generation
 const ACTIVATE_NET_MS = Number(/const ACTIVATE_NET_MS = (\d+);/.exec(SW_SOURCE)?.[1]);
 
 test("activate with a version.json read that never settles claims within the bound and sweeps nothing", async () => {
-  assert.ok(ACTIVATE_NET_MS > 0 && ACTIVATE_NET_MS <= 3000, "activate's network wait is a short bound");
+  assert.ok(ACTIVATE_NET_MS > 0 && ACTIVATE_NET_MS <= 2000, "activate's network wait is a short bound");
   const posted = [];
   const h = offlineActivateHarness({ posted, fetchImpl: () => new Promise(() => {}), immediateTimeoutMs: ACTIVATE_NET_MS });
   await h.lifecycleEvent("activate").done();

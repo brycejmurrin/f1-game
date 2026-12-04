@@ -1770,6 +1770,8 @@ function maybeRepair(force) {
 // The wait is bounded like servedGeneration()'s; the timeout rejects into the same
 // localGeneration() fallback as an offline read. A swKill answer that arrives inside the
 // bound still fails activation: the timer covers only the wait, it never swallows a kill.
+// A kill that lands after the bound is delayed, not lost: currentCacheName() never
+// memoises a rejection, so the next read (the fetch path's) sees it and retires.
 const ACTIVATE_NET_MS = 1500;
 function activateCacheName() {
   let timer = null;
