@@ -104,7 +104,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY, REPO } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
-import { ciState } from "./pr-board.mjs";
+import { workflowVerdict } from "./lib/green.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
 import { trainBoardable } from "./lib/merge-status.mjs";
 import { ciRecordedBase, localMergeGenCheck, newerTipPaths } from "./merge-gate.mjs";
@@ -114,6 +114,21 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 export const VERDICTS = ["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed", "tip-red", "no"];
 /** The verdicts that mean "sync now" (exit 0). */
 export const SYNC_VERDICTS = Object.freeze(["conflict", "union-conflict", "github-dirty", "stale-red", "retest-refused", "gate-refused", "tip-crossed"]);
+
+/**
+ * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
+ * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
+ * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
+ * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
+ * (`success` for a retried pass too) because this module mirrors merge-gate's own retry rule on it. Defined here, not in
+ * pr-board.mjs, since #7935 m6: pr-board imports needs-sync, and the reverse import closed a cycle.
+ * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
+ */
+export function ciState(runs) {
+  const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
+  const v = workflowVerdict(list);
+  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
+}
 
 /**
  * The verdict from the facts. Pure.
