@@ -11,6 +11,20 @@ import { diffInspections } from "./inspector.mjs";
 import { settleLayout } from "./transitions.mjs";
 import { resolveUIProfile } from "../../lib/ui-device-profile.mjs";
 
+export async function runSessionWork(session, run, timeoutMs = 180000) {
+  let timer;
+  const work = Promise.resolve().then(() => run(session));
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Guided session exceeded ${timeoutMs / 1000}-second evidence deadline`)), timeoutMs);
+  });
+  try { return await Promise.race([work, deadline]); }
+  finally {
+    clearTimeout(timer);
+    await session.context.close();
+    await work.catch(() => {});
+  }
+}
+
 export async function explore(browser, url, options) {
   const { outDir, modes = Object.keys(MODE_TITLES), maxShots = 25 } = options;
   fs.mkdirSync(path.join(outDir, "evidence"), { recursive: true });
@@ -49,10 +63,8 @@ export async function explore(browser, url, options) {
     return { before, after, settlement, diff: diffInspections(before, after), durationMs: Math.round(performance.now() - started) };
   };
   const withSession = async (fn, opts) => {
-    const s = await openSession(browser, url, { device: options.device, settings: options.settings, ...opts }); let timer;
-    const work = Promise.resolve().then(() => fn(s));
-    try { return await Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => { void s.context.close(); reject(new Error("Session exceeded 180-second evidence deadline")); }, 180000); })]); }
-    finally { clearTimeout(timer); await s.context.close(); await work.catch(() => {}); }
+    const s = await openSession(browser, url, { device: options.device, settings: options.settings, ...opts });
+    return runSessionWork(s, fn, options.sessionTimeoutMs);
   };
   const run = async (id, fn) => {
     if (!modes.includes(id)) return;

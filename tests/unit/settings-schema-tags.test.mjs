@@ -1,5 +1,5 @@
 // Settings schema tags (#7924 member 5; #7401 P7 = #6545 phase 2): SettingsDefaults carries the
-// `perShape` and `hud` tags, and LayoutPresets.SHAPE_KEYS derives from them instead of a hand list.
+// `perShape` and `hud` tags; LayoutPresets.SHAPE_KEYS and HudEnv (UiScale.envVars) derive from them, not hand lists.
 // Behaviour pin: the derived lists equal the hand lists they replaced, key for key and in order.
 // Run: node --test tests/unit/settings-schema-tags.test.mjs
 import { test } from "node:test";
@@ -48,4 +48,12 @@ test("every tagged key is a SettingsExport.SPEC key (the tags name real settings
 test("LayoutPresets.SHAPE_KEYS is the schema's perShape list", () => {
   const ev = load(["js/core/mat4.js", "js/data/settings-defaults.js", "js/ui/layout-presets.js"]);
   assert.deepEqual([...ev("LayoutPresets.SHAPE_KEYS")], SHAPE_KEYS_BEFORE);
+});
+
+test("UiScale.envVars() (HudEnv) is the schema's hud list, equal to the old ENV_VARS hand list", () => {
+  const ev = load(["js/data/settings-defaults.js", "js/ui/scale.js"]);
+  const vars = ev("UiScale.envVars()");
+  assert.deepEqual(Object.entries(vars), Object.entries(ENV_VARS_BEFORE));
+  assert.ok(Object.isFrozen(vars));
+  assert.equal(ev("UiScale.envVars()"), vars, "derived once, then reused");
 });

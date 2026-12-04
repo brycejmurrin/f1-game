@@ -219,6 +219,7 @@ function dquadR(out, c, n, region) {
 
   // Atlas rects / FLAGS / z2z / dquadR stay module-local (paint + build use them).
   // LIVE stays public — GarageScene.uploadLive sizes the canvas from it.
-  return { LIVE, paintLive, paintTrace, build: buildLive };
+  // TRACE: the region paintTrace repaints, for the trace tick's subrect upload (#7945 m1).
+  return { LIVE, TRACE: L_TRACE, paintLive, paintTrace, build: buildLive };
 })();
 if (typeof window !== "undefined") window.GarageLive = GarageLive;

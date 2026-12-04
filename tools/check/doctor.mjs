@@ -39,6 +39,29 @@ function inside(root, file) {
   const rel = path.relative(root, file);
   return rel === "" || (rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel));
 }
+function* markdownDestinations(text) {
+  let fence;
+  const prose = text.split(/\r?\n/).map((line) => {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      return "";
+    }
+    if (!marker || (marker[1][0] === "`" && marker[2].includes("`"))) return line;
+    fence = marker[1];
+    return "";
+  }).join("\n");
+
+  // Scan in source order so backticks inside a link destination or title stay literal.
+  const inlineCode = /(?<![\\`])(?:\\\\)*(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/;
+  const link = /\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+["'][^)]*)?\s*\)/;
+  const codeOrLink = new RegExp(`${inlineCode.source}|${link.source}`, "g");
+  for (const paragraph of prose.split(/\n[ \t]*\n/)) {
+    for (const [, , destination] of paragraph.matchAll(codeOrLink)) {
+      if (destination) yield destination.replace(/^<|>$/g, "");
+    }
+  }
+}
 function resourceState(resource, root) {
   if (!resource || typeof resource !== "object") return "unverified";
   if (resource.available === false || resource.resource_available === false || resource.exists === false
@@ -116,11 +139,8 @@ export function diagnose({ root = ROOT, catalog, env = process.env, nodeVersion 
       } catch { add(`skills.${name}.yaml`, "fail", "Skill frontmatter is missing, unreadable or exceeds bounds"); }
 
       for (const resource of filesBelow(dir, /\.md$/)) {
-        const text = read(resource);
         const broken = [];
-        // Markdown destinations, including images and optional link titles.
-        for (const match of text.matchAll(/\]\(\s*(<[^>]+>|[^\s)]+)(?:\s+["'][^)]*)?\s*\)/g)) {
-          let target = match[1].replace(/^<|>$/g, "");
+        for (let target of markdownDestinations(read(resource))) {
           if (/^(?:[a-z][\w+.-]*:|#|\/\/)/i.test(target)) continue;
           try { target = decodeURIComponent(target.split(/[?#]/)[0]); } catch { broken.push("Malformed local destination"); continue; }
           if (!target) continue;

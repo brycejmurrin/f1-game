@@ -289,7 +289,7 @@ test("C-P3: the hi-res atlas uploads as a premultiplied ImageBitmap — flipped 
     assert.deepEqual(uploads(r), ["me#1:prev", "bitmap:me#1:hi:" + JSON.stringify(opts)], backend + ": the bitmap is what createTexture gets");
     assert.equal(r.carDraw.getCarDecalTexture(t, 1, true).canvas.bitmap, true, backend + ": …and what draws");
     assert.equal(r.bitmaps[0].closed, !kept, backend + (kept ? ": three keeps texture.image, the bitmap stays open" : ": the backend copied it, the bitmap is closed"));
-    assert.equal(r.carDraw.liveryBitmapOpts(backend).imageOrientation, opts.imageOrientation);
+    assert.equal(r.ctx.DecalCache.liveryBitmapOpts(backend).imageOrientation, opts.imageOrientation);
   }
 });
 

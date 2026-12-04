@@ -22,14 +22,16 @@ function artifactBase(root, create = false) {
   }
   return { base: dir, root: realRoot };
 }
-// Saved originals are evidence for a session, not an archive: a long-lived gateway reaps its predecessors' files
-// once (85 files / 448 KB after one field test, screenshots far more; MCP-REFINE-2026-10-30).
+// Sweep on the first save and periodically as an active gateway retains new evidence.
 export const ARTIFACT_TTL_MS = 2 * 24 * 3600 * 1000;
-const prunedBases = new Set();
-function pruneOnce(base, now = Date.now()) {
-  if (prunedBases.has(base)) return;
-  prunedBases.add(base);
-  for (const name of fs.readdirSync(base)) {
+const ARTIFACT_SWEEP_INTERVAL_MS = 3600 * 1000;
+const lastSweep = new Map();
+function pruneExpiredArtifacts(base, now = Date.now()) {
+  const previous = lastSweep.get(base);
+  if (previous !== undefined && now >= previous && now - previous < ARTIFACT_SWEEP_INTERVAL_MS) return;
+  const names = fs.readdirSync(base);
+  lastSweep.set(base, now);
+  for (const name of names) {
     try {
       const file = path.join(base, name), stat = fs.lstatSync(file);
       if (stat.isFile() && now - stat.mtimeMs > ARTIFACT_TTL_MS) fs.unlinkSync(file);
@@ -38,7 +40,7 @@ function pruneOnce(base, now = Date.now()) {
 }
 export function saveOutputArtifact(value, { root = process.cwd(), tool = 'output', kind = 'json' } = {}) {
   const { base } = artifactBase(root, true);
-  pruneOnce(base);
+  pruneExpiredArtifacts(base);
   const token = String(tool).replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 60) || 'output';
   const extension = kind === 'json' || kind === 'mcp' ? 'json' : 'log';
   const name = `${token}-${Date.now()}-${randomUUID()}.${extension}`;
@@ -239,6 +241,7 @@ function embeddedJson(text) {
   if (!parsed) throw new Error('collection pointer crosses text that is not JSON');
   return parsed.data;
 }
+const MAX_COLLECTION_PAGE_BYTES = 262144;
 /** Exact rows from a retained JSON collection; never advance the upstream cursor. */
 export function readOutputCollection({ root = process.cwd(), artifact, pointer = '', offset = 0, limit = 20 }) {
   if (typeof pointer !== 'string' || (pointer !== '' && !pointer.startsWith('/')) || /~(?![01])/u.test(pointer)) throw new Error('pointer must be an RFC 6901 JSON pointer');
@@ -257,9 +260,18 @@ export function readOutputCollection({ root = process.cwd(), artifact, pointer =
     }
     if (typeof value === 'string') value = embeddedJson(value);
     if (!Array.isArray(value)) throw new Error('collection pointer must select an array');
-    const items = value.slice(offset, offset + limit);
-    // Bound each retrieval without clipping individual rows or skipping them.
-    if (Buffer.byteLength(JSON.stringify(items)) > 262144) throw new Error('collection page exceeds 262144 bytes; reduce limit or use byte pages');
+    const items = [];
+    let pageBytes = 2; // JSON array brackets; each later row also needs a comma.
+    for (let index = offset; index < Math.min(value.length, offset + limit); index++) {
+      const item = value[index];
+      const itemBytes = Buffer.byteLength(JSON.stringify(item)) + (items.length ? 1 : 0);
+      if (pageBytes + itemBytes > MAX_COLLECTION_PAGE_BYTES) {
+        if (!items.length) throw new Error(`collection row at offset ${offset} exceeds ${MAX_COLLECTION_PAGE_BYTES} bytes; use byte pages`);
+        break;
+      }
+      items.push(item);
+      pageBytes += itemBytes;
+    }
     return { artifact: ref, pointer, scope: 'retained collection; independent of upstream pagination', offset, totalItems: value.length, displayedItems: items.length, omittedItems: Math.max(0, value.length - offset - items.length), nextOffset: offset + items.length < value.length ? offset + items.length : null, items };
   } finally { fs.closeSync(fd); }
 }

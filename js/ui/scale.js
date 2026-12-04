@@ -48,6 +48,28 @@ const UiScale = (() => {
     if (reset) Log.info("ui", "resMode: implicit phone LOW -> default " + defaultResMode());
     return reset;
   }
+  // HudEnv (#7924 m3; #7401 P4, P5; #7344 item 4): the ONE reader of the three size variables on <html>.
+  // env() is what <html>'s INLINE style holds (the wishes applyScale writes; 0 = unset); env(true) is what the
+  // cascade resolves (the css/tokens.css media default when unset; 0 without a CSSOM). Never writes. The snapshot is
+  // frozen and `rev` moves only when a value changes, so a no-op read hands back the same object.
+  // The pairs come from the settings schema's `hud` tag (#7924 m5; SettingsDefaults, boot), read at the first env():
+  // {ui, hud, btn} -> css var.
+  let ENV_VARS = null;
+  const envVars = () => ENV_VARS || (ENV_VARS = Object.freeze(Object.fromEntries(SettingsDefaults.tagged("hud").map((k) => {
+    const t = SettingsDefaults.tag(k, "hud"); return [t.env, t.css]; }))));
+  const envLast = { inline: null, css: null };
+  let envRev = 0;
+  function env(computed) {
+    const kind = computed ? "css" : "inline", prev = envLast[kind];
+    let src = null;
+    try { const root = document.documentElement; src = computed ? getComputedStyle(root) : root.style; } catch (_) { /* no DOM / CSSOM */ }
+    const vars = envVars(), o = {};
+    for (const k in vars) { const v = src && src.getPropertyValue ? parseFloat(src.getPropertyValue(vars[k])) : NaN; o[k] = v > 0 ? v : 0; }
+    if (prev && Object.keys(vars).every((k) => prev[k] === o[k])) return prev;
+    return (envLast[kind] = Object.freeze({ ...o, css: !!computed, rev: ++envRev }));
+  }
+  /** The menus' resolved zoom (#7344 item 4): --ui-scale as the cascade paints it, 1 when unknown. */
+  const current = () => env(true).ui || 1;
   function create(G) {
     Log.info("ui", "UiScale.create");
     const { $, els, store } = G;
@@ -196,15 +218,10 @@ const UiScale = (() => {
     function applyPanelOpacity() {
       paintOpacity("hudPanelOpacity", "--hud-panel-a", $("pm-panelopacity"), $("pm-panelopacity-v"), $("pm-panelopacity-r"));
     }
-    {
-      const el = $("pm-btnopacity");
-      if (el) el.oninput = (e) => { store.set("hudBtnOpacity", opacityIn(+e.target.value)); applyBtnOpacity(); };
-      const rev = $("pm-btnopacity-r");
-      if (rev) rev.onclick = () => { store.set("hudBtnOpacity", null); applyBtnOpacity(); };
-      const pel = $("pm-panelopacity");
-      if (pel) pel.oninput = (e) => { store.set("hudPanelOpacity", opacityIn(+e.target.value)); applyPanelOpacity(); };
-      const prev = $("pm-panelopacity-r");
-      if (prev) prev.onclick = () => { store.set("hudPanelOpacity", null); applyPanelOpacity(); };
+    for (const [el, rev, key, apply] of [[$("pm-btnopacity"), $("pm-btnopacity-r"), "hudBtnOpacity", applyBtnOpacity],
+      [$("pm-panelopacity"), $("pm-panelopacity-r"), "hudPanelOpacity", applyPanelOpacity]]) {
+      if (el) el.oninput = (e) => { store.set(key, opacityIn(+e.target.value)); apply(); };
+      if (rev) rev.onclick = () => { store.set(key, null); apply(); };
     }
     const uiEl = $("pm-uiscale");
     // UI SIZE zooms the sheet that holds its own slider: applying on every `input` re-zoomed it under the thumb (#5256).
@@ -218,21 +235,26 @@ const UiScale = (() => {
       uiEl.onchange = (e) => { store.set("uiScale", fromSlider("uiScale", e.target.value)); applyUiScale(); };
     }
     const hudEl = $("pm-hudscale");
+    // A size drag writes up to three keys: one store.batch per input, applied after its notifies (#7924 m4).
     if (hudEl) hudEl.oninput = (e) => {
-      pinPainted("hudBtnScale");
-      if (!held || held.key !== hudKey()) held = { key: hudKey(), max: Infinity };
-      store.set("hudBotKeep", null);
-      store.set("hudScale", fromSlider("hudScale", e.target.value));
+      store.batch(() => {
+        pinPainted("hudBtnScale");
+        if (!held || held.key !== hudKey()) held = { key: hudKey(), max: Infinity };
+        store.set("hudBotKeep", null);
+        store.set("hudScale", fromSlider("hudScale", e.target.value));
+      });
       refreshFit();
     };
     applyBtnOpacity();
     applyPanelOpacity();
     const btnEl = $("pm-btnscale");
     if (btnEl) btnEl.oninput = (e) => {
-      const h = rowFor("hudScale"), c = fitCaps(), k = store.get("hudBotKeep", null), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
-      if (!(k && k.hud === h.value) && isSet("hudScale")) store.set("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
-      pinPainted("hudScale");
-      store.set("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
+      store.batch(() => {
+        const h = rowFor("hudScale"), c = fitCaps(), k = store.get("hudBotKeep", null), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
+        if (!(k && k.hud === h.value) && isSet("hudScale")) store.set("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
+        pinPainted("hudScale");
+        store.set("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
+      });
       refreshFit();
     };
     // Revert restores this axis's independent default.
@@ -431,5 +453,5 @@ const UiScale = (() => {
   // A phone's UI SIZE FLOOR (#5452, Bryce 2026-11-11: "Down to 50 %"; it was 70 under #5235, which left the slider
   // stuck at its left end). A stored value under it is raised to it on load; one above it (his 61) is kept.
   const UI_PHONE_MIN = 50;
-  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps };
+  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps, env, current, envVars };
 })();

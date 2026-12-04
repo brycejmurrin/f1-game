@@ -76,6 +76,11 @@
       "presentation": "native",
       "preserve": "Stage, approval refusals, geometry provenance and generated artifact paths; never infer approval from successful execution."
     },
+    "tools/bridge/overlay.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "The one SVG path line (and its no-snap note); exit codes; the token appears nowhere."
+    },
     "tools/bridge/watch.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -525,6 +530,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Unknown measurement; threshold and advisory semantics"
+    },
+    "tools/ci/bless-artifacts.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "One line per staged/merged baseline with its shard; ::error:: and exit 1 on a merge refusal"
     },
     "tools/ci/bot-pr-body.mjs": {
       "action": "protocol-only",
@@ -1966,6 +1976,11 @@
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
     },
+    "tools/mcp/apex-job-browser-policy.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Browser job kinds, cancellable runner names and configured external browser endpoints used in shared admission."
+    },
     "tools/mcp/apex-report.js": {
       "action": "artifact-first",
       "presentation": "shared-levels",
@@ -2095,6 +2110,11 @@
       "action": "targeted-summary",
       "presentation": "shared-levels",
       "preserve": "Exit/isError, daemon identity, cleanup failure"
+    },
+    "tools/mcp/js-debugger-evidence.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Private restart receipts, artifact identity, clear outcome, expiry, and bounded discovery"
     },
     "tools/mcp/js-debugger-http.mjs": {
       "action": "protocol-only",
@@ -3035,6 +3055,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "One line per image (file, pixel size, window, px per CSS px), failed downloads with their status, the = issue-shots line."
+    },
+    "tools/ui/layout-audit-timings.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Atomic receipt path, elapsed milliseconds, active/completed/failed phase distinctions and best-effort persistence."
     },
     "tools/ui/layout-audit.mjs": {
       "action": "artifact-first",

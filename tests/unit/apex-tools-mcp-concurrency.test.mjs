@@ -78,8 +78,9 @@ test("MCP concurrency: failed spawns and stale reservations free slots; live unk
     const reserve = (id, owner) => fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ id, kind: "parts_sweep", state: "starting", owner,
       started: Date.now(), log: `artifacts/logs/apex-jobs/${id}.log`, stderr: `artifacts/logs/apex-jobs/${id}.err` }));
     reserve(jid("parts_sweep", 1), { pid: 2147483647, birth: capturedOwner.birth });
-    reserve(jid("parts_sweep", 2), { ...capturedOwner, birth: `${capturedOwner.birth}:different` });
-    reserve(jid("parts_sweep", 3), { pid: process.pid });
+    const reusedBirth = capturedOwner.birth.replace(/\d+$/, (n) => String(Number(n) + 1));
+    reserve(jid("parts_sweep", 2), { ...capturedOwner, birth: reusedBirth });
+    reserve(jid("parts_sweep", 3), { ...capturedOwner, birth: `${capturedOwner.birth}:malformed` });
     const next = body(ex.handlers.apex_job_start({ kind: "parts_sweep" }));
     assert.equal(next.ok, true, JSON.stringify(next));
     for (const id of [jid("parts_sweep", 1), jid("parts_sweep", 2)]) {

@@ -420,16 +420,22 @@ const PlayerForces = (function () {
     // the grip reserve that hid it: the rear slid past the front and the nose
     // snapped to the apex (rear slip 18.2°, yaw +29 % on the shipped seat).
     // While the pedal is in, an extra yaw damp engages as the rear's slip angle
-    // runs past the front's (0 at equal slip, full 1° beyond), so the car
-    // pushes wide instead of spinning in. A braked TURN-IN keeps |αR| ≤ |αF|
-    // and is untouched (trail-brake rotation stays). Own state only: the two
+    // runs past the front's (0 up to 0.35° beyond, full at 1°), so the car
+    // pushes wide instead of spinning in. A braked TURN-IN stays inside that
+    // 0.35° and keeps its rotation (see ONSET below). Own state only: the two
     // axles' slip angles, never the road's curvature (PHYSICS.md §Curvature
     // channels). Applied implicitly (÷(1 + D·dt)) so a stiff gain cannot flip
     // the yaw rate's sign; exactly 1 when off (coast, throttle, straight line).
-    const BRAKE_OVER_K = 80, BRAKE_OVER_LO = 0, BRAKE_OVER_HI = 1;   // 1/s per YAW_DAMP; degrees of αR − αF
+    // ONSET 0.35° (#8153): at DOWNFORCE 1.3 a full-pedal turn-in (55 m/s, lock
+    // 0.75) reaches αR ≈ αF by 0.4 s, and an onset at 0° clamped it there
+    // (brake/coast yaw 0.964). From 0.35° past the front it reads 1.049, the
+    // mid-corner stamp keeps rear 6.7°, yaw −4 % (player-dyn, neutral car), and
+    // every GRIP drill reference run stays on the track (0.5° gave 1.069 but
+    // the hardest trail run, 33/16/128, left it).
+    const BRAKE_OVER_K = 80, BRAKE_OVER_LO = .35, BRAKE_OVER_HI = 1;   // 1/s per YAW_DAMP; degrees of αR − αF (57.29578 = 180/π)
     const brakeOver = braking
       ? YAW_DAMP * BRAKE_OVER_K * brakeMix
-        * clamp(((Math.abs(slipR) - Math.abs(slipF)) * (180 / Math.PI) - BRAKE_OVER_LO) / (BRAKE_OVER_HI - BRAKE_OVER_LO), 0, 1)
+        * clamp(((Math.abs(slipR) - Math.abs(slipF)) * 57.29578 - BRAKE_OVER_LO) / (BRAKE_OVER_HI - BRAKE_OVER_LO), 0, 1)
       : 0;
     // Capture body-frame state for the longitudinal couple BEFORE yaw/vLat
     // integrate — couple below still reads the pre-integrate (vLat0, r0).

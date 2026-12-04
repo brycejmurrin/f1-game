@@ -1270,12 +1270,13 @@ const GLXBackend = (function () {
   // Upload src into content2D tex (texSubImage2D on a same-size refill, #7550). PREMULTIPLIED: every handle is a
   // drawDecal atlas (ONE / ONE_MINUS_SRC_ALPHA); straight, generateMipmap fringed logo edges dark. Both flags reset even
   // on a throw (closed ImageBitmap, tainted canvas): texSubImage3D from a buffer (pack arrays) refuses either set.
-  function _uploadContent2D(tex, src, sub) {
+  // ox/oy: a subrect's GL offset (bottom-left origin: FLIP_Y stores the source's top row last), #7945 m1.
+  function _uploadContent2D(tex, src, sub, ox = 0, oy = 0) {
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     try {
-      if (sub) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
+      if (sub) gl.texSubImage2D(gl.TEXTURE_2D, 0, ox, oy, gl.RGBA, gl.UNSIGNED_BYTE, src);
       else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src);
     } finally {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
@@ -1300,10 +1301,19 @@ const GLXBackend = (function () {
     return _texNote(tex, "content2D", src && src.width, src && src.height, 1);   // canvas/ImageBitmap/ImageData size
   }
   // TLX contract: same size re-fills in place (true), else false and the caller creates (garage trace tick, #7550).
-  function refillTexture(tex, src) {
+  // `at` {x, y}: src is a SUBRECT placed at that top-left pixel of the original source (#7945 m1); it must fit.
+  // The whole mip chain regenerates from the new level 0, so no stale border survives in a coarser level.
+  function refillTexture(tex, src, at) {
     const r = tex && _texLedger.get(tex);
-    if (!r || r.kind !== "content2D" || !src || src.width !== r.w || src.height !== r.h || ctxGone()) return false;
-    try { _uploadContent2D(tex, src, true); } finally { _restoreUnit0(); }
+    if (!r || r.kind !== "content2D" || !src) return false;
+    let ox = 0, oy = 0;
+    if (at) {
+      const x = at.x | 0, y = at.y | 0, w = src.width, h = src.height;
+      if (!(w > 0 && h > 0) || x < 0 || y < 0 || x + w > r.w || y + h > r.h) return false;
+      ox = x; oy = r.h - y - h;
+    } else if (src.width !== r.w || src.height !== r.h) return false;
+    if (ctxGone()) return false;
+    try { _uploadContent2D(tex, src, true, ox, oy); } finally { _restoreUnit0(); }
     return true;
   }
   function freeTexture(t) {

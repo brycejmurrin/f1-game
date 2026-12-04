@@ -70,6 +70,7 @@ function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true, 
     }
   }
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx,
     { filename: absSrc("js/career/career.js") });
   return vm.runInContext(raceRules
@@ -419,6 +420,7 @@ function loadDriver(ratings, opts = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/career/regulations.js"), "utf8"), ctx,
     { filename: absSrc("js/career/regulations.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx,
     { filename: absSrc("js/career/career.js") });
   return vm.runInContext("Career", ctx);
@@ -519,6 +521,7 @@ test(`rollover restores the season when durable storage refuses the winter write
   vm.runInContext(readFileSync(join(ROOT, "js/career/season-cal.js"), "utf8"), ctx, { filename: absSrc("js/career/season-cal.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/regulations.js"), "utf8"), ctx, { filename: absSrc("js/career/regulations.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx, { filename: absSrc("js/career/career.js") });
   const Career = vm.runInContext("Career", ctx);
   Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
@@ -663,6 +666,7 @@ function loadWithSeason(n, trackPlanningCalls = false) {
     vm.runInContext("var __planCalls = 0;", ctx);
     careerSrc = careerSrc.replace("function planning() {", "function planning() { __planCalls++;");
   }
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(careerSrc, ctx, { filename: absSrc("js/career/career.js") });
   const Career = vm.runInContext("Career", ctx);
   if (!trackPlanningCalls) return Career;

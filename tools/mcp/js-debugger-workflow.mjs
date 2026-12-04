@@ -1,8 +1,31 @@
 // @doc Batched debugger workflows: break-and-inspect, logpoint collect, and the scope-locals reader they share.
 // One call replaces the set-breakpoint → run → state → properties → resume round trips
 // (CDP: Debugger.setBreakpointByUrl, Debugger.paused, Runtime.getProperties).
+import { fileURLToPath } from "node:url";
+import { saveOutputArtifact } from "../agent/output.mjs";
+
 const clip = (s, max = 2000) => String(s ?? "").slice(0, max);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+export const DEBUGGER_RESULT_BYTES = 128000;
+
+function retainCollection(body, probes, keep) {
+  const serialized = JSON.stringify(body);
+  // Cleanup replies include each breakpoint ID and may add a 200-character error.
+  // A JSON-escaped code unit can take up to six bytes.
+  const cleanupBytes = keep ? 0 : probes.reduce((bytes, { breakpointId }) =>
+    bytes + Buffer.byteLength(JSON.stringify(breakpointId ?? null), "utf8") + 1210, 64);
+  if (Buffer.byteLength(serialized, "utf8") + cleanupBytes <= DEBUGGER_RESULT_BYTES) return body;
+  let artifact;
+  try {
+    artifact = saveOutputArtifact(serialized, {
+      root: fileURLToPath(new URL("../..", import.meta.url)), tool: "debugger-collect",
+    });
+  } catch (e) {
+    throw Error(`Could not retain collection output (${clip(e.message, 300)}). Logpoints are still armed. Read them individually with debugger_logpoint_read before removing them.`);
+  }
+  return { ...body, logpoints: body.logpoints.map(({ values, ...row }) => ({ ...row, values: [], valuesInArtifact: values.length })),
+    truncated: true, artifact, note: 'Read the saved JSON with output_read {artifact: artifact.path, format:"page"}.' };
+}
 
 /** One-line value for a Runtime.RemoteObject: primitives by value, objects by V8 preview or description. */
 function valueSummary(v) {
@@ -24,12 +47,13 @@ function valueSummary(v) {
 // Scope types worth printing: the global/script scopes are the whole window/module table.
 const LOCAL_SCOPES = new Set(["local", "block", "closure", "catch", "module", "with"]);
 /** Read up to `max` variables from the frame's local-ish scopes; inner scopes win on name clashes. */
-export async function frameLocals(cdp, scopeChain, { max = 40, objectGroup, closures = 1, timeout = 3000 } = {}) {
+export async function frameLocals(cdp, scopeChain, { max = 40, objectGroup, closures = 1, timeout = 3000, checkPause } = {}) {
   const out = {};
   let n = 0, closureSeen = 0, truncated = false;
   for (const scope of scopeChain || []) {
     if (!LOCAL_SCOPES.has(scope.type) || !scope.object?.objectId) continue;
     if (scope.type === "closure" && ++closureSeen > closures) continue;
+    checkPause?.();
     const r = await cdp.send("Runtime.getProperties", { objectId: scope.object.objectId, ownProperties: true,
       generatePreview: true, ...(objectGroup ? { objectGroup } : {}) }, timeout);
     for (const p of r.result || []) {
@@ -51,115 +75,193 @@ export function pathSuffixRegex(rel) {
   return tails.length > 1 ? `(?:^|/)${tails[0]}$|^(?:${tails.slice(1).join("|")})$` : `(?:^|/)${tails[0]}$`;
 }
 export const frameLine = (f, url) => `${f.functionName || "(anonymous)"} ${url || f.url || f.location.scriptId}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`;
+export const SESSION_PAUSED = Symbol("debugger session paused");
+
+function validateTemporaryPositions(session, points, label, kind) {
+  const requested = new Set();
+  for (const { url, line, column = 1 } of points) {
+    const position = JSON.stringify([url, line, column]);
+    const location = `${clip(url, 300)}:${line}:${column}`;
+    if (requested.has(position)) throw Error(`${label} needs distinct ${kind} positions. Repeated position ${location}.`);
+    if (session.breakpointAt(url, line, column)) throw Error(`${label} would replace an existing breakpoint at ${location}. Choose a different position.`);
+    requested.add(position);
+  }
+}
 
 export function workflowMethods() {
   return {
-    // Resolve on the next Debugger.paused for this client (the session's own handler runs first,
-    // so this.pause is already the new pause) or after ms.
-    waitForPause(ms) {
-      if (this.pause) return Promise.resolve(true);
-      const client = this.cdp;
+    // Wait for an inspectable pause, including one surfaced after automatic resume fails.
+    waitForPause(ms, triggerCompletion) {
+      if (this.pause) return Promise.resolve("paused");
+      const client = this.cdp, generation = this.attachGeneration;
       return new Promise(resolve => {
-        let timer;
-        const done = v => { clearTimeout(timer); client.removeListener("Debugger.paused", hit); client.removeListener("disconnect", lost); resolve(v); };
-        const hit = () => setImmediate(() => { if (this.pause) done(true); });
-        const lost = () => done(false);
-        timer = setTimeout(() => done(!!this.pause), ms);
-        client.on("Debugger.paused", hit); client.once("disconnect", lost);
+        const isPaused = () => this.cdp === client && this.attachGeneration === generation && !!this.pause;
+        const done = reason => {
+          clearTimeout(timer); client.removeListener(SESSION_PAUSED, hit); client.removeListener("disconnect", lost);
+          triggerCompletion?.removeEventListener("settled", settled);
+          resolve(reason);
+        };
+        const hit = () => queueMicrotask(() => { if (isPaused()) done("paused"); });
+        const lost = () => done("disconnected");
+        const settled = () => done(isPaused() ? "paused" : "triggerCompleted");
+        const timer = setTimeout(() => done(isPaused() ? "paused" : "timeout"), ms);
+        client.on(SESSION_PAUSED, hit); client.once("disconnect", lost);
+        triggerCompletion?.addEventListener("settled", settled);
       });
     },
     async pauseDigest(frames = 1, maxLocals = 40) {
       const pause = this.pause, cdp = this.connected();
+      const checkPause = () => this.paused(pause.token);
       const raw = pause.frames.map(f => ({ scopeChain: f.scopes }));
       const out = { paused: true, token: pause.token, reason: pause.reason, cause: pause.cause,
-        ...(pause.exception ? { exception: pause.exception } : {}), hitBreakpoints: pause.hitBreakpoints,
+        ...(pause.exception ? { exception: pause.exception } : {}),
+        ...(pause.autoResumeError ? { autoResumeError: pause.autoResumeError } : {}), hitBreakpoints: pause.hitBreakpoints,
         stack: pause.frames.map(f => `${f.functionName || "(anonymous)"} ${f.url || f.scriptId}:${f.line}:${f.column}`), locals: [] };
       for (let i = 0; i < Math.min(frames, raw.length); i++) {
-        try { out.locals.push({ frame: i, vars: await frameLocals(cdp, raw[i].scopeChain, { max: maxLocals, objectGroup: pause.token }) }); }
+        try { out.locals.push({ frame: i, vars: await frameLocals(cdp, raw[i].scopeChain, { max: maxLocals, objectGroup: pause.token, checkPause }) }); }
         catch (e) { out.locals.push({ frame: i, error: clip(e.message, 300) }); }
-        if (this.pause !== pause) { out.note = "Execution resumed while locals were read; token is stale"; break; }
+        checkPause();
       }
       return out;
     },
     // debugger_break: set breakpoints, optionally run a trigger, wait for the first pause and return
     // stack + locals in one response. Leaves the page paused (token in the reply) unless resume:true.
-    async breakAndInspect({ breakpoints = [], trigger, awaitPromise = false, timeoutMs = 10000, executionTimeoutMs = 600000, frames = 1, maxLocals = 40, resume = false, keep = !resume }) {
-      this.connected();
+    async breakAndInspect({ breakpoints = [], trigger, awaitPromise = false, stopOnTriggerComplete = false, timeoutMs = 10000,
+      executionTimeoutMs = 600000, frames = 1, maxLocals = 40, resume = false, keep = !resume }) {
+      const client = this.connected(), generation = this.attachGeneration;
+      const current = () => this.assertAttachment(client, generation);
+      if (!keep) validateTemporaryPositions(this, breakpoints, "Temporary break workflow", "breakpoint");
       if (this.pause && trigger) await this.verifyPause();
+      current();
       if (this.pause && trigger) throw Error("Already paused: inspect the current pause or resume first (debugger_control resume)");
-      const set = [];
-      for (const b of breakpoints) {
-        const bp = await this.setBreakpoint(b.url, b.line, b.column ?? 1, b.condition ?? "");
-        set.push({ id: bp.id, url: bp.url ?? bp.urlRegex, line: b.line, locations: bp.locations, ...(bp.warning ? { warning: bp.warning } : {}) });
-      }
-      // Already paused (Node's Break on start, a previous hit) and no trigger: run to the next pause.
-      if (this.pause && !trigger) {
-        const at = this.pause.token;
-        await this.connected().send("Debugger.resume");
-        if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
-      }
-      // A quick breakpoint hit can be inspected for much longer than the
-      // pause-wait deadline. Keep the trigger's response budget independent.
-      const operation = trigger ? this.run(trigger, awaitPromise, executionTimeoutMs) : null;
-      const started = Date.now();
-      let hit = await this.waitForPause(timeoutMs);
-      // A trigger that already settled cannot pause later; stop waiting.
-      const op = operation && this.operations.get(operation.operationId);
-      const body = { breakpoints: set, waitedMs: Date.now() - started };
-      if (op) body.operation = { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) };
-      if (!hit) {
-        return { ...body, paused: false, note: `No pause within ${timeoutMs} ms. ${set.some(b => !b.locations.length) ? "Some breakpoints have no locations (see warning). " : ""}${op?.status === "completed" ? "The trigger completed without reaching a breakpoint (check the condition and line)." : ""}`.trim(),
-          ...(keep ? {} : await this.dropAll(set)) };
-      }
-      const digest = await this.pauseDigest(Math.min(3, frames), maxLocals);
-      Object.assign(body, digest);
-      if (resume) {
-        try {
-          const at = this.pause?.token;
-          await this.connected().send("Debugger.resume");
-          if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
-          body.resumed = true;
-          if (this.pause) Object.assign(body, await this.pauseDigest(Math.min(3, frames), maxLocals));
-          else { body.paused = false; body.token = undefined; }
+      const placed = [];
+      const dropPlaced = () => this.dropAll(placed, current);
+      try {
+        for (const b of breakpoints) {
+          placed.push(await this.setBreakpoint(b.url, b.line, b.column ?? 1, b.condition ?? ""));
+          current();
         }
-        catch (e) { body.resumeError = clip(e.message, 300); }
-        if (!keep) Object.assign(body, await this.dropAll(set));
+        // Already paused (Node's Break on start, a previous hit) and no trigger: run to the next pause.
+        if (this.pause && !trigger) {
+          const at = this.pause.token;
+          await client.send("Debugger.resume");
+          current();
+          if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
+        }
+        // Inspection can outlast the pause-wait deadline. Keep the trigger's response budget independent.
+        const completion = trigger && stopOnTriggerComplete ? new EventTarget() : null;
+        const onComplete = completion ? () => completion.dispatchEvent(new Event("settled")) : undefined;
+        const operation = trigger ? this.run(trigger, awaitPromise, executionTimeoutMs, onComplete) : null;
+        const started = Date.now();
+        const waitEnded = await this.waitForPause(timeoutMs, completion);
+        current();
+        const op = operation && this.operations.get(operation.operationId);
+        const set = placed.map(b => ({ id: b.id, url: b.url ?? b.urlRegex, line: b.line, locations: b.locations, ...(b.warning ? { warning: b.warning } : {}) }));
+        const body = { breakpoints: set, waitedMs: Date.now() - started };
+        if (op) body.operation = { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) };
+        if (this.pause) {
+          let digest = await this.pauseDigest(Math.min(3, frames), maxLocals);
+          current();
+          if (resume) {
+            const at = digest.token;
+            try { await client.send("Debugger.resume"); }
+            catch (e) { body.resumeError = clip(e.message, 300); }
+            current();
+            if (!body.resumeError) {
+              if (this.pause?.token === at) { this.resetPause(); this.markOperations("paused", "pending"); }
+              body.resumed = true;
+            }
+            if (this.pause?.token !== at) {
+              digest = this.pause ? await this.pauseDigest(Math.min(3, frames), maxLocals) : { ...digest, paused: false, token: undefined };
+              current();
+            }
+          }
+          Object.assign(body, digest);
+        } else {
+          const note = waitEnded === "triggerCompleted" ? "The trigger settled before any pause; stopped waiting (stopOnTriggerComplete:true)."
+            : `No pause within ${timeoutMs} ms.${op?.status === "completed" ? " The trigger completed (check the condition and line)." : ""}`;
+          const warning = set.some(b => !b.locations.length) ? " Some breakpoints have no locations (see warning)." : "";
+          Object.assign(body, { paused: false, note: note + warning });
+        }
+        if (!keep) Object.assign(body, await dropPlaced());
+        current();
+        return body;
+      } catch (error) {
+        if (keep || !placed.length) throw error;
+        current();
+        const cleanup = await dropPlaced();
+        current();
+        if (cleanup.removeErrors?.length) {
+          throw Error(`${clip(error.message, 500)}. Temporary breakpoints still armed. Use debugger_remove_breakpoint or debugger_detach. ${cleanup.removeErrors.join("; ")}`);
+        }
+        throw error;
       }
-      return body;
     },
-    async dropAll(set) {
+    async dropAll(set, checkAttachment) {
       const removed = [], removeErrors = [];
       for (const b of set) {
-        const bp = this.breakpoints.get(b.id); if (!bp) continue;
-        try { await this.dropBreakpoint(bp); removed.push(b.id); } catch (e) { removeErrors.push(`${b.id}: ${clip(e.message, 200)}`); }
+        try {
+          checkAttachment?.();
+          const bp = this.breakpoints.get(b.id);
+          if (!bp || (b.logpoint ? bp.logpoint !== b.logpoint : bp !== b)) continue;
+          await this.dropBreakpoint(bp); removed.push(b.id);
+        } catch (e) { removeErrors.push(`${b.id}: ${clip(e.message, 200)}`); }
       }
       return { removed, ...(removeErrors.length ? { removeErrors } : {}) };
     },
     // debugger_collect: logpoints + trigger + wait + read + remove in one call (page must run).
     async collect({ logpoints = [], trigger, awaitPromise = true, waitMs = 2000, limit = 20, keep = false }) {
-      this.connected(); this.notPaused();
+      const client = this.connected(), generation = this.attachGeneration;
+      this.notPaused();
+      validateTemporaryPositions(this, logpoints, "Collection", "logpoint");
       const set = [];
-      for (const lp of logpoints) set.push(await this.setLogpoint({ url: lp.url, line: lp.line, column: lp.column, expression: lp.expression,
-        maxHits: Math.max(limit, 1), maxChars: 200 }));
-      let op = null;
-      const started = Date.now();
-      if (trigger) {
-        const { operationId } = this.run(trigger, awaitPromise, Math.max(waitMs, 1000));
-        op = this.operations.get(operationId);
-        while (Date.now() - started < waitMs && ["pending", "unknown"].includes(op.status) && !this.pause) await sleep(25);
-      } else await sleep(waitMs);
-      if (this.pause) {
-        return { paused: true, note: "A breakpoint or exception paused the page during collection; logpoints left in place. Inspect debugger_state, resume, then debugger_logpoint_read.",
-          logpoints: set.map(s => ({ id: s.id, breakpointId: s.breakpointId })) };
+      const current = () => this.assertAttachment(client, generation);
+      const dropMine = () => this.dropAll(set.map(s => ({ id: s.breakpointId, logpoint: s.id })), current);
+      let body;
+      try {
+        for (const lp of logpoints) {
+          current();
+          set.push(await this.setLogpoint({ url: lp.url, line: lp.line, column: lp.column, expression: lp.expression,
+            maxHits: Math.max(limit, 1), maxChars: 200 }));
+        }
+        current();
+        let op = null;
+        const started = Date.now();
+        if (trigger) {
+          const { operationId } = this.run(trigger, awaitPromise, Math.max(waitMs, 1000));
+          op = this.operations.get(operationId);
+          while (Date.now() - started < waitMs && ["pending", "unknown"].includes(op.status) && !this.pause) {
+            await sleep(25);
+            current();
+          }
+        } else await sleep(waitMs);
+        current();
+        if (this.pause) {
+          return { paused: true, note: "A breakpoint or exception paused the page during collection; logpoints left in place. Inspect debugger_state, resume, then debugger_logpoint_read.",
+            logpoints: set.map(s => ({ id: s.id, breakpointId: s.breakpointId })) };
+        }
+        const read = await this.readLogpoints({ limit });
+        current();
+        const mine = new Map(set.map(s => [s.id, s]));
+        body = { waitedMs: Date.now() - started,
+          ...(op ? { operation: { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) } } : {}),
+          logpoints: read.logpoints.filter(l => mine.has(l.id)).map(l => ({ id: l.id, url: l.url, line: l.line, expression: l.expression,
+            resolved: mine.get(l.id).locations?.map(p => p.line) ?? [], hits: l.hits, values: l.items.map(x => x.v),
+            ...(mine.get(l.id).warning ? { warning: mine.get(l.id).warning } : {}) })) };
+      } catch (e) {
+        current();
+        if (!keep && !this.pause) await dropMine();
+        current();
+        const remaining = set.filter(s => this.breakpoints.get(s.breakpointId)?.logpoint === s.id);
+        if (remaining.length) {
+          const ids = remaining.map(s => `${s.id} (${s.breakpointId})`).join(", ");
+          throw Error(`${clip(e.message, 500)}. Logpoints still armed. Remove them with debugger_remove_breakpoint or debugger_detach. ${ids}`);
+        }
+        throw e;
       }
-      const read = await this.readLogpoints({ limit });
-      const mine = new Set(set.map(s => s.id));
-      const body = { waitedMs: Date.now() - started,
-        ...(op ? { operation: { id: op.id, status: op.status, ...(op.result ? { result: op.result } : {}), ...(op.error ? { error: op.error } : {}) } } : {}),
-        logpoints: read.logpoints.filter(l => mine.has(l.id)).map(l => ({ id: l.id, url: l.url, line: l.line, expression: l.expression,
-          resolved: set.find(s => s.id === l.id)?.locations?.map(p => p.line) ?? [], hits: l.hits, values: l.items.map(x => x.v),
-          ...(set.find(s => s.id === l.id)?.warning ? { warning: set.find(s => s.id === l.id).warning } : {}) })) };
-      if (!keep) Object.assign(body, await this.dropAll(set.map(s => ({ id: s.breakpointId }))));
+      // Persist a large snapshot before removing the logpoints and their page-side rings.
+      body = retainCollection(body, set, keep);
+      if (!keep) Object.assign(body, await dropMine());
       return body;
     },
   };
