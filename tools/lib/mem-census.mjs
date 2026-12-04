@@ -9,7 +9,8 @@ import { runtimeMemory } from "../perf/runtime-memory.mjs";
 //   - heapMB after forced GC: retained JS memory, the leak signal. Forced GC
 //     comes from CDP (HeapProfiler.collectGarbage), so no --expose-gc launch
 //     flag is needed and the Playwright suite can use it as-is.
-//   - aliveTracks: a WeakRef to every track Tracks.build / buildPaced returned.
+//   - aliveTracks: a WeakRef to every track Tracks.build / buildPaced or
+//     TrackBuildClient.replay (the in-session worker switch) returned.
 //     Observes successful public builds only; GC timing and partial builds are
 //     outside this hook's coverage. Inspect owners when retired roots survive.
 //   - three: renderer.info.memory plus the live RenderObject count — the cache
@@ -29,15 +30,15 @@ export function censusInitScript() {
   // software-GL box that can be seconds after the build finishes.
   const tick = () => { C.frames++; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
+  const note = (t) => {
+    if (t && !tracksSeen.has(t)) { tracksSeen.add(t); C.tracks.push([t.def && t.def.id, new WeakRef(t)]); }
+    return t;
+  };
   const wrapTracks = () => {
     const T = typeof Tracks !== "undefined" ? Tracks : null;
     if (!T || typeof T.build !== "function" || typeof T.buildPaced !== "function") return false;
     if (T.__memCensusWrapped) return C.tracksReady;
     T.__memCensusWrapped = true;
-    const note = (t) => {
-      if (t && !tracksSeen.has(t)) { tracksSeen.add(t); C.tracks.push([t.def && t.def.id, new WeakRef(t)]); }
-      return t;
-    };
     const b = T.build, p = T.buildPaced;
     T.build = function (...a) { return note(b.apply(this, a)); };
     T.buildPaced = async function (...a) { return note(await p.apply(this, a)); };
@@ -46,6 +47,27 @@ export function censusInitScript() {
   };
   // Tracks is a script-tag global that loads after this runs: poll briefly.
   if (!wrapTracks()) { const id = setInterval(() => { if (wrapTracks()) clearInterval(id); }, 20); }
+  // An in-session switch (state race/count) builds in the worker and installs
+  // what TrackBuildClient.replay returns, never calling Tracks.build (#8620):
+  // observe that result too. build-client.js publishes window.TrackBuildClient
+  // as it loads; an accessor catches that assignment, so no poll can miss a
+  // replay. Configurable, so the script's own `const` declaration still runs.
+  const wrapReplay = (client) => {
+    if (!client || typeof client.replay !== "function" || client.__memCensusWrapped) return;
+    client.__memCensusWrapped = true;
+    const r = client.replay;
+    client.replay = async function (...a) { return note(await r.apply(this, a)); };
+    C.replayReady = true;
+  };
+  C.replayReady = false;
+  if (window.TrackBuildClient) wrapReplay(window.TrackBuildClient);
+  else {
+    try {
+      let held;
+      Object.defineProperty(window, "TrackBuildClient", { configurable: true, enumerable: true,
+        get: () => held, set: (v) => { held = v; wrapReplay(v); } });
+    } catch (_) { /* a sealed global: replay stays unobserved and replayReady reads false */ }
+  }
   const AC = window.AudioContext || window.webkitAudioContext;
   if (AC && AC.prototype.decodeAudioData) {
     const d = AC.prototype.decodeAudioData;
@@ -97,7 +119,7 @@ export function readCensus() {
   return {
     heapBytes: pm && Number.isFinite(pm.usedJSHeapSize) && pm.usedJSHeapSize >= 0 ? pm.usedJSHeapSize : null,
     heapMB: pm && Number.isFinite(pm.usedJSHeapSize) && pm.usedJSHeapSize >= 0 ? +(pm.usedJSHeapSize / 1048576).toFixed(1) : null,
-    backend, instrumentation: { tracksReady: C.tracksReady === true },
+    backend, instrumentation: { tracksReady: C.tracksReady === true, replayReady: C.replayReady === true },
     aliveTracks: alive,
     audioMB: +(audioBytes / 1048576).toFixed(1), audioBuffers,
     three,
