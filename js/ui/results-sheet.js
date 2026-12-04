@@ -417,6 +417,7 @@ function buildResults(order, race) {
     const data = Object.assign({}, c);
     data.finishT = typeof e.t === "number" && isFinite(e.t) ? e.t : null;
     data.penalty = typeof e.p === "number" && isFinite(e.p) ? e.p : null;
+    data.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null;
     data.lap = typeof e.lap === "number" && isFinite(e.lap) ? e.lap : null;
     data.retired = !!e.r;
     return data;

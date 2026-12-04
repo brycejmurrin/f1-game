@@ -346,6 +346,22 @@ test("the player in the pit lane, or already flagged, gains nothing it must give
   assert.deepEqual(run(w, f, 3, 6), []);
 });
 
+test("an owed give-back freezes while the player is in the pit lane, and resumes on exit (#8569)", () => {
+  const w = R.createPassWatch(5), f = field(2);
+  w.tick(f.p, f.all, 3, DT);
+  f.p.prog = 115;                                 // past r0 under the Safety Car
+  assert.equal(w.tick(f.p, f.all, 3, DT).type, "warn");
+  run(w, f, 3, 1);
+  const left = w.info().t;
+  f.p.pitState = "in";                            // turns into the pits, r0 still behind
+  assert.deepEqual(run(w, f, 3, 6), [], "no penalty in the pit lane, where the place cannot be given back");
+  assert.equal(w.info().owed, 1, "the obligation stands");
+  assert.equal(w.info().t, left, "the window is frozen, not counting down");
+  f.p.pitState = "none";                          // rejoins, still ahead of r0
+  const evs = run(w, f, 3, 5);
+  assert.equal(evs.filter((e) => e.type === "penalty").length, 1, "kept past the resumed window: charged");
+});
+
 test("reset() forgets the order, so a re-grid cannot read as a pass", () => {
   const w = R.createPassWatch(5), f = field(1);
   w.tick(f.p, f.all, 4, DT);
