@@ -238,7 +238,7 @@ const api = {
     // HUMAN car from those, so without them it stays lerp'd toward the
     // pre-teleport spot once park() freezes physics.
     AgentView.syncRenderAnchors(G.player);
-    if ((G.state === "race" || G.state === "count") && G.refreshHud) G.refreshHud(true);
+    if (AgentRace.raceOrCount(G) && G.refreshHud) G.refreshHud(true);
     return { s: G.player.s, total: G.track.total };
   },
   park(frac, lateral) {
@@ -348,7 +348,7 @@ const api = {
   // `flow`/`session` are the real mode state; timeTrial/seasonMode are the older
   // derived booleans, kept verbatim so existing harnesses do not have to change.
   info: () => ({
-    state: G.state, track: (G.state === "race" || G.state === "count") ? (G.track && G.track.def.id) : null,
+    state: G.state, track: AgentRace.raceOrCount(G) ? (G.track && G.track.def.id) : null,
     n: G.track && G.track.n, total: G.track && G.track.total, timeTrial: G.timeTrial, seasonMode: G.seasonMode,
     flow: G.flow, session: G.session, career: !!G.career,
     // Whether this session counts, and whether it is a duel — the two facts a

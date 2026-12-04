@@ -1050,6 +1050,7 @@ const LAZY_AGENT = [
   // Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror
   // (tests/unit/puddles.test.mjs). No runtime reader, so off the boot wall (#5900); M4 is FULL.
   "js/render/shared/puddles.js",
+  "js/agent/agent-race.js", // AgentRace.raceOrCount(G): race or countdown state (#7932 m10)
   "js/agent/agentview-raster.js",
   "js/agent/agentview-corners.js",
   "js/agent/agentview.js",
@@ -1064,11 +1065,15 @@ const LAZY_AGENT = [
   "js/agent/apex-lifecycle.js",
   "js/perf/three-inspector.js", // ThreeInspector: opt-in (?inspector=1) dev panel; apex.js boots it at eval (#4978 row 4)
   "js/agent/apex.js",
+  "js/agent/bridge-link.js", // BridgeLink: SETTINGS > CLAUDE LINK panel; links the bridge in place from an installed Home Screen app (#5259); before apex-bridge (issueInSearch)
   "js/agent/apex-bridge.js", // ApexBridge: apex-cmd comments on one GitHub issue (?bridge=<n> + device token), reads __apex at call time
   "js/ui/survey-hud.js", // SurveyHud: APEX_SURVEY_HUD=1 cockpit HUD fixture; game.js boots it after bootAgentSurface, so a non-dev origin never parses it (#8346)
-  "js/agent/bridge-link.js", // BridgeLink: SETTINGS > CLAUDE LINK panel; links the bridge in place from an installed Home Screen app (#5259)
 ];
 const LAZY_EDGES = [
+  ["js/agent/agent-race.js", "js/agent/agentview.js"],
+  ["js/agent/agent-race.js", "js/agent/apex.js"],
+  ["js/agent/agent-race.js", "js/agent/apex-cam.js"],
+  ["js/agent/bridge-link.js", "js/agent/apex-bridge.js"],
   ["js/agent/agentview-raster.js", "js/agent/agentview.js"],
   ["js/agent/apex-net.js", "js/agent/apex.js"],   // ApexApi spreads ApexNet.hooks(...) when game.js calls ApexApi.create
   ["js/agent/apex-cam.js", "js/agent/apex.js"],

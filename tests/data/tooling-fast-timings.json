@@ -16,6 +16,7 @@
     "tests/unit/agent-message-contract.test.mjs": 80,
     "tests/unit/agent-output-config.test.mjs": 110,
     "tests/unit/agent-output.test.mjs": 6300,
+    "tests/unit/agent-race.test.mjs": 50,
     "tests/unit/agent-scope-hooks.test.mjs": 24200,
     "tests/unit/agent-surface.test.mjs": 720,
     "tests/unit/agent-vm-seed.test.mjs": 140,
