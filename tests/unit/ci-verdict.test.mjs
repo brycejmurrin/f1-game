@@ -248,3 +248,12 @@ test("#5241 G5: a CI green that needed a re-run is not ok until the PR names it 
   assert.equal(rerunVerdict({ attempt: 2, previous: "failure", body: "## Verified\n- re-run: perf-hot-bench.test.mjs — runner noise, quarantined" }).ok, true);
   assert.equal(rerunVerdict({ attempt: 2, previous: "failure", body: "<!-- re-run: hidden -->" }).ok, false, "a comment names nothing");
 });
+
+test("D-061: a full-tier run whose select job deferred the legs to the train passes with `selected` skipped", () => {
+  const needs = (out) => ({ select: { result: "success", outputs: { any: "true", ...out } }, selected: { result: "skipped" }, "selected-verdict": { result: "success" } });
+  assert.equal(verdict(needs({ selected_deferred: "true" }), { fullTier: true }).ok, true);
+  assert.equal(verdict(needs({ selected_deferred: "false" }), { fullTier: true }).ok, false, "no deferral: a skipped matrix with legs is red");
+  assert.equal(verdict(needs({}), { fullTier: true }).ok, false);
+  const v = verdict({ ...needs({ selected_deferred: "true" }), "selected-verdict": { result: "skipped" } }, { fullTier: true });
+  assert.equal(v.ok, false, "the verdict job still has to judge the deferral");
+});

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parse as parseYAML } from "yaml";
-import { decide, planKey, droppedCount, recordLine, parseRecord, parseGuardsRecord, trainCars, RECORD_TITLE, TRAIN_MARK, MAX_CANDIDATES } from "../../tools/ci/reuse-draft-selected.mjs";
+import { decide, deferVerdict, DEFER_EXEMPT_LABELS, planKey, droppedCount, recordLine, parseRecord, parseGuardsRecord, trainCars, RECORD_TITLE, TRAIN_MARK, MAX_CANDIDATES } from "../../tools/ci/reuse-draft-selected.mjs";
 import { TRAIN_MARK as WRITER_MARK } from "../../tools/ci/merge-train.mjs";
 import { selectedGateVerdict } from "../../tools/ci/selected-gate-verdict.mjs";
 import { verdict } from "../../tools/ci/ci-verdict.mjs";
@@ -213,4 +213,45 @@ test("the veto: any other run on the same base and tree that is red, re-run, run
   // Too many runs to clear.
   const many = Array.from({ length: MAX_CANDIDATES }, (_, i) => otherRun(1000 + i));
   assert.equal(decide(world({ extraRuns: many })).reuse, false);
+});
+
+test("D-061 deferVerdict: a ready, non-train PR run defers its legs to the merge train; every exception runs them", () => {
+  const sel = { shards: [{ specs: "tests/specs/smoke.spec.js", circuits: "" }, { specs: "tests/specs/boot-guard.spec.js", circuits: "" }] };
+  const ready = { event: "pull_request", draft: false, called: false, headRef: "claude/x", labels: ["land", "lane:claude"], sel, reused: false };
+  const v = deferVerdict(ready);
+  assert.equal(v.defer, true, v.why);
+  assert.equal(deferVerdict({ ...ready, labels: [] }).defer, true, "`land` is not read: without it the PR cannot merge, with it it boards a train");
+  assert.deepEqual([...DEFER_EXEMPT_LABELS], ["priority", "deploy:red"]);
+  const not = (over, re) => { const n = deferVerdict({ ...ready, ...over }); assert.equal(n.defer, false, JSON.stringify(over)); assert.match(n.why, re); };
+  not({ draft: true }, /draft/);
+  not({ called: true }, /Pages call/);
+  not({ event: "schedule" }, /only a pull_request run/);
+  not({ headRef: "train/20261204T0500-1-2" }, /is a train/);
+  not({ headRef: "train-next/abc-1-2" }, /is a train/);
+  not({ labels: ["land", "priority"] }, /label priority: this PR may land alone/);
+  not({ labels: ["deploy:red"] }, /label deploy:red/);
+  not({ reused: true }, /reused/);
+  not({ sel: { shards: [] } }, /no browser legs/);
+  not({ sel: null }, /no browser legs/);
+  not({ sel: { ...sel, overBudgetSpecs: ["tests/specs/title-fit.spec.js"] } }, /dropped 1 spec/);
+});
+
+test("D-061: ci.yml's defer step runs after the reuse step and hands it the event's labels", () => {
+  const ci = parseYAML(ciWorkflow);
+  const steps = ci.jobs.select.steps;
+  const at = steps.findIndex((s) => s.id === "defer_selected");
+  assert.ok(at > steps.findIndex((s) => s.id === "reuse_selected"), "after the reuse question: a reused plan is not deferred");
+  assert.match(String(steps[at].env.LABELS), /toJSON\(github\.event\.pull_request\.labels\.\*\.name\)/);
+  assert.equal(ci.jobs["selected-verdict"].steps.find((s) => s.name === "One answer for the change-aware gate").env.DEFERRED, "${{ needs.select.outputs.selected_deferred }}");
+});
+
+test("D-061: selected-gate-verdict passes a deferral only on a ready pull_request run whose plan dropped nothing", () => {
+  const ready = { select: "success", selected: "skipped", guards: "success", dropped: "0", called: "false", draft: "false", event: "pull_request", failedSpecs: [], deferred: "true" };
+  const v = selectedGateVerdict(ready);
+  assert.equal(v.ok, true, v.reason);
+  assert.equal(selectedGateVerdict({ ...ready, draft: "true" }).ok, false, "a draft never claims a deferral");
+  assert.equal(selectedGateVerdict({ ...ready, called: "true" }).ok, false, "a Pages call never claims one");
+  assert.equal(selectedGateVerdict({ ...ready, event: "schedule" }).ok, false);
+  assert.equal(selectedGateVerdict({ ...ready, dropped: "2" }).ok, false, "a deferral with dropped specs fails closed");
+  assert.equal(selectedGateVerdict({ ...ready, selected: "failure" }).ok, false, "a deferral never waives a red matrix");
 });
