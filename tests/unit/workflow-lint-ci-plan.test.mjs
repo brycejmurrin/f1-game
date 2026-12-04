@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CI = YAML.parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
@@ -72,7 +73,7 @@ esac
 exit 0
 `, { mode: 0o755 });
     const r = spawnSync("bash", ["-c", `set -euo pipefail\n${script}`], { cwd: dir, encoding: "utf8",
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_SERVER_URL: "https://x", GITHUB_RUN_ID: "1",
+      env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_SERVER_URL: "https://x", GITHUB_RUN_ID: "1",
         RUNNER_TEMP: dir, GIT_DIR: path.join(ROOT, ".git"), GITHUB_WORKSPACE: ROOT, ISSUE_ROW: "", PR_TOKEN: "", GH_TOKEN: "default", ...env } });
     const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : [];
     return { code: r.status, calls, out: r.stdout + r.stderr };
@@ -152,7 +153,7 @@ test("selected-verdict reds a PR on a touched js dir with no coverage; the train
   assert.equal(job("select").outputs.coverage_gaps, "${{ steps.gaps.outputs.coverage_gaps }}");
   const gate = step("selected-verdict", "Every touched js dir has coverage");
   assert.equal(gate.env.GAPS, "${{ needs.select.outputs.coverage_gaps }}");
-  const at = (GAPS, CALLED) => spawnSync("bash", ["-c", gate.run], { encoding: "utf8", env: { ...process.env, GAPS, CALLED } }).status;
+  const at = (GAPS, CALLED) => spawnSync("bash", ["-c", gate.run], { encoding: "utf8", env: { ...cleanEnv(), GAPS, CALLED } }).status;
   assert.equal(at("", "false"), 0, "no gap, no red");
   assert.equal(at("js/lonely", "false"), 1, "a PR with an uncovered js dir is red");
   assert.equal(at("js/lonely", "true"), 0, "the train warns only");

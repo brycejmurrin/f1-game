@@ -10,6 +10,7 @@ export const CSS_SOURCES = {
     "css/dialogs.css", "css/settings.css",
     "css/settings-controls.css", "css/dialog-platform.css",
   ],
+  "css/hud.css": ["css/hud.css", "css/hud-formats.css"],
   "css/menus.css": ["css/title.css", "css/menus.css"],
   "css/select.css": ["css/select.css", "css/race-setup.css"],
   "css/overlays.css": ["css/touch-controls.css", "css/overlays.css", "css/loading.css", "css/a11y-loading.css"],

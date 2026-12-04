@@ -66,7 +66,7 @@ const DataTelemetryReplay = (function () {
     return { tyre: context.summary.tyre, weather: before(context.sources.weather.rows),
       event: before(context.sources.raceControl.rows, (r, date) => date >= start && (r.driver_number == null || +r.driver_number === lane.d.num)) };
   }
-  function sampleAt(lane, elapsed) {
+  function sampleLaneAt(lane, elapsed) {
     const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
     const samples = lane.nativeCar || lane.car || [], sample = samples[lower(samples, date, "date")];
     return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
@@ -220,7 +220,7 @@ const DataTelemetryReplay = (function () {
         const shown = h < 220 ? [+focus.value] : view.laps.map((_, i) => i);
         const badgeW = Math.min(160, w * .55), badgeH = overlay.value === "gear" ? 32 : 48;
         shown.slice(0, Math.max(1, Math.floor((h - 48) / badgeH))).forEach((i, row) => {
-          const lane = view.laps[i], state = sampleAt(lane, t), x = w - badgeW - 8, y = 8 + row * badgeH;
+          const lane = view.laps[i], state = sampleLaneAt(lane, t), x = w - badgeW - 8, y = 8 + row * badgeH;
           c.fillStyle = colors.getPropertyValue("--surf-1").trim() || "#111"; c.globalAlpha = .94; c.fillRect(x, y, badgeW, badgeH - 3); c.globalAlpha = 1;
           c.fillStyle = cssColor(view.laneCols[i]); c.fillRect(x, y, 3, badgeH - 3); c.font = "bold 12px system-ui";
           const name = lane.d.code || "#" + lane.d.num, gear = overlay.value === "inputs" ? "" : "  G" + (state?.gear ?? "—");
@@ -334,6 +334,6 @@ const DataTelemetryReplay = (function () {
     });
     return { element: box, draw, resize, dispose() { disposed = true; clearPointers(); abort.abort(); clearTimeout(timeout); observer?.disconnect(); if (dialog) { dialog.close(); restore(); } } };
   }
-  return { supports, validGeometry, motion, interpolate, contextAt, sampleAt, trailAt, create };
+  return { supports, validGeometry, motion, interpolate, contextAt, sampleLaneAt, trailAt, create };
 })();
 Object.freeze(DataTelemetryReplay);

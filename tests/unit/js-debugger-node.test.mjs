@@ -184,6 +184,59 @@ test("attach a live Node target: Break on start, debugger_break returns locals, 
   }
 });
 
+test("property snapshot pages on an owned Node pause use one CDP request and never invoke getters", async () => {
+  const { p, endpoint } = await inspectBrk(`${FX}/live.fixture.cjs`);
+  const s = new DebugSession();
+  try {
+    const [{ id }] = (await s.listTargets(endpoint)).targets;
+    await s.attach(endpoint, id);
+    assert.equal(await s.waitForPause(3000), "paused");
+    const pauseToken = s.pause.token;
+    const object = await callTool(s, "debugger_evaluate", { pauseToken, allowSideEffects: true, expression: `(() => {
+      globalThis.getterReads = 0;
+      const o = Object.fromEntries(Array.from({length:199}, (_,i) => ["p"+i,i]));
+      Object.defineProperty(o, "accessor", {get() {globalThis.getterReads++; return 7;}, enumerable:true});
+      return o;
+    })()` });
+    assert.equal(object.isError, false, object.content[0].text);
+    const objectId = object.structuredContent.result.objectId;
+    const cdp = s.cdp, send = cdp.send.bind(cdp);
+    const requests = [];
+    cdp.send = (method, ...args) => {
+      if (method === "Runtime.getProperties") requests.push(args[0]);
+      return send(method, ...args);
+    };
+    let snapshotId;
+    const cached = [], live = [];
+    for (const offset of [0, 50, 100, 150]) {
+      const page = await callTool(s, "debugger_properties", { pauseToken, objectId, offset, limit: 50,
+        ...(snapshotId ? { snapshotId } : { snapshot: true }) });
+      assert.equal(page.isError, false, page.content[0].text);
+      snapshotId = page.structuredContent.snapshotId;
+      assert.equal(typeof snapshotId, "string");
+      assert.equal(page.structuredContent.nextOffset, offset === 150 ? null : offset + 50);
+      cached.push(...page.structuredContent.properties);
+    }
+    assert.equal(requests.length, 1);
+    for (const offset of [0, 50, 100, 150]) {
+      const page = await callTool(s, "debugger_properties", { pauseToken, objectId, offset, limit: 50 });
+      assert.equal(page.isError, false, page.content[0].text);
+      live.push(...page.structuredContent.properties);
+    }
+    assert.equal(requests.length, 5, "regular paging performs four more CDP reads");
+    assert.equal(requests.every(request => request.ownProperties && !request.generatePreview), true);
+    const comparable = ({ name, enumerable, configurable, value, get }) => ({ name, enumerable, configurable, value: value?.value, getter: get?.type });
+    assert.equal(cached.length, 200);
+    assert.equal(cached.at(-1).get.type, "function");
+    assert.deepEqual(cached.map(comparable), live.map(comparable));
+    const reads = await callTool(s, "debugger_evaluate", { pauseToken, expression: "getterReads" });
+    assert.equal(reads.structuredContent.result.value, 0);
+  } finally {
+    await s.detach();
+    p.kill("SIGKILL");
+  }
+});
+
 test("probe and logpoint conditions never shadow frame locals (a `var G` once blanked the game's G)", async () => {
   const { logpointCondition } = await import("../../tools/mcp/js-debugger-trace.mjs");
   const sent = [];

@@ -963,10 +963,10 @@ test("production geometry carries finite metre coordinates and rejects malformed
 test("replay gauges reject future and stale telemetry while retaining recorded zero inputs", () => {
   const R = vm.runInContext("DataTelemetryReplay", ctx), start = Date.parse("2023-07-08T15:14:00Z");
   const lane = {lap:{dateStart:new Date(start).toISOString(),lapDuration:10},nativeCar:[{date:start+1000,gear:4,throttle:0,brake:0},{date:start+5000,gear:5,throttle:100,brake:1}]};
-  assert.equal(R.sampleAt(lane,.5),null);
-  assert.equal(R.sampleAt(lane,2).throttle,0);
-  assert.equal(R.sampleAt(lane,3),null);
-  assert.equal(R.sampleAt(lane,5).gear,5);
+  assert.equal(R.sampleLaneAt(lane,.5),null);
+  assert.equal(R.sampleLaneAt(lane,2).throttle,0);
+  assert.equal(R.sampleLaneAt(lane,3),null);
+  assert.equal(R.sampleLaneAt(lane,5).gear,5);
 });
 
 test("replay trails are bounded past history, preserve gaps and reset on rewind", () => {

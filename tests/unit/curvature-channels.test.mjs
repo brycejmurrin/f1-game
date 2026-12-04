@@ -134,7 +134,7 @@ const TOKENS = {
   "js/agent/agentview-corners.js": 1, "js/agent/agentview.js": 3, "js/agent/apex.js": 10,
   "js/audio/driving-cues.js": 4, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 2,
   "js/camera/vantage.js": 3, "js/car/car-draw.js": 1, "js/circuits/scenery/indianapolis.js": 3,
-  "js/editor/insight.js": 6, "js/editor/scenery-preview.js": 1, "js/editor/validate.js": 8, "js/game.js": 26,
+  "js/editor/insight.js": 5, "js/editor/randomise.js": 1, "js/editor/scenery-preview.js": 1, "js/editor/validate.js": 8, "js/game.js": 26,
   "js/garage/exterior-geometry.js": 3, "js/learn-drills/aero.js": 2, "js/learn-drills/charge.js": 1, "js/learn-drills/dive.js": 1,
   "js/learn-drills/grip.js": 1, "js/learn-drills/harvest.js": 1, "js/learn-drills/lines.js": 1,
   "js/learn-drills/sim-drill.js": 1,

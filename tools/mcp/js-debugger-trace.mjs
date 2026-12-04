@@ -74,12 +74,15 @@ export function recordException(session, event) {
   const top = (event.callFrames || []).slice(0, 5).map(f => `${f.functionName || "(anon)"} ${f.url || session.scripts.get(f.location.scriptId)?.url || f.location.scriptId}:${f.location.lineNumber + 1}:${f.location.columnNumber + 1}`);
   const message = exceptionMessage(event.data);
   const f0 = event.callFrames?.[0];
+  const source = f0 && (f0.url || session.scripts.get(f0.location.scriptId)?.url);
+  const location = f0 && { url: source ? clip(source.split(/[?#]/, 1)[0], 1000) : null,
+    scriptId: clip(f0.location.scriptId, 100), line: f0.location.lineNumber + 1, column: (f0.location.columnNumber ?? 0) + 1 };
   log.total++;
   log.counts[message] = (log.counts[message] || 0) + 1;
   if (Object.keys(log.counts).length > 50) delete log.counts[Object.keys(log.counts)[0]];
   if (log.entries.length >= log.max) log.entries.shift();
   log.entries.push({ n: log.total, reason: event.reason, uncaught: event.data?.uncaught ?? null, message,
-    at: f0 ? `${f0.url || session.scripts.get(f0.location.scriptId)?.url || f0.location.scriptId}:${f0.location.lineNumber + 1}` : null, stack: top });
+    at: f0 ? `${source || f0.location.scriptId}:${f0.location.lineNumber + 1}` : null, stack: top, ...(location && { location }) });
   return true;
 }
 

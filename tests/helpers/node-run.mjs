@@ -3,7 +3,8 @@
 // process.env plus `env`; `opts` overrides any spawnSync option (timeout, cwd, input, …).
 import { spawnSync } from "node:child_process";
 import { ROOT } from "./root.mjs";
+import { cleanEnv } from "./clean-env.mjs";
 
 export const nodeRun = (file, args = [], env = {}, opts = {}) => spawnSync(process.execPath, [file, ...args], {
-  cwd: ROOT, encoding: "utf8", timeout: 10000, maxBuffer: 4 * 1024 * 1024, env: { ...process.env, ...env }, ...opts,
+  cwd: ROOT, encoding: "utf8", timeout: 10000, maxBuffer: 4 * 1024 * 1024, env: { ...cleanEnv(), ...env }, ...opts,
 });
