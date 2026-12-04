@@ -118,6 +118,7 @@ const STAMPED_LAZY = [
   "js/perf/phone-recorder.js",
   "js/perf/soak-run.js",
   "js/perf/thermal-drift.js",
+  "js/physics/debris-pools.js",
   "js/race/",
   "js/render/glx/",
   "js/render/shared/gfx-hi.js",
@@ -1202,6 +1203,8 @@ async function precacheAssetLists() {
     "learn/telemetry/lab.js",
     // LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill
     "js/race/drill-fork.js",
+    // LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)
+    "js/physics/debris-pools.js",
     // LOCALES — manifest only until a non-English language ships
     "locales/manifest.json",
     // /@gen-shell:sw-optional

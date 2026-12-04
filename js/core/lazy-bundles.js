@@ -155,6 +155,11 @@ const BUNDLES = {
     "js/race/real-race-pace.js": () => typeof RealRacePace !== "undefined",
     "js/race/real-race.js": () => typeof RealRaceBody !== "undefined",
   }),
+  // DEBRIS (LAZY_DEBRIS, #8255): DebrisWorld's pools. DebrisWorld._load ensures it beside the Rapier import; a miss
+  // fails that load, so debris stays off (retryable like a Rapier failure).
+  debrisPools: bundle("LAZY_DEBRIS", "game", "the debris pools", {
+    "js/physics/debris-pools.js": () => typeof DebrisPools !== "undefined",
+  }),
   // DATA (LAZY_DATA): the Jolpica/OpenF1 hub, 154 KB behind ONE menu button; nothing outside reads a Data* global. hub.js
   // calls Data*.create() at EVAL time, so the roster's edges land every tab first. Its door is ensureDataHub.
   data: bundle("LAZY_DATA", "data", "the data hub bundle", {
@@ -232,7 +237,7 @@ function ensureGarageExterior() {
 const CIRCUITS_DIR = ApexRoster.CIRCUITS_DIR || "js/circuits";
 const _circuitLoads = new Map();
 function circuitResident(def) {
-  return !!(typeof Tracks !== "undefined" && Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(def));
+  return !!(Tracks.circuitPayloadResident && Tracks.circuitPayloadResident(def));   // both callers read Tracks.LIST first
 }
 function ensureCircuit(idx) {
   const def = Tracks.LIST[idx];

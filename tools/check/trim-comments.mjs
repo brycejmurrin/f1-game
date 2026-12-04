@@ -136,7 +136,7 @@ function shortenFileHeader(src) {
 function narrativeOkForFile(rel) {
   if (!stripNarrative) return false;
   if (rel.includes("js/render/webgpu/")) return false;
-  if (rel === "js/perf/governor.js" || rel === "js/camera/vantage.js" || rel === "js/physics/debris-world.js") return false;
+  if (rel === "js/perf/governor.js" || rel === "js/camera/vantage.js" || rel === "js/physics/debris-world.js" || rel === "js/physics/debris-pools.js") return false;
   return true;
 }
 
