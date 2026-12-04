@@ -50,11 +50,10 @@ node tools/ci/verify-change.mjs --plan       # what this change needs (JSON); ex
 A few named unit files: `tooling-fast <file…> --quiet`, not a `node --test | grep` loop ([`docs/VERIFICATION.md`](../../../docs/VERIFICATION.md) §2).
 
 Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/` (AGENTS.md rule 4). The floor:
-never pgrep or tail a task .output: append `--bg` to the AGENTS.md rule 3 command, arm the printed waiter, then
+never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`), arm the `wait:` line it prints, then
 `tooling-fast --last` (verdict and FAIL blocks; exit 0/1, 2 no log, 3 running). Other waits:
-`node tools/ci/wait-for.mjs --background --log-matches <log> '^= '` as the task (without `--background` its 30-min
-default exceeds the 590 s foreground cap and it refuses); a `Monitor` (5 min default, 30 max) is early
-warning only (`tail -f <log> | grep --line-buffered -E '^= |Error:'`). The verdict is the log's closing `= …` line
+`node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command:
+it ENDS at the verdict. Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
 (`= tooling-fast passed|failed (<n> files, <m> failed)`; a `test-bg` log's `= bg exit N`); never the process table.
 
 The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extensions; two calls: rule 12).
