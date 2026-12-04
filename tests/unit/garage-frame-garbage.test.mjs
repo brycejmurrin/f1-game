@@ -28,6 +28,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const CHILD = !!process.env.GARAGE_ALLOC_CHILD, it = CHILD ? () => {} : test;   // the census child registers no test
@@ -259,7 +260,7 @@ let censusResult = null;
 function runCensus() {
   if (censusResult) return censusResult;
   const r = spawnSync(process.execPath, ["--no-opt", "--no-maglev", "--no-sparkplug", "--no-lazy-feedback-allocation", fileURLToPath(import.meta.url)],
-    { env: Object.assign({}, process.env, { GARAGE_ALLOC_CHILD: "1" }), encoding: "utf8", timeout: 120000 });
+    { env: Object.assign(cleanEnv(), { GARAGE_ALLOC_CHILD: "1" }), encoding: "utf8", timeout: 120000 });
   assert.equal(r.status, 0, r.stderr);
   return (censusResult = JSON.parse(r.stdout.trim().split("\n").pop()));
 }

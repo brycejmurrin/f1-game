@@ -21,6 +21,7 @@ import { GEOMETRY_ERE, GEOMETRY_PATHS, namedPaths, fleetFiles, TARGETED, targete
 import { createRequire } from "node:module";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // The throwaway repos' cleanup: `git commit` can leave a gc / maintenance
 // child still writing .git/objects when the test's `finally` runs, and a bare
@@ -856,7 +857,7 @@ test("--train answers without Git planning or preflight, and names both signals 
     for (const cmd of ["curl", "gh"]) fs.writeFileSync(path.join(dir, cmd), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
     const r = spawnSync(process.execPath, ["tools/ci/deploy.mjs", "--train"], {
       cwd: ROOT, encoding: "utf8", timeout: 15000,
-      env: { ...process.env, PATH: dir, APEX_TRAIN_GIT_CALLS: gitCalls },
+      env: { ...cleanEnv(), PATH: dir, APEX_TRAIN_GIT_CALLS: gitCalls },
     });
     assert.equal(r.status, 0, r.stderr);
     const out = r.stdout + r.stderr;
@@ -974,7 +975,7 @@ test("deploy escalates resistant children and reaps finite descendants before re
   const parent = `const {spawn}=require('node:child_process');const fs=require('node:fs');process.on('SIGTERM',()=>{});const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{detached:true,stdio:'ignore'});fs.writeFileSync(${JSON.stringify(pidFile + ".tmp")},JSON.stringify([process.pid,c.pid]));fs.renameSync(${JSON.stringify(pidFile + ".tmp")},${JSON.stringify(pidFile)});setTimeout(()=>{fs.writeFileSync(${JSON.stringify(leaderDone)},'done');process.exit(0);},20000);`;
   let pids = [], fire = null, supervised = null;
   try {
-    supervised = superviseDeployChild(process.execPath, ["-e", parent], { cwd: ROOT, env: process.env,
+    supervised = superviseDeployChild(process.execPath, ["-e", parent], { cwd: ROOT, env: cleanEnv(),
       stdio: "ignore", timeoutMs: 500, graceMs: 100, cleanupMs: 1000, startTimer: fn => { fire = fn; return null; } });
     // Wait on the fixtures' own ready events (both SIGTERM handlers installed), then expire the deadline.
     for (const waitStart = Date.now(); !(fs.existsSync(pidFile) && fs.existsSync(ready)); ) {

@@ -9,6 +9,7 @@ import cp from "node:child_process";
 import { parse as parseYAML } from "yaml";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const WF_DIR = absSrc(".github/workflows");
 const workflows = fs.readdirSync(WF_DIR).filter((f) => /\.ya?ml$/.test(f))
@@ -156,7 +157,7 @@ test("browser-group: a fork `pr` is refused before checkout on a trial runner", 
   try {
     fs.writeFileSync(path.join(dir, "gh"), '#!/bin/sh\n[ "$FAKE_FAIL" = 1 ] && exit 1\nprintf "%s\\n" "$FAKE_HEAD"\n', { mode: 0o755 });
     const run = (env) => cp.spawnSync("bash", ["-e", "-c", s.run], {
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GH_TOKEN: "x", PR: "5", REPO: "brycejmurrin/f1-game", ...env },
+      env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, GH_TOKEN: "x", PR: "5", REPO: "brycejmurrin/f1-game", ...env },
       encoding: "utf8",
     });
     assert.equal(run({ FAKE_HEAD: "brycejmurrin/f1-game" }).status, 0, "this repo's own PR runs on the trial runner");

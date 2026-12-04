@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { desktopVersionFromBuild } from "../../tools/desktop/stage.mjs";
 import { versionFromInputs } from "../../desktop/scripts/set-version.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const require = createRequire(import.meta.url);
 const { appVersionFrom } = require("../../desktop/lib/version.cjs");
@@ -57,7 +58,7 @@ test("desktop entry points replace an older stage before deriving the app versio
     fs.writeFileSync('dist-site/version.json', '{"build":4242}');
     fs.writeFileSync('dist-site/index.html', '<meta name="apex-sha" content="' + repoHead('..') + '">');
   `);
-  const env = { ...process.env };
+  const env = { ...cleanEnv() };
   delete env.APEX_SITE_DIR;
   try {
     for (const entry of ["prestart", "smoke", "pack", "pack:test", "dist", "dist:linux", "dist:win", "dist:mac"]) {
