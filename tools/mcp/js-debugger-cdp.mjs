@@ -33,6 +33,9 @@ export async function targets(endpoint, kind = "default") {
       webSocketDebuggerUrl: t.webSocketDebuggerUrl }));
 }
 
+export class CdpResponseError extends Error {}
+export class CdpRequestNotSent extends Error {}
+
 export class Cdp extends EventEmitter {
   constructor(socket, timeout = 5000) {
     super();
@@ -50,8 +53,9 @@ export class Cdp extends EventEmitter {
           if (!p) return;
           clearTimeout(p.timer); this.pending.delete(msg.id);
           // T9: a response that arrives after its deadline still reaches the late handler.
-          if (p.late) p.late(msg.error ? Error(msg.error.message) : null, msg.result || {});
-          else if (msg.error) p.reject(Error(msg.error.message)); else p.resolve(msg.result || {});
+          const error = msg.error ? new CdpResponseError(msg.error.message) : null;
+          if (p.late) p.late(error, msg.result || {});
+          else if (error) p.reject(error); else p.resolve(msg.result || {});
         } else if (msg.method) this.emit(msg.method, msg.params || {});
       } catch (e) { this.fail(e); socket.close(); }
     });
@@ -78,7 +82,7 @@ export class Cdp extends EventEmitter {
     return client;
   }
   send(method, params = {}, timeout = this.timeout, late = null) {
-    if (this.closed || this.socket.readyState !== 1) return Promise.reject(Error("CDP is disconnected"));
+    if (this.closed || this.socket.readyState !== 1) return Promise.reject(new CdpRequestNotSent("CDP is disconnected"));
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -88,7 +92,7 @@ export class Cdp extends EventEmitter {
       }, timeout);
       this.pending.set(id, { resolve, reject, timer });
       try { this.socket.send(JSON.stringify({ id, method, params })); }
-      catch (e) { clearTimeout(timer); this.pending.delete(id); reject(e); }
+      catch (e) { clearTimeout(timer); this.pending.delete(id); reject(new CdpRequestNotSent(e.message, { cause: e })); }
     });
   }
   fail(error) {

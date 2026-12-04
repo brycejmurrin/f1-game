@@ -2,7 +2,7 @@
 // Also: process birth identity (processBirth / compareBirth) and the one-browser lock file (readLock / reapStaleLock).
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { alive } from "../lib/process-tree.mjs";
 
@@ -206,6 +206,43 @@ function readCaptureRecord(file) {
     return JSON.parse(bytes.toString("utf8", 0, stat.size));
   } catch (error) { return error.code === "ENOENT" && fd === undefined ? undefined : null; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
+}
+
+const CAPTURE_REQUEST_ID = /^[A-Za-z0-9_-]{16,96}$/;
+const CAPTURE_REVISION = /^[a-f0-9]{40}$/;
+export const CAPTURE_REQUEST_ID_SCHEMA = {
+  type: "string", minLength: 16, maxLength: 96, pattern: CAPTURE_REQUEST_ID.source,
+  description: "Opaque capture request ID. Use a fresh random ID for each intended capture.",
+};
+export const validCaptureRequestId = (id) => typeof id === "string" && CAPTURE_REQUEST_ID.exec(id)?.[0] === id;
+
+export function captureRequestRevision(root) {
+  try {
+    const revision = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: root, encoding: "utf8", timeout: 2000, maxBuffer: 256, stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return CAPTURE_REVISION.test(revision) ? revision : null;
+  } catch { return null; }
+}
+
+export function captureRequestFiles(jobDir, id) {
+  const hash = createHash("sha256").update(id).digest("hex");
+  const dir = path.join(jobDir, ".requests", hash.slice(0, 2));
+  return { dir, reservation: path.join(dir, `${hash}.json`), outcome: path.join(dir, `${hash}.outcome`) };
+}
+
+export function readCaptureRequestReservation(file) {
+  const record = readCaptureRecord(file);
+  if (record === undefined) return undefined;
+  return record?.version === 1 && typeof record.jobId === "string" &&
+    typeof record.revision === "string" && CAPTURE_REVISION.test(record.revision) &&
+    typeof record.inputDigest === "string" && /^[a-f0-9]{64}$/.test(record.inputDigest) ? record : null;
+}
+
+export function readCaptureRequestOutcome(file, jobId) {
+  const record = readCaptureRecord(file);
+  if (record?.jobId === jobId && ["launch_committed", "not_started"].includes(record.state)) return record.state;
+  return "pending";
 }
 
 const captureReceiptPath = (lease, source) => `${lease.file}.${lease.token}.capture-${source}.json`;

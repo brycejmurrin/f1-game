@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
-  parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, ALL_SKIP_OK,
+  parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
@@ -1379,6 +1379,75 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
     "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 137").code, 1, "a run killed before its verdict is a red");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 0").code, 1, "a clean exit with no verdict line is not green, and not 'running' forever");
+});
+
+test("background progress is scoped to its log, live runner and recent heartbeat", async () => {
+  const { startBg, readFloorProgress, lastReport } = await import("../../tools/ci/tooling-fast.mjs");
+  const dir = tmp();
+  try {
+    let id;
+    const result = startBg(["--quiet", "--bg"], { branch: "test", logDir: dir, spawnChild: (_cmd, _args, opts) => {
+      id = opts.env.APEX_TOOLING_PROGRESS_ID;
+      return { pid: 42 };
+    } });
+    const log = fs.readFileSync(result.log, "utf8");
+    const now = Date.now();
+    const snapshot = { pid: 43, updatedAt: now, phase: "testing", total: 4, completed: 1, failed: 0, activeCount: 2,
+      active: ["a.test.mjs", "b.test.mjs"].map(file => `tests/unit/${file}`) };
+    fs.writeFileSync(path.join(dir, `floor-progress-${id}.json`), JSON.stringify(snapshot));
+    const read = (text, pid, at = now) => readFloorProgress(text, pid, { logDir: dir, now: at });
+    assert.deepEqual(read(log, 43), snapshot);
+    assert.equal(read(log, 42), null);
+    assert.equal(read(log, 43, now + 11_000), null);
+    const newer = startBg(["--bg"], { branch: "test", logDir: dir, spawnChild: () => ({ pid: 42 }) });
+    assert.equal(read(fs.readFileSync(newer.log, "utf8"), 43), null);
+    const waiting = lastReport(log, result.log, 43, snapshot);
+    assert.equal(waiting.code, 3);
+    const activeLabel = snapshot.active.map(file => JSON.stringify(file)).join(", ");
+    assert.equal(waiting.lines.some((line) => line.includes(`1/4 completed, 0 failed, 2 active (${activeLabel})`)), true);
+    const ended = lastReport(`${log}= bg exit 137\n`, result.log, 43, snapshot);
+    assert.equal(ended.code, 1);
+    assert.equal(ended.lines.some((line) => line.includes("progress:")), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("background progress reports the active test while the fixture is still held", async () => {
+  const dir = tmp();
+  try {
+    const fixture = path.join(dir, "held.test.mjs");
+    const release = path.join(dir, "release");
+    fs.writeFileSync(fixture, `import {test} from 'node:test'; import {existsSync} from 'node:fs';
+      import {setTimeout} from 'node:timers/promises';
+      test('held', async () => { while (!existsSync(${JSON.stringify(release)})) await setTimeout(20); });`);
+    const snapshots = [];
+    const result = await runToolingFast([fixture], { logPath: path.join(dir, "fixture.log"), quiet: true, testTimeoutMs: 8000,
+      progress: (snapshot) => {
+        snapshots.push(snapshot);
+        if (snapshot.activeCount) fs.writeFileSync(release, "");
+      } });
+    assert.equal(result.ok, true);
+    assert.equal(snapshots[0].completed, 0);
+    assert.equal(snapshots.some(({ active }) => active.some((file) => file.endsWith("/held.test.mjs"))), true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("guard results accept only a complete TAP pass or the normal optional twinned E2E skip", (t) => {
+  const previous = process.env.APEX_RUNNER_E2E;
+  delete process.env.APEX_RUNNER_E2E;
+  t.after(() => {
+    if (previous === undefined) delete process.env.APEX_RUNNER_E2E;
+    else process.env.APEX_RUNNER_E2E = previous;
+  });
+  const file = "tests/unit/twinned-specs.test.mjs";
+  const summary = (skip, todo = 0) => `# tests 2\n# pass ${2 - skip - todo}\n# fail 0\n# skipped ${skip}\n# todo ${todo}\n# cancelled 0\n`;
+  const optional = "ok 2 - run-playwright on a fully twinned spec runs only the node twin (E2E, APEX_RUNNER_E2E=1) # SKIP set APEX_RUNNER_E2E=1 (by hand or in a serial lane): spawns the real runner\n";
+  assert.equal(eligibleGuardPass(file, summary(0)), true);
+  assert.equal(eligibleGuardPass(file, optional + summary(1)), true);
+  assert.equal(eligibleGuardPass(file, "ok 2 - lost coverage # SKIP unavailable\n" + summary(1)), false);
+  assert.equal(eligibleGuardPass("tests/unit/" + "other.test.mjs", optional + summary(1)), false);
+  assert.equal(eligibleGuardPass(file, summary(0, 1)), false);
+  process.env.APEX_RUNNER_E2E = "1";
+  assert.equal(eligibleGuardPass(file, optional + summary(1)), false);
 });
 
 // #7935 m6: the floor's data (lib/node-floor.mjs) and the --changed selection (tooling-fast-select.mjs) left this

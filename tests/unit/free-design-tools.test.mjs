@@ -5,16 +5,17 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
-import {checkCatalog,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
+import {checkCatalog,checkHostedCanary,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
 import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
 import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE,TIMING_META,OUTCOME_META} from '../../tools/mcp/chat-gateway.mjs';
 import {inputSchemaDigest,verifyNativeGatewayReceipt} from '../../tools/mcp/doctor-catalog.mjs';
 import {nodeRun} from '../helpers/node-run.mjs';
+import {GAME_REL} from '../helpers/game-source.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
-import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {ListToolsRequestSchema,CallToolRequestSchema,ToolListChangedNotificationSchema} from '@modelcontextprotocol/sdk/types.js';
 import {localResource,validateAsset,optimizeAsset} from '../../tools/assets/gltf-check.mjs';
 import {parseCssPlayArgs} from '../../tools/ui/css-play.mjs';
 import {gatewayProfile} from '../../tools/env/configure-chat-mcp.mjs';
@@ -66,8 +67,8 @@ test('gateway serializes calls, blocks conflicting browsers and reconnects relea
   }finally{await gateway.close();}
 });
 
-async function memoryUpstream(tools, callTool){
-  const server=new Server({name:'fixture',version:'1'},{capabilities:{tools:{}}});
+async function memoryUpstream(tools, callTool, listChanged=false){
+  const server=new Server({name:'fixture',version:'1'},{capabilities:{tools:{listChanged}}});
   const client=new Client({name:'fixture-client',version:'1'});
   const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
   server.setRequestHandler(ListToolsRequestSchema,async()=>({tools}));
@@ -78,6 +79,124 @@ async function memoryUpstream(tools, callTool){
 }
 
 const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
+
+test('gateway conditional browser release fences same-family ownership and debugger changes', async () => {
+  let observations = 0, closes = 0;
+  const makeGateway = () => createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: family === 'apex-tools' ? [{...probeTool, name:'apex_status'}]
+      : family === 'js-debugger' ? ['debugger_attach','debugger_detach'].map(name => ({...probeTool,name})) : [probeTool]}),
+    callTool: async ({name}) => {
+      if (name !== 'apex_status') return probeResult;
+      observations++;
+      return mcpBody(idleApex);
+    },
+    close: async () => { if (family === 'playwright-official') closes++; },
+  })});
+  const gateway = await makeGateway(), foreign = await makeGateway();
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const status = async (session = gateway) => (await session.call({name:BROWSER_STATUS,arguments:{target:'playwright'}})).structuredContent;
+  const statusReceipt = async () => (await status()).ownerReceipt;
+  try {
+    const idle = await statusReceipt();
+    assert.equal((await call(RELEASE,{ifOwner:idle})).isError, undefined);
+    await call('playwright_official__probe');
+    const first = await status();
+    await call('playwright_official__probe');
+    assert.equal(await statusReceipt(),first.ownerReceipt,'same owner can perform additional actions');
+    assert.equal((await call(RELEASE,{ifOwner:first.ownerReceipt})).isError,undefined);
+    assert.equal(closes,1);
+
+    await call('playwright_official__probe');
+    const second = await status();
+    assert.deepEqual(second.owner,first.owner);
+    assert.notEqual(second.ownerReceipt,first.ownerReceipt);
+    const foreignReceipt = (await status(foreign)).ownerReceipt;
+    const beforeStale = observations;
+    for (const receipt of [idle,first.ownerReceipt,foreignReceipt]) {
+      const rejected = await call(RELEASE,{ifOwner:receipt});
+      assert.equal(rejected.isError,true);
+      assert.equal(rejected.structuredContent.error,'ownership_changed');
+    }
+    assert.equal(observations,beforeStale,'stale release performs no upstream observation');
+    assert.equal(closes,1,'stale release never closes the current client');
+    await assert.rejects(call(RELEASE,{ifOwner:'invalid'}),{code:-32602});
+
+    await call('js_debugger__debugger_attach');
+    const attached = await statusReceipt();
+    assert.notEqual(attached,second.ownerReceipt);
+    assert.equal((await call(RELEASE,{ifOwner:attached})).isError,true,'matching receipt still requires a debugger detach');
+    await call('js_debugger__debugger_detach');
+    assert.notEqual(await statusReceipt(),attached);
+    assert.equal((await call(RELEASE)).isError,undefined,'legacy release remains available');
+    assert.equal(closes,2);
+  } finally { await gateway.close(); await foreign.close(); }
+});
+
+test('gateway coalesces family catalog changes, fences stale pages, and lets dispatched calls settle once', {timeout:5000}, async () => {
+  const heldPage = Promise.withResolvers(), oldPageStarted = Promise.withResolvers();
+  const actionStarted = Promise.withResolvers(), finishAction = Promise.withResolvers();
+  const changeObserved = Promise.withResolvers();
+  const lists = [], calls = [];
+  let revision = 1, otherReads = 0, notices = 0;
+  const leaf = await memoryUpstream([], async request => {
+    calls.push(request.params.name);
+    actionStarted.resolve();
+    await finishAction.promise;
+    return probeResult;
+  }, true);
+  leaf.server.setRequestHandler(ListToolsRequestSchema, async ({params}) => {
+    const cursor = params?.cursor;
+    lists.push([revision,cursor]);
+    if (cursor === 'stale-page') {
+      oldPageStarted.resolve();
+      await heldPage.promise;
+      return {tools:[{...probeTool,name:'stale_tail'}]};
+    }
+    return {tools:[{...probeTool,name:'revision_'+revision}], ...(revision === 1 && {nextCursor:'stale-page'})};
+  });
+  const gateway = await createGateway({connect: async family => family === 'apex-lsp' ? leaf.client : ({
+    ...mockUpstream(), listTools: async () => { otherReads++; return {tools:[probeTool]}; },
+  })});
+  const caller = new Client({name:'list-changed-caller',version:'1'});
+  const [callerTransport,gatewayTransport] = InMemoryTransport.createLinkedPair();
+  caller.setNotificationHandler(ToolListChangedNotificationSchema, () => { notices++; changeObserved.resolve(); });
+  const familyNames = result => result.tools.filter(tool => tool.name.startsWith('apex_lsp__')).map(tool => tool.name);
+  try {
+    await gateway.server.connect(gatewayTransport);
+    await caller.connect(callerTransport);
+    assert.equal(caller.getServerCapabilities().tools.listChanged,true);
+    const listing = caller.listTools();
+    await oldPageStarted.promise;
+    revision = 2;
+    await Promise.all([leaf.server.sendToolListChanged(),leaf.server.sendToolListChanged(),leaf.server.sendToolListChanged()]);
+    const refreshed = await listing;
+    heldPage.resolve();
+    assert.deepEqual(familyNames(refreshed),['apex_lsp__revision_2']);
+    await changeObserved.promise;
+    assert.equal(notices,1);
+    assert.deepEqual(lists,[[1,undefined],[1,'stale-page'],[2,undefined]]);
+    assert.equal(otherReads,UPSTREAMS.length-1,'only the changed family is refreshed');
+
+    const action = caller.callTool({name:'apex_lsp__revision_2'});
+    await actionStarted.promise;
+    revision = 3;
+    await leaf.server.sendToolListChanged();
+    assert.deepEqual(familyNames(await caller.listTools()),['apex_lsp__revision_3']);
+    finishAction.resolve();
+    assert.deepEqual(await action,probeResult);
+    await assert.rejects(caller.callTool({name:'apex_lsp__revision_2'}),/Unknown tool/);
+    assert.deepEqual(calls,['revision_2'],'a notification never replays a dispatched call');
+    assert.equal(otherReads,UPSTREAMS.length-1);
+  } finally {
+    heldPage.resolve();
+    finishAction.resolve();
+    await caller.close();
+    await gateway.close();
+    await leaf.server.close();
+    await gateway.server.close();
+  }
+});
 const probeResult={content:[{type:'text',text:'fixture probe'}]};
 const mockUpstream=()=>({listTools:async()=>({tools:[probeTool]}),callTool:async()=>probeResult,close:async()=>{}});
 
@@ -224,34 +343,28 @@ test('saved native receipt verification recomputes checkout, freshness and compl
 });
 
 test('native receipt never joins an older Apex catalog to a replacement connection', {timeout:5000}, async () => {
-  const apexListed = Promise.withResolvers(), finishChrome = Promise.withResolvers();
+  const chromeStarted = Promise.withResolvers(), finishChrome = Promise.withResolvers();
   let connections = 0, reads = 0;
   const peers = [];
   const gateway = await createGateway({connect:async family=>{
     if (family === 'chrome-devtools') return {
-      ...mockUpstream(), listTools:async()=>{await finishChrome.promise; return {tools:[probeTool]};},
+      ...mockUpstream(), listTools:async()=>{chromeStarted.resolve(); await finishChrome.promise; return {tools:[probeTool]};},
     };
     if (family !== 'apex-tools') return mockUpstream();
     const generation = ++connections;
-    const peer = await memoryUpstream([{...probeTool,name:'apex_status'},{...probeTool,name:'probe_'+generation}], async()=>{
+    const peer = await memoryUpstream([{...probeTool,name:'apex_status'},{...probeTool,name:'probe_'+generation}], async request=>{
+      if (request.params.name !== 'apex_status') return probeResult;
       reads++;
       return mcpBody({ok:true, server:{checkout:String(generation).repeat(40),stale:false}});
     });
     peers.push(peer.server);
-    if (generation === 1) {
-      const list = peer.client.listTools.bind(peer.client);
-      peer.client.listTools = async (...args)=>{
-        const response = await list(...args);
-        apexListed.resolve();
-        return response;
-      };
-    }
     return peer.client;
   }});
   const read = async () => (await gateway.call({name:CONTRACT,arguments:{includeDigests:true}})).structuredContent;
   try {
     const first = read();
-    await apexListed.promise;
+    await chromeStarted.promise;
+    assert.deepEqual(await gateway.call({name:'apex_tools__probe_1'}),probeResult);
     await peers[0].close();
     // Explicitly reconnect with a separate live request while the old snapshot waits for another family.
     assert.deepEqual((await gateway.call({name:'apex_tools__apex_status'})).structuredContent.server.checkout, '2'.repeat(40));
@@ -271,6 +384,94 @@ test('native receipt never joins an older Apex catalog to a replacement connecti
     finishChrome.resolve();
     await gateway.close();
     await Promise.allSettled(peers.map(peer=>peer.close()));
+  }
+});
+
+test('hosted canary does not certify a catalog invalidated during its final Apex observation', {timeout: 5000}, async () => {
+  const expectedCheckout = 'b'.repeat(40);
+  const identity = {checkout:expectedCheckout, stale:false, startedAt:new Date(0).toISOString()};
+  const lsp = await memoryUpstream([], () => mcpBody({file:GAME_REL, kind:'declared', rows:[]}), true);
+  let advertise = true, observations = 0;
+  lsp.server.setRequestHandler(ListToolsRequestSchema, () => ({tools:advertise ? [{...probeTool,name:'lsp_script_edges'}] : []}));
+  const gateway = await createGateway({connect: async family => {
+    if (family === 'apex-lsp') return lsp.client;
+    if (family === 'js-debugger') return {
+      ...mockUpstream(), listTools:async()=>({tools:[{...probeTool,name:'debugger_state'}]}),
+      callTool:async()=>mcpBody({scope:'debugger-session',evidenceReceipts:[]}),
+    };
+    if (family !== 'apex-tools') return mockUpstream();
+    return {
+      ...mockUpstream(), listTools:async()=>({tools:[{...probeTool,name:'apex_status'}]}),
+      callTool:async()=>{
+        if (++observations === 2) {
+          advertise = false;
+          await lsp.server.sendToolListChanged();
+        }
+        return mcpBody({...idleApex,server:identity});
+      },
+    };
+  }});
+  const client = {listTools:async()=>({tools:[...(await gateway.catalog()).values()].map(route=>route.tool)}),callTool:gateway.call};
+  try {
+    const result = await checkHostedCanary(client, expectedCheckout);
+    assert.deepEqual(result.probes.map(row=>row.status), ['pass','pass','pass']);
+    assert.equal(result.ok, false);
+    assert.deepEqual(result.activation.issues, [{severity:'partial',code:'families_unavailable',families:['apex-lsp']}]);
+  } finally {
+    await gateway.close();
+    await lsp.server.close();
+  }
+});
+
+test('durable capture receipts without a new launch cannot replace browser ownership', async () => {
+  const kinds = [['apex_capture_set', {}], ['apex_job_start', {kind:'capture_shot'}]];
+  for (const [route, args] of kinds) {
+    const kind = args.kind ?? 'capture_set';
+    const jobId = `${kind}-abc-123-012345abcdef`;
+    const names = ['apex_status','apex_job_status','apex_shot',route];
+    let start, statusReads = 0;
+    const gateway = await createGateway({connect: async family => family !== 'apex-tools' ? mockUpstream() : ({
+      ...mockUpstream(),
+      listTools: async () => ({tools:names.map(name=>({...probeTool,name,description:name === 'apex_shot' ? 'Browser lock' : 'Tree'}))}),
+      callTool: async ({name}) => {
+        if (name === 'apex_status') return mcpBody(idleApex);
+        if (name === 'apex_job_status') {
+          statusReads++;
+          return {...mcpBody({ok:false,error:'unknown_job'}),isError:true};
+        }
+        return name === route ? mcpBody(start) : probeResult;
+      },
+    })});
+    const call = (name, params = {}) => gateway.call({name,arguments:params});
+    const status = async () => (await call(BROWSER_STATUS,{target:'playwright'})).structuredContent;
+    const attempt = () => call('apex_tools__' + route,{...args,requestId:'good-request-token'});
+    try {
+      for (const receipt of [
+        {ok:false,requestState:'not_started',error:'job_request_not_started'},
+        {ok:false,requestState:'not_started',error:'job_spawn_failed'},
+        {ok:true,reused:true,requestState:'launch_committed'},
+        {ok:true,reused:true,requestState:'pending'},
+      ]) {
+        start = {...receipt,kind,jobId};
+        assert.deepEqual((await attempt()).structuredContent,start);
+        assert.equal((await status()).owner,null);
+      }
+      assert.equal(statusReads,0);
+
+      await call('apex_tools__apex_shot');
+      const prior = (await status()).owner;
+      assert.deepEqual(prior,{family:'apex-tools',guard:null});
+      await attempt();
+      assert.deepEqual((await status()).owner,prior);
+
+      start = {ok:true,kind,jobId,requestState:'pending',state:'running'};
+      await attempt();
+      const pending = await status();
+      assert.deepEqual(pending.owner,{family:'apex-tools',guard:'job',jobId});
+      assert.equal(pending.blocker,'job_unverified');
+      assert.equal((await call(RELEASE)).isError,true);
+      assert.equal((await call('playwright_official__probe')).isError,true);
+    } finally { await gateway.close(); }
   }
 });
 
@@ -653,6 +854,25 @@ for (const diagnosticTool of ['lsp_diagnostics', 'lsp_diagnostics_change']) test
     graphFinished.resolve();
     assert.deepEqual(await graph, probeResult);
   } finally { finishBrowser.resolve(); finishDiagnostic.resolve(); graphFinished.resolve(); await gateway.close(); }
+});
+
+test('simulation traces and capture request recovery use the browser-independent lane', {timeout: 5000}, async () => {
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  const gateway = await createGateway({connect: async upstream => ({...mockUpstream(),
+    listTools: async () => ({tools: upstream === 'apex-tools'
+      ? ['apex_sim_trace', 'apex_job_status'].map(name => ({...probeTool, name})) : [probeTool]}),
+    callTool: async () => {
+      if (upstream === 'playwright-official') { started.resolve(); await finish.promise; }
+      return probeResult;
+    },
+  })});
+  const browser = gateway.call({name: 'playwright_official__probe'});
+  try {
+    await started.promise;
+    assert.deepEqual(await gateway.call({name: 'apex_tools__apex_sim_trace', arguments: {op: 'record'}}), probeResult);
+    assert.deepEqual(await gateway.call({name: 'apex_tools__apex_job_status',
+      arguments: {requestId: 'capture-request-fixture'}}), probeResult);
+  } finally { finish.resolve(); await browser; await gateway.close(); }
 });
 
 test('gateway timing metadata describes actual stages and stays local to the gateway', {timeout:5000}, async () => {

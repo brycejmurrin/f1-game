@@ -2,7 +2,7 @@
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_SCHEMA, CAPTURE_SET_VIEWPORT,
-  validCaptureSetSeed } from "./capture-set-plan.mjs";
+  captureSetRecipe, validCaptureSetSeed } from "./capture-set-plan.mjs";
 
 const cellSchema = CAPTURE_SET_SCHEMA.properties.cells;
 const idPattern = new RegExp(cellSchema.items.properties.id.pattern);
@@ -38,6 +38,28 @@ export function captureSetEvidenceCells(result, report, { includeUnverified = fa
     if (!verified.length || (verified.length === cells.length && result.cleanupComplete !== false)) return [];
   } else if (result.state !== "failed" || verified.length) return [];
   return includeUnverified ? cells : verified;
+}
+
+export function captureSetCheckpointCells(report, reportPath, plan, imageLimit) {
+  if (report?.version !== 1 || report.report !== reportPath || report.out !== path.posix.dirname(reportPath) ||
+      !isDeepStrictEqual(report.recipe, captureSetRecipe(plan)) || !Array.isArray(report.cells) ||
+      report.cells.length !== plan.cells.length) return [];
+  if (report.state !== "running" && !captureSetEvidenceCells(report, report, { includeUnverified: true }).length) return [];
+
+  // A single writer processes cells in recipe order. A pending or active
+  // cell cannot be followed by a completed cell in a saved checkpoint.
+  let reachedUnfinished = false;
+  for (const [index, cell] of report.cells.entries()) {
+    if (!cell || Object.entries(plan.cells[index]).some(([key, value]) => cell[key] !== value)) return [];
+    if (cell.status === "capturing" || cell.status === "pending") {
+      if (cell.status === "capturing" && reachedUnfinished) return [];
+      reachedUnfinished = true;
+    } else {
+      if (reachedUnfinished || !["verified", "failed", "skipped"].includes(cell.status)) return [];
+      if (cell.status === "verified" && !captureSetCellPath(report.out, cell, imageLimit)) return [];
+    }
+  }
+  return report.cells;
 }
 
 /** Only generated descendants of one cell's own directory can name its evidence. */
