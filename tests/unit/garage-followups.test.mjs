@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { makeDom } from '../helpers/mini-dom.mjs';
 import { seedStore } from '../helpers/seed-store.mjs';
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { GAME_REL } from "../helpers/game-source.mjs";
 const read = p => readFileSync(new URL('../../' + p, import.meta.url), 'utf8');
 const sheet = read('js/garage/setup-sheet.js');
@@ -55,6 +56,7 @@ function dirtyExitFixture(from) {
     teamSwatch: () => document.createElement('span'), setTeamPicker() {}, openCustomize() {}, livDraftOverride: null, setupCam: { meshKey: '' },
     armConfirm: context.armConfirm, setupPreviewOn: true,
   };
+  loadUiScale(context);   // HudEnv (#7924): setup-sheet reads UiScale.env
   run('js/garage/setup-sheet.js'); context.G = G;
   const ui = vm.runInContext('SetupUI.create(G)', context);
   const routes = [];
@@ -316,6 +318,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
     teamIdx: 1, driverIdx: 0, soundOn: false, careerOwned: () => false, unlimitedBudget: false, peerSeats: () => [],
     teamSwatch: () => document.createElement('span'), setTeamPicker() {}, openCustomize() {}, livDraftOverride: null, setupCam: { meshKey: '' },
   };
+  loadUiScale(context);   // HudEnv (#7924): setup-sheet reads UiScale.env
   context.G = G; run('js/garage/setup-sheet.js');
   const ui = vm.runInContext('SetupUI.create(G)', context); ui.buildSetup(); dom.byId('cs-options').querySelector('.cs-liv-create').onclick();
   const editor = dom.byId('cs-options').querySelector('.cs-liv-editor');

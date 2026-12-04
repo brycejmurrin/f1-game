@@ -53,3 +53,32 @@ test("GLX refillTexture refuses what it cannot fill in place, with no gl call", 
   assert.equal(h.GLX.refillTexture(live, src(4, 2)), false, "a lost context");
   assert.deepEqual(h.calls.map((c) => c[0]), [], "a refused refill makes no gl call");
 });
+
+// #7945 m1: the garage trace tick uploads its 256×128 region, not the 512² atlas. `at` is the region's top-left in
+// the source; FLIP_Y stores rows bottom-up, so GL's y offset is H - y - h.
+test("GLX refillTexture with `at` uploads a subrect in place at the flipped offset; the mip chain regenerates", () => {
+  const h = bootGlx();
+  const tex = h.GLX.createTexture(src(512, 512));
+  h.reset();
+  assert.equal(h.GLX.refillTexture(tex, src(256, 128), { x: 256, y: 0 }), true);
+  assert.equal(h.count("texImage2D"), 0, "no storage re-specified");
+  assert.equal(h.count("createTexture"), 0);
+  const sub = h.calls.find((c) => c[0] === "texSubImage2D");
+  assert.deepEqual(sub[1].slice(1, 4), [0, 256, 384], "x 256, GL y = 512 - 0 - 128");
+  assert.equal(sub[1][sub[1].length - 1].width, 256, "the subrect source itself uploads");
+  assert.equal(h.count("generateMipmap"), 1, "the whole chain follows the new level 0");
+  h.reset();
+  assert.equal(h.GLX.refillTexture(tex, src(256, 128), { x: 0, y: 384 }), true);
+  assert.deepEqual(h.calls.find((c) => c[0] === "texSubImage2D")[1].slice(1, 4), [0, 0, 0], "the bottom band lands at GL y 0");
+});
+
+test("GLX refillTexture refuses a subrect that does not fit, with no gl call", () => {
+  const h = bootGlx();
+  const tex = h.GLX.createTexture(src(512, 512));
+  h.reset();
+  assert.equal(h.GLX.refillTexture(tex, src(256, 128), { x: 300, y: 0 }), false, "past the right edge");
+  assert.equal(h.GLX.refillTexture(tex, src(256, 128), { x: 0, y: 400 }), false, "past the bottom edge");
+  assert.equal(h.GLX.refillTexture(tex, src(256, 128), { x: -1, y: 0 }), false, "a negative offset");
+  assert.equal(h.GLX.refillTexture(tex, src(0, 0), { x: 0, y: 0 }), false, "an empty source");
+  assert.deepEqual(h.calls.map((c) => c[0]), [], "a refused subrect makes no gl call");
+});

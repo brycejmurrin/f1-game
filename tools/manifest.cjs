@@ -288,6 +288,7 @@ const FULL = [
   "js/fx/droplets.js",         // Droplets: onboard lens/visor rain overlay (game.js ticks it at render)
   "js/lighting/atmosphere.js",
   "js/career/career-planning.js", // bounded projections and save protection
+  "js/career/career-market.js", // CareerMarket: the driver market Career creates at call time (#7879 m2); eager so a cold Career.rollover() works (Bryce, decision A on #8453)
   "js/career/career.js",
   "js/career/season-cal.js",
   "js/career/badges.js",       // after season-cal: reads SeasonCal.REAL_2026 (call time)
@@ -324,6 +325,7 @@ const FULL = [
   "js/ui/scroll-fade.js",
   "js/ui/css-zoom.js",
   "js/ui/ui-shape.js",       // UiShape: the one phone / screen-shape answer (scale, hud-layout, screen-placement, sheet-shape read it)
+  "js/ui/scale.js",          // UiScale.env (HudEnv, #7924): sheet-shape's init reads it, so it loads first
   "js/ui/sheet-shape.js",
   "js/ui/layers.js",
   "js/ui/modal.js",
@@ -386,7 +388,6 @@ const FULL = [
   "js/perf/quality-preset.js",
   "js/perf/renderer-picker.js",
   "js/render/shared/compatibility-recovery.js",
-  "js/ui/scale.js",
   "js/ui/dock-layout.js",
   "js/camera/cockpit-opts.js",
   "js/camera/cockpit-finishes.js",
@@ -868,6 +869,7 @@ const HARD_EDGES = [
   ["js/career/season-cal.js", "js/career/season-ui.js"], // the screen reads the season rules
   ["js/career/season-ui.js", "js/game.js"],      // game.js calls SeasonUI.create(G) at eval
   ["js/career/career-planning.js", "js/career/career.js"], // save protection runs during Career evaluation
+  ["js/career/career-market.js", "js/career/career.js"], // Career builds its market (CareerMarket.create) at eval
   ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], // creates the tune experiment controller at evaluation
   ["js/car/parts.js", "js/career/career.js"],     // Career.start seeds owned/fitted from Parts (call time, keep ordered)
   ["js/data/driver-ratings.js", "js/game.js"],   // makeCars reads DriverRatings for every car's skill
@@ -917,8 +919,7 @@ const HARD_EDGES = [
   ["js/lighting/profiles.js", "js/game.js"],    // game.js calls LightStore.create(G) at eval time
   ["js/ui/scale.js", "js/game.js"],      // game.js calls UiScale.create(G) at eval time
   ["js/ui/dock-layout.js", "js/game.js"], // game.js calls DockLayout.create(G) at eval time
-  ["js/ui/setting-row.js", "js/game.js"],  // game.js wires the Settings rows (SettingRow.wire) at eval time
-  ["js/ui/setting-row.js", "js/ui/scale.js"], // UiScale.create wires the RESOLUTION row
+  ["js/ui/setting-row.js", "js/game.js"],  // game.js wires the Settings rows (SettingRow.wire) at eval time, UiScale.create's RESOLUTION row included (scale.js loads before setting-row since HudEnv, #7924: it reads SettingRow only inside create)
   ["js/ui/onboard.js", "js/game.js"],    // game.js calls Onboard.create(G) at eval time
   // reliability → LAZY_RACE_SESSION (Career/Parts are FULL; call-time reads OK after ensure)
   ["js/core/mat4.js", "js/physics/ai-strategy.js"],     // AiStrategy binds M4.clamp at eval
@@ -2204,6 +2205,7 @@ const FULL_TIERS = {
     "js/fx/droplets.js": "race",
     "js/lighting/atmosphere.js": "home",
     "js/career/career-planning.js": "career",
+    "js/career/career-market.js": "career",
     "js/career/career.js": "career",
     "js/career/season-cal.js": "menu",
     "js/career/badges.js": "menu",

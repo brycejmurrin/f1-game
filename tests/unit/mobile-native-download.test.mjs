@@ -232,20 +232,19 @@ test("native Share cancellation is distinct from storage and other share failure
   }
 });
 
-test("career export awaits native I/O and never retries a failed or cancelled share through an anchor", async () => {
-  const source = readFileSync(join(ROOT, "js/career/career-backup.js"), "utf8");
+// #8404: every save file's download is SaveFile.download (CAREER MODES EXPORT, the recovery export, SAVES & DATA).
+test("save file export awaits native I/O and never retries a failed or cancelled share through an anchor", async () => {
   for (const stage of ["write", "share", "cancel"]) {
     const { sandbox, writes } = loadNative({ capacitor: true });
     sandbox.Blob = Blob;
     sandbox.document.createElement = () => { assert.fail("a native failure must not fall back to an anchor"); };
-    const ctx = ensureM4(vm.createContext(sandbox));
-    vm.runInContext(source.replace(/^const\b/gm, "var"), ctx);
+    const ctx = seedSaveFile(ensureM4(vm.createContext(sandbox)));
     const error = new Error(stage === "cancel" ? "Share canceled" : stage + " failed");
     let fail, attempts = 0, settled = false;
     const held = new Promise((resolve, reject) => { fail = reject; });
     const plugin = stage === "write" ? sandbox.Capacitor.Plugins.Filesystem : sandbox.Capacitor.Plugins.Share;
     plugin[stage === "write" ? "writeFile" : "share"] = () => { attempts++; return held; };
-    const result = sandbox.CareerBackup.download("{}", "career.json");
+    const result = vm.runInContext("SaveFile", ctx).download({}, "career.json");
     const rejected = assert.rejects(result, (e) => e === error);
     result.then(() => { settled = true; }, () => { settled = true; });
     await new Promise(setImmediate);
@@ -282,6 +281,7 @@ test("career export button never announces success for a cancelled or failed nat
   }
 });
 
+const RECOVERY_CAREER = JSON.parse(readFileSync(join(ROOT, "tests/data/save-fixtures/recovery-v1.json"), "utf8")).career;
 test("recovery export waits for native saving, guards duplicate taps, and reports failure or cancellation", async () => {
   const source = readFileSync(join(ROOT, "js/ui/select-screen.js"), "utf8");
   const handler = source.slice(source.indexOf("let recoveryExporting ="), source.indexOf('if ($("save-retry"))'));
@@ -289,13 +289,13 @@ test("recovery export waits for native saving, guards duplicate taps, and report
     const { sandbox } = loadNative({ capacitor: true });
     const notices = [], button = { disabled: false };
     Object.assign(sandbox, { Blob, $: () => button, G: { season: { round: 2 }, announce: (msg) => notices.push(msg) },
-      store: { broken: "quota" }, writeFailed: () => "quota" });
+      store: { broken: "quota" }, writeFailed: () => "quota", Career: { data: () => RECOVERY_CAREER } });
     sandbox.document.createElement = () => { assert.fail("recovery export must use the awaited native path"); };
     let resolve, reject, calls = 0;
     const held = new Promise((yes, no) => { resolve = yes; reject = no; });
     const plugin = outcome === "write" ? sandbox.Capacitor.Plugins.Filesystem : sandbox.Capacitor.Plugins.Share;
     plugin[outcome === "write" ? "writeFile" : "share"] = () => { calls++; return held; };
-    const ctx = vm.createContext(sandbox);
+    const ctx = seedSaveFile(ensureM4(vm.createContext(sandbox)));   // #8404: SaveFile writes and saves it
     vm.runInContext(handler + "\nvar runRecovery = exportRecovery;", ctx);
     const pending = sandbox.runRecovery();
     await new Promise(setImmediate);

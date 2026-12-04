@@ -438,7 +438,7 @@ function career(h) {
     LIST: [{ id: "haas", tier: 4, stats: {}, drivers: [{ name: "A", code: "AAA", num: 1 }, { name: "B", code: "BBB", num: 2 }] }] };
   h.c.Tracks = { LIST: [{ id: "a" }], SEASON: [{ id: "a" }], seasonIndex: () => 0 };
   h.c.Parts = { CATALOG: [], getFactorySetup: () => ({}), getCost: () => 0 };
-  for (const file of ["js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-planning.js", "js/career/career.js"])
+  for (const file of ["js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
     vm.runInContext(src(file), h.c, { filename: absSrc(file) });
   return vm.runInContext("Career", h.c);
 }

@@ -32,6 +32,7 @@ import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -715,6 +716,7 @@ function loadSetupUi(opts = {}) {
   if (opts.timers) { extra.setTimeout = opts.timers.set; extra.clearTimeout = opts.timers.clear; }
   const sb = sandbox(dom, extra);
   vm.runInNewContext(src("js/garage/setup-experiments.js"), sb, { filename: absSrc("js/garage/setup-experiments.js") });
+  loadUiScale(sb);   // HudEnv (#7924): setup-sheet reads UiScale.env
   vm.runInNewContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
   return { dom, ui: sb.SetupUI.create(G), G, $: G.$, observers, sb };
 }
@@ -813,6 +815,7 @@ test("garage: Change Car shows the sheet with aria-busy before heavy buildSetup 
     PhysicsConsts: { WET_GRIP: { rain: [1, 1.2, 1.4] } },
   });
   vm.runInNewContext(src("js/garage/setup-experiments.js"), sb, { filename: absSrc("js/garage/setup-experiments.js") });
+  loadUiScale(sb);   // HudEnv (#7924): setup-sheet reads UiScale.env
   vm.runInNewContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
   const deferred = sb.SetupUI.create(g);
   dom.byId("select").hidden = false;
