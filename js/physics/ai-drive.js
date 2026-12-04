@@ -7,25 +7,14 @@ const AiDrive = (function () {
   const { START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval; callers use AiStart.* directly (#7897)
   const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
 
-  // ratings on the car (0..1), with a mid-grid default
+  // ratings on the car (0..1), with a mid-grid default — DriverRatings.toTraits
+  // is the one mapping (#7506 phase 12), read at call time.
   // Reused scratch — same contract as game.js pairContact/_ct. Callers must
   // read fields before the next traits() call (updateCar does; tests do).
   // aggression / optimism are signed style traits (−1..+1), default neutral.
-  const _traits = {
-    craft: 0.75, awareness: 0.75, experience: 0.75, skill: 0.97, consistency: 0.75,
-    aggression: 0, optimism: 0, composure: 0, ersBias: 0,
-  };
+  const _traits = {};   // one shape: toTraits writes every key in TRAIT_DEFAULTS order
   function traits(c) {
-    _traits.craft = c.craft != null ? c.craft : 0.75;
-    _traits.awareness = c.awareness != null ? c.awareness : 0.75;
-    _traits.experience = c.experience != null ? c.experience : 0.75;
-    _traits.skill = c.skill != null ? c.skill : 0.97;
-    _traits.consistency = c.consistency != null ? c.consistency : 0.75;
-    _traits.aggression = c.aggression != null ? c.aggression : 0;
-    _traits.optimism = c.optimism != null ? c.optimism : 0;
-    _traits.composure = c.composure != null ? c.composure : 0;
-    _traits.ersBias = c.ersBias != null ? c.ersBias : 0;
-    return _traits;
+    return DriverRatings.toTraits(c, _traits);
   }
 
   const _house = { attack: 0, hold: 0 };
