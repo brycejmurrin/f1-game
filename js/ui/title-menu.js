@@ -188,13 +188,26 @@ const TitleMenu = (function () {
   const EARLY_DOORS = ["mb-help", "mb-phonepad"];
   function wireEarly(doc) {
     const byId = (id) => doc && doc.getElementById ? doc.getElementById(id) : null;
+    const root = doc && doc.documentElement, booted = () => !root || root.hasAttribute("data-booted");
+    // The shell's capture listener (on document) moves aria-busy onto the door just
+    // tapped; window capture runs first, so note the engine door already queued and
+    // hand the queue back to it: RACE, then HELP, still replays RACE at boot.
+    let queued = null;
+    const win = doc && doc.defaultView;
+    if (win) win.addEventListener("click", () => { queued = booted() ? null : doc.querySelector("#menu-buttons [aria-busy]"); }, true);
     const act = (id, fn) => {
       const btn = byId(id);
-      if (btn && !btn.onclick) btn.onclick = () => { btn.removeAttribute("aria-busy"); fn(); };   // the shell queued this tap: it acts now instead
+      if (btn && !btn.onclick) btn.onclick = () => {
+        btn.removeAttribute("aria-busy");   // the shell queued this tap: it acts now instead
+        if (queued && queued !== btn) queued.setAttribute("aria-busy", "true");
+        fn();
+      };
     };
     const help = byId("howtoplay"), close = byId("htp-close");
-    act("mb-help", () => { if (help) help.hidden = false; });
+    act("mb-help", () => { if (help) help.hidden = false; if (close) close.focus(); });
     if (close && !close.onclick) close.onclick = () => { if (help) help.hidden = true; };
+    // Escape (data-esc-close) is PlatformSession's once booted; until then the sheet closes itself.
+    if (help && close) help.addEventListener("keydown", (e) => { if (e.key === "Escape" && !booted() && !help.hidden) { e.preventDefault(); close.click(); } });
     // USE AS CONTROLLER: a plain navigation to the wheel page (game.js goPhonePad, minus the click sound).
     act("mb-phonepad", () => location.assign(new URL("controller.html", location.href).href));
   }
