@@ -890,8 +890,8 @@ const HudLayout = (function () {
       const el = doc.querySelector(sel);
       if (!el || !el.style || (only && el !== only)) continue;
       if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.removeAttribute("data-hl-keep"); }
-      const edge = el.hasAttribute("data-hl-edge");
-      if (id === "announce" && !edge) continue;   // ordinary radio placement belongs to HudRadioLane
+      const edge = el.hasAttribute("data-hl-edge"), movedRadio = id === "announce" && !edge;
+      if (movedRadio && !bodyAttr("data-radio-placed")) continue;   // ordinary radio placement belongs to HudRadioLane
       if (editing || !fixedReadout(el) || el.hidden) continue;
       const r = maxRect(id, el), area = (r.right - r.left) * (r.bottom - r.top);
       if (!(area > 0)) continue;
@@ -901,7 +901,10 @@ const HudLayout = (function () {
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
       const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
-      const k = keepClear(target, bounds, obs), dx = push + k.dx;
+      // A MOVED radio card also clears the instruments, and only on a real hit (#8623 N1: HudRadioLane.keepMoved).
+      const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs);
+      if (!k) continue;
+      const dx = push + k.dx;
       if (!dx && !k.dy) continue;
       el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", k.dy + "px");
       el.setAttribute("data-hl-keep", "");
