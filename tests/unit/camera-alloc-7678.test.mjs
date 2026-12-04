@@ -12,6 +12,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { GAME_REL, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { camModesStub } from "../helpers/camera-modes.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
@@ -25,7 +26,7 @@ test("TV director: decideCut's field list is reused frame to frame (player fallb
     shotFor: (_k, onAir) => (onAir === "side" ? "heli" : "side"),
   };
   const ctx = vm.createContext({ Math, Object, Array, Number, String, JSON, Map, Set, isFinite,
-    Log: quiet, Broadcast, CamModes: { CAM_MODES: [{ id: "tv" }] } });
+    Log: quiet, Broadcast, CamModes: camModesStub([{ id: "tv" }]) });
   vm.runInContext(src("js/camera/director.js"), ctx, { filename: absSrc("js/camera/director.js") });
   const D = vm.runInContext("Director", ctx);
   const player = { code: "AAA", s: 10, x: 0, speed: 50, prog: 100 };

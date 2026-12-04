@@ -6,7 +6,7 @@ Shipped on `cursor/camera-broadcast-kit-cdab` against `claude/f1-game-project-26
 
 | # | Outcome | Module | Notes |
 |---|---|---|---|
-| 1 | Wall / building avoidance for heli, side, cinematic, low on **open** circuits | `js/camera/cam-avoid.js` | Street `corr` unchanged. Steps toward the road when `FlybySeq.insideProp`, then `clearEye`. Wired from `vantage.js` after look-back, before ground clamp. |
+| 1 | Wall / building avoidance for heli, side, cinematic, low on **open** circuits | `js/camera/cam-avoid.js` | Street `corr` unchanged. Steps toward the road when `FlybyClear.insideProp`, then `clearEye`. Wired from `vantage.js` after look-back, before ground clamp. |
 | 2 | TRACKSIDE fixed cams (CAM_MODES append) | `js/camera/trackside.js` | One eye per measured corner; auto-switch with hysteresis; aims at the subject car. |
 | 3 | Photo kit: DoF, composition grids, bookmarks | `js/camera/photo-kit.js` + free-cam UI | DoF is a CSS soft-focus overlay (backends still have no optical DoF — flyby plan rejection stands for GPU DoF). Bookmarks: `apex26.freecamMarks`. |
 | 4 | Auto comfort on touch / XR | `js/camera/cam-comfort.js` | First boot only; stored `camComfortPref` always wins. OR'd into `camComfort()`. |
