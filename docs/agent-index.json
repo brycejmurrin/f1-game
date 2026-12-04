@@ -5137,6 +5137,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tsl-mat-detail-math.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tsl-post.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
