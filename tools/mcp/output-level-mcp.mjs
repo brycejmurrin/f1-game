@@ -345,7 +345,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         if (browserCall) { try { reserved = reserveBrowser(); } catch (e) { reserved = false; reserveError = e; } }
         if (!reserved) {
           // A lock-file failure is not the caller's arguments: report it as a tool error, never -32602 (#8561).
-          const text = reserveError ? `The shared Apex browser reservation at ${browserLockPath} could not be written: ${reserveError.message}`
+          const text = reserveError ? `The shared Apex browser reservation at ${browserLockPath} could not be reserved: ${reserveError.message}`
             : 'The shared Apex browser reservation is held. Close the owning browser or wait for its cleanup.';
           if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text}]}});
           return;

@@ -587,6 +587,31 @@ test('a lock-file write failure is a tool error naming the path, not invalid par
   const reply = await h.call('nav', 'browser_navigate', {});
   assert.equal(reply.error, undefined);
   assert.equal(reply.result.isError, true);
-  assert.match(reply.result.content[0].text, /could not be written/);
+  assert.match(reply.result.content[0].text, /could not be reserved/);
   assert.ok(reply.result.content[0].text.includes(path.join(blocker, 'lease.lock')));
+});
+
+test('cancelling the last overlapping call after an acknowledged close releases the lease (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 'nav', method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'nav');
+  await h.call('close', 'browser_close', {});
+  assert.ok(fs.existsSync(h.lock), 'the in-flight navigate still holds the browser');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'nav', reason: 'user interrupt' } });
+  await h.wait(m => m.method === 'cancel-observed');
+  assert.ok(!fs.existsSync(h.lock), 'the cancel settles the last call, so the close releases');
+});
+
+test('a cancelled browser_close keeps the lease; the next close releases it (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  await h.call('nav', 'browser_navigate', {});
+  h.send({ jsonrpc: '2.0', id: 'close', method: 'tools/call', params: { name: 'browser_close', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'close');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'close', reason: 'user interrupt' } });
+  await h.wait(m => m.method === 'cancel-observed');
+  assert.ok(fs.existsSync(h.lock), 'a cancelled close releases nothing');
+  await h.call('close2', 'browser_close', {});
+  assert.ok(!fs.existsSync(h.lock), 'the next successful close releases');
 });
