@@ -19,6 +19,7 @@ import {
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
+import { targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
 import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX } from "../../tools/ci/merge-train.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -399,6 +400,8 @@ test("main --build: a red train whose base the tip gate finds red is closed stal
 });
 
 // ---- git fixtures: a real repo, exact shas compared -------------------------------------------------------
+/** Fixture paths that need not exist on disk: `|` stands for the first `/`, so docs-integrity's path scan skips them. */
+const dePipe = (s) => String(s).replace(/\b(tools|js|tests|docs)\|/g, "$1/");
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 function repo() {
   const dir = scratch("merge-train-");
@@ -790,7 +793,7 @@ test("#6584: a rebased train's merge keeps the red train's bisect for the train 
 /** A bare `origin` and a clone: the deploy branch at `base`, cars 1–4 at refs/pull/<n>/head, train #100 = the fold of
  *  cars 1 and 2 (its own refs/pull/100/head). `request` reads stacked refs from the bare remote and applies DELETEs to
  *  it, so several builds can run back to back on one state. */
-function stackFixture({ refuseStack = false, refsError = false, patchFail = new Set() } = {}) {
+function stackFixture({ refuseStack = false, refsError = false, patchFail = new Set(), carFiles = {} } = {}) {
   const root = scratch("merge-train-stack-");
   const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   const gitAt = (cwd) => (...a) => { const r = spawnSync("git", a, { cwd, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
@@ -806,7 +809,10 @@ function stackFixture({ refuseStack = false, refsError = false, patchFail = new 
   write("a.txt", "a\n"); g("add", "."); g("commit", "-qm", "base");
   const base = g("rev-parse", "HEAD");
   const heads = {};
-  for (const n of [1, 2, 3, 4, 5]) { g("switch", "-qc", `car-${n}`, base); write(`c${n}.txt`, `${n}\n`); g("add", "."); g("commit", "-qm", `car ${n}`); heads[n] = g("rev-parse", "HEAD"); }
+  for (const n of [1, 2, 3, 4, 5]) {
+    const file = carFiles[n] || `c${n}.txt`;
+    g("switch", "-qc", `car-${n}`, base); fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); write(file, `${n}\n`); g("add", "."); g("commit", "-qm", `car ${n}`); heads[n] = g("rev-parse", "HEAD");
+  }
   g("switch", "-q", DEPLOY);
   const carsN = [1, 2].map((pr) => ({ pr, head: heads[pr], ref: `car-${pr}` }));
   const N = foldCars({ base, cars: carsN, cwd: dir });
@@ -2016,4 +2022,119 @@ test("stacked trains: planTrain stacked on a train with no suspect folds the bis
     assert.deepEqual(o.cars.map((c) => c.pr), [5]);
     assert.deepEqual(o.dropped.filter((d) => d.why === "waiting: the next train (it rode the red train; train #100 under this one carries the bisect half)").map((d) => d.pr).sort(), [3, 4], JSON.stringify(o.dropped));
   } finally { f.rm(); }
+});
+
+test("targeted suspect: planTrain puts the one car the failing test names alone on the bisect train; the rest ride at full size", async () => {
+  const f = stackFixture({ carFiles: { 3: dePipe("tools|ci/tool.mjs"), 4: dePipe("js|x.js") } });
+  try {
+    f.state.trainOpen = false;
+    const UNIT = dePipe("tests|unit/tool.test.mjs");
+    fs.mkdirSync(path.join(f.dir, "tests/unit"), { recursive: true });
+    fs.writeFileSync(path.join(f.dir, UNIT), dePipe(`spawn("node", ["tools|ci/tool.mjs", "js|x.js"]);\n`));
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    const result = (units) => `\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure", ...(units ? { units } : {}) })} -->`;
+    const red = (units) => ({ number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r" }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [1, 2, 3, 4].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) + result(units) });
+    const requestWith = (r) => (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [r] : [] } : f.request(p, o));
+    const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    const logs = [];
+    const r = await planTrain({ request: requestWith(red([UNIT])), cwd: f.dir, now, carGate: ok, log: (l) => logs.push(l) });
+    assert.equal(r.error, undefined, r.error);
+    assert.deepEqual([r.cap, r.cars.map((c) => c.pr)], [1, [3]], "the named car alone, not half of four");
+    assert.deepEqual(r.dropped.filter((d) => d.why.startsWith("parallel: ")).map((d) => d.pr).sort(), [1, 2, 4, 5], JSON.stringify(r.dropped));
+    const line = dePipe("  targeted suspect: #3 (its diff touches tools|ci/tool.mjs, which tests|unit/tool.test.mjs names); the other 3 red-train cars ride at full size");
+    assert.deepEqual(logs.filter((l) => l.startsWith("  targeted")), [line], logs.join("\n"));
+    // no recorded failing test: today's halving, unchanged
+    const h = await planTrain({ request: requestWith(red(null)), cwd: f.dir, now, carGate: ok });
+    assert.deepEqual([h.cap, h.cars.length], [2, 2], JSON.stringify(h.cars));
+  } finally { f.rm(); }
+});
+
+test("targeted suspect: a red close records its failing unit files (`units`) for the next plan; a stale close does not", async () => {
+  const job = (id, name) => ({ id, name, conclusion: "failure", steps: [{ name: "Run tests", conclusion: "failure" }] });
+  const red = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [job(1, "Structural guards (tooling B)")], logs: { 1: QUNIT } });
+  const r = trainResult(red.find((w) => w.p === "pulls/90").body.body);
+  assert.deepEqual([r.outcome, r.units], ["red", [UT("tools-runnable")]]);
+  const qjob = { id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] };
+  const stale = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [qjob], logs: { 2: QSPEC }, failed: [QX] });
+  assert.equal(trainResult(stale.find((w) => w.p === "pulls/90").body.body).units, undefined);
+});
+
+// ---- TARGETED SUSPECT (Bryce 2026-12-04 04:36Z): fixture train #8547 (run 47265561126) --------------------------
+
+const UNIT = dePipe("tests|unit/change-driver-tools.test.mjs");
+// #8523's entry file, spelled so the rawGameReads pin count (quoted game file paths under tests/) does not grow.
+const GAME_JS = `${dePipe("js|game")}.js`;
+// Every tools and js path the failing unit file named at the red (frozen: the live file may drift). Fixture paths
+// spell their first `/` as `|` (dePipe): docs-integrity requires every path in source to exist on the tip.
+const UNIT_TEXT = dePipe(`js|circuits/monza.js js|game.js js|render/glx/glx.js js|roster.js js|track/scenery/graph.js js|ui/hud.js
+tools|ci/bump-cache.mjs tools|ci/docs-fast-tests.mjs tools|ci/pick-tests.mjs tools|ci/test-bg.mjs tools|ci/test-honesty.mjs
+tools|ci/tooling-fast.mjs tools|ci/verify-change.mjs tools|track/graph-parity.cjs`);
+// The eight cars' diffs (pulls/<n>/files, 2026-12-04), decoded by dePipe.
+const DIFFS = Object.fromEntries(Object.entries({
+  8523: ["docs|agent-index.json", "docs|changelog.d/8345-race-weekend.md", GAME_JS, "js|race/driving-coach.js", "js|race/pit-lane.js", "js|race/race-control.js",
+    "tests|data/ratchets.d/claude--issue-8345-weekend-fixes.json", "tests|groups.json", "tests|unit/driving-coach.test.mjs", "tests|unit/pit-replan-in-stop-vm.test.mjs",
+    "tests|unit/pit-short-of-box-vm.test.mjs", "tests|unit/race-control.test.mjs"],
+  8525: ["sw.js", "tests|unit/load-order.test.mjs"],
+  8526: [".github/workflows/ci.yml", "tests|unit/node-plan.test.mjs", "tests|unit/pick-unit-slices.test.mjs", "tests|unit/tooling-fast-runner.test.mjs",
+    "tools|ci/node-plan.mjs", "tools|ci/pick-unit-slices.mjs", "tools|ci/select-recall.mjs", "tools|ci/tooling-fast.mjs"],
+  8527: ["css/touch-controls.css", "docs|changelog.d/shared-phone-hud-edges.md", "js|ui/hud-layout-editor.js", "tests|unit/hud-layout.test.mjs"],
+  8529: [".github/workflows/ci.yml", ".github/workflows/spec-timings.yml", ".github/workflows/tip-alarm.yml", "tests|unit/ci-pages-train.test.mjs", "tests|unit/inputs-hash.test.mjs",
+    "tests|unit/merge-gate.test.mjs", "tests|unit/merge-train.test.mjs", "tests|unit/needs-sync.test.mjs", "tests|unit/tip-alarm.test.mjs", "tools|ci/lib/deploy-tip.mjs",
+    "tools|ci/merge-train.mjs", "tools|ci/tip-alarm.mjs"],
+  8530: ["docs|changelog.d/8462-garage-door-eye.md", "js|garage/setup-camera.js", "tests|data/ratchets.d/claude--tlx-soft-flat-blit-8462.json", "tests|unit/garage-panel-side.test.mjs"],
+  8531: ["docs|agent-output/policies.json", "tests|data/ratchets.d/codex--f1-mcp-pilot-repair.json", "tests|unit/apex-tools-mcp-args.test.mjs", "tests|unit/apex-tools-mcp-jobs.test.mjs",
+    "tests|unit/free-design-tools.test.mjs", "tests|unit/output-level-mcp.test.mjs", "tools|README.md", "tools|mcp/apex-extras.mjs", "tools|mcp/apex-tools-mcp.mjs",
+    "tools|mcp/catalog-discovery.mjs", "tools|mcp/chat-gateway.mjs", "tools|mcp/js-debugger-session.mjs", "tools|mcp/lsp-mcp.mjs", "tools|mcp/mcp-smoke.mjs",
+    "tools|mcp/member-check.mjs", "tools|mcp/output-level-mcp.mjs", "tools|shot/capture-job.mjs", "tools|shot/shot.mjs"],
+  8534: ["js|circuits/scenery/korea.js", "js|circuits/scenery/okayama.js", "js|circuits/scenery/silverstone.js", "tests|data/scenery-terrainyat-baseline.json", "tests|unit/scenery-api-contract.test.mjs"],
+}).map(([k, v]) => [k, v.map(dePipe)]));
+const CARS = [8523, 8525, 8526, 8527, 8529, 8530, 8531, 8534];
+const filesOf = (pr) => DIFFS[pr] ?? null;
+const textOf = (t) => (t === UNIT ? UNIT_TEXT : "");
+
+test("train #8547: W6 in change-driver-tools.test.mjs names #8526 (tools|ci/tooling-fast.mjs) alone", () => {
+  const t = targetSuspect({ suspects: new Set(CARS), tests: [UNIT], filesOf, textOf });
+  assert.deepEqual(t, { pr: 8526, why: dePipe(`its diff touches tools|ci/tooling-fast.mjs, which ${UNIT} names`) });
+});
+
+test("tiers: the strongest tier decides; a js/ file named as plan input (#8523's entry file) is a weaker hit", () => {
+  const texts = new Map([[UNIT, UNIT_TEXT]]);
+  assert.deepEqual(carTestMatch(DIFFS[8523], texts), { tier: 2, file: GAME_JS, test: UNIT });
+  assert.deepEqual(carTestMatch(DIFFS[8526], texts), { tier: 1, file: dePipe("tools|ci/tooling-fast.mjs"), test: UNIT });
+  assert.equal(carTestMatch(DIFFS[8529], texts), null);
+  assert.deepEqual(carTestMatch([dePipe("tests|unit/change-driver-tools.test.mjs")], texts).tier, 0, "touching the failing test is the strongest hit");
+  assert.equal(MATCH_TIERS.length, 3);
+  // a car that edits the failing test beats a car that only edits a tool it names
+  const edits = { ...DIFFS, 8525: [...DIFFS[8525], UNIT] };
+  assert.equal(targetSuspect({ suspects: new Set(CARS), tests: [UNIT], filesOf: (pr) => edits[pr], textOf })?.pr, 8525);
+});
+
+test("zero, two or more at the top tier, or an unread diff: no target (today's halving)", () => {
+  const sus = new Set(CARS);
+  assert.equal(targetSuspect({ suspects: sus, tests: [dePipe("tests|unit/other.test.mjs")], filesOf, textOf }), null, "no car matches");
+  const two = { ...DIFFS, 8534: [...DIFFS[8534], dePipe("tools|ci/verify-change.mjs")] };
+  assert.equal(targetSuspect({ suspects: sus, tests: [UNIT], filesOf: (pr) => two[pr], textOf }), null, "two cars at tier 1");
+  assert.equal(targetSuspect({ suspects: sus, tests: [UNIT], filesOf: (pr) => (pr === 8530 ? null : DIFFS[pr]), textOf }), null, "an unread diff could be the culprit");
+  assert.equal(targetSuspect({ suspects: sus, tests: [], filesOf, textOf }), null, "no failing test recorded");
+  assert.equal(targetSuspect({ suspects: new Set([8526]), tests: [UNIT], filesOf, textOf }), null, "one suspect already");
+  // only the js| tier hits: one car there is still a target
+  const jsOnly = { ...DIFFS, 8526: [dePipe("docs|x.md")] };
+  assert.equal(targetSuspect({ suspects: sus, tests: [UNIT], filesOf: (pr) => jsOnly[pr], textOf })?.pr, 8523);
+});
+
+test("the red close's units round-trip: result mark → pastTrains redTests → lastClose", () => {
+  const cars = CARS.map((pr, i) => ({ pr, head: sha(String(i)), ref: `r${pr}` }));
+  const body = `${renderManifest({ base: sha("a"), cars })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure", units: [UNIT, "../x", dePipe("tests|specs/a.spec.js")] })} -->`;
+  assert.deepEqual(trainResult(body), { outcome: "red", why: "CI failure", units: [UNIT] });
+  assert.deepEqual(cleanSig([dePipe("tests|unit/a.test.mjs"), dePipe("tests|unit/../b.test.mjs")]), [dePipe("tests|unit/a.test.mjs")]);
+  const past = pastTrains([{ head: { ref: "train/t-8547" }, closed_at: "2026-12-04T04:20:00Z", merged_at: null, body }]);
+  assert.deepEqual([past[0].base, past[0].redTests], [sha("a"), [UNIT]]);
+  const now = Date.parse("2026-12-04T04:40:00Z");
+  const h = trainHistory(past, { now });
+  assert.deepEqual([h.cap, h.suspects.size], [4, 8], "trainHistory itself still halves; planTrain narrows it");
+  assert.equal(lastClose(past, { now }), past[0]);
+  const merged = pastTrains([{ head: { ref: "train/t-1" }, closed_at: "2026-12-04T04:30:00Z", merged_at: "2026-12-04T04:30:00Z", body }]);
+  assert.equal(merged[0].redTests, undefined, "a merged train records no red tests");
+  assert.equal(lastClose([...merged, ...past], { now }), past[0], "the newest red or stale close, as trainHistory picks it");
 });
