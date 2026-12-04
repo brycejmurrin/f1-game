@@ -110,6 +110,7 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
         ctx.TrackGraph = { create() {} };
         ctx.TrackTerrainQuery = { terrainY() { return 0; } };
         ctx.TrackBuildRun = { create() {} };
+        ctx.TrackStartLine = {};
         if (flyby) ctx.FlybySeq = { solve() {} };
         queueMicrotask(() => node.onload());
       } },
