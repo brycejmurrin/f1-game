@@ -7,7 +7,7 @@
    "charge" goal and ends at a gate CHARGE_LINE m before the line.
    SCORE: the lap's mean speed in dash km/h (standard pace, so the same at every PACE; higher is better: the gate is a
    fixed distance, so it orders laps as the lap time does). It counts only if the lap is CHARGE-SUSTAINING (the store
-   at the gate >= the store at the start): a lap that borrowed gets no medal (medals()) and the card says by
+   at the gate >= the store at the start): a lap that borrowed gets no medal (MEDALS.allClean) and the card says by
    how much. Medal tiers come from VM rollouts of every plan (tests/data/learn-drill-refs.json "charge",
    tests/unit/drill-charge-vm.test.mjs).
    THE LEDGER (#6550 addition 2, display-only): each sample takes the change in the player's energy and attributes it
@@ -29,14 +29,9 @@ const ChargeDrill = (function () {
   const CLASSES = Object.freeze(["deploy", "brake", "coast", "part"]);
   const LABEL = Object.freeze({ manual: "MANUAL", deploy: "DEPLOY", save: "SAVE" });
   // Mean-speed tiers (km/h) from the VM rollouts of every plan (tests/data/learn-drill-refs.json "charge"; the rule in
-  // its "rule" field). cleanRequired: a lap that ends with less store than it started earns no medal.
-  const MEDALS = Object.freeze({ bronze: 202.2, silver: 202.6, gold: 203, goldClean: true });
-  /** The medal rule (#6559 §1a: a function, so a lap that borrowed earns nothing however quick; was drill-card's cleanRequired). */
-  function medals(r) {
-    if (!r || !r.clean || !Number.isFinite(r.value)) return null;
-    if (r.value >= MEDALS.gold) return "gold";
-    return r.value >= MEDALS.silver ? "silver" : r.value >= MEDALS.bronze ? "bronze" : null;
-  }
+  // its "rule" field). allClean: a lap that ends with less store than it started earns no medal however quick
+  // (DrillCard.medalOf, the one tier rule, #8338 m3).
+  const MEDALS = Object.freeze({ bronze: 202.2, silver: 202.6, gold: 203, goldClean: true, allClean: true });
   const ES = () => PhysicsConsts.ES_MJ || 4;
   const mj = (v, sign) => (sign && v >= 0 ? "+" : "") + (v * ES()).toFixed(2);
 
@@ -147,16 +142,7 @@ const ChargeDrill = (function () {
   /** The live card: the store over the lap (forecast line, actual trace), the three plan chips, the sector's ledger
    *  strip and RETRY. Render-only: its own ledger reads the car; a chip writes only the plan. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-charge-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280; scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("charge", port);
     const chips = document.createElement("div");
     chips.id = "learn-charge-chips";
     const chip = [0, 1, 2].map(sec => {
@@ -174,16 +160,8 @@ const ChargeDrill = (function () {
     });
     const label = () => EnergyPlan.plan().forEach((p, s) => { chip[s].textContent = "S" + (s + 1) + " " + LABEL[p]; chip[s].dataset.policy = p; });
     label();
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-charge-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
     chips.append(retry);
-    const copy = document.createElement("div");
-    copy.append(task, readout, chips);
-    root.append(scope, copy);
-    document.body.append(root);
+    copy.append(chips);
     const W = scope.width, H = scope.height, PAD = 10;
     const xOf = f => PAD + Math.min(1, Math.max(0, f)) * (W - 2 * PAD);
     const yOf = e => H - PAD - Math.min(1, Math.max(0, e)) * (H - 2 * PAD);
@@ -242,10 +220,10 @@ const ChargeDrill = (function () {
       id: "charge", lesson: "hybrid", title: "Charge-Sustaining Lap",
       setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
       stage, begin, guide, goal: "charge", sample, score,
-      medals,
+      medals: MEDALS,
     });
   }
   define();
 
-  return Object.freeze({ define, sample, score, begin, stage, ledger, ledgerAdd, classOf, strip, sectorNet, MEDALS, medals, STORE, START_K, START_M });
+  return Object.freeze({ define, sample, score, begin, stage, ledger, ledgerAdd, classOf, strip, sectorNet, MEDALS, STORE, START_K, START_M });
 })();
