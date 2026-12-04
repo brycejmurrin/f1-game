@@ -15,14 +15,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { trisOf, surfaceY } from "../helpers/mesh-surface.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
 // A recording Gfx: every createMesh call is kept so the columns can be checked.
