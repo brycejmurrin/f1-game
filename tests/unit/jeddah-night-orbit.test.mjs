@@ -53,7 +53,7 @@ test("Jeddah S/F night orbit returns a clear transmit ray (#3315 scenery)", () =
   const G = game.G, a = game.apex, sb = game.sandbox;
   const r = a.orbit(0, 45, 18, 40, 1.5);
   assert.ok(r && r.eye && r.target, "orbit returned a pose");
-  const inside = sb.FlybySeq.insideProp(G.track, r.eye, 1);
+  const inside = sb.FlybyClear.insideProp(G.track, r.eye, 1);
   assert.equal(inside, null, `eye must not sit inside a solid (${inside && inside.kind})`);
   const { T } = sb.FlybySight.transmit(G.track, r.eye, r.target);
   assert.ok(T >= 0.5, `transmit T=${T} (want ≥ 0.5)`);

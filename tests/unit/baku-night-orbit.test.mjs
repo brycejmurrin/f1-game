@@ -31,7 +31,7 @@ test("Baku Caspian night orbit sightline clears the +1 glass canyon (#3340)", ()
   for (const cell of CASPIAN_NIGHT) {
     const r = a.orbit(cell.frac, cell.az, cell.el, cell.dist, 1.5);
     assert.ok(r && r.eye && r.target, `${cell.name}: orbit returned a pose`);
-    const inside = sb.FlybySeq.insideProp(G.track, r.eye, 1);
+    const inside = sb.FlybyClear.insideProp(G.track, r.eye, 1);
     assert.equal(inside, null, `${cell.name}: eye must not sit inside a solid (${inside && inside.kind})`);
     const { T } = sb.FlybySight.transmit(G.track, r.eye, r.target);
     assert.ok(T >= 0.5, `${cell.name}: transmit T=${T} (want ≥ 0.5 so asphalt / boulevard is visible)`);

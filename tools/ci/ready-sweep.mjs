@@ -27,6 +27,12 @@
 // `measure`). Above QUEUE_HOLD_LINUX queued Linux jobs it prints `= ready-sweep: hold …` FIRST (`--json`: `hold: true`):
 // launch nothing, a wave launched into that queue only waits. The sweep still prints in full, so a hold never reads as
 // "absent from the launchable list" (skill dispatcher step 2). An unreadable queue is a note, never a hold.
+//
+// STALE CLAIMS (`--claims [--hours 2]`, #8502 row 9: 21 claims older than 2 h with no PR in one day). For every open
+// issue labelled `claimed` it reads the comments with open-pr's claim grammar (claimState: releases void, `m1 only`
+// scopes) and prints one STALE-CLAIM row per live claim older than --hours whose issue no open PR names (`Closes`,
+// `Fixes`, `Resolves` or `Refs #n`), and one LABEL-ONLY row for a `claimed` label with no live claim left. Still
+// read-only: the orchestrator decides whether to release (`releases #<n> — <owner>`) after reading the owner's session.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,6 +40,7 @@ import { api as githubApi, REPO } from "./github-api.mjs";
 import { getAll, labelsOf, batchMembers, closingIssues } from "./lib/gh-rows.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
+import { claimState, refsIssue } from "./open-pr.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CITE_RE = /(?<![\w/.@-])((?:\.?[A-Za-z_][\w.-]*\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,4}|[A-Za-z_][\w-]*\.(?:html|js|mjs|cjs|json|md|css))(?::(\d{1,6})(?:[-–](\d{1,6}))?)?(?![\w/])/g;
@@ -137,6 +144,31 @@ export function render(result) {
   return out;
 }
 
+/** Stale claims: `issues` are the open `claimed` ones, each with its `comments`; `prs` the open PRs. A live claim
+ *  older than `hours` on an issue no open PR names is stale; a `claimed` label with no live claim is label-only. Pure. */
+export function staleClaims({ issues, prs, now, hours = 2 }) {
+  const named = (n) => prs.some((p) => refsIssue(p.body, n));
+  const rows = [];
+  for (const i of issues) {
+    const st = claimState(i.comments || [], i.number);
+    if (!st.live.length) { rows.push({ kind: "label-only", number: i.number, title: i.title }); continue; }
+    if (named(i.number)) continue;
+    for (const c of st.live) {
+      const age = (now - Date.parse(c.at || "")) / 36e5;
+      if (Number.isFinite(age) && age > hours) rows.push({ kind: "stale", number: i.number, title: i.title, owner: c.owner, members: c.members, ageH: Math.round(age * 10) / 10, url: c.url });
+    }
+  }
+  return { rows, claimed: issues.length, stale: rows.filter((r) => r.kind === "stale").length, labelOnly: rows.filter((r) => r.kind === "label-only").length, hours };
+}
+
+export function renderClaims(r) {
+  const out = r.rows.map((x) => x.kind === "stale"
+    ? `STALE-CLAIM #${x.number}${x.members.length ? ` m${x.members.join(",m")}` : ""} ${x.owner} ${x.ageH} h, no open PR names it — ${String(x.title).slice(0, 70)}`
+    : `LABEL-ONLY #${x.number} carries \`claimed\` with no live claim comment — ${String(x.title).slice(0, 70)}`);
+  out.push(`= ready-sweep --claims: ${r.claimed} claimed, ${r.stale} stale (> ${r.hours} h, no PR), ${r.labelOnly} label-only`);
+  return out;
+}
+
 // ---- I/O (GETs only) -------------------------------------------------------------------------------------------
 const slim = (x) => ({ number: x.number, title: x.title, body: x.body || "", labels: labelsOf(x), pull_request: x.pull_request || null });
 export function readSweepState({ api = githubApi, now = Date.now(), days = 7, repo = REPO } = {}) {
@@ -150,10 +182,13 @@ export function readSweepState({ api = githubApi, now = Date.now(), days = 7, re
 
 const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now <iso>]
        node tools/ci/ready-sweep.mjs --issue <n>
+       node tools/ci/ready-sweep.mjs --claims [--hours <h>] [--json] [--now <iso>]
   (no flag)    reads GitHub (GETs only) and the checked-out tree; prints one STALE / DRIFTED line per issue whose
                file:line cites no longer land, the "ready over|within cap" row, and a "= ready-sweep:" verdict line
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
   --days <n>   the landing window for the cap row (default 7)
+  --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
+               LABEL-ONLY per \`claimed\` label with no live claim; releases nothing
   Before the sweep it reads the runner queue (queue-depth.mjs): above ${QUEUE_HOLD_LINUX} queued Linux jobs it prints
                "= ready-sweep: hold …" first and launches nothing (--json: hold: true); the sweep still prints. Unreadable: a note.
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
@@ -166,6 +201,19 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
   const when = val("--now") ? Date.parse(val("--now")) : now();
   const one = argv.includes("--issue") ? Number(val("--issue")) : null;
   if (!(days > 0) || !Number.isFinite(when) || (one !== null && !(one > 0))) { log(USAGE); return 1; }
+  if (argv.includes("--claims")) {
+    const hours = val("--hours") === undefined ? 2 : Number(val("--hours"));
+    if (!(hours > 0)) { log(USAGE); return 1; }
+    let r;
+    try {
+      const issues = getAll(api, "issues?state=open&labels=claimed").filter((i) => !i.pull_request)
+        .map((i) => ({ ...slim(i), comments: getAll(api, `issues/${i.number}/comments`) }));
+      r = staleClaims({ issues, prs: getAll(api, "pulls?state=open").map(slim), now: when, hours });
+    } catch (e) { log(`ready-sweep --claims: ${e.message}`); return 3; }
+    if (argv.includes("--json")) log(JSON.stringify(r, null, 2));
+    else for (const line of renderClaims(r)) log(line);
+    return 0;
+  }
   if (one !== null) {
     const r = api(`issues/${one}`);
     if (r.error) { log(`ready-sweep: issues/${one}: ${r.error}`); return 3; }

@@ -566,6 +566,11 @@
       "presentation": "native",
       "preserve": "Every DEAD child and every PARK/RELAUNCH/NONE row with its cause and reset; exit 1 when a PR has a dead owner; read-only"
     },
+    "tools/ci/gfx-shard.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the [gfx-shard] piece line (spec count, measured seconds of every piece), then run-playwright.mjs output and exit code; --print lists the piece's specs; usage exit 2"
+    },
     "tools/ci/gh-body.mjs": {
       "action": "keep-native",
       "presentation": "native",
