@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, rootFailures, DERIVED_CI_JOBS,
+  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -595,6 +595,8 @@ function fakes() {
   const runs = [{ id: 500, check_suite_id: 50, event: "pull_request", head_branch: "cursor/x", path: ".github/workflows/ci.yml", created_at: "2026-11-03T09:01:00Z" }];
   const events = [], comments = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
   const calls = [];
+  // The CI run's newest-attempt jobs (D-061 trainDeferral): no deferral step unless a case adds one.
+  const ciJobs = [];
   // The deploy tip's newest completed pages.yml run (the base row, #5425): green unless a case says otherwise.
   const pages = { runs: [{ ...OWN_PAGES, id: 800, head_sha: TIP, status: "completed", conclusion: "success" }], jobs: [] };
   // The fixer's proof (compare <red commit>...<head>): the head does not contain the red commit unless a case says so.
@@ -612,13 +614,14 @@ function fakes() {
     if (p.startsWith("commits/")) return { json: { check_runs: checks, total_count: checks.length } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${HEAD}`)) return { json: { workflow_runs: runs, total_count: runs.length } };
     if (p.startsWith("actions/workflows/ci.yml/runs?event=pull_request&branch=cursor%2Fx")) return { json: { workflow_runs: prRuns } };
+    if (/^actions\/runs\/\d+\/jobs\?filter=latest/.test(p)) return { json: { jobs: ciJobs } };
     return { error: `unexpected ${p}` };
   };
   const localMerge = (a) => { calls.push(a); return { ok: true, evidence: "merges clean", tip: TIP, ratchets: { ok: true, evidence: "hold" }, retest: a.ciAt === null ? null : { ok: true, evidence: "no tip merge since the CI run" } }; };
   // The tip's own unit gate (tools/ci/lib/tip-gate.mjs): asked only when no completed pages.yml run covers TIP.
   const tipGate = { state: "green", evidence: "the tip's own unit gate passed" }, tipCalls = [];
   const tipCheck = (a) => { tipCalls.push(a); return { ...tipGate }; };
-  return { pull, checks, runs, prRuns, events, comments, files, calls, pages, compare, compared, tipGate, tipCalls, deps: { request, root: "/nowhere", localMerge, tipCheck, credit: () => ({ none: "fake: no clean tip-sync chain" }) } };
+  return { pull, checks, runs, prRuns, ciJobs, events, comments, files, calls, pages, compare, compared, tipGate, tipCalls, deps: { request, root: "/nowhere", localMerge, tipCheck, credit: () => ({ none: "fake: no clean tip-sync chain" }) } };
 }
 
 test("evaluate: all rows in order; each failing row refuses on its own; the local rows wait for an open PR; API errors are errors, not rows", () => {
@@ -2664,7 +2667,7 @@ test("ci retry: a CI that went green only on a re-run after a failed job fails t
   const f = fakes();
   f.runs[0].id = 900; f.runs[0].run_attempt = 2;
   jobs[1] = [{ name: "Structural guards", conclusion: "failure" }];
-  const rq = (p) => (p.startsWith("actions/runs/900/") ? req(p) : f.deps.request(p));
+  const rq = (p) => (p.startsWith("actions/runs/900/attempts/") ? req(p) : f.deps.request(p));
   assert.deepEqual(ROWS.filter((k) => !evaluate({ pr: 7, ...f.deps, request: rq }).rows[k].ok), ["ci", "retest"]);
   f.runs[0].run_attempt = 1;
   assert.equal(evaluate({ pr: 7, ...f.deps, request: rq }).ok, true);
@@ -4265,4 +4268,52 @@ test("provenance corroboration: shadowed owner-looking escape, hold lift and con
   assert.equal(configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [] }).ok, true, "his tap covers a protected path");
   const cv = configVerdict(files, [CONFIG_LABEL], add, "brycejmurrin", null, { comments: [agentLog] });
   assert.equal(cv.ok, false, "shadowed: read as an agent's, which never covers a protected path");
+});
+
+test("D-061: a run whose selected legs were deferred to the train lands the PR only as a train car (ci=TRAIN, not ci=WAIT)", () => {
+  const f = fakes();
+  assert.equal(evaluate({ pr: 7, ...f.deps }).ok, true, "no deferral step: the green CI is the verdict, as before");
+  f.ciJobs.push({ name: "Selected specs (verdict)", conclusion: "success", steps: [{ name: "One answer for the change-aware gate", conclusion: "success" }, { name: TRAIN_DEFER.step, conclusion: "skipped" }] });
+  assert.equal(evaluate({ pr: 7, ...f.deps }).ok, true, "a skipped deferral step is no deferral");
+  f.ciJobs[0].steps[1].conclusion = "success";
+  const alone = evaluate({ pr: 7, ...f.deps });
+  assert.equal(alone.ok, false);
+  assert.equal(alone.waiting, true, "a wait, not a refusal: the train lands it");
+  assert.deepEqual(ROWS.filter((k) => !alone.rows[k].ok), ["ci", "retest"]);
+  assert.equal(alone.rows.ci.deferred, true);
+  const line = rowLines(alone).at(-1);
+  assert.ok(line.startsWith("= merge-gate waiting — "), line);
+  assert.deepEqual(line.split(" ").filter((w) => w.startsWith("ci=")), ["ci=TRAIN"], "land.yml's late-WAIT re-gate keys on ` ci=WAIT `: a deferral must not spend the retry budget");
+  const car = evaluate({ pr: 7, ...f.deps, forTrainCar: true });
+  assert.equal(car.rows.ci.ok, true, "as a car of a train the deferred green is the car's ci row: the train runs the legs");
+  f.ciJobs[0].name = "ci / Selected specs (verdict)";
+  assert.equal(evaluate({ pr: 7, ...f.deps }).rows.ci.deferred, true, "a called run's `ci / ` prefix is the same job");
+  f.pull.head.ref = "train/20261204T0500-7";
+  const train = evaluate({ pr: 7, ...f.deps, trainCheck: () => ({ ok: true, evidence: "fake fold" }) });
+  assert.equal(train.error, undefined, String(train.error));
+  assert.equal(train.rows.ci.deferred, undefined, "a train head is never read for a deferral");
+});
+
+test("D-061 trainDeferral: reads the newest attempt's jobs; an unreadable list is an error, never a pass", () => {
+  const jobs = (rows) => (p) => (p.startsWith("actions/runs/9/jobs?filter=latest&per_page=100&page=1") ? { json: { jobs: rows } } : { error: `unexpected ${p}` });
+  const mark = { name: TRAIN_DEFER.job, steps: [{ name: TRAIN_DEFER.step, conclusion: "success" }] };
+  assert.deepEqual(trainDeferral({ id: 9 }, jobs([mark])), { deferred: true });
+  assert.deepEqual(trainDeferral({ id: 9 }, jobs([{ ...mark, name: "Selected specs (change-aware gate) (1)" }])), { deferred: false }, "the step counts only in the verdict job");
+  assert.deepEqual(trainDeferral({ id: 9 }, jobs([])), { deferred: false });
+  assert.equal(trainDeferral({ id: 9 }, () => ({ error: "HTTP 502" })).error, "jobs of ci.yml run 9: HTTP 502");
+  assert.equal(trainDeferral(undefined, jobs([])).error, "ci.yml: no run behind the green CI to read a train deferral from");
+});
+
+test("D-061 TRAIN_DEFER names ci.yml's selected-verdict job and its deferral step, gated on the select job's output", () => {
+  const ci = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
+  const v = ci.jobs["selected-verdict"];
+  assert.equal(v.name, TRAIN_DEFER.job);
+  const steps = v.steps.filter((st) => st.name === TRAIN_DEFER.step);
+  assert.equal(steps.length, 1, "one deferral step");
+  assert.match(String(steps[0].if), /needs\.select\.outputs\.selected_deferred == 'true'/);
+  const at = v.steps.indexOf(steps[0]);
+  assert.ok(v.steps.findIndex((st) => st.name === "One answer for the change-aware gate") < at, "after the verdict");
+  assert.match(String(ci.jobs.selected.if), /needs\.select\.outputs\.selected_deferred != 'true'/, "a deferred plan skips the legs");
+  const step = ci.jobs.select.steps.find((st) => st.id === "defer_selected");
+  assert.equal(String(step?.run), "node tools/ci/reuse-draft-selected.mjs --defer --sel sel.json", "the select job asks reuse-draft-selected.mjs --defer");
 });
