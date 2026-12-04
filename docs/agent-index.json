@@ -4332,6 +4332,11 @@
       "roster": "LAZY_AGENT"
     },
     {
+      "path": "js/net/transport-rtc.js",
+      "global": "NetRtc",
+      "roster": "LAZY_NET"
+    },
+    {
       "path": "js/net/transport.js",
       "global": "NetTransport",
       "roster": "LAZY_NET"

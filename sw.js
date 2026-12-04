@@ -1035,6 +1035,7 @@ async function precacheAssetLists() {
     "js/net/scan.js",
     "js/net/ice.js",
     "js/net/transport.js",
+    "js/net/transport-rtc.js",
     "js/net/handshake.js",
     "js/net/lobby-codes.js",
     "js/net/lobby-roster.js",
