@@ -261,14 +261,22 @@ function drawMinimap() {
     return Number.isFinite(i) ? map[(i + n) % n] : null;
   };
   const rivalInk = markerColor("map-rivals");
+  const mapMode = /(?:^| )map-(focus|dim)(?: |$)/.exec(body.dataset.hudPanelLayout)?.[1];
   for (const c of cars) {
     if (c === player) continue;
     const p = at(c.s);
     if (!p) continue;
+    if (mapMode) {
+      const distance = Math.abs(c.s - player.s) % track.total;
+      const distant = Math.min(distance, track.total - distance) > 250;
+      if (distant && mapMode === "focus") continue;
+      if (mapMode === "dim") mm.globalAlpha = distant ? 0.38 : 1;
+    }
     const x = 8 + p[0] * (cssW - 16), y = 8 + p[1] * (cssH - 16);
     const remote = c.human && !c.local;
     TrackMaps.drawCarMarker(mm, x, y, remote ? 3 : 2, rivalInk || teamCss(c), remote);
   }
+  if (mapMode === "dim") mm.globalAlpha = 1;
   // ghost replay marker (time trial): shared rival first, otherwise your PB
   const ghost = replayGhost();
   if (timeTrial && (player.lap | 0) >= 1 && (GhostShare.hasGuest() || Ghost.hasGhost())) {   // S4
