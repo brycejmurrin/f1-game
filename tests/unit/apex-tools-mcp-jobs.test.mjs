@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
   const body = (r) => JSON.parse(r.stdout);
@@ -377,6 +378,35 @@ test("a job's reported log is the file holding its output, and status tails it",
     // graph_parity_all: BASE travels by env, --all is pinned.
     const gp = body(x.handlers.apex_job_start({ kind: "graph_parity_all", base: "HEAD~1" }));
     assert.match((await settle(gp.jobId)).tail, /BASE=HEAD~1 args=--all/);
+
+    // Cached connector schemas can retrieve a preview without an image argument.
+    fs.mkdirSync(path.join(fake, "tools/shot"));
+    const { default: sharp } = await import("sharp");
+    const fixture = sharp({ create: { width: 640, height: 320, channels: 3, background: "#263610" } });
+    const full = await fixture.clone().png({ compressionLevel: 0 }).toBuffer();
+    const preview = await fixture.clone().resize(16).jpeg().toBuffer();
+    fs.writeFileSync(path.join(fake, "full.png"), full);
+    fs.writeFileSync(path.join(fake, "preview.jpg"), preview);
+    fs.writeFileSync(path.join(fake, "tools/shot/capture-job.mjs"), `
+      import fs from "node:fs";
+      import path from "node:path";
+      const artifact = process.argv[6];
+      fs.mkdirSync(path.dirname(artifact), { recursive: true });
+      fs.copyFileSync(${JSON.stringify(path.join(fake, "full.png"))}, artifact);
+      fs.copyFileSync(${JSON.stringify(path.join(fake, "preview.jpg"))}, artifact + ".preview.jpg");
+      console.log(JSON.stringify({ ok: true, artifact }));
+    `);
+    const capture = body(x.handlers.apex_job_start({ kind: "capture_shot", track: "monza" }));
+    assert.equal((await settle(capture.jobId)).state, "done");
+    const attachments = (image) => x.handlers.apex_job_status({ jobId: capture.jobId, image }).content.slice(1);
+    assert.deepEqual(attachments().map(c => c.mimeType), ["image/png", "image/jpeg"]);
+    assert.equal(attachments()[1].data, preview.toString("base64"));
+    assert.deepEqual(attachments(false).map(c => c.type), ["resource_link"]);
+    assert.deepEqual(attachments(true).map(c => c.mimeType), ["image/png", "image/png"]);
+    assert.equal(attachments(true)[1].data, full.toString("base64"));
+    const page = body(x.handlers.apex_job_status({ jobId: capture.jobId, evidence: { role: "capture", limit: 12 } }));
+    assert.equal(page.evidence.uri, attachments(false)[0].uri);
+    assert.deepEqual(Buffer.from(page.evidence.data, "base64"), full.subarray(0, 12));
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
@@ -666,4 +696,59 @@ test("apex-eval: the shapeOf helper it injects into the page parses (named fn ex
   new Function("window", SHAPE)(win);
   assert.equal(typeof win.__shape, "function");
   assert.equal(win.__shape([1, 2]).startsWith("Array(2)"), true);
+});
+
+function runCaptureFixture(childSource) {
+  const fixture = mkTmpDir("shot-capture-job-");
+  const worker = "tools/shot/capture-job.mjs";
+  for (const source of [worker, "tools/lib/process-tree.mjs", "tools/lib/cli-args.mjs"]) {
+    const destination = path.join(fixture, source);
+    fs.mkdirSync(path.dirname(destination), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, source), destination);
+  }
+  fs.writeFileSync(path.join(fixture, "tools/shot/shot.mjs"), childSource);
+
+  const result = spawnSync(process.execPath, [worker, "30", "bahrain", "0.2", "park", "capture.png"], {
+    cwd: fixture,
+    encoding: "utf8",
+    timeout: 15_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.signal, null, result.stderr);
+  assert.equal(result.status, 1, result.stderr);
+  return { verdict: JSON.parse(result.stdout), stderr: result.stderr };
+}
+
+test("capture job reports the first failure phase through child shutdown", () => {
+  const { verdict, stderr } = runCaptureFixture(`
+    console.error("[capture-phase] race-entry");
+    console.error("[capture-failure] race-entry");
+    console.error("[capture-phase] shutdown");
+    console.error("[capture-failure] shutdown");
+    process.exitCode = 7;
+  `);
+
+  assert.deepEqual(verdict, {
+    ok: false,
+    error: "capture_failed",
+    phase: "race-entry",
+    childExit: 7,
+    signal: null,
+  });
+  assert.match(stderr, /^\[capture-phase\] shutdown$/m);
+});
+
+test("capture job rejects malformed evidence after a successful child exit", () => {
+  const { verdict, stderr } = runCaptureFixture(`
+    import { writeFileSync } from "node:fs";
+    const output = process.argv[5];
+    writeFileSync(output + ".capture.json", "{broken JSON");
+  `);
+
+  assert.deepEqual(verdict, {
+    ok: false,
+    error: "capture_output_invalid",
+    phase: "verify-output",
+  });
+  assert.match(stderr, /capture output verification failed:/);
 });

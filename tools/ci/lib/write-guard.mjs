@@ -57,10 +57,12 @@ export function sessionOwner(env = process.env) {
   return `cloud:${id.replace(/^cse_/, "session_")}`;
 }
 
-/** argv → { values: {flag: value}, flags: Set, error }. A value flag takes the NEXT token verbatim (a Plan line
- *  starts with "-", which cli-args' makeFlags would read as a flag) or `--flag=value`. Unknown flags are an error. */
-export function parseArgs(argv, { values = [], bools = [] } = {}) {
-  const out = { values: {}, flags: new Set(), error: null };
+/** argv → { values: {flag: value}, flags: Set, seq, error }. A value flag takes the NEXT token verbatim (a Plan line
+ *  starts with "-", which cli-args' makeFlags would read as a flag) or `--flag=value`. Unknown flags are an error.
+ *  A flag named in `multi` may repeat: each use lands in `seq` as { name, value } in argv order (a bool: value true),
+ *  and `values[name]` keeps its last value. Any other value flag given twice is an error. */
+export function parseArgs(argv, { values = [], bools = [], multi = [] } = {}) {
+  const out = { values: {}, flags: new Set(), seq: [], error: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const eq = a.startsWith("--") ? a.indexOf("=") : -1;
@@ -68,9 +70,10 @@ export function parseArgs(argv, { values = [], bools = [] } = {}) {
     if (values.includes(name)) {
       const v = eq > 0 ? a.slice(eq + 1) : argv[++i];
       if (v === undefined || (eq < 0 && [...values, ...bools].includes(v))) { out.error = `${name} needs a value`; return out; }
-      if (name in out.values) { out.error = `${name} given twice: one edit per flag per call`; return out; }
+      if (multi.includes(name)) out.seq.push({ name, value: v });
+      else if (name in out.values) { out.error = `${name} given twice: one edit per flag per call`; return out; }
       out.values[name] = v;
-    } else if (bools.includes(name)) out.flags.add(name);
+    } else if (bools.includes(name)) { out.flags.add(name); if (multi.includes(name)) out.seq.push({ name, value: true }); }
     else { out.error = `unknown argument ${a}\n  accepts: ${[...values, ...bools].join(" ")}`; return out; }
   }
   return out;

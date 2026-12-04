@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import Ajv from 'ajv';
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const gateway = fileURLToPath(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
@@ -137,6 +138,27 @@ test('collection reader restores exact fetched rows and refuses incompatible opt
   assert.equal((await h.call('rows-invalid', 'output_read', { artifact, pointer: '/rows' })).error.code, -32602);
   assert.equal((await h.call('rows-limit', 'output_read', { artifact, format: 'collection', pointer: '/structuredContent/rows', limit: 101 })).error.code, -32602);
   assert.equal((await h.call('rows-count', 'plain', { outputLevel: 'full' })).result.structuredContent.calls, 2);
+});
+
+test('retrieval schema rejects mode-specific arguments the handler rejects', async t => {
+  const h = harness(t);
+  const first = (await h.request('first-page', 'tools/list')).result;
+  const list = (await h.request('second-page', 'tools/list', { cursor: first.nextCursor })).result;
+  const tool = list.tools.find(row => row.name === 'output_read');
+  const validate = new Ajv({ strict: false }).compile(tool.inputSchema);
+  const artifact = (await h.call('source', 'plain', {})).result.structuredContent.artifact.path;
+  for (const invalid of [
+    { format: 'collection', limit: 101 },
+    { format: 'original' },
+    { format: 'original', outputLevel: 'full', offset: 0 },
+    { pointer: '/rows' },
+  ]) {
+    assert.equal(validate({ artifact, ...invalid }), false, JSON.stringify(invalid));
+    assert.equal((await h.call(JSON.stringify(invalid), 'output_read', { artifact, ...invalid })).error.code, -32602);
+  }
+  assert.equal(validate({ artifact, limit: 65536 }), true);
+  assert.equal(validate({ artifact, format: 'collection', pointer: '/rows', limit: 100 }), true);
+  assert.equal(validate({ artifact, format: 'original', outputLevel: 'full' }), true);
 });
 
 test('initialize, progress, cancellation, bidirectional ids including null, concurrent replies and upstream errors survive', async t => {

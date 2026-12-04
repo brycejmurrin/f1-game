@@ -509,7 +509,7 @@ const CATALOG = [
   {
     name: "apex_status",
     week: 1,
-    description: "Tree — read-only occupancy: lock, chrome /healthz, test-bg, playwright PIDs, loadavg. Call before any browser apex_*.",
+    description: "Tree — read-only browser occupancy and host headroom: lock, chrome /healthz, test-bg, playwright PIDs, load and memory. Call before any browser apex_*.",
     inputSchema: { type: "object", properties: { dryRun: { type: "boolean" } } },
   },
   {
@@ -973,12 +973,18 @@ const CATALOG = [
     name: "apex_job_start",
     week: 7,
     kind: "tree",
-    description: "Tree — start a minutes-long CLI in the BACKGROUND and return a jobId at once (survey_track, shot_survey, hud_shot, hud_survey, hud_mock, profile, ui_gallery, ui_matrix, flicker_gate take the browser lock until they exit; hud_* start only from apex_hud_shot / apex_hud_survey / apex_hud_mock). Watch with apex_job_status. Skill: check-changes.",
+    description: "Tree — start a minutes-long CLI in the BACKGROUND and return a jobId at once (survey_track, shot_survey, capture_shot, hud_shot, hud_survey, hud_mock, profile, ui_gallery, ui_matrix, flicker_gate take the browser lock until they exit; hud_* start only from apex_hud_shot / apex_hud_survey / apex_hud_mock). Watch with apex_job_status. Skill: check-changes.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
       properties: {
         kind: { type: "string", enum: JOB_KINDS },
+        frac: { type: "number", minimum: 0, maximum: 1, description: "capture_shot: lap fraction, default 0.2." },
+        view: { type: "string", enum: ["park", "eye", "orbit", "cinematic", "trackside"], description: "capture_shot: camera preset." },
+        gpu: { type: "string", enum: ["swiftshader", "llvmpipe", "hardware", "lavapipe"], description: "capture_shot: graphics implementation, default swiftshader." },
+        width: { type: "integer", minimum: 320, maximum: 1920, description: "capture_shot: viewport width, default 1280." },
+        height: { type: "integer", minimum: 180, maximum: 1080, description: "capture_shot: viewport height, default 720." },
+        timeoutS: { type: "integer", minimum: 30, maximum: 600, description: "capture_shot: wall-clock timeout in seconds, default 360." },
         designs: { type: "string", description: "shot_survey: native custom-track collection JSON file." },
         select: { type: 'array', minItems: 1, maxItems: 32, uniqueItems: true, items: { type: 'string' }, description: 'shot_survey: capture only these names from the preset plan.' },
         profile: { type: "string", enum: ["preview", "comparison"] },
@@ -1018,7 +1024,7 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — a background job's state (running | done | failed | cancelled), elapsed time, log tail and, once finished, its parsed JSON result in out. `wait` (1–300 s) blocks until it finishes (waitedS / stillRunning) but the host moves any call past ~120 s to a background task, so use wait ≤ 100; capped results carry topFindings. Completed HUD jobs expose verified evidence through resources/read or evidence byte pages. Without jobId, page through retained job history (newest first, ties by job ID) and filter by state or kind. Skill: check-changes.",
+    description: "Tree — background job verdict, progress and logs. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
       kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
@@ -1026,6 +1032,7 @@ const CATALOG = [
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
+      image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
   },
@@ -2073,7 +2080,7 @@ function mockSuccess(name, argv, env = {}) {
   });
 }
 
-export function statusNext(lock, playwright, loadavg, browserJob = null) {
+export function statusNext(lock, playwright, loadavg, browserJob = null, { chromePort, testBg } = {}) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
   if (browserJob) {
     return { action: "wait", tool: "apex_job_status", reason: `browser job ${browserJob.jobId} is active`,
@@ -2085,6 +2092,22 @@ export function statusNext(lock, playwright, loadavg, browserJob = null) {
       tool: "apex_status",
       reason: `browser lock held by ${lock.tool || "pid " + lock.pid}`,
       hint: "Wait for the owner to finish, or apex_job_status if it is a job; do not start a second browser apex_*.",
+    };
+  }
+  if (chromePort != null) {
+    return {
+      action: "wait",
+      tool: "apex_status",
+      reason: `probe Chrome daemon is running on port ${chromePort}`,
+      hint: "Stop the probe daemon with python3 tools/mcp/probe-mcp.py chrome-stop when its work is finished.",
+    };
+  }
+  if (testBg?.browserRunning?.length) {
+    return {
+      action: "wait",
+      tool: "apex_status",
+      reason: "test-bg browser suite is running",
+      hint: "Check progress with node tools/ci/test-bg.mjs --status and wait for the browser suite to finish.",
     };
   }
   if (playwright?.busy || playwright?.suite) {
@@ -2145,14 +2168,22 @@ async function handleCatalog(args = {}) {
   // filter without section narrows every list (it used to be ignored and return the whole catalog).
   const needle = args.filter ? String(args.filter).toLowerCase() : "";
   const keep = (list) => (needle ? list.filter((x) => String(x).toLowerCase().includes(needle)) : list);
-  return toolResult({
-    ok: true,
-    ...(needle ? { filter: needle } : {}),
+  const lists = {
     tracks: keep(enumOf("apex_shot", "track")), cams: keep(enumOf("apex_shot", "cam")), tods: keep(enumOf("apex_shot", "tod")),
     shotPresets: keep(enumOf("apex_shot_survey", "preset")),
     hudDevices: keep(enumOf("apex_hud_shot", "device")), hudCams: keep(enumOf("apex_hud_shot", "cam")),
     jobKinds: keep(JOB_KINDS),
-    uiScreens: keep(ui.screens), uiViewports: keep(ui.viewports), ...(ui.error ? { uiError: ui.error } : {}),
+    uiScreens: keep(ui.screens), uiViewports: keep(ui.viewports),
+  };
+  const offset = args.offset ?? 0, limit = args.limit ?? 25;
+  const end = offset + limit, paged = args.limit !== undefined || args.offset !== undefined;
+  const page = paged ? Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, list.slice(offset, end)])) : lists;
+  return toolResult({
+    ok: true,
+    ...(needle ? { filter: needle } : {}),
+    ...page,
+    ...(paged ? { offset, limit, nextOffset: Object.values(lists).some((list) => list.length > end) ? end : null } : {}),
+    ...(ui.error ? { uiError: ui.error } : {}),
     hint: "Use section:locations with a track for named shot targets and section:missions for guided UI scenarios. apex_ui_fit / apex_ui_shot take uiScreens × uiViewports; apex_hud_shot takes hudDevices.",
   });
 }
@@ -2160,6 +2191,7 @@ async function handleCatalog(args = {}) {
  *  A file edited AFTER start means the running server is older than the tree: every "does it need a restart?" guess in the
  *  2026-10-10 session was about exactly this. A one-shot `call` is a fresh process, so it is never stale. */
 const SERVER_STARTED = Date.now();
+const SERVER_CHECKOUT = spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8", timeout: 1000 }).stdout?.trim();
 function watchedSources() {
   const dir = path.join(ROOT, "tools", "mcp");
   const files = new Set();
@@ -2180,6 +2212,7 @@ export function serverFreshness(startedAt = SERVER_STARTED, files = watchedSourc
   return {
     pid: process.pid, startedAt: new Date(startedAt).toISOString(), uptimeS: Math.round((Date.now() - startedAt) / 1000),
     version: SERVER_VERSION, watched: files.length, stale: stale.length > 0, staleFiles: stale,
+    ...(/^[0-9a-f]{40}$/.test(SERVER_CHECKOUT ?? "") ? { checkout: SERVER_CHECKOUT } : {}),
     ...(stale.length ? { fix: "The tree changed after this server started: restart the apex-tools MCP server to load it (a one-shot `call` always runs the current files)." } : {}),
   };
 }
@@ -2203,6 +2236,21 @@ export function browserTimeoutMs(name, args = {}) {
 
 const VM_CAPACITY = 2;
 let activeVmRunners = 0;
+
+/** Host headroom on Linux includes reclaimable cache. */
+export function hostMemoryStatus(read = fs.readFileSync) {
+  const totalBytes = os.totalmem();
+  if (process.platform === "linux") {
+    try {
+      const match = /^MemAvailable:[ \t]+(\d+)[ \t]+kB[ \t]*$/m.exec(read("/proc/meminfo", "utf8"));
+      const availableBytes = Number(match?.[1]) * 1024;
+      if (Number.isSafeInteger(availableBytes) && availableBytes <= totalBytes) {
+        return { scope: "host", totalBytes, availableBytes, source: "MemAvailable" };
+      }
+    } catch { /* Fall back when procfs is unavailable. */ }
+  }
+  return { scope: "host", totalBytes, availableBytes: os.freemem(), source: "os.freemem" };
+}
 
 function handleStatus(args = {}) {
   if (args.dryRun) {
@@ -2228,6 +2276,7 @@ function handleStatus(args = {}) {
       testBg: { recorded: false, running: [] },
       playwright,
       loadavg,
+      memory: hostMemoryStatus(),
       server: serverFreshness(),
       sessions: sessionsInfo(),
       next: statusNext(lock, playwright, loadavg),
@@ -2238,6 +2287,7 @@ function handleStatus(args = {}) {
   const job = extras().runningBrowserJob();
   const browserJob = job ? { jobId: job.id, kind: job.kind } : null;
   const lock = lockInfo();
+  const testBg = testBgStatus();
   const playwright = playwrightLive();
   const loadavg = os.loadavg();
   const debugEndpoint = runningEndpoint();
@@ -2248,14 +2298,15 @@ function handleStatus(args = {}) {
     vmRunners: { active: activeVmRunners, capacity: VM_CAPACITY },
     chromeDaemon: { up: chromePort != null, port: chromePort },
     debugChrome: { up: debugEndpoint != null, endpoint: debugEndpoint },
-    testBg: testBgStatus(),
+    testBg,
     playwright,
     loadavg,
+    memory: hostMemoryStatus(),
     server: serverFreshness(),
     sessions: sessionsInfo(),
     next: debugEndpoint ? { action: "attach", tool: "js-debugger", reason: `shared debug Chromium up at ${debugEndpoint}`,
       hint: "js-debugger / browser-use / APEX_PW_CDP / APEX_CDT_BROWSER_URL attach to it; browser apex_* tools refuse until apex_debug_chrome {action:\"stop\"}." }
-      : statusNext(lock, playwright, loadavg, browserJob),
+      : statusNext(lock, playwright, loadavg, browserJob, { chromePort, testBg }),
     knownGap: KNOWN_GAP,
   });
 }
@@ -2850,7 +2901,7 @@ const cliOut = (properties, type = ["object", "null"]) => ({
 const S = (type) => ({ type });
 const OUTPUT_SCHEMAS = {
   apex_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), lock: S("object"), chromeDaemon: S("object"),
-    testBg: S("object"), playwright: S("object"), loadavg: S("array"), knownGap: S("object"), debugChrome: S("object"),
+    testBg: S("object"), playwright: S("object"), loadavg: S("array"), memory: S("object"), knownGap: S("object"), debugChrome: S("object"),
     browserJob: S(["object", "null"]), vmRunners: S("object") } },
   apex_catalog: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tracks: S("array"), cams: S("array"), tods: S("array"),
     shotPresets: S("array"), hudDevices: S("array"), hudCams: S("array"), jobKinds: S("array"), uiScreens: S("array"), uiViewports: S("array"),
@@ -3111,7 +3162,7 @@ const RESOURCES = [
 ];
 const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
-  { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a bounded HUD report, findings, index, or screenshot." },
+  { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a verified screenshot, HUD report, findings or index." },
 ];
 function readResource(uri) {
   const fixed = RESOURCES.find((r) => r.uri === uri);

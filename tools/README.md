@@ -343,6 +343,7 @@ Headless observation of the running game: framed screenshots, one-expression eva
 | **shot/capture-diagnostics.mjs** | Bounded Chromium GPU provenance and opt-in streamed capture tracing. | — |
 | **shot/capture-fallbacks.mjs** | What a capture drew LESS of, or loaded MORE of, than a player's page (#5790): the TLX software-renderer fallbacks | — |
 | **shot/capture-gallery.mjs** | Verify capture indexes and package all images, recipes and source receipts into a portable static gallery. | — |
+| **shot/capture-job.mjs** | Bound a single MCP screenshot job and publish its verified PNG evidence. | — |
 | **shot/capture-options.mjs** | Validated shared screenshot profiles, scope, rendering stack, and session options. | — |
 | **shot/capture-runtime.mjs** | Serial browser capture lifecycle with identity, diagnostics and teardown on every path. | — |
 | **shot/design-matrix.mjs** | Source-bound captures: browser preflight, bounded commands, safe resume, HTML and hashed gallery.json. | garage-parts-livery |
@@ -745,7 +746,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/fixture-consumer-audit.mjs** | RATCHET on `tests/helpers/fixtures.js` adoption: `FLOOR` only rises, and fails when it lags adoption by > `FLOOR_SLACK`. |
 | **ci/flake-tally.mjs** | Nightly flake tally — first-try fails and pass-on-retry by spec+title across recent scheduled CI runs. |
 | **ci/gfx-shard.mjs** | Runs one duration-balanced piece of a browser group's spec files (the renderer-macos Metal shards). |
-| **ci/gh-body.mjs** | Edits one PR/issue body line per op (Plan tick/now/append/drop, Hand-off set) and PATCHes it in one call. |
+| **ci/gh-body.mjs** | Edits PR/issue body lines per op (Plan tick/now/append/drop/replace, Hand-off set/lease/head) in one PATCH. |
 | **ci/gh-post.mjs** | Posts an issue/PR comment from a file or stdin with the Claude Code footer once; prints its URL. |
 | **ci/github-api.mjs** | The one GitHub REST client: token on curl stdin, 5xx/429 backoff, ETag/304 GETs, JSON bodies; repo constants. |
 | **ci/github-token.mjs** | Resolve a GitHub token for read-only Actions tools: env first, then `gh auth token`. |

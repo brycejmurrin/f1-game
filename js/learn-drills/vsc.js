@@ -159,6 +159,14 @@ const VscDrill = (function () {
     return true;
   }
 
+  /** Pure: one round's call from the two branch times. A tie (#8330 row 9) names no faster side: either call
+   *  loses nothing, so it is right, and the copy says TIE instead of crediting a side the player may not have picked. */
+  function callOf(pick, boxT, stayT) {
+    const tie = Math.abs(boxT - stayT) < 1e-9, best = tie ? null : boxT < stayT ? "box" : "stay";
+    const lost = tie ? 0 : (pick === "box" ? boxT : stayT) - Math.min(boxT, stayT);
+    return { best, tie, lost, right: tie || pick === best };
+  }
+
   function roundDone(r, k, jobs) {
     if (run !== r) return;
     const G = r.G, box = timeToFlag(G, jobs.box, k), stay = timeToFlag(G, jobs.stay, k);
@@ -167,19 +175,17 @@ const VscDrill = (function () {
       return;
     }
     r.sim.restore(r.base);   // the held race shows the start of the drill again, not a branch's last frame
-    const pick = r.picks[k], best = box.t <= stay.t ? "box" : "stay";
-    const lost = (pick === "box" ? box.t : stay.t) - Math.min(box.t, stay.t);
-    const res = { id: ROUNDS[k].id, pick, best, box: +box.t.toFixed(2), stay: +stay.t.toFixed(2), lost: +lost.toFixed(2),
-      right: lost < 1e-9 };
+    const pick = r.picks[k], { best, tie, lost, right } = callOf(pick, box.t, stay.t);
+    const res = { id: ROUNDS[k].id, pick, best, box: +box.t.toFixed(2), stay: +stay.t.toFixed(2), lost: +lost.toFixed(2), right };
     r.results[k] = res;
     r.phase = "result";
     const name = (p) => (p === "box" ? "BOX" : "STAY OUT");
     const last = k === ROUNDS.length - 1;
     SimDrill.panel({
-      title: "ROUND " + (k + 1) + ": " + (res.right ? "RIGHT CALL" : lost < MARGINAL_S ? "MARGINAL MISS" : "WRONG CALL"),
+      title: "ROUND " + (k + 1) + ": " + (tie ? "TIE" : res.right ? "RIGHT CALL" : lost < MARGINAL_S ? "MARGINAL MISS" : "WRONG CALL"),
       lines: [
         "BOX: " + fmt(box.t) + " to the flag · STAY OUT: " + fmt(stay.t) + ".",
-        name(best) + " was worth " + fmt(Math.abs(box.t - stay.t)) + (res.right ? ": you called it." : ": you lost " + fmt(lost) + "."),
+        tie ? "Both calls reach the flag together: either one was right." : name(best) + " was worth " + fmt(Math.abs(box.t - stay.t)) + (res.right ? ": you called it." : ": you lost " + fmt(lost) + "."),
       ],
       buttons: [{ label: last ? "RESULT" : "NEXT ROUND", key: "enter", side: "right", run: () => next() }],
     });
@@ -200,7 +206,7 @@ const VscDrill = (function () {
     const right = results.filter((x) => x.right).length, lost = results.reduce((a, x) => a + x.lost, 0);
     const name = (p) => (p === "box" ? "BOX" : "STAY");
     const metrics = results.map((x, k) => ["R" + (k + 1) + " " + ROUNDS[k].id, name(x.pick) + (x.right ? " ✓" : x.lost < MARGINAL_S ? " (marginal)" : " ✗") +
-      " · " + name(x.best) + " by " + Math.abs(x.box - x.stay).toFixed(1), "s"]);
+      " · " + (x.best ? name(x.best) + " by " + Math.abs(x.box - x.stay).toFixed(1) : "tie"), "s"]);
     metrics.push(["Time lost to calls", +lost.toFixed(1), "s"]);
     const verdict = right === results.length ? "Every call right: the flag is the same each time, the set's life and the laps to go decide."
       : "You lost " + lost.toFixed(1) + " s: a VSC makes a stop cheap, not free. Box when a stop is due anyway; stay when the set reaches the flag.";
@@ -235,5 +241,5 @@ const VscDrill = (function () {
   /** Tests: one time slice of the round's first queued branch (a branch left running mid-way). */
   const slice = (ms) => { if (run) run.sim.slice(ms); return state(); };
 
-  return Object.freeze({ define, choose, next, drain, slice, state, score, ROUNDS, MEDALS, VSC_S });
+  return Object.freeze({ define, choose, next, drain, slice, state, score, callOf, ROUNDS, MEDALS, VSC_S });
 })();
