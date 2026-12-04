@@ -12,7 +12,7 @@
         motorhome, fence, guardrail, tyreWall, groundPatch, modelGroup,
         cameraTower, sponsorHoarding, signBoard,
         addBox, addCyl, addCone, addPrism, addFrustum, forestEdge,
-        terrainYAt,
+        terrainYAt, groundAt,
         groundUnder } = api;
 
       // World-up horizontal basis — banked a.u digs hillside props into grade.
@@ -61,6 +61,7 @@
             for (let q = 0; q < nSeg; q++) {
               const off = -rowLen / 2 + (q + 0.5) * segL;
               const sx = a.c[0] + bw[2][0] * off, sz = a.c[2] + bw[2][2] * off;
+              // Raw on purpose (#7874): a hillside probe; a missed run is skipped (59 misses, 1 in the end probe).
               const sy = terrainYAt(sx, sz);
               if (sy == null) continue;
               const ends = [-1, 1].map(sign => terrainYAt(
@@ -75,6 +76,7 @@
             out._mat = MAT.WOOD;
             for (const e of [-rowLen / 2, rowLen / 2]) {
               const pc = vadd(a.c, a.t, e);
+              // Raw on purpose (#7874): a missed post is dropped (14 misses).
               const py = terrainYAt(pc[0], pc[2]);
               if (py != null) seat.cyl(out, [pc[0], py, pc[2]], 0.10, 2.0, POST, 4, bw);
             }
@@ -425,7 +427,7 @@
           for (let r = 0; r < rows; r++) {
             const back = 0.9 + r * depth;
             const tread = vadd(a.c, a.r, side * back);
-            const terrain = terrainYAt(tread[0], tread[2]) ?? tread[1];
+            const terrain = groundAt(tread[0], tread[2], { fallback: tread[1] });
             const up = Math.max(0.9 + r * rise, terrain - tread[1] + rise / 2);
             addBox(out, vadd(vadd(a.c, a.r, side * back), a.u, up),
               [depth, rise + 0.25, seg], r & 1 ? [0.74, 0.72, 0.68] : [0.68, 0.66, 0.63], b);
@@ -501,7 +503,7 @@
         const IN = -side;
         stage._mat = MAT.CONCRETE;
         // Raise plinth slightly so seat.box does not sink into the hillside.
-        const plinth = [a.c[0], (terrainYAt(a.c[0], a.c[2]) ?? a.c[1]) + 0.15, a.c[2]];
+        const plinth = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.15, a.c[2]];
         seat.box(stage, plinth, [10, 0.4, len0], [0.70, 0.70, 0.68], b);
         for (let tier = 0; tier < tiers; tier++) {
           const lat = side * (1.2 + tier * 2.0);
@@ -645,11 +647,10 @@
             // at the ROAD EDGE, and these rows march up to 37 m back from it —
             // across a Tuscan hillside. Reusing a.c's height that far put the
             // back rows metres into the air. Re-seat each row on the ground
-            // under it; terrainYAt is null off the rendered ribbon, where a.c
+            // under it; groundAt falls back to a.c off the rendered ribbon, where it
             // remains the best available guess.
             const base = vadd(a.c, a.r, side * r * pitch);
-            const by = terrainYAt(base[0], base[2]);
-            if (by != null) base[1] = by;
+            base[1] = groundAt(base[0], base[2], { fallback: base[1] });
             bases.push(base);
           }
           segs.push({ k, spacing, a, bases });

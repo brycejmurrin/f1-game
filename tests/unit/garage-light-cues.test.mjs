@@ -1,4 +1,5 @@
-/* THE BLENDER LIGHT CUES (GarageScene.CUES / cueSample, js/garage/scene.js) and
+/* THE BLENDER LIGHT CUES (GarageScene.CUES / cueSample, js/garage/scene.js; the key tables in the lazy
+ * js/garage/scene-moods.js, loaded here as the garage tables' door lands them) and
  * the lighting moods they ride on (GarageScene.MOODS):
  *  - the runtime key tables are the current Blender source's export;
  *  - every cue sample is finite and bounded, deterministic, and loops cleanly;
@@ -24,25 +25,26 @@ import { withM4 } from "../helpers/mat4-vm.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const SCENE = ["js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/scene-equipment.js",
-  "js/garage/scene-live.js", "js/garage/scene-dress.js", "js/garage/experience.js", "js/garage/scene.js"];
+  "js/garage/scene-live.js", "js/garage/scene-dress.js", "js/garage/experience.js", "js/garage/scene.js", "js/garage/scene-moods.js"];
 function load() {
   const ctx = vm.createContext({ console, Math, Object, Array, Number, String, JSON, Float32Array, Uint16Array,
     Uint32Array, isFinite, parseFloat, parseInt, Date, Log: { info() {}, warn() {}, error() {}, debug() {}, enabled: () => false } });
   withM4(ctx);
   for (const f of SCENE) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const Scene = vm.runInContext("GarageScene", ctx, { filename: "garage-light-cues:get" });
+  const Moods = vm.runInContext("GarageSceneMoods", ctx, { filename: "garage-light-cues:get" });
   Scene.init({ createMesh: () => ({}), createTexMesh: () => ({}), freeMesh() {}, freeTexture() {},
     createTexture: () => ({}), draw() {}, drawDecal() {}, drawGlow() {} });
   // The cue API under short names for the tests below.
   const Cues = { IDS: Scene.CUES, label: Scene.cueLabel, len: Scene.cueLen, sample: Scene.cueSample, gains: () => Scene.cueSample("", 0) };
-  return { Scene, Cues };
+  return { Scene, Moods, Cues };
 }
 const LOOPS = ["flashes", "beacon", "pulse"];
 const LIV = { c1: [0.95, 0.45, 0.05], c2: [0.05, 0.05, 0.06], accent: [0.1, 0.7, 0.9] };
 
 test("runtime key tables match the current Blender authoring source", () => {
   const digest = createHash("sha256").update(read("tools/gen/blender/garage-light-cues.py")).digest("hex");
-  assert.equal(load().Scene.CUE_SHA256, digest,
+  assert.equal(load().Moods.CUE_SHA256, digest,
     "regenerate: <python with bpy> tools/gen/blender/garage-light-cues.py -- --output-dir artifacts/light-cues --write-runtime");
 });
 

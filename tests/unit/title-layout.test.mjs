@@ -16,6 +16,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -71,6 +72,7 @@ function boot(stored = {}, { shape = "wide", editor = false, fx = null, raf = fa
   sb.window = sb;
   const ctx = vm.createContext(sb);
   loadUiShape(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924): title-layout reads UiScale
   for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   const M = vm.runInContext("TitleLayout", ctx);
   /** Flip body[data-shape] the way sheet-shape.js does, and run the observer. */

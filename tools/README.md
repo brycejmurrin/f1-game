@@ -149,6 +149,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **ci/apt-cached-install.sh** | Installs CI apt packages without the mirror when it can: none if dpkg has them, cached .debs, then bounded apt. | — |
+| **ci/bless-artifacts.mjs** | Bless route output: --stage keeps only the baselines a shard rewrote; --merge makes one blessed-baselines artifact. | check-changes |
 | **ci/bot-pr-body.mjs** | Wrap a scheduled bot's one-line PR summary in the PR template (Goal, closed Plan, land item) the merge gate reads. | — |
 | **ci/branch-audit.mjs** | Verdicts for branches with no PR and no commit in 48 h: ancestry, merge-tree, line presence, CI (--all: every branch). | check-changes |
 | **ci/brief.mjs** | Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch. | — |
@@ -201,6 +202,7 @@ The session side of the phone bridge (skill phone-bridge): read-only watchers of
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **bridge/overlay.mjs** | Phone-bridge overlay: a `dom` reply's element boxes drawn over a `snap` JPEG as one SVG, from files or the issue. | phone-bridge |
 | **bridge/watch.mjs** | Phone-bridge watcher for Monitor: one line per new OWNER `apex-result`/hello; rate-limit backoff; never posts. | phone-bridge |
 
 ### `tools/check/`
@@ -276,7 +278,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/blender/garage-camera-rigs.py** | Blender-authors moving garage camera rigs (crane, orbit, dolly, rear track, drone, steadicam) into js/garage/arrival.js. | — |
 | **gen/blender/garage-entrance-camera.py** | Author and export editable Blender entrance camera blocking. | — |
 | **gen/blender/garage-entrance.py** | Author and export the entrance car rig from evaluated Blender scenes. | — |
-| **gen/blender/garage-light-cues.py** | Blender-authors the garage LIGHT CUES (lights up, flashes, beacon, pulse, lights out, spot) into js/garage/scene.js. | — |
+| **gen/blender/garage-light-cues.py** | Blender-authors the garage LIGHT CUES into js/garage/scene-moods.js (lazy) and their index into scene.js. | — |
 | **gen/blender/garage-previz.py** | Editable Blender previz of the garage arrival / drive-out (bay, shutter, car, keyed camera) from arrival-poses JSON. | — |
 | **gen/blender/garage_entrance_camera_export.py** | Export saved entrance camera F-curves without rebuilding the source. | — |
 | **gen/compress-audio.mjs** | Cap soundtrack bitrate: re-encode listed assets/music tracks to 128 kbps from their git originals; --check scans frames. | — |

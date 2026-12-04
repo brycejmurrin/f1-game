@@ -76,7 +76,7 @@ function drawMinimap() {
   if (mmWatchDirty() || vw !== _mmVw || vh !== _mmVh || dpr !== _mmDpr || _mmKey === null) {
     _mmVw = vw; _mmVh = vh; _mmDpr = dpr;
     _mmKeyNow = vw + "x" + vh + "|" + body.className
-      + "|" + (body.dataset.density || "") + "|" + root.style.getPropertyValue("--hud-scale")
+      + "|" + (body.dataset.density || "") + "|" + UiScale.env().hud
       + "|" + root.style.getPropertyValue("--hud-z-top") + "|" + dpr
       + "|" + els.minimap.style.getPropertyValue("--hl-s");   // MOVE & SIZE (js/ui/hud-layout.js)
   }

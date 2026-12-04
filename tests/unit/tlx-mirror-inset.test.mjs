@@ -76,7 +76,7 @@ for (const language of ["WGSL", "GLSL"]) test(`folded mirror: ${language} sample
 });
 
 test("production mirror fallback declares its gradient sampler through cold/off/on/off transitions", async () => {
-  for (const file of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tlx-post.js"]) {
+  for (const file of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"]) {
     vm.runInThisContext(fs.readFileSync(new URL(`../../${file}`, import.meta.url), "utf8"), { filename: absSrc(file) });
   }
   const fake = makeFakeGL(192, 96);

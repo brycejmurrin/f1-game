@@ -231,19 +231,22 @@ jobs:
           TOTAL: ${{ matrix.total }}
           WORKERS: ${{ inputs.workers }}
         run: node tools/ci/remote-group.mjs --run-shard
-      # The bless route's output: the files the two APEX_UPDATE_BASELINE writers produce (perf-frametime.spec.js,
-      # physics-characterization.spec.js) plus the perf run's own JSON, for a commit. Named, not a glob: a glob also
-      # ships every unrelated committed baseline (run 44298961521 carried four), which hides what was written.
-      - name: Blessed baselines
+      # The bless route's output (#8188): each shard stages ONLY the baselines it rewrote (tools/ci/bless-artifacts.mjs
+      # --stage: differs from HEAD and carries this run's reason), so a shard that ran no writer ships no stale
+      # checkout copy (run 46814361366: shard 2 fresh, shards 1/3/4 stale). The `bless` job below merges the shards
+      # into the ONE artifact to commit, `blessed-baselines-<group>`.
+      - name: Stage blessed baselines
+        if: always() && inputs.update_baseline
+        env:
+          APEX_BASELINE_REASON: ${{ inputs.baseline_reason }}
+        run: node tools/ci/bless-artifacts.mjs --stage --out artifacts/blessed-stage
+      - name: Upload this shard's staged baselines
         if: always() && inputs.update_baseline
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: blessed-baselines-${{ inputs.group }}-${{ matrix.shard }}
-          path: |
-            tests/data/perf-frametime-baseline.json
-            tests/data/physics-baseline.json
-            artifacts/perf-frametime/
-          retention-days: 7
+          name: blessed-shard-${{ inputs.group }}-${{ matrix.shard }}
+          path: artifacts/blessed-stage/
+          retention-days: 1
           if-no-files-found: error
       - name: Failure artifacts
         if: failure() || cancelled()
@@ -255,3 +258,34 @@ jobs:
             artifacts/report-*/
           retention-days: 7
           if-no-files-found: ignore
+  # THE BLESS MERGE (#8188): one artifact per bless run. Refuses a baseline staged by two shards and a run in which no
+  # shard rewrote one, so a stale or empty bless never reaches a commit.
+  bless:
+    needs: group
+    if: ${{ always() && inputs.update_baseline && needs.group.result != 'skipped' }}
+    name: "Blessed baselines (${{ inputs.group }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # bless-artifacts.mjs and every file it imports (tests/unit/bless-artifacts.test.mjs pins the closure).
+          sparse-checkout: |
+            tools/ci
+            tools/lib
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: blessed-shard-${{ inputs.group }}-*
+          path: artifacts/blessed-shards
+      - name: Merge the shards' blessed baselines
+        run: node tools/ci/bless-artifacts.mjs --merge --in artifacts/blessed-shards --out artifacts/blessed-baselines
+      - name: Blessed baselines
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blessed-baselines-${{ inputs.group }}
+          path: artifacts/blessed-baselines/
+          retention-days: 7
+          if-no-files-found: error

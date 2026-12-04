@@ -1566,3 +1566,22 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   debris.adv(3);
   assert.equal(stormIns(debris.notes), 1, "that later release is not announced twice");
 });
+
+// THE PER-CAR CAUTION RULE (#7930 m5, #7506 phase 6): RaceControl.carRule gives, at every level, the cap and hold
+// game.js updateCar spelled as a numeric ladder before it — level >= 2 capped (red 0.02, SC the queue, VSC 0.6),
+// an AI holds its place under VSC and SC only.
+test("carRule matches the ladder updateCar spelled before it, level by level", () => {
+  const { carRule, LEVEL } = load();
+  const QUEUE = 0.37;   // any scQueueFrac answer: the rule must pass it through untouched
+  const before = (lvl) => ({
+    capped: lvl >= 2, frac: lvl >= 2 ? (lvl >= 4 ? 0.02 : lvl === 3 ? QUEUE : 0.6) : null,
+    hold: lvl === 2 || lvl === 3,
+  });
+  const after = (lvl) => {
+    const r = carRule(lvl), capped = r.queue || r.cap > 0;
+    return { capped, frac: capped ? (r.queue ? QUEUE : r.cap) : null, hold: r.hold };
+  };
+  for (const lvl of Object.values(LEVEL)) assert.deepEqual(after(lvl), before(lvl), "level " + lvl);
+  assert.ok(Object.isFrozen(carRule(LEVEL.SC)), "the rule is frozen");
+  assert.equal(carRule(undefined), carRule(LEVEL.GREEN), "an unknown level reads as green");
+});

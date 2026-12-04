@@ -33,7 +33,7 @@ const CORE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/th
 const TSL = THREE.TSL;
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js", "js/render/three/tsl-fx.js",
-  "js/render/three/tsl-post.js", "js/render/three/tlx-post.js"])
+  "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 // The actual generated WebGPUAttributeUtils (and the module-level writeBufferAligned r187 calls) over a byte-model queue.

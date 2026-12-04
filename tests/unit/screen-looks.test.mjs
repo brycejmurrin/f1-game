@@ -15,6 +15,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
@@ -84,6 +85,7 @@ function boot({ stored = {}, settingsOpen = true, withPause = false, win = null,
   const files = ["js/ui/dom.js", "js/ui/setting-row.js", ...(withPause ? ["js/ui/pause-opts.js"] : []), "js/ui/screen-looks.js",
     ...(avail ? ["js/ui/look-avail.js"] : [])];
   loadUiShape(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924): look-avail and sheet-shape read UiScale
   for (const f of files) vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   const M = vm.runInContext("ScreenLooks", ctx);
   const P = withPause ? vm.runInContext("PauseOpts", ctx) : null;

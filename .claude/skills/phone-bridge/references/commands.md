@@ -51,6 +51,7 @@ in `js/agent/apex-bridge.js`), not this table.
 | `nav` | `flow` tt / race, `track`, `weather`, `tod`, `entry` setup / garage / daily, `go` (default true); or `to` season / learn / data / watch / studio / help / garage / settings, plus `tab` for settings | `{ok, screen, state, ms, steps:[{step, ok, screen, ms}], door}`; starts on the title; `door` = `menuPrep().door` |
 | `rects` | `ids[]` (1–40 element ids, never a selector) | `{viewport, screen, rects:[{id, x, y, w, h, visible, fontSize}]}` from `getBoundingClientRect` on the device; `{id, missing}` / `{id, refused}` (a denied id, whether or not it is in the page) |
 | `overlaps` | `ids[]` as `rects` | `{screen, checked, skipped, overlaps:[{a, b, x, y, w, h, area}]}`: every visible pair that intersects (#6518 SPEED vs STEER RIGHT) |
+| `dom` | none (the screen that is up), `screen` (a `screen` name that is up) or `id` (one element) | `{screen, root, viewport, count, nodes:[{tag, x, y, w, h, id?, role?, control?, text?, disabled?, on?}], refused?, truncated?}`: every visible element under the root with an id, a role, a control or a heading (≤ 200); a denied area is counted in `refused`, never described. Session side: `node tools/bridge/overlay.mjs --issue <n>` draws the newest `dom` over the newest `snap` as SVG |
 | `drive` | ONE of `to` "box", `laps` 1-5, `seconds` 1-600; `ms` cap (240 000); `wait` false; `handsOff` true; or `stop` / `status` true | `{ok, screen, state, reason, inBox, pit, laps, steps:[{phase, t, s, kph}], pitActions}` (outer `ms` too): `value.ok` = goal met; `reason` box / laps / seconds / timeout / missed / lane-closed / touch / paused / state:… (§Driving) |
 | `batch` | `steps[]` of `{cmd, args}`, up to `BATCH_MAX` (25) | one result per step; stops at the first failure (or a `tap` / `nav` / `drive` whose `value.ok` is false); `reload` / `path` only last |
 | `reload` | — | `{reloading}` (may be lost), then a new hello |
@@ -192,7 +193,7 @@ reads a car parked on its grid slot (the note above).
 ## Concurrency
 
 Each command is a READ or an ACTION (`isRead`, `READ_CMDS`, `CALL_READ` in `js/agent/apex-bridge.js`).
-- READ: `ping facts display geom frames screen snap rects overlaps`, `settings` read / diff (snapshot and restore are ACTIONs), `drive {stop}` / `{status}`, and `call` of a `CALL_READ`
+- READ: `ping facts display geom frames screen snap rects overlaps dom`, `settings` read / diff (snapshot and restore are ACTIONs), `drive {stop}` / `{status}`, and `call` of a `CALL_READ`
   method with read-only args (`perf` / `info` / `audio` / `lifecycle` … with none; `physState world field logs scene`
   with any; `renderScale` none or `{lite:true}`; `diag` only `{download:false}`; `frametimeBench` none or `"snapshot"`).
 - ACTION: everything else (`tap nav set key scroll drive wait when plan batch reload path bench gpuTest recorder`,

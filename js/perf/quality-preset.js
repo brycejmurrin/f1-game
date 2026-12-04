@@ -44,7 +44,8 @@ const FEATURES = Object.freeze({
 // true, so every reader of the preset or of detail() (GLX, WGX, the track build, MSAA) sees exactly EXTREME and no
 // level is renumbered. The extras named here are on only while that flag is set or their Graphics details row says
 // On, never on a phone, and consumed only by TLX on a desktop-class adapter (tlx.js _apexTier). A boot snapshot.
-const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1 });
+// rainHi (#7919 A5a): heavier rain streaks in js/fx/particles.js, same drop count and pool (all backends draw them).
+const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1, rainHi: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }

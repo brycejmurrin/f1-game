@@ -1715,6 +1715,7 @@
       "kind": "node",
       "files": [
         "tests/unit/boot-script-repair-overlay.test.mjs",
+        "tests/unit/boot-trail.test.mjs",
         "tests/unit/pack-content-address.test.mjs",
         "tests/unit/service-worker.test.mjs",
         "tests/unit/sw-build-meta.test.mjs"
@@ -2870,6 +2871,11 @@
       "roster": "LAZY_CAREER_UI"
     },
     {
+      "path": "js/career/career-market.js",
+      "global": "CareerMarket",
+      "roster": "tag"
+    },
+    {
       "path": "js/career/career-planning-ui.js",
       "global": "CareerPlanningUI",
       "roster": "LAZY_CAREER_UI"
@@ -3938,6 +3944,11 @@
       "path": "js/garage/scene-live.js",
       "global": "GarageLive",
       "roster": "tag"
+    },
+    {
+      "path": "js/garage/scene-moods.js",
+      "global": "GarageSceneMoods",
+      "roster": "LAZY_RACE"
     },
     {
       "path": "js/garage/scene-prims.js",
@@ -5017,6 +5028,11 @@
     {
       "path": "js/render/three/tlx-mirror.js",
       "global": "TLXMirror",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-post-discard.js",
+      "global": "TLXShaders",
       "roster": "DEFERRED:three"
     },
     {
