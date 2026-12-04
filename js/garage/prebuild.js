@@ -47,7 +47,9 @@
    per page visit (team/part re-keys cannot churn the battery), and holds ONE
    prebuild (item 13's ~11 MB); it is freed on pagehide and at race start.
    INTENT (intent()): a press on GARAGE, the select screen's car card or START
-   RACE builds the car and room before the click lands, budget or not.
+   RACE builds the car and room before the click lands, budget or not (but charged to
+   it); a touch press must hold still INTENT_SETTLE_MS first, so a scroll builds nothing
+   (#8621 r2), and START RACE builds only when its drive-out will play.
    The car/room CPU steps run while the material pack downloads; only the
    hidden program frames wait for packSettled, because a draw before the pack
    lands compiles the programs again. Car/room steps yield before each sync
@@ -70,6 +72,9 @@ const GaragePrebuild = (function () {
   // A phone's speculative title builds (car + room, sync ms) per page visit: one full
   // prebuild (~1.0-1.5 s car at 4x CPU) plus a re-key; then the title waits for intent.
   const PHONE_BUDGET_MS = 3000;
+  // intent() (#8621 r2): a touch press must stay down and still this long before a build starts
+  // (a scroll's pointercancel or its first move lands well inside it); one heavy build per task.
+  const INTENT_SETTLE_MS = 150, INTENT_SLOP_PX = 10;
 
   // Settled = uploaded, failed or unsupported (js/render/shared/assets.js state()).
   function packSettled(s) {
@@ -222,8 +227,10 @@ const GaragePrebuild = (function () {
       if (gate.garageReady) return true;
       return want === "title" && !!prepped && prepped.key === gate.garageKey && !plan(want, kind()).frames;
     }
-    // A phone's TITLE build is charged to its budget; race settings and intent are not speculative.
-    const spends = (want) => want === "title" && phoneNow();
+    // A phone's TITLE and INTENT builds are charged to its budget (#8621 r2: an intent build
+    // is still a 1-2.5 s phone stall, so the title's speculative work stops after it); race
+    // settings is not speculative. Intent is charged but never refused by the budget.
+    const spends = (want) => (want === "title" || want === "intent") && phoneNow();
     const overBudget = (want) => spends(want) && phoneSpent >= PHONE_BUDGET_MS;
     function finish(rec, result) {
       if (spends(rec.want)) phoneSpent += rec.carMs + rec.roomMs;
@@ -347,9 +354,33 @@ const GaragePrebuild = (function () {
     // build the same car and room synchronously. One macrotask first so the pressed state
     // paints, the room one task later; either stops once the garage or a race has opened.
     // The programs stay the tap's (or the idle title's hidden frames').
-    const later = (fn) => setTimeout(fn, 0);
+    // THE PRESS MUST HOLD (#8621 r2). A touch pointerdown is also how a SCROLL starts (the
+    // select screen's car list, a sheet): building on it froze the phone 1-2.5 s at the start
+    // of a swipe. A touch/pen press therefore waits INTENT_SETTLE_MS, and the build only runs
+    // if that press is still down and still (no pointercancel — the browser took it for a
+    // pan — no move past INTENT_SLOP_PX, no release: a released tap's click already ran). A
+    // mouse cannot scroll by dragging, so it builds one task later as before. Each heavy
+    // build is its own task (the unit pins it): never car and room in one frame.
+    const later = (fn, ms = 0) => setTimeout(fn, ms);
+    let press = null;   // { id, touch, x, y, gone }: the newest pointer press, from the capture listeners below
+    function onPress(e) {
+      if (!e) return;
+      // A second finger (a pinch, a two-finger pan) ends the press an intent is waiting on.
+      if (e.type === "pointerdown") { if (press) press.gone = true; press = { id: e.pointerId, touch: e.pointerType !== "mouse", x: +e.clientX || 0, y: +e.clientY || 0, gone: false }; return; }
+      if (!press || press.gone || (e.pointerId !== undefined && e.pointerId !== press.id)) return;
+      if (e.type !== "pointermove") { press.gone = true; return; }   // pointercancel, pointerup
+      if (Math.hypot((+e.clientX || 0) - press.x, (+e.clientY || 0) - press.y) > INTENT_SLOP_PX) press.gone = true;
+    }
+    if (typeof addEventListener === "function") {
+      for (const ev of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) addEventListener(ev, onPress, { capture: true, passive: true });
+    }
+    // No press on record (a keyboard or scripted call) counts as held.
+    const held = (p) => !p || !p.gone;
     function intent(from) {
-      if (!enabled || intentBusy || G.state !== "menu" || G.setupPreviewOn || starting() || G.headlessMode || sheetOpenNow()) return false;
+      if (!enabled || intentBusy || running || G.state !== "menu" || G.setupPreviewOn || starting() || G.headlessMode || sheetOpenNow()) return false;
+      // START RACE only opens on the garage when its drive-out plays (tuner off, automation: straight to the flyby).
+      if (from === "rs-go" && cam.driveOutPlays && !cam.driveOutPlays()) return false;
+      const p = press, wait = p && p.touch ? INTENT_SETTLE_MS : 0;
       const key = cam.prebuildKey(), want = surface() === "settings" ? "settings" : "title";
       if (gate.garageKey === key && gate.garageReady && cam.meshKey === cam.previewKey()) return false;   // drawn already
       intentBusy = true; intents++;
@@ -359,6 +390,7 @@ const GaragePrebuild = (function () {
       const room = () => {
         try {
           if (!live()) return void finish(rec, "superseded");
+          if (!held(p)) return void finish(rec, "cancelled");
           const t = now(); cam.prebuild("room"); rec.roomMs = ms(now() - t); rec.room = true;
           prepped = { key, room: true };
           finish(rec, "ready");
@@ -368,6 +400,7 @@ const GaragePrebuild = (function () {
         let queued = false;
         try {
           if (!live()) return void finish(rec, "superseded");
+          if (!held(p)) return void finish(rec, "cancelled");   // a scroll, or a tap that let go: nothing built
           if (gate.garageKey !== key) { gate.garageReady = false; gate.garageKey = key; }
           const t = now();
           if (cam.meshKey !== cam.previewKey()) { cam.prebuild("car"); rec.carMs = ms(now() - t); }
@@ -376,7 +409,7 @@ const GaragePrebuild = (function () {
           if (roomHad || !plan(want, kind()).room) return void finish(rec, "ready");
           queued = true; later(room);
         } finally { if (!queued) intentBusy = false; }
-      });
+      }, wait);
       return true;
     }
     function start() { if (!timer) timer = setTimeout(tick, POLL_MS); }
@@ -493,6 +526,6 @@ const GaragePrebuild = (function () {
 
   // blockers, plan, homeKind, readSwitch, QUIET_MS and PHONE_BUDGET_MS are exported for the garage-prebuild tests.
   return { create, instance: () => _instance, readSwitch, blockers, plan, homeKind, packSettled, saveData, phoneHold, isPhone, lowMemory,
-    sheetOpenNow, QUIET_MS, PHONE_BUDGET_MS };
+    sheetOpenNow, QUIET_MS, PHONE_BUDGET_MS, INTENT_SETTLE_MS, INTENT_SLOP_PX };
 })();
 Object.freeze(GaragePrebuild);
