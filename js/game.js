@@ -110,6 +110,7 @@ const { ensureGarageExterior, SCENERY_DIR, sceneryResident, ensureCircuit, ensur
 if (typeof AudioPanel !== "undefined") AudioPanel._ensure = ensureAudio;
 const rendererBoot = RendererBoot.create({ $, els, canvas, ensureDataHub, loadBackendScripts });
 const { backendPreference } = rendererBoot;
+TitleMenu.wireEarly(document, els.howtoplay, $("htp-close"));   // HELP and USE AS CONTROLLER act while the backend loads (D2 A); engine doors queue
 const backendBoot = await rendererBoot.start();
 if (!backendBoot) return;
 gfx = backendBoot.gfx;
@@ -1720,7 +1721,7 @@ function redFlagRestart() {
   resultT = 0; postFinish.since = -1;
   Scopes.exit("race", { why: "restart-red", phase: "grid" });   // pass watches: teleported grid — a give-back or blue-flag clock from before the flag must not run on
   feel.camRoll = 0; camSlipSm = 0; feel.shake = 0; feel.hitStop = 0; stormFx._thunderT = -1;
-  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0;
+  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
   els.lights.hidden = false;
   for (const l of els.lights.children) l.classList.remove("on");
   lapRec.sectorIdx = player ? sectorAt(player.s) : 0; lapRec.sectorStartT = player ? player.lapTime : 0; lapRec.sectorValid = false;
@@ -2662,7 +2663,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -2882,7 +2883,7 @@ function netOrder(order) {
     netPlay.reportResult(order.map((c) => ({
       // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
       // plan off its own seed, so a guest's labels must be the host's verdict.
-      d: c.driverId, t: c.finishT, p: c.penalty, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
+      d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
     })));
     return order;
   }
@@ -2914,7 +2915,7 @@ function netOrder(order) {
     const c = byId.get(e.d);
     if (!c) return;
     if (e.t != null) c.finishT = e.t;
-    if (e.p != null) c.penalty = e.p;
+    if (e.p != null) { c.penalty = e.p; c.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null; }
     if (e.lap != null) c.lap = e.lap;
     if (typeof e.classified === "boolean") c.classified = e.classified;
   });
@@ -2988,7 +2989,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   if (!netPlay.active() && !cars.some((c) => c.human && c.finished)) {
     for (const c of cars) {
       if (c.human || c.finished || c.retired || c.dnfAt == null || !dnfDue(c)) continue;
-      c.retired = true; c.dnf = c.dnfWhy || "mechanical"; c.dnfAt = null;
+      CarFields.retire(c, c.dnfWhy || "mechanical");
     }
   }
   // classification: finished by time(+penalty), still running by progress, and
@@ -3855,12 +3856,16 @@ async function introPrepare(live, key, info, n, cold) {
   return RaceEntryProfile.spanAsync("introPrepare", async () => {
     let failed = false;
     const current = () => !failed && live();
-    if (gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued())) && !(await awaitIntroWarm(current))) return null;
-    if (!current()) return null;
-    const lamps = _atmo.prebakeLamps();
+    // #7918 m5b: the flyby plan only reads the circuit, so it runs under a warm already in flight (RACE! mid menu
+    // warm); lamp inputs still wait for that warm to release the scene.
+    const prior = gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()));
     const plan = RaceEntryProfile.spanAsync("introPlan", () => introPlan(current, key, info, n))
       .catch((e) => { failed = true; throw e; });
+    plan.catch(() => {});   // handled: awaited below; an early return must not leave it unhandled
     try {
+      if (prior && !(await awaitIntroWarm(current))) { await plan; return null; }
+      if (!current()) { await plan; return null; }
+      const lamps = _atmo.prebakeLamps();
       const [fly] = await Promise.all([plan, (async () => {
         await RaceEntryProfile.spanAsync("introWarmPrograms", async () => {
           await Promise.resolve();
@@ -4580,9 +4585,9 @@ function update(dt) {
       // The card refreshes every ANN_MIN_S; its squelch and speech only on the first show and then every 30 s.
       if (banner.t <= 0) { const t = performance.now(), loud = !(t - announce._waitAt < 30000); if (loud) announce._waitAt = t; announce("WAITING FOR PLAYERS…", 1, "info", null, !loud); }
     } else {
-      countT += dt;
+      countT = StartLights.tape.count(countT, dt);   // += dt; a replayed start's lamps from its tape (#6860 phase 3)
     }
-    const lit = Math.min(COUNTDOWN_S, Math.floor(countT));
+    const lit = Math.min(COUNTDOWN_S, Math.floor(countT)), due = netStart ? null : StartLights.tape.due();
     jumpStartPenalty.tickGrid(player);   // LIFT — WAIT FOR LIGHTS while a fined throttle is held (#5775 R7)
     if (lit > lightsLit) {
       // Light EVERY lamp up to `lit`, not just the newest. countT can advance
@@ -4591,7 +4596,7 @@ function update(dt) {
       // busy building its circuit rejoins the sequence part-way through — and
       // lighting only children[lit-1] left the earlier lamps dark forever. The
       // guest saw an unlit gantry and then, abruptly, a green track.
-      for (let i = lightsLit; i < lit; i++) if (els.lights.children[i]) els.lights.children[i].classList.add("on");   // a harness gantry may be short
+      for (let i = lightsLit; i < lit; i++) { StartLights.tape.lamp(i); if (els.lights.children[i]) els.lights.children[i].classList.add("on"); }   // a harness gantry may be short
       lightsLit = lit;
       if (soundOn) GameAudio.lightOn(lit - 1);
       if (lit === 1) Input.calibrate();
@@ -4599,7 +4604,8 @@ function update(dt) {
       // start can't be timed and lights-out is a genuine reaction moment.
       if (lit === COUNTDOWN_S && !netStart) feel.startHold = 0.2 + simRnd() * 1.8;
     }
-    if (lightsLit === COUNTDOWN_S && countT > COUNTDOWN_S + feel.startHold) {
+    if (lightsLit === COUNTDOWN_S && (due ?? countT > COUNTDOWN_S + feel.startHold)) {
+      StartLights.tape.green();
       setState("race", feel.restartPending ? "restart-green" : "lights-out");
       GfxEscalation.resetReloadBudget();
       if (!feel.restartPending) raceT = 0;   // a red-flag restart resumes the clock the flag stopped
@@ -6650,9 +6656,7 @@ function rescuePlayer(c) {
 // speed taken out.
 function retireCar(c, reason) {
   incidentSim.release(c);   // same as rescuePlayer — drop a live Rapier takeover
-  c.retired = true;
-  c.dnf = reason || "mechanical";
-  c.dnfAt = null;
+  CarFields.retire(c, reason || "mechanical");
   // The owner's word, on the reliable channel: nothing else carries it and a
   // rival left "running" holds the other screen's result to the hard cap. The
   // HOST owns its AI too: a guest posed it running, raced into it, scored it.

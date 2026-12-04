@@ -9,6 +9,7 @@
 //   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage --sessions <list_sessions mine:true> [--blocks <comments.json|txt>] [--json]
+//   node tools/ci/brief.mjs send <orchestrator|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
 // would need unpredicted, and PR #6349 was launched twice. This is the template of skill `dispatcher`
@@ -19,7 +20,7 @@
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, skills: [names], task, evidence, state,
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
-//   env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at } }.
+//   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at } }.
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
 // quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
@@ -46,6 +47,13 @@
 // literal `session_…` on the address or MESSAGE ME line. `lineage` (#8019 A2) lists every live session whose parent
 // is ANY orchestrator in the block chain (lib/roles.mjs lineageSessions), the view `children:true` loses at each
 // rotation. Without --blocks both read #1780's comments over the GitHub API.
+// `send` (#1780 c7405520684 rank 3; retro #8584 D2: a DONE at 07:35Z reached the 5/8 orchestrator four minutes after it
+// rotated) resolves the recipient at SEND time, never from an id kept in context: `orchestrator` is the newest block's
+// session, and a `session_…` that any OLDER block names is a retired orchestrator, so it resolves to the newest too
+// (a session no block names, e.g. the sentinel or a worker, passes through). It prints the resolved id, a `= brief send`
+// line, then the message; --json prints the send_message arguments { session_id, message }. A shell cannot call MCP:
+// the caller passes those to send_message in its next call. A predecessor forwards a stray message the same way
+// (skill handoff, Orchestrator ending).
 // HUMAN STEPS are predicted from `owned`: a CONFIG_PATH (merge-gate.mjs) needs `config-ok` (routine: the orchestrator
 // adds it after reading the diff; PROTECTED: Bryce's own tap, so propose instead), a ratchet file needs `ratchet-raise`.
 // The prediction is added to `humanSteps`, never replaces it.
@@ -77,7 +85,7 @@ import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapA
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -237,7 +245,30 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
  *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
  *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
 export const COUNT_FIRST = "FIRST STEP: list the changed or in-scope JS symbols and their caller counts (MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+/** #8584 B3: apex-lsp resolves js/ only (`symbol not found … covers js/ only: grep those`), so a scope outside js/
+ *  counts with grep, and a scope that spans both names both routes. */
+export const COUNT_FIRST_GREP = "FIRST STEP: list the changed or in-scope symbols and their caller counts (`grep -rnw <symbol> tools/ tests/ | wc -l`, per file with `grep -rcw`; apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
+export const COUNT_FIRST_MIXED = "FIRST STEP: list the changed or in-scope symbols and their caller counts (js/: MCP lsp_callers {symbol}, or lsp_references {symbol, files: true}; elsewhere `grep -rnw <symbol> tools/ tests/ | wc -l`, since apex-lsp covers js/ only) before reading bodies; the counts pick what to read first, and each finding cites the query behind its number.";
 export const countFirst = (s) => /hunt|review|audit|verif/i.test(String(s.role || "")) || s.readOnly === true;
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const isRepoDir = (seg) => { try { return fs.statSync(path.join(REPO_ROOT, seg)).isDirectory(); } catch { return false; } };
+/** The repo paths a spec's scope, owned list and task name (a token whose first segment is a top-level repo dir). */
+export function scopePaths(s, isDir = isRepoDir) {
+  const text = [s.scope, ...(s.owned || []), s.task].map((x) => String(x || "")).join(" ");
+  return [...text.matchAll(/(?<![\w./-])(\.?[A-Za-z][\w.-]*)\/[\w./*{},-]*/g)].filter((m) => isDir(m[1])).map((m) => m[0]);
+}
+/** The FIRST STEP line for a count-first brief: lsp for js/ (or no path named), grep outside it, both when mixed. */
+export function countFirstLine(s, isDir = isRepoDir) {
+  const ps = scopePaths(s, isDir), js = ps.filter((p) => /^js\//.test(p)).length;
+  if (!ps.length || js === ps.length) return COUNT_FIRST;
+  return js ? COUNT_FIRST_MIXED : COUNT_FIRST_GREP;
+}
+/** #8584 B2: the adoption comment as lib/gh-rows.mjs ADOPT_RE reads it, the owner right after the dash and the head
+ *  sha after the owner (32 of 60 adoptions put `at <sha>` before the dash and named no owner). Pure. */
+export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>") =>
+  `adopts PR #${n} — ${owner} head ${/^[0-9a-f]{7,40}$/i.test(String(head)) ? String(head).slice(0, 7) : head}`;
+/** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
+export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
 export function renderBrief(s, roles = loadRoles()) {
   const env = resolveRole(s.env || "worker", roles);
@@ -251,7 +282,8 @@ export function renderBrief(s, roles = loadRoles()) {
     `ROLE: ${s.role}`,
     ...(s.ask ? [`ASK (Bryce's words${s.askAt ? `, ${s.askAt}` : ""}): "${s.ask}"`] : []),
     `TASK: ${s.task}`,
-    ...(countFirst(s) ? [COUNT_FIRST] : []),
+    ...(countFirst(s) ? [countFirstLine(s)] : []),
+    ...(s.kind === "CONTINUE PR" ? [`ADOPT: unless the newest adoption comment on PR #${s.number} is already yours, post exactly \`${adoptLine(s.number, "<host>:<your session id>", s.head || "<head sha7>")}\` (ADOPT_RE reads the owner right after the dash, the sha after the owner)`] : []),
     ...(s.evidence ? [`EVIDENCE: ${s.evidence}`] : []),
     ...(s.state ? [`STATE: ${s.state}`] : []),
     ...(s.profile ? [`PROFILE: ${s.profile}`] : []),
@@ -295,6 +327,8 @@ export function lintBrief(text, { now = Date.now() } = {}) {
   const ask = /^ASK \(([^)\n]*)\)/m.exec(t), askAt = ask ? ask[1].split(",").slice(1).join(",").trim() : "";
   if (futureAsk(askAt, now)) missing.push(`no future ASK time: ${ASK_FUTURE(askAt)}`);
   if (/allow-protected/.test(t)) missing.push(`no ${NO_HATCH}`);
+  const bad = BAD_ADOPT_RE.exec(t);
+  if (bad) missing.push(`an adoption line ADOPT_RE reads: \`${adoptLine(/\d+/.exec(bad[0])[0])}\` (owner right after the dash, sha after it; #8584 B2)`);
   const kind = (REQUIRED[0][1].exec(t) || [""])[0].replace(/ [\w-]+$/, "");
   if (WORKER_KINDS.includes(kind) && /^MESSAGE ME ONLY WHEN:.*\bmerged\b/im.test(t)) missing.push(`no ${NO_MERGED}`);
   if (tip && tip[1] !== "green" && !/^TIP:\s*\S+.*\S\s*[—-]\s*\S/m.test(t)) missing.push("TIP: a red or paused tip names what to do until it is green (`TIP: red — …`)");
@@ -429,6 +463,22 @@ function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged 
   return 0;
 }
 
+/** Who a message to `to` goes to NOW (#1780 c7405520684 rank 3): `orchestrator` → the newest block's session; a
+ *  `session_…` an older block names (a retired orchestrator) → the newest block's too; any other session passes
+ *  through. Pure. @returns {{ session: string, why: string } | { error: string, code: string }} */
+export function resolveRecipient(to, blocks) {
+  const newest = newestBlock(blocks);
+  const where = newest ? `block at ${newest.at || "?"}` : "";
+  if (to === "orchestrator") {
+    if (!newest?.session) return { error: `no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`, code: "no-orchestrator" };
+    return { session: newest.session, why: `the newest orchestrator (${where})` };
+  }
+  if (!/^(?:session|cse)_[A-Za-z0-9]{6,}$/.test(to)) return { error: `recipient must be \`orchestrator\` or a session id, got ${to}`, code: "usage" };
+  if (newest?.session && to !== newest.session && (blocks || []).some((b) => b.session === to))
+    return { session: newest.session, why: `${to} is a retired orchestrator; its successor (${where})` };
+  return { session: to, why: to === newest?.session ? `the newest orchestrator (${where})` : "not an orchestrator in the block chain: sent as given" };
+}
+
 /** The spec with its tip set to paused while `hold` (a Board comment) stands; unchanged otherwise. Pure. */
 export function withHold(spec, hold) {
   if (!hold || spec.tip?.state === "paused") return spec;
@@ -495,6 +545,27 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     acts.forEach((a) => log(a.line));
     if (blocks.length) log(lineageLine(newestBlock(blocks)));
     log(`= brief reap — ${acts.length} trigger(s) to disable (update_trigger enabled:false; log each act)`);
+    return 0;
+  }
+  if (cmd === "send") {
+    const bf = flag(rest, "--blocks");
+    const words = rest.filter((a, i) => a !== "--json" && a !== "--blocks" && rest[i - 1] !== "--blocks");
+    const [to, ...msg] = words;
+    const message = msg.join(" ").trim();
+    if (!to || !message) { log(USAGE); return 2; }
+    let texts;
+    try { if (bf) texts = blockTexts(read(bf)); } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    if (!texts) {
+      const r = fetchBoardTexts({ api, newestOnly: to === "orchestrator" });
+      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
+      texts = r.texts;
+    }
+    const res = resolveRecipient(to, parseOrchestratorBlocks(texts).blocks);
+    if (res.error) { log(`= brief ${res.code} — ${res.error}`); return res.code === "usage" ? 2 : 1; }
+    if (rest.includes("--json")) { log(JSON.stringify({ session_id: res.session, message })); return 0; }
+    log(res.session);
+    log(`= brief send ${res.session} — ${res.why}; call send_message {session_id: "${res.session}"} with the message below`);
+    log(message);
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {

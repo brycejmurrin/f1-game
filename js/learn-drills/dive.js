@@ -151,16 +151,7 @@ const DiveDrill = (function () {
   /** The live card: a side-view car pitched ×10, front/rear load bars, the floor clearance, the prediction chips on
    *  the higher run, RETRY. Render-only; the chips write only this file's prediction. */
   function guide(G, port) {
-    const root = document.createElement("div");
-    root.id = "learn-dive-guide";
-    root.hidden = true;
-    const scope = document.createElement("canvas");
-    scope.width = 280; scope.height = 148;
-    scope.setAttribute("aria-hidden", "true");
-    const ctx = scope.getContext("2d");
-    const task = document.createElement("strong");
-    task.setAttribute("role", "status");
-    const readout = document.createElement("span");
+    const { root, scope, ctx, task, readout, retry, copy } = DrillCard.liveCard("dive", port);
     const chips = document.createElement("div");
     chips.id = "learn-dive-predict";
     chips.setAttribute("role", "group");
@@ -175,15 +166,7 @@ const DiveDrill = (function () {
       b.addEventListener("click", () => pick(id));
       chips.append(b);
     }
-    const retry = document.createElement("button");
-    retry.type = "button";
-    retry.id = "learn-dive-retry";
-    retry.textContent = "RETRY";
-    retry.addEventListener("click", () => port.retry());
-    const copy = document.createElement("div");
-    copy.append(task, readout, chips, retry);
-    root.append(scope, copy);
-    document.body.append(root);
+    copy.append(chips, retry);
     // Desktop: 1 / 2 / 3 pick a chip while they are up (#6559 §1e rule 5).
     const onKey = e => {
       if (chips.hidden || root.hidden || e.repeat || G.paused) return;

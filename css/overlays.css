@@ -1585,14 +1585,16 @@ body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausem
 /* In portrait, opting into custom sizing or a preset makes the groups real
    layout boxes. Shipped portrait controls keep their fixed-position ladder. */
 @media (orientation: portrait) {
+  /* --hud-z-dock-p: js/ui/hud.js shrinks both docks together when they would meet across the row (#8623 N2:
+     a 120 % steer pair beside a two-column pedal dock is 402 px on a 393 px phone). The insets undo the zoom. */
   #hud-dock .dock[data-dock-custom] {
-    position: fixed; bottom: var(--safe-b); display: flex;
-    align-items: flex-end; gap: var(--gap); pointer-events: none;
+    position: fixed; bottom: calc(var(--safe-b) / var(--hud-z-dock-p, 1)); display: flex;
+    align-items: flex-end; gap: var(--gap); pointer-events: none; zoom: var(--hud-z-dock-p, 1);
   }
-  #dock-left[data-dock-custom] { left: var(--safe-l); }
-  #dock-right[data-dock-custom] { right: var(--safe-r); }
-  .mirror-controls #dock-left[data-dock-custom] { left: auto; right: var(--safe-r); }
-  .mirror-controls #dock-right[data-dock-custom] { right: auto; left: var(--safe-l); }
+  #dock-left[data-dock-custom] { left: calc(var(--safe-l) / var(--hud-z-dock-p, 1)); }
+  #dock-right[data-dock-custom] { right: calc(var(--safe-r) / var(--hud-z-dock-p, 1)); }
+  .mirror-controls #dock-left[data-dock-custom] { left: auto; right: calc(var(--safe-r) / var(--hud-z-dock-p, 1)); }
+  .mirror-controls #dock-right[data-dock-custom] { right: auto; left: calc(var(--safe-l) / var(--hud-z-dock-p, 1)); }
   #hud-dock [data-dock-custom] .dock-grp:not([hidden]) {
     display: flex; flex-direction: column; align-items: center; gap: var(--btn-gap);
   }

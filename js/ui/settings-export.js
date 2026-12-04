@@ -187,7 +187,7 @@ const SPEC = [
   { k: "hudMetricsLayout", lane: "json", group: "hud", def: "full", src: "js/game.js" },
   { k: "hudMapVis", lane: "json", group: "hud", def: "on", src: "js/game.js" },
   { k: "hudGapsVis", lane: "json", group: "hud", def: "on", src: "js/game.js" },
-  { k: "hudElements", lane: "json", group: "hud", def: () => typeof HudElements !== "undefined" ? HudElements.defaults() : {}, src: "js/ui/hud-elements.js phone and desktop visibility defaults", perDevice: true, whole: true },
+  { k: "hudElements", lane: "json", group: "hud", def: () => typeof HudElements !== "undefined" ? HudElements.defaults() : {}, src: "js/ui/hud-elements.js visibility and panel layouts", perDevice: true, whole: true },
   { k: "hudLayout", lane: "json", group: "hud", def: null, deviceBound: true, src: "js/ui/hud-layout.js MOVE & SIZE (null = shipped; else {v:4, standard?, minimal?, broadcast?}, each {cockpit, helmet, other} of {id: {x, y, s}} with optional width/minHeight in viewport shares and textSize in percent on text panels; offsets are finite and size positive finite, without visual bounds. Missing elements in saved layouts use automatic placement)" },
   { k: "hudIslandLayout", lane: "json", group: "hud", def: "off", deviceBound: true, oneOf: ["off", "safe", "iphone15", "iphone15-shared", "island-left", "island-right"], src: "js/ui/dock-layout.js phone edge layout preset" },
   { k: "hudCutoutGuide", lane: "json", group: "hud", def: "iphone15", deviceBound: true, oneOf: CUTOUT_GUIDES.map(([id]) => id), src: "js/ui/dock-layout.js editor cutout guide" },

@@ -514,11 +514,12 @@
      livery ✕ and the mid-season APPLY. Was rgba(225,6,0,0.35) pasted at
      three sites that cross-referenced each other by comment. */
   --armed-fill: color-mix(in oklab, var(--red) 35%, transparent);
-  /* Opaque plate — controls floating OVER the live 3D canvas (garage camera
-     trio, cam picker, tuner rails). Translucent-but-opaque on purpose: no
-     backdrop-filter over a rendering turntable. Was rgba(12,12,16,0.74)
-     pasted three times in carsetup.css with the same six-line comment. */
-  --plate-strong: color-mix(in oklab, var(--carbon) 74%, transparent);
+  /* Opaque plate — floating sheets and controls OVER the live 3D canvas or the
+     menu (garage camera trio, cam picker, tuner rails, menu chips). Solid
+     --carbon, no alpha: nothing behind ghosts through, and no backdrop-filter
+     over a rendering turntable. Was 74% alpha until Bryce's "A: opaque"
+     (#7707 row 8b, #7923 m13); the race-chrome scope restates it below. */
+  --plate-strong: var(--carbon);
   /* Screen scrims — the dim wash behind raised UI. One colour, six ad-hoc
      alphas across five sheets; the two named rungs cover the exact repeats
      (0.42 light dim, 0.92 near-solid backdrop). */
@@ -936,7 +937,7 @@ body:not(.desktop) {
 :root[data-ui-contrast="high"] {
   --dim: color-mix(in oklab, var(--text) 86%, var(--bg));
   --plate: color-mix(in oklab, var(--carbon) 96%, transparent);
-  --plate-strong: color-mix(in oklab, var(--carbon) 98%, transparent);
+  --plate-strong: var(--carbon);  /* opaque like the default (#7923 m13); 98% would be thinner */
   --plate-line: color-mix(in oklab, var(--text) 55%, transparent);
   --card-line: color-mix(in oklab, var(--text) 40%, transparent);
   --hairline: color-mix(in oklab, var(--text) 30%, transparent);
@@ -963,7 +964,7 @@ body:not(.desktop) {
   --card-line: rgba(255, 255, 255, 0.12);
   --plate-hover: color-mix(in oklab, var(--carbon) 78%, #fff 8%);
   --plate-press: color-mix(in oklab, var(--carbon) 84%, #fff 12%);
-  --plate-strong: color-mix(in oklab, var(--carbon) 74%, transparent);
+  --plate-strong: var(--carbon);
   --scrim: rgba(6, 6, 10, 0.42);
   --scrim-heavy: rgba(6, 6, 10, 0.92);
   --hud-halo: 0 1px 3px rgba(0, 0, 0, 0.9);
@@ -982,7 +983,7 @@ body:not(.desktop) {
 :root[data-ui-contrast="high"] :is(#hud, #announce, #game-metrics) {
   --dim: color-mix(in oklab, var(--text) 86%, var(--bg));
   --plate: color-mix(in oklab, var(--carbon) 96%, transparent);
-  --plate-strong: color-mix(in oklab, var(--carbon) 98%, transparent);
+  --plate-strong: var(--carbon);
   --plate-line: color-mix(in oklab, var(--text) 55%, transparent);
   --card-line: color-mix(in oklab, var(--text) 40%, transparent);
   --hud-halo: 0 0 2px #000, 0 1px 3px #000;

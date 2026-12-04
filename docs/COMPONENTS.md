@@ -143,11 +143,11 @@ not tabled: they move with every edit and nothing reads them.
 | `ew-` | `tuner.css` | — | shared tuner workspace: toolbar, scope note and disclosure |
 | `fb-` | `tuner.css` | — |  |
 | `flag-` | `hud.css` | — |  |
-| `hud-` | `hud.css` | `helmet-visor.css`, `overlays.css`, `responsive.css`, `tokens.css`, `touch-controls.css`, `watch-transport.css` |  |
+| `hud-` | `hud.css` | `helmet-visor.css`, `hud-formats.css`, `overlays.css`, `responsive.css`, `tokens.css`, `touch-controls.css`, `watch-transport.css` |  |
 | `in-` | `touch-controls.css` | `hud.css`, `loading.css`, `overlays.css`, `tokens.css` |  |
 | `input-` | `hud.css` | — | pause input review and its static chart |
 | `ld-` | `loading.css` | — |  |
-| `limits-` | `hud.css` | `helmet-visor.css` |  |
+| `limits-` | `hud.css` | `helmet-visor.css`, `hud-formats.css` |  |
 | `lt-` | `tuner.css` | `components.css`, `hud.css`, `touch-controls.css` |  |
 | `mb-` | `menu-destinations.css` | `experience.css`, `menus.css` |  |
 | `menu-` | `menu-destinations.css` | — | title destination headings and groups |
@@ -170,7 +170,7 @@ not tabled: they move with every edit and nothing reads them.
 | `rotate-` | `overlays.css` | — |  |
 | `save-` | `save-health.css` | — |  |
 | `season-` | `race-setup.css` | `components.css`, `select.css` |  |
-| `sec-` | `hud.css` | `helmet-visor.css` |  |
+| `sec-` | `hud.css` | `helmet-visor.css`, `hud-formats.css` |  |
 | `sel-` | `editor.css` | `career-experience.css`, `career.css`, `carsetup.css`, `components.css`, `overlays.css`, `race-setup.css`, `select.css`, `tokens.css`, `track-detail.css` |  |
 | `session-` | `race-setup.css` | — | `.session-summary` (below) |
 | `set-` | `settings-controls.css` | `appearance-studio.css`, `experience.css`, `race-setup.css`, `select.css`, `settings.css`, `tuner.css` |  |
@@ -257,11 +257,13 @@ missing class, a file that left, or a file that joined.
 - `.build-tag` — `dialogs` + `menus`. The footer version tag: styled in `menus`, overridden by the pause card's compact-density selector in `dialogs`.
 - `.hud-box` / `.hud-value` — `hud` + `overlays` + `tokens` + `touch-controls`
 - `.hud-label` — `hud` + `overlays` + `touch-controls`
-- `.hud-gaps` — `helmet-visor` + `hud` + `overlays`
-- `.hud-prof-broadcast` / `.hud-prof-minimal` / `.limits-dots` / `.sec-val` — `helmet-visor` + `hud`
+- `.hud-gaps` — `helmet-visor` + `hud` + `hud-formats` + `overlays`
+- `.hud-prof-broadcast` / `.hud-prof-minimal` / `.sec-val` — `helmet-visor` + `hud`
+- `.limits-dots` — `helmet-visor` + `hud` + `hud-formats`
+- `.hud-top` / `.sec-row` — `hud` + `hud-formats`. The base sheet owns placement and the format sheet sets optional timing and sector layouts.
 - `.hud-bottom` — `hud` + `touch-controls`
-- `.hud-unit` — `hud` + `touch-controls`
-- `.hud-energy-label` — `hud` + `touch-controls`. The ERS bar's label: styled in `hud`; the ≤740 px touch layout keeps it on one line so the value stays inside the bar (clean-room fix 49).
+- `.hud-unit` — `hud` + `hud-formats` + `touch-controls`
+- `.hud-energy-label` — `hud` + `hud-formats` + `touch-controls`. The base sheet styles the ERS label. The ≤740 px touch layout keeps it on one line so the value stays inside the bar (clean-room fix 49).
 - `.touchbtn` — `hud` + `overlays` + `tokens` + `touch-controls`
 - `.hud-hidden` — `helmet-visor` + `hud` + `responsive` + `touch-controls` + `watch-transport`. Hides the driving HUD, spectator cards and visor refraction.
 - `.hud-hide-map` — `hud` + `overlays`. Body class for MAP OFF: `hud` parks the gap strip in the map's corner; the ≥1200px tier in `overlays` (which wins the layer order whatever the specificity) steps aside with `body:not(.hud-hide-map)` so its 178px beside-the-map anchor cannot leave the strip floating.

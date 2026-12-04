@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { admitOf, dedupeTries, esc, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
+import { admitOf, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -32,7 +32,8 @@ const merges = (k) => Array.from({ length: k }, (_, i) => ({ n: 9000 + i, title:
 test("launchVerdict: a non-green tip stops or holds everything", () => {
   assert.deepEqual(launchVerdict({ tipState: "failure", batches: many(3) }), [["stop", "Deploy tip red: launch ONE fixer, nothing else"]]);
   assert.deepEqual(launchVerdict({ tipState: "running" }).map((v) => v[0]), ["wait"]);
-  assert.deepEqual(launchVerdict({ tipState: "unknown" }).map((v) => v[0]), ["stop"]);
+  // #8022 m-a: an unread tip (the pages.yml GET failed) is not a red tip: wait, never "launch a fixer".
+  assert.deepEqual(launchVerdict({ tipState: "unknown" }), [["wait", "Deploy tip state unread (the pages.yml GET failed): hold launches until it reads"]]);
 });
 
 test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 10 in flight, hunters under 20", () => {
@@ -130,4 +131,87 @@ test("the orchestrator line prints lineage depth and context, flagged at depth 6
     '<span class="is-red">lineage 3/8 · context 712k (rotate: over 700k)</span>');
   assert.equal(orchHealth({}), "<span>lineage ? · context ?</span>");
   assert.equal(renderBoard({ state: { orchestrator: "session_o", lineage: "2/8", ctx: 120000 } }).split("<span>lineage 2/8 · context 120k</span>").length, 2, "the footer carries it once");
+});
+
+test("#8022 m-a: a conflicting PR counts red; an archived owner is not live, so its red PR gets a CONTINUE", () => {
+  assert.equal(isRed({ ci: "success", mergeableState: "dirty" }), true);
+  assert.equal(isRed({ ci: "success", mergeableState: "clean" }), false);
+  const board = [{ number: 7, ci: "success", mergeableState: "dirty", owner: "cloud:session_gone until 2026-12-03T22:00Z" },
+    { number: 8, ci: "failure", owner: "cloud:session_up until 2026-12-03T22:00Z" }];
+  const live = [{ id: "session_gone", status: "archived", role: "Worker" }, { id: "session_up", status_bucket: "SESSION_STATUS_BUCKET_WORKING", role: "Worker" }];
+  const v = launchVerdict({ tipState: "success", board, batches: many(2), live, merged: merges(6), now: NOW });
+  assert.deepEqual(v.filter(([k, t]) => k === "go" && /^CONTINUE/.test(t)), [["go", "CONTINUE PR worker for #7 (red, no live owner)"]]);
+});
+
+test("#8022 m-b: a claimed batch whose claim reads stale (or label-only) is launchable; a live claim keeps it claimed", () => {
+  const batches = [batch(1, true), batch(2, true), batch(3, true), batch(4)];
+  const rows = [{ kind: "stale", number: 1, owner: "cloud:session_x", ageH: 5.2, members: [], live: 1 }, { kind: "label-only", number: 2 },
+    { kind: "stale", number: 3, owner: "cloud:session_y", ageH: 6, members: [], live: 2 }]; // #3 also has a fresh live claim
+  const freed = freeStaleClaims(batches, rows);
+  assert.deepEqual(freed.map((b) => [b.n, b.claimed, b.staleClaim || ""]), [[1, false, "cloud:session_x 5.2 h"], [2, false, "label only"], [3, true, ""], [4, false, ""]],
+    "one fresh claim keeps #3 claimed");
+  const v = launchVerdict({ tipState: "success", batches: freed, merged: merges(18), now: NOW });
+  assert.ok(v.some(([k, t]) => k === "go" && /3 unclaimed batches/.test(t)), JSON.stringify(v));
+});
+
+test("#8022 m-a/m-b: collect() records failed GETs, prints input ages and frees a stale-claimed batch with no open PR", async () => {
+  const fs = await import("node:fs"); const path = await import("node:path");
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("status-board-");
+  try {
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ orchestrator: "session_o" }));
+    fs.utimesSync(path.join(dir, "state.json"), new Date(NOW - 180e3), new Date(NOW - 180e3));
+    const claim = { body: "claims #50 — cloud:session_old", created_at: "2026-12-03T10:00:00Z", html_url: "https://github.com/x" };
+    const gh = (p) => p.includes("label%3Abatch") ? { items: [{ number: 50, title: "batch: a", labels: [{ name: "batch" }, { name: "claimed" }] }, { number: 51, title: "batch: b", labels: [{ name: "batch" }, { name: "claimed" }] }, { number: 52, title: "batch: c", labels: [{ name: "batch" }, { name: "claimed" }] }] }
+      : p.startsWith("repos/brycejmurrin/f1-game/pulls?state=open") ? [{ number: 90, body: "Refs #51" }]
+      : p.includes("/issues/50/comments") ? [claim]
+      : p.includes("/issues/51/comments") ? [{ ...claim, body: "claims #51 — cloud:session_old" }]
+      : p.includes("/issues/52/comments") ? [{ ...claim, body: "claims #52 — cloud:session_old" }, { ...claim, body: "claims #52 — cloud:session_new", created_at: "2026-12-03T19:30:00Z" }]
+      : p.includes("is%3Amerged") ? { items: [] }
+      : { error: "HTTP 502" };
+    const m = collect(dir, { gh, now: NOW });
+    assert.deepEqual(m.batches.map((b) => [b.n, b.claimed]), [[50, false], [51, true], [52, true]], "#50: stale claim, no PR; #51: an open PR names it; #52: a fresh second claim");
+    const full = (p) => p.startsWith("repos/brycejmurrin/f1-game/pulls?state=open") ? Array.from({ length: 100 }, (_, i) => ({ number: 1000 + i, body: "" })) : gh(p);
+    assert.deepEqual(collect(dir, { gh: full, now: NOW }).batches.map((b) => b.claimed), [true, true, true], "a full open-PR page frees nothing");
+    assert.equal(m.tipRun, null);
+    const line = inputsLine(m.inputs, NOW);
+    assert.match(line, /^Inputs: state\.json 3 min ago · sessions\.json missing · pr-board\.json missing · GitHub read now \(\d+ GETs failed: repos\/brycejmurrin\/f1-game\/actions\/workflows\/pages\.yml\/runs: HTTP 502/);
+    assert.ok(renderBoard(m).includes(line), "the footer prints the inputs line");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Spend by role (#1780 c7405520684 rank 9).
+test("costOf reads row cost and the get_session usage shapes; missing is null, never 0", () => {
+  assert.equal(costOf({ cost: 1.5 }), 1.5);
+  assert.equal(costOf({ external_metadata: { usage: { cost_usd: 2.25 } } }), 2.25);
+  assert.equal(costOf({ usage: { cost_usd: "3" } }), 3);
+  assert.equal(costOf({}), null);
+  assert.equal(costOf({ cost: null }), null);
+});
+
+test("spendByRole: orchestrator chain, sentinel and workers; costs.json wins by id; unpriced counted", () => {
+  const NOW = Date.parse("2026-12-04T09:00:00Z");
+  const state = { orchestrator: "session_orch2", orchestrators: ["session_orch1"] };
+  const sessions = [
+    { id: "session_orch2", title: "orchestrator 6/8", updated_at: "2026-12-04T08:50:00Z", external_metadata: { usage: { cost_usd: 40 } } },
+    { id: "session_sent", title: "TASK pr-sentinel", tags: ["apex:task-pr-sentinel"], updated_at: "2026-12-04T08:00:00Z", cost: 9.35 },
+    { id: "session_w1", title: "ISSUE 1", tags: ["apex:issue-1"], updated_at: "2026-12-04T08:00:00Z", cost: 2 },
+    { id: "session_w2", title: "CONTINUE PR 2", tags: ["apex:pr-2"], updated_at: "2026-12-04T08:00:00Z" },
+  ];
+  const costs = [
+    { id: "session_orch1", cost: 28.47, updated_at: "2026-12-02T07:00:00Z" },
+    { id: "session_w1", cost: 3, updated_at: "2026-12-04T08:30:00Z" },
+  ];
+  assert.equal(spendRoleOf({ id: "x", title: "Fresh orchestrator root" }, {}), "Orchestrator");
+  const rows = spendByRole({ sessions, costs, state, now: NOW });
+  assert.deepEqual(rows.map((r) => [r.role, r.total, r.day, r.priced, r.unpriced]), [
+    ["Orchestrator", 68.47, 40, 2, 0], ["Sentinel", 9.35, 9.35, 1, 0], ["Workers", 3, 3, 1, 1]]);
+  const html = spendRows(rows);
+  assert.match(html, /<b>All<\/b><\/td><td>\$52\.35<\/td><td>\$80\.82<\/td><td>4<\/td><td><span class="is-red">1<\/span>/);
+});
+
+test("renderBoard prints the spend section with the quota state", () => {
+  const html = renderBoard({ state: { quota: "allowed_warning" }, sessions: [{ id: "session_w1", title: "ISSUE 1", tags: ["apex:issue-1"], cost: 1 }], now: Date.parse("2026-12-04T09:00:00Z") });
+  assert.match(html, /Spend by role · quota <span class="is-red">allowed_warning<\/span>/);
+  assert.match(html, /<td data-l="Role">Workers<\/td>/, "the phone table labels the cell");
 });

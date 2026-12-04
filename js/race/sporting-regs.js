@@ -116,7 +116,9 @@ const SportingRegs = (function () {
   /** Seconds for places kept: 10 for one, a drive-through (20) for two, a
    *  stop-and-go equivalent (30) for more. */
   function passPenaltyS(n) { return n <= 0 ? 0 : n === 1 ? 10 : n === 2 ? 20 : 30; }
-  const inPit = (c) => !!(c && c.pitState && c.pitState !== "none");
+  /** THE in-pits predicate (#7930 m9): entry lane, box or out lane, i.e. any `pitState` but "none"; an absent
+   *  state or car reads false. RaceFacts and RaceRadio call it; tests/unit/in-pits-leaf.test.mjs pins it. */
+  const inPit = c => !!c?.pitState && c.pitState !== "none";
   /** A car it is legal to pass under a caution. */
   function exempt(o) { return !o || !!o.retired || !!o.finished || inPit(o); }
 
@@ -185,8 +187,8 @@ const SportingRegs = (function () {
         if (!owed.length) { t = 0; ev = { type: "cleared" }; }
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
-        // by the finished player must not clear the debt. Charge it now.
-        else if (p.finished || (t -= dt) <= 0) {
+        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569).
+        else if (p.finished || (!inPit(p) && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
           ev = { type: "penalty", n, sec: passPenaltyS(n) };
@@ -344,7 +346,7 @@ const SportingRegs = (function () {
   // and passPenaltyS stay module-local too: the short/apply/watch APIs own them.
   return Object.freeze({
     compoundRuleMet, compoundShort, applyCompoundRule,
-    exempt, createPassWatch, champOrder,
+    exempt, inPit, createPassWatch, champOrder,
     createBlueFlagWatch, blueFlagCar, blueSuppressed, BLUE_KEEP_S,
     jumpStartEarlyThrottle, jumpStartFastLaunch,
     JUMP_START_THROTTLE, JUMP_START_REACT_S, JUMP_START_SPEED_VREF,

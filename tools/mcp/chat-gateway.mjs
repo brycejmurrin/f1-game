@@ -11,13 +11,15 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
 import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
-import {apexBrowserRunnerCanCancel, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
+import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import { isMain } from "../lib/is-main.mjs";
 
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
 export const RELEASE = 'f1_gateway_browser_release';
 export const BROWSER_STATUS = 'f1_gateway_browser_status';
 export const CONTRACT = 'f1_gateway_contract';
+export const TIMING_META = 'apex/gateway-timing';
+export const OUTCOME_META = 'apex/gateway-outcome';
 const GATEWAY_INFO = {name: 'apex-chat-gateway', version: '1.0.0'};
 const BROWSER_TARGETS = {apex: 'apex-tools', playwright: 'playwright-official', devtools: 'chrome-devtools'};
 const READ_ONLY = {readOnlyHint: true, idempotentHint: true, openWorldHint: false};
@@ -126,9 +128,36 @@ async function withDeadline(action, ms, message = 'discovery timed out') {
   finally { clearTimeout(timer); }
 }
 
+function recordTiming(timing, key, start) {
+  timing.spans[key] = (timing.spans[key] ?? 0) + Math.max(0, timing.now() - start);
+}
+
+function measure(timing, key, run) {
+  if (!timing) return run();
+  return measureStage(timing, key, run);
+}
+
+async function measureStage(timing, key, run) {
+  const start = timing.now();
+  try { return await run(); }
+  finally { recordTiming(timing, key, start); }
+}
+
+function errorWithMeta(error, key, value) {
+  // The SDK can fan out one disconnect Error instance to several pending calls.
+  const failure = error instanceof Error
+    ? Object.create(Object.getPrototypeOf(error), Object.getOwnPropertyDescriptors(error))
+    : new Error(String(error));
+  const existing = failure.data;
+  const data = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing :
+    existing === undefined ? {} : {upstreamData: existing};
+  failure.data = {...data, [key]: value};
+  return failure;
+}
+
 export async function createGateway({
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
-  connect, discoveryTimeoutMs = 20000,
+  connect, discoveryTimeoutMs = 20000, now = () => performance.now(),
 } = {}) {
   const clients = new Map(), listings = new Map();
   let queue = Promise.resolve(), lspQueue = Promise.resolve();
@@ -196,12 +225,14 @@ export async function createGateway({
     const cached = listings.get(name);
     if (cached?.client === client) return cached.promise;
     const controller = new AbortController();
+    const transport = client instanceof Client ? client.transport : undefined;
     const promise = withDeadline(listUpstream(name, prefix, client, controller.signal), discoveryTimeoutMs)
       .catch(error => {
         controller.abort();
         if (listings.get(name)?.promise === promise) listings.delete(name);
         throw new Error(name + ' catalog unavailable: ' + error.message, {cause: error});
-      });
+      })
+      .then(routes => ({routes, client, transport}));
     listings.set(name, {client, promise});
     return promise;
   }
@@ -209,51 +240,82 @@ export async function createGateway({
   async function catalogSnapshot() {
     const snapshots = await Promise.allSettled(PREFIXES.map(([prefix, name]) => family(prefix, name)));
     const routes = new Map(), unavailable = [];
+    let apexCatalog;
     for (const [index, snapshot] of snapshots.entries()) {
       if (snapshot.status === 'fulfilled') {
-        for (const [key, route] of snapshot.value) routes.set(key, route);
+        if (PREFIXES[index][1] === APEX) apexCatalog = snapshot.value;
+        for (const [key, route] of snapshot.value.routes) routes.set(key, route);
       } else {
         unavailable.push(PREFIXES[index][1]);
         if (process.env.APEX_CHAT_MCP_DIAGNOSTICS === '1') process.stderr.write(snapshot.reason.message + '\n');
       }
     }
     for (const [name, tool] of GATEWAY_TOOLS) routes.set(name, {tool});
-    return {routes, unavailable};
+    return {routes, unavailable, apexCatalog};
   }
 
   async function routeFor(name) {
     const scope = PREFIXES.find(([prefix]) => name.startsWith(prefix));
-    const route = scope && (await family(...scope)).get(name);
+    const route = scope && (await family(...scope)).routes.get(name);
     if (!route) throw new Error('Unknown tool: ' + name);
     return route;
   }
 
-  async function dispatch(route, args, signal) {
-    const client = await upstream(route.upstream);
-    signal?.throwIfAborted();
-    const timeout = isStatusWait(route.tool.name, args) ? Math.max(TOOL_TIMEOUT, args.wait * 1000 + 5000) : TOOL_TIMEOUT;
-    return client.callTool({name: route.original, arguments: args}, undefined, { timeout, ...(signal ? {signal} : {}) });
+  async function callLeaf(client, route, args, options, timing) {
+    try {
+      return await measure(timing, 'upstreamMs', () => client.callTool({name: route.original, arguments: args}, undefined, options));
+    } catch (error) {
+      if (error instanceof McpError && [ErrorCode.ConnectionClosed, ErrorCode.RequestTimeout].includes(error.code)) {
+        throw errorWithMeta(error, OUTCOME_META, {stage: 'upstream', dispatch: 'outcome_unknown'});
+      }
+      throw error;
+    }
   }
 
-  async function observeApex(name, args = {}) {
-    const route = await routeFor('apex_tools__' + name);
+  async function dispatch(route, args, signal, timing) {
+    const client = await measure(timing, 'discoveryMs', () => upstream(route.upstream));
+    signal?.throwIfAborted();
+    const timeout = isStatusWait(route.tool.name, args) ? Math.max(TOOL_TIMEOUT, args.wait * 1000 + 5000) : TOOL_TIMEOUT;
+    return callLeaf(client, route, args, {timeout, ...(signal ? {signal} : {})}, timing);
+  }
+
+  async function observeApex(name, args = {}, catalog) {
+    const key = 'apex_tools__' + name;
+    const route = catalog ? catalog.routes.get(key) : await routeFor(key);
+    if (!route) return null;
     const properties = route.tool.inputSchema?.properties;
     if (properties?.outputLevel) args = {...args, outputLevel: 'full'};
-    if (name === 'apex_job_status' && properties?.image) args = {...args, image: false};
-    const client = await upstream(APEX);
+    const summary = name === 'apex_job_status' && args.detail === 'summary' && properties?.detail?.enum?.includes('summary');
+    if (name === 'apex_job_status' && !summary) {
+      const {detail: _detail, ...statusArgs} = args;
+      args = properties?.image ? {...statusArgs, image: false} : statusArgs;
+    }
+    const client = catalog ? catalog.client : await upstream(APEX);
     const response = await withDeadline(client.callTool({name, arguments: args}, undefined, {timeout: discoveryTimeoutMs}),
       discoveryTimeoutMs, 'Apex observation timed out');
-    return resultBody(response);
+    if (catalog && response.isError) return null;
+    const body = resultBody(response);
+    return summary && typeof body?.cleanupPending !== 'boolean' ? null : body;
   }
 
   async function apexCleanup(lease, status) {
     const occupancy = apexOccupancy(status);
     if (occupancy.state !== 'clear' || lease?.guard !== 'job') return occupancy;
     if (!lease.jobId) return status.browserJob === null ? occupancy : {state: 'unknown', reason: 'job_unverified'};
-    const job = await observeApex('apex_job_status', {jobId: lease.jobId});
+    let job = await observeApex('apex_job_status', {jobId: lease.jobId, detail: 'summary'});
+    const needsCleanupDetail = job?.jobId === lease.jobId && job.cleanupNeedsDetail === true;
+    const needsStatusDetail = job?.jobId === lease.jobId && job.statusNeedsDetail === true;
+    if ((needsCleanupDetail || needsStatusDetail) && job.cleanupPending !== true) {
+      const detail = await observeApex('apex_job_status', {jobId: lease.jobId});
+      job = needsStatusDetail || detail?.state === job.state ? detail : null;
+    }
     if (job?.jobId !== lease.jobId) return {state: 'unknown', reason: 'job_unverified'};
     if (job.cleanupPending === true) return {state: 'blocked', reason: 'job_cleanup_pending', jobState: job.state};
-    if (job.out?.cleanupComplete === false) return {state: 'unknown', reason: 'job_cleanup_unverified', jobState: job.state};
+    const needsCleanupProof = needsCleanupDetail || (needsStatusDetail && apexJobNeedsCleanupDetail(job));
+    const verified = job.kind === 'capture_shot' && job.cleanupVerified === true;
+    if (!verified && (job.out?.cleanupComplete === false || (needsCleanupProof && job.out?.cleanupComplete !== true))) {
+      return {state: 'unknown', reason: 'job_cleanup_unverified', jobState: job.state};
+    }
     if (['starting', 'running'].includes(job.state)) return {state: 'blocked', reason: 'job_running', jobState: job.state};
     if (['done', 'failed', 'cancelled'].includes(job.state)) return {...occupancy, jobState: job.state};
     return {state: 'unknown', reason: 'job_unverified'};
@@ -306,22 +368,37 @@ export async function createGateway({
     });
   }
 
-  async function gatewayContract(args, signal) {
+  function apexCatalogStillCurrent(catalog) {
+    if (listings.get(APEX)?.client !== catalog.client) return false;
+    return !(catalog.client instanceof Client) ||
+      (catalog.transport != null && catalog.client.transport === catalog.transport);
+  }
+
+  async function gatewayContract(args, signal, timing) {
     let host;
     try { host = parseHostSnapshot(args); }
     catch (error) { throw new McpError(ErrorCode.InvalidParams, error.message); }
-    const {routes, unavailable} = await catalogSnapshot();
+    const {routes, unavailable, apexCatalog} = await measure(timing, 'discoveryMs', catalogSnapshot);
     signal?.throwIfAborted();
-    let apex = null;
-    if (!unavailable.includes(APEX)) {
-      try {
-        const status = await observeApex('apex_status');
-        const server = status?.ok === true && status.server;
-        if (server) apex = {
+    let apex = null, apexBinding = 'catalog_unavailable';
+    if (apexCatalog) {
+      let status;
+      if (apexCatalogStillCurrent(apexCatalog)) {
+        try { status = await measure(timing, 'upstreamMs', () => observeApex('apex_status', {}, apexCatalog)); }
+        catch { /* catalog availability is independent of the status read */ }
+      }
+      const server = status?.ok === true && status.server;
+      if (!apexCatalogStillCurrent(apexCatalog)) {
+        apexBinding = 'connection_changed';
+      } else if (!server || typeof server !== 'object' || Array.isArray(server)) {
+        apexBinding = 'status_unavailable';
+      } else {
+        apexBinding = 'same_client';
+        apex = {
           version: server.version ?? null, checkout: server.checkout ?? null,
           startedAt: server.startedAt ?? null, stale: server.stale ?? null,
         };
-      } catch { /* catalog availability is independent of the status read */ }
+      }
     }
     signal?.throwIfAborted();
     const counts = new Map([['gateway', 0], ...UPSTREAMS.map(name => [name, 0])]);
@@ -332,7 +409,8 @@ export async function createGateway({
     const families = [...counts].map(([name, count]) => ({name, available: !unavailable.includes(name), count}));
     const tools = [...routes.values()].map(route => route.tool);
     return structuredResult({
-      gateway: GATEWAY_INFO, apex, families, ...compareGatewayCatalog(tools, unavailable, host, args.includeDigests),
+      receiptVersion: 1, observedAt: new Date().toISOString(),
+      gateway: GATEWAY_INFO, apex, apexBinding, families, ...compareGatewayCatalog(tools, unavailable, host, args.includeDigests),
     });
   }
 
@@ -375,19 +453,19 @@ export async function createGateway({
     return {allowed: owner.upstream === route.upstream, attached: false};
   }
 
-  async function orderedCall(name, args, signal) {
+  async function orderedCall(name, args, signal, timing) {
     signal?.throwIfAborted();
     if (name === RELEASE) return release();
-    const route = await routeFor(name);
+    const route = await measure(timing, 'discoveryMs', () => routeFor(name));
     if (name === 'apex_tools__apex_doctor' && args.hostToolNames !== undefined) {
       const body = await doctorWithCatalog(root, args);
       return {...structuredResult(body), isError: !body.ok};
     }
     const effect = browserEffect(route, args);
-    const admission = await browserAdmission(route, effect);
+    const admission = await measure(timing, 'admissionMs', () => browserAdmission(route, effect));
     if (!admission.allowed) return textResult('Another browser mode owns this session. Close/release it first.', true);
     // Acquire the client before changing ownership. A cold connect failure cannot have launched a tool.
-    const client = await upstream(route.upstream);
+    const client = await measure(timing, 'discoveryMs', () => upstream(route.upstream));
     signal?.throwIfAborted();
     const prior = owner, previouslyAttached = debugAttached;
     const attaching = name === 'js_debugger__debugger_attach';
@@ -398,8 +476,7 @@ export async function createGateway({
     if (attaching) debugAttached = true;
     let response;
     try {
-      response = await client.callTool({name: route.original, arguments: args}, undefined,
-        {timeout: TOOL_TIMEOUT, ...(cancellable && signal ? {signal} : {})});
+      response = await callLeaf(client, route, args, {timeout: TOOL_TIMEOUT, ...(cancellable && signal ? {signal} : {})}, timing);
     } catch (error) {
       // SDK cancellation rejects before the leaf has necessarily reaped its children.
       if (cancellable && owner) owner.guard = 'runner';
@@ -417,25 +494,35 @@ export async function createGateway({
     return response;
   }
 
-  async function statusWait(name, args, signal) {
+  async function statusWait(name, args, signal, timing) {
     signal?.throwIfAborted();
     if (waits >= MAX_STATUS_WAITS) return textResult('Too many active Apex job-status waits. Use apex_job_status without wait for an immediate snapshot.', true);
     waits++;
-    try { return await dispatch(await routeFor(name), args, signal); }
+    try { return await directCall(name, args, signal, timing); }
     finally { waits--; }
   }
 
-  function queueLsp(run) {
-    const result = lspQueue.then(run, run);
+  async function directCall(name, args, signal, timing) {
+    const route = await measure(timing, 'discoveryMs', () => routeFor(name));
+    return dispatch(route, args, signal, timing);
+  }
+
+  function queueLsp(run, timing) {
+    const start = timing?.now();
+    const queued = () => {
+      if (timing) recordTiming(timing, 'lspWaitMs', start);
+      return run();
+    };
+    const result = lspQueue.then(queued, queued);
     lspQueue = result.catch(() => {});
     return result;
   }
 
-  function call(request, signal) {
+  function dispatchRequest(request, signal, timing) {
     const {name, arguments: args = {}} = request;
     if (name === BROWSER_STATUS || name === CONTRACT) {
       signal?.throwIfAborted();
-      return name === BROWSER_STATUS ? browserStatus(args, signal) : gatewayContract(args, signal);
+      return name === BROWSER_STATUS ? browserStatus(args, signal) : gatewayContract(args, signal, timing);
     }
     if (name === 'apex_tools__apex_help' && GATEWAY_TOOLS.has(args?.tool)) {
       signal?.throwIfAborted();
@@ -446,23 +533,49 @@ export async function createGateway({
       const {name: tool, description, inputSchema} = GATEWAY_TOOLS.get(args.tool);
       return Promise.resolve(structuredResult({ok: true, tool, description, inputSchema}));
     }
-    if (isStatusWait(name, args)) return statusWait(name, args, signal);
-    // Keep reads available under a live browser owner. A debugger wait must also
-    // let execution control and detach reach the attachment while it is pending.
-    if (APEX_READS.has(name) || name === 'js_debugger__debugger_wait' ||
+    if (isStatusWait(name, args)) return statusWait(name, args, signal, timing);
+    // The Apex leaf validates the durable job identity and shares duplicate
+    // cancellation work for that ID. A cancel never changes this gateway lease.
+    if (name === 'apex_tools__apex_job_cancel') {
+      return directCall(name, args, signal, timing);
+    }
+    // These observations do not touch the browser lease or diagnostic overlays.
+    // Debugger collection control must remain reachable during a pending command.
+    if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||
+        name === 'js_debugger__debugger_collect_status' || name === 'js_debugger__debugger_collect_cancel' ||
         (name === 'apex_tools__apex_agent' && args?.vm === true) ||
         (name === 'apex_tools__apex_capture_set' && args?.dryRun === true)) {
-      return routeFor(name).then(route => dispatch(route, args, signal));
+      return directCall(name, args, signal, timing);
     }
-    const run = () => orderedCall(name, args, signal);
+    const run = () => orderedCall(name, args, signal, timing);
     // Navigation remains independent of browser discovery. Diagnostics joins both lanes: it must
     // wait for browser work and keep the compiler's temporary diagnostic state private from readers.
-    const diagnostic = name === 'apex_lsp__lsp_diagnostics';
-    if (name.startsWith('apex_lsp__') && !diagnostic) return queueLsp(run);
-    const ordered = diagnostic ? () => queueLsp(run) : run;
+    const diagnostic = name === 'apex_lsp__lsp_diagnostics' || name === 'apex_lsp__lsp_diagnostics_change';
+    if (name.startsWith('apex_lsp__') && !diagnostic) return queueLsp(run, timing);
+    const queuedAt = timing?.now();
+    const ordered = () => {
+      if (timing) recordTiming(timing, 'orderedWaitMs', queuedAt);
+      return diagnostic ? queueLsp(run, timing) : run();
+    };
     const result = queue.then(ordered, ordered);
     queue = result.catch(() => {});
     return result;
+  }
+
+  function call(request, signal) {
+    if (request._meta?.[TIMING_META] !== true) return dispatchRequest(request, signal);
+    return timedCall(request, signal);
+  }
+
+  async function timedCall(request, signal) {
+    const start = now(), timing = {now, spans: {}};
+    const receipt = () => ({...timing.spans, totalMs: Math.max(0, now() - start)});
+    try {
+      const result = await dispatchRequest(request, signal, timing);
+      return {...result, _meta: {...result._meta, [TIMING_META]: receipt()}};
+    } catch (error) {
+      throw errorWithMeta(error, TIMING_META, receipt());
+    }
   }
 
   const server = new Server(GATEWAY_INFO, {capabilities: {tools: {}, resources: {}}});

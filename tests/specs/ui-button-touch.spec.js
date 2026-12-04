@@ -1395,21 +1395,29 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await expect(card).toBeVisible();
     // The factory placement RESET returns to: automatic, or on a phone the PHONE_STANDARD seed.
     const factory = await page.evaluate(() => ({ v: HudLayout.get("announce"), placed: document.body.hasAttribute("data-radio-placed") }));
-    // Drop in the tower's row (the phone report, 2026-10-14). Leave half the
-    // viewport for the card: this checks manual placement, not edge clamping.
+    // Drop in the tower's row (the phone report, 2026-10-14), BESIDE the tower:
+    // a card dropped on it is moved off after DONE (HudRadioLane.keepMoved, #8623 N1),
+    // and the centred phone tower spans the viewport's middle. Stay in the left half:
+    // this checks manual placement, not edge clamping.
     const tower = await page.locator(".hud-top").boundingBox();
     const a0 = await card.boundingBox();
-    // After DONE the keep pass moves a placed card's WIDEST message (maxRect)
-    // off the controls (camera, pause) in that row, so end that footprint
-    // before the first control the card would reach.
-    const room = await page.evaluate(([x0, y]) => {
-      const r = HudLayout.maxRect("announce", document.getElementById("announce"));
-      const w = r.right - r.left, h = r.bottom - r.top;
-      const hit = HudLayout.ctrlRects().filter((c) => c.left >= x0 && c.top < y + h + 8 && c.bottom > y - 8);
-      return Math.min(Infinity, ...hit.map((c) => c.left - w - 12));
-    }, [tower.x, tower.y]);
-    expect(room, "room for the card left of the tower-row controls").toBeGreaterThan(tower.x);
-    const tx = Math.min(tower.x + tower.width + 12, LANDSCAPE.width / 2, room), ty = tower.y;
+    // Beside the tower on the right when that stays in the left half; there the
+    // keep pass after DONE moves a placed card's WIDEST message (maxRect) off
+    // the controls (camera, pause) in that row, so end that footprint before
+    // the first control the card would reach. Otherwise drop left of the tower.
+    const right = tower.x + tower.width + 12;
+    let tx = tower.x - 12 - a0.width;
+    if (right <= LANDSCAPE.width / 2) {
+      const room = await page.evaluate(([x0, y]) => {
+        const r = HudLayout.maxRect("announce", document.getElementById("announce"));
+        const w = r.right - r.left, h = r.bottom - r.top;
+        const hit = HudLayout.ctrlRects().filter((c) => c.left >= x0 && c.top < y + h + 8 && c.bottom > y - 8);
+        return Math.min(Infinity, ...hit.map((c) => c.left - w - 12));
+      }, [tower.x, tower.y]);
+      expect(room, "room for the card left of the tower-row controls").toBeGreaterThan(tower.x);
+      tx = Math.min(right, room);
+    }
+    const ty = tower.y;
     const sx = a0.x + 20, sy = a0.y + 10;
     await page.mouse.move(sx, sy);
     await page.mouse.down();

@@ -8,8 +8,10 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { assertContainedPath, assertOutputDir } from "../lib/output-paths.mjs";
-import { killTreeAndWait, processTree } from "../lib/process-tree.mjs";
-import { CAPTURE_SET_VIEWPORT, captureSetReportPath, planCaptureSet } from "../mcp/capture-set-plan.mjs";
+import { alive, killTreeAndWait, processTree } from "../lib/process-tree.mjs";
+import { compareJobBirth, jobCleanupProcesses, processBirth } from "../mcp/job-admission.mjs";
+import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_SEED, CAPTURE_SET_VIEWPORT, captureSetRecipe,
+  captureSetReportPath, groupCaptureSetCells, planCaptureSet, validCaptureSetSeed } from "../mcp/capture-set-plan.mjs";
 import { invoked, pixelEvidence } from "./capture-contract.mjs";
 
 const ENTRY = fileURLToPath(import.meta.url);
@@ -29,7 +31,7 @@ export function captureCellCommand(cell, dir, plan, root) {
   }
   return node("tools/shot/shot.mjs", cell.track, String(cell.fraction), "park", join(dir, "shot.png"),
     "--backend", plan.backend, "--gpu", plan.gpu, "--width", "1280", "--height", "720", "--dpr", "1",
-    "--scope", "page", "--tod", "day", "--hud", "--race-camera", cell.raceCamera, "--visor", cell.visor);
+    "--scope", "page", "--tod", "day", "--seed", String(plan.seed), "--hud", "--race-camera", cell.raceCamera, "--visor", cell.visor);
 }
 
 async function captureMenuCell(screenId, dir) {
@@ -100,6 +102,7 @@ export async function verifyCellEvidence(root, dir, cell, plan) {
     if (!renderer?.positive || renderer.actual !== plan.backend || renderer.api !== "webgl2" || !pixels?.meaningful || !/swiftshader/i.test(gpu ?? "")) {
       throw new Error("Race WebGL2 renderer or SwiftShader did not verify.");
     }
+    if (!validCaptureSetSeed(state?.seed) || state.seed !== plan.seed) throw new Error("Race simulation seed did not verify.");
     const actual = state?.visor;
     const visible = cell.visor !== "off";
     if (frame?.camera?.mode !== cell.raceCamera || !actual?.helmet || actual.setting !== cell.visor ||
@@ -112,7 +115,7 @@ export async function verifyCellEvidence(root, dir, cell, plan) {
     }
     file = imagePath(dir, "shot.png");
     observed = { track: state.info.track, fraction: state.lapFraction, rendering: "race", backend: renderer.actual,
-      gpu, raceCamera: frame.camera.mode, visor: actual.setting, visorPortDisplayed: actual.portDisplayed,
+      gpu, seed: state.seed, raceCamera: frame.camera.mode, visor: actual.setting, visorPortDisplayed: actual.portDisplayed,
       visorEvidence: "page-compositor-state" };
   }
   const { default: sharp } = await import("sharp");
@@ -154,8 +157,187 @@ async function runCellProcess(argv, dir, root, timeoutMs) {
   } finally { clearTimeout(timer); }
 }
 
+function beforeDeadline(work, timeoutMs) {
+  let timer;
+  const deadline = new Promise((done) => { timer = setTimeout(() => done(null), timeoutMs); });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
+// The same durable browser job owns this worker and its Chromium descendants.
+// One request at a time lets the parent enforce the current cell's budget.
+function openWarmProcess(root, logPath, seed) {
+  const log = openSync(logPath, "wx");
+  let child;
+  try {
+    child = spawn(process.execPath, [ENTRY, "--serve-cells", String(seed)], {
+      cwd: root, stdio: ["ignore", log, log, "ipc"],
+    });
+  } finally { closeSync(log); }
+  return superviseWarmProcess(child);
+}
+
+function snapshotWarmTree(pid, birth) {
+  const budget = performance.now() + 5000;
+  const sameRoot = () => alive(pid) && compareJobBirth(birth, processBirth(pid)) === "same";
+  if (!sameRoot()) return null;
+  try {
+    const pids = processTree(pid, { strict: true });
+    const identities = [];
+    for (const member of pids) {
+      if (performance.now() >= budget) return null;
+      identities.push({ pid: member, birth: processBirth(member) });
+    }
+    return sameRoot() ? { pids, identities } : null;
+  } catch { return null; }
+}
+
+async function stopWarmTree(snapshot) {
+  if (!snapshot) return false;
+  const { owned } = jobCleanupProcesses(snapshot);
+  if (owned.length > 0) await killTreeAndWait(owned);
+  const { owned: remaining, unknown } = jobCleanupProcesses(snapshot);
+  return remaining.length === 0 && unknown.length === 0;
+}
+
+export function superviseWarmProcess(child) {
+  const birth = processBirth(child.pid);
+  const exited = once(child, "close").then(([exit, signal]) => ({ exit, signal }),
+    (error) => ({ message: error.message }));
+  let closing;
+  function close(force = false) {
+    if (closing) return closing;
+    closing = (async () => {
+      const before = snapshotWarmTree(child.pid, birth);
+      if (!force) {
+        let acknowledged = false;
+        const onMessage = (reply) => { if (reply?.closed === true) acknowledged = true; };
+        child.on("message", onMessage);
+        let result;
+        try {
+          if (child.connected) child.send({ close: true }, () => {});
+          result = await beforeDeadline(exited, 5000);
+        } finally { child.off("message", onMessage); }
+        if (result) {
+          // An exit by itself cannot prove that a detached Chromium exited.
+          const clean = result.exit === 0 && result.signal === null && acknowledged;
+          const cleared = before ? await stopWarmTree(before) : clean;
+          return clean && cleared;
+        }
+      }
+      // Capture any descendants created while a graceful shutdown was pending.
+      const current = force ? before : snapshotWarmTree(child.pid, birth);
+      const cleared = await stopWarmTree(current ?? before);
+      if (!cleared) {
+        child.channel?.unref();
+        child.unref();
+      }
+      return current !== null && cleared;
+    })();
+    return closing;
+  }
+  async function capture(cell, dir, timeoutMs) {
+    let onMessage;
+    const response = new Promise((done) => {
+      onMessage = (reply) => { if (reply?.id === cell.id) done(reply.status); };
+      child.on("message", onMessage);
+      if (!child.connected) return done({ error: "cell_worker_exited" });
+      child.send({ cell, dir }, (err) => {
+        if (err) done({ error: "cell_worker_exited", message: err.message });
+      });
+    });
+    try {
+      const result = await beforeDeadline(Promise.race([
+        response, exited.then((status) => ({ error: "cell_worker_exited", ...status })),
+      ]), timeoutMs);
+      if (result) return result;
+      return { error: "cell_timeout", cleanupComplete: await close(true) };
+    } finally { child.off("message", onMessage); }
+  }
+  return { capture, close };
+}
+
+async function openWarmMenu() {
+  const { bootPage, captureOpenScreen, getScreen, resetToTitle, writeMenuCapture } = await import("../ui/menu-capture.mjs");
+  const { launchChromium, shutdown, startStaticServer } = await import("../lib/harness.mjs");
+  const srv = await startStaticServer(ROOT);
+  try {
+    const browser = await launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
+    const context = await browser.newContext({
+      viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1, colorScheme: "dark", serviceWorkers: "block",
+    });
+    const page = await context.newPage();
+    await bootPage(page, srv.url);
+    return { close: shutdown, async capture(cell, dir) {
+      const screen = getScreen(cell.screen);
+      await resetToTitle(page, srv.url, true);
+      await captureOpenScreen(page, screen, { requireReady: true });
+      const written = await writeMenuCapture(page, screen, dir, VIEWPORT_NAME);
+      const rows = [{ screen: screen.id, viewport: VIEWPORT_NAME, shot: written.relShot, dom: written.relDom }];
+      writeFileSync(join(dir, "manifest.json"), JSON.stringify({ cells: rows }, null, 2) + "\n");
+    } };
+  } catch (error) {
+    await shutdown();
+    throw error;
+  }
+}
+
+export async function openWarmRace(cell, dir, seed, openSession) {
+  const open = openSession ?? (await import("./shot.mjs")).openShotSession;
+  const { parseShotArgv } = await import("./shot-jobs.mjs");
+  const settings = { backend: CAPTURE_SET_BACKEND, gpu: CAPTURE_SET_GPU, seed };
+  const parse = (c, out) => parseShotArgv(
+    captureCellCommand(c, out, settings, ROOT).slice(2), ROOT,
+  );
+  const session = await open(parse(cell, dir));
+  return { close: session.close, capture: (c, out) => session.capture(parse(c, out).jobs[0]) };
+}
+
+async function serveWarmCells(seed) {
+  if (!process.send) throw new Error("Capture-set warm workers require a parent IPC channel.");
+  let opening;
+  let closing = false;
+  await new Promise((done, fail) => {
+    async function close() {
+      if (closing) return;
+      closing = true;
+      process.off("message", onMessage);
+      try {
+        const session = await opening?.catch(() => null);
+        await session?.close();
+        if (process.connected) {
+          await new Promise((sent, reject) => {
+            process.send({ closed: true }, (error) => error ? reject(error) : sent());
+          });
+        }
+        done();
+      } catch (error) { fail(error); }
+      finally {
+        if (process.connected) process.disconnect();
+      }
+    }
+    async function onMessage(request) {
+      if (request.close) return close();
+      const { cell, dir } = request;
+      let status = {};
+      try {
+        assertOutputDir(dir, ROOT);
+        console.error(`[capture-set] ${cell.id}`);
+        opening ??= cell.surface === "menu" ? openWarmMenu() : openWarmRace(cell, dir, seed);
+        const session = await opening;
+        await session.capture(cell, dir);
+      } catch (error) {
+        status = { error: "cell_process_failed", message: String(error.message ?? error).split("\n")[0].slice(0, 250) };
+      }
+      if (process.connected) process.send({ id: cell.id, status }, () => {});
+    }
+    process.on("message", onMessage);
+    process.once("disconnect", close);
+  });
+}
+
 export async function runCaptureSet(root, id, plan, {
-  runCell = runCellProcess, verify = verifyCellEvidence, now = () => performance.now(),
+  runCell = runCellProcess, openWarm = runCell === runCellProcess ? openWarmProcess : null,
+  verify = verifyCellEvidence, now = () => performance.now(),
 } = {}) {
   const report = captureSetReportPath(id);
   const out = dirname(report);
@@ -168,38 +350,64 @@ export async function runCaptureSet(root, id, plan, {
     renameSync(temporary, join(dir, REPORT_NAME));
   };
   const cells = plan.cells.map((cell) => ({ ...cell, status: "pending" }));
+  const receipt = { version: 1, out, report, recipe: captureSetRecipe(plan) };
   const deadline = now() + plan.timeoutS * 1000;
   let cleanupComplete = true;
-  publish({ version: 1, out, report, state: "running", plan, cells });
-  for (const cell of cells) {
-    const remaining = Math.floor(deadline - now());
-    if (!cleanupComplete || remaining < 1) {
-      Object.assign(cell, { status: "skipped", error: cleanupComplete ? "set_timeout" : "cleanup_incomplete" });
-      continue;
-    }
-    const cellDir = join(dir, cell.id);
-    mkdirSync(cellDir);
-    const argv = captureCellCommand(cell, cellDir, plan, root);
+  publish({ ...receipt, state: "running", plan, cells });
+  for (const group of groupCaptureSetCells(cells)) {
+    let warm, warmLog;
+    const shared = openWarm && group.length > 1;
     try {
-      const status = await runCell(argv, cellDir, root, Math.min(remaining, cell.timeoutS * 1000));
-      if (status.error) {
-        Object.assign(cell, status, { status: "failed", log: relative(root, join(cellDir, "capture.log")) });
-        cleanupComplete &&= status.cleanupComplete !== false;
-      } else {
-        cell.evidence = await verify(root, cellDir, cell, plan);
-        cell.status = "verified";
+      for (const cell of group) {
+        const remaining = Math.floor(deadline - now());
+        if (!cleanupComplete || remaining < 1) {
+          Object.assign(cell, { status: "skipped", error: cleanupComplete ? "set_timeout" : "cleanup_incomplete" });
+          continue;
+        }
+        const cellDir = join(dir, cell.id);
+        mkdirSync(cellDir);
+        const timeout = Math.min(remaining, cell.timeoutS * 1000);
+        let log = relative(root, join(cellDir, "capture.log"));
+        try {
+          let status;
+          if (shared) {
+            if (!warm) {
+              warmLog = join(cellDir, "capture.log");
+              warm = openWarm(root, warmLog, plan.seed);
+            }
+            log = relative(root, warmLog);
+            status = await warm.capture(cell, cellDir, timeout).catch((error) => ({
+              error: "cell_worker_exited", message: String(error.message ?? error).split("\n")[0].slice(0, 250),
+            }));
+          } else {
+            status = await runCell(captureCellCommand(cell, cellDir, plan, root), cellDir, root, timeout);
+          }
+          if (status.error) {
+            Object.assign(cell, status, { status: "failed", log });
+            if (warm) {
+              const closed = await warm.close();
+              cleanupComplete &&= closed;
+              warm = null;
+            }
+            cleanupComplete &&= status.cleanupComplete !== false;
+          } else {
+            cell.evidence = await verify(root, cellDir, cell, plan);
+            cell.status = "verified";
+          }
+        } catch (error) {
+          Object.assign(cell, { status: "failed", error: "cell_evidence_unverified",
+            message: String(error.message ?? error).split("\n")[0].slice(0, 250), log });
+        }
+        publish({ ...receipt, state: "running", plan, cells });
       }
-    } catch (error) {
-      Object.assign(cell, { status: "failed", error: "cell_evidence_unverified",
-        message: String(error.message ?? error).split("\n")[0].slice(0, 250),
-        log: relative(root, join(cellDir, "capture.log")) });
+    } finally {
+      if (warm) cleanupComplete &&= await warm.close();
     }
-    publish({ version: 1, out, report, state: "running", plan, cells });
   }
   const verified = cells.filter((cell) => cell.status === "verified").length;
-  const ok = verified === cells.length;
+  const ok = verified === cells.length && cleanupComplete;
   const state = ok ? "verified" : verified > 0 ? "partial" : "failed";
-  const result = { version: 1, ok, state, out, report, cleanupComplete, verified, requested: cells.length, cells };
+  const result = { ...receipt, ok, state, cleanupComplete, verified, requested: cells.length, cells };
   publish({ ...result, plan });
   return result;
 }
@@ -209,6 +417,11 @@ async function main(argv) {
   if (first === "--help" || first === "-h") {
     console.log("Usage: node tools/shot/capture-set.mjs <UUID> <typed capture-set JSON>");
     return;
+  }
+  if (first === "--serve-cells" && third === undefined) {
+    const seed = Number(second ?? CAPTURE_SET_SEED);
+    if (!validCaptureSetSeed(seed)) throw new Error("Capture-set worker needs a valid simulation seed.");
+    return serveWarmCells(seed);
   }
   if (first === "--menu-cell" && second && third && extra.length === 0) {
     const dir = assertOutputDir(third, ROOT);

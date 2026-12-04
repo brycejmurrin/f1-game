@@ -1,4 +1,5 @@
 // @doc Browser-free, typed plan for a bounded menu, garage and race capture job.
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { CAM_ALIAS, STATIONS } from "../shot/lib/garage-camera-catalog.mjs";
 import { validateCarFilters } from "./catalog-discovery.mjs";
@@ -7,6 +8,9 @@ const { CIRCUITS } = createRequire(import.meta.url)("../manifest.cjs");
 export const CAPTURE_SET_VIEWPORT = Object.freeze({ width: 1280, height: 720 });
 export const CAPTURE_SET_GPU = "swiftshader";
 export const CAPTURE_SET_BACKEND = "webgl2";
+export const CAPTURE_SET_SEED = 1;
+const MAX_SEED = 0xffffffff;
+export const validCaptureSetSeed = (seed) => Number.isInteger(seed) && seed >= 1 && seed <= MAX_SEED;
 const MAX_CELLS = 8;
 const MAX_TIMEOUT = 900;
 const MIN_TIMEOUT = 30;
@@ -47,6 +51,8 @@ export const CAPTURE_SET_SCHEMA = {
     },
     backend: { type: "string", enum: [CAPTURE_SET_BACKEND], description: "WebGL backend for garage and race. Menu evidence is DOM only." },
     gpu: { type: "string", enum: [CAPTURE_SET_GPU], description: "Requested Chromium GPU profile." },
+    seed: { type: "integer", minimum: 1, maximum: MAX_SEED, default: CAPTURE_SET_SEED,
+      description: "Simulation seed shared by all race cells. Menu and garage cells ignore it." },
     timeoutS: { type: "integer", minimum: MIN_TIMEOUT, maximum: MAX_TIMEOUT, description: "Whole job capture budget, default 600 seconds, plus bounded process cleanup." },
     dryRun: { type: "boolean", description: "Return the validated plan without launching Chromium or writing artifacts." },
   },
@@ -84,8 +90,22 @@ function normalizeCell(cell) {
   return { ...common, track, fraction, raceCamera, visor };
 }
 
+/** Capture work must stay in recipe order. Menu cells share a viewport, and
+ * only consecutive race cells on the same track share a loaded race. */
+export function groupCaptureSetCells(cells) {
+  const groups = [];
+  for (const cell of cells) {
+    const previous = groups.at(-1)?.[0];
+    const compatible = previous && (cell.surface === "menu" && previous.surface === "menu" ||
+      cell.surface === "race" && previous.surface === "race" && cell.track === previous.track);
+    if (compatible) groups.at(-1).push(cell);
+    else groups.push([cell]);
+  }
+  return groups;
+}
+
 export function planCaptureSet({ cells, viewport = CAPTURE_SET_VIEWPORT, backend = CAPTURE_SET_BACKEND,
-  gpu = CAPTURE_SET_GPU, timeoutS = DEFAULT_TIMEOUT } = {}) {
+  gpu = CAPTURE_SET_GPU, timeoutS = DEFAULT_TIMEOUT, seed = CAPTURE_SET_SEED } = {}) {
   if (!Array.isArray(cells) || cells.length === 0 || cells.length > MAX_CELLS) {
     throw new Error(`Capture sets require 1..${MAX_CELLS} cells.`);
   }
@@ -96,9 +116,24 @@ export function planCaptureSet({ cells, viewport = CAPTURE_SET_VIEWPORT, backend
   if (!Number.isInteger(timeoutS) || timeoutS < MIN_TIMEOUT || timeoutS > MAX_TIMEOUT) {
     throw new Error(`Capture set timeout must be ${MIN_TIMEOUT}..${MAX_TIMEOUT} seconds.`);
   }
+  if (!validCaptureSetSeed(seed)) throw new Error(`Capture set seed must be an integer from 1 to ${MAX_SEED}.`);
   const planned = cells.map(normalizeCell);
   if (new Set(planned.map(({ id }) => id)).size !== planned.length) throw new Error("Capture cell ids must be unique.");
-  return { cells: planned, viewport: CAPTURE_SET_VIEWPORT, dpr: 1, backend, gpu, timeoutS, browserBoots: planned.length };
+  return { cells: planned, viewport: CAPTURE_SET_VIEWPORT, dpr: 1, backend, gpu, timeoutS, seed,
+    browserBoots: groupCaptureSetCells(planned).length };
+}
+
+export function captureSetRecipeArgs({ cells, viewport, backend, gpu, timeoutS, seed }) {
+  return { cells: cells.map(({ timeoutS: _cellTimeout, ...cell }) => cell),
+    viewport: viewport && { ...viewport }, backend, gpu, timeoutS, seed };
+}
+
+/** The input plan has already canonicalized property order and expanded defaults. */
+export function captureSetRecipe(plan) {
+  const version = 1;
+  const args = captureSetRecipeArgs(plan);
+  const sha = createHash("sha256").update(JSON.stringify({ version, args })).digest("hex");
+  return { version, digest: `sha256:${sha}`, args };
 }
 
 export function captureSetReportPath(id) {

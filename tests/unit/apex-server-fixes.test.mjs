@@ -546,6 +546,114 @@ test("missing or invalid exit receipts cannot turn a failed durable job into suc
   } finally { f.cleanup(); }
 });
 
+test("cancellation refuses a starting reservation and a foreign manifest, and coalesces duplicate cleanup", async () => {
+  const { spawn } = await import("node:child_process");
+  const { killTreeAndWait } = await import("../../tools/lib/process-tree.mjs");
+  const f = await fixture();
+  const dir = path.join(f.root,"artifacts/logs/apex-jobs");
+  const startedCleanup = Promise.withResolvers(), releaseCleanup = Promise.withResolvers();
+  const attempts = [];
+  let child, beforeGate;
+  try {
+    const other = f.make({killJobTree: () => assert.fail("starting job or foreign manifest cannot authorize a signal")});
+    const owner = f.make({
+      spawnJob: (_cmd, _args, options) => {
+        const id = path.basename(options.env.APEX_JOB_EXIT_FILE,".exit");
+        const pending = JSON.parse(fs.readFileSync(path.join(dir,`${id}.json`),"utf8"));
+        assert.equal(pending.state,"starting");
+        assert.equal(pending.pid,null);
+        beforeGate = other.handlers.apex_job_cancel({jobId:id});
+        const preview = body(other.handlers.apex_job_cancel({jobId:id,dryRun:true}));
+        assert.equal(preview.wouldCancel,false);
+        assert.equal(options.env.APEX_JOB_CANCEL_FILE,path.join(dir,`${id}.cancelled`));
+        child = spawn(process.execPath, ["-e","setInterval(()=>{},1000)"],options);
+        return child;
+      },
+      killJobTree: async pids => {
+        attempts.push(pids);
+        startedCleanup.resolve();
+        await releaseCleanup.promise;
+        return killTreeAndWait(pids,{graceMs:0});
+      },
+    });
+    const { jobId } = body(owner.handlers.apex_job_start({kind:"survey_track",track:"monza"}));
+    assert.equal(body(await beforeGate).error,"job_starting");
+    assert.equal(fs.existsSync(path.join(dir,`${jobId}.cancelled`)),false);
+    assert.equal(f.locks(),1);
+
+    const foreignId = "survey_track-mabc123-1-0000000000e3";
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir,`${jobId}.json`),"utf8"));
+    const foreign = path.join(f.root,"artifacts","foreign.json");
+    fs.writeFileSync(foreign,JSON.stringify({...manifest,id:foreignId}));
+    fs.symlinkSync(foreign,path.join(dir,`${foreignId}.json`));
+    assert.equal(body(await other.handlers.apex_job_cancel({jobId:foreignId})).error,"unknown_job");
+    assert.equal(fs.existsSync(path.join(dir,`${foreignId}.cancelled`)),false);
+    const foreignMarker = path.join(f.root,"artifacts","foreign-cancellation.json");
+    fs.writeFileSync(foreignMarker,JSON.stringify({state:"cancelled",cleanup:{pids:[],complete:true}}));
+    const marker = path.join(dir,`${jobId}.cancelled`);
+    fs.symlinkSync(foreignMarker,marker);
+    assert.equal(body(await owner.handlers.apex_job_cancel({jobId})).error,"job_cleanup_unknown");
+    assert.equal(f.locks(),1);
+    fs.unlinkSync(marker);
+
+    const first = owner.handlers.apex_job_cancel({jobId});
+    await startedCleanup.promise;
+    const again = owner.handlers.apex_job_cancel({jobId});
+    assert.strictEqual(again,first);
+    assert.deepEqual(attempts,[[child.pid]]);
+    assert.equal(f.locks(),1);
+    assert.equal(body(owner.handlers.apex_job_status({jobId})).cleanupPending,true);
+    releaseCleanup.resolve();
+    const receipts = await Promise.all([first,again]);
+    assert(receipts.every(result=>body(result).state==="cancelled" && body(result).survivors===0));
+    assert.equal(f.locks(),0);
+    assert.equal(body(await owner.handlers.apex_job_cancel({jobId})).survivors,0);
+    assert.equal(attempts.length,1);
+  } finally {
+    releaseCleanup.resolve();
+    if (child?.pid) await killTreeAndWait([child.pid],{graceMs:0});
+    f.cleanup();
+  }
+});
+
+test("the gated workload skips execution if a durable cancel lands before launch", async () => {
+  const { spawn } = await import("node:child_process");
+  const { once } = await import("node:events");
+  const f = await fixture();
+  let child;
+  try {
+    const workload = path.join(f.root,"artifacts","unwanted-workload");
+    const owner = f.make({
+      spawnJob: (command, args, options) => {
+        child = spawn(command, [...args.slice(0,3),process.execPath,"-e",
+          "require('node:fs').writeFileSync(process.argv[1], 'started')",workload],options);
+        const end = child.stdin.end.bind(child.stdin);
+        child.stdin.end = gate => {
+          assert.equal(gate,"go\n");
+          const marker = options.env.APEX_JOB_CANCEL_FILE;
+          const job = JSON.parse(fs.readFileSync(marker.replace(/\.cancelled$/, ".json"),"utf8"));
+          assert.equal(job.state,"running");
+          assert.equal(job.pid,child.pid);
+          fs.writeFileSync(marker,JSON.stringify({state:"cancelled",ended:Date.now(),
+            cleanup:{pids:[],identities:[],complete:true}}),{flag:"wx"});
+          return end(gate);
+        };
+        return child;
+      },
+    });
+    const { jobId } = body(owner.handlers.apex_job_start({kind:"survey_track",track:"monza"}));
+    child.ref(); // This test waits for the detached workload after its stdin closes.
+    const [code] = await once(child,"exit");
+    assert.equal(code,125);
+    assert.equal(fs.existsSync(workload),false);
+    assert.equal(body(owner.handlers.apex_job_status({jobId})).state,"cancelled");
+    assert.equal(f.locks(),0);
+  } finally {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    f.cleanup();
+  }
+});
+
 test("cancel refuses an unproven root and never signals a reused PID", async () => {
   const f = await jobSafetyFixture();
   const victim = sleeper();

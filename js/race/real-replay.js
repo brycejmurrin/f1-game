@@ -626,7 +626,7 @@ const RealReplay = (function () {
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
         f.cameraReady = !at.before && !at.ended && !at.gap;
         if (at.before && !discontinuous) { if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
-        if (at.ended && !discontinuous) { if (!f.parked) { f.parked = true; c.retired = true; c.dnf = f.d && f.d.dnf ? "dnf" : null; idle(c); c.dnfAt = null; } continue; }
+        if (at.ended && !discontinuous) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
         f.posed = true; f.parked = false; c.dnf = null;
         const lap = Math.floor(at.prog / total) + 1;
         const s = at.prog - (lap - 1) * total;
@@ -642,7 +642,7 @@ const RealReplay = (function () {
         c.head = Math.atan2(smp.t[0], smp.t[2]);
         if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
         c.retired = at.ended; c.finished = false;
-        if (at.ended) { f.parked = true; c.dnf = f.d && f.d.dnf ? "dnf" : null; idle(c); c.dnfAt = null; }
+        if (at.ended) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); }
         const v = at.speed / (G.vTop ? G.vTop() : PaceMath.V_FALLBACK);   // a fraction of the top speed: the tacho reads the real car's pace, whatever PACE the sim runs at
         c.gear = v > 0.7 ? 8 : v > 0.45 ? 6 : v > 0.2 ? 4 : 2;
         c.braking = false;

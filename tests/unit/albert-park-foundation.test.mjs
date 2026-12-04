@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import trackBuild from "../../tools/lib/track-build-vm.cjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const TRACK_REL = MANIFEST.circuitPath("albert_park");
 const TRACK_FILE = path.join(ROOT, TRACK_REL);

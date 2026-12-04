@@ -29,9 +29,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 /** Strip comments as a CSS tokenizer does, so a commented-out token is not "defined". */
 function stripComments(src) {
@@ -240,4 +239,27 @@ test("a [data-dep-reason] line paints at least 12 px and keeps its 0.8em where t
     assert.ok(own * scale >= 11.995, `UI SIZE ${scale * 100}%: paints ${(own * scale).toFixed(2)} px`);
     if (0.8 * 16 * scale >= 12) assert.equal(own, 0.8 * 16, `UI SIZE ${scale * 100}%: the floor must not enlarge a line that already clears 12 px`);
   }
+});
+
+// Bryce's "A: opaque" (#7707 row 8b, batch #7923 m13): floating sheets and chips
+// that read --plate-strong hide what is behind them. Every declaration (the :root
+// default, LIGHT, SYSTEM-light, HIGH CONTRAST, and the race-chrome scope that
+// restates them) carries no alpha.
+const hasAlpha = (v) =>
+  /transparent|rgba\(|hsla\(|\/\s*[\d.]+%?\s*\)|#(?:[0-9a-f]{4}|[0-9a-f]{8})\b/i.test(v);
+
+test("--plate-strong carries no alpha in any theme or scope (#7923 m13)", () => {
+  const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8"));
+  const menu = rules.filter((r) => r.decls.has("--plate-strong"));
+  assert.ok(menu.length >= 6 && menu.some((r) => r.selector === ":root"), menu.map((r) => r.selector).join(" | "));
+  for (const r of menu) {
+    const v = r.decls.get("--plate-strong");
+    assert.ok(!hasAlpha(v), `${r.selector} ${r.context.join(" ")}: --plate-strong: ${v}`);
+  }
+  assert.equal(menu.find((r) => r.selector === ":root").decls.get("--plate-strong"), "var(--carbon)");
+  const carbon = rules.find((r) => r.selector === ":root" && r.decls.has("--carbon")).decls.get("--carbon");
+  assert.match(carbon, /^#[0-9a-f]{6}$/i, "--carbon itself is an opaque hex");
+  // The detector catches the old value and passes the opaque ones.
+  assert.ok(hasAlpha("color-mix(in oklab, var(--carbon) 74%, transparent)"));
+  assert.ok(!hasAlpha("color-mix(in oklab, #fff 86%, var(--carbon))"));
 });

@@ -306,7 +306,7 @@ const RealRaceBody = (function () {
     // retireCar() parks one, without the broadcast (seven of them at once said nothing).
     function parkCar(c, why, lap) {
       const track = G.track;
-      c.retired = true; c.dnf = why || "accident"; c.dnfAt = null;
+      CarFields.retire(c, why || "accident");
       // Where it stopped: half way round the lap it was on, so the retirements
       // classify in the order they happened and line the wall out on the circuit.
       if (lap > 0) { c.lap = lap; c.s = G.wrapS(0.5 * track.total); c.prog = (lap - 1) * track.total + 0.5 * track.total; }

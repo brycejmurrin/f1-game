@@ -340,8 +340,11 @@ const DockLayout = (function () {
   }
   // A gesture passes geometry measured at touchdown. Repaint without further
   // layout reads; normal paints re-evaluate bounds after a rotation or refit.
+  // The scheme a paint was ASKED for (stored fractions, no zoom or clamp): GameHud's portrait dock fit keys on it.
+  let requested = "";
   function apply(schemeName, bag, docks, opts, presetSide) {
     const scheme = bag?.byIsland?.[presetSide]?.[schemeName] || bag?.[schemeName] || emptyScheme();
+    requested = JSON.stringify(scheme);
     if (!opts?.pad) applyControls(scheme, docks);
     const pad = opts?.pad || (!isIdentity(scheme) ? measurePad(docks) : null);
     for (const side of SIDES) {
@@ -827,7 +830,7 @@ const DockLayout = (function () {
 
   return Object.freeze({
     KEY, SCHEMES, SIDES, MAX, SHAPE_KEY, SHAPES, DRIVE_LAYOUTS, arrangeDoor,
-    clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
+    requested: () => requested, clampXY, normalize, load, save, apply, isIdentity, emptyScheme, usablePad, create, shapeOf, applyShape, sizeStep,
     islandSide, islandBounds, islandHudBand, islandWidget, cutoutGuide,
     openArrange: (mode, opener) => arrangeController?.open(mode, opener),
     cancelArrange: () => arrangeController?.close(false),

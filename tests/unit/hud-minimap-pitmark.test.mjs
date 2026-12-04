@@ -84,7 +84,7 @@ test("falls back to the direct draw when no 2d context is available", () => {
 
 // Run the complete module against a recording canvas. Equal sector colours
 // deliberately remove colour as a source of sector identity in these cases.
-function minimap(cues = false, zones = [], sameInk = false, palette = null) {
+function minimap(cues = false, zones = [], sameInk = false, palette = null, customize = false) {
   const canvases = [], targetLog = [], dataset = { cbCues: cues ? "on" : "off" };
   function context(log) {
     let dash = [];
@@ -125,12 +125,20 @@ function minimap(cues = false, zones = [], sameInk = false, palette = null) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, maps), "utf8").replace(/^const TrackMaps/m, "var TrackMaps"), sb, { filename: absSrc(maps) });
   sb.TrackMaps = { ...sb.TrackMaps, drsZones: () => zones,
     ...(sameInk && { sectorColors: () => ["#fff", "#fff", "#fff"] }) };
+  let colors;
+  if (customize) {
+    const editor = "js/ui/hud-layout-editor.js";
+    vm.runInContext(fs.readFileSync(path.join(ROOT, editor), "utf8") + "\nthis.HudLayoutEditor = HudLayoutEditor;",
+      sb, { filename: absSrc(editor) });
+    colors = sb.HudLayoutEditor.createColors([], null, sb.document);
+    sb.HudLayout = { colors };
+  }
   vm.runInContext(hud + "\nthis.HudMinimap = HudMinimap;", sb, { filename: absSrc("js/ui/hud-minimap.js") });
   const map = sb.HudMinimap.create(G, {
     vpW: () => 844, vpH: () => 390, teamCss: () => "#fff", replayGhost: () => ({ at: () => ghost }),
     motionReduced: () => true, fitKey: () => "stable",
   });
-  return { map, G, ghost, dataset, canvases, targetLog };
+  return { map, G, ghost, dataset, canvases, targetLog, colors };
 }
 
 test("colourblind cues OFF keeps the solid sector strokes and filled ghost dot", () => {
@@ -175,6 +183,32 @@ test("toggling colourblind cues rebuilds the background without a layout or trac
   h.dataset.cbCues = "off"; h.map.draw();
   assert.equal(h.canvases.at(-1).log.some((e) => e[0] === "fillText"), false, "OFF removes cached sector labels");
   assert.deepEqual(h.canvases.at(-1).log.filter((e) => e[0] === "stroke").map((e) => e.at(-1).dash), [[], [], []]);
+});
+
+test("minimap color previews redraw course lines and keep car marker edits off the background cache", () => {
+  const h = minimap(false, [{ a: 0.25, b: 0.5 }], false, null, true);
+  h.G.track.pit = { entryRoadM: 10, sA: 100, sB: 300, sIn: 150 };
+  h.G.cars.push({ s: 250 });
+  const backgrounds = () => h.canvases.filter(canvas => canvas.width === 140);
+  const strokes = canvas => canvas.log.filter(event => event[0] === "stroke").map(event => event.at(-1).ink);
+  h.map.draw();
+  const shipped = strokes(backgrounds()[0]);
+  const lines = { "map-sector-2": "#12abcd", "map-zone": "#654321", "map-pit-line": "#fedcba" };
+  h.colors.preview({ ...lines, "map-player": "#987654", "map-rivals": "#ab0147" });
+  h.targetLog.length = 0;
+  h.map.draw();
+  assert.equal(backgrounds().length, 2);
+  for (const color of Object.values(lines)) assert.ok(strokes(backgrounds()[1]).includes(color), color);
+  for (const color of ["#987654", "#ab0147"]) {
+    assert.ok(h.targetLog.some(([kind, ink]) => kind === "set:fillStyle" && ink === color), color);
+  }
+  h.colors.preview({ ...lines, "map-player": "#ff8844" });
+  h.map.draw();
+  assert.equal(backgrounds().length, 2, "car marker changes reuse the recolored background");
+  h.colors.finish(false);
+  h.map.draw();
+  assert.equal(backgrounds().length, 3);
+  assert.deepEqual(strokes(backgrounds()[2]), shipped, "Cancel restores the shipped colors");
 });
 
 

@@ -31,17 +31,6 @@
       "why": "Pages run 45917673481 job 140240988216: rev=0.25 rendered f0=243 scheduled 272.48 (the ±12 % window's low edge, the near-silent-render signature), first test of its leg on a loaded runner (5.8 s Navigate, 5.1 s Evaluate). The gate fired when engine.js landed while the rest of the audio bundle was still evaluating."
     },
     {
-      "spec": "tests/specs/settings-reload.spec.js",
-      "title": "every live Settings row left off its value comes back after a reload (persistence matrix)",
-      "signature": "^rows that did not come back after the reload \\[pm-pit-choice-sel\\]$",
-      "owner": "brycejmurrin",
-      "since": "2026-12-02",
-      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/46772063282/job/143088217624",
-      "expires": "2026-12-09",
-      "review": "Issue #8101. Exit: a fix that waits for the lazy driving-coach bundle to fill #pm-pit-choice-sel before the matrix reads it, then three cold CI passes of this spec without retry, then remove this row; any extension needs fresh failed-run evidence and a new deadline.",
-      "why": "PR #8051 f6ae4272 (a physics-only diff): run 46772063282 attempt 1 red, attempt 2 green on the same sha. The one lost row was `pm-pit-choice-sel: auto -> \"\"` (playwright error-context). #pm-pit-choice-sel is an empty <select> in index.html that the lazy driving-coach-boot.js fills (SettingRow.wire). The signature is the assertion's custom message (the first error line flaky-policy errorLine reads), so another failure of this test still blocks; the row name sits in the diff below the message, out of the signature's reach."
-    },
-    {
       "spec": "tests/specs/garage-first-frame.spec.js",
       "title": "garage first frame on entry (no panel input) › reduce-motion off: bay is non-black after Home → GARAGE (vt path)",
       "signature": "^motion: actual presented garage pixels must contain visible detail",

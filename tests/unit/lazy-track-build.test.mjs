@@ -22,6 +22,8 @@ const TRACK_BUILD = [
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js",
+  "js/track/core/build-run.js",
+  "js/track/core/start-line.js",
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -106,6 +108,8 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
         ctx.TrackModels = { create() {} };
         ctx.TrackHiddenFaces = { strip() {} };
         ctx.TrackGraph = { create() {} };
+        ctx.TrackTerrainQuery = { terrainY() { return 0; } };
+        ctx.TrackBuildRun = { create() {} };
         if (flyby) ctx.FlybySeq = { solve() {} };
         queueMicrotask(() => node.onload());
       } },
@@ -127,7 +131,10 @@ test("ensureTrackBuild injects LAZY_TRACK_BUILD and marks TrackBuildProps reside
   assert.equal(await ctx.__ensureBuild(), false, "FlybySeq missing fails the bundle");
   assert.equal(ctx.__resident(), false);
   flyby = true;
-  assert.equal(await ctx.__ensureBuild(), true);
+  ctx.FlybySeq = { solve() {} };   // every probed global is up, but the retry's files are still in flight
+  const retry = ctx.__ensureBuild();
+  assert.equal(ctx.__resident(), false, "not resident while the bundle's own load has files outstanding (train #8601)");
+  assert.equal(await retry, true);
   assert.equal(ctx.__resident(), true);
   assert.ok(loaded.some((u) => String(u).includes("build-props.js")));
   assert.ok(loaded.some((u) => String(u).includes("flyby-seq.js")));

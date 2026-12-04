@@ -37,7 +37,9 @@ import { TRACKED, circuitsOf, circuitsTouched, dropBootFallback, specsOf } from 
 import { ADAPTED, ADAPTED_PAGE_GROUPS, ADAPTED_RUNNER, adaptedPageGroupFor } from "./twinned-specs.mjs";
 import { changedPaths } from "../lib/changed-files.mjs";
 import { droppedTwins, twinHosts } from "./pick-unit-slices.mjs";
-import { TOOLING_FAST_FILES, isPlanNeutralData } from "./tooling-fast.mjs";
+import { loadGroups } from "../gen/gen-test-groups.mjs";
+// The floor's data lives in lib/node-floor.mjs (#7935 m6); importing tooling-fast.mjs here made an import cycle.
+import { ALWAYS_ON_TOPICAL, TOOLING_FAST_FILES, isPlanNeutralData } from "./lib/node-floor.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -64,24 +66,9 @@ export const SCOPED = {
   "test:vm-page-b": null, // derived: adaptedGroups()
 };
 
-/** Always-on riders on the vm-a1 / vm-a2 / slow arms (ci.yml; on vm-b1 until
- *  2026-10-15 — pick-unit-slices SLICE_SCRIPTS says which arm runs which).
- *  Not guarded by `planned()` — but ~55 of their files also sit in tooling-fast (guards),
- *  so a PR billed them twice (docs/notes/CI-CAPACITY-2026-09-29.md). On a
- *  matched PR plan those tooling-fast files are dropped via run-group.mjs
- *  `--skip-tf`; onlyHere files and every deploy/Pages/nightly run stay. */
-export const ALWAYS_ON_TOPICAL = Object.freeze([
-  "test:net-unit",
-  "test:service-worker",
-  "test:lifecycle-unit",
-  "test:state-unit",
-  "test:agent-contract",
-  "test:audio-unit",
-  "test:garage-unit",
-  "test:steering-unit",
-  "test:desktop-unit",
-  "test:mcp",
-]);
+/** The always-on topical riders (ci.yml vm-a1 / vm-a2 / slow arms): defined beside the floor they overlap,
+ *  lib/node-floor.mjs, and re-exported here for the callers that read them as node-plan's. */
+export { ALWAYS_ON_TOPICAL };
 
 /** The planned VM slices that thin the same way (ci.yml vm-b1 / vm-b2, inside
  *  `planned`). Some game-vm-b files sit in tooling-fast too — real-replay-vm
@@ -164,7 +151,7 @@ export function scriptBuilds(script, circuits, groups = groupsJson()) {
   }
   return false;
 }
-const groupsJson = () => JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups;
+const groupsJson = () => loadGroups().groups;
 
 /**
  * Unit files are generated into either tooling-fast or a topical group. The

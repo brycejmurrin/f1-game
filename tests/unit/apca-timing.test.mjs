@@ -36,9 +36,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const tokens = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
 const token = (n) => {
   const m = tokens.match(new RegExp("\\s" + n + ":\\s*([^;]+);"));

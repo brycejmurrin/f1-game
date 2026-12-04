@@ -14,7 +14,8 @@ import {
   loadBatchFile,
   SHOT_USAGE,
 } from "../../tools/shot/shot-jobs.mjs";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { parseCaptureOptions, assertCaptureFlagsSupported, splitTrackAndDir } from "../../tools/shot/capture-options.mjs";
 import { evalVerdict } from "../../tools/shot/apex-eval.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -287,4 +288,143 @@ test("cameras: a path argument is the outdir, not the track", () => {
   assert.deepEqual(splitTrackAndDir(["scratch/x"]), { track: "monza", dir: "scratch/x" });
   assert.deepEqual(splitTrackAndDir(["spa", "./out"]), { track: "spa", dir: "./out" });
   assert.deepEqual(splitTrackAndDir([]), { track: "monza", dir: null });
+});
+
+test("capture-set plans contiguous menu and same-track race reuse in recipe order", async () => {
+  const { groupCaptureSetCells, planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const plan = planCaptureSet({ cells: [
+    { id: "title", surface: "menu", screen: "title" },
+    { id: "settings", surface: "menu", screen: "settings" },
+    { id: "garage", surface: "garage" },
+    { id: "bahrain-clear", surface: "race", track: "bahrain", fraction: 0.2, visor: "clear" },
+    { id: "bahrain-off", surface: "race", track: "bahrain", fraction: 0.8, visor: "off" },
+    { id: "monza", surface: "race", track: "monza" },
+    { id: "bahrain-return", surface: "race", track: "bahrain" },
+    { id: "title-return", surface: "menu", screen: "title" },
+  ] });
+  assert.equal(plan.browserBoots, 6);
+  assert.deepEqual(groupCaptureSetCells(plan.cells).map((group) => group.map(({ id }) => id)), [
+    ["title", "settings"], ["garage"], ["bahrain-clear", "bahrain-off"], ["monza"], ["bahrain-return"], ["title-return"],
+  ]);
+  assert.deepEqual(plan.cells.slice(3, 5).map(({ fraction, raceCamera, visor }) => [fraction, raceCamera, visor]),
+    [[0.2, "helmet", "clear"], [0.8, "helmet", "off"]]);
+});
+
+test("capture-set warm sessions retain each cell and restart after a clean timeout", async () => {
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { openWarmRace, runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const dir = mkTmpDir("capture-set-warm-");
+  const plan = planCaptureSet({ timeoutS: 30, seed: 37, cells: [
+    { id: "title", surface: "menu", screen: "title" },
+    { id: "settings", surface: "menu", screen: "settings" },
+    { id: "visor-clear", surface: "race", visor: "clear" },
+    { id: "visor-off", surface: "race", visor: "off" },
+    { id: "visor-smoke", surface: "race", visor: "smoke" },
+  ] });
+  const actual = [];
+  let elapsed = 0, session = 0;
+  const result = await runCaptureSet(dir, "00000000-0000-0000-0000-000000000001", plan, {
+    now: () => elapsed,
+    runCell: async () => assert.fail("all these cells are planned in warm groups"),
+    openWarm: (_, __, seed) => {
+      assert.equal(seed, plan.seed);
+      const worker = ++session;
+      actual.push(["open", worker]);
+      return {
+        capture: async (cell, _, limit) => {
+          actual.push([cell.id, worker, limit, cell.visor]);
+          elapsed += 2000;
+          return cell.id === "visor-off" ? { error: "cell_timeout", cleanupComplete: true } : {};
+        },
+        close: async () => { actual.push(["close", worker]); return true; },
+      };
+    },
+    verify: async (_, folder) => ({ path: path.join(folder, "shot.png") }),
+  });
+  assert.equal(plan.browserBoots, 2);
+  assert.deepEqual(actual, [
+    ["open", 1], ["title", 1, 30000, undefined], ["settings", 1, 28000, undefined], ["close", 1],
+    ["open", 2], ["visor-clear", 2, 26000, "clear"], ["visor-off", 2, 24000, "off"], ["close", 2],
+    ["open", 3], ["visor-smoke", 3, 22000, "smoke"], ["close", 3],
+  ]);
+  assert.equal(result.state, "partial");
+  assert.deepEqual(result.cells.map(({ status }) => status), ["verified", "verified", "verified", "failed", "verified"]);
+  assert.equal(result.cells[3].log, "artifacts/capture-sets/00000000-0000-0000-0000-000000000001/visor-clear/capture.log");
+  assert.equal(result.cells[4].evidence.path.endsWith("/visor-smoke/shot.png"), true);
+
+  const opened = [], captured = [];
+  const race = await openWarmRace(plan.cells[2], dir, plan.seed, async (shotPlan) => {
+    opened.push(shotPlan.capture.seed);
+    return { close: async () => {}, capture: async (job) => captured.push([job.visor, job.capture.seed]) };
+  });
+  try {
+    await race.capture(plan.cells[2], dir);
+    await race.capture(plan.cells[4], dir);
+  } finally { await race.close(); }
+  assert.deepEqual(opened, [plan.seed]);
+  assert.deepEqual(captured, [["clear", plan.seed], ["smoke", plan.seed]]);
+});
+
+test("capture-set warm cleanup failure preserves bytes without reporting a clean outcome", async () => {
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { captureSetEvidenceCells } = await import("../../tools/mcp/capture-set-evidence.mjs");
+  const { runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const dir = mkTmpDir("capture-set-warm-cleanup-");
+  const plan = planCaptureSet({ cells: [
+    { id: "a", surface: "race", fraction: 0.2 },
+    { id: "b", surface: "race", fraction: 0.8 },
+  ] });
+  const result = await runCaptureSet(dir, "00000000-0000-0000-0000-000000000002", plan, {
+    openWarm: () => ({ capture: async () => ({}), close: async () => false }),
+    verify: async (_, folder) => ({ path: path.join(folder, "shot.png") }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.state, "partial");
+  assert.equal(result.cleanupComplete, false);
+  assert.equal(result.verified, 2);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, result.report), "utf8"));
+  assert.deepEqual(captureSetEvidenceCells(result, saved).map(({ id }) => id), ["a", "b"]);
+  assert.deepEqual(captureSetEvidenceCells(result, { ...saved, cleanupComplete: true }), []);
+});
+
+test("capture-set warm IPC rejects an unconfined cell and closes without a browser", { timeout: 5000 }, async () => {
+  const child = spawn(process.execPath, [path.join(ROOT, "tools/shot/capture-set.mjs"), "--serve-cells", "37"], {
+    cwd: ROOT, env: { ...process.env, APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  const closed = once(child, "close");
+  try {
+    const pending = once(child, "message");
+    child.send({ cell: { id: "title", surface: "menu", screen: "title" }, dir: ROOT });
+    const [reply] = await pending;
+    assert.equal(reply.id, "title");
+    assert.equal(reply.status.error, "cell_process_failed");
+    assert.equal(reply.status.message.split(" is not inside ")[0], `--out ${ROOT}`);
+    child.send({ close: true });
+    assert.deepEqual(await closed, [0, null]);
+    const { planCaptureSetRetry } = await import("../../tools/mcp/capture-set-retry.mjs");
+    const originalArgs = { cells: [{ id: "title", surface: "menu", screen: "title" }] };
+    const { retry } = planCaptureSetRetry({
+      state: "failed", cleanupComplete: true, cells: [{ ...originalArgs.cells[0], status: "failed", ...reply.status }],
+    }, { jobState: "failed", originalArgs });
+    assert.deepEqual(retry.args.cells, originalArgs.cells);
+  } finally {
+    if (child.connected) child.disconnect();
+  }
+});
+
+test("capture-set warm worker requires an acknowledged clean exit before claiming graceful cleanup", { timeout: 5000 }, async () => {
+  const { superviseWarmProcess } = await import("../../tools/shot/capture-set.mjs");
+  const cases = [
+    { worker: 'process.send({ closed: true }, () => process.disconnect())', expected: true },
+    { worker: 'process.disconnect()', expected: false },
+    { worker: 'process.exitCode = 7; process.send({ closed: true }, () => process.disconnect())', expected: false },
+    { worker: 'process.kill(process.pid, "SIGTERM")', expected: false },
+  ];
+  for (const { worker, expected } of cases) {
+    const child = spawn(process.execPath, ["-e", `process.on("message", () => { ${worker}; });`], {
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    try { assert.equal(await superviseWarmProcess(child).close(), expected, worker); }
+    finally { if (child.connected) child.disconnect(); }
+  }
 });

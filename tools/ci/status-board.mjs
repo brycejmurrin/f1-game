@@ -23,10 +23,24 @@
  * and whether the deployed sha contains it). Read-only on GitHub: `gh api` GETs only (Pages runs, merged PRs, batch
  * issues, changelog fragments, compare). The page is a view; GitHub is the record.
  *
+ * Spend (#1780 c7405520684 rank 9): a "Spend by role" row per Orchestrator, Sentinel and Workers (every other role),
+ * from each session's saved cumulative cost: a sessions.json row's `cost`, else its `external_metadata.usage.cost_usd`
+ * or `usage.cost_usd` (the get_session shape), plus optional costs.json in --dir: an array of get_session results or
+ * `{id, cost, title?, tags?, updated_at?}` rows for sessions the live list no longer shows (archived workers, a rotated
+ * orchestrator; a costs.json row wins over a sessions.json one). A session is Orchestrator when it is state.json's
+ * `orchestrator` or one of `orchestrators` (the block chain), or its title or tags say orchestrator. The row counts
+ * sessions with no saved cost as unpriced, never as $0, and prints state.json `quota` (the rate-limit status, e.g.
+ * allowed_warning) beside it. Nothing reaches the API: the costs come from the claude-code-remote MCP, saved by the
+ * orchestrator.
+ *
  * Playbook size (#8019 D2): state.json `playbook: {comment, bytes}` (orch-restore.mjs writes it) names the living-playbook
  * mirror on #1780; collect() re-reads that comment's size, and the page and stderr warn when it is over
  * PLAYBOOK_MAX_BYTES (8 KB): stable rules belong in skill dispatcher references/orchestrator-brief.md, the mirror keeps
  * dated state only (a 35 KB mirror started each successor near 560k context on 2026-12-01).
+ *
+ * Readers (#8022 m-a, m-b): an unread tip waits instead of stopping; a conflicting PR (`mergeableState` dirty) counts
+ * red; archived sessions never count as live owners; a failed GET is recorded and the footer prints every input's
+ * age; a claimed batch whose claim `ready-sweep --claims` reads stale (or label-only) counts as launchable.
  *
  * Exits: 0 written; 2 bad usage or no state.json.
  */
@@ -34,7 +48,8 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FRESH_ROOT_AT } from "./lib/roles.mjs";
+import { FRESH_ROOT_AT, isArchived } from "./lib/roles.mjs";
+import { staleClaims } from "./ready-sweep.mjs";
 
 const REPO = "brycejmurrin/f1-game";
 const BRANCH = "claude/f1-game-project-26h3ng";
@@ -125,7 +140,42 @@ export function roleOf(x) {
   return "Task";
 }
 export const bucketOf = (x) => String(x.status_bucket || "").replace("SESSION_STATUS_BUCKET_", "").toLowerCase().replace(/_/g, " ") || "unknown";
-export const isRed = (r) => r.ci === "failure" || r.suggest === "FIX" || (r.failing || []).length > 0;
+export const isRed = (r) => r.ci === "failure" || r.suggest === "FIX" || r.mergeableState === "dirty" || (r.failing || []).length > 0;
+
+/** A session's saved cumulative cost in USD, else null (row `cost`, or the get_session usage shapes). Pure. */
+export function costOf(x) {
+  const v = [x?.cost, x?.external_metadata?.usage?.cost_usd, x?.usage?.cost_usd].filter((n) => n != null && n !== "").map(Number).find((n) => Number.isFinite(n) && n >= 0);
+  return v ?? null;
+}
+/** The spend bucket of a session: Orchestrator, Sentinel or Workers (every other role). Pure. */
+export function spendRoleOf(x, state = {}) {
+  const orch = new Set([state.orchestrator, ...(state.orchestrators || [])].filter(Boolean));
+  if (orch.has(x.id) || /orchestrator/i.test([...(x.tags || []), x.title || ""].join(" "))) return "Orchestrator";
+  return roleOf(x) === "Sentinel" ? "Sentinel" : "Workers";
+}
+export const SPEND_ROLES = Object.freeze(["Orchestrator", "Sentinel", "Workers"]);
+/** Spend per role (#1780 c7405520684 rank 9) from sessions.json rows and costs.json rows (costs win by id): total,
+ *  the part updated in the last 24 h, sessions priced and unpriced. Pure.
+ *  @returns {{ role: string, total: number, day: number, priced: number, unpriced: number }[]} */
+export function spendByRole({ sessions = [], costs = [], state = {}, now = Date.now() } = {}) {
+  const byId = new Map();
+  for (const x of [...(sessions || []), ...(costs || [])]) if (x && x.id) byId.set(x.id, { ...(byId.get(x.id) || {}), ...x });
+  const rows = SPEND_ROLES.map((role) => ({ role, total: 0, day: 0, priced: 0, unpriced: 0 }));
+  for (const x of byId.values()) {
+    const r = rows[SPEND_ROLES.indexOf(spendRoleOf(x, state))];
+    const c = costOf(x);
+    if (c == null) { r.unpriced++; continue; }
+    r.priced++; r.total += c;
+    if (now - Date.parse(x.updated_at || "") <= 24 * 3600e3) r.day += c;
+  }
+  return rows;
+}
+const usd = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+/** The spend table's rows plus a total row, HTML-escaped. Pure. */
+export function spendRows(spend) {
+  const all = spend.reduce((a, r) => ({ total: a.total + r.total, day: a.day + r.day, priced: a.priced + r.priced, unpriced: a.unpriced + r.unpriced }), { total: 0, day: 0, priced: 0, unpriced: 0 });
+  return [...spend, { role: "All", ...all }].map((r) => `<tr><td>${r.role === "All" ? "<b>All</b>" : esc(r.role)}</td><td>${usd(r.day)}</td><td>${usd(r.total)}</td><td>${r.priced}</td><td>${r.unpriced ? `<span class="is-red">${r.unpriced}</span>` : "0"}</td></tr>`).join("");
+}
 
 /** The deploy tip's state from the newest pages.yml run: unknown | running | <conclusion>. */
 export const tipStateOf = (tipRun) => !tipRun ? "unknown" : tipRun.status !== "completed" ? "running" : tipRun.conclusion;
@@ -165,10 +215,12 @@ export function admitOf({ board = [], merged = [], now = Date.now() } = {}) {
 export function launchVerdict({ tipState, board = [], batches = [], live = [], merged = [], now = Date.now() }) {
   const verdict = [];
   if (tipState !== "success") {
-    verdict.push(tipState === "running" ? ["wait", "Hold launches until the deploy tip finishes building"] : ["stop", "Deploy tip red: launch ONE fixer, nothing else"]);
+    verdict.push(tipState === "running" ? ["wait", "Hold launches until the deploy tip finishes building"]
+      : tipState === "unknown" ? ["wait", "Deploy tip state unread (the pages.yml GET failed): hold launches until it reads"]
+      : ["stop", "Deploy tip red: launch ONE fixer, nothing else"]);
     return verdict;
   }
-  const liveIds = new Set(live.map((x) => x.id));
+  const liveIds = new Set(live.filter((x) => !isArchived(x)).map((x) => x.id));
   const ownerless = (r) => !String(r.owner || "").split(/[\s:]/).some((w) => liveIds.has(w));
   const reds = board.filter(isRed);
   const drafts = board.filter((r) => r.draft);
@@ -201,7 +253,7 @@ export function labelStackTables(html) {
  * The page from collected data; pure apart from formatting `now`. Model: {state, board, sessions, merged, batches,
  * tries, quietMerges, tipRun, deployedSha, since, now}.
  */
-export function renderBoard({ state = {}, board = [], sessions = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [] }) {
+export function renderBoard({ state = {}, board = [], sessions = [], costs = [], merged = [], batches = [], tries = [], quietMerges = 0, tipRun = null, deployedSha = null, since = "", now = Date.now(), quarantine = [], inputs = [] }) {
   const tipState = tipStateOf(tipRun);
   const tipOk = tipState === "success";
   const cards = dedupeTries(tries);
@@ -242,7 +294,7 @@ export function renderBoard({ state = {}, board = [], sessions = [], merged = []
 
   const prRows = board.map((r) => `<tr class="${isRed(r) ? "is-red" : ""}"><td>${pr(r.number)}</td><td class="t">${esc(r.title)}</td><td>${esc(lane(r))}</td><td>${esc(r.ci)}</td><td>${esc(r.gate)}</td><td class="t">${esc(r.why || "")}</td></tr>`).join("");
   const batchCells = batches.map((b) => `<a class="cell ${b.claimed ? "on" : ""}" href="https://github.com/${REPO}/issues/${Number(b.n)}" title="#${Number(b.n)} ${esc(b.title)}"></a>`).join("") + Array.from({ length: Math.max(0, 30 - batches.length) }, () => '<span class="cell free"></span>').join("");
-  const batchRows = batches.map((b) => `<tr><td>${iss(b.n)}</td><td class="t">${esc(b.title)}</td><td>${esc(String(b.area || "").replace("area:", ""))}</td><td>${b.claimed ? "claimed" : "open"}</td></tr>`).join("");
+  const batchRows = batches.map((b) => `<tr><td>${iss(b.n)}</td><td class="t">${esc(b.title)}</td><td>${esc(String(b.area || "").replace("area:", ""))}</td><td>${b.claimed ? "claimed" : b.staleClaim ? `open (stale claim: ${esc(b.staleClaim)})` : "open"}</td></tr>`).join("");
   const quiet = (x) => x.bucket === "working" && now - Date.parse(x.updated_at) > 45 * 60000;
   const cls = (b) => esc(b.replace(/ /g, "-"));
   const liveRows = live.slice().sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role)).map((x) => `<tr class="${quiet(x) || x.bucket === "failed" ? "is-red" : ""}"><td>${esc(x.role)}</td><td class="t">${esc(x.title)}</td><td><span class="dot b-${cls(x.bucket)}"></span>${esc(x.bucket)}</td><td class="t">${esc(x.doing || "")}</td><td>${esc(ago(x.created_at, now))}</td><td>${esc(ago(x.updated_at, now))}${quiet(x) ? " (quiet)" : ""}</td><td>${x.ctx ? Math.round(x.ctx / 1000) + "k" : "–"}</td><td>${esc(x.model || "")}</td></tr>`).join("");
@@ -383,6 +435,9 @@ ${col("Landing", landing, "land.yml merges these")}
 <div class="rcs">${sessStrip}</div>
 <p class="legend2"><span><span class="dot b-working"></span>working</span><span><span class="dot b-review-ready"></span>waiting on CI or a merge</span><span><span class="dot b-blocked"></span>blocked, failed or quiet 45+ min</span></p>
 <div class="scroll"><table class="stack"><thead><tr><th>Role</th><th>On</th><th>Status</th><th>Doing now</th><th>Started</th><th>Last activity</th><th>Context</th><th>Model</th></tr></thead><tbody>${liveRows}</tbody></table></div>
+<h3 id="spend">Spend by role${state.quota ? ` · quota <span class="${/warning|rejected/i.test(state.quota) ? "is-red" : ""}">${esc(state.quota)}</span>` : ""}</h3>
+<p class="meta">Saved cumulative session costs (sessions.json, costs.json); a session with no saved cost is unpriced, not free.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Role</th><th>Last 24 h</th><th>All saved</th><th>Priced</th><th>Unpriced</th></tr></thead><tbody>${spendRows(spendByRole({ sessions, costs, state, now }))}</tbody></table></div>
 </div></section>
 
 <section class="band" id="launch" style="padding-top:0"><div class="wrap two">
@@ -420,6 +475,7 @@ ${(state.routines || []).map((r) => `<li>${esc(r.what)} ${esc(r.when)} · <span 
 ${(state.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
 ${playbookWarning(state.playbook) ? `<li class="warn"><b>${esc(playbookWarning(state.playbook))}</b></li>` : ""}
 ${quarantineExpiryWarning(quarantine, now) ? `<li class="warn"><b>${esc(quarantineExpiryWarning(quarantine, now))}</b></li>` : ""}
+${inputs.length ? `<li${inputs.some((x) => x.error || !x.at) ? ' class="warn"' : ""}>${esc(inputsLine(inputs, now))}</li>` : ""}
 </ul>
 </div></footer>
 `;
@@ -436,24 +492,77 @@ export function orchHealth(state, sessions = []) {
   const hot = (lin && Number(lin[1]) >= FRESH_ROOT_AT) || ctx >= ROTATE_AT;
   return `<span${hot ? ' class="is-red"' : ""}>${esc(parts.join(" · "))}</span>`;
 }
+/**
+ * Each input's age, one line: `Inputs: state.json 3 min ago · sessions.json missing · GitHub read now (2 failed: …)`.
+ * `inputs`: [{name, at (ISO or ms, absent = missing), error}]. Pure.
+ */
+export function inputsLine(inputs = [], now = Date.now()) {
+  const one = (x) => {
+    const at = typeof x.at === "number" ? new Date(x.at).toISOString() : x.at;
+    const age = !at ? "missing" : now - Date.parse(at) < 60000 ? "read now" : ago(at, now);
+    return `${x.name} ${age}${x.error ? ` (${x.error})` : ""}`;
+  };
+  return `Inputs: ${inputs.map(one).join(" · ")}`;
+}
+
+/**
+ * Batches with a stale claim freed (#8022 m-b): a `claimed` batch whose EVERY live claim `ready-sweep --claims`
+ * reads STALE-CLAIM (older than its hours, no open PR names the issue; each row carries the issue's `live` count) or
+ * whose label is LABEL-ONLY counts as unclaimed, so launchVerdict may launch it. One fresh claim keeps it claimed.
+ * `claimRows`: staleClaims().rows. Pure.
+ */
+export function freeStaleClaims(batches = [], claimRows = []) {
+  const stale = new Map();
+  for (const r of claimRows || []) {
+    if (r?.kind === "label-only") stale.set(Number(r.number), { why: ["label only"], n: Infinity, live: 0 });
+    else if (r?.kind === "stale") {
+      const s = stale.get(Number(r.number)) || { why: [], n: 0, live: Number(r.live) || 1 };
+      s.why.push(`${r.owner} ${r.ageH} h`); s.n++; stale.set(Number(r.number), s);
+    }
+  }
+  const freed = (b) => { const s = stale.get(Number(b.n)); return s && s.n >= s.live ? s.why.join(", ") : ""; };
+  return batches.map((b) => b.claimed && freed(b) ? { ...b, claimed: false, staleClaim: freed(b) } : b);
+}
+
 /** The rotation thresholds: skill handoff (Orchestrator ending) and lib/roles.mjs FRESH_ROOT_AT. */
 export const ROTATE_AT = 700000; // D-060
 
-const ghGet = (p) => { try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 })); } catch { return null; } };
+/** One `gh api` GET: the parsed JSON, or `{error}` (first stderr line) when it failed; collect() records each error. */
+export const ghGet = (p) => {
+  try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 })); }
+  catch (e) { return { error: String(e?.stderr || e?.message || "gh failed").trim().split("\n")[0].slice(0, 160) || "gh failed" }; }
+};
+/** A failed read from ghGet (or an injected gh): null, or an object whose only key is `error`. */
+const failed = (r) => r == null || (typeof r === "object" && !Array.isArray(r) && typeof r.error === "string" && Object.keys(r).length === 1);
+const mtimeOf = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return null; } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };
 
 /** Everything the page shows, from --dir and GitHub GETs (`gh` is injectable). Rewrites try-cache.json. */
-export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
+export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
+  const errors = [];
+  const gh = (p) => { const r = rawGh(p); if (!failed(r)) return r; errors.push(`${p.split("?")[0]}: ${r?.error || "no response"}`); return null; };
   const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
   const board = readJson(path.join(dir, "pr-board.json"), {}).rows || [];
   const sessions = readJson(path.join(dir, "sessions.json"), []);
+  const costs = readJson(path.join(dir, "costs.json"), []);
   const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
   const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
   const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`)?.items || [])
     .map((i) => ({ n: i.number, title: i.title, at: i.pull_request?.merged_at || i.closed_at }))
     .sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  const batches = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`)?.items || [])
+  const batchesRaw = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:issue is:open label:batch`)}&sort=created&order=asc&per_page=100`)?.items || [])
     .map((i) => ({ n: i.number, title: i.title.replace(/^batch:\s*/i, ""), claimed: i.labels.some((l) => l.name === "claimed"), area: (i.labels.find((l) => l.name.startsWith("area:")) || {}).name || "" }));
+  // #8022 m-b: read each claimed batch's claim comments (ready-sweep --claims grammar) and free the stale ones.
+  const claimedRaw = batchesRaw.filter((b) => b.claimed);
+  let batches = batchesRaw;
+  if (claimedRaw.length) {
+    const prs = gh(`repos/${REPO}/pulls?state=open&per_page=100`);
+    if (Array.isArray(prs) && prs.length < 100) { // a full page may hide the PR that names a batch: free nothing
+      const issues = claimedRaw.map((b) => ({ number: b.n, title: b.title, comments: gh(`repos/${REPO}/issues/${b.n}/comments?per_page=100`) }))
+        .filter((i) => Array.isArray(i.comments) && i.comments.length < 100); // a full page (oldest first) may hide a newer claim: such a batch stays claimed here; read it with ready-sweep --claims
+      batches = freeStaleClaims(batchesRaw, staleClaims({ issues, prs: prs.map((p) => ({ number: p.number, body: p.body || "" })), now }).rows);
+    }
+  }
 
   if (state.playbook?.comment) {
     const c = gh(`repos/${REPO}/issues/comments/${Number(state.playbook.comment)}`);
@@ -468,7 +577,7 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
     let c = cache[m.n];
     if (!c) {
       const prj = gh(`repos/${REPO}/pulls/${m.n}`);
-      const files = (gh(`repos/${REPO}/pulls/${m.n}/files?per_page=100`) || []).filter((f) => f.status !== "removed").map((f) => f.filename);
+      const files = [].concat(gh(`repos/${REPO}/pulls/${m.n}/files?per_page=100`) || []).filter((f) => f.status !== "removed").map((f) => f.filename);
       const entries = [];
       for (const f of files.filter((x) => /^docs\/changelog\.d\/(?!README).+\.md$/.test(x))) {
         const raw = gh(`repos/${REPO}/contents/${f}?ref=${prj?.merge_commit_sha || BRANCH}`);
@@ -484,7 +593,9 @@ export function collect(dir, { gh = ghGet, now = Date.now() } = {}) {
   }
   try { fs.writeFileSync(cachePath, JSON.stringify(cache)); } catch {}
   const quarantine = readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "data", "flaky-quarantine.json"), {}).quarantine || [];
-  return { state, board, sessions, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine };
+  const inputs = [...["state.json", "sessions.json", "pr-board.json"].map((name) => ({ name, at: mtimeOf(path.join(dir, name)) })),
+    { name: "GitHub", at: now, error: errors.length ? `${errors.length} GET${errors.length === 1 ? "" : "s"} failed: ${errors.slice(0, 2).join("; ")}${errors.length > 2 ? "; …" : ""}` : "" }];
+  return { state, board, sessions, costs: Array.isArray(costs) ? costs : costs?.data || [], merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine, inputs };
 }
 
 export function main(argv) {
@@ -500,6 +611,7 @@ export function main(argv) {
   if (pw) console.error(`status-board: warning: ${pw}`);
   const qw = quarantineExpiryWarning(model.quarantine, model.now);
   if (qw) console.error(`status-board: warning: ${qw}`);
+  if ((model.inputs || []).some((x) => x.error || !x.at)) console.error(`status-board: warning: ${inputsLine(model.inputs, model.now)}`);
   const adm = admitOf(model);
   console.log(`${out}: ${model.board.length} PRs, ${model.batches.length} batches, ${model.merged.length} merged 24h, tip ${tipStateOf(model.tipRun)}`);
   console.log(`admit ${adm.admit} (${adm.rate} merges/h over 6 h, ${adm.landQ} landing, ${adm.activeDrafts} active drafts)`);

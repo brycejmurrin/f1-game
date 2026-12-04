@@ -19,9 +19,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const IMAGE = /\.(png|jpe?g|webp|gif|bmp|tiff?|avif)$/i;
 const MAX_MB = 4;   // the largest docs image on 2026-10-01 was 3.0 MB
 

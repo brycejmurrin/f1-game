@@ -79,16 +79,18 @@ const HudLayout = (function () {
   // Portrait phone chase (#6476, hud-survey bryce-393x852 --cam chase at UI 70 / 100): the steer pair fills the
   // bottom-left to x 221 and the pedal column starts at x 290, so the landscape shares landed SPEED on STEER RIGHT
   // and OT / AERO / ERS on the gearbox. SPEED sits left of the gearbox above the steer row; ERS, OT and AERO
-  // stack above the tyre plate on the centre line. Not the landscape lane: a portrait screen has no side room.
+  // stack in the left column above the steer row, off the car (#8623 N2: on the centre line, read at 10 px, they sat
+  // on the chase car). Not the landscape lane: a portrait screen has no side room.
   // Shares hold from 360×780 to 430×932: the controls and the cluster are pixels, the offsets a share of the screen.
-  const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: 0, y: -33.4, s: 101.53846153846153 },
-    ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
+  const PORTRAIT_OTHER = { speed: { x: -20, y: -13.4, s: 100 }, energy: { x: -29, y: -33.4, s: 101.53846153846153 },
+    ot: { x: -29, y: -35.8, s: 100 }, aero: { x: -29, y: -41, s: 100 } };
+  const RETIRED_PORTRAIT = { energy: { x: 0, y: -33.4, s: 101.53846153846153 }, ot: { x: 0, y: -35.8, s: 100 }, aero: { x: 0, y: -41, s: 100 } };
   const PHONE_PORTRAIT = { helmet: PHONE_STANDARD.helmet, other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
   const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
   // Every factory seed a stored "other" entry may still hold: it was never moved, so it takes the one for this screen.
-  const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER];
+  const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER, RETIRED_PORTRAIT];
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
   /** A stored entry that is still the factory phone seed for its piece. */
   const isSeedEl = (id, entry, sn, pn) => { const f = factorySet(pn, sn)[id]; return !!(entry && f && sameEl(normEl(f), normEl(entry))); };
@@ -247,7 +249,7 @@ const HudLayout = (function () {
     const set = st.standard && st.standard.other;
     if (!set) return st;
     for (const id of Object.keys(PORTRAIT_OTHER)) {
-      if (set[id] && KNOWN_SEEDS.some((seed) => sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps.other[id]);
+      if (set[id] && KNOWN_SEEDS.some((seed) => seed[id] && sameEl(set[id], normEl(seed[id])))) set[id] = normEl(ps.other[id]);
     }
     return st;
   }
@@ -851,15 +853,15 @@ const HudLayout = (function () {
   }
   // The widest content a piece paints in a race, written for one synchronous measure and put back
   // (the text node's .data, so js/ui/hud.js hText keeps its node). SECTORS reads "--" until S1.
-  const MAX_TEXT = Object.freeze({ sectors: [".sec-val", "\u25b21:01.980"] });
   /** The painted rect of piece `id` with its widest race content (the editor's OVERLAP check uses it too). */
   function maxRect(id, el) {
-    const r = el.getBoundingClientRect(), m = MAX_TEXT[id];
-    if (!m || !el.querySelectorAll || !(r.width && r.height)) return r;
+    const r = el.getBoundingClientRect();
+    if (id !== "sectors" || !el.querySelectorAll || !(r.width && r.height)) return r;
+    const sample = "▲1:01.980";
     const put = [];
-    for (const n of el.querySelectorAll(m[0])) {
+    for (const n of el.querySelectorAll(".sec-val")) {
       const t = n.firstChild;
-      if (t && t.nodeType === 3) { put.push([t, t.data]); t.data = m[1]; } else { put.push([n, null, n.textContent]); n.textContent = m[1]; }
+      if (t && t.nodeType === 3) { put.push([t, t.data]); t.data = sample; } else { put.push([n, null, n.textContent]); n.textContent = sample; }
     }
     const w = el.getBoundingClientRect();
     for (const [n, d, txt] of put) { if (d != null) n.data = d; else n.textContent = txt; }
@@ -890,8 +892,8 @@ const HudLayout = (function () {
       const el = doc.querySelector(sel);
       if (!el || !el.style || (only && el !== only)) continue;
       if (el.hasAttribute("data-hl-keep")) { el.style.removeProperty("--hud-clear-x"); el.style.removeProperty("--hud-clear-y"); el.removeAttribute("data-hl-keep"); }
-      const edge = el.hasAttribute("data-hl-edge");
-      if (id === "announce" && !edge) continue;   // ordinary radio placement belongs to HudRadioLane
+      const edge = el.hasAttribute("data-hl-edge"), movedRadio = id === "announce" && !edge;
+      if (movedRadio && !bodyAttr("data-radio-placed")) continue;   // ordinary radio placement belongs to HudRadioLane
       if (editing || !fixedReadout(el) || el.hidden) continue;
       let r = maxRect(id, el);
       // The portrait overlay is fitted after this base correction. Measure the
@@ -909,7 +911,10 @@ const HudLayout = (function () {
       const bounds = screenBounds(W, H, 0, edge && island !== "safe" ? r : null);
       const push = island && island !== "safe" ? DockLayout.islandWidget(id, r, bounds, island, W, doc, edge, islandLayout) : 0;
       const target = push ? { ...r, left: r.left + push, right: r.right + push, top: r.top, bottom: r.bottom } : r;
-      const k = keepClear(target, bounds, obs), dx = push + k.dx;
+      // A MOVED radio card also clears the instruments, and only on a real hit (#8623 N1: HudRadioLane.keepMoved).
+      const k = movedRadio ? typeof HudRadioLane !== "undefined" && HudRadioLane.keepMoved(el, target, bounds, obs, keepClear) : keepClear(target, bounds, obs);
+      if (!k) continue;
+      const dx = push + k.dx;
       if (!dx && !k.dy) continue;
       el.style.setProperty("--hud-clear-x", dx + "px"); el.style.setProperty("--hud-clear-y", k.dy + "px");
       el.setAttribute("data-hl-keep", "");
@@ -1389,12 +1394,10 @@ const HudLayout = (function () {
     return editorLoad;
   }
   function restoreColors() {
-    if (!colors && store?.get("hudColors", null)) ensureEditor();
+    if (!colors && (store?.get("hudColors", null) || store?.get("hudElements", null)?.panelLayouts)) ensureEditor();
   }
   restoreColors();
-  store?.subscribe?.(change => {
-    if (change.key === "hudColors" || change.keys?.includes("hudColors")) restoreColors();
-  });
+  store?.subscribe?.(restoreColors);
 
   function build() {
     const host = doc?.getElementById("pm-hud-details");

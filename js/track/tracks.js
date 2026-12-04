@@ -1,4 +1,6 @@
-/* Apex 26 — track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js).
+/* Apex 26 — track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js,
+   the paced-build lifecycle to core/build-run.js, the gate and start-line decal to core/start-line.js; the LIST /
+   SEASON / hydrate registry is built by core/def.js TrackDef.circuitRegistry).
    Props orchestration is js/track/scenery/build-props.js (TrackBuildProps). */
 const Tracks = (function () {
   "use strict";
@@ -10,15 +12,15 @@ const Tracks = (function () {
 
   const WORLD_UP = [0, 1, 0];
 
-  const { cross, norm, addBox } = TrackGeom;
+  const { cross, norm } = TrackGeom;
   const { cr, crc, sample, curvatureRaw, curvature, project, wallAt, postLimits, surfaceFolds } = TrackSpline;
-  const { upOf, bankingProfile, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, bankAngle, banking,
+  const { bankingProfile, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, bankAngle, banking,
           buildRoad, buildTerrainSteps, buildFloor } = TrackMesh;
   const lerp = M4.lerp, __M = Math;
   // The def factory (js/track/core/def.js): palettes, SRTM readers, realPoints
   // and the LIST field copy all live there, so a runtime def (the track
   // designer's) is built by the same code as a script-tag circuit.
-  const { elevationAt, hasRealElevation, fromRaw } = TrackDef;
+  const { elevationAt, hasRealElevation } = TrackDef;
 
   // Adopted or explicitly primed centrelines serve the picker and garage; TrackMaps caches finished maps.
   const previewCL = new Map();
@@ -423,8 +425,9 @@ const Tracks = (function () {
       track.meshes.glass = G.createChunkedMesh ? G.createChunkedMesh(glassGeo, 72) : G.createMesh(glassGeo);
       track.meshes.water = G.createMesh(waterGeo);
       X && X.floor(floorGeo);   // farTerrain's deferred floor, inside the trim lap (its yield follows)
-      track.meshes.gate = G.createMesh(safe("gate", buildGate(track)));
-      track.meshes.startline = G.createMesh(safe("startline", buildStartLine(track)));
+      // The gantry and the start-line decal (+ pit lane / boxes / grid paint): core/start-line.js (#7927 m1d).
+      track.meshes.gate = G.createMesh(safe("gate", TrackStartLine.buildGate(track)));
+      track.meshes.startline = G.createMesh(safe("startline", TrackStartLine.buildStartLine(track)));
       lap("trim", "up"); yield track; _t = _now();
       // The bay signs: one painted atlas + one texMesh, where a canvas and the
       // livery painter exist (feature-detected inside; the VM builds skip it).
@@ -441,52 +444,14 @@ const Tracks = (function () {
     Log.info("track", "build done " + def.id + " total=" + (track && track.total && +track.total.toFixed(1)) + " n=" + (track && track.n) + " night=" + !!(track && track._night));
     return track;
   }
-  let _buildGen = 0, _pacing = 0;   // bumped by every build (a newer one abandons a paced one); paced in flight
-  // A throw mid-build (an OOM RangeError, a scenery closure fault) frees what the
-  // steps had already uploaded: the caller has no handle to the partial track, so
-  // every retry of a failed preparation would otherwise stack another orphaned world.
-  function build(def, opts) {
-    _buildGen++;
-    const it = buildSteps(def, opts);
-    let partial = null;
-    try {
-      for (;;) { const r = it.next(); if (r.done) return r.value; if (r.value) partial = r.value; }
-    } catch (e) { freePartial(partial, opts); throw e; }
-  }
-  function freePartial(partial, opts) {
-    const G = partial && partial._gfx || (opts && opts.gfx);
-    if (!partial || !G) return;
-    try { free(partial, G); if (typeof PitSigns !== "undefined") PitSigns.free(G, partial); } catch (_) { /* best effort: the build's own error is the one to surface */ }
-  }
-  // ~budgetMs per frame, a paint between slices. Resolves the track, or null once alive() is
-  // false or a newer build started — after handing onAbandon the partial track to free.
-  // pace.rafEvery (default 1): UNDER THE RACE COVER the paint between slices is the cost — 8 ms of steps, then a
-  // whole frame: 1.5 s of CPU took 3.9–4.4 s on SwiftShader and a 60 Hz phone pays ~190 frames (~3 s) of idle
-  // (race-entry CPU profile, B·H14 2026-10-21). With rafEvery N the build keeps a frame every Nth slice, so the
-  // cover still animates, and yields to a task (scheduler.yield, else a 0 ms timer) in between. The menu's
-  // picker build keeps every frame (rafEvery 1): a tap there is answered mid-build.
-  // `pace` is an object or a FUNCTION read before every slice: a menu build that RACE! joins mid-flight
-  // (game.js introBuild) moves to the cover's pace at its next slice instead of keeping the picker's.
-  async function buildPaced(def, opts, alive, onAbandon, budgetMs, pace) {
-    const gen = ++_buildGen, it = buildSteps(def, opts);
-    const paceNow = () => (typeof pace === "function" ? pace() : pace) || null;
-    const nextFrame = () => new Promise((res) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(res) : setTimeout(res, 16)));
-    const nextTask = () => (typeof scheduler !== "undefined" && scheduler && typeof scheduler.yield === "function") ? scheduler.yield() : new Promise((res) => setTimeout(res, 0));
-    let partial = null, r, slices = 0;
-    _pacing++;
-    try {
-      for (;;) {
-        const p = paceNow(), budget = p && p.budgetMs > 0 ? p.budgetMs : budgetMs > 0 ? budgetMs : 8, rafEvery = p && p.rafEvery > 0 ? p.rafEvery | 0 : 1;
-        const t0 = _now();
-        do { r = it.next(); if (r.value) partial = r.value; } while (!r.done && _now() - t0 < budget);
-        if (r.done) return r.value;
-        await (++slices % rafEvery === 0 ? nextFrame() : nextTask());
-        if (gen !== _buildGen || !alive()) { it.return(); if (onAbandon) onAbandon(partial); return null; }
-      }
-    } catch (e) { if (onAbandon) onAbandon(partial); throw e; }
-    finally { _pacing--; }
-  }
-  const building = () => _pacing > 0;   // a paced build is in flight (its caller's world is null till it lands)
+  // The paced-build lifecycle (build / buildPaced / building, the generation counter, freePartial) lives in
+  // core/build-run.js (TrackBuildRun, LAZY_TRACK_BUILD, #7927 m1), created on the first build: every build path
+  // awaits ensureScenery first, and before any build nothing is in flight, so building() is false without it.
+  let _run = null;
+  const run = () => _run || (_run = TrackBuildRun.create({ buildSteps, free }));
+  function build(def, opts) { return run().build(def, opts); }
+  function buildPaced(def, opts, alive, onAbandon, budgetMs, pace) { return run().buildPaced(def, opts, alive, onAbandon, budgetMs, pace); }
+  const building = () => !!_run && _run.building();
   function free(t, gfx) {   // every GPU resource build() uploaded; null-safe (a partial track too)
     const m = t && t.meshes, ck = !!gfx.freeChunkedMesh;
     if (!m) return;
@@ -518,78 +483,6 @@ const Tracks = (function () {
 
   // Props orchestration lives in js/track/scenery/build-props.js (TrackBuildProps), which Tracks.build calls.
 
-  function buildGate(track) {
-    const out = { pos: [], nrm: [], col: [], idx: [] };
-    const backDist = 15;
-    const tmp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 0 };
-    sample(track, track.total - backDist, tmp);
-    const r = norm(tmp.r), t = norm(tmp.t), u = norm(cross(r, t));
-    const w = tmp.hw;
-    const gateX = tmp.p[0], gateY = tmp.p[1], gateZ = tmp.p[2];
-    const basis = [r, u, t];
-    for (const side of [-1, 1]) {
-      const o = side * (w + 1.5);
-      // Legs sit on the road plane (u-up from the sampled centreline).
-      addBox(out,
-        [gateX + r[0] * o + u[0] * 3, gateY + r[1] * o + u[1] * 3, gateZ + r[2] * o + u[2] * 3],
-        [1, 6, 1], [0.85, 0.1, 0.1], basis);
-    }
-    const beam = [gateX + u[0] * 6.2, gateY + u[1] * 6.2, gateZ + u[2] * 6.2];
-    track.startGate = { c: beam, t, face: 0.65 };   // start lamps on the beam's grid face when no gantry is at the line (js/race/start-lights.js)
-    addBox(out, beam, [w * 2 + 4, 0.8, 1.2], [0.1, 0.1, 0.12], basis);
-    addBox(out,
-      [gateX + u[0] * 6.8, gateY + u[1] * 6.8, gateZ + u[2] * 6.8],
-      [w * 1.4, 0.6, 0.6], [0.95, 0.95, 0.97], basis);
-    return out;
-  }
-
-  function buildStartLine(track) {
-    const out = { pos: [], nrm: [], col: [], idx: [] };
-    const r = [track.rx[0], track.ry[0], track.rz[0]];
-    const t = [track.tx[0], track.ty[0], track.tz[0]];
-    const u = upOf(track, 0);
-    const w = track.hw[0];
-    const P = [track.px[0], track.py[0], track.pz[0]];
-    const white = track.def.palette.line || [0.95, 0.95, 0.98];
-    const dark = [0.05, 0.05, 0.06];
-    const SQ = 0.5;                          // square size (m)
-    const rows = 2;                          // two squares deep (~1 m line)
-    const depth = rows * SQ;
-    const cols = Math.max(2, Math.round((2 * w) / SQ));
-    const colW = (2 * w) / cols;
-    const lift = 0.05;                        // along the road normal, just above the asphalt
-    let base = 0;
-    for (let ri = 0; ri < rows; ri++) {
-      for (let ci = 0; ci < cols; ci++) {
-        const c = (((ri + ci) & 1) === 0) ? white : dark;
-        const o0 = -w + ci * colW, o1 = o0 + colW;
-        const d0 = -depth / 2 + ri * SQ, d1 = d0 + SQ;
-        const vert = (o, d) => {
-          out.pos.push(P[0] + r[0] * o + t[0] * d + u[0] * lift,
-                       P[1] + r[1] * o + t[1] * d + u[1] * lift,
-                       P[2] + r[2] * o + t[2] * d + u[2] * lift);
-          out.nrm.push(u[0], u[1], u[2]);
-          out.col.push(c[0], c[1], c[2]);
-        };
-        // verts: (o0,d0) (o1,d0) (o0,d1) (o1,d1) — same CCW winding as the road
-        vert(o0, d0); vert(o1, d0); vert(o0, d1); vert(o1, d1);
-        out.idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-        base += 4;
-      }
-    }
-    // The pit lane's tarmac rides this decal too — but BEFORE the grid, because
-    // tests/unit/grid-boxes.test.mjs reads the boxes as the TAIL of this buffer
-    // and that is a real invariant, not an accident of order: the grid is the
-    // last thing appended so a reader can slice it off without knowing what
-    // came before.
-    TrackMesh.buildPitLane(track, out);
-    TrackMesh.buildPitBoxes(track, out);
-    TrackMesh.buildGridBoxes(track, out);   // …and the grid stays the tail
-    return out;
-  }
-
-  const DEFS = (typeof window !== "undefined" && window.TrackDefs) || [];
-
   // The survey at every 4 m node, not just at the control points: a control
   // point can only carry its own height, and splining between them drew a
   // straight line across a dip under dijon's 399 m first segment (9.7 m off).
@@ -616,50 +509,6 @@ const Tracks = (function () {
     }
   }
 
-  // fromRaw (def.js): authored fields + lazy points (realPoints / startFrac / hwZones).
-  const LIST = DEFS.map((d) => {
-    const def = fromRaw(d);
-    if (d && d._metaOnly) def._metaOnly = true;
-    return def;
-  });
-
-  // LAZY_CIRCUIT: title meta stubs; hydrate in place so SEASON / saved indexes hold.
-  function circuitPayloadResident(def) {
-    return !!(def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly);
-  }
-  function hydrate(raw) {
-    if (!raw || !raw.id) return false;
-    const idx = LIST.findIndex((t) => t && t.id === raw.id);
-    if (idx < 0) return false;
-    if (circuitPayloadResident(LIST[idx])) return true;
-    const next = fromRaw(raw);
-    // Force points on `next` first (elev/bridge fmap), then copy onto LIST[idx].
-    // Moving the getter alone closes over `next` → Shanghai/Singapore/Suzuka CI reds.
-    const pts = next.points, cur = LIST[idx];
-    for (const k of Object.keys(next)) if (k !== "points") cur[k] = next[k];
-    delete cur._metaOnly;
-    Object.defineProperty(cur, "points", { value: pts, writable: true, configurable: true, enumerable: true });
-    // Mutate TrackDefs in place — foundation holds find() refs across race().
-    const TD = (typeof window !== "undefined" && window.TrackDefs) || [];
-    for (let i = 0; i < TD.length; i++) {
-      if (!TD[i] || TD[i].id !== raw.id) continue;
-      if (TD[i] === raw) { delete TD[i]._metaOnly; continue; }
-      const dst = TD[i];
-      for (const k of Object.keys(dst)) delete dst[k];
-      Object.assign(dst, raw);
-      delete dst._metaOnly;
-    }
-    if (typeof TrackMaps !== "undefined" && TrackMaps.invalidate) TrackMaps.invalidate(raw.id);
-    forgetPreviewCenterline(raw.id);
-    return true;
-  }
-
-  const SEASON = LIST.filter((t) => !t.classic);
-
-  function seasonIndex(round) {
-    const t = SEASON[round];
-    return t ? LIST.indexOf(t) : -1;
-  }
 
   // Terrain queries live in core/terrain-query.js (TrackTerrainQuery, LAZY_TRACK_BUILD); every caller holds a built track.
   function terrainY(track, x, z) { return TrackTerrainQuery.terrainY(track, x, z); }
@@ -704,5 +553,7 @@ const Tracks = (function () {
     track._ribbonCpuDropped = true;
   }
 
-  return { LIST, SEASON, seasonIndex, build, buildSteps, buildPaced, building, free, buildCenterline, adoptPreviewCenterline, forgetPreviewCenterline, sample, curvature, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, banking, bankAngle, project, wallAt, postLimits, terrainY, setKeepGeometry, keepGeometry: getKeepGeometry, setCompactProps, diagnosticBuild, pitWindow, pitLaneAt, pitLaneSpan, inPitLane, hydrate, circuitPayloadResident, dropRibbonCpuIfReady };
+  // LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident: the circuit registry, built here at Tracks eval
+  // (window.TrackDefs is full by now) by core/def.js TrackDef.circuitRegistry (#7927 m1c).
+  return { ...TrackDef.circuitRegistry(forgetPreviewCenterline), build, buildSteps, buildPaced, building, free, buildCenterline, adoptPreviewCenterline, forgetPreviewCenterline, sample, curvature, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, banking, bankAngle, project, wallAt, postLimits, terrainY, setKeepGeometry, keepGeometry: getKeepGeometry, setCompactProps, diagnosticBuild, pitWindow, pitLaneAt, pitLaneSpan, inPitLane, dropRibbonCpuIfReady };
 })();

@@ -36,13 +36,14 @@ import {
   startStaticServer,
 } from "../lib/harness.mjs";
 import sharp from "sharp";
-import { pixelEvidence, rendererEvidence } from "./capture-contract.mjs";
+import { invoked, pixelEvidence, rendererEvidence } from "./capture-contract.mjs";
 import { prefetchCaptureModels, reportCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
 import { awaitCaptureReady, mutateCaptureScene, installProbeInit, screenshotPresentedCanvas, requireHardwareWebGpu } from "./probe-page.mjs";
 import {
   SHOT_USAGE,
   parseShotArgv,
   groupJobsByTrack,
+  shotSessionKey,
 } from "./shot-jobs.mjs";
 
 import { captureContextOptions, captureLaunchOptions, applyCaptureProfile } from "./capture-options.mjs";
@@ -66,15 +67,26 @@ const reportCaptureFailure = () => {
   if (reportCapturePhases) console.error(`[capture-failure] ${capturePhaseName}`);
 };
 
-const argv = process.argv.slice(2);
-exitIfHelp(argv, SHOT_USAGE);
-
-let plan;
-try {
-  plan = parseShotArgv(argv, ROOT);
-} catch (err) {
-  console.error("shot:", err.message);
-  process.exit(2);
+// Only the single managed capture worker requests these checkpoints. The
+// launcher can prove pre-boot failures and snapshot identities before teardown.
+async function captureLeaseCheckpoint(phase) {
+  if (process.env.APEX_CAPTURE_LEASE_CONTROL !== "1") return;
+  if (!process.connected) throw new Error("Managed capture browser lease channel is unavailable");
+  await new Promise((resolve, reject) => {
+    const disconnect = () => finish(new Error("Managed capture browser lease channel closed"));
+    const reply = (message) => { if (message?.captureLeaseAck === phase) finish(); };
+    const timer = setTimeout(() => finish(new Error(`Managed capture ${phase} checkpoint timed out`)), 6500);
+    function finish(error) {
+      clearTimeout(timer);
+      process.off("message", reply);
+      process.off("disconnect", disconnect);
+      if (error) reject(error);
+      else resolve();
+    }
+    process.on("message", reply);
+    process.once("disconnect", disconnect);
+    process.send({ captureLeaseCheckpoint: phase }, (error) => { if (error) finish(error); });
+  });
 }
 
 // Team ORDER is the roster order in js/data/teams.js, which is what the stored
@@ -316,82 +328,121 @@ async function captureJob(page, job, waitMs, modelInfo, diagnostics) {
   console.log(JSON.stringify({ modelsPrefetch: modelInfo, fallbacks, readiness, pixels, renderer, scope: pageScope ? "page" : "scene", frame: { camera: frame.camera, dbgCamActive: frame.dbgCamActive, models: frame.models, clear: frame.clear } }, null, 2));
 }
 
-let trace = null;
-const srv = await startStaticServer(ROOT, plan.capture.cacheAssets
-  ? { immutableAssets: { namespace: randomUUID() } } : {});
-
-try {
-  // GPU/binary are browser-process choices: fail before launch for mixed requests.
-  for (const job of plan.jobs) {
+/** Open the same capture path used by the single-shot and batch CLI. Callers
+ * sequence capture() and give each request its own outer process deadline. */
+export async function openShotSession(plan) {
+  let trace, context, page, sessionKey, modelInfo, currentTrack, diagnostics;
+  const teamIds = teamIdsFromSource();
+  const srv = await startStaticServer(ROOT, plan.capture.cacheAssets
+    ? { immutableAssets: { namespace: randomUUID() } } : {});
+  function validateJob(job) {
     if (job.capture.gpu !== plan.capture.gpu || job.capture.browser !== plan.capture.browser) {
       throw new Error("batch GPU/browser profiles must match the command's --gpu/--browser flags");
     }
     if (plan.capture.tlxWebgpu && (plan.capture.gpu !== "hardware" || job.backend !== "three")) {
       throw new Error("--tlx-webgpu requires --backend three --gpu hardware for this capture path");
     }
-    if (job.team && !teamIdsFromSource().includes(job.team)) throw new Error(`unknown team "${job.team}"`);
+    if (job.team && !teamIds.includes(job.team)) throw new Error(`unknown team "${job.team}"`);
   }
-  const browser = await launchChromium(captureLaunchOptions(plan.capture, { backend: plan.jobs.some((job) => job.backend === "webgpu") ? "webgpu" : "three" }));
-  const diagnostics = await captureBrowserDiagnostics(browser, {
-    requested: { gpu: plan.capture.gpu, flavor: plan.capture.browser }, executable: chromiumLaunchInfo(browser),
-  });
-  assertCaptureGpuCapability(diagnostics, plan.capture);
-  console.error(`[shot] browser: ${JSON.stringify(diagnostics)}`);
-  if (plan.capture.trace) trace = await startCaptureTrace(browser, {
-    path: plan.capture.tracePath || `${plan.jobs[0].out}.trace.json`,
-  });
-  const groups = groupJobsByTrack(plan.jobs);
-  if (plan.mode === "batch") {
-    console.error(`[shot] batch: ${plan.jobs.length} job(s), ${groups.length} compatible scene group(s), one Chromium`);
+  async function close() {
+    try { await captureLeaseCheckpoint("shutdown"); }
+    catch (error) { console.error("[shot] capture lease:", error.message); }
+    try { await context?.close(); }
+    catch (error) {
+      reportCaptureFailure();
+      throw error;
+    } finally {
+      capturePhase("shutdown");
+      try { if (trace) console.error(`[shot] trace: ${JSON.stringify(await trace.stop())}`); }
+      catch (error) { console.error("shot trace failed:", error.message); process.exitCode = 1; }
+      await shutdown();
+    }
   }
-  let context, page, sessionKey, modelInfo, currentTrack;
-  for (const group of groups) {
-    const first = group.jobs[0];
-    if (!context || group.sessionKey !== sessionKey || first.capture.isolated) {
-      if (context) await context.close();
-      // Isolated captures serve the current checkout directly. Background service
-      // worker updates can reload the page between race entry and framing.
-      context = await browser.newContext({ ...captureContextOptions(first.capture, { width: 1280, height: 720 }),
-        serviceWorkers: "block" });
-      page = await context.newPage();
-      sessionKey = group.sessionKey; currentTrack = null;
-      await installProbeInit(page, { backend: first.backend, tlxForceGL: plan.capture.gpu === "llvmpipe",
-        ultra: plan.capture.ultra, hardware: plan.capture.gpu === "hardware", tlxWebgpu: plan.capture.tlxWebgpu,
-        tlxBatches: true }); // #8472: TLX draws the TrackGraph prop batches on SwiftShader too (#8420)
-      await pinTeam(page, first.team);
-      const url = new URL(srv.snapshotUrl || srv.url);
-      if (first.capture.seed != null) url.searchParams.set("seed", first.capture.seed);
-      capturePhase("page-boot");
-      await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: plan.waitMs });
-      await page.waitForFunction(() => window.__apex != null, null, { timeout: plan.waitMs, polling: 100 });
-      if (plan.capture.gpu === "hardware" && (first.backend === "webgpu" || plan.capture.tlxWebgpu)) {
-        diagnostics.webgpuAdapter = await requireHardwareWebGpu(page);
+
+  try {
+    // GPU/binary are browser-process choices: fail before launch for mixed requests.
+    for (const job of plan.jobs) validateJob(job);
+    await captureLeaseCheckpoint("launch");
+    const browser = await launchChromium(captureLaunchOptions(plan.capture, {
+      backend: plan.jobs.some((job) => job.backend === "webgpu") ? "webgpu" : "three",
+    }));
+    diagnostics = await captureBrowserDiagnostics(browser, {
+      requested: { gpu: plan.capture.gpu, flavor: plan.capture.browser }, executable: chromiumLaunchInfo(browser),
+    });
+    assertCaptureGpuCapability(diagnostics, plan.capture);
+    console.error(`[shot] browser: ${JSON.stringify(diagnostics)}`);
+    if (plan.capture.trace) trace = await startCaptureTrace(browser, {
+      path: plan.capture.tracePath || `${plan.jobs[0].out}.trace.json`,
+    });
+    return { capture, close };
+
+    async function capture(job) {
+      validateJob(job);
+      const key = shotSessionKey(job);
+      if (!context || key !== sessionKey || job.capture.isolated) {
+        if (context) await context.close();
+        // Background service worker updates can reload the page between race
+        // entry and framing. Serve the current checkout directly.
+        context = await browser.newContext({ ...captureContextOptions(job.capture, { width: 1280, height: 720 }),
+          serviceWorkers: "block" });
+        page = await context.newPage();
+        sessionKey = key;
+        currentTrack = null;
+        await installProbeInit(page, { backend: job.backend, tlxForceGL: plan.capture.gpu === "llvmpipe",
+          ultra: plan.capture.ultra, hardware: plan.capture.gpu === "hardware", tlxWebgpu: plan.capture.tlxWebgpu,
+          tlxBatches: true }); // #8472: TLX draws TrackGraph prop batches on SwiftShader too (#8420)
+        await pinTeam(page, job.team);
+        const url = new URL(srv.snapshotUrl || srv.url);
+        if (job.capture.seed != null) url.searchParams.set("seed", job.capture.seed);
+        capturePhase("page-boot");
+        await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: plan.waitMs });
+        await page.waitForFunction(() => window.__apex != null, null, { timeout: plan.waitMs, polling: 100 });
+        if (plan.capture.gpu === "hardware" && (job.backend === "webgpu" || plan.capture.tlxWebgpu)) {
+          diagnostics.webgpuAdapter = await requireHardwareWebGpu(page);
+        }
+        await applyCaptureProfile(page, job.capture);
+        // #6037 §2: default = models a player's page loads for this track; --all-models opts into the whole pack.
+        modelInfo = await prefetchCaptureModels(page, { trackId: job.trackId, allModels: plan.allModels });
       }
-      await applyCaptureProfile(page, first.capture);
-      // #6037 §2: default = models a player's page loads for this track; --all-models opts into the whole pack.
-      modelInfo = await prefetchCaptureModels(page, { trackId: group.trackId, allModels: plan.allModels });
-    }
-    if (currentTrack !== group.trackId) {
-      capturePhase("race-entry");
-      await raceTrack(page, first);
-      currentTrack = group.trackId;
-      if (!plan.allModels) {
-        modelInfo = await prefetchCaptureModels(page, { trackId: group.trackId, allModels: false });
+      if (currentTrack !== job.trackId) {
+        capturePhase("race-entry");
+        await raceTrack(page, job);
+        currentTrack = job.trackId;
+        if (!plan.allModels) modelInfo = await prefetchCaptureModels(page, { trackId: job.trackId, allModels: false });
       }
-    }
-    for (const job of group.jobs) {
       try { await captureJob(page, job, plan.waitMs, modelInfo, diagnostics); }
       finally { await page.evaluate(() => window.__apex.headless(true)).catch(() => {}); }
     }
+  } catch (error) {
+    reportCaptureFailure();
+    await close();
+    throw error;
   }
-  if (context) await context.close();
-} catch (err) {
-  reportCaptureFailure();
-  console.error("shot failed:", err.message);
-  process.exitCode = 1;
-} finally {
-  capturePhase("shutdown");
-  try { if (trace) console.error(`[shot] trace: ${JSON.stringify(await trace.stop())}`); }
-  catch (error) { console.error("shot trace failed:", error.message); process.exitCode = 1; }
-  await shutdown();
 }
+
+async function main(argv) {
+  exitIfHelp(argv, SHOT_USAGE);
+  let plan;
+  try { plan = parseShotArgv(argv, ROOT); }
+  catch (error) { console.error("shot:", error.message); process.exitCode = 2; return; }
+  let session;
+  try {
+    session = await openShotSession(plan);
+    const groups = groupJobsByTrack(plan.jobs);
+    if (plan.mode === "batch") {
+      console.error(`[shot] batch: ${plan.jobs.length} job(s), ${groups.length} compatible scene group(s), one Chromium`);
+    }
+    for (const group of groups) {
+      for (const job of group.jobs) await session.capture(job);
+    }
+  } catch (error) {
+    if (session) reportCaptureFailure();
+    console.error("shot failed:", error.message);
+    process.exitCode = 1;
+  } finally {
+    try { await session?.close(); }
+    catch (error) { console.error("shot failed:", error.message); process.exitCode = 1; }
+  }
+}
+
+if (invoked(import.meta.url)) await main(process.argv.slice(2));

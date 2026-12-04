@@ -6,15 +6,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import {
   baseRunVerdict, baseRunRequest, baseRunTitle, baseRedBulletin, baseRunInputs, BASE_RUN_MAX_MIN, BASE_RUN_WORKFLOW, BOARD_ISSUE,
   main, renderManifest, trainResult, trainHistory, pastTrains, redOnRedTip,
 } from "../../tools/ci/merge-train.mjs";
 import { BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const sha = (c) => c.repeat(40);
 const MENU = "tests/specs/menu-survey.spec.js";

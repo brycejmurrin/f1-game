@@ -2138,3 +2138,52 @@ test("the red close's units round-trip: result mark → pastTrains redTests → 
   assert.equal(merged[0].redTests, undefined, "a merged train records no red tests");
   assert.equal(lastClose([...merged, ...past], { now }), past[0], "the newest red or stale close, as trainHistory picks it");
 });
+
+// #8583 A2, Bryce 2026-12-04 07:21Z "Fix them" (option A, 07:24Z): #8496 (~900 s alone, 110 unit files) and #8572
+// (~900 s, full suite via tests/helpers/apex-tools-mcp.mjs) were left out of train #8599 and the trains before it while
+// normal cars kept boarding. THE RULE (merge-train.mjs, A LANE FOR A BROAD CAR): a broad car named for its retest bound in
+// STARVE_TRAINS train bodies rides the next train alone, first in carCandidates order; the normal cars ride after. Car 1
+// plays #8496, car 3 #8572, cars 2, 4, 5 the normal ones.
+test("broad-car lane (#8583 A2): #8496 alone, then #8572 alone, then the normal cars", async () => {
+  const { planTrain, broadLane, broadStarvedPrs } = await import("../../tools/ci/merge-train.mjs");
+  const f = stackFixture();
+  try {
+    f.state.trainOpen = false;
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    const BROAD = new Set([1, 3]);
+    // Three trains merged without them; each body names both, as #8599's did (one alone, one with a car aboard).
+    const trains = [1, 2, 3].map((k) => ({ number: 90 + k, state: "closed", merged_at: `2026-11-25T1${k - 1}:30:00Z`, closed_at: `2026-11-25T1${k - 1}:30:00Z`, updated_at: `2026-11-25T1${k - 1}:30:00Z`,
+      head: { sha: String(k).repeat(40), ref: `train/m-${k}`, repo: { full_name: REPO } }, base: { ref: DEPLOY }, labels: [{ name: "land" }, { name: TRAIN_LABEL }],
+      body: `${renderManifest({ base: f.base, cars: [{ pr: 80 + k, head: "8".repeat(40), ref: `car-${80 + k}` }] })}\n## Not in this train\n\n- #1: red alone on the fold (screen on c8eca723): retest bound ~900 s alone (110 unit file(s), the unit files both sides select\n- #3: red alone on the fold (screen on c8eca723): retest bound ~900 s with this car (90 unit file(s), the touched tests/unit files (the selection widened: tests/helpers/apex-tools-mcp.mjs forces fu\n` }));
+    const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? trains : [] } : f.request(p, o));
+    const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    // The screen's retestBudget, as it treats a broad car: deferred alone, refused with a car aboard, unmeasured as a lead.
+    const screen = () => ({ car, kept, lead }) => (!BROAD.has(car.pr) || lead ? { ok: true }
+      : kept ? { ok: false, why: "retest bound ~900 s with this car: it rides a later train" } : { ok: false, defer: true, why: "retest bound ~900 s alone: too broad to share a train" });
+    const build = () => planTrain({ request, cwd: f.dir, now, carGate: ok, acceptFor: screen, broadOf: (c) => BROAD.has(c.pr) });
+
+    const one = await build();
+    assert.equal(one.error, undefined, one.error);
+    assert.deepEqual([one.cars.map((c) => c.pr), one.enough, one.lane], [[1], true, 1], "#8496 first: a 1-car train, the two-car minimum waived");
+    assert.deepEqual(one.dropped.filter((d) => d.why.includes("a broad car's lane")).map((d) => d.pr).sort(), [2, 3, 4, 5], "every other car waits for the next train");
+
+    f.state.pulls[1].state = "closed"; // #8496 merged
+    const two = await build();
+    assert.deepEqual([two.cars.map((c) => c.pr), two.enough, two.lane], [[3], true, 3], "#8572 next, alone");
+
+    f.state.pulls[3].state = "closed"; // #8572 merged
+    const three = await build();
+    assert.deepEqual([three.cars.map((c) => c.pr), three.enough, three.lane], [[2, 4, 5], true, undefined], "then the normal train");
+  } finally { f.rm(); }
+  // The pure rule: only a broad car passed over STARVE_TRAINS times (or alone in an idle queue), first in queue order.
+  const c = (pr) => ({ pr });
+  const broad = (x) => x.pr === 1 || x.pr === 3;
+  assert.equal(broadLane({ ready: [c(2), c(1)], starved: new Set([1]), broadOf: broad })?.pr, 1, "not the queue head, still the next train");
+  assert.equal(broadLane({ ready: [c(3), c(1)], starved: new Set([1, 3]), broadOf: broad })?.pr, 3, "two: the first in queue order");
+  assert.equal(broadLane({ ready: [c(1), c(2)], starved: new Set(), broadOf: broad }), null, "not yet passed over STARVE_TRAINS times");
+  assert.equal(broadLane({ ready: [c(1), c(2)], starved: new Set([1]), broadOf: () => false }), null, "no longer broad alone: the normal path");
+  assert.equal(broadLane({ ready: [c(1)], starved: new Set(), broadOf: broad, idle: true })?.pr, 1, "alone in an idle queue: no train would ever name it");
+  const body = (rows) => `## Not in this train\n\n${rows}`;
+  assert.deepEqual([...broadStarvedPrs([body("- #7: retest bound ~900 s alone (x)\n- #8: conflicts in a.js"), body("- #7: red alone on the fold: retest bound ~400 s with this car"), body("- #7: waiting: the next train")], 2)], [7]);
+  assert.equal(broadStarvedPrs([body("- #7: retest bound ~900 s alone"), body("- #7: retest bound ~900 s alone")]).size, 0, `fewer than ${STARVE_TRAINS} trains`);
+});

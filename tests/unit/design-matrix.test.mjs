@@ -15,6 +15,7 @@ import {
   expandMatrix, batchSlice, frameForPart, cameraFor, labelDiff, pendingGroups, parseVariant, parseBatch,
   checkLimits, parseArgs, sheetHtml, PART_BOXES, SAME_PCT,
 } from "../../tools/shot/lib/design-matrix.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const spec = { parts: ["sidepod", "frontWing"], angles: ["headOn", "grazing"], colours: ["dark", "light"], lights: ["lamp", "off"],
   variants: ["podFinish=matte"], baseline: "podFinish=gloss" };
@@ -176,7 +177,7 @@ test("gallery export verifies real image bytes, preserves source/status, escapes
 
 test("real CLI plan is read-only and missing browser fails before output creation", t => {
   const dir=temp(t),out=path.join(dir,"output"),args=["tools/shot/design-matrix.mjs","--part=sidepod","--angles=headOn","--colours=dark","--run=fixture",`--out=${out}`];
-  const env={...process.env,PW_CHROMIUM:path.join(dir,"missing-chromium")};
+  const env={...cleanEnv(),PW_CHROMIUM:path.join(dir,"missing-chromium")};
   const plan=spawnSync(process.execPath,[...args,"--plan"],{env,encoding:"utf8",timeout:10000});assert.equal(plan.status,0,plan.stderr);assert.equal(JSON.parse(plan.stdout).browser.available,false);assert.equal(fs.existsSync(out),false);
   const capture=spawnSync(process.execPath,args,{env,encoding:"utf8",timeout:10000});assert.equal(capture.status,1);assert.equal(capture.stderr.split(". ")[0],"design-matrix: native screenshots unavailable: no executable Chromium discovered");assert.equal(fs.existsSync(out),false);
 });

@@ -3,6 +3,7 @@
 // hardening cases. Split from lsp-mcp.test.mjs (T3-16); the real-tree MCP-client
 // cases stay there. Workspaces come from tests/helpers/lsp-fixture.mjs. No browser.
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
+import { gitIn } from "../helpers/git-fixture-env.mjs";
 import { lspFixture, jsconfig } from "../helpers/lsp-fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -634,18 +635,77 @@ test("#6490: a dependency that drops an export makes the caller's APX1 row new",
   w("jsconfig.json", jsconfig());
   w("src/a.js", `"use strict";\nconst Alpha = (function () {\n  function ping(x) { return x; }\n  function forTeam(t) { return t; }\n  return { ping, forTeam };\n})();\n`);
   w("src/b.js", `"use strict";\nconst v = Alpha.forTeam(1);\n`);
+  w("src/unrelated.js", `"use strict";\nconst Unrelated = 2;\n`);
+  w("tools/manifest.cjs", `module.exports = { HARD_EDGES: [["src/a.js", "src/b.js"]] };\n`);
   git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
   const lsp = new Lsp({ root: dir, src: "src", anchor: "src/a.js", idleMs: 0 });
   const q = tool(lsp);
   try {
     assert.equal(head((await q("lsp_diagnostics", { file: "src/b.js" })).t).split(" in ")[0], "0 new since HEAD");
+    lsp.stopCompiler();
     w("src/a.js", `"use strict";\nconst Alpha = (function () {\n  function ping(x) { return x; }\n  function forTeam(t) { return t; }\n  return { ping };\n})();\n`);
-    const r = await q("lsp_diagnostics", { file: "src/b.js" });
-    assert.match(head(r.t), /^1 new since HEAD in src\/b\.js .*baseline with 1 other edited file at HEAD \(src\/a\.js\)/, r.t);
-    assert.deepEqual(rowsOf(r.t).map(x => [x.at.split(":").slice(0, 2).join(":"), x.tag]), [["src/b.js:2", "APX1"]], r.t);
+    const { structuredContent: preview } = await callTool(lsp, "lsp_diagnostics_change");
+    assert.equal(preview.dryRun, true);
+    assert.equal(preview.plan.head, gitIn(dir)("rev-parse", "HEAD"));
+    assert.equal(preview.plan.coverage.dependents, "direct-manifest");
+    assert.deepEqual(preview.plan.candidates, [{ file: "src/a.js", reason: "changed" }, {
+      file: "src/b.js", reason: "declared-dependent", provider: "src/a.js", manifestKey: "HARD_EDGES", manifestPosition: 1,
+    }]);
+    assert.equal(lsp.proc, null, "the cold change plan never starts the compiler");
+    const { structuredContent: capped } = await callTool(lsp, "lsp_diagnostics_change", { maxFiles: 1 });
+    assert.deepEqual(capped.plan.omitted, [{ file: "src/b.js", reason: "file-limit" }]);
+    const { structuredContent: executed } = await callTool(lsp, "lsp_diagnostics_change", { dryRun: false });
+    assert.deepEqual(executed.plan, preview.plan);
+    assert.equal(executed.stopped, null);
+    assert.deepEqual(executed.results.map(x => [x.file, x.isError]), [["src/a.js", false], ["src/b.js", false]]);
+    const diagnostics = executed.results.find(x => x.file === "src/b.js").text;
+    assert.match(head(diagnostics), /^1 new since HEAD in src\/b\.js .*baseline with 1 other edited file at HEAD \(src\/a\.js\)/, diagnostics);
+    assert.deepEqual(rowsOf(diagnostics).map(x => [x.at.split(":").slice(0, 2).join(":"), x.tag]), [["src/b.js:2", "APX1"]], diagnostics);
+    const hover = await q("lsp_hover", { file: "src/b.js", line: 2, column: 11 });
+    assert.equal(hover.err, false, hover.t);
+    const type = hover.t.split("```")[1];
+    const members = type.split("\n").map(line => line.trim().split(":")[0]);
+    assert.deepEqual(members.filter(name => name === "ping" || name === "forTeam"), ["ping"], hover.t);
     // Put back: nothing new, and the cached working-tree index is not poisoned by the baseline.
     git("checkout", "--", "src/a.js");
     assert.equal(head((await q("lsp_diagnostics", { file: "src/b.js", all: true })).t).split(" ").slice(0, 2).join(" "), "0 high-signal");
+  } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("change diagnostics cap check starts and stop if the pinned HEAD moves", async t => {
+  const { dir, w, git } = lspFixture("lsp-change-budget-");
+  w("src/a.js", "const v = 1;\n");
+  w("src/removed.js", "const Gone = true;\n");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "base");
+  const baseline = gitIn(dir)("rev-parse", "HEAD");
+  w("src/a.js", "const v = 2;\n");
+  w("src/new.js", "const Added = true;\n");
+  fs.unlinkSync(path.join(dir, "src/removed.js"));
+  const lsp = new Lsp({ root: dir, src: "src", idleMs: 0 });
+  const run = options => callTool(lsp, "lsp_diagnostics_change", { ...options, dryRun: false, includeDependents: false });
+  try {
+    let now = 0;
+    const clock = t.mock.method(performance, "now", () => now);
+    lsp.diagnose = async (file, all, head) => {
+      assert.deepEqual([file, all, head], ["src/a.js", false, baseline]);
+      now = 2;
+      return "check finished";
+    };
+    const { structuredContent: budget } = await run({ budgetMs: 1 });
+    clock.mock.restore();
+    assert.deepEqual(budget.plan.omitted, [{ file: "src/removed.js", reason: "removed" }]);
+    assert.deepEqual(budget.results.map(r => [r.file, r.text]), [["src/a.js", "check finished"]]);
+    assert.deepEqual([budget.stopped, budget.unstarted], ["start-budget", ["src/new.js"]]);
+
+    lsp.diagnose = async (file, all, head) => {
+      assert.deepEqual([file, all, head], ["src/a.js", false, baseline]);
+      git("commit", "-qam", "new baseline");
+      return "pinned check finished";
+    };
+    const { structuredContent: drift } = await run({});
+    assert.equal(drift.plan.head, baseline);
+    assert.deepEqual(drift.results.map(r => r.file), ["src/a.js"]);
+    assert.deepEqual([drift.stopped, drift.unstarted], ["head-changed", ["src/new.js"]]);
   } finally { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

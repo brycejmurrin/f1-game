@@ -12,6 +12,47 @@ import { DEBUGGER_EVIDENCE_ROOT, RECENT_EVIDENCE_LIMIT, recoverClearReceipts, st
 import { pidAlive } from "../lib/deploy-status.mjs";   // zombie-aware (the #4458 helper)
 
 const clip = (s, max = 2000) => String(s || "").slice(0, max);
+const PROPERTY_SNAPSHOT_MAX_ROWS = 512;
+const PROPERTY_SNAPSHOT_MAX_BYTES = 64 * 1024;
+const PROPERTY_SNAPSHOT_LIMIT = 4;
+
+const boundedRemote = value => value && { ...value, description: clip(value.description, 200), preview: undefined };
+
+function propertyDescriptor(property, present) {
+  return { name: clip(property.name), enumerable: property.enumerable, configurable: property.configurable,
+    value: present(property.value), get: present(property.get), set: present(property.set) };
+}
+
+const REPRO_CAMERA_KNOBS = ["height", "dist", "side", "pitch", "yaw", "fov", "cornerLead", "cornerHang"];
+const REPRO_CAR_POSE = ["s", "x", "prog", "speed"];
+const reproId = value => typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(value);
+const buildMarker = value => typeof value === "string" && /^[a-z0-9._: -]{1,128}$/i.test(value) ? value : null;
+
+function incidentRepro(value) {
+  // Project only the inputs understood by the game's v1 repro restore.
+  if (value?.v !== 1 || !reproId(value.track) || !reproId(value.teamId) || !reproId(value.cam?.mode) ||
+      !["default", "dawn", "day", "dusk", "night"].includes(value.tod) || !["dry", "wet", "rain", "overcast", "fog"].includes(value.wx) ||
+      (value.teamIdx !== null && (!Number.isInteger(value.teamIdx) || value.teamIdx < 0 || value.teamIdx >= 64)) ||
+      (value.halo !== null && typeof value.halo !== "boolean") ||
+      !Array.isArray(value.cars) || value.cars.length < 1 || value.cars.length > 64) return null;
+  const tune = {};
+  for (const key of REPRO_CAMERA_KNOBS) {
+    const knob = value.cam.tune?.[key];
+    if (!Number.isFinite(knob)) return null;
+    tune[key] = knob;
+  }
+  const cars = [];
+  for (const [i, car] of value.cars.entries()) {
+    if (car?.i !== i || typeof car.me !== "boolean" || !reproId(car.team) ||
+        REPRO_CAR_POSE.some(key => !Number.isFinite(car[key]))) return null;
+    cars.push({ i, me: car.me, team: car.team, s: car.s, x: car.x, prog: car.prog, speed: car.speed });
+  }
+  const player = cars.filter(car => car.me);
+  if (player.length !== 1 || player[0].team !== value.teamId) return null;
+  const repro = { v: 1, build: buildMarker(value.build), track: value.track, tod: value.tod, wx: value.wx,
+    teamIdx: value.teamIdx, teamId: value.teamId, halo: value.halo, cam: { mode: value.cam.mode, tune }, cars };
+  return Buffer.byteLength(JSON.stringify(repro)) <= 32 * 1024 ? repro : null;
+}
 
 export const DIAG_STAGE_RECEIPT_SCHEMA = 1;
 
@@ -159,8 +200,10 @@ export class DebugSession {
     this.discover = discover; this.open = open; this.sharedEndpoint = sharedEndpoint;
     this.cdp = null; this.pause = null; this.autoResumePause = null; this.sequence = 0;
     this.scripts = new Map(); this.objects = new Set(); this.breakpoints = new Map();
+    this.propertySnapshots = new Map();
     this.operations = new Map(); this.operationSequence = 0; this.connecting = false; this.attachGeneration = 0; this.clientGeneration = 0;
     this.operationWaiters = new Set();
+    this.collections = new Map(); this.activeCollection = null;
     this.operationGroups = new Set();
     this.logpoints = new Map(); this.logpointRings = new Set(); this.logpointSequence = 0; this.exceptionLog = null; this.lost = null; this.lastEndpoint = null;
     this.recentEvidence = [];
@@ -170,6 +213,7 @@ export class DebugSession {
   resetPause() {
     const token = this.pause?.token;
     this.pause = null; this.autoResumePause = null; this.objects.clear();
+    this.propertySnapshots = new Map();
     if (token && this.cdp && !this.cdp.closed) this.cdp.send("Runtime.releaseObjectGroup", { objectGroup: token }).catch(() => {});
   }
   // T8/T11: a run whose context or target is gone can never finish; say so instead of staying pending.
@@ -230,7 +274,7 @@ export class DebugSession {
   remember(value) {
     if (!value) return value;
     if (value.objectId) this.objects.add(value.objectId);
-    return { ...value, description: clip(value.description, 200), preview: undefined };
+    return boundedRemote(value);
   }
   clearScripts() {
     this.scripts.clear();
@@ -275,7 +319,7 @@ export class DebugSession {
         ...(o.result?.artifact ? { artifact: o.result.artifact } : {}), ...(o.timedOut ? { timedOut: true } : {}),
         ...(o.cancelRequested ? { cancelRequested: true } : {}) }) };
   }
-  async waitForOperation({ operationId, until = "settled", timeoutMs = 5000 }) {
+  async waitForOperation({ operationId, until = "settled", timeoutMs = 5000 }, signal) {
     const client = this.connected(), generation = this.attachGeneration;
     const operation = this.retainedOperation(operationId);
     const observe = expired => {
@@ -283,6 +327,7 @@ export class DebugSession {
       // target connects before the owner reads the reply.
       if (!this.ownsAttachment(client, generation)) return { operationId, outcome: "detached" };
       if (this.operations.get(operationId) !== operation) return { operationId, outcome: "operation-evicted" };
+      if (signal?.aborted) return { operationId, outcome: "wait-cancelled" };
       if (!activeOperation(operation)) return { operationId, outcome: "settled", operation: { ...operation } };
       if (until === "pause" && operation.status === "paused" && this.pause) {
         const { token, reason, cause } = this.pause;
@@ -292,18 +337,20 @@ export class DebugSession {
     };
     const immediate = observe(timeoutMs === 0);
     if (immediate) return immediate;
-    if (this.operationWaiters.size >= MAX_OPERATION_WAITERS) throw Error("Too many pending debugger_wait calls; retry after a wait ends");
+    if (!signal && this.operationWaiters.size >= MAX_OPERATION_WAITERS) throw Error("Too many pending debugger_wait calls; retry after a wait ends");
     return new Promise(resolve => {
       const finish = expired => {
         const result = observe(expired);
         if (!result) return;
         clearTimeout(timer);
         this.operationWaiters.delete(notify);
+        signal?.removeEventListener("abort", notify);
         resolve(result);
       };
       const notify = () => finish(false);
       const timer = setTimeout(() => finish(true), timeoutMs);
       this.operationWaiters.add(notify);
+      signal?.addEventListener("abort", notify, { once: true });
     });
   }
   // T11 + T9/T10: report the loss reason, and probe the page when a run has been pending a while.
@@ -323,8 +370,8 @@ export class DebugSession {
     }
     return fresh;
   }
-  async incident() {
-    const cdp = this.connected();
+  async incident({ includeRepro = false } = {}) {
+    const cdp = this.connected(), generation = this.attachGeneration;
     if (this.pause) throw Error("Resume before capturing an incident; a paused page may not render a screenshot");
     if (this.target?.type !== "page") throw Error("Incident screenshots require an attached page target");
     const currentLocalUrl = async () => {
@@ -335,6 +382,7 @@ export class DebugSession {
       return href.split(/[?#]/)[0];
     };
     const pageUrl = await currentLocalUrl();
+    this.assertAttachment(cdp, generation);
     const observedAt = new Date().toISOString();
     const exception = this.exceptionLog?.entries.at(-1) || null;
     const scene = await cdp.send("Runtime.evaluate", { expression:
@@ -342,21 +390,42 @@ export class DebugSession {
       returnByValue: true, silent: true }, 5000);
     if (scene.exceptionDetails) throw Error(`Apex state capture failed: ${clip(scene.exceptionDetails.text)}`);
     if (JSON.stringify(scene.result?.value ?? {}).length > 32768) throw Error("Apex state capture exceeded 32 KiB");
+    this.assertAttachment(cdp, generation);
+    let repro = null, replay;
+    if (includeRepro) {
+      const expression = `(()=>{if(location.href.split(/[?#]/)[0]!==${JSON.stringify(pageUrl)})return null;const a=globalThis.__apex;return {build:document.querySelector('meta[name="apex-build"]')?.content,repro:a?.info?.()?.state==="race"?a.repro?.():null}})()`;
+      const observed = await cdp.send("Runtime.evaluate", { expression, returnByValue: true, silent: true }, 5000).catch(() => null);
+      this.assertAttachment(cdp, generation);
+      const seed = observed?.result?.value;
+      const failed = !observed || !!observed.exceptionDetails;
+      if (!failed) repro = incidentRepro(seed?.repro);
+      replay = { available: !!repro, build: buildMarker(seed?.build) ?? repro?.build ?? null,
+        exceptionSource: exception?.location ?? null,
+        ...(repro ? { observedAt: new Date().toISOString() }
+          : { reason: failed ? "scene-read-failed" : seed?.repro ? "invalid-scene-seed" : "scene-unavailable" }) };
+    }
+    if (this.pause) throw Error("Resume before capturing an incident; a paused page may not render a screenshot");
     const data = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 75,
       fromSurface: true, captureBeyondViewport: false }, 15000);
+    this.assertAttachment(cdp, generation);
     if (await currentLocalUrl() !== pageUrl) throw Error("Page navigated during incident capture; retry on the local page");
+    this.assertAttachment(cdp, generation);
     const image = Buffer.from(data.data || "", "base64");
     if (image.length < 4 || image.length > 6 * 1024 * 1024 || image[0] !== 0xff || image[1] !== 0xd8)
       throw Error("Incident screenshot was not a valid bounded JPEG (6 MiB limit)");
-    const dir = path.join(fileURLToPath(new URL("../../", import.meta.url)), "scratch", "debug-incidents");
+    const root = fileURLToPath(new URL("../../", import.meta.url));
+    const dir = path.join(root, "scratch", "debug-incidents");
     mkdirSync(dir, { recursive: true });
     const id = randomUUID(), imagePath = `${dir}/${id}.jpg`, reportPath = `${dir}/${id}.json`;
+    if (repro) replay.argv = [process.execPath, path.join(root, "tools/ui/explorer.mjs"), "scene",
+      "--repro", reportPath, "--scene-views", "original", "--out", path.join(dir, `${id}-replay`)];
     const report = { version: 1, observedAt, target: { ...this.target, url: pageUrl }, exception,
-      scene: scene.result?.value ?? { available: false }, screenshot: imagePath };
+      scene: scene.result?.value ?? { available: false }, screenshot: imagePath,
+      ...(replay && { replay }), ...(repro && { repro }) };
     writeFileSync(imagePath, image);
     writeFileSync(reportPath, JSON.stringify(report, null, 2) + "\n");
     return { ok: true, observedAt, exception, scene: report.scene,
-      screenshot: imagePath, report: reportPath, bytes: image.length,
+      screenshot: imagePath, report: reportPath, bytes: image.length, ...(replay && { replay }),
       note: "Screenshot and state were collected after the exception; this is not the exact failing frame." };
   }
   // No endpoint: the last one used, else the shared Chromium from tools/mcp/debug-chrome.mjs.
@@ -395,7 +464,8 @@ export class DebugSession {
       client = await this.open(ws.href); current(); this.cdp = client; this.clientGeneration = attachGeneration;
       this.lastEndpoint = endpoint;   // stored only after a successful connect
       this.lost = null; this.target = { id: target.id, type: target.type, url: clip(target.url, 1000), title: clip(target.title, 200) };
-      this.generation = randomUUID(); this.operations.clear(); this.scripts.clear(); this.logpointRings.clear();
+      this.generation = randomUUID(); this.operations.clear(); this.collections.clear(); this.scripts.clear(); this.logpointRings.clear();
+      if (this.activeCollection?.status === "detaching") this.activeCollection = null;
       client.on("Debugger.scriptParsed", s => {
         if (this.cdp !== client) return;
         if (this.scripts.size >= 2000 && !this.scripts.has(s.scriptId)) this.forgetScript(this.evictable());
@@ -446,6 +516,7 @@ export class DebugSession {
       client.on("Inspector.detached", e => {
         if (this.cdp !== client) return;
         this.autoResumePause = null;
+        this.propertySnapshots = new Map();
         this.lost = e?.reason || "inspector detached";
       });
       client.on("Runtime.executionContextDestroyed", event => {
@@ -462,6 +533,11 @@ export class DebugSession {
       client.on("Debugger.globalObjectCleared", () => { if (this.cdp !== client) return; this.resetPause(); this.clearScripts(); this.abortOperations("aborted: context destroyed (page reload or navigation)"); });
       client.on("disconnect", () => {
         if (this.cdp !== client) return;
+        const task = this.activeCollection;
+        if (task && task.status !== "detaching") {
+          task.controller.abort(Error("Collection target disconnected"));
+          this.finishCollection(task, "detached", { cleanup: { complete: false, reason: "connection-lost" } });
+        }
         this.resetPause(); this.scripts.clear(); this.breakpoints.clear(); this.operationGroups.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.exceptionLog = null; this.profiling = null;
         if (!this.deliberate) this.lost = this.lost || "CDP connection closed (Chrome exited, the page closed, or the container resumed)";
         this.cdp = null; this.target = null; this.abortOperations("aborted: target disconnected");
@@ -514,10 +590,17 @@ export class DebugSession {
   }
   async detachClient(client, deadlineMs) {
     const detachGeneration = ++this.attachGeneration;
+    this.propertySnapshots = new Map();
     this.notifyOperationWaiters();
     this.connecting = false;
     if (!client) { this.resetPause(); this.operations.clear(); return { detached: true, cleanupErrors: [] }; }
     const cleanupErrors = [], cleanupWarnings = [];
+    const task = this.activeCollection;
+    if (task) {
+      task.status = "detaching";
+      task.controller.abort(Error("Collection target detached"));
+      if (task.installing) cleanupErrors.push(`Logpoint ${task.installing} installation was not acknowledged before detach`);
+    }
     let resumedEventObserved = false, timer;
     const observed = () => { resumedEventObserved = true; };
     client.on("Debugger.resumed", observed);
@@ -565,6 +648,8 @@ export class DebugSession {
         this.cdp = null; this.target = null; this.resetPause(); this.exceptionLog = null; this.profiling = null;
         this.breakpoints.clear(); this.logpoints.clear(); this.logpointRings.clear(); this.scripts.clear(); this.operationGroups.clear(); this.operations.clear(); this.connecting = false;
       }
+      if (task) this.finishCollection(task, "detached", { cleanup: { complete: cleanupErrors.length === 0,
+        ...(cleanupErrors.length ? { errors: [...cleanupErrors] } : {}) } });
     }
     return { detached: true, cleanupErrors: [...cleanupErrors], cleanupWarnings, cleanupAcknowledged: cleanupErrors.length === 0, resumedEventObserved };
   }
@@ -622,6 +707,7 @@ export class DebugSession {
       try {
         const result = await client.send("Runtime.evaluate", { expression, returnByValue: true, silent: true }, 5000);
         if (result?.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text || "page evaluation failed");
+        this.assertAttachment(client, generation);
         this.logpointRings.delete(bp.logpoint);
       } catch {}
     }
@@ -629,13 +715,19 @@ export class DebugSession {
   breakpointAt(url, line, column = 1) {
     return [...this.breakpoints.values()].find(b => b.url === url && b.line === line && b.column === column);
   }
-  async setBreakpoint(url, line, column = 1, condition = "", extra = {}) {
+  async setBreakpoint(url, line, column = 1, condition = "", extra = {}, installing) {
     const client = this.connected(), generation = this.attachGeneration;
     const same = this.breakpointAt(url, line, column);
     if (same) await this.dropBreakpoint(same).catch(e => { throw Error(`Cannot replace breakpoint ${same.id} (old condition may still be armed): ${e.message}`); });
     this.assertAttachment(client, generation);
     if (this.breakpoints.size >= 100) throw Error("Breakpoint limit 100 reached; remove unused breakpoints");
     const spec = breakpointTarget(url, this.target);
+    // A background collection can be detached before CDP acknowledges the
+    // breakpoint. Keep its ring key available to detach cleanup.
+    if (installing) {
+      this.logpointRings.add(extra.logpoint);
+      installing(extra.logpoint);
+    }
     const r = await client.send("Debugger.setBreakpointByUrl", { ...spec, lineNumber: line - 1,
       columnNumber: column - 1, condition });
     this.assertAttachment(client, generation);
@@ -697,6 +789,8 @@ export class DebugSession {
   async evaluate(token, frame, expression, allowSideEffects = false) {
     const pause = this.paused(token), callFrame = pause.frames[frame];
     if (!callFrame) throw Error("Unknown frame index");
+    // An evaluation can change state before it throws or times out.
+    this.propertySnapshots = new Map();
     const result = await this.connected().send("Debugger.evaluateOnCallFrame", { callFrameId: callFrame.callFrameId,
       expression, silent: true, throwOnSideEffect: !allowSideEffects, returnByValue: false,
       generatePreview: true, objectGroup: token, timeout: 1000 }, 2000);
@@ -705,14 +799,38 @@ export class DebugSession {
     return { ...result, result: this.remember(result.result), summary: previewSummary(result.result), ok: !result.exceptionDetails,
       ...(refused ? { hint: "Refused as a possible side effect (V8 also treats localStorage/sessionStorage and similar reads as side-effecting). If the read is intended, retry with allowSideEffects:true." } : {}) };
   }
-  async properties(token, objectId, offset, limit) {
+  async properties(token, objectId, offset, limit, { snapshot = false, snapshotId } = {}) {
+    if (snapshot && snapshotId) throw Error("Pass snapshot:true to create a snapshot or snapshotId to read it");
     this.paused(token);
     if (!this.objects.has(objectId)) throw Error("Object is not owned by the current pause");
-    const r = await this.connected().send("Runtime.getProperties", { objectId, ownProperties: true, generatePreview: false });
+    const snapshots = this.propertySnapshots;
+    const page = (rows, id) => {
+      // An object handle becomes owned only when its descriptor is returned.
+      const properties = rows.slice(offset, offset + limit).map(row => propertyDescriptor(row, value => this.remember(value)));
+      return { total: rows.length, properties,
+        ...(id && { snapshotId: id, nextOffset: offset + properties.length < rows.length ? offset + properties.length : null }) };
+    };
+    if (snapshotId) {
+      const saved = snapshots.get(snapshotId);
+      if (!saved || saved.token !== token || saved.objectId !== objectId) {
+        throw Error("Unknown or stale property snapshot for this pause and object; read the object again");
+      }
+      return page(saved.rows, snapshotId);
+    }
+    const result = await this.connected().send("Runtime.getProperties", { objectId, ownProperties: true, generatePreview: false });
     this.paused(token);
-    return { total: r.result?.length || 0, properties: (r.result || []).slice(offset, offset + limit)
-      .map(p => ({ name: clip(p.name), enumerable: p.enumerable, configurable: p.configurable,
-        value: this.remember(p.value), get: this.remember(p.get), set: this.remember(p.set) })), exceptionDetails: r.exceptionDetails };
+    const rows = result.result || [];
+    const live = () => ({ ...page(rows), exceptionDetails: result.exceptionDetails });
+    if (!snapshot || result.exceptionDetails) return live();
+    if (snapshots !== this.propertySnapshots) throw Error("Property snapshot was invalidated during the read; read the object again");
+    const tooLarge = () => ({ ...live(), snapshotUnavailable: "too-large" });
+    if (rows.length > PROPERTY_SNAPSHOT_MAX_ROWS) return tooLarge();
+    const retained = rows.map(row => propertyDescriptor(row, boundedRemote));
+    if (Buffer.byteLength(JSON.stringify(retained)) > PROPERTY_SNAPSHOT_MAX_BYTES) return tooLarge();
+    const id = randomUUID();
+    if (snapshots.size >= PROPERTY_SNAPSHOT_LIMIT) snapshots.delete(snapshots.keys().next().value);
+    snapshots.set(id, { token, objectId, rows: retained });
+    return page(retained, id);
   }
   // T14a: a pause whose Debugger.resumed never arrived must not block runs forever. Probe it:
   // a real frame id fails once the page is no longer stopped there; a frameless synthetic pause is

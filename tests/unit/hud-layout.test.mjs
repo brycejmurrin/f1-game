@@ -2170,6 +2170,130 @@ test("Arrange HUD event colors persist independently and reset one state at a ti
   assert.equal(restored.value("map-armed"), "#123456");
 });
 
+test("Arrange HUD offers independent readout colors through its saved appearance draft", () => {
+  const sheet = {};
+  const { H, written } = load({}, { editor: true, doc: { createElement: () => sheet, head: { appendChild() {} } } });
+  const cases = [
+    ["gaps", "gaps-ahead-text", "#hud-gap-ahead:not([data-ghost])", "color"],
+    ["gaps", "gaps-behind-fill", "#hud-gap-behind:not([data-ghost])", "background-color"],
+    ["sectors", "sectors-label", "#hud-sectors .sec-lbl", "color"],
+    ["rel", "rel-rival-gap", '#hud-rel > div:not([data-self]) [data-k="gap"]', "color"],
+    ["announce", "announce-badge-fill", "#announce-num", "background-color"],
+    ["damage", "damage-outline", "#hud-damage [data-part]", "stroke"],
+    ["limits", "limits-dots", "#hud-limits .limits-dots", "color"],
+    ["limits", "limits-stripe", "#hud-limits:not(.limits-warn, .limits-hot)", "border-left-color"],
+    ["limits", "limits-warn-stripe", "#hud-limits.limits-warn", "border-left-color"],
+    ["limits", "limits-hot-stripe", "#hud-limits.limits-hot", "border-left-color"],
+    ["camera", "camera-fill", ":root", "--hud-camera-fill"],
+    ["camera", "camera-text", ":root", "--hud-camera-text"],
+    ["camera", "camera-border", ":root", "--hud-camera-border"],
+    ["pause", "pause-fill", ":root", "--hud-pause-fill"],
+    ["pause", "pause-text", ":root", "--hud-pause-text"],
+    ["pause", "pause-border", ":root", "--hud-pause-border"],
+  ];
+  H.colors.preview({});
+  for (const [element, id, selector, property] of cases) {
+    assert.ok(H.colors.options(element).some(option => option.id === id), id);
+    H.colors.save(id, "#abcdef");
+    assert.equal(decl(cssRules(sheet.textContent), selector, property), "#abcdef !important");
+  }
+  assert.equal(written.hudColors, undefined);
+  H.colors.finish(true);
+  const restored = load(written, { editor: true }).H.colors;
+  for (const [, id] of cases) assert.equal(restored.value(id), "#abcdef");
+  restored.save("announce-badge-fill", null);
+  assert.equal(restored.value("announce-badge-fill"), undefined);
+  assert.equal(restored.value("damage-outline"), "#abcdef");
+  restored.preview({ "pause-border": null, "limits-hot-stripe": "#012345" });
+  assert.equal(restored.value("pause-border"), undefined);
+  assert.equal(restored.value("limits-hot-stripe"), "#012345");
+  restored.finish(false);
+  assert.equal(restored.value("pause-border"), "#abcdef");
+  assert.equal(restored.value("limits-hot-stripe"), "#abcdef");
+});
+
+test("panel layouts preview independently, reset to Auto and preserve legacy Relative detail", () => {
+  const body = { dataset: {} };
+  const before = { hudElements: { speed: "off", relDetail: "full", panelLayouts: { damage: "stacked", limits: "unknown" } } };
+  const { H, written } = load(before, { editor: true, doc: { body } });
+  const layouts = H.colors.panels;
+  assert.equal(layouts.value("rel"), "full");
+  assert.equal(layouts.value("limits"), "auto");
+  assert.equal(body.dataset.hudPanelLayout, "damage-stacked rel-full");
+  layouts.preview({ damage: "auto", rel: "near" });
+  assert.equal(body.dataset.hudPanelLayout, "rel-near");
+  assert.equal(body.dataset.hudRelLayout, "near");
+  assert.equal(written.hudElements, before.hudElements);
+  layouts.preview({});
+  assert.equal(body.dataset.hudPanelLayout, "damage-stacked rel-full");
+  layouts.save({ damage: "diagram", rel: "near", strat: "next" });
+
+  assert.equal(written.hudElements.relDetail, undefined);
+  assert.equal(written.hudElements.speed, "off");
+  assert.deepEqual({ ...written.hudElements.panelLayouts }, { damage: "diagram", rel: "near", strat: "next" });
+  const restored = load(written, { editor: true }).H.colors.panels;
+  assert.equal(restored.value("strat"), "next");
+  assert.equal(restored.value("rel"), "near");
+  restored.save({ rel: "auto" });
+  assert.equal(restored.value("rel"), "auto");
+  assert.equal(restored.value("damage"), "diagram");
+});
+
+test("driving view defaults preserve saved panel overrides and can be previewed without a write", () => {
+  const before = { hudElements: { panelLayouts: { damage: "diagram" } } };
+  const { H, written } = load(before, { editor: true });
+  const layouts = H.colors.panels;
+  layouts.preview({ view: "race" });
+  assert.equal(layouts.mode("damage"), "diagram");
+  assert.equal(layouts.mode("rel"), "near");
+  assert.equal(layouts.value("rel"), "view-default");
+  assert.equal(written.hudElements, before.hudElements);
+  layouts.save({ view: "race", damage: "view-default" });
+  layouts.preview({});
+  assert.equal(layouts.mode("damage"), "compact");
+  assert.deepEqual({ ...written.hudElements.panelLayouts }, { view: "race" });
+  layouts.save({ view: "trial", limits: "auto" });
+  assert.equal(layouts.mode("limits"), "auto");
+  assert.equal(layouts.mode("tower"), "trial");
+  assert.equal(layouts.mode("rel"), "auto");
+});
+
+test("each HUD element and race button supports an independent format", () => {
+  const formats = {
+    tower: "two-rows", map: "dim", gaps: "tight", sectors: "columns", limits: "badge",
+    flag: "wrap", mirror: "outline", announce: "readable", gearbox: "inline", speed: "stacked",
+    energy: "gauge", tyre: "stacked", ot: "badge", aero: "badge", bb: "badge", damage: "wrap",
+    rel: "detail", strat: "stacked", finish: "wide", inputs: "values", camera: "pill", pause: "round",
+  };
+  const body = { dataset: {} };
+  const initial = { hudElements: { speed: "off", panelLayouts: { damage: "compact", view: "race" } } };
+  const { H, written } = load(initial, { editor: true, doc: { body } });
+  const layouts = H.colors.panels;
+  assert.deepEqual(Object.keys(formats), [...H.ELEMENTS.map(row => row[0]), "camera", "pause"]);
+  for (const [id, format] of Object.entries(formats)) {
+    assert.ok(layouts.choices(id).some(([value]) => value === format), id);
+  }
+  layouts.preview(formats);
+  const tokens = body.dataset.hudPanelLayout.split(" ");
+  assert.deepEqual(tokens.sort(), Object.entries(formats).map(([id, format]) => id + "-" + format).sort());
+  assert.equal(written.hudElements, initial.hudElements);
+  layouts.preview({});
+  assert.equal(layouts.value("damage"), "compact");
+  assert.equal(layouts.value("camera"), "auto");
+
+  layouts.save({ ...formats, missing: "square" });
+  assert.deepEqual({ ...written.hudElements.panelLayouts }, { ...formats, view: "race" });
+  assert.equal(written.hudElements.speed, "off");
+  const restored = load(written, { editor: true }).H.colors.panels;
+  restored.save({ camera: "auto", damage: "view-default", pace: "unknown" });
+  assert.equal(restored.value("camera"), "auto");
+  assert.equal(restored.value("pause"), "round");
+  assert.equal(restored.value("damage"), "view-default");
+  assert.equal(restored.mode("damage"), "compact");
+  restored.preview({ view: "custom", damage: "view-default" });
+  assert.equal(restored.value("damage"), "auto");
+});
+
 test("HUD panel dimensions and type round-trip independently in their profile and camera", () => {
   const { H, written, els } = load();
   const id = "rel";

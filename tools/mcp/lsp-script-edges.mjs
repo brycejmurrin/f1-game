@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 
 const require = createRequire(import.meta.url);
 export const EDGE_KINDS = ["declared", "derived-eval", "derived-call", "guarded", "unresolved"];
@@ -97,7 +98,7 @@ function renderRow(row) {
   return `[${row.kind}] ${row.provider ? `${row.provider} → ` : ""}${target}${note ? ` (${note})` : ""}${candidates}`;
 }
 
-export class ScriptEdges {
+class ScriptEdgeIndex {
   #files = new Map();
   #manifest = null;
 
@@ -130,6 +131,10 @@ export class ScriptEdges {
     return catalog;
   }
 
+  declaredDependents(providers) {
+    return declaredEdges(this.#catalog()).filter(edge => providers.has(edge.provider)).sort(compareRows);
+  }
+
   async query({ file, direction = "dependencies", kind, offset = 0, limit = EDGE_PAGE_SIZE }) {
     const { buildGraph, listFiles, scanRepo, scanSource } = await import("../check/scan-globals.mjs");
     const catalog = this.#catalog();
@@ -158,4 +163,88 @@ export class ScriptEdges {
       scannedFiles: scan?.files.size ?? 0, scanErrorCount: scan?.errors.length ?? 0, rows: page,
     }, isError: false };
   }
+}
+
+const EDGE_WORKER = "apex-lsp-script-edges";
+const MAX_PENDING_QUERIES = 3;
+
+export class ScriptEdges {
+  #declared;
+  #worker;
+  #pending = new Map();
+  #shared = new Map();
+  #nextId = 0;
+
+  constructor(root) { this.root = fs.realpathSync(root); }
+
+  declaredDependents(providers) {
+    this.#declared ??= new ScriptEdgeIndex(this.root);
+    return this.#declared.declaredDependents(providers);
+  }
+
+  #disconnect(worker, error) {
+    if (worker !== this.#worker) return;
+    this.#worker = undefined;
+    for (const { reject } of this.#pending.values()) reject(error);
+    this.#pending.clear();
+    this.#shared.clear();
+  }
+
+  #start() {
+    const worker = new Worker(new URL(import.meta.url), { execArgv: [], workerData: { role: EDGE_WORKER, root: this.root } });
+    this.#worker = worker;
+    worker.on("message", ({ id, result, error }) => {
+      if (worker !== this.#worker) return;
+      const query = this.#pending.get(id);
+      if (!query) return;
+      this.#pending.delete(id);
+      if (!this.#pending.size) worker.unref();
+      if (error !== undefined) query.reject(Error(error));
+      else query.resolve(result);
+    });
+    worker.on("error", error => this.#disconnect(worker, error));
+    worker.on("exit", code => this.#disconnect(worker, Error(`Script edge worker exited (code ${code}); retry the query`)));
+    return worker;
+  }
+
+  async query(args) {
+    if (args.kind === "declared") {
+      this.#declared ??= new ScriptEdgeIndex(this.root);
+      return this.#declared.query(args);
+    }
+    const key = JSON.stringify([args.file, args.direction ?? "dependencies", args.kind ?? null,
+      args.offset ?? 0, args.limit ?? EDGE_PAGE_SIZE]);
+    const existing = this.#shared.get(key);
+    if (existing) return existing;
+    if (this.#pending.size >= MAX_PENDING_QUERIES) throw Error("Script edge query queue is full; retry after an active query finishes");
+    const worker = this.#worker ?? this.#start(), id = ++this.#nextId;
+    worker.ref();
+    const query = new Promise((resolve, reject) => {
+      this.#pending.set(id, { resolve, reject });
+      try { worker.postMessage({ id, args }); }
+      catch (error) {
+        this.#pending.delete(id);
+        if (!this.#pending.size) worker.unref();
+        reject(error);
+      }
+    });
+    this.#shared.set(key, query);
+    try { return await query; }
+    finally { if (this.#shared.get(key) === query) this.#shared.delete(key); }
+  }
+
+  stop() {
+    const worker = this.#worker;
+    if (!worker) return;
+    this.#disconnect(worker, Error("Script edge worker stopped"));
+    void worker.terminate().catch(() => {});
+  }
+}
+
+if (!isMainThread && workerData?.role === EDGE_WORKER) {
+  const index = new ScriptEdgeIndex(workerData.root);
+  parentPort.on("message", async ({ id, args }) => {
+    try { parentPort.postMessage({ id, result: await index.query(args) }); }
+    catch (error) { parentPort.postMessage({ id, error: String(error.message || error) }); }
+  });
 }

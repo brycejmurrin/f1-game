@@ -21,6 +21,7 @@ import { GEOMETRY_ERE, GEOMETRY_PATHS, namedPaths, fleetFiles, TARGETED, targete
 import { createRequire } from "node:module";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // The throwaway repos' cleanup: `git commit` can leave a gc / maintenance
 // child still writing .git/objects when the test's `finally` runs, and a bare
@@ -729,7 +730,7 @@ test("the fleet trigger is the fleet build's own module list (the garage/scene g
 test("a targeted edit routes ONLY the suite that reads it, in test:sweeps order", () => {
   assert.deepEqual(targetedSuites(["js/car/parts.js"]), ["tests/unit/car-front-wing-width.test.mjs"]);
   assert.deepEqual(targetedSuites(["js/lighting/track-lights.js"]), ["tests/unit/lamp-fixture-anchor.test.mjs"]);
-  assert.deepEqual(targetedSuites(["js/physics/debris-world.js", "README.md"]), ["tests/unit/debris-hazard-hint.test.mjs"]);
+  assert.deepEqual(targetedSuites(["js/physics/debris-pools.js", "README.md"]), ["tests/unit/debris-hazard-hint.test.mjs"]);
   assert.deepEqual(targetedSuites(["js/ui/driving-line-opts.js", "js/car/car3d.js"]),
     ["tests/unit/car-front-wing-width.test.mjs", "tests/unit/driving-line-opts.test.mjs"],
     "deduplicated and in tests/groups.json's test:sweeps order, so the runner's output reads like the group's");
@@ -796,7 +797,7 @@ test("--targeted prints the suites for a change list, and nothing for a game.js-
   const dir = mkTmpDir("apex-targeted-");
   try {
     const list = path.join(dir, "changed.txt");
-    fs.writeFileSync(list, "js/game.js\njs/physics/debris-world.js\nREADME.md\n");
+    fs.writeFileSync(list, "js/game.js\njs/physics/debris-pools.js\nREADME.md\n");
     const out = execFileSync(process.execPath, ["tools/ci/geometry-paths.mjs", "--targeted", list], { cwd: ROOT, encoding: "utf8" });
     assert.equal(out, "tests/unit/debris-hazard-hint.test.mjs");
     fs.writeFileSync(list, "js/game.js\n");
@@ -856,7 +857,7 @@ test("--train answers without Git planning or preflight, and names both signals 
     for (const cmd of ["curl", "gh"]) fs.writeFileSync(path.join(dir, cmd), "#!/bin/sh\nexit 7\n", { mode: 0o755 });
     const r = spawnSync(process.execPath, ["tools/ci/deploy.mjs", "--train"], {
       cwd: ROOT, encoding: "utf8", timeout: 15000,
-      env: { ...process.env, PATH: dir, APEX_TRAIN_GIT_CALLS: gitCalls },
+      env: { ...cleanEnv(), PATH: dir, APEX_TRAIN_GIT_CALLS: gitCalls },
     });
     assert.equal(r.status, 0, r.stderr);
     const out = r.stdout + r.stderr;
@@ -974,7 +975,7 @@ test("deploy escalates resistant children and reaps finite descendants before re
   const parent = `const {spawn}=require('node:child_process');const fs=require('node:fs');process.on('SIGTERM',()=>{});const c=spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{detached:true,stdio:'ignore'});fs.writeFileSync(${JSON.stringify(pidFile + ".tmp")},JSON.stringify([process.pid,c.pid]));fs.renameSync(${JSON.stringify(pidFile + ".tmp")},${JSON.stringify(pidFile)});setTimeout(()=>{fs.writeFileSync(${JSON.stringify(leaderDone)},'done');process.exit(0);},20000);`;
   let pids = [], fire = null, supervised = null;
   try {
-    supervised = superviseDeployChild(process.execPath, ["-e", parent], { cwd: ROOT, env: process.env,
+    supervised = superviseDeployChild(process.execPath, ["-e", parent], { cwd: ROOT, env: cleanEnv(),
       stdio: "ignore", timeoutMs: 500, graceMs: 100, cleanupMs: 1000, startTimer: fn => { fire = fn; return null; } });
     // Wait on the fixtures' own ready events (both SIGTERM handlers installed), then expire the deadline.
     for (const waitStart = Date.now(); !(fs.existsSync(pidFile) && fs.existsSync(ready)); ) {

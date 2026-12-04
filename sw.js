@@ -118,6 +118,7 @@ const STAMPED_LAZY = [
   "js/perf/phone-recorder.js",
   "js/perf/soak-run.js",
   "js/perf/thermal-drift.js",
+  "js/physics/debris-pools.js",
   "js/race/",
   "js/render/glx/",
   "js/render/shared/gfx-hi.js",
@@ -130,7 +131,9 @@ const STAMPED_LAZY = [
   "js/share/share-card-layout.js",
   "js/share/share-card.js",
   "js/track/build-worker.js",
+  "js/track/core/build-run.js",
   "js/track/core/hidden-faces.js",
+  "js/track/core/start-line.js",
   "js/track/core/terrain-query.js",
   "js/track/scenery/",
   "js/ui/appearance-arrangement-picker.js",
@@ -397,7 +400,7 @@ function currentCacheName() {
       return r.json();
     })
     .then((v) => {
-      if (isKillFlag(v)) throw new Error("Service worker retired by version.json swKill");
+      if (isKillFlag(v)) throw Object.assign(new Error("Service worker retired by version.json swKill"), { swKill: true });
       const build = Number(v && v.build);
       if (!Number.isSafeInteger(build) || build <= 0) throw new Error("Invalid deployed build");
       _cacheNameKnown = CACHE_PREFIX + build;
@@ -775,6 +778,7 @@ async function precacheAssetLists() {
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",
     "js/render/three/tsl-lit.js",
+    "js/render/three/tsl-mat-detail-math.js",
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
     "js/render/three/tsl-gi.js",
@@ -849,6 +853,8 @@ async function precacheAssetLists() {
     "js/track/scenery/circuit-kit.js",
     "js/track/core/hidden-faces.js",
     "js/track/core/terrain-query.js",
+    "js/track/core/build-run.js",
+    "js/track/core/start-line.js",
     "js/track/scenery/landforms.js",
     "js/track/scenery/nature.js",
     "js/track/scenery/stands.js",
@@ -1029,6 +1035,7 @@ async function precacheAssetLists() {
     "js/net/scan.js",
     "js/net/ice.js",
     "js/net/transport.js",
+    "js/net/transport-rtc.js",
     "js/net/handshake.js",
     "js/net/lobby-codes.js",
     "js/net/lobby-roster.js",
@@ -1159,6 +1166,7 @@ async function precacheAssetLists() {
     "js/learn-drills/dive.js",
     "js/learn-drills/sim-drill.js",
     "js/learn-drills/vsc.js",
+    "js/learn-drills/stint.js",
     "learn/appearance.js",
     "learn/replay.js",
     "learn/replay.css",
@@ -1202,6 +1210,8 @@ async function precacheAssetLists() {
     "learn/telemetry/lab.js",
     // LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill
     "js/race/drill-fork.js",
+    // LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)
+    "js/physics/debris-pools.js",
     // LOCALES — manifest only until a non-English language ships
     "locales/manifest.json",
     // /@gen-shell:sw-optional
@@ -1759,9 +1769,35 @@ function maybeRepair(force) {
   return _repair;
 }
 
+// LIE-FI AT ACTIVATE (#8642): a read that HANGS (navigator.onLine true, requests never
+// settle) blocked activation and clients.claim() until the browser gave up the event.
+// The wait is bounded like servedGeneration()'s; the timeout rejects into the same
+// localGeneration() fallback as an offline read. A swKill answer that arrives inside the
+// bound still fails activation: the timer covers only the wait, it never swallows a kill.
+// A kill that lands after the bound is delayed, not lost: currentCacheName() never
+// memoises a rejection, so the next read (the fetch path's) sees it and retires.
+const ACTIVATE_NET_MS = 1500;
+function activateCacheName() {
+  let timer = null;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("version.json read timed out after " + ACTIVATE_NET_MS + " ms")), ACTIVATE_NET_MS);
+  });
+  return Promise.race([currentCacheName(), late]).finally(() => clearTimeout(timer));
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
-    const name = await currentCacheName();
+    // OFFLINE WITH A FORGOTTEN NAME (#7918 m13, #8328 row 6): a worker restarted after
+    // install lost its memoised name, and the no-store read rejects offline. That must not
+    // skip clients.claim(): name the newest settled generation (localGeneration) for the
+    // log and claim. The sweep needs the KNOWN name, so it waits for a later online read.
+    // A swKill answer is not offline: it still fails the activation.
+    const name = await activateCacheName().catch(async (e) => {
+      const local = e && e.swKill ? 0 : await localGeneration().catch(() => 0);
+      if (!(local > 0)) throw e;
+      swLog("info", "activate offline: " + errMsg(e) + "; serving " + CACHE_PREFIX + local);
+      return CACHE_PREFIX + local;
+    });
     // Activation follows a SETTLED install (skipWaiting is install's last step,
     // and the spec activates only once install has settled), so this is the
     // ordinary stale sweep — the SAME guarded one the fetch path runs. There is
