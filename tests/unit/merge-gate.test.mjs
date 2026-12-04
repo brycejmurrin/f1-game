@@ -496,6 +496,50 @@ test("localMergeGenCheck: a gen:check failure and a conflict each return the fet
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
 });
 
+test("localMergeGenCheck: a merge that fails without a conflict is a git ERROR (exit 1, will retry), never a refusal; a content merge of a file both sides changed lands in the worktree with MERGE_HEAD (#8501)", () => {
+  const T = scratch("merge-gate-lazy-");
+  const git = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
+  const write = (root, rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text); };
+  const lines = (edit = {}) => Array.from({ length: 40 }, (_, i) => edit[i + 1] || `line ${i + 1}`).join("\n") + "\n";
+  try {
+    const remote = path.join(T, "remote.git"), W = path.join(T, "w");
+    git(T, "init", "-q", "--bare", remote); git(T, "clone", "-q", remote, W); git(W, "checkout", "-q", "-b", "deploy-x");
+    write(W, "docs/a.md", lines()); git(W, "add", "-A"); git(W, "commit", "-q", "-m", "base"); git(W, "push", "-q", "origin", "deploy-x");
+    git(W, "checkout", "-q", "-b", "pr", "deploy-x"); write(W, "docs/a.md", lines({ 2: "the PR's line" })); git(W, "add", "-A"); git(W, "commit", "-q", "-m", "the PR"); git(W, "push", "-q", "origin", "pr");
+    git(W, "checkout", "-q", "deploy-x"); write(W, "docs/a.md", lines({ 38: "the tip's line" })); git(W, "add", "-A"); git(W, "commit", "-q", "-m", "the tip edits the same file"); git(W, "push", "-q", "origin", "deploy-x");
+    const head = git(W, "rev-parse", "pr"), tip = git(W, "rev-parse", "deploy-x");
+    // The gate's own runner shape ({ status, stdout, stderr }, never a throw): gitIn() throws, so it cannot stand in.
+    const real = (args, cwd, extra = {}) => { const r = spawnSync("git", args, { cwd, encoding: "utf8", ...extra }); return r; };
+    const calls = [];
+    const gate = (gitRun, run = () => assert.fail("nothing runs after a git error")) => localMergeGenCheck({ pr: 5, head, headRef: "pr", cwd: W, base: "deploy-x", run, ratchets: () => ({ ok: true, evidence: "hold" }),
+      gitRun: (args, cwd, extra) => { calls.push(args[0]); return gitRun(args, cwd, extra); } });
+    // The land-gate leg's failure (#8432, land.yml job 144607648091): git exits 128 with no conflicted path.
+    const NOT_OUR_REF = "fatal: remote error: upload-pack: not our ref 3f94272fc4e7518b04e09eadc3a367a4d6774f3f";
+    for (const [step, want] of [["merge-tree", `merge onto ${tip.slice(0, 8)} failed (merge-tree): ${NOT_OUR_REF}`], ["read-tree", `merge onto ${tip.slice(0, 8)} failed (read-tree): ${NOT_OUR_REF}`]]) {
+      const broke = gate((args, cwd, extra) => (args[0] === step ? { status: 128, stdout: "", stderr: `${NOT_OUR_REF}\nfatal: could not fetch 3f94272f from promisor remote\n` } : real(args, cwd, extra)));
+      assert.deepEqual(broke, { ok: false, evidence: want, tip, error: true }, `${step}: an error row, as "worktree add failed" is`);
+      assert.equal(git(W, "worktree", "list").split("\n").length, 1, `${step}: the throw-away worktree is removed`);
+    }
+    // exit 1 with no file named is not a conflict git reported: an error too, never the "conflicts with" refusal
+    assert.equal(gate((args, cwd, extra) => (args[0] === "merge-tree" ? { status: 1, stdout: "", stderr: "" } : real(args, cwd, extra))).error, true);
+    // evaluate turns the error row into { error } (main: exit 1, land.yml "error, will retry"), not a gen=FAIL row
+    const f = fakes();
+    const v = evaluate({ pr: 7, ...f.deps, localMerge: () => ({ ok: false, evidence: `merge onto ${tip.slice(0, 8)} failed (merge-tree): ${NOT_OUR_REF}`, tip, error: true }) });
+    assert.deepEqual(v, { error: `merge onto ${tip.slice(0, 8)} failed (merge-tree): ${NOT_OUR_REF}` });
+    // The clean path: both sides' edits to the one file are in the worktree, staged against the tip, MERGE_HEAD the head.
+    calls.length = 0;
+    let seen = null;
+    const ok = gate(real, (cmd, argv, o) => {
+      if (cmd === "npm") seen = { text: fs.readFileSync(path.join(o.cwd, "docs/a.md"), "utf8"), mergeHead: git(o.cwd, "rev-parse", "MERGE_HEAD"), headAt: git(o.cwd, "rev-parse", "HEAD"), staged: git(o.cwd, "diff", "--cached", "--name-only"), dirty: git(o.cwd, "diff", "--name-only") };
+      return { status: 0, stdout: "", stderr: "" };
+    });
+    assert.equal(ok.ok, true, ok.evidence);
+    assert.equal(ok.evidence, `merges clean onto ${tip.slice(0, 8)}; gen:check and scenery catalog build 0`);
+    assert.deepEqual(seen, { text: lines({ 2: "the PR's line", 38: "the tip's line" }), mergeHead: head, headAt: tip, staged: "docs/a.md", dirty: "" });
+    assert.deepEqual(calls, ["merge-tree", "read-tree", "update-ref"], "the merge is computed on objects (no `git merge`: no lazy fetch of its own result), then checked out");
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+});
+
 test("localMergeGenCheck: two gates on one PR at once each merge in their own worktree and both finish (#6494)", () => {
   const T = scratch("merge-gate-race-");
   const git = (cwd, ...a) => { const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };

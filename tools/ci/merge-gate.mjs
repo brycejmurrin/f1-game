@@ -1084,7 +1084,7 @@ export function fetchForGate({ pr, head, headRef, cwd = ROOT, base = DEPLOY } = 
 
 /** Built on demand, never tracked (ON_DEMAND_PATHS): the gate builds it on the merge. */
 const SCENERY_CATALOG = "tools/shot/scenery-locations.json";
-export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {} } = {}) {
+export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {}, gitRun = git } = {}) {
   // This run's own worktree (#6494): two gates on one PR no longer remove each other's tree.
   const wt = ownWorktreePath(path.join(cwd, "artifacts", "merge-gate"), `wt-${pr}`, ...(runId ? [runId] : []));
   const cleanup = () => { git(["worktree", "remove", "--force", wt], cwd); git(["worktree", "prune"], cwd); fs.rmSync(wt, { recursive: true, force: true }); };
@@ -1096,12 +1096,22 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
   progress(`fetched; merging ${String(head).slice(0, 8)} onto the tip ${tip.slice(0, 8)}`);
   const add = git(["worktree", "add", "--detach", wt, tip], cwd);
   if (add.status !== 0) { cleanup(); return { ok: false, evidence: `worktree add failed: ${gitReason(add.stderr)}`, tip, error: true }; }
-  // A runner has no user.name/user.email and a merge without one fails even under --no-commit. Nothing is committed.
-  const m = git(["-c", "user.name=merge-gate", "-c", "user.email=merge-gate@localhost", "merge", "--no-commit", "--no-ff", "--quiet", head], wt, { timeout: 300_000 });
-  if (m.status !== 0) {
-    const conflicted = git(["diff", "--name-only", "--diff-filter=U"], wt).stdout.split("\n").filter(Boolean);
-    return fail(conflicted.length ? `conflicts with the current tip ${tip.slice(0, 8)}: ${conflicted.slice(0, 6).join(", ")}${conflicted.length > 6 ? ", …" : ""} — sync-pr.mjs first` : `merge onto ${tip.slice(0, 8)} failed: ${(m.stderr || m.stdout || "").trim().split("\n")[0]}`);
-  }
+  // The merge is computed on objects, then checked out (#8501, as merge-train's fold and screen do): `git merge` in
+  // the land-gate's blob:none clone (land.yml `filter: blob:none`) asked the promisor for the merge's OWN result blobs
+  // and GitHub answered `upload-pack: not our ref` (#8432, #8428, #8466, 2026-12-03). merge-tree WRITES the result
+  // locally; read-tree then fetches only blobs a ref reaches. Exit 1 with files listed is a conflict (a refusal); any
+  // other failure of either step is a git error the gate reports as exit 1 ("error, will retry"), never a red row.
+  const gitError = (what, r) => { cleanup(); return { ok: false, evidence: `merge onto ${tip.slice(0, 8)} failed (${what}): ${gitReason(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`)}`, tip, error: true }; };
+  const m = gitRun(["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, head], cwd, { timeout: 300_000 });
+  const [tree = "", ...conflicted] = String(m.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  if (m.status === 1 && conflicted.length) return fail(`conflicts with the current tip ${tip.slice(0, 8)}: ${conflicted.slice(0, 6).join(", ")}${conflicted.length > 6 ? ", …" : ""} — sync-pr.mjs first`);
+  if (m.status !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) return gitError("merge-tree", m);
+  const co = gitRun(["read-tree", "-u", "--reset", tree], wt, { timeout: 300_000 });
+  if (co.status !== 0) return gitError("read-tree", co);
+  // MERGE_HEAD as `git merge --no-commit` left it: the checks on the merge result read it (ratchets.mjs mergeBase,
+  // knowledge-gc noteGitDates: without it a note the PR adds has no commit under HEAD and reads as stale, #8151).
+  const mh = gitRun(["update-ref", "--no-deref", "MERGE_HEAD", head], wt);
+  if (mh.status !== 0) return gitError("update-ref MERGE_HEAD", mh);
   try { fs.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
   progress("gen:check on the merge result");
   const gen = run("npm", ["run", "-s", "gen:check"], { cwd: wt, env: untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
