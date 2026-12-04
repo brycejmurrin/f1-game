@@ -20,7 +20,7 @@ const recoveryKey = { type: "string", minLength: 64, maxLength: 64, pattern: "^[
 // breakpoint (its condition is JavaScript evaluated in the frame on every hit), logpoint (its expression is
 // evaluated in the frame on every hit) and instances (evaluates the constructor expression).
 // Removing a breakpoint and exception-pause configuration only change debugger state.
-const DESTRUCTIVE = new Set(["debugger_detach", "debugger_control", "debugger_evaluate", "debugger_run", "debugger_break", "debugger_collect", "debugger_node_test", "debugger_profile",
+const DESTRUCTIVE = new Set(["debugger_detach", "debugger_control", "debugger_evaluate", "debugger_run", "debugger_break", "debugger_collect", "debugger_collect_cancel", "debugger_node_test", "debugger_profile",
   "debugger_breakpoint", "debugger_logpoint", "debugger_instances"]);
 // Breakpoint/logpoint URL guidance: the shell tags scripts ?v=dev and deferred loads use other ?v= values, so a
 // URL WITH a query matches only that exact load; a query-less URL or a bare repo path matches any ?v=.
@@ -29,7 +29,8 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const arr = (items, maxItems, description) => ({ type: "array", items, maxItems, description });
 const location = { url: str(SCRIPT_URL, 1000),
   line: integer("ONE-based line"), column: integer("ONE-based column") };
-const IDEMPOTENT = new Set(["debugger_detach", "debugger_breakpoint", "debugger_remove_breakpoint", "debugger_exceptions"]);
+const IDEMPOTENT = new Set(["debugger_detach", "debugger_breakpoint", "debugger_remove_breakpoint", "debugger_exceptions", "debugger_collect_cancel"]);
+const COLLECTION_CONTROLS = new Set(["debugger_control", "debugger_evaluate", "debugger_properties"]);
 const def = (name, description, properties = {}, required = [], readOnlyHint = false) => ({ name, description,
   inputSchema: { type: "object", properties, required, additionalProperties: false },
   annotations: { readOnlyHint, ...(readOnlyHint ? {} : { destructiveHint: DESTRUCTIVE.has(name), idempotentHint: IDEMPOTENT.has(name) }), openWorldHint: true } });
@@ -40,6 +41,7 @@ export const TOOLS = [
   def("debugger_state", "Read current pause/stack/scopes and operation results. By default only the latest operation includes its full result. Pass operationId to read another retained result. Reports `detached: target gone` after a lost target and `pageUnresponsive` when a long run blocks the page. An acknowledgment is not a pause verdict. Use evidenceOnly to recover saved logpoint clear receipts without contacting the target.",
     { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
       evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives detach. Pass a recoveryKey to read its receipts across a debugger restart. Use without operationId." },
+      probe: { type: "boolean", description: "Default true. False returns local state without checking target responsiveness through CDP." },
       recoveryKey }, [], true),
   def("debugger_wait", "Wait for a retained operation on the current attachment. Returns the operation when settled or wait-expired. Use until:pause to also return an observed pause token. Detach or target loss ends the wait. Waiting does not resume or cancel execution.",
     { operationId: integer("A retained operation ID from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
@@ -80,10 +82,15 @@ export const TOOLS = [
       executionTimeoutMs: integer("Trigger response deadline including time spent paused (default 600000). Check the operation's terminal state after resume before detaching.", 1000, 600000),
       maxLocals: integer("Variables per frame (default 40)", 1, 100), resume: { type: "boolean", description: "Resume after reading and remove these breakpoints" },
       keep: { type: "boolean", description: "Keep the breakpoints (default: keep unless resume). For temporary breakpoints, omit any already armed positions to preserve them." } }, ["breakpoints"]),
-  def("debugger_collect", "WORKFLOW, one call on a running page/Node target: set logpoints, run a trigger, wait, read hit counts plus recorded values, then remove the logpoints (keep:true leaves them). Large collections save their values for output_read.",
+  def("debugger_collect", "WORKFLOW on a running page/Node target: set logpoints, run a trigger, wait, read hit counts plus recorded values, then remove the logpoints (keep:true leaves them). Large collections save their values for output_read. async:true returns a collectionId immediately.",
     { logpoints: arr(obj({ ...location, expression: str("Expression recorded per hit, e.g. `({speed, gear})`", 1000) }, ["url", "line", "expression"]), 10, "Logpoints"),
       trigger: str("Expression run after the logpoints are set; without one, collect for waitMs", 16000), awaitPromise: { type: "boolean", description: "Await a returned Promise (default true)" },
-      waitMs: integer("Max wait for the trigger, or the collection window (default 2000)", 50, 30000), limit: integer("Newest values per logpoint (default 20)", 1, 100), keep: { type: "boolean" } }, ["logpoints"]),
+      waitMs: integer("Max wait for the trigger, or the collection window (default 2000)", 50, 30000), limit: integer("Newest values per logpoint (default 20)", 1, 100), keep: { type: "boolean" },
+      async: { type: "boolean", description: "Return a collectionId immediately; read or wait with debugger_collect_status." } }, ["logpoints"]),
+  def("debugger_collect_status", "Read an asynchronous collection, or wait for it to finish for up to 10 seconds. Reuse its collectionId for another status read. Reports the result and cleanup, including remaining owned probes or rings.",
+    { collectionId: str("ID from debugger_collect {async:true}", 36), waitMs: integer("Wait for completion, 0 reads immediately (default 0)", 0, 10000) }, ["collectionId"], true),
+  def("debugger_collect_cancel", "Request cancellation of a running collection and cleanup of its temporary probes. Use debugger_collect_status for the final cleanup receipt. The request does not terminate the trigger or resume the target.",
+    { collectionId: str("ID from debugger_collect {async:true}", 36) }, ["collectionId"]),
   def("debugger_node_test", "WORKFLOW, no attach needed: run Node test files (repo paths) under the inspector, up to 8 in parallel, each on its own port. Probes count hits and record `expression` values; a probe file matches vm-loaded copies under any filename (absolute, repo-relative, bare) and unnamed vm scripts by source; captureLocals pauses the first N hits to read locals and stack; exceptions are recorded, never left paused. runner:\"test\" uses the real node --test; children:true auto-attaches spawned Node processes. Returns per-file exit code, TAP pass/fail, failing test names and probe results.",
     { file: str("Test file, repo-relative", 1000), files: arr(str("Test file", 1000), 8, "Several test files (run in parallel)"),
       probes: arr(obj({ file: str("Source file (default: each run's test file)", 1000), line: integer("ONE-based line"), column: integer("ONE-based column"),
@@ -156,7 +163,8 @@ export async function callTool(session, name, args = {}) {
     if (digest && !(a.evidenceOnly || a.clear)) throw Error("recoveryKey requires evidenceOnly:true or clear:true");
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
-      debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState(digest) : session.stateWithHealth(undefined, a.operationId),
+      debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState(digest)
+        : a.probe === false ? session.state(true, a.operationId) : session.stateWithHealth(undefined, a.operationId),
       debugger_wait: () => session.waitForOperation(a),
       debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints({ id: a.id, clear: a.clear, limit: a.limit, recoveryDigest: digest }),
@@ -164,15 +172,21 @@ export async function callTool(session, name, args = {}) {
       debugger_source: () => session.source(a.scriptId, a.startLine ?? 1, a.count ?? 40, { url: a.url, endLine: a.endLine }),
       debugger_breakpoint: () => session.setBreakpoint(a.url, a.line, a.column, a.condition),
       debugger_remove_breakpoint: () => session.removeBreakpoint(a.id), debugger_control: () => session.control(a.action, a.pauseToken, a.waitMs ?? 1500),
-      debugger_break: () => session.breakAndInspect(a), debugger_collect: () => session.collect(a), debugger_node_test: () => nodeTest(a),
+      debugger_break: () => session.breakAndInspect(a), debugger_collect: () => a.async ? session.startCollection(a) : session.collect(a),
+      debugger_collect_status: () => session.collectionStatus(a), debugger_collect_cancel: () => session.cancelCollection(a.collectionId),
+      debugger_node_test: () => nodeTest(a),
       debugger_exceptions: () => session.exceptions(a.state), debugger_evaluate: () => session.evaluate(a.pauseToken, a.frame ?? 0, a.expression, a.allowSideEffects),
       debugger_properties: () => session.properties(a.pauseToken, a.objectId, a.offset ?? 0, a.limit ?? 30), debugger_run: () => session.runTool(a.expression, a.awaitPromise, a.timeoutMs),
       debugger_profile: () => session.profileControl(a),
     };
     // detach never waits behind a stuck command: it is the recovery path (T13).
     // debugger_node_test owns its own processes and sockets, so it runs beside the attached session.
-    const changesSession = !["debugger_targets", "debugger_state", "debugger_wait", "debugger_scripts", "debugger_detach", "debugger_node_test"].includes(name);
+    const changesSession = !["debugger_targets", "debugger_state", "debugger_wait", "debugger_scripts", "debugger_detach", "debugger_node_test",
+      "debugger_collect_status", "debugger_collect_cancel"].includes(name);
     if (changesSession && session.toolBusy) throw Error("Another debugger command is in progress; inspect state or retry after its response");
+    if (changesSession && session.activeCollection && !(name === "debugger_attach" && !session.cdp) && !COLLECTION_CONTROLS.has(name)) {
+      throw Error("An asynchronous collection is in progress; use debugger_collect_status or debugger_collect_cancel");
+    }
     const owner = changesSession ? Symbol(name) : session.toolBusy;
     let body;
     if (changesSession) session.toolBusy = owner;

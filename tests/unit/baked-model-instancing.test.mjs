@@ -21,9 +21,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { nodeRun } from "../helpers/node-run.mjs";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -260,9 +260,7 @@ test("track model usage distinguishes missing lookups, recorded placements, and 
 });
 
 test("track model usage CLI reports Spa's engine-implied pines and refuses unbounded inputs", () => {
-  const cli = (...args) => spawnSync(process.execPath, [modelUsageCli, ...args], {
-    cwd: ROOT, encoding: "utf8", timeout: 30000,
-  });
+  const cli = (...args) => nodeRun(modelUsageCli, args, {}, { timeout: 30000 });
   const help = cli("--help");
   assert.equal(help.status, 0, help.stderr);
   assert.equal(help.stdout.split("\n")[0], "Usage: node tools/track/track-model-usage.cjs --track ID [--limit 1..100] [--offset 0..100000] [--include-unused]");

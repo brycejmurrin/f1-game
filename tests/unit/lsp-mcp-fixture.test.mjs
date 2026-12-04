@@ -643,6 +643,11 @@ test("#6490: a dependency that drops an export makes the caller's APX1 row new",
     const r = await q("lsp_diagnostics", { file: "src/b.js" });
     assert.match(head(r.t), /^1 new since HEAD in src\/b\.js .*baseline with 1 other edited file at HEAD \(src\/a\.js\)/, r.t);
     assert.deepEqual(rowsOf(r.t).map(x => [x.at.split(":").slice(0, 2).join(":"), x.tag]), [["src/b.js:2", "APX1"]], r.t);
+    const hover = await q("lsp_hover", { file: "src/b.js", line: 2, column: 11 });
+    assert.equal(hover.err, false, hover.t);
+    const type = hover.t.split("```")[1];
+    const members = type.split("\n").map(line => line.trim().split(":")[0]);
+    assert.deepEqual(members.filter(name => name === "ping" || name === "forTeam"), ["ping"], hover.t);
     // Put back: nothing new, and the cached working-tree index is not poisoned by the baseline.
     git("checkout", "--", "src/a.js");
     assert.equal(head((await q("lsp_diagnostics", { file: "src/b.js", all: true })).t).split(" ").slice(0, 2).join(" "), "0 high-signal");
