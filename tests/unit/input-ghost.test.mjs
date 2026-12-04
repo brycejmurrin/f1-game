@@ -54,6 +54,7 @@ function createHarness(opts = {}) {
     },
     PhysicsConsts: { REVISION: opts.physRev || "test-rev-1", FIXED_DT: 1 / 60 },
   };
+  if (opts.ua != null) sandbox.navigator = { userAgent: opts.ua };
   if (opts.deferWrites) sandbox.requestIdleCallback = () => {};
   const ctx = vm.createContext(sandbox);
   seedLog(ctx);
@@ -154,6 +155,55 @@ test("InputGhost refuses a replay when physRev or build drifts", () => {
   sandbox.PhysicsConsts.REVISION = "test-rev-1";
   sandbox.window.__APEX_BUILD = 99;
   assert.equal(IG.compatible(IG.envelope()), false);
+});
+
+// #6860 phase 4a: Math.* may differ by an ulp between JS engines, so a tape
+// names the engine family that recorded it and replays only on that family.
+const UA = {
+  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1",
+  iphoneChrome: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1",
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15",
+  chrome: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  firefox: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0",
+  node: "Node.js/22",
+};
+
+test("currentEngine names the JS engine family from the user agent", () => {
+  const want = { iphone: "jsc", iphoneChrome: "jsc", mac: "jsc", chrome: "v8", firefox: "spidermonkey", node: "v8" };
+  for (const [k, engine] of Object.entries(want))
+    assert.equal(createHarness({ ua: UA[k] }).InputGhost.currentEngine(), engine, k);
+  assert.equal(createHarness().InputGhost.currentEngine(), "v8", "no navigator (Node VM) is V8");
+});
+
+test("a tape replays only on the engine family that recorded it", () => {
+  const { InputGhost: IG, sandbox } = createHarness({ ua: UA.iphone });
+  IG.setTrack("monza");
+  assert.equal(driveLap(IG, 60, 30), true);
+  assert.equal(IG.envelope().engine, "jsc");
+  assert.equal(IG.snapshot().engine, "jsc");
+  assert.equal(IG.compatible(IG.envelope()), true);
+  sandbox.navigator.userAgent = UA.chrome;
+  assert.equal(IG.compatible(IG.envelope()), false, "a JSC tape on V8");
+  assert.equal(stepAt(IG, 0), null);
+  assert.equal(IG.valid(Object.assign({}, IG.envelope(), { engine: "rhino" })), false, "an unknown family is malformed");
+});
+
+test("a tape saved before the engine stamp still loads and replays on any engine", () => {
+  const session = createHarness({ ua: UA.chrome });
+  session.InputGhost.setTrack("monza");
+  assert.equal(driveLap(session.InputGhost, 60, 30), true);
+  session.InputGhost.flush();
+  const key = "apex26.inputGhost.v1", disk = JSON.parse(session.disk.get(key));
+  for (const g of Object.values(disk)) { assert.equal(g.engine, "v8"); delete g.engine; }
+  session.disk.set(key, JSON.stringify(disk));
+  for (const ua of [UA.iphone, UA.firefox, UA.chrome]) {
+    const { InputGhost: IG } = createHarness({ store: session.disk, ua });
+    IG.setTrack("monza");
+    assert.equal(IG.bestTime(), 30, ua);
+    assert.equal(IG.envelope().engine, undefined);
+    assert.equal(IG.compatible(IG.envelope()), true, ua);
+    assert.ok(stepAt(IG, 0));
+  }
 });
 
 test("InputGhost keeps the faster lap and persists under GameStore", () => {

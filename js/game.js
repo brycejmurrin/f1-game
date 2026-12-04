@@ -1720,7 +1720,7 @@ function redFlagRestart() {
   resultT = 0; postFinish.since = -1;
   Scopes.exit("race", { why: "restart-red", phase: "grid" });   // pass watches: teleported grid — a give-back or blue-flag clock from before the flag must not run on
   feel.camRoll = 0; camSlipSm = 0; feel.shake = 0; feel.hitStop = 0; stormFx._thunderT = -1;
-  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0;
+  setState("count", "red-flag-restart"); countT = 0; lightsLit = 0; feel.startHold = 0; StartLights.tape.arm();
   els.lights.hidden = false;
   for (const l of els.lights.children) l.classList.remove("on");
   lapRec.sectorIdx = player ? sectorAt(player.s) : 0; lapRec.sectorStartT = player ? player.lapTime : 0; lapRec.sectorValid = false;
@@ -2662,7 +2662,7 @@ async function startRaceBody() {
   if (stale()) return false;
   RaceEntryProfile.span("debrisPrime", () => DebrisWorld.prime());
   if (aeroDrill) aeroDrill.staging = true;
-  setState("count", "race-start"); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
+  setState("count", "race-start"); StartLights.tape.arm(); countT = 0; lightsLit = 0; raceT = 0; cmpAtFlag = null; feel.startHold = 0; feel.restartPending = false; paused = false; frozen = false; raceRestarting = false; skyViewOverride = null;
   RaceEntryProfile.mark("gridCountdown:end");
   if (bumpRaceIndex) quali.clearDeletedLap(player, netLobby.qualifying());
   if (typeof Assets !== "undefined" && Assets.retry && PerfGov.softwareRaster()) {
@@ -4581,9 +4581,9 @@ function update(dt) {
       // The card refreshes every ANN_MIN_S; its squelch and speech only on the first show and then every 30 s.
       if (banner.t <= 0) { const t = performance.now(), loud = !(t - announce._waitAt < 30000); if (loud) announce._waitAt = t; announce("WAITING FOR PLAYERS…", 1, "info", null, !loud); }
     } else {
-      countT += dt;
+      countT = StartLights.tape.count(countT, dt);   // += dt; a replayed start's lamps from its tape (#6860 phase 3)
     }
-    const lit = Math.min(COUNTDOWN_S, Math.floor(countT));
+    const lit = Math.min(COUNTDOWN_S, Math.floor(countT)), due = netStart ? null : StartLights.tape.due();
     jumpStartPenalty.tickGrid(player);   // LIFT — WAIT FOR LIGHTS while a fined throttle is held (#5775 R7)
     if (lit > lightsLit) {
       // Light EVERY lamp up to `lit`, not just the newest. countT can advance
@@ -4592,7 +4592,7 @@ function update(dt) {
       // busy building its circuit rejoins the sequence part-way through — and
       // lighting only children[lit-1] left the earlier lamps dark forever. The
       // guest saw an unlit gantry and then, abruptly, a green track.
-      for (let i = lightsLit; i < lit; i++) if (els.lights.children[i]) els.lights.children[i].classList.add("on");   // a harness gantry may be short
+      for (let i = lightsLit; i < lit; i++) { StartLights.tape.lamp(i); if (els.lights.children[i]) els.lights.children[i].classList.add("on"); }   // a harness gantry may be short
       lightsLit = lit;
       if (soundOn) GameAudio.lightOn(lit - 1);
       if (lit === 1) Input.calibrate();
@@ -4600,7 +4600,8 @@ function update(dt) {
       // start can't be timed and lights-out is a genuine reaction moment.
       if (lit === COUNTDOWN_S && !netStart) feel.startHold = 0.2 + simRnd() * 1.8;
     }
-    if (lightsLit === COUNTDOWN_S && countT > COUNTDOWN_S + feel.startHold) {
+    if (lightsLit === COUNTDOWN_S && (due ?? countT > COUNTDOWN_S + feel.startHold)) {
+      StartLights.tape.green();
       setState("race", feel.restartPending ? "restart-green" : "lights-out");
       GfxEscalation.resetReloadBudget();
       if (!feel.restartPending) raceT = 0;   // a red-flag restart resumes the clock the flag stopped
