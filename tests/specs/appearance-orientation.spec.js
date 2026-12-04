@@ -142,7 +142,8 @@ for (const touch of [false, true]) {
         await expect(page.locator("#tl-editor")).toBeHidden();
         if (await page.locator("#pmsettings").isHidden()) await activate(page.locator("#mb-settings"));
         const appearance = page.locator("#pm-open-appearance");
-        await expect(appearance.or(page.locator("#appearance-show-screen-layouts")).first()).toBeVisible();
+        // Either door: Settings home, or the Appearance page Done returned to.
+        await expect(appearance.or(page.locator("#appearance-show-screen-layouts")).filter({ visible: true })).toHaveCount(1);
         if (await appearance.isVisible()) await activate(appearance);
         await activate(page.locator("#appearance-show-screen-layouts"));
         await page.getByLabel("Screen to arrange").selectOption(id);
