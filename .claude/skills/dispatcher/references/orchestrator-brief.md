@@ -202,9 +202,11 @@ round 2).
   AskUserQuestion while he is active, else the Needs comment); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
   `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE`, onto the status page; #7837 F3),
-  land-stall: a `→ RETRIGGER` row (`land`, no ready-tier CI on its head: no train boards it) or a `STALE-GATE #n`
-  line (its gate names a closed train) is a stall: its live owner, else one orchestrator re-flip (`ccr/convert_to_draft`,
-  then `ccr/ready_for_review`), which starts the ready run whose finish re-gates it, logged (#8353 row 1),
+  land-stall: a `→ RETRIGGER` row (`land`, no ready-tier CI on its head: no train boards it) is a stall: its live
+  owner, else one orchestrator re-flip (`ccr/convert_to_draft`, then `ccr/ready_for_review`), which starts the ready
+  run whose finish re-gates it, logged (#8353 row 1); a `STALE-GATE #n` line (gate parked behind a train, none open
+  for 45 min) is never a re-flip: ONE land.yml `stale=true` dispatch for all such lines, logged; a car of an open
+  train gets no line and is never re-flipped (the train measures it),
   `pr-board.mjs --brief --sessions <each saved list_sessions {mine:true} page>`: every `OWNER-GONE #n` line → `WATCH #n`
   to the PR sentinel, as is every worker's `UNOWNED #n` (steward §Land 4; #8019 C1),
   and the `pr-board --brief` merge-gate flags: `STALE`, `REFUSED <rows>`, `ARM-RACE` on a `→ NONE` row is a stall,

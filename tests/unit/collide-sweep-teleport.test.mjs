@@ -1,4 +1,4 @@
-/* collide-sweep-teleport.test.mjs — the swept contact pass after a teleport (#7635, #7613 rows 2-4).
+/* collide-sweep-teleport.test.mjs — the swept contact pass after a teleport (#7635, #7613 rows 2-4) and its arc broadphase (#7931 m8).
  * The real collide.js in a Node VM. Each test names the defect it pins; every one failed on 0775efa5. */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -86,4 +86,76 @@ test("rescuePlayer, the AI rescue and retireCar call collide.forgetMotion", () =
   assert.match(symbolSource("function rescuePlayer(") + symbolSource("function retireCar("), /forgetMotion\(c\)[^]*forgetMotion\(c\)/);
   const src = gameSource(), at = src.indexOf("// back onto the track, clear of every car");
   assert.match(src.slice(at, src.indexOf("c.rescueT = 0;", at)), /collide\.forgetMotion\(c\)/, "AI rescue");
+});
+
+// #7931 m8 — the sweepContacts arc broadphase. A/B against the same source with the broadphase forced off (the
+// full all-pairs walk): the bucketed walk must leave every car bit-identical, the lap seam included.
+const GATE = "let bucketed = ranked.length > 12 &&";
+const L = 1000;
+function setupAB(broadphase) {
+  const ctx = vm.createContext({ PhysicsConsts, Math, Number, Object, WeakMap,
+    Log: { info() {}, enabled() { return false; } },
+    IncidentSim: { owns: () => false, notifyCar: () => {} },
+    DebrisWorld: { active: () => false }, Tracks: { wallAt: () => 100 } });
+  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
+    let src = readFileSync(new URL(path, root), "utf8");
+    if (path.endsWith("collide.js") && !broadphase) {
+      const off = src.replace(GATE, "let bucketed = false &&");
+      assert.notEqual(off, src, "the broadphase gate this test switches is in collide.js");
+      src = off;
+    }
+    vm.runInContext(src, ctx, { filename: absSrc(path) });
+  }
+  const G = { track: { total: L }, player: null, netPlay: { owns: () => false }, PACE: 1, pace: { k: 1 }, raceT: 0,
+    wrapS: (s) => (s % L + L) % L, worldFromTrack: (s, x) => ({ x, z: s }) };
+  return { collision: vm.runInContext("Collide", ctx).create(G, () => {}), G };
+}
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+// Packs of cars round the lap (one straddling the seam) at racing speeds, some fast enough to tunnel.
+function field(seed, n) {
+  const r = rng(seed), cars = [];
+  const packs = [L - 6, 180, 420, 760];
+  for (let i = 0; i < n; i++) {
+    const s = ((packs[i % packs.length] + r() * 14 - 7) % L + L) % L;
+    cars.push({ prog: s, s, x: r() * 6 - 3, speed: 20 + r() * 70, human: i === 3, yawVis: (r() - .5) * .4 });
+  }
+  return cars;
+}
+function run(broadphase, seed, n, steps, dt) {
+  const { collision, G } = setupAB(broadphase), cars = field(seed, n), r = rng(seed ^ 0x9e37), moves = [];
+  for (let k = 0; k < steps; k++) {
+    collision.resolveCollisions(cars, dt);
+    G.raceT += dt;
+    for (const c of cars) {
+      // Every 7th step one car lunges 4-9 m (the tunnelling case the sweep exists for); the rest drive on.
+      const lunge = k % 7 === 3 && c === cars[(k * 5) % n] ? 4 + r() * 5 : 0;
+      const d = c.speed * dt + lunge;
+      c.prog += d; c.s = G.wrapS(c.s + d); c.x += (r() - .5) * .6;
+    }
+    moves.push(cars.map(c => c.prog));
+  }
+  return { cars: cars.map(c => ({ prog: c.prog, s: c.s, x: c.x, speed: c.speed, contactT: c.contactT })), moves };
+}
+
+test("bucketed sweep is bit-identical to the all-pairs walk on crowded fields (seam pack included)", () => {
+  let contacts = 0;
+  for (const [seed, n, dt] of [[1, 16, 1 / 60], [7, 20, 1 / 30], [42, 22, 0.05], [99, 13, 1 / 60]]) {
+    const on = run(true, seed, n, 120, dt), off = run(false, seed, n, 120, dt);
+    assert.deepEqual(on, off, `seed ${seed}, ${n} cars, dt ${dt}`);
+    contacts += on.cars.filter(c => c.contactT > 0).length;
+  }
+  assert.ok(contacts > 0, "anti-vacuity: the packs made contact");
+});
+
+test("a tunnelling pair at the end of a 16-car order, across the lap seam, is still swept", () => {
+  for (const broadphase of [true, false]) {
+    const { collision, G } = setupAB(broadphase), cars = [];
+    for (let i = 0; i < 14; i++) cars.push({ prog: 100 + i * 50, s: 100 + i * 50, x: 0, speed: 0, human: false, yawVis: 0 });
+    const a = { prog: L - 4, s: L - 4, x: 0, speed: 600, human: false, yawVis: 0 }, b = { prog: L + 3, s: 3, x: 0, speed: 0, human: false, yawVis: 0 };
+    cars.push(a, b);
+    collision.resolveCollisions(cars, 0.03);
+    a.prog = L + 12; a.s = 12; G.raceT = 0.03;   // a crossed b and the line in one step
+    collision.resolveCollisions(cars, 0.03);
+    assert.ok(a.prog < b.prog, `broadphase ${broadphase}: a tunnelled through b (a ${a.prog}, b ${b.prog})`);
+  }
 });

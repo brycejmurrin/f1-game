@@ -411,12 +411,14 @@ function useSlot(flavour, i) {
     return null;
   }
   if (career && (f !== slotFlavour || n !== slotIdx)) {
-    save();
+    // Durable or no switch: a quota miss reads ok:true, durable:false and the slot
+    // left behind would reload its pre-race save (#8328 row 1).
+    save({ requireDurable: true });
     // A refused departing write must not drop the live career silently (#6478
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
     // warning; any other refusal (the writer lock) keeps the switch from happening.
-    if (!lastSave.ok && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return null;
+    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return null;
   }
   slotFlavour = f;
   slotIdx = n;

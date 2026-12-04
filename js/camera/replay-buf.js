@@ -27,8 +27,9 @@ const ReplayBuf = (function () {
   const TAG_CAP = 64;
   const JUMP_M = 50;                          // pose jump past speed*dt that no car drives: a teleport
   const RATES = [0.25, 0.5, 1];
-  const POSE_FIELDS = ["pitState", "s", "x", "head", "speed", "px", "py", "pz", "steer", "yawVis",
-    "rPrevS", "rPrevX", "rPrevPx", "rPrevPz", "rPrevHead", "rPrevYawVis"].concat(AUX);
+  // The scrub's live-pose schema is CarFields.SNAPSHOT.POSE (one home, #7931 m5). CarFields loads after this file,
+  // so it is read at scrub time, never at eval.
+  const poseFields = () => CarFields.SNAPSHOT.POSE;
 
   function frameBytes(nCars) {
     return 8 + nCars * FLOATS * 4 + nCars * AUXN + nCars + 1; // Float64 timestamp + poses + cues and stop + status + break
@@ -271,13 +272,14 @@ const ReplayBuf = (function () {
     function snapLive(cars) {
       return (cars || []).map((c) => {
         const p = {};
-        for (const k of POSE_FIELDS) if (Object.prototype.hasOwnProperty.call(c, k)) p[k] = c[k];
+        for (const k of poseFields()) if (Object.prototype.hasOwnProperty.call(c, k)) p[k] = c[k];
         return p;
       });
     }
     function restoreLive(cars, poses) {
+      const fields = poseFields();
       for (let i = 0; i < Math.min(cars.length, poses.length); i++) {
-        for (const k of POSE_FIELDS) {
+        for (const k of fields) {
           if (Object.prototype.hasOwnProperty.call(poses[i], k)) cars[i][k] = poses[i][k];
           else delete cars[i][k];
         }
