@@ -15,12 +15,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { spawnSync } from "node:child_process";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
   parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, ALL_SKIP_OK,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
-  LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations,
+  LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
   GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, groupsMembershipDelta }
   from "../../tools/ci/tooling-fast.mjs";
@@ -830,12 +831,22 @@ test("guards scope: own listed unit tests, pinned tools and pinned tests/data na
   // STILL FULL, each for its own path: the hard list wins even beside covered paths.
   for (const f of [["tests/helpers", "dom-vm.mjs"].join("/"), ["tools/lib", "game-vm.cjs"].join("/"), ["tools/ci", "pick-tests.mjs"].join("/"),
     ["tools/hooks", "x.mjs"].join("/"), [".github", "labels.json"].join("/"), "package.json", "package-lock.json",
-    ["tests/data", "ratchets.json"].join("/")]) {
+    ["tests/data", "ratchets.json"].join("/"), ["tools", "manifest.cjs"].join("/"), ["tools/gen", "gen-shell.mjs"].join("/")]) {
     assert.deepEqual(scope([js, own, tool, f], fake), { mode: "full", reason: `${f} is tooling` });
+  }
+  // Review of #8526 finding 2: the manifest and a generator stay full even when a listed test names the exact file.
+  for (const f of [["tools", "manifest.cjs"].join("/"), ["tools/gen", "gen-shell.mjs"].join("/")]) {
+    const pinned = { ...fake, pinIndex: new Map([...fake.pinIndex, [f, new Set([pinner])]]) };
+    assert.deepEqual(scope([f], pinned), { mode: "full", reason: `${f} is tooling` }, f);
+    assert.equal(GUARDS_HARD_FULL.some((re) => re.test(f)), true, f);
+  }
+  // Negative: the hard list is anchored; a neighbour of the manifest or of tools/gen/ is judged by its pins.
+  for (const f of [["tools", "manifest-check.mjs"].join("/"), ["tools", "generic.mjs"].join("/"), ["tools/check", "gen", "x.mjs"].join("/")]) {
+    assert.equal(GUARDS_HARD_FULL.some((re) => re.test(f)), false, f);
   }
   // STILL FULL: what no pin can vouch for.
   for (const f of [ghost, loose, ["tests/unit", "fake-audio-vm.cjs"].join("/"), ["tests/specs", "boot-guard.spec.js"].join("/"),
-    ["tests/fixtures", "x.json"].join("/"), ["tools", "manifest.cjs"].join("/")]) {
+    ["tests/fixtures", "x.json"].join("/")]) {
     assert.deepEqual(scope([js, own, f], fake), { mode: "full", reason: `${f} is tooling` }, f);
   }
   // STILL FULL: a covered-looking diff whose --changed selection widens anyway (an unpinned tests/data file).
@@ -852,6 +863,58 @@ test("guards scope: own listed unit tests, pinned tools and pinned tests/data na
   }
   assert.equal(TRAIN_HEAD_RE.test("train/x"), true);
   assert.equal(GUARDS_HARD_FULL.every((re) => re instanceof RegExp), true);
+});
+
+// Review of #8526 finding 3: trains are the only net under a narrowing hole, so the CLI ci.yml reads must say full.
+test("--print-scope: a pull_request run on a train/* head prints mode=full; another head is not called a train", () => {
+  const run = (headRef) => {
+    const r = nodeRun("tools/ci/tooling-fast.mjs", ["--print-scope"], { GITHUB_EVENT_NAME: "pull_request", GITHUB_HEAD_REF: headRef }, { timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    return Object.fromEntries(r.stdout.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  };
+  assert.deepEqual(run("train/x"), { mode: "full", reason: "train head train/x" });
+  const other = run("claude/train/x");
+  assert.equal(["full", "changed"].includes(other.mode), true, other.mode);
+  assert.notEqual(other.reason, "train head claude/train/x");
+});
+
+// Review of #8526 finding 1: a test that sweeps a tests/data directory never pins the file it reads there.
+test("--changed: a pinned tests/data file also selects the tests that read its directory; an unpinned one stays full", () => {
+  const pinner = "tests/unit/" + "pinner.test.mjs", sweep = "tests/unit/" + "sweep.test.mjs", subSweep = "tests/unit/" + "sub-sweep.test.mjs";
+  const other = "tests/unit/" + "other.test.mjs";
+  const all = [pinner, sweep, subSweep, other];
+  const data = ["tests/data", "thing.json"].join("/"), sub = ["tests/data", "sub", "x.json"].join("/");
+  const pinIndex = new Map([[data, new Set([pinner])], [sub, new Set([pinner])]]);
+  const dataDirReaders = new Map([[sweep, ["tests/data"]], [subSweep, ["tests/data/sub"]]]);
+  assert.deepEqual(selectToolingFastChanged([data], { allFiles: all, pinIndex, dataDirReaders }).files, [pinner, sweep]);
+  assert.deepEqual(selectToolingFastChanged([sub], { allFiles: all, pinIndex, dataDirReaders }).files, [pinner, sweep, subSweep]);
+  const unpinned = selectToolingFastChanged([["tests/data", "nobody.json"].join("/")], { allFiles: all, pinIndex, dataDirReaders });
+  assert.equal(unpinned.reason, "tests-data-unpinned", "a sweep never vouches for a file no test names");
+  assert.deepEqual(unpinned.files, all);
+
+  // The scanner: a readdir of a directory, a glob, a template path and a split join all record a directory; a plain
+  // file literal records nothing (the pin index already has it).
+  const D = ["tests", "data"].join("/");
+  const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "tf-datadir-"));
+  try {
+    fs.mkdirSync(path.join(dir, D, "sub"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "tests/unit"), { recursive: true });
+    const q = (s) => JSON.stringify(s);
+    const U = (n) => ["tests", "unit", `${n}.test.mjs`].join("/");
+    const src = {
+      [U("readdir")]: `fs.readdirSync(${q(D + "/sub")});`,
+      [U("glob")]: `glob(${q(D + "/*.json")});`,
+      [U("tmpl")]: "read(`" + D + "/sub/${n}.json" + "`);",
+      [U("join")]: `path.join(ROOT, ${q("tests")}, ${q("data")}, ${q("pin.json")});`,
+      [U("up")]: `path.resolve(here, ${q("..")}, ${q("data")});`,
+      [U("plain")]: `read(${q(D + "/pin.json")});`,
+    };
+    for (const [f, s] of Object.entries(src)) fs.writeFileSync(path.join(dir, f), s);
+    const got = buildDataDirReaders(Object.keys(src), dir);
+    assert.deepEqual(Object.fromEntries(got), {
+      [U("readdir")]: [D + "/sub"], [U("glob")]: [D], [U("tmpl")]: [D + "/sub"], [U("join")]: [D], [U("up")]: [D],
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // Lens 11 N7: every new unit test registers in tests/groups.json, and that one path ran the whole floor on 46 of 237 PRs.

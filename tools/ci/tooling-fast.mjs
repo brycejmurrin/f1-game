@@ -1219,6 +1219,67 @@ function helpersNaming(rel, root = ROOT) {
   }).map((n) => `tests/helpers/${n}`);
 }
 
+/* INDIRECT tests/data READERS (orchestrator review of #8526, finding 1, 2026-12-04). The pin index keys a test only
+ * by the paths it spells out, so a test that reads a data file through its directory (a readdir or glob sweep,
+ * `path.join(ROOT, "tests", "data", name)`, `"tests/data/ratchets.d/${n}.json"`) never pins that file: an edit
+ * the index answers with ONE pinning test dropped the sweeps (facade-surface.test.mjs reads its pin by a split
+ * join). Each such test is recorded against the deepest directory it names, and a tests/data edit selects every
+ * reader of an ancestor directory beside the file's own pinners. Selected, not widened: the tests/data root alone
+ * has about 18 such readers, so a widen would send every pinned data edit back to the whole floor. */
+const DATA_DIR_JOIN_RE = /["'`]tests["'`]\s*,\s*["'`]data["'`]((?:\s*,\s*["'`][^"'`/$*{]+["'`])*)/g;
+const DATA_DIR_UP_JOIN_RE = /["'`]\.\.["'`]\s*,\s*["'`]data["'`]/;
+let _dataDirReaders = null;
+
+/** The directory a data-path literal stands for, or null when it names one plain file: a glob or template segment
+ *  is cut back to its directory, and a literal that is a directory on disk stays as it is. */
+function dataDirKey(lit, root) {
+  const norm = path.posix.normalize(String(lit).replace(/\\/g, "/")).replace(/\/+$/, "");
+  if (!/^tests\/data(\/|$)/.test(norm)) return null;
+  const segs = norm.split("/");
+  const wild = segs.findIndex((s) => /[*?{}$[\]]/.test(s));
+  if (wild >= 0) return segs.slice(0, wild).join("/");
+  try { if (fs.statSync(path.join(root, norm)).isDirectory()) return norm; } catch (_) { /* a file, or not there */ }
+  return null;
+}
+
+/** test file → the tests/data directories it reads without naming a file (deepest named directory each). */
+export function buildDataDirReaders(files, root = ROOT) {
+  const out = new Map();
+  for (const f of files) {
+    if (f.startsWith("//")) continue;
+    let src = "";
+    try { src = fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { continue; }
+    const dirs = new Set();
+    let m;
+    PATH_PIN_RE.lastIndex = 0;
+    while ((m = PATH_PIN_RE.exec(src))) { const k = dataDirKey(m[1], root); if (k) dirs.add(k); }
+    REL_PIN_RE.lastIndex = 0;
+    while ((m = REL_PIN_RE.exec(src))) {
+      const k = dataDirKey(path.posix.join(path.posix.dirname(f.replace(/\\/g, "/")), m[1]), root);
+      if (k) dirs.add(k);
+    }
+    DATA_DIR_JOIN_RE.lastIndex = 0;
+    while ((m = DATA_DIR_JOIN_RE.exec(src))) {
+      // "tests", "data", "sub", "x.json": the plain segments after "data" are the path; a trailing file name drops.
+      const rest = [...m[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((x) => x[1]);
+      const k = dataDirKey(["tests/data", ...rest].join("/"), root) || dataDirKey(["tests/data", ...rest.slice(0, -1)].join("/"), root) || "tests/data";
+      dirs.add(k);
+    }
+    if (f.startsWith("tests/unit/") && DATA_DIR_UP_JOIN_RE.test(src)) dirs.add("tests/data");
+    if (dirs.size) out.set(f, [...dirs]);
+  }
+  return out;
+}
+
+/** Tests that read `rel` (a tests/data path) through one of its ancestor directories. */
+function dataDirReadersOf(rel, opts, universe) {
+  const map = opts.dataDirReaders || (opts.allFiles ? new Map()
+    : (_dataDirReaders || (_dataDirReaders = buildDataDirReaders(universe, opts.root || ROOT))));
+  const hits = new Set();
+  for (const [test, dirs] of map) if (dirs.some((d) => rel.startsWith(d + "/"))) hits.add(test);
+  return hits;
+}
+
 /** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
  *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them); a caller passing its own `allFiles`
  *  gets none unless it passes `vmFiles` too. */
@@ -1345,6 +1406,8 @@ function selectFloorChanged(changed, opts = {}) {
     // A helper that names the file (tests/helpers/flaky-policy.mjs) is imported by relative path: its importers read it too.
     for (const h of helpersNaming(norm, opts.root)) for (const t of (idx.get(h) || [])) hits.add(t);
     if (!hits.size) return full("tests-data-unpinned", { because: norm });
+    // After the unpinned test: a directory sweep alone never vouches for a file no test names (fail-safe stays full).
+    for (const t of dataDirReadersOf(norm, opts, [...allFiles, ...pool])) hits.add(t);
     dataPinned.set(norm, hits);
   }
   const trackedRaw = changed.filter((f) => TRACKED.some((re) => re.test(f)) && !circ.dataResolved.includes(f)
@@ -1446,7 +1509,7 @@ function selectFloorChanged(changed, opts = {}) {
  * path adds no uncertainty to `--changed`: a listed tests/unit file is selected as itself (with every test that
  * scans tests/unit), a tools/ file by the tests that name it, a tests/data file by the tests that pin it. So a tooling
  * path keeps the whole floor only when it is one of GUARDS_HARD_FULL (shared helpers, harness, CI tooling, hooks,
- * workflows, package files), is not one of those three kinds, or makes `--changed` itself widen (tests/groups.json
+ * workflows, package files, the ratchet base table, the manifest and tools/gen/), is not one of those three kinds, or makes `--changed` itself widen (tests/groups.json
  * rides the same call: added or moved file entries narrow, anything else widens). A `train/*` head
  * always runs the whole floor: the fold is the last check before the tip moves. */
 export const GUARDS_FULL_PATHS = Object.freeze([/^tools\//, /^tests\//, /^\.github\//, /^package(-lock)?\.json$/]);
@@ -1454,7 +1517,10 @@ export const GUARDS_FULL_PATHS = Object.freeze([/^tools\//, /^tests\//, /^\.gith
  *  ratchet base table is here too: a direct edit moves every ceiling at once (a fold or a raise), and as a generated
  *  file `--changed` would answer it with 33 files (the replay's #8296 and #8425); a per-branch fragment still narrows. */
 export const GUARDS_HARD_FULL = Object.freeze([/^tests\/helpers\//, /^tools\/lib\//, /^tools\/ci\//, /^tools\/hooks\//,
-  /^\.github\//, /^package(-lock)?\.json$/, /^tests\/data\/ratchets\.json$/]);
+  /^\.github\//, /^package(-lock)?\.json$/, /^tests\/data\/ratchets\.json$/,
+  // The module roster and its generators decide what every generated file and load-order test sees: a test that names
+  // one exact generator is no stand-in for the outputs it rewrites (orchestrator review of #8526, finding 2).
+  /^tools\/manifest\.cjs$/, /^tools\/gen\//]);
 const LISTED_UNIT_TEST = /^tests\/unit\/[^/]+\.test\.mjs$/;
 export const TRAIN_HEAD_RE = /^train\//;
 
@@ -1680,7 +1746,9 @@ if (isMain) {
     // ci.yml's guards shards: `mode=` and `reason=` lines for $GITHUB_OUTPUT (see guardsScope).
     // No deploy base reads as FULL: the narrow answer needs a diff, and the full floor is the fail-safe one.
     let r;
-    try { r = guardsScope(changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME, { headRef: process.env.GITHUB_HEAD_REF || "" }); }
+    // A train head answers before any diff is read, so the fold's full floor never rests on a resolvable deploy base.
+    const headRef = process.env.GITHUB_HEAD_REF || "";
+    try { r = guardsScope(TRAIN_HEAD_RE.test(headRef) ? [] : changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME, { headRef }); }
     catch (e) { if (e.code !== "NO_DEPLOY_BASE") throw e; r = { mode: "full", reason: "no deploy base (shallow or unfetched clone)" }; }
     console.log(`mode=${r.mode}\nreason=${r.reason}`);
     process.exit(0);
