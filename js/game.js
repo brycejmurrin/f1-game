@@ -745,7 +745,7 @@ function blueFlagCall(ev) {
 // then you are leaving, and not `missed`.
 const PIT_LAMP_GREEN = ["near", "enter", "armed", "lane", "keep", "near-box", "square", "stop", "box"];
 let /** @type {ReturnType<typeof RaceEngineer.create> | null} */ engineer = null;  // RaceEngineer.create(G), same deferral
-function setCautionEnabled(on) { const enabled = raceCtl.setEnabled(on); if (!enabled) redOrder.clear(); return enabled; }
+function setCautionEnabled(on) { return raceCtl.setEnabled(on); }   // syncRedOrder clears redOrder once no red/restart needs it (#8345 F4)
 const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };
 function syncRedOrder() {
   // Auto-clear drops the flag one step before the restart consumes this snapshot.
@@ -5605,7 +5605,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
       // `tread: null` resolves to the right compound for braking as well as cornering.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
-    } else if (c.human && state === "race") {
+    } else if (c.human && state === "race" && pitV < 0) {   // never on the pit roads: a stop braked short of its box reversed away (#8345 F1)
       // Stopped and still braking: crawl backwards so the player can ease off a
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);

@@ -162,6 +162,14 @@ test('the practice arming method refuses career and season scoring even when cal
   assert.equal(invalidated, 1);
 });
 
+test('arming practice makes the session practice for the lap line too, so an armed qualifying lap is not timed (#8345 F2)', () => {
+  const { coach, G } = fixture();
+  G.timeTrial = false; G.practice = false; G.flow = 'gp';
+  assert.equal(coach.practiceActive(), false, 'an unarmed race lap counts');
+  assert.equal(coach.armPractice(), true);
+  assert.equal(coach.practiceActive(), true, 'game.js gates lapValid on practiceActive(): the armed lap must not count');
+});
+
 test('a coach switched off paints as off, saves the toggle, and paints understandable empty feedback', () => {
   const { coach, saved, nodes, tick } = fixture();
   tick(2, braking); assert.equal(coach.feedback().total, 0);
