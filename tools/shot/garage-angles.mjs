@@ -124,6 +124,7 @@ import {
   chromiumArgsForBackend, installProbeInit, gotoGame, openGarage,
   screenshotGameCanvas, mutateCaptureScene, awaitCaptureReady, withCaptureRendering,
 } from "./probe-page.mjs";
+import { captureBrowserDiagnostics } from "./capture-diagnostics.mjs";
 import { loadParts } from "../car/parts-sweep.mjs";
 import { loadAtlas } from "../car/livery-contrast.mjs";
 import { occlusionMap, hiddenIn } from "../car/flank-occlusion.mjs";
@@ -145,7 +146,7 @@ const OWN_FLAGS = new Set(["--team", "--livery", "--viewport", "--out", "--zoom"
   "--cols", "--json", "--base", "--design", "--zip", "--logos", "--site", "--cdn",
   "--lamp", "--aero", "--target", "--dpr", "--budget", "--baseline",
   "--station", "--pair", "--flat", "--eye", "--look", "--path", "--path-steps", "--clamp", "--fov", "--centre",
-  "--serve", "--watch", "--overlay", "--backend", "--list-cameras"]);
+  "--serve", "--watch", "--overlay", "--backend", "--list-cameras", "--capture-evidence"]);
 
 // Bare `--help` used to be silently ignored (OWN_FLAGS only catches `--k=v`
 // unknowns as livery axes) and launch a multi-minute Chromium shoot. Exit
@@ -158,6 +159,7 @@ const GA_USAGE = `garage-angles — garage shots, ONE Chromium (soft #game-soft 
     [--out=artifacts/garage-angles] [--fast] [--viewport=1280x720]
 
   --list-cameras[=text]  browse canonical stations, aliases and targets (no browser)
+  --capture-evidence    include live renderer and Chromium GPU diagnostics in the angle report
   --preset=workshop      four equipment/desk inspections; --preset=room: two opposite room views
   --plan     print the cartesian product and exit (no browser)
   --preset=list   list named framing presets
@@ -444,6 +446,7 @@ const WATCH_DEFAULT = ["js/car/liverytex.js", "js/car/liveries.js", "js/car/car3
 const watchList = argvHas("--watch") ? (listOf(flag("--watch", "")).length ? listOf(flag("--watch", "")) : WATCH_DEFAULT) : [];
 const doLive = argvHas("--live");
 const doJson = argvHas("--json");
+const captureEvidence = argvHas("--capture-evidence");
 
 const axes = [];
 const addAxis = (field, raw) => {
@@ -1318,6 +1321,7 @@ async function captureFrame(page, teamId, tag, cam, dir, capOpts = {}) {
     const shot = await screenshotGameCanvas(page, png, {
       skipAwait: true,
       skipVisible: !!capOpts.gameVisible,
+      exactViewport: captureEvidence,
     });
     capMs += ms(tCap);
     const tGate = Date.now();
@@ -1338,7 +1342,14 @@ async function captureFrame(page, teamId, tag, cam, dir, capOpts = {}) {
       // 11.2 (the preset it replaced) and the next shot logged 6.5. The frames
       // themselves were right; the sidecar and the caption bar were one shot
       // behind, which is the half of this tool that is EVIDENCE.
-      const c = await page.evaluate(() => window.__apex.garageCam());
+      const { camera: c, renderer, observedTeam } = await page.evaluate((readEvidence) => {
+        const a = window.__apex;
+        const camera = a.garageCam();
+        if (!readEvidence) return { camera };
+        const label = document.getElementById("cs-team")?.textContent.trim();
+        const observedTeam = Teams.LIST.find((team) => team.name.toUpperCase() === label)?.id ?? null;
+        return { camera, renderer: a.diag({ download: false }).env, observedTeam };
+      }, captureEvidence);
       // Occlusion from the camera actually used: how much of the flank mark the
       // car's own tyres and bodywork hide at THIS az/el/dist. It used to label
       // rollups only; a sweep is a question only this number answers.
@@ -1349,6 +1360,14 @@ async function captureFrame(page, teamId, tag, cam, dir, capOpts = {}) {
       const baselineDiff = baselineDir ? await pixelDiff(join(baselineDir, basename(png)), png) : null;
       return {
         view, cam: cam.key, tag, png, vp: vpTag, backend, readiness, spread: gate.spread, via: shot.via || "page-clip",
+        ...(captureEvidence ? {
+          renderer: { backend: renderer?.backend ?? null, api: renderer?.backendState?.api ?? null,
+            contextLost: Boolean(renderer?.backendState?.lost || renderer?.backendState?.ctxLost),
+            gpuErrors: renderer?.backendState?.gpuErrors ?? renderer?.gpuErrors ?? 0 },
+          observedTeam,
+          cameraPose: { active: c.on, az: c.az, el: c.el, configuredDistance: c.dist,
+            effectiveDistance: c.effDist, pan: c.pan },
+        } : {}),
         occl: occl == null ? undefined : +(occl * 100).toFixed(1),
         baselineDiff: baselineDiff == null ? undefined : baselineDiff,
         dpr: capOpts.dpr || 1, hash,
@@ -1799,7 +1818,7 @@ const subOf = (s) => `az ${s.az} el ${s.el} dist ${s.dist}${s.occl != null ? ` �
  *  the JSON sidecar and the summary — factored so `--watch` can run it again
  *  after every re-shoot. */
 async function finishRun(A, B, ctx) {
-  const { rollupEntries, resumeSet, metaPath, liveBuild, load, t0, inert = [] } = ctx;
+  const { rollupEntries, resumeSet, metaPath, liveBuild, load, t0, inert = [], browserEvidence } = ctx;
   const shots = A.shots.concat(B ? B.shots : []);
   let mergedRollup = rollupEntries;
   if (rollupEntries) {
@@ -1907,6 +1926,7 @@ async function finishRun(A, B, ctx) {
     teams, liveries, base: baseLivery, axes, designs, against: againstRef, preset: presetRaw || null,
     fast, rollupOnly, rollupView, multiTeam, useStoreTeam, withOracle, live: doLive, liveBuild,
     backend, liverySettle, viewSettle, gateRetries,
+    ...(captureEvidence ? { browserEvidence } : {}),
     zoom: zoomList, pan: panList, cams, crop, name: nameTpl || null,
     logos: logosMode || null, site: doSite, inert, dprs, bases: baseList,
     lamps: lampList, targets: targetList.map((t) => t.name), baseline: baselineDir, budget: budgetSec || null,
@@ -2056,6 +2076,7 @@ async function main() {
   });
   const rollupEntries = multiTeam && rollupOnly ? [] : null;
   try {
+    const browserEvidence = captureEvidence ? await captureBrowserDiagnostics(browser) : undefined;
     if (doServe) {
       console.error(`serve: garage open for ${teams[0]} — JSON lines on stdin ({"frame":"spineTop","shot":"a"}), {"quit":true} to end`);
       await serveSession(browser, gameUrl);
@@ -2093,7 +2114,7 @@ async function main() {
       }
     }
 
-    await finishRun(A, B, { rollupEntries, resumeSet, metaPath, liveBuild, load, t0, inert });
+    await finishRun(A, B, { rollupEntries, resumeSet, metaPath, liveBuild, load, t0, inert, browserEvidence });
     if (watchList.length) {
       // Batch watch: keep the page, re-walk the matrix on every change, and
       // re-run the finish so the sheets and pairs are always of the current tree.

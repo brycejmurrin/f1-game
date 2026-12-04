@@ -6,14 +6,16 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-import {RELEASE,UPSTREAMS} from './chat-gateway.mjs';
+import {GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
 import { isMain } from "../lib/is-main.mjs";
-export function normalizeHostName(name){return name.replace(/^mcp__codex_apps__f1_cloud_mcp_(?:\d+_\d+(?:_\d+)?_)?/,'');}
+import {normalizeHostName} from './doctor-catalog.mjs';
+export {normalizeHostName};
 export function checkCatalog(tools,host=[]){
   const names=tools.map(t=>t.name),set=new Set(names),errors=[];
   if(set.size!==names.length)errors.push('Duplicate advertised tool names');
   for(const prefix of UPSTREAMS.map(n=>n.replaceAll('-','_')+'__'))if(!names.some(n=>n.startsWith(prefix)))errors.push('Missing upstream: '+prefix);
   if(!set.has(RELEASE))errors.push('Browser release route missing');
+  for(const name of GATEWAY_TOOLS.keys())if(name!==RELEASE&&!set.has(name))errors.push('Missing gateway route: '+name);
   for(const name of host.map(normalizeHostName))if(!set.has(name))errors.push('Host advertises missing route: '+name);
   for(const t of tools)if(t.inputSchema?.type!=='object')errors.push('Invalid input schema: '+t.name);
   return {ok:!errors.length,count:names.length,hostCompared:host.length,errors};

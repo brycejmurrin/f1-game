@@ -37,6 +37,9 @@ import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_KINDS, HUD_JOB_ARGV, proce
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
+import { CAPTURE_SET_SCHEMA } from "./capture-set-plan.mjs";
+import { EVIDENCE_PACK_SCHEMA } from "./apex-evidence-pack.mjs";
+import { completedGraphParity } from "./graph-parity-receipt.mjs";
 // The apex_diagnostics wrap left on 2026-11-03; its typed job properties still feed apex_job_start's schema.
 import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
 import {
@@ -444,6 +447,12 @@ const CATALOG = [
     inputSchema: GARAGE_PLAN_SCHEMA,
   },
   {
+    name: "apex_capture_set",
+    kind: "browser",
+    description: "Browser (one durable lock) — exact 1280×720 menu, garage and helmet/visor PNGs in a single job. dryRun plans without a browser. Poll apex_job_status for verified cells and report. Skill: survey-ui-matrix.",
+    inputSchema: CAPTURE_SET_SCHEMA,
+  },
+  {
     name: "apex_ui_mission_plan",
     kind: "tree",
     description: "Tree — plan one named UI replay from apex_catalog section missions. Returns the local CLI command, unique evidence paths and enforced shot/session limits. Dry run writes nothing. The parent runs the command with the existing explorer browser lock. Skill: survey-ui-matrix.",
@@ -752,7 +761,7 @@ const CATALOG = [
   {
     name: "apex_graph_parity",
     week: 4,
-    description: "Tree — TrackGraph vertex parity vs required git base. Pass either id or all:true. id: one circuit, ~2–5 s. all:true outlasts the 180 s tool cap, so it starts apex_job_start graph_parity_all and returns its jobId — watch with apex_job_status. Skill: scenery-dress.",
+    description: "Tree — TrackGraph parity vs a git base, with typed geometry deltas and a completed equal/different verdict. Pass id for one circuit or all:true for a background graph_parity_all job. Skill: scenery-dress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -973,7 +982,7 @@ const CATALOG = [
     name: "apex_job_start",
     week: 7,
     kind: "tree",
-    description: "Tree — start a minutes-long CLI in the BACKGROUND and return a jobId at once (survey_track, shot_survey, capture_shot, hud_shot, hud_survey, hud_mock, profile, ui_gallery, ui_matrix, flicker_gate take the browser lock until they exit; hud_* start only from apex_hud_shot / apex_hud_survey / apex_hud_mock). Watch with apex_job_status. Skill: check-changes.",
+    description: "Tree — start a minutes-long CLI in the BACKGROUND and return a jobId at once (survey_track, shot_survey, capture_shot, capture_set, hud_shot, hud_survey, hud_mock, profile, ui_gallery, ui_matrix, flicker_gate take the browser lock until they exit; hud_* start only from apex_hud_shot / apex_hud_survey / apex_hud_mock). Watch with apex_job_status. Skill: check-changes.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -1021,6 +1030,12 @@ const CATALOG = [
     },
   },
   {
+    name: "apex_evidence_pack",
+    kind: "tree",
+    description: "Tree — combine ordered saved job evidence in a manifest with version-pinned original reads and an optional JPEG contact sheet. Use outputLevel:full for the inline preview. No browser.",
+    inputSchema: EVIDENCE_PACK_SCHEMA,
+  },
+  {
     name: "apex_job_status",
     week: 7,
     kind: "tree",
@@ -1032,6 +1047,7 @@ const CATALOG = [
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
+      detail: { type: "string", enum: ["diagnosis"], description: "With jobId: phase, failure, cleanup and render settings." },
       image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
@@ -1821,7 +1837,7 @@ function buildArgv(name, args) {
         );
       }
       refuseSelfParity(args);
-      const argv = [...nodeTool("track/graph-parity.cjs")];
+      const argv = [...nodeTool("track/graph-parity.cjs"), "--json"];
       if (args.all) argv.push("--all");
       else {
         if (!args.id) {
@@ -2698,7 +2714,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     const body = JSON.parse(r.content[0].text);
     if (body.ok === false) return r;
     return toolResult({ ...body, routed: "apex_job_start graph_parity_all",
-      hint: "all:true runs in the background: apex_job_status {jobId} until state is done; the verdict is in tail / log." });
+      hint: "all:true runs in the background: apex_job_status {jobId} returns the structured verdict in out." });
   }
   if (Object.hasOwn(extras().handlers, name)) {
     const gate = toolKind(known) === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
@@ -2820,6 +2836,13 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   // phase passed, remaining browser groups are not-run — never a tool crash).
   const allowExit = name === "apex_verify_change_fast" ? new Set([0, 2]) : null;
   const run = runSpawn(argv, { timeoutMs, allowExit, env, signal });
+  if (name === "apex_graph_parity") return run.then((result) => {
+    const body = JSON.parse(result.content[0].text);
+    if (body.error) return result;
+    if (completedGraphParity(body.out, body.exit)) return toolResult({ ...body, ok: true });
+    return toolResult({ ...body, ok: false, error: "graph_result_invalid",
+      message: "The comparator did not produce a complete verdict with a matching exit code." }, { isError: true });
+  });
   if (!SLIMMED.has(name)) return run;
   return run.then((result) => {
     try { return toolResult(slimBody(name, JSON.parse(result.content[0].text), args), { isError: result.isError }); } catch { return result; }
@@ -2919,7 +2942,7 @@ const OUTPUT_SCHEMAS = {
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
   apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"),
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
-    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), diagnosis: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
   apex_hud_survey: HUD_RESULT_SCHEMA,
@@ -2991,6 +3014,11 @@ function denseSchema(t) {
 function publishedInputSchema(t) {
   const schema = denseSchema(t);
   if (t.name === "apex_job_status") schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
+  if (t.name === "apex_evidence_pack") schema.properties.sources.items = compactSchema(EVIDENCE_PACK_SCHEMA.properties.sources.items, 0, true);
+  if (t.name === "apex_capture_set") {
+    schema.properties.cells.items = compactSchema(CAPTURE_SET_SCHEMA.properties.cells.items, 0, true);
+    schema.properties.viewport = compactSchema(CAPTURE_SET_SCHEMA.properties.viewport, 0, true);
+  }
   return schema;
 }
 function listTools(compact = true) {
@@ -3119,7 +3147,7 @@ const ROUTE_PROSE = [
     "plans with no browser: garage shots apex_garage_plan, a UI scenario apex_ui_mission_plan; two saved inspections: apex_ui_diff. " +
     "Plain CLIs (no wrap): circuit health `node tools/track/audit-circuit.cjs <id> --json`, car parts `node tools/car/parts-ladder.mjs --json`, " +
     "saved profiles `node tools/perf/query.mjs <file>`, shot targets `node tools/shot/shot-survey.mjs --list-locations --track <id>`.",
-  "BROWSER (apex_status first; one browser at a time; holds the lock) — scene shots: apex_shot, apex_shot_survey; race HUD: apex_hud_mock (fastest), " +
+  "BROWSER (apex_status first; one browser at a time; holds the lock) — scene shots: apex_shot, apex_shot_survey; mixed capture sets: apex_capture_set; race HUD: apex_hud_mock (fastest), " +
     "apex_hud_shot, apex_hud_survey; menu screens: apex_ui_shot, apex_ui_fit, apex_ui_inspect; live __apex: apex_eval, apex_agent, or a persistent apex_track session; " +
     "garage: apex_garage; frame budget: apex_profile; the shared debug Chromium js-debugger attaches to: apex_debug_chrome. " +
     "Minutes-long work: apex_job_start, then apex_job_status {wait}; stop one: apex_job_cancel.",

@@ -1971,6 +1971,11 @@
       "presentation": "native",
       "preserve": "Existing-server descriptor and handler exports; MCP text must mirror structuredContent and preserve isError and dryRun. Not a standalone server."
     },
+    "tools/mcp/apex-evidence-pack.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Ordered evidence, missing and changed versions, original byte read arguments, contact sheet preview"
+    },
     "tools/mcp/apex-extras.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
@@ -1980,6 +1985,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Browser job kinds, cancellable runner names and configured external browser endpoints used in shared admission."
+    },
+    "tools/mcp/apex-job-diagnosis.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Observed phase, failure and cleanup state, requested placement and verified render settings"
     },
     "tools/mcp/apex-report.js": {
       "action": "artifact-first",
@@ -2015,6 +2025,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "Pinned native launch and JSON-RPC stdout; configured gateway controls tool-result presentation. Credentials come from the environment only and are never echoed; `status` prints set/NOT set, never values."
+    },
+    "tools/mcp/capture-set-plan.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Validated cell order and surface inputs, fixed rendering options, time budget and browser boot count"
     },
     "tools/mcp/catalog-discovery.mjs": {
       "action": "page-results",
@@ -2085,6 +2100,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "planOnly/withinBudget/limitation and argv"
+    },
+    "tools/mcp/graph-parity-receipt.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Match completed comparison verdicts to exit codes and retain infrastructure failures"
     },
     "tools/mcp/ios-console.mjs": {
       "action": "keep-native",
@@ -2175,6 +2195,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "@c10"
+    },
+    "tools/mcp/lsp-script-edges.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Manifest positions, evidence kind, bounded uncertainty and page position"
     },
     "tools/mcp/mcp-cli.mjs": {
       "action": "artifact-first",
@@ -2500,6 +2525,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c2"
+    },
+    "tools/shot/capture-set.mjs": {
+      "action": "artifact-first",
+      "presentation": "shared-levels",
+      "preserve": "Per-cell capture verdicts, verified image metadata, report path and cleanup state"
     },
     "tools/shot/design-matrix.mjs": {
       "action": "keep-native",

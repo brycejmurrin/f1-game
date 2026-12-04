@@ -149,7 +149,7 @@ async function raceTrack(page, job) {
 
 async function frameCamera(page, job) {
   return mutateCaptureScene(page,
-    ({ frac, cam, az, el, dist, side, tod, weather, showHud, clear, traffic, noLine }) => {
+    ({ frac, cam, az, el, dist, side, tod, weather, showHud, clear, traffic, noLine, raceCamera, visor }) => {
       const a = window.__apex;
       a.headless(false);
       a.go();
@@ -178,6 +178,11 @@ async function frameCamera(page, job) {
       // After the tod reload, so the reload cannot reset it; every job pins one (default dry).
       if (a.weather && a.weather() !== weather) a.weather(weather);
       if (a.hud) a.hud(!!showHud);
+      if (raceCamera) a.camera(raceCamera);
+      if (visor) {
+        if (typeof CockpitOpts === "undefined") throw new Error("visor settings unavailable");
+        CockpitOpts.setVisor(visor);
+      }
 
       let placed = null;
       if (cam === "eye") a.eyeAt(sceneFrac, 0, 2.5);
@@ -250,11 +255,31 @@ async function captureJob(page, job, waitMs, modelInfo, diagnostics) {
   capturePhase("verify-pixels");
   const pixels = await pixelEvidence(buf);
   if (!pixels.meaningful) throw new Error(`wrote ${job.out} but scene evidence is ${pixels.classification}`);
-  const state = await page.evaluate(() => {
+  const state = await page.evaluate((wantVisorEvidence) => {
     const a = window.__apex, diag = a.diag({ download: false });
+    let visor, lapFraction;
+    const info = a.info();
+    if (wantVisorEvidence) {
+      const position = a.probe()?.s;
+      lapFraction = Number.isFinite(position) && info.total > 0 ? position / info.total : null;
+      const { body } = document;
+      const hud = document.getElementById("hud");
+      const hudStyle = hud && getComputedStyle(hud);
+      const portStyle = hud && getComputedStyle(hud, "::before");
+      visor = {
+        setting: typeof CockpitOpts === "undefined" ? null : CockpitOpts.visor(),
+        helmet: body.hasAttribute("data-helmet-cam"),
+        portPresent: body.hasAttribute("data-visor-port"),
+        portDisplayed: !!(hud && !hud.hidden && !body.classList.contains("hud-hidden") &&
+          hudStyle.display !== "none" && hudStyle.visibility === "visible" &&
+          portStyle.content !== "none" && portStyle.display !== "none" &&
+          portStyle.backgroundImage.startsWith("url(")),
+      };
+    }
     return { diag: { env: { backend: diag.env?.backend, backendState: diag.env?.backendState } },
-      seed: a.seed(), renderClock: a.renderClock(), render: a.renderScale(), camera: a.cameraState(), info: a.info() };
-  });
+      seed: a.seed(), renderClock: a.renderClock(), render: a.renderScale(), camera: a.cameraState(), info,
+      ...(visor ? { visor, lapFraction } : {}) };
+  }, !!job.visor);
   const renderer = rendererEvidence(state.diag, pixels, job.backend);
   let fallbackLine = "";
   const fallbacks = await reportCaptureFallbacks(page, job.trackId, (line) => { fallbackLine = line; });

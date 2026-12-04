@@ -153,6 +153,21 @@ test("attach a live Node target: Break on start, debugger_break returns locals, 
       trigger: "[1,2,3].map(n => mul(n, 10)).length" })).structuredContent;
     assert.equal(c.logpoints[0].hits, 3, JSON.stringify(c)); assert.deepEqual(c.logpoints[0].values, [10, 20, 30]);
     assert.equal(c.removed.length, 1); assert.equal(s.breakpoints.size, 0);
+
+    await s.setBreakpoint(`${FX}/live.fixture.cjs`, 4);
+    const { operationId } = (await callTool(s, "debugger_run", { expression: "mul(6, 7)" })).structuredContent;
+    const waiting = { operationId, until: "pause", timeoutMs: 3000 };
+    const observed = (await callTool(s, "debugger_wait", waiting)).structuredContent;
+    assert.equal(observed.outcome, "paused");
+    assert.equal(observed.operation.status, "paused");
+    assert.equal(observed.pause.cause, "breakpoint");
+    assert.equal(s.pause.token, observed.pause.token);
+    const settling = callTool(s, "debugger_wait", { operationId, timeoutMs: 3000 });
+    const resume = await callTool(s, "debugger_control", { action: "resume", pauseToken: observed.pause.token });
+    assert.equal(resume.isError, false);
+    const finished = (await settling).structuredContent;
+    assert.equal(finished.outcome, "settled");
+    assert.equal(finished.operation.result.result.value, 42);
   } finally {
     await s.detach();
     p.kill("SIGKILL");
