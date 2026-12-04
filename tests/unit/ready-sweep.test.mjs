@@ -3,7 +3,7 @@
 // ever GETs. No network, no disk: `tree` and `api` are stand-ins. Every check is an exact equality.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { citesOf, citeState, sweepIssue, launchableReady, readyCapRow, verifierRows, sweep, render, readSweepState, main } from "../../tools/ci/ready-sweep.mjs";
+import { citesOf, citeState, sweepIssue, launchableReady, readyCapRow, verifierRows, sweep, render, readSweepState, main, staleClaims, renderClaims } from "../../tools/ci/ready-sweep.mjs";
 
 const FILES = { "src/app.js": 100, "src/race/pit.js": 20, "kit/ci/old.mjs": 50, "main.html": 10 };
 const tree = {
@@ -107,4 +107,37 @@ test("queue hold: above 100 queued Linux jobs the sweep prints hold first and st
   const err = [];
   assert.equal(main([], { api: () => ({ error: "HTTP 500" }), log: (s) => err.push(s), tree, queue: () => { throw new Error("boom"); } }), 3);
   assert.deepEqual(err, ["ready-sweep: issues?state=open&per_page=100&page=1: HTTP 500"]);
+});
+
+test("--claims: a live claim past --hours that no open PR names is STALE-CLAIM; a named issue, a fresh claim and a release are not (#8502 row 9)", () => {
+  const c = (body, at) => ({ body, created_at: at, html_url: "u" });
+  const now = Date.parse("2026-12-04T06:00:00Z");
+  const issues = [
+    { number: 1, title: "old", comments: [c("claims #1 — cloud:A", "2026-12-04T01:00:00Z")] },
+    { number: 2, title: "has PR", comments: [c("claims #2 — cloud:B", "2026-12-04T01:00:00Z")] },
+    { number: 3, title: "fresh", comments: [c("claims #3 — cloud:C", "2026-12-04T05:00:00Z")] },
+    { number: 4, title: "released", comments: [c("claims #4 — cloud:D", "2026-12-04T01:00:00Z"), c("releases #4", "2026-12-04T02:00:00Z")] },
+    { number: 5, title: "member", comments: [c("claims #5 — cloud:E\nScope: m2 only", "2026-12-04T00:00:00Z")] },
+  ];
+  const r = staleClaims({ issues, prs: [{ body: "Refs #2" }], now, hours: 2 });
+  assert.deepEqual(r.rows.map((x) => [x.kind, x.number]), [["stale", 1], ["label-only", 4], ["stale", 5]]);
+  assert.deepEqual(renderClaims(r), [
+    "STALE-CLAIM #1 cloud:A 5 h, no open PR names it — old",
+    "LABEL-ONLY #4 carries `claimed` with no live claim comment — released",
+    "STALE-CLAIM #5 m2 cloud:E 6 h, no open PR names it — member",
+    "= ready-sweep --claims: 5 claimed, 2 stale (> 2 h, no PR), 1 label-only",
+  ]);
+  const seen = [], out = [];
+  const api = (p, o) => {
+    seen.push(o?.method || "GET");
+    if (p.startsWith("issues?state=open&labels=claimed")) return { json: [issue(1, ["claimed"])] };
+    if (p.startsWith("issues/1/comments")) return { json: [c("claims #1 — cloud:A", "2026-12-04T01:00:00Z")] };
+    if (p.startsWith("pulls?state=open")) return { json: [] };
+    return { error: `unexpected ${p}` };
+  };
+  assert.equal(main(["--claims", "--now", "2026-12-04T06:00:00Z"], { api, log: (l) => out.push(l) }), 0);
+  assert.deepEqual([...new Set(seen)], ["GET"]);
+  assert.deepEqual(out, ["STALE-CLAIM #1 cloud:A 5 h, no open PR names it — Task 1", "= ready-sweep --claims: 1 claimed, 1 stale (> 2 h, no PR), 0 label-only"]);
+  assert.equal(main(["--claims"], { api: () => ({ error: "HTTP 502" }), log: () => {} }), 3);
+  assert.equal(main(["--claims", "--hours", "0"], { api, log: () => {} }), 1);
 });

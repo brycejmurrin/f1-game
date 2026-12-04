@@ -225,7 +225,7 @@ test("the CAMERA TUNER tunes HELMET as its own camera, apart from COCKPIT", () =
   CamTune.apply("cockpit", ce, [0, 1, 30], 64);
   assert.equal(ce[1], 1, "and the cockpit solve does not");
   const panel = fs.readFileSync(path.join(root, "js/camera/tuner-panel.js"), "utf8");
-  assert.match(panel, /function curMode\(\) \{ return \(CAM_MODES\[G\.camMode\] \|\| CAM_MODES\[0\]\)\.id; \}/, "the panel edits the live mode's id");
+  assert.match(panel, /function curMode\(\) \{ return CamModes\.activeId\(G\); \}/, "the panel edits the live mode's id");
   assert.match(panel, /CamTune\.set\(curMode\(\), d\.id/);
 });
 

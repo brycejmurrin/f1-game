@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { OWNER_ONLY_LABELS, guardOwnerOnly, bodyRefusal, labelRefusal, withFooter, FOOTER, parseArgs, sessionOwner } from "../../tools/ci/lib/write-guard.mjs";
 import { main as body, applyOp, applyOps, planOps, openItems } from "../../tools/ci/gh-body.mjs";
 import { main as post } from "../../tools/ci/gh-post.mjs";
-import { main as openPr, claimState } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -148,7 +148,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
   const acts = [], out = [];
   const go = (body, env, { getPr, draft = true } = {}) => {
     out.length = 0;
-    return ship(["--pr", "7", "--apply"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
+    return ship(["--pr", "7", "--apply", "--unsubscribed"], { run: () => (acts.push(["gate"]), 0), log: (l) => out.push(l), closing: () => (acts.push(["closing"]), { ok: true, lines: [] }),
       getPr: getPr || (() => ({ json: { state: "open", draft, labels: [], body } })), getComments: () => ({ json: [] }),
       flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env });
   };
@@ -168,7 +168,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
     ["an example fence naming me ahead of the real one", OWNED + "\n" + OWNED.replace("session_01ME", "session_01OTHER"), ME, "the PR body has more than one ```handoff block; keep only the real one"],
     ["owner names a prefix of me", OWNED.replace("session_01ME", "session_01M"), ME, "the Hand-off owner is cloud:session_01M, not this session (cloud:session_01ME)"],
   ];
-  const manual = ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7).slice(0, 2).map((l) => `  ${l}`)];
+  const manual = ["  the lease owner makes the two calls (after ready-gate exits 0):", ...nextCalls(7).slice(1, 3).map((l) => `  ${l}`)];
   for (const [what, b, env, why] of refused) {
     acts.length = 0;
     assert.equal(go(b, env), 1, what);
@@ -190,7 +190,7 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
 
 test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the flip and the land POST; hints are gh api REST", () => {
   const acts = [], out = [];
-  const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply"]) => {
+  const go = (code, pr = { draft: true, labels: [] }, argv = ["--pr", "7", "--apply", "--unsubscribed"]) => {
     pr = { state: "open", ...pr };
     out.length = 0;
     return ship(argv, { run: () => code, log: (l) => out.push(l), closing: () => ({ ok: true, lines: [] }), getPr: () => ({ json: { body: OWNED, ...pr } }), getComments: () => ({ json: [] }),
@@ -213,11 +213,71 @@ test("ship-pr --apply: a red gate flips nothing; a green gate makes exactly the 
   assert.deepEqual(acts, [], "nothing written on a closed or merged PR");
   assert.equal(go(0, { draft: true, labels: [] }, ["--pr", "7"]), 0);
   assert.deepEqual(acts, [], "without --apply nothing is written");
-  const [flip, land, both] = nextCalls(7);
+  const [, flip, land, both] = nextCalls(7);
   assert.equal(flip.split("   (")[0], "1. gh api -X POST repos/brycejmurrin/f1-game/pulls/7/ccr/ready_for_review");
   assert.equal(land.split("   (")[0], "2. gh api -X POST repos/brycejmurrin/f1-game/issues/7/labels -f 'labels[]=land'");
-  assert.equal(both.split(";")[0], "or both in one call: node tools/ci/ship-pr.mjs --pr 7 --apply (the Hand-off owner only)");
+  assert.equal(both.split(";")[0], "or both in one call, after step 0: node tools/ci/ship-pr.mjs --pr 7 --apply --unsubscribed (the Hand-off owner only)");
   assert.equal(planEdit("## Plan\n- [ ] it's open\n- [ ] land: x", "abc", 7)[2].split(" --evidence")[0], "  tick:   node tools/ci/gh-body.mjs --pr 7 --tick 'it'\\''s open'");
+});
+
+test("ship-pr --apply refuses without --unsubscribed before anything runs; a refused gate says re-subscribe (#8502 row 4)", () => {
+  const acts = [], out = [];
+  const go = (argv, code = 0) => { out.length = 0; return ship(argv, { run: () => (acts.push("gate"), code), log: (l) => out.push(l),
+    closing: () => (acts.push("closing"), { ok: true, lines: [] }), getPr: () => ({ json: { state: "open", draft: true, labels: [], body: OWNED } }),
+    getComments: () => ({ json: [] }), flip: () => (acts.push("flip"), {}), label: () => (acts.push("land"), {}), env: ME }); };
+  assert.equal(go(["--pr", "7", "--apply"]), 1);
+  assert.deepEqual(acts, [], "no gate, no flip, no label");
+  assert.deepEqual(out, ["ship --apply refused #7: call unsubscribe_pr_activity on #7 first, then re-run with --apply --unsubscribed (your own flip and `land` would otherwise wake you for nothing, #8502 row 4). Nothing written."]);
+  assert.equal(go(["--pr", "7", "--apply", "--unsubscribed"], 1), 1);
+  assert.deepEqual(acts, ["closing", "gate"], "a refused gate flips nothing");
+  assert.equal(out[0], "ship --apply: nothing flipped; you unsubscribed for the flip, so subscribe_pr_activity on #7 again before you end the turn");
+  acts.length = 0;
+  assert.equal(go(["--pr", "7", "--apply", "--unsubscribed"]), 0);
+  assert.deepEqual(acts, ["closing", "gate", "flip", "land"]);
+  assert.equal(out.at(-1), "land requested on #7: refresh the Hand-off (node tools/ci/gh-body.mjs --pr 7 --set 'owner: landing <host>:<id>'), send UNOWNED #7 <head7>, end the turn; GitHub merges it, not you.");
+  assert.equal(nextCalls(7)[0], "0. unsubscribe_pr_activity on #7 FIRST (host tool): your own flip and `land` otherwise wake you for nothing (#8502 row 4)");
+});
+
+test("member-scoped claims: scopedMembers and memberKey read the one grammar; a scoped claim blocks only its members (#8502 row 9)", () => {
+  const c = (body, at = "2026-12-04T00:00:00Z") => ({ body, created_at: at, html_url: "u" });
+  assert.deepEqual(scopedMembers("claims #7 — x:A\nScope: m1, m3 only"), ["1", "3"]);
+  assert.deepEqual(scopedMembers("Pick #8 only"), ["8"]);
+  assert.deepEqual(scopedMembers("members 2 and 4 only"), ["2", "4"]);
+  assert.deepEqual(scopedMembers("claims #7 — x:A"), []);
+  for (const [k, want] of [["m3", "3"], ["3", "3"], ["#03", "3"], ["pick 3", "3"], ["x", null], [null, null]]) assert.equal(memberKey(k), want, String(k));
+  const scoped = [c("claims #7 — x:A\nScope: m1, m3 only")];
+  assert.equal(claimState(scoped, 7).blocking, null, "no member asked: a scoped claim blocks nobody (as before)");
+  assert.equal(claimState(scoped, 7, { member: "m2" }).blocking, null);
+  assert.equal(claimState(scoped, 7, { member: "m3" }).blocking.owner, "x:A");
+  assert.equal(claimState([c("claims #7 — x:A")], 7, { member: "m2" }).blocking.owner, "x:A", "an unscoped claim blocks every member");
+  const st = claimState([c("claims #7 — x:A\nScope: m1 only", "2026-12-04T01:00:00Z"), c("claims #7 — y:B\nScope: m1 only"), c("releases #7 — x:A")], 7, { member: 1 });
+  assert.equal(st.blocking.owner, "y:B", "an owner-named release frees only that owner's member claim");
+  assert.deepEqual(st.live.map((x) => [x.owner, x.at]), [["y:B", "2026-12-04T00:00:00Z"]]);
+});
+
+test("open-pr --member: refuses a member another session holds, opens beside a sibling's member, scopes its own claim", () => {
+  const c = (body) => ({ body, created_at: "2026-12-04T00:00:00Z", html_url: "u" });
+  const go = (comments, member) => {
+    const writes = [], out = [];
+    const call = (p, o) => {
+      if (o) { writes.push([p, o.body]); return { json: { number: 9, html_url: "pr/9", labels: [] } }; }
+      if (p === "issues/7") return { json: { labels: [] } };
+      if (p.startsWith("issues/7/comments")) return { json: comments };
+      return { json: [] };
+    };
+    const code = openPr(["--issue", "7", "--title", "t", "--body-file", "b", "--branch", "claude/x", "--owner", "cloud:me", ...(member ? ["--member", member] : [])],
+      { call, readFile: () => "Refs #7", log: (l) => out.push(l) });
+    return { code, writes, out };
+  };
+  const held = go([c("claims #7 — cloud:other\nScope: m2 only")], "m2");
+  assert.equal(held.code, 1);
+  assert.equal(held.writes.length, 0);
+  assert.equal(held.out[0], "open-pr refused: #7 m2 was claimed first by cloud:other u — an older claim wins: stand down (steward §Lane 1); nothing opened");
+  const sib = go([c("claims #7 — cloud:other\nScope: m2 only")], "3");
+  assert.equal(sib.code, 0);
+  const claim = sib.writes.find(([p]) => p === "issues/7/comments");
+  assert.equal(claim[1].body.split("\n\n---")[0], "claims #7 — cloud:me\n\nScope: m3 only\n\nPR #9");
+  assert.equal(go([], "x").code, 1, "a member with no number refuses");
 });
 
 test("gh-body review cases: a commented handoff example, an empty Plan, CRLF endings and a 4-backtick fence", () => {
