@@ -14,14 +14,17 @@ import { ROOT, MCP, rpc, callCli, callTools, jid } from "../helpers/apex-tools-m
 // 2026-10-10: a tool must say what it needs. Ten first calls in one session came back bad_args with no way forward
 // ("arguments must match one of the advertised types", "tool needs file"); the survey dropped `cams` and still said ok.
 // These keep every tool answerable to a minimal valid call, and every refusal self-explaining.
+const samplePng = { jobId: jid("capture_shot", 404), role: "capture", version: `sha256:${"0".repeat(64)}` };
 const MIN_ARGS = {
   apex_capture_set: { cells: [{ id: "title", surface: "menu", screen: "title" }] },
+  apex_evidence_compare: { before: samplePng, after: samplePng, heatmap: false },
   apex_evidence_pack: { sources: [{ jobId: jid("capture_shot", 404), role: "capture" }], contactSheet: false },
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
   apex_cursor_agents: { verb: "digest" },
   apex_claude_agents: { verb: "capabilities" },
   apex_select_specs: { since: "HEAD~1" },
   apex_graph_parity: { base: "HEAD~1", id: "monza" },
+  apex_track_model_usage: { track: "spa" },
   apex_frame_report: { track: "monza" },
   apex_shot_survey: { track: "monza" },
   apex_ui_fit: { screen: "title" },

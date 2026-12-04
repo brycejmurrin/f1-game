@@ -1,5 +1,6 @@
 // @doc Assemble saved job evidence links, exact read arguments and an optional contact sheet.
 import { createHash } from "node:crypto";
+import { CAPTURE_CELL_ID_SCHEMA, validCaptureCellId } from "./capture-set-evidence.mjs";
 
 const MAX_SOURCES = 12;
 const MAX_EVIDENCE_BYTES = 6 * 1024 * 1024;
@@ -36,6 +37,7 @@ export const EVIDENCE_PACK_SCHEMA = {
         properties: {
           jobId: { type: "string", pattern: JOB_ID.source, description: "Job ID returned by apex_job_start." },
           role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Role shown in the job's evidence link." },
+          cellId: CAPTURE_CELL_ID_SCHEMA,
           version: { type: "string", pattern: VERSION.source, minLength: 71, maxLength: 71,
             description: "Optional exact SHA-256 version from an earlier evidence pack or page." },
         },
@@ -51,9 +53,10 @@ function hasOnlyKeys(value, keys) {
 }
 
 function validSource(source) {
-  return hasOnlyKeys(source, ["jobId", "role", "version"])
+  return hasOnlyKeys(source, ["jobId", "role", "version", "cellId"])
     && Object.hasOwn(source, "jobId") && typeof source.jobId === "string" && JOB_ID.exec(source.jobId)?.[0] === source.jobId
     && Object.hasOwn(source, "role") && typeof source.role === "string" && Object.hasOwn(EVIDENCE_TYPES, source.role)
+    && (!Object.hasOwn(source, "cellId") || (source.role === "capture" && validCaptureCellId(source.cellId)))
     && (!Object.hasOwn(source, "version") || (typeof source.version === "string" && source.version.length === 71 && VERSION.test(source.version)));
 }
 
@@ -62,7 +65,7 @@ function evidenceName(name, role, extension) {
   return safeName && name.toLowerCase().endsWith(`.${extension}`) ? name : `${role}.${extension}`;
 }
 
-function pngDimensions(bytes) {
+export function pngDimensions(bytes) {
   if (bytes.length < 33 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)
     || bytes.readUInt32BE(8) !== 13 || bytes.toString("ascii", 12, 16) !== "IHDR") return null;
   const width = bytes.readUInt32BE(16);
@@ -125,11 +128,12 @@ export function createEvidencePack({ resolveEvidence, toolResult, refuse }) {
     const cancelled = () => refuse("cancelled", "Evidence pack generation was cancelled.", "Retry the request.");
     for (const [sourceIndex, source] of args.sources.entries()) {
       if (signal?.aborted) return cancelled();
-      const { jobId, role } = source;
+      const { jobId, role, cellId } = source;
+      const reference = { jobId, role, ...(cellId && { cellId }) };
       const requestedVersion = Object.hasOwn(source, "version") ? source.version : undefined;
       let evidence;
       try {
-        evidence = await resolveEvidence(jobId, role);
+        evidence = await resolveEvidence(jobId, role, cellId);
       } catch {
         if (signal?.aborted) return cancelled();
         return refuse("evidence_pack_failed", "The job evidence resolver could not complete the request.", "Retry the request or check apex_job_status for the job.");
@@ -138,21 +142,21 @@ export function createEvidencePack({ resolveEvidence, toolResult, refuse }) {
       const { mimeType, extension } = EVIDENCE_TYPES[role];
       if (!Buffer.isBuffer(evidence?.bytes) || evidence.bytes.length === 0
         || evidence.bytes.length > MAX_EVIDENCE_BYTES || evidence.mimeType !== mimeType) {
-        entries.push({ jobId, role, status: "missing", ...(requestedVersion && { expectedVersion: requestedVersion }) });
+        entries.push({ ...reference, status: "missing", ...(requestedVersion && { expectedVersion: requestedVersion }) });
         continue;
       }
       const currentVersion = `sha256:${createHash("sha256").update(evidence.bytes).digest("hex")}`;
       if (requestedVersion !== undefined && requestedVersion !== currentVersion) {
-        entries.push({ jobId, role, status: "changed", expectedVersion: requestedVersion, currentVersion });
+        entries.push({ ...reference, status: "changed", expectedVersion: requestedVersion, currentVersion });
         continue;
       }
-      const uri = `apex://job-evidence/${jobId}/${role}`;
+      const uri = `apex://job-evidence/${jobId}/${role}${cellId ? `/${cellId}` : ""}`;
       const name = evidenceName(evidence.name, role, extension);
       const totalBytes = evidence.bytes.length;
       const isPng = mimeType === "image/png";
       const dimensions = isPng ? pngDimensions(evidence.bytes) : null;
-      entries.push({ jobId, role, status: "ready", name, mimeType, totalBytes, ...dimensions, uri, version: currentVersion,
-        read: { tool: "apex_job_status", arguments: { jobId, evidence: { role, version: currentVersion } } } });
+      entries.push({ ...reference, status: "ready", name, mimeType, totalBytes, ...dimensions, uri, version: currentVersion,
+        read: { tool: "apex_job_status", arguments: { jobId, evidence: { role, ...(cellId && { cellId }), version: currentVersion } } } });
       links.push({ type: "resource_link", uri, name, mimeType, size: totalBytes,
         description: "Current job evidence. Use the versioned read in the pack to retrieve the exact original bytes." });
       if (args.contactSheet === false || !isPng) continue;
