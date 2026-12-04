@@ -447,12 +447,19 @@ function dockButtons() {
 }
 // PORTRAIT CUSTOM DOCKS SHARE THE BOTTOM ROW (#8623 N2): Bryce's 120 % steer pair beside his two-column pedal dock
 // is 402 px on a 393 px phone, so OT / AERO sat on STEER RIGHT. Scale both by the overlap's share of their widths
-// (css/overlays.css --hud-z-dock-p); slack grows it back to 1, and the 0.01 floor keeps the fixed point still.
+// (css/overlays.css --hud-z-dock-p). DockLayout re-clamps offset buttons non-linearly as the zoom moves (~125 px of
+// slack from a 6 % shrink), so slack never grows k back within one layout: k only steps down until the layout key
+// (viewport, BUTTON SIZE / shape, mirror, edit mode, drive layout, per-control sizes; never the zoomed offsets) changes.
+let _dockPKey = "";
 function fitPortraitDocks() {
-  const s = document.documentElement.style, P = "--hud-z-dock-p", k0 = +s.getPropertyValue(P) || 1;
+  const de = document.documentElement, s = de.style, P = "--hud-z-dock-p", k0 = +s.getPropertyValue(P) || 1, bd = document.body;
   const box = (d) => [...d.querySelectorAll(".touchbtn:not([hidden])")].reduce((b, e) => { const r = e.getBoundingClientRect(); return r.width ? [Math.min(b[0], r.left), Math.max(b[1], r.right), Math.min(b[2], r.top), Math.max(b[3], r.bottom)] : b; }, [1e9, -1e9, 1e9, -1e9]);
   const a = !Dom.isDesktop() && _dockL?.hasAttribute("data-dock-custom") && matchMedia("(orientation: portrait)").matches && box(_dockL), b = a && box(_dockR);
-  const k = b && a[2] < b[3] && b[2] < a[3] ? Math.max(0.6, Math.min(1, Math.floor(k0 * (1 - (a[1] + FIT_AIR - b[0]) / (a[1] - a[0] + b[1] - b[0])) * 100) / 100)) : 1;
+  const meet = b && a[2] < b[3] && b[2] < a[3], key = meet && [_vp.w, _vp.h, s.getPropertyValue("--hud-btn-scale"), de.getAttribute("data-btn-shape"), bd.classList.contains("mirror-controls"),
+    bd.getAttribute("data-dock-edit"), _dockL.getAttribute("data-drive-layout"), ...dockButtons().map((e) => e.hidden + e.style.cssText.replace(/translate[^;]*/, ""))].join("|"), same = key === _dockPKey;
+  if (meet) _dockPKey = key;
+  let k = meet ? Math.max(0.6, Math.min(1, Math.floor(k0 * (1 - (a[1] + FIT_AIR - b[0]) / (a[1] - a[0] + b[1] - b[0])) * 100) / 100)) : 1;
+  if (meet && same && k > k0) k = k0;
   if (k !== k0) k < 1 ? s.setProperty(P, String(k)) : s.removeProperty(P);
 }
 // THE BUDGET IS THE UN-MOVED LAYOUT. MOVE & SIZE (js/ui/hud-layout.js) paints a

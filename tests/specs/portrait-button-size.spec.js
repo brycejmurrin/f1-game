@@ -111,7 +111,7 @@ for (const v of PHONES) {
         await portraitRace(page, v, 143);
         await page.evaluate((h) => window.__apex.hudScale(h), hud);
         await refit(page);
-        const recs = await page.evaluate(probeHudElements, { targets: HUD_TARGETS.map((t) => ({ ...t })) });
+        const recs = await page.evaluate(probeHudElements, { targets: HUD_TARGETS.map((t) => ({ ...t })), fonts: true });
         const r = analyzeOverlap(recs, v.w, v.h, v);
         const boxes = recs.filter((e) => e.visible).map((e) => `${e.key} ${e.x.toFixed(1)},${e.y.toFixed(1)},${e.r.toFixed(1)},${e.b.toFixed(1)}`);
         expect(r.count, "the five-high column, both arrows, CAM and PAUSE are measured").toBeGreaterThanOrEqual(9);
@@ -124,9 +124,11 @@ for (const v of PHONES) {
 }
 
 // BRYCE'S PORTRAIT CELL (#8623 N2): 393x852, his live export's custom dock (120 % steer pair, the taps column beside
-// the pedals) and BUTTON 130. The two docks were 402 px on a 393 px row (OT / AERO on STEER RIGHT) and the squeezed
-// gear row's cap painted SPEED / ERS / OT / AERO at 6.9 px. The fit holds both: no control or readout overlaps, and
-// the seeded readouts paint at the 10 px READABLE_Z floor (js/ui/hud.js).
+// the pedals) at the factory BUTTON SIZE (at 130 the docks never meet, so the cell would prove nothing). The two docks
+// were 402 px on a 393 px row (OT / AERO on STEER RIGHT) and the squeezed gear row's cap painted SPEED / ERS / OT /
+// AERO at 6.9 px. The phone's shipped HudElements hide those readouts, so every element is switched on (as hud-survey
+// does). The fit must hold one fixed point (js/ui/hud.js fitPortraitDocks: DockLayout's re-clamp once made it cycle
+// 0.94 <-> off), no control or readout may overlap, and the seeded readouts paint at the 10 px READABLE_Z floor.
 test.describe("portrait race on Bryce's custom dock (bryce-portrait)", () => {
   const win = BRYCE_WINDOWS.portrait, n = win.insets;
   const v = { name: "bryce-portrait", w: win.width, h: win.height, sal: n.left, sar: n.right, sat: n.top, sab: n.bottom };
@@ -134,9 +136,17 @@ test.describe("portrait race on Bryce's custom dock (bryce-portrait)", () => {
   test.setTimeout(300_000);
   test.use({ viewport: { width: v.w, height: v.h }, hasTouch: true });
   test("the docks share the row and the readouts paint >= 10 px", async ({ page }) => {
-    await portraitRace(page, v, 130, { dockLayout: live.driving.dockLayout, hudLayout: live.hud.hudLayout });
-    for (let i = 0; i < 3; i++) await refit(page);
-    const recs = await page.evaluate(probeHudElements, { targets: HUD_TARGETS.map((t) => ({ ...t })) });
+    await portraitRace(page, v, null, { dockLayout: live.driving.dockLayout, hudLayout: live.hud.hudLayout });
+    await page.evaluate(() => { for (const [id] of HudElements.ELEMENTS) HudElements.set(id, true); });
+    const state = () => page.evaluate(() => JSON.stringify([document.documentElement.style.getPropertyValue("--hud-z-dock-p"),
+      ...["btn-ot", "btn-aero", "btn-steer-left", "btn-steer-right", "btn-throttle", "btn-brake"].map((id) => {
+        const r = document.getElementById(id).getBoundingClientRect();
+        return [Math.round(r.left), Math.round(r.right), Math.round(r.top)];
+      })]));
+    const seen = [];
+    for (let i = 0; i < 8; i++) { await refit(page); seen.push(await state()); }
+    expect(new Set(seen.slice(-4)).size, `the dock fit settles on one fixed point: ${seen.join(" / ")}`).toBe(1);
+    const recs = await page.evaluate(probeHudElements, { targets: HUD_TARGETS.map((t) => ({ ...t })), fonts: true });
     const r = analyzeOverlap(recs, v.w, v.h, v);
     const boxes = recs.filter((e) => e.visible).map((e) => `${e.key} ${e.x.toFixed(1)},${e.y.toFixed(1)},${e.r.toFixed(1)},${e.b.toFixed(1)} ${e.minFontPx}`);
     expect(await page.evaluate(() => !!document.querySelector("#dock-right[data-dock-custom]")), "the export's dock is custom").toBe(true);
@@ -144,7 +154,7 @@ test.describe("portrait race on Bryce's custom dock (bryce-portrait)", () => {
     expect(r.hudClash, JSON.stringify(boxes)).toEqual([]);
     for (const key of ["speed", "energy", "ot", "aero"]) {
       const e = recs.find((x) => x.key === key && x.visible);
-      expect(e, `${key} is painted`).toBeTruthy();
+      expect(e, `${key} is painted: ${JSON.stringify(boxes)}`).toBeTruthy();
       expect(e.minFontPx, `${key} "${e.minFontText}" paints >= 10 px`).toBeGreaterThanOrEqual(10);
     }
   });
