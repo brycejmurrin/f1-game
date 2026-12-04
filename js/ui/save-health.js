@@ -157,10 +157,25 @@ const SaveHealth = (function () {
           const accept = node(doc, "button", "RESTORE THIS POINT"), cancel = node(doc, "button", "CANCEL"); accept.type = cancel.type = "button"; accept.className = cancel.className = "sel-chip";
           accept.onclick = async () => {
             if (revision !== historyRevision || accept.disabled) return;
-            accept.disabled = cancel.disabled = true;
-            const r = await api.restore(token); if (revision !== historyRevision) return;
-            confirmation.replaceChildren(node(doc, "p", r.ok && r.durable ? "Restore saved. Reload to use it." : "Restore did not finish durably: " + (r.reason || "storage unavailable") + ". Keep this page open."));
-            if (r.ok && r.durable) { const reload = node(doc, "button", "RELOAD SAVED CAREER"); reload.type = "button"; reload.className = "sel-chip"; reload.onclick = () => location.reload(); confirmation.appendChild(reload); }
+            accept.disabled = cancel.disabled = choice.disabled = show.disabled = true;
+            let r;
+            try { r = await (opts.restore ? opts.restore(accept, () => api.restore(token)) : api.restore(token)); }
+            catch (_) { r = { ok: false, durable: false, reason: "restore unavailable" }; }
+            finally { choice.disabled = show.disabled = false; }
+            if (revision !== historyRevision) return;
+            const slot = (f === "myteam" ? "My Team" : "Driver") + " slot " + (i + 1);
+            const saved = r.ok && r.durable;
+            const partial = r.reason === "sheets-partial" && r.primaryDurable;
+            const skipped = partial ? r.sheetsFailed.map(key => key.split(".").at(-1)).join(", ") : "";
+            const message = saved ? slot + " restore saved. Reload to use it." :
+              partial ? slot + " was saved. These setup changes could not be saved: " + skipped + ". Use Save Retry for the setup sheets or reload to use the saved career." :
+              slot + " restore could not be saved (" + (r.reason || "storage unavailable") + "). Keep this page open.";
+            confirmation.replaceChildren(node(doc, "p", message));
+            status.textContent = message;
+            if (saved || partial) {
+              const reload = node(doc, "button", "RELOAD SAVED CAREER"); reload.type = "button"; reload.className = "sel-chip";
+              reload.onclick = () => location.reload(); confirmation.appendChild(reload); reload.focus();
+            } else show.focus();
           };
           cancel.onclick = () => { list.replaceChildren(...points); b.focus(); };
           confirmation.append(accept, cancel); list.replaceChildren(confirmation); cancel.focus();

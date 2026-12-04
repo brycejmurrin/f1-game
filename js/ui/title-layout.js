@@ -497,7 +497,8 @@ const TitleLayout = (function () {
     const copy = tap("pm-tl-copy", "", () => copyTo(shape() === "tall" ? "wide" : "tall"));
     body.appendChild(el("div", { className: "balanced-row" }, [
       copy, tap("pm-tl-reset-shape", "RESET THIS SHAPE", () => resetShape()), tap("pm-tl-reset", "RESET ALL", reset)]));
-    const edit = el("button", { id: "pm-tl-edit", type: "button", textContent: "EDIT ON TITLE SCREEN…" });
+    const edit = el("button", { type: "button", textContent: "EDIT ON TITLE SCREEN…" });
+    edit.id = "pm-tl-edit";
     edit.addEventListener("click", () => enter(edit));
     body.appendChild(edit);
     body.appendChild(el("p", { className: "adv-help", textContent:
@@ -577,10 +578,12 @@ const TitleLayout = (function () {
     const moves = [direction("Left", "x", -1), direction("Right", "x", 1), direction("Up", "y", -1), direction("Down", "y", 1)];
     const panel = mk("div", "tl-adjustments");
     const readout = mk("output", "tl-values");
-    const adjust = btn("tl-adjust", "Controls", "Controls for selected region", () => {
+    const adjust = btn("tl-adjust", "Tools", "Tools for selected region", () => {
       panel.hidden = !panel.hidden;
+      adjust.textContent = panel.hidden ? "Tools" : "Close tools";
       adjust.setAttribute("aria-expanded", String(!panel.hidden));
     });
+    adjust.removeAttribute("aria-label");
     adjust.setAttribute("aria-controls", panel.id);
     const dock = btn("tl-dock", "Move bar", "Move toolbar to opposite edge", () => {
       layer.toggleAttribute("data-top", !layer.hasAttribute("data-top"));
@@ -651,6 +654,7 @@ const TitleLayout = (function () {
     page(false);
     root.setAttribute("data-tl-edit", "");
     E.panel.hidden = true;
+    E.adjust.textContent = "Tools";
     E.adjust.setAttribute("aria-expanded", "false");
     E.layer.removeAttribute("data-top");
     E.layer.hidden = false;

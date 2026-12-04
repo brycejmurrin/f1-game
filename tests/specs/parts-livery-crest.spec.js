@@ -6,7 +6,7 @@
 import { test, expect } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
 import { LANDSCAPE } from "../helpers/iphone15.mjs";
-import { reveal } from "../helpers/garage-ui.js";
+import { reveal, pickGarageCategory } from "../helpers/garage-ui.js";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
@@ -21,7 +21,7 @@ test("CREST emblems: every style is a tappable pill, and the chosen one repaints
   await page.locator("#select").waitFor({ state: "visible" });
   await page.locator("#sel-car").click();
   await page.locator("#carsetup").waitFor({ state: "visible" });
-  await page.locator('#cs-tabs [data-cs-cat="livery"]').click();
+  await pickGarageCategory(page, "livery");
   await page.locator(".cs-liv-create").click();
   await expect(page.locator(".cs-liv-editor")).toBeVisible();
 

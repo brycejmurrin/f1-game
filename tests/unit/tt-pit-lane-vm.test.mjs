@@ -113,7 +113,7 @@ test("TT: END SESSION is visible in the box and returns to the garage before res
   G.els.workBtn.onclick();
   const box = g.sandbox.document;
   assert.equal(G.paused, true);
-  assert.equal(box.getElementById("cs-done").textContent, "RETURN TO TIME TRIAL");
+  assert.equal(box.getElementById("cs-done").textContent, "RETURN TO TIME TRIAL · +15s FOR CHANGES");
   box.getElementById("cs-arrival-skip").onclick();
   const held = p.pitT, team = p.team.id;
   G.saveTeamParts(team, { ...G.getTeamParts(team), engine: "sprint" });

@@ -289,14 +289,27 @@ test("career continueHint names the save's own calendar, not the build's Tracks.
   });
   const hint = ShareCode.continueHint({ store, daily: null });
   assert.equal(hint.kind, "career");
-  assert.equal(hint.sub, "2026 · ROUND 2 · SUZUKA", "calendar()[round] and its own round count");
+  assert.equal(hint.title, "CONTINUE CAREER");
+  assert.equal(hint.sub, "R2 · SUZUKA");
+  assert.equal(hint.detail, "round 2 of 3, SUZUKA");
   const last = harness({
     tracks: ["monza", "spa", "suzuka", "imola"],
     calendar: ["imola", "suzuka"],
     career: { year: 2026, season: { round: 2 }, team: "mercedes", flavour: "driver" },
   });
-  assert.equal(last.ShareCode.continueHint({ store: last.store, daily: null }).sub, "2026 · ROUND 2 · SUZUKA",
-    "a finished season clamps to calendar().length, not Tracks.SEASON.length");
+  assert.equal(last.ShareCode.continueHint({ store: last.store, daily: null }).sub, "REVIEW 2026 SEASON");
+});
+
+test("career continueHint names a My Team save's pending teammate decision", () => {
+  const { ShareCode, store } = harness({
+    career: { year: 2027, season: { round: 0 }, flavour: "myteam",
+      myTeamIdentity: { customTeam: { name: "Apex Racing" } } },
+    careerApi: { hirePending: () => ({ kind: "renew" }) },
+  });
+  const hint = ShareCode.continueHint({ store, daily: null });
+  assert.equal(hint.title, "CONTINUE MY TEAM");
+  assert.equal(hint.sub, "SIGN A TEAMMATE · APEX RACING");
+  assert.equal(hint.detail, "Apex Racing, sign a teammate");
 });
 
 // #2155: an unfinished YESTERDAY daily card staged TODAY's daily (title-menu dropped hint.day,

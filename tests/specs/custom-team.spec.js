@@ -8,6 +8,7 @@
 // The livery-buttons test used to seed storage from an init script and boot;
 // on a shared page the seed goes through the store and #mb-race re-reads the
 // team..
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { toMenu, pinFreePlay } from "../helpers/shared-page.js";
 
@@ -25,7 +26,7 @@ import { toMenu, pinFreePlay } from "../helpers/shared-page.js";
 async function saveMyTeam(page, edit) {
   await page.locator("#sel-car").click();
   await page.locator("#carsetup").waitFor({ state: "visible" });
-  await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+  await pickGarageCategory(page, "team");
   await page.locator("#cs-customize").click();
   await page.locator("#customize").waitFor({ state: "visible" });
   if (edit) await edit();

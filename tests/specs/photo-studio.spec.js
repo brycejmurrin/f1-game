@@ -172,10 +172,15 @@ test("Home photo retains its shot across rotation at 200%, captures, and returns
   await nativeClick(page, "ps-capture");
   await page.waitForFunction(() => PhotoStudio.state().captured && !PhotoStudio.state().busy &&
     document.getElementById("ps-preview").naturalWidth > 0, null, { polling: 100, timeout: BOOT_MS });
+  await expect(page.locator("#ps-back-camera")).toBeVisible();
+  await expect(page.locator("#ps-review-title")).toBeFocused();
+  await expect(page.locator("#ps-capture")).toBeHidden();
   await evidence(page, info, "home-captured");
   // #3656: a live view below native resolution (an iPhone's title scene) still
   // photographs at the full backing size, and keeps its own scale afterwards.
   const shoot = async (scale) => {
+    await nativeClick(page, "ps-back-camera");
+    await expect(page.locator("#ps-capture")).toBeFocused();
     await page.evaluate((s) => __apex.renderScale(s), scale);
     await present(page);
     await nativeClick(page, "ps-capture");

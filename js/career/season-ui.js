@@ -7,6 +7,7 @@ function create(G) {
   const { $, els } = G;
 
   let draft = null;
+  let section = "calendar";
   // The calendar rows' controls, per row in draft order, from the LAST paint.
   // build() replaces every node, so the button that was just pressed is gone
   // and focus fell to <body>: a keyboard / screen-reader user reordering a
@@ -111,9 +112,7 @@ function create(G) {
     ids[b] = t;
   }
 
-  function buildPool() {
-    const pane = $("ss-pool");
-    pane.textContent = "";
+  function buildPresets(pane) {
 
     pane.appendChild(head("PRESETS", "ss-presets-label"));
     // balanced-row: eight chips wrap from local space (css/race-setup.css
@@ -144,7 +143,9 @@ function create(G) {
       pre.appendChild(b);
     }
     pane.appendChild(pre);
+  }
 
+  function buildRules(pane) {
     chipRow(pane, "QUALIFYING", "ss-quali",
       [[true, "ON"], [false, "OFF"]], draft.quali, (v) => { draft.quali = v; });
     // ON is every round; SPRINT ROUNDS is only the rounds marked on the
@@ -187,7 +188,9 @@ function create(G) {
       + (draft.drop ? ` Only a driver's best ${Math.max(1, draft.trackIds.length - draft.drop)}`
         + ` of ${draft.trackIds.length} rounds count, as until 1990.` : "");
     pane.appendChild(note);
+  }
 
+  function buildShelf(pane) {
     // The shelf. Every circuit NOT already on the calendar, classics included —
     // a retired circuit is perfectly racable, it is simply never a round of the
     // built-in championship (js/track/tracks.js).
@@ -204,6 +207,57 @@ function create(G) {
       row.onclick = () => { draft.trackIds.push(t.id); tick(); build(); };
       pane.appendChild(row);
     }
+  }
+
+  function buildPool() {
+    const pane = $("ss-pool");
+    pane.textContent = "";
+    const append = (kind, render) => {
+      const group = el("div");
+      group.dataset.seasonSection = kind;
+      render(group);
+      pane.appendChild(group);
+    };
+    append("calendar", buildPresets);
+    append("rules", buildRules);
+    append("calendar", buildShelf);
+  }
+
+  function updateSection() {
+    const inner = $("ss-inner"), head = $("ss-title")?.parentElement;
+    if (!inner || !head) return;
+    inner.dataset.seasonSection = section;
+    let nav = head.querySelector("#ss-sections");
+    if (!nav) {
+      nav = el("div", "chip-row");
+      nav.id = "ss-sections";
+      nav.setAttribute("role", "group");
+      nav.setAttribute("aria-label", "Season setup section");
+      for (const [id, label] of [["calendar", "CALENDAR"], ["rules", "WEEKEND RULES"]]) {
+        const button = el("button", "sel-chip", label);
+        button.type = "button";
+        button.dataset.section = id;
+        button.onclick = () => {
+          section = id;
+          updateSection();
+          $("ss-body").scrollTop = 0;
+          tick();
+          if (window.ScrollFade) ScrollFade.refresh();
+        };
+        nav.appendChild(button);
+      }
+      const summary = el("p", "sur-country");
+      summary.id = "ss-summary";
+      head.append(nav, summary);
+    }
+    for (const button of nav.children) {
+      const selected = button.dataset.section === section;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+    const marked = draft.sprint === "rounds" ? draft.trackIds.filter((id) => sprintIds().includes(id)).length
+      : draft.sprint ? draft.trackIds.length : 0;
+    $("ss-summary").textContent = `${draft.trackIds.length} rounds · Qualifying ${draft.quali ? "on" : "off"} · ${marked} sprints · ${draft.laps} laps`;
   }
 
   function restartsProgress() {
@@ -234,11 +288,13 @@ function create(G) {
     delete bb.dataset.armed;
     bb.classList.remove("armed");
     bb.textContent = "BACK";
+    updateSection();
     if (window.ScrollFade) ScrollFade.refresh();
   }
 
   function open() {
     // A COPY, and a fresh one every visit: BACK has to be able to discard.
+    section = "calendar";
     draft = Object.assign({}, SeasonCal.config());
     draft.trackIds = draft.trackIds.slice();
     draft.sprintIds = Array.isArray(draft.sprintIds) ? draft.sprintIds.slice() : [];
@@ -293,6 +349,7 @@ function create(G) {
         // the APPLY label / RESTART confirm reflect ITS progress; the player's
         // draft is kept for them to review and apply again.
         G.season = SeasonCal.load();
+        section = "rules";
         build();
         refreshTitle();
         const note = $("ss-note");

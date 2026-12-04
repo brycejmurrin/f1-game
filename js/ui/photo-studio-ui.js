@@ -31,26 +31,6 @@ function visorOptions(garage, pov, v) {
   return !garage && POV_SHOTS[pov] && POV_SHOTS[pov].visor ? { ...v, helmet: true } : { level: "off", frame: "off", helmet: false };
 }
 const positionLabel = (pct, total) => (total > 0 ? Math.round((+pct || 0) / 100 * total) + " m" : (+pct || 0).toFixed(1) + "%");
-// Hammersley points at the centres of equally spaced strata on both axes.
-// Every prefix used here is a power of two, with a zero-mean pixel offset.
-function capturePass(count) {
-  let projection, view, width, height;
-  return {
-    index: 0, draws: 0, pump: false, garageTime: null,
-    project(p, v, w, h) {
-      if (!projection) {
-        projection = p.slice(); view = v.slice(); width = w; height = h;
-      }
-      if (!w || !h || w !== width || h !== height) throw new Error("The scene size changed during capture");
-      let reversed = 0;
-      for (let bit = 1; bit < count; bit *= 2) reversed = reversed * 2 + ((this.index & bit) ? 1 : 0);
-      p.set(projection); v.set(view);
-      p[8] += (2 * (this.index + 0.5) / count - 1) / w;
-      p[9] += (2 * (reversed + 0.5) / count - 1) / h;
-      this.draws++;
-    },
-  };
-}
 const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max || 80);
 // Dismissing the native share sheet is the player's choice, not a failure (#5040; same test as
 // settings-export.js and results-sheet.js).
@@ -75,6 +55,7 @@ function create(G, deps) {
   };
   // Photo looks mount once, from the PhotoStudio stub (js/ui/photo-studio.js create), before this body loads (#7678).
   const st = { open: false, source: "race", aspect: "wide", highRes: false, samples: 1, grid: "thirds", postcard: false, busy: false, closing: false, metadata: {}, back: null, snapshot: null, borrowed: null, generation: 0, subject: null };
+  let cameraView = null, cameraScroll = 0;
   const lens = { mm: null, focus: null }, offLens = { mm: null, focus: undefined };
   let sceneTap = null, reticleTimer = null, lastFocusAvailable = false;
   // Depth focus is opt-in (default off) until it is verified on real GPUs.
@@ -175,7 +156,7 @@ function create(G, deps) {
   // The FOV sliders (#pc-fov, FreeCam #fc-fov) hand the zoom back to the camera; repaint after their own handler.
   const fovInput = (e) => { const id = e?.target?.id; if ((id === "pc-fov" || id === "fc-fov") && lens.mm != null) { lens.mm = null; queueMicrotask(paintFocal); } };
   // A drag or a fly key can leave the HELMET seat (FreeCam): repaint the seat-only rows when one ends.
-  const tapHandlers = { pointerdown: beginTap, pointermove: moveTap, pointerup: (e) => { finishTap(e); paintPov(); }, pointercancel: cancelTap, lostpointercapture: cancelTap, keyup: () => paintPov(), input: fovInput };
+  const tapHandlers = { pointerdown: beginTap, pointermove: moveTap, pointerup: (e) => { finishTap(e); paintPov(); }, pointercancel: cancelTap, lostpointercapture: cancelTap, keyup: () => paintPov(), input: fovInput, resize: () => paintBackgroundActions() };
   const cameraGroup = group("camera", "CAMERA", [
     shots, mk("p", { id: "ps-help", className: "adv-help" }),
     mk("label", { className: "tune-row" }, [mk("span", { className: "tune-label", textContent: "Focal length (35 mm eq.)" }), focalInput, focalValue]),
@@ -187,7 +168,11 @@ function create(G, deps) {
   st.dock = (() => { try { return localStorage.getItem(DOCK_KEY) === "top" ? "top" : "bottom"; } catch (_) { return "bottom"; } })();
   st.collapsed = false;
   const dockButton = button("▲ TOP", () => { st.dock = st.dock === "top" ? "bottom" : "top"; try { localStorage.setItem(DOCK_KEY, st.dock); } catch (_) { /* private mode: session only */ } paintSheet(); }, "ps-dock");
-  const collapseButton = button("HIDE", () => { st.collapsed = !st.collapsed; paintSheet(); }, "ps-collapse");
+  const collapseButton = button("HIDE", () => {
+    if (!st.collapsed) cameraScroll = E["ps-body"].scrollTop;
+    st.collapsed = !st.collapsed; paintSheet();
+    if (!st.collapsed) E["ps-body"].scrollTop = cameraScroll;
+  }, "ps-collapse");
   dockButton.setAttribute("aria-label", "Dock panel at top");
   collapseButton.setAttribute("aria-controls", "ps-body");
   const sheetTools = mk("div", { id: "ps-sheet-tools", attrs: { role: "group", "aria-label": "Panel position" } }, [dockButton, collapseButton]);
@@ -517,46 +502,91 @@ function create(G, deps) {
     visorRow("style", "Style", [["classic", "Classic"], ["compact", "Compact"], ["scratches", "Short rays"]]),
     mk("p", { className: "adv-help", textContent: "The HELMET view only: the visor frame and its light go into the photo when you capture. Driving settings stay unchanged." }),
   ]);
+  const frameRow = select("Frame", [["scene", "Full scene"], ["wide", "16:9"], ["square", "1:1"], ["portrait", "4:5"]],
+    () => st.aspect, (v) => { if (!st.busy) { st.aspect = v; guides(); recompose(true); } }, "ps-aspect");
+  const captionRow = select("Caption", [["off", "Off"], ["on", "Postcard"]],
+    () => st.postcard ? "on" : "off", (v) => { if (!st.busy) { st.postcard = v === "on"; recompose(true); } }, "ps-postcard");
+  const composition = group("composition", "COMPOSITION", [
+    select("Guide", [["off", "Off"], ["thirds", "Thirds"], ["centre", "Centre"]], () => st.grid, (v) => { st.grid = v; guides(); }, "ps-grid-select"),
+    coaching(),
+    frameRow, captionRow,
+  ]);
+  const reviewFrame = mk("div", { id: "ps-review-frame" });
+  const reviewButton = button("REVIEW PHOTO", () => showReview(), "ps-review");
+  const backCamera = button("BACK TO CAMERA", () => showCamera(true), "ps-back-camera");
+  backCamera.className = "bigbtn";
+  const cameraControls = mk("div", { id: "ps-camera-controls" }, [
+    mk("p", { id: "ps-context", className: "adv-help" }),
+    subjectGroup, cameraGroup, carGroup, condGroup, lineGroup, lightGroup, visorGroup, looksGroup, composition,
+    group("capture-settings", "CAPTURE SETTINGS", [
+      select("Capture resolution", [["normal", "Standard HD"], ["4k", "Up to 4K"]], () => st.highRes ? "4k" : "normal",
+        v => { if (!st.busy) st.highRes = v === "4k"; }, "ps-resolution"),
+      sampleRow, mk("p", { className: "adv-help", textContent: "More samples smooth edges on a frozen scene. Online sessions use Instant." }),
+      mk("label", { className: "tune-row" }, [mk("span", { className: "tune-label", textContent: "Import your photo" }), importFile]),
+    ]),
+  ]);
+  const review = mk("section", { id: "ps-group-photo", hidden: true, attrs: { "aria-labelledby": "ps-review-title" } }, [
+    mk("h3", { id: "ps-review-title", className: "adv-sec", tabIndex: -1, textContent: "YOUR PHOTO" }),
+    mk("img", { id: "ps-preview", alt: "Captured photo preview", hidden: true }),
+    mk("div", { id: "ps-review-controls" }, [
+      reviewFrame,
+      mk("div", { className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
+      button("USE AS MENU BACKGROUND", useBackground, "ps-background"),
+      mk("p", { id: "ps-background-slot", className: "adv-help" }),
+    ]),
+  ]);
+  const slots = ["landscape", "portrait"];
+  const clearButtons = slots.map((slot) => button("CLEAR " + slot.toUpperCase() + " BACKGROUND", () => clearBackground(slot), "ps-clear-" + slot));
+  const backgroundSlots = mk("details", { id: "ps-background-slots" }, [
+    mk("summary", { textContent: "MENU BACKGROUNDS" }),
+    ...clearButtons,
+  ]);
   const panel = mk("section", { id: "ps-panel", className: "sheet", attrs: { "aria-label": "Photo Studio" } }, [
     mk("header", { className: "sheet-head" }, [mk("h2", { textContent: "PHOTO STUDIO" }), focusCamera, sheetTools]),
     mk("div", { id: "ps-body", className: "sheet-body pane" }, [
-      mk("p", { id: "ps-context", className: "adv-help" }),
-      subjectGroup,
-      cameraGroup,
-      carGroup,
-      condGroup,
-      lineGroup,
-      lightGroup,
-      visorGroup,
-      looksGroup,
-      group("composition", "COMPOSITION", [
-        select("Frame", [["scene", "Full scene"], ["wide", "16:9"], ["square", "1:1"], ["portrait", "4:5"]], () => st.aspect, (v) => { st.aspect = v; guides(); if (!st.busy) recompose(); }, "ps-aspect"),
-        select("Guide", [["off", "Off"], ["thirds", "Thirds"], ["centre", "Centre"]], () => st.grid, (v) => { st.grid = v; guides(); }, "ps-grid-select"),
-        coaching(),
-        select("Caption", [["off", "Off"], ["on", "Postcard"]], () => st.postcard ? "on" : "off", (v) => { st.postcard = v === "on"; if (!st.busy) recompose(); }, "ps-postcard"),
-      ]),
-      group("photo", "YOUR PHOTO", [
-        select("Capture resolution", [["normal", "Standard HD"], ["4k", "Up to 4K"]], () => st.highRes ? "4k" : "normal",
-          v => {
-            if (st.busy) return;
-            st.highRes = v === "4k";
-            if (last) say("Press Capture again to use the new resolution.");
-          }, "ps-resolution"),
-        sampleRow, mk("p", { className: "adv-help", textContent: "More samples smooth edges on a frozen scene. Online sessions use Instant." }),
-        mk("img", { id: "ps-preview", alt: "Captured photo preview", hidden: true }),
-        mk("div", { className: "balanced-row" }, [button("DOWNLOAD PNG", exportPhoto, "ps-export"), button("SAVE PHOTO", savePhoto, "ps-save")]),
-        mk("div", { className: "balanced-row" }, [button("USE AS MENU BACKGROUND", useBackground, "ps-background"), button("CLEAR BACKGROUND", () => say(PhotoStudio.setBackground("", PhotoStudio.orient()) ? (PhotoStudio.orient() === "portrait" ? "Portrait" : "Landscape") + " menu background cleared." : "Background could not be cleared."))]),
-        mk("label", { className: "tune-row" }, [mk("span", { className: "tune-label", textContent: "Import your photo" }), importFile]),
-      ]),
+      cameraControls, review, backgroundSlots,
       mk("details", { id: "ps-album" }, [mk("summary", { textContent: "MY PHOTOS · up to 6" }),
         mk("div", { id: "ps-library-error", hidden: true }, [
           mk("p", { className: "adv-help", textContent: "Could not open photos saved on this device.", attrs: { role: "status" } }),
           button("RETRY MY PHOTOS", paintLibrary),
         ]), mk("div", { id: "ps-library" })]),
-      mk("p", { id: "ps-message", attrs: { "aria-live": "polite", role: "status" } }),
     ]),
-    mk("footer", { className: "sheet-foot" }, [captureButton, done]),
+    mk("footer", { className: "sheet-foot" }, [
+      mk("p", { id: "ps-message", attrs: { role: "status" } }),
+      captureButton, reviewButton, backCamera, done,
+    ]),
   ]);
+  function showReview() {
+    if (cameraView || !last) return;
+    cameraView = { scroll: st.collapsed ? cameraScroll : E["ps-body"].scrollTop, collapsed: st.collapsed };
+    st.collapsed = false;
+    cameraControls.hidden = captureButton.hidden = reviewButton.hidden = sheetTools.hidden = focusCamera.hidden = true;
+    review.hidden = backCamera.hidden = false;
+    frameRow.remove(); captionRow.remove();
+    reviewFrame.append(frameRow, captionRow);
+    root.dataset.review = "true";
+    paintSheet();
+    E["ps-body"].scrollTop = 0;
+    E["ps-review-title"].focus({ preventScroll: true });
+  }
+  function showCamera(restoreFocus) {
+    const prior = cameraView;
+    cameraView = null;
+    review.hidden = backCamera.hidden = true;
+    cameraControls.hidden = captureButton.hidden = sheetTools.hidden = false;
+    focusCamera.hidden = isGarage();
+    reviewButton.hidden = !last;
+    if (frameRow.parentNode !== composition) {
+      frameRow.remove(); captionRow.remove();
+      composition.append(frameRow, captionRow);
+    }
+    delete root.dataset.review;
+    if (prior) st.collapsed = prior.collapsed;
+    paintSheet();
+    cameraScroll = prior?.scroll || 0;
+    E["ps-body"].scrollTop = cameraScroll;
+    if (restoreFocus) { say(""); captureButton.focus({ preventScroll: true }); }
+  }
   root.appendChild(guide); root.appendChild(reticle); root.appendChild(panel);
   if (typeof ResizeObserver === "function") new ResizeObserver(measureSheet).observe(panel);
   root.setAttribute("aria-label", "Photo Studio");
@@ -565,8 +595,8 @@ function create(G, deps) {
   function busy(value) {
     st.busy = value;
     const closing = !!st.closing;
-    panel.setAttribute("aria-busy", value || closing ? "true" : "false");
-    root.setAttribute("aria-busy", value || closing ? "true" : "false");
+    E["ps-body"].setAttribute("aria-busy", value || closing ? "true" : "false");
+    panel.dataset.busy = value || closing ? "true" : "false";
     // Keep #ps-close enabled: it is the data-esc-close / Start door. close()
     // already no-ops while st.closing, and TopModal.onEscape skips a disabled
     // door — so disabling DONE during CAPTURE/CLOSING trapped Escape until the
@@ -575,7 +605,11 @@ function create(G, deps) {
       E[id].disabled = value || closing || (id !== "ps-capture" && !last);
     }
     E["ps-close"].disabled = false;
-    focusCamera.disabled = value || closing;
+    focusCamera.disabled = reviewButton.disabled = backCamera.disabled = value || closing;
+    for (const row of [frameRow, captionRow]) SettingRow.disable(row, value || closing);
+    SettingRow.paint(frameRow, st.aspect);
+    SettingRow.paint(captionRow, st.postcard ? "on" : "off");
+    paintBackgroundActions();
     E["ps-capture"].textContent = value && !closing ? "CAPTURING…" : "CAPTURE";
     E["ps-close"].textContent = closing ? "CLOSING…" : "DONE";
     focalInput.disabled = resetLens.disabled = value || closing;
@@ -643,6 +677,7 @@ function create(G, deps) {
     if (st.open) close(false);
     last = null; raw = null; capturedOptions = null; E["ps-preview"].hidden = true;
     st.source = opts.source || "race"; st.metadata = opts.metadata || {}; st.back = typeof opts.back === "function" ? opts.back : null;
+    st.onClose = typeof opts.onClose === "function" ? opts.onClose : null;
     st.subject = typeof opts.subject === "function" ? opts.subject : null;
     focus = opts.returnFocus || document.activeElement;
     if (isGarage()) {
@@ -713,13 +748,13 @@ function create(G, deps) {
     subjectGroup.hidden = !st.subject;
     if (st.subject) SettingRow.paint(subjectRow, subjectValue());
     document.body.classList.add("photo-studio-open");
-    paintSheet();
+    showCamera(false);
     E["ps-context"].textContent = text(st.metadata.title || (isGarage() ? "Your garage" : G.track && (G.track.name || G.track.id)) || "Race photo");
     E["ps-help"].textContent = isGarage() ? "Choose a shot or drag the scene to orbit. Guides stay out of the exported photo." : (coarse() ? "Left stick moves · right stick looks · ▲ ▼ set height. Guides and HUD stay out of the photo." : "WASD move · drag to look · R/F height · Shift boost. Guides and HUD stay out of the photo.");
     shots.replaceChildren();
     const list = isGarage() ? [["hero", "HERO"], ["front", "FRONT"], ["side", "SIDE"], ["rear", "REAR"], ["top", "TOP"]] : [["car", "CHASE"], ["wide", "WIDE"], ["detail", "DETAIL"], ["corner", "CORNER"], ["helmet", "HELMET"], ["cockpit", "COCKPIT"]];
     for (const [id, label] of list) shots.appendChild(button(label, () => setShot(id)));
-    st.closing = false; paintFocal(); guides(); busy(false); say("Capture the frame, then save or download it. Frame and Caption recrop your photo; moving the camera leaves it unchanged until CAPTURE."); paintLibrary(); E["ps-close"].focus();
+    st.closing = false; paintFocal(); guides(); busy(false); say(""); paintLibrary(); E["ps-close"].focus();
     return true;
   }
   function close(back) {
@@ -781,7 +816,8 @@ function create(G, deps) {
     if (E["ps-library"]) E["ps-library"].replaceChildren();
     root.hidden = true; document.body.classList.remove("photo-studio-open"); document.body.removeAttribute("data-ps-dock"); document.body.removeAttribute("data-ps-sheet"); document.body.style?.removeProperty?.("--ps-sheet-px");
     busy(false);
-    if (back && returnTo) returnTo();
+    const onClose = st.onClose; st.onClose = null;
+    try { if (back && returnTo) returnTo(); } finally { onClose?.(); }
     // A look picked here repaints the Team tab the studio was opened over (it reads the scene modules on build).
     if (looksChanged && deps.garage && deps.garage.looked) deps.garage.looked();
     looksChanged = false;
@@ -897,17 +933,15 @@ function create(G, deps) {
     return canvas;
   }
   function options() { return { visor: visorOptions(isGarage(), povNow(), photoVisor), maxEdge: st.highRes ? 3840 : 2048, aspect: st.aspect, postcard: st.postcard, metadata: { title: st.metadata.title || G.track && G.track.name || "GARAGE", subtitle: st.metadata.subtitle || (isGarage() ? "PERSONAL PHOTO" : "RACE MOMENT") } }; }
-  function recompose() {
+  function recompose(announce = false) {
     if (!raw || !capturedOptions) return;
-    last = compose(raw, { ...capturedOptions, aspect: st.aspect, postcard: st.postcard });
-    E["ps-preview"].src = thumbnail(last); E["ps-preview"].hidden = false;
+    last = PhotoLibrary.compose(raw, { ...capturedOptions, aspect: st.aspect, postcard: st.postcard });
+    E["ps-preview"].src = PhotoLibrary.thumbnail(last); E["ps-preview"].hidden = false;
+    paintBackgroundActions();
+    if (announce && cameraView) say("Photo updated · " + last.width + " × " + last.height + ".");
   }
   function keepSource(source, opts) {
-    const scale = Math.min(1, opts.maxEdge / source.width, opts.maxEdge / source.height);
-    if (scale === 1 && source.tagName === "CANVAS") { raw = source; capturedOptions = opts; return; }
-    const copy = mk("canvas");
-    copy.width = Math.max(1, Math.round(source.width * scale)); copy.height = Math.max(1, Math.round(source.height * scale));
-    copy.getContext("2d").drawImage(source, 0, 0, copy.width, copy.height); raw = copy; capturedOptions = opts;
+    raw = PhotoLibrary.copyCapture(source, opts.maxEdge); capturedOptions = opts;
   }
   function coaching() {
     const box = mk("details", { id: "ps-coach" }, [mk("summary", { textContent: "COMPOSITION TIPS" })]);
@@ -916,39 +950,6 @@ function create(G, deps) {
       box.appendChild(button(label, () => { if (st.busy) return; setShot(isGarage() ? ({ detail: "front", corner: "side", wide: "hero" })[shot] : shot); st.grid = "thirds"; E["ps-grid-select"].value = "thirds"; guides(); }));
     }
     box.appendChild(button("DISMISS TIPS", () => { box.hidden = true; })); return box;
-  }
-  function compose(source, opts = options()) {
-    const box = PhotoStudio.crop(source.width, source.height, opts.aspect), scale = Math.min(1, opts.maxEdge / box.width, opts.maxEdge / box.height), out = mk("canvas");
-    out.width = Math.round(box.width * scale); out.height = Math.round(box.height * scale);
-    const ctx = out.getContext("2d"); if (!ctx) throw new Error("Image composition is unavailable");
-    ctx.drawImage(source, box.x, box.y, box.width, box.height, 0, 0, out.width, out.height);
-    if (opts.postcard) {
-      const h = Math.max(54, out.height * 0.11), pad = Math.max(16, out.width * 0.025);
-      ctx.fillStyle = "rgba(12,12,20,0.9)"; ctx.fillRect(0, out.height - h, out.width, h);
-      ctx.fillStyle = "#f6f6f9"; ctx.font = "bold " + Math.round(h * 0.32) + "px sans-serif";
-      ctx.fillText("APEX 26 · " + text(opts.metadata.title, 70), pad, out.height - h * 0.5, out.width - pad * 2);
-      ctx.font = Math.round(h * 0.22) + "px sans-serif";
-      ctx.fillText(text(opts.metadata.subtitle, 90), pad, out.height - h * 0.18, out.width - pad * 2);
-    }
-    return out;
-  }
-  function thumbnail(canvas, maxWidth = 640, maxHeight = 360, quality = 0.7) {
-    const thumb = mk("canvas"), scale = Math.min(1, maxWidth / canvas.width, maxHeight / canvas.height);
-    thumb.width = Math.max(1, Math.round(canvas.width * scale)); thumb.height = Math.max(1, Math.round(canvas.height * scale));
-    thumb.getContext("2d").drawImage(canvas, 0, 0, thumb.width, thumb.height);
-    const url = thumb.toDataURL("image/jpeg", quality);
-    thumb.width = 0; thumb.height = 0;   // release the backing store now (iOS counts canvas memory; homeImage loops)
-    return url;
-  }
-  function homeImage(canvas) {
-    // One selected image lives in localStorage. Bound the encoded size as well as the dimensions.
-    let edge = Math.min(3840, Math.max(canvas.width, canvas.height));
-    while (edge > 640) {
-      const image = thumbnail(canvas, edge, edge, 0.9);
-      if (image.length < 1.5e6) return image;
-      edge = Math.floor(edge * 0.75);
-    }
-    return thumbnail(canvas);
   }
   // #3656: the live view may run below native resolution (the governor, a
   // phone's title scene), and the photo copied that backing store: 217 x 122 px
@@ -987,7 +988,7 @@ function create(G, deps) {
   }
   async function sampledFrame(count, maxEdge, rendered) {
     if (count === 1) return frame(null, rendered, true);
-    const pass = capturePass(count);
+    const pass = PhotoLibrary.capturePass(count);
     activePass = samplePass = pass;
     E["ps-body"].inert = true;
     let out, ctx, sums, sourceWidth, sourceHeight;
@@ -1035,7 +1036,7 @@ function create(G, deps) {
         if (gen === st.generation && optics && opts.visor.helmet && opts.visor.frame !== "off" && optics.capturePort) optics.capturePort(image);
         return image;
       }, st.highRes); if (gen !== st.generation) return false;
-      keepSource(source, opts); last = compose(raw, opts); E["ps-preview"].src = thumbnail(last); E["ps-preview"].hidden = false;
+      keepSource(source, opts); recompose(); showReview();
       say("Captured " + last.width + " × " + last.height + ". Ready to download or save."); return true;
     } catch (e) { Log.warn("ui", "capture failed", e); if (gen === st.generation) say("Capture failed: " + text(e.message, 120) + ". Try again once the scene is ready."); return false; }
     finally { if (gen === st.generation) busy(false); }
@@ -1050,20 +1051,11 @@ function create(G, deps) {
   }
   async function savePhoto() {
     if (!st.open || !last || st.busy) return;
-    const gen = st.generation, canvas = last, title = text(st.metadata.title || "Photo");
+    const gen = st.generation, canvas = last, aspect = composedAspect(canvas), title = text(st.metadata.title || "Photo");
     busy(true);
     try {
-      const blob = await blobOf(canvas, "image/jpeg", 0.88);
-      if (blob.size > 3 * 1024 * 1024) throw new Error("This photo is too large. Download the PNG instead");
-      const entry = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 7), at: Date.now(), title, blob, background: homeImage(canvas), aspect: canvas.width / canvas.height, thumb: thumbnail(canvas) };
-      try {
-        await library("save", entry, session);
-        if (gen === st.generation) say("Saved to My Photos on this device.");
-      } catch (_) {
-        session.unshift({ ...entry, at: Math.max(entry.at, session.length ? session[0].at + 1 : 0), needsOrder: true });
-        session.splice(PhotoLibrary.LIMIT);
-        if (gen === st.generation) say("Device storage is unavailable. Saved for this visit; download to keep it.");
-      }
+      const durable = await PhotoLibrary.saveCapture(canvas, title, aspect, session);
+      if (gen === st.generation) say(durable ? "Saved to My Photos on this device." : "Device storage is unavailable. Saved for this visit; download to keep it.");
       if (st.open) await paintLibrary();   // the album is shared across Studio visits
     } catch (e) { if (gen === st.generation) say("Save failed: " + text(e.message)); }
     finally { if (gen === st.generation) busy(false); }
@@ -1071,10 +1063,29 @@ function create(G, deps) {
   function chooseBackground(image, aspect) {
     const slot = PhotoStudio.slotFor(aspect), name = slot === "portrait" ? "Portrait" : "Landscape";
     if (!PhotoStudio.setBackground(image, slot)) { say(name + " background could not be saved. Device storage may be full" + (PhotoStudio.background(slot) ? "; the previous one is kept." : ".")); return; }
+    paintBackgroundActions();
     const result = AppearanceStudio.setScene("photo");
     say(result?.durable === false ? name + " menu background selected for this visit." : name + " menu background set.");
   }
-  function useBackground() { if (last) chooseBackground(homeImage(last), last.width / last.height); }
+  const composedAspect = (canvas) => st.aspect === "portrait" ? 4 / 5 : canvas.width / canvas.height;
+  const slotName = (slot) => slot === "portrait" ? "Portrait" : "Landscape";
+  function paintBackgroundActions() {
+    if (last) E["ps-background-slot"].textContent = "Applies to " + slotName(PhotoStudio.slotFor(composedAspect(last))) + " menus.";
+    for (const [i, slot] of slots.entries()) {
+      clearButtons[i].hidden = !PhotoStudio.background(slot);
+      clearButtons[i].disabled = st.busy;
+    }
+    backgroundSlots.hidden = clearButtons.every((b) => b.hidden);
+  }
+  function clearBackground(slot) {
+    if (st.busy) return;
+    const name = slotName(slot), other = slot === "portrait" ? "landscape" : "portrait";
+    if (!PhotoStudio.setBackground("", slot)) { say("Could not clear the " + name + " menu background."); return; }
+    paintBackgroundActions();
+    say(name + " menu background cleared." + (PhotoStudio.background(other) ? " The " + slotName(other) + " background can still appear in both orientations." : ""));
+    (backgroundSlots.hidden ? (cameraView ? backCamera : captureButton) : backgroundSlots.children[0]).focus();
+  }
+  function useBackground() { if (last && !st.busy) chooseBackground(PhotoLibrary.homeImage(last), composedAspect(last)); }
   async function paintLibrary() {
     const gen = st.generation, paint = ++libraryPaint;
     let photos; try { photos = await library("list", null, session); } catch (_) { photos = null; }
@@ -1129,7 +1140,7 @@ function create(G, deps) {
       try {
         if (gen !== st.generation) return;
         if (image.width > 8192 || image.height > 8192) throw new Error("Choose a photo with a less extreme aspect ratio");
-        keepSource(image, opts); last = compose(raw, opts); E["ps-preview"].src = thumbnail(last); E["ps-preview"].hidden = false; say("Personal photo imported. Save it or use it as your menu background.");
+        keepSource(image, opts); recompose(); showReview(); say("Personal photo imported. Save it or use it as your menu background.");
       }
       finally { image.close(); }
     } catch (e) { if (gen === st.generation) say("This photo could not be opened: " + text(e.message)); }
@@ -1144,21 +1155,7 @@ function create(G, deps) {
       .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return /^data:image\/(jpeg|png);base64,/.test(p.thumb || "") && p.thumb.length < 240000; })
       .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: text(p.title || "Photo"), thumb: p.thumb, ...(p.background && { background: p.background }), ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
   }
-  async function contactSheet(times, seek, cancelled) {
-    const out = mk("canvas"); out.width = 1536; out.height = 342;
-    const ctx = out.getContext("2d"); if (!ctx) throw new Error("Image composition is unavailable");
-    for (let i = 0; i < times.length; i++) {
-      if (cancelled()) throw new Error("Contact sheet cancelled");
-      seek(times[i]); const image = await frame();
-      if (cancelled()) throw new Error("Contact sheet cancelled");
-      const box = PhotoStudio.crop(image.width, image.height, "wide");
-      ctx.drawImage(image, box.x, box.y, box.width, box.height, i * 512, 0, 512, 288);
-      ctx.fillStyle = "#0c0c14"; ctx.fillRect(i * 512, 288, 512, 54); ctx.fillStyle = "#f6f6f9"; ctx.font = "18px sans-serif";
-      ctx.fillText(["BEFORE", "MOMENT", "AFTER"][i] + " · " + times[i].toFixed(2) + "s", i * 512 + 16, 322);
-    }
-    const blob = await blobOf(out); if (cancelled()) throw new Error("Contact sheet cancelled");
-    await download(blob, "apex26-replay-moment.png"); return true;
-  }
+  const contactSheet = (times, seek, cancelled) => PhotoLibrary.contactSheet(times, seek, cancelled, frame);
   function activeLens() {
     if (!st.open) return null;
     const available = focusAvailable();

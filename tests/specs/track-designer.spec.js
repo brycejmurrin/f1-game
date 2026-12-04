@@ -18,6 +18,15 @@ async function raceAndBuild(page, id) {
 
 const LANDSCAPE = { width: 1180, height: 720 };
 
+const workspaceNames = { design: "DESIGN", library: "MY CIRCUITS", howto: "HOW TO" };
+
+/** @param {import("@playwright/test").Locator} root @param {keyof typeof workspaceNames} pane */
+async function chooseWorkspace(root, pane) {
+  const picker = root.getByRole("combobox", { name: "Workspace", exact: true });
+  if (await picker.isVisible()) await picker.selectOption(pane);
+  else await root.getByRole("tab", { name: workspaceNames[pane], exact: true }).click();
+}
+
 test.describe("Touch designer workspace", () => {
   test.use({ hasTouch: true, isMobile: true });
   const cells = [[852, 283, 70], [734, 343, 200], [393, 659, 100], [734, 343, 100], [852, 344, 100],
@@ -35,7 +44,11 @@ test.describe("Touch designer workspace", () => {
       for (const [key, value] of Object.entries(insets)) d.setProperty("--sa" + key, value + "px");
       window.__apex.uiScale(scale);
     }, { width, height, scale });
-    await root.getByRole("tab", { name: "DESIGN", exact: true }).tap();
+    if (width <= 760 || height <= 500) {
+      await expect(root.getByRole("combobox", { name: "Workspace", exact: true })).toBeVisible();
+      await expect(root.locator(".td-tabs")).toBeHidden();
+    }
+    await chooseWorkspace(root, "design");
     for (const mode of ["edit", "elevation"]) {
       await root.locator(`[data-role="mode-bar"] [data-mode="${mode}"]`).tap();
       await expect(root.locator('canvas[data-role="profile"]')).toBeVisible();
@@ -78,7 +91,7 @@ test.describe("Touch designer workspace", () => {
       await root.locator(`[data-scenery-section="${section}"]`).tap({ timeout: 10_000 });
       await expect(root.locator(`#td-scenery-panel-${section}`)).toBeVisible();
     }
-    for (const name of ["MY CIRCUITS", "HOW TO", "DESIGN"]) await root.getByRole("tab", { name, exact: true }).tap();
+    for (const pane of /** @type {const} */ (["library", "howto", "design"])) await chooseWorkspace(root, pane);
     await root.locator('[data-role="file-menu"] > summary').tap();
     for (const name of ["SHARE", "Share a picture card of this circuit", "EXPORT", "IMPORT"]) await root.getByRole("button", { name, exact: true }).click({ trial: true });
     await page.keyboard.press("Escape");
@@ -165,17 +178,21 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
     await root.getByRole("button", { name: "OPEN TEST", exact: true }).click();
     await expect(root).toHaveAttribute("data-mode", "test");
   }
-  await root.getByRole("tab", { name: "MY CIRCUITS", exact: true }).click();
+  await chooseWorkspace(root, "library");
   await expect(root.locator(".td-stage")).toBeHidden();
   await expect(root.locator(".td-card > strong").first()).toHaveText("ABCDEFGHIJKLMNOPQRSTUVWX");
   await page.screenshot({ path: testInfo.outputPath(`workspace-${viewport.width}-${viewport.scale || 1}-library.jpg`) });
-  await root.getByRole("tab", { name: "HOW TO", exact: true }).click();
+  await chooseWorkspace(root, "howto");
   await rail.evaluate((e) => { e.scrollTop = e.scrollHeight; });
   const helpScroll = await rail.evaluate((e) => e.scrollTop);
   expect(helpScroll, "the long help page must have a real scrollport").toBeGreaterThan(0);
   // Click the pinned tabs as a user does, without scrollIntoView moving the
   // rail before the click (which would replace the position being saved).
-  for (const name of ["DESIGN", "HOW TO"]) {
+  const workspacePicker = root.getByRole("combobox", { name: "Workspace", exact: true });
+  if (await workspacePicker.isVisible()) {
+    await workspacePicker.selectOption("design");
+    await workspacePicker.selectOption("howto");
+  } else for (const name of ["DESIGN", "HOW TO"]) {
     const box = await root.getByRole("tab", { name, exact: true }).boundingBox();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   }
@@ -192,7 +209,7 @@ for (const viewport of WORKSPACE_VIEWPORTS) test(`workspace organization preserv
   await root.locator('[data-role="checks-summary"]').click();
   await expect(root).toHaveAttribute("data-pane", "design");
   await expect(root).toHaveAttribute("data-mode", "test");
-  await root.getByRole("tab", { name: "MY CIRCUITS", exact: true }).click();
+  await chooseWorkspace(root, "library");
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => { throw new Error("clipboard blocked for regression test"); } } });
     document.execCommand = () => false;
@@ -242,10 +259,11 @@ for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }
       await randomiseGreen(page, seed);
       expect((await page.evaluate((s) => { TrackDesigner.setName("Focus circuit " + s); return TrackDesigner.save(); }, seed)).ok).toBe(true);
     }
-    const root = page.locator("#trackdesigner"), library = root.getByRole("tab", { name: "MY CIRCUITS", exact: true });
+    const root = page.locator("#trackdesigner"), picker = root.getByRole("combobox", { name: "Workspace", exact: true });
     const cards = root.locator('#td-pane-library .td-card');
-    await library.press("Enter");
-    await expect(library).toBeFocused(); // A rebuild must not steal focus from outside the card grid.
+    await picker.focus();
+    await picker.selectOption("library");
+    await expect(picker).toBeFocused(); // A rebuild must not steal focus from outside the card grid.
     await expect(cards).toHaveCount(3);
     const middleName = await cards.nth(1).locator("strong").innerText();
     const middle = cards.filter({ has: page.locator("strong", { hasText: middleName }) });
@@ -255,22 +273,22 @@ for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }
     await page.keyboard.press("Shift+Tab");
     await expect(middle.getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
     // Leaving the pane withdraws destructive intent; returning needs two presses again.
-    await root.getByRole("tab", { name: "DESIGN", exact: true }).press("Enter");
-    await library.press("Enter");
+    await picker.selectOption("design");
+    await picker.selectOption("library");
     await expect(middle.getByRole("button", { name: "DELETE", exact: true })).toBeVisible();
     await middle.getByRole("button", { name: "DELETE", exact: true }).press("Enter");
     await expect(middle.getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(cards).toHaveCount(2);
     await expect(cards.nth(1).getByRole("button", { name: "EDIT", exact: true })).toBeFocused();
-    // Delete the final row, then the only row: previous EDIT, then the library tab.
+    // Delete the final row, then the only row: previous EDIT, then the workspace selector.
     for (const remaining of [1, 0]) {
       await cards.last().getByRole("button", { name: "DELETE", exact: true }).press("Enter");
       await expect(cards.last().getByRole("button", { name: "DELETE?", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(cards).toHaveCount(remaining);
       if (remaining) await expect(cards.last().getByRole("button", { name: "EDIT", exact: true })).toBeFocused();
-      else await expect(library).toBeFocused();
+      else await expect(picker).toBeFocused();
     }
     await expect(root.locator(".td-empty")).toContainText("No saved circuits yet");
   });
@@ -400,11 +418,11 @@ test.describe("Track designer", () => {
       await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
       await page.evaluate(() => window.__apex.headless(true));
       await openDesigner(page);
-      await page.getByRole("tab", { name: "MY CIRCUITS", exact: true }).click();
+      await chooseWorkspace(page.locator("#trackdesigner"), "library");
       await page.getByRole("button", { name: "RECOVER PREVIOUS DRAFT", exact: true }).click();
       expect(await page.evaluate(() => TrackDesigner.state().design.name)).toBe("RECOVER ME");
       expect(await page.evaluate(() => TrackDesigner.state().design.theme)).toBe("alpine");
-      await expect(page.getByRole("tab", { name: "DESIGN", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.locator("#trackdesigner")).toHaveAttribute("data-pane", "design");
       await page.screenshot({ path: test.info().outputPath("recovered-draft.png") });
     });
   }
@@ -571,7 +589,7 @@ test.describe("Track designer", () => {
     const history = await page.evaluate(() => TrackDesigner.state().undo);
     await page.getByRole("button", { name: "OUTLINE", exact: true }).click();
     await expect(map).toHaveAttribute("data-map-view", "outline");
-    await page.getByRole("tab", { name: "HOW TO", exact: true }).click();
+    await chooseWorkspace(page.locator("#trackdesigner"), "howto");
     await expect(page.locator('[data-help-task="selection"]')).toHaveAttribute("open", "");
     await page.locator('[data-help-task="scenery"] summary').click();
     await page.getByRole("button", { name: "OPEN SCENERY", exact: true }).click();

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-o+Yf98lzGmWXYL+YEyaFHijcUl6dy+lziQU9e3qzZiI=' 'sha256-W/czyTGjVSEJQj7oUl8NWsUHMTDHBcNm4osSTakhfmk=' 'sha256-L+EJ2fC207zzVsaozBIjxnStl6V6KWLNiDIPVk6uyEk=' 'sha256-YDZXIeAnA+jIVWzwa9ZrKEMNPqBfB9hCV9RtvGORrlE=' 'wasm-unsafe-eval' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-o+Yf98lzGmWXYL+YEyaFHijcUl6dy+lziQU9e3qzZiI=' 'sha256-W/czyTGjVSEJQj7oUl8NWsUHMTDHBcNm4osSTakhfmk=' 'sha256-L+EJ2fC207zzVsaozBIjxnStl6V6KWLNiDIPVk6uyEk=' 'sha256-Zl8oSfUkPhe07sCdpMN2KCfZnbXRvZN1TVeqTukFtj4=' 'wasm-unsafe-eval' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <!-- Same generation marker as index.html: sw.js reads it before caching a navigation (a page with
      no marker is cached unconditionally, one with a stale marker is skipped). Stamped by the deploy. -->
@@ -115,7 +115,7 @@
      Private codes used to clamp(12px, 3vw, 16px) and resolve to 12px on phones. */
   #code[maxlength="32"] { font-size: 16px; letter-spacing: .02em; width: min(88vw, 520px); padding-left: 0; }
   #code:focus { outline: 2px solid var(--red); outline-offset: 2px; }
-  #scan[hidden], #scan-box[hidden] { display: none; }
+  #scan[hidden], #scan-box[hidden], #connect[hidden], #cancel-connect[hidden] { display: none; }
   #scan-box { position: relative; width: min(72vw, 46vh); aspect-ratio: 1; border-radius: var(--r-lg); overflow: hidden; background: #000; border: 1px solid var(--plate-line); }
   #scan-box video { width: 100%; height: 100%; object-fit: cover; display: block; }
   #scan-box i { position: absolute; inset: 16%; border: 3px solid var(--red); border-radius: var(--r-md); box-shadow: 0 0 0 999px var(--scrim); }
@@ -126,10 +126,9 @@
   #status.bad::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; background: var(--red); vertical-align: .08em; }
   body.linked #pair { display: none; }
   /* AWAITING (the link is open, the game has not admitted this phone yet): the pairing
-     screen stays, minus its inputs — only the heading and the status ("tap ALLOW on
-     the game's screen") — so no wheel or pad is shown that the game is ignoring.
+     screen keeps its heading, status and Cancel Pairing action until the game admits the phone.
      The first dash makes it body.linked, in the surface the game's screen wants. */
-  body.awaiting #pair-copy > p, body.awaiting #scan-box, body.awaiting #pair-act > :not(#status) { display: none; }
+  body.awaiting #pair-copy > p, body.awaiting #scan-box, body.awaiting #pair-act > :not(#status, #cancel-connect) { display: none; }
   /* TWO WRAPPERS, ONE COLUMN until the phone lies down: #pair-copy (the
      heading, the instructions, the camera view) and #pair-act (the controls)
      dissolve into #pair's column, and `order` keeps the camera view under
@@ -190,7 +189,9 @@
   #input-health:is([data-state="reconnecting"], [data-state="disconnected"]) { color: var(--bad); }
   #input-health:is([data-state="reconnecting"], [data-state="disconnected"])::before { background: var(--bad); }
   #input-health:not([data-state="good"]) ~ #link { display: none; }   /* the warning takes the chip */
-  #input-age { display: none; }
+  #input-age, body.wheel-preview #input-health { display: none; }
+  body.wheel-preview #pad-status { flex-basis: 42%; }
+  body.wheel-preview #pad-status #link { display: block; }
   /* WHEEL LAYOUT (#5801, PhonePadPage.layout): any face key can sit under
      either thumb. A grip's .grip-keys strip (top of the grip) takes the keys
      moved there, in a row that wraps; empty, it is gone. MIRRORED swaps the
@@ -559,7 +560,7 @@
 <section id="pair" class="grain">
   <div id="pair-copy">
   <h1>APEX 26 <span>·</span> PHONE CONTROLLER</h1>
-  <p>Scan the QR code the game shows under Settings › CONTROLS › PHONE AS CONTROLLER, or type its room code and tap CONNECT. Hold the phone sideways like a wheel and tilt it to steer.</p>
+  <p>On the game screen, open Settings › Controls › Steer this game with a phone. Scan its QR code or type its room code and tap CONNECT. Hold the phone sideways like a wheel and tilt it to steer.</p>
   <div id="scan-box" hidden><video id="scan-video" playsinline muted aria-label="Camera view for scanning the game's QR code"></video><i aria-hidden="true"></i></div>
   </div>
   <div id="pair-act">
@@ -567,10 +568,11 @@
   <div id="pair-or" aria-hidden="true">or type the code</div>
   <input id="code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" aria-label="Room code" placeholder="ABCD2345">
   <button id="connect" class="bigbtn" type="button">CONNECT</button>
+  <button id="cancel-connect" class="bigbtn alt" type="button" hidden>CANCEL PAIRING</button>
   <p id="status" role="status"></p>
   </div>
 </section>
-<div id="rotate" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>TURN THE PHONE SIDEWAYS<small>The wheel works in landscape only.</small></div>
+<div id="rotate" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg><span id="rotate-heading">TURN THE PHONE SIDEWAYS</span><small id="rotate-detail">The wheel works in landscape only.</small></div>
 <section id="menupad" class="grain" aria-label="Menu pad">
   <!-- ONE DISC, D-PAD AND STICK AT ONCE (PhonePad.pad → menuStick): tap an
        edge for that arrow, or put a thumb anywhere on it and drag; a held
@@ -775,7 +777,7 @@ window.addEventListener("DOMContentLoaded", function () {
   }
   var ctl = PhonePad.pad({
     steeringMode: [$("steering-mode"), $("steering-mode-menu")], steer: $("steering-strip"), health: $("input-health"), healthAge: $("input-age"),
-    body: document.body, status: status, codeIn: $("code"), connect: $("connect"),
+    body: document.body, status: status, codeIn: $("code"), connect: $("connect"), stopConnect: $("cancel-connect"),
     utility: { trigger: $("b-utility"), panel: $("utility-options"), choices: { camera: $("u-camera"), look: $("u-look"), radio: $("u-radio") } },
     gas: $("gas"), brake: $("brake"), lookBack: $("b-look"), center: $("b-center"), rim: $("rim"),
     shiftFlick: $("shift-flick"), flickKeys: { shiftUp: $("flick-up"), shiftDown: $("flick-down") },
@@ -798,7 +800,7 @@ window.addEventListener("DOMContentLoaded", function () {
            body: document.body },
   }, {
     onOpen: function () {
-      $("link").textContent = "LINKED";
+      $("link").textContent = "CONNECTED";
       // Landscape is where the wheel has room; the lock is best-effort
       // (Safari has no screen.orientation.lock at all).
       try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {}); } catch (e) {}
@@ -842,8 +844,11 @@ window.addEventListener("DOMContentLoaded", function () {
   // layout; ?demo=auto shows it with gears, throttle and aero on AUTO;
   // ?demo=menu shows the menu pad (the game out of a race).
   if (/[?&]demo\b/.test(location.search)) {
-    document.body.classList.add("linked");
-    $("link").textContent = "DEMO · NOT LINKED";
+    document.body.classList.add("linked", "wheel-preview");
+    $("link").textContent = "Wheel preview · No game connected";
+    $("rotate-heading").textContent = "TURN SIDEWAYS TO PREVIEW THE WHEEL";
+    $("rotate-detail").textContent = "Wheel preview · No game connected";
+    $("mp-sub").textContent = "Menu pad preview · No game connected";
     var auto = /[?&]demo=auto\b/.test(location.search) ? (PhonePad.DASH.gearsAuto | PhonePad.DASH.throttleAuto | PhonePad.DASH.aeroAuto) : 0;
     var still = /[?&]still\b/.test(location.search);   // &still: rim level, for a screenshot
     var menu = /[?&]demo=menu\b/.test(location.search);
@@ -853,7 +858,7 @@ window.addEventListener("DOMContentLoaded", function () {
     if (!menu && !new URLSearchParams(location.search).has("arrange")) {
       document.addEventListener("pointerdown", function (event) {
         if (live || document.body.classList.contains("arranging") || event.target.closest("#b-layout, #layout-sheet, #arrange-bar")) return;
-        ctl.armSensor().then(function (ok) { live = ok; if (ok) $("link").textContent = "DEMO · TILT THE PHONE"; });
+        ctl.armSensor().then(function (ok) { live = ok; });
       });
     }
     var t0 = performance.now();

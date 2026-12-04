@@ -25,10 +25,14 @@ const src = (f) => read(f).replace(/^const\b/gm, "var");
 function harness({ career = false, era = null, unlimited = false, stored = {}, tab = "engine", tdev = 0, team: teamId = "mercedes", tweakTeam, liveries = [], persistence = {}, paintDisk } = {}) {
   const dom = makeDom();
   dom.document.createTextNode = (t) => { const e = dom.document.createElement("span"); e.textContent = t; return e; };
-  const saved = [];
+  const saved = [], observers = new Map();
+  class MutationObserver {
+    constructor(callback) { this.callback = callback; }
+    observe(el) { observers.set(el, this.callback); }
+  }
   let fittedLivery = "default";
   const sb = {
-    Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseFloat, parseInt, isFinite,
+    MutationObserver, Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseFloat, parseInt, isFinite,
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     document: dom.document, addEventListener() {}, removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} }, ScrollFade: { refresh() {} },
@@ -83,7 +87,7 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
   }
   vm.runInContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
   const ui = sb.SetupUI.create(G, customLiv);
-  return { dom, ui, G, sb, saved, parts, team };
+  return { dom, ui, G, sb, saved, parts, team, observers };
 }
 
 test("browsing a Garage category in the arrangement editor preserves the saved tab and camera", () => {
@@ -108,6 +112,23 @@ test("browsing a Garage category in the arrangement editor preserves the saved t
   assert.equal(framed, 1);
 });
 
+test("the compact Garage category chooser selects the existing panes without fitting parts", () => {
+  const h = harness({ tab: "team" }), writes = [];
+  h.G.store.set = (key, value) => writes.push([key, value]);
+  h.ui.buildSetup();
+  const chooser = h.dom.byId("cs-category");
+  assert.equal(chooser.getAttribute("aria-label"), "Garage category");
+  assert.equal(chooser.value, "team");
+  const ids = Array.from(chooser.children, el => el.value);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const category of ["livery", "tune", "wheels", "team"]) {
+    chooser.value = category; chooser.dispatchEvent({ type: "change" });
+    assert.equal(h.dom.byId("cs-options").getAttribute("aria-labelledby"), "cs-tab-" + category);
+  }
+  assert.deepEqual(writes, ["livery", "tune", "wheels", "team"].map(category => ["garageTab", category]));
+  assert.deepEqual(h.saved, []);
+});
+
 function paintFixture() {
   const old = { id: "custom_original", name: "Original", c1: [1, 0, 0], c2: [0, 0, 1] };
   const rows = "apex26.livery.custom.mercedes", fit = "apex26.livery.mercedes";
@@ -123,6 +144,40 @@ function paintFixture() {
   }
   return { open, old, storage, rows, fit };
 }
+
+test("Photo covers Garage with its pending paint draft, and a true exit clears it", () => {
+  const { h, pane } = paintFixture().open();
+  vm.runInContext(src("js/ui/experience.js"), h.sb, { filename: absSrc("js/ui/experience.js") });
+  const garage = h.dom.byId("carsetup"), observe = h.observers.get(garage);
+  h.dom.byId("pmsettings").hidden = true;
+  pane.querySelector(".cs-liv-create").onclick();
+  const name = pane.querySelector(".cs-liv-ed-name");
+  name.value = "Unfitted paint"; name.oninput();
+  const original = h.G.livDraftOverride;
+  const color = pane.querySelectorAll("input").find(el => el.dataset.livField === "c1");
+  color.value = "#abcdef"; color.oninput();
+  let actions;
+  const photoStudio = { open(options) { actions = options; return true; } };
+  assert.equal(h.sb.UiExperience.openPhoto(h.G, { source: "garage", photoStudio }), true);
+  assert.equal(garage.hidden, true);
+  observe();
+  const draft = h.G.livDraftOverride;
+  assert.equal(draft.liv.id, "custom_draft");
+  assert.notEqual(draft, original, "the queued colour edit is live while covered");
+  actions.back();
+  actions.onClose();
+  observe();
+  assert.equal(garage.hidden, false);
+  assert.equal(h.G.livDraftOverride, draft);
+  assert.equal(pane.querySelector(".cs-liv-ed-name"), name);
+  assert.equal(name.value, "Unfitted paint");
+  assert.equal(h.sb.UiExperience.openPhoto(h.G, { source: "garage", photoStudio }), true);
+  observe();
+  actions.onClose();
+  observe();
+  assert.equal(garage.hidden, true);
+  assert.equal(h.G.livDraftOverride, null);
+});
 
 for (const action of ["cancel", "retry"]) {
   test(`editing a fitted livery keeps the original after a refused fit and ${action}`, () => {

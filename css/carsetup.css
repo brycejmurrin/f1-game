@@ -2126,4 +2126,39 @@ body[data-ga-bars]::after { bottom: 0; }
 :root[data-look-garage-side="left"] #cs-cold { padding-inline: calc(var(--cs-sheet-w) * var(--ui-scale)) 0; }
 @media (orientation: portrait) { #cs-cold, :root[data-look-garage-side="left"] #cs-cold { padding-inline: 0; } }
 
+/* Compact sheets use one category control above the options. */
+#cs-category { display: none; }
+@media (max-width: 640px) and (orientation: portrait), (max-height: 430px) and (orientation: landscape) {
+  #carsetup #cs-inner:has(#cs-category) #cs-tabs { display: none; }
+  #carsetup:not(:has(.cs-liv-editor)) #cs-inner #cs-category {
+    display: block;
+    grid-column: 1 / -1; grid-row: 2;
+    flex-shrink: 0;
+    min-width: 0; min-height: max(var(--tap), var(--tap-paint, 44px));
+    margin-inline: var(--pad);
+    padding-inline: calc(var(--gap) * .65);
+    color: var(--text); background: var(--plate);
+    border: 1px solid var(--plate-line); border-radius: var(--r-sm);
+    font: inherit;
+  }
+  #carsetup #cs-inner:has(#cs-category) #cs-options { grid-column: 1 / -1; }
+  #carsetup #cs-inner[data-pair="on"]:has(#cs-category) {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  #carsetup #cs-inner[data-pair="on"]:has(#cs-category) #cs-options { grid-row: 3; }
+  #carsetup #cs-inner[data-pair="on"]:has(#cs-category) > .sheet-foot { grid-row: 4; }
+}
+@media (max-width: 700px) and (max-height: 430px) and (orientation: landscape) {
+  #carsetup #cs-inner:has(#cs-category) > #cs-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  #carsetup #cs-inner:has(#cs-category) #cs-category { grid-row: 1; }
+  #carsetup #cs-inner:has(#cs-category) #cs-options { grid-row: 2; }
+  #carsetup #cs-inner[data-pair="on"]:has(#cs-category) {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  #carsetup #cs-inner[data-pair="on"]:has(#cs-category) > .sheet-foot { grid-row: 1; }
+}
+
 } /* @layer components */
