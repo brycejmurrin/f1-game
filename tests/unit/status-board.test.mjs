@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dedupeTries, esc, launchVerdict, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
+import { admitOf, dedupeTries, esc, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -25,6 +25,9 @@ test("roleOf maps launch tags and titles to roles", () => {
 
 const batch = (n, claimed = false) => ({ n, title: `b${n}`, claimed, area: "area:ui" });
 const many = (k, claimed = false) => Array.from({ length: k }, (_, i) => batch(i + 1, claimed));
+const NOW = Date.parse("2026-12-03T20:00:00Z");
+/** k member merges spread over the last 6 h (newest 1 min ago). */
+const merges = (k) => Array.from({ length: k }, (_, i) => ({ n: 9000 + i, title: `fix ${i}`, at: new Date(NOW - 60e3 - i * (6 * 3600e3 - 120e3) / Math.max(1, k)).toISOString() }));
 
 test("launchVerdict: a non-green tip stops or holds everything", () => {
   assert.deepEqual(launchVerdict({ tipState: "failure", batches: many(3) }), [["stop", "Deploy tip red: launch ONE fixer, nothing else"]]);
@@ -39,7 +42,7 @@ test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 1
     { number: 2, ci: "failure", owner: "claude:session_live until 2026-11-30T12:00Z" },
     { number: 3, draft: true, ci: "success" },
   ];
-  const v = launchVerdict({ tipState: "success", board, batches: many(12), live });
+  const v = launchVerdict({ tipState: "success", board, batches: many(12), live, merged: merges(18), now: NOW });
   assert.deepEqual(v[0], ["go", "CONTINUE PR worker for #1 (red, no live owner)"]);
   assert.ok(!v.some(([, t]) => t.includes("#2")), "a red with a live owner gets no launch");
   assert.ok(v.some(([k, t]) => k === "go" && /^Launch 5 batch workers/.test(t)), "at most 5 a cycle");
@@ -47,8 +50,8 @@ test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 1
   assert.ok(!v.some(([, t]) => /gardener/.test(t)), "no gardener while a PR is red");
 
   const nine = Array.from({ length: 9 }, (_, i) => ({ number: 10 + i, draft: true }));
-  const v2 = launchVerdict({ tipState: "success", board: nine, batches: many(5) });
-  assert.ok(v2.some(([, t]) => /^Launch 1 batch worker \(9 in flight/.test(t)), "fills only to 10 in flight");
+  const v2 = launchVerdict({ tipState: "success", board: nine, batches: many(5), merged: merges(42), now: NOW });
+  assert.ok(v2.some(([, t]) => /^Launch 1 batch worker \(admit 5 .*; 9 in flight/.test(t)), "fills only to 10 in flight");
   assert.ok(v2.some(([k, t]) => k === "go" && /gardener/.test(t)));
 });
 
@@ -58,7 +61,25 @@ test("launchVerdict: 20+ batches waits on hunters, 30+ is the intake pause, a fu
   assert.ok(v.some(([k, t]) => k === "stop" && /Intake pause/.test(t)));
   assert.ok(v.some(([k, t]) => k === "wait" && /No unclaimed batches/.test(t)));
   const board = [...Array.from({ length: 7 }, (_, i) => ({ number: i + 1, land: true })), ...Array.from({ length: 8 }, (_, i) => ({ number: 20 + i, draft: true }))];
-  assert.ok(launchVerdict({ tipState: "success", board, batches: many(5) }).some(([k, t]) => k === "wait" && /7 PRs already waiting to land/.test(t)));
+  assert.ok(launchVerdict({ tipState: "success", board, batches: many(5), merged: merges(30), now: NOW }).some(([k, t]) => k === "wait" && /^No new workers: admit 0 = round\(2 h × 5\/h\) − 7 landing − 8 active drafts; only red-fix/.test(t)));
+});
+
+test("mergeRate counts member merges in the last 6 h, not trains or older ones", () => {
+  const m = [...merges(12), { n: 1, title: "merge train: #1 #2", at: new Date(NOW - 600e3).toISOString() }, { n: 2, title: "old", at: new Date(NOW - 7 * 3600e3).toISOString() }];
+  assert.equal(mergeRate(m, NOW), 2);
+  assert.equal(mergeRate([], NOW), 0);
+});
+
+test("admitOf: clamp(round(2 h × R) − landQ − activeDrafts, 0, 5); parked drafts hold no slot; an empty pipe admits 1", () => {
+  const land = (k) => Array.from({ length: k }, (_, i) => ({ number: 100 + i, land: true }));
+  const draft = (k, lease = "live") => Array.from({ length: k }, (_, i) => ({ number: 200 + i, draft: true, lease }));
+  // The 2026-12-03 evening (review #8502 item 2): ~5.4 merges/h, 18 queued → no launch.
+  assert.deepEqual(admitOf({ board: [...land(10), ...draft(8)], merged: merges(32), now: NOW }), { admit: 0, rate: 5.3, landQ: 10, activeDrafts: 8 });
+  assert.equal(admitOf({ board: draft(3), merged: merges(18), now: NOW }).admit, 3, "round(6) − 3");
+  assert.equal(admitOf({ board: draft(1), merged: merges(60), now: NOW }).admit, 5, "capped at 5");
+  assert.equal(admitOf({ board: [...draft(3), ...draft(4, "parked")], merged: merges(18), now: NOW }).admit, 3, "parked drafts leave the count");
+  assert.equal(admitOf({ board: [{ number: 1, ci: "failure" }], merged: [], now: NOW }).admit, 1, "nothing queued, no merges: 1 restarts the pipe");
+  assert.equal(admitOf({ board: draft(1), merged: [], now: NOW }).admit, 0, "a queued draft with no merges admits none");
 });
 
 test("dedupeTries credits the member PR, not the merge train that re-carries its fragment", () => {
@@ -101,10 +122,12 @@ test("hostile titles and links are escaped in the rendered page", () => {
   assert.equal(count("Live now"), 1, "the one try card is live");
 });
 
-test("the orchestrator line prints lineage depth and context, flagged at depth 6 and at 400k (#8019 B1, B2)", () => {
+test("the orchestrator line prints lineage depth and context, flagged at depth 6 and at 700k (#8019 B1, B2; D-060)", () => {
   assert.equal(orchHealth({ orchestrator: "session_o", lineage: "3/8", ctx: 250000 }), "<span>lineage 3/8 · context 250k</span>");
   assert.equal(orchHealth({ orchestrator: "session_o", lineage: "6/8" }, [{ id: "session_o", ctx: 557000 }]),
-    '<span class="is-red">lineage 6/8 (fresh root due) · context 557k (rotate: over 400k)</span>');
+    '<span class="is-red">lineage 6/8 (fresh root due) · context 557k</span>');
+  assert.equal(orchHealth({ orchestrator: "session_o", lineage: "3/8" }, [{ id: "session_o", ctx: 712000 }]),
+    '<span class="is-red">lineage 3/8 · context 712k (rotate: over 700k)</span>');
   assert.equal(orchHealth({}), "<span>lineage ? · context ?</span>");
   assert.equal(renderBoard({ state: { orchestrator: "session_o", lineage: "2/8", ctx: 120000 } }).split("<span>lineage 2/8 · context 120k</span>").length, 2, "the footer carries it once");
 });

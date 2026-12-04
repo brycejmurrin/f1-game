@@ -185,6 +185,53 @@ test("run capacity counts abandoned work through timeout, cancellation and objec
   assert.equal(session.state().runCapacity.inUse, 0);
 });
 
+test("late cleanup acknowledgments free run capacity only for the current attachment", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const socket = new EventTarget();
+  socket.readyState = 1;
+  socket.close = () => {};
+  const client = new Cdp(socket);
+  const endpoint = "http://127.0.0.1:9222";
+  const session = new DebugSession({ discover: async () => [{ type: "page", id: "t", url: "about:blank",
+    webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/t" }], open: async () => client });
+  const sendReply = msg => socket.dispatchEvent(Object.assign(new Event("message"), { data: JSON.stringify(msg) }));
+  const held = [];
+  let holdCleanup = true;
+  socket.send = wire => {
+    const msg = JSON.parse(wire);
+    if (msg.method === "Runtime.releaseObjectGroup" && holdCleanup) { held.push(msg.id); return; }
+    const result = msg.method === "Runtime.evaluate" ? { result: { type: "number", value: 1 } } : {};
+    queueMicrotask(() => sendReply({ id: msg.id, result }));
+  };
+  t.after(() => { holdCleanup = false; return session.detach(); });
+  await session.attach(endpoint, "t");
+  const { limit } = session.state().runCapacity;
+  for (let i = 0; i < limit; i++) session.run("1");
+  await new Promise(setImmediate);
+  assert.equal(held.length, limit);
+  t.mock.timers.tick(1001);
+  await new Promise(setImmediate);
+  assert.equal(session.state().runCapacity.inUse, limit);
+  const lastOperation = session.operations.get(limit);
+  assert.ok(lastOperation.cleanupError);
+  assert.throws(() => session.run("2"), /capacity is full/);
+
+  sendReply({ id: held[0], error: { message: "cleanup refused" } });
+  assert.equal(session.state().runCapacity.inUse, limit);
+  sendReply({ id: held.at(-1), result: {} });
+  assert.equal(session.state().runCapacity.inUse, limit - 1);
+  assert.equal(lastOperation.cleanupError, undefined);
+
+  // Detach advances the attachment generation before closing the socket.
+  holdCleanup = false;
+  const detaching = session.detach();
+  sendReply({ id: held[1], result: {} });
+  assert.equal(session.state().runCapacity.inUse, limit - 1);
+  await detaching;
+  assert.equal(session.state().runCapacity.inUse, 0);
+  assert.equal(client.pending.size, 0);
+});
+
 test("async ancestry is opt-in, bounded, local to a pause and exposes no handles", async t => {
   const { s, c } = await attached();
   t.after(() => s.detach());

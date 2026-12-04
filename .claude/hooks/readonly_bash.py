@@ -13,7 +13,8 @@ wrappers stripped). Every simple command must be a read:
   * gh reads (pr/issue/run/repo/release/workflow view|list|checks|diff|status, search, api with GET and no fields);
     curl without an upload, a body, a non-GET method or an output file; wget only to stdout;
   * node --test, a node / python tool under tools/ (not tools/gen/, not a tools/docs/gen-*), with no write flag
-    (--write --apply --update --fix --auto-raise --fold --save), `node -e` / `python3 -c` with no file-write call;
+    (--write --apply --update --fix --auto-raise --fold --save, --install-cloud-cwd-shim) and an --out / --g-out file
+    only under scratch/ or artifacts/ (#8360 row 8), `node -e` / `python3 -c` with no file-write call;
   * npm run test:*, npm ls / view / --version; shell plumbing (cd, export of assignments, test, true, sleep …).
 
 A redirection, tee, mkdir or touch may target only /dev/null, scratch/ or artifacts/ (the agent's own report).
@@ -40,7 +41,9 @@ range-diff cherry fetch""".split())
 CURL_VALUE = set("HXAeuwbcrmxyYzEKUQ")
 CURL_WRITE = set("oOdFT")
 GH_READ = {"view", "list", "checks", "diff", "status", "watch"}
-WRITE_FLAG = re.compile(r"^--(write|apply|update|fix|auto-raise|fold|save|commit|push|delete|prune)(=|$)")
+WRITE_FLAG = re.compile(r"^--(write|apply|update|fix|auto-raise|fold|save|commit|push|delete|prune|install-cloud-cwd-shim)(=|$)")
+# A flag whose value is a file the tool writes (extract-module.mjs --out / --g-out; #8360 row 8): only an own_path.
+OUT_FLAG = ("--out", "--g-out")
 FILE_WRITE = re.compile(r"writeFileSync|appendFileSync|createWriteStream|copyFileSync|renameSync|unlinkSync|rmSync|mkdirSync|"
                         r"rmdirSync|writeFile\(|appendFile\(|\.write_text\(|\.write_bytes\(|shutil\.|os\.remove|os\.unlink|"
                         r"os\.rename|open\([^)]*['\"][wax+]")
@@ -192,6 +195,12 @@ def judge(c):
             bad = [x for x in args if WRITE_FLAG.match(x)]
             if bad:
                 why("%s %s writes" % (rel, bad[0]))
+            for k, x in enumerate(args):
+                flag, eq, val = x.partition("=")
+                if flag in OUT_FLAG:
+                    t = val if eq else (args[k + 1] if k + 1 < len(args) else "")
+                    if not t or not own_path(t):
+                        why("%s %s %s writes outside scratch/ and artifacts/" % (rel, flag, t or "(no file)"))
             return
         why("`%s %s` is not a read-only tool under tools/ (generators and scripts elsewhere can write)" % (p, script or "-"))
     if p == "npm":

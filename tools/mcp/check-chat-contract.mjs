@@ -153,8 +153,8 @@ async function runHostedCanary(argv) {
     throw new Error('Invalid canary bearer token format');
   }
   const client = new Client({name: 'apex-hosted-canary', version: '1.0.0'});
-  const transport = new StreamableHTTPClientTransport(endpoint, {requestInit: {redirect: 'error',
-    ...(token && {headers: {Authorization: `Bearer ${token}`}})}});
+  const requestInit = {redirect: 'error', ...(token && {headers: {Authorization: `Bearer ${token}`}})};
+  const transport = new StreamableHTTPClientTransport(endpoint, {requestInit});
   const identity = {endpoint: endpoint.origin, endpointDigest: `sha256:${createHash('sha256').update(endpoint.href).digest('hex')}`};
   const connectTimer = setTimeout(() => { void transport.close(); }, PROBE_TIMEOUT_MS);
   try {
@@ -166,9 +166,16 @@ async function runHostedCanary(argv) {
       reason: 'connection_unverified', probes: []};
   } finally {
     clearTimeout(connectTimer);
-    const timer = setTimeout(() => { void transport.close(); }, SESSION_CLEANUP_MS);
-    try { await transport.terminateSession(); } catch { /* host may retain a session until its own expiry */ }
-    finally { clearTimeout(timer); }
+    if (transport.sessionId !== undefined) {
+      // A connection timeout can abort the transport after the host has allocated
+      // a session. A fresh DELETE still needs its own bounded signal.
+      const cleanup = new StreamableHTTPClientTransport(endpoint, {
+        requestInit, sessionId: transport.sessionId,
+        fetch: (url, options) => fetch(url, {...options, signal: AbortSignal.timeout(SESSION_CLEANUP_MS)}),
+      });
+      if (transport.protocolVersion) cleanup.setProtocolVersion(transport.protocolVersion);
+      try { await cleanup.terminateSession(); } catch { /* host may retain a session until its own expiry */ }
+    }
     await client.close();
     await transport.close();
   }

@@ -193,6 +193,7 @@ const sourceLanguage = file => /\.(?:[cm]?js|[cm]?ts)$/.test(file);
 const quotedKeyOffset = node => node.type === "Literal" && typeof node.value === "string" ? 1 : 0;
 const objectName = n => n?.type === "Identifier" ? n.name : n?.type === "MemberExpression" && !n.computed ? `${objectName(n.object)}.${objectName(n.property)}` : "";
 const iife = n => n?.type === "CallExpression" && ["FunctionExpression", "ArrowFunctionExpression"].includes(n.callee?.type) ? n.callee : null;
+const GLOBAL_OBJECT_NAMES = ["window", "self", "globalThis"];
 
 function qualifiedPattern(names, allowHost = false) {
   const [head, ...parts] = names.map(name => name.replace(/[$]/g, "\\$"));
@@ -200,7 +201,7 @@ function qualifiedPattern(names, allowHost = false) {
     const key = capture ? `(${name})` : name;
     return `\\s*(?:\\??\\.\\s*${key}(?![\\w$])|(?:\\?\\.\\s*)?\\[\\s*(?:"${key}"|'${key}')\\s*\\])`;
   };
-  const receiver = allowHost ? `(?:(?<host>window|self|globalThis)${member(head)}|${head}(?![\\w$]))` : `${head}(?![\\w$])`;
+  const receiver = allowHost ? `(?:(?<host>${GLOBAL_OBJECT_NAMES.join("|")})${member(head)}|${head}(?![\\w$]))` : `${head}(?![\\w$])`;
   const chain = parts.map((name, index) => member(name, index === parts.length - 1)).join("");
   return new RegExp(`(?<![\\w$])${receiver}${chain}`, "gd");
 }
@@ -606,8 +607,10 @@ export class Lsp {
     return t.lexicalRefs = refs;
   }
   isGlobalHead(file, node, head) {
-    if (node?.type === "MemberExpression" && !node.computed && node.object?.type === "Identifier" && node.object.name === "window" && node.property?.name === head)
-      return this.isGlobalHead(file, node.object, "window");
+    if (node?.type === "MemberExpression" && node.object?.type === "Identifier" && GLOBAL_OBJECT_NAMES.includes(node.object.name)) {
+      const member = node.computed ? node.property.value : node.property.name;
+      return member === head && this.isGlobalHead(file, node.object, node.object.name);
+    }
     if (node?.type !== "Identifier" || node.name !== head) return false;
     const refs = this.lexicalRefs(file);
     return refs.has(node.range[0]) && refs.get(node.range[0]) === null;

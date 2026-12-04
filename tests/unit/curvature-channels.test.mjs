@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 // THE ARC MUST NOT REACH THE DRIVER (AGENTS.md §Physics). Nothing derived from
 // track curvature may affect the player with assists off, and every consumer
@@ -14,7 +14,6 @@ import { fileURLToPath } from "node:url";
 // destructured aliases) must appear in the table, so adding a consumer without
 // classifying it is a red test, not a silent physics-contract erosion.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

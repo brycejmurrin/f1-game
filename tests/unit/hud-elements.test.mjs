@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8");
@@ -48,7 +49,7 @@ function load(stored = {}, opts = {}) {
   vm.createContext(ctx);
   loadDom(ctx);
   loadUiShape(ctx);
-  vm.runInContext(SRC + "; this.HudElements = HudElements;", ctx);
+  stubHudLayout(ctx); vm.runInContext(SRC + "; this.HudElements = HudElements;", ctx);
   ctx.__written = written;
   ctx.__body = body;
   ctx.__setProfile = (p) => { ctx.GameStore.store.set("hudProfile", p); };
@@ -207,7 +208,7 @@ test("HudLayout eval survives HudElements.apply reading profile() (no TDZ abort)
   vm.createContext(ctx);
   loadDom(ctx);
   loadUiShape(ctx);
-  vm.runInContext(SRC + "; this.HudElements = HudElements;", ctx);
+  stubHudLayout(ctx); vm.runInContext(SRC + "; this.HudElements = HudElements;", ctx);
   vm.runInContext(cam + "\n" + layout + "; this.HudLayout = HudLayout;", ctx);
   assert.equal(typeof ctx.HudLayout, "object", "hud-layout.js finished; HudLayout is published");
   assert.equal(typeof ctx.HudLayout.profile, "function");
@@ -250,7 +251,7 @@ test("actual HUD checklist refreshes contextual reasons and keeps requirement na
   const sandbox = vm.createContext({ document: dom.document, window, GameStore: { store: { get: (k, d) => stored[k] ?? d, set: (k, v) => { writes.push(k); stored[k] = v; }, subscribe() {} } } });
   loadDom(sandbox);
   loadUiShape(sandbox);
-  vm.runInContext(SRC + ";this.H=HudElements;", sandbox); const H = sandbox.H;
+  stubHudLayout(sandbox); vm.runInContext(SRC + ";this.H=HudElements;", sandbox); const H = sandbox.H;
   H.initUI(); H.configure({ context: () => context, navigate: (page, target) => nav.push([page, target]) });
   const inputRow = fold.querySelector('[data-hud-el-row="inputs"]'), box = inputRow.querySelector("input"), reason = inputRow.querySelector("[data-hud-reason]"), link = inputRow.querySelector("button");
   assert.equal(box.checked, true); assert.equal(box.getAttribute("aria-describedby"), reason.id); assert.match(reason.textContent, /Minimal/);

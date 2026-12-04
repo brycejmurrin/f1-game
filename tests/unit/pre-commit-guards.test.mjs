@@ -24,6 +24,7 @@ import {
 } from "../../tools/ci/guards-verdict.mjs";
 import { parseFailures, report as guardsReport } from "../../tools/ci/guards-report.mjs";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
+import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
 import { beginVerification, finishVerification, guardRuntime, verificationIdentity, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { BUILT_PATHS } from "../../tools/lib/generated-paths.mjs";
 
@@ -99,10 +100,16 @@ test("OK_REL and FRESH_MS define the git hook verdict cache (#2889)", () => {
 test("opt-in floor receipt certifies only fresh complete guards for the exact staged tree and runtime", (t) => {
   const repo = scratchRepo("guards-floor-receipt-");
   t.after(repo.rm);
-  const envKeys = ["CI", "GITHUB_ACTIONS", "NODE_OPTIONS"];
+  const advisoryKeys = ["APEX_DOCS_FIGURES_ADVISORY", "APEX_NOTES_AGE_ADVISORY"];
+  const envKeys = ["CI", "GITHUB_ACTIONS", "NODE_OPTIONS", "APEX_RATCHET_ABSOLUTE", ...advisoryKeys];
   const env = envKeys.map((key) => [key, process.env[key]]);
   for (const key of envKeys) delete process.env[key];
-  t.after(() => { for (const [key, value] of env) if (value !== undefined) process.env[key] = value; });
+  t.after(() => {
+    for (const [key, value] of env) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
   const guard = writeTinyPass(repo.dir);
   const other = writeTinyPass(repo.dir, "other.test.mjs");
   guardRoster(repo.dir, [guard]);
@@ -113,6 +120,10 @@ test("opt-in floor receipt certifies only fresh complete guards for the exact st
     fs.writeFileSync(file, "fixture\n");
   }
   repo.g("add", "-A");
+  repo.g("commit", "-qm", "initial guards");
+  const deployRef = `refs/remotes/origin/${DEPLOY_BRANCH}`;
+  repo.g("update-ref", deployRef, "HEAD");
+  repo.g("commit", "--allow-empty", "-qm", "another guard comparison base");
   const source = verificationIdentity(repo.dir);
   const runtime = guardRuntime(repo.dir);
   const log = path.join(repo.dir, "artifacts/logs/verification-00112233-4455-6677-8899-aabbccddeeff.log");
@@ -125,6 +136,20 @@ test("opt-in floor receipt certifies only fresh complete guards for the exact st
   };
   const hits = (timestamp = now) => checkFloorVerdict({ root: repo.dir, log, now: timestamp }).hit;
   make();
+  assert.equal(hits(), true);
+  for (const key of advisoryKeys) {
+    process.env[key] = "1";
+    assert.equal(guardRuntime(repo.dir), null, `${key} cannot certify a full guard run`);
+    assert.equal(hits(), false);
+    delete process.env[key];
+  }
+  process.env.APEX_RATCHET_ABSOLUTE = "1";
+  assert.equal(hits(), false, "changing the ratchet comparison scope invalidates the receipt");
+  delete process.env.APEX_RATCHET_ABSOLUTE;
+  repo.g("update-ref", deployRef, "HEAD");
+  assert.equal(verificationIdentity(repo.dir).tree, source.tree);
+  assert.equal(hits(), false, "moving the comparison base invalidates the receipt");
+  repo.g("update-ref", deployRef, "HEAD^1");
   assert.equal(hits(), true);
   assert.equal(hits(now + FRESH_MS + 1), false);
   assert.equal(hits(now - 1), false);

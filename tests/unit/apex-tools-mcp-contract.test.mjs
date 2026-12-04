@@ -120,9 +120,9 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     if (a.readOnlyHint) assert.equal(a.idempotentHint, true, `${t.name}: read-only implies idempotent`);
     if (/^apex_(eval|shot|agent|garage|track|ui_fit|ui_shot|hud_shot|hud_survey)$/.test(t.name)) assert.equal(a.readOnlyHint, false, `${t.name} takes the browser lock and writes artifacts`);
   }
-  assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_help", "apex_hud_mock",
+  assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_evidence_compare", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
-    "apex_sim_trace", "apex_status", "apex_viewer"], "exactly the tools with a measured result shape");
+    "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
   // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
   assert.deepEqual(destructive, ["apex_job_cancel"]);
   assert.deepEqual(openWorld.sort(), ["apex_cursor_agents"], "only the Cursor READS reach a network");
@@ -154,6 +154,7 @@ test("real results of the fast tree tools conform to their advertised outputSche
   const calls = [
     ["apex_status", {}], ["apex_doctor", {}], ["apex_pick_tests", {}], ["apex_select_specs", { since: "HEAD~1" }],
     ["apex_bump_cache_check", {}], ["apex_job_status", {}], ["apex_sim_trace", { op: "record", dryRun: true }],
+    ["apex_track_model_usage", { track: "monza", limit: 2 }],
   ];
   const results = rpc(calls.map(([name, args], i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name, arguments: args } })));
   for (const [i, [name]] of calls.entries()) {

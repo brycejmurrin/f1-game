@@ -10,32 +10,14 @@ const HudElements = (function () {
   const K = "hudElements";
   // MAP / GAPS / MIRROR keep their own SettingRows (auto/on/off). These are
   // the binary pieces a player often wants to clear one at a time (EA F1 25
-  // per-element HUD toggles).
-  const ELEMENTS = [
-    ["pos", "POSITION"],
-    ["lap", "LAP"],
-    ["time", "LAP TIME"],
-    ["best", "BEST"],
-    ["delta", "DELTA"],
-    ["sectors", "SECTORS"],
-    ["speed", "SPEED"],
-    ["gear", "GEARBOX"],
-    ["energy", "ENERGY"],
-    ["tyre", "TYRES"],
-    ["ot", "OVERTAKE"],
-    ["aero", "AERO"],
-    ["bb", "BRAKE BIAS"],
-    ["limits", "TRACK LIMITS"],
-    ["damage", "DAMAGE"],
-    // OPT-IN readouts (third field "off" = shipped hidden): js/ui/hud-relative.js,
-    // js/ui/hud-strategy.js, js/ui/hud-inputs.js. Stored only when it differs.
-    // REL is the one exception: BROADCAST style ships it ON (timing-board
-    // neighbour list). STANDARD / MINIMAL stay off. Fuel / tyre-temp readouts
-    // are out of scope.
-    ["rel", "RELATIVE", "off"],
-    ["strat", "STRATEGY", "off"],
-    ["inputs", "INPUTS", "off"],
-  ];
+  // per-element HUD toggles). One table (#7924 m6): the rows derive from
+  // HudLayout.WIDGETS (js/ui/hud-layout.js, earlier in the roster): the timing
+  // tower's `parts` first, then each `toggle` piece by its `check` rank.
+  // [id, label, "off" for an `optIn` readout, shipped hidden and stored only
+  // when it differs: js/ui/hud-relative.js, hud-strategy.js, hud-inputs.js].
+  // REL is the one exception: BROADCAST style ships it ON (shippedOf).
+  const W = HudLayout.WIDGETS, ELEMENTS = Object.freeze([...W.flatMap((w) => w.parts || []),
+    ...W.filter((w) => w.toggle).sort((a, b) => a.check - b.check).map((w) => [w.toggle, w.checkLabel || w.label, ...(w.optIn ? ["off"] : [])])]);
   const dflt = (e) => e[2] || "on";
   const PROFS = { standard: 1, minimal: 1, broadcast: 1 };
 
@@ -49,8 +31,8 @@ const HudElements = (function () {
   let state = readState();
 
   /** HUD style that decides REL's shipped default. Prefers HudLayout.profile()
-   *  (live body class while racing, else the store); falls back when layout
-   *  has not loaded yet (this file is earlier in the roster). */
+   *  (live body class while racing, else the store); falls back in node
+   *  harnesses that stub HudLayout without profile(). */
   function profileOf() {
     try {
       // typeof on a const still in TDZ throws (HudLayout.apply at eval).
@@ -245,7 +227,7 @@ const HudElements = (function () {
     list.id = "pm-hud-elements-list";
     for (let i = 0; i < ELEMENTS.length; i++) {
       const id = ELEMENTS[i][0], label = ELEMENTS[i][1];
-      if (id === "rel") {
+      if (ELEMENTS[i][2] && !ELEMENTS[i - 1][2]) {   // before the first opt-in readout (row 0 is never one)
         const heading = document.createElement("p");
         heading.className = "adv-help";
         heading.style.gridColumn = "1 / -1";

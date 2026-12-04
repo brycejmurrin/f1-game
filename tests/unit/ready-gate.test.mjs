@@ -298,7 +298,7 @@ test("ship-pr: runs ready-gate; a pass prints the REST flip and the land label c
   assert.deepEqual(parts.filter((x) => text.includes(x)), [], "a refusal prints neither call");
   [rc] = go(["--pr", "x; rm"], 0);
   assert.equal(rc, 1, "a non-numeric PR is a usage error");
-  assert.equal(nextCalls(9, "o/r").length, 3);
+  assert.equal(nextCalls(9, "o/r").length, 4, "step 0 (unsubscribe first), the flip, the label, the one-call form");
 });
 
 test("ship-pr on plan-open prints the exact Plan edit: each open line, its ticked and struck forms, the now: fold and a missing land: line (retro 2026-11-25 item 7)", async () => {

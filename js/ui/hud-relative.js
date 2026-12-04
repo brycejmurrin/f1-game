@@ -229,6 +229,14 @@ const HudRelative = (function () {
   // which can fully contain REL's top — may centre-slide, and only when the
   // dock still has room.
   const CENTRE_SLIDE_IDS = Object.freeze(["hud-ot", "hud-aero"]);
+  function phoneStackMap() {
+    const body = doc?.body;
+    const side = doc?.documentElement?.getAttribute?.("data-hud-island");
+    if ((side !== "shared" && side !== "left" && side !== "right") || body?.getAttribute?.("data-hl-set") !== "helmet"
+      || body.hasAttribute("data-hud-arrange") || body.classList.contains("hud-prof-broadcast")) return null;
+    const map = doc.getElementById("minimap");
+    return map && !map.hidden && map.hasAttribute("data-hl-edge") ? map : null;
+  }
   /** Cap the card above any overlapping left-column control, then hide the
    *  outermost occupied rows until it fits. CSS max-height can miss TILT
    *  (no steer-* class; BRAKE sits in the map column). */
@@ -260,6 +268,9 @@ const HudRelative = (function () {
     // Restore any rows a previous automatic fit hid before handing ownership back.
     if (root.hasAttribute && root.hasAttribute("data-hl-user")) return;
     if (Dom.isDesktop(doc)) return;
+    // The phone stack allocator can place the full card beside the map when
+    // the space below the messages is too short. Give it the original rows.
+    if (phoneStackMap()) return true;
     let measured = false;
     if (root.getBoundingClientRect && doc.getElementById && root.style) {
       measured = true;
@@ -359,5 +370,5 @@ const HudRelative = (function () {
 
   /** Re-fit only when something fitKey sees moved since the last fit (or when forced). */
   function refit(force) { if (isOn() && (force || fitKey() !== fitSeen)) fitRows(); }
-  return Object.freeze({ ROWS, SELF, relDist, lapsApart, select, fmtGap, lapText, rowLabel, tick, fitRows, refit, fitKey, rows });
+  return Object.freeze({ ROWS, SELF, relDist, lapsApart, select, fmtGap, lapText, rowLabel, tick, fitRows, refit, fitKey, rows, phoneStackMap });
 })();

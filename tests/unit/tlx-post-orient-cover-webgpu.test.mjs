@@ -24,6 +24,7 @@ function gate({ webgpu, isMobile = true, fixedTargets = false }) {
   const context = vm.createContext({
     THREE: {}, TSL: {},
     renderer: { backend: webgpu ? { isWebGPUBackend: true } : { isWebGLBackend: true } },
+    isWebGPU: () => !!webgpu,   // tlx.js's one isWebGPU(), handed in as ctx.isWebGPU (#7926 m2)
     ctx: { isMobile, fixedTargets, vp: null },
     window: { TLXShaders: { viewport: (_t, _s, o) => { viewports.push(o); return { enabled: true }; } } },
   });

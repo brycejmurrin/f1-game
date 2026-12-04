@@ -38,6 +38,8 @@ const RaceEntryProfile = (() => {
   let introBudgetMs = 0;
   let introBudgetArmed = false;
   let progressSink = null;
+  /** Every mark and warm record, armed or not: game.js prepStall reads it as preparation progress (#7706 F3). */
+  let progressN = 0;
   /** True from beginUi until startRace commits — keeps the window armed through flyby/handoff. */
   let menuEntrySession = false;
   /** RACE!'s own warm (compileVerdict): noted unarmed by an intro that runs before its window opens, adopted by the next begin(). */
@@ -345,6 +347,7 @@ const RaceEntryProfile = (() => {
   }
 
   function mark(n) {
+    progressN++;
     if (!armed) return;
     pushMark(n);
     if (!progressSink) return;
@@ -390,6 +393,7 @@ const RaceEntryProfile = (() => {
   /** TLX records each warm's where + stage ms (menu / loading / race). */
   function noteWarm(rec) {
     if (!rec || typeof rec !== "object") return;
+    progressN++;
     if (warmHistory.length >= MAX_WARMS) warmHistory.shift();
     warmHistory.push(rec);
     if (armed && rec.where) pushMark("warm:where:" + rec.where);
@@ -486,6 +490,7 @@ const RaceEntryProfile = (() => {
     legs: () => legs.slice(),
     warmHistory: () => warmHistory.slice(),
     menuEntrySession: () => menuEntrySession,
+    progressN: () => progressN,
     armed: () => armed,
     supported: () => supported,
     // Test / probe seam: inject synthetic longtasks without a real observer.

@@ -95,18 +95,19 @@ test("hosted canary rejects an Apex restart between the probe and the contract",
   assert.deepEqual(result.activation.issues, [{severity: "fail", code: "apex_probe_connection_changed"}]);
 });
 
-test("hosted canary bounds a stalled initialized notification", async t => {
+test("hosted canary bounds a stalled initialized notification and releases its session", async t => {
   const server = new Server({name: "canary-stall", version: "1"}, {capabilities: {tools: {}}});
   const transport = new StreamableHTTPServerTransport({sessionIdGenerator: randomUUID, enableJsonResponse: true});
-  let notified = false;
+  let notifiedSession, deletedSession;
   await server.connect(transport);
   const http = createServer(async (req, res) => {
+    if (req.method === "DELETE") deletedSession = req.headers["mcp-session-id"];
     if (req.method !== "POST") return transport.handleRequest(req, res);
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (body.method === "notifications/initialized") {
-      notified = true;
+      notifiedSession = req.headers["mcp-session-id"];
       return;
     }
     return transport.handleRequest(req, res, body);
@@ -124,7 +125,8 @@ test("hosted canary bounds a stalled initialized notification", async t => {
     assert.equal(JSON.parse(error.stdout).reason, "connection_unverified");
     return true;
   });
-  assert.equal(notified, true);
+  assert.equal(typeof notifiedSession, "string");
+  assert.equal(deletedSession, notifiedSession);
 });
 
 test("advertised canary failures are distinct from stale checkout and missing routes", async () => {

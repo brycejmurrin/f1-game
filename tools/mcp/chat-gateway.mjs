@@ -108,6 +108,13 @@ function preflightRefusal(response, body) {
     'lock_held', 'debug_chrome_up', 'chrome_daemon_up', 'playwright_live'].includes(body?.error);
 }
 
+function captureStartDidNotLaunch(route, args, body) {
+  const captureStart = route.original === 'apex_capture_set' ||
+    (route.original === 'apex_job_start' && args.kind === 'capture_shot');
+  return captureStart && typeof args.requestId === 'string' &&
+    (body?.reused === true || body?.requestState === 'not_started');
+}
+
 function browserEffect(route, args) {
   if (route.upstream !== APEX) {
     return Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, route.upstream) ? 'session' : null;
@@ -307,12 +314,11 @@ export async function createGateway({
 
   async function catalogSnapshot(currentOnly = true) {
     const snapshots = await Promise.allSettled(PREFIXES.map(([prefix, name]) => family(prefix, name)));
-    const routes = new Map(), unavailable = [];
-    let apexCatalog;
+    const routes = new Map(), catalogs = new Map(), unavailable = [];
     for (const [index, snapshot] of snapshots.entries()) {
       const name = PREFIXES[index][1];
       if (snapshot.status === 'fulfilled' && (!currentOnly || catalogStillCurrent(name, snapshot.value))) {
-        if (name === APEX) apexCatalog = snapshot.value;
+        catalogs.set(name, snapshot.value);
         for (const [key, route] of snapshot.value.routes) routes.set(key, route);
       } else {
         unavailable.push(name);
@@ -322,7 +328,7 @@ export async function createGateway({
       }
     }
     for (const [name, tool] of GATEWAY_TOOLS) routes.set(name, {tool});
-    return {routes, unavailable, apexCatalog};
+    return {routes, unavailable, catalogs};
   }
 
   async function routeFor(name) {
@@ -453,7 +459,8 @@ export async function createGateway({
     try { host = parseHostSnapshot(args); }
     catch (error) { throw new McpError(ErrorCode.InvalidParams, error.message); }
     // Keep the catalog and binding together even when the historical snapshot can no longer be verified.
-    const {routes, unavailable, apexCatalog} = await measure(timing, 'discoveryMs', () => catalogSnapshot(false));
+    const {routes, unavailable, catalogs} = await measure(timing, 'discoveryMs', () => catalogSnapshot(false));
+    const apexCatalog = catalogs.get(APEX);
     signal?.throwIfAborted();
     let apex = null, apexBinding = 'catalog_unavailable';
     if (apexCatalog) {
@@ -476,6 +483,13 @@ export async function createGateway({
       }
     }
     signal?.throwIfAborted();
+    // The Apex status await can invalidate other families too. Only Apex has
+    // a binding field that describes whether retained rows are historical.
+    for (const [name, catalog] of catalogs) {
+      if (name === APEX || catalogStillCurrent(name, catalog)) continue;
+      unavailable.push(name);
+      for (const key of catalog.routes.keys()) routes.delete(key);
+    }
     const counts = new Map([['gateway', 0], ...UPSTREAMS.map(name => [name, 0])]);
     for (const route of routes.values()) {
       const name = route.upstream ?? 'gateway';
@@ -573,7 +587,7 @@ export async function createGateway({
     const body = route.upstream === APEX ? resultBody(response) : null;
     if (attaching && response.isError) setDebugAttached(previouslyAttached);
     if (effect && route.upstream === APEX) {
-      if (preflightRefusal(response, body) || body?.mock === true) setOwner(prior);
+      if (preflightRefusal(response, body) || body?.mock === true || captureStartDidNotLaunch(route, args, body)) setOwner(prior);
       else if (typeof body?.jobId === 'string') setOwner({...owner, guard: 'job', jobId: body.jobId});
     }
     if (!response.isError && name === 'playwright_official__browser_close' && owner?.upstream === route.upstream) setOwner(null);

@@ -13,8 +13,8 @@ import vm from "node:vm";
 import fs from "node:fs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const src = readFileSync(new URL("../../js/track/build-client.js", import.meta.url), "utf8");
 
@@ -122,7 +122,6 @@ test("a reply whose model comparison throws still settles the build with null an
 
 // ---- R3-ASYNC-2 / R3-PHONE-8 (hunt3 train) --------------------------------
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = readFileSync(path.join(ROOT, "js/track/build-client.js"), "utf8");
 
 function client({ answer = "never", lazyV = null } = {}) {

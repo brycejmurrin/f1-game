@@ -8,6 +8,26 @@
  *   node tools/ci/needs-sync.mjs <branch> --json     # the facts behind the verdict
  *   node tools/ci/needs-sync.mjs <branch> --offline  # cached refs, no fetch, no API (CI state unknown)
  *   node tools/ci/needs-sync.mjs <branch> --no-merge-check  # skip the local merge (tip-crossed undetected)
+ *   node tools/ci/needs-sync.mjs --prs 8438,8446,8501       # SWEEP: one fetch, one deploy-tip read, one line per PR
+ *   node tools/ci/needs-sync.mjs <branch> <branch> …        # SWEEP by branch name (two or more)
+ *   node tools/ci/needs-sync.mjs --all-land [--json]        # SWEEP every open PR that carries `land`
+ *
+ * Sweep mode (two or more branches, --prs or --all-land; read-only like the rest). Why: one call with the merge check
+ * measured 110-114 s (the scenery-catalog rebuild 61 s, ratchets 41 s), so a 27-PR loop hit a 30-minute limit at 22
+ * PRs (2026-12-03), while the git half for 22 PRs together is ~1 s.
+ *   - ONE `git fetch` with an explicit refspec per head (`+refs/pull/<n>/head:refs/remotes/origin/pr/<n>` when the PR
+ *     number is known, which also reads a head whose branch is already deleted), and ONE deploy-tip read.
+ *   - The cheap pass decides every PR first (conflict, union-conflict, github-dirty, the CI and `gate` reads). The
+ *     local merge (tip-crossed) then runs only where it can change the verdict (a green, behind head that read `no`),
+ *     and NEVER for a train-boardable car (ready, `land`, no `hold`, unarmed): the train's fold screen runs ratchets
+ *     and the guards on each fold, and a train car is never synced for a re-test alone (#7837 F4). The line says so.
+ *   - A merge result is cached by (head sha, tip sha) in artifacts/cache/needs-sync-merge.json: a repeat sweep on an
+ *     unmoved tip runs no merge. The CI and gate reads are never cached here (they change under the same shas).
+ *   - Output: one `= sync needed: <verdict> (<why>) pr=#<n> branch=<b>` line per PR (`unknown` when that PR could not
+ *     be decided), then `= sweep: …` with the verdict counts. --json prints { tip, seconds, counts, merges, results }.
+ *   - Exit: 0 when at least one PR needs a sync, else 3 when one could not be decided, else 1.
+ * A single branch whose origin branch is gone (a merged or deleted train branch) falls back to its PR's
+ * `refs/pull/<n>/head` (the PR is looked up by head branch, any state) instead of failing the fetch.
  *
  * Verdicts (issue #2449 design, phase 0):
  *   conflict   `git merge-tree --write-tree` of the deploy tip and the branch exits 1
@@ -78,6 +98,7 @@
  * Needs the merge base: a shallow clone must be deep enough for `git merge-tree`.
  */
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import { gitRun } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -316,15 +337,25 @@ function git(args, run = spawnSync) { return gitRun(args, { cwd: ROOT, run }); }
  * @returns {{ ok: boolean, error?: string, branch?: string, head?: string, tip?: string, behind?: boolean, conflict?: boolean,
  *   ci?: string, verdict?: string, why?: string, note?: string|null }}
  */
-export function needsSync(branch, { fetch = true, offline = false, readGit = git, request = null, mergeCheck = null } = {}) {
+export function needsSync(branch, { fetch = true, offline = false, readGit = git, request = null, mergeCheck = null,
+  headRef = null, pull = null, deployTip: knownTip = undefined, trainCarSkipsMerge = false, mergeCache = null } = {}) {
   // Default transport: the shared ETag-cached snapshot (tools/lib/pr-snapshot.mjs).
   let snap = null;
   if (!request) { snap = createSnapshot(); request = snap.get; }
+  let note00 = null;
   if (fetch && !offline) {
     const f = readGit(["fetch", "--no-tags", "origin", branch, DEPLOY]);
-    if (f.code !== 0) return { ok: false, error: `fetch failed: ${f.err || f.out}` };
+    if (f.code !== 0) {
+      // A deleted head branch (a merged train branch): GitHub keeps every PR head as refs/pull/<n>/head.
+      const n = missingRemoteRef(f) ? prNumberOfBranch(request, branch) : null;
+      snap?.save();
+      const f2 = n ? readGit(["fetch", "--no-tags", "origin", headRefspec(DEPLOY), pullRefspec(n)]) : null;
+      if (!f2 || f2.code !== 0) return { ok: false, error: `fetch failed: ${f.err || f.out}` };
+      headRef = pullTracking(n);
+      note00 = `origin/${branch} is gone: the head is read from refs/pull/${n}/head`;
+    }
   }
-  const head = readGit(["rev-parse", "--verify", `origin/${branch}`]);
+  const head = readGit(["rev-parse", "--verify", headRef || `origin/${branch}`]);
   const tip = readGit(["rev-parse", "--verify", `origin/${DEPLOY}`]);
   if (head.code !== 0 || tip.code !== 0) return { ok: false, error: `cannot resolve origin/${head.code !== 0 ? branch : DEPLOY}` };
   const behind = readGit(["merge-base", "--is-ancestor", tip.out, head.out]).code !== 0;
@@ -335,10 +366,10 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     if (m.code !== 0 && m.code !== 1) return { ok: false, error: `git merge-tree failed (${m.code}): ${m.err || m.out}` };
     conflict = m.code === 1;
   }
-  let unionConflicts = [], note0 = null, bases = [];
+  let unionConflicts = [], note0 = note00, bases = [];
   if (behind && !conflict) {
     const u = unionTextConflicts(tip.out, head.out, readGit);
-    if (u.error) note0 = `union paths unchecked (${u.error}): a union-conflict cannot be detected`;
+    if (u.error) note0 = `${note0 ? `${note0}; ` : ""}union paths unchecked (${u.error}): a union-conflict cannot be detected`;
     unionConflicts = u.paths;
     // #8412: a criss-cross (several merge bases) merges clean here and can still read dirty on GitHub.
     const mb = mergeBases(tip.out, head.out, readGit);
@@ -348,8 +379,11 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
   let ciBase = "", baseMoved = false, baseMoves = 0, gate = null, boardable = false, githubDirty = null;
   let ci = "unknown", runStartedAt = null, note = note0, failedJobs = null, jobsError = null, attempt = 1, retryFailedJobs = null, deployTip = null, retest = null;
   const addNote = (t) => { note = note ? `${note}; ${t}` : t; };
+  // A sweep hands in the PR it already read (`pull`) and the one deploy-tip read (`deployTip`).
+  const readPr = () => (pull ? { pr: pull } : openPr(request, branch));
+  const carOf = (pr) => { const labels = (pr?.labels || []).map((l) => l?.name || l); return !!pr && pr.state !== "closed" && trainBoardable({ draft: pr.draft, land: labels.includes("land"), hold: labels.includes("hold"), armed: !!pr.auto_merge, branch }); };
   if (behind && !offline) {
-    const t = readDeployTip(DEPLOY, request);
+    const t = knownTip !== undefined ? knownTip : readDeployTip(DEPLOY, request);
     snap?.save();
     if (t.error) addNote(`deploy tip state unreadable (${t.error}): tip-red cannot be detected`);
     else deployTip = t;
@@ -358,8 +392,9 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
     const crisscross = `${bases.length} merge bases (criss-cross)`;
     if (offline) addNote(`${crisscross}; offline: GitHub's mergeability not read, github-dirty cannot be detected`);
     else {
-      const o = openPr(request, branch);
-      const full = o.pr?.number ? request(`pulls/${o.pr.number}`) : null;
+      const o = readPr();
+      // The pulls LIST carries no `mergeable`; only a full read does.
+      const full = o.pr?.number ? (pull && pull.mergeable !== undefined ? { json: pull } : request(`pulls/${o.pr.number}`)) : null;
       snap?.save();
       if (o.error || full?.error) addNote(`${crisscross}; PR unreadable (${o.error || full.error}): github-dirty cannot be detected`);
       else if (!o.pr) addNote(`${crisscross}; no open PR into ${DEPLOY}: github-dirty cannot be detected`);
@@ -418,11 +453,9 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
           if (t.error) addNote(`the retest window is unreadable (${t.error}): retest-refused cannot be confirmed`);
           retest = { ...retest, tipMerges: t.error ? 0 : t.commits.length, commits: t.error ? [] : t.commits };
           // #7837 F4: a train car is not synced for retest alone. An unreadable PR keeps the old verdict (sync).
-          const p = openPr(request, branch);
-          const pr = p.pr || null;
+          const p = readPr();
           if (p.error) addNote(`PR unreadable (${p.error}): whether a train can board it is unknown`);
-          const labels = (pr?.labels || []).map((l) => l?.name || l);
-          boardable = !!pr && trainBoardable({ draft: pr.draft, land: labels.includes("land"), hold: labels.includes("hold"), armed: !!pr.auto_merge, branch });
+          boardable = carOf(p.pr || null);
         }
       }
       snap?.save();
@@ -430,15 +463,202 @@ export function needsSync(branch, { fetch = true, offline = false, readGit = git
   } else if (offline) addNote("offline: CI state not read, only a conflict can be detected");
   const tipNewestAt = behind ? readGit(["log", "-1", "--format=%cI", `${head.out}..${tip.out}`]).out || null : null;
   const facts = { behind, conflict, unionConflicts, githubDirty, ci, runStartedAt, tipNewestAt, failedJobs, jobsError, attempt, retryFailedJobs, tip: deployTip, retest, gate, ciBase, baseMoved, baseMoves, boardable };
-  let d = decideSync(facts), merge = null;
+  let d = decideSync(facts), merge = null, mergeSkipped = null;
   // tip-crossed: only a green head nothing else decided, and only when the caller asked (it runs gen:check). The
   // merge is merge-gate's own throw-away worktree (no ci time: its retest row is not this verdict's).
   if (mergeCheck && !offline && d.verdict === "no" && behind && ci === "success") {
-    const c = mergeCrossing(mergeCheck({ pr: `sync-${head.out.slice(0, 12)}`, head: head.out, headRef: branch, ciAt: null }));
-    if (c.error) addNote(`the local merge onto the tip is unreadable (${c.error}): tip-crossed cannot be detected`);
-    else { merge = c; d = decideSync({ ...facts, merge }); }
+    // Sweep only (trainCarSkipsMerge): the train's fold screen runs gen, ratchets and the guards on every car, so the
+    // ~110 s merge here cannot change what happens to a train car. An unreadable PR is no car: the merge runs.
+    const car = trainCarSkipsMerge && (boardable || carOf(readPr().pr || null));
+    const cached = car ? null : mergeCache?.get(head.out, tip.out) || null;
+    if (car) {
+      mergeSkipped = "train-car";
+      addNote("local merge skipped: a train car (ready, land, no hold, unarmed); the train's fold screen runs gen, ratchets and the guards on it");
+    } else if (cached) { merge = cached; mergeSkipped = "cached"; d = decideSync({ ...facts, merge }); }
+    else {
+      const g = mergeCheck({ pr: `sync-${head.out.slice(0, 12)}`, head: head.out, headRef: branch, ciAt: null });
+      const c = mergeCrossing(g);
+      if (c.error) addNote(`the local merge onto the tip is unreadable (${c.error}): tip-crossed cannot be detected`);
+      else {
+        merge = c; d = decideSync({ ...facts, merge });
+        // Only a merge onto the tip this verdict names is that pair's result (the merge fetches the tip itself).
+        if (g?.tip === tip.out) mergeCache?.set(head.out, tip.out, c);
+      }
+    }
+    snap?.save();
   }
-  return { ok: true, branch, head: head.out, tip: tip.out, behind, conflict, unionConflicts, mergeBases: bases, githubDirty, ci, failedJobs, attempt, retryFailedJobs, deployTip, retest, gate, ciBase, baseMoved, merge, ...d, note };
+  const out = { ok: true, branch, head: head.out, tip: tip.out, behind, conflict, unionConflicts, mergeBases: bases, githubDirty, ci, failedJobs, attempt, retryFailedJobs, deployTip, retest, gate, ciBase, baseMoved, merge, ...d, note };
+  if (mergeSkipped) out.mergeSkipped = mergeSkipped;
+  return out;
+}
+
+/** `git fetch` failed because the remote has no such ref (a deleted branch): the ref it names, else "". */
+export function missingRemoteRef(f) {
+  return /couldn't find remote ref (\S+)/i.exec(`${f?.err || ""}\n${f?.out || ""}`)?.[1] || "";
+}
+const pullTracking = (n) => `refs/remotes/origin/pr/${n}`;
+const pullRefspec = (n) => `+refs/pull/${n}/head:${pullTracking(n)}`;
+const headTracking = (b) => `refs/remotes/origin/${b}`;
+const headRefspec = (b) => `+refs/heads/${b}:${headTracking(b)}`;
+
+/** The number of the newest PR (any state) of head `branch` into the deploy branch, or null. */
+function prNumberOfBranch(request, branch) {
+  const p = request(`pulls?head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}&state=all&per_page=10`);
+  const hit = Array.isArray(p?.json) ? p.json.find((x) => x?.base?.ref === DEPLOY) : null;
+  return Number.isInteger(hit?.number) ? hit.number : null;
+}
+
+/** Where sweep mode keeps merge results: { "<head>:<tip>": { rows, evidence, at } }. Ignored (artifacts/). */
+export const MERGE_CACHE_FILE = path.join(ROOT, "artifacts/cache/needs-sync-merge.json");
+const MERGE_CACHE_MAX = 300;
+
+/**
+ * mergeCrossing() results by (head sha, tip sha): the merged tree, and so its gen and ratchets rows, is a function of
+ * that pair alone. Advisory: an unreadable or unwritable file is an empty cache. `file` null keeps it in memory.
+ * @returns {{ get: (head: string, tip: string) => { rows: string[], evidence: string }|null, set: (head: string, tip: string, c: { rows: string[], evidence: string }) => void }}
+ */
+export function createMergeCache(file = MERGE_CACHE_FILE) {
+  let store = {};
+  try { if (file) store = JSON.parse(fs.readFileSync(file, "utf8")) || {}; } catch { store = {}; }
+  return {
+    get(head, tip) {
+      const c = store[`${head}:${tip}`];
+      return c && Array.isArray(c.rows) ? { rows: c.rows, evidence: String(c.evidence || "") } : null;
+    },
+    set(head, tip, c) {
+      store[`${head}:${tip}`] = { rows: c.rows, evidence: c.evidence, at: new Date().toISOString() };
+      const keys = Object.keys(store);
+      for (const k of keys.slice(0, Math.max(0, keys.length - MERGE_CACHE_MAX))) delete store[k];
+      if (!file) return;
+      try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const tmp = `${file}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(store));
+        fs.renameSync(tmp, file);
+      } catch { /* advisory */ }
+    },
+  };
+}
+
+/** Open PRs into the deploy branch (the pulls list, paged; pr-snapshot's `paths.openPrs` URL, so its memo serves it). */
+function openPulls(request) {
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = request(`pulls?state=open&base=${encodeURIComponent(DEPLOY)}&per_page=100&page=${page}`);
+    if (r?.error) return { error: r.error };
+    const batch = Array.isArray(r?.json) ? r.json : [];
+    all.push(...batch);
+    if (batch.length < 100) break;
+  }
+  return { json: all };
+}
+
+/**
+ * Many PRs in one pass: ONE fetch of every head, ONE deploy-tip read, then needsSync() per PR on the fetched refs
+ * with the cheap pass first (see the header). Read-only. `targets` are { pr: <n> } or { branch: "<name>" }; `allLand`
+ * adds every open PR that carries `land`. `readGit` / `request` / `mergeCheck` / `mergeCache` / `prefetch` injectable.
+ * @returns {{ ok: boolean, error?: string, tip?: string, results?: object[], counts?: Record<string, number>,
+ *   merges?: { run: number, cached: number, skippedTrainCar: number } }}
+ *   results[i] = a needsSync() result plus { pr } (a PR that could not be decided is { ok: false, error, pr, branch }).
+ */
+export function needsSyncSweep(targets, { offline = false, readGit = git, request = null, mergeCheck = null, mergeCache = null, allLand = false, prefetch = null } = {}) {
+  let snap = null;
+  if (!request) { snap = createSnapshot(); request = snap.get; prefetch = prefetch || snap.prefetch; }
+  if (allLand && offline) return { ok: false, error: "--all-land needs the API (not --offline)" };
+  /** @type {{ pr: number|null, branch: string, pull: object|null, ref: string, spec: string, error?: string, gone?: boolean }[]} */
+  const rows = [];
+  const byNumber = new Map();
+  const all = [...(targets || [])];
+  if (!offline && (allLand || all.some((t) => t.pr != null))) {
+    const list = openPulls(request);
+    if (list.error && allLand) return { ok: false, error: `open PRs unreadable: ${list.error}` };
+    for (const p of list.json || []) byNumber.set(p.number, p);
+  }
+  if (allLand) {
+    for (const p of byNumber.values()) {
+      if ((p.labels || []).some((l) => (l?.name || l) === "land") && !all.some((t) => t.pr === p.number)) all.push({ pr: p.number });
+    }
+  }
+  for (const t of all) {
+    if (t.pr == null) { rows.push({ pr: null, branch: t.branch, pull: null, ref: headTracking(t.branch), spec: headRefspec(t.branch) }); continue; }
+    let pull = byNumber.get(t.pr) || null;
+    if (!pull && !offline) {
+      // Not in the open list: closed, merged, or into another base. Its pull ref still exists.
+      const one = request(`pulls/${t.pr}`);
+      if (one?.error || !one?.json?.head) { rows.push({ pr: t.pr, branch: "", pull: null, ref: "", spec: "", error: `PR #${t.pr} unreadable: ${one?.error || "no head"}` }); continue; }
+      pull = one.json;
+    }
+    rows.push({ pr: t.pr, branch: pull?.head?.ref || `pr/${t.pr}`, pull, ref: pullTracking(t.pr), spec: pullRefspec(t.pr) });
+  }
+  if (!offline) {
+    // One fetch. A branch that is gone falls back to its PR's pull ref; git names one missing ref per attempt.
+    for (let attempt = 0; ; attempt++) {
+      const specs = rows.filter((r) => !r.error).map((r) => r.spec);
+      const f = readGit(["fetch", "--no-tags", "origin", headRefspec(DEPLOY), ...specs]);
+      if (f.code === 0) break;
+      const gone = missingRemoteRef(f);
+      const row = gone && attempt < all.length ? rows.find((r) => !r.error && r.pr == null && (gone === r.branch || gone === `refs/heads/${r.branch}`)) : null;
+      if (!row) return { ok: false, error: `fetch failed: ${f.err || f.out}` };
+      const n = prNumberOfBranch(request, row.branch);
+      if (!n) { row.error = `origin/${row.branch} is gone and no PR of that head into ${DEPLOY} was found`; continue; }
+      Object.assign(row, { pr: n, ref: pullTracking(n), spec: pullRefspec(n), gone: true });
+    }
+  }
+  const tip = readGit(["rev-parse", "--verify", `origin/${DEPLOY}`]);
+  if (tip.code !== 0) return { ok: false, error: `cannot resolve origin/${DEPLOY}` };
+  const deployTip = offline ? undefined : readDeployTip(DEPLOY, request);
+  // The per-head CI reads go out as one pooled round (pr-snapshot prefetch) instead of one round trip each.
+  if (!offline && prefetch) {
+    const shas = rows.filter((r) => !r.error).map((r) => readGit(["rev-parse", "--verify", r.ref])).filter((h) => h.code === 0).map((h) => h.out);
+    prefetch([...new Set(shas)].map((sha) => `actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`));
+  }
+  snap?.save();
+  const results = [], counts = {}, merges = { run: 0, cached: 0, skippedTrainCar: 0 };
+  for (const r of rows) {
+    let ran = false;
+    const check = mergeCheck ? (a) => { ran = true; return mergeCheck(a); } : null;
+    const v = r.error ? { ok: false, error: r.error }
+      : needsSync(r.branch, { fetch: false, offline, readGit, request, mergeCheck: check, headRef: r.ref, pull: r.pull, deployTip, trainCarSkipsMerge: true, mergeCache });
+    if (v.ok && r.gone) v.note = `origin/${r.branch} is gone: the head is read from refs/pull/${r.pr}/head${v.note ? `; ${v.note}` : ""}`;
+    if (ran) merges.run++;
+    if (v.mergeSkipped === "cached") merges.cached++;
+    if (v.mergeSkipped === "train-car") merges.skippedTrainCar++;
+    const key = v.ok ? v.verdict : "unknown";
+    counts[key] = (counts[key] || 0) + 1;
+    results.push({ ...v, pr: r.pr, branch: r.branch });
+  }
+  snap?.save();
+  return { ok: true, tip: tip.out, results, counts, merges };
+}
+
+/** One sweep line: the single-branch verdict line, then which PR it is. */
+export function sweepLine(v) {
+  const id = `${v.pr != null ? `pr=#${v.pr} ` : ""}branch=${v.branch}`;
+  return v.ok ? `${verdictLine(v)} (${v.why}) ${id}` : `= sync needed: unknown (${v.error}) ${id}`;
+}
+/** The sweep's exit: 0 a PR needs a sync, else 3 when one could not be decided, else 1. */
+export const sweepExitCode = (s) => (!s.ok ? 3 : s.results.some((v) => v.ok && SYNC_VERDICTS.includes(v.verdict)) ? 0 : s.results.some((v) => !v.ok) ? 3 : 1);
+
+/**
+ * The CLI's argv, read. `--prs` takes `n,n,…` as the next word or after `=`. Pure.
+ * @returns {{ branches: string[], prs: number[], flags: Set<string>, bad: string }}
+ */
+export function parseArgs(argv) {
+  const KNOWN = ["--json", "--offline", "--no-merge-check", "--help", "--all-land"];
+  const branches = [], prs = [], flags = new Set();
+  let bad = "";
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--prs" || a.startsWith("--prs=")) {
+      const v = a === "--prs" ? argv[++i] : a.slice(6);
+      const ns = String(v ?? "").split(",").map((x) => x.trim().replace(/^#/, "")).filter(Boolean);
+      if (!ns.length || ns.some((x) => !/^[1-9]\d*$/.test(x))) bad = bad || `--prs ${v ?? ""}`.trim();
+      else prs.push(...ns.map(Number));
+      flags.add("--prs");
+    } else if (a.startsWith("--")) { if (KNOWN.includes(a)) flags.add(a); else bad = bad || a; }
+    else branches.push(a);
+  }
+  return { branches, prs: [...new Set(prs)], flags, bad };
 }
 
 /** The one verdict line. */
@@ -447,18 +667,41 @@ export const exitCode = (v) => (!v.ok ? 3 : SYNC_VERDICTS.includes(v.verdict) ? 
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
-  const branch = argv.find((a) => !a.startsWith("--"));
-  const bad = argv.find((a) => a.startsWith("--") && !["--json", "--offline", "--no-merge-check", "--help"].includes(a));
-  if (argv.includes("--help") || !branch || bad || argv.filter((a) => !a.startsWith("--")).length !== 1) {
-    console.error(`usage: node tools/ci/needs-sync.mjs <branch> [--json] [--offline] [--no-merge-check]${bad ? `\nunknown arg: ${bad}` : ""}
+  const { branches, prs, flags, bad } = parseArgs(argv);
+  const sweep = flags.has("--prs") || flags.has("--all-land") || branches.length > 1;
+  if (flags.has("--help") || bad || (!sweep && branches.length !== 1)) {
+    console.error(`usage: node tools/ci/needs-sync.mjs <branch> [--json] [--offline] [--no-merge-check]
+       node tools/ci/needs-sync.mjs <branch> <branch>… | --prs <n,n,…> | --all-land  [--json] [--offline] [--no-merge-check]${bad ? `\nunknown arg: ${bad}` : ""}
 verdict line: ${VERDICTS.map((v) => `= sync needed: ${v}`).join(" | ")}
 exit: 0 sync needed (${SYNC_VERDICTS.join("|")}), 1 no (no|tip-red), 2 bad args, 3 could not decide
---no-merge-check skips the local merge onto the tip (merge-gate's gen and ratchets rows): tip-crossed is not detected`);
-    process.exit(argv.includes("--help") ? 0 : 2);
+--no-merge-check skips the local merge onto the tip (merge-gate's gen and ratchets rows): tip-crossed is not detected
+sweep (2+ branches, --prs, --all-land = every open PR with \`land\`): one fetch, one line per PR ending pr=#<n> branch=<b>, then = sweep: …;
+  the local merge runs only on a green behind head that read no, never on a train car (ready, land, no hold, unarmed), and is cached by (head, tip);
+  exit 0 when any PR needs a sync, else 3 when one could not be decided, else 1`);
+    process.exit(flags.has("--help") ? 0 : 2);
   }
-  const v = needsSync(branch, { offline: argv.includes("--offline"), mergeCheck: argv.includes("--no-merge-check") ? null : localMergeGenCheck });
+  const offline = flags.has("--offline");
+  const mergeCheck = flags.has("--no-merge-check") ? null : localMergeGenCheck;
+  if (sweep) {
+    const t0 = Date.now();
+    const s = needsSyncSweep([...prs.map((pr) => ({ pr })), ...branches.map((branch) => ({ branch }))],
+      { offline, mergeCheck, mergeCache: createMergeCache(), allLand: flags.has("--all-land") });
+    if (!s.ok) { console.error(`needs-sync: ${s.error}`); process.exit(3); }
+    const seconds = Math.round((Date.now() - t0) / 100) / 10;
+    if (flags.has("--json")) console.log(JSON.stringify({ tip: s.tip, seconds, counts: s.counts, merges: s.merges, results: s.results }, null, 2));
+    else {
+      for (const v of s.results) {
+        if (v.ok && v.note) console.error(`needs-sync: ${v.pr != null ? `#${v.pr}` : v.branch}: ${v.note}`);
+        console.log(sweepLine(v));
+      }
+      const tally = Object.entries(s.counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ");
+      console.log(`= sweep: ${s.results.length} PR(s) in ${seconds} s on tip ${s.tip.slice(0, 8)} — ${tally || "none"}; local merges run ${s.merges.run}, cached ${s.merges.cached}, skipped (train car) ${s.merges.skippedTrainCar}`);
+    }
+    process.exit(sweepExitCode(s));
+  }
+  const v = needsSync(branches[0], { offline, mergeCheck });
   if (!v.ok) { console.error(`needs-sync: ${v.error}`); process.exit(3); }
-  if (argv.includes("--json")) console.log(JSON.stringify(v, null, 2));
+  if (flags.has("--json")) console.log(JSON.stringify(v, null, 2));
   else { if (v.note) console.error(`needs-sync: ${v.note}`); console.log(`${verdictLine(v)} (${v.why})`); }
   process.exit(exitCode(v));
 }

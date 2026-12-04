@@ -10,11 +10,10 @@
 import { test } from "node:test";
 import assert from "node:assert";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { fleetFindings, variedFindings } from "../helpers/flyby-audit-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { auditTrack } = createRequire(import.meta.url)(path.join(ROOT, "tools/lib/flyby-audit.cjs"));
 
 // A flat world at y = 0 with a 10 m half-width road along +x; the sequencer is
@@ -25,6 +24,8 @@ function stubSandbox(solve, shots) {
       DEFAULT: shots || [{ eye: [{}, {}], tgt: [{}, {}] }],
       reset() {},
       solve: (track, u) => solve(u),
+    },
+    FlybyClear: {
       onRoadPose: () => false,
       insideProp: (track, eye) => eye[1] === INSIDE_Y,
     },

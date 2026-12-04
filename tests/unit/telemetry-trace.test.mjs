@@ -682,6 +682,7 @@ for (const sampleCount of [8, 9, 801]) test(`telemetry clipping, lane colors and
       disconnect() { this.disconnected = true; }
     },
     F1API: {
+      placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),
       sessionDrivers: async () => drivers,
       fastestLap: async () => ({ dateStart: new Date(1e12).toISOString(), lapDuration: 80, lapNumber: 3, s1: 25, s2: 25, s3: 30 }),
       carData: async (_session, num, start, _end, origin) => {

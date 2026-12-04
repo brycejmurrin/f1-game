@@ -6,13 +6,8 @@ const AiStrategy = (function () {
   "use strict";
 
   const clamp = M4.clamp;
-  // Unbound fallback matches AiDrive.traits({}) so a missed bind cannot invent a third grid.
-  let traitsOf = function (_c) {
-    return {
-      craft: 0.75, awareness: 0.75, experience: 0.75, skill: 0.97, consistency: 0.75,
-      aggression: 0, optimism: 0, composure: 0, ersBias: 0,
-    };
-  };
+  // Unbound: the same one mapping AiDrive.traits reads (DriverRatings.toTraits), so a missed bind cannot invent a third grid.
+  let traitsOf = function (c) { return DriverRatings.toTraits(c); };
   function bindTraits(fn) { traitsOf = fn; }
 
   // TYRES AS STRATEGY — the TYRE-WEAR-OFF pace curve (game.js: with wear on, the
@@ -198,14 +193,15 @@ const AiStrategy = (function () {
     let pinStart = ctx.start && TYRE[ctx.start] ? ctx.start : null;
     // TWO DRY SPECIFICATIONS (FIA Sporting Regulations B6.3.6): a dry race
     // must use at least two different compounds. `used` is what a mid-race
-    // re-cut has already run; a plan that ends on one compound is refused.
+    // re-cut has already run; a plan that ends on one compound is refused —
+    // by the SAME predicate the verdict at the flag reads (SportingRegs.compoundRuleMet).
     let twoCompound = !!ctx.twoCompound;
     const used = ctx.used || [];
     let best = null;
     const walk = (seq) => {
       const stops = seq.length - 1;
       if (pinStops != null && stops !== pinStops) return;
-      if (twoCompound && new Set(used.concat(seq)).size < 2) return;
+      if (twoCompound && !SportingRegs.compoundRuleMet(used.concat(seq))) return;
       if (pinStart && seq[0] !== pinStart) return;
       // No pin, no set already on the car: a sprint this short plans no stop
       // (measured: 2 low rolls of 21 planned hard-hard with a stop after lap 1).

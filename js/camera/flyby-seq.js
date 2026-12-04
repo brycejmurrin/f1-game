@@ -152,20 +152,6 @@ const FlybySeq = (function () {
   // Export wrapper: every public entry that takes the track adopts it first.
   const viaStore = (fn) => function (track, a, b, c, d) { adopt(track); return fn(track, a, b, c, d); };
 
-  /* SOLID PROPS, THE LIFT, AND THE GROUND FLOOR live in FlybyClear.
-     Thin wrappers keep the planner's bare names and the exported FlybySeq
-     surface that other modules and tests still call. boxGrid / nearBoxes /
-     groundAt stay internal — only the clearance helpers need the public names. */
-  function isSolid(r) { return FlybyClear.isSolid(r); }
-  function blockers(track) { return FlybyClear.blockers(track); }
-  function boxGrid(list) { return FlybyClear.boxGrid(list); }
-  function nearBoxes(cells, x, z, m) { return FlybyClear.nearBoxes(cells, x, z, m); }
-  function insideProp(track, p, margin) { return FlybyClear.insideProp(track, p, margin); }
-  function onRoadPose(pose) { return FlybyClear.onRoadPose(pose); }
-  function clearEye(track, eye, margin) { return FlybyClear.clearEye(track, eye, margin); }
-  function groundAt(track, x, z, y) { return FlybyClear.groundAt(track, x, z, y); }
-  function floorEye(track, eye) { return FlybyClear.floorEye(track, eye); }
-
   /* TERRAIN IS NOT A LANDMARK. Ranked by raw volume the answer is always the
      scenery nobody came to see: Spa's biggest props are 240 m mountains and
      Monza's are ridges. The shot that says "this is Bahrain" frames the tower,
@@ -263,7 +249,7 @@ const FlybySeq = (function () {
     const cache = track._fbLmBase || (track._fbLmBase = new Map());
     if (cache.has(r)) return cache.get(r);
     const bottom = r.y - r.h / 2, top = r.y + r.h / 2;
-    const g = groundAt(track, r.x, r.z, top);
+    const g = FlybyClear.groundAt(track, r.x, r.z, top);
     const base = (isFinite(g) && g > bottom) ? Math.min(g, top) : bottom;
     cache.set(r, base);
     return base;
@@ -1140,7 +1126,7 @@ const FlybySeq = (function () {
     // A shot that runs low along the track is trusted as authored (see onRoadPose).
     if (!plan.onRoad) {
       _eye[1] += liftAt(plan.prof, e);
-      floorEye(track, clearEye(track, _eye));   // safety net only: the profile already cleared every sample
+      FlybyClear.floorEye(track, FlybyClear.clearEye(track, _eye));   // safety net only: the profile already cleared every sample
     }
     // How far the clearance had to lift this eye. A shot authored beside a
     // building lifts a metre or two; one authored INSIDE a grandstand lifts
@@ -1228,7 +1214,7 @@ const FlybySeq = (function () {
   }
   function clearTrees(track, eye) {
     const b = treeBlockers(track);
-    const near = nearBoxes(track._fbTreeGrid || (track._fbTreeGrid = boxGrid(b)), eye[0], eye[2], 0);
+    const near = FlybyClear.nearBoxes(track._fbTreeGrid || (track._fbTreeGrid = FlybyClear.boxGrid(b)), eye[0], eye[2], 0);
     for (let n = 0; n < near.length; n++) {
       const r = b[near[n]];
       if (Math.abs(eye[0] - r.x) < r.w / 2 && Math.abs(eye[2] - r.z) < r.d / 2 &&
@@ -1259,7 +1245,7 @@ const FlybySeq = (function () {
       const y0 = _lp[1];
       for (let k = 0; k < 3; k++) {
         const y = _lp[1];
-        floorEye(track, clearTrees(track, clearEye(track, _lp, m)));
+        FlybyClear.floorEye(track, clearTrees(track, FlybyClear.clearEye(track, _lp, m)));
         if (_lp[1] === y) break;
       }
       prof[j] = _lp[1] - y0;
@@ -1380,7 +1366,7 @@ const FlybySeq = (function () {
     return worst;
   }
   function planLook(track, eye, look) {
-    if (!(onRoadPose(eye[0]) && onRoadPose(eye[1]) && trackAnchored(look[0]) && trackAnchored(look[1]) &&
+    if (!(FlybyClear.onRoadPose(eye[0]) && FlybyClear.onRoadPose(eye[1]) && trackAnchored(look[0]) && trackAnchored(look[1]) &&
           look[0].at !== "corner" && look[1].at !== "corner")) return look;
     if (sightOff(track, eye, look) <= SIGHT_EDGE) return look;
     const lead = [arcDelta(track, eye[0], look[0]), arcDelta(track, eye[1], look[1])];
@@ -1657,7 +1643,7 @@ const FlybySeq = (function () {
   function frameAt(track, shot, eye, look, prof, onRoad, e, fovK) {
     lerpPose(track, eye[0], eye[1], e, _fe);
     lerpPose(track, look[0], look[1], e, _ft);
-    if (!onRoad) { if (prof) _fe[1] += liftAt(prof, e); floorEye(track, clearEye(track, _fe)); }
+    if (!onRoad) { if (prof) _fe[1] += liftAt(prof, e); FlybyClear.floorEye(track, FlybyClear.clearEye(track, _fe)); }
     return (shot.fov ? shot.fov[0] + (shot.fov[1] - shot.fov[0]) * e : 50) * (fovK || 1);
   }
   /* A PLAN IN SLICES (#6489). planShot is a generator underneath: it yields
@@ -1853,7 +1839,7 @@ const FlybySeq = (function () {
     const out = [];
     let tier = 0;
     const add = (o, fovK) => { const c = [Object.assign({}, e0, o(e0)), Object.assign({}, e1, o(e1))]; c.tier = tier; c.fovK = fovK || 1; out.push(c); };
-    if (onRoadPose(e0) && onRoadPose(e1)) {
+    if (FlybyClear.onRoadPose(e0) && FlybyClear.onRoadPose(e1)) {
       // Down the road: stay on it (|x| <= 8, y <= 6), so the closing shots are
       // never lifted — the other side of the aisle, a step across (2.5 m, or 5
       // off a barrier), a step up.
@@ -1918,7 +1904,7 @@ const FlybySeq = (function () {
     const holds = (p) => !!p && p.secs <= secs + 1e-6 && p.secs >= secs * 0.8 && p.slot === slot && p.rows === rows;
     if (holds(plan)) return plan;
     const env = _flyS + "|" + _playerSlot + "|" + _gridSize;   // what the plan reads from the module, checked at the end
-    const onRoad = onRoadPose(shot.eye[0]) && onRoadPose(shot.eye[1]);
+    const onRoad = FlybyClear.onRoadPose(shot.eye[0]) && FlybyClear.onRoadPose(shot.eye[1]);
     const noLift = new Float32Array(LIFT_N + 1);
     const at = function* (src, k) {
       const ey = squeeze(track, src.eye, k), lk = squeeze(track, src.look, k);
@@ -2147,7 +2133,7 @@ const FlybySeq = (function () {
   function reset() { _lastIdx = -1; _airCorner = 0; }
 
   return {
-    solve: viaStore(solve), shotAt, warmProgress, airCorner, reset, clearEye, floorEye, insideProp, blockers, isSolid, onRoadPose,
+    solve: viaStore(solve), shotAt, warmProgress, airCorner, reset,
     landmarks, bounds, lmBase, landmarkFallback: viaStore(landmarkFallback), planShot: viaStore(planShot),
     anchorS, posePoint, cornerS, cornerSide, cornerTurn,
     poseFromWorld, shotFromView, select, whenMatch, vary, setPlayerSlot, slotIndex, slotKnown, withoutSlot, withoutGrid, countdownCue,

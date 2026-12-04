@@ -114,6 +114,7 @@ function loadHarness(options = {}) {
   vm.runInContext(src("js/career/save-migrate.js"), ctx, { filename: absSrc("js/career/save-migrate.js") });
   vm.runInContext(src("js/core/store.js"), ctx, { filename: absSrc("js/core/store.js") });
   ensureM4(ctx);
+  vm.runInContext(src("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
   vm.runInContext(src("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   // The MY TEAM identity is shape-gated by the GARAGE file's garageValue.
   if (options.settingsExport !== false) {
@@ -1138,6 +1139,7 @@ function bootBackupUi(options = {}) {
   };
   sb.window = sb;
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
+  vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
   vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const ui = sb.CareerScreen.create(G);
   ui.openSlots();

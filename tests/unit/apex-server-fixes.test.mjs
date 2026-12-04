@@ -2,9 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const body = (r) => JSON.parse(r.content[0].text);
 const toolResult = (value, { isError = false } = {}) => ({
@@ -643,6 +642,7 @@ test("the gated workload skips execution if a durable cancel lands before launch
       },
     });
     const { jobId } = body(owner.handlers.apex_job_start({kind:"survey_track",track:"monza"}));
+    child.ref(); // This test waits for the detached workload after its stdin closes.
     const [code] = await once(child,"exit");
     assert.equal(code,125);
     assert.equal(fs.existsSync(workload),false);

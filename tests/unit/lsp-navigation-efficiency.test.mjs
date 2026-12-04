@@ -84,6 +84,25 @@ test("workspace qualified navigation anchors on optional and quoted global membe
   });
 });
 
+test("qualified caller fallback follows unshadowed window, globalThis and self members", async () => {
+  await fixture(async (lsp, root) => {
+    fs.writeFileSync(path.join(root, "src/qualified-owner.js"), 'window.QualifiedOwner = { run(value) { return value; } };\n');
+    fs.writeFileSync(path.join(root, "src/qualified-uses.js"), [
+      'function dotted() { return window.QualifiedOwner.run(1); }',
+      'function quoted() { return globalThis["QualifiedOwner"]?.run(2); }',
+      'function worker() { return self.QualifiedOwner["run"](3); }',
+      'function shadow(globalThis) { return globalThis["QualifiedOwner"].run(4); }',
+      'function foreign(other) { return other.QualifiedOwner.run(5); }',
+    ].join("\n"));
+    const callers = await query(lsp, "lsp_callers", { symbol: "QualifiedOwner.run" });
+    assert.deepEqual(locationRows(callers), [
+      "src/qualified-uses.js:1  dotted  ×1",
+      "src/qualified-uses.js:2  quoted  ×1",
+      "src/qualified-uses.js:3  worker  ×1",
+    ]);
+  });
+});
+
 test("navigation scopes retain aliases and filter before paging at directory boundaries", async () => {
   await fixture(async lsp => {
     const all = await query(lsp, "lsp_references", { symbol: "Ops.run", limit: 100, format: "concise" });

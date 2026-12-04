@@ -15,6 +15,9 @@
  * WARN everywhere else — the deploy tip (APEX_NOTES_AGE_ADVISORY=1, set by
  * ci.yml's tooling shards off pull requests) and any PR that leaves the notes
  * tree alone. ageGate() in knowledge-gc.mjs is the rule; it is pinned below.
+ * NO OVERNIGHT FLIP (2026-12-04): the Re-measure-by expiry is judged against the
+ * deploy base's committer day (remeasureAsOf), not the wall clock, and warns
+ * REMEASURE_WARN_DAYS ahead.
  *
  * Run: node --test tests/unit/knowledge-retention.test.mjs
  */
@@ -26,17 +29,17 @@ import { parse as parseYAML } from "yaml";
 import { changedWithUntracked, resolveDeployBase } from "../../tools/lib/changed-files.mjs";
 import {
   ROOT, DAYS, GC_DAYS, AGE_ADVISORY_ENV, ageGate, SIZE_CAP, SIZE_ALLOW, UNCITED_ALLOW, INDEX, REFUSED_PREFIX, KIND_REQUIRED_FROM,
-  scan, header, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
+  scan, header, REMEASURE_WARN_DAYS, commitDay, remeasureAsOf, renderIndexBlock, indexHasGeneratedBlock, demoteArchiveLinks, liveDocNoArchive, tracked,
 } from "../../tools/docs/knowledge-gc.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const files = tracked();
-const r = scan({ files });
 const name = (n) => `${n.file} (${n.date}, ${n.age} d)`;
 const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
-const changed = (() => {
-  try { const b = resolveDeployBase(DEPLOY_BRANCH); return b ? changedWithUntracked(b.sha) : null; } catch { return null; }
-})();
+const base = (() => { try { return resolveDeployBase(DEPLOY_BRANCH); } catch { return null; } })();
+const changed = (() => { try { return base ? changedWithUntracked(base.sha) : null; } catch { return null; } })();
+const asOf = remeasureAsOf({ baseSha: base?.sha });
+const r = scan({ files, remeasureAsOf: asOf.asOf });
 const gate = ageGate({ advisory: process.env.APEX_NOTES_AGE_ADVISORY === "1", changed });
 /** A clock-only list: fail when ageGate says strict, else one ::warning:: line per entry. */
 const clockOnly = (rows, msg) => {
@@ -70,7 +73,46 @@ test(`a note is at most ${SIZE_CAP / 1024} KB unless ${SIZE_ALLOW} names it`, ()
 
 test("a Re-measure-by date in the past fails: re-measure, or archive the note", () => {
   clockOnly(r.overdue.map((n) => `${n.file} (Re-measure-by: ${n.remeasure})`),
-    "the measured fact is older than its own expiry — re-measure and move the date, or archive");
+    `the measured fact is older than its own expiry, judged against ${asOf.source} — re-measure and move the date, or archive`);
+});
+
+test(`a Re-measure-by date within ${REMEASURE_WARN_DAYS} days warns (never fails)`, () => {
+  const overdue = new Set(r.overdue.map((n) => n.file));
+  assert.deepEqual(r.remeasureSoon.filter((n) => overdue.has(n.file)).map((n) => n.file), [], "a note is overdue or warned, never both");
+  for (const n of r.remeasureSoon)
+    console.warn(`::warning::${n.file} (Re-measure-by: ${n.remeasure}) — expires within ${REMEASURE_WARN_DAYS} days of ${asOf.asOf}; re-measure and move the date, or archive`);
+});
+
+test("remeasureAsOf()/commitDay(): the deploy base's UTC committer day, else the wall clock (fixed dates)", () => {
+  const calls = [];
+  const run = (cmd, args) => { calls.push([cmd, ...args]); return "1764806399\n"; }; // 2025-12-03T23:59:59Z
+  assert.equal(commitDay("abc123", { run }), "2025-12-03", "UTC, not the committer's own zone");
+  assert.deepEqual(calls[0], ["git", "show", "-s", "--format=%ct", "abc123"]);
+  assert.equal(commitDay("abc123", { run: () => { throw new Error("bad object"); } }), null);
+  assert.equal(commitDay("abc123", { run: () => "\n" }), null);
+  assert.equal(commitDay(null), null);
+  const head = commitDay("HEAD");
+  assert.equal(new Date(`${head}T00:00:00Z`).toISOString().slice(0, 10), head, "reads a real commit's day");
+  assert.deepEqual(remeasureAsOf({ baseSha: "deadbeefcafe", today: "2026-12-04", day: () => "2026-12-03" }),
+    { asOf: "2026-12-03", source: "deploy base deadbeef committed 2026-12-03" }, "the base wins over a later wall clock");
+  assert.equal(remeasureAsOf({ baseSha: null, today: "2026-12-04", day: () => "2026-12-03" }).asOf, "2026-12-04", "no base: the wall clock");
+  assert.equal(remeasureAsOf({ baseSha: "x", today: "2026-12-04", day: () => null }).asOf, "2026-12-04", "unreadable base: the wall clock");
+});
+
+test("scan() remeasureAsOf: overdue only once the as-of day passes the date; soon inside the warning window (fixed dates)", () => {
+  const note = r.notes.find((n) => n.remeasure && !n.dir);
+  assert.ok(note, "a note with a Re-measure-by line to test with");
+  const at = (offsetDays) => new Date(Date.parse(note.remeasure) + offsetDays * 864e5).toISOString().slice(0, 10);
+  const run = (asOfDay, today = "2099-01-01") => {
+    const s = scan({ today, files: [note.file], corpus: note.base, sizeAllow: [], uncitedAllow: [], remeasureAsOf: asOfDay });
+    return { overdue: s.overdue.map((n) => n.file), soon: s.remeasureSoon.map((n) => n.file), asOf: s.remeasureAsOf };
+  };
+  assert.deepEqual(run(at(0)), { overdue: [], soon: [note.file], asOf: at(0) }, "on the date: not overdue, warned; a later wall clock is ignored");
+  assert.deepEqual(run(at(-REMEASURE_WARN_DAYS)), { overdue: [], soon: [note.file], asOf: at(-REMEASURE_WARN_DAYS) }, "the window opens two days ahead");
+  assert.deepEqual(run(at(-REMEASURE_WARN_DAYS - 1)).soon, [], "before the window: silent");
+  assert.deepEqual(run(at(1)), { overdue: [note.file], soon: [], asOf: at(1) }, "the day after: overdue (nothing widened)");
+  const s = scan({ today: at(1), files: [note.file], corpus: note.base, sizeAllow: [], uncitedAllow: [] });
+  assert.deepEqual(s.overdue.map((n) => n.file), [note.file], "remeasureAsOf defaults to today");
 });
 
 test(`a note dated from ${KIND_REQUIRED_FROM} carries a Kind: line (measurement|incident|design|how-to|decision)`, () => {

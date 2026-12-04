@@ -133,7 +133,8 @@ const DockLayout = (function () {
     const w = root.clientWidth || win.innerWidth, h = root.clientHeight || win.innerHeight;
     if (w !== 852 || h !== 393 || win.devicePixelRatio !== 3 || !/\biPhone\b/.test(win.navigator?.userAgent || "")) return "safe";
     if (setting === "safe") return "safe";
-    if (preview != null) return preview === "left" || preview === "right" ? preview : "safe";
+    if (preview != null) return preview === "left" || preview === "right" ? preview : "shared";
+    if (setting === "iphone15-shared") return "shared";
     // #8058 measured secondary/270 with the island on the right. This mapping
     // is specific to the opted-in iPhone profile.
     const o = win.screen?.orientation;
@@ -144,7 +145,8 @@ const DockLayout = (function () {
   function islandBounds(side, pad) {
     if (!side) return null;
     if (side === "safe") return { left: pad.sal, right: pad.vw - pad.sar, bottom: pad.vh - pad.sab };
-    return { left: side === "right" ? ISLAND_OPEN_INSET : 24, right: 828, bottom: pad.vh, cutout: side };
+    if (side === "shared") return { left: ISLAND_OPEN_INSET, right: pad.vw - pad.sar, bottom: pad.vh - pad.sab, cutout: "both" };
+    return { left: ISLAND_OPEN_INSET, right: 828, bottom: pad.vh, cutout: side };
   }
   function islandHudBand(width) {
     const viewport = typeof window !== "undefined" && window.visualViewport;
@@ -154,20 +156,21 @@ const DockLayout = (function () {
   // Work from the saved widget box. These corrections never enter storage.
   function islandWidget(id, r, bounds, side, width, doc, edge, sideLayout) {
     if (ISLAND_TELEMETRY.has(id) && r.left >= width / 2) {
-      if (side === "right" && r.bottom > ISLAND_EDGE.top) {
+      const rightCutout = side === "right" || side === "shared";
+      if (rightCutout && r.bottom > ISLAND_EDGE.top) {
         bounds.right = Math.min(bounds.right, ISLAND_EDGE.right);
         return 0;
       }
       const inset = ISLAND_OPEN_INSET, shift = 24 - inset;
       bounds.right = Math.min(width - inset, bounds.right + shift);
-      if (side === "right") {
+      if (rightCutout) {
         const band = islandHudBand(width);
         if (edge) bounds.right = band.right;
         bounds.bottom = Math.min(bounds.bottom, band.bottom);
       }
-      return sideLayout ? 0 : shift;
+      return sideLayout || side === "shared" ? 0 : shift;
     }
-    if (side !== "left" || !ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
+    if ((side !== "left" && side !== "shared") || !ISLAND_MAP_GROUP.has(id) || r.left >= width / 2) return 0;
     bounds.left = Math.max(bounds.left, ISLAND_EDGE.left);
     const map = doc.querySelector("#minimap[data-hl-edge]");
     if (!map) return 0;
@@ -304,8 +307,7 @@ const DockLayout = (function () {
       el.style[property] = individual ? tx + "px " + ty + "px" : "translate(" + tx.toFixed(1) + "px, " + ty.toFixed(1) + "px)";
     }
   }
-  function clearCutout(el, g, pad) {
-    const left = pad.island.cutout === "left";
+  function clearCutout(el, g, left) {
     const sign = left ? 1 : -1;
     const home = translations.get(el) || ZERO;
     let needed = 0, room = Infinity;
@@ -371,7 +373,9 @@ const DockLayout = (function () {
           : withinRange(value, side, pad, b.range, p);
         translate(b.el, q.x * sx / b.z, q.y * sy / b.z, true);
       }
-      if (pad.island?.cutout && g) clearCutout(el, g, pad);
+      const cutout = pad.island?.cutout;
+      if (g && (cutout === "left" || cutout === "both")) clearCutout(el, g, true);
+      if (g && (cutout === "right" || cutout === "both")) clearCutout(el, g, false);
     }
     // The fit (dock cap, --dock-r-w, the radio lane) budgets from the docks'
     // rects; without this it kept the pre-drag boxes for up to 3 s.

@@ -73,7 +73,7 @@
     return out;
   }
   function postChain(THREE, TSL, ctx) {
-    const renderer = ctx.renderer;
+    const renderer = ctx.renderer, isWebGPU = ctx.isWebGPU;   // tlx.js's one isWebGPU() (#7926 m2)
     // Manual experiment, read once per chain; opt-in takes effect on reload.
     let sharpenLimit = 0;
     try { sharpenLimit = localStorage.getItem("apex26.tlxSharpenLimit") === "1" ? 1 : 0; } catch (_) { /* storage unavailable */ }
@@ -140,7 +140,7 @@
     // latter forced UnsignedByteType + ACES on an 8-bit scene — the pale
     // washed ground. A query that throws must not keep hdr=true on a phone
     // (incomplete HalfFloat framebuffer = black / half-black frame).
-    let hdr = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+    let hdr = isWebGPU();
     // BLOOM FORMAT (hunt D6): R11F_G11F_B10F as GLX when it is RENDERABLE (and
     // blendable — the UP passes add): WebGL2 needs EXT_color_buffer_float (not
     // the half-float one; the probe below decides per device, and iOS is
@@ -158,7 +158,7 @@
         const dev = renderer.backend.device;
         bloom11 = !!(dev && dev.features && dev.features.has("rg11b10ufloat-renderable"));
       }
-    } catch (_) { hdr = !!(renderer.backend && renderer.backend.isWebGPUBackend); bloom11 = false; }
+    } catch (_) { hdr = isWebGPU(); bloom11 = false; }
     // The probe's verdict, before the bloom knob: the scene target below shares it.
     const r11Renderable = bloom11 && hdr && THREE.UnsignedInt101111Type != null && THREE.RGBFormat != null;
     try { if (localStorage.getItem("apex26.tlxBloom11") === "0") bloom11 = false; } catch (_) { /* no storage: on */ }
@@ -183,7 +183,7 @@
     // vec4 output for RGB targets (the spec allows "RGB requires vec3 or vec4"); with it the same census is
     // green (run 40056676327, #3711). Renderability still gates WebGPU on the adapter's
     // "rg11b10ufloat-renderable" feature (bloom11 above); gfx-backend-canary pins patch 18 by behaviour.
-    const _r11Blendable = r11Renderable && !!(renderer.backend && renderer.backend.isWebGPUBackend);
+    const _r11Blendable = r11Renderable && isWebGPU();
     let scene11 = _r11Blendable && !!ctx.isMobile;
     try {
       const k = localStorage.getItem("apex26.tlxScene11");
@@ -197,7 +197,7 @@
     //   apex26.tlxTag8=1: ssrTag r8unorm (1 B/px) on scene AND mirror (three keys on attachment 0 only, so
     //     the two must agree). Tags are 0.35 / 0.75 / alpha / 1 against 0.42-0.55 / 0.85-0.95 steps.
     //   apex26.tlxGodray11=1: the godray pair rg11b10 on frames whose alpha carries no folded AO (night).
-    const _isWgpu = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+    const _isWgpu = isWebGPU();
     const _fmtOn = (k) => { try { return localStorage.getItem(k) === "1"; } catch (_) { return false; } };
     const mir11 = scene11 && _fmtOn("apex26.tlxMir11");
     const tag8 = _isWgpu && _fmtOn("apex26.tlxTag8");
@@ -255,7 +255,7 @@
     // Not on WebGPU: three r186 keeps rt.viewport only when it differs from the
     // CANVAS rect, and the cover's logical rect IS the canvas, so the scene filled
     // the square and every reader stretched it h/side (iPhone, 2026-10-26).
-    const webgpu = !!(renderer && renderer.backend && renderer.backend.isWebGPUBackend);
+    const webgpu = isWebGPU();
     let velocityStoreDiscard = false;
     try {
       const labs = webgpu && new URLSearchParams(location.search).get("lab");
@@ -339,7 +339,7 @@
     let sceneTagTex = tagOn ? sceneRT.texture : onePx(255);
     const bk = renderer.backend || {};
     if (tagOn && sceneRT.textures && sceneRT.textures[1]) {
-      if (bk.isWebGPUBackend || bk.drawBuffersIndexedExt) sceneRT.textures[1].format = THREE.RedFormat;
+      if (isWebGPU() || bk.drawBuffersIndexedExt) sceneRT.textures[1].format = THREE.RedFormat;
       if (tag8) sceneRT.textures[1].type = THREE.UnsignedByteType;
       sceneRT.textures[1].name = "ssrTag";
       sceneRT.textures[1].generateMipmaps = false;
@@ -1703,7 +1703,7 @@
     // A-P1 / A-P2 / A-P2W: the scene depth, ssrTag and velocity store DISCARDS live in tlx-post-discard.js
     // (TLXShaders.postDiscard, #7926 m4); this chain keeps the rules that say what a frame's post reads.
     const _disc = window.TLXShaders.postDiscard.create({
-      renderer, sceneRT: () => sceneRT, tagDiscard: ctx.tagDiscard, tagOn, needsDepth, needsTag, dropVelocity,
+      renderer, isWebGPU, sceneRT: () => sceneRT, tagDiscard: ctx.tagDiscard, tagOn, needsDepth, needsTag, dropVelocity,
     });
     const { depthEnd, discardAttachments, discardHint, discardHintOff } = _disc;
     function needsTag(opts, F) {

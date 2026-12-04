@@ -3,13 +3,11 @@
 // shark fin lifted 0.30 m off the body). Node only, ~3 s.
 import test from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { FIT, analyse, loadCar, buildCar, sectionsOf } from "../../tools/car/lib/fit-geom.mjs";
 import { gaps, penetration, zfight, openEdges } from "../../tools/car/lib/fit-checks.mjs";
 import { auditMesh, compareRuns } from "../../tools/car/car-fit-audit.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 // A mesh of named sections, each a list of axis-aligned boxes [x0,y0,z0,x1,y1,z1]
 // (flat-shaded: 24 unshared vertices, outward CCW winding) or open quads.

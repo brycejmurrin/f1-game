@@ -8,6 +8,7 @@ import vm from "node:vm";
 import { makeDom } from "./mini-dom.mjs";
 import { absSrc } from "./abs-src.mjs";
 import { loadUiShape } from "./ui-shape-load.mjs";
+import { loadSettingsDefaults } from "./ui-scale-load.mjs";
 import { gameSource } from "./game-source.mjs";
 import { ensureM4 } from "./mat4-vm.mjs";
 
@@ -33,6 +34,7 @@ export function bootSettingsVm(p, store) {
     scaleDeps: { $: (id) => dom.byId(id), els: {}, store, gfx: {} } });
   context.window.document = context.document; context.window.UiShape = undefined;
   loadUiShape(context);
+  loadSettingsDefaults(context);   // boot: the schema tags scale.js and layout-presets.js read (#7924 m5)
   vm.runInContext(rd("js/ui/scale.js"), context, { filename: absSrc("js/ui/scale.js") });
   vm.runInContext("const uiScale = UiScale.create(scaleDeps);", context);
   ensureM4(context);

@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { readAX26, ax26Version } from "../helpers/ax26.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { createRequire } from "node:module";
 import cp from "node:child_process";
@@ -24,11 +24,11 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PACK = path.join(ROOT, "assets", "pack");
 const MANIFEST = path.join(PACK, "manifest.json");
 const BUDGET_BYTES = 8 * 1024 * 1024;         // must match tools/gen/assets.mjs

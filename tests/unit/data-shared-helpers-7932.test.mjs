@@ -88,3 +88,8 @@ test("offsetHours: signed, half-hour offsets and a missing value", () => {
   assert.equal(S.offsetHours("05:30:00"), 5.5);
   assert.equal(S.offsetHours(undefined), 0);
 });
+
+// The callers' route through F1API is proven by data-results' "remaps a moved venue through placeLabel".
+test("placeLabel has one owner: F1API, not DataTabUtils (#7932 member 5, item 10a)", () => {
+  assert.equal(vm.runInContext("DataTabUtils.placeLabel", host().ctx), undefined);
+});

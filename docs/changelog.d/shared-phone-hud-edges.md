@@ -1,0 +1,1 @@
+Fixed: The Shared phone preset lines up the map and race messages with the steering buttons, and the right-side telemetry with the pedals. The tyre and damage stack lines up with Sectors and Track Limits.

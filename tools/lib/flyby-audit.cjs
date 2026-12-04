@@ -33,7 +33,7 @@ const TALL_TREES = ["pine", "stonePine", "cypress", "broadleafFall", "palm", "ac
 function auditTrack(S, track, opts) {
   const o = opts || {};
   const N = o.samples || 400;
-  const FlybySeq = S.FlybySeq, Tracks = S.Tracks;
+  const FlybySeq = S.FlybySeq, FlybyClear = S.FlybyClear, Tracks = S.Tracks;
   const shots = o.shots || FlybySeq.DEFAULT;
   const smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 10 };
   const dt = FLY_MS / 1000 / N;
@@ -76,8 +76,8 @@ function auditTrack(S, track, opts) {
     if (un > m.under) { m.under = un; m.underU = u; }
     if (inTree(eye)) { m.tree++; if (m.treeU === null) m.treeU = u; }
     const sh = shots[v.index];
-    const onRoad = sh && FlybySeq.onRoadPose(sh.eye[0]) && FlybySeq.onRoadPose(sh.eye[1]);
-    if (!onRoad && FlybySeq.insideProp(track, eye, 0)) m.inside++;
+    const onRoad = sh && FlybyClear.onRoadPose(sh.eye[0]) && FlybyClear.onRoadPose(sh.eye[1]);
+    if (!onRoad && FlybyClear.insideProp(track, eye, 0)) m.inside++;
     if (/^grid/.test(id)) {
       // The sightline, from the eye to the target, over the road or not.
       for (let k = 1; k <= 10; k++) {

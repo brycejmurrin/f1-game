@@ -931,10 +931,16 @@ export class DebugSession {
       if (completion || !this.ownsAttachment(client, attachGeneration)) return completion;
       completion = (async () => {
         let cleanupError;
-        try {
-          if (sent) await client.send("Runtime.releaseObjectGroup", { objectGroup }, 1000);
+        const acknowledgeCleanup = error => {
+          if (error || !this.ownsAttachment(client, attachGeneration)) return;
           this.operationGroups.delete(objectGroup);
-        } catch (e) { cleanupError = clip(e.message); }
+          delete operation.cleanupError;
+        };
+        try {
+          // Keep the late reply tied to this group after the response budget expires.
+          if (sent) await client.send("Runtime.releaseObjectGroup", { objectGroup }, 1000, acknowledgeCleanup);
+          acknowledgeCleanup();
+        } catch (e) { if (this.operationGroups.has(objectGroup)) cleanupError = clip(e.message); }
         // Completed/exception means cleanup settled, so clients never race GC
         // against release. Unknown executions keep ownership until late reply
         // or detach; neither timeout nor abandonment cancels page JavaScript.

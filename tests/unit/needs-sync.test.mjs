@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability } from "../../tools/ci/needs-sync.mjs";
+import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef } from "../../tools/ci/needs-sync.mjs";
 import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { REPO } from "../../tools/ci/github-api.mjs";
 
 const T0 = "2026-10-16T08:00:00Z", T1 = "2026-10-16T09:00:00Z";
 
@@ -91,7 +92,7 @@ test("needsSync: red head + newer tip commit = stale-red via the injected API", 
 });
 
 // #5425: tip-red — the deploy tip is red on code, so a sync would import the red.
-const pagesRun = (id, conclusion) => ({ id, head_sha: "1421575aec6a36eb2390e4731d87887f713ad13f", status: "completed", conclusion });
+const pagesRun = (id, conclusion) => ({ id, event: "push", head_repository: { full_name: REPO }, head_sha: "1421575aec6a36eb2390e4731d87887f713ad13f", status: "completed", conclusion });
 const tipApi = (run, jobs) => (p) => p.startsWith("actions/workflows/pages.yml/runs") ? { json: { workflow_runs: run ? [run] : [] } }
   : p.startsWith(`actions/runs/${run?.id}/jobs`) ? { json: { jobs } } : { json: { workflow_runs: [] } };
 test("decideSync: a code-red tip is tip-red, over conflict and stale-red; not behind stays no", () => {
@@ -574,4 +575,167 @@ test("needsSync: a single merge base never reads the PR (a clean single-base mer
   const v = needsSync("pr", { fetch: false, readGit: crissCross({ single: true }).readGit, request: api({ mergeable: false, mergeable_state: "dirty" }, calls) });
   assert.equal(v.verdict, "no");
   assert.ok(!calls.some((p) => p.startsWith("pulls")), calls.join(" "));
+});
+
+// Sweep mode: many PRs in one call (a 27-PR loop of single calls hit a 30-minute limit at 22 PRs on 2026-12-03: each
+// call paid its own fetch, its own deploy-tip read and a ~110 s local merge).
+
+/** deploy tip + three PR heads at refs/remotes/origin/pr/<n>: #101 clean-behind, #102 conflicting, #103 clean-behind. */
+function sweepRepo() {
+  const dir = mkTmpDir("needs-sync-sweep-");
+  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
+  g("init", "-q", "-b", "deploy"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+  put("f.txt", "base\n"); g("add", "."); g("commit", "-qm", "base");
+  for (const [n, file, text] of [[101, "b1.txt", "one\n"], [102, "f.txt", "pr\n"], [103, "b3.txt", "three\n"]]) {
+    g("checkout", "-qb", `b${n}`, "deploy"); put(file, text); g("add", "."); g("commit", "-qm", `pr ${n}`);
+    g("update-ref", `refs/remotes/origin/pr/${n}`, `b${n}`); g("update-ref", `refs/remotes/origin/b${n}`, `b${n}`);
+  }
+  g("checkout", "-q", "deploy"); put("f.txt", "tip\n"); g("add", "."); g("commit", "-qm", "tip");
+  g("update-ref", "refs/remotes/origin/deploy", "deploy");
+  const fetches = [];
+  // No remote in the fixture: a fetch is recorded and answered by `onFetch` (default: it worked).
+  const readGit = (onFetch = () => ({ code: 0, out: "", err: "" })) => alias((args) => (args[0] === "fetch" ? (fetches.push(args), onFetch(args, fetches.length)) : runIn(dir)(args)));
+  return { readGit, fetches, tip: g("rev-parse", "deploy"), sha: (n) => g("rev-parse", `b${n}`) };
+}
+const pullOf = (n, more = {}) => ({ number: n, state: "open", draft: false, auto_merge: null, base: { ref: DEPLOY }, head: { ref: `b${n}` }, labels: [], ...more });
+/** The API of a sweep: the open-PR list is `pulls`, every head has one green ci.yml run, no gate status. */
+const sweepApi = (pulls, calls = []) => { const api = greenApi("2100-01-01T00:00:00Z", () => [], calls); return (p) => (p.startsWith("pulls?state=open") ? (calls.push(p), { json: pulls }) : api(p)); };
+
+test("needsSyncSweep: three PRs = ONE fetch with explicit pull refspecs, ONE deploy-tip read, one verdict each", () => {
+  const r = sweepRepo(), calls = [];
+  const s = needsSyncSweep([{ pr: 101 }, { pr: 102 }, { pr: 103 }], { readGit: r.readGit(), request: sweepApi([101, 102, 103].map((n) => pullOf(n)), calls) });
+  assert.equal(s.ok, true, s.error);
+  assert.equal(r.fetches.length, 1, "one fetch for the whole sweep");
+  assert.deepEqual(r.fetches[0], ["fetch", "--no-tags", "origin", "+refs/heads/claude/f1-game-project-26h3ng:refs/remotes/origin/deploy",
+    "+refs/pull/101/head:refs/remotes/origin/pr/101", "+refs/pull/102/head:refs/remotes/origin/pr/102", "+refs/pull/103/head:refs/remotes/origin/pr/103"]);
+  assert.equal(calls.filter((p) => p.startsWith("actions/workflows/pages.yml")).length, 1, "one deploy-tip read");
+  assert.equal(calls.filter((p) => p.startsWith("pulls")).length, 1, "the open list only: no per-PR read");
+  assert.deepEqual(s.results.map((v) => [v.pr, v.branch, v.verdict]), [[101, "b101", "no"], [102, "b102", "conflict"], [103, "b103", "no"]]);
+  assert.deepEqual(s.results.map((v) => v.head), [101, 102, 103].map(r.sha));
+  assert.equal(s.tip, r.tip);
+  assert.deepEqual(s.counts, { no: 2, conflict: 1 });
+  assert.equal(sweepExitCode(s), 0, "one PR needs a sync");
+  assert.equal(sweepLine(s.results[1]), "= sync needed: conflict (merging the deploy tip conflicts) pr=#102 branch=b102");
+  assert.equal(sweepLine(s.results[0]), "= sync needed: no (behind with no conflict (ci success): clean-behind is not a reason) pr=#101 branch=b101");
+});
+
+test("needsSyncSweep: a train-boardable car skips the local merge; other green behind heads run it, and (head, tip) caches it", () => {
+  const r = sweepRepo();
+  const pulls = [pullOf(101, { labels: [{ name: "land" }] }), pullOf(102, { labels: [{ name: "land" }] }), pullOf(103, { draft: true })];
+  const merged = [];
+  const mergeCheck = (a) => { merged.push(a.head); return { ...crossedMerge, tip: r.tip }; };
+  const mergeCache = createMergeCache(null);
+  const s = needsSyncSweep([{ pr: 101 }, { pr: 102 }, { pr: 103 }], { readGit: r.readGit(), request: sweepApi(pulls), mergeCheck, mergeCache });
+  assert.deepEqual(merged, [r.sha(103)], "only the draft: #101 is a train car, #102 conflicts");
+  assert.deepEqual(s.results.map((v) => v.verdict), ["no", "conflict", "tip-crossed"]);
+  assert.equal(s.results[0].mergeSkipped, "train-car");
+  assert.equal(s.results[0].note, "local merge skipped: a train car (ready, land, no hold, unarmed); the train's fold screen runs gen, ratchets and the guards on it");
+  assert.deepEqual(s.merges, { run: 1, cached: 0, skippedTrainCar: 1 });
+  // A held car, an armed one and a draft are not train cars: the merge runs for them.
+  for (const more of [{ labels: [{ name: "land" }, { name: "hold" }] }, { labels: [{ name: "land" }], auto_merge: {} }, { labels: [{ name: "land" }], draft: true }]) {
+    const one = needsSyncSweep([{ pr: 101 }], { readGit: r.readGit(), request: sweepApi([pullOf(101, more)]), mergeCheck: () => cleanMerge });
+    assert.deepEqual(one.merges, { run: 1, cached: 0, skippedTrainCar: 0 }, JSON.stringify(more));
+  }
+  // The repeat sweep on the same head and tip is free; a merge that reports another tip is never stored.
+  const again = needsSyncSweep([{ pr: 103 }], { readGit: r.readGit(), request: sweepApi(pulls), mergeCheck, mergeCache });
+  assert.equal(merged.length, 1, "no second merge");
+  assert.deepEqual([again.results[0].verdict, again.results[0].mergeSkipped, again.results[0].merge], ["tip-crossed", "cached", { rows: ["ratchets"], evidence: RAT_OVER }]);
+  const other = createMergeCache(null);
+  needsSyncSweep([{ pr: 103 }], { readGit: r.readGit(), request: sweepApi(pulls), mergeCheck: () => crossedMerge, mergeCache: other });
+  assert.equal(other.get(r.sha(103), r.tip), null, "crossedMerge names tip 1a2b3c4d, not this tip");
+  // The single-branch call never skips for a train car (sync-pr's and the CLI's default are unchanged).
+  let n = 0;
+  const single = needsSync("b101", { fetch: false, readGit: r.readGit(), request: (p) => (p.startsWith("pulls?head=") ? { json: [pulls[0]] } : sweepApi(pulls)(p)), mergeCheck: () => { n++; return cleanMerge; } });
+  assert.deepEqual([n, single.verdict, "mergeSkipped" in single], [1, "no", false]);
+});
+
+test("needsSyncSweep: a deleted head branch falls back to refs/pull/<n>/head (one retry), and a PR outside the open list is read once", () => {
+  const r = sweepRepo();
+  const gone = (args, nth) => (nth === 1 ? { code: 128, out: "", err: "fatal: couldn't find remote ref refs/heads/train/x" } : { code: 0, out: "", err: "" });
+  const request = (p) => (p.startsWith("pulls?head=") ? { json: /state=all/.test(p) ? [pullOf(103, { state: "closed" })] : [] } : sweepApi([])(p));
+  const s = needsSyncSweep([{ branch: "b101" }, { branch: "train/x" }], { readGit: r.readGit(gone), request });
+  assert.equal(s.ok, true, s.error);
+  assert.equal(r.fetches.length, 2);
+  assert.deepEqual(r.fetches[0].slice(4), ["+refs/heads/b101:refs/remotes/origin/b101", "+refs/heads/train/x:refs/remotes/origin/train/x"]);
+  assert.deepEqual(r.fetches[1].slice(4), ["+refs/heads/b101:refs/remotes/origin/b101", "+refs/pull/103/head:refs/remotes/origin/pr/103"]);
+  assert.deepEqual(s.results.map((v) => [v.ok, v.pr, v.branch, v.verdict]), [[true, null, "b101", "no"], [true, 103, "train/x", "no"]]);
+  assert.equal(s.results[1].head, r.sha(103));
+  assert.equal(s.results[1].note, "origin/train/x is gone: the head is read from refs/pull/103/head");
+  assert.equal(sweepLine(s.results[0]).endsWith("reason) branch=b101"), true, "no pr= without a number");
+  // A gone branch with no PR is that row's `unknown`, not the sweep's failure; with nothing to sync the exit is 3.
+  const r2 = sweepRepo();
+  const none = needsSyncSweep([{ branch: "b101" }, { branch: "train/x" }], { readGit: r2.readGit(gone), request: (p) => (p.startsWith("pulls?head=") ? { json: [] } : sweepApi([])(p)) });
+  assert.deepEqual(none.results.map((v) => v.ok), [true, false]);
+  assert.equal(sweepLine(none.results[1]), "= sync needed: unknown (origin/train/x is gone and no PR of that head into claude/f1-game-project-26h3ng was found) branch=train/x");
+  assert.deepEqual([none.counts, sweepExitCode(none)], [{ no: 1, unknown: 1 }, 3]);
+  // Another fetch failure fails the sweep.
+  assert.deepEqual(needsSyncSweep([{ pr: 101 }], { readGit: sweepRepo().readGit(() => ({ code: 128, out: "", err: "fatal: unable to access" })), request: sweepApi([pullOf(101)]) }), { ok: false, error: "fetch failed: fatal: unable to access" });
+  // #103 merged: not in the open list, so pulls/103 is read; an unreadable one is `unknown`.
+  const r3 = sweepRepo();
+  const closed = needsSyncSweep([{ pr: 103 }, { pr: 999 }], { readGit: r3.readGit(), request: (p) => (p === "pulls/103" ? { json: pullOf(103, { state: "closed" }) } : p === "pulls/999" ? { error: "HTTP 404" } : sweepApi([])(p)) });
+  assert.deepEqual(closed.results.map((v) => [v.pr, v.ok, v.verdict || v.error]), [[103, true, "no"], [999, false, "PR #999 unreadable: HTTP 404"]]);
+  assert.deepEqual(r3.fetches[0].slice(4), ["+refs/pull/103/head:refs/remotes/origin/pr/103"]);
+});
+
+test("needsSync: a single branch that is gone on origin reads its PR's pull ref; any other fetch failure is still an error", () => {
+  const r = sweepRepo();
+  const gone = (args, nth) => (nth === 1 ? { code: 128, out: "", err: "fatal: couldn't find remote ref train/x" } : { code: 0, out: "", err: "" });
+  const request = (p) => (p.startsWith("pulls?head=") ? { json: /state=all/.test(p) ? [pullOf(103, { state: "closed" })] : [] } : sweepApi([])(p));
+  const v = needsSync("train/x", { readGit: r.readGit(gone), request });
+  assert.equal(v.ok, true, v.error);
+  assert.deepEqual(r.fetches, [["fetch", "--no-tags", "origin", "train/x", "claude/f1-game-project-26h3ng"],
+    ["fetch", "--no-tags", "origin", "+refs/heads/claude/f1-game-project-26h3ng:refs/remotes/origin/deploy", "+refs/pull/103/head:refs/remotes/origin/pr/103"]]);
+  assert.deepEqual([v.branch, v.head, v.verdict, v.note], ["train/x", r.sha(103), "no", "origin/train/x is gone: the head is read from refs/pull/103/head"]);
+  const noPr = needsSync("train/x", { readGit: sweepRepo().readGit(gone), request: (p) => (p.startsWith("pulls?head=") ? { json: [] } : sweepApi([])(p)) });
+  assert.deepEqual(noPr, { ok: false, error: "fetch failed: fatal: couldn't find remote ref train/x" });
+  assert.equal(exitCode(noPr), 3);
+  const net = needsSync("b101", { readGit: sweepRepo().readGit(() => ({ code: 128, out: "", err: "fatal: unable to access" })), request: () => assert.fail("no API read for a network failure") });
+  assert.deepEqual(net, { ok: false, error: "fetch failed: fatal: unable to access" });
+});
+
+test("single-branch output is unchanged: the same fetch, result keys and line; the CLI sweeps only for 2+ branches, --prs or --all-land", () => {
+  const r = sweepRepo();
+  const v = needsSync("b101", { readGit: r.readGit(), request: sweepApi([]) });
+  assert.deepEqual(r.fetches, [["fetch", "--no-tags", "origin", "b101", "claude/f1-game-project-26h3ng"]]);
+  assert.deepEqual(Object.keys(v), ["ok", "branch", "head", "tip", "behind", "conflict", "unionConflicts", "mergeBases", "githubDirty", "ci", "failedJobs", "attempt", "retryFailedJobs",
+    "deployTip", "retest", "gate", "ciBase", "baseMoved", "merge", "verdict", "why", "note"]);
+  assert.equal(`${verdictLine(v)} (${v.why})`, "= sync needed: no (behind with no conflict (ci success): clean-behind is not a reason)");
+  assert.equal(v.note, null);
+  const sweep = (argv) => { const a = parseArgs(argv); return a.bad ? `bad:${a.bad}` : a.flags.has("--prs") || a.flags.has("--all-land") || a.branches.length > 1; };
+  assert.equal(sweep(["b101"]), false);
+  assert.equal(sweep(["b101", "--json", "--offline", "--no-merge-check"]), false);
+  assert.equal(sweep(["b101", "b102"]), true);
+  assert.equal(sweep(["--all-land"]), true);
+  assert.deepEqual(parseArgs(["--prs", "8438,#8446", "--prs=8501,8438", "--json"]), { branches: [], prs: [8438, 8446, 8501], flags: new Set(["--prs", "--json"]), bad: "" });
+  assert.equal(sweep(["--prs"]), "bad:--prs");
+  assert.equal(sweep(["--prs", "x,1"]), "bad:--prs x,1");
+  assert.equal(sweep(["b101", "--definitely-not-a-flag"]), "bad:--definitely-not-a-flag");
+  assert.equal(missingRemoteRef({ err: "fatal: couldn't find remote ref refs/heads/a/b" }), "refs/heads/a/b");
+  assert.equal(missingRemoteRef({ err: "fatal: unable to access" }), "");
+});
+
+test("needsSyncSweep: --all-land sweeps every open PR that carries land; offline reads refs only (no fetch, no API)", () => {
+  const r = sweepRepo();
+  const pulls = [pullOf(101, { labels: [{ name: "land" }] }), pullOf(102), pullOf(103, { labels: ["land"] })];
+  const s = needsSyncSweep([], { readGit: r.readGit(), request: sweepApi(pulls), allLand: true });
+  assert.deepEqual(s.results.map((v) => v.pr), [101, 103]);
+  assert.equal(sweepExitCode(s), 1, "nothing to sync");
+  assert.deepEqual(needsSyncSweep([], { readGit: r.readGit(), request: () => ({ error: "HTTP 502" }), allLand: true }), { ok: false, error: "open PRs unreadable: HTTP 502" });
+  const before = r.fetches.length;
+  const off = needsSyncSweep([{ pr: 102 }, { branch: "b101" }], { offline: true, readGit: r.readGit(), request: () => assert.fail("offline reads no API") });
+  assert.equal(r.fetches.length, before);
+  assert.deepEqual(off.results.map((v) => [v.pr, v.branch, v.verdict]), [[102, "pr/102", "conflict"], [null, "b101", "no"]]);
+  assert.equal(needsSyncSweep([], { offline: true, allLand: true, readGit: r.readGit(), request: () => ({}) }).ok, false);
+});
+
+test("createMergeCache: persists by (head, tip); a corrupt file is an empty cache", () => {
+  const file = path.join(mkTmpDir("needs-sync-cache-"), "sub", "merge.json");
+  const a = createMergeCache(file);
+  assert.equal(a.get("h", "t"), null);
+  a.set("h", "t", { rows: ["gen"], evidence: "e" });
+  assert.deepEqual(createMergeCache(file).get("h", "t"), { rows: ["gen"], evidence: "e" });
+  assert.equal(createMergeCache(file).get("h", "t2"), null);
+  fs.writeFileSync(file, "{not json");
+  assert.equal(createMergeCache(file).get("h", "t"), null);
 });
