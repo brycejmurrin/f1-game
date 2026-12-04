@@ -32,6 +32,7 @@ const relUrl = url => url?.startsWith("file://") ? rel(fileURLToPath(url)) : url
 
 // Breakpoint condition: count the hit, emit the value through the binding for the first `maxValues`
 // hits (and every 1000th, so a hot loop cannot flood the socket), pause only for the first `pauses`.
+// Hit maxValues+1 emits its count without a value: the report then knows a context passed the cap.
 // An arrow keeps the frame's `this`/`arguments`; the frame's locals resolve inside it.
 export function probeCondition(id, { expression, condition, maxValues = 20, pauses = 0, maxChars = 200 }) {
   const key = JSON.stringify(id);
@@ -39,12 +40,13 @@ export function probeCondition(id, { expression, condition, maxValues = 20, paus
   // a hoisted `var G` would shadow (and blank) the frame's own `G`.
   const value = expression ? `var __apexDbgV;try{__apexDbgV=(${expression}\n);__apexDbgV=typeof __apexDbgV==="number"?(isFinite(__apexDbgV)?__apexDbgV:String(__apexDbgV)):typeof __apexDbgV==="string"?__apexDbgV.slice(0,${maxChars}):__apexDbgV===undefined?"undefined":(typeof __apexDbgV==="object"&&__apexDbgV!==null)?(function(){try{return JSON.stringify(__apexDbgV).slice(0,${maxChars})}catch(e){return String(__apexDbgV).slice(0,${maxChars})}})():String(__apexDbgV)}catch(__apexDbgE){__apexDbgV="!err: "+String(__apexDbgE&&__apexDbgE.message||__apexDbgE).slice(0,${maxChars})}` : "";
   return `(()=>{try{${condition ? `if(!(${condition}\n))return false;` : ""}var __apexDbgN=globalThis.__apexDbgN||(Object.defineProperty(globalThis,"__apexDbgN",{value:{$c:Math.random().toString(36).slice(2)},configurable:true}),globalThis.__apexDbgN),__apexDbgK=__apexDbgN[${key}]=(__apexDbgN[${key}]|0)+1;`
-    + `if(__apexDbgK<=${maxValues}||__apexDbgK%1000===0){${value}globalThis.${BINDING}(JSON.stringify(${expression ? `{p:${key},c:__apexDbgN.$c,n:__apexDbgK,v:__apexDbgV}` : `{p:${key},c:__apexDbgN.$c,n:__apexDbgK}`}))}return __apexDbgK<=${pauses}}catch(__apexDbgE){return false}})()`;
+    + `var __apexDbgW=__apexDbgK<=${maxValues}||__apexDbgK%1000===0;if(__apexDbgW||__apexDbgK===${maxValues + 1}){if(__apexDbgW){${value}}globalThis.${BINDING}(JSON.stringify(${expression ? `{p:${key},c:__apexDbgN.$c,n:__apexDbgK,v:__apexDbgV}` : `{p:${key},c:__apexDbgN.$c,n:__apexDbgK}`}))}return __apexDbgK<=${pauses}}catch(__apexDbgE){return false}})()`;
 }
 // Exact final counts: an exit hook flushes the counter table through the binding (Node keeps the
 // inspector open after exit until this client disconnects, so the message arrives).
 // Each vm context has its own globalThis, hence its own counter table tagged $c; only the main
-// context's table is flushed at exit, other contexts count exactly up to maxValues, then per 1000.
+// context's table is flushed at exit, other contexts count exactly up to maxValues, then per 1000:
+// the report marks such a probe hitsExact:false with hits as a lower bound (hitsAtLeast).
 const EXIT_HOOK = `typeof process==="object"&&process.once("exit",()=>{try{globalThis.${BINDING}(JSON.stringify({final:globalThis.__apexDbgN||{}}))}catch(e){}})`;
 
 // Unnamed vm scripts (url "" or evalmachine.<anonymous>) are matched to a probe file by content:
@@ -77,7 +79,7 @@ async function instrument(cdp, conn, report, opts, file, state) {
   cdp.on("Runtime.bindingCalled", e => {
     if (e.name !== BINDING) return;
     let m; try { m = JSON.parse(e.payload); } catch { return; }
-    if (m.final) { for (const p of report.probes) if (Object.hasOwn(m.final, p.id)) { counts.set(p.id, m.final[p.id]); p.hitsBy[`${conn}:${m.final.$c}`] = m.final[p.id]; } return; }
+    if (m.final) { for (const p of report.probes) if (Object.hasOwn(m.final, p.id)) { counts.set(p.id, m.final[p.id]); p.hitsBy[`${conn}:${m.final.$c}`] = m.final[p.id]; p.flushed.add(`${conn}:${m.final.$c}`); } return; }
     const p = report.probes.find(q => q.id === m.p); if (!p) return;
     const k = `${conn}:${m.c}`;
     p.hitsBy[k] = Math.max(p.hitsBy[k] || 0, m.n);
@@ -210,7 +212,7 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
   const sockets = [], waits = [], state = { captures: 0 };
   const report = { file: rel(abs), runner, probes: probes.map((p, i) => ({ id: `p${i + 1}`, file: rel(repoFile(p.file || file)), line: p.line,
     ...(p.expression ? { expression: clip(p.expression, 200) } : {}), ...(p.condition ? { condition: clip(p.condition, 200) } : {}),
-    resolved: [], hits: 0, hitsBy: {}, values: [], captures: [] })), exceptions: [], pauses: [], ...(children ? { processes: [] } : {}) };
+    resolved: [], hits: 0, hitsBy: {}, flushed: new Set(), values: [], captures: [] })), exceptions: [], pauses: [], ...(children ? { processes: [] } : {}) };
   child.stdout.on("data", d => { stdout = tail(stdout + d, 64000); });
   child.stderr.on("data", d => { stderr = tail(stderr + d, 64000); });
   const exited = new Promise(resolve => child.once("exit", (code, signal) => resolve({ code, signal })));
@@ -264,7 +266,13 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
     p.hits = Object.values(p.hitsBy).reduce((a, b) => a + b, 0);
     const contexts = Object.keys(p.hitsBy).length;
     if (contexts > 1) p.contexts = contexts;
-    delete p.hitsBy;
+    // A context whose table was not flushed at exit (a vm context, or a killed process) is exact only
+    // up to maxValues; past it the count is the last one emitted (maxValues+1, then each 1000th).
+    if (Object.entries(p.hitsBy).some(([k, n]) => n > (opts.maxValues ?? 20) && !p.flushed.has(k))) {
+      Object.assign(p, { hitsExact: false, hitsAtLeast: p.hits,
+        hitsNote: "A vm context (or a killed process) passed maxValues and was not flushed at exit: hits is a lower bound. Raise maxValues for the exact count." });
+    }
+    delete p.hitsBy; delete p.flushed;
     if (!p.resolved.length && !p.error) p.warning = `Never resolved: the file was not loaded by this run, it was loaded as an unnamed vm script whose source differs from the working tree, or the line has no breakable statement (try the next line).${opts.vmTopLevel === false ? " vmTopLevel:false skips the pause-binding of unnamed vm scripts." : ""}`;
   }
   stdout = stdout.replace(/^# (?:Debugger listening on \S+|For help, see: \S+|Debugger attached\.|Waiting for the debugger to disconnect\.\.\.)\n/gm, "");
