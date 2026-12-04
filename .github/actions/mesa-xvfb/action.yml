@@ -61,14 +61,35 @@ runs:
         key: ${{ steps.plan.outputs.key }}
     - shell: bash
       run: |
-        Xvfb :99 -screen 0 1280x800x24 >"$RUNNER_TEMP/apex-xvfb.log" 2>&1 &
         # WAIT FOR THE DISPLAY (2026-10-04): the first Chromium launch raced a
         # server that had not created its socket yet. Xvfb makes
         # /tmp/.X11-unix/X99 once it accepts connections; 5 s, then say so.
-        for i in $(seq 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
-        if [ ! -S /tmp/.X11-unix/X99 ]; then
-          echo "::error::mesa-xvfb: Xvfb :99 has no socket after 5 s"
-          cat "$RUNNER_TEMP/apex-xvfb.log"
-          exit 1
+        # ONE RESTART BEFORE THE JOB FAILS (2026-12-04, research-ci row 9): run
+        # 47284714054 (#8594) staged-boot died here with an empty Xvfb log and
+        # the server still running (the runner's orphan sweep reaped it), a
+        # 26-minute re-ride for a server that was slow, not broken. So the
+        # first miss stops the PID this step launched, clears its lock and
+        # socket, and starts it once more with 10 s; only a second miss fails.
+        start_xvfb() {
+          Xvfb :99 -screen 0 1280x800x24 >>"$RUNNER_TEMP/apex-xvfb.log" 2>&1 &
+          XVFB_PID=$!
+        }
+        wait_socket() {
+          for i in $(seq "$1"); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
+          [ -S /tmp/.X11-unix/X99 ]
+        }
+        start_xvfb
+        if ! wait_socket 50; then
+          echo "::warning::mesa-xvfb: Xvfb :99 has no socket after 5 s; restarting it once"
+          cat "$RUNNER_TEMP/apex-xvfb.log" || true
+          kill "$XVFB_PID" 2>/dev/null || true
+          for i in $(seq 20); do kill -0 "$XVFB_PID" 2>/dev/null || break; sleep 0.1; done
+          rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
+          start_xvfb
+          if ! wait_socket 100; then
+            cat "$RUNNER_TEMP/apex-xvfb.log" || true
+            echo "::error::mesa-xvfb: Xvfb :99 has no socket after 5 s and one restart (10 s)"
+            exit 1
+          fi
         fi
         echo "DISPLAY=:99" >> "$GITHUB_ENV"
