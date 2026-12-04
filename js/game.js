@@ -5605,7 +5605,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
       // `tread: null` resolves to the right compound for braking as well as cornering.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
-    } else if (c.human && state === "race" && pitV < 0) {   // never on the pit roads: a stop braked short of its box reversed away (#8345 F1)
+    } else if (c.human && state === "race" && (pitV < 0 || !c.pitArmed)) {   // a called stop braked short of its box reversed away from it (#8345 F1)
       // Stopped and still braking: crawl backwards so the player can ease off a
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);

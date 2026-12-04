@@ -5,8 +5,9 @@
  * braked to 0 a metre before the window sat there with the stop un-served;
  * holding the brake from there REVERSED the car away from the box at
  * REVERSE_MAX, and gas climbed through the latch speed before the edge.
- * Now the brake never reverses a car on the pit roads (game.js, pitV >= 0),
- * and a stopped car BOX_SHORT_M short of the window latches. The
+ * Now the brake never reverses an ARMED car on the pit roads (game.js: pitV
+ * >= 0 and c.pitArmed; an unarmed car still backs off a wall), and a stopped
+ * car BOX_SHORT_M short of the window latches. The
  * racing line still never counts as the box (boxSquare is unchanged).
  *
  * Run: node --test tests/unit/pit-short-of-box-vm.test.mjs
@@ -96,4 +97,14 @@ test("far short of the window, BRAKE held: the brake holds at 0 rather than reve
   run(a, 2, { steer: 0, throttle: false, brake: true }, (ps) => { minV = Math.min(minV, ps.speed); });
   assert.ok(minV >= 0, `reversed in the lane with the garage ahead (min ${minV.toFixed(2)} m/s)`);
   assert.equal(a.pit().state, "lane");
+});
+
+test("an UNARMED player stopped in the lane still reverses under the brake (backing off a wall is kept)", async () => {
+  const a = await fresh();
+  park(a, -4, 0, null);
+  a.pit({ arm: false });
+  g.G.player.pitState = "out";   // served and driving away: in the lane, limiter on, not armed
+  let minV = Infinity;
+  run(a, 1, { steer: 0, throttle: false, brake: true }, (ps) => { minV = Math.min(minV, ps.speed); });
+  assert.ok(minV < -0.5, `no reverse for an unarmed car in the lane (min ${minV.toFixed(2)} m/s)`);
 });
