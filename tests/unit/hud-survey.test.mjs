@@ -40,8 +40,7 @@ test("the survey's tables lockstep the game's: CamModes, HudLayout, HudElements,
   const cams = [...registry[1].matchAll(/\{ id: "([a-z]+)",\s+label:/g)].map((m) => m[1]);
   assert.deepEqual([...M.CAMS].sort(), [...new Set(cams)].sort(), "CAMS = CamModes.CAM_MODES ids");
   const hl = read("js/ui/hud-layout.js");
-  const els = [...hl.slice(hl.indexOf("const WIDGETS"), hl.indexOf("const ELEMENTS")).matchAll(/\["([a-z]+)", "/g)].map((m) => m[1]);
-  assert.deepEqual([...M.LAYOUT_IDS], els, "LAYOUT_IDS = HudLayout.ELEMENTS");
+  assert.deepEqual([...M.LAYOUT_IDS], [...hudWidgets().map((w) => w.id)], "LAYOUT_IDS = HudLayout.ELEMENTS");
   const presets = hl.slice(hl.indexOf("const PRESETS"), hl.indexOf("const store"));
   for (const [id, placed] of Object.entries(M.PRESETS)) {
     const m = new RegExp(`\\["${id}", "[A-Z]+", \\{([^\\]]*)\\}\\]`).exec(presets);
@@ -53,8 +52,10 @@ test("the survey's tables lockstep the game's: CamModes, HudLayout, HudElements,
   assert.ok(limits, "HudLayout exposes its coordinate and size limits");
   const gameLimits = vm.runInNewContext(`(${limits[1]})`);
   assert.deepEqual(M.LIM, JSON.parse(JSON.stringify(gameLimits)), "survey uses JSON-safe null endpoints for the game's unbounded limits");
-  const he = read("js/ui/hud-elements.js");
-  const toggles = [...he.slice(he.indexOf("const ELEMENTS"), he.indexOf("const store")).matchAll(/\["([a-z]+)", "/g)].map((m) => m[1]);
+  const he = vm.createContext({});
+  stubHudLayout(he);
+  vm.runInContext(read("js/ui/hud-elements.js") + "\n;this.HE = HudElements;", he, { filename: absSrc("js/ui/hud-elements.js") });
+  const toggles = [...he.HE.ELEMENTS.map((e) => e[0])];
   assert.deepEqual(Object.keys(M.ELEMENT_TOGGLES), toggles, "ELEMENT_TOGGLES = HudElements.ELEMENTS");
   const css = read("css/hud.css");
   for (const [id, key] of Object.entries(M.ELEMENT_TOGGLES)) {
@@ -919,6 +920,8 @@ test("expectedVisibility: a touch cockpit never expects the floating SPEED, nor 
 import * as Core from "../../tools/lib/ui-mock-core.mjs";
 import * as MM from "../../tools/ui/menu-mock.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
+import { hudWidgets, stubHudLayout } from "../helpers/hud-layout-stub.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 test("ui-mock-core: cellKey ignores key order, and moves with the tool, the tree and every cell field", () => {
   const k = Core.cellKey("t", "tree1", { a: 1, b: { x: 1, y: 2 } });

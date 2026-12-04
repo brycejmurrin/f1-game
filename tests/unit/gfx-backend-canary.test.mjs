@@ -38,7 +38,6 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";   // gfx-quality.js persists through GameStore.store's raw lane
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
@@ -50,10 +49,10 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const readFile = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // These guards span boot and frame-loop ownership; load the extracted owners explicitly.
 const read = (p) => p === GAME_REL
@@ -755,7 +754,7 @@ test("TLX frame uniforms share one render-group buffer (setGroup loop after the 
   const fxLast = fx.indexOf("ambGround: uniform(");
   const fxLoop = fx.indexOf("if (!(opts && opts.sharedUniforms === false)) for (const k in U) U[k].setGroup(renderGroup);");
   assert.ok(fxLast > 0 && fxLoop > fxLast, "the decal setGroup loop follows the last U member");
-  assert.match(tlx, /TLXShaders\.fx\(THREE, TSL, \{ chunks, sharedUniforms: _sharedUniforms, lit \}\)/, "the pin reaches the fx factory too");
+  assert.match(tlx, /TLXShaders\.fx\(THREE, TSL, \{ chunks, sharedUniforms: _sharedUniforms, lit[,}\s]/, "the pin reaches the fx factory too");
 });
 
 test("TLX decal cache evicts without Material.dispose (three #33952)", () => {

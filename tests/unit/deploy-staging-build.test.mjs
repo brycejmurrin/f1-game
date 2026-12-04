@@ -17,11 +17,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { headSha, pagesBuild, stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const COMMITTED = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build;
 

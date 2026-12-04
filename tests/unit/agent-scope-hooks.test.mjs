@@ -12,10 +12,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const AGENTS = path.join(ROOT, ".claude/agents");
 const sh = (rel, payload, env = {}, args = []) => spawnSync("bash", [path.join(ROOT, rel), ...args], {
   input: typeof payload === "string" ? payload : JSON.stringify(payload), encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT, ...env } });
@@ -264,6 +263,7 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
     for (const p of [{ tool_name: "mcp__playwright-official__browser_navigate", agent_id: "a1" }, { tool_name: "mcp__chrome-devtools__new_page", agent_id: "a1" },
       { tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1", tool_input: { expr: "1" } }, { tool_name: "mcp__js-debugger__debugger_attach", agent_id: "a1" },
       { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "shot_survey" } }, { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "no_such_kind" } },
+      { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { cells: [] } },
       { tool_name: "mcp__apex-tools__apex_shot", agent_id: "a1", tool_input: "not json" },
       { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "start" } }, { tool_name: "mcp__plugin_browser-use_browser-use__x", agent_id: "a1" },
       { tool_name: "mcp__browserstack__runBrowserLiveSession", agent_id: "a1" }])
@@ -272,6 +272,8 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       { tool_name: "mcp__apex-tools__apex_track_audit", agent_id: "a1" }, { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "status" } },
       { tool_name: "mcp__github__get_me", agent_id: "a1" }, { tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1", tool_input: { expr: "1", vm: true } },
       { tool_name: "mcp__js-debugger__debugger_node_test", agent_id: "a1" }, { tool_name: "mcp__js-debugger__output_read", agent_id: "a1" },
+      { tool_name: "mcp__js-debugger__debugger_wait", agent_id: "a1", tool_input: { operationId: 1 } },
+      { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { dryRun: true } },
       ...["frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"]
         .map((kind) => ({ tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind } })),
       { tool_name: "mcp__apex-tools__apex_eval", agent_type: "reviewer", tool_input: { expr: "1" } },
@@ -283,7 +285,7 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
     const g = settings.hooks.PreToolUse.find((x) => x.hooks.some((h) => h.command.includes("mcp-browser-guard.sh")));
     const re = new RegExp(g.matcher);
     for (const n of ["mcp__playwright-official__browser_navigate", "mcp__chrome-devtools__new_page", "mcp__js-debugger__debugger_attach", "mcp__apex-tools__apex_shot",
-      "mcp__apex-tools__apex_job_start", "mcp__apex-tools__apex_debug_chrome", "mcp__plugin_browser-use_browser-use__x", "mcp__browserstack__runBrowserLiveSession"])
+      "mcp__apex-tools__apex_job_start", "mcp__apex-tools__apex_capture_set", "mcp__apex-tools__apex_debug_chrome", "mcp__plugin_browser-use_browser-use__x", "mcp__browserstack__runBrowserLiveSession"])
       assert.ok(re.test(n), `matcher must select ${n}`);
     for (const n of ["mcp__apex-tools__apex_track_audit", "mcp__apex-tools__apex_status", "mcp__github__get_me", "Bash"]) assert.ok(!re.test(n), `matcher must leave ${n} alone`);
     // the live-run check (the one safety rule that had no mechanism): a `playwright test` whose cwd is under THIS checkout

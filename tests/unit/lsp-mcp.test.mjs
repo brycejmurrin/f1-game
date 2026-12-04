@@ -20,8 +20,8 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
-function client() {
-  const p = spawn(process.execPath, [path.join(ROOT, "tools/mcp/lsp-mcp.mjs")], { cwd: ROOT, stdio: ["pipe", "pipe", "inherit"] });
+function client(env = process.env) {
+  const p = spawn(process.execPath, [path.join(ROOT, "tools/mcp/lsp-mcp.mjs")], { cwd: ROOT, env, stdio: ["pipe", "pipe", "inherit"] });
   let buf = "", id = 0;
   const pending = new Map();
   p.stdout.on("data", d => {
@@ -71,12 +71,127 @@ test(".mcp.json launches apex-lsp with the repo server", () => {
 });
 
 test("argument errors come back as tool errors before tsc starts", async () => {
-  assert.deepEqual(TOOLS.map(t => t.name), ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover", "lsp_diagnostics"]);
+  assert.deepEqual(TOOLS.map(t => t.name), ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover", "lsp_diagnostics", "lsp_script_edges"]);
   const never = { prepare() { throw Error("must not start tsc"); } };
   for (const [name, args, re] of [["lsp_symbols", {}, /Missing argument: query/], ["lsp_definition", { sym: "X" }, /Unknown argument: sym/],
     ["lsp_references", { file: "js/game.js" }, /file needs line/], ["nope", {}, /Unknown tool/]]) {
     const r = await callTool(never, name, args);
     assert.equal(r.isError, true, name); assert.match(r.content[0].text, re);
+  }
+});
+
+test("MCP client: manifest edges page in both directions without a TypeScript worker", { timeout: 30000 }, async t => {
+  const c = client(cleanEnv({ APEX_LSP_TSC: path.join(ROOT, "scratch", "missing-edge-test-tsc") }));
+  t.after(() => c.close());
+  await c.req("initialize", { protocolVersion: "2025-06-18" });
+  const { result: { tools } } = await c.req("tools/list", {});
+  const tool = tools.find(entry => entry.name === "lsp_script_edges");
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.deepEqual(tool.inputSchema.required, ["file"]);
+
+  const file = "js/ui/settings-export.js";
+  const first = await c.call(tool.name, { file, limit: 1 });
+  assert.equal(first.isError, false, first.content[0].text);
+  const { rows, nextOffset, total, bundles } = first.structuredContent;
+  assert.equal(bundles[0].name, "FULL");
+  assert.deepEqual(rows.map(({ kind, provider, manifestKey }) => ({ kind, provider, manifestKey })),
+    [{ kind: "declared", provider: "js/core/mat4.js", manifestKey: "HARD_EDGES" }]);
+  assert.equal(nextOffset, 1);
+
+  const rest = await c.call(tool.name, { file, offset: nextOffset });
+  assert.equal(rest.isError, false, rest.content[0].text);
+  assert.equal(rest.structuredContent.total, total);
+  assert.equal(rest.structuredContent.nextOffset, null);
+  assert.ok(rest.structuredContent.rows.some(row => row.kind === "derived-eval" && row.global === "M4"));
+  const reverse = await c.call(tool.name, { file: "js/core/mat4.js", direction: "dependents", kind: "declared", limit: 100 });
+  assert.equal(reverse.isError, false, reverse.content[0].text);
+  assert.equal(reverse.structuredContent.scannedFiles, 0);
+  assert.ok(reverse.structuredContent.rows.some(row => row.consumer === file));
+});
+
+test("script edge evidence follows edits, keeps ambiguous providers visible and flags unresolved inputs", async t => {
+  const scratch = path.join(ROOT, "scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  const { dir, w } = lspFixture("script-edges-", scratch);
+  const lsp = new Lsp({ root: dir });
+  t.after(() => { lsp.stop(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const fixtureScript = name => path.posix.join("js", `${name}.js`);
+  const manifest = "tools/manifest.cjs";
+  const a = fixtureScript("a"), b = fixtureScript("b"), reader = fixtureScript("reader");
+  const deferred = fixtureScript("deferred"), lazyScript = fixtureScript("lazy"), omitted = fixtureScript("omitted");
+  const catalog = provider => `module.exports = {
+    FULL: ["${a}", "${b}", "${reader}"],
+    DEFERRED: { renderer: ["${deferred}"] },
+    LAZY_AUDIO: ["${lazyScript}"],
+    HARD_EDGES: [["${provider}", "${reader}"]],
+    LAZY_AUDIO_EDGES: [["${b}", "${lazyScript}"]]
+  };\n`;
+  w(manifest, catalog(a));
+  w(a, "throw Error('game source must not run'); const EvalApi = {}, SharedApi = {};\n");
+  w(b, "const CallApi = {}, OptionalApi = {}, SharedApi = {};\n");
+  w(reader, `const value = EvalApi.value;
+    const shared = SharedApi.value;
+    const ready = typeof OptionalApi !== "undefined" && OptionalApi.ready;
+    const dynamic = window[ready];
+    function useAtCall() { return CallApi.value; }
+  `);
+  w(deferred, "const DeferredApi = {};\n");
+  w(lazyScript, "const LazyApi = CallApi;\n");
+
+  const call = args => callTool(lsp, "lsp_script_edges", args);
+  const page = async args => {
+    const response = await call({ file: reader, ...args });
+    assert.equal(response.isError, false, response.content[0].text);
+    return response.structuredContent;
+  };
+  const before = await page();
+  assert.deepEqual(before.rows.map(({ kind }) => kind),
+    ["declared", "derived-eval", "derived-call", "guarded", "unresolved", "unresolved"]);
+  const byName = Object.fromEntries(before.rows.filter(row => row.global).map(row => [row.global, row]));
+  assert.equal(byName.EvalApi.provider, a);
+  assert.equal(byName.CallApi.provider, b);
+  assert.equal(byName.OptionalApi.kind, "guarded");
+  assert.deepEqual(byName.SharedApi.candidates, [a, b]);
+  assert.equal(byName.SharedApi.reason, "multiple-providers");
+  assert.equal(before.rows.find(row => row.reason === "computed-global-key").line, 4);
+  const reverse = await page({ file: b, direction: "dependents", kind: "unresolved" });
+  assert.deepEqual(reverse.rows.map(row => row.global), ["SharedApi"]);
+  const lazy = await page({ file: lazyScript });
+  assert.deepEqual(lazy.bundles, [{ name: "LAZY_AUDIO", position: 1 }]);
+  assert.equal(lazy.rows[0].manifestKey, "LAZY_AUDIO_EDGES");
+
+  // Equal bytes and pinned timestamps exercise a long-lived tool after same-checkout edits.
+  for (const [relative, revised] of [[manifest, catalog(b)], [reader, fs.readFileSync(path.join(dir, reader), "utf8").replace("EvalApi", "CallApi")]]) {
+    const absolute = path.join(dir, relative);
+    const stamp = new Date("2025-01-01T00:00:00Z");
+    fs.utimesSync(absolute, stamp, stamp);
+    const previous = fs.statSync(absolute);
+    w(relative, revised);
+    fs.utimesSync(absolute, stamp, stamp);
+    assert.equal(fs.statSync(absolute).size, previous.size);
+    assert.equal(fs.statSync(absolute).mtimeMs, previous.mtimeMs);
+  }
+  const afterEdit = await page();
+  assert.equal(afterEdit.rows[0].provider, b);
+  assert.ok(afterEdit.rows.some(row => row.kind === "derived-eval" && row.global === "CallApi"));
+  assert.ok(!afterEdit.rows.some(row => row.global === "EvalApi"));
+  assert.deepEqual((await page({ offset: 1, limit: 2 })).rows, afterEdit.rows.slice(1, 3));
+  assert.deepEqual((await page({ offset: 1000 })).rows, []);
+  assert.equal(lsp.proc, null);
+
+  fs.unlinkSync(path.join(dir, reader));
+  const partial = await page();
+  assert.equal(partial.scanErrorCount, 1);
+  assert.ok(partial.rows.some(row => row.reason === "scan-error" && row.detail.includes("ENOENT")));
+  for (const [args, diagnostic] of [
+    [{ file: "../outside.js" }, "path cannot contain traversal (..)"],
+    [{ file: omitted }, `${omitted} is not a manifest-covered classic script`],
+    [{ file: reader, limit: 101 }, "limit must be an integer from 1 to 100"],
+    [{ file: reader, direction: "outbound" }, "direction must be one of: dependencies, dependents"],
+  ]) {
+    const response = await call(args);
+    assert.equal(response.isError, true);
+    assert.equal(response.content[0].text, diagnostic);
   }
 });
 

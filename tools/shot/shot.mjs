@@ -56,6 +56,15 @@ function sourceRevision() {
   } catch { return { head: null, dirty: null }; }
 }
 const SOURCE = sourceRevision();
+const reportCapturePhases = process.env.APEX_CAPTURE_PHASES === "1";
+let capturePhaseName = "launch";
+const capturePhase = (name) => {
+  capturePhaseName = name;
+  if (reportCapturePhases) console.error(`[capture-phase] ${name}`);
+};
+const reportCaptureFailure = () => {
+  if (reportCapturePhases) console.error(`[capture-failure] ${capturePhaseName}`);
+};
 
 const argv = process.argv.slice(2);
 exitIfHelp(argv, SHOT_USAGE);
@@ -90,17 +99,57 @@ async function pinTeam(page, team) {
   }, idx);
 }
 
-async function raceTrack(page, trackId, waitMs) {
-  await page.evaluate((id) => { window.__apex.headless(false); return window.__apex.race(id); }, trackId);
-  await page.waitForFunction(
-    (id) => window.__apex.info().track === id,
-    trackId, { timeout: waitMs, polling: 100 },
-  );
+async function raceTrack(page, job) {
+  const { trackId, tod, weather } = job;
+  const traceEntry = reportCapturePhases;
+  const entryMessage = (message) => {
+    if (message.text().startsWith("[capture-entry] ")) console.error(message.text());
+  };
+  if (traceEntry) page.on("console", entryMessage);
+  let ready;
+  try {
+    ready = await page.evaluate(async ({ trackId, tod, weather, traceEntry }) => {
+      const a = window.__apex;
+      let previous;
+      const reportEntry = () => {
+        if (typeof RaceEntryProfile === "undefined") return;
+        // The public profiler hook can build the track while race entry owns it.
+        const { marks, legs } = RaceEntryProfile.snapshot();
+        const mark = marks.at(-1);
+        const status = JSON.stringify({
+          mark: mark?.n, markMs: mark?.t, leg: legs.at(-1),
+          loading: document.getElementById("loading")?.dataset.phase,
+          failed: !!document.getElementById("ld-fail"), visibility: document.visibilityState,
+        });
+        if (status !== previous) console.info("[capture-entry] " + status);
+        previous = status;
+      };
+      const timer = traceEntry ? setInterval(reportEntry, 5000) : null;
+      try {
+        a.headless(true);
+        const started = await a.race(trackId, tod, weather);
+        const info = a.info();
+        a.freeze(true);
+        a.headless(true);
+        return { started, track: info.track, state: info.state };
+      } finally {
+        if (timer !== null) {
+          clearInterval(timer);
+          reportEntry();
+        }
+      }
+    }, { trackId, tod, weather, traceEntry });
+  } finally {
+    if (traceEntry) page.off("console", entryMessage);
+  }
+  if (ready.started?.track !== trackId || ready.track !== trackId) {
+    throw new Error(`race did not enter ${trackId}: ${JSON.stringify(ready)}`);
+  }
 }
 
 async function frameCamera(page, job) {
   return mutateCaptureScene(page,
-    ({ frac, cam, az, el, dist, side, tod, weather, showHud, clear, traffic, noLine }) => {
+    ({ frac, cam, az, el, dist, side, tod, weather, showHud, clear, traffic, noLine, raceCamera, visor }) => {
       const a = window.__apex;
       a.headless(false);
       a.go();
@@ -129,6 +178,11 @@ async function frameCamera(page, job) {
       // After the tod reload, so the reload cannot reset it; every job pins one (default dry).
       if (a.weather && a.weather() !== weather) a.weather(weather);
       if (a.hud) a.hud(!!showHud);
+      if (raceCamera) a.camera(raceCamera);
+      if (visor) {
+        if (typeof CockpitOpts === "undefined") throw new Error("visor settings unavailable");
+        CockpitOpts.setVisor(visor);
+      }
 
       let placed = null;
       if (cam === "eye") a.eyeAt(sceneFrac, 0, 2.5);
@@ -166,6 +220,7 @@ async function frameCamera(page, job) {
 }
 
 async function captureJob(page, job, waitMs, modelInfo, diagnostics) {
+  capturePhase("frame-camera");
   const frame = await frameCamera(page, job);
 
   if (job.raster) {
@@ -186,8 +241,10 @@ async function captureJob(page, job, waitMs, modelInfo, diagnostics) {
 
   mkdirSync(dirname(job.out), { recursive: true });
   const presentMs = Math.min(waitMs, 90000);
-  const readiness = await awaitCaptureReady(page, { timeoutMs: presentMs });
+  capturePhase("present");
+  const readiness = await awaitCaptureReady(page, { timeoutMs: presentMs, pauseRender: true });
   const pageScope = job.showHud || job.capture.scope === "page";
+  capturePhase("read-png");
   const shot = await screenshotPresentedCanvas(page, {
     path: job.out, skipAwait: true, pauseRender: true, timeout: 60000, type: job.type,
     ...(job.type === "jpeg" ? { quality: job.quality ?? 85 } : {}),
@@ -195,13 +252,34 @@ async function captureJob(page, job, waitMs, modelInfo, diagnostics) {
   });
   const buf = shot.buf;
   const kb = (buf.length / 1024).toFixed(1);
+  capturePhase("verify-pixels");
   const pixels = await pixelEvidence(buf);
   if (!pixels.meaningful) throw new Error(`wrote ${job.out} but scene evidence is ${pixels.classification}`);
-  const state = await page.evaluate(() => {
+  const state = await page.evaluate((wantVisorEvidence) => {
     const a = window.__apex, diag = a.diag({ download: false });
+    let visor, lapFraction;
+    const info = a.info();
+    if (wantVisorEvidence) {
+      const position = a.probe()?.s;
+      lapFraction = Number.isFinite(position) && info.total > 0 ? position / info.total : null;
+      const { body } = document;
+      const hud = document.getElementById("hud");
+      const hudStyle = hud && getComputedStyle(hud);
+      const portStyle = hud && getComputedStyle(hud, "::before");
+      visor = {
+        setting: typeof CockpitOpts === "undefined" ? null : CockpitOpts.visor(),
+        helmet: body.hasAttribute("data-helmet-cam"),
+        portPresent: body.hasAttribute("data-visor-port"),
+        portDisplayed: !!(hud && !hud.hidden && !body.classList.contains("hud-hidden") &&
+          hudStyle.display !== "none" && hudStyle.visibility === "visible" &&
+          portStyle.content !== "none" && portStyle.display !== "none" &&
+          portStyle.backgroundImage.startsWith("url(")),
+      };
+    }
     return { diag: { env: { backend: diag.env?.backend, backendState: diag.env?.backendState } },
-      seed: a.seed(), renderClock: a.renderClock(), render: a.renderScale(), camera: a.cameraState(), info: a.info() };
-  });
+      seed: a.seed(), renderClock: a.renderClock(), render: a.renderScale(), camera: a.cameraState(), info,
+      ...(visor ? { visor, lapFraction } : {}) };
+  }, !!job.visor);
   const renderer = rendererEvidence(state.diag, pixels, job.backend);
   let fallbackLine = "";
   const fallbacks = await reportCaptureFallbacks(page, job.trackId, (line) => { fallbackLine = line; });
@@ -271,7 +349,10 @@ try {
     const first = group.jobs[0];
     if (!context || group.sessionKey !== sessionKey || first.capture.isolated) {
       if (context) await context.close();
-      context = await browser.newContext(captureContextOptions(first.capture, { width: 1280, height: 720 }));
+      // Isolated captures serve the current checkout directly. Background service
+      // worker updates can reload the page between race entry and framing.
+      context = await browser.newContext({ ...captureContextOptions(first.capture, { width: 1280, height: 720 }),
+        serviceWorkers: "block" });
       page = await context.newPage();
       sessionKey = group.sessionKey; currentTrack = null;
       await installProbeInit(page, { backend: first.backend, tlxForceGL: plan.capture.gpu === "llvmpipe",
@@ -280,6 +361,7 @@ try {
       await pinTeam(page, first.team);
       const url = new URL(srv.snapshotUrl || srv.url);
       if (first.capture.seed != null) url.searchParams.set("seed", first.capture.seed);
+      capturePhase("page-boot");
       await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: plan.waitMs });
       await page.waitForFunction(() => window.__apex != null, null, { timeout: plan.waitMs, polling: 100 });
       if (plan.capture.gpu === "hardware" && (first.backend === "webgpu" || plan.capture.tlxWebgpu)) {
@@ -290,7 +372,8 @@ try {
       modelInfo = await prefetchCaptureModels(page, { trackId: group.trackId, allModels: plan.allModels });
     }
     if (currentTrack !== group.trackId) {
-      await raceTrack(page, group.trackId, plan.waitMs);
+      capturePhase("race-entry");
+      await raceTrack(page, first);
       currentTrack = group.trackId;
       if (!plan.allModels) {
         modelInfo = await prefetchCaptureModels(page, { trackId: group.trackId, allModels: false });
@@ -303,9 +386,11 @@ try {
   }
   if (context) await context.close();
 } catch (err) {
+  reportCaptureFailure();
   console.error("shot failed:", err.message);
   process.exitCode = 1;
 } finally {
+  capturePhase("shutdown");
   try { if (trace) console.error(`[shot] trace: ${JSON.stringify(await trace.stop())}`); }
   catch (error) { console.error("shot trace failed:", error.message); process.exitCode = 1; }
   await shutdown();

@@ -1007,7 +1007,10 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
     font-size: max(var(--touch-label-floor), calc(var(--fs-micro) * var(--hud-btn-z))); }
 }
 /* On the measured iPhone profile, the top chrome is above the island. */
-:root:is([data-hud-island="left"], [data-hud-island="right"]) { --hud-island-chrome-inset: 16px; }
+:root:is([data-hud-island="left"], [data-hud-island="right"], [data-hud-island="shared"]) { --hud-island-chrome-inset: 16px; }
+@media (orientation: landscape) {
+  :root[data-hud-island="safe"] { --hud-island-chrome-inset: max(10px, var(--sar)); }
+}
 body.in-race:not(.hud-hidden) > #pausebtn {
   right: var(--hud-island-chrome-inset, calc(10px + var(--sar)));
 }
@@ -1075,28 +1078,31 @@ body[data-dock-edit] [data-dock-selected], body[data-hud-arrange] [data-hl-arr][
   font-size: var(--fs-micro);
 }
 @media (orientation: landscape) {
-  :root:not([data-hud-cutout-guide="safe"]):has(
-    :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) :is([data-notch-guide="left"], [data-notch-guide="right"])
-  )::after {
-    content: "";
-    position: fixed;
-    box-sizing: border-box;
-    top: 50svh;
-    left: var(--cutout-inset, 1.34vw);
-    width: var(--cutout-depth, 4.3vw);
-    height: var(--cutout-length, 14.66vw);
-    transform: translateY(-50%);
-    border: 2px dashed var(--gold);
-    border-radius: var(--cutout-rounding, 999px);
-    background: color-mix(in srgb, var(--gold) 18%, transparent);
-    z-index: var(--z-transport);
-    pointer-events: none;
-  }
-  :root:not([data-hud-cutout-guide="safe"]):has(
-    :is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"]
-  )::after {
-    left: auto;
-    right: var(--cutout-inset, 1.34vw);
+  :root:not([data-hud-cutout-guide="safe"]):has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden])) {
+    &[data-hud-island="shared"],
+    &:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) :is([data-notch-guide="left"], [data-notch-guide="right"])) {
+      --cutout-draw: "";
+    }
+    &::after, &[data-hud-island="shared"]::before {
+      content: var(--cutout-draw, none);
+      position: fixed;
+      box-sizing: border-box;
+      top: 50svh;
+      left: var(--cutout-inset, 1.34vw);
+      width: var(--cutout-depth, 4.3vw);
+      height: var(--cutout-length, 14.66vw);
+      transform: translateY(-50%);
+      border: 2px dashed var(--gold);
+      border-radius: var(--cutout-rounding, 999px);
+      background: color-mix(in srgb, var(--gold) 18%, transparent);
+      z-index: var(--z-transport);
+      pointer-events: none;
+    }
+    &[data-hud-island="shared"]::before,
+    &:has(:is(#hud-arrange-bar, #dock-edit-bar):not([hidden]) [data-notch-guide="right"])::after {
+      left: auto;
+      right: var(--cutout-inset, 1.34vw);
+    }
   }
   :root[data-hud-cutout-guide="iphone17e"] { --cutout-rounding: 0 24px 24px 0; }
   :root[data-hud-cutout-guide="iphone17e"]:has(

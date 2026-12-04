@@ -5,7 +5,8 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
 import {checkCatalog,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
-import {createGateway,UPSTREAMS,RELEASE} from '../../tools/mcp/chat-gateway.mjs';
+import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE} from '../../tools/mcp/chat-gateway.mjs';
+import {inputSchemaDigest} from '../../tools/mcp/doctor-catalog.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
@@ -32,8 +33,10 @@ test('gallery is self-contained and escapes labels, metadata and script-closing 
 
 test('contract check finds advertised route drift, duplicates and missing release',()=>{
   const tools=UPSTREAMS.map(n=>({name:n.replaceAll('-','_')+'__test',inputSchema:{type:'object'}}));
-  tools.push({name:RELEASE,inputSchema:{type:'object'}});
+  tools.push(...GATEWAY_TOOLS.values());
   assert(checkCatalog(tools).ok);assert(!checkCatalog([...tools,tools[0]]).ok);
+  assert(!checkCatalog(tools.filter(({name})=>name!==RELEASE)).ok);
+  assert(!checkCatalog(tools.filter(({name})=>name!==BROWSER_STATUS)).ok);
   assert(!checkCatalog(tools,['mcp__codex_apps__f1_cloud_mcp_apex_tools__missing']).ok);
   assert(checkCatalog(tools,['mcp__codex_apps__f1_cloud_mcp_1_19_apex_tools__test',
     'mcp__codex_apps__f1_cloud_mcp_1_19_0_'+RELEASE,'apex_lsp__test']).ok);
@@ -74,6 +77,184 @@ async function memoryUpstream(tools, callTool){
 const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
 const probeResult={content:[{type:'text',text:'fixture probe'}]};
 const mockUpstream=()=>({listTools:async()=>({tools:[probeTool]}),callTool:async()=>probeResult,close:async()=>{}});
+
+
+test('gateway contract exposes digest and availability evidence without calling browser tools', {timeout: 5000}, async () => {
+  const calls = [];
+  let chromeAvailable = false;
+  const schema = {type:'object', properties:{mode:{type:'string', enum:['first','second']}}};
+  const status = {ok:true, server:{version:'1.19.0', checkout:'7'.repeat(40), stale:false}};
+  const gateway = await createGateway({connect: async family => ({
+    listTools: async () => {
+      if (family === 'chrome-devtools' && !chromeAvailable) throw new Error('fixture unavailable');
+      const tools = [{name:'probe', inputSchema:schema}];
+      if (family === 'apex-tools') tools.push({name:'apex_status', inputSchema:{type:'object'}});
+      return {tools};
+    },
+    callTool: async ({name}) => {
+      calls.push([family,name]);
+      assert.deepEqual([family,name], ['apex-tools','apex_status']);
+      return mcpBody(status);
+    },
+    close: async () => {},
+  })});
+  const client = new Client({name:'fixture-gateway-contract',version:'1'});
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  try {
+    await gateway.server.connect(serverTransport);
+    await client.connect(clientTransport);
+    await assert.rejects(client.callTool({name:CONTRACT, arguments:{hostToolNames:Array(513).fill('a')}}), {code:-32602});
+    await assert.rejects(client.callTool({name:CONTRACT, arguments:{
+      hostToolNames:['apex_lsp__probe','mcp__codex_apps__f1_cloud_mcp_1_19_apex_lsp__probe'],
+    }}), {code:-32602});
+    assert.deepEqual(calls, []);
+
+    const listed = await client.listTools();
+    for (const name of [BROWSER_STATUS,CONTRACT]) {
+      const tool = listed.tools.find(candidate => candidate.name === name);
+      assert.equal(tool.inputSchema.type, 'object');
+      assert.equal(tool.annotations.readOnlyHint, true);
+      const help = (await client.callTool({name:'apex_tools__apex_help',arguments:{tool:name}})).structuredContent;
+      assert.deepEqual(help,{ok:true,tool:name,description:tool.description,inputSchema:tool.inputSchema});
+    }
+    assert.equal(client.getServerVersion().name, 'apex-chat-gateway');
+    const report = (await client.callTool({name: CONTRACT, arguments:{includeDigests:true}})).structuredContent;
+    assert.deepEqual(report.gateway, client.getServerVersion());
+    assert.equal(report.apex.checkout, status.server.checkout);
+    assert.equal(report.apex.version, status.server.version);
+    assert.deepEqual(report.comparison, {mode:'not_provided',verdict:'not_compared'});
+    assert.deepEqual(report.families.find(({name})=>name==='chrome-devtools'),
+      {name:'chrome-devtools',available:false,count:0});
+    assert.deepEqual(report.families.find(({name})=>name==='gateway'), {name:'gateway',available:true,count:3});
+    assert.equal(report.schemaDigests.length, report.toolCount);
+    const orderedDifferently = {properties:{mode:{enum:['first','second'],type:'string'}},type:'object'};
+    assert.equal(inputSchemaDigest(schema), inputSchemaDigest(orderedDifferently));
+
+    const names = report.schemaDigests.map(({name}) => name);
+    const namesOnly = (await client.callTool({name:CONTRACT, arguments:{hostToolNames:names}})).structuredContent.comparison;
+    assert.equal(namesOnly.mode, 'names_only');
+    assert.equal(namesOnly.schemasCompared, 0);
+    assert.equal(namesOnly.verdict, 'incomplete');
+
+    const changed = inputSchemaDigest({type:'object',properties:{mode:{type:'string',enum:['first']}}});
+    const hostToolNames = names.filter(name => name !== RELEASE);
+    hostToolNames.push('chrome_devtools__probe','apex_tools__host_only');
+    const hostSchemaDigests = [
+      {name:'mcp__codex_apps__f1_cloud_mcp_1_19_apex_lsp__probe', digest:changed},
+      {name:'apex_tools__probe', digest:inputSchemaDigest(orderedDifferently)},
+    ];
+    const compared = (await client.callTool({name:CONTRACT, arguments:{hostToolNames,hostSchemaDigests}})).structuredContent.comparison;
+    assert.equal(compared.mode, 'partial_schemas');
+    assert.equal(compared.verdict, 'drift');
+    assert.equal(compared.schemasCompared, 2);
+    assert.deepEqual(compared.missingFromGateway, {count:1,rows:['apex_tools__host_only']});
+    assert.deepEqual(compared.missingFromHost, {count:1,rows:[RELEASE]});
+    assert.deepEqual(compared.unverified, {count:1,rows:['chrome_devtools__probe']});
+    assert.deepEqual(compared.schemaChanges, {count:1,rows:[{name:'apex_lsp__probe',gateway:inputSchemaDigest(schema),host:changed}]});
+    chromeAvailable = true;
+    const complete = [...report.schemaDigests, {name:'chrome_devtools__probe',digest:inputSchemaDigest(schema)}];
+    const matched = (await client.callTool({name:CONTRACT,arguments:{hostSchemaDigests:complete}})).structuredContent.comparison;
+    assert.equal(matched.mode,'schemas');
+    assert.equal(matched.verdict,'match');
+    assert.equal(matched.schemasCompared,complete.length);
+    assert.deepEqual(calls, Array.from({length:4},()=>['apex-tools','apex_status']));
+  } finally { await client.close(); await gateway.close(); await gateway.server.close(); }
+});
+
+test('gateway browser status preserves a terminal capture-set lease and reports cleanup failures', {timeout: 5000}, async () => {
+  const calls = [], closes = [];
+  const jobId = 'capture_set-abc-123-012345abcdef';
+  const statusSchema = {type:'object',properties:{outputLevel:{type:'string'},image:{type:'boolean'}}};
+  let active = false, browserSuite = false, observation = 'done';
+  const gateway = await createGateway({connect: async family => ({
+    listTools: async () => ({tools: family === 'apex-tools'
+      ? ['apex_status','apex_job_status','apex_capture_set'].map(name=>({name,inputSchema:statusSchema}))
+      : [probeTool]}),
+    close: async () => closes.push(family),
+    callTool: async ({name,arguments:args}) => {
+      calls.push([family,name,args]);
+      if (name === 'apex_status') return mcpBody({...idleApex,lock:{held:active},
+        browserJob:active ? {jobId,kind:'capture_set'} : null,
+        testBg:{browserRunning:browserSuite ? [{id:'fixture'}] : []}});
+      if (name === 'apex_job_status') {
+        assert.deepEqual(args,{jobId,outputLevel:'full',image:false});
+        if (observation === 'transport') throw new Error('fixture connection closed');
+        return mcpBody({jobId,state:'done',...(observation==='pending'&&{cleanupPending:true}),
+          ...(observation==='incomplete'&&{out:{cleanupComplete:false}})});
+      }
+      if (name === 'apex_capture_set') {
+        if (args.dryRun) return mcpBody({ok:true,dryRun:true});
+        active = true;
+        return mcpBody({ok:true,jobId,state:'running'});
+      }
+      assert.equal(family,'playwright-official');
+      return probeResult;
+    },
+  })});
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const browserStatus = () => call(BROWSER_STATUS,{target:'playwright'}).then(result=>result.structuredContent);
+  try {
+    await assert.rejects(call(BROWSER_STATUS,{target:['apex']}),{code:-32602});
+    assert.deepEqual(calls, []);
+    await call('apex_tools__apex_capture_set',{dryRun:true});
+    assert.equal((await browserStatus()).owner, null);
+    browserSuite = true;
+    assert.equal((await browserStatus()).blocker,'host_browser_suite');
+    browserSuite = false;
+    await call('apex_tools__apex_capture_set');
+    const running = await browserStatus();
+    assert.equal(running.readiness,'blocked');
+    assert.equal(running.blocker,'host_apex_job');
+    assert.deepEqual(running.owner,{family:'apex-tools',guard:'job',jobId});
+    assert.deepEqual(running.host.browserJob,{jobId,kind:'capture_set'});
+    assert(!calls.some(([family])=>family!=='apex-tools'));
+    active = false;
+    observation = 'pending';
+    assert.equal((await browserStatus()).blocker,'job_cleanup_pending');
+    observation = 'incomplete';
+    assert.equal((await browserStatus()).blocker,'job_cleanup_unverified');
+    observation = 'transport';
+    const unverified = await browserStatus();
+    assert.equal(unverified.readiness,'unknown');
+    assert.equal(unverified.blocker,'job_unverified');
+    observation = 'done';
+    const terminal = await browserStatus();
+    assert.equal(terminal.readiness,'ready');
+    assert.equal(terminal.blocker,null);
+    assert.deepEqual(terminal.cleanup,{state:'clear',reason:null,jobState:'done'});
+    assert.deepEqual(terminal.owner,running.owner);
+    assert.deepEqual((await browserStatus()).owner,running.owner);
+    assert.deepEqual(closes,[]);
+    assert(!(await call('playwright_official__probe')).isError);
+    const differentTarget = (await call(BROWSER_STATUS,{target:'devtools'})).structuredContent;
+    assert.equal(differentTarget.blocker,'gateway_browser_owner');
+    assert.equal(differentTarget.owner.family,'playwright-official');
+  } finally { await gateway.close(); }
+});
+
+test('gateway browser status notices ownership updates during a read without queuing browser work', {timeout: 5000}, async () => {
+  const started = Promise.withResolvers(), observed = Promise.withResolvers();
+  const gateway = await createGateway({connect: async family => ({
+    listTools: async () => ({tools: family === 'apex-tools' ? [{...probeTool,name:'apex_status'}] : [probeTool]}),
+    callTool: async ({name}) => {
+      if (name !== 'apex_status') return probeResult;
+      started.resolve();
+      return observed.promise;
+    },
+    close: async () => {},
+  })});
+  const browserStatus = () => gateway.call({name:BROWSER_STATUS,arguments:{target:'devtools'}});
+  try {
+    const pending = browserStatus();
+    await started.promise;
+    assert.deepEqual(await gateway.call({name:'playwright_official__probe'}),probeResult);
+    observed.resolve(mcpBody(idleApex));
+    const changed = (await pending).structuredContent;
+    assert.equal(changed.readiness,'unknown');
+    assert.equal(changed.blocker,'owner_changed');
+    assert.equal((await browserStatus()).structuredContent.blocker,'gateway_browser_owner');
+  } finally { observed.resolve(mcpBody(idleApex)); await gateway.close(); }
+});
 
 test('local stdio gateway lists and reads Apex resources without browser discovery', async () => {
   const client = new Client({ name: 'apex-resource-test', version: '1' });
@@ -130,6 +311,34 @@ test('cancelling an Apex job-status wait interrupts it without dispatching a pre
   }finally{ await client.close(); await gateway.close(); await gateway.server.close(); await peer.server.close(); }
 });
 
+test('a pending debugger wait does not queue detach behind it', {timeout: 5000}, async () => {
+  const started = Promise.withResolvers(), detached = Promise.withResolvers();
+  const names = ['debugger_attach', 'debugger_wait', 'debugger_detach'];
+  const gateway = await createGateway({connect: async family => family !== 'js-debugger' ? mockUpstream() : ({
+    ...mockUpstream(), listTools: async () => ({tools: names.map(name => ({name, inputSchema:{type:'object'}}))}),
+    callTool: async ({name}) => {
+      if (name === 'debugger_wait') {
+        started.resolve();
+        await detached.promise;
+        return mcpBody({outcome:'detached'});
+      }
+      if (name === 'debugger_detach') detached.resolve();
+      return mcpBody({ok:true});
+    },
+  })});
+  const call = (tool, args = {}) => gateway.call({name:`js_debugger__${tool}`, arguments:args});
+  try {
+    await call('debugger_attach');
+    const wait = call('debugger_wait', {operationId: 1});
+    await started.promise;
+    assert.equal((await call('debugger_detach')).structuredContent.ok, true);
+    assert.equal((await wait).structuredContent.outcome, 'detached');
+  } finally {
+    detached.resolve();
+    await gateway.close();
+  }
+});
+
 test('cold discovery is shared per family and a failed browser catalog does not block Apex or LSP', {timeout: 5000}, async () => {
   const chromeList = Promise.withResolvers(), chromeStarted = Promise.withResolvers();
   const count = new Map();
@@ -151,7 +360,7 @@ test('cold discovery is shared per family and a failed browser catalog does not 
     chromeList.reject(Error('unavailable'));
     const [partial, ...maps] = await Promise.all(listings);
     assert.deepEqual(partial._meta['apex/gateway-discovery'].unavailable, ['chrome-devtools']);
-    for (const map of maps) assert.deepEqual([...map.keys()], ['apex_tools__probe', 'apex_lsp__probe', 'js_debugger__probe', 'playwright_official__probe', RELEASE]);
+    for (const map of maps) assert.deepEqual([...map.keys()], ['apex_tools__probe', 'apex_lsp__probe', 'js_debugger__probe', 'playwright_official__probe', ...GATEWAY_TOOLS.keys()]);
     assert(UPSTREAMS.every(name => count.get(name) === 1));
     chromeAvailable = true;
     const recovered = await client.listTools();
@@ -239,7 +448,7 @@ const idleApex = {ok: true, lock: {held: false}, chromeDaemon: {up: false}, debu
 
 test('Apex browser job and debug Chrome actions own the browser until observed cleanup', {timeout: 5000}, async t => {
   const calls = [];
-  const jobId = 'ui_gallery-abc-123-012345abcdef';
+  const jobId = 'capture_shot-abc-123-012345abcdef';
   const endpoint = 'http://127.0.0.1:9222';
   const prev = process.env.APEX_PW_CDP;
   delete process.env.APEX_PW_CDP;
@@ -247,14 +456,21 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
   let browserJob = null, jobRunning = false, debugUp = false;
   const gateway = await createGateway({connect: async upstream => ({...mockUpstream(),
     listTools: async () => ({tools: upstream === 'apex-tools'
-      ? ['apex_job_start','apex_job_status','apex_status','apex_debug_chrome','apex_shot'].map(name => ({...probeTool, name, ...(name === 'apex_shot' ? {description: 'Browser'} : {})}))
+      ? ['apex_job_start','apex_job_status','apex_status','apex_debug_chrome','apex_shot'].map(name => ({
+        ...probeTool, name,
+        ...(name === 'apex_shot' ? {description: 'Browser'} : {}),
+        ...(name === 'apex_job_status' ? {inputSchema: {type: 'object', properties: {image: {type: 'boolean'}}}} : {}),
+      }))
       : [probeTool]}),
     callTool: async ({name, arguments: args}) => {
       calls.push([upstream, name, args]);
       if (name === 'apex_status') return mcpBody({...idleApex, lock: {held: jobRunning}, browserJob,
         debugChrome: {up: debugUp, endpoint: debugUp ? endpoint : null}});
-      if (name === 'apex_job_status') return mcpBody({jobId, state: jobRunning ? 'running' : 'done'});
-      if (name === 'apex_job_start' && args.kind === 'ui_gallery' && !args.dryRun) {
+      if (name === 'apex_job_status') {
+        assert.equal(args.image, false, 'ownership observations do not transport capture images');
+        return mcpBody({jobId, state: jobRunning ? 'running' : 'done'});
+      }
+      if (name === 'apex_job_start' && args.kind === 'capture_shot' && !args.dryRun) {
         jobRunning = true; browserJob = {jobId, kind: args.kind};
         return mcpBody({ok: true, jobId, state: 'running'});
       }
@@ -265,15 +481,15 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
   const call = (name, args) => gateway.call({name, arguments: args});
   const play = () => call('playwright_official__probe');
   const chrome = () => call('chrome_devtools__probe');
-  const gallery = (args = {}) => call('apex_tools__apex_job_start', {kind: 'ui_gallery', ...args});
+  const capture = (args = {}) => call('apex_tools__apex_job_start', {kind: 'capture_shot', ...args});
   try {
     assert(!(await call('apex_tools__apex_shot', {dryRun: true})).isError);
     assert(!(await play()).isError);
-    assert((await gallery()).isError, 'Playwright prevents a competing Apex launch');
-    assert(!(await gallery({dryRun: true})).isError, 'user can inspect a plan without owning the browser');
+    assert((await capture()).isError, 'Playwright prevents a competing Apex launch');
+    assert(!(await capture({dryRun: true})).isError, 'user can inspect a plan without owning the browser');
     assert(!(await call('apex_tools__apex_job_start', {kind: 'float_all'})).isError, 'Node-only jobs remain available');
     assert(!(await call(RELEASE)).isError);
-    assert(!(await gallery()).isError);
+    assert(!(await capture()).isError);
     assert((await play()).isError);
     assert((await call(RELEASE)).isError, 'release may not close a live durable owner');
     jobRunning = false; browserJob = null;
@@ -286,7 +502,7 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
     assert((await call(RELEASE)).isError, 'the attach must not replace the debug Chrome owner');
     assert(!(await call('apex_tools__apex_debug_chrome', {action: 'stop'})).isError);
     assert(!(await chrome()).isError);
-    assert.equal(calls.filter(([, name, args]) => name === 'apex_job_start' && args.kind === 'ui_gallery' && !args.dryRun).length, 1);
+    assert.equal(calls.filter(([, name, args]) => name === 'apex_job_start' && args.kind === 'capture_shot' && !args.dryRun).length, 1);
   } finally { await gateway.close(); }
 });
 

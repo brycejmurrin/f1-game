@@ -1,0 +1,1 @@
+New: APEX graphics adds a soft four-point star to floodlight and lamp glare at night (no horizontal streak). Graphics details lists it as "Floodlight starburst"; it needs three.js WebGPU on a desktop GPU and is off below APEX and on every phone (#7919).

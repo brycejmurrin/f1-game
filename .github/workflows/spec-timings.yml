@@ -108,10 +108,13 @@ jobs:
                       && startsWith(github.event.workflow_run.head_branch, 'train/')
                       && github.event.workflow_run.event == 'pull_request'))) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1   # zizmor: ignore[artipacked] this job force-pushes the bot/spec-timings side branch
+      # No stored credentials: the checkout and the side-branch fetch read a public repository, and the token reaches
+      # git only in the push step below (GIT_CONFIG_* env, never written to .git/config or the command line).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: claude/f1-game-project-26h3ng
           fetch-depth: 0
+          persist-credentials: false
 
       # START FROM THE RECORD, NOT THE DEPLOY TIP'S COPY (2026-09-24). This job
       # used to merge one run into the deploy branch's file and force-push the
@@ -185,8 +188,14 @@ jobs:
 
       - name: Push the record to its side branch
         if: steps.fetch.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          # The one step that writes: the token as an auth header for this step's git calls only.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
           # NEVER the deploy branch. import-models.yml refuses it by name and so
           # does this; the branch is a proposal, not a decision.
           case "$TIMINGS_BRANCH" in

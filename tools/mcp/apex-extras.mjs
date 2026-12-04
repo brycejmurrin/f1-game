@@ -35,11 +35,16 @@ const TRACK_TOOL = "tools/shot/track-session.mjs";
 const ID_RE = /^[a-z0-9_]{2,40}$/;
 const LIST_RE = /^[a-z0-9*_,.-]{1,200}$/i;
 const REF_RE = /^[A-Za-z0-9._\/~^@{}-]{1,200}$/;
+const CAPTURE_SET_JOB = Symbol("capture-set-job");
 
 import { processTree, killTreeAndWait, alive } from "../lib/process-tree.mjs";
 export { processTree, killTreeAndWait } from "../lib/process-tree.mjs";
 import { DIAGNOSTIC_JOB_KINDS, diagnosticsJobSpec } from "./diagnostics-tools.mjs";
 import { carFilterArgv } from "./catalog-discovery.mjs";
+import { captureSetReportPath, planCaptureSet } from "./capture-set-plan.mjs";
+import { createEvidencePack } from "./apex-evidence-pack.mjs";
+import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
+import { completedGraphParity } from "./graph-parity-receipt.mjs";
 import { apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
 import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
   readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus } from "./job-admission.mjs";
@@ -54,8 +59,9 @@ export async function thumbBlock(png, width = 640) {
 }
 
 const EVIDENCE_TYPES = {
+  capture: { ext: ".png", mimeType: "image/png", limit: 6 * 1024 * 1024, description: "Full-resolution capture" },
   shot: { ext: ".png", mimeType: "image/png", limit: 1536 * 1024, description: "HUD screenshot" },
-  report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "HUD report" },
+  report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "Job report" },
   findings: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD findings" },
   index: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD layout index" },
 };
@@ -67,7 +73,7 @@ export const JOB_EVIDENCE_INPUT_SCHEMA = {
   description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
   properties: {
     role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from the completed job's resource link." },
-    offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.shot.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
+    offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.capture.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
     limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
     version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version returned by a prior page, required whenever offset is positive." },
   },
@@ -79,7 +85,9 @@ export function createExtras(ctx) {
   const killJobTree = ctx.killJobTree || killTreeAndWait;
   const spawnChild = ctx.spawnChild || spawn;   // tests inject a fake track-session child
   /** verify-change --fast exits 2 for a "partial" verdict (the browser groups are not run by design): a result, not a failure — the sync tool allowed 0 and 2 too. */
-  const jobExitOk = (kind, code) => code === 0 || (kind === "verify_change_fast" && code === 2);
+  const jobExitOk = (job, code) => job.kind === "graph_parity_all" && job.argv?.includes("--json")
+    ? completedGraphParity(readJobEvidenceOutput(job), code)
+    : code === 0 || (job.kind === "verify_change_fast" && code === 2);
   const nodeArgv = (rel, ...a) => [process.execPath, path.join(ROOT, "tools", rel), ...a];
   const bodyOf = (r) => JSON.parse(r.content[0].text);
   const rewrap = (r, patch) => { const b = { ...bodyOf(r), ...patch }; r.content[0].text = JSON.stringify(b); r.isError = b.ok === false ? true : undefined; if (!r.isError) delete r.isError; return r; };
@@ -430,6 +438,24 @@ export function createExtras(ctx) {
     if (DIAGNOSTIC_JOB_KINDS.includes(kind)) return diagnosticsJobSpec(kind, a, { ROOT, knownCircuits });
     switch (kind) {
       case "survey_track": return { argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
+      case "capture_set": {
+        const config = a[CAPTURE_SET_JOB];
+        if (!config) throw Object.assign(new Error("capture set recipe"), {
+          refuse: refuse("bad_args", "Capture sets need a validated recipe.", "Use apex_capture_set with typed cells."),
+        });
+        return { argv: nodeArgv("shot/capture-set.mjs", config.id, JSON.stringify(config.args)) };
+      }
+      case "capture_shot": {
+        const track = needTrack(a.track);
+        const view = a.view ?? "park";
+        const clearance = ["orbit", "cinematic", "trackside"].includes(view) ? ["--clear"] : [];
+        const out = assertSafeOut(`artifacts/shot-jobs/${track}-${randomUUID()}.png`);
+        return { argv: nodeArgv("shot/capture-job.mjs",
+          String(a.timeoutS ?? 360), track, String(a.frac ?? 0.2), view, out,
+          "--backend", a.backend ?? "webgl2", "--gpu", a.gpu ?? "swiftshader",
+          "--width", String(a.width ?? 1280), "--height", String(a.height ?? 720),
+          "--dpr", "1", "--tod", a.tod ?? "day", ...clearance) };
+      }
       case "shot_survey": {
         let tracks, designsAbs;
         try {
@@ -538,16 +564,28 @@ export function createExtras(ctx) {
       case "graph_parity_all": {
         const base = String(a.base || "");
         if (!REF_RE.test(base) || base.startsWith("-")) throw Object.assign(new Error("base"), { refuse: refuse("bad_args", "graph_parity_all needs base: a git ref", 'e.g. {"kind":"graph_parity_all","base":"HEAD~1"} — never omit it (a clean tree passes vacuously).') });
-        return { browser: false, argv: nodeArgv("track/graph-parity.cjs", "--all"), env: { BASE: base } };
+        return { browser: false, argv: nodeArgv("track/graph-parity.cjs", "--json", "--all"), env: { BASE: base } };
       }
       default: throw Object.assign(new Error("kind"), { refuse: refuse("bad_args", `unknown job kind ${kind}`, `One of: ${JOB_KINDS.join(", ")}.`) });
     }
   }
-  const tail = (file, n = 40) => {
+  const JOB_TAIL_BYTES = 16 * 1024;
+  const JOB_TAIL_CHARS = 4000;
+  const tail = (file, n) => {
     try {
-      const t = fs.readFileSync(file, "utf8").split("\n").slice(-n - 1).join("\n").trim();
-      // one line can be a whole result (hud_survey prints its JSON on one): the tail is for progress, so cap its bytes
-      return t.length > 4000 ? `…${t.slice(-4000)}` : t;
+      const fd = fs.openSync(file, "r");
+      try {
+        const { size } = fs.fstatSync(fd);
+        const offset = Math.max(0, size - JOB_TAIL_BYTES);
+        const buffer = Buffer.allocUnsafe(size - offset);
+        const count = fs.readSync(fd, buffer, 0, buffer.length, offset);
+        let start = 0;
+        // A positioned read can begin in the middle of a UTF-8 character.
+        if (offset) while (start < count && (buffer[start] & 0xc0) === 0x80) start++;
+        const lines = buffer.toString("utf8", start, count).split("\n");
+        const text = lines.slice(-n - 1).join("\n").trim();
+        return text.length > JOB_TAIL_CHARS ? `…${text.slice(-JOB_TAIL_CHARS)}` : text;
+      } finally { fs.closeSync(fd); }
     } catch { return ""; }
   };
   /** One-shot `call` must not SIGKILL durable jobs on exit — they outlive the CLI. */
@@ -632,7 +670,7 @@ export function createExtras(ctx) {
       if (/"ok"\s*:\s*true/.test(last)) exit = 0;
       else if (/"ok"\s*:\s*false/.test(last) || last) exit = exit ?? 1;
     } catch { /* empty log */ }
-    meta.state = jobExitOk(meta.kind, exit) ? "done" : "failed";
+    meta.state = jobExitOk(meta, exit) ? "done" : "failed";
     meta.exit = exit ?? 1;
     meta.ended = meta.ended || Date.now();
     try { publishManifest(meta.id, meta); } catch { /* */ }
@@ -683,6 +721,8 @@ export function createExtras(ctx) {
   const JOB_RESULT_WINDOW = 64 * 1024;
   const JOB_RESULT_CAP = 5 * 1024 * 1024;
   const JOB_EVIDENCE = {
+    capture_set: { report: out => /^artifacts\/capture-sets\/[0-9a-f-]{36}\/capture-set\.json$/.test(out.report ?? "") ? out.report : null },
+    capture_shot: { capture: out => /^artifacts\/shot-jobs\/[a-z0-9_-]+\.png$/.test(out.artifact ?? "") ? out.artifact : null },
     hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
     hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
     hud_mock: { index: (out) => out.index, report: (out) => out.report },
@@ -727,7 +767,7 @@ export function createExtras(ctx) {
     const { out } = ctx.splitOut(window.toString("utf8", newline + 1));
     return out !== null && typeof out === "object" ? out : null;
   }
-  // Durable HUD jobs print their final JSON after progress text. Bound the result window, not the log.
+  // Durable capture and HUD jobs print their final JSON after progress text. Bound the result window.
   const readJobEvidenceOutput = (j) => readRegularEvidenceFile(evidenceLogPath(j), (fd, size) => {
     const out = readResultWindow(fd, size, JOB_RESULT_WINDOW);
     return out ?? (size > JOB_RESULT_WINDOW ? readResultWindow(fd, size, JOB_RESULT_CAP) : null);
@@ -737,7 +777,7 @@ export function createExtras(ctx) {
     const select = JOB_EVIDENCE[kind]?.[role];
     const type = EVIDENCE_TYPES[role];
     if (!select || !type) return null;
-    const dir = evidencePath(out.out);
+    const dir = evidencePath(role === "capture" ? "artifacts/shot-jobs" : out.out);
     const file = evidencePath(select(out));
     if (!dir || !file || path.extname(file).toLowerCase() !== type.ext) return null;
     const rel = path.relative(dir, file);
@@ -746,7 +786,7 @@ export function createExtras(ctx) {
     if (!bytes) return null;
     try {
       const meta = { name: path.basename(file), mimeType: type.mimeType, description: type.description, size: bytes.length };
-      if (role === "shot") return pngBytesProblem(bytes) ? null : { ...meta, bytes };
+      if (type.mimeType === "image/png") return pngBytesProblem(bytes) ? null : { ...meta, bytes, file };
       const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
       if (role === "report") {
         const body = JSON.parse(text);
@@ -793,14 +833,18 @@ export function createExtras(ctx) {
       log: logRel, stderr: errRel, argv: j.argv, durable: true, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
   };
   const findJob = (id) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
-  function jobDetail(j) {
+  const hasJobEvidence = (j) => Object.hasOwn(JOB_EVIDENCE, j.kind) &&
+    (j.state === "done" || (j.kind === "capture_set" && j.state === "failed"));
+  function jobDetail(j, image, detail) {
     const v = jobView(j);
     const logAbs = confined(v.log);
     const links = [];
+    let capture;
     if (v.state !== "running" && logAbs) {
       try {
-        const evidenceOut = v.state === "done" && Object.hasOwn(JOB_EVIDENCE, j.kind) ? readJobEvidenceOutput(j) : null;
-        const out = evidenceOut ?? ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out;
+        const evidenceOut = hasJobEvidence(j) ? readJobEvidenceOutput(j) : null;
+        const out = evidenceOut ?? (detail === "diagnosis" || j.kind === "graph_parity_all" && j.argv?.includes("--json")
+          ? readJobEvidenceOutput(j) : ctx.splitOut(fs.readFileSync(logAbs, "utf8")).out);
         if (out != null) v.out = capJobOut(out, v.log);
         if (evidenceOut) {
           for (const role of Object.keys(JOB_EVIDENCE[j.kind])) {
@@ -808,20 +852,35 @@ export function createExtras(ctx) {
             if (!evidence) continue;
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
+            if (role === "capture") capture = evidence;
           }
         }
       } catch { /* no log or evidence */ }
     }
-    if (v.state !== "done" || v.out == null) {
+    if (detail === "diagnosis" || v.state !== "done" || v.out == null) {
       const errAbs = confined(v.stderr);
-      v.tail = [logAbs ? tail(logAbs, 30) : "", errAbs ? tail(errAbs, 20) : ""].filter(Boolean).join("\n--- stderr ---\n");
+      const stderr = errAbs ? tail(errAbs, 20) : "";
+      v.tail = [logAbs ? tail(logAbs, 30) : "", stderr].filter(Boolean).join("\n--- stderr ---\n");
+      if (detail === "diagnosis") v.diagnosis = describeJobDiagnosis(v, stderr);
     }
     const result = toolResult({ ok: v.state !== "failed", ...v }, { isError: v.state === "failed" });
     result.content.push(...links);
+    if (capture && image !== false) {
+      const previewLimit = 512 * 1024;
+      if (image === true || capture.size <= previewLimit) {
+        result.content.push({ type: "image", data: capture.bytes.toString("base64"), mimeType: "image/png" });
+      } else {
+        const preview = evidencePath(`${v.out.artifact}.preview.jpg`);
+        const bytes = preview && path.dirname(preview) === path.dirname(capture.file) ? readEvidenceBytes(preview, previewLimit) : null;
+        if (bytes?.[0] === 0xff && bytes?.[1] === 0xd8) {
+          result.content.push({ type: "image", data: bytes.toString("base64"), mimeType: "image/jpeg" });
+        }
+      }
+    }
     return result;
   }
   function resolveJobEvidence(j, role) {
-    if (!j || j.state !== "done" || !Object.hasOwn(JOB_EVIDENCE, j.kind) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
+    if (!j || !hasJobEvidence(j) || !Object.hasOwn(JOB_EVIDENCE[j.kind], role)) return null;
     return jobEvidence(j.kind, readJobEvidenceOutput(j), role);
   }
   function readJobEvidence(uri) {
@@ -879,6 +938,22 @@ export function createExtras(ctx) {
     const cells = screens * viewports * scales;
     const per = kind === "ui_gallery" ? UI_GALLERY_MS_PER_CELL : UI_MATRIX_MS_PER_CELL;
     return { estimateMs: cells * per, cells, screens, viewports, scales };
+  }
+  function captureSet(args) {
+    let plan;
+    try { plan = planCaptureSet(args); }
+    catch (error) {
+      return refuse("bad_args", error.message, "Use unique cell ids, canonical capture inputs, and the fixed 1280x720 profile.");
+    }
+    if (args.dryRun) return toolResult({ ok: true, dryRun: true, kind: "capture_set", browser: false, plan });
+    const id = randomUUID();
+    const report = captureSetReportPath(id);
+    assertSafeOut(report);
+    const result = jobStart({ kind: "capture_set", [CAPTURE_SET_JOB]: { id, args } });
+    const body = result.structuredContent ?? bodyOf(result);
+    if (body.ok === false || body.mock) return result;
+    return toolResult({ ...body, report, requested: plan.cells.length,
+      routed: "apex_job_start capture_set", hint: "Poll apex_job_status {jobId, wait:100} for per-cell evidence." });
   }
   function jobStart(args) {
     const kind = String(args.kind || "");
@@ -978,7 +1053,7 @@ export function createExtras(ctx) {
       j.ended = Date.now();
       j.exit = code ?? sig;
       reconcileCancellation(j);
-      if (j.state === "running") j.state = jobExitOk(j.kind, code) ? "done" : "failed";
+      if (j.state === "running") j.state = jobExitOk(j, code) ? "done" : "failed";
       writeJobManifest(j);
       // Cross-owner cancellation releases only after durable cleanup completes.
       releaseJobLock(j);
@@ -1040,15 +1115,17 @@ export function createExtras(ctx) {
     if (!validJobId(id)) return badJobId(id);
     const j = findJob(id);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
-    return args.evidence === undefined ? jobDetail(j) : jobEvidencePage(j, args.evidence);
+    const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
+    return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
   }
   /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
   function jobStatusWait(args, signal) {
-    if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit"].some((key) => args[key] !== undefined))) {
+    if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit", "detail"].some((key) => args[key] !== undefined))) {
       return refuse("bad_args", "Evidence requires jobId and its own paging options.", "Pass jobId and evidence only, with offset and limit inside evidence.");
     }
+    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job diagnosis requires jobId.", "Pass the job ID and detail: diagnosis.");
     if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
       return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
     }
@@ -1074,10 +1151,11 @@ export function createExtras(ctx) {
     const { wait: _w, ...rest } = args;
     const r = jobStatus(rest);
     try {
-      const b = JSON.parse(r.content[0].text);
+      const b = { ...(r.structuredContent ?? bodyOf(r)) };
       b.waitedS = Math.round((performance.now() - t0) / 1000);
       if (b.state === "running" || b.cleanupPending) b.stillRunning = true;
       r.content[0].text = JSON.stringify(b);
+      if (r.structuredContent) r.structuredContent = b;
     } catch { /* leave the reply as it is */ }
     return r;
   }
@@ -1251,6 +1329,9 @@ export function createExtras(ctx) {
       apex_shot_survey: (a, o) => handleShotSurvey(a, o),
       apex_track: (a, o) => handleTrack(a, o),
       apex_job_start: (a) => jobStart(a),
+      apex_capture_set: (a) => captureSet(a),
+      apex_evidence_pack: createEvidencePack({ toolResult, refuse,
+        resolveEvidence: (id, role) => validJobId(id) ? resolveJobEvidence(findJob(id), role) : null }),
       // The profiler's direct door: a browser-kind tool (guard lists name it) whose run is the profile job, so the lock is
       // taken for the job's life and apex_job_status watches it.
       apex_profile: (a) => {
@@ -1269,6 +1350,6 @@ export function createExtras(ctx) {
 
 /** jobStart's id: kind, Date.now() base36, owner pid, 12 hex of a UUID. */
 const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
-export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
+export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "capture_shot", "capture_set", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
 /** Key apex-tools-mcp uses to hand apex_job_start a pinned HUD argv; unreachable from JSON. */
 export const HUD_JOB_ARGV = Symbol("apex.hudJobArgv");

@@ -15,11 +15,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pick } from "../../tools/ci/pick-tests.mjs";
 import { specsOf, maxDeclaredTimeout, fit } from "../../tools/ci/select-specs.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SPEC = "tests/specs/glx-fallback.spec.js";
 const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts;
 

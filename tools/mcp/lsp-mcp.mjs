@@ -27,7 +27,8 @@
 import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import { buildIndex, checkFile } from "./member-check.mjs";
+import { buildIndex, checkFile, summarizeFile } from "./member-check.mjs";
+import { EDGE_KINDS, EDGE_PAGE_LIMIT, EDGE_PAGE_SIZE, ScriptEdges } from "./lsp-script-edges.mjs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -383,13 +384,16 @@ export class Lsp {
     idleMs = +(process.env.APEX_LSP_IDLE_MS || 10 * 60000) } = {}) {
     this.root = root; this.src = src; this.anchor = anchor; this.cmd = cmd; this.timeout = timeout; this.idleMs = idleMs; this.idle = null; this.proc = null; this.ready = null;
     this.open = new Map(); this.mtimes = new Map(); this.lines = new Map(); this.syms = new Map(); this.configs = null; this.generation = 0;
+    this.memberSummaries = new Map();
   }
   start() {
     if (this.ready) return this.ready;
     const proc = this.proc = spawn(this.cmd, ["--lsp", "--stdio"], { cwd: this.root, stdio: ["pipe", "pipe", "ignore"] });
-    this.pending = new Map(); this.seq = 0;
+    const pending = this.pending = new Map();
+    this.seq = 0;
     let buf = Buffer.alloc(0);
     proc.stdout.on("data", d => {
+      if (this.proc !== proc) return;   // a retired worker's response cannot satisfy a replacement's request
       buf = Buffer.concat([buf, d]);
       for (;;) {
         const h = buf.indexOf("\r\n\r\n"); if (h < 0) return;
@@ -402,15 +406,14 @@ export class Lsp {
         // A server request that lands after stop() (a CLI error path, an idle or config restart) is answered on
         // ITS process, or dropped: this.send() threw "tsc --lsp is not running" as an uncaught crash (2026-11-20).
         if (m.method && m.id != null) {
-          if (this.proc !== proc || proc.stdin.destroyed) continue;
+          if (proc.stdin.destroyed) continue;
           try { this.send({ jsonrpc: "2.0", id: m.id, result: m.method === "workspace/configuration" ? (m.params?.items || []).map(() => null) : null }); } catch { /* stopped meanwhile */ }
         }
-        else if (m.id != null && this.pending.has(m.id)) { this.pending.get(m.id)(m); this.pending.delete(m.id); }
+        else if (m.id != null && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); }
       }
     });
     const died = Error("tsc --lsp exited");
     proc.stdin.on("error", () => {});   // EPIPE to a dead tsc surfaces as "exited" on the pending requests, never as a crash
-    const pending = this.pending;
     const fail = () => { for (const r of pending.values()) r({ error: { message: died.message } }); pending.clear(); if (this.proc === proc) this.reset(); };
     proc.on("exit", fail);
     proc.on("error", e => { died.message = `tsc --lsp failed to start: ${e.message} (npm install?)`; fail(); });
@@ -469,18 +472,18 @@ export class Lsp {
   }
   rawRequest(method, params) {
     return new Promise((resolve, reject) => {
-      if (!this.proc) return reject(Error("tsc --lsp is not running"));
+      const { proc, pending } = this;
+      if (!proc) return reject(Error("tsc --lsp is not running"));
       const id = ++this.seq;
       // A tsc that misses one request is hung (B3, 2026-11-20: every later call waited out the same 30 s). Kill it,
       // so the next call starts a fresh server instead of queueing behind the stuck one.
-      const proc = this.proc;
       const t = setTimeout(() => {
-        this.pending.delete(id);
+        pending.delete(id);
         if (this.proc === proc) { this.kill(); this.reset(); }
         reject(Error(`${method} timed out after ${this.timeout} ms; tsc --lsp was restarted, so retry the call`));
       }, this.timeout);
-      this.pending.set(id, m => { clearTimeout(t); m.error ? reject(Error(m.error.message)) : resolve(m.result); });
-      try { this.send({ jsonrpc: "2.0", id, method, params }); } catch (e) { clearTimeout(t); this.pending.delete(id); reject(e); }
+      pending.set(id, m => { clearTimeout(t); m.error ? reject(Error(m.error.message)) : resolve(m.result); });
+      try { this.send({ jsonrpc: "2.0", id, method, params }); } catch (e) { clearTimeout(t); pending.delete(id); reject(e); }
     });
   }
   // Working-tree freshness: stat every js/ file, tell the server what moved.
@@ -493,11 +496,16 @@ export class Lsp {
       const was = this.mtimes.get(f);
       if (was === m) continue;
       this.mtimes.set(f, m); this.lines.delete(f);
+      this.memberSummaries.delete(f);
       if (first) continue;
       changes.push({ uri: this.uriOf(f), type: was === undefined ? 1 : 2 });
       if (this.open.has(f)) { this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(f) } }); this.open.delete(f); }
     }
-    for (const f of [...this.mtimes.keys()]) if (!seen.has(f)) { this.mtimes.delete(f); this.lines.delete(f); this.syms.delete(f); if (this.open.has(f)) { this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(f) } }); this.open.delete(f); } changes.push({ uri: this.uriOf(f), type: 3 }); }
+    for (const f of [...this.mtimes.keys()]) if (!seen.has(f)) {
+      this.mtimes.delete(f); this.lines.delete(f); this.syms.delete(f); this.memberSummaries.delete(f);
+      if (this.open.has(f)) { this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(f) } }); this.open.delete(f); }
+      changes.push({ uri: this.uriOf(f), type: 3 });
+    }
     if (changes.length) this.notify("workspace/didChangeWatchedFiles", { changes });
   }
   ensureOpen(file) {
@@ -1057,16 +1065,27 @@ export class Lsp {
   memberIndex(overrides = null) {
     const stamp = [...this.mtimes].map(([f, m]) => `${f}:${m}`).join("|");
     if (!overrides?.size && this._memberIndex && this._memberIndexStamp === stamp) return this._memberIndex;
-    const asts = new Map();
+    const summaries = [];
     for (const f of [...this.mtimes.keys()].filter(f => !f.endsWith(".ts")).sort()) {
-      let ast = null;
-      if (overrides?.has(f)) { try { ast = parse(overrides.get(f), { ecmaVersion: "latest", sourceType: "script", loc: true, range: true }); } catch { } }
-      else ast = this.astOf(f);
-      if (ast) asts.set(f, ast);
+      const overridden = overrides?.has(f);
+      let summary;
+      if (!overridden && this.memberSummaries.has(f)) {
+        summary = this.memberSummaries.get(f);
+      } else {
+        let ast;
+        try {
+          const text = overridden ? overrides.get(f) : fs.readFileSync(path.join(this.root, f), "utf8");
+          ast = parse(text, { ecmaVersion: "latest", sourceType: "script" });
+        } catch { /* A stale or unparseable file contributes no members. */ }
+        summary = ast ? summarizeFile(ast) : null;
+        if (!overridden) this.memberSummaries.set(f, summary);
+      }
+      if (summary) summaries.push(summary);
     }
-    if (overrides?.size) return buildIndex(asts);
+    const index = buildIndex(summaries);
+    if (overrides?.size) return index;
     this._memberIndexStamp = stamp;
-    return this._memberIndex = buildIndex(asts);
+    return this._memberIndex = index;
   }
   memberDiagnostics(text, overrides = null) {
     let ast;
@@ -1195,7 +1214,8 @@ export class Lsp {
       return kept.concat(this.memberDiagnostics(text, overrides).filter(d => !at.has(`${d.line0}:${d.col0}`)));
     };
     try {
-      const now = await check(fs.readFileSync(path.join(this.root, f), "utf8"));
+      const current = fs.readFileSync(path.join(this.root, f), "utf8");
+      const now = await check(current);
       const hiddenNow = this.stubHidden;   // the HEAD check below counts its own; report the working tree's
       const fmt = d => `${f}:${d.line0 + 1}:${d.col0 + 1}  ${d.code} ${d.msg}`;
       if (head === null || all) return `${now.length} high-signal diagnostic${now.length === 1 ? "" : "s"} in ${f} (${head === null ? "not tracked at HEAD" : "all"}${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
@@ -1219,10 +1239,12 @@ export class Lsp {
         // A MODIFIED source is put back to its HEAD text in the overlay, and an ADDED one (untracked or staged, absent at
         // HEAD) to an empty text, which declares nothing, as at HEAD. A deleted or moved one cannot be put back: tsc no
         // longer has it open. B4, 2026-11-20: one untracked js/ file switched the subtraction off for every file.
-        const atHead = new Set(gitPaths(["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", this.src]));
-        changedOthers = changedOthers.filter(other => atHead.has(other) || fs.existsSync(path.join(this.root, other)));
+        if (changedOthers.length) {
+          const atHead = new Set(gitPaths(["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", this.src]));
+          changedOthers = changedOthers.filter(other => atHead.has(other) || fs.existsSync(path.join(this.root, other)));
+          added = new Set(changedOthers.filter(other => !atHead.has(other)));
+        }
         const overlayable = changedOthers.length <= 40 && changedOthers.every(other => fs.existsSync(path.join(this.root, other)));
-        added = new Set(changedOthers.filter(other => !atHead.has(other)));
         const baselineChanged = externalConfig || (changedOthers.length && !overlayable) || changed.some(other => other !== f && (
           (/\.ts$/.test(other) && (other.startsWith(`${this.src}/`) || other.startsWith("types/"))) ||
           configs.has(path.resolve(this.root, other))
@@ -1241,7 +1263,8 @@ export class Lsp {
         this.notify("textDocument/didChange", { textDocument: { uri: this.uriOf(other), version: v }, contentChanges: [{ text: old }] });
       }
       let before;
-      try { before = await check(head, headTexts); }
+      // An identical document in an unchanged source/config environment has the same diagnostics.
+      try { before = dependenciesChanged === false && current === head ? now : await check(head, headTexts); }
       finally {
         for (const other of restored) {
           const v = this.open.get(other) + 1;
@@ -1389,11 +1412,12 @@ export class Lsp {
     const parts = symbol.split("."), name = parts.at(-1), cands = [];
     const at = s => ({ file: this.rel(s.location.uri), line0: s.location.range.start.line, col0: s.location.range.start.character });
     if (parts.length === 1) {
-      const hits = (await this.symbols(name)).filter(s => s.name === name);
+      const matches = await this.symbols(name);
+      const hits = matches.filter(s => s.name === name);
       if (!hits.length) {
         const amb = this.ambientDecl(name);
         if (amb) return { cands: [amb], parts, top: [amb] };
-        const near = (await this.symbols(name)).filter(s => s.name.toLowerCase() === name.toLowerCase() && !s.containerName && [5, 12, 13, 14].includes(s.kind)).slice(0, 3);
+        const near = matches.filter(s => s.name.toLowerCase() === name.toLowerCase() && !s.containerName && [5, 12, 13, 14].includes(s.kind)).slice(0, 3);
         throw Error(`symbol not found: ${name}${near.length ? `; did you mean ${near.map(s => `${s.name} (${this.rel(s.location.uri)}:${s.location.range.start.line + 1})`).join(", ")}?` : ` (try lsp_symbols for a prefix)${this.didYouMean(name, this.globalNames()) || this.elsewhere(name)}`}`);
       }
       // tsgo lists `window.X = X` (a self re-export of the script declaration) as a second top-level symbol: one
@@ -2263,6 +2287,11 @@ export const TOOLS = [
   def("lsp_hover", "Inferred type and JSDoc (type first, then where it was asked). JS parameters without JSDoc read as any.", where),
   def("lsp_diagnostics", "After an edit: the errors it INTRODUCED in one file. Checks the file with // @ts-check (the project has checkJs off) for high-signal codes only (unknown name, 'did you mean' typo, wrong arity, assign to const, calling a non-function, redeclare, syntax) and hides the ones already present at git HEAD. If project configuration, other JavaScript or declaration dependencies differ from HEAD, subtraction is skipped and current diagnostics are reported explicitly. all: true lists every high-signal one.",
     { file: where.file, all: { type: "boolean", description: "Also list diagnostics already present at HEAD" } }, ["file"]),
+  def("lsp_script_edges", "Show load-edge evidence for a manifest-covered classic script. Lists its bundle positions, declared manifest edges, statically derived evaluation-time and call-time reads, typeof-guarded reads, and unresolved sites. Does not start TypeScript or execute game scripts.",
+    { file: str("Repo-relative classic script in the manifest"),
+      direction: { type: "string", enum: ["dependencies", "dependents"], description: "Incoming (default) or outgoing dependency edges" },
+      kind: { type: "string", enum: EDGE_KINDS, description: "Optional evidence filter before paging" },
+      offset: page.offset, limit: int(`Evidence rows (default ${EDGE_PAGE_SIZE})`, 1, EDGE_PAGE_LIMIT) }, ["file"]),
 ];
 
 /** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
@@ -2323,6 +2352,11 @@ export async function callTool(lsp, name, a = {}) {
       if (schema.type === "integer" && (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum)) throw Error(`${k} must be an integer from ${schema.minimum} to ${schema.maximum}`);
       if (schema.type === "boolean" && typeof value !== "boolean") throw Error(`${k} must be a boolean`);
       if (schema.enum && !schema.enum.includes(value)) throw Error(`${k} must be one of: ${schema.enum.join(", ")}`);
+    }
+    if (name === "lsp_script_edges") {
+      const file = scopePath(a.file);
+      const edges = lsp.scriptEdges ??= new ScriptEdges(lsp.root);
+      return await edges.query({ ...a, file });
     }
     if (a.file && name !== "lsp_diagnostics" && !sourceLanguage(a.file))
       throw Error(`unsupported language: ${a.file}; navigation supports JavaScript (.js/.mjs/.cjs) and TypeScript (.ts/.mts/.cts)`);
@@ -2602,7 +2636,8 @@ export async function handleRpc(lsp, msg) {
 
 // A long-lived server keeps the code it started with. After a pull, a sync or an edit of the tool, answers came
 // from the old code with no sign (2026-11-20: one session's server missed every fix on its own branch). Say so.
-const SELF_FILES = ["tools/mcp/lsp-mcp.mjs", "tools/mcp/member-check.mjs", "tools/gen/gen-shell.mjs"].map(f => path.join(ROOT, f));
+const SELF_FILES = ["tools/mcp/lsp-mcp.mjs", "tools/mcp/member-check.mjs", "tools/gen/gen-shell.mjs",
+  "tools/mcp/lsp-script-edges.mjs", "tools/check/scan-globals.mjs"].map(f => path.join(ROOT, f));
 const mtimeOf = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 const STARTED = SELF_FILES.map(mtimeOf);
 export function staleNote(r, now = SELF_FILES.map(mtimeOf)) {
@@ -2631,7 +2666,7 @@ export async function serve() {
   await chain; lsp.stop();
 }
 
-const CLI = { def: "lsp_definition", refs: "lsp_references", callers: "lsp_callers", outline: "lsp_outline", sym: "lsp_symbols", hover: "lsp_hover", diag: "lsp_diagnostics" };
+const CLI = { def: "lsp_definition", refs: "lsp_references", callers: "lsp_callers", outline: "lsp_outline", sym: "lsp_symbols", hover: "lsp_hover", diag: "lsp_diagnostics", edges: "lsp_script_edges" };
 async function cli([cmd, target, ...rest]) {
   const name = CLI[cmd];
   if (!name || !target) {
@@ -2639,13 +2674,14 @@ async function cli([cmd, target, ...rest]) {
       "node tools/mcp/lsp-mcp.mjs [serve | --list-tools]",
       "  def|refs|callers|hover <Name | Head.member | file:line[:col]>   flags: --body --max-lines=N (def), --no-decl (refs), --files (refs/callers), --path=FILE_OR_DIR (def/refs/callers), --concise, --limit=N --offset=N",
       "  outline <Global | file.js> [--all] [--concise]     sym <query> [--limit=N]     diag <file.js> [--all]",
+      "  edges <file.js> [--dependents] [--kind=KIND] [--limit=N --offset=N]",
     ].join("\n") + "\n");
     return cmd === "--help" ? 0 : 2;
   }
   // Any `path:line[:col]` is a position (the tool call then names an unsupported language plainly), and .mjs/.cjs
   // and .mts/.cts files are files: `def <file>.mjs:<line>` used to fail as "symbol must be Name or Head.member".
   const pos = /^(.+\.[A-Za-z]+):(\d+)(?::(\d+))?$/.exec(target), file = /\.[cm]?[jt]s$/.test(target);
-  const args = name === "lsp_symbols" ? { query: target } : name === "lsp_diagnostics" ? { file: target }
+  const args = name === "lsp_symbols" ? { query: target } : ["lsp_diagnostics", "lsp_script_edges"].includes(name) ? { file: target }
     : name === "lsp_outline" ? (file ? { file: target } : { symbol: target })
     : pos ? { file: pos[1], line: +pos[2], ...(pos[3] ? { column: +pos[3] } : {}) } : { symbol: target };
   const flag = f => rest.includes(f), num = f => { const v = rest.find(x => x.startsWith(`${f}=`)); return v ? +v.slice(f.length + 1) : undefined; };
@@ -2654,6 +2690,9 @@ async function cli([cmd, target, ...rest]) {
   if (flag("--concise")) args.format = "concise";
   if (flag("--body")) args.body = true;
   if (flag("--all")) args.all = true;
+  if (flag("--dependents")) args.direction = "dependents";
+  const kind = rest.find(x => x.startsWith("--kind="));
+  if (kind) args.kind = kind.slice(7);
   for (const [f, k] of [["--limit", "limit"], ["--offset", "offset"], ["--max-lines", "maxLines"]]) if (num(f) !== undefined) args[k] = num(f);
   const pathFlag = rest.find(x => x.startsWith("--path="));
   if (pathFlag) args.path = pathFlag.slice(7);
