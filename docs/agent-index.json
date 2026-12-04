@@ -1957,6 +1957,7 @@
         "tests/unit/coplanar-faces.test.mjs",
         "tests/unit/corner-frames-roster.test.mjs",
         "tests/unit/debris-hazard-hint.test.mjs",
+        "tests/unit/drape-normal-unit.test.mjs",
         "tests/unit/driving-line-opts.test.mjs",
         "tests/unit/driving-line.test.mjs",
         "tests/unit/elevation-smoothness.test.mjs",
