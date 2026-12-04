@@ -97,7 +97,7 @@ import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { parseSince } from "./gh-comments.mjs";
-import { needsSync, verdictLine } from "./needs-sync.mjs";
+import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
@@ -105,11 +105,12 @@ import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession, sessionDeath } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
-import { workflowVerdict } from "./lib/green.mjs";
 import { staleGate, parkedGate, lastTrainClose, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
 export { DEPLOY };
+/** ciState lives in needs-sync.mjs since #7935 m6 (the two modules imported each other); the board re-exports it. */
+export { ciState };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
 const MERGE_METHOD = "merge";
 const labelNames = (pr) => (pr.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
@@ -153,19 +154,6 @@ export function ageLabel(at, now = Date.now()) {
 export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "RETRIGGER", "WAIT", "NONE"];
 const BAD_JOB = RED;
 
-/**
- * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
- * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
- * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
- * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
- * (`success` for a retried pass too) because needs-sync.mjs mirrors merge-gate's own retry rule on it.
- * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
- */
-export function ciState(runs) {
-  const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
-  const v = workflowVerdict(list);
-  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
-}
 
 /** The check-suite ids of the ci.yml runs on a head (merge-gate ciSuitesFor's pin), or null when none carries one. */
 function ciSuites(runs) {

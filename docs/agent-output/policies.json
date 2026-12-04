@@ -776,6 +776,11 @@
       "presentation": "native",
       "preserve": "Library: tipState / codeRedJobs / platformStepFailed verdicts with run id and failed job names, and the paginated pages.yml run + jobs reader; no CLI output"
     },
+    "tools/ci/lib/node-floor.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: the floor's file list, topical pool, timings and CI shard split; no CLI output"
+    },
     "tools/ci/lib/provenance.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1060,6 +1065,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "One NOTICE block on stderr or nothing; always exit 0 (warn-only, never blocks a push); API failure is silence"
+    },
+    "tools/ci/tooling-fast-select.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Library: tooling-fast's --changed selection (re-exported by tooling-fast.mjs); no CLI output"
     },
     "tools/ci/tooling-fast.mjs": {
       "action": "job-status",
