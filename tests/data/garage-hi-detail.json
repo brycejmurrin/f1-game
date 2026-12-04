@@ -1,9 +1,9 @@
 {
-  "_doc": "EXTREME garage detail pins (tests/unit/garage-hi-detail.test.mjs). off = the setup room after removing the eight solid neighbor facade blocks (e3f7c72195) and every bay crew look from dce9a300, built with tests/helpers/garage-hi-harness.mjs; on.tris = GfxQuality garageHi + crewHi with js/garage/hi-prims.js resident.",
+  "_doc": "EXTREME garage detail pins (tests/unit/garage-hi-detail.test.mjs). off = the setup room after removing the eight solid neighbor facade blocks (e3f7c72195) and every bay crew look from dce9a300, built with tests/helpers/garage-hi-harness.mjs, the centre furniture merged into the shell buffer (#7945 m2: 20 -> 19 meshes, same verts and tris); on.tris = GfxQuality garageHi + crewHi with js/garage/hi-prims.js resident.",
   "off": {
     "room": {
-      "sha256": "ecfd1c8a8d36cd9f7977208e9ff08455ecedf3f456f809c0b27c8140dbb2e1c1",
-      "meshes": 20,
+      "sha256": "dd12c623328fee6accdaf601bcef3a2b098289069da92a264e8ea44d9fd2be2c",
+      "meshes": 19,
       "verts": 26705,
       "tris": 19626
     },

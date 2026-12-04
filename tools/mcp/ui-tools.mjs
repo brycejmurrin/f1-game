@@ -3,9 +3,10 @@
 // Protocol: https://modelcontextprotocol.io/specification/2025-06-18/server/tools
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { listScreenIds } from '../ui/menu-screens.mjs';
 import { diffInspections } from '../ui/explorer/inspector.mjs';
-import { MISSIONS } from '../ui/explorer/catalog.mjs';
+import { MISSIONS, MISSION_REPLAY_BOUNDS, missionReplayPlan, missionRunDirectory } from '../ui/explorer/catalog.mjs';
 
 const size = { type: 'object', additionalProperties: false, required: ['width', 'height'], properties: {
   width: { type: 'integer', minimum: 240, maximum: 3840 }, height: { type: 'integer', minimum: 240, maximum: 2160 },
@@ -37,9 +38,10 @@ export const UI_DIFF_SCHEMA = { type: 'object', additionalProperties: false, req
 } };
 export const UI_MISSION_SCHEMA = { type: 'object', additionalProperties: false, required: ['mission'], properties: {
   mission: { type: 'string', enum: MISSIONS.map(m => m.id) },
-  out: { type: 'string', description: 'Directory under artifacts/ or scratch/ for a canonical scenario and future evidence.' },
-  maxShots: { type: 'integer', minimum: 1, maximum: 5 },
-  timeoutSeconds: { type: 'integer', minimum: 30, maximum: 180, description: 'Advisory: reported in limits.timeoutMs; the explorer enforces its own cap.' },
+  out: { type: 'string', description: 'Parent directory under artifacts/ or scratch/. Each plan gets a unique child directory for its scenario and evidence.' },
+  maxShots: { type: 'integer', minimum: MISSION_REPLAY_BOUNDS.minShots, maximum: MISSION_REPLAY_BOUNDS.maxShots },
+  timeoutSeconds: { type: 'integer', minimum: MISSION_REPLAY_BOUNDS.minTimeoutSeconds, maximum: MISSION_REPLAY_BOUNDS.maxTimeoutSeconds,
+    description: 'Enforced by the named replay CLI for guided actions and evidence after the page boots.' },
   dryRun: { type: 'boolean' }
 } };
 
@@ -82,12 +84,30 @@ export function summarizeUIInspection(report) {
   }), limitation: 'Probe completion is not a UI pass. Issues are advisories; unavailable and unmapped bindings are unknown. Catalog setup does not establish player navigation.' };
 }
 
+function compactDiagnostics(diagnostics) {
+  if (!diagnostics) return undefined;
+  const { errorSamples, requestSamples, ...counts } = diagnostics;
+  return { ...counts, truncated: counts.truncated || !!(errorSamples?.length || requestSamples?.length) };
+}
+
+function compactComparison(comparison) {
+  const { index, viewport, changedTotal, totals, feedbackChanged, viewportChanged, environmentChanged,
+    focusChanged, rootsChanged, viewsChanged } = comparison;
+  const dimensions = Object.fromEntries(['width', 'height', 'textScale']
+    .filter(key => Number.isFinite(viewport?.[key])).map(key => [key, viewport[key]]));
+  return { index, viewport: Object.keys(dimensions).length ? dimensions : null, changedTotal, totals,
+    feedbackChanged, viewportChanged, environmentChanged, focusChanged, rootsChanged, viewsChanged, truncated: true };
+}
+
 export function createUITools(ctx) {
   const { ROOT, assertSafeOut, toolResult, refuse, runSpawn, occupancyRefuse, mockMode } = ctx;
   const compactResult = body => {
     if (Buffer.byteLength(JSON.stringify(body)) <= 512 * 1024) return toolResult(body);
-    return toolResult({ ok: true, browser: body.browser, truncated: true, report: body.report, beforeFile: body.beforeFile, afterFile: body.afterFile,
-      diagnostics: body.diagnostics, beforeDiagnostics: body.before?.diagnostics, afterDiagnostics: body.after?.diagnostics,
+    const relative = file => file === undefined ? undefined : path.relative(ROOT, path.resolve(ROOT, file));
+    return toolResult({ ok: true, browser: body.browser, truncated: true, report: body.report,
+      beforeFile: relative(body.beforeFile), afterFile: relative(body.afterFile),
+      diagnostics: compactDiagnostics(body.diagnostics), beforeDiagnostics: compactDiagnostics(body.before?.diagnostics),
+      afterDiagnostics: compactDiagnostics(body.after?.diagnostics), comparisons: body.comparisons?.map(compactComparison),
       limitation: 'Inspection details exceed the 512 KiB MCP budget. Read the saved inspection artifacts; this is not a correctness verdict.' });
   };
   const read = raw => {
@@ -102,15 +122,20 @@ export function createUITools(ctx) {
         const mission = MISSIONS.find(m => m.id === args.mission);
         if (!mission) throw new Error('Unknown named mission');
         const out = assertSafeOut(args.out || `artifacts/ui-missions/${mission.id}`);
-        const scenario = assertSafeOut(path.join(out, 'scenario.json'));
-        const evidence = assertSafeOut(path.join(out, 'run'));
-        const maxShots = args.maxShots ?? 5;
-        const argv = [process.execPath, path.join(ROOT, 'tools/ui/explorer.mjs'), 'replay', scenario, '--out', evidence, '--max-shots', String(maxShots)];
-        if (!args.dryRun && !mockMode()) { fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(scenario, JSON.stringify(mission, null, 2) + '\n'); }
-        return toolResult({ ok: true, browser: false, planOnly: true, mission: mission.id, goal: mission.goal,
+        const planDir = assertSafeOut(missionRunDirectory(out));
+        const scenario = path.join(planDir, 'scenario.json');
+        const evidence = path.join(planDir, 'run');
+        const plan = missionReplayPlan(mission, evidence, args);
+        const argv = [process.execPath, path.join(ROOT, 'tools/ui/explorer.mjs'), 'replay', '--mission', mission.id, '--out', evidence,
+          '--max-shots', String(plan.limits.maxShots), '--timeout-seconds', String(plan.limits.timeoutMs / 1000)];
+        if (!args.dryRun && !mockMode()) {
+          fs.mkdirSync(out, { recursive: true });
+          fs.mkdirSync(planDir);
+          fs.writeFileSync(scenario, JSON.stringify(mission, null, 2) + '\n', { flag: 'wx' });
+        }
+        return toolResult({ ok: true, browser: false, planOnly: true, ...plan,
           scenario: path.relative(ROOT, scenario), written: !args.dryRun && !mockMode(), argv,
-          limits: { missions: 1, actions: mission.actions.length, maxShots, timeoutMs: (args.timeoutSeconds ?? 180) * 1000 },
-          limitation: 'Planning is not a playtest result. Run the pinned CLI as the parent with the stated outer timeout; the CLI owns the browser lock. Guided replay is separate from independent player discovery.' });
+          limitation: 'The named replay command loads the catalog mission directly and takes the existing explorer browser lock. Its session deadline starts after page boot. This plan has no runtime verdict.' });
       } catch (e) { return bad(e); }
     },
     async apex_ui_inspect(args = {}, { signal } = {}) {
@@ -140,7 +165,8 @@ export function createUITools(ctx) {
         const before = read(args.before), after = read(args.after);
         const a = inspections(before), b = inspections(after);
         if (before.provenance?.screen !== after.provenance?.screen) return refuse('incompatible_inspections', 'Catalog screens differ.', 'Compare the same screen.');
-        const comparable = a.length === b.length && a.every((r, n) => JSON.stringify(r.requestedViewport || r.inspection.viewport) === JSON.stringify(b[n].requestedViewport || b[n].inspection.viewport) && r.phase === b[n].phase);
+        const comparable = a.length === b.length && a.every((r, n) => r.phase === b[n].phase && isDeepStrictEqual(
+          r.requestedViewport || r.inspection.viewport, b[n].requestedViewport || b[n].inspection.viewport));
         if (!comparable) return refuse('incompatible_inspections', 'Record counts, viewport sequence, or phases differ.', 'Compare inspections made with the same viewport sequence and roundtrip setting.');
         return compactResult({ ok: true, browser: false, beforeFile: args.before, afterFile: args.after, comparisons: a.map((r, n) => ({ index: n,
           viewport: r.requestedViewport || r.inspection.viewport || null,

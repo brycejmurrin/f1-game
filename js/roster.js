@@ -336,6 +336,7 @@
     "js/race/session-records.js",
     "js/race/pit-geom.js",
     "js/race/session-kind.js",
+    "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
     "js/race/radio-lines.js",
@@ -358,6 +359,7 @@
     "js/race/ceremony.js",
     "js/race/stopped-cars.js",
     "js/race/retired-card.js",
+    "js/race/race-insights.js",
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js"
   ],
@@ -369,6 +371,10 @@
     [
       "js/race/pit-geom.js",
       "js/race/pit-lane.js"
+    ],
+    [
+      "js/race/pit-geom.js",
+      "js/race/pit-strategy.js"
     ],
     [
       "js/race/radio-lines.js",
@@ -503,6 +509,7 @@
     "js/data/real-race-script.js",
     "js/data/real-race-fetch.js",
     "js/data/real-race-tab.js",
+    "js/data/session-select.js",
     "js/data/hub.js"
   ],
     LAZY_DATA_EDGES: [
@@ -580,6 +587,10 @@
     ],
     [
       "js/data/real-race-tab.js",
+      "js/data/hub.js"
+    ],
+    [
+      "js/data/session-select.js",
       "js/data/hub.js"
     ],
     [
@@ -1015,6 +1026,14 @@
     "js/render/three/tsl-surface.js"
   ],
     LAZY_GFX_HI_EDGES: [],
+    LAZY_PACK_DECODE: [
+    "js/render/shared/pack-decode.js"
+  ],
+    LAZY_PACK_DECODE_EDGES: [],
+    LAZY_DECAL_CACHE: [
+    "js/car/decal-cache.js"
+  ],
+    LAZY_DECAL_CACHE_EDGES: [],
     LAZY_TRACK_BUILD: [
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",

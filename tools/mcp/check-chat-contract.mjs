@@ -8,7 +8,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {RELEASE,UPSTREAMS} from './chat-gateway.mjs';
 import { isMain } from "../lib/is-main.mjs";
-export function normalizeHostName(name){return name.replace(/^mcp__codex_apps__f1_cloud_mcp_/,'').replace(/^f1_gateway_browser_release$/,RELEASE);}
+export function normalizeHostName(name){return name.replace(/^mcp__codex_apps__f1_cloud_mcp_(?:\d+_\d+(?:_\d+)?_)?/,'');}
 export function checkCatalog(tools,host=[]){
   const names=tools.map(t=>t.name),set=new Set(names),errors=[];
   if(set.size!==names.length)errors.push('Duplicate advertised tool names');

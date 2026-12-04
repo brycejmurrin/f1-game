@@ -99,13 +99,43 @@ test("browser lock: a reused PID is stale, a live stamped holder is held, a lega
     assert.equal(typeof mine.birth, "string");
     nodeFs.writeFileSync(lock, JSON.stringify(mine));
     assert.equal(readLock(lock).held, true);
-    nodeFs.writeFileSync(lock, JSON.stringify({ ...mine, birth: mine.birth.replace(/[^:]+$/, "1") }));
+    nodeFs.writeFileSync(lock, JSON.stringify({ ...mine, birth: mine.birth.replace(/\d+$/, (n) => String(Number(n) + 1)) }));
     const reused = readLock(lock);
     assert.equal(reused.held, false); assert.equal(reused.stale, true, "same PID, other start time: the holder is gone");
     nodeFs.writeFileSync(lock, JSON.stringify({ pid: process.pid, tool: "legacy" }));
     assert.equal(readLock(lock).held, true, "no birth: liveness only");
     nodeFs.writeFileSync(lock, JSON.stringify({ pid: 2147483646, tool: "dead" }));
     assert.equal(readLock(lock).stale, true);
+  } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
+});
+test("browser lock: retained cleanup blocks reaping until every recorded descendant is proven gone", () => {
+  const dir = tmpDir("browser-lock-cleanup-"), lock = nodePath.join(dir, "apex-browser.lock");
+  const birth = (n) => `proc:278519a8-81f9-4155-9b6f-f24ef2a7395b:${n}`;
+  const owner = { pid: 300, birth: birth(100), tool: "playwright" };
+  const cleanup = [{ pid: 301, birth: birth(101) }, { pid: 302, birth: null }];
+  const live = new Map([[301, birth(101)], [302, birth(102)]]);
+  const checks = { alive: (pid) => live.has(pid), birthOf: (pid) => live.get(pid) };
+  try {
+    nodeFs.writeFileSync(lock, JSON.stringify({ ...owner, cleanup }));
+    assert.equal(readLock(lock, checks).cleanupPending, true, "an exited owner can have a live descendant");
+    assert.equal(reapStaleLock(lock, checks).reaped, false);
+
+    live.set(300, birth(200));
+    live.set(301, birth(201));
+    const retained = readLock(lock, checks);
+    assert.equal(retained.held, true, "an unknown live descendant still keeps the lease held");
+    assert.equal(retained.cleanupPending, true);
+    assert.ok(browserOccupant({ lockPath: lock, jobDir: dir, ppid: owner.pid, ...checks }),
+      "a reused owner PID does not let its new process bypass the retained lease");
+
+    live.delete(302);
+    nodeFs.writeFileSync(lock, JSON.stringify({ ...owner, cleanup: [{ pid: "301", birth: birth(101) }] }));
+    assert.equal(readLock(lock, checks).cleanupPending, true, "a malformed snapshot cannot prove cleanup finished");
+    assert.equal(reapStaleLock(lock, checks).reaped, false);
+
+    nodeFs.writeFileSync(lock, JSON.stringify({ ...owner, cleanup }));
+    assert.equal(reapStaleLock(lock, checks).reaped, true, "one descendant is gone and the other PID was reused");
+    assert.equal(nodeFs.existsSync(lock), false);
   } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
 });
 test("browser lock: reaping never removes a lock a new owner wrote after the stale one was judged", () => {
@@ -138,11 +168,25 @@ test("debug-chrome start refuses while another holder has the lock or a browser 
     const job = { id, kind: "hud_shot", state: "running", browser: true, pid: process.pid, birth: processBirth(process.pid) };
     nodeFs.writeFileSync(nodePath.join(jobDir, `${id}.json`), JSON.stringify(job));
     assert.equal(browserOccupant({ lockPath, jobDir, ppid: 1 }), `browser job hud_shot-t1-1-000000000001 is running (pid ${process.pid}); apex_job_status / apex_job_cancel it first`);
-    nodeFs.writeFileSync(nodePath.join(jobDir, `${id}.json`), JSON.stringify({ ...job, birth: job.birth.replace(/[^:]+$/, "1") }));
+    nodeFs.writeFileSync(nodePath.join(jobDir, `${id}.json`), JSON.stringify({ ...job, birth: job.birth.replace(/\d+$/, (n) => String(Number(n) + 1)) }));
     assert.equal(browserOccupant({ lockPath, jobDir, ppid: 1 }), null, "a reused PID is not a running job");
     nodeFs.writeFileSync(nodePath.join(jobDir, `${id}.json`), JSON.stringify(job));
+    nodeFs.writeFileSync(nodePath.join(jobDir, `${id}.exit`), "");
+    assert.ok(browserOccupant({ lockPath, jobDir, ppid: 1 }), "an empty receipt is not an exit");
     nodeFs.writeFileSync(nodePath.join(jobDir, `${id}.exit`), "0");
     assert.equal(browserOccupant({ lockPath, jobDir, ppid: 1 }), null, "a recorded exit frees it");
+
+    const marker = nodePath.join(jobDir, `${id}.cancelled`);
+    const jobFile = nodePath.join(jobDir, `${id}.json`);
+    nodeFs.writeFileSync(jobFile, JSON.stringify({ ...job, state: "cancelled" }));
+    assert.ok(browserOccupant({ lockPath, jobDir, ppid: 1 }), "a missing snapshot cannot free a cancelled job");
+    nodeFs.writeFileSync(marker, '{');
+    assert.ok(browserOccupant({ lockPath, jobDir, ppid: 1 }), "an unreadable marker is conservative");
+    const pending = { state: "cancelled", cleanup: { pids: [process.pid], identities: [], complete: false } };
+    nodeFs.writeFileSync(marker, JSON.stringify(pending));
+    assert.ok(browserOccupant({ lockPath, jobDir, ppid: 1 }), "an unresolved live process overrides the valid exit receipt");
+    assert.equal(browserOccupant({ lockPath, jobDir, ppid: 1, alive: () => false }), null, "all targets disappeared");
+    assert.equal(JSON.parse(nodeFs.readFileSync(marker)).cleanup.complete, true, "the occupancy reader records durable completion");
   } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
 });
 test("apex_debug_chrome start takes the browser lock; status and stop stay tree", () => {

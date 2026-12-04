@@ -114,6 +114,7 @@ function load(options = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/career/save-migrate.js"), "utf8"), ctx, { filename: absSrc("js/career/save-migrate.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/core/store.js"), "utf8"), ctx, { filename: absSrc("js/core/store.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx, { filename: absSrc("js/career/career.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/season-cal.js"), "utf8"), ctx, { filename: absSrc("js/career/season-cal.js") });
   return {
@@ -653,7 +654,7 @@ test("v1 migration defaults Standard and original sponsor; v2 validates choices 
   const { SaveMigrate } = load();
   const old = save(0, 100); old.briefStake = { committed: true }; old.sponsorPicks = { "2026:0": 1 };
   const legacy = SaveMigrate.migrateCareer(old);
-  assert.equal(legacy.v, 2); assert.equal(legacy.briefStake, null);
+  assert.equal(legacy.v, SaveMigrate.CAREER_V); assert.equal(legacy.briefStake, null);
   assert.equal(Object.keys(legacy.sponsorPicks).length, 0);
   const modern = save(0, 100); modern.v = 2;
   modern.briefStake = { year: 2026, round: 0, committed: true, escrow: 99999 };

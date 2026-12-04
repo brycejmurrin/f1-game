@@ -3,10 +3,9 @@ const DataTelemetryReplay = (function () {
   "use strict";
   const clamp = M4.clamp;
   const finite = (v) => typeof v === "number" && Number.isFinite(v);
+  // Last index whose rows[i][key] <= t (-1 when none); DataTelemetryModel.bracket is the one bisection (#7932).
   function lower(rows, t, key = 0) {
-    let a = 0, b = rows.length;
-    while (a < b) { const m = (a + b) >> 1; if (rows[m][key] <= t) a = m + 1; else b = m; }
-    return a - 1;
+    return DataTelemetryModel.bracket(0, rows.length, (m) => rows[m][key] <= t) - 1;
   }
   function interpolate(rows, t, col = 1) {
     const i = Math.max(0, lower(rows, t)), a = rows[i], b = rows[i + 1];
@@ -27,7 +26,7 @@ const DataTelemetryReplay = (function () {
   }
   // No driver-specific lateral offsets: integrate speed between sourced sector anchors.
   function motion(lane, geometry) {
-    const lap = lane.lap, start = Date.parse(lap?.dateStart), duration = lap?.lapDuration;
+    const lap = lane.lap, start = DataTelemetryModel.lapStartMs(lap), duration = lap?.lapDuration;
     const sectors = [lap?.s1, lap?.s2, lap?.s3];
     if (!supports(lane) || !finite(start) || !finite(duration) || !sectors.every((s) => finite(s) && s > 0) ||
         Math.abs(sectors.reduce((a, b) => a + b, 0) - duration) > 0.05) return null;
@@ -58,7 +57,7 @@ const DataTelemetryReplay = (function () {
     return [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
   }
   function contextAt(lane, elapsed) {
-    const context = lane.context, start = Date.parse(lane.lap?.dateStart), now = start + elapsed * 1000;
+    const context = lane.context, start = DataTelemetryModel.lapStartMs(lane.lap), now = start + elapsed * 1000;
     if (!context || !finite(now)) return null;
     const before = (rows, filter) => (rows || []).reduce((best, r) => {
       const date = Date.parse(r.date);
@@ -68,7 +67,7 @@ const DataTelemetryReplay = (function () {
       event: before(context.sources.raceControl.rows, (r, date) => date >= start && (r.driver_number == null || +r.driver_number === lane.d.num)) };
   }
   function sampleAt(lane, elapsed) {
-    const date = Date.parse(lane.lap?.dateStart) + Math.min(elapsed, lane.lap?.lapDuration || elapsed) * 1000;
+    const date = DataTelemetryModel.dateAtLapT(lane.lap, elapsed);
     const samples = lane.nativeCar || lane.car || [], sample = samples[lower(samples, date, "date")];
     return sample && finite(sample.date) && date - sample.date <= 1500 ? sample : null;
   }
@@ -139,7 +138,7 @@ const DataTelemetryReplay = (function () {
     let linePath = fallbackLine.length ? path(fallbackLine, false) : null, road = null, edges = null;
     function position(lane, i, t) {
       if (geometry) return models[i] ? point(geometry, interpolate(models[i], Math.min(t, lane.lap.lapDuration))) : null;
-      const p = DataTelemetryModel.locationAtDate(lane.loc || [], Date.parse(lane.lap?.dateStart) + Math.min(t, lane.lap?.lapDuration || t) * 1000);
+      const p = DataTelemetryModel.locationAtDate(lane.loc || [], DataTelemetryModel.dateAtLapT(lane.lap, t));
       return p ? [p.x, p.y] : null;
     }
     let bounds = null;
@@ -237,10 +236,10 @@ const DataTelemetryReplay = (function () {
         });
       }
       view.laps.forEach((lane, i) => {
-        const at = Math.min(t, lane.lap?.lapDuration || t), samples = lane.nativeCar || lane.car;
-        const sample = samples[lower(samples, Date.parse(lane.lap?.dateStart) + at * 1000, "date")];
+        const date = DataTelemetryModel.dateAtLapT(lane.lap, t), samples = lane.nativeCar || lane.car;
+        const sample = samples[lower(samples, date, "date")];
         const state = sample && finite(sample.date) ? sample : null;
-        const age = state ? (Date.parse(lane.lap.dateStart) + at * 1000 - state.date) / 1000 : null;
+        const age = state ? (date - state.date) / 1000 : null;
         setText(cells[i].telemetry, state ? DataTelemetryModel.speedText(state.speed) + " · gear " + (state.gear ?? "—") +
           " · throttle " + (state.throttle ?? "—") + "% · brake " + (state.brake == null ? "unknown" : state.brake ? "ON" : "off") +
           " · RPM " + (state.rpm ?? "—") + (view.hasDrs === false ? "" : " · DRS " + (state.drs == null ? "unknown" : DataTelemetryModel.drsOpen(state.drs) ? "open" : "closed")) +

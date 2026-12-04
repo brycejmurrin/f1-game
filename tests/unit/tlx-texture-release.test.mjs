@@ -52,9 +52,9 @@ class Bitmap {
   close() { this.closeCalls++; this.width = this.height = 0; }
 }
 
-function liftTextures({ mobileTier = false, isMobile = false, initTexture = () => {}, fx = null } = {}) {
+function liftTextures({ mobileTier = false, isMobile = false, initTexture = () => {}, fx = null, copy = null } = {}) {
   const create = slice(TLX, "        createTexture(", "        // Upload a createTexture() handle NOW", "createTexture");
-  const refill = slice(TLX, "        refillTexture(h, src) {", "        freeMesh(m)", "refillTexture");
+  const refill = slice(TLX, "        refillTexture(h, src, at) {", "        freeMesh(m)", "refillTexture");
   const free = slice(TLX, "        freeTexture(t) {", "        texCensus:", "freeTexture");
   const { releaseTexSource, texStandIn } = liftRelease(fakeDoc(), Bitmap);
   // The real backend methods and retired-texture pool, real vendored Texture/dispose dispatcher;
@@ -65,9 +65,41 @@ function liftTextures({ mobileTier = false, isMobile = false, initTexture = () =
   return new Function("THREE", "releaseTexSource", "texStandIn", "mobileTier", "isMobile", "renderer", "fx", "ImageBitmap",
     "retireTexture", "takePooledTexture", "_texStat", "_isBitmap", "flushTexPool", "ageTexPool", "POOLM",
     `return ({${create}${refill}${free} pool: POOLM.entries(), stat: POOLM.stat, age: POOLM.age, flush: POOLM.flush });`)(
-    THREE, releaseTexSource, texStandIn, mobileTier, isMobile, { initTexture }, fx, Bitmap,
+    THREE, releaseTexSource, texStandIn, mobileTier, isMobile, copy ? { initTexture, copyTextureToTexture: copy } : { initTexture }, fx, Bitmap,
     poolM.retire, poolM.take, poolM.stat, poolM.isBitmap, poolM.flush, poolM.age, poolM);
 }
+
+test("TLX canvas UV matrices are seeded once and stay static through repaint and reuse", async (t) => {
+  const { TSL } = await import("../../vendor/three-0.187.0/three.webgpu.min.js");
+  const dynamic = new THREE.Texture();
+  dynamic.updateMatrix();
+  const matrixUpdates = t.mock.method(THREE.Texture.prototype, "updateMatrix");
+  const gfx = liftTextures();
+  const canvas = () => ({ width: 64, height: 32, getContext() {} });
+  const h = gfx.createTexture(canvas()), tex = h.tex;
+  const uv = TSL.texture(tex)._getMatrixUniform();
+  const identity = dynamic.matrix.elements;
+  assert.equal(tex.matrixAutoUpdate, false);
+  assert.equal(matrixUpdates.mock.callCount(), 1, "creation seeds the transform");
+  for (let i = 0; i < 4; i++) uv.update({});
+  assert.deepEqual(uv.value.elements, identity);
+  assert.equal(gfx.refillTexture(h, canvas()), true);
+  gfx.freeTexture(h);
+  const reused = gfx.createTexture(canvas());
+  assert.equal(reused.tex, tex);
+  uv.update({});
+  assert.deepEqual(uv.value.elements, identity);
+  assert.equal(matrixUpdates.mock.callCount(), 1, "object updates, repaint and pool reuse make no more writes");
+  for (const src of [new Bitmap(), { width: 16, height: 16 }, null])
+    assert.equal(gfx.createTexture(src).tex.matrixAutoUpdate, true, "other texture sources keep their standard UV updates");
+  gfx.freeTexture(reused);
+  const image = gfx.createTexture({ width: 64, height: 32 }).tex;
+  assert.equal(image, tex, "pool compatibility stays based on size and bitmap kind");
+  assert.equal(image.matrixAutoUpdate, true, "a reused texture with a non-canvas source updates normally");
+  const nextCanvas = gfx.createTexture(canvas());
+  assert.equal(gfx.refillTexture(nextCanvas, { width: 64, height: 32 }), true);
+  assert.equal(nextCanvas.tex.matrixAutoUpdate, true, "a non-canvas refill restores automatic UV updates too");
+});
 
 test("phone AI atlases snapshot before scratch reuse on STANDARD and HIGH, including pooled textures", () => {
   const { RecCtx } = loadCrests();
@@ -358,6 +390,44 @@ test("refillTexture refuses a different size, a different source kind, or a free
   assert.equal(gfx.refillTexture(null, canvas(512, 512)), false);
   gfx.freeTexture(h);
   assert.equal(gfx.refillTexture(h, canvas(512, 512)), false, "a freed handle is the pool's now");
+});
+
+// #7945 m1: the garage trace tick re-fills only its 256×128 region. refillTexture(h, src, at) uploads the subrect
+// into its own small texture and copies it into the live GPU texture (three regenerates the destination's mips).
+test("refillTexture with `at` copies a subrect into the live texture at the flipped offset", () => {
+  const copies = [], gfx = liftTextures({ copy: (s, d, region, pos) => copies.push({ s, d, region, x: pos.x, y: pos.y }) });
+  const h = gfx.createTexture(canvas(512, 512)), T = h.tex;
+  T.onUpdate(T);   // uploaded: the GPU copy exists
+  const trace = canvas(256, 128), v = T.version;
+  for (let i = 0; i < 3; i++) assert.equal(gfx.refillTexture(h, trace, { x: 256, y: 0 }), true, `tick ${i + 1}`);
+  assert.equal(copies.length, 3);
+  assert.ok(copies.every((c) => c.d === T && c.region === null), "into the live texture, the whole source");
+  assert.deepEqual([copies[0].x, copies[0].y], [256, 384], "x 256, y = 512 - 0 - 128 (flipY rows run bottom-up)");
+  const sub = copies[0].s;
+  assert.ok(copies.every((c) => c.s === sub), "one small source texture per handle, reused per tick");
+  assert.equal(sub.image, trace);
+  assert.deepEqual([sub.flipY, sub.premultiplyAlpha, sub.generateMipmaps], [true, true, false], "the atlas's upload flags, no mips of its own");
+  assert.ok(sub.version >= 3, "each tick re-uploads the subrect");
+  assert.equal(T.version, v, "the 512² atlas itself does not re-upload");
+  assert.notEqual(T.image, trace, "the live texture keeps its released source");
+  assert.deepEqual({ made: gfx.stat.made, reused: gfx.stat.reused }, { made: 1, reused: 0 });
+  let disposed = 0; sub.addEventListener("dispose", () => disposed++);
+  gfx.freeTexture(h);
+  assert.equal(disposed, 1, "freeing the handle disposes its subrect source");
+});
+
+test("refillTexture refuses a subrect it cannot copy: the caller refills in full", () => {
+  const copies = [], copy = (...a) => copies.push(a);
+  const gfx = liftTextures({ copy }), h = gfx.createTexture(canvas(512, 512));
+  assert.equal(gfx.refillTexture(h, canvas(256, 128), { x: 256, y: 0 }), false, "no GPU copy yet: nothing to copy into");
+  h.tex.onUpdate(h.tex);
+  assert.equal(gfx.refillTexture(h, canvas(256, 128), { x: 300, y: 0 }), false, "past the right edge");
+  assert.equal(gfx.refillTexture(h, canvas(256, 128), { x: 0, y: 400 }), false, "past the bottom edge");
+  assert.equal(gfx.refillTexture(h, new Bitmap({ width: 256, height: 128 }), { x: 0, y: 0 }), false, "a bitmap subrect");
+  assert.equal(copies.length, 0);
+  const plain = liftTextures(), p = plain.createTexture(canvas(512, 512));
+  p.tex.onUpdate(p.tex);
+  assert.equal(plain.refillTexture(p, canvas(256, 128), { x: 0, y: 0 }), false, "a renderer without copyTextureToTexture");
 });
 
 test("refillTexture uploads at once on a phone, as createTexture does", () => {

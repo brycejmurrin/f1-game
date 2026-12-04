@@ -151,7 +151,7 @@ test("a command past the first page of 100 is served, and the poll window moves 
   for (let i = 0; i < 4 && !served; i++) served += await b.api.pollOnce();
   assert.equal(served, 1, "the command on page 2 was never served");
   assert.equal(gh.thread.filter((c) => c.body.includes('"re":999')).length, 1);
-  const polls = gh.calls.filter((c) => !c.opts.method || c.opts.method === "GET");
+  const polls = gh.calls.filter((c) => (!c.opts.method || c.opts.method === "GET") && /\/comments\?/.test(c.url));   // not the lease's issue read
   const sinces = polls.map((c) => new URL(c.url).searchParams.get("since"));
   assert.equal(sinces[0], HELLO_AT);
   assert.ok(sinces[1] > HELLO_AT, `the second poll reads past the hello (${sinces[1]})`);
@@ -160,6 +160,57 @@ test("a command past the first page of 100 is served, and the poll window moves 
   const lastPage = gh.calls.at(-1);
   assert.equal(gh.calls.length, before + 1, "a quiet poll posts nothing");
   assert.ok(new URL(lastPage.url).searchParams.get("since") > sinces[1]);
+});
+
+test("driver lease: under a live lease only the named driver's `by` runs; others get not-driver; no or lapsed lease is open (#7921 m4)", async () => {
+  const gh = fakeGitHub();
+  const body = "Bridge for iPhone.\ndriver: cloud:cse_A\nlease-until: 2999-01-01T00:00:00Z\n";
+  const fetch0 = gh.fetch;
+  let issueStatus = 500, author = "OWNER";
+  gh.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET"
+    ? { status: issueStatus, ok: issueStatus === 200, json: async () => ({ body, author_association: author }), headers: { get: () => null } } : fetch0(url, opts));
+  const b = load({ tok: "tok", gh, apex: { perf: () => ({ fps: 60 }) } });
+  await flush();
+  const replies = () => gh.thread.filter((c) => c.body.startsWith("```apex-result")).map((c) => JSON.parse(c.body.replace(/```apex-result\n|\n```/g, "")));
+  gh.thread.push(cmd(201, { cmd: "ping", by: "cloud:cse_A" }), cmd(202, { cmd: "ping", by: "cursor:bc-9" }), cmd(203, { cmd: "ping" }));
+  gh.bump();
+  // The first lease read fails: nothing runs and nothing is refused; the same commands come back on the next poll.
+  assert.equal(await b.api.pollOnce(), 0);
+  await b.api.drain();
+  assert.equal(replies().filter((x) => x.re).length, 0, "no command ran or was refused without a lease read");
+  issueStatus = 200;
+  assert.equal(await b.api.pollOnce(), 3);
+  await b.api.drain();
+  const r = Object.fromEntries(replies().filter((x) => x.re).map((x) => [x.re, x]));
+  assert.equal(r[201].ok, true, "the named driver runs");
+  for (const id of [202, 203]) {
+    assert.equal(r[id].error, "not-driver", id + " is refused");
+    assert.equal(r[id].driver, "cloud:cse_A");
+    assert.equal(r[id].until, "2999-01-01T00:00:00.000Z");
+  }
+  const { leaseOf, notDriver } = b.api;
+  assert.equal(leaseOf("no lease here"), null);
+  assert.equal(leaseOf("Format:\n```\ndriver: <host>:<id>\nlease-until: <ISO>\n```\ndriver: cloud:real\n").driver, "cloud:real", "a fenced example is not the lease");
+  assert.equal(leaseOf("```\ndriver: cloud:x\n```\n"), null);
+  assert.equal(leaseOf("driver: cloud:x\n").until, Infinity, "a driver with no readable lease-until holds (fail closed)");
+  assert.equal(leaseOf("driver: cloud:x\nlease-until: soon").until, Infinity);
+  assert.equal(leaseOf("  driver: cloud:x"), null, "the line must start the row");
+  const past = leaseOf("driver: cloud:x\nlease-until: 2020-01-01T00:00:00Z");
+  assert.equal(notDriver(past, { cmd: "ping" }, Date.now()), null, "a lapsed lease leaves the link open");
+  assert.equal(notDriver(null, { cmd: "ping" }, Date.now()), null, "no driver line: every OWNER command, as before");
+  assert.equal(notDriver(leaseOf("driver: cloud:x"), { cmd: "ping", by: "cloud:x" }, Date.now()), null);
+  assert.equal(notDriver(leaseOf("driver: cloud:x"), { cmd: "ping", by: "cloud:y" }, Date.now()).until, null);
+  // Only an OWNER-authored issue's body is a lease.
+  const gh2 = fakeGitHub(), f2 = gh2.fetch;
+  gh2.fetch = async (url, opts) => (/\/issues\/42$/.test(url) && opts.method === "GET"
+    ? { status: 200, ok: true, json: async () => ({ body, author_association: "NONE" }), headers: { get: () => null } } : f2(url, opts));
+  const b2 = load({ tok: "tok", gh: gh2, apex: {} });
+  await flush();
+  gh2.thread.push(cmd(301, { cmd: "ping", by: "cursor:bc-9" }));
+  gh2.bump();
+  assert.equal(await b2.api.pollOnce(), 1);
+  await b2.api.drain();
+  assert.equal(JSON.parse(gh2.thread.at(-1).body.replace(/```apex-result\n|\n```/g, "")).ok, true, "a non-OWNER issue names no driver");
 });
 
 test("a token GitHub rejects never links, and is forgotten so the box asks again", async () => {
@@ -543,9 +594,18 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
     if (id) els.set(id, n);
     return n;
   };
-  const show = (id) => { for (const s of ["overlay", "select", "race-settings", "carsetup"]) els.get(s).hidden = s !== id; };
+  const DOORS = { "mb-season": "select", "mb-learn": "learn", "mb-data": "datahub", "mb-watch": "datahub", "mb-photo": "photo-studio",
+    "mb-help": "howtoplay", "mb-garage": "carsetup", "mb-settings": "pmsettings" };
+  const show = (id) => { for (const s of ["overlay", "select", "race-settings", "carsetup", "season-setup", ...new Set(Object.values(DOORS))]) els.get(s).hidden = s !== id; };
   const overlay = el("overlay", { tag: "DIV" });
-  for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-career", "mb-vs"]) el(id, { parent: overlay });
+  for (const id of ["mb-tt", "mb-race", "mb-daily", "mb-career", "mb-vs", ...Object.keys(DOORS)]) el(id, { parent: overlay });
+  for (const sc of new Set([...Object.values(DOORS), "season-setup"])) if (sc !== "carsetup" && sc !== "select") el(sc, { tag: "DIALOG", hidden: true });
+  const pm = els.get("pmsettings"), panels = [];
+  for (const [door, panel, parent] of [["pm-open-display", "pm-panel-display"], ["pm-open-controls", "pm-panel-controls"], ["pm-audio", "audioset"], ["pm-advanced", "advanced", "pm-panel-controls"]]) {
+    const host = parent ? els.get(parent) : pm, d = el(door, { parent: host }), p = el(panel, { parent: pm, tag: "DIV", hidden: true });
+    panels.push(p);
+    d.onclick = () => setTimeout(() => { for (const q of panels) q.hidden = q !== p && !(parent && q.id === parent); }, 20);
+  }
   const select = el("select", { tag: "DIV", hidden: true });
   const strip = el("sel-tracks", { parent: select, tag: "DIV" });
   ["spa", "monza"].forEach((t, i) => {
@@ -553,7 +613,8 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
     r.dataset.trackIdx = String(i);
     r.onclick = () => { for (const c of strip.children) c.setAttribute("aria-pressed", c === r ? "true" : "false"); game.door.readyFor = { trackId: t, tod: game.door.want.tod, weather: game.door.want.weather }; };
   });
-  for (const id of ["sel-go", "sel-car", "sel-back"]) el(id, { parent: select });
+  for (const id of ["sel-go", "sel-car", "sel-back", "sel-customise"]) el(id, { parent: select });
+  els.get("sel-customise").onclick = () => setTimeout(() => { els.get("season-setup").hidden = false; }, 20);   // over #select, which stays up
   const rs = el("race-settings", { tag: "DIALOG", hidden: true });
   const row = (name, values, key) => {
     const sel = el("rs-" + name + "-sel", { parent: rs, tag: "SELECT" });
@@ -570,6 +631,7 @@ function menuDom({ state = "menu", dailyLocked = false } = {}) {
   el("rs-cancel", { parent: rs });
   const cs = el("carsetup", { tag: "DIV", hidden: true });
   const done = el("cs-done", { parent: cs });
+  for (const [door, sc] of Object.entries(DOORS)) els.get(door).onclick = () => setTimeout(() => show(sc), 30);
   els.get("mb-tt").onclick = () => setTimeout(() => show("select"), 30);   // the title's View Transition lands later
   els.get("mb-daily").onclick = () => { strip.children[1].onclick(); show("select"); };
   els.get("sel-go").onclick = () => show("race-settings");
@@ -659,6 +721,34 @@ test("nav garage entry goes through YOUR CAR and the garage's DONE; daily pins i
   const rd = await bd.api.handle({ cmd: "nav", args: { entry: "daily" } });
   assert.deepEqual(plain(rd.value.steps.map((s) => s.step)), ["mb-daily", "sel-go", "rs-go"]);
   assert.equal(rd.value.door.built, "monza");
+});
+
+test("nav {to}: a title door per mode waits for its screen; settings tabs open their panel; bad routes refused (#7921 m3)", async () => {
+  const want = { season: "season", learn: "learn", data: "datahub", watch: "datahub", studio: "studio", help: "help", garage: "garage", settings: "settings" };
+  for (const [to, screen] of Object.entries(want)) {
+    const dom = menuDom();
+    const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+    const r = await b.api.handle({ cmd: "nav", args: { to } });
+    assert.equal(r.ok, true, to + ": " + JSON.stringify(r));
+    assert.equal(r.value.ok, true, to);
+    assert.equal(r.value.screen, screen, to);
+    assert.equal(r.value.to, to);
+    assert.equal("flow" in r.value, false, "a route reply names no flow");
+    if (to === "season") assert.deepEqual(plain(r.value.steps.map((x) => x.step + ">" + x.screen)), ["mb-season>select", "sel-customise>season"], "SEASON SETUP opens over its picker");
+  }
+  for (const [tab, panel] of [["display", "pm-panel-display"], ["audio", "audioset"], ["advanced", "advanced"]]) {
+    const dom = menuDom();
+    const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+    const r = await b.api.handle({ cmd: "nav", args: { to: "settings", tab } });
+    assert.equal(r.value.ok, true, tab + ": " + JSON.stringify(r.value.steps));
+    assert.equal(dom.els.get(panel).hidden, false, tab);
+    assert.equal(r.value.tab, tab);
+  }
+  const dom = menuDom();
+  const b = load({ search: "", apex: dom.apex, extra: dom.extra });
+  for (const args of [{ to: "career" }, { to: "settings", tab: "files" }, { to: "season", tab: "display" }, { to: "season", track: "spa" }, { to: "data", flow: "race" }])
+    assert.equal((await b.api.handle({ cmd: "nav", args })).ok, false, JSON.stringify(args));
+  assert.equal(dom.log.length, 0, "a refused route presses nothing");
 });
 
 test("nav refuses a bad route up front and reports where a route stopped", async () => {
@@ -793,6 +883,96 @@ test("set: a control through its own UI path, or a SETTINGS FILE key through the
     assert.equal((await b.api.handle({ cmd: "set", args: { key, value } })).ok, false, key + " = " + JSON.stringify(value));
   assert.equal(w.store.has("steerSchema") || w.store.has("apex26.metrics") || w.store.has("voiceTune"), false, "nothing refused was written");
   assert.equal((await b.api.handle({ cmd: "set", args: { key: "radioChat" } })).error, "set needs a value");
+});
+
+test("dom: the screen's visible ids / controls with boxes and labels; denied areas counted, never described (#7921 m5)", async () => {
+  const w = wideDom();
+  const pm = w.extra.document.getElementById("pausemenu");
+  let y = 0;
+  const box = (n) => { const r = { left: 10, top: (y += 20), width: 100, height: 18 }; n.getBoundingClientRect = () => r; for (const c of n.children) box(c); };
+  box(w.extra.document.body);
+  // A control wrapping a denied child: its label must not carry that child's text.
+  const wrap = w.extra.document.getElementById("pm-units");
+  const btn = { tagName: "BUTTON", nodeType: 1, hidden: false, parentElement: pm, id: "pm-wrap", textContent: "OPEN token-form SECRET", attrs: {}, dataset: {},
+    getAttribute: (k) => btn.attrs[k] ?? null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }) };
+  btn.children = [{ tagName: "SPAN", nodeType: 1, hidden: false, parentElement: btn, id: "pm-open-files-x", children: [], attrs: {}, getAttribute: () => null }];
+  pm.children.push(btn);
+  const b = load({ search: "", extra: w.extra });
+  const d = await b.api.handle({ cmd: "dom" });
+  const wrapped = d.value.nodes.find((n) => n.id === "pm-wrap");
+  assert.equal(wrapped.text, undefined, "no label over a denied child");
+  assert.equal(JSON.stringify(d.value).indexOf("SECRET"), -1);
+  assert.equal(wrap.id, "pm-units");
+  assert.equal(d.ok, true, JSON.stringify(d));
+  assert.equal(d.value.screen, "pause");
+  assert.equal(d.value.root, "pausemenu");
+  const ids = d.value.nodes.map((n) => n.id);
+  assert.ok(ids.includes("pm-audio") && ids.includes("pm-units-sel") && ids.includes("pm-fov"), ids.join());
+  assert.equal(ids.includes("pm-open-files"), false, "a denied control is not described");
+  assert.equal(ids.includes("cr-x"), false, "outside the screen's root");
+  assert.equal(d.value.refused, 2, "pm-open-files and the wrapped denied span");
+  const audio = d.value.nodes.find((n) => n.id === "pm-audio");
+  assert.deepEqual(plain(audio), { tag: "button", x: 10, y: audio.y, w: 100, h: 18, id: "pm-audio", control: true, text: "MUSIC & SOUND… Music, radio" });
+  assert.equal(d.value.nodes.find((n) => n.id === "pm-tab-hud").role, "tab");
+  w.extra.document.getElementById("pm-fov").hidden = true;
+  assert.equal((await b.api.handle({ cmd: "dom" })).value.nodes.some((n) => n.id === "pm-fov"), false, "hidden is skipped");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { id: "pm-units" } })).value.count, 2, "under one element");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { id: "cr-x" } })).ok, false, "a denied root is refused");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { screen: "results" } })).ok, false, "a screen that is not up");
+  assert.equal((await b.api.handle({ cmd: "dom", args: { screen: "nope" } })).ok, false);
+  assert.equal(b.api.isRead({ cmd: "dom" }), true);
+  assert.equal(pm.hidden, false);
+});
+
+test("settings: read / diff the SPEC rows minus the deny list; snapshot and restore in page memory only (#7921 m2)", async () => {
+  const w = wideDom();
+  w.extra.SettingsExport.SPEC.push({ k: "careerSlot", lane: "json", def: 0 }, { k: "bridgeToken", lane: "raw", def: null });
+  const b = load({ search: "", extra: w.extra });
+  const S = (args) => b.api.handle({ cmd: "settings", args });
+  const r0 = await S({});
+  assert.equal(r0.ok, true);
+  assert.equal(r0.value.changed, 0);
+  assert.equal(r0.value.settings.radioChat.value, "normal", "an unset key reads as its default");
+  assert.equal("careerSlot" in r0.value.settings || "bridgeToken" in r0.value.settings, false, "the set deny list holds for reads");
+  assert.equal(r0.value.settings.sndTune.value, null, "a computed default is unknown on the bridge");
+  assert.equal((await S({ op: "snapshot" })).value.keys, 7, "info and noImport rows are never snapshot");
+  const sizeBefore = w.store.size;
+  await b.api.handle({ cmd: "set", args: { key: "radioChat", value: "chatty" } });
+  await b.api.handle({ cmd: "set", args: { key: "buildWorker", value: "0" } });
+  const d = await S({ op: "diff" });
+  assert.deepEqual(plain(d.value.settings), { radioChat: { value: "chatty", def: "normal" }, buildWorker: { value: "0", def: "1" } });
+  assert.equal(d.value.changed, 2);
+  assert.deepEqual(plain((await S({ op: "diff", keys: ["radioChat", "nope"] })).value), { op: "diff", rows: 1, changed: 1,
+    settings: { radioChat: { value: "chatty", def: "normal" } }, snapshotAt: d.value.snapshotAt, unknown: ["nope"] });
+  const rs = await S({ op: "restore" });
+  assert.deepEqual(plain(rs.value.restored).sort(), ["buildWorker", "radioChat"]);
+  assert.equal(rs.value.reload, true);
+  assert.equal(w.store.size, sizeBefore, "restore puts back unset keys as unset");
+  assert.equal((await S({ op: "diff" })).value.changed, 0);
+  assert.equal((await S({ op: "restore" })).value.restored.length, 0, "nothing moved: nothing written");
+  // The real store answers a SettingsDefaults key's shipped default from get() / raw(): a snapshot must still record
+  // "unset", or a restore would write the default to disk (#8418 review F1).
+  const shippedDefaults = new Map([["radioChat", "normal"], ["buildWorker", "1"]]);
+  const w2 = wideDom(), st = w2.store, G2 = w2.extra.GameStore.store;
+  const real = { get: (k, d) => (st.has(k) ? st.get(k) : shippedDefaults.has(k) ? shippedDefaults.get(k) : d), getStored: (k) => st.get(k),
+    set: G2.set, raw: (k) => (st.has(k) ? st.get(k) : shippedDefaults.get(k.replace("apex26.", "")) ?? null), rawSet: G2.rawSet, rawDel: G2.rawDel };
+  const b2 = load({ search: "", store: st, extra: Object.assign({}, w2.extra, { GameStore: { store: real }, SettingsDefaults: { has: (k) => shippedDefaults.has(k), get: (k) => shippedDefaults.get(k) } }) });
+  const S2 = (args) => b2.api.handle({ cmd: "settings", args });
+  assert.equal((await S2({})).value.changed, 0, "a shipped default is not CHANGED");
+  await S2({ op: "snapshot" });
+  await b2.api.handle({ cmd: "set", args: { key: "radioChat", value: "chatty" } });
+  await b2.api.handle({ cmd: "set", args: { key: "buildWorker", value: "0" } });
+  assert.equal(st.size, 2);
+  await S2({ op: "restore" });
+  assert.equal(st.size, 0, "both keys unset again, never written as their default");
+  assert.equal((await S({ op: "wipe" })).ok, false);
+  assert.equal((await S({ keys: "radioChat" })).ok, false);
+  const fresh = load({ search: "", extra: w.extra });
+  assert.equal((await fresh.api.handle({ cmd: "settings", args: { op: "restore" } })).error, 'no snapshot on this page: send settings {op:"snapshot"} first');
+  assert.equal(b.api.isRead({ cmd: "settings", args: { op: "diff" } }), true);
+  assert.equal(b.api.isRead({ cmd: "settings", args: { op: "restore" } }), false);
+  assert.equal(b.api.isRead({ cmd: "settings", args: { op: "snapshot" } }), false, "snapshot is an ACTION: never beside a restore");
+  assert.deepEqual(plain((await S({})).value.settings.voiceTune.value), { table: 2 }, "a whole-SPEC read lists a table by size");
 });
 
 test("key goes to the focused element (allow-listed keys only); scroll moves the page or a visible element", async () => {

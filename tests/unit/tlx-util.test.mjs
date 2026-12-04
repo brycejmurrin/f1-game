@@ -14,8 +14,9 @@ const ctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray,
 vm.runInContext(fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8") + "\nglobalThis.__u = TLXUtil;", ctx, { filename: absSrc(rel) });
 const U = ctx.__u;
 
-test("exports exactly the carved helpers and the release funnel", () => {
-  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "pumpAnimation", "readGlCapture", "releaseObject", "safeDispose", "tagDiscardOn", "texStandIn"]);
+test("exports exactly the TLX renderer helpers", () => {
+  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "installUboRangeMerge", "pumpAnimation", "readGlCapture",
+    "releaseObject", "safeDispose", "tagDiscardOn", "texStandIn"]);
 });
 
 test("pumpAnimation: parks one callback per tick and drains it once; null on a foreign renderer", () => {

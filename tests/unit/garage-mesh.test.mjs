@@ -205,6 +205,20 @@ test("every garage mesh carries exactly one material id per vertex", () => {
   assert.deepEqual(bad, []);
 });
 
+test("the centre furniture rides in the shell's draw record (#7945 m2)", () => {
+  // inside.mid is always true and the mid props draw with the shell's MAT_I + SHELL_OPTS, so
+  // rebuild() appends them to the shell buffer: 17 records from inside the bay, not 18.
+  // sceneNow pinned at both ends of the 34 s pit-lane cycle: the passing car (cyc < 6.5 s) is the one timed draw.
+  for (const [sceneNow, want] of [[10000, 17], [1000, 18]]) {
+    const { GarageScene, draws } = harness();
+    GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0, { sceneNow });
+    assert.equal(draws.length, want, `garage draw records from inside the bay at sceneNow ${sceneNow}`);
+  }
+  const src = read("js/garage/scene.js");
+  assert.match(src, /appendBuf\(shell, g\.mid\); g\.mid = acc\(\);\n\s*shellMesh = _gfx\.createMesh\(shell\);/,
+    "mid appended after the shell (shell-then-mid order at depth ties), before the upload");
+});
+
 test("no horizontal surface carries a wall-keyed material", () => {
   // The trap that cost this file its first bug. matWallLike()
   // (js/render/glx/shaders/glsl-lit.js) is true for CONCRETE / BRICK / METAL / WOOD /
@@ -444,12 +458,15 @@ test("the trace tick re-fills the live atlas in place: no texture created after 
     get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : c2d),
     set: () => true, apply: () => c2d,
   });
-  let now = 0, refuse = false;
+  let now = 0, refuse = false, refuseSub = false;
   const made = [], freed = [], refills = [];
   const gfx = {
     createMesh: () => ({}), createTexMesh: () => ({ tex: true }), freeMesh() {},
     createTexture(src) { const h = { tex: made.length + 1, w: src.width }; made.push(h); return h; },
-    refillTexture(h, src) { if (refuse) return false; refills.push({ h, src }); return true; },
+    refillTexture(h, src, at) {
+      if (refuse || (at && refuseSub)) return false;
+      refills.push({ h, w: src.width, hh: src.height, at: at ? [at.x, at.y] : null }); return true;
+    },
     freeTexture(t) { freed.push(t); },
     draw() {}, drawDecal() {}, drawGlow() {},
   };
@@ -474,9 +491,17 @@ test("the trace tick re-fills the live atlas in place: no texture created after 
   for (let i = 1; i <= 8; i++) { now = i * 1600; GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0); }
   assert.equal(made.length, before, `eight trace ticks created ${made.length - before} textures (they used to create one each)`);
   assert.equal(refills.length, 8, "each tick re-fills the live handle");
+  // #7945 m1: the tick uploads the 256×128 trace region at its atlas offset, never the 512² atlas.
+  const ticks = refills.slice(-8);
+  assert.ok(ticks.every((r) => r.w === 256 && r.hh === 128 && r.at && r.at[0] === 256 && r.at[1] === 0),
+    `trace ticks re-filled ${JSON.stringify(ticks[0])}, not the 256×128 subrect at (256, 0)`);
   assert.equal(freed.length, freedBefore, "the live handle is kept, not freed");
-  refuse = true;   // a refused refill (e.g. a size change) falls back to a fresh upload and retires the old handle
+  refuseSub = true;   // a backend that refuses the subrect re-fills the whole atlas in place
   now = 9 * 1600; GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0);
+  assert.deepEqual([refills.at(-1).w, refills.at(-1).at], [512, null], "the full refill follows a refused subrect");
+  assert.equal(made.length, before);
+  refuse = true;   // a refused refill (e.g. a size change) falls back to a fresh upload and retires the old handle
+  now = 10 * 1600; GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0);
   assert.equal(made.length, before + 1);
   assert.equal(freed.length, freedBefore + 1);
 });

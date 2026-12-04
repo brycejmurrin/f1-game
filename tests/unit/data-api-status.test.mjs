@@ -820,7 +820,7 @@ test("hunt fixes: OpenF1 is held under 30 req/min, cancelled rounds never reach 
   assert.match(api, /if \(_of1Recent\.length >= OPENF1_PER_MIN\) wait = Math\.max\(wait, _of1Recent\[0\] \+ 60000 - now \+ 50\);/);
   assert.match(api, /out\.cancelled = m\.is_cancelled === true;/);
   assert.match(api, /return m\.meetingKey !== null && !m\.cancelled;/);
-  const hub = readFileSync(new URL("../../js/data/hub.js", import.meta.url), "utf8");
+  const hub = readFileSync(new URL("../../js/data/session-select.js", import.meta.url), "utf8");
   assert.match(hub, /started\.length \? started\[started\.length - 1\] : ms\[0\]/, "never December's unrun Abu Dhabi by default");
 });
 

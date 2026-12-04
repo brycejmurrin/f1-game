@@ -702,9 +702,7 @@ const HudLayout = (function () {
     let pct = 100;
     if (store && typeof store.get === "function") pct = +store.get("hudScale", 100) || 100;
     try {
-      const root = doc.documentElement;
-      const cs = root && typeof getComputedStyle === "function" ? getComputedStyle(root) : null;
-      const cssScale = cs ? parseFloat(cs.getPropertyValue("--hud-scale")) : 0;
+      const cssScale = UiScale.env(true).hud;
       if (cssScale > 1) pct = Math.max(pct, Math.round(cssScale * 100));
     } catch (_) { /* harness */ }
     if (typeof window !== "undefined" && window.__apex && typeof window.__apex.hudScale === "function") {
@@ -1173,8 +1171,8 @@ const HudLayout = (function () {
   }
 
   // Sparse snapshots preserve automatic placement, including on a different handset.
-  function arrangeSnapshot(setName, pn) {
-    const raw = rawLayout(), sn = setArg(setName), p = profArg(pn), side = islandSlot();
+  function arrangeSnapshot(setName, pn, side = islandSlot()) {
+    const raw = rawLayout(), sn = setArg(setName), p = profArg(pn);
     if (!side) return migrate(raw)[p][sn];
     const own = raw.byIsland?.[side]?.[p]?.[sn];
     return own && typeof own === "object" && !Array.isArray(own) ? normSet(own, sn, p) : { _inherit: 1 };
@@ -1182,13 +1180,14 @@ const HudLayout = (function () {
   function restoreSnapshot(setName, pn, snapshot) {
     const sn = setArg(setName), p = profArg(pn), side = islandSlot();
     if (snapshot?._inherit === 1 && side) {
-      const out = { v: 4, ...rawLayout() }, prof = out.byIsland?.[side]?.[p];
-      if (prof?.[sn]) {
-        delete prof[sn];
-        if (!Object.keys(prof).length) delete out.byIsland[side][p];
-        if (!Object.keys(out.byIsland[side]).length) delete out.byIsland[side];
-        if (!Object.keys(out.byIsland).length) out.byIsland = undefined;
-      }
+      const raw = rawLayout();
+      if (!raw.byIsland?.[side]?.[p]?.[sn]) return;
+      const prof = { ...raw.byIsland[side][p] }, bank = { ...raw.byIsland[side], [p]: prof };
+      const out = { ...raw, byIsland: { ...raw.byIsland, [side]: bank } };
+      delete prof[sn];
+      if (!Object.keys(prof).length) delete bank[p];
+      if (!Object.keys(bank).length) delete out.byIsland[side];
+      if (!Object.keys(out.byIsland).length) delete out.byIsland;
       draft = out; draftBase = store ? store.get(KEY, null) : null; apply();
       return;
     }
@@ -1197,11 +1196,11 @@ const HudLayout = (function () {
     save(st, true, sn, p);
     apply();
   }
-  function endArrangeDraft(accept, setName, pn, original, otherEdits) {
+  function endArrangeDraft(accept, setName, pn, original, otherEdits, mirrorBaseline = original?.mirror || DEF) {
     const snapshot = arrangeSnapshot(setName, pn);
     if (accept && draft && (otherEdits || JSON.stringify(original) !== JSON.stringify(snapshot))) {
       commit();
-      if (snapshot.mirror && !sameEl(snapshot.mirror, original.mirror || DEF)) revealMirror();
+      if (snapshot.mirror && !sameEl(snapshot.mirror, mirrorBaseline)) revealMirror();
     } else {
       draft = null;
       apply();

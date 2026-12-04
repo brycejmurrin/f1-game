@@ -269,8 +269,10 @@
         const same = lx === s.x && ly === s.y && lz === s.z && rad === s.r && L[o + 11] === s.c &&
           L[o + 7] === s.dx && L[o + 8] === s.dy && L[o + 9] === s.dz;
         const r = rad + 8, r2 = r * r;
-        const ck = inp.carKey(lx, ly, lz, r2);
-        if (same && (ck === s.car || ((inp.frameNo + k) & 1) === 1)) { if (io.keep(k, idx)) st.keeps[k]++; continue; }
+        // An unchanged lamp on its deferred frame keeps the map regardless of the car hash.
+        const cadenceKeep = same && ((inp.frameNo + k) & 1) === 1;
+        const ck = cadenceKeep ? s.car : inp.carKey(lx, ly, lz, r2);
+        if (same && (cadenceKeep || ck === s.car)) { if (io.keep(k, idx)) st.keeps[k]++; continue; }
         if (!same) {
           // shadow-pass.js lampPass's lamp camera, verbatim (near 2.5 m clips the fixture's own geometry)
           const fov = Math.min(2.6, 2 * Math.acos(M.clamp(L[o + 11], -0.999, 0.999)) * 1.1 + 0.15);

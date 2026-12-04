@@ -251,7 +251,9 @@ const FULL = [
   "js/car/input-ghost.js",
   // session-records / duel → LAZY_RACE_SESSION. The coach body too (#4748): this FULL façade keeps
   // DrivingCoach.create(G) (UiExperience captures the instance) and the Settings rows it wires.
-  "js/race/race-insights.js",
+  // MasteryStore (#7883 R7): the drill catalogue + circuitMastery save the menus and ProgressBackup read; the drill
+  // engine (race-insights.js) rides LAZY_RACE_SESSION beside its only creator, the coach body.
+  "js/race/mastery-store.js",
   "js/race/driving-coach-boot.js",
   "js/physics/consts.js",
   "js/lighting/knobs.js",
@@ -286,6 +288,7 @@ const FULL = [
   "js/fx/droplets.js",         // Droplets: onboard lens/visor rain overlay (game.js ticks it at render)
   "js/lighting/atmosphere.js",
   "js/career/career-planning.js", // bounded projections and save protection
+  "js/career/career-market.js", // CareerMarket: the driver market Career creates at call time (#7879 m2); eager so a cold Career.rollover() works (Bryce, decision A on #8453)
   "js/career/career.js",
   "js/career/season-cal.js",
   "js/career/badges.js",       // after season-cal: reads SeasonCal.REAL_2026 (call time)
@@ -322,6 +325,7 @@ const FULL = [
   "js/ui/scroll-fade.js",
   "js/ui/css-zoom.js",
   "js/ui/ui-shape.js",       // UiShape: the one phone / screen-shape answer (scale, hud-layout, screen-placement, sheet-shape read it)
+  "js/ui/scale.js",          // UiScale.env (HudEnv, #7924): sheet-shape's init reads it, so it loads first
   "js/ui/sheet-shape.js",
   "js/ui/layers.js",
   "js/ui/modal.js",
@@ -384,7 +388,6 @@ const FULL = [
   "js/perf/quality-preset.js",
   "js/perf/renderer-picker.js",
   "js/render/shared/compatibility-recovery.js",
-  "js/ui/scale.js",
   "js/ui/dock-layout.js",
   "js/camera/cockpit-opts.js",
   "js/camera/cockpit-finishes.js",
@@ -866,6 +869,7 @@ const HARD_EDGES = [
   ["js/career/season-cal.js", "js/career/season-ui.js"], // the screen reads the season rules
   ["js/career/season-ui.js", "js/game.js"],      // game.js calls SeasonUI.create(G) at eval
   ["js/career/career-planning.js", "js/career/career.js"], // save protection runs during Career evaluation
+  ["js/career/career-market.js", "js/career/career.js"], // Career builds its market (CareerMarket.create) at eval
   ["js/garage/setup-experiments.js", "js/garage/setup-sheet.js"], // creates the tune experiment controller at evaluation
   ["js/car/parts.js", "js/career/career.js"],     // Career.start seeds owned/fitted from Parts (call time, keep ordered)
   ["js/data/driver-ratings.js", "js/game.js"],   // makeCars reads DriverRatings for every car's skill
@@ -915,8 +919,7 @@ const HARD_EDGES = [
   ["js/lighting/profiles.js", "js/game.js"],    // game.js calls LightStore.create(G) at eval time
   ["js/ui/scale.js", "js/game.js"],      // game.js calls UiScale.create(G) at eval time
   ["js/ui/dock-layout.js", "js/game.js"], // game.js calls DockLayout.create(G) at eval time
-  ["js/ui/setting-row.js", "js/game.js"],  // game.js wires the Settings rows (SettingRow.wire) at eval time
-  ["js/ui/setting-row.js", "js/ui/scale.js"], // UiScale.create wires the RESOLUTION row
+  ["js/ui/setting-row.js", "js/game.js"],  // game.js wires the Settings rows (SettingRow.wire) at eval time, UiScale.create's RESOLUTION row included (scale.js loads before setting-row since HudEnv, #7924: it reads SettingRow only inside create)
   ["js/ui/onboard.js", "js/game.js"],    // game.js calls Onboard.create(G) at eval time
   // reliability → LAZY_RACE_SESSION (Career/Parts are FULL; call-time reads OK after ensure)
   ["js/core/mat4.js", "js/physics/ai-strategy.js"],     // AiStrategy binds M4.clamp at eval
@@ -1202,6 +1205,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
+  "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
   "js/race/radio-lines.js",
@@ -1224,12 +1228,14 @@ const LAZY_RACE_SESSION = [
   "js/race/ceremony.js", // RaceCeremony: post-flag cooldown → parc fermé → podium → results (#4067); session-stub.js holds the title-time stub
   "js/race/stopped-cars.js", // StoppedCars: cars stopped on the road, RaceControl's second hazard source (W34)
   "js/race/retired-card.js", // RetiredCard: a retired solo player's RETIRED card + SKIP TO RESULTS (W34); RaceControl typeof-guards it
+  "js/race/race-insights.js", // RaceInsights.create(G): the drill engine (#7883 R7); its one caller is the coach body below
   "js/race/driving-coach.js", // DrivingCoachBody: the coach (#4748); the FULL façade js/race/driving-coach-boot.js creates it once it lands
   "js/ui/hud-inputs.js",     // HudInputs: opt-in INPUTS trace + pause REVIEW INPUTS (mounts itself); GameHud typeof-guards it (#5682)
 ];
 const LAZY_RACE_SESSION_EDGES = [
   ["js/ui/podium-beat.js", "js/race/podium-beat.js"], // RacePodium.create mounts PodiumBeat
   ["js/race/pit-geom.js", "js/race/pit-lane.js"],
+  ["js/race/pit-geom.js", "js/race/pit-strategy.js"], // PitStrategy destructures PitGeom.STRAIGHT_V at eval
   ["js/race/radio-lines.js", "js/race/race-radio.js"],
   ["js/race/race-facts.js", "js/race/race-radio.js"],
   ["js/race/spotter.js", "js/race/race-radio.js"],
@@ -1310,6 +1316,7 @@ const LAZY_DATA = [
   "js/data/real-race-script.js",
   "js/data/real-race-fetch.js",
   "js/data/real-race-tab.js",
+  "js/data/session-select.js",
   "js/data/hub.js",
 ];
 // hub.js calls Data*.create() at EVAL time, so every tab module must have
@@ -1500,13 +1507,28 @@ const LAZY_GFX_HI = [
 ];
 const LAZY_GFX_HI_EDGES = [];
 
+// MATERIAL PACK DECODE (#8014 m2, #7489 P9b; the 2026-12-02 15:54Z lazy decision on #8036: no eager raise). The
+// stateless PNG inflate / unfilter the pack strips decode through. Assets._decodeStrip awaits the `packDecode` door
+// (LazyBundles BUNDLES) before its first strip; absent or failed, that strip decodes ImageBitmaps as before.
+const LAZY_PACK_DECODE = [
+  "js/render/shared/pack-decode.js", // PackDecode: inflate + PNG unfilter, call time only (no eval-time reads)
+];
+const LAZY_PACK_DECODE_EDGES = [];
+// DEFERRED 2048 LIVERY ATLAS (#8015 m1, #7489 P6; the same 2026-12-02 15:54Z lazy decision on #8036). The idle-slot
+// hi-res upgrade out of car-draw.js; its stub schedulePlayerHiRes opens the `decalCache` door (LazyBundles BUNDLES)
+// on the first desktop ask and draws the preview meanwhile. A phone never asks (LiveryTex.IS_PHONE).
+const LAZY_DECAL_CACHE = [
+  "js/car/decal-cache.js", // DecalCache: the hi-res scheduler, its books, the bitmap upload and the preview grave (call time only)
+];
+const LAZY_DECAL_CACHE_EDGES = [];
+
 // TRACK BUILD toolkit (~535 KB raw / ~170 KB gzip). Title never runs a byte of
 // these — only Tracks.build / buildPaced (after ensureScenery) does. Order IS
 // the eval order. TRACK_VM keeps the same files for verify-track / the build
 // worker (unaffected). No boot stub: nothing outside js/track/ reads these at
 // eval (hunt-2 T5). flyby-seq rides this bundle (#7965): the boot wall cannot
 // take the planner, and ensureScenery awaits it before any frame that calls
-// FlybySeq. race-insights stays FULL. real-replay and the coach body went lazy
+// FlybySeq. race-insights rides LAZY_RACE_SESSION (#7883 R7). real-replay and the coach body went lazy
 // in their own groups (#4978, #4748).
 const LAZY_TRACK_BUILD = [
   "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
@@ -2046,6 +2068,8 @@ const GROUP_TIERS = {
   LAZY_SAVES_DATA: { tier: "menu", where: "page" },
   LAZY_RESULTS_SHEET: { tier: "race", where: "page" },
   LAZY_GFX_HI: { tier: "home", where: "page" },
+  LAZY_PACK_DECODE: { tier: "home", where: "page" },
+  LAZY_DECAL_CACHE: { tier: "home", where: "page" },
   LAZY_TRACK_BUILD: { tier: "race", where: "page" },
   OVERLAY_PAGE: { tier: "tool", where: "page" },     // overlay.html's own tags
   TRACK_WORKER_EXTRA: { tier: "race", where: "worker" },
@@ -2146,7 +2170,7 @@ const FULL_TIERS = {
     "js/car/ghost.js": "race",
     "js/car/ghost-share.js": "race",
     "js/car/input-ghost.js": "race",
-    "js/race/race-insights.js": "race",
+    "js/race/mastery-store.js": "race",
     "js/race/driving-coach-boot.js": "race",
     "js/physics/consts.js": "race",
     "js/lighting/knobs.js": "home",
@@ -2180,6 +2204,7 @@ const FULL_TIERS = {
     "js/fx/droplets.js": "race",
     "js/lighting/atmosphere.js": "home",
     "js/career/career-planning.js": "career",
+    "js/career/career-market.js": "career",
     "js/career/career.js": "career",
     "js/career/season-cal.js": "menu",
     "js/career/badges.js": "menu",
@@ -2364,6 +2389,8 @@ module.exports = {
   LAZY_UI_PRESETS, LAZY_UI_PRESETS_EDGES, LAZY_SAVES_DATA, LAZY_SAVES_DATA_EDGES,
   LAZY_RESULTS_SHEET, LAZY_RESULTS_SHEET_EDGES,
   LAZY_GFX_HI, LAZY_GFX_HI_EDGES,
+  LAZY_PACK_DECODE, LAZY_PACK_DECODE_EDGES,
+  LAZY_DECAL_CACHE, LAZY_DECAL_CACHE_EDGES,
   LAZY_TRACK_BUILD, LAZY_TRACK_BUILD_EDGES,
   SCENERY_DIR, LAZY_SCENERY, sceneryPath,
   PATHS, circuitPath, isCircuitDefFile,

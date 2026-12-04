@@ -37,6 +37,7 @@
 var RaceRadio = (function () {
   "use strict";
 
+  const LV = RaceControl.LEVEL;   // flag levels by name (#7930 m5); eval-time read: race-control.js is FULL and race-radio.js lazy, so FULL loads first
   const CHAT = Object.freeze(["off", "key", "normal", "chatty"]);
   const COMM = Object.freeze(["off", "tv", "on"]);
   // Minimum seconds between two engineer lines, by chatter level. Tier 5 ignores it.
@@ -100,7 +101,7 @@ var RaceRadio = (function () {
     function battleSafe() {
       const p = G.player;
       if (!p || !live || watch || G.state !== "race" || G.paused || !last
-          || last.caution !== 0 || last.finished || last.retired || last.pitting
+          || last.caution !== LV.GREEN || last.finished || last.retired || last.pitting
           || Math.abs((G.raceT || 0) - last.t) > 0.5 || underLoad(p)
           || (spotter && spotter.occupied()) || G.announceBusy
           || (G.radio && G.radio.busy && G.radio.busy())
@@ -180,7 +181,7 @@ var RaceRadio = (function () {
       if (c.driving) {
         const still = c.still;
         c.still = () => { const f = f2(); return f.started && !f.finished && !f.retired && !f.pitting
-          && f.caution === 0 && (!still || still()); };
+          && f.caution === LV.GREEN && (!still || still()); };
       }
       if (c.ch === "eng" && (c.chat || 2) > lvl()) return;
       const cdKey = c.cdKey || c.id;
@@ -298,7 +299,7 @@ var RaceRadio = (function () {
             offer({ id: "fastest", ch: "eng", tier: 3, chat: 1, cd: 45, key: "eng.fastest", vars: { time: timeT(e.time) }, ttl: 12 });
           } else if (e.pb && f.lap > 2) {
             offer({ id: "pb", ch: "eng", tier: 2, chat: 2, cd: 70, key: "eng.pb", vars: { time: timeT(e.time) }, ttl: 12 });
-          } else if (f.best > 0 && e.time > f.best + 1.5 && f.caution === 0 && f.lap > 3 && f.lap - m.pitLap > 1 && f.lap - m.cautionLap > 1) {
+          } else if (f.best > 0 && e.time > f.best + 1.5 && f.caution === LV.GREEN && f.lap > 3 && f.lap - m.pitLap > 1 && f.lap - m.cautionLap > 1) {
             offer({ id: "slow", ch: "eng", tier: 2, chat: 3, cd: 120, key: "eng.slow",
               vars: { time: timeT(e.time), delta: gapT(e.time - f.best) }, ttl: 10 });
           } else if (m.laps.length >= 3) {
@@ -357,13 +358,13 @@ var RaceRadio = (function () {
           break;
         }
         case "pitIn": {
-          if (e.car !== f.ahead || f.gapA == null || f.gapA > 4 || f.pitting || f.caution !== 0) break;
+          if (e.car !== f.ahead || f.gapA == null || f.gapA > 4 || f.pitting || f.caution !== LV.GREEN) break;
           offer({ id: "rivalPit", ch: "eng", tier: 3, chat: 2, cd: 60, key: "eng.rivalPit", vars: { name: S(e.car) }, ttl: 8 });
           break;
         }
         case "mistake": {
           // Nearby rival only — a midfield lock-up the player cannot use is noise.
-          if (f.pitting || f.caution !== 0) break;
+          if (f.pitting || f.caution !== LV.GREEN) break;
           const near = e.car === f.ahead || e.car === f.behind;
           const gap = e.car === f.ahead ? f.gapA : e.car === f.behind ? f.gapB : null;
           if (!near || gap == null || gap > 3.5) break;
@@ -374,13 +375,13 @@ var RaceRadio = (function () {
         }
         case "caution": {
           const L = e.level;
-          if (L === 4) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.red", vars: {}, ttl: 8, still: () => f2().caution === 4 });
-          else if (L === 3) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.sc", vars: {}, ttl: 8, still: () => f2().caution === 3 });
-          else if (L === 2) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.vsc", vars: {}, ttl: 8, still: () => f2().caution === 2 });
-          else if (L === 1 && e.prev === 0) offer({ id: "flag", ch: "eng", tier: 4, chat: 2, key: "eng.yellow", vars: {}, ttl: 6,
-            still: () => f2().caution === 1 });
-          else if (L === 0 && e.prev > 0 && e.prev < 4) offer({ id: "flag", ch: "eng", tier: e.prev >= 2 ? 5 : 3, chat: e.prev >= 2 ? 1 : 3,
-            key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === 0 });
+          if (L === LV.RED) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.red", vars: {}, ttl: 8, still: () => f2().caution === LV.RED });
+          else if (L === LV.SC) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.sc", vars: {}, ttl: 8, still: () => f2().caution === LV.SC });
+          else if (L === LV.VSC) offer({ id: "flag", ch: "eng", tier: 5, chat: 1, key: "eng.vsc", vars: {}, ttl: 8, still: () => f2().caution === LV.VSC });
+          else if (L === LV.YELLOW && e.prev === LV.GREEN) offer({ id: "flag", ch: "eng", tier: 4, chat: 2, key: "eng.yellow", vars: {}, ttl: 6,
+            still: () => f2().caution === LV.YELLOW });
+          else if (L === LV.GREEN && e.prev > LV.GREEN && e.prev < LV.RED) offer({ id: "flag", ch: "eng", tier: e.prev >= LV.VSC ? 5 : 3, chat: e.prev >= LV.VSC ? 1 : 3,
+            key: "eng.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN });
           break;
         }
         case "hit": {
@@ -402,7 +403,7 @@ var RaceRadio = (function () {
     // ── ENGINEER: situations, re-checked twice a second ─────────────────────
     function engineerState(f, p) {
       if (f.finished || f.retired || f.pitting || !f.started || t < SETTLE_S) return;
-      const green = f.caution === 0;
+      const green = f.caution === LV.GREEN;
       // The last lap has its own call — except in a one-lap race, which is
       // all last lap and would otherwise have no attack or defend call at all.
       const racing = f.toGo == null || f.toGo > 1 || f.laps <= 1;
@@ -474,7 +475,7 @@ var RaceRadio = (function () {
           m.tvPairs.add(pairKey);
           // Under a safety car or VSC a place changing is a pit stop, a
           // retirement or a car waved through, never a "great move".
-          if (f.caution >= 2) break;
+          if (f.caution >= LV.VSC) break;
           const vars = { a: S(e.a), b: S(e.b), pos: e.pos };
           // One lead change per 30 s, and only if it is still true when said: two
           // cars swapping P1 corner after corner read as eight "CHANGE AT THE
@@ -502,7 +503,7 @@ var RaceRadio = (function () {
             vars: { a: S(e.car), why: RadioLines.why(e.why) }, ttl: 12 });
           break;
         case "mistake": {
-          if (f.caution >= 2) break;
+          if (f.caution >= LV.VSC) break;
           // Booth colour for top cars, or anyone in the player's battle.
           if (e.pos > 6 && e.car !== f.ahead && e.car !== f.behind) break;
           offer({ id: "mistake", ch: "tv", tier: 2, cd: 40,
@@ -514,10 +515,10 @@ var RaceRadio = (function () {
           if (e.pos > 0 && e.pos <= 5) offer({ id: "pit", ch: "tv", tier: 2, key: "tv.pit", vars: { a: S(e.car), pos: e.pos }, ttl: 8 });
           break;
         case "caution":
-          if (e.level === 4) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.red", vars: {}, ttl: 8, still: () => f2().caution === 4 });
-          else if (e.level === 3) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.sc", vars: {}, ttl: 8, still: () => f2().caution === 3 });
-          else if (e.level === 2) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.vsc", vars: {}, ttl: 8, still: () => f2().caution === 2 });
-          else if (e.level === 0 && e.prev >= 2 && e.prev < 4) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.green", vars: {}, ttl: 6, still: () => f2().caution === 0 });
+          if (e.level === LV.RED) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.red", vars: {}, ttl: 8, still: () => f2().caution === LV.RED });
+          else if (e.level === LV.SC) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.sc", vars: {}, ttl: 8, still: () => f2().caution === LV.SC });
+          else if (e.level === LV.VSC) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.vsc", vars: {}, ttl: 8, still: () => f2().caution === LV.VSC });
+          else if (e.level === LV.GREEN && e.prev >= LV.VSC && e.prev < LV.RED) offer({ id: "flag", ch: "tv", tier: 4, key: "tv.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN });
           break;
         case "finish":
           if (e.pos === 1) {
@@ -547,7 +548,7 @@ var RaceRadio = (function () {
 
     // ── COMMENTARY: situations ──────────────────────────────────────────────
     function tvState(f) {
-      if (f.caution >= 2) return;
+      if (f.caution >= LV.VSC) return;
       for (const bt of facts.battles()) {
         if (t - bt.since < 8 || !(bt.pos <= 10 || bt.a.isPlayer || bt.b.isPlayer)) continue;
         const key = S(bt.a) + "|" + S(bt.b);
@@ -612,7 +613,7 @@ var RaceRadio = (function () {
       if (m.wasPit && !f.pitting) { m.toldPos = f.rawPos || f.pos; queue.eng.delete("pos"); }
       m.wasPit = !!f.pitting;
       if (f.pitting) m.pitLap = f.lap;
-      if (f.caution > 0) m.cautionLap = f.lap;
+      if (f.caution > LV.GREEN) m.cautionLap = f.lap;
       evalT -= dt;
       // Facts and driver requests stay current every tick. Between rule evaluations,
       // an empty queue and no event leave nothing for either channel to schedule.
@@ -696,12 +697,12 @@ var RaceRadio = (function () {
       // The flags: the same "flag" slot the caution edge uses, so a WATCH whose
       // own caution follows the script says it once.
       if (h.kind === "sc") {
-        const level = h.level >= 4 ? 4 : h.level === 2 ? 2 : 3;
-        const key = level === 4 ? "tv.red" : level === 2 ? "tv.vsc" : "tv.sc";
+        const level = h.level >= LV.RED ? LV.RED : h.level === LV.VSC ? LV.VSC : LV.SC;
+        const key = level === LV.RED ? "tv.red" : level === LV.VSC ? "tv.vsc" : "tv.sc";
         offer({ id: "flag", ch: "tv", tier: 4, key, vars: {}, ttl: 8, still: () => f2().caution === level });
         return true;
       }
-      if (h.kind === "green") { offer({ id: "flag", ch: "tv", tier: 4, key: "tv.green", vars: {}, ttl: 6, still: () => f2().caution === 0 }); return true; }
+      if (h.kind === "green") { offer({ id: "flag", ch: "tv", tier: 4, key: "tv.green", vars: {}, ttl: 6, still: () => f2().caution === LV.GREEN }); return true; }
       if (!a) return false;
       switch (h.kind) {
         case "pass": {

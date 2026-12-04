@@ -630,7 +630,7 @@
     // stale references to a live world's chunks, and free() still empties it.
     const _visList = [];
     const _ic = new Int32Array(1024);
-    // One geometry per pass slot (0 main, 1 mirror) holding the visible chunks'
+    // One geometry per pass slot (0 main, 1 mirror, 2 shadow, 3 first extra cascade lab) holding the visible chunks'
     // indices. The chunks already share vertex attributes, so concatenating
     // indices draws the same triangles. A repeated visible set returns the
     // cached geometry and does not touch the index buffer.

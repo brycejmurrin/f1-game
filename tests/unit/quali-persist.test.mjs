@@ -216,9 +216,11 @@ test("a driven simulate persists; an active netPlay session does not", () => {
 
 test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race uses fresh", () => {
   const open = symbolSource("function openQuali(fresh, netDone)");
-  const commit = symbolSource("function openQualiBody(fresh, netDone)");
-  assert.match(open, /sessionEntry\.begin\("quali", key, \(\) => \{ qualiNet\.clearPeers\(\); return ensureScenery\(idx\); \},\s*\(\) => openQualiBody\(fresh, netDone\)/,
-    "scenery must finish before the synchronous qualifying commit; peer times clear in prepare");
+  const commit = symbolSource("async function openQualiBody(");
+  assert.match(open, /sessionEntry\.begin\("quali", key, \(\) => \{ qualiNet\.clearPeers\(\);/,
+    "peer times clear only at the start of a new request");
+  assert.match(open, /return paced \? null : ensureScenery\(idx\); \},\s*\(current\) => openQualiBody\(/,
+    "the standard entry awaits scenery before committing");
   // Not after the load: a rival's one-shot QUALI that lands during the scenery
   // download was wiped there, and the guest's sheet waited for it forever.
   assert.doesNotMatch(commit, /clearPeers/, "the commit must not wipe a rival time that arrived mid-load");
@@ -301,8 +303,11 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   // so a stop under the SC can close the train (B5.13) instead of freezing gaps.
   // Nested vTop() inside scQueueFrac's args means a flat [^)]* needle cannot pin
   // the call — pin the three-way shape and that SC routes through the queue.
-  assert.match(GAME, /vTop\(\) \* \(lvl >= 4 \? 0\.02[\s\S]*?lvl === 3 \? RaceControl\.scQueueFrac\([\s\S]*?\)\s*:\s*0\.6\)/);
+  // The per-level fractions live in RaceControl.CAR_RULE since #7930 m5 (tests/unit/race-control.test.mjs pins the table).
+  assert.match(GAME, /vTop\(\) \* \(rule\.queue\s*\?\s*RaceControl\.scQueueFrac\([\s\S]*?\)\s*:\s*rule\.cap\)/);
   assert.match(GAME, /RaceControl\.scQueueFrac\(c, cars, track\.total, ranked\[0\], vTop\(\), pits\.inLane\)/);
+  assert.match(GAME, /const rule = RaceControl\.carRule\(raceCtl\.level\)/);   // the level's row, read once
+  assert.match(GAME, /if \(rule\.hold && !c\.human && /);   // the AI keeps its place where the row says so (holdCap)
   // RACE AGAIN / quit-to-menu end the session first. Unguarded since
   // 2026-09-28: stop() on an INACTIVE session forgets a stale disconnect
   // reason (a mid-race drop otherwise read "Disconnected" in every later solo

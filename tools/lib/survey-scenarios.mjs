@@ -33,7 +33,7 @@ function sceneryLocationRows() {
 }
 // ONE circuit's scenery rows. A fresh receipt reads the catalog (~50 ms). A missing or stale one would rebuild all
 // 52 circuits (~60 s), so a one-track listing (`oneTrack`) builds only that circuit instead (~2 s) and writes
-// nothing; a survey, and every other caller, keeps the all-circuit catalog. `deps` is the unit-test seam.
+// nothing. Callers surveying multiple circuits retain the all-circuit catalog. `deps` is the unit-test seam.
 const oneTrackRows = new Map();
 export function sceneryRowsFor(track, { oneTrack = false, deps } = {}) {
   const d = deps || { fresh: () => sceneryCatalogGen().receiptHolds(), all: sceneryLocationRows,
@@ -88,7 +88,7 @@ export const CAMERA_RECIPES = {
 export function resolveLocation(query, track, custom = null) {
   const q = String(query).trim().toLowerCase();
   const tracks = track ? [track] : [...indexedLocations().keys()];
-  const candidates = tracks.flatMap(id => listSurveyLocations(id, custom));
+  const candidates = tracks.flatMap(id => listSurveyLocations(id, custom, { oneTrack: Boolean(track) }));
   const found = candidates.filter(l => l.id === q || (track && l.aliases.includes(q)));
   if (found.length !== 1) throw new Error(`Unknown or ambiguous location ${query}; use a circuit-qualified id such as ${track || 'spa'}/turn-1`);
   return { ...found[0] };

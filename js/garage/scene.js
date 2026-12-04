@@ -1127,6 +1127,8 @@ const { seatDriverAt, boardInfo, boardKey, paintDress, paintBoards, buildDress, 
 
 const { LIVE, paintLive, paintTrace } = GarageLive;
 let liveTex = null, liveCanvas = null, liveFail = 0, liveRetryAt = 0;
+// The trace tick's 256×128 copy of GarageLive.TRACE: the backend uploads that subrect alone (#7945 m1).
+let traceCanvas = null;
 const liveMesh = {};
 let liveMeshesReady = false;
 const LIVE_OPTS = { glow: 0.62 }, FLOOR_DECAL_OPTS = { glow: 0 };
@@ -1369,6 +1371,11 @@ function rebuild(team, liv, info, ctx) {
       if (look) GarageDress.lookProps(g, liv, look);
       ex("roomExtras", g, truss, look);
     });
+    // The centre furniture is always inside (draw() sets inside.mid) and draws with the
+    // shell's matrix and options, so it rides in the shell's buffer: one draw record less
+    // (#7945 m2). Appended AFTER the shell keeps their old shell-then-mid order at depth ties.
+    shellVerts = shell.pos.length / 3;
+    appendBuf(shell, g.mid); g.mid = acc();
     shellMesh = _gfx.createMesh(shell);
     if (roof) { if (trussMesh) _gfx.freeMesh(trussMesh); trussMesh = _gfx.createMesh(truss); trussLook = lk; }
     for (let i = 0; i < SIDES.length; i++)
@@ -1448,7 +1455,14 @@ function ctxKey(ctx) {
          + `|${last ? (last.dnf || "") + ":" + (last.p | 0) + ":" + (last.pts | 0) : "-"}`
          + `|${ctx.sponsor && ctx.sponsor.label || "-"}|${ctx.studio ? 1 : 0}|${GarageExperience.careerKey(ctx)}`;
 }
-let lastTrace = -1e9, traceFail = 0;
+let lastTrace = -1e9, traceFail = 0, shellVerts = 0;   // shellVerts: the walls' own prefix of shellMesh (debug)
+const { TRACE } = GarageLive;
+// The freshly painted trace region of liveCanvas, copied into its own canvas (opaque: paintTrace fills it all).
+function traceRegion() {
+  if (!traceCanvas) { traceCanvas = document.createElement("canvas"); traceCanvas.width = TRACE.w; traceCanvas.height = TRACE.h; }
+  traceCanvas.getContext("2d").drawImage(liveCanvas, TRACE.x, TRACE.y, TRACE.w, TRACE.h, 0, 0, TRACE.w, TRACE.h);
+  return traceCanvas;
+}
 const shutterMat = new Float32Array(MAT_I), arrivalMirror = new Float32Array(MAT_MIRROR);
 function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat) {
   if (!_gfx) return;
@@ -1527,15 +1541,18 @@ function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat
   // Three strikes, as the dress: the atlas stays up with its last traces. A
   // Keep the last working handle until the replacement uploads successfully:
   // a transient upload failure can then retry without losing the live atlas.
-  // Phone: the trace is a 256×128 scribble, but the upload replaces the whole
-  // 512² atlas. Stretch the hitch; desktop keeps the 1.5 s tick.
+  // Phone: stretch the tick (it was a whole 512² atlas per trace); desktop keeps 1.5 s. A backend that takes a
+  // subrect (refillTexture's `at`) now uploads the 256×128 trace alone (#7945 m1).
   const traceMs = (_gfx.isMobile || _gfx.mobileTier) ? 4000 : 1500;
   if ((!ctx || ctx.ambient !== false) && liveTex && liveCanvas && traceFail < 3 && (now < lastTrace || now - lastTrace > traceMs)) {
     lastTrace = now;
     try {
       paintTrace(liveCanvas, liv, now);
-      // A backend that re-fills a texture in place (TLX, GLX) allocates nothing per tick; else a fresh upload.
-      const nextTex = _gfx.refillTexture && _gfx.refillTexture(liveTex, liveCanvas) ? liveTex : _gfx.createTexture(liveCanvas);
+      // A backend that re-fills a texture in place (TLX, GLX) allocates nothing per tick: first the trace subrect
+      // (#7945 m1), then the whole atlas (a backend that refuses `at`); else a fresh upload. Team change, allocation
+      // and recovery keep the full upload (uploadLive).
+      const nextTex = _gfx.refillTexture && (_gfx.refillTexture(liveTex, traceRegion(), TRACE) || _gfx.refillTexture(liveTex, liveCanvas))
+        ? liveTex : _gfx.createTexture(liveCanvas);
       if (!nextTex || nextTex._phase === 4) throw new Error("trace texture upload returned no handle");
       if (nextTex !== liveTex && _gfx.freeTexture) _gfx.freeTexture(liveTex);
       liveTex = nextTex;
@@ -1782,7 +1799,7 @@ function release() {
   dressTex = ft(dressTex); liveTex = ft(liveTex);
   for (const ent of previewMeshes.values()) fm(ent.mesh);
   previewMeshes.clear(); previewHulls.clear();
-  dressCanvas = null; liveCanvas = null; releaseDress();
+  dressCanvas = null; liveCanvas = null; traceCanvas = null; releaseDress();
   cacheKey = ""; geomKey = ""; liveKey = ""; dressIdKey = ""; dressFullKey = ""; dressFail = 0; dressRetryAt = 0; liveFail = 0; liveRetryAt = 0; traceFail = 0; lastTrace = -1e9;
   _rigK0 = NaN; _rigK1 = NaN; _rigK2 = NaN; _rigMood = ""; _rig.length = 0; _chase.length = 0;
   return n;
@@ -1790,7 +1807,7 @@ function release() {
 
 function debug() {
   return { bay: [HALF_W * 2, Z_DOOR - Z_BACK, CEIL_Y], lights: lights(null).length / 15, key: cacheKey,
-           geomKey, previewMeshes: previewMeshes.size, previewHulls: previewHulls.size };
+           geomKey, shellVerts, previewMeshes: previewMeshes.size, previewHulls: previewHulls.size };
 }
 
   // FIXTURES / LED_DROP / hangerSpan stay public — garage-personality pins the LED hangers.

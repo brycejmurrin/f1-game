@@ -1202,9 +1202,9 @@ test("holdCap reads c.rank's slot and falls back to indexOf when the slot is not
 // This pilot keeps create(G) public; the machine gets only these capabilities.
 const CONTROL_SRC = readFileSync(join(ROOT, "js/race/race-control.js"), "utf8");
 const MACHINE = fnSource(CONTROL_SRC, "function createControl(port)");
-const MACHINE_GLOBALS = ["Log", "blank", "logFlag", "LEVEL", "isNeutral", "isSC", "isRed", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD",
+const MACHINE_GLOBALS = ["Log", "blank", "blankState", "copyState", "logFlag", "LEVEL", "isNeutral", "isSC", "isRed", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD",
   "RED_STOP", "RED_HOLD", "QUERY_EVERY", "DebrisWorld", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN",
-  "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array",
+  "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array", "Object",
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
   "NO_HAZARDS"];
 function freeNames(source) {
@@ -1216,8 +1216,8 @@ test("the private caution machine cannot reach G or unrelated ambient capabiliti
   const allowed = new Set(MACHINE_GLOBALS);
   const rejected = (source) => freeNames(source).filter((name) => !allowed.has(name));
   assert.deepEqual(rejected(MACHINE), []);
-  assert.deepEqual(rejected(MACHINE.replace("let caution = blank();", "G.state = 'menu'; let caution = blank();")), ["G"]);
-  assert.deepEqual(rejected(MACHINE.replace("let caution = blank();", "window.G.player.retired = true; let caution = blank();")), ["window"]);
+  assert.deepEqual(rejected(MACHINE.replace("let st = blankState();", "G.state = 'menu'; let st = blankState();")), ["G"]);
+  assert.deepEqual(rejected(MACHINE.replace("let st = blankState();", "window.G.player.retired = true; let st = blankState();")), ["window"]);
 });
 
 test("the compatibility adapter exposes frozen live scalars and retains effect receivers", () => {
@@ -1272,7 +1272,7 @@ test("the actual private machine checks against its port and rejects authority e
   const dir = mkdtempSync(join(base, "check-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
   // Check the REAL factory body. Legacy collaborators stay declared separately;
   // noImplicitAny/strictNullChecks remain off for its existing untyped internals.
-  const helpers = ["function blank()", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
+  const helpers = ["function blank()", "function blankState()", "function copyState(v)", "function logFlag(prev, next)"].map((decl) => fnSource(CONTROL_SRC, decl)).join("\n");
   const constants = ["LEVEL", "LABEL", "SC_MAX", "YELLOW_MAX", "CAP_REARM_HOLD", "RED_STOP", "RED_HOLD", "QUERY_EVERY", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN", "MIN_HOLD", "SC_HOLD",
     "NO_HAZARDS"];
   const ast = espree.parse(CONTROL_SRC, { ecmaVersion: 2022, range: true });
@@ -1291,7 +1291,7 @@ test("the actual private machine checks against its port and rejects authority e
     join(ROOT, "types/game-ctx.d.ts"), join(ROOT, "types/race-control-port.d.ts")] }));
   const check = (extra) => {
     writeFileSync(join(dir, "machine.js"), declarations + "\n" + helpers + "\n/** @param {RaceControlPort} port */\n" +
-      MACHINE.replace("let caution = blank();", extra + " let caution = blank();"));
+      MACHINE.replace("let st = blankState();", extra + " let st = blankState();"));
     return spawnSync(compiler.cmd, [...compiler.args, "-p", join(dir, "tsconfig.json")], { encoding: "utf8" });
   };
   const valid = check(""); assert.equal(valid.status, 0, valid.stdout + valid.stderr);
@@ -1565,4 +1565,23 @@ test("#8171: storm easing announces the safety car in only when the aggregate fl
   assert.equal(stormIns(debris.notes), 1, "exactly one release cue, when the level actually drops");
   debris.adv(3);
   assert.equal(stormIns(debris.notes), 1, "that later release is not announced twice");
+});
+
+// THE PER-CAR CAUTION RULE (#7930 m5, #7506 phase 6): RaceControl.carRule gives, at every level, the cap and hold
+// game.js updateCar spelled as a numeric ladder before it — level >= 2 capped (red 0.02, SC the queue, VSC 0.6),
+// an AI holds its place under VSC and SC only.
+test("carRule matches the ladder updateCar spelled before it, level by level", () => {
+  const { carRule, LEVEL } = load();
+  const QUEUE = 0.37;   // any scQueueFrac answer: the rule must pass it through untouched
+  const before = (lvl) => ({
+    capped: lvl >= 2, frac: lvl >= 2 ? (lvl >= 4 ? 0.02 : lvl === 3 ? QUEUE : 0.6) : null,
+    hold: lvl === 2 || lvl === 3,
+  });
+  const after = (lvl) => {
+    const r = carRule(lvl), capped = r.queue || r.cap > 0;
+    return { capped, frac: capped ? (r.queue ? QUEUE : r.cap) : null, hold: r.hold };
+  };
+  for (const lvl of Object.values(LEVEL)) assert.deepEqual(after(lvl), before(lvl), "level " + lvl);
+  assert.ok(Object.isFrozen(carRule(LEVEL.SC)), "the rule is frozen");
+  assert.equal(carRule(undefined), carRule(LEVEL.GREEN), "an unknown level reads as green");
 });

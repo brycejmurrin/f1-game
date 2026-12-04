@@ -102,11 +102,11 @@ function careerStub(career, state) {
   return C;
 }
 
-function loadCareerUi(state = hubState()) {
+function loadCareerUi(state = hubState(), over = {}) {
   const dom = makeDom({ tagFor: (id) => (/^(cr-back|cr-go|cr-garage|co-back|ch-back|cg-back)$/.test(id) ? "button"
     : id === "cr-funds" ? "details" : "div") });
   const career = hubCareer();
-  const Career = careerStub(career, state);
+  const Career = Object.assign(careerStub(career, state), over.career || {});
   const G = {
     $: (id) => dom.byId(id), els: { overlay: dom.byId("overlay") },
     soundOn: false, flow: "gp", session: "race", season: null,
@@ -118,7 +118,7 @@ function loadCareerUi(state = hubState()) {
     Career,
     Teams: { LIST: TEAMS, byId: (id) => TEAMS.find((t) => t.id === id), POINTS: [25, 18, 15], isReal: (t) => !!t && !t.custom && !t.legends },
     DriverRatings: { get: () => ({ pace: 70, craft: 60 }), AXES: ["pace"] },
-    Parts: { CATALOG: [], getCost: () => 0 },
+    Parts: over.parts || { CATALOG: [], getCost: () => 0 },
     Tracks: { SEASON: [{ name: "Bahrain", country: "BHR" }, { name: "Jeddah", country: "KSA" },
                        { name: "Melbourne", country: "AUS" }, { name: "Suzuka", country: "JPN" }] },
     GameStore: { seasonDriverId: (t, i) => t + ":" + i },
@@ -318,4 +318,29 @@ test("#5657 CLEAR LOGO refused by the career: the logo is not cleared on the car
   $("cz-logo-clear").onclick();
   assert.deepEqual(logos, [], "applyCustomLogo must not run for an edit the save refused");
   assert.deepEqual(said, ["TEAM NOT SAVED"]);
+});
+
+test("#8399 offers: the compare preview keys rows by category label and scopes option labels to their category", () => {
+  // "sport" is an option id in brakes AND suspension; brakes comes first, so an unscoped lookup mislabels suspension.
+  const CATALOG = [
+    { id: "brakes", label: "Brakes", options: [{ id: "std", label: "Standard" }, { id: "sport", own: "sport_brakes", label: "Sport Pads" }] },
+    { id: "suspension", label: "Suspension", options: [{ id: "std", label: "Baseline" }, { id: "sport", label: "Sport Dampers" }] },
+  ];
+  const parts = { CATALOG, getCost: () => 0, optLabel: (c, o) => o.label, catLabel: (c) => c.label };
+  const preview = {
+    moving: true, teamName: "Audi", teammate: null,
+    deal: { years: 1, salary: 99, bonusPt: 10, goal: OFFERS[0].goal }, currentCap: 1170, cap: 1170,
+    retained: { money: 5000, facility: 0 },
+    resolvedFitted: { brakes: "sport", suspension: "sport" }, currentFitted: { brakes: "std", suspension: "std" },
+    fitted: { brakes: "sport", suspension: "sport" }, lostResearch: ["sport_brakes", "sport"],
+  };
+  const { ui, $ } = loadCareerUi(hubState(), { parts, career: { offerPreview: () => preview } });
+  ui.openOffers();
+  $("co-body").querySelectorAll(".co-offer")[0].onclick();
+  const rows = $("co-body").querySelectorAll(".cr-row").map((r) => [r.children[0].textContent, r.children[1].textContent]);
+  const parts2 = rows.filter(([k]) => k === "Brakes" || k === "Suspension");
+  assert.deepEqual(parts2, [["Brakes", "Standard → Sport Pads"], ["Suspension", "Baseline → Sport Dampers"]]);
+  assert.ok(!rows.some(([k]) => k === "brakes" || k === "suspension"), "no raw category id in a key cell");
+  const lost = $("co-body").querySelectorAll("p").map((p) => p.textContent).find((t) => t.startsWith("Research relinquished"));
+  assert.equal(lost, "Research relinquished: Sport Pads, Sport Dampers");
 });

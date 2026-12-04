@@ -46,7 +46,7 @@ const SaveSchemaRegistry = (function () {
   const SECTIONS = Object.freeze({
     settings: Object.freeze({ v: 1, health: OTHER }),   // SettingsExport.SPEC rows
     garage: Object.freeze({ v: 1, health: "Garage work", mirror: "authored" }),
-    career: Object.freeze({ v: 2, health: "Career saves", mirror: "career", writerLock: true }),   // v = SaveMigrate.CAREER_V
+    career: Object.freeze({ v: 3, health: "Career saves", mirror: "career", writerLock: true }),   // v = SaveMigrate.CAREER_V
     progress: Object.freeze({ v: 1, health: "Laps and ghosts" }),
     cache: Object.freeze({ v: 1, health: "Downloaded response caches", disposable: true }),
     device: Object.freeze({ v: 1, health: OTHER, exported: false }),   // dev flags, renderer latches, device-local prefs, tokens
@@ -65,11 +65,11 @@ const SaveSchemaRegistry = (function () {
     // setup.* consumer; the write-site scan used to skip *presets.js entirely.
     { re: /^setupPresets\./, section: "garage", mirrorRe: new RegExp("^setupPresets\\." + AUTHORED_ID), owner: "js/garage/setup-presets.js", lane: "json", v: 1, validate: validators.json },
     { re: /^ttlb\./, section: "progress", owner: "js/core/store.js", lane: "json", v: 2, validate: validators.ttlb },
-    { re: /^career\.(driver|myteam)\.[0-2]$/, section: "career", owner: "js/career/career.js", lane: "json", v: 2, validate: validators.career },
+    { re: /^career\.(driver|myteam)\.[0-2]$/, section: "career", owner: "js/career/career.js", lane: "json", v: 3, validate: validators.career },
     { re: /^api\./, section: "cache", owner: "js/data/api-transport.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^realrace\./, section: "cache", owner: "js/data/real-race-fetch.js", lane: "json", v: 1, validate: validators.disposable },
     { re: /^ghost\./, section: "progress", owner: "js/car/ghost.js", lane: "json", v: 1, validate: validators.json },
-    { re: /^pitPlan\./, section: "device", owner: "js/race/pit-lane.js", lane: "json", v: 1, validate: validators.json },
+    { re: /^pitPlan\./, section: "device", owner: "js/race/pit-strategy.js", lane: "json", v: 1, validate: validators.json },
     { re: /^spotify\./, section: "device", owner: "js/audio/spotify.js", lane: "raw", v: 1, validate: validators.rawScalar },
     { re: /^cockpit(?:Wheel|Body|Halo)Finish$/, section: "device", owner: "js/camera/cockpit-finishes.js", lane: "raw", v: 1, validate: validators.rawScalar },
   ];
@@ -83,10 +83,10 @@ const SaveSchemaRegistry = (function () {
     "carWarmSlice": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag)", "raw", 1, "rawScalar"),
     "crewLook": entry("js/garage/scene-crew.js", "raw", 1, "rawScalar"),
     "crewVisit": entry("js/garage/arrival.js", "raw", 1, "rawScalar"),
-    "career": entry("js/career/career.js (legacy pre-slot save: migrateSlots() moves it into a slot, then clears it)", "json", 2, "career"),
+    "career": entry("js/career/career.js (legacy pre-slot save: migrateSlots() moves it into a slot, then clears it)", "json", 3, "career"),
     "career.freeMoney": entry("js/career/career.js", "json", 1, "bool"),
     "careerSlot": entry("js/career/career.js", "json", 1, "careerSlot"),
-    "circuitMastery": entry("js/race/race-insights.js", "json", 1, "json"),
+    "circuitMastery": entry("js/race/mastery-store.js", "json", 1, "json"),
     // LEARN drill medals (#6559 §1b): {"<drill>|<variant>": {best, medal, n}}; never career currency.
     "learnMedals.v1": entry("js/learn-drills/drill-card.js", "json", 1, "json"),
     "customTeam": entry("js/career/custom-team.js", "json", 1, "json"),

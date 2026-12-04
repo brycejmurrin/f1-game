@@ -420,3 +420,17 @@ test("hot brake spill compiles with the static cell grid and resets the moving s
     }
   }
 });
+
+test("#7875 m4 facade surface: only a desktop detail program compiles the branch; phones keep today's program", async () => {
+  for (const lang of ["wgsl", "glsl"]) {
+    await build({}, lang);   // warm-up (see the #6509 test above)
+    const today = await build({}, lang);
+    assert.equal(today.lit.facadeHd, false, "no ctx.detail (phones, HIGH, WebGL2) builds no facade branch");
+    const plain = await build({ detail: { matDetail: true, facadeHd: false } }, lang);
+    const facade = await build({ detail: { matDetail: true } }, lang);
+    assert.equal(plain.lit.facadeHd, false);
+    assert.equal(facade.lit.facadeHd, true);
+    assert.notEqual(facade.fs, plain.fs, `${lang}: the facade branch compiled to nothing`);
+    assert.equal((await build({ detail: { matDetail: true, facadeHd: false } }, lang)).fs, plain.fs, "opt-out is the detail program exactly");
+  }
+});

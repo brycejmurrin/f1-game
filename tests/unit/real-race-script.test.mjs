@@ -516,7 +516,7 @@ test("cancel/reopen and session replacement discard stale WATCH completions", as
 
 function evalHub(ctx) {
   // Mirror the lazy Data Hub roster: tab-utils binds before the Hub.
-  for (const f of ["js/data/tab-utils.js", "js/data/hub.js"]) {
+  for (const f of ["js/data/tab-utils.js", "js/data/session-select.js", "js/data/hub.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
 }

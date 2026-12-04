@@ -6,6 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { cssRules as parseCss, decl } from "../helpers/css-rules.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -39,6 +40,7 @@ test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => 
     _hudVis: { map: null, gaps: null, mode: null, prof: null, hideMap: null, hideGaps: null, mapLow: null },
     _hudCamMode: "", _hudCamProf: "", CamModes: { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }] } };
   vm.createContext(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924)
   vm.runInContext([fn("resolveMetricsLayout", "let _hudLayoutKey"), fn("resolveHudVis", "// The last inputs"),
     fn("syncHudVisClasses", "function syncHudLayoutClasses"), fn("syncHudCamClasses", "\nfunction ")
       .replace(/\n\s*if \(typeof HudLayout[^\n]*/, "")].join("\n") +
@@ -155,7 +157,7 @@ test("dropped gaps and the limits chip ride measured offsets", () => {
   // radioTopSlot re-lit hud-radio-top and cleared data-lane-collapsed.
   // fitHud runs its cap pass and its paint pass through fitPass: the fit is both.
   const fitBody = hud.slice(hud.indexOf("function fitHud"), hud.indexOf("\nfunction ", hud.indexOf("function fitPass") + 1));
-  const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root)");
+  const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root, false)");
   assert.ok(paintCollapse > 0, "fitHud runs the painted announce collapse");
   assert.equal(fitBody.indexOf("radioTopSlot(", paintCollapse), -1,
     "no radioTopSlot after painted announce collapse (undoes the collapse)");
@@ -193,6 +195,7 @@ test("a hidden HUD does not keep measuring or painting the map", () => {
   const hidden = new Set();
   const mctx = { G: { player: {}, cars: [], track: { map: {} } }, _mmKey: "measured", document: { body: { classList: { contains: (c) => hidden.has(c) } } } };
   vm.createContext(mctx);
+  loadUiScale(mctx);   // HudEnv (#7924)
   vm.runInContext(draw + "\n;this.draw = drawMinimap;", mctx, { filename: absSrc("js/ui/hud-minimap.js") });
   hidden.add("hud-hidden");
   mctx.draw();
@@ -260,6 +263,7 @@ test("paintInstruments paints SPD via HudReadouts.spdPlate (one MPH|KPH plate)",
     _ro: { spdPlate: (k) => ({ n: Math.round(k), unit: "MPH" }) },
     els: { speed: speedEl }, hText: (el, s) => { el.text = s; }, speedUnitEl: () => unitEl };
   vm.createContext(pctx);
+  loadUiScale(pctx);   // HudEnv (#7924)
   vm.runInContext(paint + ";this.paintInstruments = paintInstruments;", pctx, { filename: absSrc("js/ui/hud.js") });
   pctx.paintInstruments({ rpm: 5000, speed: 80 });
   assert.equal(speedEl.text, "80", "SPD digits come from the shared plate");
@@ -278,6 +282,7 @@ test("paintInstruments never paints a negative speed in reverse; the wheel LCD a
     els, hText: (el, s) => { el.text = s; }, speedUnitEl: () => ({}),
   };
   vm.createContext(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924)
   vm.runInContext(paint + ";this.paintInstruments = paintInstruments;", ctx);
   ctx.paintInstruments({ rpm: 5000, speed: -5 });   // REVERSE_MAX: brake held at a standstill
   assert.equal(els.speed.text, "0", "reverse reads 0, not a minus sign");
@@ -431,6 +436,7 @@ test("F-17: the LIMITS chip's drop is ONE token, read by the CSS sites and the f
     document: { documentElement: { style: { getPropertyValue: () => "" } }, body: { className: "" } },
     getComputedStyle: () => ({ getPropertyValue: (p) => (p === "--limits-drop" ? " 21px" : "") }) };
   vm.createContext(ctx);
+  loadUiScale(ctx);   // HudEnv (#7924)
   vm.runInContext(fn + "\nsyncComputedRootVars();", ctx, { filename: absSrc("js/ui/hud.js") });
   assert.equal(ctx._cssDrop, 21);
 });

@@ -21,7 +21,10 @@ export function processTree(rootPid) {
 }
 export const alive = (pid) => {
   try { return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")); }   // a zombie is gone
-  catch { try { process.kill(pid, 0); return true; } catch { return false; } }
+  catch {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+    try { process.kill(pid, 0); return true; } catch (e) { return e.code !== "ESRCH"; }
+  }
 };
 /** SIGTERM every pid (and the root's group), SIGKILL survivors after graceMs,
  *  resolve once all are gone or maxMs passes. Release a lock only after this. */

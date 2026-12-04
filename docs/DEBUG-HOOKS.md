@@ -1763,6 +1763,12 @@ encloses `programWarm`), so `ms` does not add up: sum each closed span's `selfMs
 minus the closed spans directly inside it (#3674). A cold `__apex.race` entry skips race
 settings' car prep, so measure any player-facing entry floor on the menu path
 (`tools/lib/census-entry.mjs` `menu`).
+`compile` is the P2 verdict (#6609 step 9): `{ fallback, raceWarms, waitMs, held }`. RACE! may wait on the
+menu's warm (`waitMs`, the Shaders spans); a warm it starts is the fallback, named `unbuilt` (introBuild),
+`unwarmed` (introWarm on a built, never-warmed world) or `race` (startRaceBody's `warm:request`); `raceWarms`
+counts TLX warms inside the window. `held: true` means P2 owned every compile. The intro notes its fallback
+with `RaceEntryProfile.noteFallback`, sticky across the window opening later (every route but START from race
+settings opens it in `runSession`), so the verdict covers every RACE! route.
 
 ### `raceEntryStageDiff(raceSnap, practiceSnap) → { rows, entryRace, entryPractice }`
 Pairwise race vs practice stage table from two `raceEntryProfile()` snapshots

@@ -49,11 +49,12 @@ function build(id) {
   const plain = h.meshes.filter((m) => !m.uv);
   return { ...h, plain };
 }
-// Mean vertex colour of the first (shell) mesh: the walls and ceiling.
-const shellMean = (m) => {
+// Mean vertex colour of the first (shell) mesh's own prefix: the walls and ceiling. The centre furniture rides
+// after it in the same buffer (#7945 m2); GarageScene.debug().shellVerts is where the walls end.
+const shellMean = (m, verts = m.col.length / 3) => {
   let r = 0, g = 0, b = 0;
-  for (let i = 0; i < m.col.length; i += 3) { r += m.col[i]; g += m.col[i + 1]; b += m.col[i + 2]; }
-  const n = m.col.length / 3;
+  for (let i = 0; i < verts * 3; i += 3) { r += m.col[i]; g += m.col[i + 1]; b += m.col[i + 2]; }
+  const n = verts;
   return [r / n, g / n, b / n];
 };
 
@@ -88,7 +89,7 @@ test("every look builds valid bay meshes", () => {
 test("each look changes the room (no silent fallback to stock)", () => {
   const means = {};
   const { GaragePrims } = harness();
-  for (const id of GaragePrims.LOOK_IDS) means[id] = shellMean(build(id).plain[0]);
+  for (const id of GaragePrims.LOOK_IDS) { const b = build(id); means[id] = shellMean(b.plain[0], b.GarageScene.debug().shellVerts); }
   const ids = Object.keys(means);
   for (let a = 0; a < ids.length; a++)
     for (let b = a + 1; b < ids.length; b++) {
@@ -135,7 +136,7 @@ test("rainready and qualify are distinct player-selectable room looks", () => {
     ["rainready", "qualify", "heritage"].map((id) => [id, !!GaragePrims.LOOKS[id], GaragePrims.LOOKS[id]?.label]),
     [["rainready", true, "Rain ready"], ["qualify", true, "Qualifying night"], ["heritage", true, "Heritage works"]],
   );
-  const means = Object.fromEntries(["rainready", "qualify", "heritage"].map((id) => [id, shellMean(build(id).plain[0])]));
+  const means = Object.fromEntries(["rainready", "qualify", "heritage"].map((id) => [id, (({ plain: [m], GarageScene }) => shellMean(m, GarageScene.debug().shellVerts))(build(id))]));
   const pair = (a, b) => Math.hypot(...means[a].map((v, i) => v - means[b][i]));
   assert.ok(Math.min(pair("rainready", "qualify"), pair("rainready", "heritage"), pair("qualify", "heritage")) > 0.02);
 });

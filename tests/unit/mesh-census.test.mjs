@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { fnSource } from "../helpers/fn-source.mjs";
 import {
   distanceBand, classifySource, classifyPass, aggregateRows, tableRows,
   formatBandTable, recommend, parseSummaryLine, perFrame,
@@ -12,16 +13,14 @@ import {
 
 test("GLX recording reads each WebGL draw signature and preserves zero instances", () => {
   const source = fs.readFileSync(new URL("../../tools/perf/mesh-census.mjs", import.meta.url), "utf8");
-  const start = source.indexOf("function installGlxWrap(bandM) {");
-  const end = source.indexOf("\nasync function runOne", start);
-  assert.ok(start >= 0 && end > start, "production wrapper was found");
+  const wrapper = fnSource(source, "function installGlxWrap(bandM) {");
   const forwarded = [];
   const gl = { TRIANGLES: 4 };
   for (const method of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"]) {
     gl[method] = (...args) => forwarded.push([method, ...args]);
   }
   const document = { getElementById: () => ({ getContext: () => gl }) };
-  const install = new Function("document", source.slice(start, end) + "; return installGlxWrap;")(document);
+  const install = new Function("document", wrapper + "; return installGlxWrap;")(document);
   assert.equal(install(150), true);
   const examples = [
     ["drawElements", [4, 6, 5123, 128], 2],
@@ -40,6 +39,79 @@ test("GLX recording reads each WebGL draw signature and preserves zero instances
   gl.__meshCensus.on = false;
   gl.drawElements(4, 6, 5123, 0);
   assert.equal(gl.__meshCensus.rows.length, examples.length, "disabled capture records nothing");
+});
+
+test("TLX upload census counts accepted bytes and projects only eligible uniform gaps", () => {
+  const source = fs.readFileSync(new URL("../../tools/perf/mesh-census.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("function installTlxUploadCensus() {");
+  const end = source.indexOf("\nasync function runOne", start);
+  assert.ok(start >= 0 && end > start, "production upload wrapper was found");
+  const writes = [], queue = { writeBuffer(...args) { writes.push(args); } };
+  const uniform = {}, index = { usage: 16 }, vertex = { usage: 32 };
+  const backend = {
+    isWebGPUBackend: true, device: { queue },
+    get: object => ({ buffer: object.gpuBuffer }), getBufferAttribute: object => object.data || object,
+    updateBinding(binding) {
+      for (const { start, count } of binding.updateRanges) {
+        queue.writeBuffer(binding.gpuBuffer, start * 4, binding.buffer, start, count);
+      }
+      queue.writeBuffer(vertex, 0, binding.buffer, 0, 1); // outside the observed buffer
+    },
+    updateAttribute(attribute) {
+      const { gpuBuffer, array } = this.getBufferAttribute(attribute);
+      queue.writeBuffer(gpuBuffer, 0, array, 1);
+    },
+  };
+  let target = { texture: { name: "composite" } };
+  const renderer = { backend, getRenderTarget: () => target };
+  // eslint-disable-next-line no-new-func
+  const install = new Function("window", "GPUBufferUsage", source.slice(start, end) + "; return installTlxUploadCensus;")(
+    { renderer }, { INDEX: 16 });
+  const original = queue.writeBuffer, originalAttribute = backend.updateAttribute, originalBinding = backend.updateBinding;
+  assert.throws(() => {
+    backend.isWebGPUBackend = false;
+    install();
+  }, /requires the live Three.js WebGPU uploader/);
+  backend.isWebGPUBackend = true;
+  install();
+  const census = renderer.__meshUploadCensus;
+  const binding = { isNodeUniformsGroup: true, name: "object", gpuBuffer: uniform, buffer: new Float32Array(32),
+    updateRanges: [{ start: 2, count: 2 }, { start: 8, count: 4 }, { start: 17, count: 2 }] };
+  backend.updateBinding(binding); // unarmed
+  assert.deepEqual(Object.keys(census.groups), []);
+  census.on = true;
+  backend.updateBinding(binding);
+  const row = census.groups.composite.object;
+  assert.deepEqual({ ...row, gaps: { ...row.gaps } },
+    { updates: 1, calls: 3, bytes: 32, projectedCalls: 2, projectedBytes: 48, unsupported: 0, gaps: { 16: 1, ">16": 1 } });
+  backend.updateBinding({ ...binding, updateRanges: [{ start: 3, count: 2 }, { start: 1, count: 1 }] });
+  assert.equal(row.unsupported, 1);
+  assert.equal(row.projectedCalls, 4);
+  assert.equal(row.projectedBytes, 60);
+
+  target = { depthTexture: { name: "TLXSunShadow" }, textures: [] };
+  census.recordDepthPass(target);
+  const attribute = { data: { gpuBuffer: index, array: new Uint16Array(5) } };
+  backend.updateAttribute(attribute);
+  backend.updateAttribute({ gpuBuffer: vertex, array: new Float32Array(4) });
+  target = { depthTexture: { name: "TLXSunCascadeStatic1" }, textures: [] };
+  census.recordDepthPass(target);
+  backend.updateAttribute(attribute);
+  target = { depthTexture: { name: "TLXLampStatic" }, textures: [{}] };
+  census.recordDepthPass(target);
+  backend.updateAttribute(attribute);
+  census.recordDepthPass({ depthTexture: { name: "TLXSunCascade2" }, textures: [] });
+  assert.deepEqual({ ...census.depthIndices }, {
+    TLXSunShadow: { passes: 1, updates: 1, calls: 1, bytes: 8 },
+    TLXSunCascadeStatic1: { passes: 1, updates: 1, calls: 1, bytes: 8 },
+    TLXSunCascade2: { passes: 1, updates: 0, calls: 0, bytes: 0 },
+  });
+  census.dispose();
+  assert.equal(renderer.__meshUploadCensus, undefined);
+  assert.equal(queue.writeBuffer, original);
+  assert.equal(backend.updateBinding, originalBinding);
+  assert.equal(backend.updateAttribute, originalAttribute);
+  assert.equal(writes.length, 15, "all original queue writes are forwarded");
 });
 
 test("distanceBand: 150 m cut", () => {

@@ -42,7 +42,7 @@ function boot(opts = {}) {
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     GameStore: { store },
     GameAudio: { tuneDefaults: () => ({ gain: 1, bass: 0.5, air: 0.2 }), layerDefaults: () => ({ wind: true, turbo: true }) },
-    GfxQuality: { defaultId: (m) => (m ? "medium" : "high") },
+    GfxQuality: { defaultId: (m) => (m ? "medium" : "high"), isIPhone: () => false },   // the real surface scale.js defaultResMode reads (#7924 m3)
     Input: { keysAreDefault: () => opts.keysDefault !== false, padsAreDefault: () => true },
     navigator: { userAgent: "test" },
     // The garage half is the one place anything enumerates the namespace, so
@@ -2650,7 +2650,7 @@ test("fix 70: a newer local season survives an older file's season", async () =>
 
 // #5992: the settings file's `progress` section (js/ui/progress-backup.js rides LAZY_SAVES_DATA before the body).
 function loadProgressBackup(ctx) {
-  for (const path of ["js/race/race-insights.js", "js/ui/progress-backup.js"]) {
+  for (const path of ["js/race/mastery-store.js", "js/ui/progress-backup.js"]) {
     vm.runInContext(read(path), ctx, { filename: absSrc(path) });
   }
 }

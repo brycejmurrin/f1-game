@@ -21,6 +21,7 @@ const RACE_ENTRY_PROFILE_STUB = {
   spanAsync: async (_n, fn) => fn(),
   span: (_n, fn) => fn(),
   mark: () => {},
+  noteFallback: () => {},
   lap: () => {},
   beginUi: () => {},
   setProgressSink: () => {},

@@ -37,7 +37,7 @@ import {
 } from "../lib/harness.mjs";
 import sharp from "sharp";
 import { pixelEvidence, rendererEvidence } from "./capture-contract.mjs";
-import { prefetchCaptureModels, reportCaptureFallbacks } from "./capture-fallbacks.mjs";
+import { prefetchCaptureModels, reportCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
 import { awaitCaptureReady, mutateCaptureScene, installProbeInit, screenshotPresentedCanvas, requireHardwareWebGpu } from "./probe-page.mjs";
 import {
   SHOT_USAGE,
@@ -233,6 +233,8 @@ async function captureJob(page, job, waitMs, modelInfo, diagnostics) {
     : "";
   console.log(`wrote ${job.out} (${kb} KB, ${job.type}, pixel spread ${spread.toFixed(1)})${camWarn}`);
   console.log(`  ${fallbackLine}`);
+  const batchWarn = skipBatchesWarning(fallbacks);
+  if (batchWarn) console.error(batchWarn);
   console.log(JSON.stringify({ modelsPrefetch: modelInfo, fallbacks, readiness, pixels, renderer, scope: pageScope ? "page" : "scene", frame: { camera: frame.camera, dbgCamActive: frame.dbgCamActive, models: frame.models, clear: frame.clear } }, null, 2));
 }
 
@@ -273,7 +275,8 @@ try {
       page = await context.newPage();
       sessionKey = group.sessionKey; currentTrack = null;
       await installProbeInit(page, { backend: first.backend, tlxForceGL: plan.capture.gpu === "llvmpipe",
-        ultra: plan.capture.ultra, hardware: plan.capture.gpu === "hardware", tlxWebgpu: plan.capture.tlxWebgpu });
+        ultra: plan.capture.ultra, hardware: plan.capture.gpu === "hardware", tlxWebgpu: plan.capture.tlxWebgpu,
+        tlxBatches: true }); // #8472: TLX draws the TrackGraph prop batches on SwiftShader too (#8420)
       await pinTeam(page, first.team);
       const url = new URL(srv.snapshotUrl || srv.url);
       if (first.capture.seed != null) url.searchParams.set("seed", first.capture.seed);

@@ -109,10 +109,14 @@ test("harness exports display helpers and clears a dead DISPLAY for headless", a
   assert.equal(forced.DISPLAY, ":1");
 });
 
-test("chromiumArgsForBackend pins unsafe SwiftShader for GLX/TLX", () => {
+test("chromiumArgsForBackend pins unsafe SwiftShader for GLX/TLX", async () => {
   const src = readFileSync(join(ROOT, "tools/shot/probe-page.mjs"), "utf8");
-  assert.match(src, /--enable-unsafe-swiftshader/,
-    "Chromium 1xx blocks SwiftShader WebGL without this flag");
+  // The flag set lives in tools/lib/webgpu-chrome-args.cjs (#7408 row 15): assert what the probe launches.
+  const { chromiumArgsForBackend } = await import("../../tools/shot/probe-page.mjs");
+  for (const backend of ["three", "webgl2"]) {
+    assert.ok(chromiumArgsForBackend(backend).includes("--enable-unsafe-swiftshader"),
+      `${backend}: Chromium 1xx blocks SwiftShader WebGL without this flag`);
+  }
   assert.match(src, /gotoGameBootDiag|__apex never appeared/,
     "boot timeout must name WebGL / DISPLAY, not a bare waitForFunction");
 });
@@ -219,7 +223,9 @@ test("hung direct Browser.close and shutdown retain the owned group until bounde
 test("failed connect and unexpected disconnect close BrowserServer ownership", async () => {
   const { launchChromium, shutdown } = await import(pathToFileURL(harnessPath).href);
   const failed = fakeChromium({ connectFails: true });
-  await assert.rejects(launchChromium({ executablePath: "/fixture/chrome" }, failed), /connection failed/);
+  const phases = [];
+  await assert.rejects(launchChromium({ executablePath: "/fixture/chrome" }, { ...failed, onPhase: (...args) => phases.push(args) }), /connection failed/);
+  assert.deepEqual(phases, [["browser-launch", "started"], ["browser-launch", "completed"], ["browser-connect", "started"]]);
   assert.equal(failed.calls.filter(([name]) => name === "owner.close").length, 1);
   const f = fakeChromium();
   const browser = await launchChromium({ executablePath: "/fixture/chrome" }, f);

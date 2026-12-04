@@ -199,7 +199,7 @@ export const GROUPS = [
   ["", "Root — the load-order truth and the car studio page; every consumer hardcodes these paths."],
   ["agent", "Bounded agent-output helpers: private artifact retention, subprocess ownership, and the wrappers that present compact/diagnostic/full results (kept out of tools/lib so they do not false-trigger fleet geometry sweeps)."],
   ["transcripts", "Stream Grok Bot ReadTranscript JSONL dumps: search, export, digest (line-by-line; no SQLite / no UI)."],
-  ["lib", "Shared harnesses and helpers other tools load: the browser+server harness, the two Node-VM harnesses, the output-path contract, the WebGPU flag set."],
+  ["lib", "Shared harnesses and helpers other tools load: git, fs, process, VM and browser helpers (the browser+server harness, the two Node-VM harnesses, the output-path contract, the Chromium flag sets). GitHub and CI-run concepts live in tools/ci/lib instead. A tools/lib file imports nothing from a CLI directory; the edges that predate that rule are listed in tests/unit/tools-lib-layering.test.mjs."],
   ["ci", "The test runner and the release pipeline: what to run, how to run it in the background, what CI selected, and the deploy."],
   ["bridge", "The session side of the phone bridge (skill phone-bridge): read-only watchers of the bridge issue."],
   ["check", "Static guards over the source — a red exit here is a defect, not a report."],

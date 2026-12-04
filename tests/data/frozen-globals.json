@@ -27,6 +27,7 @@
     "CarDraw",
     "Career",
     "CareerBackup",
+    "CareerMarket",
     "CareerPlanning",
     "CareerPlanningUI",
     "CareerScreen",
@@ -50,6 +51,7 @@
     "DataRealRaceScript",
     "DataResults",
     "DataSchedule",
+    "DataSessionSelect",
     "DataStandings",
     "DataTabUtils",
     "DataTelemetry",
@@ -231,7 +233,9 @@
     "TLXDebug",
     "TLXMirror",
     "TLXMatPack",
-    "TLXXr"
+    "TLXXr",
+    "PackDecode",
+    "DecalCache"
   ],
   "mutable": [
     "GLX",

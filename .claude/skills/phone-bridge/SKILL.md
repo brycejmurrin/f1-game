@@ -13,9 +13,9 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
 
 0. More than one session wants the phone: [`references/many-lanes.md`](references/many-lanes.md) first (one named
    driver, the queue, the badge count Bryce waits for).
-1. Use the open bridge issue, or create one (`gh api -X POST repos/brycejmurrin/f1-game/issues -f title="Phone bridge <date>" -F body=@scratch/<file>`,
-   body: what you will run). The repo is public:
-   say so in the body.
+1. Use the open bridge issue for that device, or create one (`gh api -X POST repos/brycejmurrin/f1-game/issues -f title="Phone bridge — <device> <date>" -F body=@scratch/<file>`,
+   body: what you will run, plus the `driver: <host>:<id>` and `lease-until: <ISO UTC>` lines). One issue per device;
+   the lease format is in [`references/many-lanes.md`](references/many-lanes.md). The repo is public: say so in the body.
 2. Ask Bryce (AskUserQuestion in an attended session; `needs-decision` otherwise) to open
    `https://brycejmurrin.github.io/f1-game/?apex=1&bridge=<n>` (a browser tab only: that URL never reaches the installed
    Home Screen app, where the route is SETTINGS › CLAUDE LINK… with issue <n>; `docs/notes/PHONE-BRIDGE-2026-10-30.md` §5b), paste his fine-grained token once (Issues read/write,
@@ -27,12 +27,15 @@ comments and answers each with an ` ```apex-result ` comment. Routes ruled out, 
 
 ## 2. Send, then read back
 
-- Send: `gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/comments -F body=@scratch/<file>` with the body ` ```apex-cmd\n{"cmd":"…","args":{…}}\n``` `
+- Send: `gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/comments -F body=@scratch/<file>` with the body ` ```apex-cmd\n{"cmd":"…","args":{…},"by":"<host>:<id>"}\n``` `
   (the session's `gh` token is the OWNER's, the only author the page obeys). Only one fence per comment
   is read; use `batch` for several steps.
 - The page polls every `POLL_MS`, plus GitHub's lag. Then read the comments again: the reply is the OWNER-authored comment
   whose fenced JSON has `re` = your command's id (ignore other authors). `{ok:false,error}` is the answer: no resend.
 - Wait for a reply under Monitor, not a poll loop: `node tools/bridge/watch.mjs --issue <n> [--exit-on <cmd comment id>]` prints each new OWNER hello / `apex-result` within ~5 s and backs off on a low rate limit; it never posts.
+- Layout as data: send `{"cmd":"dom"}` and then `{"cmd":"snap","args":{"w":640}}` as TWO comments (in one `batch`
+  the reply cap cuts the JPEG), then `node tools/bridge/overlay.mjs --issue <n>` writes an SVG of every box over the
+  frame (`artifacts/bridge/`). It pairs the newest of each, so send them back to back on an unchanging screen.
 - A long command (`frames`, `wait`, a race build) answers late; read again after its duration, never a shell
   sleep loop. Nothing after a minute: the page is hidden or reloaded; ask Bryce.
 - Before quoting a number, read [`references/commands.md`](references/commands.md) §Cannot measure: a
