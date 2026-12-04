@@ -504,7 +504,69 @@ test("intent prefetch: refused or superseded off the menu, under an open garage,
   assert.equal(phone.pre.intent("sel-car"), true);
   t3.shift()(); t3.shift()();
   assert.deepEqual(phone.built, ["car", "car", "room"]);
-  assert.equal(phone.pre.state().phone.spentMs, phone.GP.PHONE_BUDGET_MS, "intent is not charged");
+  assert.equal(phone.pre.state().phone.spentMs, phone.GP.PHONE_BUDGET_MS * 3, "intent is charged (never refused) on a phone (#8621 r2)");
+});
+
+// #8621 r2: a scripted pointer, timers that keep their delay, and a per-task count of heavy builds.
+function pressPage(opts = {}) {
+  const listeners = {}, timers = [];
+  const h = page({ listeners, extra: { setTimeout: (fn, ms = 0) => { timers.push({ fn, ms }); return timers.length; } }, ...opts });
+  const fire = (type, e = {}) => { for (const fn of listeners[type] || []) fn({ type, pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100, ...e }); };
+  // One macrotask: counts the builds it ran (the per-frame budget).
+  const task = () => { const n = h.built.length; timers.shift().fn(); return h.built.length - n; };
+  return { ...h, timers, fire, task };
+}
+
+test("intent prefetch: a touch press that turns into a scroll builds nothing (#8621 r2)", () => {
+  for (const end of [["pointercancel"], ["pointermove", { clientY: 100 + 30 }], ["pointerup"]]) {
+    const h = pressPage();
+    h.fire("pointerdown");
+    assert.equal(h.pre.intent("sel-car"), true);
+    assert.equal(h.timers[0].ms, h.GP.INTENT_SETTLE_MS, "a touch press waits the settle window");
+    h.fire(...end);
+    h.task();
+    assert.deepEqual(h.built, [], `${end[0]} inside the settle window: no build`);
+    assert.equal(h.pre.state().last.result, "cancelled");
+    assert.equal(h.timers.length, 0, "no room task queued");
+    h.fire("pointerdown", { pointerId: 2 });
+    assert.equal(h.pre.intent("sel-car"), true, "the busy flag cleared");
+  }
+});
+
+test("intent prefetch: a held touch press builds one heavy step per task — the per-frame budget (#8621 r2)", () => {
+  assert.equal(pressPage().GP.INTENT_BUILDS_PER_TASK, 1);
+  const h = pressPage();
+  h.fire("pointerdown");
+  h.fire("pointermove", { clientX: 100 + h.GP.INTENT_SLOP_PX - 1 });   // a finger's jitter is still a press
+  assert.equal(h.pre.intent("mb-garage"), true);
+  assert.equal(h.task(), h.GP.INTENT_BUILDS_PER_TASK, "the car alone");
+  assert.equal(h.timers[0].ms, 0);
+  assert.equal(h.task(), h.GP.INTENT_BUILDS_PER_TASK, "the room alone, one task later");
+  assert.deepEqual(h.built, ["car", "room"]);
+  // A drag that starts after the car built still spares the room.
+  const d = pressPage();
+  d.fire("pointerdown"); d.pre.intent("mb-garage"); d.task();
+  d.fire("pointercancel"); d.task();
+  assert.deepEqual(d.built, ["car"]);
+  // A mouse cannot scroll by dragging: one task, no settle window.
+  const m = pressPage();
+  m.fire("pointerdown", { pointerType: "mouse" });
+  m.pre.intent("mb-garage");
+  assert.equal(m.timers[0].ms, 0);
+});
+
+test("intent prefetch: START RACE without a drive-out, or over a running title prebuild, builds nothing (#8621 r2)", async () => {
+  const h = pressPage();
+  h.cam.driveOutPlays = () => false;
+  assert.equal(h.pre.intent("rs-go"), false, "no drive-out: the garage never opens on RACE!");
+  assert.equal(h.pre.intent("mb-garage"), true, "GARAGE still opens it");
+  const r = pressPage();
+  r.cam.driveOutPlays = () => true;
+  const go = r.pre.run(owned(r), "title");
+  await r.flush(0);
+  assert.equal(r.pre.intent("rs-go"), false, "run() owns gate.garageKey while it runs");
+  await r.flush(3); r.gate.garageReady = true; await r.flush();
+  await go;
 });
 
 test("release frees the pit-stop rigs off the menu only, never after a mid-race pit visit (#7720, #5051)", () => {
