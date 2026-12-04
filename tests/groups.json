@@ -1411,6 +1411,8 @@
     "// The start gantry's five lamps follow the countdown: one additive glow per",
     "// lit lamp, on the gantry nearest the line, out at green. VM, ~0.1 s.",
     "tests/unit/start-lights.test.mjs",
+    "// #7927 m1d: gate + start-line decal + track.startGate hashed on monza/monaco/spa VM builds, ~3 s.",
+    "tests/unit/start-line-geometry.test.mjs",
     "tests/unit/start-race-dock-fit.test.mjs",
     "tests/unit/start-race-latch.test.mjs",
     "tests/unit/status-board.test.mjs",
