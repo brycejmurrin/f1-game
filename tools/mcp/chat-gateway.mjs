@@ -11,7 +11,7 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema,
   ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
 import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
-import {apexBrowserRunnerCanCancel, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
+import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import { isMain } from "../lib/is-main.mjs";
 
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
@@ -239,21 +239,35 @@ export async function createGateway({
     const route = await routeFor('apex_tools__' + name);
     const properties = route.tool.inputSchema?.properties;
     if (properties?.outputLevel) args = {...args, outputLevel: 'full'};
-    if (name === 'apex_job_status' && properties?.image) args = {...args, image: false};
+    const summary = name === 'apex_job_status' && args.detail === 'summary' && properties?.detail?.enum?.includes('summary');
+    if (name === 'apex_job_status' && !summary) {
+      const {detail: _detail, ...statusArgs} = args;
+      args = properties?.image ? {...statusArgs, image: false} : statusArgs;
+    }
     const client = await upstream(APEX);
     const response = await withDeadline(client.callTool({name, arguments: args}, undefined, {timeout: discoveryTimeoutMs}),
       discoveryTimeoutMs, 'Apex observation timed out');
-    return resultBody(response);
+    const body = resultBody(response);
+    return summary && typeof body?.cleanupPending !== 'boolean' ? null : body;
   }
 
   async function apexCleanup(lease, status) {
     const occupancy = apexOccupancy(status);
     if (occupancy.state !== 'clear' || lease?.guard !== 'job') return occupancy;
     if (!lease.jobId) return status.browserJob === null ? occupancy : {state: 'unknown', reason: 'job_unverified'};
-    const job = await observeApex('apex_job_status', {jobId: lease.jobId});
+    let job = await observeApex('apex_job_status', {jobId: lease.jobId, detail: 'summary'});
+    const needsCleanupDetail = job?.jobId === lease.jobId && job.cleanupNeedsDetail === true;
+    const needsStatusDetail = job?.jobId === lease.jobId && job.statusNeedsDetail === true;
+    if ((needsCleanupDetail || needsStatusDetail) && job.cleanupPending !== true) {
+      const detail = await observeApex('apex_job_status', {jobId: lease.jobId});
+      job = needsStatusDetail || detail?.state === job.state ? detail : null;
+    }
     if (job?.jobId !== lease.jobId) return {state: 'unknown', reason: 'job_unverified'};
     if (job.cleanupPending === true) return {state: 'blocked', reason: 'job_cleanup_pending', jobState: job.state};
-    if (job.out?.cleanupComplete === false) return {state: 'unknown', reason: 'job_cleanup_unverified', jobState: job.state};
+    const needsCleanupProof = needsCleanupDetail || (needsStatusDetail && apexJobNeedsCleanupDetail(job));
+    if (job.out?.cleanupComplete === false || (needsCleanupProof && job.out?.cleanupComplete !== true)) {
+      return {state: 'unknown', reason: 'job_cleanup_unverified', jobState: job.state};
+    }
     if (['starting', 'running'].includes(job.state)) return {state: 'blocked', reason: 'job_running', jobState: job.state};
     if (['done', 'failed', 'cancelled'].includes(job.state)) return {...occupancy, jobState: job.state};
     return {state: 'unknown', reason: 'job_unverified'};
@@ -447,9 +461,15 @@ export async function createGateway({
       return Promise.resolve(structuredResult({ok: true, tool, description, inputSchema}));
     }
     if (isStatusWait(name, args)) return statusWait(name, args, signal);
-    // Keep reads available under a live browser owner. A debugger wait must also
-    // let execution control and detach reach the attachment while it is pending.
-    if (APEX_READS.has(name) || name === 'js_debugger__debugger_wait' ||
+    // The Apex leaf validates the durable job identity and shares duplicate
+    // cancellation work for that ID. A cancel never changes this gateway lease.
+    if (name === 'apex_tools__apex_job_cancel') {
+      return routeFor(name).then(route => dispatch(route, args, signal));
+    }
+    // These observations do not touch the browser lease or diagnostic overlays.
+    // Debugger collection control must remain reachable during a pending command.
+    if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||
+        name === 'js_debugger__debugger_collect_status' || name === 'js_debugger__debugger_collect_cancel' ||
         (name === 'apex_tools__apex_agent' && args?.vm === true) ||
         (name === 'apex_tools__apex_capture_set' && args?.dryRun === true)) {
       return routeFor(name).then(route => dispatch(route, args, signal));
