@@ -1,14 +1,16 @@
 #!/usr/bin/env node
-// @doc Check a live stdio gateway catalog against a saved host tool-name snapshot and harmless status call.
+// @doc Check local stdio catalogs, saved native receipts, or read-only hosted MCP canaries.
 // @skill mcp-probe
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-import {GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
 import { isMain } from "../lib/is-main.mjs";
-import {normalizeHostName, verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
+import {DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
 export {normalizeHostName};
 export function checkCatalog(tools,host=[]){
   const names=tools.map(t=>t.name),set=new Set(names),errors=[];
@@ -21,17 +23,37 @@ export function checkCatalog(tools,host=[]){
   return {ok:!errors.length,count:names.length,hostCompared:host.length,errors};
 }
 const OFFLINE_FLAGS = ['--native-receipt', '--expected-checkout', '--expected-catalog'];
+const HOSTED_FLAGS = ['--hosted-canary', '--expected-checkout'];
+const EXPECTED_CHECKOUT = /^[0-9a-f]{40}$/;
+const PROBE_TIMEOUT_MS = 10000;
+const SESSION_CLEANUP_MS = 2000;
+const MAX_CATALOG_PAGES = 8;
+const MAX_CATALOG_TOOLS = 512;
+const CANARY_FILE = 'js/game.js';
+const APEX_STATUS_PROBE = 'apex_tools__apex_status';
+const CANARY_PROBES = [
+  {name: APEX_STATUS_PROBE, args: {outputLevel: 'full'}, valid: body => body?.ok === true && typeof body.lock?.held === 'boolean'},
+  {name: 'apex_lsp__lsp_script_edges', args: {file: CANARY_FILE, kind: 'declared', limit: 1},
+    valid: body => body?.file === CANARY_FILE && body.kind === 'declared' && Array.isArray(body.rows)},
+  {name: 'js_debugger__debugger_state', args: {evidenceOnly: true},
+    valid: body => body?.scope === 'debugger-session' && Array.isArray(body.evidenceReceipts)},
+];
 
-function verifySavedReceipt(argv) {
+function namedFlags(argv, keys) {
   const args = new Map();
   for (let i = 0; i < argv.length; i += 2) {
     const [key, value] = argv.slice(i, i + 2);
-    if (!OFFLINE_FLAGS.includes(key) || !value || value.startsWith('--') || args.has(key)) {
-      throw new Error('Saved receipt mode needs --native-receipt, --expected-checkout, and --expected-catalog');
+    if (!keys.includes(key) || !value || value.startsWith('--') || args.has(key)) {
+      throw new Error('Supply each required flag once: ' + keys.join(', '));
     }
     args.set(key, value);
   }
-  if (args.size !== OFFLINE_FLAGS.length) throw new Error('All saved receipt flags are required');
+  if (args.size !== keys.length) throw new Error('Missing required flags: ' + keys.filter(key => !args.has(key)).join(', '));
+  return args;
+}
+
+function verifySavedReceipt(argv) {
+  const args = namedFlags(argv, OFFLINE_FLAGS);
   const load = file => JSON.parse(fs.readFileSync(file, 'utf8'));
   const native = load(args.get('--native-receipt'));
   return verifyNativeGatewayReceipt(native?.isError === true ? null : native?.structuredContent ?? native, {
@@ -39,6 +61,124 @@ function verifySavedReceipt(argv) {
     expectedCatalog: load(args.get('--expected-catalog')),
     requiredFamilies: ['gateway', ...UPSTREAMS],
   });
+}
+
+async function canaryCatalog(client) {
+  const tools = [], cursors = new Set();
+  let cursor;
+  do {
+    const page = await client.listTools(cursor === undefined ? undefined : {cursor}, {timeout: PROBE_TIMEOUT_MS});
+    tools.push(...page.tools);
+    cursor = page.nextCursor;
+    if (tools.length > MAX_CATALOG_TOOLS || (cursor !== undefined && (cursors.size >= MAX_CATALOG_PAGES - 1 || cursors.has(cursor)))) {
+      throw new Error('Catalog exceeds canary limits');
+    }
+    cursors.add(cursor);
+  } while (cursor !== undefined);
+  return tools;
+}
+
+function canaryBody(result) {
+  if (result.isError) return null;
+  if (result.structuredContent) return result.structuredContent;
+  const first = result.content?.[0];
+  if (first?.type !== 'text') return null;
+  try { return JSON.parse(first.text); } catch { return null; }
+}
+
+/** Run a fixed set of read-only probes through the same connected MCP client. */
+export async function checkHostedCanary(client, expectedCheckout) {
+  if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
+  let tools;
+  try { tools = await canaryCatalog(client); }
+  catch { return {ok: false, expectedCheckout, stage: 'discovery', reason: 'catalog_unverified', probes: []}; }
+
+  const entries = new Set(tools.map(tool => tool.name));
+  const probes = [];
+  let apexStartedAt;
+  for (const {name, args, valid} of CANARY_PROBES) {
+    if (!entries.has(name)) {
+      probes.push({name, status: 'unavailable'});
+      continue;
+    }
+    const start = performance.now();
+    try {
+      const result = await client.callTool({name, arguments: args}, undefined, {timeout: PROBE_TIMEOUT_MS});
+      const body = canaryBody(result);
+      let reason = result.isError ? 'tool_error' : valid(body) ? null : 'unexpected_response';
+      if (!reason && name === APEX_STATUS_PROBE) {
+        const identity = body.server;
+        if (identity?.checkout !== expectedCheckout) reason = 'apex_probe_checkout_mismatch';
+        else if (identity.stale !== false || !Number.isFinite(Date.parse(identity.startedAt))) reason = 'apex_probe_freshness_unverified';
+        else apexStartedAt = identity.startedAt;
+      }
+      probes.push({name, status: reason ? 'fail' : 'pass', latencyMs: Math.round(performance.now() - start), ...(reason && {reason})});
+    } catch {
+      probes.push({name, status: 'fail', reason: 'request_failed', latencyMs: Math.round(performance.now() - start)});
+    }
+  }
+
+  let activation = {ok: false, reason: 'contract_unavailable'};
+  if (entries.has(CONTRACT)) {
+    try {
+      const native = await client.callTool({name: CONTRACT, arguments: {includeDigests: true}}, undefined, {timeout: PROBE_TIMEOUT_MS});
+      const receipt = canaryBody(native);
+      const catalog = {digestFormat: DIGEST_FORMAT, toolCount: tools.length,
+        schemaDigests: tools.map(tool => ({name: tool.name, digest: inputSchemaDigest(tool.inputSchema)}))};
+      const result = verifyNativeGatewayReceipt(receipt, {expectedCheckout, expectedCatalog: catalog,
+        requiredFamilies: ['gateway', ...UPSTREAMS]});
+      const generationChanged = apexStartedAt !== undefined && apexStartedAt !== receipt?.apex?.startedAt;
+      const issues = [...result.issues, ...(generationChanged ? [{severity: 'fail', code: 'apex_probe_connection_changed'}] : [])];
+      activation = {ok: result.ok && !generationChanged, verdict: generationChanged ? 'fail' : result.verdict,
+        checkout: result.checkout, ageMs: result.ageMs, issues};
+    } catch { activation = {ok: false, reason: 'contract_unverified'}; }
+  }
+  const ok = activation.ok && probes.every(probe => probe.status === 'pass');
+  return {ok, expectedCheckout, toolCount: tools.length, probes, activation};
+}
+
+async function runHostedCanary(argv) {
+  const args = namedFlags(argv, HOSTED_FLAGS);
+  const expectedCheckout = args.get('--expected-checkout');
+  if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
+  const endpoint = URL.parse(args.get('--hosted-canary'));
+  const local = ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint?.hostname);
+  if (!endpoint || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
+      (endpoint.protocol !== 'https:' && !(local && endpoint.protocol === 'http:'))) {
+    throw new Error('Use an HTTPS MCP endpoint without credentials, query, or fragment (loopback HTTP is supported)');
+  }
+  const token = process.env.APEX_HOSTED_CANARY_TOKEN;
+  if (token && endpoint.protocol !== 'https:') throw new Error('Canary bearer authentication requires HTTPS');
+  if (token && (token.length > 8192 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token))) {
+    throw new Error('Invalid canary bearer token format');
+  }
+  const client = new Client({name: 'apex-hosted-canary', version: '1.0.0'});
+  const requestInit = {redirect: 'error', ...(token && {headers: {Authorization: `Bearer ${token}`}})};
+  const transport = new StreamableHTTPClientTransport(endpoint, {requestInit});
+  const identity = {endpoint: endpoint.origin, endpointDigest: `sha256:${createHash('sha256').update(endpoint.href).digest('hex')}`};
+  const connectTimer = setTimeout(() => { void transport.close(); }, PROBE_TIMEOUT_MS);
+  try {
+    await client.connect(transport, {timeout: PROBE_TIMEOUT_MS});
+    clearTimeout(connectTimer);
+    return {...identity, checkedAt: new Date().toISOString(), ...await checkHostedCanary(client, expectedCheckout)};
+  } catch {
+    return {ok: false, ...identity, checkedAt: new Date().toISOString(), expectedCheckout, stage: 'connect',
+      reason: 'connection_unverified', probes: []};
+  } finally {
+    clearTimeout(connectTimer);
+    if (transport.sessionId !== undefined) {
+      // A connection timeout can abort the transport after the host has allocated
+      // a session. A fresh DELETE still needs its own bounded signal.
+      const cleanup = new StreamableHTTPClientTransport(endpoint, {
+        requestInit, sessionId: transport.sessionId,
+        fetch: (url, options) => fetch(url, {...options, signal: AbortSignal.timeout(SESSION_CLEANUP_MS)}),
+      });
+      if (transport.protocolVersion) cleanup.setProtocolVersion(transport.protocolVersion);
+      try { await cleanup.terminateSession(); } catch { /* host may retain a session until its own expiry */ }
+    }
+    await client.close();
+    await transport.close();
+  }
 }
 
 async function main(argv=process.argv.slice(2)){
@@ -49,10 +189,18 @@ async function main(argv=process.argv.slice(2)){
       '       node tools/mcp/check-chat-contract.mjs --native-receipt receipt.json --expected-checkout SHA --expected-catalog catalog.json',
       'Save a native f1_gateway_contract {includeDigests:true} response. Compare it offline to expected route names and input-schema digests.',
       'Native receipt results are full (exit 0), partial (exit 2), or fail (exit 1). Receipts older than 10 minutes cannot pass fully.',
+      '       node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout SHA',
+      'Run read-only Apex, LSP, and debugger probes on one hosted Streamable HTTP MCP session. Optional bearer token: APEX_HOSTED_CANARY_TOKEN.',
     ].join('\n'));
     return;
   }
   if (argv.some(arg => arg.startsWith('--'))) {
+    if (argv.includes('--hosted-canary')) {
+      const report = await runHostedCanary(argv);
+      console.log(JSON.stringify(report, null, 2));
+      process.exitCode = report.ok ? 0 : 1;
+      return;
+    }
     try {
       const report = verifySavedReceipt(argv);
       console.log(JSON.stringify(report, null, 2));

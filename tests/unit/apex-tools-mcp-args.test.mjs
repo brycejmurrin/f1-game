@@ -25,6 +25,7 @@ const MIN_ARGS = {
   apex_claude_agents: { verb: "capabilities" },
   apex_select_specs: { since: "HEAD~1" },
   apex_graph_parity: { base: "HEAD~1", id: "monza" },
+  apex_sim_trace: { op: "record", dryRun: true },
   apex_track_model_usage: { track: "spa" },
   apex_frame_report: { track: "monza" },
   apex_shot_survey: { track: "monza" },

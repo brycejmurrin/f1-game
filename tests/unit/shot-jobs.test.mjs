@@ -15,6 +15,7 @@ import {
   SHOT_USAGE,
 } from "../../tools/shot/shot-jobs.mjs";
 import { spawn, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { parseCaptureOptions, assertCaptureFlagsSupported, splitTrackAndDir } from "../../tools/shot/capture-options.mjs";
 import { evalVerdict } from "../../tools/shot/apex-eval.mjs";
@@ -385,6 +386,88 @@ test("capture-set warm cleanup failure preserves bytes without reporting a clean
   const saved = JSON.parse(fs.readFileSync(path.join(dir, result.report), "utf8"));
   assert.deepEqual(captureSetEvidenceCells(result, saved).map(({ id }) => id), ["a", "b"]);
   assert.deepEqual(captureSetEvidenceCells(result, { ...saved, cleanupComplete: true }), []);
+});
+
+test("consecutive same-team garage cells reuse a worker and fall back only after verified close", async () => {
+  const { groupCaptureSetCells, planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const plan = planCaptureSet({ timeoutS: 30, cells: [
+    { id: "bay", surface: "garage", frame: "bay" },
+    { id: "front", surface: "garage", frame: "bayFront" },
+    { id: "floor", surface: "garage", frame: "bay" },
+    { id: "other-team", surface: "garage", team: "mclaren", frame: "bay" },
+    { id: "return", surface: "garage", frame: "bay" },
+  ] });
+  assert.equal(plan.browserBoots, 3);
+  assert.deepEqual(groupCaptureSetCells(plan.cells).map((group) => group.map(({ id }) => id)), [
+    ["bay", "front", "floor"], ["other-team"], ["return"],
+  ]);
+
+  for (const mode of ["warm", "cold-fallback", "cleanup-unverified"]) {
+    const clean = mode !== "cleanup-unverified";
+    const dir = mkTmpDir("capture-set-garage-warm-");
+    let elapsed = 0;
+    const calls = [];
+    const result = await runCaptureSet(dir, randomUUID(), plan, {
+      now: () => elapsed,
+      openWarm: (_, log, __, first) => {
+        calls.push(["open", first.team, path.basename(log)]);
+        return {
+          capture: async (cell) => { calls.push(["warm", cell.id, cell.frame]); elapsed += 1000; return {}; },
+          close: async () => { calls.push(["close", clean]); elapsed += 1000; return clean; },
+        };
+      },
+      runCell: async (_, out, __, budget) => {
+        calls.push(["cold", path.basename(out), budget]);
+        return {};
+      },
+      verify: async (_, out, cell) => {
+        if (mode !== "warm" && cell.id === "front" && calls.at(-1)[0] === "warm") {
+          throw new Error("warm pose failed evidence verification");
+        }
+        return { path: path.join(out, "shot.png") };
+      },
+    });
+    const warmCalls = [["open", "ferrari", "warm-capture.log"], ["warm", "bay", "bay"], ["warm", "front", "bayFront"]];
+    assert.deepEqual(calls, {
+      warm: [...warmCalls, ["warm", "floor", "bay"], ["close", true], ["cold", "other-team", 26000], ["cold", "return", 26000]],
+      "cold-fallback": [...warmCalls, ["close", true], ["cold", "front", 27000], ["cold", "floor", 27000],
+        ["cold", "other-team", 27000], ["cold", "return", 27000]],
+      "cleanup-unverified": [...warmCalls, ["close", false]],
+    }[mode]);
+    assert.deepEqual(result.cells.map(({ status }) => status), clean ? plan.cells.map(() => "verified")
+      : ["verified", "failed", "skipped", "skipped", "skipped"]);
+    assert.equal(result.cleanupComplete, clean);
+  }
+});
+
+test("garage capture worker rejects the wrong team without launching Chromium", { timeout: 5000 }, async (t) => {
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { captureCellCommand } = await import("../../tools/shot/capture-set.mjs");
+  const plan = planCaptureSet({ cells: [{ id: "bay", surface: "garage", frame: "bay" }] });
+  const setDir = path.join(ROOT, "artifacts", "capture-sets", randomUUID());
+  const cellDir = path.join(setDir, plan.cells[0].id);
+  fs.mkdirSync(cellDir, { recursive: true });
+  t.after(() => fs.rmSync(setDir, { recursive: true, force: true }));
+  const argv = captureCellCommand(plan.cells[0], cellDir, plan, ROOT);
+  const child = spawn(argv[0], [...argv.slice(1), "--serve-capture-cells"], {
+    cwd: ROOT, env: { ...process.env, APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
+  });
+  const closed = once(child, "close");
+  try {
+    const pending = once(child, "message");
+    child.send({ cell: { ...plan.cells[0], team: "mclaren" }, dir: cellDir });
+    const [reply] = await Promise.race([pending, closed.then((exit) => assert.fail(`worker exited early: ${exit}`))]);
+    assert.equal(reply.status.message, "Garage capture worker needs a named camera for its original team.");
+    const wrongOutput = once(child, "message");
+    child.send({ cell: { ...plan.cells[0], id: "other" }, dir: cellDir });
+    assert.equal((await wrongOutput)[0].status.message, "Garage capture worker needs its own cell directory.");
+    child.send({ close: true });
+    assert.deepEqual(await closed, [0, null]);
+  } finally {
+    if (child.connected) child.disconnect();
+    await closed;
+  }
 });
 
 test("capture-set warm IPC rejects an unconfined cell and closes without a browser", { timeout: 5000 }, async () => {

@@ -96,7 +96,7 @@ does not discover, install or validate hosted tools.
 
 **One-time Dashboard (not inventable from git):**
 
-1. Link this repo to environment **Apex 26** ([1e48729d-ccb7-11f1-bec7-b2318963e0b6](https://cursor.com/dashboard/cloud-agents/environments/e/1e48729d-ccb7-11f1-bec7-b2318963e0b6)) — the active Apex 26 environment DAD launches with. **Save** from `.cursor/environment.json` on the ship branch, then **Build** until the newest row is green. Committed `environment.json` wins over personal dashboard JSON; recurring / config-change builds are what new agents boot from (not one-off draft builds from agents).
+1. Link this repo to environment **Apex 26** — pick that named environment in the dashboard (each account has its own environment id for the same name). **Save** from `.cursor/environment.json` on the ship branch, then **Build** until the newest row is green. Committed `environment.json` wins over personal dashboard JSON; recurring / config-change builds are what new agents boot from (not one-off draft builds from agents).
 2. When starting a Cloud Agent, pick that environment — not a generic default — and pass the model explicitly: `composer-2.5` for routine jobs, `grok-4.7` for hard ones, never `default` or Auto. DAD launches follow the same rule. After boot, `cursor-cloud environment-info` should show `source: "Repository"`, `build.resolution: "resolved"`, and a `buildId`; run `npm run test:guards` without `npm install` first.
 3. **MCP (required for `apex_*` / `browser_*` / `chrome_*` / `debugger_*` in Cloud):** the host
    does **not** attach project `.mcp.json` by itself ([capabilities](https://cursor.com/docs/cloud-agent/capabilities)).
@@ -393,6 +393,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_bump_cache_check` | `ci/bump-cache.mjs` | tree | check-changes |
 | `apex_graph_parity` | `track/graph-parity.cjs` | tree | scenery-dress |
 | `apex_track_model_usage` | `track/track-model-usage.cjs` | tree | scenery-dress |
+| `apex_sim_trace` | `mcp/apex-sim-trace.mjs` | tree | agent-view |
 | `apex_frame_report` | `shot/frame-report.mjs` | tree | playwright-probe |
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
@@ -465,11 +466,15 @@ serial or parallel mesh measurement); the one-shot ladder is
 
 Not wrapped as their own `apex_*` tool: `profile.mjs --mode hitch|trace` (hitch wraps `gfx/frame-hitch.mjs`, trace writes a Perfetto JSON; `--base <ref>` prints `incomparable` when the base lacks the `apex26.wgxCapture` key, #2674) and the three.js Inspector (`?inspector=1`, `__apex.inspector()`, see §three.js Inspector below).
 
-Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null` and has a 60-second execution deadline. Successful results above 48 KiB return an artifact path for `output_read`. The Apex server runs up to two VM calls at a time across `apex_agent` and `apex_eval`. Check `apex_status.vmRunners` when the server returns `vm_busy`. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session. The legacy Claude browser classifier still requires the main session for `apex_agent` calls.
+Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null` and has a 60-second execution deadline. Successful results above 48 KiB return an artifact path for `output_read`. The Apex server runs up to two VM calls at a time across `apex_agent`, `apex_eval`, and `apex_sim_trace` recording. Check `apex_status.vmRunners` when the server returns `vm_busy`. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session. The legacy Claude browser classifier still requires the main session for `apex_agent` calls.
+
+Use `apex_sim_trace {op:"record",track,seed,ticks,input}` to save up to 300 fixed VM ticks with checkout and runtime provenance. Pass two returned `receipt` objects as `before` and `after` to `apex_sim_trace {op:"compare",before,after}`. The offline comparison checks the SHA-256 pins and reports the first differing tick and fields for matching recipes. The trace keeps timer cadence and omits deadlines tied to host wall-clock time.
 
 For fresh job history, `apex_job_status` combines `state` and `kind` filters. Use `nextCursor` as `cursor` with the same filters to continue despite new arrivals, or use `nextOffset` to jump by position. Use `jobId` for one job and `wait` of at most 100 seconds on the hosted connection. HUD job `estimateMs` scales by boot groups and cells. `killAfterMs` gives the job's termination deadline.
 
 Concurrent status waits for the same job share backend polling. Each request retains its own deadline and cancellation.
+
+Pass a fresh opaque `requestId` to `apex_capture_set` or `apex_job_start {kind:"capture_shot"}` to recover a start if the reply is lost. Read `apex_job_status {requestId}` even while the browser is occupied, then use the returned `jobId` for progress. `launch_committed` records submission of the launch gate. `pending` means its outcome is still unverified. `not_started` means the reservation never received the launch gate. `not_found` means the lookup found no reservation yet. On the Apex server an exact retry reuses the reservation, and a changed plan or checkout returns `job_request_conflict`. Capture request receipts persist separately from job history. Dry runs reserve no IDs.
 
 Managed `capture_shot` jobs keep a shared browser lease while the launcher or a recorded browser process still owns it. A terminal snapshot can report `cleanupVerified:true` after the recorded identities clear. `capture_cleanup_unverified` means the host operator must confirm teardown before clearing the lease.
 
@@ -477,7 +482,7 @@ Use `apex_job_status {jobIds,detail:"summary"}` for up to 16 distinct IDs. Resul
 
 Completed HUD job details can include verified `apex://job-evidence/` links for reports, findings, indexes, and screenshots. Use the returned URI with `resources/read` on the Apex server or local chat gateway. Tool-only clients can call `apex_job_status {jobId,evidence:{role}}` to get base64-encoded bytes. For the next page, pass `nextOffset` as `evidence.offset` and keep the returned `evidence.version`. A changed file requires a new first page.
 
-Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Consecutive menu cells and consecutive race cells on the same track can share a warm browser. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
+Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Consecutive menu cells, garage cells for the same team, and race cells on the same track can share a warm browser. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
 
 The plan and report contain `recipe.args` for replay and a versioned digest of the ordered recipe. The race `seed` defaults to 1 and is checked against observed scene state. Capture comparison uses the observed seed when available.
 
@@ -487,11 +492,21 @@ For a verified capture-set cell, use its PNG resource link or pass `evidence:{ro
 
 Use `apex_job_status {jobId,detail:"evidence_index"}` to list the recorded cells of a terminal capture set without reading PNGs. A selected cell's `read` arguments retrieve its original bytes through the existing versioned evidence check.
 
+Use `apex_job_status {jobId,detail:"capture_progress"}` to read the latest capture checkpoint while the job runs or after an interruption. Completed cells include version-pinned `read` arguments. Each selected PNG is checked against its recorded hash and dimensions. Use the job's terminal status and cleanup evidence to decide whether to retry.
+
+For a native MCP client, pass `pinnedUri` from an evidence index or pack row to `resources/read`. The server checks the SHA-256 before returning the whole resource. Use versioned tool pages when the client lacks resource support or the file exceeds its response limit.
+
+Add `exportBundle:true` to `apex_evidence_pack` with an exact version for every source. If every source verifies, Apex writes a portable directory under `artifacts/evidence-bundles/` with up to 24 MiB of originals and a digest manifest. Its returned `bundle.path` is relative to the serving checkout. Copy the directory and run `node tools/mcp/apex-evidence-pack.mjs --verify <bundle-directory> <bundle.version>` to check it independently of the server and job history. Repeating an export with the same manifest reuses the verified bundle.
+
 Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable cells after a terminal capture-set failure. It keeps the completed cells' original references and offers retry arguments once cleanup is confirmed. `apex_track_model_usage` runs one circuit build in the Node VM and reports model lookups, placements and declared pack metadata.
 
 On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
 
+Pass the gateway's `ownerReceipt` from browser status to `f1_gateway_browser_release {ifOwner}` to release only the observed ownership. A stale or foreign receipt returns `ownership_changed` before any upstream release. If status returns a null receipt, take a fresh observation. SDK callers can relist on `notifications/tools/list_changed`; the gateway refreshes the affected upstream catalog and leaves dispatched requests alone.
+
 To check hosted activation, save the native `f1_gateway_contract {includeDigests:true}` JSON. Run `node tools/mcp/check-chat-contract.mjs --native-receipt <saved-json> --expected-checkout <full-sha> --expected-catalog <catalog-json>`. Full verification requires a matching checkout and schema digests, plus a receipt no more than ten minutes old that observed one Apex connection generation. The verifier exits with 0 for full verification, 2 for partial evidence, and 1 for failure.
+
+For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
@@ -618,6 +633,8 @@ The complete [tool reference and debugging workflow](research/AGENT-JS-DEBUGGER-
 covers discovery, breakpoints, locals, stepping, exception pauses and cleanup.
 
 Start a long collection with `debugger_collect {async:true,...}` and save its collection ID. Use `debugger_collect_status {collectionId}` for a snapshot or add `waitMs` for a bounded wait. Use `debugger_collect_cancel {collectionId}` to stop the collection and observe probe cleanup while keeping the attachment. The trigger remains a separate debugger operation. Collection handles belong to the running debugger session. Use `debugger_state {probe:false}` for the attachment state without a runtime probe.
+
+`debugger_state` reports `runCapacity` for outstanding `debugger_run` operations and their cleanup. Use `includeAsyncStack:true` while paused to see bounded async ancestry already supplied by the inspector. The ancestry identifies truncated or externally referenced parents.
 
 If an oversized logpoint clear loses its reply, `debugger_state {evidenceOnly:true}` can recover its saved artifact reference without repeating the clear. The debugger keeps eight recent receipts across target detach and reattach for up to 48 hours or until its process exits. Use `output_read` to retrieve the saved values.
 

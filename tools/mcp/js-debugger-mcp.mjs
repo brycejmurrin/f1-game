@@ -42,6 +42,7 @@ export const TOOLS = [
     { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
       evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives detach. Pass a recoveryKey to read its receipts across a debugger restart. Use without operationId." },
       probe: { type: "boolean", description: "Default true. False returns local state without checking target responsiveness through CDP." },
+      includeAsyncStack: { type: "boolean", description: "Include bounded inline async ancestry for the current pause when CDP provided it." },
       recoveryKey }, [], true),
   def("debugger_wait", "Wait for a retained operation on the current attachment. Returns the operation when settled or wait-expired. Use until:pause to also return an observed pause token. Detach or target loss ends the wait. Waiting does not resume or cancel execution.",
     { operationId: integer("A retained operation ID from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
@@ -103,7 +104,7 @@ export const TOOLS = [
       vmPauseBudget: integer("Script executions pause-bound before falling back to scriptParsed binding (default 300)", 1, 100000),
       vmTopLevel: { type: "boolean", description: "Bind probes in unnamed vm scripts by pausing each script before it runs (default true in the entry process: one short pause per script execution; false = bind off scriptParsed, which can miss a call in the load's own tick)" }, exceptions: { type: "string", enum: ["none", "uncaught", "all"], description: "Exception records (default uncaught)" },
       maxValues: integer("Values kept per probe (default 20)", 1, 200), concurrency: integer("Parallel files (default 4)", 1, 8), timeoutMs: integer("Per-file kill deadline (default 120000)", 1000, 600000) }, []),
-  def("debugger_run", "Execute potentially mutating JS while running. Returns immediately with operationId so a breakpoint cannot block resume. Read result via debugger_state. ALWAYS mutating: it has no allowSideEffects flag (only debugger_evaluate has one, default off). A new run abandons a pending/unknown one (marked abandoned; JS not cancelled).",
+  def("debugger_run", "Execute potentially mutating JS while running. Returns immediately with operationId so a breakpoint cannot block resume. Read result via debugger_state. ALWAYS mutating: it has no allowSideEffects flag (only debugger_evaluate has one, default off). A new run abandons a pending/unknown one without cancelling its JS. A full runCapacity rejects new execution before dispatch.",
     { expression, awaitPromise: { type: "boolean", description: "Wait for a returned Promise in the background operation (default false)" },
       timeoutMs: integer("Response deadline in ms (default 600000). Past it the op is timedOut but still tracked and a late result is recorded", 1000, 600000) }, ["expression"]),
   def("debugger_profile", "Realtime CDP profiling on the attached local page (CPU Profiler, sampling HeapProfiler counting collected objects too, or rAF hitch windows). action start|stop|status|hitch; kind cpu|heap. Page must be running (resume first). stop returns a bounded summary (top files/fns + hitch windows) and optionally writes scratch/debug-profiles/*.cpuprofile. Does not measure GPU; software-GL stalls are not player conclusions. Prefer over chrome-devtools MCP when already attached here.",
@@ -167,7 +168,7 @@ export async function callTool(session, name, args = {}) {
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
       debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState(digest)
-        : a.probe === false ? session.state(true, a.operationId) : session.stateWithHealth(undefined, a.operationId),
+        : a.probe === false ? session.state(true, a.operationId, a.includeAsyncStack) : session.stateWithHealth(undefined, a.operationId, a.includeAsyncStack),
       debugger_wait: () => session.waitForOperation(a),
       debugger_incident: () => session.incident(a), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints({ id: a.id, clear: a.clear, limit: a.limit, recoveryDigest: digest }),

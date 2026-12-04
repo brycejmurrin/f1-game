@@ -3,13 +3,15 @@
 // @skill mcp-probe
 import path from 'node:path';
 import fs from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
+  ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ToolListChangedNotificationSchema,
+  ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
 import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
 import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import { isMain } from "../lib/is-main.mjs";
@@ -23,11 +25,16 @@ export const OUTCOME_META = 'apex/gateway-outcome';
 const GATEWAY_INFO = {name: 'apex-chat-gateway', version: '1.0.0'};
 const BROWSER_TARGETS = {apex: 'apex-tools', playwright: 'playwright-official', devtools: 'chrome-devtools'};
 const READ_ONLY = {readOnlyHint: true, idempotentHint: true, openWorldHint: false};
+const OWNER_RECEIPT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CATALOG_CHANGED = new Error('Upstream catalog changed during discovery');
+const CATALOG_NOTIFY_MS = 25;
 export const GATEWAY_TOOLS = new Map([
   [RELEASE, {
     name: RELEASE,
-    description: 'Close this gateway session’s active browser client and release ownership. Detach debugger first. A running Apex browser job or shared debug browser must finish or stop first.',
-    inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+    description: 'Close this gateway session’s active browser client and release ownership. Pass ifOwner from browser status to require the same observed owner. Detach debugger first. A running Apex browser job or shared debug browser must finish or stop first.',
+    inputSchema: {type: 'object', properties: {
+      ifOwner: {type: 'string', minLength: 36, maxLength: 36, pattern: OWNER_RECEIPT.source},
+    }, additionalProperties: false},
   }],
   [BROWSER_STATUS, {
     name: BROWSER_STATUS,
@@ -51,7 +58,7 @@ const MAX_STATUS_WAITS = 4;
 const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_survey', 'apex_hud_mock', 'apex_capture_set']);
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
   'apex_tools__apex_catalog', 'apex_tools__apex_help', 'apex_tools__apex_evidence_pack',
-  'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage']);
+  'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace']);
 
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');
@@ -99,6 +106,13 @@ function resultBody(response) {
 function preflightRefusal(response, body) {
   return response.isError && ['bad_args', 'local_only', 'path_escaped', 'jobs_busy', 'job_running',
     'lock_held', 'debug_chrome_up', 'chrome_daemon_up', 'playwright_live'].includes(body?.error);
+}
+
+function captureStartDidNotLaunch(route, args, body) {
+  const captureStart = route.original === 'apex_capture_set' ||
+    (route.original === 'apex_job_start' && args.kind === 'capture_shot');
+  return captureStart && typeof args.requestId === 'string' &&
+    (body?.reused === true || body?.requestState === 'not_started');
 }
 
 function browserEffect(route, args) {
@@ -161,8 +175,40 @@ export async function createGateway({
 } = {}) {
   const clients = new Map(), listings = new Map();
   let queue = Promise.resolve(), lspQueue = Promise.resolve();
-  let owner = null, debugAttached = false, closed = false, waits = 0;
+  let owner = null, ownerReceipt = randomUUID(), debugAttached = false, closed = false, waits = 0;
+  let catalogNotifyTimer, downstreamInitialized = false;
   const configured = connect ? null : JSON.parse(fs.readFileSync(path.join(root, '.mcp.json'), 'utf8')).mcpServers;
+
+  function setOwner(next) {
+    if (owner === next) return;
+    owner = next;
+    ownerReceipt = randomUUID();
+  }
+
+  function setDebugAttached(next) {
+    if (debugAttached === next) return;
+    debugAttached = next;
+    ownerReceipt = randomUUID();
+  }
+
+  const ownsUpstream = name => owner?.upstream === name || (name === 'js-debugger' && debugAttached);
+
+  function notifyCatalogChange() {
+    if (closed || !downstreamInitialized || catalogNotifyTimer) return;
+    catalogNotifyTimer = setTimeout(() => {
+      catalogNotifyTimer = undefined;
+      if (closed || !downstreamInitialized) return;
+      void server.sendToolListChanged().catch(() => {});
+    }, CATALOG_NOTIFY_MS);
+  }
+
+  function invalidateFamily(name) {
+    const listing = listings.get(name);
+    if (!listing) return;
+    listings.delete(name);
+    listing.controller.abort(CATALOG_CHANGED);
+    notifyCatalogChange();
+  }
 
   async function connectUpstream(name) {
     if (connect) return withDeadline(Promise.resolve().then(() => connect(name)), discoveryTimeoutMs);
@@ -181,15 +227,27 @@ export async function createGateway({
     const cached = clients.get(name);
     if (cached) {
       const client = await cached;
-      const stateful = owner?.upstream === name || (name === 'js-debugger' && debugAttached);
-      if (!stateful && client instanceof Client && !client.transport && clients.get(name) === cached) {
+      if (!ownsUpstream(name) && client instanceof Client && !client.transport && clients.get(name) === cached) {
         clients.delete(name);
-        listings.delete(name);
+        invalidateFamily(name);
       }
     }
     if (closed) throw new Error('Gateway is closed');
     if (!clients.has(name)) {
-      const pending = connectUpstream(name).catch(error => {
+      const pending = connectUpstream(name).then(client => {
+        client.setNotificationHandler?.(ToolListChangedNotificationSchema, () => {
+          if (!closed && clients.get(name) === pending) invalidateFamily(name);
+        });
+        const onclose = client.onclose;
+        client.onclose = () => {
+          onclose?.call(client);
+          if (closed || clients.get(name) !== pending) return;
+          // Leave unresolved stateful connections available for explicit release.
+          if (ownsUpstream(name)) notifyCatalogChange();
+          else invalidateFamily(name);
+        };
+        return client;
+      }).catch(error => {
         if (clients.get(name) === pending) clients.delete(name);
         throw error;
       });
@@ -205,6 +263,7 @@ export async function createGateway({
     do {
       signal.throwIfAborted();
       const list = await client.listTools(cursor === undefined ? undefined : {cursor}, {signal, timeout: discoveryTimeoutMs});
+      signal.throwIfAborted();
       for (const tool of list.tools) {
         const key = prefix + tool.name;
         if (routes.has(key)) throw new Error('Duplicate tool: ' + key);
@@ -220,45 +279,71 @@ export async function createGateway({
     return routes;
   }
 
-  async function family(prefix, name) {
-    const client = await upstream(name);
+  function familyListing(prefix, name, client) {
     const cached = listings.get(name);
-    if (cached?.client === client) return cached.promise;
-    const controller = new AbortController();
-    const transport = client instanceof Client ? client.transport : undefined;
-    const promise = withDeadline(listUpstream(name, prefix, client, controller.signal), discoveryTimeoutMs)
-      .catch(error => {
-        controller.abort();
-        if (listings.get(name)?.promise === promise) listings.delete(name);
+    if (cached?.client === client) return cached;
+    const listing = {client, controller: new AbortController(),
+      transport: client instanceof Client ? client.transport : undefined};
+    listings.set(name, listing);
+    listing.promise = withDeadline(listUpstream(name, prefix, client, listing.controller.signal), discoveryTimeoutMs)
+      .then(routes => Object.assign(listing, {routes})).catch(error => {
+        if (listings.get(name) === listing) listings.delete(name);
+        listing.controller.abort();
         throw new Error(name + ' catalog unavailable: ' + error.message, {cause: error});
-      })
-      .then(routes => ({routes, client, transport}));
-    listings.set(name, {client, promise});
-    return promise;
+      });
+    return listing;
   }
 
-  async function catalogSnapshot() {
+  async function family(prefix, name) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const listing = familyListing(prefix, name, await upstream(name));
+      try {
+        const catalog = await listing.promise;
+        if (listings.get(name) === catalog) return catalog;
+      } catch (error) {
+        if (listing.controller.signal.reason !== CATALOG_CHANGED) throw error;
+      }
+    }
+    throw new Error(name + ' catalog changed repeatedly during discovery');
+  }
+
+  function catalogStillCurrent(name, catalog) {
+    return listings.get(name) === catalog && (!(catalog.client instanceof Client) ||
+      (catalog.transport != null && catalog.client.transport === catalog.transport));
+  }
+
+  async function catalogSnapshot(currentOnly = true) {
     const snapshots = await Promise.allSettled(PREFIXES.map(([prefix, name]) => family(prefix, name)));
-    const routes = new Map(), unavailable = [];
-    let apexCatalog;
+    const routes = new Map(), catalogs = new Map(), unavailable = [];
     for (const [index, snapshot] of snapshots.entries()) {
-      if (snapshot.status === 'fulfilled') {
-        if (PREFIXES[index][1] === APEX) apexCatalog = snapshot.value;
+      const name = PREFIXES[index][1];
+      if (snapshot.status === 'fulfilled' && (!currentOnly || catalogStillCurrent(name, snapshot.value))) {
+        catalogs.set(name, snapshot.value);
         for (const [key, route] of snapshot.value.routes) routes.set(key, route);
       } else {
-        unavailable.push(PREFIXES[index][1]);
-        if (process.env.APEX_CHAT_MCP_DIAGNOSTICS === '1') process.stderr.write(snapshot.reason.message + '\n');
+        unavailable.push(name);
+        if (snapshot.status === 'rejected' && process.env.APEX_CHAT_MCP_DIAGNOSTICS === '1') {
+          process.stderr.write(snapshot.reason.message + '\n');
+        }
       }
     }
     for (const [name, tool] of GATEWAY_TOOLS) routes.set(name, {tool});
-    return {routes, unavailable, apexCatalog};
+    return {routes, unavailable, catalogs};
   }
 
   async function routeFor(name) {
     const scope = PREFIXES.find(([prefix]) => name.startsWith(prefix));
-    const route = scope && (await family(...scope)).routes.get(name);
+    const catalog = scope && await family(...scope);
+    const route = catalog?.routes.get(name);
     if (!route) throw new Error('Unknown tool: ' + name);
-    return route;
+    return {...route, catalog};
+  }
+
+  function routeClient(route) {
+    if (listings.get(route.upstream) !== route.catalog) {
+      throw new McpError(ErrorCode.InternalError, 'Upstream catalog changed before dispatch', {reason: 'catalog_changed'});
+    }
+    return route.catalog.client;
   }
 
   async function callLeaf(client, route, args, options, timing) {
@@ -273,8 +358,8 @@ export async function createGateway({
   }
 
   async function dispatch(route, args, signal, timing) {
-    const client = await measure(timing, 'discoveryMs', () => upstream(route.upstream));
     signal?.throwIfAborted();
+    const client = routeClient(route);
     const timeout = isStatusWait(route.tool.name, args) ? Math.max(TOOL_TIMEOUT, args.wait * 1000 + 5000) : TOOL_TIMEOUT;
     return callLeaf(client, route, args, {timeout, ...(signal ? {signal} : {})}, timing);
   }
@@ -290,7 +375,7 @@ export async function createGateway({
       const {detail: _detail, ...statusArgs} = args;
       args = properties?.image ? {...statusArgs, image: false} : statusArgs;
     }
-    const client = catalog ? catalog.client : await upstream(APEX);
+    const client = catalog ? catalog.client : routeClient(route);
     const response = await withDeadline(client.callTool({name, arguments: args}, undefined, {timeout: discoveryTimeoutMs}),
       discoveryTimeoutMs, 'Apex observation timed out');
     if (catalog && response.isError) return null;
@@ -325,8 +410,7 @@ export async function createGateway({
     if (typeof args?.target !== 'string' || !Object.hasOwn(BROWSER_TARGETS, args.target) || Object.keys(args).length !== 1) {
       throw new McpError(ErrorCode.InvalidParams, 'Browser status needs target: apex, playwright, or devtools');
     }
-    const active = owner;
-    const lease = active && {upstream: active.upstream, guard: active.guard, jobId: active.jobId};
+    const lease = owner, observedReceipt = ownerReceipt;
     const target = BROWSER_TARGETS[args.target];
     let status, cleanup;
     try {
@@ -338,7 +422,8 @@ export async function createGateway({
     signal?.throwIfAborted();
     let readiness = cleanup.state === 'clear' ? 'ready' : cleanup.state;
     let blocker = cleanup.reason;
-    if (owner !== active || owner?.guard !== lease?.guard || owner?.jobId !== lease?.jobId) {
+    const ownerChanged = ownerReceipt !== observedReceipt;
+    if (ownerChanged) {
       readiness = 'unknown';
       blocker = 'owner_changed';
     } else if (usesSharedDebugChrome(lease, target, status)) {
@@ -355,6 +440,7 @@ export async function createGateway({
     return structuredResult({
       target: args.target, readiness, blocker,
       owner: lease && {family: lease.upstream, guard: lease.guard, ...(lease.jobId && {jobId: lease.jobId})},
+      ownerReceipt: ownerChanged ? null : observedReceipt,
       debuggerAttached: debugAttached,
       releaseBlocker: debugAttached ? 'debugger_attached' : lease?.guard ? cleanup.reason : null,
       cleanup,
@@ -368,27 +454,23 @@ export async function createGateway({
     });
   }
 
-  function apexCatalogStillCurrent(catalog) {
-    if (listings.get(APEX)?.client !== catalog.client) return false;
-    return !(catalog.client instanceof Client) ||
-      (catalog.transport != null && catalog.client.transport === catalog.transport);
-  }
-
   async function gatewayContract(args, signal, timing) {
     let host;
     try { host = parseHostSnapshot(args); }
     catch (error) { throw new McpError(ErrorCode.InvalidParams, error.message); }
-    const {routes, unavailable, apexCatalog} = await measure(timing, 'discoveryMs', catalogSnapshot);
+    // Keep the catalog and binding together even when the historical snapshot can no longer be verified.
+    const {routes, unavailable, catalogs} = await measure(timing, 'discoveryMs', () => catalogSnapshot(false));
+    const apexCatalog = catalogs.get(APEX);
     signal?.throwIfAborted();
     let apex = null, apexBinding = 'catalog_unavailable';
     if (apexCatalog) {
       let status;
-      if (apexCatalogStillCurrent(apexCatalog)) {
+      if (catalogStillCurrent(APEX, apexCatalog)) {
         try { status = await measure(timing, 'upstreamMs', () => observeApex('apex_status', {}, apexCatalog)); }
         catch { /* catalog availability is independent of the status read */ }
       }
       const server = status?.ok === true && status.server;
-      if (!apexCatalogStillCurrent(apexCatalog)) {
+      if (!catalogStillCurrent(APEX, apexCatalog)) {
         apexBinding = 'connection_changed';
       } else if (!server || typeof server !== 'object' || Array.isArray(server)) {
         apexBinding = 'status_unavailable';
@@ -401,6 +483,13 @@ export async function createGateway({
       }
     }
     signal?.throwIfAborted();
+    // The Apex status await can invalidate other families too. Only Apex has
+    // a binding field that describes whether retained rows are historical.
+    for (const [name, catalog] of catalogs) {
+      if (name === APEX || catalogStillCurrent(name, catalog)) continue;
+      unavailable.push(name);
+      for (const key of catalog.routes.keys()) routes.delete(key);
+    }
     const counts = new Map([['gateway', 0], ...UPSTREAMS.map(name => [name, 0])]);
     for (const route of routes.values()) {
       const name = route.upstream ?? 'gateway';
@@ -414,7 +503,16 @@ export async function createGateway({
     });
   }
 
-  async function release() {
+  async function release(args) {
+    const ifOwner = args?.ifOwner;
+    if (!args || Object.keys(args).some(key => key !== 'ifOwner') ||
+        (ifOwner !== undefined && (typeof ifOwner !== 'string' || !OWNER_RECEIPT.test(ifOwner)))) {
+      throw new McpError(ErrorCode.InvalidParams, 'Browser release takes an optional ifOwner receipt from browser status');
+    }
+    if (ifOwner !== undefined && ifOwner !== ownerReceipt) {
+      return {...structuredResult({ok: false, error: 'ownership_changed',
+        message: 'Browser ownership changed. Read browser status for a fresh receipt.'}), isError: true};
+    }
     if (debugAttached) return textResult('Detach the JavaScript debugger before releasing its browser.', true);
     if (owner) {
       const active = owner;
@@ -428,8 +526,8 @@ export async function createGateway({
       const client = clients.get(active.upstream);
       if (client) await (await client).close();
       clients.delete(active.upstream);
-      listings.delete(active.upstream);
-      owner = null;
+      invalidateFamily(active.upstream);
+      setOwner(null);
     }
     return textResult('Browser ownership released.');
   }
@@ -444,7 +542,7 @@ export async function createGateway({
           return {allowed: true, attached: true};
         }
         if ((await apexCleanup(current, status)).state === 'clear') {
-          owner = null;
+          setOwner(null);
           return {allowed: true, attached: false};
         }
       } catch { /* failed observation cannot release the owner */ }
@@ -455,7 +553,7 @@ export async function createGateway({
 
   async function orderedCall(name, args, signal, timing) {
     signal?.throwIfAborted();
-    if (name === RELEASE) return release();
+    if (name === RELEASE) return release(args);
     const route = await measure(timing, 'discoveryMs', () => routeFor(name));
     if (name === 'apex_tools__apex_doctor' && args.hostToolNames !== undefined) {
       const body = await doctorWithCatalog(root, args);
@@ -465,32 +563,35 @@ export async function createGateway({
     const admission = await measure(timing, 'admissionMs', () => browserAdmission(route, effect));
     if (!admission.allowed) return textResult('Another browser mode owns this session. Close/release it first.', true);
     // Acquire the client before changing ownership. A cold connect failure cannot have launched a tool.
-    const client = await measure(timing, 'discoveryMs', () => upstream(route.upstream));
     signal?.throwIfAborted();
+    const client = routeClient(route);
     const prior = owner, previouslyAttached = debugAttached;
     const attaching = name === 'js_debugger__debugger_attach';
     const cancellable = !!effect && route.upstream === APEX && apexBrowserRunnerCanCancel(route.original);
-    if (effect && !admission.attached) owner = {
-      upstream: route.upstream, guard: effect === 'job' || effect === 'debug-chrome' ? effect : null,
-    };
-    if (attaching) debugAttached = true;
+    if (effect && !admission.attached) {
+      const guard = effect === 'job' || effect === 'debug-chrome' ? effect : null;
+      if (prior?.upstream !== route.upstream || prior.guard !== guard || prior.jobId !== undefined) {
+        setOwner({upstream: route.upstream, guard});
+      }
+    }
+    if (attaching) setDebugAttached(true);
     let response;
     try {
       response = await callLeaf(client, route, args, {timeout: TOOL_TIMEOUT, ...(cancellable && signal ? {signal} : {})}, timing);
     } catch (error) {
       // SDK cancellation rejects before the leaf has necessarily reaped its children.
-      if (cancellable && owner) owner.guard = 'runner';
-      if (effect && route.upstream === APEX && mayStartSurveyJob(route, args)) owner.guard = 'job';
+      if (cancellable && owner) setOwner({...owner, guard: 'runner'});
+      if (effect && route.upstream === APEX && mayStartSurveyJob(route, args)) setOwner({...owner, guard: 'job'});
       throw error;
     }
     const body = route.upstream === APEX ? resultBody(response) : null;
-    if (attaching && response.isError) debugAttached = previouslyAttached;
+    if (attaching && response.isError) setDebugAttached(previouslyAttached);
     if (effect && route.upstream === APEX) {
-      if (preflightRefusal(response, body) || body?.mock === true) owner = prior;
-      else if (typeof body?.jobId === 'string') { owner.guard = 'job'; owner.jobId = body.jobId; }
+      if (preflightRefusal(response, body) || body?.mock === true || captureStartDidNotLaunch(route, args, body)) setOwner(prior);
+      else if (typeof body?.jobId === 'string') setOwner({...owner, guard: 'job', jobId: body.jobId});
     }
-    if (!response.isError && name === 'playwright_official__browser_close' && owner?.upstream === route.upstream) owner = null;
-    if (!response.isError && name === 'js_debugger__debugger_detach') debugAttached = false;
+    if (!response.isError && name === 'playwright_official__browser_close' && owner?.upstream === route.upstream) setOwner(null);
+    if (!response.isError && name === 'js_debugger__debugger_detach') setDebugAttached(false);
     return response;
   }
 
@@ -578,7 +679,13 @@ export async function createGateway({
     }
   }
 
-  const server = new Server(GATEWAY_INFO, {capabilities: {tools: {}, resources: {}}});
+  const server = new Server(GATEWAY_INFO, {capabilities: {tools: {listChanged: true}, resources: {}}});
+  server.oninitialized = () => { downstreamInitialized = true; };
+  server.onclose = () => {
+    downstreamInitialized = false;
+    clearTimeout(catalogNotifyTimer);
+    catalogNotifyTimer = undefined;
+  };
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const {routes, unavailable} = await catalogSnapshot();
     return {tools: [...routes.values()].map(r => r.tool),
@@ -594,10 +701,12 @@ export async function createGateway({
     (await upstream(APEX)).readResource(request.params, {signal, timeout: discoveryTimeoutMs}));
   return {server, catalog: async () => (await catalogSnapshot()).routes, call, close: async () => {
     closed = true;
+    clearTimeout(catalogNotifyTimer);
+    for (const listing of listings.values()) listing.controller.abort();
     await Promise.allSettled([...clients.values()].map(async pending => (await pending).close()));
     clients.clear();
     listings.clear();
-    owner = null;
+    setOwner(null);
   }};
 }
 
