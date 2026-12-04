@@ -1181,6 +1181,11 @@
       "presentation": "native",
       "preserve": "Exit codes, fixed safe errors, output paths, counts and pagination/reference completeness limits; credentials and private records must never be logged."
     },
+    "tools/env/codex-setup.sh": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Dependency, hook, mirror and fetch failures; deploy branch freshness and commits behind."
+    },
     "tools/env/configure-chat-mcp.mjs": {
       "action": "keep-native",
       "presentation": "native",

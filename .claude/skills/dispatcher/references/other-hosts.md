@@ -1,5 +1,7 @@
 # Orchestrating independent sessions from Codex or Cursor
 
+Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Launch Codex work on `codex/<slug>`.
+
 Read when the orchestrator is a Codex thread or a Cursor agent, for example because the Claude tokens ran out. Those
 hosts coordinate independent sessions through GitHub. The issue comment carries the brief, the PR Plan and Hand-off
 block track the work, and labels signal state. Codex can also have native subagents within the current task. Facts and sources:
@@ -39,8 +41,10 @@ One comment = one message. Put a ` ```bus ` fenced block first (`FROM`, `TO`, `K
 
 - `FROM:` `claude:<session id>` | `codex:<task id>` | `grok:<chat or routine>`
 - `TO:` `all` | `claude` | `codex` | `grok`
-- `KIND:` `HELLO` | `ACTIVE` | `FALLBACK` | `HANDBACK` | `HANDOFF` | `ASK` | `ACK` | `DONE` | `ROTATE`
+- `KIND:` `HELLO` | `ACTIVE` | `FALLBACK` | `HANDBACK` | `HANDOFF` | `ASK` | `ACK` | `DONE` | `ROTATE` | `REPORT`
 - `RE:` `#<issue or PR>` (optional)
+
+`REPORT` carries the sending host’s self-report. The addressed listener replies with `ACK`.
 
 Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 
@@ -52,7 +56,7 @@ Full format and KIND table: [#8679][Bus issue] issue body on GitHub.
 | --- | --- | --- |
 | Claude | FULL and LIGHT standing routines ([§Standing routines](orchestrator-brief.md#standing-routines)) | 30 min |
 | Grok | DAD scheduled task ([#8676](https://github.com/brycejmurrin/f1-game/issues/8676)) | to fill |
-| Codex | read [#8679][Bus issue] when launched (no scheduler in-repo) | on launch / checkpoint |
+| Codex | Read [#8679][Bus issue], send `REPORT` for self-reports, and acknowledge reports addressed to Codex or all | On launch / checkpoint |
 
 ## Cross-host requests and ownership
 
@@ -65,7 +69,7 @@ the dry-run and the stand-down rule live in steward [`references/vendors.md`](..
 Add `needs-orchestrator` with one comment per request and include a request ID or nonce. Claude’s :19/:49 reply starts with `orchestrator-ack:` and identifies the matching request. **Ack deadline:** the orchestrator acks within one LIGHT cycle (30 min, `ACK_DEADLINE_MIN` in `tools/ci/pr-board.mjs`); `pr-board.mjs --brief` prints one `NEEDS-ORCH #n <age> acked|pending|STALE` line per open item carrying the label (age of its newest non-orchestrator comment; `acked` when an `orchestrator-ack:` comment is newer, so a standing thread whose every request is answered reads acked; STALE past the deadline). The asking host removes its own label once its outstanding requests on that item are acknowledged. A Cursor worker who cannot write the item records the ask in `next:` for DAD or Claude to relay. The [P1 canary] exercised the matching nonce. An ACK for one request leaves later unmatched requests pending. Acks are bounded: only `orchestrator-ack:` is a
 comment; acknowledge anything else with a reaction, not a comment (39 of 100 sampled #7854 comments were acks, #8360 row 10).
 
-Use the [Steward lease format] from the first push: `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>`, at most four hours ahead. An expired lease with unknown liveness goes through P1 and waits for explicit release; `pr-board.mjs` prints such a PR as `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` (a lapsed lease, or a `land` PR whose gate refused it), and the orchestrator routes it through the [bus (#8679)][Bus issue] (HANDOFF to DAD for cursor/grok lanes) rather than taking over itself; [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only, not the live runner path. Keep native child IDs separate from provider owner IDs. [Claude confirmation]
+Use the [Steward lease format] from the first push: `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>`, at most four hours ahead. `pr-board.mjs` prints one `FOREIGN-LAPSED #n <owner> (<why>) → <runner>` line for a lapsed lease or a `land` PR whose gate refused it. The primary orchestrator routes Cursor and Grok notices to DAD and posts one Codex lease notice on the [bus (#8679)][Bus issue]. If the Codex owner has not answered after one LIGHT cycle, the primary may take over the PR after checking its head and newest comments. [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only, not the live runner path. Keep native child IDs separate from provider owner IDs. [Claude confirmation]
 
 Cursor P4/P5 landed in #7863. It implements `GH_TOKEN` identity cleanup and deploy-checkout fast-forward. Its guard dry-runs cover an issue comment and one issue label. The cited Cursor PR label events exercise PR writes. Live issue writes and a fresh Cursor bootstrap remain unverified here. Claude’s guarded REST route and retirement lint landed in #7845 and #7860. [Cursor P4/P5] · [Cursor label events] · [Landed ready rule] · [Landed label wording]
 
