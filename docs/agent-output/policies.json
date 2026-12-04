@@ -2486,6 +2486,11 @@
       "presentation": "native",
       "preserve": "Image hash failures, exact source/status receipts, native-versus-geometry counts and output path; no capture or upload implied."
     },
+    "tools/shot/capture-job.mjs": {
+      "action": "artifact-first",
+      "presentation": "shared-levels",
+      "preserve": "@c5"
+    },
     "tools/shot/capture-options.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
