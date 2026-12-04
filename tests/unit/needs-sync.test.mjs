@@ -8,6 +8,7 @@ import path from "node:path";
 import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability } from "../../tools/ci/needs-sync.mjs";
 import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { REPO } from "../../tools/ci/github-api.mjs";
 
 const T0 = "2026-10-16T08:00:00Z", T1 = "2026-10-16T09:00:00Z";
 
@@ -91,7 +92,7 @@ test("needsSync: red head + newer tip commit = stale-red via the injected API", 
 });
 
 // #5425: tip-red — the deploy tip is red on code, so a sync would import the red.
-const pagesRun = (id, conclusion) => ({ id, head_sha: "1421575aec6a36eb2390e4731d87887f713ad13f", status: "completed", conclusion });
+const pagesRun = (id, conclusion) => ({ id, event: "push", head_repository: { full_name: REPO }, head_sha: "1421575aec6a36eb2390e4731d87887f713ad13f", status: "completed", conclusion });
 const tipApi = (run, jobs) => (p) => p.startsWith("actions/workflows/pages.yml/runs") ? { json: { workflow_runs: run ? [run] : [] } }
   : p.startsWith(`actions/runs/${run?.id}/jobs`) ? { json: { jobs } } : { json: { workflow_runs: [] } };
 test("decideSync: a code-red tip is tip-red, over conflict and stale-red; not behind stays no", () => {

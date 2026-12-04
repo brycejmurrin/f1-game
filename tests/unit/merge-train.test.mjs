@@ -380,7 +380,7 @@ test("main --build: a red train whose base the tip gate finds red is closed stal
       if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
       if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
       if (p.includes("/statuses")) return { json: [] };
-      if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("9") }] } };
+      if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("9") }] } };
       return { error: `unexpected ${p}` };
     };
     const tipCheck = ({ sha: s }) => { gated.push(s); return { state: gateState, sha: s, jobs: gateState === "code-red" ? ["boot-load-budget"] : [], evidence: `the tip ${s.slice(0, 8)}'s own unit gate ${gateState === "code-red" ? "fails" : "passed"}` }; };
@@ -1270,9 +1270,9 @@ test("planTrain wiring (#6686 finding 4): a held or draft train is not in flight
     const fx = [{ name: "land" }, { name: "deploy:red" }];
     r = await plan((q) => q, { labels3: fx });
     assert.deepEqual([r.seen.includes(3), r.solo], [false, why], "an unreadable tip keeps the fixer exemption (as before)");
-    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, conclusion: "failure", head_sha: f.base }] } } });
+    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, event: "push", head_repository: { full_name: REPO }, conclusion: "failure", head_sha: f.base }] } } });
     assert.equal(r.solo, why, "a code-red tip: the fixer goes solo");
-    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, conclusion: "success", head_sha: f.base }] } } });
+    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: f.base }] } } });
     assert.deepEqual([r.seen.includes(3), r.solo], [true, ""], "a stale `deploy:red` on a green tip boards like any car (post would only make it wait)");
   } finally { f.rm(); }
 });
@@ -1523,7 +1523,7 @@ test("#7916 m4 main --build: a red close records the train run's failed specs in
     if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [{ id: 77, status: "completed", conclusion: "failure" }] } };
     if (p.includes("/statuses")) return { json: [] };
-    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("a") }] } };
+    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("a") }] } };
     return { error: `unexpected ${p}` };
   };
   const tipCheck = ({ sha: s }) => ({ state: "green", sha: s, jobs: [], evidence: "green" });
@@ -1802,7 +1802,7 @@ const ffBuild = ({ checkRun = null, run, jobs, logs, failed = [] }) => {
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [run] } };
     if (p.startsWith(`actions/runs/${run.id}/jobs`)) return { json: { jobs } };
     if (p.includes("/statuses")) return { json: [] };
-    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("a") }] } };
+    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("a") }] } };
     return { error: `unexpected ${p}` };
   };
   return main(["--build"], { request, log: () => {}, now: Date.parse("2026-12-03T09:00:00Z"), tipCheck: () => ({ state: "green", jobs: [] }), runFailed: () => failed,
