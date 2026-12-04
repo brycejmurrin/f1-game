@@ -1185,15 +1185,19 @@ test("a failed running-manifest publish removes the job's manifest, log and stde
   const child = Object.assign(new EventEmitter(), { pid: 2147483647, unref() {}, stdin: { on() {}, end() {} } });
   // Inject the publish failure: a directory where the manifest goes makes its atomic rename fail.
   const spawnJob = () => {
-    const manifest = fs.readdirSync(dir).find((f) => f.endsWith(".json"));
+    const manifest = fs.readdirSync(dir).find((f) => f.endsWith(".json") && fs.statSync(path.join(dir, f)).isFile());
     fs.rmSync(path.join(dir, manifest)); fs.mkdirSync(path.join(dir, manifest, "blocker"), { recursive: true });
     return child;
   };
-  const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob });
-  const { handlers } = createExtras(ctx);
-  const r = JSON.parse(handlers.apex_job_start({ kind: "float_all" }).content[0].text);
-  assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
-  const left = fs.readdirSync(dir).filter((f) => /\.(log|err)$/.test(f));
-  assert.deepEqual(left, [], "no orphan .log/.err under artifacts/logs/apex-jobs/");
-  assert.equal(released.n, 0, "a non-browser job holds no lock to release");
+  // float_all holds no browser lock; survey_track does, and the failed start must release it exactly once.
+  for (const [args, locks] of [[{ kind: "float_all" }, 0], [{ kind: "survey_track", track: "monza" }, 1]]) {
+    const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob });
+    const { handlers } = createExtras(ctx);
+    const r = JSON.parse(handlers.apex_job_start(args).content[0].text);
+    assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
+    const left = fs.readdirSync(dir).filter((f) => /\.(log|err)$/.test(f));
+    assert.deepEqual(left, [], `${args.kind}: no orphan .log/.err under artifacts/logs/apex-jobs/`);
+    assert.equal(released.n, locks, `${args.kind}: browser lock released ${locks} time(s)`);
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  }
 });
