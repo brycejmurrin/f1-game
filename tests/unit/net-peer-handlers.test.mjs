@@ -27,6 +27,7 @@ globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");
 globalThis.NetSession = eval(src("js/net/session.js") + ";NetSession");
 globalThis.QualiWire = eval(src("js/net/quali-wire.js") + ";QualiWire");
 globalThis.StrategyWire = eval(src("js/net/strategy-wire.js") + ";StrategyWire");
+globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");   // retirements go through CarFields.retire (#7930 m8)
 const NETPLAY_SRC = src("js/net/netplay.js");
 const NetPlay = eval(NETPLAY_SRC + ";NetPlay");
 const EV = NetPlay.EV;

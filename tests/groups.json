@@ -1235,6 +1235,8 @@
     "tests/unit/results-sheet-lazy.test.mjs",
     "// #4931 ResultsStory.summary: a classified retiree keeps its podium tile and points. ~0.05 s.",
     "tests/unit/results-story.test.mjs",
+    "// #7930 m8: CarFields.retire/unretire is the one writer of retirement fields; pins each routed site.",
+    "tests/unit/retire-leaf.test.mjs",
     "// W34: a retired solo player's RETIRED card, SKIP TO RESULTS via #pm-skip-results, body.retired-wait. ~0.05 s.",
     "tests/unit/retired-card.test.mjs",
     "// #3297: retro (2000s) shift lights flash 9↔8 at the limiter, never dark; reduced motion stays on 9.",
