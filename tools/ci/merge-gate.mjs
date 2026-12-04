@@ -1166,8 +1166,14 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
   if (co.status !== 0) return gitError("read-tree", co);
   // MERGE_HEAD as `git merge --no-commit` left it: the checks on the merge result read it (ratchets.mjs mergeBase,
   // knowledge-gc noteGitDates: without it a note the PR adds has no commit under HEAD and reads as stale, #8151).
-  const mh = gitRun(["update-ref", "--no-deref", "MERGE_HEAD", head], wt);
-  if (mh.status !== 0) return gitError("update-ref MERGE_HEAD", mh);
+  // Written as the file `git merge` writes: newer git (2.56 on the runners) refuses `update-ref MERGE_HEAD`
+  // ("refusing to update pseudoref"), which 2.43 allowed (#8513's first CI run).
+  const sha = gitRun(["rev-parse", "--verify", "--quiet", `${head}^{commit}`], wt);
+  const mhPath = gitRun(["rev-parse", "--git-path", "MERGE_HEAD"], wt);
+  if (sha.status !== 0 || !String(sha.stdout || "").trim()) return gitError("rev-parse head", sha);
+  if (mhPath.status !== 0 || !String(mhPath.stdout || "").trim()) return gitError("rev-parse --git-path MERGE_HEAD", mhPath);
+  try { fs.writeFileSync(path.resolve(wt, String(mhPath.stdout).trim()), `${String(sha.stdout).trim()}\n`); }
+  catch (e) { return gitError("write MERGE_HEAD", { stderr: String(e?.message || e) }); }
   try { fs.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
   progress("gen:check on the merge result");
   const gen = run("npm", ["run", "-s", "gen:check"], { cwd: wt, env: untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });

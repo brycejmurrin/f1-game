@@ -536,7 +536,7 @@ test("localMergeGenCheck: a merge that fails without a conflict is a git ERROR (
     assert.equal(ok.ok, true, ok.evidence);
     assert.equal(ok.evidence, `merges clean onto ${tip.slice(0, 8)}; gen:check and scenery catalog build 0`);
     assert.deepEqual(seen, { text: lines({ 2: "the PR's line", 38: "the tip's line" }), mergeHead: head, headAt: tip, staged: "docs/a.md", dirty: "" });
-    assert.deepEqual(calls, ["merge-tree", "read-tree", "update-ref"], "the merge is computed on objects (no `git merge`: no lazy fetch of its own result), then checked out");
+    assert.deepEqual(calls, ["merge-tree", "read-tree", "rev-parse", "rev-parse"], "the merge is computed on objects (no `git merge`: no lazy fetch of its own result), then checked out; MERGE_HEAD is written as a file (git 2.56 refuses `update-ref MERGE_HEAD`)");
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
 });
 
