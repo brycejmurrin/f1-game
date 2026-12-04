@@ -777,6 +777,7 @@ async function precacheAssetLists() {
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",
     "js/render/three/tsl-lit.js",
+    "js/render/three/tsl-mat-detail-math.js",
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
     "js/render/three/tsl-gi.js",
