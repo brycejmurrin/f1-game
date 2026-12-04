@@ -200,18 +200,21 @@ function radioTopSlot(root, bcast) {
   // Clearance belongs to the previous lane. Measure this lane before applying
   // its new correction, or a stale translated card can falsely collapse it.
   const ann = document.getElementById("announce");
-  if (!ann?.hasAttribute?.("data-hl-edge")) {
+  // Every profile, including BROADCAST, can use the tower's free radio slots.
+  const placed = radioPlaced();
+  // A MOVED card's clearance is HudLayout.keepUser's (#8623 N1), not a stale lane's.
+  if (!placed && !ann?.hasAttribute?.("data-hl-edge")) {
     hUnstyle(ann, "--hud-clear-x"); hUnstyle(ann, "--hud-clear-y");
   }
   hUnstyle(ann, "--announce-lane-w");
-  // Every profile, including BROADCAST, can use the tower's free radio slots.
-  const placed = radioPlaced();
   const t = !placed && top() ? top().getBoundingClientRect() : null;
   void bcast;
   if (placed) {
     announceLane(root);
     hToggle(document.body, "hud-radio-top", false);
     document.body.removeAttribute("data-radio-corner");
+    // Re-keep it now, not a frame later from the ResizeObserver: a forced card (hud-survey) is measured in this task.
+    if (ann && !ann.hidden && typeof HudLayout !== "undefined" && HudLayout.keepUser) HudLayout.keepUser(undefined, undefined, ann);
     return;
   }
   let right = vpW() - laneSafeInsets(root).sar - 10;
@@ -363,6 +366,48 @@ return {
 };
 }
 
-return { create };
+// A RADIO CARD THE PLAYER MOVED (body[data-radio-placed]) has no slot and no lane: HudLayout.keepUser keeps it on
+// screen and off the controls like any saved piece, and calls this to keep it off the instruments too (#8623 N1).
+// Its saved y is a share of the height, so the spot that sits between the map and TYRES at 852x393 fell on the map's
+// foot and TYRES / PLAN NO STOP at his 852x283 Safari window. Moves only on a real hit; tries keepClear's single-axis
+// escapes, then the nearest spot beside an obstacle's edge clear of everything, then one clear of the controls and
+// instruments (the transient chips the survey forces on with it may stay under it). null = where it was put.
+const MOVED_HARD = "#minimap, .hud-top, #hud-sectors, .hud-gaps, #hud-tyre, #hud-gearbox, #hud-speed, #hud-energy";
+const MOVED_SOFT = "#hud-flag, #hud-mirror, #hud-limits";
+const hits = (b, obs) => obs.some((o) => b.left < o.right - 0.5 && o.left < b.right - 0.5 && b.top < o.bottom - 0.5 && o.top < b.bottom - 0.5);
+function painted(card, sel) {
+  const out = [];
+  for (const el of document.querySelectorAll(sel)) {
+    if (el === card || el.hidden) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") continue;
+    const b = el.getBoundingClientRect();
+    if (b.width && b.height) out.push(b);
+  }
+  return out;
+}
+/** Pure: the nearest {dx, dy} putting r inside `bounds` and `air` px off every rect in `obs`, trying the spots beside
+ *  each obstacle's edges (keepClear's four escapes cannot step round two at once); null when there is none. */
+function nearestSlot(r, bounds, obs, air = 4) {
+  const w = r.right - r.left, h = r.bottom - r.top, xs = [r.left, bounds.left, bounds.right - w], ys = [r.top, bounds.top, bounds.bottom - h];
+  for (const o of obs) { xs.push(o.left - air - w, o.right + air); ys.push(o.top - air - h, o.bottom + air); }
+  let best = null, cost = Infinity;
+  for (const x of xs) for (const y of ys) {
+    const d = (x - r.left) ** 2 + (y - r.top) ** 2;
+    if (d >= cost || x < bounds.left || y < bounds.top || x + w > bounds.right || y + h > bounds.bottom) continue;
+    if (hits({ left: x - air + 0.5, top: y - air + 0.5, right: x + w + air - 0.5, bottom: y + h + air - 0.5 }, obs)) continue;
+    cost = d; best = { dx: +(x - r.left).toFixed(1), dy: +(y - r.top).toFixed(1) };
+  }
+  return best;
+}
+function keepMoved(card, r, bounds, ctrls, keepClear) {
+  const hard = ctrls.concat(painted(card, MOVED_HARD)), all = hard.concat(painted(card, MOVED_SOFT));
+  if (!hits(r, all)) return null;
+  const k = keepClear(r, bounds, all);
+  if (!hits({ left: r.left + k.dx, right: r.right + k.dx, top: r.top + k.dy, bottom: r.bottom + k.dy }, all)) return k;
+  return nearestSlot(r, bounds, all) || nearestSlot(r, bounds, hard) || k;
+}
+
+return { create, keepMoved, nearestSlot };
 })();
 Object.freeze(HudRadioLane);

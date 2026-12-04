@@ -299,6 +299,9 @@ export function probeWithTransients({ src, arg }) {
     if (GameHud.invalidateFit) GameHud.invalidateFit();
     if (GameHud.syncPhoneFit) GameHud.syncPhoneFit();
   }
+  // The refit's own corrections (a moved radio card's keepUser nudge, #8623 N1) start the same transition: finish
+  // those too, or the probe reads the card where it stood before the refit moved it.
+  try { for (const a of document.getAnimations()) { try { a.finish(); } catch (_) { /* infinite or detached */ } } } catch (_) { /* old engine */ }
   try { return probe(arg); }
   finally { for (const [el, hidden, html] of saved.reverse()) { el.innerHTML = html; el.hidden = hidden; } }
 }
