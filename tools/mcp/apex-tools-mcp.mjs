@@ -258,7 +258,7 @@ function testBgStatus() {
 // The lock carries its holder's start time (tools/mcp/job-admission.mjs): a live PID with another start time is a
 // reused PID, so the lock is stale; reaping moves the file aside and checks it before removing it.
 function lockInfo() {
-  const { text: _text, ...info } = readLock(lockPath());
+  const { text: _text, captureLease: _captureLease, ...info } = readLock(lockPath());
   return info;
 }
 
@@ -266,10 +266,22 @@ function reapStaleLock() {
   reapLockFile(lockPath());
 }
 
+function captureCleanupProblem(lock) {
+  if (!lock?.captureId || !lock.cleanupPending) return null;
+  const unknown = lock.cleanup === "unverified";
+  return { ok: false, error: "lock_held", reason: unknown ? "capture_cleanup_unverified" : "capture_cleanup_pending",
+    jobId: lock.captureId, message: `Browser cleanup for ${lock.captureId} is ${unknown ? "unverified" : "still pending"}.`,
+    fix: unknown
+      ? "Inspect apex_job_status for this job and have the host operator verify browser teardown before clearing its lease."
+      : "Wait for the recorded browser processes to exit. Check apex_status before retrying." };
+}
+
 function occupancyRefuse() {
   reapStaleLock();
   const lock = lockInfo();
   if (lock.held) {
+    const cleanup = captureCleanupProblem(lock);
+    if (cleanup) return toolResult(cleanup, { isError: true });
     return refuse(
       "lock_held",
       `scratch/apex-browser.lock is held by live pid ${lock.pid}` +
@@ -1060,7 +1072,7 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — background job verdict, progress and logs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
+    description: "Tree — background job verdict, progress and logs. Use detail:evidence_index to list recorded capture-set evidence without opening PNGs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
       jobIds: { type: "array", minItems: 1, maxItems: JOB_STATUS_BATCH_MAX, uniqueItems: true, items: { type: "string", maxLength: 80 }, description: "Ordered summary snapshots. Requires detail:summary. Omit jobId, wait, filters, paging, image and evidence." },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
@@ -1069,7 +1081,7 @@ const CATALOG = [
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
-      detail: { type: "string", enum: ["summary", "diagnosis", "retry"], description: "Summary returns metadata only. Diagnosis and retry take one jobId." },
+      detail: { type: "string", enum: ["summary", "diagnosis", "retry", "evidence_index"], description: "Summary returns job metadata. With one jobId, evidence_index lists recorded capture-set cells and versioned read arguments without opening PNGs." },
       image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
@@ -2126,6 +2138,9 @@ function mockSuccess(name, argv, env = {}) {
 
 export function statusNext(lock, playwright, loadavg, browserJob = null, { chromePort, testBg } = {}) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
+  const cleanup = captureCleanupProblem(lock);
+  if (cleanup) return { action: "wait", tool: "apex_job_status", jobId: cleanup.jobId,
+    reason: cleanup.message, code: cleanup.reason, hint: cleanup.fix };
   if (browserJob) {
     return { action: "wait", tool: "apex_job_status", reason: `browser job ${browserJob.jobId} is active`,
       hint: `Use apex_job_status {"jobId":"${browserJob.jobId}","wait":10} to observe completion.` };
@@ -2981,9 +2996,10 @@ const OUTPUT_SCHEMAS = {
     shellBuild: S("number"), versionJson: S("number") }),
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
   apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"), jobId: S("string"), kind: S("string"),
-    state: S("string"), elapsedMs: S("number"), cleanupPending: S("boolean"), cleanupNeedsDetail: S("boolean"), statusNeedsDetail: S("boolean"),
+    state: S("string"), elapsedMs: S("number"), cleanupPending: S("boolean"), cleanupVerified: S("boolean"),
+    cleanupNeedsDetail: S("boolean"), statusNeedsDetail: S("boolean"),
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
-    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), diagnosis: S("object"), retryPlan: S("object"),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), evidenceIndex: S("object"), diagnosis: S("object"), retryPlan: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
   apex_track_model_usage: cliOut({ ok: S("boolean"), track: S("string"), browser: S("boolean"), mode: S("string"), source: S("object"),
     summary: S("object"), fallback: S("string"), rows: S("array"), total: S("integer"), offset: S("integer"), limit: S("integer"),
@@ -3179,7 +3195,7 @@ function uiTools() {
 function extras() {
   if (!extrasInst) {
     extrasInst = createExtras({ ROOT, toolResult, refuse, acquireLock, releaseLock, occupancyRefuse, assertSafeOut,
-      knownCircuits, runSpawn, splitOut, log, mockMode });
+      knownCircuits, runSpawn, splitOut, log, mockMode, captureLockPath: lockPath });
   }
   return extrasInst;
 }
