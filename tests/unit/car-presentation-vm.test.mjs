@@ -20,12 +20,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import vm from "node:vm";
 import { carDrawVm, WORKS } from "../helpers/car-draw-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 test("the far body and its wheels change detail together through distance and zoom", () => {
   const v = carDrawVm();
@@ -173,7 +173,6 @@ test("a failed idle far rival build can retry on the next far draw", async () =>
   assert.equal(decimates, 2);
 });
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 // THE COCKPIT LENS (car-draw.js drawMirrorLens, 2026-10-03): the HUD mirror's

@@ -15,8 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { GIT_LOCAL_ENV_VARS, commitAll, gitIn, initRepo, stripGitLocalEnv } from "../helpers/git-fixture-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELPER = path.join(ROOT, "tests/helpers/git-fixture-env.mjs");
 const ID = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
 // The env every DECOY query runs with: nothing repository-local, so it reads the decoy itself.
