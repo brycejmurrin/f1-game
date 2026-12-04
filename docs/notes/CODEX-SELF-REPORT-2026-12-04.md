@@ -34,7 +34,7 @@ Unless otherwise indicated, repository line references are at deploy tip [396ff7
 
 **Instruction reads and byte counts.** The explicit document reads covered the deploy root `AGENTS.md` (9,400 B), research note (33,964 B, §§2–5), deploy `vendors.md` (9,231 B), deploy `other-hosts.md` (20,385 B), deploy `.codex/config.toml` (2,025 B), deploy `.codex/hooks.json` (1,186 B), and the bus body and comments. I later read the checkout root `AGENTS.md` (22,722 B), checkout `.codex/config.toml` (2,025 B), checkout `.codex/hooks.json` (559 B), and consulted deploy `steward/SKILL.md` (19,430 B), `steward/references/host-watch.md` (3,482 B) and `dispatcher/SKILL.md` (3,393 B). `wc -c` recorded these sizes. The root instruction chain candidate is one file at either revision; manual research bytes are outside that budget. No `project_doc_max_bytes` override appeared in the inspected system, user, or project config.
 
-**MCP calls.** `cloud_environment`: `environment_status`, `environment_diagnostics`. `github`: `search_installed_repositories_v2`, `fetch_file`, `fetch_issue`, `fetch_issue_comments`. The bus write uses `add_comment_to_issue`. The available-tool catalog alone cannot establish whether its other servers started.
+**MCP calls.** `cloud_environment`: `environment_status`, `environment_diagnostics`. `github`: `search_installed_repositories_v2`, `fetch_file`, `fetch_issue`, `fetch_issue_comments`. The bus write used `add_comment_to_issue`. The REST readback recorded `performed_via_github_app.slug: chatgpt-codex-connector` on the [REPORT comment](https://github.com/brycejmurrin/f1-game/issues/8679#issuecomment-7425179855). The available-tool catalog alone cannot establish whether its other servers started.
 
 **H · Claim preflight.** Used unchanged source fetched by GET at the deploy SHA, an isolated scratch Git repository on the proposed topic branch, and a body containing `Refs #8679`. An initial body without the issue ref was refused. The corrected command and verdict were:
 
@@ -68,7 +68,7 @@ open-pr --dry-run: would add label claimed on #8679
 
 The numbered entries follow the research note's §5. AGREE confirms the discrepancy within the stated evidence.
 
-1. **AGREE — branch naming.** Deploy `AGENTS.md:89` and `other-hosts.md:96` prescribe assigned or Cursor-style branches; K's 12 actual head refs start with `codex/`. The helper accepts a caller branch (`open-pr.mjs:123–132)). UNKNOWN whether the Cloud UI itself assigned historic names.
+1. **AGREE — branch naming.** Deploy `AGENTS.md:89` and `other-hosts.md:96` prescribe assigned or Cursor-style branches; K's 12 actual head refs start with `codex/`. The helper accepts a caller branch (`open-pr.mjs:123–132`). UNKNOWN whether the Cloud UI itself assigned historic names.
 2. **AGREE — active lane.** `docs/AGENT-SURFACE.md:424–426` says Codex Cloud is inactive; Bryce's PAIR assignment is in research note §7 line 298; §3 and K show shipped Codex branches.
 3. **AGREE — claim protocol gap.** The sample has no recorded Codex claims; three linked issues had claim targets and #5536 already had Claude claims. The December set's absence of a linked issue limits the inference. `vendors.md:85–91`; `steward/SKILL.md:22–25`; K.
 4. **AGREE — CI subscriptions.** Rule 13 names `subscribe_pr_activity`; the exposed catalog lacks it, and the checkpoint/background fallback is documented and the checkpoint worked. `AGENTS.md:46–52`; `host-watch.md:13–24,35–40`; I.
