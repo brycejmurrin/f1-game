@@ -19,7 +19,7 @@ const InputGhost = (function () {
   let trackId = null, context = null, storageId = null;
   let best = null;               // finished envelope for current track/class
   let rec = null;                // in-progress: { steer:Int8[], flags:Uint8[], n }
-  let meta = null;               // { seed, physRev, build, dt } for the open lap
+  let meta = null;               // { seed, physRev, build, dt, engine } for the open lap
   let lastSave = { durable: false, reason: "no recording" };
 
   let storeCache = null;
@@ -63,6 +63,18 @@ const InputGhost = (function () {
     return DEFAULT_DT;
   }
 
+  // JS engine family (#6860 phase 4a): Math.* transcendentals may differ by an ulp
+  // between engines, so a tape is replayed only on the family that recorded it.
+  // Every iOS browser is WebKit (JSC); Node and Chromium are V8.
+  function currentEngine() {
+    let ua = "";
+    try { ua = typeof navigator !== "undefined" && navigator && typeof navigator.userAgent === "string" ? navigator.userAgent : ""; } catch { /* no navigator */ }
+    if (/Firefox\//.test(ua)) return "spidermonkey";
+    if (/AppleWebKit\//.test(ua) && (!/Chrome\/|Chromium\/|Edg\/|OPR\//.test(ua) || /iPhone|iPad|iPod/.test(ua))) return "jsc";
+    return "v8";
+  }
+  const ENGINES = ["v8", "jsc", "spidermonkey"];
+
   function quantizeSteer(steer) {
     return clamp(Math.round((Number(steer) || 0) * 127), -127, 127);
   }
@@ -100,6 +112,7 @@ const InputGhost = (function () {
     if (!(g.dt > 0) || !Number.isFinite(g.dt) || (g.steer && g.steer.length > MAX_LAP_S / g.dt)) return false;
     if (typeof g.physRev !== "string" || !g.physRev) return false;
     if (!Number.isFinite(g.build)) return false;
+    if (g.engine != null && !ENGINES.includes(g.engine)) return false;
     if (g.v != null && g.v !== 1 && g.v !== 2 && g.v !== 3) return false;
     if (g.v >= 2 && ![g.throttle, g.brake].every(a => Array.isArray(a)
       && a.length === g.steer?.length && a.every(v => Number.isInteger(v) && v >= 0 && v <= 255))) return false;
@@ -126,6 +139,8 @@ const InputGhost = (function () {
     if (g.build !== 0 && here !== 0 && g.build !== here) return false;
     const dt = currentDt();
     if (Math.abs(g.dt - dt) > 1e-9) return false;
+    // A tape from before the stamp names no engine and matches any, like build 0.
+    if (g.engine != null && g.engine !== currentEngine()) return false;
     return true;
   }
 
@@ -455,6 +470,7 @@ const InputGhost = (function () {
       physRev: o.physRev != null ? String(o.physRev) : currentPhysRev(),
       build: Number.isFinite(o.build) ? (o.build >>> 0) : currentBuild(),
       dt: o.dt > 0 ? +o.dt : currentDt(),
+      engine: ENGINES.includes(o.engine) ? o.engine : currentEngine(),
     };
     rec = { steer: [], flags: [], throttle: [], brake: [], rawSteer: [], rawThrottle: [], rawBrake: [], native: false, initialState: null, n: 0 };
   }
@@ -493,6 +509,7 @@ const InputGhost = (function () {
       physRev: m.physRev,
       build: m.build,
       dt: m.dt,
+      engine: m.engine,
       steer: done.steer,
       flags: done.flags,
       throttle: done.throttle, brake: done.brake,
@@ -523,7 +540,7 @@ const InputGhost = (function () {
     if (!best) return null;
     return {
       v: best.v, kind: best.kind, track: best.track, time: best.time,
-      seed: best.seed, physRev: best.physRev, build: best.build, dt: best.dt,
+      seed: best.seed, physRev: best.physRev, build: best.build, dt: best.dt, engine: best.engine,
       steer: best.steer.slice(), flags: best.flags.slice(),
       throttle: best.v >= 2 ? best.throttle.slice() : undefined,
       brake: best.v >= 2 ? best.brake.slice() : undefined,
@@ -570,7 +587,7 @@ const InputGhost = (function () {
     persistence: () => Object.assign({}, lastSave),
     compatible, valid, quantizeSteer, packFlags, decodeStep,
     clear, flush,
-    currentBuild, currentPhysRev, currentDt,
+    currentBuild, currentPhysRev, currentDt, currentEngine,
   };
 })();
 

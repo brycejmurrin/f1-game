@@ -53,6 +53,31 @@ var StartLights = (function () {
     return Math.min(CATCHUP_S, Math.max(0, wall - (dtS > 0 ? dtS : 0)) + drop);
   }
 
+  /* The solo start on the tape (#6860 phase 3). js/game.js counts the solo
+     countdown's fixed steps from the lights arming and records the step each
+     lamp lit and the green step. countCredit's wall-clock top-up stays for
+     feel, so a live start's green step depends on the frame times; replay(t)
+     arms the next solo start to light its lamps and go green on t's steps
+     instead, with no wall clock: the fifth lamp's hold draw and raceT = 0 then
+     fall on the recorded steps. Arm it on the grid (after the count arms:
+     arm() disarms a replay a quit or a net start left armed); one start per arm. */
+  const rec = { step: 0, lamps: [], green: -1, force: null };
+  const tape = Object.freeze({
+    arm() { rec.step = 0; rec.lamps = []; rec.green = -1; rec.force = null; },
+    // One solo count step: the countdown clock after it (forced: whole lamps lit by this step).
+    count(countT, dtS) { const k = ++rec.step, f = rec.force; return f ? f.lamps.filter(s => s <= k).length : countT + dtS; },
+    lamp(i) { rec.lamps[i] = rec.step; },
+    due: () => rec.force ? rec.step >= rec.force.green : null,   // null: not forced, the hold decides
+    green() { rec.green = rec.step; rec.force = null; },
+    last: () => ({ lamps: rec.lamps.slice(), green: rec.green }),   // green -1 until lights out
+    // Five non-decreasing lamp steps (from 1), green at or after the last; false (and disarmed) otherwise.
+    replay(t) {
+      const l = t && t.lamps, ok = Array.isArray(l) && l.length === LAMPS && [...l, t.green].every((s, i, a) => Number.isInteger(s) && s >= (i ? a[i - 1] : 1));
+      rec.force = ok ? { lamps: l.slice(), green: t.green } : null;
+      return ok;
+    },
+  });
+
   function create(G, deps) {
     const P = (deps && deps.Particles) || (typeof Particles !== "undefined" ? Particles : null);
     // Memoised per track object, WEAKLY: a plain `_track` field pinned the whole
@@ -146,6 +171,6 @@ var StartLights = (function () {
     return { update, lampsFor, countCredit };
   }
 
-  return { create, countCredit };
+  return { create, countCredit, tape };
 })();
 Object.freeze(StartLights);
