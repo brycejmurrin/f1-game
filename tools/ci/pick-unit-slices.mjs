@@ -172,6 +172,19 @@ export const RULES = [
   [/^js\/career\//, ["guards", ...VM_B, NET_AUDIO_STATE], "career state (state-unit, vm-a1) + session twins"],
   [/^js\/xr\//, ["guards", STEERING_MCP_SW], "xr-phase0 / xr-opts in steering-unit (slow)"],
 
+  // ROUTED 2026-12-04 (lens 11 N5): these had no row, so one of them sent the whole matrix to every slice (30 of 237
+  // merged PRs, 21 of 51 trains). Each row is the union of the slices whose unit files READ the path (grep of
+  // tests/unit + tests/helpers against tests/groups.json ownership; pick-unit-slices.test.mjs re-derives it).
+  [/^js\/roster\.js$/, ["guards", ...VM_A, ...VM_B], "generated from tools/manifest.cjs (gen-shell): its source's route"],
+  [/^js\/editor\//, ["guards", ...VM_A, ...VM_B, STEERING_MCP_SW], "track designer: floor tests, track-codec / lobby-settings (vm-a1), service-worker precache (slow); its boot half is evaluated by every VM twin"],
+  [/^js\/learn-drills\//, ["guards", ...VM_B], "drill VM twins (game-vm-b) + floor drill tests"],
+  [/^js\/workers\//, ["guards"], "decode worker: floor tests only"],
+  [/^js\/overlay\//, ["guards", NET_AUDIO_STATE, ...VM_B], "overlay feed / publisher / render (state-unit, vm-a1) + real-replay-broadcast (vm-b)"],
+  [/^js\/share\//, ["guards", NET_AUDIO_STATE], "share cards / daily challenge (state-unit, vm-a1)"],
+  [/^controller\.html$/, ["guards", NET_AUDIO_STATE, STEERING_MCP_SW], "phone pad page: net / desktop riders (vm-a1), phone-pad / service-worker / steering riders (slow)"],
+  [/^\.githooks\//, ["guards"], "git hooks: floor tests only (pre-commit-guards, bash-guard, merge-gate)"],
+  [/^\.github\/labels\.json$/, ["guards"], "label table: floor tests only (issue-labels, merge-gate, flake-tally)"],
+
   [/^css\//, ["guards"], "layout lint lives in guards/tooling-fast"],
   [/^index\.html$/, ["guards"], "shell ids / load order"],
   [/^assets\//, ["guards"], "pack licence / load"],
