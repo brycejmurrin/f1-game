@@ -3,10 +3,16 @@
 // (`node tools/check/ratchets.mjs --update`); raising one is a deliberate edit of
 // the JSON with a reason in the commit. History: docs/notes/CEILING-HISTORY.md.
 // Run: node --test tests/unit/ratchets.test.mjs   (npm run test:tooling-fast)
+import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
+import { initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, SLACK_PCT, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL } from "../../tools/check/ratchets.mjs";
+import cp from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, SLACK_PCT, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly } from "../../tools/check/ratchets.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
 // file called measure() three times in full, the TREE_METRICS loop once more, and
@@ -537,7 +543,6 @@ test("#4257: own tree lowerings add under a merge, so siblings stay at ceiling =
 });
 
 test("#4257: AT_REF counts css/ at a git ref the same way the live scan counts the working tree", async (t) => {
-  const cp = await import("node:child_process");
   const { AT_REF } = await import("../../tools/check/tree-counts.mjs");
   const { wallAt } = await import("../../tools/check/boot-wall.mjs");
   // Each metric is comparable only while every path it reads matches HEAD: css/ for the sheet scans,
@@ -590,4 +595,84 @@ test("--failing / --only triage: only the moved row, with its --update --fragmen
   assert.equal(triage(v, { failing: true, only: "bytes" }).ok, true, "the moved row is filtered out");
   assert.deepEqual(triage(v, { only: "fileB" }).lines, ["OK     fileB lines: 50 / ceiling 60"]);
   assert.deepEqual(triage(v, { only: "nomatch" }).lines, ["ratchets: no row matches /nomatch/"]);
+});
+
+// #8473: a pin verdict reads its value and its growth from ONE snapshot, and under CI that snapshot is the index
+// (committed + staged: merge-gate's `merge --no-commit` stages the change it judges), so a file a test writes under a pin dir while the shard runs can never move the verdict (#8464's phantom +5
+// in run 47197412761). The failure message names the files behind the delta. Real git fixture: the module resolves
+// its ROOT from its own location, so the fixture carries a copy of it and a runner (as ratchet-book-own-e2e does).
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const SNAP_PIN = "assert." + "match(x, /y/);\n"; // split so this file is no pin itself
+const SNAP_UNIT = ["tests", "unit"].join("/");
+
+const SNAP_RUNNER = `
+import { pinVerdict, relativize } from "./tools/check/ratchets.mjs";
+const v = await pinVerdict("assertPins");
+const [row] = await relativize([{ tree: true, metric: "assertPins", value: v.value, ceiling: v.ceiling, slack: v.slack, slackMax: v.slackMax, over: v.over, absorb: 5 }]);
+console.log(JSON.stringify({ ok: v.ok, value: v.value, growth: v.growth, base: v.base.value, indexOnly: v.indexOnly, deltaFiles: v.deltaFiles, grew: row.grew || "" }));
+`;
+
+function snapFixture(t) {
+  const dir = mkTmpDir("apex-pinsnap-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  const commit = (msg) => commitAll(dir, msg);
+  const run = (ci) => JSON.parse(cp.execFileSync("node", ["run.mjs"], { cwd: dir, encoding: "utf8",
+    env: { ...process.env, APEX_RATCHET_BASE_REF: "base", APEX_RATCHET_ABSOLUTE: "", GITHUB_ACTIONS: ci ? "true" : "", CI: "" } }));
+  const git = initRepo(dir, { branch: "main" });
+  for (const f of ["ratchets.mjs", "merge-hygiene.mjs"]) put(`tools/check/${f}`, fs.readFileSync(path.join(ROOT, "tools/check", f), "utf8"));
+  put("tools/lib/cli-args.mjs", fs.readFileSync(path.join(ROOT, "tools/lib/cli-args.mjs"), "utf8"));
+  put("run.mjs", SNAP_RUNNER);
+  put("tests/data/ratchets.json", JSON.stringify({ files: {}, tree: { assertPins: { ceiling: 2, slack: 20, absorb: 5 } } }, null, 1));
+  put(`${SNAP_UNIT}/base-pins.test.mjs`, SNAP_PIN + SNAP_PIN);
+  commit("base");
+  git("tag", "base");
+  return { put, commit, run, git };
+}
+
+test("pinIndexOnly: GITHUB_ACTIONS or CI means the index (committed + staged); nothing set means the working tree", () => {
+  assert.equal(pinIndexOnly({ GITHUB_ACTIONS: "true" }), true);
+  assert.equal(pinIndexOnly({ CI: "true" }), true);
+  assert.equal(pinIndexOnly({}), false);
+});
+
+test("pinDeltaText names each file behind a delta with its sign", () => {
+  assert.equal(pinDeltaText([["a.test.mjs", 5], ["b.test.mjs", -1]]), "a.test.mjs +5, b.test.mjs -1");
+  assert.equal(pinDeltaText([]), "no file differs from the base");
+});
+
+test("#8473: an untracked or modified file under a pin dir does not change the CI verdict", (t) => {
+  const { put, commit, run } = snapFixture(t);
+  put(`${SNAP_UNIT}/other.test.mjs`, "// no pins\n");
+  commit("a change that adds no pin");
+  put(`${SNAP_UNIT}/scratch-written-by-a-test.test.mjs`, SNAP_PIN.repeat(5));   // untracked, as a test writing mid-shard
+  put(`${SNAP_UNIT}/other.test.mjs`, SNAP_PIN);                                  // a tracked file modified on disk
+  const ci = run(true);
+  assert.deepEqual([ci.indexOnly, ci.ok, ci.value, ci.growth, ci.base], [true, true, 2, 0, 2], JSON.stringify(ci));
+  assert.deepEqual(ci.deltaFiles, []);
+  // The same tree judged locally counts the working tree, and its value and growth agree (one snapshot): base 2.
+  const local = run(false);
+  assert.deepEqual([local.indexOnly, local.ok, local.value, local.growth, local.base], [false, false, 8, 6, 2], JSON.stringify(local));
+});
+
+test("#8473: the failure message lists the files behind the delta", (t) => {
+  const { put, commit, run } = snapFixture(t);
+  put(`${SNAP_UNIT}/adds.test.mjs`, SNAP_PIN.repeat(3));
+  put(`${SNAP_UNIT}/base-pins.test.mjs`, SNAP_PIN);
+  commit("adds three pins, drops one");
+  const ci = run(true);
+  assert.equal(ci.ok, false);
+  assert.equal(ci.growth, 2);
+  assert.deepEqual(ci.deltaFiles, [[`${SNAP_UNIT}/adds.test.mjs`, 3], [`${SNAP_UNIT}/base-pins.test.mjs`, -1]]);
+  assert.equal(ci.grew.split("; files: ")[1], `${SNAP_UNIT}/adds.test.mjs +3, ${SNAP_UNIT}/base-pins.test.mjs -1`, ci.grew);
+});
+
+test("#8473: under CI a STAGED pin counts (merge-gate judges a `merge --no-commit` index), an unstaged one does not", (t) => {
+  const { put, run, git } = snapFixture(t);
+  put(`${SNAP_UNIT}/staged.test.mjs`, SNAP_PIN.repeat(2));
+  git("add", `${SNAP_UNIT}/staged.test.mjs`);
+  put(`${SNAP_UNIT}/staged.test.mjs`, SNAP_PIN.repeat(4));                       // unstaged on top of the staged 2
+  const ci = run(true);
+  assert.deepEqual([ci.indexOnly, ci.value, ci.growth, ci.base], [true, 4, 2, 2], JSON.stringify(ci));
+  assert.deepEqual(ci.deltaFiles, [[`${SNAP_UNIT}/staged.test.mjs`, 2]]);
 });

@@ -269,14 +269,8 @@ const HudRelative = (function () {
       // fall back to --hud-scale (inline, else the stylesheet's) — dividing by
       // 1 there painted the cap --hud-scale times too tall, over BRAKE.
       let zPub = 0;
-      if (rootEl && rootEl.style && rootEl.style.getPropertyValue) {
-        zPub = parseFloat(rootEl.style.getPropertyValue("--hud-z-top")) ||
-               parseFloat(rootEl.style.getPropertyValue("--hud-scale")) || 0;
-      }
-      if (!(zPub > 0) && rootEl && typeof getComputedStyle === "function") {
-        try { zPub = parseFloat(getComputedStyle(rootEl).getPropertyValue("--hud-scale")) || 0; } catch (_) { /* mini-dom / VM */ }
-      }
-      if (!(zPub > 0)) zPub = 1;
+      if (rootEl && rootEl.style && rootEl.style.getPropertyValue) zPub = parseFloat(rootEl.style.getPropertyValue("--hud-z-top")) || 0;
+      if (!(zPub > 0)) zPub = UiScale.env().hud || UiScale.env(true).hud || 1;   // HudEnv: inline, else the stylesheet's
       const live = root.currentCSSZoom > 0 ? root.currentCSSZoom : zPub;
       const z = Math.min(zPub, live);
       for (let pass = 0; pass < 3; pass++) {
