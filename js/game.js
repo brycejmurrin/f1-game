@@ -5018,16 +5018,14 @@ function updateCar(c, dt, ranked) {
   }
   let cautionV = -1;   // the delta pace a caution demands; -1 = green
   if (raceCtl) {
-    const lvl = raceCtl.level;   // cheap getter, no per-frame allocation
-    // RED: the field stops. A walking-pace floor rather than 0 keeps every
-    // "approaches vmax" fade finite.
-    // SC (3): the field QUEUES — RaceControl.scQueueFrac lets a car > 1 s off
+    const rule = RaceControl.carRule(raceCtl.level);   // the level's caution rule (RaceControl.CAR_RULE), no allocation
+    // SC: the field QUEUES — RaceControl.scQueueFrac lets a car > 1 s off
     // the one ahead close up at a higher cap; the leader runs the SC pace.
-    if (lvl >= 2) cautionV = vmax = Math.min(vmax, vTop() * (lvl >= 4 ? 0.02
-      : lvl === 3 ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.inLane) : 0.6));
+    if (rule.queue || rule.cap > 0) cautionV = vmax = Math.min(vmax, vTop() * (rule.queue
+      ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.inLane) : rule.cap));
     // …and an AI car holds its place behind the car ahead (RaceControl.holdCap):
     // the cap alone let cars on different lines drive past each other.
-    if ((lvl === 2 || lvl === 3) && !c.human && !(c.pitState && c.pitState !== "none")) {
+    if (rule.hold && !c.human && !(c.pitState && c.pitState !== "none")) {
       const h = RaceControl.holdCap(c, ranked, cautionFair);
       if (h < cautionV) cautionV = vmax = h;
     }

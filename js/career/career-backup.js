@@ -230,31 +230,11 @@ const CareerBackup = (function () {
     return JSON.stringify(envelope, null, 2);
   }
 
-  function download(envelope, filename) {
-    const name = filename || ("apex26-career-backup-" + Date.now() + ".json");
-    const text = typeof envelope === "string" ? envelope : serialize(envelope);
-    const blob = new Blob([text], { type: "application/json" });
-    // Native failures (including a dismissed chooser) stay failures. Falling
-    // back to an anchor invokes the native click interceptor a second time.
-    if (typeof NativeDownload !== "undefined" && NativeDownload.viable && NativeDownload.viable()
-        && typeof NativeDownload.saveBlob === "function") {
-      return NativeDownload.saveBlob(blob, name).then(function () {
-        return { ok: true, name: name };
-      });
-    }
-    return Promise.resolve(clickDownload(blob, name));
-  }
-
-  function clickDownload(blob, name) {
-    if (typeof document === "undefined") return { ok: false, reason: "no-document", name: name };
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-    return { ok: true, name: name };
+  // SaveFile (LAZY_SAVES_DATA) writes the file: CAREER MODES does not load that bundle, so EXPORT asks for it (#8404).
+  function saveFileReady() {
+    if (typeof SaveFile !== "undefined") return Promise.resolve(true);
+    if (typeof SettingsExport === "undefined" || !SettingsExport.ready) return Promise.resolve(false);
+    return Promise.resolve(SettingsExport.ready()).then(() => typeof SaveFile !== "undefined", () => false);
   }
 
   // One read of the store's boot snapshot (#8218). Absent on a stub store, so
@@ -277,14 +257,16 @@ const CareerBackup = (function () {
     for (const k of EXTRA_KEYS) {
       if (envelope[k] == null) continue;
       const checked = cleanExtra(k, envelope[k]);
-      if (!checked.ok) return Promise.resolve(checked);
+      if (!checked.ok) return checked;
     }
-    if (new Blob([serialize(envelope)]).size > MAX_BYTES) {
-      return Promise.resolve({ ok: false, reason: "too-large" });
-    }
-    return download(envelope).then(function (r) {
-      return Object.assign({ envelope: envelope, skipped: skipped }, r || { ok: true });
-    });
+    if (new Blob([serialize(envelope)]).size > MAX_BYTES) return { ok: false, reason: "too-large" };
+    // The ONE writer and sink (#8404): this backup is SaveFile.write's input, the download is its apex26-save
+    // envelope (LOAD FILE reads it; old career-backup-v1 files stay loadable). `envelope` stays the collector's file.
+    if (!(await saveFileReady())) return { ok: false, reason: "saves-bundle" };
+    const w = SaveFile.write({ career: envelope }, { exportedAt: envelope.exportedAt, build: envelope.build });
+    if (!w.ok) return { ok: false, reason: w.reason, envelope: envelope, skipped: skipped };
+    const r = await SaveFile.download(w.file, "apex26-career-backup-" + Date.now() + ".json");
+    return Object.assign({ envelope: envelope, file: w.file, skipped: skipped }, r);
   }
 
   function validate(raw, rawText) {
@@ -1186,7 +1168,6 @@ const CareerBackup = (function () {
     MAX_BYTES: MAX_BYTES,
     build: build,
     serialize: serialize,
-    download: download,
     exportAll: exportAll,
     validate: validate,
     recoveryEnvelope: recoveryEnvelope,

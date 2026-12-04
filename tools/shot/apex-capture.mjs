@@ -123,7 +123,8 @@ async function launchBrowser({ workers = workersEnv() } = {}) {
 export async function openPage(browser, baseUrl, viewport = LAND) {
   const page = await browser.newPage(captureContextOptions(options, viewport));
   try {
-    await installProbeInit(page, { backend: "three", tlxForceGL: options.gpu === "llvmpipe" });
+    // #8472: tlxBatches keeps the TrackGraph prop batches on a software adapter (#8420: stands read as bare slabs).
+    await installProbeInit(page, { backend: "three", tlxForceGL: options.gpu === "llvmpipe", tlxBatches: true });
     const url = new URL(baseUrl);
     if (options.seed != null) url.searchParams.set("seed", options.seed);
     await gotoGame(page, url.href, 60000);
