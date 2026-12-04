@@ -2879,7 +2879,7 @@ function netOrder(order) {
     netPlay.reportResult(order.map((c) => ({
       // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
       // plan off its own seed, so a guest's labels must be the host's verdict.
-      d: c.driverId, t: c.finishT, p: c.penalty, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
+      d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
     })));
     return order;
   }
@@ -2911,7 +2911,7 @@ function netOrder(order) {
     const c = byId.get(e.d);
     if (!c) return;
     if (e.t != null) c.finishT = e.t;
-    if (e.p != null) c.penalty = e.p;
+    if (e.p != null) { c.penalty = e.p; c.penaltyWhy = typeof e.w === "string" && e.w ? e.w : null; }
     if (e.lap != null) c.lap = e.lap;
     if (typeof e.classified === "boolean") c.classified = e.classified;
   });

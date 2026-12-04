@@ -182,8 +182,8 @@ const SportingRegs = (function () {
         if (!owed.length) { t = 0; ev = { type: "cleared" }; }
         // FINISHED WITH PLACES OWED: the give-back window can no longer run
         // (the result countdown is shorter than it), and a passed car coasting
-        // by the finished player must not clear the debt. Charge it now.
-        else if (p.finished || (t -= dt) <= 0) {
+        // by the finished player must not clear the debt. Charge it now. It freezes in the pit lane (#8569).
+        else if (p.finished || (!inPit(p) && (t -= dt) <= 0)) {
           const n = owed.length;
           owed.length = 0; t = 0;
           ev = { type: "penalty", n, sec: passPenaltyS(n) };
