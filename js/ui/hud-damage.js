@@ -56,6 +56,7 @@ const HudDamage = (function () {
     const s = sig(r) * (PARTS.length + 1) + best;
     if (el._dmgSig === s) return true;
     el._dmgSig = s;
+    el.toggleAttribute?.("data-damage-severe", r.knock || (best >= 0 && level(r[PARTS[best][0]]) === 3));
     for (let i = 0; i < PARTS.length; i++) {
       const p = el.querySelector('[data-part="' + PARTS[i][0] + '"]');
       if (p) p.setAttribute("data-lvl", String(level(r[PARTS[i][0]])));

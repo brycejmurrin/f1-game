@@ -2554,7 +2554,7 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
   --hl-alert-max-width: calc(174px / var(--hud-z, 1) / var(--hl-s, 1));
 }
 :root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] #announce[data-hl-edge] #announce-text {
-  -webkit-line-clamp: 2; overflow-wrap: anywhere;
+  -webkit-line-clamp: var(--hud-alert-lines, 2); overflow-wrap: anywhere;
 }
 :root:is([data-hud-island="left"], [data-hud-island="right"]) [data-hl-set="helmet"] #hud-flag[data-hl-edge] {
   min-width: 0; overflow: hidden; text-overflow: ellipsis;
@@ -2568,24 +2568,5 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
 [data-hl-height] { box-sizing: border-box; min-height: var(--hl-height); }
 #hud-rel[data-hl-width] > div { justify-content: space-between; }
 #pm-hudlayout input[type="number"] { box-sizing: border-box; width: 100%; min-height: 44px; padding: .4em .65em; border: 1px solid var(--dim); border-radius: .4em; background: var(--panel); color: var(--text); font: inherit; }
-
-/* The Arranger changes content layout without taking ownership of placement or visibility. */
-:where(body[data-hud-panel-layout~="gaps-inline"]) .hud-gaps,
-:where(body[data-hud-panel-layout~="sectors-inline"]) #hud-sectors {
-  display: flex;
-  flex-wrap: nowrap;
-  min-width: max-content;
-  column-gap: .75em;
-}
-:where(body[data-hud-panel-layout~="limits-stacked"]) .limits-dots { display: block; }
-:where(body[data-hud-panel-layout~="announce-compact"]) #announce-who,
-:where(body[data-hud-panel-layout~="tyre-wear"]) #hud-plan,
-:where(body[data-hud-panel-layout~="damage-diagram"]) #hud-damage [data-dmg-text] { display: none; }
-:where(body[data-hud-panel-layout~="strat-next"]) #hud-strat > div:not([data-k="next"]),
-:where(body[data-hud-panel-layout~="rel-near"]) #hud-rel > [data-rel-outer] { display: none; }
-:where(body[data-hud-panel-layout~="damage-stacked"]) #hud-damage {
-  flex-direction: column;
-  align-items: flex-start;
-}
 
 } /* @layer hud */
