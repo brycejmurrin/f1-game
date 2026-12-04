@@ -54,6 +54,7 @@ export async function thumbBlock(png, width = 640) {
 }
 
 const EVIDENCE_TYPES = {
+  capture: { ext: ".png", mimeType: "image/png", limit: 6 * 1024 * 1024, description: "Full-resolution capture" },
   shot: { ext: ".png", mimeType: "image/png", limit: 1536 * 1024, description: "HUD screenshot" },
   report: { ext: ".json", mimeType: "application/json", limit: 512 * 1024, description: "HUD report" },
   findings: { ext: ".md", mimeType: "text/markdown", limit: 512 * 1024, description: "HUD findings" },
@@ -67,7 +68,7 @@ export const JOB_EVIDENCE_INPUT_SCHEMA = {
   description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
   properties: {
     role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from the completed job's resource link." },
-    offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.shot.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
+    offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.capture.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
     limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
     version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version returned by a prior page, required whenever offset is positive." },
   },
@@ -430,6 +431,17 @@ export function createExtras(ctx) {
     if (DIAGNOSTIC_JOB_KINDS.includes(kind)) return diagnosticsJobSpec(kind, a, { ROOT, knownCircuits });
     switch (kind) {
       case "survey_track": return { argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
+      case "capture_shot": {
+        const track = needTrack(a.track);
+        const view = a.view ?? "park";
+        const clearance = ["orbit", "cinematic", "trackside"].includes(view) ? ["--clear"] : [];
+        const out = assertSafeOut(`artifacts/shot-jobs/${track}-${randomUUID()}.png`);
+        return { argv: nodeArgv("shot/capture-job.mjs",
+          String(a.timeoutS ?? 360), track, String(a.frac ?? 0.2), view, out,
+          "--backend", a.backend ?? "webgl2", "--gpu", a.gpu ?? "swiftshader",
+          "--width", String(a.width ?? 1280), "--height", String(a.height ?? 720),
+          "--dpr", "1", "--tod", a.tod ?? "day", ...clearance) };
+      }
       case "shot_survey": {
         let tracks, designsAbs;
         try {
@@ -543,11 +555,23 @@ export function createExtras(ctx) {
       default: throw Object.assign(new Error("kind"), { refuse: refuse("bad_args", `unknown job kind ${kind}`, `One of: ${JOB_KINDS.join(", ")}.`) });
     }
   }
-  const tail = (file, n = 40) => {
+  const JOB_TAIL_BYTES = 16 * 1024;
+  const JOB_TAIL_CHARS = 4000;
+  const tail = (file, n) => {
     try {
-      const t = fs.readFileSync(file, "utf8").split("\n").slice(-n - 1).join("\n").trim();
-      // one line can be a whole result (hud_survey prints its JSON on one): the tail is for progress, so cap its bytes
-      return t.length > 4000 ? `…${t.slice(-4000)}` : t;
+      const fd = fs.openSync(file, "r");
+      try {
+        const { size } = fs.fstatSync(fd);
+        const offset = Math.max(0, size - JOB_TAIL_BYTES);
+        const buffer = Buffer.allocUnsafe(size - offset);
+        const count = fs.readSync(fd, buffer, 0, buffer.length, offset);
+        let start = 0;
+        // A positioned read can begin in the middle of a UTF-8 character.
+        if (offset) while (start < count && (buffer[start] & 0xc0) === 0x80) start++;
+        const lines = buffer.toString("utf8", start, count).split("\n");
+        const text = lines.slice(-n - 1).join("\n").trim();
+        return text.length > JOB_TAIL_CHARS ? `…${text.slice(-JOB_TAIL_CHARS)}` : text;
+      } finally { fs.closeSync(fd); }
     } catch { return ""; }
   };
   /** One-shot `call` must not SIGKILL durable jobs on exit — they outlive the CLI. */
@@ -683,6 +707,7 @@ export function createExtras(ctx) {
   const JOB_RESULT_WINDOW = 64 * 1024;
   const JOB_RESULT_CAP = 5 * 1024 * 1024;
   const JOB_EVIDENCE = {
+    capture_shot: { capture: out => /^artifacts\/shot-jobs\/[a-z0-9_-]+\.png$/.test(out.artifact ?? "") ? out.artifact : null },
     hud_shot: { shot: (out) => out.cells?.[0]?.shot, report: (out) => out.report },
     hud_survey: { findings: (out) => out.findingsMd, report: (out) => out.report },
     hud_mock: { index: (out) => out.index, report: (out) => out.report },
@@ -727,7 +752,7 @@ export function createExtras(ctx) {
     const { out } = ctx.splitOut(window.toString("utf8", newline + 1));
     return out !== null && typeof out === "object" ? out : null;
   }
-  // Durable HUD jobs print their final JSON after progress text. Bound the result window, not the log.
+  // Durable capture and HUD jobs print their final JSON after progress text. Bound the result window.
   const readJobEvidenceOutput = (j) => readRegularEvidenceFile(evidenceLogPath(j), (fd, size) => {
     const out = readResultWindow(fd, size, JOB_RESULT_WINDOW);
     return out ?? (size > JOB_RESULT_WINDOW ? readResultWindow(fd, size, JOB_RESULT_CAP) : null);
@@ -737,7 +762,7 @@ export function createExtras(ctx) {
     const select = JOB_EVIDENCE[kind]?.[role];
     const type = EVIDENCE_TYPES[role];
     if (!select || !type) return null;
-    const dir = evidencePath(out.out);
+    const dir = evidencePath(role === "capture" ? "artifacts/shot-jobs" : out.out);
     const file = evidencePath(select(out));
     if (!dir || !file || path.extname(file).toLowerCase() !== type.ext) return null;
     const rel = path.relative(dir, file);
@@ -746,7 +771,7 @@ export function createExtras(ctx) {
     if (!bytes) return null;
     try {
       const meta = { name: path.basename(file), mimeType: type.mimeType, description: type.description, size: bytes.length };
-      if (role === "shot") return pngBytesProblem(bytes) ? null : { ...meta, bytes };
+      if (type.mimeType === "image/png") return pngBytesProblem(bytes) ? null : { ...meta, bytes, file };
       const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
       if (role === "report") {
         const body = JSON.parse(text);
@@ -793,10 +818,11 @@ export function createExtras(ctx) {
       log: logRel, stderr: errRel, argv: j.argv, durable: true, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
   };
   const findJob = (id) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id);
-  function jobDetail(j) {
+  function jobDetail(j, image) {
     const v = jobView(j);
     const logAbs = confined(v.log);
     const links = [];
+    let capture;
     if (v.state !== "running" && logAbs) {
       try {
         const evidenceOut = v.state === "done" && Object.hasOwn(JOB_EVIDENCE, j.kind) ? readJobEvidenceOutput(j) : null;
@@ -808,6 +834,7 @@ export function createExtras(ctx) {
             if (!evidence) continue;
             const { name, mimeType, description, size } = evidence;
             links.push({ type: "resource_link", uri: jobEvidenceUri(j.id, role), name, mimeType, description, size });
+            if (role === "capture") capture = evidence;
           }
         }
       } catch { /* no log or evidence */ }
@@ -818,6 +845,18 @@ export function createExtras(ctx) {
     }
     const result = toolResult({ ok: v.state !== "failed", ...v }, { isError: v.state === "failed" });
     result.content.push(...links);
+    if (capture && image !== false) {
+      const previewLimit = 512 * 1024;
+      if (image === true || capture.size <= previewLimit) {
+        result.content.push({ type: "image", data: capture.bytes.toString("base64"), mimeType: "image/png" });
+      } else {
+        const preview = evidencePath(`${v.out.artifact}.preview.jpg`);
+        const bytes = preview && path.dirname(preview) === path.dirname(capture.file) ? readEvidenceBytes(preview, previewLimit) : null;
+        if (bytes?.[0] === 0xff && bytes?.[1] === 0xd8) {
+          result.content.push({ type: "image", data: bytes.toString("base64"), mimeType: "image/jpeg" });
+        }
+      }
+    }
     return result;
   }
   function resolveJobEvidence(j, role) {
@@ -1040,7 +1079,7 @@ export function createExtras(ctx) {
     if (!validJobId(id)) return badJobId(id);
     const j = findJob(id);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
-    return args.evidence === undefined ? jobDetail(j) : jobEvidencePage(j, args.evidence);
+    return args.evidence === undefined ? jobDetail(j, args.image) : jobEvidencePage(j, args.evidence);
   }
   /** `wait` (seconds, 1-300): hold the call until the job leaves "running" or the time is up, instead of the caller polling
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
@@ -1074,10 +1113,11 @@ export function createExtras(ctx) {
     const { wait: _w, ...rest } = args;
     const r = jobStatus(rest);
     try {
-      const b = JSON.parse(r.content[0].text);
+      const b = { ...(r.structuredContent ?? bodyOf(r)) };
       b.waitedS = Math.round((performance.now() - t0) / 1000);
       if (b.state === "running" || b.cleanupPending) b.stillRunning = true;
       r.content[0].text = JSON.stringify(b);
+      if (r.structuredContent) r.structuredContent = b;
     } catch { /* leave the reply as it is */ }
     return r;
   }
@@ -1269,6 +1309,6 @@ export function createExtras(ctx) {
 
 /** jobStart's id: kind, Date.now() base36, owner pid, 12 hex of a UUID. */
 const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
-export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
+export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "capture_shot", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
 /** Key apex-tools-mcp uses to hand apex_job_start a pinned HUD argv; unreachable from JSON. */
 export const HUD_JOB_ARGV = Symbol("apex.hudJobArgv");

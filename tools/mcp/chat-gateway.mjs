@@ -184,7 +184,9 @@ export async function createGateway({
 
   async function observeApex(name, args = {}) {
     const route = await routeFor('apex_tools__' + name);
-    if (route.tool.inputSchema?.properties?.outputLevel) args = {...args, outputLevel: 'full'};
+    const properties = route.tool.inputSchema?.properties;
+    if (properties?.outputLevel) args = {...args, outputLevel: 'full'};
+    if (name === 'apex_job_status' && properties?.image) args = {...args, image: false};
     const client = await upstream(APEX);
     const response = await client.callTool({name, arguments: args}, undefined, {timeout: discoveryTimeoutMs});
     return resultBody(response);

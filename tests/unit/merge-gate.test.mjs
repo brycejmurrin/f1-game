@@ -18,6 +18,9 @@ import {
   baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, rootFailures, DERIVED_CI_JOBS,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
+import { REPO } from "../../tools/ci/github-api.mjs";
+/** A pages.yml run of this repository from one of its own triggers (deploy-tip tipRun). */
+const OWN_PAGES = { event: "push", head_repository: { full_name: REPO } };
 import { parse as parseYAML } from "yaml";
 import { planHash } from "../../tools/ci/ready-gate.mjs";
 import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN } from "../../tools/ci/merge-train.mjs";
@@ -593,7 +596,7 @@ function fakes() {
   const events = [], comments = [], files = [{ filename: "js/game.js" }, { filename: "docs/TESTING.md" }];
   const calls = [];
   // The deploy tip's newest completed pages.yml run (the base row, #5425): green unless a case says otherwise.
-  const pages = { runs: [{ id: 800, head_sha: TIP, status: "completed", conclusion: "success" }], jobs: [] };
+  const pages = { runs: [{ ...OWN_PAGES, id: 800, head_sha: TIP, status: "completed", conclusion: "success" }], jobs: [] };
   // The fixer's proof (compare <red commit>...<head>): the head does not contain the red commit unless a case says so.
   const compare = { status: "diverged", error: null }, compared = [];
   const request = (p) => {
@@ -2774,7 +2777,7 @@ test("config: a package.json diff that is only the generated test file lists is 
 
 /** Run 42880431465 (2026-11-10 18:57Z, head 1421575a), as its jobs API read on 2026-11-11: every ci / … job green,
  *  `deploy` failed in the Pages publish (PLATFORM_STEP failed), the live-shell check skipped. */
-const RUN_42880431465 = { id: 42880431465, head_sha: "1421575aec6a36eb2390e4731d87887f713ad13f", status: "completed", conclusion: "failure", created_at: "2026-11-10T18:57:40Z" };
+const RUN_42880431465 = { ...OWN_PAGES, id: 42880431465, head_sha: "1421575aec6a36eb2390e4731d87887f713ad13f", status: "completed", conclusion: "failure", created_at: "2026-11-10T18:57:40Z" };
 const JOBS_42880431465 = [
   { name: "ci / Selected specs (change-aware gate) (selected-1, tests/specs/audit.spec.js)", conclusion: "success" },
   { name: "ci / CI", conclusion: "success" }, { name: "publishable", conclusion: "success" }, { name: "Stage and stamp the site", conclusion: "success" },
@@ -2818,19 +2821,32 @@ test("readDeployTip: the newest COMPLETED pages.yml run, its latest-attempt jobs
     if (p.startsWith("actions/workflows/pages.yml/runs?")) return { json: { workflow_runs: runs } };
     const m = /^actions\/runs\/(\d+)\/jobs\?filter=latest&per_page=100&page=(\d+)$/.exec(p);
     return m ? { json: { jobs: jobPages[Number(m[2]) - 1] || [] } } : { error: `unexpected ${p}` }; };
-  assert.equal(readDeployTip("deploy-x", req([{ id: 5, conclusion: "success" }], [])).state, "green");
+  assert.equal(readDeployTip("deploy-x", req([{ ...OWN_PAGES, id: 5, conclusion: "success" }], [])).state, "green");
   assert.deepEqual(seen, ["actions/workflows/pages.yml/runs?branch=deploy-x&status=completed&per_page=20"], "a green run reads no jobs");
   const many = Array.from({ length: 100 }, (_, i) => ({ name: `ci / leg ${i}`, conclusion: "success" }));
   const t = readDeployTip("deploy-x", req([RUN_42880431465], [many, [SPEC_RED[0]]]));
   assert.equal(t.state, "code-red", "a red on the second page of jobs is seen");
   assert.equal(readDeployTip("deploy-x", req([], [])).state, "none");
-  assert.equal(readDeployTip("deploy-x", req([{ id: 6, conclusion: "cancelled" }, { id: 5, conclusion: "skipped" }, { ...RUN_42880431465, id: 4 }], [SPEC_RED])).state, "code-red",
+  assert.equal(readDeployTip("deploy-x", req([{ ...OWN_PAGES, id: 6, conclusion: "cancelled" }, { ...OWN_PAGES, id: 5, conclusion: "skipped" }, { ...RUN_42880431465, id: 4 }], [SPEC_RED])).state, "code-red",
     "a cancelled or skipped newest run says nothing: the read looks past it to the red one");
   const jobsAnswer = (a) => (p) => (/\/jobs\?/.exec(p) ? a : { json: { workflow_runs: [RUN_42880431465] } });
   assert.deepEqual(readDeployTip("deploy-x", () => ({ json: {} })), { error: "pages.yml runs on deploy-x: no workflow_runs array in the response" }, "a runs response without its array is an error, never `none`");
   assert.deepEqual(readDeployTip("deploy-x", jobsAnswer({ json: {} })), { error: "jobs of pages.yml run 42880431465: no jobs array in the response" }, "a jobs response without its array is an error, never `platform`");
   assert.deepEqual(readDeployTip("deploy-x", () => ({ error: "HTTP 502" })), { error: "pages.yml runs on deploy-x: HTTP 502" });
   assert.deepEqual(readDeployTip("deploy-x", jobsAnswer({ error: "HTTP 403" })), { error: "jobs of pages.yml run 42880431465: HTTP 403" });
+});
+
+test("readDeployTip reads only pages.yml runs from its own triggers on this repository's branch", () => {
+  const req = (runs) => (p) => (p.startsWith("actions/workflows/pages.yml/runs?") ? { json: { workflow_runs: runs } } : { json: { jobs: SPEC_RED } });
+  const green = { ...OWN_PAGES, id: 5, conclusion: "success" };
+  for (const event of ["push", "schedule", "workflow_dispatch"]) assert.equal(readDeployTip("deploy-x", req([{ ...green, event }])).state, "green", event);
+  const otherRepo = { ...green, id: 7, head_repository: { full_name: "someone/f1-game" } };
+  const otherEvent = { ...green, id: 8, event: "pull_request" };
+  const noRepo = { ...green, id: 9, head_repository: null };
+  for (const r of [otherRepo, otherEvent, noRepo]) assert.equal(readDeployTip("deploy-x", req([r])).state, "none", JSON.stringify(r));
+  const t = readDeployTip("deploy-x", req([otherRepo, otherEvent, { ...RUN_42880431465, id: 4 }]));
+  assert.deepEqual([t.state, t.runId], ["code-red", 4], "the read looks past them to this repository's own run");
+  assert.equal(readDeployTip("deploy-x", req([green]), "o/r").state, "none", "another repo argument reads only that repository's runs");
 });
 
 const HELD = RED_EVIDENCE + ": merges wait until the tip is green";
@@ -2962,7 +2978,7 @@ test("base row: a PENDING pages.yml run on a red tip holds merges — the tip's 
   const f = fakes();
   const OLD = "0".repeat(40), BEHIND = "the newest completed pages.yml run is on 00000000 (green), not the tip tttttttt";
   // The tip's run is queued in a backlog (status=completed lists only older runs): the newest completed run is green on OLD.
-  f.pages.runs[0] = { id: 700, head_sha: OLD, status: "completed", conclusion: "success", created_at: "2026-11-18T23:00:00Z" };
+  f.pages.runs[0] = { ...OWN_PAGES, id: 700, head_sha: OLD, status: "completed", conclusion: "success", created_at: "2026-11-18T23:00:00Z" };
   f.tipGate.state = "code-red"; f.tipGate.sha = TIP; f.tipGate.jobs = ["the eager shell stays inside its script budget (count and raw bytes)"];
   f.tipGate.evidence = "the tip tttttttt's own unit gate fails: \"the eager shell stays inside its script budget (count and raw bytes)\"";
   const v = evaluate({ pr: 7, ...f.deps });
@@ -2999,7 +3015,7 @@ test("base row: a PENDING pages.yml run on a red tip holds merges — the tip's 
   assert.deepEqual([broken.ok, broken.waiting, broken.rows.base.pending], [false, true, true]);
   assert.equal(held(broken), `${BEHIND}; tip gate: worktree add tttttttt failed: disk full: held until it runs or Pages reaches the tip`);
   // Pages has judged the tip itself: the gate is not asked; a Pages red on an older commit holds without it.
-  f.pages.runs[0] = { id: 800, head_sha: TIP, status: "completed", conclusion: "success" };
+  f.pages.runs[0] = { ...OWN_PAGES, id: 800, head_sha: TIP, status: "completed", conclusion: "success" };
   assert.equal(evaluate({ pr: 7, ...f.deps }).ok, true);
   f.pages.runs[0] = { ...RUN_42880431465, id: 9 }; f.pages.jobs = SPEC_RED;
   assert.equal(evaluate({ pr: 7, ...f.deps }).rows.base.ok, false, "a Pages code red on an older commit still holds");
