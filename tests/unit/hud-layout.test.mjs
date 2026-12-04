@@ -2114,6 +2114,32 @@ test("Arrange HUD event colors persist independently and reset one state at a ti
   assert.equal(restored.value("map-armed"), "#123456");
 });
 
+test("Arrange HUD offers independent readout colors through its saved appearance draft", () => {
+  const sheet = {};
+  const { H, written } = load({}, { editor: true, doc: { createElement: () => sheet, head: { appendChild() {} } } });
+  const cases = [
+    ["gaps", "gaps-ahead-text", "#hud-gap-ahead:not([data-ghost])", "color"],
+    ["gaps", "gaps-behind-fill", "#hud-gap-behind:not([data-ghost])", "background-color"],
+    ["sectors", "sectors-label", "#hud-sectors .sec-lbl", "color"],
+    ["rel", "rel-rival-gap", '#hud-rel > div:not([data-self]) [data-k="gap"]', "color"],
+    ["announce", "announce-badge-fill", "#announce-num", "background-color"],
+    ["damage", "damage-outline", "#hud-damage [data-part]", "stroke"],
+  ];
+  H.colors.preview({});
+  for (const [element, id, selector, property] of cases) {
+    assert.ok(H.colors.options(element).some(option => option.id === id), id);
+    H.colors.save(id, "#abcdef");
+    assert.equal(decl(cssRules(sheet.textContent), selector, property), "#abcdef !important");
+  }
+  assert.equal(written.hudColors, undefined);
+  H.colors.finish(true);
+  const restored = load(written, { editor: true }).H.colors;
+  for (const [, id] of cases) assert.equal(restored.value(id), "#abcdef");
+  restored.save("announce-badge-fill", null);
+  assert.equal(restored.value("announce-badge-fill"), undefined);
+  assert.equal(restored.value("damage-outline"), "#abcdef");
+});
+
 test("HUD panel dimensions and type round-trip independently in their profile and camera", () => {
   const { H, written, els } = load();
   const id = "rel";

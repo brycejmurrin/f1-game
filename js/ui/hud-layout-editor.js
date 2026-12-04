@@ -99,6 +99,10 @@ const HudLayoutEditor = (() => {
 
   function createColors(ELEMENTS, store, doc) {
     const parts = [];
+    const mapLines = {
+      "map-sector-1": "SECTOR 1 · Line", "map-sector-2": "SECTOR 2 · Line", "map-sector-3": "SECTOR 3 · Line",
+      "map-pit-line": "PIT LANE · Line", "map-zone": "AERO ZONES · Line",
+    };
     const add = (id, label, selector, property) => parts.push({ id, label, selector, property });
     function panel(id, label, selector, ink = selector) {
       add(id + "-fill", label + " · Background", selector, "background-color");
@@ -158,6 +162,9 @@ const HudLayoutEditor = (() => {
       event("sectors-" + state, label, row, row + " .sec-val");
       add("sectors-" + state + "-stripe", label + " · Stripe", row, "border-left-color");
     }
+    add("sectors-label", "SECTOR LABELS · Text", "#hud-sectors .sec-lbl", "color");
+    add("sectors-pending", "PENDING SPLIT · Text", "#hud-sectors .sec-row:not([data-split]) .sec-val", "color");
+    event("announce-badge", "RADIO BADGE", "#announce-num");
     for (const [kind, label] of Object.entries({ race: "RACE RADIO", comm: "COMMENTARY", coach: "COACH", practice: "PRACTICE", info: "INFORMATION", warning: "WARNING", "penalty-warn": "PENALTY WARNING", "penalty-hit": "PENALTY ISSUED", box: "BOX CALL" })) {
       const card = kind === "race" ? "#announce:not([data-kind])" : '#announce[data-kind="' + kind + '"]';
       event("announce-" + kind, label, card, card + " #announce-text");
@@ -188,15 +195,21 @@ const HudLayoutEditor = (() => {
     states("tyre-cue", "#hud-pit", "data-phase", { near: "APPROACHING ENTRY", enter: "HOLD THE LANE", armed: "STOP CALLED", lane: "STAY IN LANE", keep: "RETURN TO LANE", "near-box": "APPROACHING BOX", stop: "STOP HERE", square: "ALIGN CAR", missed: "BOX MISSED", box: "SERVICE", served: "RELEASE", merge: "MERGE", out: "EXIT ROAD" });
     event("tyre-work", "WORK ON CAR", "#hud-work");
     states("gaps-ghost", ".hud-gaps > div", "data-ghost", { fast: "AHEAD OF GHOST", slow: "BEHIND GHOST" });
+    for (const [id, label] of [["ahead", "CAR AHEAD"], ["behind", "CAR BEHIND"]]) {
+      event("gaps-" + id, label, '#hud-gap-' + id + ':not([data-ghost])');
+    }
     event("gaps-tow", "SLIPSTREAM", ".hud-gaps > div[data-tow]");
     event("gaps-window", "RIVAL PIT WINDOW", '.hud-gaps > div[data-pit]:not([data-pit="IN"])::after');
     event("gaps-in", "RIVAL IN PITS", '.hud-gaps > div[data-pit="IN"]::after');
     states("rel-lap", "#hud-rel > div", "data-lap", { up: "LAP AHEAD", down: "LAP BEHIND" });
     event("rel-self", "PLAYER ROW", "#hud-rel > div[data-self]");
+    add("rel-rival-code", "RIVAL DRIVER · Text", '#hud-rel > div:not([data-self]) [data-k="code"]', "color");
+    add("rel-rival-gap", "RIVAL GAP · Text", '#hud-rel > div:not([data-self]) [data-k="gap"]', "color");
     states("strat", "#hud-strat > div", "data-k", { uc: "UNDERCUT", cov: "COVER" });
     for (const [level, label] of [["1", "LIGHT"], ["2", "MODERATE"], ["3", "SEVERE"]]) {
       add("damage-" + level, label + " DAMAGE · Diagram", '#hud-damage [data-lvl="' + level + '"]', "fill");
     }
+    add("damage-outline", "CAR DIAGRAM · Outline", "#hud-damage [data-part]", "stroke");
     // The start gantry and side warnings have no movable piece of their own.
     add("tower-lights", "START LIGHTS · Lit lamp", "#lights .light.on", "background");
     add("tower-countdown", "START COUNTDOWN · Text", "#lights.count::after", "color");
@@ -204,13 +217,15 @@ const HudLayoutEditor = (() => {
     for (const [side, label] of [["l", "LEFT"], ["r", "RIGHT"]]) {
       add("gaps-along-" + side, "CAR ALONGSIDE · " + label, '#hud[data-along~="' + side + '"]::after', "--along-" + side);
     }
-    for (const [name, label] of Object.entries({ ghost: "GHOST CAR", approaching: "PIT RECOMMENDED", armed: "PIT ARMED", lane: "PLAYER IN PITS" })) {
+    for (const [id, label] of Object.entries(mapLines)) add(id, label, null, null);
+    for (const [name, label] of Object.entries({ player: "PLAYER CAR", rivals: "OTHER CARS", ghost: "GHOST CAR",
+      approaching: "PIT RECOMMENDED", armed: "PIT ARMED", lane: "PLAYER IN PITS" })) {
       add("map-" + name, label + " · Marker", null, null);
     }
     for (const channel of ["throttle", "brake", "steering"]) {
       add("inputs-" + channel, channel.toUpperCase() + " · Trace", null, null);
     }
-    let activeColors = {}, edits = null;
+    let activeColors = {}, edits = null, mapRevision = 0;
     let sheet = null;
     function options(element) {
       return parts.filter(part => part.id.startsWith(element + "-") ||
@@ -226,6 +241,7 @@ const HudLayoutEditor = (() => {
         if (value) colors[id] = value;
         else delete colors[id];
       }
+      if (Object.keys(mapLines).some(id => activeColors[id] !== colors[id])) mapRevision++;
       activeColors = colors;
       if (!sheet && Object.keys(colors).length && doc?.head) {
         sheet = doc.createElement("style");
@@ -269,6 +285,7 @@ const HudLayoutEditor = (() => {
       paint();
     }
     return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id],
+      get mapRevision() { return mapRevision; },
       snapshot: () => ({ ...edits }), preview: patch => { edits = { ...patch }; paint(); }, finish };
   }
 
