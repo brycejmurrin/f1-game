@@ -18,6 +18,10 @@
  * showUnavailable (which would otherwise hide #hud and cover with #nogl).
  * After holdChrome chrome is up, call GameHud.invalidateFit when present so
  * survey screenshots get the capped layout (fitHud never ran — no race start).
+ *
+ * LAZY_AGENT (#8346): injected with the agent surface, so only a dev origin parses it.
+ * game.js boots it after `await bootAgentSurface()` behind a typeof check; renderer-picker's
+ * showUnavailable typeof-checks it too, and a late apply() still hides #nogl.
  */
 const SurveyHud = (function () {
   const KEY = "APEX_SURVEY_HUD";
