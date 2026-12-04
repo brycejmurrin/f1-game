@@ -188,10 +188,7 @@ window.AppearanceArrangementPicker = (function () {
       }
       if (id === "hud" || id === "touch-controls") {
         updateDescription();
-        if (!go.disabled) {
-          const door = id === "hud" ? document.getElementById("pm-hud-arrange") : document.getElementById("pm-dock-reposition");
-          door?.click();
-        }
+        if (!go.disabled) DockLayout.openArrange(id === "hud" ? "hud" : "buttons", go);
         return;
       }
       const settings = document.getElementById("pmsettings");

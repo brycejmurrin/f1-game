@@ -1,7 +1,7 @@
 /* Live touch layout toolbar, loaded on the first edit. */
 const DockToolbar = (() => {
   "use strict";
-  function create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide, resetEditSide, hasOwnNotch, hasOtherNotch, copyNotchLayout, docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock, getShape, setShape, record, refreshScale, readLayout, restoreLayout, close, switchToHud }) {
+  function create(G, { previewControls, schemeOf, getScheme, commitLayout, setEditSide, resetEditSide, hasOwnNotch, hasOtherNotch, copyNotchLayout, docks, measurePad, inboard, boundedControlXY, boundedXY, repaintDock, getShape, setShape, record, refreshScale, readLayout, restoreLayout, close, switchToHud, scalePrefs = G.store }) {
     const { $ } = G;
     const { sizeStep, SHAPES } = DockLayout;
     const labels = {
@@ -21,7 +21,7 @@ const DockToolbar = (() => {
     let initial, current;
     const history = [];
     const scaleKeys = ["hudScale", "hudBtnScale", "hudBotKeep"];
-    const snapshot = () => ({ side: notch.value, layout: readLayout(), shape: getShape(), scales: Object.fromEntries(scaleKeys.map(key => [key, G.store?.get(key, null)])) });
+    const snapshot = () => ({ side: notch.value, layout: readLayout(), shape: getShape(), scales: Object.fromEntries(scaleKeys.map(key => [key, scalePrefs?.get(key, null)])) });
     const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     function remember() {
       const next = snapshot();
@@ -30,15 +30,13 @@ const DockToolbar = (() => {
       if (history.length > 50) history.shift();
       current = next;
     }
-    function restore(state) {
-      selectPreset(state.side);
+    function restore(state, restoreSide = true) {
+      if (restoreSide) selectPreset(state.side);
       restoreLayout(state.layout);
       if (state.shape !== getShape()) setShape(state.shape);
       const scale = state.scales;
-      const changed = scaleKeys.filter(key => !equal(G.store?.get(key, null), scale[key]));
-      if (changed.includes("hudScale")) G.store?.set("hudScale", scale.hudScale);
-      if (changed.includes("hudBtnScale")) G.store?.set("hudBtnScale", scale.hudBtnScale);
-      if (changed.includes("hudBotKeep")) G.store?.set("hudBotKeep", scale.hudBotKeep);
+      const changed = scaleKeys.filter(key => !equal(scalePrefs?.get(key, null), scale[key]));
+      for (const key of changed) scalePrefs?.set(key, scale[key]);
       if (changed.length) refreshScale();
       current = state;
       G.refreshHud?.(true);
@@ -184,7 +182,7 @@ const DockToolbar = (() => {
     function paintBar() {
       if (!editBar) return;
       toolsButton.setAttribute("aria-expanded", String(expanded));
-      toolsButton.textContent = expanded ? "Close tools" : "Arrange";
+      toolsButton.textContent = "Tools";
       toolsButton.setAttribute("aria-label", toolsButton.textContent + ". Arrow keys move the selected controls");
       toolsPanel.hidden = !expanded;
       const field = key => editBar.querySelector("[data-k=" + key + "]");
@@ -306,7 +304,7 @@ const DockToolbar = (() => {
       select("target", "Edit control or group", [["all", "All buttons"], ["steer", "Steering buttons"], ["drive", "Driving buttons"], ["pedals", "Gas + Brake"], ["actions", "Race actions"], ...Object.entries(labels)], value => {
         target = value; paintBar();
       });
-      notch = select("notch", "Layout and cutout side",
+      notch = select("notch", "Layout to edit",
         [["off", "Shared"], ["left", "Notch left"], ["right", "Notch right"]], side => {
           cancelDrag();
           selectPreset(side);
@@ -316,20 +314,25 @@ const DockToolbar = (() => {
       toolsButton = mk("tools", "Arrange", "Open or close arrange tools. Arrow keys move the selected controls", () => { expanded = !expanded; paintBar(); });
       toolsButton.setAttribute("aria-controls", "dock-edit-tools");
       toolsButton.setAttribute("data-arrows", "own");
-      if (switchToHud) mk("switch", "Save → HUD", "Save → HUD. Save touch control edits and arrange HUD panels", async () => {
-        const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
-        const active = () => visible && generation === focusGeneration;
-        button.disabled = true;
-        const switched = await switchToHud(() => ({ side: notch.value, opener }), active);
-        button.disabled = false;
-        if (!switched && active()) {
-          status.textContent = "Could not open HUD tools. Tap Save → HUD to retry.";
-          status.hidden = false;
-          button.focus?.();
-        }
-      });
-      mk("cancel", "Cancel", "Cancel touch layout edits", () => close(false)).id = "dock-edit-cancel";
-      doneBtn = mk("done", "Apply", "Apply touch control edits", () => close());
+      if (switchToHud) {
+        mk("switch", "HUD", "Arrange HUD panels", async () => {
+          const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
+          const active = () => visible && generation === focusGeneration;
+          button.disabled = true;
+          const switched = await switchToHud(() => ({ side: notch.value, opener }), active);
+          button.disabled = false;
+          if (!switched && active()) {
+            status.textContent = "Could not open HUD tools. Tap HUD to retry.";
+            status.hidden = false;
+            button.focus?.();
+          }
+        }).setAttribute("aria-pressed", "false");
+        const controlsMode = mk("active-mode", "Controls", "", null);
+        controlsMode.setAttribute("aria-pressed", "true");
+        controlsMode.setAttribute("aria-disabled", "true");
+      }
+      mk("cancel", "Cancel", "Cancel arrangement edits", () => close(false)).id = "dock-edit-cancel";
+      doneBtn = mk("done", "Apply", "Apply arrangement edits", () => close());
       doneBtn.id = "dock-edit-done";
       toolsPanel = document.createElement("div");
       toolsPanel.id = "dock-edit-tools";
@@ -539,14 +542,18 @@ const DockToolbar = (() => {
       }
       visible = on;
       if (on) {
-        opener = entry?.opener || document.activeElement; history.length = 0; target = "all"; reference = ""; section = "size"; expanded = false;
+        if (!entry?.resume) {
+          opener = entry?.opener || document.activeElement;
+          history.length = 0; target = "all"; reference = ""; section = "size"; expanded = false;
+        }
         ensureDone();
         status.hidden = true; status.textContent = "";
         const side = entry?.side ?? document.documentElement?.getAttribute?.("data-hud-island");
         selectPreset(side === "left" || side === "right" ? side : "off");
         hideDialogs();
         G.refreshHud?.(true);
-        initial = current = snapshot();
+        current = snapshot();
+        if (!entry?.resume) initial = current;
       }
       else if (restore === false) shown = null;
       else restoreDialogs();
@@ -653,7 +660,7 @@ const DockToolbar = (() => {
         if (dir) nudgeSelection(...dir, e.shiftKey ? 16 : 2);
       }, true);
     }
-    return { show, paint: paintBar, cancelDrag, dragging: () => !!drag, remember, cancel: () => restore(initial),
+    return { show, paint: paintBar, cancelDrag, dragging: () => !!drag, remember, cancel: () => restore(initial, false),
       shapeChanged: () => getShape() !== initial.shape, layoutChanged: () => !equal(readLayout(), initial.layout) };
   }
   return Object.freeze({ create });
