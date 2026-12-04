@@ -54,7 +54,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
   him; read the outcome with bridge commands and post each PR's `device check:` comment yourself (only the tactile
   part is his); the Safari tab or desktop window stays in front, or its frame numbers are void (skill `phone-bridge`).
 - A TAKEOVER brief states evidence, not a verdict: the lease line, the newest commit trailer and comment time on the
-  PR, never "the owner cannot be reached" [11]. Post the adoption comment yourself before launching.
+  PR, never "the owner cannot be reached" [11]. Post the adoption comment yourself before launching, the exact line `brief.mjs render` prints on `ADOPT:` (`adopts PR #<n> — <host>:<id> head <sha7>`; pass the spec's `head`); `lint` refuses `adopts PR #<n> at <sha> —`, which ADOPT_RE cannot read (#8584 B2).
 
 ## Roles
 
@@ -91,6 +91,13 @@ Bryce's explicit ask overrides the list for that wave; name his words and time i
 Bryce, 2026-11-25 ~00:35Z: read-only roles "don't rely on the merge queue". Rows 4-8 wait only on their own counts and
 the D-059 pause, never "until the queue drains"; a worker waits only on a real code dependency (name the PR and
 launch at its merge), and overlap in the same lines is a coordination note in its brief (D-033), not a wait.
+
+One exception, the train's own planner (#8585 C2): while an open `land` PR changes a function in
+`tools/ci/merge-train.mjs` or `tools/ci/merge-gate.mjs`, a second worker whose task changes the SAME function is held
+(launch at that PR's merge) or briefed to branch from that PR's head (`STATE:` names the PR and its head sha). Each
+PR's draft CI is green without the other, and the train is the first fold of both: #8570 (opened 04:55Z) changed
+`planTrain` while #8540 rode train #8571, and train #8575 (run 47274347572) went red in `merge-train.test.mjs`,
+costing five other cars their train. Find the function with `git diff -U0 <tip>...<pr head> -- <file>` hunk headers.
 
 ## The brief
 

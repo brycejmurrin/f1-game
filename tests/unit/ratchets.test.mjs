@@ -12,7 +12,7 @@ import cp from "node:child_process";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
-import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, SLACK_PCT, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly } from "../../tools/check/ratchets.mjs";
+import { load, measure, relativize, verdict, looseAdvisory, METRICS, TREE_METRICS, SLACK_MIN, SLACK_PCT, looseLine, diffRatchets, compareToBase, loadAt, applyFragments, EXCLUDED_FILES, scopeToBranch, mergeFragment, historyEntry, pacificDate, EXACT_CURE, HISTORY_REL, pinDeltaText, pinIndexOnly, overLine } from "../../tools/check/ratchets.mjs";
 
 // ONE TREE WALK PER METRIC PER PROCESS (pass-3 T1 / audit4 E1, 2026-10-26). This
 // file called measure() three times in full, the TREE_METRICS loop once more, and
@@ -37,7 +37,7 @@ test("every ratcheted metric is at or under its ceiling", async () => {
   // assert.equal) so tooling-fast's TAP filter cannot strip the metric name —
   // deepEqual's `actual: / 0: …` rows were dropped from CI logs until
   // tapFailureDetail kept them (Structural guards, 2026-10-04).
-  const overs = v.over.map((r) => `${r.file} ${r.metric}: ${r.value} > ${r.ceiling} (+${r.over})`);
+  const overs = v.over.map(overLine);
   assert.equal(overs.length, 0,
     overs.length
       ? `a file grew past its ceiling — ${overs.join("; ")} — extract something, or raise the number in tests/data/ratchets.json deliberately and say why in the commit`
