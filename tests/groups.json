@@ -1678,6 +1678,8 @@
     "// RANDOMISE builds clockwise (Σk < 0 through the engine) with the grid side",
     "// of the start straight ≥ the exit side, over 30 seeds; ~3 s.",
     "tests/unit/track-randomise.test.mjs",
+    "// #7927 m1c: Tracks.LIST / SEASON / seasonIndex / hydrate on a VM build, ~2 s.",
+    "tests/unit/track-registry.test.mjs",
     "tests/unit/track-retained-state.test.mjs",
     "tests/unit/track-shot-survey.test.mjs",
     "// TrackSpline.wallAt / postLimits: fallback hw, tighter-of-brackets, post inside/outside (track-core hunt). Synthetic, ~0.05 s.",
