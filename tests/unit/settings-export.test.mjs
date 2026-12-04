@@ -73,6 +73,7 @@ function boot(opts = {}) {
   if (opts.career) {
     if (!opts.teams) vm.runInContext(read("js/data/teams.js"), ctx, { filename: absSrc("js/data/teams.js") });
     vm.runInContext(`GameStore.migrateCareer = SaveMigrate.migrateCareer; GameStore.CAREER_V = SaveMigrate.CAREER_V;`, ctx);
+    vm.runInContext(read("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
     vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
   }
   // LAZY_CAREER_UI (#4748): CareerBackup is absent until CareerUI.ensureBackup injects it.
@@ -84,8 +85,10 @@ function boot(opts = {}) {
     sb.CareerUI = { ensureBackup() {
       sb.ensureBackupCalls++;
       return new Promise((resolve) => setImmediate(() => {
-        if (vm.runInContext("typeof CareerBackup", ctx) === "undefined")
+        if (vm.runInContext("typeof CareerBackup", ctx) === "undefined") {
+          vm.runInContext(read("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
           vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
+        }
         resolve(true);
       }));
     } };
