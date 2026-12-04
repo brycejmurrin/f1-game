@@ -32,7 +32,11 @@ import {
   formatMergePath,
   fetchMergePath,
   fetchDashboard,
+  costLines,
+  runMinutes,
+  namedRefs,
 } from "../../tools/ci/process-dashboard.mjs";
+import { buildMergePath7739 } from "./fixtures/process-dashboard/merge-path-7739.mjs";
 import { buildMergePath6913 } from "./fixtures/process-dashboard/merge-path-6913.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -460,6 +464,126 @@ test("#7046: fetchMergePath reads the last land label, the train manifest and th
     assert.equal(mp.land.retry_dispatches, 1);
     assert.equal(mp.trains.red, 1);
     assert.equal(mp.hourly["2026-11-28T10Z"].gate_work_p50_min, 4);
+  } finally {
+    setProcessDashboardTestHooks();
+  }
+});
+
+// process-dashboard cost rows (#7739 R1, #7905 m1, #8022): runner minutes per merged PR, car green → first board,
+// latent-red age, and the fixer route split from solo.
+
+/** Within ±5 % of #7739's number (its Done-when tolerance). */
+const within5 = (got, want, what) => assert.ok(Math.abs(got - want) <= 0.05 * want, `${what}: ${got} vs ${want} ±5 %`);
+
+test("Done-when (#7739 R1): the #7739 window reduces to solo 92 / car 334, green→board 79, ≈341 runner-min per PR", () => {
+  const mp = reduceMergePath(buildMergePath7739());
+  within5(mp.land_to_merge.direct.p50_min, 92, "solo land→merge p50");
+  within5(mp.land_to_merge.car.p50_min, 334, "car land→merge p50");
+  within5(mp.car_green_to_board.p50_min, 79, "car green→first board p50");
+  within5(mp.runner_min.per_merged_pr, 341, "runner-min per merged PR");
+  within5(mp.runner_min.ci_by_route.train.per_run, 238, "train runner-min per run");
+  // Exactly, as the fixture is laid out.
+  assert.deepEqual(mp.land_to_merge.direct, { n: 49, p50_min: 92, p90_min: 684, max_min: 900 });
+  assert.deepEqual(mp.land_to_merge.car, { n: 49, p50_min: 334, p90_min: 956, max_min: 1100 });
+  assert.deepEqual(mp.land_to_merge.fixer, { n: 2, p50_min: 15, p90_min: 31, max_min: 31 }, "#7589 15 and #7659 31 min, out of solo");
+  assert.deepEqual(mp.car_green_to_board, { n: 49, p50_min: 79, p90_min: 275, max_min: 300, no_green: 0 });
+  assert.equal(mp.prs_merged, 100);
+  assert.deepEqual(mp.runner_min.by_workflow, {
+    ci: { runs: 268, estimated: 0, min: 24757 }, // 18,342 + 455 + 5,960
+    pages: { runs: 66, estimated: 0, min: 6479 },
+    land: { runs: 680, estimated: 480, min: 2924 }, // 200 read at 4.3 min, 480 estimated at their mean
+  });
+  assert.equal(mp.runner_min.total, 34160);
+  assert.equal(mp.runner_min.per_merged_pr, 341.6);
+  assert.equal(mp.runner_min.ci_by_route.train.runs, 25);
+  assert.equal(mp.runner_min.ci_by_route.train.per_car, 121.6, "#7739: ≈ 122 per car");
+  assert.equal(mp.runner_min.ci_by_route.other.runs, 0, "the window's runs are all on merged heads; the day-before run is not charged");
+});
+
+test("latent red: #7659 names #7563 (merged 11-28 20:33Z) → the 05:34Z red, ≈ 33 h; #7589 names no merged commit", () => {
+  const mp = reduceMergePath(buildMergePath7739());
+  assert.deepEqual(mp.red_tip.intervals.map((r) => [r.sha, r.min]), [["b2a01c12", 108], ["23411a7a", 290]]);
+  assert.equal(mp.latent_red.n, 1);
+  assert.equal(mp.latent_red.unnamed, 1);
+  assert.deepEqual(mp.latent_red.rows, [{ fixer: 7659, culprit: "#7563", culprit_merged_at: "2026-11-28T20:33Z", red_at: "2026-11-30T05:34Z", red_sha: "23411a7a", age_min: 1981 }]);
+});
+
+test("the markdown twin carries the cost rows after the trains line", () => {
+  const lines = formatMergePath(reduceMergePath(buildMergePath7739()));
+  const i = lines.findIndex((l) => l.startsWith("- Trains closed:"));
+  assert.deepEqual(lines.slice(i + 1, i + 6), [
+    "- Fixer PRs (`deploy:red`, D-039; not in Direct PR above): 2, land → merge p50 15 min, max 31 min.",
+    "- Car green → first board (max(land, last green ci.yml) → the first train that listed it): n 49, p50 79 min, p90 275 min, max 300 min.",
+    "- Latent red (merge of the commit a fixer names → the red it fixed): n 1, p50 1981 min, max 1981 min: #7659 names #7563 (2026-11-28T20:33Z) → red 2026-11-30T05:34Z 23411a7a, 1981 min; 1 fixer(s) named no merged commit.",
+    "- Runner minutes (sum of job run time, runs created in the window): 34160 min, **341.6 per merged PR** (ci.yml 24757 in 268 runs; pages.yml 6479 in 66; land.yml 2924 in 680, 480 estimated).",
+    "- ci.yml by route: direct 9302.6 (189.8 per PR), fixer 354, car 9140.4 (186.5 per car), train 5960 in 25 runs (238.4 per run, 121.6 per car), other 0 (heads not merged in the window).",
+  ]);
+});
+
+test("an input with no ci.yml runs names the gap instead of a zero (the #6913 fixture predates R1)", () => {
+  const mp = reduceMergePath(buildMergePath6913());
+  assert.equal(mp.runner_min.error, "runner minutes: no ci.yml runs read");
+  assert.equal(mp.land_to_merge.fixer.n, 0);
+  assert.ok(costLines(mp).includes("- Runner minutes: not measured: runner minutes: no ci.yml runs read."));
+  assert.equal(reduceMergePath({ ...buildMergePath7739(), runnerError: "ci.yml runs not read: 403" }).runner_min.error, "ci.yml runs not read: 403");
+});
+
+test("green → board reads the car's last green ci.yml run before boarding when the input does not pin it", () => {
+  const car = { number: 1, head_ref: "claude/c1", created_at: "2026-12-01T00:00:00Z", merged_at: "2026-12-01T05:00:00Z", closed_at: "2026-12-01T05:00:00Z", land_at: "2026-12-01T01:00:00Z" };
+  const red = { number: 2, head_ref: "train/2", created_at: "2026-12-01T03:00:00Z", merged_at: null, closed_at: "2026-12-01T03:30:00Z", cars: [1], outcome: "red" };
+  const merged = { number: 3, head_ref: "train/3", created_at: "2026-12-01T04:30:00Z", merged_at: "2026-12-01T05:00:00Z", closed_at: "2026-12-01T05:00:00Z", cars: [1] };
+  const run = (id, at, conclusion = "success") => ({ id, head_branch: "claude/c1", conclusion, created_at: at, updated_at: at, run_min: 10 });
+  const ciRuns = [run(1, "2026-12-01T00:30:00Z"), run(2, "2026-12-01T02:00:00Z"), run(3, "2026-12-01T02:30:00Z", "failure"), run(4, "2026-12-01T04:00:00Z")];
+  const mp = reduceMergePath({ window: { from: "2026-12-01T00:00:00Z", to: "2026-12-01T06:00:00Z" }, prs: [car, red, merged], ciRuns });
+  assert.equal(mp.car_green_to_board.p50_min, 60, "green 02:00Z (the 04:00Z green came after boarding at 03:00Z) → board 03:00Z");
+  const noGreen = reduceMergePath({ window: { from: "2026-12-01T00:00:00Z", to: "2026-12-01T06:00:00Z" }, prs: [car, red, merged], ciRuns: [] });
+  assert.deepEqual([noGreen.car_green_to_board.p50_min, noGreen.car_green_to_board.no_green], [120, 1], "no green read: from land");
+});
+
+test("runMinutes sums started→completed of the jobs that ran; namedRefs reads #N and hex shas", () => {
+  const jobs = [
+    { conclusion: "success", started_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T00:04:00Z" },
+    { conclusion: "failure", started_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T00:02:30Z" },
+    { conclusion: "skipped", started_at: "2026-12-01T00:00:00Z", completed_at: "2026-12-01T01:00:00Z" },
+    { conclusion: null, started_at: null, completed_at: null },
+  ];
+  assert.equal(runMinutes({ jobs }), 6.5);
+  assert.equal(runMinutes({ run_min: 3, jobs }), 3);
+  assert.equal(runMinutes({ jobs: [] }), null);
+  assert.deepEqual(namedRefs("revert of #7563 (23411a7a); see brycejmurrin/f1-game#12 and 1234567"), { prs: [7563], shas: ["23411a7a"] });
+});
+
+test("fetchMergePath marks a deploy:red fixer, keeps merge shas, and reads ci.yml and pages.yml runner minutes", async () => {
+  const now = Date.parse("2026-11-28T12:00:00Z");
+  const json = (j) => ({ ok: true, json: async () => j });
+  const job = (a, b) => ({ name: "j", started_at: a, completed_at: b, conclusion: "success", steps: [] });
+  setProcessDashboardTestHooks({
+    fetch: async (url) => {
+      if (/\/pulls\?/.test(url)) return json([
+        { number: 11, title: "fix the red from #9", body: "", labels: [{ name: "deploy:red" }], merge_commit_sha: "f".repeat(40), head: { ref: "claude/fix" }, created_at: "2026-11-28T08:00:00Z", merged_at: "2026-11-28T11:00:00Z", closed_at: "2026-11-28T11:00:00Z", updated_at: "2026-11-28T11:00:00Z" },
+      ]);
+      if (/\/issues\/11\/events/.test(url)) return json([{ event: "labeled", label: { name: "land" }, created_at: "2026-11-28T10:30:00Z" }]);
+      if (/ci\.yml\/runs/.test(url)) return json({ workflow_runs: [{ id: 7, head_branch: "claude/fix", event: "pull_request", conclusion: "success", created_at: "2026-11-28T09:00:00Z", updated_at: "2026-11-28T09:30:00Z" }] });
+      if (/runs\/7\/jobs/.test(url)) return json({ jobs: [job("2026-11-28T09:00:00Z", "2026-11-28T09:20:00Z"), job("2026-11-28T09:00:00Z", "2026-11-28T09:10:00Z")], total_count: 2 });
+      if (/pages\.yml\/runs/.test(url)) return json({ workflow_runs: [{ id: 8, head_sha: "e".repeat(40), created_at: "2026-11-28T11:05:00Z", updated_at: "2026-11-28T11:30:00Z", conclusion: "success" }] });
+      if (/runs\/8\/jobs/.test(url)) return json({ jobs: [job("2026-11-28T11:05:00Z", "2026-11-28T11:25:00Z")] });
+      return json({ workflow_runs: [] });
+    },
+    delay: async () => {},
+  });
+  try {
+    const raw = await fetchMergePath("t", { hours: 6, now });
+    const p = raw.prs[0];
+    assert.equal(p.fixer, true);
+    assert.equal(p.merge_commit_sha, "f".repeat(40));
+    assert.equal(p.names, "fix the red from #9\n");
+    assert.deepEqual(raw.ciRuns.map((r) => [r.id, r.run_min]), [[7, 30]]);
+    assert.equal(raw.pagesRuns[0].run_min, 20);
+    const mp = reduceMergePath(raw);
+    assert.equal(mp.land_to_merge.fixer.n, 1);
+    assert.deepEqual(mp.runner_min.by_workflow.ci, { runs: 1, estimated: 0, min: 30 });
+    assert.equal(mp.runner_min.ci_by_route.fixer.min, 30);
+    assert.equal(mp.runner_min.per_merged_pr, 50);
   } finally {
     setProcessDashboardTestHooks();
   }
