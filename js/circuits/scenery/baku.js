@@ -12,7 +12,7 @@
         gantry, marshalPost, billboard,
         palm, anchor, along, onTrack, addBox, addCyl, addCone, addPrism,
         addFrustum, ferrisWheel, vadd, hash, cityFront,
-        plane, cypress, terrace, terrainYAt,
+        plane, cypress, terrace, groundAt, terrainYAt,
         bakedModel } = api;
 
       const SAND        = [0.62, 0.50, 0.34];        // Old-City sandstone
@@ -99,7 +99,7 @@
           addBox(out, vadd(vadd(a.c, a.u, 11.8), a.r, side * 2.0), [1.2, 0.25, 1.2], LAMP_WARM, b);
         // Small ground-level light-pool: low flat slab simulating spill, laid on
         // the ground under ITSELF — the pole's anchor sat up to 0.4 m below it.
-        const pool = vadd(a.c, a.r, side * 1.0), pg = terrainYAt(pool[0], pool[2]);
+        const pool = vadd(a.c, a.r, side * 1.0), pg = groundAt(pool[0], pool[2]);
         addBox(out, [pool[0], (pg != null ? Math.max(pg, a.c[1]) : a.c[1]) + 0.05, pool[2]],
           [3.0, 0.08, 5.0], [0.30, 0.28, 0.20], b);
       }
@@ -464,8 +464,7 @@
       {
         const k = K(0.46);
         const a = anchor(k, 1, 9.5);
-        const gy = terrainYAt(a.c[0], a.c[2]);
-        const c0 = [a.c[0], (gy != null ? gy : a.c[1]) - 0.25, a.c[2]];
+        const c0 = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) - 0.25, a.c[2]];
         const b = [a.r, a.u, a.t];
         if (!onTrack(c0[0], c0[2], 4)) {
           modelGroup("baku-icheri-sheher-wall", {
@@ -555,6 +554,7 @@
         let baseY = a.c[1];
         for (const [to, ro] of [[0, 0], [22, 0], [-22, 0], [0, 10], [0, -8], [0, -11], [18, 8], [-18, 8], [18, -6], [-18, -6], [30, 4], [-30, 4]]) {
           const q = vadd(vadd(a.c, a.t, to), a.r, ro);
+          // Raw on purpose (#7874): a max-probe; a missed sample is skipped (8 misses).
           const g = terrainYAt(q[0], q[2]);
           if (g != null && g > baseY) baseY = g;
         }
@@ -771,10 +771,12 @@
         const a = anchor(K(0.80), -1, 60);
         const b = [a.r, a.u, a.t];
         // Seat the plinth on the real terrain (as ferrisWheel does for its legs), not the road-level anchor.
+        // Raw on purpose (#7874): the off-ribbon centre keeps the anchor's height (1 miss, fallback cap 0).
         const t0 = terrainYAt(a.c[0], a.c[2]);
         const gy = t0 != null ? t0 : a.c[1];
         let gHi = gy, gLo = gy;
         for (const [to, ro] of [[-16, -16], [-16, 16], [16, -16], [16, 16]]) {
+          // Raw on purpose (#7874): a min/max probe; a missed corner is skipped (2 misses).
           const g = terrainYAt(a.c[0] + a.t[0] * to + a.r[0] * ro, a.c[2] + a.t[2] * to + a.r[2] * ro);
           if (g != null) { gHi = Math.max(gHi, g); gLo = Math.min(gLo, g); }
         }
