@@ -458,14 +458,22 @@ export function inputsLine(inputs = [], now = Date.now()) {
 }
 
 /**
- * Batches with a stale claim freed (#8022 m-b): a `claimed` batch whose every live claim `ready-sweep --claims`
- * reads STALE-CLAIM (older than its hours, no open PR names the issue) or whose label is LABEL-ONLY counts as
- * unclaimed, so launchVerdict may launch it. `claimRows`: staleClaims().rows. Pure.
+ * Batches with a stale claim freed (#8022 m-b): a `claimed` batch whose EVERY live claim `ready-sweep --claims`
+ * reads STALE-CLAIM (older than its hours, no open PR names the issue; each row carries the issue's `live` count) or
+ * whose label is LABEL-ONLY counts as unclaimed, so launchVerdict may launch it. One fresh claim keeps it claimed.
+ * `claimRows`: staleClaims().rows. Pure.
  */
 export function freeStaleClaims(batches = [], claimRows = []) {
   const stale = new Map();
-  for (const r of claimRows || []) if (r && (r.kind === "stale" || r.kind === "label-only")) stale.set(Number(r.number), r.kind === "stale" ? `${r.owner} ${r.ageH} h` : "label only");
-  return batches.map((b) => b.claimed && stale.has(Number(b.n)) ? { ...b, claimed: false, staleClaim: stale.get(Number(b.n)) } : b);
+  for (const r of claimRows || []) {
+    if (r?.kind === "label-only") stale.set(Number(r.number), { why: ["label only"], n: Infinity, live: 0 });
+    else if (r?.kind === "stale") {
+      const s = stale.get(Number(r.number)) || { why: [], n: 0, live: Number(r.live) || 1 };
+      s.why.push(`${r.owner} ${r.ageH} h`); s.n++; stale.set(Number(r.number), s);
+    }
+  }
+  const freed = (b) => { const s = stale.get(Number(b.n)); return s && s.n >= s.live ? s.why.join(", ") : ""; };
+  return batches.map((b) => b.claimed && freed(b) ? { ...b, claimed: false, staleClaim: freed(b) } : b);
 }
 
 /** The rotation thresholds: skill handoff (Orchestrator ending) and lib/roles.mjs FRESH_ROOT_AT. */
@@ -500,9 +508,9 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   let batches = batchesRaw;
   if (claimedRaw.length) {
     const prs = gh(`repos/${REPO}/pulls?state=open&per_page=100`);
-    if (Array.isArray(prs)) {
+    if (Array.isArray(prs) && prs.length < 100) { // a full page may hide the PR that names a batch: free nothing
       const issues = claimedRaw.map((b) => ({ number: b.n, title: b.title, comments: gh(`repos/${REPO}/issues/${b.n}/comments?per_page=100`) }))
-        .filter((i) => Array.isArray(i.comments) && i.comments.length < 100); // a full page may hide a newer claim: leave it claimed
+        .filter((i) => Array.isArray(i.comments) && i.comments.length < 100); // a full page (oldest first) may hide a newer claim: such a batch stays claimed here; read it with ready-sweep --claims
       batches = freeStaleClaims(batchesRaw, staleClaims({ issues, prs: prs.map((p) => ({ number: p.number, body: p.body || "" })), now }).rows);
     }
   }

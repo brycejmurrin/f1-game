@@ -162,7 +162,7 @@ export function staleClaims({ issues, prs, now, hours = 2 }) {
     if (named(i.number)) continue;
     for (const c of st.live) {
       const age = (now - Date.parse(c.at || "")) / 36e5;
-      if (Number.isFinite(age) && age > hours) rows.push({ kind: "stale", number: i.number, title: i.title, owner: c.owner, members: c.members, ageH: Math.round(age * 10) / 10, url: c.url });
+      if (Number.isFinite(age) && age > hours) rows.push({ kind: "stale", number: i.number, title: i.title, owner: c.owner, members: c.members, ageH: Math.round(age * 10) / 10, url: c.url, live: st.live.length });
     }
   }
   return { rows, claimed: issues.length, stale: rows.filter((r) => r.kind === "stale").length, labelOnly: rows.filter((r) => r.kind === "label-only").length, hours };

@@ -145,28 +145,34 @@ test("#8022 m-a: a conflicting PR counts red; an archived owner is not live, so 
 
 test("#8022 m-b: a claimed batch whose claim reads stale (or label-only) is launchable; a live claim keeps it claimed", () => {
   const batches = [batch(1, true), batch(2, true), batch(3, true), batch(4)];
-  const rows = [{ kind: "stale", number: 1, owner: "cloud:session_x", ageH: 5.2, members: [] }, { kind: "label-only", number: 2 }];
+  const rows = [{ kind: "stale", number: 1, owner: "cloud:session_x", ageH: 5.2, members: [], live: 1 }, { kind: "label-only", number: 2 },
+    { kind: "stale", number: 3, owner: "cloud:session_y", ageH: 6, members: [], live: 2 }]; // #3 also has a fresh live claim
   const freed = freeStaleClaims(batches, rows);
-  assert.deepEqual(freed.map((b) => [b.n, b.claimed, b.staleClaim || ""]), [[1, false, "cloud:session_x 5.2 h"], [2, false, "label only"], [3, true, ""], [4, false, ""]]);
+  assert.deepEqual(freed.map((b) => [b.n, b.claimed, b.staleClaim || ""]), [[1, false, "cloud:session_x 5.2 h"], [2, false, "label only"], [3, true, ""], [4, false, ""]],
+    "one fresh claim keeps #3 claimed");
   const v = launchVerdict({ tipState: "success", batches: freed, merged: merges(18), now: NOW });
   assert.ok(v.some(([k, t]) => k === "go" && /3 unclaimed batches/.test(t)), JSON.stringify(v));
 });
 
 test("#8022 m-a/m-b: collect() records failed GETs, prints input ages and frees a stale-claimed batch with no open PR", async () => {
-  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "status-board-"));
+  const fs = await import("node:fs"); const path = await import("node:path");
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("status-board-");
   try {
     fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ orchestrator: "session_o" }));
     fs.utimesSync(path.join(dir, "state.json"), new Date(NOW - 180e3), new Date(NOW - 180e3));
     const claim = { body: "claims #50 — cloud:session_old", created_at: "2026-12-03T10:00:00Z", html_url: "https://github.com/x" };
-    const gh = (p) => p.includes("label%3Abatch") ? { items: [{ number: 50, title: "batch: a", labels: [{ name: "batch" }, { name: "claimed" }] }, { number: 51, title: "batch: b", labels: [{ name: "batch" }, { name: "claimed" }] }] }
+    const gh = (p) => p.includes("label%3Abatch") ? { items: [{ number: 50, title: "batch: a", labels: [{ name: "batch" }, { name: "claimed" }] }, { number: 51, title: "batch: b", labels: [{ name: "batch" }, { name: "claimed" }] }, { number: 52, title: "batch: c", labels: [{ name: "batch" }, { name: "claimed" }] }] }
       : p.startsWith("repos/brycejmurrin/f1-game/pulls?state=open") ? [{ number: 90, body: "Refs #51" }]
       : p.includes("/issues/50/comments") ? [claim]
       : p.includes("/issues/51/comments") ? [{ ...claim, body: "claims #51 — cloud:session_old" }]
+      : p.includes("/issues/52/comments") ? [{ ...claim, body: "claims #52 — cloud:session_old" }, { ...claim, body: "claims #52 — cloud:session_new", created_at: "2026-12-03T19:30:00Z" }]
       : p.includes("is%3Amerged") ? { items: [] }
       : { error: "HTTP 502" };
     const m = collect(dir, { gh, now: NOW });
-    assert.deepEqual(m.batches.map((b) => [b.n, b.claimed]), [[50, false], [51, true]], "#50: stale claim, no PR; #51: an open PR names it");
+    assert.deepEqual(m.batches.map((b) => [b.n, b.claimed]), [[50, false], [51, true], [52, true]], "#50: stale claim, no PR; #51: an open PR names it; #52: a fresh second claim");
+    const full = (p) => p.startsWith("repos/brycejmurrin/f1-game/pulls?state=open") ? Array.from({ length: 100 }, (_, i) => ({ number: 1000 + i, body: "" })) : gh(p);
+    assert.deepEqual(collect(dir, { gh: full, now: NOW }).batches.map((b) => b.claimed), [true, true, true], "a full open-PR page frees nothing");
     assert.equal(m.tipRun, null);
     const line = inputsLine(m.inputs, NOW);
     assert.match(line, /^Inputs: state\.json 3 min ago · sessions\.json missing · pr-board\.json missing · GitHub read now \(\d+ GETs failed: repos\/brycejmurrin\/f1-game\/actions\/workflows\/pages\.yml\/runs: HTTP 502/);
