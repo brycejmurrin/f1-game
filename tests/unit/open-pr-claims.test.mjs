@@ -100,15 +100,16 @@ test("#8655 case 1: a claim scoped only in prose (`PR A = member 1`) blocks m1 a
   assert.equal(claimState([c(C7885_A)], 7885, { member: "1", mergedTags: new Set(["A"]) }).blocking, null, "…until its PR A (#7993, `(#7885 A)`) merged");
 });
 
-test("#8655 case 2: the #7928 PR A/B claims are member-scoped and voided once their lettered PRs merge", () => {
-  assert.deepEqual(scopedMembers(C7928_A, 7928), ["1", "4", "6"]);
+test("#8655 case 2: the #7928 PR B claim is m3-scoped; PR A (prose-run paren) blocks until its PR #7990 merged", () => {
+  assert.equal(isScoped(C7928_A, 7928), false, "`(members 1 pin, 4, 6)` runs into prose: read conservatively as unscoped");
   assert.deepEqual(scopedMembers(C7928_B, 7928), ["3"]);
   const both = [c(C7928_A), c(C7928_B)];
-  assert.equal(claimState(both, 7928, { member: "m9" }).blocking, null, "m9 opens past the m3 claim (#7928 m9)");
+  assert.ok(claimState(both, 7928, { member: "m9" }).blocking, "PR A live: blocks every member");
+  assert.equal(claimState(both, 7928, { member: "m9", merged: new Set([7990]) }).blocking, null, "m9 opens past PR A's merged #7990 and the m3 claim (#7928 m9)");
   assert.equal(claimState(both, 7928, { member: "3" }).blocking.url, "", "a live m3 claim refuses m3");
   assert.equal(claimState(both, 7928, { member: "3", merged: new Set([7990]), mergedTags: new Set(["B"]) }).blocking, null, "PR B merged (#8194 `(#7928 B)`): m3 free");
-  assert.equal(claimState(both, 7928, { member: "3", mergedTags: new Set(["A"]) }).blocking?.members.join(), "3", "another letter merged: m3 still blocks");
-  assert.deepEqual(claimTags(C7928_B), ["B"]);
+  assert.equal(claimState(both, 7928, { member: "3", merged: new Set([7990]), mergedTags: new Set(["A"]) }).blocking?.members.join(), "3", "another letter merged: m3 still blocks");
+  assert.deepEqual(claimTags(C7928_B, 7928), ["B"]);
   assert.equal(titleTag("phone pad: 20 s host deadline re-offers the same code; sus releases controls (#7928 B)", 7928), "B");
   assert.equal(titleTag("net: peel rtc() (NetRtc) (#7928 m9)", 7928), null);
   assert.equal(titleTag("x (#7885 A)", 7928), null, "another issue's tag");
@@ -121,13 +122,38 @@ test("#8655: no new shape loosens an unscoped or non-id claim", () => {
   assert.equal(claimState([c("claims #7 — cloud:A — PR A is next")], 7, { mergedTags: new Set(["A"]) }).blocking, null, "a merged lettered PR voids even an unscoped claim");
 });
 
+test("#8655 review: ranges and run-on prose never narrow a claim; several `PR X = mN` clauses all count", () => {
+  for (const body of [
+    "claims #5 — cloud:A (members 1–8, one carve per PR)",
+    "claims #5 — cloud:A (member 3 and the rest of the issue)",
+    "claims #5 — cloud:A — PR A = members 1–8",
+    "claims #5 — cloud:A — PR A = members 1-8",
+    "claims #5 — cloud:A — PR A = member 3 and the rest",
+  ]) assert.equal(claimState([c(body)], 5, { member: "2" }).blocking?.owner, "cloud:A", body);
+  const two = "claims #5 — cloud:A — PR A = m1, then PR B = m2.";
+  assert.deepEqual(scopedMembers(two, 5), ["1", "2"]);
+  assert.equal(claimState([c(two)], 5, { member: "2" }).blocking?.owner, "cloud:A");
+  assert.equal(claimState([c(two)], 5, { member: "3" }).blocking, null);
+});
+
+test("#8655 review: lettered tags come from the claim line only; a numbered PR outranks the claim's letter", () => {
+  assert.deepEqual(claimTags("claims #5 — cloud:A\n\nbuilds on PR A", 5), []);
+  assert.deepEqual(claimTags("claims #5 — cloud:A — PR A-1 first", 5), []);
+  const mixed = "claims #5 — cloud:A — PR B\n\nPR #12";
+  assert.ok(claimState([c(mixed)], 5, { mergedTags: new Set(["B"]) }).blocking, "its own PR #12 unmerged: live, whatever B's tag says");
+  assert.equal(claimState([c(mixed)], 5, { merged: new Set([12]) }).blocking, null, "PR #12 merged: voided (#7990 carries no `(#7928 A)` tag)");
+});
+
 test("open-pr reads the timeline only when a claim names a lettered PR, and opens m9 past #7928's merged PR B", () => {
   const calls = [];
   const call = (p, o = {}) => {
     calls.push([o.method || "GET", p]);
     if (/^issues\/\d+$/.test(p)) return { json: { labels: [{ name: "claimed" }] } };
     if (p.startsWith("issues/7928/comments?")) return { json: [{ body: C7928_B, html_url: "c/b" }] };
-    if (p.startsWith("issues/7928/timeline?")) return { json: [{ event: "cross-referenced", source: { issue: { title: "phone pad (#7928 B)", pull_request: { merged_at: "2026-12-02T12:36:15Z" } } } }] };
+    if (p.startsWith("issues/7928/timeline?")) return { json: [
+      { event: "cross-referenced", source: { issue: { html_url: "https://github.com/someone/fork/pull/1", title: "x (#7928 C)", pull_request: { merged_at: "2026-12-02T00:00:00Z" } } } },
+      { event: "cross-referenced", source: { issue: { html_url: "https://github.com/brycejmurrin/f1-game/pull/8194", title: "phone pad (#7928 B)", pull_request: { merged_at: "2026-12-02T12:36:15Z" } } } },
+    ] };
     if (p === "pulls") return { json: { number: 99, html_url: "u/99", labels: [] } };
     return { json: [] };
   };
@@ -136,4 +162,8 @@ test("open-pr reads the timeline only when a claim names a lettered PR, and open
   assert.equal(rc, 0, out.join("\n"));
   assert.ok(out.some((l) => /voided by merged PR B/.test(l)), out.join("\n"));
   assert.ok(calls.some(([, p]) => p.startsWith("issues/7928/timeline?")));
+  // Another repo's merged `(#7928 C)` PR voids nothing: a `PR C` claim still refuses.
+  const callC = (p, o) => (p.startsWith("issues/7928/comments?") ? { json: [{ body: "claims #7928 — cloud:OTHER — PR C", html_url: "c/c" }] } : call(p, o));
+  const outC = [];
+  assert.equal(openPr(["--issue", "7928", "--title", "T", "--body-file", "b"], { call: callC, branchOf: () => "claude/x", readFile: () => "Refs #7928", env: { CLAUDE_CODE_REMOTE_SESSION_ID: "cse_A" }, log: (l) => outC.push(l) }), 1, outC.join("\n"));
 });

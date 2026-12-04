@@ -48,18 +48,22 @@ const JOIN = String.raw`\s*(?:,|\band\b|&|\+|\/|\bthen\b)\s*`;
  * A member named without `only` on a later line ("Scope: member 1 (…), one carve per PR") still blocks.
  */
 export const SCOPED_RE = new RegExp(String.raw`\b(?:picks?|members?|m|r)\s*#?\d+(?:${JOIN}${ID})*\s+only\b`, "i");
-/** The claim-line parenthetical scope: `(PR <X>: …)`, `(scope: …)`, or one that opens on a member id,
- *  `(member 3: …)` / `(members 1 pin, 4, 6)` (#8655: the #7928 PR A/B claims). Tested against the `claims #n` line only;
- *  `(remaining members m1, m3)` does not open on an id and still blocks. */
-export const SCOPE_PAREN_RE = /\((?:(?:PR\s+#?\w+|scope)\s*:\s*[^)\s]|\s*members?\s+#?\d)/i;
+/** The claim-line parenthetical scope: `(PR <X>: …)`, `(scope: …)`, or a member-id list that the paren's `:` or `)`
+ *  closes, `(member 3: …)` (#8655: the #7928 PR B claim). Tested against the `claims #n` line only. A list that runs on
+ *  into a range or prose, `(members 1–8, …)`, `(member 3 and the rest …)`, `(members 1 pin, 4, 6)`, and one that does
+ *  not open on an id, `(remaining members m1, m3)`, still block. */
+const PAREN_MEMBERS = String.raw`\(\s*(members?\s+#?\d+(?:${JOIN}${ID})*)\s*[:)]`;
+export const SCOPE_PAREN_RE = new RegExp(String.raw`\((?:PR\s+#?\w+|scope)\s*:\s*[^)\s]|${PAREN_MEMBERS}`, "i");
 /** The claim-line prose scope `PR <X> = member 1` (#8655: c7333212755 on #7885, "PR A = member 1 (…). Members 2–8
- *  stay for later PRs."). Tested against the `claims #n` line only. */
-export const SCOPE_EQ_RE = new RegExp(String.raw`\bPR\s+#?\w+\s*=\s*(?:picks?|members?|m|r)\s*#?\d+(?:${JOIN}${ID})*`, "i");
+ *  stay for later PRs."); several clauses (`PR A = m1, then PR B = m2`) all count. The id list must end cleanly
+ *  (before `(` `.` `;` `:` `)` `—`, `, then`, or the line's end): `= members 1–8` and `= member 3 and the rest` still
+ *  block. Tested against the `claims #n` line only. */
+export const SCOPE_EQ_RE = new RegExp(String.raw`\bPR\s+#?\w+\s*=\s*((?:picks?|members?|m|r)\s*#?\d+(?:${JOIN}${ID})*)(?=\s*(?:[(.;:)—]|,\s*then\b|$))`, "gi");
 const claimLine = (body, n) => String(body || "").split("\n").find((l) => claimRe(n).test(l)) || "";
 /** Is this claim body scoped? Pure. */
 export const isScoped = (body, n) => {
   const line = claimLine(body, n);
-  return SCOPED_RE.test(body) || SCOPE_PAREN_RE.test(line) || SCOPE_EQ_RE.test(line);
+  return SCOPED_RE.test(body) || SCOPE_PAREN_RE.test(line) || [...line.matchAll(SCOPE_EQ_RE)].length > 0;
 };
 /** The member numbers a scoped claim names, as strings ("m1, m3 only" → ["1", "3"], "(PR A: R2, R4)" → ["2", "4"]);
  *  [] when unscoped or when the scope names no number. Pure. */
@@ -68,18 +72,17 @@ export const scopedMembers = (body, n) => {
   const m = SCOPED_RE.exec(String(body || ""));
   if (m) return ids(m[0]);
   const line = claimLine(body, n);
-  const p = /\((?:PR\s+#?\w+|scope)\s*:([^)]*)\)/i.exec(line) || /\((\s*members?\s+#?\d[^)]*)\)?/i.exec(line);
+  const p = /\((?:PR\s+#?\w+|scope)\s*:([^)]*)\)/i.exec(line) || new RegExp(PAREN_MEMBERS, "i").exec(line);
   if (p) return ids(p[1]);
-  const e = SCOPE_EQ_RE.exec(line);
-  return e ? ids(e[0].replace(/^PR\s+#?\w+\s*=/i, "")) : [];
+  return [...new Set([...line.matchAll(SCOPE_EQ_RE)].flatMap((e) => ids(e[1])))];
 };
 /** A member id as the claim grammar writes it: "m3", "3", "#3", "pick 3" → "3"; null when it names no number. Pure. */
 export const memberKey = (k) => { const d = /\d+/.exec(String(k ?? "")); return d ? String(Number(d[0])) : null; };
 /** The PR numbers a claim body names as `PR #<n>` (open-pr.mjs writes one into its own claim). Pure. */
 export const claimPrs = (body) => [...String(body || "").matchAll(/\bPR\s+#(\d+)\b/g)].map((m) => Number(m[1]));
-/** The lettered PRs a claim body names as `PR <X>` ("PR A", "PR B2"), the batch convention whose PR title ends
+/** The lettered PRs a claim names as `PR <X>` ("PR A", "PR B2") on its `claims #n` line, the batch convention whose PR title ends
  *  `(#<issue> <X>)` (#8655: #7928 "PR B" → #8194 "… (#7928 B)"). Pure. */
-export const claimTags = (body) => [...String(body || "").matchAll(/\bPR\s+([A-Z]\d?)\b/g)].map((m) => m[1]);
+export const claimTags = (body, n) => [...claimLine(body, n).matchAll(/\bPR\s+([A-Z]\d?)\b(?![-\w])/g)].map((m) => m[1]);
 /** The tag a PR title carries for issue n: "… (#7928 B)" → "B"; null when none. Pure. */
 export const titleTag = (title, n) => { const m = new RegExp(`\\(#${n}\\s+([A-Z]\\d?)\\)\\s*$`).exec(String(title || "")); return m ? m[1] : null; };
 /**
@@ -87,7 +90,8 @@ export const titleTag = (title, n) => { const m = new RegExp(`\\(#${n}\\s+([A-Z]
  * Returns the BLOCKING claim (the oldest unscoped claim no later release voided) as {owner, url}, or null, plus
  * `scoped` (live scoped claims) and `released` (voided claims) for the log. `merged` (optional, a Set of PR numbers
  * the CALLER read as merged) voids a claim whose body names `PR #<n>` and every such PR is merged (#8471); `mergedTags`
- * (optional, a Set of lettered-PR tags whose `(#<issue> <X>)` PR merged) does the same for `PR <X>` (#8655). A claim
+ * (optional, a Set of lettered-PR tags whose `(#<issue> <X>)` PR merged) does the same for `PR <X>` on a claim that names
+ * no `PR #<n>` (a numbered PR is the claim's own; its letter is then a label, #8655). A claim
  * naming no PR is never voided this way; a voided claim lands in `released` with `merged: [n… or X…]`. `member` (optional, #8502 row 9): a scoped claim then blocks when it
  * names that member. Each claim carries `at` (created_at) and `members`; `live` lists every live claim, oldest first.
  */
@@ -103,9 +107,10 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
     const m = claimRe(n).exec(body);
     if (!m) continue;
     const claim = { owner: m[1] || "?", url: c.html_url || "", at: c.created_at || null, scoped: isScoped(body, n), members: scopedMembers(body, n) };
-    const prs = claimPrs(body), tags = claimTags(body);
-    const done = [...prs.map((p) => merged?.has(p)), ...tags.map((t) => mergedTags?.has(t))];
-    if (done.length && done.every(Boolean)) released.push({ ...claim, merged: [...prs, ...tags] });
+    const prs = claimPrs(body), tags = claimTags(body, n);
+    // A numbered `PR #m` is the claim's own PR and wins; its `PR <X>` letter is then only a label (#7928 PR A → #7990).
+    const named = prs.length ? prs : tags, done = prs.length ? prs.map((p) => merged?.has(p)) : tags.map((t) => mergedTags?.has(t));
+    if (done.length && done.every(Boolean)) released.push({ ...claim, merged: named });
     else live.push(claim);
   }
   const k = memberKey(member);
@@ -149,14 +154,15 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
     if (r.json?.merged_at) merged.add(m);
   }
   // A claim naming a lettered `PR <X>` stops blocking once the issue's `(#<n> <X>)` PR merged (#8655): read the
-  // issue's cross-referenced PRs only when some claim names one.
+  // issue's cross-referenced PRs (this repo's only) only when some claim names one.
   const mergedTags = new Set();
-  if (comments.some((c) => claimRe(n).test(c.body || "") && claimTags(c.body).length)) {
+  if (comments.some((c) => claimRe(n).test(c.body || "") && claimTags(c.body, n).length)) {
     let tl;
     try { tl = getAll(call, `issues/${n}/timeline`); } catch (e) { log(`open-pr: reading #${n}'s timeline failed: ${e.message}`); return 3; }
     for (const ev of tl) {
       const src = ev?.event === "cross-referenced" ? ev.source?.issue : null;
-      const tag = src?.pull_request?.merged_at && !src.repository?.fork ? titleTag(src.title, n) : null;
+      const own = String(src?.html_url || "").startsWith(`https://github.com/${REPO}/pull/`);
+      const tag = own && src.pull_request?.merged_at ? titleTag(src.title, n) : null;
       if (tag) mergedTags.add(tag);
     }
   }
