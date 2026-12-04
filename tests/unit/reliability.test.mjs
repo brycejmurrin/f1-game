@@ -38,7 +38,7 @@ function load(observed = null) {
   ctx.Tracks = { LIST: list, SEASON: list.slice(), seasonIndex(i) { return this.LIST.indexOf(this.SEASON[i]); } };
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js",
     "js/physics/consts.js", "js/car/parts.js", "js/career/save-migrate.js", "js/career/regulations.js",
-    "js/career/career-market.js", "js/career/career.js", "js/race/reliability.js"]) {
+    "js/career/career-market.js", "js/career/career.js", "js/race/car-fields.js", "js/race/reliability.js"]) {   // car-fields: CarFields.unretire (#7930 m8)
     if (observed && f === "js/race/reliability.js") {
       const career = ctx.Career;
       ctx.Career = Object.assign({}, career, {
