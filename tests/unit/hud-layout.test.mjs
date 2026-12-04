@@ -2202,6 +2202,42 @@ test("driving view defaults preserve saved panel overrides and can be previewed 
   assert.equal(layouts.mode("rel"), "auto");
 });
 
+test("each HUD element and race button supports an independent format", () => {
+  const formats = {
+    tower: "two-rows", map: "dim", gaps: "tight", sectors: "columns", limits: "badge",
+    flag: "wrap", mirror: "outline", announce: "readable", gearbox: "inline", speed: "stacked",
+    energy: "gauge", tyre: "stacked", ot: "badge", aero: "badge", bb: "badge", damage: "wrap",
+    rel: "detail", strat: "stacked", finish: "wide", inputs: "values", camera: "pill", pause: "round",
+  };
+  const body = { dataset: {} };
+  const initial = { hudElements: { speed: "off", panelLayouts: { damage: "compact", view: "race" } } };
+  const { H, written } = load(initial, { editor: true, doc: { body } });
+  const layouts = H.colors.panels;
+  assert.deepEqual(Object.keys(formats), [...H.ELEMENTS.map(row => row[0]), "camera", "pause"]);
+  for (const [id, format] of Object.entries(formats)) {
+    assert.ok(layouts.choices(id).some(([value]) => value === format), id);
+  }
+  layouts.preview(formats);
+  const tokens = body.dataset.hudPanelLayout.split(" ");
+  assert.deepEqual(tokens.sort(), Object.entries(formats).map(([id, format]) => id + "-" + format).sort());
+  assert.equal(written.hudElements, initial.hudElements);
+  layouts.preview({});
+  assert.equal(layouts.value("damage"), "compact");
+  assert.equal(layouts.value("camera"), "auto");
+
+  layouts.save({ ...formats, missing: "square" });
+  assert.deepEqual({ ...written.hudElements.panelLayouts }, { ...formats, view: "race" });
+  assert.equal(written.hudElements.speed, "off");
+  const restored = load(written, { editor: true }).H.colors.panels;
+  restored.save({ camera: "auto", damage: "view-default", pace: "unknown" });
+  assert.equal(restored.value("camera"), "auto");
+  assert.equal(restored.value("pause"), "round");
+  assert.equal(restored.value("damage"), "view-default");
+  assert.equal(restored.mode("damage"), "compact");
+  restored.preview({ view: "custom", damage: "view-default" });
+  assert.equal(restored.value("damage"), "auto");
+});
+
 test("HUD panel dimensions and type round-trip independently in their profile and camera", () => {
   const { H, written, els } = load();
   const id = "rel";

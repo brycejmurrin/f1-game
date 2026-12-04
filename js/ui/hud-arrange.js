@@ -213,32 +213,33 @@ const HudArrange = (() => {
       if (colorPart) paintColor();
       ghosts(); after();
     }
-    let colorElement, colorPart, colorInput, colorReset, colorGroup, colorToggle, pickingRef = false, pickReferenceButton;
+    let lookTarget, colorElement, colorPart, colorInput, colorReset, colorGroup, colorToggle, pickingRef = false, pickReferenceButton;
+    const lookId = () => lookTarget?.value || selected;
+    const raceButtonSelectors = { camera: "#btn-cam", pause: "#pausebtn" };
+    const lookLabel = id => id === "camera" ? "Camera button" : id === "pause" ? "Pause button" : labelOf(id);
     function paintColor() {
       const value = HudLayout.colors.read()[colorPart.value];
       colorInput.value = value || "#ffffff";
+      colorInput.title = value ? "Custom color " + value : "Using the default color";
+      colorInput.setAttribute("aria-label", value ? "Custom color for the selected part" : "Choose color. The selected part uses its default color.");
       colorReset.disabled = !value;
     }
     function selectColors() {
-      if (!colorPart || selected === colorElement) return;
-      colorElement = selected;
+      const target = lookId();
+      if (!colorPart || target === colorElement) return;
+      colorElement = target;
       colorPart.textContent = "";
-      for (const part of HudLayout.colors.options(selected)) appendOption(colorPart, part.id, part.label);
-      const raceButtons = document.createElement("optgroup");
-      raceButtons.label = "Race buttons";
-      for (const id of ["camera", "pause"]) {
-        for (const part of HudLayout.colors.options(id)) appendOption(raceButtons, part.id, part.label);
-      }
-      colorPart.appendChild(raceButtons);
+      for (const part of HudLayout.colors.options(target)) appendOption(colorPart, part.id, part.label);
       paintColor();
     }
     function panelContrast(fix) {
-      const panel = elOf(selected), colors = HudLayout.colors;
-      const options = colors.options(selected);
-      const ink = options.find(part => part.id === selected + "-text");
-      const fill = options.find(part => part.id === selected + "-fill");
-      if (!panel || !ink || !fill) return after("This panel uses its own text or frame colors.");
-      const query = selector => document.querySelector(selector) || panel;
+      const target = lookId(), button = raceButtonSelectors[target];
+      const panel = button ? document.querySelector(button) : elOf(target);
+      const colors = HudLayout.colors, options = colors.options(target);
+      const ink = options.find(part => part.id === target + "-text");
+      const fill = options.find(part => part.id === target + "-fill");
+      if (!panel || !ink || !fill) return after("This element uses its own text or frame colors.");
+      const query = selector => button ? panel : [...document.querySelectorAll(selector)].find(node => node.getClientRects().length) || panel;
       function rgba(value, fallback) {
         if (!value) return fallback;
         if (value.startsWith("color(srgb ")) {
@@ -262,28 +263,30 @@ const HudArrange = (() => {
       });
       if (fix && Math.min(...ratios) < 4.5) {
         remember(); colors.save(fill.id, "#16181c"); colors.save(ink.id, "#f8fafc"); paintColor();
-        after("A high-contrast background and text are staged for " + labelOf(selected) + ".");
+        after("A high-contrast background and text are staged for " + lookLabel(target) + ".");
       } else after("Contrast on dark, middle and bright backgrounds " + ratios.map(value => value.toFixed(1)).join(" / ") + " · Text target 4.5");
     }
-    let panelPicker, panelElement;
+    let panelPicker, panelElement, panelView;
     function setPanelDraft(draft) {
       panelDraft = draft;
       HudLayout.colors?.panels?.preview(draft);
     }
     function paintPanelPicker() {
       if (!panelPicker) return;
-      if (selected !== panelElement) {
-        panelElement = selected;
-        const options = HudLayout.colors.panels.choices(selected);
+      const target = lookId(), panels = HudLayout.colors.panels, view = panels.view();
+      if (target !== panelElement || view !== panelView) {
+        panelElement = target;
+        panelView = view;
+        const options = panels.choices(target);
         panelPicker.hidden = !options.length;
         panelPicker.textContent = "";
         if (options.length) {
-          appendOption(panelPicker, "auto", "Layout: Auto");
-          appendOption(panelPicker, "view-default", "Layout: Follow driving view");
-          for (const [id, label] of options) appendOption(panelPicker, id, "Layout: " + label);
+          appendOption(panelPicker, "auto", "Format: Auto");
+          if (panels.followsView(target)) appendOption(panelPicker, "view-default", "Format: Follow driving view");
+          for (const [id, label] of options) appendOption(panelPicker, id, "Format: " + label);
         }
       }
-      if (!panelPicker.hidden) panelPicker.value = HudLayout.colors.panels.value(selected);
+      if (!panelPicker.hidden) panelPicker.value = panels.value(target);
     }
 
     const hasEls = () => typeof HudElements !== "undefined" && HudElements && typeof HudElements.isOn === "function";
@@ -506,6 +509,24 @@ const HudArrange = (() => {
       }, "hud-arrange-edge");
       sections.fit.panel.appendChild(edgeToggle);
       const appearance = row(sections.look.panel, "hud-arrange-appearance");
+      if (HudLayout.colors?.panels) {
+        lookTarget = document.createElement("select");
+        lookTarget.id = "hud-arrange-look-target";
+        lookTarget.setAttribute("aria-label", "Style target");
+        lookTarget.setAttribute("data-arrows", "own");
+        lookTarget.style.cssText = selectCss + "width:190px;max-width:100%;";
+        appendOption(lookTarget, "", "Selected panel");
+        const elements = document.createElement("optgroup");
+        elements.label = "HUD elements";
+        for (const [id, label] of ELEMENTS) appendOption(elements, id, label);
+        lookTarget.appendChild(elements);
+        const buttons = document.createElement("optgroup");
+        buttons.label = "Race buttons";
+        for (const id of Object.keys(raceButtonSelectors)) appendOption(buttons, id, lookLabel(id));
+        lookTarget.appendChild(buttons);
+        lookTarget.onchange = () => after();
+        appearance.appendChild(lookTarget);
+      }
       visibilityRow = document.createElement("label");
       // No visible "VISIBILITY" caption: the select names itself (aria-label) and paints SHOW / HIDE / AUTO.
       visibilityRow.style.cssText = "display:flex;flex:none;align-items:center;";
@@ -532,7 +553,7 @@ const HudArrange = (() => {
         panelPicker.style.cssText = selectCss + "width:200px;max-width:100%;";
         panelPicker.onchange = () => {
           remember();
-          setPanelDraft({ ...panelDraft, [selected]: panelPicker.value });
+          setPanelDraft({ ...panelDraft, [lookId()]: panelPicker.value });
           after();
         };
         appearance.appendChild(panelPicker);
@@ -550,7 +571,7 @@ const HudArrange = (() => {
         colorToggle.setAttribute("aria-expanded", "false");
         appearance.insertBefore(colorToggle, colorGroup);
         colorPart = document.createElement("select");
-        colorPart.setAttribute("aria-label", "Color to edit for the selected HUD panel or race buttons");
+        colorPart.setAttribute("aria-label", "Part color for the style target");
         colorPart.setAttribute("data-arrows", "own");
         colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;
@@ -728,6 +749,7 @@ const HudArrange = (() => {
     }
     function paintBar(clash, message, rects) {
       if (!bar) return;
+      if (lookTarget) lookTarget.children[0].textContent = selected ? "Selected: " + labelOf(selected) : "Selected panel";
       selectColors();
       paintPanelPicker();
       const cur = selected ? current(selected) : null;
@@ -754,6 +776,7 @@ const HudArrange = (() => {
       hintEl.textContent = !expanded && message ? message : [SAMPLES.find(([key]) => key === sample)?.[1], status, overlaps].filter(Boolean).join(" · ");
       hintEl.hidden = !hintEl.textContent || (!expanded && !message);
       if (visibilityRow) {
+        visibilityRow.hidden = lookId() !== selected;
         SettingRow.paint(visibilityRow, vis ? vis.value : "", vis ? vis.choices : []);
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
@@ -1423,6 +1446,7 @@ const HudArrange = (() => {
       if (service) {
         for (const el of [tyres, damage]) show(el);
         attr(tyres, "data-plan", "soon");
+        attr(damage, "data-damage-severe", "");
         attr(q('#hud-damage [data-part="fwL"]'), "data-lvl", "3");
       }
       if (alerts) {

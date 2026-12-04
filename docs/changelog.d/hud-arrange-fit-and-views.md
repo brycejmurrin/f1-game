@@ -1,1 +1,2 @@
 Improved: Arrange previews expanded HUD readings and cutout clearance, lists overlaps with previews for fixes, and fits panels in aligned stacks. Add Race and Time Trial content views, scoped panel edits, compact readouts and contrast tools. Touch Arrange adds linked steering and pedal edits, a pedal gap control, round race actions and stationary control testing.
+Improved: HUD Arrange offers formats for every HUD element and independent Camera and Pause shapes. Choose a Style target under Appearance to preview formats and colors, including for hidden or event-only elements.

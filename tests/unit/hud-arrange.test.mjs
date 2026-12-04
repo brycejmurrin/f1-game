@@ -1100,12 +1100,18 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
   assert.equal(colorGroup.hidden, true);
   e.ids.get('hud-arrange-color-tools').onclick();
   assert.equal(colorGroup.hidden, false);
-  const colors = colorGroup.children.find(el => el.getAttribute('aria-label')?.startsWith('Color to edit'));
-  const raceButtons = colors.children.find(el => el.tagName === 'OPTGROUP');
-  assert.equal(raceButtons.label, 'Race buttons');
-  assert.deepEqual(raceButtons.children.map(el => el.value), [
-    'camera-fill', 'camera-text', 'camera-border', 'pause-fill', 'pause-text', 'pause-border',
-  ]);
+  const target = e.ids.get('hud-arrange-look-target');
+  const raceButtons = target.children.find(el => el.label === 'Race buttons');
+  assert.deepEqual(raceButtons.children.map(el => el.value), ['camera', 'pause']);
+  const colors = colorGroup.children.find(el => el.getAttribute('aria-label') === 'Part color for the style target');
+  for (const id of ['camera', 'pause']) {
+    target.value = id;
+    target.onchange();
+    assert.deepEqual(colors.children.map(el => el.value), [id + '-fill', id + '-text', id + '-border']);
+    assert.ok(e.ids.get('hud-arrange-panel-layout').children.some(el => el.value === 'square'));
+    assert.equal(e.ids.get('hud-arrange-vis').parentNode.hidden, true);
+    assert.equal(e.ids.get('hud-arrange-element').value, 'map');
+  }
   toggle.onclick();
   assert.equal(tools.hidden, true);
 });

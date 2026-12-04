@@ -794,7 +794,7 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
     body.desktop #hud-energy { justify-self: stretch; height: 18px; min-width: 0; }
     body.desktop #hud-energy:where(:not([data-hl-v4])) { width: auto; }
     body.desktop #hud-speed { font-size: calc(42px * var(--hud-text-boost, 1)); }
-    body.desktop .hud-unit { font-size: var(--fs-micro); margin-left: calc(var(--gap) / 3); }
+    body.desktop .hud-unit { font-size: var(--fs-micro); margin-left: var(--hud-speed-unit-gap, calc(var(--gap) / 3)); }
     body.desktop #hud-ot, body.desktop #hud-aero { font-size: calc(15px * var(--hud-text-boost, 1)); padding: calc(var(--gap) * 2 / 3) calc(var(--gap) * 7 / 6); }
   }
   /* console steer: arrows bottom-left, side by side (left thumb home) */
@@ -998,6 +998,10 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
   color: var(--hud-camera-text, var(--look-hud-ink));
   border: 1px solid var(--hud-camera-border, var(--look-hud-dim));
 }
+body[data-hud-panel-layout~="camera-pill"] #btn-cam { border-radius: 99px; }
+body[data-hud-panel-layout~="pause-round"] #pausebtn { border-radius: 50%; }
+body[data-hud-panel-layout~="camera-square"] #btn-cam,
+body[data-hud-panel-layout~="pause-square"] #pausebtn { border-radius: 0; }
 /* PORTRAIT KEEPS ITS OLD BAND (#5179 is a landscape fix): CAM / PAUSE at --tap-hud, top-aligned, CAM stacked
    under PAUSE (css/track-detail.css). A narrower CAM there let fitHud grow the tower into the radio card's
    lane, and the card collapsed beside the sector plate (hud-layout portrait radio card, HUD 150 %). */
@@ -1286,6 +1290,38 @@ body[data-spectator="live"] #retired-card {
 body[data-spectator="live"] #retired-card b { font-size: var(--fs-micro); }
 body[data-spectator="live"] #retired-card span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 body[data-spectator="live"] #retired-card button { white-space: nowrap; }
+body[data-hud-panel-layout~="finish-wide"] #retired-card:not([hidden]) {
+  --hl-max-width: calc((100vw - 32px - var(--sal) - var(--sar)) / max(1, var(--hl-s, 1)) / var(--hud-z, 1));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: calc(var(--gap) * .25) calc(var(--gap) * 1.5);
+  width: max-content;
+  text-align: start;
+}
+body[data-hud-panel-layout~="finish-wide"] #retired-card > span {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  grid-column: 1;
+}
+body[data-hud-panel-layout~="finish-wide"] #retired-card > button {
+  grid-area: 1 / 2 / 3;
+  white-space: normal;
+}
+body[data-hud-panel-layout~="finish-wide"]:not([data-spectator="live"]) #retired-skip {
+  min-width: calc(44px / min(1, var(--hl-s, 1)));
+  min-height: calc(44px / min(1, var(--hl-s, 1)));
+}
+@media (max-width: 480px) {
+  body[data-hud-panel-layout~="finish-wide"] #retired-card:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gap);
+    text-align: center;
+  }
+  body[data-hud-panel-layout~="finish-wide"] #retired-card > button { grid-area: auto; }
+}
 body[data-hud-arrange] [data-hl-arr][data-hl-arr-locked] {
   cursor: default;
   outline-style: solid;

@@ -99,14 +99,28 @@ const HudLayoutEditor = (() => {
 
   function createPanelLayouts(store, doc) {
     const options = {
-      tower: { compact: "Compact race strip", trial: "Compact Time Trial strip", full: "Full strip" },
-      map: { focus: "Focus on nearby cars" },
-      gaps: { inline: "Side by side", stacked: "Two rows" }, sectors: { inline: "Across one row", stacked: "Three rows" },
-      limits: { stacked: "Label above strikes", compact: "Strikes and penalty" }, announce: { compact: "Hide sender line" },
-      tyre: { wear: "Wear only", plan: "Include pit plan", compact: "Wear and urgent pit call" },
-      damage: { stacked: "Diagram above text", diagram: "Diagram only", compact: "Short damage readout" },
-      rel: { near: "Nearest cars", full: "Full list" }, strat: { next: "Next stop only" },
-      inputs: { bars: "Live bars" }, energy: { text: "Charge readout only" },
+      tower: { compact: "Compact race strip", trial: "Compact Time Trial strip", full: "Full strip", "two-rows": "Two-row timing strip" },
+      map: { focus: "Focus on nearby cars", dim: "Dim distant cars" },
+      gaps: { inline: "Side by side", stacked: "Two rows", tight: "Tight two rows" },
+      sectors: { inline: "Across one row", stacked: "Three rows", columns: "Labels above times" },
+      limits: { stacked: "Label above strikes", compact: "Strikes and penalty", badge: "Prominent strike badge" },
+      flag: { wrap: "Wrap long calls" },
+      mirror: { outline: "Strong outline" },
+      announce: { compact: "Compact messages", readable: "Room for longer messages" },
+      gearbox: { inline: "Tachometer beside gear" },
+      speed: { stacked: "Unit below speed" },
+      energy: { text: "Charge readout only", gauge: "Gauge below charge" },
+      tyre: { wear: "Wear only", plan: "Include pit plan", compact: "Wear and urgent pit call", stacked: "Pit plan above wear" },
+      ot: { badge: "Status badge" },
+      aero: { badge: "Status badge" },
+      bb: { badge: "Framed brake bias" },
+      damage: { stacked: "Diagram above text", diagram: "Diagram with severe warnings", compact: "Short damage readout", wrap: "Diagram beside wrapped text" },
+      rel: { near: "Nearest cars", full: "Full list", detail: "Focus on gaps" },
+      strat: { next: "Next stop only", stacked: "Next stop and alerts" },
+      finish: { wide: "Summary beside results button" },
+      inputs: { bars: "Live bars", values: "Live percentages" },
+      camera: { pill: "Pill shape", square: "Square corners" },
+      pause: { round: "Round shape", square: "Square corners" },
     };
     const templates = {
       race: { tower: "compact", tyre: "compact", damage: "compact", rel: "near", strat: "next", gaps: "stacked" },
@@ -162,9 +176,9 @@ const HudLayoutEditor = (() => {
         const active = phone && !doc.body.hasAttribute("data-hud-arrange");
         if (gap && tower) {
           const a = gap.getBoundingClientRect(), b = tower.getBoundingClientRect();
-          const room = b.left - a.left - 6;
-          const width = [...gap.children].reduce((sum, el) => sum + el.getBoundingClientRect().width, 12);
-          gap.toggleAttribute("data-gap-stack", active && b.height > 0 && a.top < b.bottom && width > room);
+          const beforeTower = a.left < b.left && a.top < b.bottom && a.bottom > b.top;
+          const inlineWidth = [...gap.children].reduce((sum, el) => sum + el.getBoundingClientRect().width, 12);
+          gap.toggleAttribute("data-gap-stack", active && b.height > 0 && beforeTower && inlineWidth + 6 > b.left - a.left);
         }
         if (relative) relative.toggleAttribute("data-hud-yield", active && flags.some(el => el && !el.hidden
           && getComputedStyle(el).visibility !== "hidden" && overlaps(relative.getBoundingClientRect(), el.getBoundingClientRect())));
@@ -198,15 +212,12 @@ const HudLayoutEditor = (() => {
     }
     store?.subscribe?.(change => { if (change.clear || change.key === key || change.keys?.includes(key)) paint(); });
     paint();
-    function visibleCars(cars, player, track) {
-      if (!doc?.body?.dataset?.hudPanelLayout?.includes("map-focus")) return cars;
-      return cars.filter(car => {
-        const distance = Math.abs(car.s - player.s) % track.total;
-        return Math.min(distance, track.total - distance) <= 250;
-      });
-    }
-    return { choices, value: id => draft[id] ?? read()[id] ?? (templates[view()]?.[id] ? "view-default" : "auto"),
-      mode: id => effective()[id] || "auto", view, save, visibleCars,
+    const followsView = id => !!templates[view()]?.[id];
+    const value = id => {
+      const mode = draft[id] ?? read()[id];
+      return mode && mode !== "view-default" ? mode : followsView(id) ? "view-default" : "auto";
+    };
+    return { choices, value, mode: id => effective()[id] || "auto", view, save, followsView,
       preview: modes => { draft = modes; paint(); } };
   }
 
