@@ -676,6 +676,58 @@ export function generatedPkgCheck({ head, base, request }) {
 const RED_JOB = new Set(["failure", "timed_out", "startup_failure"]);
 
 /**
+ * ci.yml's DERIVED jobs: a `failure` of one only restates another job's result, so it is not a failure of its own
+ * (#8501: run 46818231323 attempt 1 was one cancelled macOS job plus the `CI` aggregator, and #8177's re-run was
+ * refused). Per ci.yml job id: `names` its check-run name(s), `step` the one step it fails in when it restates, `of`
+ * the name prefixes of the jobs it restates (empty: every job). `earlyExitStep` is the name prefix of the step a
+ * browser leg fails in when tools/ci/leg-early-exit.mjs stops it because another job is already red (#8385).
+ * ci.yml lines at 1a51d399: guards :811-:822, sweeps-roll-up :1493-:1500, selected-verdict :3100-:3226, ci-verdict
+ * :3430-:3472 (ci-verdict.mjs: a needed job `failure` or `cancelled` is bad), early exit :2890 and :2933.
+ * tests/unit/merge-gate.test.mjs pins every name, step and prefix against ci.yml: a rename there fails the test.
+ */
+export const DERIVED_CI_JOBS = Object.freeze({
+  jobs: Object.freeze({
+    guards: Object.freeze({ names: ["Structural guards"], step: "Tooling halves must be green", of: ["Structural guards ("] }),
+    "sweeps-roll-up": Object.freeze({ names: ["Per-circuit geometry sweeps"], step: "Every sweep shard succeeded or the planner proved no sweep applies", of: ["Per-circuit geometry sweeps ("] }),
+    "selected-verdict": Object.freeze({ names: ["Selected specs (verdict)"], step: "One answer for the change-aware gate", of: ["Selected specs (change-aware gate)", "Structural guards"] }),
+    "ci-verdict": Object.freeze({ names: [REQUIRED_CHECK, "CI (draft fast tier)"], step: "Aggregate job results", of: [] }),
+  }),
+  earlyExitStep: "Is this run already red?",
+});
+
+const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
+/** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
+const OK_JOB = new Set(["success", "skipped", "neutral"]);
+
+/**
+ * One attempt's jobs (the jobs API rows: name, conclusion, steps[]) → { red: the jobs that failed on their own,
+ * derived: how many failures were only restatements }. A red job is derived, and not counted, only when
+ *  - it is a leg stopped by the early exit: `failure`, at least one failed step, every failed step the early-exit
+ *    step (a leg whose spec failed has another failed step and stays red); or
+ *  - it is a DERIVED_CI_JOBS job that concluded `failure`, any failed step it reports is its restating step, AND the
+ *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped. With no such job the
+ *    aggregator failed for a reason of its own and stays red.
+ * `timed_out` and `startup_failure` are never derived. Rule 9 is unchanged: any other red job refuses. Pure.
+ */
+export function rootFailures(jobs) {
+  const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
+  const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
+  const red = [];
+  let derived = 0;
+  for (const { j, name } of rows) {
+    if (!RED_JOB.has(j?.conclusion)) continue;
+    const steps = failedSteps(j);
+    const d = j.conclusion === "failure" ? spec(name) : undefined;
+    const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
+    const restates = !!d && steps.every((s) => s === d.step)
+      && rows.some((o) => o.j !== j && !OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p))));
+    if (stopped || restates) derived++;
+    else red.push({ name: j.name, conclusion: j.conclusion });
+  }
+  return { red, derived };
+}
+
+/**
  * ci, retry half: the ci.yml run that owns the green `CI` check-run passed only on a re-run (`run_attempt` > 1) and an
  * earlier attempt had a red job → the row fails (AGENTS.md rule 9: a pass that needed a retry is a red). `run` is the
  * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt.
@@ -685,11 +737,15 @@ export function ciRetryVerdict(run, request) {
   const attempt = Number(run?.run_attempt) || 1;
   if (attempt <= 1) return row(true, "first attempt");
   const red = [];
+  let derived = 0;
   for (let n = 1; n < attempt; n++) {
     const jobs = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
     if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id} attempt ${n}: ${jobs.error}` };
-    for (const j of jobs.rows) if (RED_JOB.has(j?.conclusion)) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
+    const roots = rootFailures(jobs.rows);
+    derived += roots.derived;
+    for (const j of roots.red) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
   }
+  if (!red.length && derived) return row(true, `attempt ${attempt}; earlier attempts had no failed job of their own (${derived} derived: an aggregator or an early-exit leg restating a cancelled or stopped job)`);
   if (!red.length) return row(true, `attempt ${attempt}; earlier attempts had no failed job`);
   return row(false, `${REQUIRED_CHECK} passed only on re-run ${attempt} of ${CI_WORKFLOW} run ${run.id}: ${red.slice(0, 3).join(", ")}${red.length > 3 ? ", …" : ""} failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json`);
 }
@@ -1084,7 +1140,7 @@ export function fetchForGate({ pr, head, headRef, cwd = ROOT, base = DEPLOY } = 
 
 /** Built on demand, never tracked (ON_DEMAND_PATHS): the gate builds it on the merge. */
 const SCENERY_CATALOG = "tools/shot/scenery-locations.json";
-export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {} } = {}) {
+export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {}, gitRun = git } = {}) {
   // This run's own worktree (#6494): two gates on one PR no longer remove each other's tree.
   const wt = ownWorktreePath(path.join(cwd, "artifacts", "merge-gate"), `wt-${pr}`, ...(runId ? [runId] : []));
   const cleanup = () => { git(["worktree", "remove", "--force", wt], cwd); git(["worktree", "prune"], cwd); fs.rmSync(wt, { recursive: true, force: true }); };
@@ -1096,12 +1152,28 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
   progress(`fetched; merging ${String(head).slice(0, 8)} onto the tip ${tip.slice(0, 8)}`);
   const add = git(["worktree", "add", "--detach", wt, tip], cwd);
   if (add.status !== 0) { cleanup(); return { ok: false, evidence: `worktree add failed: ${gitReason(add.stderr)}`, tip, error: true }; }
-  // A runner has no user.name/user.email and a merge without one fails even under --no-commit. Nothing is committed.
-  const m = git(["-c", "user.name=merge-gate", "-c", "user.email=merge-gate@localhost", "merge", "--no-commit", "--no-ff", "--quiet", head], wt, { timeout: 300_000 });
-  if (m.status !== 0) {
-    const conflicted = git(["diff", "--name-only", "--diff-filter=U"], wt).stdout.split("\n").filter(Boolean);
-    return fail(conflicted.length ? `conflicts with the current tip ${tip.slice(0, 8)}: ${conflicted.slice(0, 6).join(", ")}${conflicted.length > 6 ? ", …" : ""} — sync-pr.mjs first` : `merge onto ${tip.slice(0, 8)} failed: ${(m.stderr || m.stdout || "").trim().split("\n")[0]}`);
-  }
+  // The merge is computed on objects, then checked out (#8501, as merge-train's fold and screen do): `git merge` in
+  // the land-gate's blob:none clone (land.yml `filter: blob:none`) asked the promisor for the merge's OWN result blobs
+  // and GitHub answered `upload-pack: not our ref` (#8432, #8428, #8466, 2026-12-03). merge-tree WRITES the result
+  // locally; read-tree then fetches only blobs a ref reaches. Exit 1 with files listed is a conflict (a refusal); any
+  // other failure of either step is a git error the gate reports as exit 1 ("error, will retry"), never a red row.
+  const gitError = (what, r) => { cleanup(); return { ok: false, evidence: `merge onto ${tip.slice(0, 8)} failed (${what}): ${gitReason(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`)}`, tip, error: true }; };
+  const m = gitRun(["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, head], cwd, { timeout: 300_000 });
+  const [tree = "", ...conflicted] = String(m.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  if (m.status === 1 && conflicted.length) return fail(`conflicts with the current tip ${tip.slice(0, 8)}: ${conflicted.slice(0, 6).join(", ")}${conflicted.length > 6 ? ", …" : ""} — sync-pr.mjs first`);
+  if (m.status !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) return gitError("merge-tree", m);
+  const co = gitRun(["read-tree", "-u", "--reset", tree], wt, { timeout: 300_000 });
+  if (co.status !== 0) return gitError("read-tree", co);
+  // MERGE_HEAD as `git merge --no-commit` left it: the checks on the merge result read it (ratchets.mjs mergeBase,
+  // knowledge-gc noteGitDates: without it a note the PR adds has no commit under HEAD and reads as stale, #8151).
+  // Written as the file `git merge` writes: newer git (2.56 on the runners) refuses `update-ref MERGE_HEAD`
+  // ("refusing to update pseudoref"), which 2.43 allowed (#8513's first CI run).
+  const sha = gitRun(["rev-parse", "--verify", "--quiet", `${head}^{commit}`], wt);
+  const mhPath = gitRun(["rev-parse", "--git-path", "MERGE_HEAD"], wt);
+  if (sha.status !== 0 || !String(sha.stdout || "").trim()) return gitError("rev-parse head", sha);
+  if (mhPath.status !== 0 || !String(mhPath.stdout || "").trim()) return gitError("rev-parse --git-path MERGE_HEAD", mhPath);
+  try { fs.writeFileSync(path.resolve(wt, String(mhPath.stdout).trim()), `${String(sha.stdout).trim()}\n`); }
+  catch (e) { return gitError("write MERGE_HEAD", { stderr: String(e?.message || e) }); }
   try { fs.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
   progress("gen:check on the merge result");
   const gen = run("npm", ["run", "-s", "gen:check"], { cwd: wt, env: untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });

@@ -615,7 +615,7 @@ buildings. Pass `shots` to preview an EDITED sequence without reloading; without
 it the hook solves the list a race would fly (the same one `flybyShots()` reports).
 
 `onRoad` is true for a shot whose both eye poses run low down the road
-(`FlybySeq.onRoadPose`): the solver skips clearance for those, and the unit test
+(`FlybyClear.onRoadPose`): the solver skips clearance for those, and the unit test
 exempts them from containment — the props registry's boxes are axis-aligned, so
 an angled grandstand's box crosses the straight (Bahrain) and `inside` there is
 not a defect. What is checked instead is `lat`, the eye's metres off the

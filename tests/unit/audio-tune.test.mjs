@@ -2048,7 +2048,7 @@ test("pit limiter follows the lane's own predicate (the exit road too); a red fl
 test("the saved camera's mix is applied at boot, not only on the first camera change", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/camera/mode-switch.js"), "utf8");
   const tail = src.slice(src.lastIndexOf("refreshCamBtn();"));
-  assert.match(tail, /GameAudio\.setCameraMix\(CAM_MODES\[G\.camMode\]\.id\)/);
+  assert.match(tail, /GameAudio\.setCameraMix\(activeId\(G\)\)/);
 });
 
 // EVERY CAMERA HAS A MIX. setCameraMix falls back to "chase" for an id CAM_KIND

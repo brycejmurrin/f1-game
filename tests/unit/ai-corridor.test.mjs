@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { absSrc } from '../helpers/abs-src.mjs';
 const ctx = vm.createContext({});
 for (const file of ['core/mat4', 'physics/ai-start', 'physics/ai-drive', 'physics/ai-corridor'])
   vm.runInContext(readFileSync(new URL('../../js/'+file+'.js', import.meta.url),'utf8'), ctx);
@@ -179,4 +180,40 @@ test('W26 row 4: a side-0 plan only gates the pull-aside against the blocker it 
   assert.equal(A.planAllows(plan, b2), true, 'a NEW blocker is not gated by the old side-0 plan');
   assert.equal(A.planAllows(null, b2), true, 'no plan yet: the pull is allowed');
   plan.side = 1; assert.equal(A.planAllows(plan, b1), true);
+});
+
+// #7931 m8: the far-car early-out skips only cars that cannot change the verdict. A/B against the same source with
+// it forced off, fuzzed across gaps straddling its bound, both signs, the seam, extreme accelerations and snapshots.
+test('far-car early-out is bit-identical to the full candidate walk', () => {
+  const GATE = 'if (lapOk && absRaw > far && absRaw < total - far) continue;';
+  const src = readFileSync(new URL('../../js/physics/ai-corridor.js', import.meta.url), 'utf8'), noGate = src.replace(GATE, '');
+  assert.notEqual(noGate, src, 'the early-out this test switches is in ai-corridor.js');
+  const off = vm.createContext({});
+  for (const file of ['core/mat4', 'physics/ai-start', 'physics/ai-drive', 'physics/ai-corridor']) {
+    const rel = 'js/' + file + '.js';
+    vm.runInContext(file === 'physics/ai-corridor' ? noGate : readFileSync(new URL('../../' + rel, import.meta.url), 'utf8'), off, { filename: absSrc(rel) });
+  }
+  const B = vm.runInContext('AiCorridor', off);
+  let s = 12345; const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const total = 1200, verdicts = new Set();
+  for (let trial = 0; trial < 4000; trial++) {
+    const car = { prog: r() * total * 3, x: r() * 6 - 3, speed: r() * 95, corridorAccel: r() * 120 - 60 };
+    const blocker = { prog: car.prog + 4 + r() * 20, x: car.x + r() * 2 - 1, speed: car.speed - r() * 8 };
+    const cars = [car, blocker];
+    for (let i = 0; i < 18; i++) {
+      const gap = (r() < .5 ? -1 : 1) * r() * (r() < .7 ? 260 : total / 2);
+      cars.push({ prog: car.prog + gap + (r() < .2 ? total : 0), x: r() * 8 - 4, speed: r() * 95,
+        corridorAccel: r() < .1 ? NaN : r() * 160 - 80, retired: r() < .03 });
+    }
+    const ctx = { roomL: 6, roomR: 6, roadL: 6, roadR: 6, street: r() < .2, blockerGap: r() * 20, freeSpeed: car.speed + 5, vTop: 72 };
+    const snap = r() < .5;
+    const a = cars.map(c => ({ ...c })), b = cars.map(c => ({ ...c }));
+    if (snap) { for (const c of a) A.snapshotTraffic(c); for (const c of b) B.snapshotTraffic(c); }
+    const ra = A.choose(ctx, a[0], a[1], a, total, 2.8), rb = B.choose(ctx, b[0], b[1], b, total, 2.8);
+    const pick = (x) => JSON.stringify([x.side, x.reason, x.left.reason, x.left.score, x.right.reason, x.right.score]);
+    assert.equal(pick(ra), pick(rb), 'trial ' + trial);
+    verdicts.add(ra.left.reason); verdicts.add(ra.right.reason);
+  }
+  for (const v of ['clear passing lane', 'traffic in the passing lane', 'traffic ahead in the passing lane'])
+    assert.ok(verdicts.has(v), 'anti-vacuity: the fuzz reached "' + v + '"');
 });

@@ -99,11 +99,7 @@ const Director = (function () {
       const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : [];
       return modes.findIndex((m) => m.id === id);
     }
-    function modeId() {
-      const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : [];
-      const m = modes[G.camMode];
-      return m ? m.id : "";
-    }
+    const modeId = () => typeof CamModes !== "undefined" ? CamModes.activeId(G) : "";
     // Pooled rows + array (as Broadcast.battles pools its fights): the list is
     // rebuilt on every cut-eligible tick and used only inside it.
     const runRows = [], runOut = [];

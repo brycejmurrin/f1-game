@@ -142,6 +142,13 @@ const ShareCardChips = (function () {
             { title: "APEX 26", text: typeof text === "function" ? text() : text || model.title, url: model.link, retry: true });
           if (result === "blocked") { status.textContent = "Tap SHARE again to open the share sheet."; return; }
           if (result === "cancelled") { status.textContent = "Share cancelled."; return; }
+          // No share sheet opened, deliver() only downloaded: keep the preview and say
+          // so, like SAVE IMAGE, instead of closing as if it shared (#8328 row 2).
+          if (result === "downloaded") {
+            outcome = "saved";
+            status.textContent = "No share sheet here — saved " + fileName() + " instead.";
+            return;
+          }
           outcome = result; close();
         } catch (error) {
           Log.warn("ui", "share card share failed: " + (error && error.message));

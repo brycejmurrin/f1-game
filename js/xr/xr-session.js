@@ -263,6 +263,9 @@ const XrSession = (function () {
 
     session.addEventListener("end", onSessionEnd);
     session.addEventListener("visibilitychange", onVisibility);
+    // The headset is in a session before its first frame: tell the UI so ENTER
+    // VR becomes EXIT VR during a slow or stuck attach (#8328 row 4).
+    emit("attach", { backend: _backend });
 
     try {
       const base = await session.requestReferenceSpace("local-floor");

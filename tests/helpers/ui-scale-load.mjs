@@ -7,9 +7,17 @@ import vm from "node:vm";
 import { absSrc } from "./abs-src.mjs";
 
 const SRC = fs.readFileSync(absSrc("js/ui/scale.js"), "utf8");
+const DEFAULTS = fs.readFileSync(absSrc("js/data/settings-defaults.js"), "utf8");
+
+/** The boot script scale.js reads at eval (HudEnv's keys come from its `hud` tag, #7924 m5). Idempotent. */
+export function loadSettingsDefaults(ctx) {
+  const c = vm.isContext(ctx) ? ctx : vm.createContext(ctx);
+  if (vm.runInContext("typeof SettingsDefaults", c) === "undefined") vm.runInContext(DEFAULTS, c, { filename: absSrc("js/data/settings-defaults.js") });
+  return c;
+}
 
 export function loadUiScale(ctx) {
-  const c = vm.isContext(ctx) ? ctx : vm.createContext(ctx);
+  const c = loadSettingsDefaults(ctx);
   if (vm.runInContext("typeof UiScale", c) === "undefined") vm.runInContext(SRC, c, { filename: absSrc("js/ui/scale.js") });
   return c;
 }

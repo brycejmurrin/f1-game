@@ -1,4 +1,4 @@
-/* Apex 26 — flyby eye clearance: which props are solid, the lift over a roof, and the ground floor under a crane shot. FlybySeq keeps the same names. */
+/* Apex 26 — flyby eye clearance: which props are solid, the lift over a roof, and the ground floor under a crane shot. FlybySeq and the camera rigs call it directly. */
 const FlybyClear = (function () {
   "use strict";
 

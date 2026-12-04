@@ -97,6 +97,20 @@ test("row 6: useSlot keeps the live slot when the departing save is refused", ()
   assert.equal(Career.saveStatus().reason, "writer-pending");
 });
 
+test("#8328 row 1: a quota miss (durable:false) on the departing save refuses the switch", () => {
+  const { Career, state, disk } = rig({ "driver.0": save(3), "driver.1": save(7) });
+  Career.data().season.round = 4;   // progress only memory holds
+  state.full = true;
+  assert.equal(Career.useSlot("driver", 1), null, "the switch is refused");
+  assert.deepEqual({ ...Career.slot() }, { flavour: "driver", i: 0 });
+  assert.equal(Career.data().season.round, 4, "the live career is kept");
+  assert.equal(Career.saveStatus().durable, false);
+  assert.equal(JSON.parse(disk.get("apex26.career.driver.0")).season.round, 3, "disk never took round 4");
+  state.full = false;
+  assert.notEqual(Career.useSlot("driver", 1), null, "a healthy store switches");
+  assert.equal(JSON.parse(disk.get("apex26.career.driver.0")).season.round, 4, "the slot left behind is saved");
+});
+
 test("row 6 control: a conflicted (read-only) career may still leave its slot", () => {
   const { Career, store } = rig({ "driver.0": save(3), "driver.1": save(7) });
   store._keyRev.set("apex26.career.driver.0", (store._keyRev.get("apex26.career.driver.0") || 0) + 5);
