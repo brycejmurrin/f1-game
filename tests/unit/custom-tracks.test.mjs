@@ -13,7 +13,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { bootEditor } from "../helpers/editor-vm.mjs";
@@ -22,9 +21,9 @@ import { makeStorageFaults } from "../helpers/storage-faults.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { cssRules, ruleFor } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { buildContext } = require(path.join(ROOT, "tools/track/verify-track.cjs"));
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const MODULES = ["js/core/hash32.js", "js/editor/track-themes.js", "js/editor/custom-tracks.js"];
