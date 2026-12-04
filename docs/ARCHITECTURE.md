@@ -621,6 +621,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `setup-sheet.js` | `SetupUI` | tag | the GARAGE screen UI for js/game.js (#carsetup): everything about WHO you are and WHAT you drive. |
 | `entrance-motion.js` | `GarageEntranceMotion` | LAZY_RACE | Blender-authored entrance motion. |
 | `garage-data.js` | `GarageData` | LAZY_RACE | GarageData: the garage's Blender-authored tables, loaded LAZY. |
+| `scene-moods.js` | `GarageSceneMoods` | LAZY_RACE | GarageSceneMoods: the garage's Blender LIGHT CUES, loaded LAZY (#8015 m2). |
 | `arrival-rows.js` | `GarageArrivalRows` | LAZY_RACE | the GARAGE ENTER & LEAVE tuner's extra rows (VISUAL STUDIO, #garrival), out of the eager shell (#5660: each PR pays its boot bytes). |
 | `hi-prims.js` | `GarageHiPrims` | LAZY_RACE | GarageHiPrims: the EXTREME garage's dense primitives (GfxQuality feature "garageHi" / "crewHi", desktop EXTREME only). |
 | `departure-wheels.js` | `GarageDepartureWheels` | LAZY_RACE_SESSION | Cached garage-departure wheel layers; spin is path distance / WHEEL_RADIUS. |

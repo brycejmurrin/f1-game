@@ -3946,6 +3946,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/garage/scene-moods.js",
+      "global": "GarageSceneMoods",
+      "roster": "LAZY_RACE"
+    },
+    {
       "path": "js/garage/scene-prims.js",
       "global": "GaragePrims",
       "roster": "tag"
