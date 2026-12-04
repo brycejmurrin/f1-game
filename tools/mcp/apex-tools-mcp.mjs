@@ -39,6 +39,7 @@ import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
 import { CAPTURE_SET_SCHEMA } from "./capture-set-plan.mjs";
 import { EVIDENCE_PACK_SCHEMA } from "./apex-evidence-pack.mjs";
+import { createEvidenceCompare, EVIDENCE_COMPARE_SCHEMA } from "./apex-evidence-compare.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
 // The apex_diagnostics wrap left on 2026-11-03; its typed job properties still feed apex_job_start's schema.
 import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
@@ -775,6 +776,20 @@ const CATALOG = [
     },
   },
   {
+    name: "apex_track_model_usage",
+    kind: "tree",
+    description: "Tree — build one circuit in the Node VM and list packed model requests, successful lookups and placements. Includes declared pack files and hashes. Shares the two Node VM slots with apex_eval/apex_agent {vm:true} (vm_busy when both are taken). Skill: scenery-dress.",
+    inputSchema: {
+      type: "object", required: ["track"], properties: {
+        track: { type: "string", description: "Canonical circuit id from apex_catalog." },
+        offset: { type: "integer", minimum: 0, maximum: 100000, description: "Skip rows in model id order." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Rows to return, default 25." },
+        includeUnused: { type: "boolean", description: "Include unused manifest entries." },
+        dryRun: { type: "boolean" },
+      },
+    },
+  },
+  {
     name: "apex_frame_report",
     week: 5,
     kind: "tree",
@@ -1036,6 +1051,12 @@ const CATALOG = [
     inputSchema: EVIDENCE_PACK_SCHEMA,
   },
   {
+    name: "apex_evidence_compare",
+    kind: "tree",
+    description: "Tree — compare two version-pinned job PNGs and return changed-pixel counts with an optional heatmap. Use outputLevel:full for the inline heatmap. No browser.",
+    inputSchema: EVIDENCE_COMPARE_SCHEMA,
+  },
+  {
     name: "apex_job_status",
     week: 7,
     kind: "tree",
@@ -1047,7 +1068,7 @@ const CATALOG = [
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
-      detail: { type: "string", enum: ["diagnosis"], description: "With jobId: phase, failure, cleanup and render settings." },
+      detail: { type: "string", enum: ["diagnosis", "retry"], description: "With jobId: failure diagnosis or a capture-set retry plan." },
       image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
@@ -1261,6 +1282,7 @@ schemaFor("apex_frame_report").required = ["track"];
 // Tree tools read the working tree only (gateTreeArgs refuses deploy / url), so their schemas do not advertise either.
 for (const t of CATALOG) if (toolKind(t) === "tree") for (const k of ["target", "url"]) delete t.inputSchema?.properties?.[k];
 bound("apex_graph_parity", "id", { enum: knownCircuits() });
+bound("apex_track_model_usage", "track", { enum: knownCircuits() });
 bound("apex_pick_tests", "files", { items: { type: "string", minLength: 1, maxLength: 4096 } });
 bound("apex_select_specs", "budgetMin", { exclusiveMinimum: 0, maximum: 120 });
 bound("apex_shot", "frac", { minimum: 0, maximum: 1 });
@@ -1829,6 +1851,11 @@ function buildArgv(name, args) {
       if (args.budgetMin != null) argv.push("--budget-min", String(args.budgetMin));
       return argv;
     }
+    case "apex_track_model_usage":
+      return [...nodeTool("track/track-model-usage.cjs"), "--track", args.track,
+        ...(args.offset !== undefined ? ["--offset", String(args.offset)] : []),
+        ...(args.limit !== undefined ? ["--limit", String(args.limit)] : []),
+        ...(args.includeUnused ? ["--include-unused"] : [])];
     case "apex_graph_parity": {
       if (!args.base) {
         badArgs(
@@ -2252,6 +2279,8 @@ export function browserTimeoutMs(name, args = {}) {
 
 const VM_CAPACITY = 2;
 let activeVmRunners = 0;
+const EVIDENCE_COMPARE_CAPACITY = 2;
+let activeEvidenceComparisons = 0;
 
 /** Host headroom on Linux includes reclaimable cache. */
 export function hostMemoryStatus(read = fs.readFileSync) {
@@ -2683,6 +2712,16 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (name === "apex_status") return handleStatus(args);
   if (name === "apex_catalog") return handleCatalog(args);
   if (name === "apex_help") return handleHelp(args);
+  if (name === "apex_evidence_compare") {
+    const gated = gateTreeArgs(args);
+    if (gated) return gated;
+    if (activeEvidenceComparisons >= EVIDENCE_COMPARE_CAPACITY) {
+      return refuse("evidence_compare_busy", "Both PNG comparison slots are in use.", "Retry when a comparison completes.");
+    }
+    const compare = createEvidenceCompare({ resolveEvidence: extras().resolveJobEvidence, toolResult, refuse });
+    activeEvidenceComparisons++;
+    return compare(args, { signal }).finally(() => activeEvidenceComparisons--);
+  }
   if (name === "apex_garage") return handleGarage(args);   // async: a persistent child, not a spawnSync
   if (name === 'apex_garage_plan') {
     const gate = gateTreeArgs(args); if (gate) return gate;
@@ -2737,7 +2776,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const kind = toolKind(known);
   // The pinned VM routes stay local and take no browser lock or occupancy gate.
   const agent = name === "apex_agent";
-  const vm = args.vm === true && (agent || name === "apex_eval");
+  const vm = name === "apex_track_model_usage" || args.vm === true && (agent || name === "apex_eval");
   const locks = kind === "browser" && !vm;
   const gated = kind === "tree" ? gateTreeArgs(args) : gateBrowserArgs(args);
   if (gated) return gated;
@@ -2942,8 +2981,13 @@ const OUTPUT_SCHEMAS = {
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
   apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"),
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
-    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), diagnosis: S("object"),
+    nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), diagnosis: S("object"), retryPlan: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
+  apex_track_model_usage: cliOut({ ok: S("boolean"), track: S("string"), browser: S("boolean"), mode: S("string"), source: S("object"),
+    summary: S("object"), fallback: S("string"), rows: S("array"), total: S("integer"), offset: S("integer"), limit: S("integer"),
+    includeUnused: S("boolean"), nextOffset: S(["integer", "null"]), limitation: S("string") }),
+  apex_evidence_compare: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), width: S("integer"), height: S("integer"),
+    provenance: S("object"), pixels: S("object"), heatmap: S(["object", "null"]), error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
   apex_hud_survey: HUD_RESULT_SCHEMA,
   apex_hud_mock: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), out: S("string"), sheet: S(["string", "null"]), cells: S("array"), error: S("string"), message: S("string"), fix: S("string") } },
@@ -3015,6 +3059,9 @@ function publishedInputSchema(t) {
   const schema = denseSchema(t);
   if (t.name === "apex_job_status") schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
   if (t.name === "apex_evidence_pack") schema.properties.sources.items = compactSchema(EVIDENCE_PACK_SCHEMA.properties.sources.items, 0, true);
+  if (t.name === "apex_evidence_compare") {
+    for (const field of ["before", "after"]) schema.properties[field] = compactSchema(EVIDENCE_COMPARE_SCHEMA.properties[field], 0, true);
+  }
   if (t.name === "apex_capture_set") {
     schema.properties.cells.items = compactSchema(CAPTURE_SET_SCHEMA.properties.cells.items, 0, true);
     schema.properties.viewport = compactSchema(CAPTURE_SET_SCHEMA.properties.viewport, 0, true);
@@ -3191,6 +3238,7 @@ const RESOURCES = [
 const RESOURCE_TEMPLATES = [
   { uriTemplate: "apex://debug-hooks/{section}", name: "debug-hooks-section", title: "__apex reference: one section", description: "One `## ` section of docs/DEBUG-HOOKS.md by slug (index: apex://debug-hooks), e.g. apex://debug-hooks/cameras.", mimeType: "text/markdown" },
   { uriTemplate: "apex://job-evidence/{jobId}/{role}", name: "job-evidence", title: "Completed job evidence", description: "Use an evidence URI returned by apex_job_status to read a verified screenshot, HUD report, findings or index." },
+  { uriTemplate: "apex://job-evidence/{jobId}/capture/{cellId}", name: "capture-set-png", title: "Capture set cell PNG", description: "Read the original PNG for a verified capture set cell.", mimeType: "image/png" },
 ];
 function readResource(uri) {
   const fixed = RESOURCES.find((r) => r.uri === uri);

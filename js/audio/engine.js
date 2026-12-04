@@ -316,6 +316,7 @@ var GameAudio = (function () {
   let idleGainRamped = false;          // the sample voice's one-time fade-in (see setEngine)
   let rateFresh = false;               // true until the first setEngine after a sample-voice start
   let lastGearSeen = NaN;              // gear handed to the previous setEngine (skip-shift snap)
+  let upgradeFailedBuf = null;         // engBuf whose mid-race sample upgrade threw: not retried per frame
 
   let engBuf = null, samplesReady = false;
   // engBuf is ONLY the loop window (loopWindow below); engLoop is its loop in
@@ -767,6 +768,9 @@ var GameAudio = (function () {
     }
     if (!createCtx()) return;
     Log.info("audio", "GameAudio.init state=" + (ctx && ctx.state));
+    if (engineWanted && !engineOn) {   // a rebuild whose createCtx failed (#8567 m1)
+      try { startEngineGraph(); } catch (e) { Log.warn("audio", "engine restart on init failed: " + ((e && e.message) || e)); }
+    }
 
     if (!listenersAttached) {
       listenersAttached = true;
@@ -905,7 +909,10 @@ var GameAudio = (function () {
                             // teardown, so without this a stale analyser on the closed ctx would
                             // survive and centroidHz() would read a dead node (latent: only
                             // tests/tools call centroidHz() today, not the game loop)
-    if (!createCtx()) return;
+    // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1).
+    lastGearSeen = NaN; kerbLive = false; fieldArmed = false;
+    // No new context: keep the race's intent so the next successful init() rebuilds the engine.
+    if (!createCtx()) { if (wasEngine) engineWanted = true; return; }
     reapplyContextState();
     if (typeof CrowdAudio !== "undefined" && CrowdAudio.attach) {
       try { CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
@@ -1680,10 +1687,20 @@ var GameAudio = (function () {
     // and startEngine() re-reads samplesReady, so the swap is one crossfade
     // at the moment the samples arrive — never a per-frame flip.
     // Upgrade once when the sample (or the worklet behind it) arrives mid-race.
-    if (samplesReady && engBuf && !usingSamples) {
+    // A throw building the sample graph must not reach the game loop (#8567 m2): startEngineGraph's
+    // catch already tore the half-graph down, so rebuild the synth voice once and latch this buffer.
+    if (samplesReady && engBuf && !usingSamples && engBuf !== upgradeFailedBuf) {
       stopEngineGraph();
       keepFade = true;
-      try { startEngineGraph(); } finally { keepFade = false; }
+      try { startEngineGraph(); }
+      catch (e) {
+        Log.warn("audio", "sample upgrade failed, staying on synth: " + ((e && e.message) || e));
+        upgradeFailedBuf = engBuf;
+        samplesReady = false;
+        try { startEngineGraph(); } catch (_) { /* silent until the next startEngine */ }
+        samplesReady = true;
+      } finally { keepFade = false; }
+      if (!engineOn) return;
     }
     const rev = clamp01(rev01 || 0);
     const s = clamp01(typeof speed01 === "number" ? speed01 : (rev01 || 0));

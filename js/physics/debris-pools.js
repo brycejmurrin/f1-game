@@ -193,8 +193,10 @@ function reset() {
 
 // ── game-side hooks (called from game.js, both guarded by active()) ─────────
 
-function wallImpact(c, side, xOver) {
-  const sev = paceSev((xOver || 0) * 60 + Math.abs(c.speed || 0) * 0.15);   // both terms grow with ground speed (xOver is this step's overrun)
+// vIn: lateral speed into the wall (m/s) = this step's overrun / dt (#8343 row 1). It was
+// overrun*60, which matched only at 60 Hz; the 60 Hz number is unchanged.
+function wallImpact(c, side, vIn) {
+  const sev = paceSev(vIn + Math.abs(c.speed || 0) * 0.15);   // both terms grow with ground speed
   if (sev < WALL_SEV_MIN) return;
   const mi = G.cars ? G.cars.indexOf(c) : -1;
   _queue.push({ kind: "wall", s: c.s, x: c.x, side, sev,

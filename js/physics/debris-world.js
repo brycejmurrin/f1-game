@@ -453,7 +453,7 @@ function reset() {
 
 // ── game-side hooks (called from game.js, both guarded by active()) ─────────
 // The bodies are DebrisPools' (js/physics/debris-pools.js), made once by _load; active() implies they landed.
-function wallImpact(c, side, xOver) { if (_P) _P.wallImpact(c, side, xOver); }
+function wallImpact(c, side, vIn) { if (_P) _P.wallImpact(c, side, vIn); }
 function carImpact(a, b, closing) { if (_P) _P.carImpact(a, b, closing); }
 function promoteBarrier(c, side, sev) { return _P ? _P.promoteBarrier(c, side, sev) : 0; }
 function burst(n, sev) { return _P ? _P.burst(n, sev) : 0; }

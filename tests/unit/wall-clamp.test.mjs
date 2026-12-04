@@ -521,3 +521,59 @@ test("wall scrubs bleed the same fraction of vStd at any PACE", () => {
     assert.ok(Math.abs(f8 - f14) < 1e-12, `human=${human}: notch 8 ${f8} vs notch 14 ${f14}`);
   }
 });
+
+// #8343 row 1: the debris hook gets the lateral speed into the wall (this step's overrun / dt),
+// so a 30, 60 or 120 Hz step at the same lateral speed hands DebrisWorld the same number.
+test("#8343: wall debris gets the same lateral speed at 30, 60 and 120 Hz", () => {
+  for (const lat of [3, 9]) {
+    const got = [30, 60, 120].map((hz) => {
+      const { ctx, WallClamp } = load();
+      const seen = [];
+      ctx.DebrisWorld.active = () => true;
+      ctx.DebrisWorld.wallImpact = (_c, side, v) => seen.push([side, v]);
+      const c = { s: 10, x: 5 + lat / hz, human: false, isPlayer: false, speed: 40,
+        vLat: 0, head: 0, wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 };
+      WallClamp.apply(c, baseCtx({ dt: 1 / hz }));
+      assert.equal(seen.length, 1, `one debris call at ${hz} Hz`);
+      assert.equal(seen[0][0], 1, "right wall");
+      return seen[0][1];
+    });
+    for (const v of got) assert.ok(Math.abs(v - lat) < 1e-9, `lateral ${lat} m/s at 30/60/120 Hz: ${got.join(" / ")} (fails before: the raw overrun, ${lat / 60} at 60 Hz)`);
+  }
+  const { ctx, WallClamp } = load();
+  const seen = [];
+  ctx.DebrisWorld.active = () => true;
+  ctx.DebrisWorld.wallImpact = (_c, _side, v) => seen.push(v);
+  WallClamp.apply({ s: 10, x: 5.1, human: false, isPlayer: false, speed: 40, vLat: 0, head: 0,
+    wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 }, baseCtx({ dt: 0 }));
+  assert.deepEqual(seen, [0], "a zero step hands debris 0, never Infinity");
+});
+
+// #8466 (#8621 row 1): LAZY_DEBRIS moved wallImpact into js/physics/debris-pools.js. The moved
+// body must keep #8343's vIn contract (the tip's debris-world.js at 624b7c06:
+// sev = paceSev(vIn + |speed| * 0.15)); the pre-#8343 body (overrun * 60) read ~60x high on a vIn,
+// and half / double at 120 / 30 Hz on an overrun. Real WallClamp → the real pools' WALL_SEV_MIN
+// gate, at the speed where the tip's severity sits 1e-6 either side of the gate: that pins the
+// pools' number to the tip's at 30, 60 and 120 Hz.
+function poolsWallQueued(hz, lat, speed) {
+  const pctx = vm.createContext({ PhysicsConsts, Math, Number, Object, Array, Map, Set, Log: { warn() {}, info() {} } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", pctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/debris-pools.js"), "utf8"), pctx, { filename: absSrc("js/physics/debris-pools.js") });
+  const P = vm.runInContext("DebrisPools", pctx).create({ G: { cars: [] }, RAPIER: null });   // no PACE: paceSev is the identity
+  const { ctx, WallClamp } = load();
+  ctx.DebrisWorld = { active: () => true, wallImpact: (c, side, v) => P.wallImpact(c, side, v), promoteBarrier: () => 0 };
+  WallClamp.apply({ s: 10, x: 5 + lat / hz, human: false, isPlayer: false, speed, vLat: 0, head: 0,
+    wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 }, baseCtx({ dt: 1 / hz }));
+  return P.stats().queued;
+}
+
+test("#8466: debris-pools wall severity equals the tip's (vIn) at 30, 60 and 120 Hz", () => {
+  const WALL_SEV_MIN = 3, EPS = 1e-6;
+  for (const lat of [0.6, 1.5]) {
+    const edge = (WALL_SEV_MIN - lat) / 0.15;   // tip: lat + speed * 0.15 === WALL_SEV_MIN
+    for (const hz of [30, 60, 120]) {
+      assert.equal(poolsWallQueued(hz, lat, edge + EPS / 0.15), 1, `${hz} Hz, ${lat} m/s: tip severity 3+1e-6 must queue`);
+      assert.equal(poolsWallQueued(hz, lat, edge - EPS / 0.15), 0, `${hz} Hz, ${lat} m/s: tip severity 3-1e-6 must not queue`);
+    }
+  }
+});

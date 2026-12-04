@@ -2900,6 +2900,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/career-setup-ui.js",
+      "global": "CareerSetupUI",
+      "roster": "LAZY_CAREER_UI"
+    },
+    {
       "path": "js/career/career-ui-boot.js",
       "global": "CareerUI",
       "roster": "tag"
@@ -5680,6 +5685,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/results-coach.js",
+      "global": "ResultsCoach",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/ui/results-sheet.js",
       "global": "GameResultsSheet",
       "roster": "LAZY_RESULTS_SHEET"
@@ -5777,7 +5787,7 @@
     {
       "path": "js/ui/survey-hud.js",
       "global": "SurveyHud",
-      "roster": "tag"
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/ui/thumb-trainer.js",

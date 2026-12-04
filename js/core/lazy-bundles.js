@@ -738,10 +738,9 @@ function audioGestureUnlock(e) {
   if (e && (e.isTrusted === false || (e.type === "keydown" && e.key === "Escape"))) return;
   // memoised; after a failed load or ready hook this is the (cooled-down) retry
   if (!audioHooked && !(e && e.repeat) && audioNow() - audioFailedAt >= AUDIO_RETRY_MS) ensureAudio();
-  // The bundle evaluates off this turn. WebKit only resumes a context created
-  // inside the gesture, so prime one on the stub before returning (#6448).
+  // WebKit resumes only an in-gesture context: prime on the stub (#6448), never with SOUND OFF (#8567)
   if (typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
-    try { GameAudio.init(); } catch (e) { /* undefined GameAudio, or no AudioContext on this page */ }
+    if (ctxOrNull()?.soundOn !== false) try { GameAudio.init(); } catch (e) { /* no AudioContext */ }
     return;
   }
   const G = ctxOrNull();

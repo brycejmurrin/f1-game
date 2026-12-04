@@ -77,7 +77,7 @@ async function shadowRig(t, ls = {}) {
   const ls0 = globalThis.localStorage;
   globalThis.localStorage = { getItem: (k) => (k in ls ? ls[k] : null), setItem() {}, removeItem() {} };
   let sys;
-  try { sys = globalThis.TLXShaders.shadowSys(T, TSL, { renderer, isMobile: false, softwareGL: false, isWarming: () => false }); }
+  try { sys = globalThis.TLXShaders.shadowSys(T, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false }); }
   finally { globalThis.localStorage = ls0; }
   assert.equal(scenes.length, 1, "one castScene");
   assert.ok(sys.S.enabled && sys.S.lampEnabled && sys.S.carEnabled, "sun, car and lamp maps on (desktop)");
@@ -275,10 +275,10 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
   t.after(() => renderer.dispose());
-  const shadowSys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isMobile: false, softwareGL: false, isWarming: () => false });
+  const shadowSys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false });
   const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow: null,
     ssrTag: true, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16 });
-  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isMobile: false,
+  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false,
     chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow: null, viz: null, ssrTag: true, softDest: () => null,
     wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 });
   post.resize(320, 180);
@@ -297,6 +297,7 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
     let mirRT = null, mirCam = null, _mirRect = null, _mirUsed = false, _glassProbeGeo = null, _mirDead = false;
     const W = 320, H = 180, presentW = 320, presentH = 180, wantSpatialUpscale = () => false;
     const _instPerPass = true, skipBatches = () => false, _instRegistry = [], _mirOf = () => null;
+    const isWebGPU = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);   // tlx.js's one spelling (#7926)
     const _instRootOn = false, instRoot = null, _instAdd = (m) => scene.add(m), _instRemove = (m) => scene.remove(m), _instShow = () => {};   // #3104 F3 helpers: the scene.add arm
     const fx = null, vizMat = null, softGpu = () => SOFT, softwareGL = SOFT, softContent = () => false, _warmFx = true;
     const pinSkyMaterial = () => {}, mintLateLit = () => {}, warmFxPrograms = async () => {}, warmLateLit = async () => {};

@@ -321,7 +321,6 @@ const FULL = [
   "js/ui/select-screen.js",
   "js/ui/loading-card.js",   // LoadingCard: pure fly budget, card geometry, grid graphic
   "js/ui/loading-screen.js",
-  "js/ui/survey-hud.js",   // APEX_SURVEY_HUD=1: cockpit HUD fixture without race/scenery warm
   "js/ui/scroll-fade.js",
   "js/ui/css-zoom.js",
   "js/ui/ui-shape.js",       // UiShape: the one phone / screen-shape answer (scale, hud-layout, screen-placement, sheet-shape read it)
@@ -1063,6 +1062,7 @@ const LAZY_AGENT = [
   "js/perf/three-inspector.js", // ThreeInspector: opt-in (?inspector=1) dev panel; apex.js boots it at eval (#4978 row 4)
   "js/agent/apex.js",
   "js/agent/apex-bridge.js", // ApexBridge: apex-cmd comments on one GitHub issue (?bridge=<n> + device token), reads __apex at call time
+  "js/ui/survey-hud.js", // SurveyHud: APEX_SURVEY_HUD=1 cockpit HUD fixture; game.js boots it after bootAgentSurface, so a non-dev origin never parses it (#8346)
   "js/agent/bridge-link.js", // BridgeLink: SETTINGS > CLAUDE LINK panel; links the bridge in place from an installed Home Screen app (#5259)
 ];
 const LAZY_EDGES = [
@@ -1429,6 +1429,7 @@ const LAZY_CAREER_UI = [
   "js/career/career-backup-merge.js", // CareerBackupMerge: the backup's season/badges/daily/records merges (#7879; read at call time)
   "js/career/career-backup.js", // CareerBackup: versioned six-slot export/import (reads store / SaveMigrate at call time)
   "js/career/career-planning-ui.js", // read-only planning cards and explicit recovery
+  "js/career/career-setup-ui.js", // CareerSetupUI: the NEW CAREER setup panes and the promise picker (#7879 m3; read at call time)
   "js/career/career-ui.js",   // CareerScreen
 ];
 const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/career-ui.js"]];
@@ -1495,10 +1496,14 @@ const LAZY_RESULTS_SHEET = [
   "js/share/share-card-layout.js", // ShareCardLayout: ShareCard.render lays out before painting
   "js/share/share-card.js",        // ShareCard: Daily shareCard() loads this group first
   "js/share/share-card-chips.js",
+  "js/ui/results-coach.js",        // ResultsCoach: the INCIDENTS / COACH INSIGHT cards results-sheet destructures at eval
   "js/ui/results-sheet.js",
   "js/ui/quali-sheet.js", // QualiSheet: paints only after a session ran (C1 #5807 moved it off the boot wall)
 ];
-const LAZY_RESULTS_SHEET_EDGES = [["js/share/share-card-layout.js", "js/share/share-card.js"]];
+const LAZY_RESULTS_SHEET_EDGES = [
+  ["js/share/share-card-layout.js", "js/share/share-card.js"],
+  ["js/ui/results-coach.js", "js/ui/results-sheet.js"],
+];
 
 // DESKTOP DETAIL ABOVE ULTRA (EXTREME / CINEMA, docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md; Bryce's B for
 // #6003, 2026-11-20: the tier code rides a lazy bundle, not a boot-wall raise). RendererBoot.start fetches it beside
@@ -2245,7 +2250,6 @@ const FULL_TIERS = {
     "js/ui/select-screen.js": "menu",
     "js/ui/loading-card.js": "race",
     "js/ui/loading-screen.js": "race",
-    "js/ui/survey-hud.js": "race",
     "js/ui/scroll-fade.js": "menu",
     "js/ui/css-zoom.js": "menu",
     "js/ui/ui-shape.js": "menu",

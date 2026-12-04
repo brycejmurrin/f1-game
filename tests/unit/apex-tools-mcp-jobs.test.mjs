@@ -212,7 +212,8 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   assert.deepEqual(Buffer.from(binary.result.structuredContent.evidence.data, "base64"), png);
   const published = listed.result.tools.find((tool) => tool.name === "apex_job_status").inputSchema.properties.evidence;
   assert.deepEqual(published.required, ["role"]);
-  assert.deepEqual(Object.keys(published.properties), ["role", "offset", "limit", "version"]);
+  assert.deepEqual(Object.keys(published.properties), ["role", "cellId", "offset", "limit", "version"]);
+  assert.equal(published.properties.cellId.type, "string");
 
   const [middle, eof, ...invalid] = ask(evidence(shot, "report", { offset: firstPage.nextOffset, version: firstVersion, limit: 16384 }),
     evidence(shot, "report", { offset: reportBytes.length, version: firstVersion }),
@@ -890,40 +891,110 @@ test("capture-set race evidence rejects wrong camera, compositor state or PNG di
   await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /1280x720 PNG/);
 });
 
-test("capture-set partial durable job takes one lock and exposes its native report", async (t) => {
+test("capture-set partial durable job exposes exact native report and verified cell PNGs", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { default: sharp } = await import("sharp");
   const dir = mkTmpDir("capture-set-job-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const shot = path.join(dir, "tools", "shot");
   fs.mkdirSync(shot, { recursive: true });
+  const png = await sharp({ create: { width: 1280, height: 720, channels: 3, background: "#137704" } }).png().toBuffer();
+  const small = await sharp(png).resize(16, 9).png().toBuffer();
+  fs.writeFileSync(path.join(dir, "full.png"), png);
+  fs.writeFileSync(path.join(dir, "small.png"), small);
   fs.writeFileSync(path.join(shot, "capture-set.mjs"), [
     'import fs from "node:fs";',
+    'import { createHash } from "node:crypto";',
     'const out = "artifacts/capture-sets/" + process.argv[2];',
     'const report = out + "/capture-set.json";',
-    'const cells = JSON.parse(process.argv[3]).cells;',
-    'const result = { ok: false, state: "partial", out, report, cells };',
-    'fs.mkdirSync(out, {recursive:true}); fs.writeFileSync(report, JSON.stringify(result));',
+    'const cells = JSON.parse(process.argv[3]).cells.map((cell) => {',
+    '  const dir = out + "/" + cell.id;',
+    '  fs.mkdirSync(dir, {recursive:true});',
+    '  const file = dir + "/shot.png";',
+    '  const bytes = fs.readFileSync(cell.id === "helmet" ? "small.png" : "full.png");',
+    '  fs.writeFileSync(file, bytes);',
+    '  const evidence = { path: file, width:1280, height:720, bytes:bytes.length, sha256:createHash("sha256").update(bytes).digest("hex"),',
+    '    observed:{backend:"webgl2", team:"ferrari", ignoredPath:"/do/not/expose", cameraPose:{az:1.2, active:true, pan:[0,1]}} };',
+    '  return { ...cell, evidence, ...(cell.id === "settings" ? {status:"failed",error:"cell_process_failed"} : {status:"verified"}) };',
+    '});',
+    'const result = { version:1, ok:false, state:"partial", out, report, cells, requested:cells.length, verified:cells.length-1, cleanupComplete:true };',
+    'fs.writeFileSync(report, JSON.stringify(result));',
     'console.log(JSON.stringify(result)); process.exitCode = 1;',
   ].join("\n"));
   const admissions = [];
   const { ctx, released } = extrasCtx({ ROOT: dir, splitOut, acquireLock: (label) => { admissions.push(label); return null; } });
-  const { handlers, readJobEvidence } = createExtras(ctx);
+  const { handlers, readJobEvidence, resolveJobEvidence } = createExtras(ctx);
   const body = (r) => JSON.parse(r.content[0].text);
   const start = body(handlers.apex_capture_set({ cells: mixedCaptureCells }));
   assert.equal(start.state, "running");
   assert.equal(start.report, `artifacts/capture-sets/${start.argv[2]}/capture-set.json`);
   assert.deepEqual(admissions, ["apex_job:capture_set"]);
+  const head = `apex://job-evidence/${start.jobId}`;
+  const captureUri = (id) => `${head}/capture/${id}`;
+  assert.equal(readJobEvidence(captureUri("bay")), null);
+  const planRetry = () => body(handlers.apex_job_status({ jobId: start.jobId, detail: "retry" })).retryPlan;
+  assert.equal(planRetry().reason, "job-active");
   const reply = await handlers.apex_job_status({ jobId: start.jobId, wait: 5 });
   assert.equal(body(reply).state, "failed");
   assert.equal(body(reply).out.state, "partial");
   assert.equal(released.n, 1);
-  const uri = reply.content.find((item) => item.type === "resource_link")?.uri;
-  assert.equal(uri, `apex://job-evidence/${start.jobId}/report`);
-  const resource = readJobEvidence(uri);
+  assert.deepEqual(reply.content.filter((item) => item.type === "resource_link").map(({ uri }) => uri),
+    [`${head}/report`, captureUri("title"), captureUri("bay")]);
+  const resource = readJobEvidence(`${head}/report`);
   assert.equal(JSON.parse(resource.text).state, "partial");
-  const page = body(handlers.apex_job_status({ jobId: start.jobId, evidence: { role: "report" } }));
+  const statusPage = (evidence) => body(handlers.apex_job_status({ jobId: start.jobId, evidence }));
+  const page = statusPage({ role: "report" });
   assert.equal(Buffer.from(page.evidence.data, "base64").toString(), resource.text);
+
+  const image = readJobEvidence(captureUri("bay"));
+  assert.equal(image.mimeType, "image/png");
+  assert.deepEqual(Buffer.from(image.blob, "base64"), png);
+  for (const id of ["settings", "helmet", "../bay", "bay?q=1", "bay/"]) assert.equal(readJobEvidence(captureUri(id)), null);
+  assert.equal(readJobEvidence(`${head}/report/bay`), null);
+  assert.equal(statusPage({ role: "capture" }).error, "bad_args");
+  assert.equal(statusPage({ role: "report", cellId: "bay" }).error, "bad_args");
+  assert.equal(statusPage({ role: "capture", cellId: "settings" }).error, "job_evidence_unavailable");
+  assert.equal(statusPage({ role: "capture", cellId: "bay", offset: 1 }).error, "bad_args");
+
+  const resolved = resolveJobEvidence(start.jobId, "capture", "bay");
+  assert.equal(resolved.uri, captureUri("bay"));
+  assert.equal(Object.hasOwn(resolved, "file"), false);
+  assert.equal(resolved.requested.team, "ferrari");
+  assert.deepEqual(resolved.observed, { team: "ferrari", backend: "webgl2", cameraPose: { az: 1.2, active: true, pan: [0, 1] } });
+  const first = statusPage({ role: "capture", cellId: "bay", limit: 19 }).evidence;
+  assert.deepEqual([first.cellId, first.width, first.height], ["bay", 1280, 720]);
+  assert.equal(first.version, `sha256:${createHash("sha256").update(png).digest("hex")}`);
+  const last = statusPage({ role: "capture", cellId: "bay", offset: first.nextOffset, version: first.version, limit: 16384 }).evidence;
+  assert.equal(last.nextOffset, null);
+  assert.deepEqual(Buffer.concat([first, last].map(({ data }) => Buffer.from(data, "base64"))), png);
+
+  const { retry, preserved } = planRetry();
+  assert.equal(retry.tool, "apex_capture_set");
+  assert.deepEqual(retry.args.cells, [mixedCaptureCells[1]]);
+  assert.equal(retry.args.backend, "webgl2");
+  const saved = preserved.find(({ id }) => id === "bay").evidence;
+  assert.equal(saved.uri, first.uri);
+  assert.equal(saved.version, first.version);
+  assert.equal(preserved.find(({ id }) => id === "helmet").evidenceUnavailable, true);
+  assert.deepEqual(admissions, ["apex_job:capture_set"], "retry planning never starts a job");
+  const source = { jobId: start.jobId, role: "capture", cellId: "bay", version: first.version };
+  const pack = body(await handlers.apex_evidence_pack({ sources: [source], contactSheet: false }));
+  assert.equal(pack.entries[0].uri, first.uri);
+  assert.deepEqual(pack.entries[0].read.arguments, { jobId: start.jobId, evidence: { role: "capture", cellId: "bay", version: first.version } });
+
+  const reportPath = path.join(dir, start.report);
+  const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+  const modifiedPath = path.join(dir, report.cells.find((cell) => cell.id === "bay").evidence.path);
+  fs.writeFileSync(modifiedPath, small);
+  assert.equal(readJobEvidence(captureUri("bay")), null);
+  assert.equal(statusPage({ role: "capture", cellId: "bay", offset: first.nextOffset, version: first.version }).error, "job_evidence_changed");
+  fs.rmSync(modifiedPath);
+  fs.symlinkSync(path.join(dir, report.cells[0].evidence.path), modifiedPath);
+  assert.equal(resolveJobEvidence(start.jobId, "capture", "bay"), null, "another cell's exact bytes cannot substitute for this file");
+  report.cells[0].evidence.observed.team = "tampered";
+  fs.writeFileSync(reportPath, JSON.stringify(report));
+  assert.equal(readJobEvidence(captureUri("title")), null, "report and durable job result must agree");
 });
 
 test("capture-set garage evidence distinguishes requested frame from live team and pose", async (t) => {

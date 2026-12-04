@@ -1414,3 +1414,25 @@ test("F4: syncPresentation() looks #loading up once, not every frame", () => {
   F.syncPresentation({ sectors: 0, dip: 0, dipMs: 150 }, false);
   assert.equal(lookups, 2);
 });
+
+// #8343 row 6: reset() owns the dip timer syncPresentation armed; a stale timer must not
+// clear the next run's dip.
+test("#8343: reset() clears the loading dip timer and its dip mark", () => {
+  const timers = new Map(); let next = 1;
+  const el = { isConnected: true, dataset: { phase: "run" } };
+  const F = loadFlybyRuntime({
+    setTimeout: (fn) => { timers.set(next, fn); return next++; },
+    clearTimeout: (id) => { timers.delete(id); },
+    document: { getElementById: (id) => (id === "loading" ? el : null) },
+  });
+  F.syncPresentation({ sectors: 0, dip: 1, dipMs: 150 }, true);
+  assert.equal(el.dataset.dip, "", "a cut marks the dip");
+  assert.equal(timers.size, 1, "and arms one timer");
+  F.reset();
+  assert.equal(timers.size, 0, "reset() cancels the armed timer (fails before: it survived)");
+  assert.ok(!("dip" in el.dataset), "and does the timer's job: the dip mark goes with it");
+  F.syncPresentation({ sectors: 0, dip: 1, dipMs: 150 }, true);   // the new run's first cut
+  assert.equal(timers.size, 1);
+  F.reset(); F.reset();   // idempotent with nothing armed
+  assert.equal(timers.size, 0);
+});

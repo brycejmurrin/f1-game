@@ -85,6 +85,7 @@ const STAMPED_LAZY = [
   "js/career/career-backup-merge.js",
   "js/career/career-backup.js",
   "js/career/career-planning-ui.js",
+  "js/career/career-setup-ui.js",
   "js/career/career-ui.js",
   "js/career/experience.js",
   "js/career/regulations.js",
@@ -150,6 +151,7 @@ const STAMPED_LAZY = [
   "js/ui/podium-beat.js",
   "js/ui/progress-backup.js",
   "js/ui/quali-sheet.js",
+  "js/ui/results-coach.js",
   "js/ui/results-sheet.js",
   "js/ui/save-file-ui.js",
   "js/ui/save-health.js",
@@ -172,7 +174,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
   "assets/stills/abudhabi-1600.webp": "c016ac9fe64b",
@@ -1080,6 +1082,7 @@ async function precacheAssetLists() {
     "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
     "js/career/career-planning-ui.js",
+    "js/career/career-setup-ui.js",
     "js/career/career-ui.js",
     // LAZY_CAREER — ai-dev, regulations, experience behind ensureCareerBody
     "js/career/regulations.js",
@@ -1111,6 +1114,7 @@ async function precacheAssetLists() {
     "js/share/share-card-layout.js",
     "js/share/share-card.js",
     "js/share/share-card-chips.js",
+    "js/ui/results-coach.js",
     "js/ui/results-sheet.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2
@@ -1239,7 +1243,7 @@ async function precacheAssetLists() {
   // suspenders if a tag is re-added. Do NOT add them to optional: that is
   // still an install-time put. Fetch-miss still cache.put on first use.
   // @gen-shell:sw-lazy-agent
-  const LAZY_AGENT = ["js/render/shared/puddles.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/apex-bridge.js","js/agent/bridge-link.js"];
+  const LAZY_AGENT = ["js/render/shared/puddles.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/apex-bridge.js","js/ui/survey-hud.js","js/agent/bridge-link.js"];
   // /@gen-shell:sw-lazy-agent
   for (const u of [...essential]) {
     if (LAZY_AGENT.some((p) => u.includes(p))) essential.delete(u);

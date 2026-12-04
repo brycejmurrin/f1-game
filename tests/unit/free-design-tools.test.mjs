@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
 import {checkCatalog,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
+import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
 import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE} from '../../tools/mcp/chat-gateway.mjs';
 import {inputSchemaDigest} from '../../tools/mcp/doctor-catalog.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -822,4 +824,132 @@ test('VM eval compiles the expr in the game realm and returns JSON; it is not a 
   assert.equal(r.status,0,r.stderr);
   assert.deepEqual(JSON.parse(r.stdout),{process:'undefined',require:'undefined',module:'undefined',slot:'undefined',sameFn:true,dyn:'refused',track:'bahrain',
     hostViaGameGlobal:'object',hostViaHandle:'object'});
+});
+
+function evidenceCompare(resolveEvidence) {
+  const toolResult = (body, options) => ({...mcpBody(body), ...(options?.isError && {isError: true})});
+  const refuse = (error, message, fix) => toolResult({ok: false, error, message, fix}, {isError: true});
+  return createEvidenceCompare({resolveEvidence, toolResult, refuse});
+}
+
+const comparisonJob = 'capture_set-abc-123-012345abcdef';
+const comparisonVersion = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+const comparisonRef = (bytes, cellId) => ({jobId: comparisonJob, role: 'capture', version: comparisonVersion(bytes), cellId});
+const pngEvidence = (bytes, observed) => ({bytes, observed, mimeType: 'image/png', file: '/private/fixture-path/image.png'});
+const solidPng = (width = 12, height = 5) => sharp({create: {width, height, channels: 3, background: '#b03110'}}).png().toBuffer();
+
+test('evidence compare validates both pinned references before resolving either', async () => {
+  let calls = 0;
+  const compare = evidenceCompare(() => calls++);
+  const ref = comparisonRef(await solidPng(), 'race');
+  for (const args of [
+    {before: ref, after: {...ref, file: '/private/source.png'}},
+    {before: ref, after: {...ref, uri: 'file:///private/source.png'}},
+    {before: ref, after: {...ref, version: undefined}},
+    {before: ref, after: {...ref, version: `${ref.version}\n`}},
+    {before: ref, after: {...ref, jobId: '../private/source.png'}},
+    {before: ref, after: {...ref, cellId: '../private/source.png'}},
+    {before: ref, after: {...ref, role: 'report'}},
+    {before: ref, after: {...ref, role: 'shot'}},
+    {before: ref, after: ref, heatmap: 'true'},
+    {before: ref, after: ref, path: '/private/source.png'},
+  ]) {
+    const result = await compare(args);
+    const expected = {ok:false, error:'bad_args', message:'Invalid evidence comparison arguments.',
+      fix:'Pass before and after PNG job evidence with exact versions.'};
+    assert.deepEqual(result.structuredContent, expected);
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.content, [{type:'text', text: JSON.stringify(expected)}]);
+  }
+  assert.equal(calls, 0);
+});
+
+test('evidence compare returns zero for an identical legacy PNG and reports unknown provenance', async () => {
+  const bytes = await solidPng();
+  const original = Buffer.from(bytes);
+  const ref = {jobId: 'hud_shot-abc-123-012345abcdef', role: 'shot', version: comparisonVersion(bytes)};
+  const compare = evidenceCompare(() => pngEvidence(bytes));
+  const result = await compare({before: ref, after: ref});
+  assert.deepEqual(result.structuredContent, {
+    ok: true, width: 12, height: 5,
+    provenance: {status: 'unknown', compared: [], unverified: ['rendering', 'backend', 'gpu']},
+    pixels: {changed: 0, total: 60, fraction: 0, format: 'rgba8-srgb'}, heatmap: null,
+  });
+  assert.deepEqual(result.content, [{type:'text', text: JSON.stringify(result.structuredContent)}]);
+  assert.deepEqual(bytes, original);
+});
+
+test('evidence compare counts a single changed alpha channel and retains it in the downscaled heatmap', async () => {
+  const width = 800, height = 4, channels = 4;
+  const pixels = Buffer.alloc(width * height * channels, 255);
+  const encode = () => sharp(pixels, {raw: {width, height, channels}}).png().toBuffer();
+  const before = await encode();
+  pixels[pixels.length - 1] = 254;
+  const after = await encode();
+  const calls = [];
+  const compare = evidenceCompare((jobId, role, cellId) => {
+    calls.push({jobId, role, cellId});
+    return pngEvidence(cellId === 'baseline' ? before : after, {rendering: 'dom', screen: 'title'});
+  });
+  const sources = {before: comparisonRef(before, 'baseline'), after: comparisonRef(after, 'candidate')};
+  const result = await compare({...sources, heatmap: true});
+  assert.deepEqual(calls, [sources.before, sources.after].map(({jobId, role, cellId}) => ({jobId, role, cellId})));
+  assert.deepEqual(result.structuredContent.provenance, {status: 'compatible', compared: ['rendering', 'screen'], unverified: []});
+  assert.deepEqual(result.structuredContent.pixels, {changed: 1, total: 3200, fraction: 1 / 3200, format: 'rgba8-srgb'});
+  const image = result.content.at(-1);
+  assert.equal(image.type, 'image');
+  assert.equal(image.mimeType, 'image/png');
+  const map = result.structuredContent.heatmap;
+  assert.equal(map.status, 'ready');
+  assert.deepEqual([map.width, map.height], [640, 3]);
+  const {data, info} = await sharp(Buffer.from(image.data, 'base64')).toColourspace('b-w').raw().toBuffer({resolveWithObject: true});
+  assert.deepEqual([info.width, info.height, info.channels], [640, 3, 1]);
+  assert.equal(data.at(-1), 255);
+  assert.equal(data.filter(Boolean).length, 1);
+});
+
+test('evidence compare refuses unequal dimensions and known capture condition differences', async () => {
+  const before = await solidPng();
+  const after = await solidPng(12, 6);
+  const ref = comparisonRef(before, 'baseline');
+  const compareDimensions = evidenceCompare((_jobId, _role, cellId) => pngEvidence(cellId === ref.cellId ? before : after));
+  const dimensions = await compareDimensions({before: ref, after: comparisonRef(after, 'candidate')});
+  assert.equal(dimensions.structuredContent.error, 'evidence_compare_incompatible');
+  assert.equal(dimensions.structuredContent.reason, 'dimensions');
+  assert.deepEqual(dimensions.structuredContent.dimensions, {before: {width: 12, height: 5}, after: {width: 12, height: 6}});
+  const compareObserved = evidenceCompare((_jobId, _role, cellId) => pngEvidence(before, {
+    rendering: 'race', track: 'bahrain', fraction: 0.2, raceCamera: 'helmet', backend: 'webgl2', gpu: 'SwiftShader',
+    visor: cellId === ref.cellId ? 'clear' : 'off', visorPortDisplayed: cellId === ref.cellId,
+  }));
+  const incompatible = await compareObserved({before: ref, after: comparisonRef(before, 'candidate'), heatmap: true});
+  assert.equal(incompatible.structuredContent.error, 'evidence_compare_incompatible');
+  assert.equal(incompatible.structuredContent.reason, 'provenance');
+  assert.deepEqual(incompatible.structuredContent.provenance, {status: 'incompatible', mismatches: ['visor', 'visorPortDisplayed']});
+  assert.equal(incompatible.content.length, 1);
+});
+
+test('evidence compare stops on a stale pin, an oversized PNG or a cancelled request', async () => {
+  const bytes = await solidPng();
+  const before = comparisonRef(bytes, 'baseline');
+  const after = comparisonRef(bytes, 'candidate');
+  let calls = 0;
+  const compare = evidenceCompare(() => { calls++; return pngEvidence(bytes); });
+  const stale = await compare({before: {...before, version: `sha256:${'f'.repeat(64)}`}, after});
+  assert.equal(stale.structuredContent.error, 'job_evidence_changed');
+  assert.equal(stale.structuredContent.side, 'before');
+  assert.equal(calls, 1);
+  const huge = await solidPng(9000, 1);
+  const oversized = await evidenceCompare(() => pngEvidence(huge))({before: comparisonRef(huge, 'baseline'), after});
+  assert.equal(oversized.structuredContent.error, 'evidence_compare_limit');
+
+  const controller = new AbortController();
+  controller.abort();
+  const cancelled = await compare({before, after}, {signal: controller.signal});
+  assert.equal(cancelled.structuredContent.error, 'cancelled');
+  assert.equal(calls, 1);
+  const unavailable = await evidenceCompare(() => { throw new Error('/private/fixture-path/image.png'); })({before, after});
+  const expected = {ok:false, error:'evidence_compare_failed',
+    message:'The job evidence resolver could not complete the comparison.', side:'before'};
+  assert.deepEqual(unavailable.structuredContent, expected);
+  assert.deepEqual(unavailable.content, [{type:'text', text: JSON.stringify(expected)}]);
 });

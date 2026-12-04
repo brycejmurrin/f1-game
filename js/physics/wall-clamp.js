@@ -57,14 +57,15 @@ const WallClamp = (function () {
       // lateral speed into the wall × dt — the impact severity. First frame only.
       if (!c.wasOnWall && DebrisWorld.active()) {
         const xOver = into > 0 ? c.x - wallR : -wallL - c.x;
-        DebrisWorld.wallImpact(c, into, xOver);
+        const vIn = dt > 0 ? xOver / dt : 0;   // lateral speed into the wall, any step rate (#8343)
+        DebrisWorld.wallImpact(c, into, vIn);
         // B2 (breakable barriers, flag apex26.breakBarriers): a hard hit promotes
         // nearby BARRIER panels to jointed Rapier bodies that scatter. COSMETIC —
         // the bespoke xPinned clamp below is UNCHANGED; broken panels are never a
         // collision surface for the car (that would be R3). promoteBarrier gates
         // on its own severity minimum and is a no-op when the flag is off.
         // #4947: std-scale, any PACE / step rate (= xOver*60 form at PACE 1, 60 Hz)
-        const _wallSev = ((dt > 0 ? xOver / dt : 0) + Math.abs(c.speed || 0) * 0.15) * kStd;
+        const _wallSev = (vIn + Math.abs(c.speed || 0) * 0.15) * kStd;
         DebrisWorld.promoteBarrier(c, into, _wallSev);
         // Incident sim (R2 airborne): a GENUINELY hard wall strike launches this
         // car into a bounded 6-DoF Rapier tumble (queued now, promoted in preStep).
