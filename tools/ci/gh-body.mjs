@@ -1,33 +1,51 @@
 #!/usr/bin/env node
-// gh-body.mjs — edit ONE line of a PR or issue body in one call: tick, now, set, append, drop (#8053 R1).
-// @doc Edits one PR/issue body line per op (Plan tick/now/append/drop, Hand-off set) and PATCHes it in one call.
+// gh-body.mjs — edit PR or issue body lines in one call: tick, now, set, append, drop, replace, lease, head (#8053 R1).
+// @doc Edits PR/issue body lines per op (Plan tick/now/append/drop/replace, Hand-off set/lease/head) in one PATCH.
 // @section runner
 // @skill steward
 //
 //   node tools/ci/gh-body.mjs --pr <n> --tick "<prefix>" [--evidence "<sha: verdict>"]
 //   node tools/ci/gh-body.mjs --pr <n> --now "<text>"            the `**now:**` item's text (added before land: if none)
-//   node tools/ci/gh-body.mjs --pr <n> --set "owner: cloud:session_… until 2026-12-01T23:00Z"   a ```handoff line
+//   node tools/ci/gh-body.mjs --pr <n> --set "next: push the fix"   a ```handoff line
 //   node tools/ci/gh-body.mjs --pr <n> --append "<item>"         a Plan item, inserted before the land: item
 //   node tools/ci/gh-body.mjs --pr <n> --drop "<prefix>" --why "<reason>"   strike an item: `- [ ] ~~text~~ — dropped: why`
+//   node tools/ci/gh-body.mjs --pr <n> --replace "<part of one line>" --with "<new line>"   any body line, whole
+//   node tools/ci/gh-body.mjs --pr <n> --lease 4h [--owner <host:id>] --head   the Hand-off owner: until-time and head:
 //   add --dry-run to print the diff and write nothing; --issue <n> edits an issue body instead.
 //
 // Replaces GET + python replace + PATCH. Checklist ops read the `## Plan` section (the whole body when there is none),
 // skipping HTML comments and fences, so the template's commented examples never match. A prefix that matches 0 or
-// more than 1 open item exits 1 with the candidates listed. Several ops in one call apply in the order set, tick,
-// drop, now, append; any refusal writes nothing. The PATCH sends only `body` (never labels) and refuses a body starting
+// more than 1 open item exits 1 with the candidates listed. --set, --tick, --append, --drop, --replace may repeat:
+// every op applies in argv order to the fetched body and ONE PATCH carries them all; any refusal names its op and
+// writes nothing. --evidence / --why / --with bind to the nearest earlier --tick / --drop / --replace that lacks one,
+// else the next. An appended `[x] text` gains its `- `, and --tick repairs a `- [ ] [x] text` line. --lease is at most
+// 4h and keeps the owner on the line. The PATCH sends only `body` (never labels) and refuses a body starting
 // `decision:` (lib/write-guard.mjs, bash-guard.py parity). Exit: 0 written / dry-run, 1 refused / usage, 3 API error.
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";
 import { bodyRefusal, parseArgs } from "./lib/write-guard.mjs";
 
-const USAGE = `usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--evidence <text>]] [--now <text>]
-    [--set "<key>: <value>"] [--append <item>] [--drop <prefix> --why <reason>] [--dry-run]
-  Edits exactly one body line per op and PATCHes the body in one call; 0 or 2+ matches refuse with the candidates.`;
+const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
+  node tools/ci/gh-body.mjs --pr 7 --tick "unit tests" --evidence "1a2b3c4d: 12 pass"     tick with its evidence
+  node tools/ci/gh-body.mjs --pr 7 --now "wire the HUD row"                               the step in progress
+  node tools/ci/gh-body.mjs --pr 7 --append "[x] docs row — 1a2b3c4d"                     add a done item
+  node tools/ci/gh-body.mjs --pr 7 --replace "wire the HUD" --with "- [ ] wire both HUD rows"   rewrite one line
+  node tools/ci/gh-body.mjs --pr 7 --lease 4h --head                                      renew the lease, head: = HEAD
+  node tools/ci/gh-body.mjs --pr 7 --set "next: flip ready"                               a Hand-off line
+usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--evidence <text>]] [--now <text>]
+    [--set "<key>: <value>"] [--append <item>] [--drop <prefix> --why <reason>] [--replace <part> --with <line>]
+    [--lease <30m|4h> [--owner <host:id>]] [--head] [--dry-run]
+  Each op edits exactly one body line; 0 or 2+ matches refuse with the candidates and nothing is written.`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
 const LAND = /^(\*\*)?(land:|READY to\b)/i;
+const BOX = /^\[[ xX~]\]\s/;                    // a checkbox typed without its "- "
+const DUP = /^(\[[ xX~]\][ \t]+)+/;             // the `- [ ] [x] text` damage an older --append left
+/** Most hours a lease may run ahead (skill steward §Lane 3). */
+export const LEASE_MAX_H = 4;
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
@@ -78,7 +96,7 @@ export function openItems(body) {
 const pick = (items, prefix, what) => {
   const p = String(prefix || "").trim();
   if (!p) return { error: `${what}: an empty prefix` };
-  const hits = items.filter((x) => x.text.startsWith(p) || x.text.replace(NOW, "").startsWith(p));
+  const hits = items.filter((x) => [x.text, x.text.replace(DUP, "")].some((t) => t.startsWith(p) || t.replace(NOW, "").startsWith(p)));
   if (hits.length === 1) return { hit: hits[0] };
   const shown = (hits.length ? hits : items).map((x) => `    ${x.text || "(empty item)"}`);
   return { error: `${what} "${p}" matched ${hits.length} open Plan items; ${hits.length ? "the matches" : "the open items"}:`, candidates: shown };
@@ -130,7 +148,8 @@ export function applyOp(body, op, value, extra = {}) {
   if (op === "tick" || op === "drop") {
     const r = pick(items, value, op);
     if (r.error) return r;
-    const { i, lead, text } = r.hit;
+    const { i, lead } = r.hit;
+    const text = r.hit.text.replace(DUP, "");   // `- [ ] [x] text` reads as OPEN at the gate: one box per line
     if (op === "tick") return done(i, `${lead}[x] ${text}${extra.evidence ? ` — ${extra.evidence}` : ""}`);
     if (!String(extra.why || "").trim()) return { error: "drop: --why <reason> is required (skill steward §Push: strike it and say why, never delete)" };
     return done(i, `${lead}[ ] ~~${text}~~ — dropped: ${extra.why}`);
@@ -146,35 +165,104 @@ export function applyOp(body, op, value, extra = {}) {
   if (op === "append") {
     const t = String(value || "").trim();
     if (!t) return { error: "append: an empty line" };
-    return done(insertAt(lines, tags), /^[-*][ \t]+\[[ xX~]\]/.test(t) ? t : `- [ ] ${t}`, true);
+    return done(insertAt(lines, tags), /^[-*][ \t]+\[[ xX~]\]/.test(t) ? t : BOX.test(t) ? `- ${t}` : `- [ ] ${t}`, true);
+  }
+  if (op === "replace") {
+    const p = String(value || "").trim(), w = String(extra.with ?? "").trim();
+    if (!p) return { error: "replace: an empty match text" };
+    if (!w) return { error: "replace: --with <new line> is required (to remove an item use --drop, never delete)" };
+    const live = lines.map((l, i) => ({ i, l: l.replace(/\r$/, "") }))
+      .filter(({ i, l }) => l.trim() && !tags[i].comment && !(tags[i].fence && !tags[i].handoff));
+    const sub = live.filter(({ l }) => l.includes(p));
+    const pre = sub.filter(({ l }) => {
+      const m = ITEM.exec(l);
+      return l.trim().startsWith(p) || (m && [m[3], m[3].replace(DUP, "")].some((x) => x.startsWith(p) || x.replace(NOW, "").startsWith(p)));
+    });
+    const hits = sub.length > 1 && pre.length === 1 ? pre : sub;   // one line STARTING with it beats lines that merely contain it
+    if (hits.length !== 1) return { error: `replace "${p}" matched ${hits.length} body lines${hits.length ? "; the matches:" : ""}`, candidates: hits.map(({ l }) => `    ${l}`) };
+    return done(hits[0].i, BOX.test(w) ? `- ${w}` : w);
+  }
+  if (op === "lease") {
+    const d = /^(\d+(?:\.\d+)?)\s*(h|m)$/i.exec(String(value || "").trim());
+    const mins = d ? Number(d[1]) * (d[2].toLowerCase() === "h" ? 60 : 1) : 0;
+    if (!(mins > 0)) return { error: `lease: expected a duration like 4h or 90m, got ${JSON.stringify(value)}` };
+    if (mins > LEASE_MAX_H * 60) return { error: `lease: ${value} is over the ${LEASE_MAX_H}h cap (skill steward §Lane 3)` };
+    if (!Number.isFinite(extra.now)) return { error: "lease: no clock given" };
+    const cur = lines.filter((l, i) => tags[i].handoff && /^owner:/i.test(l))
+      .map((l) => l.replace(/\r$/, "").replace(/^owner:[ \t]*/i, "").replace(/\s+until\s+\S+(\s.*)?$/, "").trim());
+    if (cur.length > 1) return { error: `lease: ${cur.length} \`owner:\` lines in the handoff block` };
+    const held = cur[0] && !/^(-|none\b|released\b|<)/i.test(cur[0]) ? cur[0] : "";
+    const owner = String(extra.owner || "").trim() || held;
+    if (!owner) return { error: "lease: the Hand-off block has no owner to keep; add --owner <host:id>" };
+    if (/\suntil\s/.test(` ${owner} `) || !/\S:\S/.test(owner)) return { error: `lease: expected an owner like cloud:session_…, got ${JSON.stringify(owner)}` };
+    return applyOp(body, "set", `owner: ${owner} until ${new Date(extra.now + mins * 60000).toISOString().slice(0, 16)}Z`);
+  }
+  if (op === "head") {
+    const sha = String(extra.sha || "").trim();
+    return /^[0-9a-f]{8,40}$/i.test(sha) ? applyOp(body, "set", `head: ${sha.slice(0, 8)}`) : { error: `head: git rev-parse HEAD gave ${JSON.stringify(sha)}` };
   }
   return { error: `unknown op ${op}` };
 }
 
-const ORDER = [["--set", "set"], ["--tick", "tick"], ["--drop", "drop"], ["--now", "now"], ["--append", "append"]];
+const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head"];
+const ONCE = ["--now", "--lease", "--head"];
+const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
+const gitHead = () => { try { return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+
+/** parseArgs' `seq` as ops in argv order: { ops: [{ flag, op, value, extra }] } or { error }. A modifier (--evidence,
+ *  --why, --with, --owner) binds to the nearest earlier op of its kind that lacks one, else to the next one. Pure. */
+export function planOps(seq) {
+  const ops = [], waiting = {};
+  for (const { name, value } of seq) {
+    if (name in MODS) {
+      const [flag, key] = MODS[name];
+      const host = ops.findLast((o) => o.flag === flag && !(key in o.extra));
+      if (host) host.extra[key] = value;
+      else if (name in waiting) return { error: `${name} given twice with no ${flag} to take it` };
+      else waiting[name] = value;
+      continue;
+    }
+    if (ONCE.includes(name) && ops.some((o) => o.flag === name)) return { error: `${name} given twice: once per call` };
+    const extra = {};
+    for (const [mod, [flag, key]] of Object.entries(MODS)) if (flag === name && mod in waiting) { extra[key] = waiting[mod]; delete waiting[mod]; }
+    ops.push({ flag: name, op: name.slice(2), value, extra });
+  }
+  const stray = Object.keys(waiting)[0];
+  return stray ? { error: `${stray} goes with ${MODS[stray][0]}` } : { ops };
+}
+
+/** Apply every op in order to one body: { body, changes }, or the first refusal { error, candidates?, at } with `at`
+ *  naming the op (all or nothing: a result with an error carries no body to write). Pure. */
+export function applyOps(body, ops, ctx = {}) {
+  const changes = [];
+  for (const [k, o] of ops.entries()) {
+    const res = applyOp(body, o.op, o.value, { ...ctx, ...o.extra });
+    if (res.error) return { error: res.error, candidates: res.candidates, at: `op ${k + 1} of ${ops.length} (${o.flag}${o.value === true ? "" : ` ${JSON.stringify(o.value)}`})` };
+    body = res.body; changes.push(res.change);
+  }
+  return { body, changes };
+}
 
 export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
-  patch = (kind, n, body) => api(`${kind}/${n}`, { method: "PATCH", body: { body } }), log = console.log } = {}) {
+  patch = (kind, n, body) => api(`${kind}/${n}`, { method: "PATCH", body: { body } }), log = console.log,
+  now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
-  const a = parseArgs(argv, { values: ["--pr", "--issue", ...ORDER.map(([f]) => f), "--evidence", "--why"], bools: ["--dry-run"] });
+  const mods = Object.keys(MODS);
+  const a = parseArgs(argv, { values: ["--pr", "--issue", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run"], multi: [...OPS, ...mods] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
   const n = v["--pr"] ?? v["--issue"];
   if (("--pr" in v) === ("--issue" in v) || !/^\d{1,7}$/.test(n || "")) { log(USAGE); return 1; }
-  const ops = ORDER.filter(([f]) => f in v);
+  const plan = planOps(a.seq);
+  if (plan.error) { log(`gh-body: ${plan.error}`); return 1; }
+  const ops = plan.ops;
   if (!ops.length) { log(`gh-body: no edit named\n${USAGE}`); return 1; }
-  if ("--evidence" in v && !("--tick" in v)) { log("gh-body: --evidence goes with --tick"); return 1; }
-  if ("--why" in v && !("--drop" in v)) { log("gh-body: --why goes with --drop"); return 1; }
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
   if (r.error) { log(`gh-body: reading #${n} failed: ${r.error}`); return 3; }
-  let body = String(r.json?.body ?? "");
-  const changes = [];
-  for (const [flag, op] of ops) {
-    const res = applyOp(body, op, v[flag], { evidence: v["--evidence"], why: v["--why"] });
-    if (res.error) { log(`gh-body refused (#${n}, nothing written): ${res.error}`); (res.candidates || []).forEach((c) => log(c)); return 1; }
-    body = res.body; changes.push(res.change);
-  }
+  const res = applyOps(String(r.json?.body ?? ""), ops, { now: now(), sha: ops.some((o) => o.op === "head") ? head() : "" });
+  if (res.error) { log(`gh-body refused (#${n}, nothing written): ${ops.length > 1 ? `${res.at}: ` : ""}${res.error}`); (res.candidates || []).forEach((c) => log(c)); return 1; }
+  const { body, changes } = res;
   const why = bodyRefusal(body);
   if (why) { log(`gh-body ${why}`); return 1; }
   for (const c of changes) { if (c.was !== null) log(`- ${c.was}`); log(`+ ${c.now}`); }
