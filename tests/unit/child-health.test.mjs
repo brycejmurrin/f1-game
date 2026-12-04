@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { boardRed, classifyChild, deadOwnedPrs, isSentinel, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet } from "../../tools/ci/child-health.mjs";
+import { boardRed, classifyChild, deadOwnedPrs, isSentinel, landRedLines, landRedPrs, lapsedLandPrs, lastResult, lineageRows, ownerSession, render, resetOf, sessionsFrom, unwatchedLandPrs, unwatchedLines, watchingSet, sessionDeath, unownedDeadPrs, unownedDeadLines } from "../../tools/ci/child-health.mjs";
 
 const QUOTA_TEXT = 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"usage_limit_reached"}} · You\'ve hit your Fable limit · resets 5am (UTC)';
 const envelope = (obj) => `<other-session nonce="x" untrusted="true">\nDATA\n    ${JSON.stringify({ ccr: obj })}\n</other-session nonce="x">`;
@@ -222,7 +222,7 @@ test("UNOWNED-UNWATCHED: a ready land PR with no live owner and no watcher (#850
     pr(7, "released claude:session_aliveCCCC", ["land"]),                          // handed back
   ];
   const rows = unwatchedLandPrs(kids, prs);
-  assert.deepEqual(rows.map((r) => [r.pr, r.why]), [[1, "owner landing"], [3, "owner dead (unknown)"], [4, "no owner session"], [7, "owner released"]]);
+  assert.deepEqual(rows.map((r) => [r.pr, r.why]), [[1, "owner landing"], [4, "no owner session"], [7, "owner released"]], "a dead owner (#3) is UNOWNED-DEAD's, not a second line");
   assert.equal(unwatchedLines(rows)[0], "UNOWNED-UNWATCHED #1 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #1");
 
   const sentinelRow = { id: "session_sentFFFF", title: "TASK pr-sentinel", tags: ["apex:task-pr-sentinel"], status_bucket: "SESSION_STATUS_BUCKET_IDLE" };
@@ -232,7 +232,9 @@ test("UNOWNED-UNWATCHED: a ready land PR with no live owner and no watcher (#850
   const listed = unwatchedLandPrs(withSentinel, prs, { watching: watchingSet("#1, #3 7") });
   assert.deepEqual(listed.map((r) => [r.pr, r.next]), [[4, "send WATCH #4 to sentinel session_sentFFFF"]]);
   const deadSentinel = classifyChild({ ...sentinelRow, status_bucket: "SESSION_STATUS_BUCKET_FAILED" });
-  assert.equal(unwatchedLandPrs([...kids, deadSentinel], prs).length, 4, "a dead sentinel watches nothing");
+  assert.equal(unwatchedLandPrs([...kids, deadSentinel], prs).length, 3, "a dead sentinel watches nothing");
+  const archivedSentinel = classifyChild({ ...sentinelRow, session_status: "SESSION_STATUS_ARCHIVED" });
+  assert.equal(unwatchedLandPrs([...kids, archivedSentinel], prs).length, 3, "an archived sentinel watches nothing");
 });
 
 test("CLI: UNOWNED-UNWATCHED sets exit 1 and --watching clears it", () => {
@@ -245,4 +247,44 @@ test("CLI: UNOWNED-UNWATCHED sets exit 1 and --watching clears it", () => {
   assert.equal(r.status, 1, r.stderr);
   assert.equal(r.stdout.trim().split("\n").pop(), "UNOWNED-UNWATCHED #8431 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #8431");
   assert.equal(spawnSync(process.execPath, [...args, "--watching", "8431"], { encoding: "utf8" }).status, 0);
+});
+
+// UNOWNED-DEAD (#1780 c7405520684 rank 4; retro #8584 D1): the sentinel's liveness test is the DEAD test, archived too.
+test("sessionDeath: archived, failed and disconnected rows; live ones are null", () => {
+  assert.equal(sessionDeath({ id: "s", session_status: "SESSION_STATUS_ARCHIVED", status_bucket: "SESSION_STATUS_BUCKET_COMPLETED" }), "archived");
+  assert.equal(sessionDeath(row("s", "FAILED")), "failed");
+  assert.equal(sessionDeath(row("s", "WORKING", { connection_status: "disconnected" })), "disconnected");
+  assert.equal(sessionDeath(row("s", "WORKING")), null);
+  assert.equal(sessionDeath(row("s", "COMPLETED")), null, "an idle finished session can still be woken");
+  assert.equal(sessionDeath(null), null);
+});
+
+test("unownedDeadPrs: any ready PR whose owner is dead or archived and unwatched, land or not", () => {
+  const kids = [...sessionsFrom(SESSIONS), { id: "session_archGGGG", title: "w", session_status: "SESSION_STATUS_ARCHIVED" }].map((r) => classifyChild(r));
+  const prs = [
+    pr(10, "cloud:session_failedBBBB until 2099-01-01T00:00Z"),          // failed owner, live-looking lease, no land
+    pr(11, "cloud:session_archGGGG until 2099-01-01T00:00Z", ["land"]),  // archived owner
+    pr(12, "landing claude:session_lostDDDD", ["land"]),                  // disconnected owner at land
+    pr(13, "cloud:session_aliveCCCC until 2099-01-01T00:00Z"),           // live owner
+    { ...pr(14, "cloud:session_failedBBBB"), draft: true },               // a draft is not watched
+    pr(15, "cursor:bc-1"),                                                // another host: FOREIGN-LAPSED's
+    pr(16, "cloud:session_neverHHHH"),                                    // unlisted: OWNER-GONE / UNOWNED-UNWATCHED
+  ];
+  const rows = unownedDeadPrs(kids, prs);
+  assert.deepEqual(rows.map((r) => [r.pr, r.why]), [[10, "unknown"], [11, "archived"], [12, "disconnected"]]);
+  assert.equal(unownedDeadLines(rows)[1], "UNOWNED-DEAD #11 owner cloud:session_archGGGG (archived) → launch a PR sentinel (none live), SCOPE #11");
+  assert.deepEqual(unwatchedLandPrs(kids, prs).map((r) => r.pr), [], "no PR is reported twice");
+  assert.deepEqual(unownedDeadPrs(kids, prs, { watching: watchingSet("#10 11") }).map((r) => r.pr), [12]);
+  const sentinel = classifyChild({ id: "session_sentFFFF", title: "TASK pr-sentinel", tags: ["apex:task-pr-sentinel"], status_bucket: "SESSION_STATUS_BUCKET_IDLE" });
+  assert.deepEqual(unownedDeadPrs([...kids, sentinel], prs), [], "a live sentinel reconciles them itself (HOW 4b)");
+});
+
+test("CLI: UNOWNED-DEAD sets exit 1", () => {
+  const dir = path.resolve("artifacts/tmp/child-health-test");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "kids4.txt"), SESSIONS);
+  fs.writeFileSync(path.join(dir, "prs4.json"), JSON.stringify([{ ...pr(8601, "cloud:session_lostDDDD until 2099-01-01T00:00Z"), labels: [{ name: "needs-owner" }] }]));
+  const r = spawnSync(process.execPath, ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids4.txt"), "--prs", path.join(dir, "prs4.json")], { encoding: "utf8" });
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stdout.trim().split("\n").pop(), "UNOWNED-DEAD #8601 owner cloud:session_lostDDDD (disconnected) → launch a PR sentinel (none live), SCOPE #8601");
 });
