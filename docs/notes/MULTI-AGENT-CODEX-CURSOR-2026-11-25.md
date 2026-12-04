@@ -11,6 +11,8 @@ A vendor fact marked *unverified* was not found on an official page. The playboo
 
 ## 1. What each host can do today
 
+Cursor cloud sessions do not start the `.cursor/environment.json` "Apex static server" terminal (measured 2026-12-04, bc-f48c806e, environment c4d446d7: `curl http://127.0.0.1:3456/` refused, `ss` showed no listener, `environment-info` still listed the terminal); a session runs `bash tools/env/cloud-agent-install.sh --ensure-static-server`, which starts `python3 -m http.server -b 127.0.0.1 3456` only when that port is unserved.
+
 | Capability | Claude Code cloud (today's flow) | OpenAI Codex (CLI, app, cloud) | Cursor (IDE agent, cloud agents) |
 |---|---|---|---|
 | Subagents | `.claude/agents/*.md`, Agent tool, parallel, hooks see `agent_id` | custom agents `.codex/agents/<name>.toml` (`name`, `description`, `developer_instructions`, optional `model`); built-ins `default`/`worker`/`explorer`; `[agents] max_concurrent_threads_per_session`; spawned when asked in prose or by AGENTS.md/skill text; they inherit sandbox, approvals and MCP [C1] | reads `.cursor/agents/`, **`.claude/agents/`** and `.grok/agents/` (`.cursor` wins a name clash); keys `name`, `description`, `model`, `readonly`, `is_background`; parallel Task calls; one level of nesting; cloud subagents get the team MCP servers [U1] |
