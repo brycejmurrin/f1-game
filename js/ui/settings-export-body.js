@@ -13,6 +13,18 @@ const {
   CAREER_SLOT_RE, isCareerKey,
 } = SettingsExport._core;
 
+// DEPS (#7923 m8): the one place this body asks whether a sibling is loaded (null = absent), read at CALL
+// time: CareerBackup is LAZY_CAREER_UI and can land after this bundle; VM harnesses drop stubs between cases.
+const dep = Object.freeze({
+  get CareerBackup() { return typeof CareerBackup !== "undefined" ? CareerBackup : null; }, get CustomTracks() { return typeof CustomTracks !== "undefined" ? CustomTracks : null; },
+  get GameAudio() { return typeof GameAudio !== "undefined" ? GameAudio : null; }, get GameStore() { return typeof GameStore !== "undefined" ? GameStore : null; },
+  get GarageDefaults() { return typeof GarageDefaults !== "undefined" ? GarageDefaults : null; }, get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; },
+  get ProgressBackup() { return typeof ProgressBackup !== "undefined" ? ProgressBackup : null; }, get SaveHealth() { return typeof SaveHealth !== "undefined" ? SaveHealth : null; },
+  get SettingsDefaults() { return typeof SettingsDefaults !== "undefined" ? SettingsDefaults : null; }, get SettingsNav() { return typeof SettingsNav !== "undefined" ? SettingsNav : null; },
+  get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get Tracks() { return typeof Tracks !== "undefined" ? Tracks : null; },
+});
+const liveStore = () => { const gs = dep.GameStore; return gs ? gs.store : null; };
+
 const EXCLUDED = "photo library and personal background images, garage (parts, liveries, setup sheets, MY TEAM), saves (career, the season save, replays, daily challenge), accounts and network (Spotify, TURN, relays), renderer self-heal latches, developer flags. Time-trial leaderboards are optional in the ttlb section, and season setup, circuit mastery, ghosts, onboarding marks and your own circuits in the progress section (best laps and progress merge, season setup is replaced)";
 const BUTTON_RESPONSE_SCHEMA = 2;   // Phone and touchscreen now have independent responses.
 
@@ -57,7 +69,7 @@ function readStored(row) {
 // into that file would leave this reporting a stale value, and every exported
 // file would list a key as "changed" that the player never touched.
 function defaultOf(row, G) {
-  if (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(row.k)) return SettingsDefaults.get(row.k);
+  const sd = dep.SettingsDefaults; if (sd && sd.has(row.k)) return sd.get(row.k);
   return typeof row.def === "function" ? row.def(G) : row.def;
 }
 
@@ -115,7 +127,7 @@ function collect(mode, G) {
   }
   const ttlb = collectTtlb();
   if (ttlb && Object.keys(ttlb).length) out.ttlb = ttlb;
-  const progress = typeof ProgressBackup !== "undefined" ? ProgressBackup.collect() : null;   // #5992
+  const pb = dep.ProgressBackup, progress = pb ? pb.collect() : null;   // #5992
   if (progress && Object.keys(progress).length) out.progress = progress;
   return out;
 }
@@ -129,8 +141,8 @@ const TTLB_TRACK_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 // old 64-track cap refused our own exports once 13 customs joined 52 natives.
 // Keep the legacy floor for backups from builds with a different roster.
 function ttlbTracksMax() {
-  const native = typeof Tracks !== "undefined" && Array.isArray(Tracks.LIST) ? Tracks.LIST.filter((t) => t && !t.custom).length : 0;
-  const custom = typeof CustomTracks !== "undefined" && CustomTracks.LIMITS ? CustomTracks.LIMITS.items : 0;
+  const tr = dep.Tracks, ct = dep.CustomTracks, native =tr && Array.isArray(tr.LIST) ? tr.LIST.filter((t) => t && !t.custom).length : 0;
+  const custom = ct && ct.LIMITS ? ct.LIMITS.items : 0;
   return Math.max(64, native + custom);
 }
 // Read disk without load-time repairs, then overlay refused JSON writes. Those
@@ -148,7 +160,7 @@ function collectJson(accept) {
       if (raw !== null) { try { out[k] = JSON.parse(raw); } catch (_) { /* not ours to repair */ } }
     }
   } catch (_) { /* blocked disk: session writes can still be exported below */ }
-  const s = typeof GameStore !== "undefined" && GameStore.store;
+  const s = liveStore();
   // Refused writes and mirror rows boot restored into the session only (#8167). sessionKeys lists
   // cached keys alone: a serialization refusal never populated the cache, so disk wins there.
   if (s && s.sessionKeys) for (const k of s.sessionKeys()) {
@@ -165,7 +177,7 @@ function ttlbEntryKey(e) {
   return JSON.stringify({ t: e.t, teamId: e.teamId, code: e.code, name: e.name, ts: e.ts, context: e.context || null });
 }
 function ttlbParseBoard(b) {
-  if (typeof GameStore !== "undefined" && GameStore.ttParseBoard) return GameStore.ttParseBoard(b);
+  const gs = dep.GameStore; if (gs && gs.ttParseBoard) return gs.ttParseBoard(b);
   let laps = [];
   if (Array.isArray(b)) laps = b;
   else if (b && b.v === 2 && Array.isArray(b.laps)) {
@@ -440,7 +452,7 @@ function applySettings(file, G) {
   skipped += ttlb.skipped;
   failed += ttlb.failed || 0;
   // PROGRESS (#5992, js/ui/progress-backup.js): merged like ttlb; a file without it imports as before.
-  const progress = typeof ProgressBackup !== "undefined" ? ProgressBackup.apply(file.progress) : { applied: 0, skipped: 0, rejected: 0, failed: 0 };
+  const pb = dep.ProgressBackup, progress = pb ? pb.apply(file.progress) : { applied: 0, skipped: 0, rejected: 0, failed: 0 };
   applied += progress.applied;
   skipped += progress.skipped;
   failed += progress.failed;
@@ -510,7 +522,7 @@ function restoreKeys(pairs) {
   }
 }
 async function resetGarage() {
-  if (typeof GarageDefaults === "undefined" || !GarageDefaults.file) {
+  const gd = dep.GarageDefaults; if (!gd || !gd.file) {
     return { ok: false, reason: "no shipped garage defaults", applied: 0, skipped: 0 };
   }
   const store = GameStore.store;
@@ -540,7 +552,7 @@ function migrateSlot(raw) {
   // rewrite the live Career.data() object sitting in the store cache.
   let copy = raw;
   try { copy = JSON.parse(JSON.stringify(raw)); } catch (_) { return null; }
-  if (typeof GameStore !== "undefined" && GameStore.migrateCareer) return GameStore.migrateCareer(copy);
+  const gs = dep.GameStore; if (gs && gs.migrateCareer) return gs.migrateCareer(copy);
   return copy && typeof copy === "object" && !Array.isArray(copy) ? copy : null;
 }
 // Ask the shared authority about opaque future saves before migration can
@@ -552,13 +564,13 @@ function careerRowReason(flavour, data) {
   return r.reason || (r.rejected && r.rejected[0] && r.rejected[0].reason) || null;
 }
 function futureCareerSlot(raw, flavour) {
-  if (typeof CareerBackup === "undefined") return false;
+  if (!dep.CareerBackup) return false;
   return careerRowReason(flavour, { v: raw && raw.v }) === "newer-version";
 }
 // migrateSlot coerces money:"abc" to 0, which would restore a poisoned file as
 // a zero-credit career; ask the backup gate about the RAW money first.
 function poisonedCareerMoney(raw, flavour) {
-  if (typeof CareerBackup === "undefined" || !raw || typeof raw !== "object"
+  if (!dep.CareerBackup || !raw || typeof raw !== "object"
       || !Object.prototype.hasOwnProperty.call(raw, "money")) return false;
   return careerRowReason(flavour, { money: raw.money }) === "nan-money";
 }
@@ -571,7 +583,7 @@ const CAREER_EXTRA_KEYS = Object.freeze({ season: "season", badges: "badges", da
 function collectCareer() {
   const out = {};
   let n = 0;
-  const store = typeof GameStore !== "undefined" ? GameStore.store : null;
+  const store = liveStore(), cb = dep.CareerBackup;
   for (const f of CAREER_FLAVOURS) {
     for (let i = 0; i < CAREER_SLOT_N; i++) {
       const k = "career." + f + "." + i;
@@ -588,7 +600,7 @@ function collectCareer() {
       out[k] = c;
       n++;
       // Its setup sheets ride right after it (#7937 m1).
-      const sheets = typeof CareerBackup !== "undefined" ? CareerBackup.slotSheets(f, i, c.seed) : null;
+      const sheets = cb ? cb.slotSheets(f, i, c.seed) : null;
       for (const team of Object.keys(sheets || {})) out["careerSetup." + f + "." + i + "." + team] = sheets[team];
     }
   }
@@ -618,11 +630,11 @@ function collectCareer() {
 }
 // null when CareerBackup.validate keeps this extra, else its reason; without the lazy module, its byte caps.
 function careerExtraReason(name, v) {
-  if (typeof CareerBackup !== "undefined") { const r = CareerBackup.validate({ format: CareerBackup.FORMAT, slots: [], [name]: v }); return r.ok ? null : r.reason; }
+  const cb = dep.CareerBackup; if (cb) { const r = cb.validate({ format: cb.FORMAT, slots: [], [name]: v }); return r.ok ? null : r.reason; }
   try { return new Blob([JSON.stringify(v)]).size > (name === "daily" ? CAREER_FILE_MAX_BYTES : 256 * 1024) ? name + "-too-large" : null; } catch (_) { return name + "-invalid"; }
 }
 function careerMirror() {
-  const s = typeof GameStore !== "undefined" ? GameStore.store : null;
+  const s = liveStore();
   return !s || typeof s.recoveryStatus !== "function" ? { pending: false, known: true, reason: null } : s.recoveryStatus();
 }
 const careerReady = () => SaveFileUI.careerReady();   // read at call time (js/ui/save-file-ui.js, #7933 m4)
@@ -633,10 +645,10 @@ const loadCareer = (file, revisions) => careerReady().then(() => SaveFile.applyD
 // Freeze all possible destinations before opening the asynchronous picker.
 function careerRevisions() {
   const expectedRevisions = {};
-  if (typeof CareerBackup !== "undefined") for (const f of CAREER_FLAVOURS) {
-    for (let i = 0; i < CAREER_SLOT_N; i++) expectedRevisions[f + ":" + i] = CareerBackup.revisionOf(f, i);
+  const cb = dep.CareerBackup; if (cb) for (const f of CAREER_FLAVOURS) {
+    for (let i = 0; i < CAREER_SLOT_N; i++) expectedRevisions[f + ":" + i] = cb.revisionOf(f, i);
   }
-  const s = typeof GameStore !== "undefined" ? GameStore.store : null;
+  const s = liveStore();
   return { expectedRevisions, expectedSelectionRevision: s && s.keyRevision ? s.keyRevision("careerSlot") : null };
 }
 async function applyCareer(file, revisions) {
@@ -645,7 +657,8 @@ async function applyCareer(file, revisions) {
   const bag = file.careers;
   if (!bag || typeof bag !== "object" || Array.isArray(bag)) return refused("invalid careers");
   if (Object.keys(bag).length > CAREER_BAG_KEYS_MAX) return refused("too many careers");
-  if (typeof CareerBackup === "undefined") return refused("career backup unavailable");
+  const CareerBackup = dep.CareerBackup;   // shadows the global for the rest of applyCareer
+  if (!CareerBackup) return refused("career backup unavailable");
   const slots = [];
   let skipped = 0, liveSlot;
   const skippedSlots = new Set();
@@ -702,7 +715,7 @@ const CAREER_FILE_MAX_BYTES = 5 * 1024 * 1024;   // CareerBackup.MAX_BYTES befor
 function saveCap(format) {
   if (format === FORMAT) return SETTINGS_MAX_BYTES;
   if (format === GARAGE_FORMAT) return GARAGE_MAX_BYTES;
-  if (format === CAREER_FORMAT) return typeof CareerBackup !== "undefined" ? CareerBackup.MAX_BYTES : CAREER_FILE_MAX_BYTES;
+  if (format === CAREER_FORMAT) { const cb = dep.CareerBackup; return cb ? cb.MAX_BYTES : CAREER_FILE_MAX_BYTES; }
   return Infinity;
 }
 async function download(obj, name) {   // SaveFile.write builds every file: the legacy writers are retired (#7933 m6)
@@ -771,8 +784,8 @@ function resetRow(section, button, opts) {
   };
   host.append(note, confirm, cancel); button.parentNode.insertBefore(host, button.nextSibling);
   resetPrompt = clear;
-  if (!resetLeave && typeof SettingsNav !== "undefined" && SettingsNav.onLeave) {
-    SettingsNav.onLeave(() => { if (resetPrompt) resetPrompt(); }); resetLeave = true;
+  const nav = dep.SettingsNav; if (!resetLeave && nav && nav.onLeave) {
+    nav.onLeave(() => { if (resetPrompt) resetPrompt(); }); resetLeave = true;
   }
   if (!opts || opts.focus !== false) confirm.focus();
 }
@@ -790,7 +803,7 @@ const ARM_MS = 4000;
 // UI this module owns, and G's contract is for state game.js hands out.
 let _ui = null;
 function create(G) {
-  const tick = () => { if (G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiTick) GameAudio.uiTick(); };
+  const tick = () => { const au = dep.GameAudio; if (G.soundOn && au && au.uiTick) au.uiTick(); };
   let picker = null;
   let armed = null;
   let armT = 0;
@@ -852,7 +865,7 @@ function create(G) {
   const flash = (b, label, msg, ms) => { unflash(b); b.textContent = `${label} — ${msg}`; flashT.set(b, setTimeout(() => { flashT.delete(b); b.textContent = label; }, ms || 1800)); };
   const disarm = () => { if (armed) { armed.el.textContent = armed.label; armed = null; } clearTimeout(armT); };
 
-  const saveFail = (e) => e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE" : typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED";
+  const saveFail = (e) => e instanceof RangeError && e.message === RESTORE_LIMIT_MSG ? "TOO LARGE TO RESTORE" : dep.NativeDownload && dep.NativeDownload.isCancelled(e) ? "CANCELLED" : "FAILED";
   const saveBtn = (id, label, title, make, name) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
@@ -889,7 +902,7 @@ function create(G) {
       const open = !!(st.known && !st.pending);
       button.disabled = !open;
       button.textContent = open ? label : label + " — " + (st.pending ? "PREPARING BACKUP…" : "NOT READY — A COMPLETE BACKUP CANNOT BE READ YET");
-      const ready = st.pending && typeof GameStore !== "undefined" && GameStore.store && GameStore.store.mirror && GameStore.store.mirror.ready;
+      const ls = liveStore(), ready = st.pending && ls && ls.mirror && ls.mirror.ready;
       if (ready && typeof ready.then === "function" && !watched) { watched = true; ready.then(arm, arm); }
     };
     arm();
@@ -967,8 +980,8 @@ function create(G) {
     const host = document.getElementById("pm-panel-files");
     if (!host || document.getElementById("pm-settings-file")) return;
     careerReady();   // warm CareerBackup before the first CAREER FILE tap
-    if (!leaveSubscribed && typeof SettingsNav !== "undefined" && SettingsNav.onLeave) {
-      SettingsNav.onLeave((page) => { if (page === "files") { disarm(); clearReview(); ++pickVersion; } });
+    const settingsNav = dep.SettingsNav; if (!leaveSubscribed && settingsNav && settingsNav.onLeave) {
+      settingsNav.onLeave((page) => { if (page === "files") { disarm(); clearReview(); ++pickVersion; } });
       leaveSubscribed = true;
     }
     const h = document.createElement("h3");
@@ -1015,9 +1028,9 @@ function create(G) {
     shareBtn.className = "sel-chip";
     shareBtn.textContent = "IMPORT SHARE CODE";
     shareBtn.onclick = () => {
-      if (typeof ShareCode === "undefined") { shareStatus.textContent = "Share codes are unavailable. Reload the page and try again."; return; }
+      const sc = dep.ShareCode; if (!sc) { shareStatus.textContent = "Share codes are unavailable. Reload the page and try again."; return; }
       const started = { n: 0 };
-      const decoded = ShareCode.decode(shareIn.value);
+      const decoded = sc.decode(shareIn.value);
       if (!decoded.ok) {
         shareStatus.textContent = ShareCode.messageFor(decoded);
         return;
@@ -1165,7 +1178,7 @@ function create(G) {
     exclusions.textContent = "Settings, garage and career are separate files. Photos, background images, replays and accounts are excluded.";
     selectSection(0);
     host.append(h, nav, result, ...sections, exclusions, scope);
-    if (typeof SaveHealth !== "undefined" && SaveHealth.mount) SaveHealth.mount(host);
+    const sh = dep.SaveHealth; if (sh && sh.mount) sh.mount(host);
   }
 
   // The contextual garage pair remains in the Garage: a player looking to back up
@@ -1274,7 +1287,7 @@ function create(G) {
   }
   if (typeof document === "undefined") return { collect: (mode) => collect(mode, G) };
   // #4798 Settings gate. The body mounts the health disclosure inside the Files page.
-  if (document.readyState !== "complete") document.addEventListener("DOMContentLoaded", () => (typeof SettingsNav !== "undefined" && SettingsNav.lazy ? SettingsNav.lazy(mount) : mount()), { once: true });
+  if (document.readyState !== "complete") document.addEventListener("DOMContentLoaded", () => { const nav = dep.SettingsNav; return nav && nav.lazy ? nav.lazy(mount) : mount(); }, { once: true });
   else mount();
   Log.info("ui", "SettingsExport.create");
   _ui = { collect: (mode) => collect(mode, G), collectGarage, collectCareer,

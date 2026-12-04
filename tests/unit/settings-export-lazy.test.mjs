@@ -423,3 +423,17 @@ test("a dismissed save stays cancelled, and a quota refusal still exports the mi
     backup: { ok: true, reason: null, skipped: 0, slot2: true, bias: 60 },
   });
 });
+
+test("#7923 m8: the body's dep bag reads a sibling at call time — a lazy CareerBackup landing after the body is seen, a dropped one is absent", () => {
+  const { sb, ctx } = boot();
+  const data = vm.runInContext("SettingsExportBody._data", ctx);
+  const CAREER = vm.runInContext("SettingsExport._core.CAREER_FORMAT", ctx);
+  assert.equal(vm.runInContext("typeof CareerBackup", ctx), "undefined");
+  assert.equal(data.saveCap(CAREER), 5 * 1024 * 1024, "absent: the body's own byte cap");
+  assert.equal(data.futureCareerSlot({ v: 99 }, "driver"), false, "absent: no newer-version verdict");
+  sb.CareerBackup = { MAX_BYTES: 12345, validate: () => ({ ok: false, reason: "newer-version" }) };
+  assert.equal(data.saveCap(CAREER), 12345, "landed after the body: its cap wins");
+  assert.equal(data.futureCareerSlot({ v: 99 }, "driver"), true);
+  delete sb.CareerBackup;
+  assert.equal(data.saveCap(CAREER), 5 * 1024 * 1024, "dropped again: absent");
+});
