@@ -743,7 +743,7 @@ const NetPlay = (function () {
         // The host's AI is parked and announced here too (retireCar). Retired,
         // it stays parked after a hand-back: updateCar never drives it again.
         if (fr.hostAi && G.retireCar) G.retireCar(fr.car, ret);
-        fr.car.retired = true; fr.car.dnf = ret; fr.car.dnfAt = null;
+        CarFields.retire(fr.car, ret);
         fr.car._nFin = null; fr.car._nFinLap = null;
       }
       // STAR RELAY: guests only hear the host, so without this guest B

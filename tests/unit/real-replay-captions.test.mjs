@@ -13,6 +13,7 @@ function fixture({ rate = 1, commentary = false, reel = false, radio = false, so
     window: { addEventListener(t, f) { ctx0.keyHandler = f; }, removeEventListener() {} },
     Tracks: { sample: (_track, s, out) => { out.p = [s, 0, 0]; out.t = [1, 0, 0]; out.r = [0, 0, 1]; out.hw = 7; } } });
   ctx0 = ctx;
+  vm.runInContext(fs.readFileSync(new URL("../../js/race/car-fields.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/car-fields.js") });   // CarFields.retire (#7930 m8)
   vm.runInContext(fs.readFileSync(new URL("../../js/race/real-replay.js", import.meta.url), "utf8"), ctx);
   const drivers = [{ code: "AAA", num: 1, pos: 1 }, { code: "BBB", num: 2, pos: 2 }];
   const cars = drivers.map((d) => ({ code: d.code }));
