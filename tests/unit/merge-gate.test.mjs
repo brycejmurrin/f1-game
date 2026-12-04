@@ -2161,8 +2161,8 @@ test("#7916 m3: with a train in flight resolve posts the waiting gate itself and
   const posted = waits.calls.filter(c => c.startsWith("body "));
   assert.equal(posted.length, 1);
   assert.deepEqual(JSON.parse(posted[0].slice(5)), { state: "pending", context: "gate",
-    description: "= merge-gate waiting — train #90 in flight; this PR boards the next train", target_url: "https://github.com/o/r/actions/runs/1" },
-    "the exact text post writes and the sweep matches");
+    description: "= merge-gate waiting — a train is in flight; this PR boards the next train", target_url: "https://github.com/o/r/actions/runs/1" },
+    "the exact text post writes and the sweep matches: it names no train, so it cannot outlive one");
   assert.deepEqual(waits.calls.filter(c => c.startsWith("gh api --method POST")), [`gh api --method POST repos/o/r/statuses/${HEAD7} --input -`]);
   const gates = (r) => JSON.parse(r.out.prs).map(p => p.number);
   for (const [why, r] of [
@@ -2177,6 +2177,53 @@ test("#7916 m3: with a train in flight resolve posts the waiting gate itself and
     assert.equal(r.status, 0, `${why}: ${r.stderr}`);
     assert.deepEqual(gates(r), [7], why);
   }
+});
+
+// CI review 2026-12-03b #4 (lens 4 N3, lens 10 symptom a): the park ran no gate and never read the head's newest
+// `gate`, so it overwrote 29 refusals with pending in 48 h (#8432 gen=FAIL ratchets=FAIL, parked by two "Land retry"
+// dispatches; #8428 plan=FAIL), and its text named a train that closed within ~30 min.
+test("resolve park (CI review 2026-12-03b #4): a head whose newest gate is failure is never parked, on a direct event or a dispatched re-gate; one status read", () => {
+  const trainPr = { number: 90, draft: false, head: { ref: "train/20261203T2300-7", sha: TIP_B, repo: { full_name: "o/r" } },
+    labels: [{ name: "train" }, { name: "land" }] };
+  const PARK = "= merge-gate waiting — a train is in flight; this PR boards the next train";
+  const gate = (state, description, at = "2026-12-03T21:43:00Z") => ({ context: "gate", state, description, created_at: at });
+  const REFUSED = gate("failure", "= merge-gate refused — open=ok hold=ok plan=ok ci=ok config=ok base=ok gen=FAIL ratchets=FAIL retest=FAIL");
+  const pick = LAND.jobs.resolve.steps.find(s => s.id === "pick").run;
+  const direct = (statuses, extra = {}) => runStep(pick, { EVENT: "pull_request_target", ACTION: "labeled", PR_NUMBER: "7", FAKE_PR: pr7(),
+    FAKE_ARM_BOARD: JSON.stringify([trainPr]), FAKE_STATUSES: JSON.stringify(statuses), ...extra });
+  const dispatched = (statuses) => runStep(pick, { EVENT: "workflow_dispatch", IN_PR: "7", IN_HEAD: HEAD7, IN_ATTEMPT: "1", FAKE_PR: pr7(),
+    FAKE_ARM_BOARD: JSON.stringify([trainPr]), FAKE_STATUSES: JSON.stringify(statuses) });
+  const posts = (r) => r.calls.filter(c => c.startsWith("gh api --method POST"));
+  const reads = (r) => r.calls.filter(c => c.includes(`commits/${HEAD7}/statuses`)).length;
+  const gates = (r) => JSON.parse(r.out.prs).map(p => p.number);
+  for (const [why, r] of [
+    ["direct event, newest gate = failure, train open", direct([REFUSED])],
+    ["a pending park UNDER the failure does not count: the newest status decides", direct([REFUSED, gate("pending", PARK, "2026-12-03T20:00:00Z")])],
+    ["a workflow_dispatch re-gate (retry or sweep) of a refused head", dispatched([REFUSED])],
+  ]) {
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.deepEqual(posts(r), [], `${why}: no pending is written over the red`);
+    assert.deepEqual(gates(r), [7], `${why}: the head gates as before m3, so only a measured pass replaces the refusal`);
+    assert.equal(reads(r), 1, `${why}: one statuses read`);
+    assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("PR #7: gate ")),
+      ["PR #7: gate is failure on aaaaaaaaaaaa; not parked behind train #90 (the refusal stays until a gate run passes)"], why);
+  }
+  // A parked head is not re-posted, whatever train rides now (the text names none): no status churn, no gate job.
+  for (const [why, r] of [["direct", direct([gate("pending", PARK)])], ["dispatched", dispatched([gate("pending", PARK)])]]) {
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.deepEqual([posts(r), gates(r), reads(r)], [[], [], 1], `${why}: already waiting`);
+  }
+  // A status from before this change names a train (here one that closed): rewritten once to the train-agnostic text.
+  let r = direct([gate("pending", "= merge-gate waiting — train #8476 in flight; this PR boards the next train")]);
+  assert.deepEqual(r.calls.filter(c => c.startsWith("body ")).map(c => JSON.parse(c.slice(5)).description), [PARK]);
+  assert.deepEqual(gates(r), []);
+  // A passed or absent gate parks as before; an unreadable statuses read parks too (as before: the read was advisory).
+  for (const st of [[], [gate("success", "= merge-gate passed — ok")]]) assert.deepEqual([posts(direct(st)).length, gates(direct(st))], [1, []]);
+  r = direct([REFUSED], { GH_DISCOVERY_FAILURE: "status" });
+  assert.deepEqual([posts(r).length, gates(r)], [1, []], "unreadable newest gate: parks");
+  // No train in flight: nothing is parked and nothing here reads the statuses.
+  r = direct([REFUSED], { FAKE_ARM_BOARD: "[]" });
+  assert.deepEqual([posts(r), gates(r), reads(r)], [[], [7], 0]);
 });
 
 test("#7877 P2: one screen per merge — the Pages pass skips its screen when a push run already screened the same tip; the build still runs", () => {
@@ -3876,7 +3923,9 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
   const posted = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)));
   let r = go({ FAKE_ARM_BOARD: JSON.stringify([trainPR()]) });
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(posted(r).map((b) => [b.state, b.description]), [["pending", "= merge-gate waiting — train #6671 in flight; this PR boards the next train"]]);
+  assert.deepEqual(posted(r).map((b) => [b.state, b.description]), [["pending", "= merge-gate waiting — a train is in flight; this PR boards the next train"]], "the text resolve parks with: no train number to go stale");
+  const flight = (x) => x.stdout.split("\n").filter((l) => l.endsWith(" in flight"));
+  assert.deepEqual(flight(r), ["PR #7: train #6671 in flight"], "the log still names the train");
   assert.equal(r.out.arm, "", "not armed: it is the next train's car");
   assert.equal(r.out.retry, "[]", "no immediate re-gate: the train's merge or close re-gates it");
   const armed = (x, why) => { assert.equal(x.status, 0, x.stderr); assert.equal(posted(x)[0]?.state, "success", why); assert.ok(x.out.arm, why); };
@@ -3885,7 +3934,8 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
   const SB = "e".repeat(40), SS = "f".repeat(40), stack = JSON.stringify([{ ref: `refs/heads/train-next/${SB}-6531-6532`, object: { sha: SS } }]);
   const spec = (o = {}) => trainPR({ number: 6690, head: { sha: SS, ref: "train/20261125T1900-6531-6532-on6687", repo: { full_name: "o/r" } }, labels: [{ name: "train" }], ...o });
   r = go({ FAKE_STACKS: stack, FAKE_ARM_BOARD: JSON.stringify([spec()]) });
-  assert.equal(posted(r)[0].description, "= merge-gate waiting — a stacked train (#6531,#6532) in flight; this PR boards the next train", "backed by its speculative PR; named by its cars (a 40-hex ref would cut the 140-char status before the suffix the sweep matches)");
+  assert.equal(posted(r)[0].description, "= merge-gate waiting — a train is in flight; this PR boards the next train", "backed by its speculative PR; the same train-agnostic text");
+  assert.deepEqual(flight(r), ["PR #7: a stacked train (#6531,#6532) in flight"], "named by its cars in the log");
   assert.equal(r.out.arm, "");
   r = go({ FAKE_STACKS: stack, FAKE_ARM_BOARD: JSON.stringify([trainPR({ draft: true, head: { sha: SB, ref: "train/20261125-1800", repo: { full_name: "o/r" } } })]) });
   assert.equal(posted(r)[0].state, "pending", "backed by the train under it (here a draft, so the first read did not name it)");
@@ -3895,7 +3945,7 @@ test("land.yml post (trains as default): a passing PR waits pending for the open
   const cars = [6531, 6532].map((n) => pr7({ number: n, head: { sha: HEAD7, ref: `claude/x-${n}`, repo: { full_name: "o/r" } } }));
   const onTip = (status, open = cars) => go({ FAKE_STACKS: stack, FAKE_ARM_BOARD: JSON.stringify(open.map((c) => JSON.parse(c))), FAKE_ARM_COMPARE: JSON.stringify({ status }) });
   r = onTip("ahead");
-  assert.deepEqual(posted(r).map((b) => [b.state, b.description]), [["pending", "= merge-gate waiting — a stacked train (#6531,#6532) in flight; this PR boards the next train"]], "promote window: pending");
+  assert.deepEqual(posted(r).map((b) => [b.state, b.description]), [["pending", "= merge-gate waiting — a train is in flight; this PR boards the next train"]], "promote window: pending");
   assert.equal(r.calls.filter((c) => c.includes(`/compare/${SB}...${DEPLOY_BRANCH}`)).length, 1, "one compare, of the ref's base against the deploy branch");
   assert.equal(posted(onTip("identical"))[0].state, "pending", "base is the tip itself");
   armed(onTip("diverged"), "a base not on the deploy branch (a closed, unmerged train under it) parks nobody");
@@ -4130,6 +4180,45 @@ test("land.yml sweep (trains as default): a PR waiting on the open train is not 
   assert.equal(sent(r).includes(7), false, "#7 waits for train #6671: no sweep churn");
   assert.deepEqual(r.stdout.split("\n").filter((l) => l.startsWith("#7:")), ["#7: waits for the train in flight (boards the next one)"]);
   assert.deepEqual(sent(sw([car])), [7], "the train is gone (merged or closed): the stale pending is re-gated");
+});
+
+// CI review 2026-12-03b #4 (lens 12 B2/N3): the park named train N, which closed within ~30 min while the text stayed;
+// and in each gap between a merge and the next promotion the sweep re-gated every parked PR into the same park (64
+// dispatches on 41 PRs in 8 h; #8475 #8477 #8478 spent 3 of 3).
+test("land.yml sweep (CI review 2026-12-03b #4): a parked PR waits under ANY riding train and through the promote window; with no train and no stacked ref it is re-gated", () => {
+  const sweep = LAND.jobs.sweep.steps.find((st) => st.name.startsWith("Re-gate the land PRs")).run;
+  const h = "1".repeat(40);
+  const car = { number: 7, headRefOid: h, headRefName: "claude/x", isDraft: false, labels: [{ name: "land" }], autoMergeRequest: null };
+  const train = { number: 8500, headRefOid: "2".repeat(40), headRefName: "train/20261203T2337-7", isDraft: false, labels: [{ name: "land" }, { name: "train" }], autoMergeRequest: null };
+  const parked = (description, state = "pending") => JSON.stringify({ [h]: [{ context: "gate", state, created_at: "2026-01-01T01:00:00Z", description }] });
+  const NEW = "= merge-gate waiting — a train is in flight; this PR boards the next train", OLD = "= merge-gate waiting — train #8476 in flight; this PR boards the next train";
+  const sw = (lands, statuses, extra = {}) => runStep(sweep, { FAKE_LANDS: JSON.stringify(lands), STALE_MAX: "4", FAKE_STATUSES: statuses,
+    FAKE_RUNS: JSON.stringify({ workflow_runs: [{ status: "completed", conclusion: "success", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:30:00Z" }] }), ...extra });
+  const sent = (r) => r.calls.filter((c) => c.includes("land.yml/dispatches")).map((c) => Number(/inputs\[pr\]=(\d+)/.exec(c)[1])).filter((n) => n !== 8500);  // the train has no gate here: its own re-gate is not the subject
+  const line = (r) => r.stdout.split("\n").filter((l) => l.startsWith("#7:"));
+  const refs = (r) => r.calls.filter((c) => c.includes("/git/matching-refs/heads/train-next/")).length;
+  const WAITS = ["#7: waits for the train in flight (boards the next one)"];
+  for (const [why, text] of [["the train-agnostic text", NEW], ["a status from before the change, naming a train (#8476) that is not the open one (#8500)", OLD]]) {
+    let r = sw([car, train], parked(text));
+    assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+    assert.deepEqual([sent(r), line(r), refs(r)], [[], WAITS, 0], `${why}: a train rides, so the PR waits; no ref read`);
+    // The promote window: train N merged (this push runs the sweep), N+1 is still a bare train-next/ ref. Post would
+    // answer "a train is in flight" again, so the sweep spends no retry on it.
+    r = sw([car], parked(text), { FAKE_STACKS: JSON.stringify([{ ref: `refs/heads/train-next/${"e".repeat(40)}-6531-6532`, object: { sha: "f".repeat(40) } }]) });
+    assert.deepEqual([sent(r), line(r), refs(r)], [[], WAITS, 1], `${why}: promote window`);
+    r = sw([car], parked(text));
+    assert.deepEqual(sent(r), [7], `${why}: no train and no stacked ref: nothing measures it, so the sweep re-gates`);
+    assert.deepEqual(sent(sw([car], parked(text), { FAKE_STACKS: "not json" })), [7], `${why}: an unreadable ref list counts as none`);
+  }
+  // One ref read serves every parked PR of the sweep.
+  const h2 = "3".repeat(40), car2 = { ...car, number: 9, headRefOid: h2 };
+  const both = JSON.stringify({ [h]: JSON.parse(parked(NEW))[h], [h2]: JSON.parse(parked(NEW))[h] });
+  let r = sw([car, car2], both, { FAKE_STACKS: JSON.stringify([{ ref: "refs/heads/train-next/x" }]) });
+  assert.deepEqual([sent(r), refs(r)], [[], 1]);
+  // Only the park is skipped: another pending text, and a refusal, keep their own rules under a riding train.
+  assert.deepEqual(sent(sw([car, train], parked("= merge-gate waiting — the deploy tip moved since the gate measured aaaaaaaaaaaa (now bbbbbbbbbbbb): re-gating"))), [7], "a tip-moved pending is re-gated");
+  r = sw([car, train], parked("= merge-gate refused — plan=FAIL", "failure"));
+  assert.deepEqual([sent(r), line(r)], [[], ["#7: gate is current"]], "a refusal newer than CI stays red: the sweep neither re-gates nor parks it");
 });
 
 

@@ -18,7 +18,7 @@ run-name: >-
 #
 # JOBS AND TRUST. Every trigger runs THIS file as it is on the deploy branch (the default branch), never a PR's copy:
 # a PR that edits land.yml or merge-gate.mjs cannot change how its own gate is posted (WP-L1, r2 landing-design).
-# resolve decides which PRs this event concerns (seconds; its one write is the "waiting — train #N in flight" `gate`
+# resolve decides which PRs this event concerns (seconds; its one write is the "waiting — a train is in flight" `gate`
 # status, #7916 m3), then its trusted-rows steps (the former trusted-rows job, #7916 m2: checks out the deploy branch,
 # runs no PR code: they only FETCH the head's objects for the merge-base) evaluate the
 # rows GitHub state decides: open, hold, plan, ci, config (`merge-gate --trusted`). land-gate (one matrix leg per PR
@@ -29,7 +29,7 @@ run-name: >-
 # (https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/, read 2026-10-27), so post takes
 # only gen, ratchets and retest from it and a pass needs trusted-rows to pass on the same tip. post (statuses: write, NO
 # checkout, trusted inline shell only) writes `gate`, re-reading the head, the labels and ci.yml's `CI` check
-# before it posts a pass (resolve writes only the pending "waiting — train #N in flight", #7916 m3). The next step in that same no-checkout job re-reads every veto and the deploy tip, then
+# before it posts a pass (resolve writes only the pending "waiting — a train is in flight", #7916 m3). The next step in that same no-checkout job re-reads every veto and the deploy tip, then
 # arms, without a second runner queue. Its LAND_TOKEN remains scoped to that step. No job that holds a write
 # permission or a secret checks out or runs code from the PR.
 #
@@ -259,7 +259,7 @@ jobs:
     runs-on: ubuntu-latest
     # 10: the trusted rows (below; the former trusted-rows job's cap) after the seconds-long pick.
     timeout-minutes: 10
-    # statuses: write (#7916 m3): the "waiting — train #N in flight" `gate` status, posted with no gate job.
+    # statuses: write (#7916 m3): the "waiting — a train is in flight" `gate` status, posted with no gate job.
     permissions:
       contents: read
       pull-requests: read
@@ -469,25 +469,34 @@ jobs:
                 fi
               fi
               # NO GATE FOR A PR THAT CANNOT BOARD (#7916 m3): while a train is in flight, post would only write "waiting —
-              # train #N in flight" (no arm, no retry), so resolve writes that status itself and starts no gate job. Only
+              # a train is in flight" (no arm, no retry), so resolve writes that status itself and starts no gate job. Only
               # an unarmed non-train PR on a direct event, and never a possible red-tip fixer (`deploy:red` or `priority`:
               # its base row may pass as the fixer, which only the gate can tell). An unreadable read gates as before.
               if [ "$train" != true ] && [ "$armed" != true ] && ! has train && ! has deploy:red && ! has priority \
                   && train_wait && [ -n "$TRAIN_WAIT" ]; then
-                wdesc="= merge-gate waiting — $TRAIN_WAIT in flight; this PR boards the next train"
-                if [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_page=100" \
-                      --jq '[.[] | select(.context == "gate")] | first | "\(.state // "") \(.description // "")"' 2>/dev/null)" = "pending $wdesc" ]; then
+                # The text names no train (CI review 2026-12-03b #4): "train #N in flight" outlived train N on every
+                # parked head. ONE read of the newest `gate` serves both tests below. A head whose newest `gate` is a
+                # FAILURE is never parked (29 refusals were overwritten by this pending in 48 h, e.g. #8432's
+                # gen=FAIL ratchets=FAIL): it gates as before m3, on a direct event and on a dispatched re-gate alike,
+                # so the red stays until a gate run measures a pass.
+                wdesc="= merge-gate waiting — a train is in flight; this PR boards the next train"
+                wnow=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/statuses?per_page=100" \
+                      --jq '[.[] | select(.context == "gate")] | first | "\(.state // "") \(.description // "")"' 2>/dev/null) || wnow=""
+                if [ "${wnow%% *}" = failure ]; then
+                  echo "PR #$n: gate is failure on ${head:0:12}; not parked behind $TRAIN_WAIT (the refusal stays until a gate run passes)"
+                elif [ "$wnow" = "pending $wdesc" ]; then
                   echo "PR #$n: already waiting for $TRAIN_WAIT on ${head:0:12}; no gate job"
                   continue
+                else
+                  wbody=$(jq -cn --arg t "$wdesc" \
+                    --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+                    '{state: "pending", context: "gate", description: ($t | .[0:140]), target_url: $u}')
+                  if gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head" --input - <<<"$wbody" >/dev/null; then
+                    echo "PR #$n: $TRAIN_WAIT in flight; gate posted waiting on ${head:0:12}, no gate job"
+                    continue
+                  fi
+                  echo "::warning::PR #$n: could not post the waiting status; gating as before"
                 fi
-                wbody=$(jq -cn --arg t "$wdesc" \
-                  --arg u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-                  '{state: "pending", context: "gate", description: ($t | .[0:140]), target_url: $u}')
-                if gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$head" --input - <<<"$wbody" >/dev/null; then
-                  echo "PR #$n: $TRAIN_WAIT in flight; gate posted waiting on ${head:0:12}, no gate job"
-                  continue
-                fi
-                echo "::warning::PR #$n: could not post the waiting status; gating as before"
               fi
               rows=$(jq -c --argjson n "$n" --arg h "$head" --argjson p "$prio" --arg c "$created" '. + [{number: $n, head: $h, prio: $p, created: $c}]' <<<"$rows")
             else
@@ -779,12 +788,12 @@ jobs:
           # (an open, ready `train/` PR with `train` + `land` and no `hold`, or a stacked `train-next/` ref that backs an
           # open `train/` PR with `train` and no `hold`: its base is that PR's head, the train under it, or its sha is, its
           # speculative PR; or, in the promote window after N merged, whose base is on the deploy branch and whose cars
-          # are all open with `land`) a passing non-train PR is not armed: its `gate` reads pending "waiting — train #N"
+          # are all open with `land`) a passing non-train PR is not armed: its `gate` reads pending "waiting — a train is in flight"
           # and it boards the next train (merge-train soloLane keeps it a car). Exempt: a train PR itself, and the red-tip
           # fixer (trusted-rows `fixer`: the base row passed as the fixer). Read once per run into WAIT_ON ("" = none); an unreadable read
           # waits nothing (as before). An orphan `train-next/` ref (a degraded build's, #6686 finding 1) backs no open
-          # PR and parks nobody: the build's next stackStep drops it. The stacked train is named by its cars: the ref's
-          # 40-hex base would push the status past GitHub's 140 characters and cut the suffix the sweep matches.
+          # PR and parks nobody: the build's next stackStep drops it. WAIT_ON names the train for the log only: the
+          # status text names none (CI review 2026-12-03b #4), so it cannot outlive the train it was written under.
           train_seen=false
           WAIT_ON=""
           train_in_flight() {
@@ -1001,7 +1010,8 @@ jobs:
                  elif ! jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null && [ "$(jq -r '.fixer // false' <<<"$t")" != true ] \
                       && train_in_flight && [ -n "$WAIT_ON" ]; then
                    # No arm and no retry: the train's merge (Pages, push) or its close (sweep) re-gates this PR.
-                   write_gate "$head" in_progress "" "= merge-gate waiting — $WAIT_ON in flight; this PR boards the next train" "$line"$'\n\n'"$out" || ok=false
+                   echo "PR #$n: $WAIT_ON in flight"
+                   write_gate "$head" in_progress "" "= merge-gate waiting — a train is in flight; this PR boards the next train" "$line"$'\n\n'"$out" || ok=false
                  elif ! jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null && [ "$(jq -r '.fixer // false' <<<"$t")" != true ] \
                       && ! train_idle "$cisha" "$head"; then
                    # TRAIN FIRST: no arm and no retry; KICK builds the train now, the sweep re-gates for the fallback.
@@ -1532,7 +1542,19 @@ jobs:
           [ -n "$lands" ] || exit 0
           # TRAINS AS DEFAULT: a PR post parked as "waiting — … in flight" is the next train's car while a train PR is open.
           # In flight as post counts it (#6686 finding 4): a ready `train/` PR with `train` + `land`, no `hold`, not a fork.
+          # The parked text names no train (CI review 2026-12-03b #4; a status written before that names one and the
+          # match below still takes it), so the skip holds under ANY riding train. Between a train's merge and the
+          # promotion of the one stacked on it no train PR rides, yet post still answers "a train is in flight" (its
+          # promote window): a `train-next/` ref counts for the parked skip too (parked_wait, read at most once), or
+          # every such gap re-gates the parked PRs into the same park (64 dispatches on 41 PRs in 8 h, three heads
+          # out of budget). An unreadable ref list counts as none.
           inflight=$(jq -rs 'any(.[]; .rides)' <<<"$lands") || inflight=false
+          stacked=""
+          parked_wait() {
+            [ "$inflight" != true ] || return 0
+            [ -n "$stacked" ] || stacked=$(gh api "repos/$R/git/matching-refs/heads/train-next/" --jq 'length > 0' 2>/dev/null) || stacked=false
+            [ "$stacked" = true ]
+          }
           # One immutable dispatch-history snapshot for all candidates. GitHub lists runs newest first.
           # Unknown (older) titles might target any candidate; count each conservatively. A partial
           # page proves coverage only for CI that finished strictly after its oldest returned run.
@@ -1566,7 +1588,7 @@ jobs:
               --jq '[.[] | select(.context == "gate") | {s: .state, t: (.created_at | fromdateiso8601), d: (.description // "")}]' 2>"$sweep_error") || { quota_exhausted && break; say "#$n: could not read the gate status"; continue; }
             newest_t=$(jq -r '.[0].t // 0' <<<"$g"); newest_s=$(jq -r '.[0].s // ""' <<<"$g"); newest_d=$(jq -r '.[0].d // ""' <<<"$g")
             if [ "$newest_t" -lt "$ci_done" ]; then why="gate (${newest_s:-none}) is older than the last green CI"
-            elif [ "$newest_s" = pending ] && [ "$inflight" = true ] && [ "$train" != true ] && [[ "$newest_d" == "= merge-gate waiting — "*" in flight; this PR boards the next train" ]]; then
+            elif [ "$newest_s" = pending ] && [ "$train" != true ] && [[ "$newest_d" == "= merge-gate waiting — "*" in flight; this PR boards the next train" ]] && parked_wait; then
               echo "#$n: waits for the train in flight (boards the next one)"; continue
             elif [ "$newest_s" = pending ] && [ $((now - newest_t)) -gt 900 ]; then why="gate has been pending for $(((now - newest_t) / 60)) min with CI finished"
             elif [ "$newest_s" = success ] && [ "$tip_t" -gt "$newest_t" ]; then
