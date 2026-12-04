@@ -7,11 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const load = (ctx, rel) => vm.runInContext(readFileSync(join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
 const ctx = vm.createContext({ console });
 load(ctx, "js/race/sporting-regs.js");
