@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { absorbOf, autoRaiseBlockReason, applyFragments, bookPins, diffRatchets, compareToBase, mergeFragment, ownGrowth, pinJudge, retiredFor, RETIRED_TREE, TREE_METRICS, load } from "../../tools/check/ratchets.mjs";
+import { absorbOf, autoRaiseBlockReason, applyFragments, bookPins, bookedPins, diffRatchets, compareToBase, mergeFragment, overLine, ownGrowth, pinJudge, retiredFor, RETIRED_TREE, TREE_METRICS, load } from "../../tools/check/ratchets.mjs";
 import { treeRaises } from "../../tools/ci/merge-gate.mjs";
 import { AT_REF } from "../../tools/check/tree-counts.mjs";
 
@@ -152,4 +152,34 @@ test("BOOK-OWN #6850: booked never goes negative; the absorb check judges the un
   const row = { tree: true, metric: "assertPins", value: 108, over: 4, slackMax: 200, absorb: 5, ownGrowth: 8, unbooked: 4 };
   assert.equal(autoRaiseBlockReason(row), null);
   assert.equal(/^the branch grows it by 6, past its 5 absorb/.test(autoRaiseBlockReason({ ...row, unbooked: 6 })), true);
+});
+
+// #8585 C1: train #8476 (cars #8391 #8445 #8452 #8463, CI run 47202234136) was red on `(tree) assertPinsAll: 10855 >
+// 10883 (+1)` with every car green alone. #8391's fragment carried -2 while its own growth was -1, and BOOK-OWN netted
+// that stale -1 against a pin another car had booked. The numbers below are that merge ref's, re-measured locally.
+test("BOOK-OWN #8585 C1: a fragment's lowering never un-books a sibling's pins on a fold", () => {
+  const json = (ceiling) => ({ tree: { assertPinsAll: { ceiling, slack: 200, absorb: 5 } } });
+  const f = (name, n) => ({ name, data: { tree: { assertPinsAll: n } } });
+  // The base (the deploy tip): ratchets.json 10856 and one older fragment. The fold adds four cars' fragments.
+  const before = { base: json(10856), frags: [f("old", 18)] };
+  const after = { base: json(10856), frags: [f("old", 18), f("a-8391", -2), f("b-8445", 1), f("c-8452", 0), f("d-8463", 3)] };
+  assert.equal(bookedPins("assertPinsAll", before, after), 4, "the -2 books 0, the raises book 1 + 3");
+  // The old rule (ceiling minus base ceiling) nets them to 2: with +3 pins on the fold that was `unbooked 1`.
+  const ceil = (l) => applyFragments(l.base, l.frags).tree.assertPinsAll.ceiling;
+  const j = (booked) => pinJudge({ value: 10848, ceiling: ceil(after), slackMax: 200, baseCeiling: ceil(before), growth: 3, absorb: 5, booked });
+  assert.deepEqual([j(undefined).ok, j(undefined).unbooked], [false, 1], "netted: red on the sum");
+  assert.deepEqual([j(bookedPins("assertPinsAll", before, after)).ok, j(4).unbooked], [true, 0], "per fragment: green");
+  // Real unbooked growth is still red: +5 pins on the fold, 4 booked.
+  assert.equal(pinJudge({ value: 10850, ceiling: ceil(after), slackMax: 200, baseCeiling: ceil(before), growth: 5, absorb: 5, booked: 4 }).unbooked, 1);
+  // ratchets.json's own change stays signed (the deploy branch's --fold sums the fragments in and deletes them).
+  const folded = { base: json(10856 + 18 - 2 + 1 + 0 + 3), frags: [] };
+  assert.equal(bookedPins("assertPinsAll", after, folded), 0, "+20 in ratchets.json, -20 in the fragments it folded: a transfer");
+  // A single branch has one fragment, so its booking is that fragment's change, as before.
+  assert.equal(bookedPins("assertPinsAll", before, { base: json(10856), frags: [f("old", 18), f("me", 2)] }), 2);
+});
+
+test("BOOK-OWN #8585 C1: an unbooked row prints its measured value, growth and booking, never `value > ceiling`", () => {
+  const r = { file: "(tree)", metric: "assertPinsAll", value: 10855, ceiling: 10883, over: 1, unbooked: 1, growth: 10, booked: 9, base: { ref: "fcacc7ba48336631a989e77a5f30959c992939cf", value: 10845 } };
+  assert.equal(overLine(r), "(tree) assertPinsAll: 10855 at ceiling 10883 — +10 pin(s) since the base fcacc7ba, 9 booked: +1 unbooked (BOOK-OWN)");
+  assert.equal(overLine({ file: "f", metric: "lines", value: 120, ceiling: 100, over: 20 }), "f lines: 120 > ceiling 100 (+20)");
 });
