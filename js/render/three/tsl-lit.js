@@ -706,18 +706,38 @@
       });
       return c;
     };
+    // APEX cloudShadowHi (#7919 m3): sky-family fbm (127.1/311.7, tsl-sky.js). Off, this branch is not built.
+    const CLOUD_HI = (() => { try { return GfxQuality.feature("cloudShadowHi") === true; } catch (_) { return false; } })();
+    const skyHash2 = !CLOUD_HI ? null : Fn(([pIn]) => {
+      const p = fract(vec2(pIn).mul(vec2(127.1, 311.7))).toVar(); p.addAssign(dot(p, p.add(34.5))); return fract(p.x.mul(p.y));
+    }).setLayout({ name: "apexLitSkyHash2", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
+    const skyVn = !CLOUD_HI ? null : Fn(([pIn]) => {
+      const i = floor(pIn), f = fract(pIn).toVar(); f.assign(f.mul(f).mul(f.mul(-2.0).add(3.0)));
+      const a = skyHash2(i), b = skyHash2(i.add(vec2(1, 0))), c = skyHash2(i.add(vec2(0, 1))), d = skyHash2(i.add(vec2(1, 1)));
+      return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    }).setLayout({ name: "apexLitSkyVn", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
+    const skyFbm = !CLOUD_HI ? null : Fn(([pIn]) => {
+      const p = vec2(pIn).toVar(), s = skyVn(p).mul(0.5).toVar();
+      p.mulAssign(2.02); s.addAssign(skyVn(p).mul(0.25)); p.mulAssign(2.02); s.addAssign(skyVn(p).mul(0.125)); p.mulAssign(2.02); s.addAssign(skyVn(p).mul(0.0625)); return s;
+    }).setLayout({ name: "apexLitSkyFbm", type: "float", inputs: [{ name: "pIn", type: "vec2" }] });
     const cloudShadow = Fn(([wpIn]) => {
       const wp = vec3(wpIn).toVar();
       const res = float(0.0).toVar();
       If(U.cloudCover.greaterThan(0.001).and(U.sunDir.y.greaterThan(0.06)), () => {
         // divisor floored at 0.15 (grazing-sun stripe fix — see js/render/glx/shaders/glsl-lit.js)
         const t = float(360.0).sub(wp.y).div(max(U.sunDir.y, 0.15));
-        const cT = U.time.mul(U.cloudSpeed);
-        const cp = wp.xz.add(U.sunDir.xz.mul(t)).mul(0.0052)
-          .add(vec2(cT.mul(0.012), cT.mul(0.005)));
-        const lo = float(0.54).sub(U.cloudCover.mul(0.40)).toVar();
-        const c = cloudFBM(cp, lo);
-        res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
+        if (CLOUD_HI) { // sun-ray hit on y=360, in the sky's cp: dir.xz/up*0.42 + drift1 (glsl-sky.js)
+          const hit = wp.xz.add(U.sunDir.xz.mul(t)), cT = U.time.mul(U.cloudSpeed);
+          const cp = hit.sub(vec2(cameraPosition.x, cameraPosition.z)).div(max(float(360.0).sub(cameraPosition.y), float(1.0))).mul(0.42).add(vec2(cT.mul(0.0028), cT.mul(0.0011)));
+          res.assign(smoothstep(float(0.50).sub(U.cloudCover.mul(0.42)), 0.84, skyFbm(cp)));
+        } else {
+          const cT = U.time.mul(U.cloudSpeed);
+          const cp = wp.xz.add(U.sunDir.xz.mul(t)).mul(0.0052)
+            .add(vec2(cT.mul(0.012), cT.mul(0.005)));
+          const lo = float(0.54).sub(U.cloudCover.mul(0.40)).toVar();
+          const c = cloudFBM(cp, lo);
+          res.assign(smoothstep(lo, 0.92, c).mul(U.cloudCover));
+        }
       });
       return res;
     });
@@ -3434,7 +3454,7 @@
       const crowd = !!o.crowd && !!o.instanced && !o.chunked;   // CROWD LIFE: the seated-figure batches only
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
         : (_sharedPos || (_sharedPos = vertexMotionNode()));
-      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
+      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to
       // compile the single-target key, then the MRT key on the next present.
