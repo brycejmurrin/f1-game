@@ -4,6 +4,8 @@
  *      string literals spelt by hand at each read.
  *   2. The loopback carve: the in-memory test wire lives in js/net/transport-loopback.js (NetLoopback), loads
  *      with the agent surface beside apex-net, and NetTransport.loopback / seededRnd keep their names.
+ *   2b. The rtc carve (#7928 m9): the WebRTC wire lives in js/net/transport-rtc.js (NetRtc), loads with the net stack
+ *      and the phone controller, and NetTransport.rtc keeps its name.
  *   3. NetBytes.ERR + NetBytes.CODE: one typed-failure builder and one code list; nostr, scan and rendezvous
  *      build every failure through it (a count ratchet on the hand-written literal).
  *
@@ -27,6 +29,7 @@ globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");
 globalThis.NetIce = load("js/net/ice.js", "NetIce");
 const NetTransport = load("js/net/transport.js", "NetTransport");
 const Loopback = globalThis.NetLoopback = load("js/net/transport-loopback.js", "NetLoopback");
+const Rtc = globalThis.NetRtc = load("js/net/transport-rtc.js", "NetRtc");
 
 // Comments and string bodies out, so a count reads code only.
 const code = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -56,10 +59,12 @@ test("a loopback endpoint walks the STATUS values and isDead follows the close",
   assert.ok(isDead(a) && isDead(b), "an empty queue closes the peer at once");
 });
 
-test("transport.js spells no endpoint status literal outside the STATUS table", () => {
-  const src = code(read("js/net/transport.js"));
-  const stray = src.split("\n").filter((l) => /\.status\s*(===|!==|=)\s*"/.test(l) || /status:\s*"/.test(l));
-  assert.deepEqual(stray, [], "compare ep.status against NetTransport.STATUS");
+test("transport.js and transport-rtc.js spell no endpoint status literal outside the STATUS table", () => {
+  for (const f of ["js/net/transport.js", "js/net/transport-rtc.js"]) {
+    const src = code(read(f));
+    const stray = src.split("\n").filter((l) => /\.status\s*(===|!==|=)\s*"/.test(l) || /status:\s*"/.test(l));
+    assert.deepEqual(stray, [], f + ": compare ep.status against NetTransport.STATUS");
+  }
 });
 
 // ── 2. The loopback carve ────────────────────────────────────────────────────
@@ -94,6 +99,52 @@ test("transport-loopback.js loads with the agent surface, before apex-net, and o
     agent: at(agent, f) >= 0 && at(agent, f) < at(agent, "js/agent/apex-net.js"),
     net: at(manifest.LAZY_NET, f), controller: at(manifest.CONTROLLER, f),
   }, { agent: true, net: -1, controller: -1 });
+});
+
+// ── 2b. The rtc carve (#7928 m9) ─────────────────────────────────────────────
+// A minimal RTCPeerConnection: enough for create() to build both host channels.
+class FakePC {
+  constructor(cfg) { this.cfg = cfg; this.connectionState = "new"; this.chans = []; }
+  createDataChannel(label, o) { const ch = { label, o, readyState: "connecting", close() {} }; this.chans.push(ch); return ch; }
+  close() { this.closed = true; }
+}
+
+test("the rtc wire lives in transport-rtc.js, not transport.js", () => {
+  globalThis.RTCPeerConnection = FakePC;
+  try {
+    delete globalThis.NetRtc;
+    try { assert.throws(() => NetTransport.rtc({ role: "host" }), /NetRtc is not defined/); }
+    finally { globalThis.NetRtc = Rtc; }
+  } finally { delete globalThis.RTCPeerConnection; }
+  assert.deepEqual(Object.keys(Rtc).sort(), ["create", "nostrCourier"]);
+  assert.doesNotMatch(code(read("js/net/transport.js")), /RTCPeerConnection\(|createDataChannel|restartIce/,
+    "the PeerConnection body moved out");
+  assert.doesNotMatch(code(read("js/net/transport-rtc.js")), /\bNetTransport\b|\bNetIce\b/,
+    "NetRtc reads its seam from deps, not from the NetTransport or NetIce globals");
+});
+
+test("NetTransport.rtc keeps its name and builds a STATUS-walking endpoint through NetRtc", () => {
+  assert.equal(NetTransport.rtc({ role: "host" }), null, "no RTCPeerConnection: null, as before");
+  globalThis.RTCPeerConnection = FakePC;
+  try {
+    const ep = NetTransport.rtc({ role: "host", restartCourier: null });
+    assert.equal(ep.status, NetTransport.STATUS.CONNECTING);
+    assert.deepEqual(ep.pc.chans.map((c) => [c.label, c.o]), [
+      [NetTransport.STATE, { ordered: false, maxRetransmits: 0 }],
+      [NetTransport.EVENT, { ordered: true }],
+    ]);
+    assert.equal(ep.stats().iceRestarts, 0);
+    ep.close();
+    assert.equal(ep.status, NetTransport.STATUS.CLOSED);
+    assert.ok(NetTransport.isDead(ep) && ep.pc.closed);
+  } finally { delete globalThis.RTCPeerConnection; }
+});
+
+test("transport-rtc.js loads after transport.js on the net stack and the phone controller", () => {
+  const f = "js/net/transport-rtc.js";
+  const after = (list) => list.indexOf(f) > list.indexOf("js/net/transport.js") && list.indexOf("js/net/transport.js") >= 0;
+  assert.deepEqual({ net: after(manifest.LAZY_NET), controller: after(manifest.CONTROLLER), agent: manifest.LAZY_AGENT.indexOf(f) },
+    { net: true, controller: true, agent: -1 });
 });
 
 // ── 3. NetBytes.ERR / NetBytes.CODE ──────────────────────────────────────────
