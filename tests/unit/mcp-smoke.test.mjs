@@ -1,7 +1,7 @@
 // mcp-smoke.test.mjs — six-wrapper shell probe (no Chromium).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { createServer } from "node:http";
@@ -15,6 +15,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { checkHostedCanary } from "../../tools/mcp/check-chat-contract.mjs";
 import { DIGEST_FORMAT, inputSchemaDigest } from "../../tools/mcp/doctor-catalog.mjs";
 import { smokePlan, realCalls } from "../../tools/mcp/mcp-smoke.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -454,4 +455,79 @@ test("--real graph parity measures against a real base, and a reported mismatch 
   assert.equal(judgeParity({ ok: false, exit: 1, stdout: "FAIL monza: x\n0/1 tracks at parity with abc~1" }, 1).pass, true);
   assert.equal(judgeParity({ ok: false, error: "bad_args", message: "vacuously" }, 1).pass, false, "a refusal is not a run");
   assert.equal(judgeParity({ ok: true, exit: 0, out: null, stdout: "1/1 tracks at parity with abc~1" }, 0).pass, true);
+});
+
+// apex-tools-mcp.sh process handling (#8565): a SIGTERM to the wrapper pid reaches node,
+// a refused `call` is not labelled a loader error, and a real load failure keeps the npm hint.
+const HINT = /node entry crashed|loader error/;
+
+// A zombie (exited, not yet reaped by a container init) counts as gone.
+const alive = (pid) => {
+  try { process.kill(pid, 0); } catch { return false; }
+  try { return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")); } catch { return false; }
+};
+
+test("a refused call prints its bad_args JSON and no loader-error hint (#8565 row 2)", () => {
+  const r = spawnSync("bash", [SH, "call", "apex_catalog", '{"kind":"--bad"}'], {
+    encoding: "utf8", timeout: 60_000, env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.notEqual(r.status, 0, "a refusal still exits non-zero");
+  assert.equal(JSON.parse(r.stdout).error, "bad_args");
+  assert.doesNotMatch(r.stderr, HINT);
+});
+
+test("a node entry that fails to load still gets the npm install hint", () => {
+  const root = mkTmpDir("apex-wrap-");
+  fs.mkdirSync(path.join(root, "tools/mcp"), { recursive: true });
+  for (const f of ["apex-tools-mcp.sh", "mcp-preflight.sh"]) {
+    fs.copyFileSync(path.join(ROOT, "tools/mcp", f), path.join(root, "tools/mcp", f));
+  }
+  fs.writeFileSync(path.join(root, "tools/mcp/apex-tools-mcp.mjs"), 'import "apex-no-such-package-8565";\n');
+  const r = spawnSync("bash", [path.join(root, "tools/mcp/apex-tools-mcp.sh"), "help"], {
+    encoding: "utf8", timeout: 30_000, env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /ERR_MODULE_NOT_FOUND/);
+  assert.match(r.stderr, /apex-tools-mcp: node entry crashed .*npm install/);
+});
+
+// SKIP-OK: finding the wrapper's node child reads /proc (Linux only; CI and cloud boxes are Linux).
+test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: !fs.existsSync("/proc/self/task") }, async () => {
+  // stdin is a FIFO this test holds open: a spawn "pipe" is a socketpair that
+  // reads EOF when bash dies, which ends node by the stdio-close path and would
+  // pass on the old wrapper too. Only the forwarded signal may end node here.
+  const fifo = path.join(mkTmpDir("apex-sig-"), "stdin");
+  execFileSync("mkfifo", [fifo]);
+  const inFd = fs.openSync(fifo, "r+");
+  const w = spawn("bash", [SH, "serve"], {
+    stdio: [inFd, "pipe", "pipe"], env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+  });
+  w.stderr.resume();
+  let nodePid = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("no initialize reply in 30 s")), 30_000);
+      let out = "";
+      w.stdout.on("data", (d) => {
+        out += d;
+        if (out.includes('"id":1')) { clearTimeout(t); resolve(); }
+      });
+      w.on("exit", () => { clearTimeout(t); reject(new Error("wrapper exited early")); });
+      fs.writeSync(inFd, `${JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "initialize",
+        params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+      })}\n`);
+    });
+    const kids = fs.readFileSync(`/proc/${w.pid}/task/${w.pid}/children`, "utf8").trim().split(/\s+/).map(Number);
+    nodePid = kids.find((p) => /apex-tools-mcp\.mjs/.test(fs.readFileSync(`/proc/${p}/cmdline`, "utf8"))) || 0;
+    assert.ok(nodePid, `node child of the wrapper (children: ${kids.join(",")})`);
+    process.kill(w.pid, "SIGTERM");
+    const deadline = Date.now() + 2_000;
+    while (alive(nodePid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(alive(nodePid), false, "node outlived the wrapper's SIGTERM by 2 s");
+  } finally {
+    if (nodePid && alive(nodePid)) process.kill(nodePid, "SIGKILL");
+    if (w.exitCode === null) w.kill("SIGKILL");
+    fs.closeSync(inFd);
+  }
 });
