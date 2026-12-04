@@ -599,4 +599,5 @@ test("the evening share line names the run, never the Daily or its streak", () =
   assert.equal(line, "APEX 26 EVENING RUN 2026-12-04 · " + d.current().trackName.toUpperCase() + " · 74.250");
   assert.equal(d.shareResult().best, 74.25);
   assert.equal(d.shareResult().streak, 0);
+  assert.equal(d.shareResult().evening, true, "marked, so ShareCode refuses a daily code for it");
 });
