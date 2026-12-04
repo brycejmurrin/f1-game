@@ -69,7 +69,7 @@ import { loadGroups, filesOnly } from "../gen/gen-test-groups.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
 import { verificationIdentity, beginVerification, finishVerification, verificationMarker } from "./verification-receipt.mjs";
 import { DEPLOY_BRANCH, selectionReceipt } from "./pick-tests.mjs";
-import { TRACKED, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
+import { TRACKED, circuitsOf, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
 // Cycle-safe: node-plan reads TOOLING_FAST_FILES only inside functions, and this
 // module reads ALWAYS_ON_TOPICAL only inside topicalPool().
 import { ALWAYS_ON_TOPICAL } from "./node-plan.mjs";
@@ -1094,6 +1094,27 @@ export function gateVmMatches(changed, { vmFiles, index } = {}) {
  *  file pin names the edited sheet and a CSS-only change selected 0 of them (#8353 row 7, run 46819631368). */
 export const CSS_SCAN_TEST_RE = /^tests\/unit\/css-[^/]+\.test\.mjs$/;
 
+/** WHOLE-ROSTER READERS (lens 11 N2, 2026-12-03). A unit test that walks every circuit (`Tracks.LIST`, the
+ *  manifest's CIRCUITS, a readdir of js/circuits) names no circuit file, so the pin index never selected it for a
+ *  circuit or track-engine edit: #8283 changed two circuit defs, `--changed` picked 89 files without
+ *  track-def-factory.test.mjs, and train #8321 went red on it (run 47035649494). The detector is select-specs'
+ *  own (`circuitsOf(file) === null`, its WHOLE_ROSTER list), so the floor and the browser plan agree on what
+ *  "reads the whole roster" means. A reader whose COMMITTED timing is over ROSTER_READER_MAX_MS stays out: the full
+ *  set costs 671 s of file time (select-specs 192 s, pit-lane 189 s, track-designer-dom 113 s, stage-minify 70 s,
+ *  baked-model-instancing 34 s), which would push a two-circuit re-test past merge-gate's RETEST_REFUSE_MS; the
+ *  capped set adds about 60 s of file time to a circuit edit. The committed table only (never a local measurement), so
+ *  CI, the merge gate and every box select the same files; an unmeasured reader is kept. Additive: a path that
+ *  matched no pin still fails safe to the whole floor first. */
+export const ROSTER_SOURCE_RE = /^js\/(circuits|track)\//;
+export const ROSTER_READER_MAX_MS = 15_000;
+let _rosterReaders = null;
+export function rosterReaders(files = null, { timings = loadTimings([TIMINGS_FILE]), maxMs = ROSTER_READER_MAX_MS, wholeRoster = (f) => circuitsOf(f) === null } = {}) {
+  const pick = (list) => list.filter((f) => !f.startsWith("//") && !(timings[f] > maxMs) && wholeRoster(f));
+  if (files) return pick(files);
+  if (!_rosterReaders) _rosterReaders = pick([...TOOLING_FAST_FILES, ...topicalPool()]);
+  return _rosterReaders;
+}
+
 const RATCHET_FRAGMENT = /^tests\/data\/ratchets\.d\/[^/]+\.json$/;
 /** tests/data paths that are NOT an infra change for a planner: a per-branch ratchet fragment (read only by the
  *  ratchet tests, which `--changed` selects through the fragment's pins) and the generated impact map (checked by
@@ -1279,6 +1300,10 @@ function selectFloorChanged(changed, opts = {}) {
   }
 
   if (!selected.size) return full("no-pin-match");
+  // After the no-pin-match test too: additions never turn a fail-safe full run into a narrow one.
+  if (changed.some((f) => ROSTER_SOURCE_RE.test(f.replace(/\\/g, "/")))) {
+    for (const t of opts.rosterReaders || (opts.allFiles ? [] : rosterReaders())) selected.add(t);
+  }
   // After the no-pin-match test: a generator seed must not turn an unpinned edit's fail-safe full run into a narrow one.
   for (const t of generatorSourceTests(changed.filter((f) => !benignNarrow.has(f.replace(/\\/g, "/"))))) selected.add(t);
 

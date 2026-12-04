@@ -27,6 +27,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { pick } from "./pick-tests.mjs";
 import { specsOf, fit, specsImporting, prioritise, TRACKED } from "./select-specs.mjs";
+import { selectToolingFastChanged } from "./tooling-fast.mjs";
 import fs from "node:fs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -66,6 +67,27 @@ export const CASES = [
     catches: "tests/specs/multiplayer-scan.spec.js",
   },
 ];
+
+/* GUARDS CASES (lens 11 N8, 2026-12-03). Every case above is a browser spec, so the harness could not see the one
+   selection escape of the 48 h it was reviewed over: a UNIT test the `tooling-fast --changed` selection (CI's guards
+   shards on a narrowed PR, the local floor, the merge gate's re-test) left out. Same contract: `catches` is the file
+   that actually reported the failure, and it must be in the selection for the car's own changed paths. */
+export const GUARDS_CASES = [
+  {
+    name: "two circuit defs changed length; the def-factory golden went red on the train, not the car (#8283 -> #8321)",
+    changed: ["js/circuits/indianapolis.js", "js/circuits/jacarepagua.js", "docs/tracks/indianapolis.md", "docs/tracks/jacarepagua.md"],
+    catches: "tests/unit/track-def-factory.test.mjs",
+  },
+];
+
+/** Replay `tooling-fast --changed` against each guards case. `hit`: the catching unit file is selected (a widened
+ *  selection runs the whole floor, which holds it). */
+export function guardsRecall(cases = GUARDS_CASES, select = selectToolingFastChanged) {
+  return cases.map((c) => {
+    const r = select(c.changed);
+    return { ...c, reason: r.reason, hit: r.files.includes(c.catches), n: r.files.length };
+  });
+}
 
 /** Replay the selector against a case's changed-file list (no git needed). */
 export function replay(changed, budgetMin = 15) {
@@ -139,7 +161,7 @@ export function recall(cases = CASES) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const rows = recall();
-  if (process.argv.includes("--json")) { console.log(JSON.stringify(rows, null, 2)); process.exit(0); }
+  if (process.argv.includes("--json")) { console.log(JSON.stringify(rows.concat(guardsRecall().map((r) => ({ ...r, kind: "guards" }))), null, 2)); process.exit(0); }
   const hits = rows.filter((r) => r.hit).length;
   console.log(`FAULTY-CHANGE RECALL: ${hits}/${rows.length} caught outright\n`);
   for (const r of rows) {
@@ -181,6 +203,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (hits < RECALL_FLOOR) {
     console.log(`\nRECALL REGRESSED: ${hits}/${rows.length} caught, floor is ${RECALL_FLOOR}.`);
     console.log("A change made the selector worse at the faults it is known to catch.");
+    process.exitCode = 1;
+  }
+  const guards = guardsRecall();
+  console.log(`\nGUARDS (tooling-fast --changed) RECALL: ${guards.filter((r) => r.hit).length}/${guards.length}\n`);
+  for (const r of guards) {
+    console.log(`  ${r.hit ? "+" : "x"} ${r.name}`);
+    console.log(`      catches ${r.catches}  ->  ${r.hit ? `SELECTED (${r.reason}, ${r.n} files)` : `MISSED (${r.reason}, ${r.n} files)`}`);
+  }
+  if (guards.some((r) => !r.hit)) {
+    console.log("\nGUARDS RECALL REGRESSED: --changed no longer selects a unit test that caught a real regression.");
     process.exitCode = 1;
   }
   const silent = rows.filter((r) => !r.hit && !r.named && r.reason !== "infra");

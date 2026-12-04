@@ -21,8 +21,9 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations,
-  gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE }
+  gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders }
   from "../../tools/ci/tooling-fast.mjs";
+import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -521,6 +522,55 @@ test("a css/ edit selects every css-* scan, which reads css/ by directory and pi
   const scans = [...TOOLING_FAST_FILES].filter((f) => CSS_SCAN_TEST_RE.test(f));
   assert.equal(scans.length >= 10, true, `only ${scans.length} css-* files on the floor`);
   assert.deepEqual(scans.filter((f) => !real.has(f)), [], "every css-* scan is selected by a css/ edit");
+});
+
+// Lens 11 N2: #8283 edited two circuit defs, --changed selected 89 files without track-def-factory, train #8321 went red.
+test("a circuit or track-engine edit also selects the whole-roster readers, capped by committed timing", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const pinned = "tests/unit/" + "pinned.test.mjs", reader = "tests/unit/" + "reader.test.mjs", other = "tests/unit/" + "other.test.mjs";
+  const circuit = ["js/circuits", "x.js"].join("/"), engine = ["js/track", "y.js"].join("/"), ui = ["js/ui", "z.js"].join("/");
+  const opts = { allFiles: [pinned, reader, other], scripts, rosterReaders: [reader],
+    pinIndex: new Map([[circuit, new Set([pinned])], [engine, new Set([pinned])], [ui, new Set([pinned])]]) };
+  assert.deepEqual(selectToolingFastChanged([circuit], opts).files, [pinned, reader]);
+  assert.deepEqual(selectToolingFastChanged([engine], opts).files, [pinned, reader]);
+  assert.deepEqual(selectToolingFastChanged([ui], opts).files, [pinned], "only js/circuits and js/track reach the roster readers");
+  // Additive only: an edit no test pins still fails safe to the whole floor.
+  const unpinned = selectToolingFastChanged([circuit], { ...opts, pinIndex: new Map() });
+  assert.equal(unpinned.reason, "no-pin-match");
+  assert.deepEqual(unpinned.files, opts.allFiles);
+  assert.equal(ROSTER_SOURCE_RE.test(["js/circuits/scenery", "x.js"].join("/")), true);
+  assert.equal(ROSTER_SOURCE_RE.test(["js/tracks", "x.js"].join("/")), false, "anchored directories");
+
+  // The detector and the cap, pure: over the cap stays out, unmeasured stays in, a non-reader never joins.
+  const slow = "tests/unit/" + "slow.test.mjs", unmeasured = "tests/unit/" + "new.test.mjs";
+  const got = rosterReaders([reader, slow, unmeasured, other, "// comment row"], {
+    timings: { [reader]: ROSTER_READER_MAX_MS, [slow]: ROSTER_READER_MAX_MS + 1, [other]: 5 },
+    wholeRoster: (f) => f !== other });
+  assert.deepEqual(got, [reader, unmeasured]);
+
+  // The real floor: the test that caught #8283 is a roster reader and a one-circuit edit selects it.
+  const real = rosterReaders();
+  const tdf = "tests/unit/track-def-factory.test.mjs";
+  assert.deepEqual([tdf].filter((f) => !real.includes(f)), [], "track-def-factory reads every circuit through Tracks.LIST");
+  assert.equal(real.length >= 10, true, `only ${real.length} roster readers found: the detector broke`);
+  const table = loadTimings([TIMINGS_FILE]);
+  assert.deepEqual(real.filter((f) => table[f] > ROSTER_READER_MAX_MS), [], "no reader over the cap");
+  const sel = selectToolingFastChanged([["js/circuits", "indianapolis.js"].join("/")]);
+  assert.equal(sel.reason, "matched");
+  assert.deepEqual(real.filter((f) => !sel.files.includes(f)), [], "every capped roster reader is selected by a circuit edit");
+  const noCircuit = selectToolingFastChanged([["js/audio", "announcer.js"].join("/")]);
+  assert.deepEqual(noCircuit.files.filter((f) => f === tdf), [], "an unrelated edit does not pay for the roster readers");
+});
+
+test("select-recall guards cases: --changed selects the unit test that caught each real escape (#8283 -> track-def-factory)", () => {
+  const rows = guardsRecall();
+  assert.equal(rows.length >= 1, true, "the guards case history is the harness: do not let it shrink");
+  assert.deepEqual(rows.filter((r) => !r.hit).map((r) => `${r.name} -> ${r.catches} (${r.reason})`), []);
+  const first = rows.find((r) => r.catches === "tests/unit/track-def-factory.test.mjs");
+  assert.equal(first?.reason, "matched", "caught by a narrow selection, not by a widen to the whole floor");
+  for (const c of GUARDS_CASES) assert.equal(fs.existsSync(path.join(ROOT, c.catches)), true, `${c.catches} left the tree: fix the case`);
+  // Anti-vacuity: a selector that stops selecting the catching file fails the harness.
+  assert.equal(guardsRecall(GUARDS_CASES, () => ({ reason: "matched", files: [] })).every((r) => !r.hit), true);
 });
 
 test("gate-only VM suites: an exact pin reports them as vm, never in files (#8353 row 7)", () => {
