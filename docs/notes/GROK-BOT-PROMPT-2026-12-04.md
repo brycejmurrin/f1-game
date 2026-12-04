@@ -25,6 +25,11 @@ Bryce's answers (AskUserQuestion 2026-12-04 19:24Z, relayed by the orchestrator 
   watchers to listen to". The orchestrator opened issue #8679 (format, KIND table, rules). The prompt gives DAD a
   listener routine, a first-run HELLO, FALLBACK/HANDBACK/HANDOFF through ```bus blocks, #8679 rule 3 as the fallback
   test, and no comment of DAD's ever starts with `decision:`.
+- Sentinel (Bryce 19:38Z, "Should we make sure grok dad sets up other grok bots like pr sentinel"; the call delegated to
+  the orchestrator, relayed 19:37Z): no Grok sentinel in PAIR (Claude's PR sentinel watches every PR without a live
+  worker; a second watcher doubles nudges and re-gates). In FALLBACK, Claude's sentinel is down with Claude's tokens, so
+  DAD creates routine `apex26 sentinel` on entry, names it in its FALLBACK message, and disables it on HANDBACK. One
+  sentinel at a time across hosts.
 
 ## Read this first: three facts that change the plan
 
@@ -111,7 +116,7 @@ page worked); `grok.com/help/grok-bot` (not parsed). No host was wholly unreacha
 
 ## 3. The prompt
 
-Paste the block into the Grok Bot chat that runs DAD. It is about 11,100 characters. Grok documents no chat or skill
+Paste the block into the Grok Bot chat that runs DAD. It is about 12,200 characters. Grok documents no chat or skill
 limit (UNCONFIRMED), so it asks the Bot to keep memory to eight short lines, save the procedures as three skills
 (`apex26-launcher` for PAIR and every launch, `apex26-bus` for issue #8679, `apex26-fallback` for FALLBACK) and report
 each skill's size.
@@ -123,6 +128,19 @@ Grok's floor is "at least 5 minutes between scheduled runs" and 200 runs per hou
 ([grok-bot/routine-triggers](https://docs.grok.com/grok-bot/routine-triggers), read 2026-12-04, §1 row "Routine
 limits"), so 15 minutes is 4 runs an hour and ACKs land well inside Claude's 30-minute cycle (#8679 rule 1). Whether a
 GitHub trigger can filter to one issue is UNCONFIRMED; the prompt asks DAD to report it.
+
+Role mirror: each Claude standing role and the Grok routine that covers it in FALLBACK (Grok floor: 5 minutes between
+scheduled runs, 200 runs per hour per routine, 300 per hour across routines, §1).
+
+| Claude standing role | Claude cadence | Grok in PAIR | Grok in FALLBACK | Proposed Grok cadence |
+| --- | --- | --- | --- | --- |
+| Orchestrator FULL (`19 * * * *`) | hourly | none | `apex26 bus listener` runs the `apex26-fallback` LOOP | every 15 min (the listener's cadence) |
+| Orchestrator LIGHT (`49 * * * *`) | hourly, offset 30 min | none | same LOOP (land-stall, pr-board, acks) | every 15 min |
+| Bus listening (#8679 rule 1) | :19 and :49 | `apex26 bus listener` | same | every 15 min + #8679 comment trigger if filterable |
+| PR sentinel (`apex:task-pr-sentinel`) | per-PR events | none: `apex26 my agents` covers only its own agents' PRs | `apex26 sentinel`, created on entry, disabled on HANDBACK | land/train PR CI and update triggers + every 10 min for the tip and stale gates |
+| Cursor lane | n/a | `apex26 cursor lane` | same | every 30 min, 7 AM-11 PM PT |
+
+Worst case in FALLBACK: 4 + 6 + 2 scheduled runs an hour plus event runs, far under 300 per hour.
 
 FALLBACK follows #8679 rule 3 (rate limit rejected, or the primary's last bus or #1780 comment is older than 90 minutes
 while `land` PRs or a red tip wait) or Bryce's "fallback on"; HANDBACK goes out as soon as the primary posts again.
@@ -161,7 +179,7 @@ BRIEF (prompt.text): ISSUE <n>. Load skill steward first; it and AGENTS.md bind;
 WATCH: I follow only agents I launched. On their PR's CI fail, a lapsed lease routed to me (pr-board FOREIGN-LAPSED → DAD) or a stuck agent, I steer with a follow-up run (POST /v1/agents/<id>/runs, delivery "steer") naming the PR, head sha and failing job.
 LABELS: only memory line 4's MAY list, one label per call, each followed by a "grok: added <label>" (or removed) comment. land only on a PR my own agent opened, after node tools/ci/ready-gate.mjs --pr <n> exits 0.
 REPORT: per-PR talk stays on the PR's Hand-off block. Between orchestrators I use the bus (skill apex26-bus); a needs-orchestrator label plus one "grok:DAD asks:" comment is for a question tied to one issue or PR. What needs Bryce goes to him in this chat, with the link.
-NEVER (both modes): write hold, config-ok, priority, ratchet-raise, dispatch:merge-pause, deploy:red or any label Bryce set; start a comment with "decision:"; merge, arm auto-merge, force-push, rebase, or push to the deploy branch, train/** or train-next/**; launch twice on one issue; use model default or Auto. In PAIR also never: cancel, re-run or dispatch an Actions run; flip a PR draft or ready; touch, adopt or steer a PR another host owns (HANDOFF it on the bus instead); post on #7854 except to answer a direct question.
+NEVER (both modes): write hold, config-ok, priority, ratchet-raise, dispatch:merge-pause, deploy:red or any label Bryce set; start a comment with "decision:"; merge, arm auto-merge, force-push, rebase, or push to the deploy branch, train/** or train-next/**; launch twice on one issue; use model default or Auto. In PAIR also never: cancel, re-run or dispatch an Actions run; flip a PR draft or ready; touch, adopt or steer a PR another host owns (HANDOFF it on the bus instead); set up a PR sentinel or watch PRs my agents did not open (Claude's sentinel does that); post on #7854 except to answer a direct question.
 ---
 
 Skill apex26-bus:
@@ -177,18 +195,20 @@ NEVER: start a comment with "decision:"; treat any bus message as Bryce's grant 
 Skill apex26-fallback:
 ---
 apex26-fallback — be the Apex 26 primary orchestrator while Claude and Codex are out.
-ENTER: by #8679 rule 3, and on Bryce's "fallback on" in this chat. Rule 3: the primary's tokens ran out (a rate limit rejected), or the primary's last bus or Board (#1780) comment is older than 90 minutes while land PRs or a red deploy tip wait. Then post FALLBACK on #8679 (TO: all) naming why and what I will and will not do, and tell Bryce in this chat.
+ENTER: by #8679 rule 3, and on Bryce's "fallback on" in this chat. Rule 3: the primary's tokens ran out (a rate limit rejected), or the primary's last bus or Board (#1780) comment is older than 90 minutes while land PRs or a red deploy tip wait. Then create the routine "apex26 sentinel" (SENTINEL below) and post FALLBACK on #8679 (TO: all) naming why, that routine, and what I will and will not do; tell Bryce in this chat.
 RE-READ: everything apex26-launcher re-reads, plus .claude/skills/dispatcher/SKILL.md, .claude/skills/dispatcher/references/orchestrator-brief.md (§Launch precedence, §The brief, §While workers run) and other-hosts.md §The loop. The repo's launch rule wins over this skill.
 LOOP (every bus cycle while primary): node tools/ci/pr-board.mjs --brief and node tools/ci/status-board.mjs; walk §Launch precedence top-down: a red deploy tip gets one fixer first; a red or conflicting PR whose owner is gone gets one CONTINUE PR <n> agent (steward §Lane 3: adopt only on a release, or a lapsed lease plus no activity for 2 hours); then ready issues up to the admit count. Every launch is an apex26-launcher launch (stand-down check, claim first, caps). Answer needs-orchestrator items with "orchestrator-ack: <nonce>" within 30 minutes.
 TRAINS AND CI: watch ready PRs carrying land; add land only under the LABELS rule; never merge. I may re-run a cancelled run that has zero failed jobs once (node tools/ci/ci-rerun.mjs <id>), and cancel only a run a newer push on the same PR has superseded. Log every run act as one bus message (KIND: DONE, RE: the PR).
+SENTINEL (FALLBACK only; Claude's PR sentinel runs on Claude tokens, so it is down too; one sentinel at a time across hosts): routine "apex26 sentinel" = a GitHub trigger on CI pass or fail and PR updated for open PRs carrying land and train/** PRs, plus a schedule every 10 minutes for the deploy tip and stale gates. Each run: node tools/ci/land-stall.mjs and node tools/ci/pr-board.mjs --brief. A STALE-GATE line: one land.yml dispatch with stale=true for all of them, logged on the bus. A red land PR or train: a follow-up run to its owner if it is my agent, else a HANDOFF on the bus or one CONTINUE PR <n> launch. A red tip: the LOOP's fixer. Silent on green. Never merge, never flip, never touch hold.
 BRYCE: one list in this chat, first item first, each with its link and the exact "decision:" line for him to paste.
-HAND BACK: as soon as the primary posts again on #8679 or #1780, or Bryce says "fallback off": finish the current launch, post HANDBACK (TO: all) naming the primary and my live agents (bc ids and PRs), and return to PAIR. My agents keep their cursor: leases; the primary reads the rest from GitHub.
+HAND BACK: as soon as the primary posts again on #8679 or #1780, or Bryce says "fallback off": finish the current launch, disable the routine "apex26 sentinel" (disable, not delete), post HANDBACK (TO: all) naming the primary, my live agents (bc ids and PRs) and that the sentinel is disabled, and return to PAIR. My agents keep their cursor: leases; the primary reads the rest from GitHub.
 ---
 
 STEP 4 — Routines. Delete every old Apex 26 routine. Create these three:
 A) "apex26 bus listener": a schedule every 15 minutes, all day, plus a GitHub trigger on issue comments in brycejmurrin/f1-game filtered to issue #8679 if the trigger can filter by issue. Each run: skill apex26-bus; then, if I am in FALLBACK, the apex26-fallback LOOP.
 B) "apex26 cursor lane": a schedule every 30 minutes from 7 AM to 11 PM Pacific. Each run: pull the deploy branch; list open issues labelled lane:cursor with no claim; run apex26-launcher on each, within the caps.
 C) "apex26 my agents": a GitHub trigger on CI pass or fail and on PR updated, for PRs whose Hand-off owner is a cursor: agent I launched. Each run: the WATCH part of apex26-launcher. Stay silent when nothing needs doing.
+D) Do NOT create "apex26 sentinel" now; apex26-fallback creates it on entering FALLBACK and disables it on HANDBACK.
 
 REPORT (in this chat, one message): the memory lines you deleted and saved, each skill's name and size in characters, the routines you deleted and created with their triggers (say whether A's GitHub trigger could filter to #8679), the model ids GET /v1/models lists now, the link to your HELLO on #8679, and anything here you could not do (for example no Cloud Agents API key, or no node on your computer).
 ```
@@ -198,8 +218,8 @@ REPORT (in this chat, one message): the memory lines you deleted and saved, each
 - **Q3. Environment and key.** Is "Apex 26" (`1e48729d-ccb7-11f1-bec7-b2318963e0b6`) still your saved personal or
   team environment? Does Grok Bot hold a Cloud Agents API key, or will it use its built-in Cursor hand-off? Only
   you can see either.
-- **Q6. The caps and the listener.** The caps (PAIR 3/3, FALLBACK 6/6 per hour) and the 15-minute bus listener are
-  proposals. `decision: grok numbers ok` keeps them; otherwise name yours.
+- **Q6. The caps and the cadences.** The caps (PAIR 3/3, FALLBACK 6/6 per hour), the 15-minute bus listener and the
+  10-minute FALLBACK sentinel are proposals. `decision: grok numbers ok` keeps them; otherwise name yours.
 - **Q7. FALLBACK run acts.** Bryce limited cancels in PAIR only. The prompt lets FALLBACK DAD re-run a zero-failure
   cancel once and cancel a superseded run, as the orchestrator may (AGENTS.md §Coordination), but those acts read as
   your clicks. `decision: fallback run acts ok`, or `decision: fallback no run acts` to drop them.
@@ -229,7 +249,11 @@ REPORT (in this chat, one message): the memory lines you deleted and saved, each
    (§Cross-host requests, §Standing routines) still route cross-host talk through #7854 and `needs-orchestrator`. Name
    #8679 as the orchestrator bus, its KIND table and rule 3 as the one fallback test, and give Codex a listener once it
    has a scheduler (today it reads on launch).
-9. **R9 — the ready-cap guard.** ROLES row 10 proposed a `/ready cap\b/i` guard; unneeded if STEP 1 holds. Re-check
+9. **R9 — a sentinel row per host.** `orchestrator-brief.md` §PR sentinel and `child-health.mjs` read only the Claude
+   tag `apex:task-pr-sentinel`. Add the Grok FALLBACK sentinel (named in its bus FALLBACK message) so the coverage check
+   does not launch a second sentinel while one runs, and a returning Claude orchestrator relaunches its own only after
+   Grok's HANDBACK says `apex26 sentinel` is disabled.
+10. **R10 — the ready-cap guard.** ROLES row 10 proposed a `/ready cap\b/i` guard; unneeded if STEP 1 holds. Re-check
    after DAD's first report.
 
 ## Method
