@@ -974,3 +974,99 @@ test("a meta-only worker previews a circuit from its one posted file", async () 
   const def = Tracks.LIST.find((d) => d.id === "suzuka"), cl = Tracks.buildCenterline(def, { line: false, banking: false });
   assert.equal(msg.track.total, cl.total, "the same centreline as the page's full def");
 });
+
+// #8426 review follow-up (#7918 m8): the three nits, each pinned.
+const metaInit = () => {
+  const meta = vmFiles.filter((f) => !f.startsWith("js/circuits/"));
+  meta.splice(vmFiles.findIndex((f) => f.startsWith("js/circuits/")), 0, "js/track/circuit-meta.js");
+  return { type: "init", files: meta.map((f) => "http://x/" + f + "?v=1") };
+};
+const okayamaBuild = (seq, circuitId = "okayama") => ({
+  type: "build", seq, idx: MANIFEST.CIRCUITS.indexOf("okayama"), id: "okayama",
+  opts: { chunkRibbons: true, retainGraph: false },
+  scenery: "http://x/" + MANIFEST.sceneryPath("okayama") + "?v=1",
+  circuit: circuitId ? "http://x/" + MANIFEST.circuitPath(circuitId) + "?v=1" : undefined,
+});
+
+test("F2: a circuit file that pushes no path for the id answers a loud error, never a stub-def world", async () => {
+  const w = spawnWorker();
+  await w.send(metaInit());
+  await w.send(okayamaBuild(1, "monza"));   // the wrong file: it pushes monza, not okayama
+  const msg = w.posted.at(-1);
+  assert.equal(msg.type, "error", "no built world from a stub def");
+  assert.equal(msg.message, "circuit file pushed no path for okayama");
+  assert.ok(vm.runInContext("Tracks", w.ctx).LIST[MANIFEST.CIRCUITS.indexOf("okayama")]._metaOnly, "the stub was not half-hydrated");
+});
+
+test("F2: a build that posts no circuit file to a meta-only worker answers an error naming the stub", async () => {
+  const w = spawnWorker();
+  await w.send(metaInit());
+  await w.send(okayamaBuild(2, null));
+  const msg = w.posted.at(-1);
+  assert.equal(msg.type, "error");
+  assert.equal(msg.message, "worker holds only the picker stub for okayama (no circuit file posted)");
+});
+
+test("F3: a custom (designer) def posts no circuit URL, even when its id shadows a shipped circuit", async () => {
+  for (const def of [{ id: "my-loop", custom: true }, { id: "monza", custom: true, path: { pts: [[0, 0], [1, 0], [1, 1]] } }]) {
+    const { page, posts } = pageWithWorker();
+    page.Tracks.LIST.push(def);
+    assert.equal(await page.TrackBuildClient.build(page.Tracks.LIST.length - 1, def, {}, recorder().gfx, null), null);
+    assert.equal(await page.TrackBuildClient.previewMap(def), false);
+    assert.deepEqual(posts, [], def.id + ": no init, no build, no preview reaches the worker");
+    await tick();
+  }
+  // Positive control: the same fixture DOES post a shipped def, with its circuit file.
+  const { page } = pageWithWorker(), sent = [];
+  const Real = page.Worker;
+  page.Worker = class extends Real { postMessage(m) { if (m.type === "preview") sent.push(m.circuit); super.postMessage(m); } };
+  const monza = page.Tracks.LIST.find((d) => d.id === "monza");
+  await page.TrackBuildClient.previewMap(monza);
+  assert.equal(sent.length, 1, "the fixture reaches the worker: one preview, with its circuit file");
+  assert.equal(sent[0].replace(/^https?:\/\/[^/]+\//, "").replace(/\?.*$/, ""), MANIFEST.circuitPath("monza"));
+});
+
+test("F4: two builds of one circuit share one import and one hydrate, and answer in post order", async () => {
+  const circuitFile = MANIFEST.circuitPath("okayama");
+  let imports = 0, hydrates = 0;
+  const w = spawnWorker({
+    importScripts(ctx, ...files) {
+      for (const f of files) {
+        const rel = f.replace(/^https?:\/\/[^/]+\//, "").replace(/\?.*$/, "");
+        if (rel === circuitFile) imports++;
+        vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+      }
+    },
+  });
+  await w.send(metaInit());
+  const T = vm.runInContext("Tracks", w.ctx), real = T.hydrate;
+  T.hydrate = (d) => { hydrates++; return real(d); };
+  w.posted.length = 0;
+  await Promise.all([w.send(okayamaBuild(11)), w.send(okayamaBuild(12))]);
+  assert.deepEqual(w.posted.map((m) => m.type + ":" + m.seq), ["built:11", "built:12"], w.posted.map((m) => m.message).join(" "));
+  assert.equal(imports, 1, "one import of the circuit file");
+  assert.equal(hydrates, 1, "one hydrate of the stub");
+  assert.equal(w.posted[0].recs.length, w.posted[1].recs.length, "both builds saw the same hydrated def");
+});
+
+test("F2: a circuit-file NetworkError past the retries is not memoised; the next build fetches and hydrates", async () => {
+  const circuitFile = MANIFEST.circuitPath("okayama");
+  let down = true, attempts = 0;
+  const w = spawnWorker({
+    importScripts(ctx, ...files) {
+      for (const f of files) {
+        const rel = f.replace(/^https?:\/\/[^/]+\//, "").replace(/\?.*$/, "");
+        if (rel === circuitFile && (attempts++, down)) { const e = new Error("offline"); e.name = "NetworkError"; throw e; }
+        vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+      }
+    },
+  });
+  await w.send(metaInit());
+  await w.send(okayamaBuild(21));
+  assert.equal(w.posted.at(-1).type, "error", "the network failure answers an error");
+  const tried = attempts;
+  down = false;
+  await w.send(okayamaBuild(22));
+  assert.ok(attempts > tried, "the second build fetched the circuit file again");
+  assert.equal(w.posted.at(-1).type, "built", w.posted.at(-1).message);
+});

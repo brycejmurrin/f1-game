@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# @doc Blender-authors the garage LIGHT CUES (lights up, flashes, beacon, pulse, lights out, spot) into js/garage/scene.js.
+# @doc Blender-authors the garage LIGHT CUES into js/garage/scene-moods.js (lazy) and their index into scene.js.
 """Garage light cues, authored as Blender actions and exported as eased key tables.
 
   blender -b --python tools/gen/blender/garage-light-cues.py -- --output-dir artifacts/light-cues --write-runtime
@@ -19,7 +19,7 @@ channels GarageScene.live() applies (via cueSample) on top of the lighting mood:
 Each property is keyframed with SINE / EASE_IN_OUT interpolation, except
 `angle` and `spotx` (LINEAR: a beacon turns at a constant rate, a follow-spot
 operator pans at one). The runtime
-(GarageScene.cueSample, js/garage/scene.js) applies the same ease between the same keys, so the
+(GarageSceneMoods.cueSample, js/garage/scene-moods.js) applies the same ease between the same keys, so the
 exported keys ARE the curves; before writing, every channel is evaluated in
 Blender at 240 Hz and checked against that runtime ease (max error printed).
 Time is cue seconds from frame 1 at 24 fps. A `loop` cue repeats every `len`
@@ -140,7 +140,7 @@ for cid, e in objs.items():   # every key's interpolation, through either action
 
 # ── EXPORT ───────────────────────────────────────────────────────────────────
 def r(v, n=4): return round(float(v), n)
-def value(k, t, lin):   # the runtime's cueValue(), ported 1:1 (js/garage/scene.js)
+def value(k, t, lin):   # the runtime's cueValue(), ported 1:1 (js/garage/scene-moods.js)
     n = len(k)
     if not t > k[0]: return k[1]
     if t >= k[n - 2]: return k[n - 1]
@@ -169,10 +169,14 @@ meta = dict(authoring='Blender ' + bpy.app.version_string, sourceSHA256=source_h
             cues={k: dict(len=v['len'], loop=v['loop'], channels=sorted(v['ch'])) for k, v in cues_out.items()})
 (out / 'garage-light-cues.json').write_text(json.dumps(dict(meta, data=cues_out), indent=1) + '\n')
 
-if opts.write_runtime:   # js/garage/scene.js owns the cues (the eager shell has no room for a module)
-    p = root / 'js/garage/scene.js'; text = p.read_text()
-    start = text.index('// @blender-cues:start'); end = text.index('// @blender-cues:end', start)
-    block = ('// @blender-cues:start\n// ' + meta['authoring'] + '; tools/gen/blender/garage-light-cues.py; SINE ease-in-out keys (angle, spotx LINEAR).\n'
-             'const CUE_SHA256 = "' + source_hash + '";\nconst CUE_DATA = ' + json.dumps(cues_out, separators=(',', ':')) + ';\n')
-    p.write_text(text[:start] + block + text[end:])
+if opts.write_runtime:   # the key tables are lazy (js/garage/scene-moods.js); the eager scene.js keeps the ids, labels and lengths
+    def splice(rel, marker, block):
+        p = root / rel; text = p.read_text()
+        start = text.index('// @' + marker + ':start'); end = text.index('// @' + marker + ':end', start)
+        p.write_text(text[:start] + block + text[end:])
+    splice('js/garage/scene-moods.js', 'blender-cues', '// @blender-cues:start\n// ' + meta['authoring'] + '; tools/gen/blender/garage-light-cues.py; SINE ease-in-out keys (angle, spotx LINEAR).\n'
+           'const CUE_SHA256 = "' + source_hash + '";\nconst CUE_DATA = ' + json.dumps(cues_out, separators=(',', ':')) + ';\n')
+    index = {cid: dict(label=c['label'], len=c['len']) for cid, c in cues_out.items()}
+    splice('js/garage/scene.js', 'blender-cues-index', "// @blender-cues-index:start\n// tools/gen/blender/garage-light-cues.py: each cue's label and length; the key tables are js/garage/scene-moods.js (lazy).\n"
+           'const CUE_INDEX = ' + json.dumps(index, separators=(',', ':')) + ';\n')
 print(json.dumps(dict(blend=str(blend), cues=meta['cues'], maxEaseError=meta['maxEaseError'], authoring=meta['authoring'])))
