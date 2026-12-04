@@ -1303,7 +1303,7 @@ def = { id, name, gp, country, night, theme, lengthKm, baseHW,
 
 ## js/track/tracks.js — `Tracks` (engine shell)
 
-`tracks.js` keeps the registry and drives the build; `js/track/core/def.js`
+`tracks.js` drives the build and exports the registry that `TrackDef.circuitRegistry` builds; `js/track/core/def.js`
 `TrackDef.fromRaw` copies each def field-by-field (palette from the `night` flag, geometry from
 the def's `path` — a def without one is a build error naming the circuit, there
 is no authored-segment fallback) and exposes the lazy `points` getter. The shell samples the

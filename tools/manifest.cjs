@@ -194,7 +194,7 @@ const FULL = [
   "js/track/core/spline.js",
   "js/track/core/line.js",
   "js/track/core/mesh.js",
-  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
+  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw) and circuitRegistry; tracks.js reads it at eval
   CIRCUIT_META, // GENERATED meta — full defs are LAZY_CIRCUIT
   // RACE SESSION STUB — pit / radio / coach / reliability (~320 KB) is
   // LAZY_RACE_SESSION (loaded before startRace / idle prefetch). The stub keeps
@@ -622,7 +622,7 @@ const TRACK_VM = [
   "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
   "js/track/core/build-run.js", // TrackBuildRun: build / buildPaced / building, created by Tracks on the first build (#7927)
   "js/track/core/start-line.js", // TrackStartLine: the gate + start-line decal, called by Tracks.buildSteps (#7927)
-  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
+  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw) and circuitRegistry; tracks.js reads it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -818,7 +818,7 @@ const HARD_EDGES = [
   ["js/track/core/spline.js", "js/track/core/mesh.js"],               // mesh destructures TrackSpline at eval
   ["js/track/core/mesh.js", "js/track/tracks.js"],               // tracks destructures TrackMesh at eval
   ["js/track/core/geom.js", "js/track/core/def.js"],             // def destructures TrackGeom.norm at eval (palettes)
-  ["js/track/core/def.js", "js/track/tracks.js"],                // tracks destructures TrackDef at eval (LIST = DEFS.map(fromRaw))
+  ["js/track/core/def.js", "js/track/tracks.js"],                // tracks calls TrackDef.circuitRegistry at eval (LIST = DEFS.map(fromRaw))
   // build-props / kits / nature band → LAZY_TRACK_BUILD_EDGES (left FULL).
   // Tracks.build reads TrackBuildProps / TrackHiddenFaces / TrackModels at
   // CALL time after ensureScenery; no eval-time HARD_EDGE to tracks.js.
