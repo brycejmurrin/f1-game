@@ -8,10 +8,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { createGame, settle } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
 const { install } = require("./fake-audio-vm.cjs");
 const { watchAudioCreates, MODULES } = require("./audio-create-watch.cjs");

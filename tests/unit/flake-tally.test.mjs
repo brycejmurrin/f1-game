@@ -30,6 +30,7 @@ import {
   ARTIFACT_PREFIX,
 } from "../../tools/ci/flake-tally.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const FIX = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "flake-tally");
 
@@ -255,7 +256,6 @@ import {
   PROPOSE_FAIL_BRANCHES,
 } from "../../tools/ci/flake-tally.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("tallyEvents keeps the distinct branches a test failed on", () => {
   const rows = tallyEvents([

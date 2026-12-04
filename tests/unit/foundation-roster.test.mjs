@@ -5,13 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { foundationScope } from "../helpers/foundation-roster.js";
 import { caseModules, caseModuleIds, declaredTests, declaredTestsIn } from "../../tools/ci/select-budget.mjs";
 import { FOUNDATION_REGISTRY, maxDeclaredTimeout, circuitsOf } from "../../tools/ci/select-specs.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const IDS = caseModuleIds(FOUNDATION_REGISTRY);
 
 test("foundationScope: empty = all, a match narrows, a miss FAILS CLOSED to all", () => {

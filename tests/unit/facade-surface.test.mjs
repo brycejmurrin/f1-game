@@ -14,10 +14,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const PIN = JSON.parse(readFileSync(path.join(ROOT, "tests", "data", "facade-surface.json"), "utf8"));
 const { buildContext } = require("../../tools/lib/track-build-vm.cjs");

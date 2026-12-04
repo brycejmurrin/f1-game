@@ -12,6 +12,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { hudWidgets, stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-inputs.js"), "utf8");
@@ -48,7 +49,7 @@ test("paused preference changes clear input history before another HUD frame", (
     set(k, v) { values.set(k, v); for (const fn of listeners) fn({ key: k }); },
     subscribe(fn) { listeners.push(fn); } };
   const ctx = withI18n(vm.createContext({ GameStore: { store } }));
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8"), ctx);
+  stubHudLayout(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8"), ctx);
   const elements = vm.runInContext("HudElements", ctx), d = fakeDom();
   const I = load({ document: d.doc, window: d.win, HudElements: elements, GameStore: { store } });
   elements.set("inputs", true);
@@ -153,7 +154,6 @@ test("reduced motion draws still bars, not a scrolling trace", () => {
 test("shell + sheet + toggles: the opt-in readouts are wired without class tokens", () => {
   const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const css = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
-  const els = fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8");
   const lay = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
   const hud = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8");
   for (const id of ["hud-rel", "hud-strat", "hud-inputs"]) {
@@ -162,7 +162,7 @@ test("shell + sheet + toggles: the opt-in readouts are wired without class token
   }
   assert.match(html, /<canvas id="hud-inputs-cv"[^>]*role="img"[^>]*aria-label=/);
   for (const k of ["rel", "strat", "inputs"]) {
-    assert.match(els, new RegExp(`\\["${k}", "[A-Z]+", "off"\\]`), k + " is opt-in");
+    assert.ok(hudWidgets().some((w) => w.toggle === k && w.optIn), k + " is opt-in (HudLayout.WIDGETS optIn; HudElements derives it, #7924 m6)");
     assert.match(css, new RegExp(`body\\[data-hud-hide~="${k}"\\]`));
   }
   assert.match(css, /body:is\([^)]*\.hud-prof-minimal[^)]*\) :is\(#hud-rel, #hud-strat, #hud-inputs\)/);

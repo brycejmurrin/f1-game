@@ -1,9 +1,12 @@
 /** W13a — probe-page shot timeout helpers + tiled CDP fallback (no browser). */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import {
   shotTimeoutMs, parseShotTimeout, resolveShotTimeoutMs, tileClips,
-  screenshotPresentedCanvas, readSoftCanvasBytes,
+  screenshotPresentedCanvas, screenshotGameCanvas, readSoftCanvasBytes,
 } from "../../tools/shot/probe-page.mjs";
 
 test("shotTimeoutMs scales above 1.5 Mpx (1920×1080)", () => {
@@ -103,4 +106,40 @@ test("#5343: the soft path refuses an unsized 300x150 fallback canvas (CDP compo
   assert.equal((await softRead({ view: { w: 300, h: 150 } })).id, null, "a fallback #view must be sized too");
   assert.equal((await softRead({ view: { w: 800, h: 600, kind: "2d" } }, { preferView: true })).id, "view", "carview's own canvas is asked for by name");
   assert.equal((await softRead({ game: { w: 1600, h: 900, kind: "webgl2" } })).id, null, "a WebGL #game is still refused");
+});
+
+test("exact garage viewport only uses raw pixels when the backing size matches", async () => {
+  const viewport = { width: 1280, height: 720 };
+  const canvas = { id: "game-soft", width: 960, height: 540,
+    getContext: () => ({}), toDataURL: () => "data:image/png;base64,cmF3" };
+  const context = { window: {}, document: { getElementById: (id) => id === canvas.id ? canvas : null },
+    innerWidth: viewport.width, innerHeight: viewport.height, devicePixelRatio: 1 };
+  const keys = Object.keys(context);
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+  const calls = [];
+  const page = {
+    viewportSize: () => viewport,
+    evaluate: async (fn, arg) => fn(arg),
+    context: () => ({ newCDPSession: async () => ({
+      send: async (name, params) => { calls.push([name, params]); return { data: "Y2Rw" }; },
+      detach: async () => {},
+    }) }),
+  };
+  const dst = join(mkTmpDir("garage-viewport-"), "capture.png");
+  const options = { exactViewport: true, skipVisible: true, skipAwait: true };
+  Object.assign(globalThis, context);
+  try {
+    const scaled = await screenshotGameCanvas(page, dst, options);
+    assert.equal(scaled.via, "cdp");
+    assert.equal(readFileSync(dst, "utf8"), "cdp");
+    assert.equal(calls[0][0], "Page.captureScreenshot");
+    assert.deepEqual(calls[0][1].clip, { x: 0, y: 0, ...viewport, scale: 1 });
+    Object.assign(canvas, viewport);
+    const raw = await screenshotGameCanvas(page, dst, options);
+    assert.equal(raw.via, "game-soft");
+    assert.equal(readFileSync(dst, "utf8"), "raw");
+    assert.equal(calls.length, 1);
+  } finally {
+    keys.forEach((key, i) => previous[i] ? Object.defineProperty(globalThis, key, previous[i]) : delete globalThis[key]);
+  }
 });

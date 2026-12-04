@@ -23,9 +23,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SPECS = path.join(ROOT, "tests", "specs");
 
 // The files whose SHARED opener stops the loop by default, found by the shape of
