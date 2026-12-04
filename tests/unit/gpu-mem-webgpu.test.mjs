@@ -114,7 +114,8 @@ test("gpu-mem-census offers --webgpu and wires the wrapper in place of the WebGL
   assert.equal(help.stdout.split("\n")[0], "usage: node tools/gfx/gpu-mem-census.mjs [track=monaco] [--warm 60] [--real-link] [--mobile] [--webgpu] [--visits a,b,...] [--json PATH]");
   const src = readFileSync(tool, "utf8");
   assert.equal(src.includes("if (WEBGPU) await ctx.addInitScript(gpuMemInitSource({ armed: false })); else await ctx.addInitScript(installWrap);"), true);
-  assert.equal(src.includes('localStorage.setItem("apex26.tlxForceGL", webgpu ? "0" : "1");'), true);
+  assert.deepEqual(src.split("\n").filter((l) => l.indexOf("addInitScript(tlxCensusInit") >= 0),
+    ["    await ctx.addInitScript(tlxCensusInit, { stub: !REAL_LINK, mobile: MOBILE, webgpu: WEBGPU });"]);
 });
 
 test("the snapshot lists every live texture, largest first, so two boots can be diffed row by row (#5451)", () => {

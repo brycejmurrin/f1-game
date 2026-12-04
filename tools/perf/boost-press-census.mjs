@@ -6,6 +6,7 @@
 // backend leg is its own spec file and the runner gives each spec file a fresh Chromium.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { raceGate } from "../lib/census-entry.mjs";
+import { hookPipelines } from "../lib/census-hooks.mjs";
 
 export const PRESSES = 4;
 export const DEPLOY_FRAMES = 30;   // BOOST on, GAS held: the ERS strip and exhaust FX draw every one of these
@@ -18,29 +19,6 @@ export const LLVPIPE_PRESSES = PRESSES;
 export const LLVPIPE_DEPLOY_FRAMES = 10;
 export const LLVPIPE_SPACING = 10;
 // warm LLVPIPE_SPACING + LLVPIPE_PRESSES × (2×deploy + 2×spacing) = 10 + 4×40 = 170 live ticks
-
-// Page side: count every pipeline three's backend builds, and our own frame counter.
-export function hookPipelines() {
-  const P = window.__bpp = { count: 0, log: [], frames: 0 };
-  const tick = () => { P.frames++; requestAnimationFrame(tick); };
-  requestAnimationFrame(tick);
-  const T = typeof GLX !== "undefined" ? GLX.__tlx : null, be = T && T.renderer && T.renderer.backend;
-  if (!be || typeof be.createRenderPipeline !== "function") return "no three backend";
-  const o = be.createRenderPipeline;
-  be.createRenderPipeline = function (ro) {
-    P.count++;
-    try {
-      const m = (ro && ro.material) || {}, ob = (ro && ro.object) || {}, g = (ro && ro.geometry) || {}, c = (ro && ro.context) || {};
-      let par = ob.parent; const chain = []; for (let i = 0; par && i < 4; i++) { chain.push(par.name || par.type); par = par.parent; }
-      const rt = c.renderTarget ? (c.renderTarget.texture && c.renderTarget.texture.name || c.renderTarget.name || "rt") + ":" + c.width + "x" + c.height : "canvas";
-      if (P.log.length < 200) P.log.push({ at: P.frames, mat: (m.type || "") + ":" + (m.name || ""), obj: (ob.type || "") + ":" + (ob.name || ""),
-        parents: chain.join("<"), rt, attrs: Object.keys(g.attributes || {}).sort().join(","), transparent: !!m.transparent });
-    } catch (_) { /* naming is best-effort */ }
-    return o.apply(this, arguments);
-  };
-  let api = null; try { api = T.backendState().api; } catch (_) { /* older TLX */ }
-  return "ok " + (api || (be.isWebGPUBackend ? "webgpu" : "webgl2"));
-}
 
 // A window is n LIVE ticks (__apex.info().liveTicks: race frames past every tickBody hold), not n animation frames.
 // While TLX warms or the mirror pass prepares, rAF keeps firing and physics does not run, so a window counted in
