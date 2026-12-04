@@ -2892,6 +2892,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/career/career-setup-ui.js",
+      "global": "CareerSetupUI",
+      "roster": "LAZY_CAREER_UI"
+    },
+    {
       "path": "js/career/career-ui-boot.js",
       "global": "CareerUI",
       "roster": "tag"

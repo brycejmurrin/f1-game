@@ -948,6 +948,7 @@
     "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
     "js/career/career-planning-ui.js",
+    "js/career/career-setup-ui.js",
     "js/career/career-ui.js"
   ],
     LAZY_CAREER_UI_EDGES: [
