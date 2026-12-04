@@ -3698,13 +3698,24 @@ function introNow() {
 }
 async function awaitIntroWarm(current) {
   return RaceEntryProfile.spanAsync("awaitIntroWarm", async () => {
-    const at = introNow();
+    const at = introNow(), p = { f: null, at };
     while (current() && gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()))) {
-      if (introNow() - at >= 30000) throw new Error("Shader preparation timed out");
+      if (prepStall(p) >= PREP_STALL_MS || introNow() - at >= PREP_CEIL_MS) throw new Error("Shader preparation timed out");
       await menuSlice();
     }
     return current();
   });
+}
+// PROGRESS-AWARE PREP CAPS (#7706 F3): a cold iPhone WebGPU warm measured 33.9-42.9 s, so a fixed 30 s cap ended
+// a first race on PREPARATION FAILED. The caps now count time with NO progress (a warm stage, a profile mark, a
+// pack change); PREP_CEIL_MS (the hardware intro budget) still ends a run that keeps ticking but never settles.
+const PREP_STALL_MS = 30000, PREP_CEIL_MS = 120000;
+/** Ms since `p`'s fingerprint last changed; `p` ({ f, at }) is the caller's own ledger. */
+function prepStall(p) {
+  const A = globalThis.Assets, s = (A && A.state && A.state()) || {}, t = introNow();
+  const f = [gfx.warming && gfx.warming(), gfx.warmStage && gfx.warmStage(), RaceEntryProfile.progressN && RaceEntryProfile.progressN(), s.uploaded, s.error] + "";
+  if (f !== p.f) { p.f = f; p.at = t; }
+  return t - p.at;
 }
 // THE STUDIO DRIVE-OUT: a prepared world plays the outgoing animation then cuts
 // straight to the flyby. Cold builds/warmups stay behind the build card first:
@@ -3769,7 +3780,7 @@ function studioShown() {
   const soft = gfx.softPresentState && gfx.softPresentState();
   if (soft && soft.shownGen < soft.sceneGen) return;   // WGX's first readback may belong to the previous scene
   const n = _studio.n;
-  _studio.cardUp = false; _studio.at = introNow();
+  _studio.cardUp = false; _studio.at = introNow(); _studio.prepMs = _studio.at - (_studio.openAt || _studio.at);
   RaceEntryProfile.mark("studioShown");   // splits studioDone into studioWait (first garage frame) and driveOut (playback)
   sheetRelease(true);
   loadingScreen.garage(_studio.info, () => studioSkip(n), !!_studio.ready);
@@ -3795,16 +3806,17 @@ function studioClose(n) {
 async function studioDone(live, n) {
   // The car's own clock, not the wall's: a build stall must not cut it off in the doorway.
   // Safety fallback is bounded at 3× the animation's own duration (never shorter than ms),
-  // from the garage's first frame — prep cover time is not the car's time (30 s ceiling).
+  // from the garage's first frame — prep cover time is not the car's time (prepStall: 30 s without progress).
   // Absolute ceiling from openAt still resolves if soft-present / prepare stalls the clock reset.
+  const prog = { f: null, at: 0 };
   while (_studio && _studio.n === n && !_studio.skip && live() && (_studio.cardUp || setupCam.driveOutLeft() > 0)) {
     if (_studio.error) throw _studio.error;
     const driveCap = Math.max(_studio.ms, _studio.ms * 3);
     const elapsed = introNow() - _studio.at;
     const sinceOpen = introNow() - (_studio.openAt || _studio.at);
-    const cap = _studio.cardUp ? 30000 : driveCap;
-    if (elapsed >= cap || sinceOpen >= 30000 + driveCap) {
-      if (_studio.cardUp) throw new Error("Garage preparation timed out");
+    if (_studio.cardUp) {
+      if (prepStall(prog) >= PREP_STALL_MS || sinceOpen >= PREP_CEIL_MS) throw new Error("Garage preparation timed out");
+    } else if (elapsed >= driveCap || sinceOpen >= Math.max(PREP_STALL_MS, _studio.prepMs || 0) + driveCap) {
       break;   // only after ≥ animation duration (or intro budget above)
     }
     await menuSlice();
