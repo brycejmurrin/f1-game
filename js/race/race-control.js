@@ -415,7 +415,8 @@ const RaceControl = (function () {
     function setEnabled(on) {
       enabled = !!on;
       port.writeCaution(enabled);
-      if (!enabled) reset();
+      // …not a RED: its procedure still owes the restart (#8345 F4).
+      if (!enabled && !isRed(st.caution.level)) reset();
       return enabled;
     }
 
