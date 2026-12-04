@@ -1700,42 +1700,12 @@
       }
     }
 
-    // A-P1 (perf hunt 4): SCENE DEPTH, DISCARDED WHEN NO PASS READS IT. The
-    // scene target's depth is stored for SSAO (+ contact, + the composite's AO
-    // upsample), the godray march, SSR (road and car paint) and the lens
-    // flare's sun-occlusion tap — and for nothing else. At autoTier 4, at night
-    // or on a dry phone frame every one of those is off, yet a tile GPU still
-    // writes a full-res depth surface back to memory (~4 B/px, ~12 % of the
-    // phone post chain's traffic). GLX's rule exactly (glx/post.js needDepth,
-    // which invalidates the same way), evaluated per frame from the SAME
-    // opts/F the chain is about to read, so a frame whose post reads depth
-    // always has it: identical pixels by construction (the next scene pass
-    // clears depth). On WebGL2: invalidateFramebuffer(DEPTH) on the scene FBO
-    // while its pass is still open (ANGLE-Metal: store action DontCare), and on
-    // an MSAA target the depth resolve blit is skipped instead
-    // (resolveDepthBuffer). Pristine r186 has no lever on WebGPU (WebGPUBackend
-    // discardDepth is MSAA-only); vendored patch 17 adds the per-pass hint that
-    // depthBegin sets on a single-sample target (A-P2W, discardHint).
-    // apex26.tlxDepthDiscard="0" always keeps it.
-    let _depthDiscard = true;
-    try { _depthDiscard = localStorage.getItem("apex26.tlxDepthDiscard") !== "0"; } catch (_) { /* no storage: on */ }
-    let _depthKeep = true, _depthDiscards = 0, _invDepth = null;
-    // A-P2 (phoneperf 2026-10-24): THE SSR TAG, DISCARDED THE SAME WAY. Attachment 1
-    // (ssrTag) stays on every chain so a wet spell never reallocates the scene target
-    // (_wantTag), yet its only readers are the composite's SSR gate (ssrOk &&
-    // reflect|carReflect > 0.001, tsl-post.js) and the heat-haze plume (hazeStr >
-    // 0.002) — both uniform-gated If blocks, so on a dry phone frame at tier >= 2
-    // (carReflect 0, reflect 0, haze null on mobileTier) the tag is written and
-    // stored by every scene fragment and fetched by nothing. Same rule shape as
-    // needsDepth, from the SAME opts/F present() is about to upload, so a frame
-    // whose composite reads the tag always has it. Single-sample targets only (an
-    // MSAA tag has already been resolved by the time depthEnd runs). WebGPU: the
-    // storeOp hint of vendored patch 17 (A-P2W, discardHint). apex26.tlxTagDiscard="0" always keeps it.
-    const _tagDiscard = ctx.tagDiscard !== false;   // create()'s one read (TLXUtil.tagDiscardOn), shared with the shadow system
-    let _tagKeep = true, _tagDiscards = 0, _invTag = null, _invBoth = null;
-    let _velocityDiscards = 0;
-    const isGpu = () => !!(renderer.backend && renderer.backend.isWebGPUBackend);
-    let _gpuArmed = false;   // A-P2W: depthBegin put patch 17's hint on sceneRT
+    // A-P1 / A-P2 / A-P2W: the scene depth, ssrTag and velocity store DISCARDS live in tlx-post-discard.js
+    // (TLXShaders.postDiscard, #7926 m4); this chain keeps the rules that say what a frame's post reads.
+    const _disc = window.TLXShaders.postDiscard.create({
+      renderer, sceneRT: () => sceneRT, tagDiscard: ctx.tagDiscard, tagOn, needsDepth, needsTag, dropVelocity,
+    });
+    const { depthEnd, discardAttachments, discardHint, discardHintOff } = _disc;
     function needsTag(opts, F) {
       const o = opts || {};
       if (viz) return true;
@@ -1745,23 +1715,6 @@
       if (hz && hz.str > 0.002) return true;   // the plume's car-mask fetch
       const car = o.carReflect != null ? o.carReflect : PostCommon.knob(o.tune || null, "carReflect");
       return !!(F.invProj && F.proj && F.upVS) && ((o.reflect || 0) > 0.001 || car > 0.001);   // the composite's SSR gate, exactly
-    }
-    // Is fb one of three's per-target FBOs? A keyed walk: `Object.values(…).indexOf` built an array on every
-    // discard, twice a frame (hunt #5777 R17c).
-    function ownsFb(fbs, fb) {
-      if (!fbs || !fb) return false;
-      for (const k in fbs) if (fbs[k] === fb) return true;
-      return false;
-    }
-    // WebGL2 only: invalidate `list` on rt's FBO, and only while three still has THAT FBO bound
-    // (the pass it just rendered) — never a guess. Returns true when it did.
-    function discardAttachments(rt, list) {
-      const be = renderer.backend, gl = be && be.gl, st = be && be.state;
-      if (!rt || !list || !list.length || !gl || typeof gl.invalidateFramebuffer !== "function" || !st || !st.currentBoundFramebuffers) return false;
-      const d = be.get(rt), fb = st.currentBoundFramebuffers[gl.DRAW_FRAMEBUFFER];
-      if (!d || !ownsFb(d.framebuffers, fb)) return false;
-      gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, list);
-      return true;
     }
     function needsDepth(opts, F) {
       const o = opts || {};
@@ -1787,63 +1740,17 @@
       return (taaVelocity && taaLive()) || (_hiLive?.motionBlur && G?.motionBlur?.velocity) ||
         (_hiLive?.ssgi && G?.ssgi && G.giAcc?.velocity && P.composite.matHi && F.invProj && F.proj);
     }
+    // The MRT still draws velocity (and updates motion history). Skip only
+    // its store when no live post pass can sample it on this frame.
+    function dropVelocity(F) {
+      return velocityStoreDiscard && velTex && !viz && !F.noEnv &&
+        !(sceneRT.samples | 0) && !needsVelocity(F);
+    }
     // Before the scene pass (tlx.js present): decide, and tell an MSAA target whether to resolve depth.
     function depthBegin(opts, F) {
       // Decide which desktop passes will read these attachments before the scene sets its store ops.
       if (HI) { hiLive(); _hiLatched = true; }
-      _depthKeep = !_depthDiscard || needsDepth(opts, F);
-      sceneRT.resolveDepthBuffer = _depthKeep;
-      _tagKeep = !_tagDiscard || !tagOn || (sceneRT.samples | 0) > 0 || needsTag(opts, F);   // A-P2
-      // A-P2W: WebGPU fixes a storeOp when the pass BEGINS, so the same decision rides on the
-      // target as patch 17's hint before the scene render; depthEnd takes it off. Single-sample only.
-      // The MRT still draws velocity (and updates motion history). Skip only
-      // its store when no live post pass can sample it on this frame.
-      const dropVelocity = velocityStoreDiscard && velTex && !viz && !F.noEnv &&
-        !(sceneRT.samples | 0) && !needsVelocity(F);
-      _gpuArmed = discardHint(sceneRT, (_tagKeep ? 0 : 2) | (dropVelocity ? 4 : 0), !_depthKeep && (sceneRT.samples | 0) === 0);
-      return _depthKeep;
-    }
-    // WebGPU leg (vendored three patch 17): store nothing of the attachments in `colorMask` (bit i =
-    // colour attachment i) and, with `depth`, of the depth, in the NEXT pass into rt. Only around the
-    // LAST render of a frame into rt — the next pass's loadOp still reads what was stored. Returns
-    // true when a hint went on; discardHintOff(rt) after the render, also on a throw.
-    function discardHint(rt, colorMask, depth) {
-      if (!rt || !isGpu()) return false;
-      const c = _tagDiscard ? colorMask | 0 : 0, d = _depthDiscard && !!depth;
-      rt.apexDiscardColor = c;
-      rt.apexDiscardDepth = d;
-      return c !== 0 || d;
-    }
-    function discardHintOff(rt) {
-      const t = rt || sceneRT;
-      if (t.apexDiscardColor) t.apexDiscardColor = 0;
-      if (t.apexDiscardDepth) t.apexDiscardDepth = false;
-      if (!rt) _gpuArmed = false;
-    }
-    // After the scene pass, before present(): drop the depth (and the tag) this frame does not read
-    // (WebGL2: invalidate; WebGPU: depthBegin's hint already did it, count it and take it off).
-    function depthEnd() {
-      if (_gpuArmed) {
-        if (sceneRT.apexDiscardColor & 4) _velocityDiscards++;
-        discardHintOff();
-        if (!_tagKeep) _tagDiscards++;
-        if (!_depthKeep && (sceneRT.samples | 0) === 0) _depthDiscards++;
-        return true;
-      }
-      if (_depthKeep && _tagKeep) return false;
-      const be = renderer.backend, gl = be && be.gl, st = be && be.state;
-      if (!gl || typeof gl.invalidateFramebuffer !== "function" || !st || !st.currentBoundFramebuffers) return false;
-      const d = be.get(sceneRT), msaa = (sceneRT.samples | 0) > 0;
-      // Only the FBO three just rendered the scene into (and, under MSAA, resolved out of) — never a guess.
-      const target = msaa ? gl.READ_FRAMEBUFFER : gl.DRAW_FRAMEBUFFER;
-      const fb = st.currentBoundFramebuffers[target];
-      const ours = msaa ? (fb && fb === d.msaaFrameBuffer) : ownsFb(d.framebuffers, fb);
-      if (!ours) return false;
-      if (!_invDepth) { _invDepth = [gl.DEPTH_ATTACHMENT]; _invTag = [gl.COLOR_ATTACHMENT1]; _invBoth = [gl.DEPTH_ATTACHMENT, gl.COLOR_ATTACHMENT1]; }
-      gl.invalidateFramebuffer(target, _depthKeep ? _invTag : _tagKeep ? _invDepth : _invBoth);
-      if (!_tagKeep) _tagDiscards++;
-      if (!_depthKeep) _depthDiscards++;
-      return true;
+      return _disc.depthBegin(opts, F);
     }
 
     async function warm(opts, frame, report = { total: 0, completed: 0, deadlineJob: null }) {
@@ -1998,9 +1905,9 @@
         godrayPairBytes: !godrayRT ? 0 : grW * grH * (_gr11 ? 4 : hdr ? 8 : 4) * 2,
         godray11: _gr11,
         ssrQuality: P.composite.U.ssrQuality.value,
-        depth: { discard: _depthDiscard, kept: _depthKeep, discards: _depthDiscards },   // A-P1: the last frame's call
-        tag: { discard: _tagDiscard, kept: _tagKeep, discards: _tagDiscards },   // A-P2
-        velocityStore: { on: velocityStoreDiscard, discards: _velocityDiscards },
+        depth: _disc.depthState(),   // A-P1: the last frame's call
+        tag: _disc.tagState(),   // A-P2
+        velocityStore: { on: velocityStoreDiscard, discards: _disc.velocityDiscards() },
         blocks: { ssao: _last.ssao, bloom: _last.bloom, shafts: _last.shafts,
                   ssr: _last.ssr, fxaa: _last.fxaa, sgsr: _last.sgsr },
         aa: { traa: !!AA, taa: _last.taa, hdrPeak, ldr: hdrPeak > 1 ? "rgba16f" : "rgba8", state: AA ? AA.state() : null },

@@ -458,12 +458,15 @@ test("the trace tick re-fills the live atlas in place: no texture created after 
     get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : c2d),
     set: () => true, apply: () => c2d,
   });
-  let now = 0, refuse = false;
+  let now = 0, refuse = false, refuseSub = false;
   const made = [], freed = [], refills = [];
   const gfx = {
     createMesh: () => ({}), createTexMesh: () => ({ tex: true }), freeMesh() {},
     createTexture(src) { const h = { tex: made.length + 1, w: src.width }; made.push(h); return h; },
-    refillTexture(h, src) { if (refuse) return false; refills.push({ h, src }); return true; },
+    refillTexture(h, src, at) {
+      if (refuse || (at && refuseSub)) return false;
+      refills.push({ h, w: src.width, hh: src.height, at: at ? [at.x, at.y] : null }); return true;
+    },
     freeTexture(t) { freed.push(t); },
     draw() {}, drawDecal() {}, drawGlow() {},
   };
@@ -488,9 +491,17 @@ test("the trace tick re-fills the live atlas in place: no texture created after 
   for (let i = 1; i <= 8; i++) { now = i * 1600; GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0); }
   assert.equal(made.length, before, `eight trace ticks created ${made.length - before} textures (they used to create one each)`);
   assert.equal(refills.length, 8, "each tick re-fills the live handle");
+  // #7945 m1: the tick uploads the 256×128 trace region at its atlas offset, never the 512² atlas.
+  const ticks = refills.slice(-8);
+  assert.ok(ticks.every((r) => r.w === 256 && r.hh === 128 && r.at && r.at[0] === 256 && r.at[1] === 0),
+    `trace ticks re-filled ${JSON.stringify(ticks[0])}, not the 256×128 subrect at (256, 0)`);
   assert.equal(freed.length, freedBefore, "the live handle is kept, not freed");
-  refuse = true;   // a refused refill (e.g. a size change) falls back to a fresh upload and retires the old handle
+  refuseSub = true;   // a backend that refuses the subrect re-fills the whole atlas in place
   now = 9 * 1600; GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0);
+  assert.deepEqual([refills.at(-1).w, refills.at(-1).at], [512, null], "the full refill follows a refused subrect");
+  assert.equal(made.length, before);
+  refuse = true;   // a refused refill (e.g. a size change) falls back to a fresh upload and retires the old handle
+  now = 10 * 1600; GarageScene.draw(TEAM, LIV, [0, 1.6, 0], null, 0);
   assert.equal(made.length, before + 1);
   assert.equal(freed.length, freedBefore + 1);
 });

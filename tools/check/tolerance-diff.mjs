@@ -171,10 +171,36 @@ export function check(diffText, { exceptions = [], always = false, readSource = 
   return { findings, excepted, staleExceptions, idleExceptions, production, fail };
 }
 
-function gitDiff(base) {
-  const git = (...a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 256 << 20 });
+// TRANSIENT FETCH (#8469). On CI's blobless partial clone `git diff` and `git merge-base` lazily fetch from the
+// promisor remote, so a dropped connection turned into a red guard with no test failed. Only a network signature
+// retries; any other failure still exits 2 at once.
+export const TRANSIENT_FETCH = /promisor remote|Connection reset|early EOF|RPC failed|Could not resolve host/i;
+/** Backoff before each retry: 2 retries after the first attempt, 3 attempts in all. */
+export const RETRY_DELAYS_MS = Object.freeze([2000, 5000]);
+const errText = (e) => `${e?.stderr ?? ""}\n${e?.message ?? ""}`;
+export const isTransientFetch = (e) => TRANSIENT_FETCH.test(errText(e));
+const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/** Run `exec()`; on a transient-fetch throw, wait and retry per `delays`. A non-transient throw, or the last
+ *  transient one, propagates. `sleep` and `log` are injectable for the unit test. */
+export function withFetchRetry(exec, { delays = RETRY_DELAYS_MS, sleep = sleepSync, log = (m) => console.error(m) } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return exec(); } catch (e) {
+      if (attempt >= delays.length || !isTransientFetch(e)) throw e;
+      log(`tolerance-diff: transient fetch failure, retry ${attempt + 1}/${delays.length} in ${delays[attempt] / 1000} s `
+        + `(${String(e?.stderr || e?.message || "").trim().split("\n")[0]})`);
+      sleep(delays[attempt]);
+    }
+  }
+}
+
+export function gitDiff(base, { exec = (a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 }), ...retry } = {}) {
+  const git = (...a) => withFetchRetry(() => exec(a), retry);
   let from = base;
-  try { from = git("merge-base", base, "HEAD").trim(); } catch { /* an unrelated ref: diff it directly */ }
+  try { from = git("merge-base", base, "HEAD").trim(); } catch (e) {
+    // an unrelated ref: diff it directly; a merge-base still failing on the network is no answer, so give up
+    if (isTransientFetch(e)) throw e;
+  }
   return git("diff", "-U0", "--no-color", from, "HEAD", "--", "tests", "js", "css", "index.html", "sw.js");
 }
 

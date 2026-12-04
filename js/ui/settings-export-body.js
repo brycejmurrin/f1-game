@@ -708,18 +708,7 @@ function saveCap(format) {
 async function download(obj, name) {   // SaveFile.write builds every file: the legacy writers are retired (#7933 m6)
   const w = SaveFile.saveable(obj);   // its load caps too, so a file that cannot be loaded back is never saved (#6478 row 8)
   if (!w.ok) throw w.reason === "too-large" ? new RangeError(RESTORE_LIMIT_MSG) : new Error("save file: " + w.reason);
-  const blob = new Blob([JSON.stringify(w.file, null, SaveFile.SAVE_INDENT)], { type: "application/json" });
-  if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-    await NativeDownload.saveBlob(blob, name);
-    return;
-  }
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  await SaveFile.download(w.file, name);
 }
 function settingsScope(file) {
   const descriptions = [];

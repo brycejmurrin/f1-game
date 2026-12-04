@@ -184,6 +184,7 @@ function postChain(webgpu) {
   }
   sb.window = sb;
   vm.runInNewContext(read("js/render/shared/post-common.js"), sb, { filename: absSrc("js/render/shared/post-common.js") });
+  vm.runInNewContext(read("js/render/three/tlx-post-discard.js"), sb, { filename: absSrc("js/render/three/tlx-post-discard.js") });
   vm.runInNewContext(read("js/render/three/tlx-post.js"), sb, { filename: absSrc("js/render/three/tlx-post.js") });
   return sb.TLXShaders.postChain(T, {}, { renderer: { backend: { isWebGPUBackend: !!webgpu }, autoClear: true, setRenderTarget() {} },
     chunks: {}, shadow: null, traa: true, hdrPeak: 2 });

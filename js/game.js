@@ -5018,16 +5018,14 @@ function updateCar(c, dt, ranked) {
   }
   let cautionV = -1;   // the delta pace a caution demands; -1 = green
   if (raceCtl) {
-    const lvl = raceCtl.level;   // cheap getter, no per-frame allocation
-    // RED: the field stops. A walking-pace floor rather than 0 keeps every
-    // "approaches vmax" fade finite.
-    // SC (3): the field QUEUES — RaceControl.scQueueFrac lets a car > 1 s off
+    const rule = RaceControl.carRule(raceCtl.level);   // the level's caution rule (RaceControl.CAR_RULE), no allocation
+    // SC: the field QUEUES — RaceControl.scQueueFrac lets a car > 1 s off
     // the one ahead close up at a higher cap; the leader runs the SC pace.
-    if (lvl >= 2) cautionV = vmax = Math.min(vmax, vTop() * (lvl >= 4 ? 0.02
-      : lvl === 3 ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.inLane) : 0.6));
+    if (rule.queue || rule.cap > 0) cautionV = vmax = Math.min(vmax, vTop() * (rule.queue
+      ? RaceControl.scQueueFrac(c, cars, track.total, ranked[0], vTop(), pits.inLane) : rule.cap));
     // …and an AI car holds its place behind the car ahead (RaceControl.holdCap):
     // the cap alone let cars on different lines drive past each other.
-    if ((lvl === 2 || lvl === 3) && !c.human && !(c.pitState && c.pitState !== "none")) {
+    if (rule.hold && !c.human && !(c.pitState && c.pitState !== "none")) {
       const h = RaceControl.holdCap(c, ranked, cautionFair);
       if (h < cautionV) cautionV = vmax = h;
     }
@@ -5432,8 +5430,9 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     if (aiLod && aiLod.skip(c, player, pits.inLane(c), blockerGap, unstuckActive)) { braking = aiLod.braking(c); brakeLvl = aiLod.level(c); kMax = aiLod.kMax(c); } else {
     // ON THE LINE the brake target reads the PATH's curvature (TrackLine.pathK:
     // the larger radius the line buys), off it the road's — so a car fighting
-    // off-line is slower through the corner, as a real one is.
-    const onLine = Math.abs(TrackLine.at(track, c.s).x - c.x) < 1.5;
+    // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
+    // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
+    const onLine = Math.abs(TrackLine.at(track, c.s).x - c.x) < 1.5 || Math.abs(TrackLine.at(track, c.s - c.speed * 0.4).x - c.x) < 1.5;
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake

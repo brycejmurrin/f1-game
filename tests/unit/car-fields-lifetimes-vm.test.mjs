@@ -137,7 +137,9 @@ test("gridUp and rescuePlayer leave every car field byte-identical (digest pinne
 // Monza field reaches the flag in a different state; DIGEST_EPISODE unchanged.
 // Re-recorded for #8151 39a1c712 (no AI yield to a car alongside that queues on it): the 90 s Monza field moves; DIGEST_EPISODE unchanged.
 // Merged on the sync of #8151 onto the tip (c.stintsAtFlag + DOWNFORCE 1.3 + the mutual-yield fix): DIGEST_REDFLAG re-recorded, DIGEST_EPISODE is the tip value (APEX_PRINT_DIGEST=1).
-const DIGEST_REDFLAG = "5f533b36b1381585528c598c29e16e161907488e82d35f6e5dc10941a2e89eaf";
+// Re-recorded for #8470 (Bryce pick A, c7393057657: pathK through linked fast esses + the lag-aware on-line test): Ascari
+// is inside the 90 s Monza lap, so the field reaches the flag in a different state (APEX_PRINT_DIGEST=1); DIGEST_EPISODE unchanged.
+const DIGEST_REDFLAG = "a4ded4355544365e2c98f2c9dd6de471e72334625c2213cb5020bd91abd8b288";
 const DIGEST_EPISODE = "4829ed46196c782e54b7d85003526a1c518bcd23203463707a572d52b9e2ac0f";
 
 // Stamp a sentinel into every listed field a car HAS (a number 0.37, a boolean true, a car reference the next car),
