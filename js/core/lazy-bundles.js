@@ -736,6 +736,9 @@ function audioGestureUnlock(e) {
   // The bundle evaluates off this turn. WebKit only resumes a context created
   // inside the gesture, so prime one on the stub before returning (#6448).
   if (typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
+    // SOUND OFF: no primer — nothing would adopt or suspend it, and it renders silence (#8567 m3).
+    const G0 = ctxOrNull();
+    if (G0 && G0.soundOn === false) return;
     try { GameAudio.init(); } catch (e) { /* undefined GameAudio, or no AudioContext on this page */ }
     return;
   }
