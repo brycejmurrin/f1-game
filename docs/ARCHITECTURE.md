@@ -35,7 +35,8 @@ optional precache seed and `js/roster.js` (the lazy rosters `js/game.js`
 injects at runtime, one frozen `ApexRoster` global) are all GENERATED from it
 by `tools/gen/gen-shell.mjs`; `tests/unit/load-order.test.mjs` (run via
 `npm run test:tooling-fast`) asserts every generated block is byte-identical
-to a fresh run. Adding a file means an entry in `FULL` (the eager shell) or in one of the
+to a fresh run. `js/roster.js` is a build product, not committed (`BUILT_PATHS`,
+gitignored): `tools/gen/ensure-built.mjs` builds it in every checkout and the deploy stage. Adding a file means an entry in `FULL` (the eager shell) or in one of the
 tagless rosters the manifest exports — `DEFERRED` (the renderer backends), `LAZY_AGENT`
 (`apex.js` / `agentview*` — injected when `wantAgentSurface()` in `js/core/lazy-bundles.js` says so),
 `LAZY_RACE`, `LAZY_SCENERY` (`js/circuits/scenery/<id>.js`, fetched per build) and the other
