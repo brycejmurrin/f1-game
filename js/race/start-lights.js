@@ -59,10 +59,11 @@ var StartLights = (function () {
      feel, so a live start's green step depends on the frame times; replay(t)
      arms the next solo start to light its lamps and go green on t's steps
      instead, with no wall clock: the fifth lamp's hold draw and raceT = 0 then
-     fall on the recorded steps. One start per arm. */
+     fall on the recorded steps. Arm it on the grid (after the count arms:
+     arm() disarms a replay a quit or a net start left armed); one start per arm. */
   const rec = { step: 0, lamps: [], green: -1, force: null };
   const tape = Object.freeze({
-    arm() { rec.step = 0; rec.lamps = []; rec.green = -1; },
+    arm() { rec.step = 0; rec.lamps = []; rec.green = -1; rec.force = null; },
     // One solo count step: the countdown clock after it (forced: whole lamps lit by this step).
     count(countT, dtS) { const k = ++rec.step, f = rec.force; return f ? f.lamps.filter(s => s <= k).length : countT + dtS; },
     lamp(i) { rec.lamps[i] = rec.step; },

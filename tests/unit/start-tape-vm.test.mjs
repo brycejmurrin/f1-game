@@ -64,8 +64,11 @@ test("a replayed solo start lands lights-out on the recorded step: raceT and fie
   assert.deepEqual(replay.order, rec.order, "running order");
   assert.deepEqual(replay.fields, rec.fields, "every car's lap, s, x, speed");
 
-  await grid();   // the same seed on steps alone goes green later, and the armed tape was spent by one start
-  assert.notEqual(drive(0).tape.green, rec.tape.green, "the wall-clock credit moved the live green step");
+  // A replay armed before the count arms (a quit or a net start left it) is stale: arm() disarms it,
+  // so this start goes green on steps alone, later than the credited live start.
+  assert.equal(tape(g).replay(rec.tape), true);
+  await grid();
+  assert.notEqual(drive(0).tape.green, rec.tape.green, "the wall-clock credit moved the live green step; the stale replay was disarmed");
 });
 
 test("replay refuses a malformed tape and disarms", () => {
