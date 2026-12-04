@@ -85,6 +85,20 @@ const STORED = {
   "as-music": ["music", (v) => v === "on"],
   "as-sound": ["sfx", (v) => v === "on"],
 };
+// Give the page a live motion sensor BEFORE a TILT pick. Choosing TILT arms
+// enableTilt's 1.5 s no-reading fallback (js/game.js), which switches a
+// sensorless device back to BUTTONS: right for a player, and a race here, since
+// CI Chromium has no sensor. cycleTo's wait passed only when its first poll beat
+// that timer. Under load it lost: train #8484, job 144639867876, "30" saw read()
+// stay "buttons" for the whole 5 s. The readiness signal is a sensor that is
+// actually reading (Input.gyroSeen), the same cure as settings-reload.spec.js (#7815).
+async function withMotionSensor(page) {
+  await page.evaluate(() => {
+    if (window.__menuSurveyTilt) return;
+    const fire = () => window.dispatchEvent(Object.assign(new Event("deviceorientation"), { beta: 40, gamma: 5, alpha: 0 }));
+    window.__menuSurveyTilt = setInterval(fire, 100);
+  });
+}
 async function cycleTo(page, id, want) {
   const map = STORED[id];
   if (!map) throw new Error(`cycleTo: no stored-setting mapping for #${id}`);
@@ -120,6 +134,7 @@ test.describe("Menu survey — settings sub-menu (portrait)", () => {
   test("30 settings menu — default (steer TILT)", async ({ page }) => {
     await page.goto("/"); await waitReady(page);
     await openSettings(page);
+    await withMotionSensor(page);
     expect(await cycleTo(page, "pm-steer", "TILT")).toContain("TILT");
     await shot(page, "portrait-30-settings-tilt");
   });
@@ -142,6 +157,7 @@ test.describe("Menu survey — settings sub-menu (portrait)", () => {
     await page.goto("/"); await waitReady(page);
     await openSettings(page);
     await clickId(page, "pm-open-controls");
+    await withMotionSensor(page);
     expect(await cycleTo(page, "pm-steer", "TILT")).toContain("TILT"); // GEARS only active in tilt
     await clickId(page, "pm-settings-close");
     await clickId(page, "pm-open-driving");
