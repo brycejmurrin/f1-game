@@ -5,12 +5,13 @@
  * replaced by a promise that never settles, the state a phone sits in while the
  * three.js island downloads. The golden names the doors bound at that moment.
  *
- * TODAY: none. game.js awaits rendererBoot.start() before TitleMenu.create, so
- * every door waits on three.js and a tap only lands in index.html's BOOT TAP
- * queue (html[data-booted] stays unset). The control boot proves the probe sees
- * doors when boot completes, so the empty golden is not vacuous. P11b (wire the
- * title before the await, decision D2 A) changes BOUND_WHILE_BACKEND_LOADS to the
- * doors that need no engine; this file is the test it turns.
+ * P11b (#8613, decision D2 A "wire the title first; doors that need the 3D engine
+ * wait on it"): game.js calls TitleMenu.wireEarly() before it awaits
+ * rendererBoot.start(), so the doors that need no engine (HELP, USE AS
+ * CONTROLLER) act at once. Every engine door still lands in index.html's BOOT
+ * TAP queue: html[data-booted] stays unset until TitleMenu.create, and the
+ * replay happens there. The control boot proves the probe sees doors when boot
+ * completes, so the golden is not vacuous.
  *
  * Run: node --test tests/unit/title-before-backend-vm.test.mjs
  */
@@ -30,8 +31,8 @@ const RENDERER_BOOT = "js/render/renderer-boot.js";
 const DOORS = [...new Set(fs.readFileSync(path.join(ROOT, "index.html"), "utf8")
   .match(/id="mb-[a-z]+"/g).map((m) => m.slice(4, -1)))].sort();
 
-// The golden. P11b edits this line, nothing else.
-const BOUND_WHILE_BACKEND_LOADS = [];
+// The golden: the doors bound before three.js has loaded (TitleMenu.EARLY_DOORS).
+const BOUND_WHILE_BACKEND_LOADS = ["mb-help", "mb-phonepad"];
 
 /** Boot, then report which doors carry a click handler and whether html[data-booted] is set. */
 async function bootAndProbe({ stallBackend }) {
@@ -67,8 +68,12 @@ async function bootAndProbe({ stallBackend }) {
     return typeof el.onclick === "function" || clickBound.has(id);
   });
   const booted = Object.prototype.hasOwnProperty.call(doc.documentElement.dataset || {}, "booted");
+  // An early door acts: HELP opens its sheet while the backend still loads.
+  const help = doc.getElementById("howtoplay"), helpWasHidden = help.hidden;
+  if (stallBackend) doc.getElementById("mb-help").click();
+  const helpOpened = helpWasHidden && !help.hidden;
   if (game && game.close) game.close();
-  return { bound, booted, starts, bootError };
+  return { bound, booted, starts, bootError, helpOpened };
 }
 
 test("title doors bound while rendererBoot.start() never resolves (golden)", { timeout: 120000 }, async () => {
@@ -84,6 +89,7 @@ test("title doors bound while rendererBoot.start() never resolves (golden)", { t
   assert.equal(stalled.starts, 1, "game.js asked the backend to start exactly once");
   assert.notEqual(stalled.bootError, null, "boot is parked on the backend: __apex never appears");
   assert.deepEqual(stalled.bound, BOUND_WHILE_BACKEND_LOADS, "doors bound before three.js has loaded");
-  assert.equal(stalled.booted, BOUND_WHILE_BACKEND_LOADS.length > 0,
-    "html[data-booted] (the shell's cue that a tap now acts) is set only when a door is bound");
+  assert.equal(stalled.booted, false,
+    "html[data-booted] (the shell's cue that every door acts) waits on the engine: engine doors keep queuing");
+  assert.ok(stalled.helpOpened, "HELP opens #howtoplay before three.js has loaded");
 });

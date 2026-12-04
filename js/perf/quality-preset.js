@@ -32,12 +32,23 @@ const PRESETS = [
 // 2 = EXTREME. A BOOT-TIME value (the flip reloads). FEATURES maps each extra to the level that turns it on;
 // apex26.gfxx.<name> = 0 / 1 forces one off / on (A/B), and the governor sheds extras from the END of SHED_ORDER
 // before it touches tier 1. Every consumer asks feature(name) and keeps today's path when it answers false.
-const DETAIL = { ultra: 1, extreme: 2 };
+// LOD LADDER (#6547 step 2, #7919 m10): THE table of what each tier builds. Tier rows (preset → boot DETAIL level,
+// rival reach × as FieldLod.init reads it), the band names LodSelect will pick (#6547 §2.2), and the build-time
+// scenery flags a track build reads (FEATURES level; phone: a phone may opt in, one Graphics details row each).
+// DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES are DERIVED from it;
+// tests/unit/quality-preset-phone.test.mjs pins each to its pre-table literal. Data only: no consumer reads bands or reach yet.
+const F = Object.freeze;
+const LodLadder = F({
+  bands: F(["hero", "near", "mid", "far", "sil", "cull"]),
+  tiers: F([["low", 0, 1], ["medium", 0, 1], ["high", 0, 1], ["ultra", 1, 2], ["extreme", 2, 2]].map(([id, detail, reach]) => F({ id, detail, reach }))),
+  scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map((name) => F({ name, level: 2, phone: true }))),
+});
+const DETAIL = Object.fromEntries(LodLadder.tiers.filter((t) => t.detail).map((t) => [t.id, t.detail]));
 const FEATURES = Object.freeze({
   mirrorHi: 1, ssaoHi: 1, raysHi: 1, superSample: 1, liveryHi: 1, meshHi: 1,
   csm: 2, lampShadows: 2, traa: 2, gtao: 2, ssgi: 2, ssrHi: 2, hdrOut: 2, lightsHi: 2, skyAtmo: 2,
-  matDetail: 2, packHd: 2, envAll: 2, heroCar: 2, crowd3d: 2, treesHi: 2, kerbProfile: 2, farTerrain: 2, density: 2,
-  carSurf: 2, propsHi: 2, garageHi: 2, crewHi: 2, closeLayers: 2, wearMask: 2,   // #6509: TLX only (tsl-surface.js)
+  matDetail: 2, packHd: 2, envAll: 2, heroCar: 2, ...Object.fromEntries(LodLadder.scenery.map((s) => [s.name, s.level])),
+  carSurf: 2, garageHi: 2, crewHi: 2, closeLayers: 2, wearMask: 2,   // #6509: TLX only (tsl-surface.js)
   dof: 3, motionBlur: 3, ss2x: 3,   // level 3 is CINEMA: EXTREME while setCinema(true) (replay / photo / garage)
 });
 // APEX (#7411, D-050): the opt-in desktop tier above EXTREME. It is STORED as gfxPreset "extreme" plus gfxApex
@@ -87,7 +98,7 @@ const optInEffects = new Set(["garageProbeParallax", "rainCurtains", "rivalLiver
 const automaticEffects = new Set(["adaptiveModels", "brakeLightSpill", "gravelDebris"]);
 let automaticByPreset;
 const phoneEffects = new Set(["garageProbeParallax", "anisotropy", "skyAtmo", "meshHi", "heroCar", "rivalLod", "garageHi", "crewHi",
-  "crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"]);
+  ...LodLadder.scenery.filter((s) => s.phone).map((s) => s.name)]);
 function phoneDetail() { return typeof GLX !== "undefined" && GLX.isMobile; }
 function supportsOption(name) { return !phoneDetail() || phoneEffects.has(name); }
 function choicesKey() { return phoneDetail() ? "gfxPhoneFeatureOverrides" : "gfxFeatureOverrides"; }
@@ -424,7 +435,7 @@ return {
   maxId, capId, isIPhone, isWeakPhone, PHONE_MAX_ID, PHONE_ULTRA_NOTE, EXTREME_NOTE, APEX_NOTE, APEX_BLOCKED_NOTE, APEX, apexBlocked, HD_DIR, hdDelivery, hdUrl,
   hasShedExtras: () => detail() > 0 || (!phoneDetail() && SHED_ORDER.some(name => overrides()[name] === true)),
   shedFeature: name => SHED_ORDER.includes(name) && feature(name, false, true) && !feature(name),
-  detail, feature, option, presetRule, presetDefault, supportsOption, choicesKey, needsBundle, setShed, setCinema, forceDetail, holdExtras, shed: () => _shed, cinema: () => _cinema, FEATURES, SHED_ORDER,
+  detail, feature, option, presetRule, presetDefault, supportsOption, choicesKey, needsBundle, setShed, setCinema, forceDetail, holdExtras, shed: () => _shed, cinema: () => _cinema, FEATURES, SHED_ORDER, LodLadder,
 };
 })();
 Object.freeze(GfxQuality);
