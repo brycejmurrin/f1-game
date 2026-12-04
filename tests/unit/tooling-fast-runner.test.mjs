@@ -21,7 +21,8 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations,
-  gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders }
+  gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
+  GUARDS_HARD_FULL, TRAIN_HEAD_RE }
   from "../../tools/ci/tooling-fast.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 
@@ -632,8 +633,10 @@ test("branch ratchet fragments include baseline and directory consumers alongsid
     "tests/unit/merge-gate.test.mjs"]) assert.ok(sel.files.includes(f), f);
   assert.equal(guardsScope([frag, path, game], "pull_request").mode, "changed");
   assert.equal(selectToolingFastChanged([frag, path, "unrouted.xyz"]).reason, "unmatched");
-  assert.equal(guardsScope([frag, game], "pull_request").mode, "full");
-  assert.equal(guardsScope([frag, path, "tests/unit/tooling-fast-runner.test.mjs"], "pull_request").mode, "full");
+  // Lens 11 #7 (2026-12-04): a listed unit test is selected as itself, so it no longer needs its game source beside it.
+  assert.equal(guardsScope([frag, game], "pull_request").mode, "changed");
+  assert.equal(guardsScope([frag, path, "tests/unit/tooling-fast-runner.test.mjs"], "pull_request").mode, "changed");
+  assert.equal(guardsScope([frag, path, "tools/ci/tooling-fast.mjs"], "pull_request").mode, "full");
   assert.equal(guardsScope([frag, path, game], "push").mode, "full");
   assert.equal(selectToolingFastChanged([frag], { pinIndex: new Map() }).reason, "tests-data-unpinned");
   assert.equal(guardsScope([frag.replace(".json", ".txt")], "pull_request").mode, "full");
@@ -725,11 +728,11 @@ test("CLI: --bail is a first-class flag and defaults off", () => {
 });
 
 // #3951: ci.yml's guards shards ask --print-scope whether to run the whole floor.
-test("guards scope: only a pull request that touches no tooling narrows to --changed", () => {
+test("guards scope: a pull request narrows to --changed unless it touches shared tooling; every other event is full", () => {
   const js = ["js/perf/governor.js", "css/hud.css"];
   assert.equal(guardsScope(js, "pull_request").mode, "changed");
   assert.equal(guardsScope(["docs/TESTING.md", "AGENTS.md"], "pull_request").mode, "changed", "docs-only narrows too");
-  for (const f of ["tools/ci/tooling-fast.mjs", "tests/unit/tooling-fast-runner.test.mjs", ".github/workflows/ci.yml", "package.json", "package-lock.json"]) {
+  for (const f of ["tools/ci/tooling-fast.mjs", ".github/workflows/ci.yml", "package.json", "package-lock.json"]) {
     const r = guardsScope([...js, f], "pull_request");
     assert.equal(r.mode, "full", `${f} keeps the whole floor`);
     assert.match(r.reason, new RegExp(f.replace(/[.]/g, "\\.")));
@@ -743,6 +746,52 @@ test("guards scope: only a pull request that touches no tooling narrows to --cha
     "prefixes are anchored directories");
   assert.equal(parseToolingFastArgv(["--print-scope"]).printScope, true);
   assert.match(TOOLING_FAST_USAGE, /--print-scope/);
+});
+
+// Lens 11 improvement 7: 96 of 237 merged PRs ran the whole floor on CI only for their own unit test or a pinned tool.
+test("guards scope: own listed unit tests, pinned tools and pinned tests/data narrow; shared tooling, unknowns and train heads stay full", () => {
+  const scope = (paths, opts = {}) => guardsScope(paths, "pull_request", opts);
+  const js = ["js/perf", "governor.js"].join("/");
+  const own = "tests/unit/" + "own.test.mjs", pinner = "tests/unit/" + "pinner.test.mjs", ghost = "tests/unit/" + "ghost-unlisted.test.mjs";
+  const tool = ["tools/check", "thing.mjs"].join("/"), loose = ["tools/check", "nobody-names-me.mjs"].join("/");
+  const data = ["tests/data", "thing.json"].join("/");
+  const narrowSel = () => ({ reason: "matched", files: [pinner] });
+  const fake = { listed: new Set([own, pinner]), pinIndex: new Map([[tool, new Set([pinner])], [data, new Set([pinner])]]), select: narrowSel };
+
+  // NARROWED: the diff's own listed test, a tool a listed test names exactly, a tests/data file the selection pins.
+  for (const paths of [[own], [js, own], [tool], [js, tool, own], [data, own]]) {
+    assert.deepEqual(scope(paths, fake), { mode: "changed", reason: `${paths.length} path(s) covered by changed-file selection` }, paths.join(" + "));
+  }
+  // The real floor: this file and a same-named game test alone, and a tool its test imports by relative path.
+  assert.equal(scope(["tests/unit/tooling-fast-runner.test.mjs"]).mode, "changed");
+  assert.equal(scope([["tests/unit", "extra-rigs.test.mjs"].join("/")]).mode, "changed");
+  assert.equal(scope([["tools/check", "class-usage.mjs"].join("/")]).mode, "changed", "class-usage.test.mjs imports it");
+
+  // STILL FULL, each for its own path: the hard list wins even beside covered paths.
+  for (const f of [["tests/helpers", "dom-vm.mjs"].join("/"), ["tools/lib", "game-vm.cjs"].join("/"), ["tools/ci", "pick-tests.mjs"].join("/"),
+    ["tools/hooks", "x.mjs"].join("/"), [".github", "labels.json"].join("/"), "package.json", "package-lock.json"]) {
+    assert.deepEqual(scope([js, own, tool, f], fake), { mode: "full", reason: `${f} is tooling` });
+  }
+  // STILL FULL: what no pin can vouch for.
+  for (const f of [ghost, loose, ["tests/unit", "fake-audio-vm.cjs"].join("/"), ["tests/specs", "boot-guard.spec.js"].join("/"),
+    ["tests", "groups.json"].join("/"), ["tests/fixtures", "x.json"].join("/"), ["tools", "manifest.cjs"].join("/")]) {
+    assert.deepEqual(scope([js, own, f], fake), { mode: "full", reason: `${f} is tooling` }, f);
+  }
+  // STILL FULL: a covered-looking diff whose --changed selection widens anyway (an unpinned tests/data file).
+  const widened = () => ({ reason: "tests-data-unpinned", because: data, widened: `${data} forces full suite`, files: [own, pinner] });
+  assert.deepEqual(scope([own, data], { ...fake, select: widened }), { mode: "full", reason: `${data} widens the selection` });
+  assert.equal(scope([["tests/data", "nobody-pins-this.json"].join("/")]).mode, "full", "the real selector widens on an unpinned data file");
+  assert.equal(scope([["tools", "manifest.cjs"].join("/")]).mode, "full");
+  assert.equal(scope([["tests", "groups.json"].join("/")]).mode, "full");
+
+  // TRAIN HEADS: the fold always runs the whole floor, whatever its paths; any other head ref changes nothing.
+  for (const paths of [[js], [own], [js, tool, own]]) {
+    assert.deepEqual(scope(paths, { ...fake, headRef: "train/20261203T2300-8438-8446-on8485" }),
+      { mode: "full", reason: "train head train/20261203T2300-8438-8446-on8485" });
+    assert.equal(scope(paths, { ...fake, headRef: "claude/train/x" }).mode, "changed", "anchored: only a train/* head");
+  }
+  assert.equal(TRAIN_HEAD_RE.test("train/x"), true);
+  assert.equal(GUARDS_HARD_FULL.every((re) => re instanceof RegExp), true);
 });
 
 test("CLI: --help and unknown flags never start the suite", () => {

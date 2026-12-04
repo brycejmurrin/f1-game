@@ -681,7 +681,7 @@ export function changedVsDeploy(root = ROOT, { branch = DEPLOY_BRANCH, run } = {
  *  selection left game-vm, physics-characterization-vm, real-replay-vm (and more) in no PR job (audit W6).
  *  @returns {{ mode: "full" | "changed", reason: string, files: string[] }} */
 export function guardsRanFiles(changed, eventName, opts = {}) {
-  const scope = guardsScope(changed, eventName);
+  const scope = guardsScope(changed, eventName, opts.headRef === undefined ? {} : { headRef: opts.headRef });
   const floor = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
   if (scope.mode === "full") return { ...scope, files: floor };
   const meta = opts.synced ? selectSyncMerge(opts.synced, opts) : selectToolingFastChanged(changed, opts);
@@ -1325,23 +1325,51 @@ function selectFloorChanged(changed, opts = {}) {
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks
  * §Handling skipped but required checks), and a job skipped by `if:` reads
  * `skipped`, which the `Structural guards` join rejects. Only the file list
- * narrows. An empty diff stays full: `--changed` exits 3 on one. */
+ * narrows. An empty diff stays full: `--changed` exits 3 on one.
+ *
+ * OWN TESTS AND PINNED TOOLS NARROW TOO (lens 11 improvement 7, 2026-12-04). 207 of 237 merged PRs ran the whole
+ * floor on the ready tier, 96 of them only because the diff carried its own unit test or a tool a test names. Such a
+ * path adds no uncertainty to `--changed`: a listed tests/unit file is selected as itself (with every test that
+ * scans tests/unit), a tools/ file by the tests that name it, a tests/data file by the tests that pin it. So a tooling
+ * path keeps the whole floor only when it is one of GUARDS_HARD_FULL (shared helpers, harness, CI tooling, hooks,
+ * workflows, package files), is not one of those three kinds, or makes `--changed` itself widen. A `train/*` head
+ * always runs the whole floor: the fold is the last check before the tip moves. */
 export const GUARDS_FULL_PATHS = Object.freeze([/^tools\//, /^tests\//, /^\.github\//, /^package(-lock)?\.json$/]);
+/** Tooling paths no pin can stand in for: they decide what every other test does or which tests run at all. */
+export const GUARDS_HARD_FULL = Object.freeze([/^tests\/helpers\//, /^tools\/lib\//, /^tools\/ci\//, /^tools\/hooks\//,
+  /^\.github\//, /^package(-lock)?\.json$/]);
+const LISTED_UNIT_TEST = /^tests\/unit\/[^/]+\.test\.mjs$/;
+export const TRAIN_HEAD_RE = /^train\//;
 
-/** @returns {{ mode: "full" | "changed", reason: string }} */
-export function guardsScope(changed, eventName) {
+/** `opts.headRef`: the PR's head branch. Pure: the CLI (`--print-scope`) passes GITHUB_HEAD_REF, which Actions sets
+ *  on a pull_request run; a caller that passes none gets the path answer. `opts.listed` / `opts.pinIndex` /
+ *  `opts.select` are injectable for tests.  @returns {{ mode: "full" | "changed", reason: string }} */
+export function guardsScope(changed, eventName, opts = {}) {
   if (eventName !== "pull_request") return { mode: "full", reason: `event ${eventName || "local"}` };
+  const headRef = String(opts.headRef ?? "");
+  if (TRAIN_HEAD_RE.test(headRef)) return { mode: "full", reason: `train head ${headRef}` };
   const paths = changed.map((c) => String(c.path || c).replace(/\\/g, "/"));
   if (!paths.length) return { mode: "full", reason: "empty diff" };
-  const infra = paths.filter((f) => GUARDS_FULL_PATHS.some((re) => re.test(f))
-    && !isPlanNeutralData(f));
-  // A same-named, listed unit test already selected by an exact game-source pin adds no uncertainty
-  // to that PR's selection. Shared helpers, unlisted tests and CI tooling still widen it.
-  const gameFiles = paths.filter((f) => /^(js|css)\//.test(f));
-  const hit = infra.find((f) => !TOOLING_FAST_FILES.includes(f)
-    || !gameFiles.some((src) => f === "tests/unit/" + path.parse(src).name + ".test.mjs" && pinIndex().get(src)?.has(f)));
+  const infra = paths.filter((f) => GUARDS_FULL_PATHS.some((re) => re.test(f)) && !isPlanNeutralData(f));
+  const narrow = { mode: "changed", reason: `${paths.length} path(s) covered by changed-file selection` };
+  if (!infra.length) return narrow;
+  const hard = infra.find((f) => GUARDS_HARD_FULL.some((re) => re.test(f)));
+  if (hard) return { mode: "full", reason: `${hard} is tooling` };
+  const listed = opts.listed || new Set([...TOOLING_FAST_FILES, ...topicalPool()]);
+  const index = opts.pinIndex || pinIndex();
+  const covered = (f) => {
+    if (LISTED_UNIT_TEST.test(f)) return listed.has(f);           // --changed selects a listed unit file as itself
+    if (TESTS_DATA_RE.test(f)) return true;                       // pinned or not is the selection's call, below
+    if (/^tools\/.+\.[^/]+$/.test(f)) return [...(index.get(f) || [])].some((t) => listed.has(t));   // a test names this exact file
+    return false;                                                 // specs, fixtures, groups.json, unlisted tests …
+  };
+  const hit = infra.find((f) => !covered(f));
   if (hit) return { mode: "full", reason: `${hit} is tooling` };
-  return { mode: "changed", reason: `${paths.length} path(s) covered by changed-file selection` };
+  // The narrow answer must really be narrow: an unpinned tests/data file, a TRACKED or run-all path or an unmatched
+  // receipt makes `--changed` return the whole floor, and the scope says so instead of calling that "changed".
+  const sel = (opts.select || selectFloorChanged)(paths, opts);
+  if (sel.widened) return { mode: "full", reason: `${sel.because || sel.reason} widens the selection` };
+  return narrow;
 }
 
 /** First output line when --changed falls back to the full suite (#2890). */
@@ -1534,7 +1562,7 @@ if (isMain) {
     // ci.yml's guards shards: `mode=` and `reason=` lines for $GITHUB_OUTPUT (see guardsScope).
     // No deploy base reads as FULL: the narrow answer needs a diff, and the full floor is the fail-safe one.
     let r;
-    try { r = guardsScope(changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME); }
+    try { r = guardsScope(changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME, { headRef: process.env.GITHUB_HEAD_REF || "" }); }
     catch (e) { if (e.code !== "NO_DEPLOY_BASE") throw e; r = { mode: "full", reason: "no deploy base (shallow or unfetched clone)" }; }
     console.log(`mode=${r.mode}\nreason=${r.reason}`);
     process.exit(0);
