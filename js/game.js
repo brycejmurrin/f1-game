@@ -3850,12 +3850,16 @@ async function introPrepare(live, key, info, n, cold) {
   return RaceEntryProfile.spanAsync("introPrepare", async () => {
     let failed = false;
     const current = () => !failed && live();
-    if (gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued())) && !(await awaitIntroWarm(current))) return null;
-    if (!current()) return null;
-    const lamps = _atmo.prebakeLamps();
+    // #7918 m5b: the flyby plan only reads the circuit, so it runs under a warm already in flight (RACE! mid menu
+    // warm); lamp inputs still wait for that warm to release the scene.
+    const prior = gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()));
     const plan = RaceEntryProfile.spanAsync("introPlan", () => introPlan(current, key, info, n))
       .catch((e) => { failed = true; throw e; });
+    plan.catch(() => {});   // handled: awaited below; an early return must not leave it unhandled
     try {
+      if (prior && !(await awaitIntroWarm(current))) { await plan; return null; }
+      if (!current()) { await plan; return null; }
+      const lamps = _atmo.prebakeLamps();
       const [fly] = await Promise.all([plan, (async () => {
         await RaceEntryProfile.spanAsync("introWarmPrograms", async () => {
           await Promise.resolve();
