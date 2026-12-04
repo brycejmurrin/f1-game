@@ -4,12 +4,9 @@
 // Run: node --test tests/unit/settings-schema-tags.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = new URL("../../", import.meta.url);
-const read = (p) => fs.readFileSync(new URL(p, ROOT), "utf8");
+import { read } from "../helpers/root.mjs";
 
 // The hand lists as they stood before the tags (layout-presets.js SHAPE_KEYS; scale.js ENV_VARS from #8448).
 const SHAPE_KEYS_BEFORE = ["uiScale", "hudScale", "hudBtnScale", "hudBtnOpacity", "hudPanelOpacity", "hudMetricsLayout", "hudMapVis", "hudGapsVis", "hudLayout",

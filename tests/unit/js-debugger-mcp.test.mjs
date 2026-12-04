@@ -34,7 +34,7 @@ test("loopback validation refuses remote/rebinding/credentials and wrong protoco
   for (const u of ["http://127.0.0.1:9222", "http://localhost:9222", "http://[::1]:9222"]) assert.equal(localUrl(u).protocol, "http:");
 });
 test("tools expose actual debugger operations; malformed arguments fail before attachment", async () => {
-  assert.equal(TOOLS.length, 24);
+  assert.equal(TOOLS.length, 26);
   assert.equal(TOOLS.find(tool => tool.name === "debugger_wait")?.annotations.readOnlyHint, true);
   const s = new DebugSession();
   for (const [name, args] of [["debugger_breakpoint", { url: "x", line: 0 }], ["debugger_control", { action: "unknown" }],

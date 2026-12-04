@@ -84,6 +84,20 @@ function normalizeCell(cell) {
   return { ...common, track, fraction, raceCamera, visor };
 }
 
+/** Capture work must stay in recipe order. Menu cells share a viewport, and
+ * only consecutive race cells on the same track share a loaded race. */
+export function groupCaptureSetCells(cells) {
+  const groups = [];
+  for (const cell of cells) {
+    const previous = groups.at(-1)?.[0];
+    const compatible = previous && (cell.surface === "menu" && previous.surface === "menu" ||
+      cell.surface === "race" && previous.surface === "race" && cell.track === previous.track);
+    if (compatible) groups.at(-1).push(cell);
+    else groups.push([cell]);
+  }
+  return groups;
+}
+
 export function planCaptureSet({ cells, viewport = CAPTURE_SET_VIEWPORT, backend = CAPTURE_SET_BACKEND,
   gpu = CAPTURE_SET_GPU, timeoutS = DEFAULT_TIMEOUT } = {}) {
   if (!Array.isArray(cells) || cells.length === 0 || cells.length > MAX_CELLS) {
@@ -98,7 +112,7 @@ export function planCaptureSet({ cells, viewport = CAPTURE_SET_VIEWPORT, backend
   }
   const planned = cells.map(normalizeCell);
   if (new Set(planned.map(({ id }) => id)).size !== planned.length) throw new Error("Capture cell ids must be unique.");
-  return { cells: planned, viewport: CAPTURE_SET_VIEWPORT, dpr: 1, backend, gpu, timeoutS, browserBoots: planned.length };
+  return { cells: planned, viewport: CAPTURE_SET_VIEWPORT, dpr: 1, backend, gpu, timeoutS, browserBoots: groupCaptureSetCells(planned).length };
 }
 
 export function captureSetReportPath(id) {

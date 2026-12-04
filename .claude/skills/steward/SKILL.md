@@ -25,7 +25,7 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
 2. **Draft PR at the first commit** (§Open) with the lane label (§Open 3) and `Closes #<n>`.
 3. **Take over** on `CONTINUE PR #<n>`: remove `needs-owner` and comment `adopts PR #<n> — <host>:<session id>`
    yourself (the launching orchestrator may have done both). `ADOPT_RE` reads the owner right after the dash: a head sha
-   goes AFTER it (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —`. Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
+   goes AFTER it (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —` (a CONTINUE brief prints the line on `ADOPT:`). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment
    wins (stand down if a newer one appears), the opposite of issue claims. **Ownership is a lease**, one format for every host: the
    Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
    `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the

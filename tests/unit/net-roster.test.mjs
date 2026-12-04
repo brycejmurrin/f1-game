@@ -45,6 +45,7 @@ globalThis.NetSnapshot = NetSnapshot;
 globalThis.NetSession = NetSession;
 globalThis.QualiWire = eval(src("js/net/quali-wire.js") + ";QualiWire");
 globalThis.StrategyWire = eval(src("js/net/strategy-wire.js") + ";StrategyWire");
+globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");   // retirements go through CarFields.retire (#7930 m8)
 const NetPlay = eval(src("js/net/netplay.js") + ";NetPlay");
 // poseRemote samples the track for yawVis; a straight is enough here.
 globalThis.Tracks = { sample: (_t, _s, out) => { out.t[0] = 0; out.t[2] = 1; return out; } };
@@ -618,7 +619,7 @@ test("host: a finishing LAP relays the owner's lap so guest B does not finish ea
 test("retireCar clears the car's skid intensity so a parked car does not screech", () => {
   const car = { x: 1, s: 100, lap: 1, code: "YOU", speed: 55, skidIntensity: 0.8, local: false, human: false };
   vm.runInNewContext(symbolSource("function retireCar(c, reason)") + ";retireCar(car, 'engine');", {
-    car, netPlay: { active: () => false, ownsRaceControl: () => false }, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: { total: 5000 },
+    car, CarFields, netPlay: { active: () => false, ownsRaceControl: () => false }, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: { total: 5000 },
     smp: { hw: 8, t: [0, 0, 1] }, Tracks: { sample() {}, wallAt: () => 10, inPitLane: () => true }, Collide: { WCAR: 2 },
     clamp: M4.clamp, worldFromTrack: (s, x) => ({ x, z: s }), IDLE_RPM: 4000,
     OvertakeMode: { reset() {} }, announce() {}, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)

@@ -149,8 +149,7 @@ test("DebrisWorld.reset() re-arms the latch a trapped step lowered", () => {
     "step()'s trap no longer lowers _active — this guard is measuring nothing");
   const run = (state) => new Function("destroyWorld", "status", "s", `
     let _active = s._active, _enabled = s._enabled, _loadState = s._loadState;
-    let _tick, _stepSkips, _seq, _spawnedTotal, _lastImpact;
-    let _marbleSeq, _furnBuilt, _lastForce, _panelSeq, _panelsBroken;
+    let _tick, _stepSkips, _P = null;   // the pools' counters reset in DebrisPools (js/physics/debris-pools.js)
     ${reset}
     reset();
     return _active;`)(() => {}, () => ({}), state);

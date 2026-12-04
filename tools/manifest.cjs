@@ -620,6 +620,7 @@ const TRACK_VM = [
   "js/track/core/mesh.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
+  "js/track/core/build-run.js", // TrackBuildRun: build / buildPaced / building, created by Tracks on the first build (#7927)
   "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
@@ -1548,6 +1549,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/circuit-kit.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
+  "js/track/core/build-run.js", // TrackBuildRun: call time only (Tracks.build/buildPaced create it; building() is false until then)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -2021,12 +2023,16 @@ const MOVED = {
 
 // Learn's modal loads only after the title door is used. The iframe requests
 // its standalone page and lesson assets without a ScriptLoader version query.
-const LAZY_LEARN = ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js", "js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js", "js/learn-drills/lines.js", "js/learn-drills/tyre-heat.js", "js/learn-drills/taper.js", "js/learn-drills/grip.js", "js/learn-drills/torque.js", "js/learn-drills/wake.js", "js/learn-drills/telemetry.js", "js/learn-drills/harvest.js", "js/learn-drills/charge.js", "js/learn-drills/rain-groove.js", "js/learn-drills/dive.js", "js/learn-drills/sim-drill.js", "js/learn-drills/vsc.js"];
+const LAZY_LEARN = ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/aero.js", "js/ui/learn-door.js", "js/ui/thumb-trainer.js", "js/learn-drills/thumb-drill.js", "js/learn-drills/lines.js", "js/learn-drills/tyre-heat.js", "js/learn-drills/taper.js", "js/learn-drills/grip.js", "js/learn-drills/torque.js", "js/learn-drills/wake.js", "js/learn-drills/telemetry.js", "js/learn-drills/harvest.js", "js/learn-drills/charge.js", "js/learn-drills/rain-groove.js", "js/learn-drills/dive.js", "js/learn-drills/sim-drill.js", "js/learn-drills/vsc.js", "js/learn-drills/stint.js"];
 // DrillFork (#6559 B2): the strategy drills' what-if service, its own bundle, loaded only by a kind:"sim" drill.
 // The drill host (LAZY_LEARN, itself lazy) loads it with ScriptLoader as title-menu.js loads LAZY_LEARN, after
 // LazyBundles.ensureRaceSession(): no loader in the eager shell, whose bytes are at budget. It reads the coach and
 // SimState (LAZY_RACE_SESSION) at call time, never at eval.
 const LAZY_DRILL_FORK = ["js/race/drill-fork.js"];
+// DebrisPools (#8255): the Rapier debris side-world's pools, spawn / cull, hazard and marble-grip queries and draw.
+// DebrisWorld._load (FULL) ensures it through LazyBundles beside the Rapier import, so only a player with DEBRIS on
+// fetches it; a failed load leaves debris off, as a Rapier failure does. Nothing reads DebrisPools at eval.
+const LAZY_DEBRIS = ["js/physics/debris-pools.js"];
 const SW_LEARN = [
   "learn/appearance.js", "learn/replay.js", "learn/replay.css", "learn/sandbox.js", "learn/sandbox.css",
   ...["chassis", "suspension", "deployment", "hybrid", "brake-blend", "tyre-heat",
@@ -2055,6 +2061,7 @@ const GROUP_TIERS = {
   "DEFERRED.three": { tier: "boot", where: "page", files: { "js/render/three/tlx-chunked.js": "both" } },
   LAZY_LEARN: { tier: "menu", where: "page" },
   LAZY_DRILL_FORK: { tier: "race", where: "page" },
+  LAZY_DEBRIS: { tier: "race", where: "page" },
   LAZY_CIRCUIT: { tier: "menu", where: "page" },     // hydrates on pick
   LAZY_SCENERY: { tier: "race", where: "page" },
   LAZY_AGENT: { tier: "tool", where: "page" },
@@ -2386,7 +2393,7 @@ const TIERS = { GROUP_TIERS, FULL_TIERS };
 
 module.exports = {
   MOVED, TIERS,
-  SW_LOCALES, SW_LEARN, LAZY_LEARN, LAZY_DRILL_FORK,
+  SW_LOCALES, SW_LEARN, LAZY_LEARN, LAZY_DRILL_FORK, LAZY_DEBRIS,
   CIRCUITS, CIRCUITS_DIR, CIRCUIT_META, LAZY_CIRCUIT, FULL, CSS, CSS_PRELOAD, CSS_DEFERRED, CSS_ROUTE, SHELL_NOTES, CARVIEW, CONTROLLER, COMPANION_TAIL, OVERLAY_ROSTER, TRACK_VM, HARD_EDGES,
   DEFERRED, DEFERRED_EDGES, LAZY_AGENT, LAZY_EDGES, LAZY_DEV, LAZY_PERF, LAZY_PERF_EDGES, LAZY_REAL_RACE, LAZY_REAL_RACE_EDGES, OVERLAY_PAGE, LAZY_RACE,
   LAZY_RACE_SESSION, LAZY_RACE_SESSION_EDGES, LAZY_GARAGE_EXTERIOR,

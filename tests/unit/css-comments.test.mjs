@@ -35,9 +35,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const CSS_DIR = path.join(ROOT, "css");
 
 // Above the real maximum and far below the failures (275+). Re-evidenced

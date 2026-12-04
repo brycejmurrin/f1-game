@@ -125,7 +125,7 @@ try {
   }
   const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "native-smoke", version: "1" } });
   check("stdio initialize and tool discovery", () => assert.equal(init.serverInfo.name, "js-debugger-mcp"));
-  assert.equal((await rpc("tools/list")).tools.length, 24);
+  assert.equal((await rpc("tools/list")).tools.length, 26);
   receipt.complete("mcp-init", { server: init.serverInfo?.name });
   stage = "cdp-attach";
   const target = (await call("debugger_targets", { endpoint })).targets.find(t => t.url === url + "/"); assert.ok(target);

@@ -2,7 +2,7 @@
 // scoped, a bare claim still blocks, releases are unchanged, and a claim whose named PR merged stops blocking.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { main as openPr, claimState, claimPrs, isScoped } from "../../tools/ci/open-pr.mjs";
+import { main as openPr, claimState, claimPrs, isScoped, releaseRe } from "../../tools/ci/open-pr.mjs";
 
 const c = (body, url = "") => ({ body, html_url: url });
 const owners = (s) => [s.blocking?.owner ?? null, s.scoped.map((x) => x.owner), s.released.map((x) => x.owner)];
@@ -74,4 +74,14 @@ test("open-pr reads the PRs a claim names and opens past one that merged", () =>
   assert.equal(rc, 0, out.join("\n"));
   assert.ok(out.some((l) => /cloud:OTHER c\/1 was voided by merged PR #8043/.test(l)), out.join("\n"));
   assert.deepEqual(calls.filter(([m]) => m === "POST").map(([, p]) => p), ["pulls", "issues/99/labels", "issues/42/comments"]);
+});
+
+// #8584: a release reason after the dash is not an owner (`releases #8343 — claim hygiene` refused #8591).
+test("open-pr releaseRe: only a <host>:<id> after the dash names an owner; any other text is a reason (bare release)", () => {
+  assert.equal(releaseRe(8343).exec("releases #8343 — claim hygiene")[1], undefined);
+  assert.equal(releaseRe(8343).exec("releases #8343 — cloud:session_A")[1], "cloud:session_A");
+  assert.equal(releaseRe(8343).exec("releases #8343 — cursor:bc-12, superseded")[1], "cursor:bc-12");
+  const s = claimState([c("claims #8343 — cloud:session_A"), c("releases #8343 — claim hygiene")], 8343);
+  assert.equal(s.blocking, null, "the #8591 refusal: a reason-only release voids the earlier claim");
+  assert.equal(claimState([c("claims #8343 — cloud:session_A"), c("releases #8343 — cloud:session_B")], 8343).blocking.owner, "cloud:session_A");
 });

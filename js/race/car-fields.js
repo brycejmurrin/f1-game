@@ -565,6 +565,19 @@ const CarFields = (function () {
     return c;
   }
 
+  /** RETIREMENT LEAF (#7930 m8): the one writer of a car's retirement fields. `retire` marks the car out with its
+   * classification `cause` and drops any pending reliability plan (dnfAt), in that order; side effects (parking,
+   * the net report, a takeover release) stay with the caller. `unretire` puts a car back to a fresh runner with no
+   * plan, the Reliability.arm reset. Both return `c`; tests/unit/retire-leaf.test.mjs pins the writes. */
+  function retire(c, cause) {
+    c.retired = true; c.dnf = cause; c.dnfAt = null;
+    return c;
+  }
+  function unretire(c) {
+    c.retired = false; c.dnf = null; c.dnfAt = null; c.dnfWhy = null;
+    return c;
+  }
+
   return { predeclare, warmShape, warmDoubles, KEYS, GROUPS, WARM, WARM_GROUPS, MUTABLE, MUTABLE_GROUPS,
-    resetFor, declareNewRace, RESETS, RESET_GROUPS, OPS, LIVES, CALLER, SNAPSHOT };
+    resetFor, declareNewRace, RESETS, RESET_GROUPS, OPS, LIVES, CALLER, SNAPSHOT, retire, unretire };
 })();

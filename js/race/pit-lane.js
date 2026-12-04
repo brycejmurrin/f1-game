@@ -459,7 +459,7 @@ var PitLane = (function () {
       // past the mark (every stop, both circuits measured).
       if (c.pitState === "out" || c.pitState === "box") return Infinity;
       const togo = toBox(c);
-      if (togo < 0) return Infinity;                 // not in the window, or past the box
+      if (togo < 0) return pastBoxV(c, togo);        // not in the window, or past the box's centre
       const v = Math.sqrt(2 * BOX_BRAKE * Math.max(0, togo - BOX_TOL * 0.5));
       if (v >= CRAWL_V) return v;
       // Not laterally in the box yet: keep crawling (CRAWL_V) so the lateral
@@ -468,6 +468,18 @@ var PitLane = (function () {
       // note in boxSquare for what asking the strict one did to the AI.
       Tracks.sample(G.track, c.s, _smp);
       return inBoxLat(c, _smp.hw || 0, z().side) ? v : CRAWL_V;
+    }
+
+    /** Past the box's centre (#8342 r4): the latch still takes a slow car up to
+     *  boxAt + 2*BOX_TOL, so a "lane" car inside that band that can still get
+     *  down to CRAWL_V before its end crawls (and stops); at the limit it had
+     *  no envelope and drove through. A car too fast to make it, or past the
+     *  whole latch, keeps Infinity and comes round again. */
+    function pastBoxV(c, togo) {
+      const zz = z();
+      if (c.pitState !== "lane" || !(togo >= -BOX_TOL * 2) || !zz || !G.track || !inWindow(zz, c.s, G.track.total)) return Infinity;
+      const v = Math.abs(c.speed || 0);
+      return v * v <= CRAWL_V * CRAWL_V + 2 * BOX_BRAKE * (togo + BOX_TOL * 2) ? CRAWL_V : Infinity;
     }
 
     /** The APPROACH envelope onto the entry line: how fast an armed car may be

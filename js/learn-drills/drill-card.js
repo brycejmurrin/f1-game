@@ -1,6 +1,6 @@
 /* Apex 26 — DrillCard: a LEARN drill's result card and its one medal store (#6559 §1b, step 2; #7039).
    medalOf(r, tiers) is pure. tiers = {bronze, silver, gold, goldClean} in the result's own unit, better = "high"
-   (metres closed). goldClean: gold also needs a clean run. Tiers come from VM rollouts
+   (metres closed). goldClean: gold also needs a clean run; allClean: every medal does. Tiers come from VM rollouts
    (tests/data/learn-drill-refs.json) and are re-tuned from Bryce's phone runs (#6559 decision 5).
    record(store, key, r) keeps {best, medal, n} per "<drill>|<variant>" under apex26.learnMedals.v1. It is LEARN-only:
    no career currency, and it never writes circuitMastery.
@@ -15,11 +15,14 @@ const DrillCard = (function () {
   const RANK = { gold: 3, silver: 2, bronze: 1 };
   const LABEL = { gold: "GOLD", silver: "SILVER", bronze: "BRONZE" };
 
-  /** The medal a run earns: "gold" | "silver" | "bronze" | null. */
+  /** The medal a run earns: "gold" | "silver" | "bronze" | null. The one tier rule: tiers.goldClean, gold needs a
+   *  clean run; tiers.allClean, every medal does (an unclean run earns nothing however quick: Charge, #8338 m3). */
   function medalOf(r, tiers) {
     const v = r && Number.isFinite(r.value) ? r.value : -Infinity;
     if (!tiers) return null;
-    if (v >= tiers.gold && (!tiers.goldClean || r.clean)) return "gold";
+    const clean = !!(r && r.clean);
+    if (tiers.allClean && !clean) return null;
+    if (v >= tiers.gold && (!tiers.goldClean || clean)) return "gold";
     if (v >= tiers.silver) return "silver";
     if (v >= tiers.bronze) return "bronze";
     return null;
@@ -134,6 +137,33 @@ const DrillCard = (function () {
     return card;
   }
 
-  return { KEY, medalOf, read, record, bestMedal, show, hide, open: () => !!card };
+  /** An on-track drill's live card chrome (#8338 m5): a hidden #learn-<name>-guide root on the body holding a
+   *  280×148 aria-hidden canvas and a copy column (a role=status task line, a readout span), plus an unplaced RETRY
+   *  button #learn-<name>-retry wired to port.retry. The drill places RETRY and its own controls in `copy`, and owns
+   *  its paint and its draw/hide/remove. */
+  function liveCard(name, port) {
+    const root = document.createElement("div");
+    root.id = "learn-" + name + "-guide";
+    root.hidden = true;
+    const scope = document.createElement("canvas");
+    scope.width = 280; scope.height = 148;
+    scope.setAttribute("aria-hidden", "true");
+    const ctx = scope.getContext("2d");
+    const task = document.createElement("strong");
+    task.setAttribute("role", "status");
+    const readout = document.createElement("span");
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.id = "learn-" + name + "-retry";
+    retry.textContent = "RETRY";
+    retry.addEventListener("click", () => port.retry());
+    const copy = document.createElement("div");
+    copy.append(task, readout);
+    root.append(scope, copy);
+    document.body.append(root);
+    return { root, scope, ctx, task, readout, retry, copy };
+  }
+
+  return { KEY, medalOf, read, record, bestMedal, show, hide, liveCard, open: () => !!card };
 })();
 Object.freeze(DrillCard);
