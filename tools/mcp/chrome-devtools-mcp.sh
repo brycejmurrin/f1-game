@@ -18,7 +18,12 @@ REPO_URL="https://github.com/ChromeDevTools/chrome-devtools-mcp.git"
 # chrome-devtools-runtime.mjs fails closed on any unaudited version.
 MCP_NPM_PACKAGE="chrome-devtools-mcp@1.11.0"
 MCP_PIN_VERSION="${MCP_NPM_PACKAGE#*@}"
-MCP_PIN_TAG="v${MCP_PIN_VERSION}"
+# Upstream tags releases `chrome-devtools-mcp-v<ver>` (release-please monorepo
+# form; `git ls-remote --tags` 2026-12-04 lists chrome-devtools-mcp-v1.11.0 and
+# no v1.11.0, #8677). Try that first, then the bare `v<ver>` form in case
+# upstream ever switches back.
+MCP_PIN_TAGS=("chrome-devtools-mcp-v${MCP_PIN_VERSION}" "v${MCP_PIN_VERSION}")
+MCP_PIN_TAG="${MCP_PIN_TAGS[0]}"
 PATCHER="$ROOT/tools/mcp/chrome-devtools-runtime.mjs"
 PATCH_CACHE_ROOT="${APEX_CHROME_MCP_CACHE_ROOT:-$ROOT/scratch/chrome-devtools-runtime}"
 
@@ -212,15 +217,27 @@ cmd_build() {
   fi
 }
 
+# checkout_pin_tag <git dir>: fetch and check out the first MCP_PIN_TAGS entry
+# origin has; prints the tag it used. Returns 1 (with a stderr line naming every
+# tag tried) when none exists, so a wrong derivation fails loudly, not silently.
+checkout_pin_tag() {
+  local dir="$1" tag
+  for tag in "${MCP_PIN_TAGS[@]}"; do
+    if git -C "$dir" fetch --depth 1 origin "refs/tags/${tag}:refs/tags/${tag}" >/dev/null 2>&1 \
+      && git -C "$dir" checkout -q -f "refs/tags/${tag}" >/dev/null 2>&1; then
+      echo "$tag"; return 0
+    fi
+  done
+  echo "chrome-devtools-mcp: origin has none of: ${MCP_PIN_TAGS[*]}" >&2
+  return 1
+}
+
 cmd_clone() {
+  local tag
   if [[ -d "$REPO/.git" ]]; then
-    echo "Already cloned: $REPO (pin $MCP_PIN_TAG)"
-    cd "$REPO"
-    git fetch --depth 1 origin "refs/tags/${MCP_PIN_TAG}:refs/tags/${MCP_PIN_TAG}" 2>/dev/null \
-      || git fetch --depth 1 origin "$MCP_PIN_TAG" 2>/dev/null || true
-    git checkout -f "$MCP_PIN_TAG" 2>/dev/null || git checkout -f "tags/$MCP_PIN_TAG" 2>/dev/null || {
-      echo "WARN: could not checkout $MCP_PIN_TAG — re-cloning" >&2
-      cd "$ROOT"
+    echo "Already cloned: $REPO (pin ${MCP_PIN_TAGS[*]})"
+    tag="$(checkout_pin_tag "$REPO")" || {
+      echo "WARN: could not checkout the $MCP_PIN_VERSION tag — re-cloning" >&2
       rm -rf "$REPO"
     }
   fi
@@ -229,13 +246,9 @@ cmd_clone() {
     rm -rf "$REPO"
     # Tags are not branches on chrome-devtools-mcp; shallow --branch often 404s.
     git clone --depth 1 "$REPO_URL" "$REPO"
-    (
-      cd "$REPO"
-      git fetch --depth 1 origin "refs/tags/${MCP_PIN_TAG}:refs/tags/${MCP_PIN_TAG}" \
-        || git fetch --depth 1 origin "$MCP_PIN_TAG"
-      git checkout -f "$MCP_PIN_TAG" 2>/dev/null || git checkout -f "tags/$MCP_PIN_TAG"
-    )
+    tag="$(checkout_pin_tag "$REPO")" || exit 1
   fi
+  echo "Checked out $tag"
   cmd_build
 }
 
@@ -303,6 +316,9 @@ case "${1:-run}" in
   chrome-path) detect_chrome ;;
   clone) cmd_clone ;;
   build) cmd_build ;;
+  # Offline seams for tests/unit/chrome-devtools-mcp-pin-tag.test.mjs (#8677).
+  pin-tags) printf '%s\n' "${MCP_PIN_TAGS[@]}" ;;
+  checkout-pin) checkout_pin_tag "${2:?usage: $0 checkout-pin <git dir>}" ;;
   -h|--help|help)
     cat <<EOF
 Chrome DevTools MCP — local clone helper (working-tree browser probe)
