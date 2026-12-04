@@ -43,7 +43,7 @@ test("signedArea: the reversed loop builds anticlockwise (Σk > 0) and reads neg
 
 // ── DESIGNED RANDOMISE: TrackRandom.design / mutate, scored by TrackInsight ──
 // design() runs 16 seeds through the validator and ranks the green ones by a
-// style's score (TrackInsight.rate); mutate() is MORE LIKE THIS's nudge. Both
+// style's score (TrackRandom.rate, which TrackInsight.rate still delegates to); mutate() is MORE LIKE THIS's nudge. Both
 // are deterministic per seed, so a card is a seed and a test can pin one.
 const DZ = (() => {
   const b = bootEditor(), I = b.ctx.TrackInsight, base = design({ pts: [] });
