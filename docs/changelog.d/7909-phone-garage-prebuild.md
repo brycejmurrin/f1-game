@@ -1,0 +1,1 @@
+Fixed: On a phone, the GARAGE is now prepared while the title sits idle, within a set time limit. It also starts preparing the moment you press GARAGE, CHANGE CAR or START RACE, so the first visit no longer opens on seconds of black (#7909, #7700).

@@ -1216,8 +1216,8 @@ const HudLayout = (function () {
     save(st, true, sn, p);
     apply();
   }
-  function endArrangeDraft(accept, setName, pn, original, otherEdits, mirrorBaseline = original?.mirror || DEF) {
-    const snapshot = arrangeSnapshot(setName, pn);
+  function endArrangeDraft(accept, setName, pn, original, otherEdits, mirrorBaseline = original?.mirror || DEF, side) {
+    const snapshot = arrangeSnapshot(setName, pn, side);
     if (accept && draft && (otherEdits || JSON.stringify(original) !== JSON.stringify(snapshot))) {
       commit();
       if (snapshot.mirror && !sameEl(snapshot.mirror, mirrorBaseline)) revealMirror();
