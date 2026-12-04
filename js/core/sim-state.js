@@ -15,7 +15,9 @@
  *
  * LIFE says what a part's state lives for (#7397 P2, #7931 member 1): "race"
  * (the default) is captured and restored with the race; "reset" is a side
- * world with no snapshot, whose capture is null and whose restore resets it.
+ * world with no snapshot, whose capture is null and whose restore resets it;
+ * "continues" runs on through a restore untouched (race control, #7397 D2 A:
+ * a rewind never rewinds a deployed safety car) and is cleared only by clear().
  * The census of module and closure lets that no part owns yet is
  * tests/unit/sim-state-coverage.test.mjs (shrink-only).
  *
@@ -36,7 +38,8 @@
 "use strict";
 var SimState = (function () {
   const VERSION = 1;
-  const LIFE = Object.freeze({ race: "captured and restored with the race", reset: "no snapshot: restore resets it" });
+  const LIFE = Object.freeze({ race: "captured and restored with the race", reset: "no snapshot: restore resets it",
+    continues: "no snapshot: restore leaves it running, clear() resets it" });
   const parts = [];   // { name, capture, restore, clear, order, life, seq }
   let seq = 0;
 
@@ -178,6 +181,14 @@ var SimState = (function () {
   register("incidents", { order: -10, life: "reset", capture: () => null,
     restore: () => { if (typeof IncidentSim !== "undefined") IncidentSim.reset(); },
     clear: () => { if (typeof IncidentSim !== "undefined") IncidentSim.reset(); } });
+  // RACE CONTROL CONTINUES (#7397 D2 A, #7931 member 2): RETRY LAP and the
+  // practice rewind put the cars back, never the flag machine, so a deployed
+  // safety car stays out. clear() is the episode reset (Scopes "episode" calls
+  // SimState.clear): G.cmd.clearRaceControl, the owner command, is
+  // raceCtl.reset() plus game.js's red-flag order. Registered between incidents and debris, so an episode
+  // clears in the order the hand list did (transition-order fixture).
+  register("raceControl", { order: -10, life: "continues", capture: () => null, restore: () => {},
+    clear: (G) => { if (G && G.cmd && typeof G.cmd.clearRaceControl === "function") G.cmd.clearRaceControl(); } });
   register("debris", { order: -10, life: "reset", capture: () => null,
     restore: () => { if (typeof DebrisWorld !== "undefined") DebrisWorld.reset(); },
     clear: () => { if (typeof DebrisWorld !== "undefined") DebrisWorld.reset(); } });

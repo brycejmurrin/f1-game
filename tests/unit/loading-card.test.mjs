@@ -1194,7 +1194,8 @@ test("the intro's safety caps run on introNow(), which freezes while the tab is 
     "no visibilitychange listener in the intro slice");
   const warm = game.slice(game.indexOf("async function awaitIntroWarm("), game.indexOf("function studioOpen("));
   assert.doesNotMatch(warm, /performance\.now\(\)|Date\.now\(\)/, "awaitIntroWarm reads the frozen clock only");
-  assert.match(warm, /introNow\(\) - at >= 30000/, "…for its 30 s cap");
+  assert.match(warm, /prepStall\(p\) >= PREP_STALL_MS \|\| introNow\(\) - at >= PREP_CEIL_MS/, "…for its stall cap and ceiling (#7706 F3)");
+  assert.match(warm, /function prepStall\(p\) \{\n[^\n]*t = introNow\(\);/, "…and prepStall's stall clock");
   const d0 = game.indexOf("async function studioDone(");
   const d1 = Math.min(...["\nfunction ", "\nasync function "].map((k) => game.indexOf(k, d0 + 1)).filter((i) => i > 0));
   const done = game.slice(d0, d1);

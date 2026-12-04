@@ -432,12 +432,12 @@ export function orchHealth(state, sessions = []) {
   const row = (sessions || []).find((x) => x && x.id === state?.orchestrator);
   const ctx = Number(state?.ctx ?? row?.ctx) || 0;
   const parts = [lin ? `lineage ${lin[1]}/${lin[2]}${Number(lin[1]) >= FRESH_ROOT_AT ? " (fresh root due)" : ""}` : "lineage ?",
-    ctx ? `context ${Math.round(ctx / 1000)}k${ctx >= ROTATE_AT ? " (rotate: over 400k)" : ""}` : "context ?"];
+    ctx ? `context ${Math.round(ctx / 1000)}k${ctx >= ROTATE_AT ? ` (rotate: over ${ROTATE_AT / 1000}k)` : ""}` : "context ?"];
   const hot = (lin && Number(lin[1]) >= FRESH_ROOT_AT) || ctx >= ROTATE_AT;
   return `<span${hot ? ' class="is-red"' : ""}>${esc(parts.join(" · "))}</span>`;
 }
 /** The rotation thresholds: skill handoff (Orchestrator ending) and lib/roles.mjs FRESH_ROOT_AT. */
-export const ROTATE_AT = 400000;
+export const ROTATE_AT = 700000; // D-060
 
 const ghGet = (p) => { try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 60000 })); } catch { return null; } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };
