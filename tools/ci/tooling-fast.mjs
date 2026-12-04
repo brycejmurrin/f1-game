@@ -1095,6 +1095,14 @@ export function gateVmMatches(changed, { vmFiles, index } = {}) {
 export const CSS_SCAN_TEST_RE = /^tests\/unit\/css-[^/]+\.test\.mjs$/;
 
 const RATCHET_FRAGMENT = /^tests\/data\/ratchets\.d\/[^/]+\.json$/;
+/** tests/data paths that are NOT an infra change for a planner: a per-branch ratchet fragment (read only by the
+ *  ratchet tests, which `--changed` selects through the fragment's pins) and the generated impact map (checked by
+ *  `gen:check`). ONE predicate for guardsScope below and node-plan.mjs's TRACKED filter: node-plan ran every VM
+ *  script for a fragment on 80 of 237 merged PRs while guards already narrowed on it (lens 11 N4, 2026-12-03). */
+export const isPlanNeutralData = (f) => {
+  const norm = String(f).replace(/\\/g, "/");
+  return RATCHET_FRAGMENT.test(norm) || norm === "tests/data/impact-map.json";
+};
 const TESTS_DATA_RE = /^tests\/data\//;
 
 /** tests/helpers/ files whose source names `rel`, as repo-relative paths. */
@@ -1301,7 +1309,7 @@ export function guardsScope(changed, eventName) {
   const paths = changed.map((c) => String(c.path || c).replace(/\\/g, "/"));
   if (!paths.length) return { mode: "full", reason: "empty diff" };
   const infra = paths.filter((f) => GUARDS_FULL_PATHS.some((re) => re.test(f))
-    && !RATCHET_FRAGMENT.test(f) && f !== "tests/data/impact-map.json");
+    && !isPlanNeutralData(f));
   // A same-named, listed unit test already selected by an exact game-source pin adds no uncertainty
   // to that PR's selection. Shared helpers, unlisted tests and CI tooling still widen it.
   const gameFiles = paths.filter((f) => /^(js|css)\//.test(f));
