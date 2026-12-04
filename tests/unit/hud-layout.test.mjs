@@ -12,6 +12,7 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
@@ -122,14 +123,15 @@ function load(stored = {}, opts = {}) {
     console,
     ...extra.ctx,
     document: doc,
-    HudElements: { phone: () => phone },
     GameStore: { store: { get: (k, d) => (k in written ? written[k] : d), set: (k, v) => { written[k] = v; } } },
   };
   vm.createContext(ctx);
   loadDom(ctx);
   if (extra.editor) vm.runInContext(EDITOR + "\nthis.HudLayoutEditor = HudLayoutEditor;", ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadUiShape(ctx);
-  loadUiShape(ctx); vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx);
+  // UiShape.phone() is HudLayout's phone test (#7924 m6): pin it to this case.
+  vm.runInContext(`UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => ${phone} }));`, ctx);
+  vm.runInContext(SRC + "; this.HudLayout = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
   return { H: ctx.HudLayout, written, els, ctx };
 }
 
@@ -1755,7 +1757,7 @@ function visibilityEditor(phone = false) {
     ctx.SettingRow.wire(built.row, { read: () => store.get(key, initial), write(value) { owners.push([id, value]); store.set(key, value); } });
     host.appendChild(built.row);
   }
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ui/hud-elements.js'), 'utf8') + '; this.HudElements = HudElements;', ctx, { filename: absSrc("js/ui/hud-elements.js") });
+  stubHudLayout(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, 'js/ui/hud-elements.js'), 'utf8') + '; this.HudElements = HudElements;', ctx, { filename: absSrc("js/ui/hud-elements.js") });
   loadDom(ctx);
   ensureM4(ctx);
   vm.runInContext(fs.readFileSync(absSrc("js/ui/settings-export.js"), "utf8"), ctx, { filename: absSrc("js/ui/settings-export.js") });

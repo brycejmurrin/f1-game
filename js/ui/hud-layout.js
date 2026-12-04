@@ -7,27 +7,28 @@ const HudLayout = (function () {
   // growing away from its corner. The four centred by `left: 50%;
   // transform: translateX(-50%)` scale about their UNtransformed left edge,
   // which is the screen's centre line, so they stay centred as they grow.
-  const WIDGETS = Object.freeze([   // flags: card, clearCtrl, clearReadout (placement rank), seed, toggle (body[data-hud-hide] token)
-    ["tower", "TIMING TOWER", ".hud-top", "top left", {}],
+  // The one HUD element table (#7924 m6): js/ui/hud-elements.js derives its checklist (check rank, checkLabel, optIn = shipped hidden,
+  const WIDGETS = Object.freeze([   // parts = [token, label] rows toggled as one); flags: card, clearCtrl, clearReadout (placement rank), seed, toggle (body[data-hud-hide] token)
+    ["tower", "TIMING TOWER", ".hud-top", "top left", { parts: [["pos", "POSITION"], ["lap", "LAP"], ["time", "LAP TIME"], ["best", "BEST"], ["delta", "DELTA"]] }],
     ["map", "TRACK MAP", "#minimap", "top left", { clearReadout: 1 }],
     ["gaps", "GAPS", ".hud-gaps", "top left", { card: 1 }],
-    ["sectors", "SECTORS", "#hud-sectors", "top right", { card: 1, clearCtrl: 1, toggle: "sectors" }],
-    ["limits", "TRACK LIMITS", "#hud-limits", "top right", { card: 1, clearReadout: 5, seed: 1, toggle: "limits" }],   // "top left" when js/ui/hud.js crosses it to the left column (originOf)
+    ["sectors", "SECTORS", "#hud-sectors", "top right", { card: 1, clearCtrl: 1, toggle: "sectors", check: 1 }],
+    ["limits", "TRACK LIMITS", "#hud-limits", "top right", { card: 1, clearReadout: 5, seed: 1, toggle: "limits", check: 9 }],   // "top left" when js/ui/hud.js crosses it to the left column (originOf)
     ["flag", "FLAGS", "#hud-flag", "top left", { card: 1 }],
     ["mirror", "MIRROR", "#hud-mirror", "top left", {}],
     ["announce", "RACE MESSAGES", "#announce", "top left", { clearReadout: 6, seed: 1 }],
-    ["gearbox", "GEAR", "#hud-gearbox", "bottom center", { clearReadout: 3, seed: 1, toggle: "gear" }],
-    ["speed", "SPEED", "#hud-speed", "bottom center", { clearReadout: 4, seed: 1, toggle: "speed" }],   // its own piece since the HELMET set (visor HUD) lifts it off the wheel
-    ["energy", "ENERGY", "#hud-energy", "bottom center", { toggle: "energy" }],
-    ["tyre", "TYRES", "#hud-tyre", "bottom center", { clearReadout: 2, seed: 1, toggle: "tyre" }],
-    ["ot", "OVERTAKE", "#hud-ot", "bottom center", { toggle: "ot" }],
-    ["aero", "AERO", "#hud-aero", "bottom center", { toggle: "aero" }],
-    ["bb", "BRAKE BIAS", "#hud-bb", "bottom center", { toggle: "bb" }],
-    ["damage", "DAMAGE", "#hud-damage", "top right", { card: 1, clearReadout: 7, seed: 1, toggle: "damage" }],
-    ["rel", "RELATIVE", "#hud-rel", "top right", { card: 1, clearCtrl: 1, clearReadout: 8, seed: 1, toggle: "rel" }],
-    ["strat", "STRATEGY", "#hud-strat", "top left", { card: 1, clearReadout: 9, seed: 1, toggle: "strat" }],
+    ["gearbox", "GEAR", "#hud-gearbox", "bottom center", { clearReadout: 3, seed: 1, toggle: "gear", check: 3, checkLabel: "GEARBOX" }],
+    ["speed", "SPEED", "#hud-speed", "bottom center", { clearReadout: 4, seed: 1, toggle: "speed", check: 2 }],   // its own piece since the HELMET set (visor HUD) lifts it off the wheel
+    ["energy", "ENERGY", "#hud-energy", "bottom center", { toggle: "energy", check: 4 }],
+    ["tyre", "TYRES", "#hud-tyre", "bottom center", { clearReadout: 2, seed: 1, toggle: "tyre", check: 5 }],
+    ["ot", "OVERTAKE", "#hud-ot", "bottom center", { toggle: "ot", check: 6 }],
+    ["aero", "AERO", "#hud-aero", "bottom center", { toggle: "aero", check: 7 }],
+    ["bb", "BRAKE BIAS", "#hud-bb", "bottom center", { toggle: "bb", check: 8 }],
+    ["damage", "DAMAGE", "#hud-damage", "top right", { card: 1, clearReadout: 7, seed: 1, toggle: "damage", check: 10 }],
+    ["rel", "RELATIVE", "#hud-rel", "top right", { card: 1, clearCtrl: 1, clearReadout: 8, seed: 1, toggle: "rel", check: 11, optIn: 1 }],
+    ["strat", "STRATEGY", "#hud-strat", "top left", { card: 1, clearReadout: 9, seed: 1, toggle: "strat", check: 12, optIn: 1 }],
     ["finish", "FINISH / RETIREMENT CARD", "#retired-card", "center", {}],
-    ["inputs", "INPUTS", "#hud-inputs", "top right", { clearCtrl: 1, clearReadout: 10, seed: 1, toggle: "inputs" }],   // under the sector column (desktop + touch); was bottom left over SPEED & GEAR at 150%
+    ["inputs", "INPUTS", "#hud-inputs", "top right", { clearCtrl: 1, clearReadout: 10, seed: 1, toggle: "inputs", check: 13, optIn: 1 }],   // under the sector column (desktop + touch); was bottom left over SPEED & GEAR at 150%
   ].map((r) => Object.freeze({ id: r[0], label: r[1], selector: r[2], origin: r[3], ...r[4] })));
   const ELEMENTS = Object.freeze(WIDGETS.map((w) => Object.freeze([w.id, w.label, w.selector, w.origin])));   const byFlag = (k) => WIDGETS.filter((w) => w[k]);
   const IDS = ELEMENTS.map((e) => e[0]);
@@ -85,7 +86,7 @@ const HudLayout = (function () {
   const PHONE_PORTRAIT = { helmet: PHONE_STANDARD.helmet, other: Object.assign({}, PHONE_STANDARD.other, PORTRAIT_OTHER) };
   // A portrait PHONE (css/hud.css's (orientation: portrait) and (max-width: 500px)); a portrait tablet keeps the landscape seed.
   const portraitPhone = () => UiShape.portraitNarrow();
-  const phoneStandard = () => typeof HudElements !== "undefined" && HudElements.phone?.() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
+  const phoneStandard = () => typeof UiShape !== "undefined" && UiShape.phone() ? (portraitPhone() ? PHONE_PORTRAIT : PHONE_STANDARD) : null;
   // Every factory seed a stored "other" entry may still hold: it was never moved, so it takes the one for this screen.
   const KNOWN_SEEDS = [RETIRED_SEED.other, PHONE_STANDARD.other, PORTRAIT_OTHER];
   const factorySet = (pn, sn) => (pn === "standard" && phoneStandard()?.[sn]) || {};
@@ -1280,15 +1281,14 @@ const HudLayout = (function () {
 
   /** body[data-*] presence (mode-switch sets data-helmet-cam). */
   const bodyAttr = (n) => !!(doc && doc.body && doc.body.hasAttribute && doc.body.hasAttribute(n));
-  // body[data-hud-hide~=…] token for each of our ids (js/ui/hud-elements.js).
-  const TOGGLE = Object.freeze(Object.fromEntries(byFlag("toggle").map((w) => [w.id, w.toggle])));
   const VIS_ROWS = Object.freeze({
     map: ["pm-hudmap", "hudMapVis", "on"], gaps: ["pm-hudgaps", "hudGapsVis", "on"], mirror: ["pm-hudmirror", "hudMirror", "auto"],
   });
   const VIS_BINARY = Object.freeze([["on", "SHOW"], ["off", "HIDE"]]);
   const VIS_AUTO = Object.freeze([["auto", "AUTO"], ...VIS_BINARY]);
   function visibilityIds(id) {
-    return id === "tower" ? ["pos", "lap", "time", "best", "delta"] : TOGGLE[id] ? [TOGGLE[id]] : [];
+    const w = WIDGETS.find((x) => x.id === id) || {};   // its body[data-hud-hide~=…] tokens (js/ui/hud-elements.js)
+    return w.parts ? w.parts.map((p) => p[0]) : w.toggle ? [w.toggle] : [];
   }
   // Both editors use the same piece-to-preference mapping. Race messages and
   // flags remain event-driven; layout pieces and individual toggles differ.
