@@ -54,6 +54,7 @@ globalThis.NetSnapshot = NetSnapshot;
 globalThis.NetSession = NetSession;
 globalThis.QualiWire = eval(src("js/net/quali-wire.js") + ";QualiWire");
 globalThis.StrategyWire = eval(src("js/net/strategy-wire.js") + ";StrategyWire");
+globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");   // retirements go through CarFields.retire (#7930 m8)
 const NetPlay = eval(src("js/net/netplay.js") + ";NetPlay");
 
 test("quali-wire and strategy-wire evaluate before netplay", () => {
@@ -1709,7 +1710,7 @@ test("the host's actual AI retirement reaches a guest, including one that binds 
   hs.deliver("model", gm); gs.deliver("model", hm);
   // Execute the game's real sender, not a reproduction of its local/host gate.
   vm.runInNewContext(symbolSource("function retireCar(c, reason)") + ";retireCar(car, 'engine');", {
-    car: host.cars[2], netPlay: hn, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: host.track,
+    car: host.cars[2], CarFields, netPlay: hn, incidentSim: { release() {} }, collide: { forgetMotion() {} }, track: host.track,
     smp: { hw: 8, t: [0, 0, 1] }, Tracks: { sample() {}, wallAt: () => 10, inPitLane: () => false }, Collide: { WCAR: 2 },
     clamp: M4.clamp, worldFromTrack: (s, x) => ({ x, z: s }), IDLE_RPM: 4000,
     OvertakeMode: { reset() {} }, announce() {}, soundOn: false, pits: { clearArm() {} },   // retireCar clears a stale pit arm (bug-hunt 7.3)

@@ -2985,7 +2985,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   if (!netPlay.active() && !cars.some((c) => c.human && c.finished)) {
     for (const c of cars) {
       if (c.human || c.finished || c.retired || c.dnfAt == null || !dnfDue(c)) continue;
-      c.retired = true; c.dnf = c.dnfWhy || "mechanical"; c.dnfAt = null;
+      CarFields.retire(c, c.dnfWhy || "mechanical");
     }
   }
   // classification: finished by time(+penalty), still running by progress, and
@@ -6652,9 +6652,7 @@ function rescuePlayer(c) {
 // speed taken out.
 function retireCar(c, reason) {
   incidentSim.release(c);   // same as rescuePlayer — drop a live Rapier takeover
-  c.retired = true;
-  c.dnf = reason || "mechanical";
-  c.dnfAt = null;
+  CarFields.retire(c, reason || "mechanical");
   // The owner's word, on the reliable channel: nothing else carries it and a
   // rival left "running" holds the other screen's result to the hard cap. The
   // HOST owns its AI too: a guest posed it running, raced into it, scored it.

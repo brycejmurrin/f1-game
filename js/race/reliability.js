@@ -88,7 +88,7 @@ var Reliability = (function () {
     let planned = 0;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
-      c.retired = false; c.dnf = null; c.dnfAt = null; c.dnfWhy = null;
+      CarFields.unretire(c);
       if (!scale) continue;
       // Index fallback: an empty who collapsed every anonymous car onto one
       // hash key, so a stub field shared a single DNF plan (same at / why).
