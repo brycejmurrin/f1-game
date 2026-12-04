@@ -88,6 +88,10 @@ function boot(opts = {}) {
         if (vm.runInContext("typeof CareerBackup", ctx) === "undefined") {
           vm.runInContext(read("js/career/career-backup-merge.js"), ctx, { filename: absSrc("js/career/career-backup-merge.js") });
           vm.runInContext(read("js/career/career-backup.js"), ctx, { filename: absSrc("js/career/career-backup.js") });
+          // Node vm quirk (#7923 m8): once the body's shared `dep.CareerBackup` read is optimized (hot from earlier
+          // tests), a script-scope `const` declared LATER in a vm context stays unseen; a sandbox property is seen.
+          // A page <script> (the main context) resolves it either way, so mirror the global the way it lands there.
+          sb.CareerBackup = vm.runInContext("CareerBackup", ctx);
         }
         resolve(true);
       }));
