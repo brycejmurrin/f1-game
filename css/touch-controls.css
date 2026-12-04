@@ -1026,6 +1026,8 @@ body.in-race:not(.hud-hidden) > #btn-cam {
   background: var(--surf-1); color: var(--text); border: 1px solid var(--card-line);
   border-radius: var(--r-md); box-shadow: var(--edge);
   font-family: inherit; font-size: 14px; line-height: 1.15;
+  /* Unzoomed bar: the touch-field 16px floor must not divide by UI SIZE here. */
+  --_sheet-z: 1;
 }
 #dock-edit-bar:not([hidden]) {
   top: var(--safe-t); left: var(--safe-l); right: var(--safe-r); margin-inline: auto;
