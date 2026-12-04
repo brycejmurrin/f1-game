@@ -209,6 +209,11 @@ test("DrillCard.medalOf: tiers in the result's unit, gold needs a clean run", ()
   assert.equal(m(17, false), "silver", "an unclean run tops out at silver");
   assert.equal(m(NaN), null);
   assert.equal(ctx.DrillCard.medalOf({ value: 20, clean: true }, null), null);
+  // allClean (#8338 m3): every medal needs a clean run, not just gold.
+  const all = (value, clean) => ctx.DrillCard.medalOf({ value, clean }, { ...TIERS, allClean: true });
+  assert.deepEqual([all(9.2, false), all(17, false), all(7.1, false)], [null, null, null]);
+  assert.deepEqual([all(7.1, true), all(9.2, true), all(15.7, true), all(4, true)], ["bronze", "silver", "gold", null]);
+  assert.equal(ctx.DrillCard.medalOf(null, { ...TIERS, allClean: true }), null);
 });
 
 test("DrillCard.record keeps {best, medal, n} under learnMedals.v1 only: the best medal stays, no career write", () => {
@@ -379,6 +384,11 @@ test("Charge medal through the host: an unclean silver-band lap earns nothing; a
   assert.equal(hostMedal(ctx, "charge", T.bronze, true), "bronze");
   assert.equal(hostMedal(ctx, "charge", T.bronze - 0.1, true), null);
   assert.equal(hostMedal(ctx, "charge", NaN, true), null);
+  // One rule: Charge registers its tier object, so the host's path and DrillCard.medalOf are the same call.
+  assert.equal(ctx.DrillRegistry.get("charge").medals, T);
+  assert.equal(T.allClean, true);
+  assert.equal(ctx.DrillCard.medalOf({ value: silverBand, clean: false }, T), null, "unclean silver band, medalOf");
+  assert.equal(ctx.DrillCard.medalOf({ value: silverBand, clean: true }, T), "silver");
 });
 
 /** The live card's DOM as a plain tree: tag, id, hidden, role, aria-hidden, canvas size, button text. */
