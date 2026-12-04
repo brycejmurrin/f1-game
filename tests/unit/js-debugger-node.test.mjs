@@ -301,3 +301,70 @@ test("attach warns only when ANOTHER live js-debugger session registered on the 
   }
 });
 
+// #8554 rows 1-3: Node-target gaps. Row 1: Node dispatches no inspector command while a debugger_run is
+// executing, so cancel times out; the tool now says why. Row 2: a vm context past maxValues reports
+// hitsExact:false. Row 3: a pause this client requested is attributed to it, and page-only tools refuse
+// a Node target up front.
+test("#8554 row 2: a vm-context probe past maxValues is flagged a lower bound, not a silent clamp", async () => {
+  // vm.fixture loads vmlib three times, each in its own vm context; line 4 runs twice per context.
+  const probe = { file: `${FX}/vmlib.fixture.js`, line: 4, expression: "x" };
+  const capped = (await nodeTest({ file: `${FX}/vm.fixture.mjs`, maxValues: 1, probes: [probe] })).runs[0];
+  assert.equal(capped.exitCode, 0, capped.stdoutTail);
+  const p = capped.probes[0];
+  // Before the fix each context reported 1 (its maxValues) for a total of 3; hit maxValues+1 now reports its count.
+  assert.equal(p.hits, 6, JSON.stringify(p));
+  assert.equal(p.hitsExact, false); assert.equal(p.hitsAtLeast, 6); assert.match(p.hitsNote, /lower bound/);
+  assert.ok(p.values.length <= 1, "values stay capped at maxValues");
+  const exact = (await nodeTest({ file: `${FX}/vm.fixture.mjs`, probes: [probe] })).runs[0].probes[0];
+  assert.equal(exact.hits, 6); assert.equal(Object.hasOwn(exact, "hitsExact"), false, JSON.stringify(exact));
+});
+
+test("#8554 row 2: the main context is flushed at exit, so passing maxValues there stays exact", async () => {
+  const run = (await nodeTest({ file: `${FX}/sample.fixture.mjs`, maxValues: 1, probes: [{ line: 7, expression: "sum" }] })).runs[0];
+  const p = run.probes[0];
+  assert.equal(p.hits, 1501, JSON.stringify(p));
+  assert.equal(Object.hasOwn(p, "hitsExact"), false, JSON.stringify(p));
+});
+
+test("#8554 row 3a: a pause requested by debugger_control is attributed to that call on a Node target", async () => {
+  const { p, endpoint } = await inspectBrk(`${FX}/live.fixture.cjs`);
+  const s = new DebugSession();
+  try {
+    const [{ id }] = (await s.listTargets(endpoint)).targets;
+    await s.attach(endpoint, id);
+    assert.ok(await s.waitForPause(3000));
+    await s.control("resume", s.pause.token, 0);
+    // Send the pause while program-started JS (a timer's busy loop, not this debugger_run) executes:
+    // Node then interrupts and breaks at once. An idle-loop pause request was timing-dependent on CI.
+    const { operationId } = await s.runTool("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 3000) {} }, 0), 1");
+    await s.waitForOperation({ operationId, timeoutMs: 3000 });
+    await new Promise(r => setTimeout(r, 200));
+    const r = (await callTool(s, "debugger_control", { action: "pause", waitMs: 3000 })).structuredContent;
+    assert.equal(r.paused, true, JSON.stringify(r));
+    assert.match(r.pause.cause, /^pause request \(this debugger_control call; inferred/);
+    assert.equal(s.pause.cause, r.pause.cause, "debugger_state reads the same cause");
+    // Already paused: a second pause request changes nothing and claims nothing new.
+    const again = (await callTool(s, "debugger_control", { action: "pause" })).structuredContent;
+    assert.equal(again.pause.token, r.pause.token);
+    // Page-only tools refuse before running page JavaScript (row 3b).
+    await s.control("resume", s.pause.token, 0);
+    const hitch = await callTool(s, "debugger_profile", { action: "hitch", durationMs: 200 });
+    assert.equal(hitch.isError, true); assert.match(hitch.structuredContent.error, /hitch \(requestAnimationFrame\) needs a page target; the attached target is type node/);
+    const listeners = await callTool(s, "debugger_listeners", {});
+    assert.equal(listeners.isError, true); assert.match(listeners.structuredContent.error, /needs a page target/);
+  } finally {
+    await s.detach();
+    p.kill("SIGKILL");
+  }
+});
+
+test("#8554 row 1: a cancel that times out on a Node target explains the Node dispatch limit", async () => {
+  const timeout = Error("Runtime.terminateExecution response timed out; execution may still be active");
+  const fake = type => ({ target: { type }, pause: null, toolBusy: false, control: async () => { throw timeout; } });
+  const node = await callTool(fake("node"), "debugger_control", { action: "cancel" });
+  assert.equal(node.isError, true);
+  assert.match(node.structuredContent.error, /^Runtime\.terminateExecution response timed out.*Node dispatches no inspector command while a debugger_run/);
+  // A page target keeps the plain error: the gap is Node's, a page is unverified here (no browser).
+  const page = await callTool(fake("page"), "debugger_control", { action: "cancel" });
+  assert.equal(page.structuredContent.error, timeout.message);
+});
