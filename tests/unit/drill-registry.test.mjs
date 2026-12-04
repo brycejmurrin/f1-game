@@ -330,3 +330,91 @@ test("a start that could not place the cars reopens nothing (review F1, #7168)",
   drills.end("quit");   // an ordinary quit (no failed begin) reopens the lesson
   assert.deepEqual(log, ["nope-lesson"]);
 });
+
+// ── #8338 m3 + m5: Charge's medal rule through the host, and the live-card chrome dive + charge share ──────────
+
+/** loadCard() plus charge.js and dive.js (their define() runs at eval: the registry is up), canvases with a 2D stub. */
+function loadDrills() {
+  const { ctx, dom } = loadCard();
+  const make = dom.document.createElement;
+  dom.document.createElement = (tag) => { const el = make(tag); if (String(tag).toLowerCase() === "canvas") el.getContext = () => ({}); return el; };
+  Object.assign(ctx, { EnergyPlan: { plan: () => ["manual", "manual", "manual"], setPlan() {}, POLICIES: ["manual", "deploy", "save"], NEUTRAL: ["manual", "manual", "manual"] } });
+  for (const rel of ["js/learn-drills/charge.js", "js/learn-drills/dive.js"]) {
+    vm.runInContext(readFileSync(absSrc(rel), "utf8"), ctx, { filename: absSrc(rel) });
+  }
+  vm.runInContext("this.ChargeDrill = ChargeDrill;", ctx);
+  return { ctx, dom };
+}
+
+/** The medal the host gives one finished run of `value` (unit km/h) under drill `id`'s registered medal rule. */
+let hostRun = 0;
+function hostMedal(ctx, id, value, clean) {
+  const run = "medal-" + id + "-" + ++hostRun;   // define() is idempotent per id: one descriptor per value
+  const player = { prog: 0 };
+  let summary = { drill: null };
+  const G = { state: "menu", netPlay: { active: () => false }, store: memStore(), player, cars: [player], raceT: 0,
+    coach: { practiceGoal: () => "none", setPracticeGoal() {} }, startRace() {}, quitToMenu() {} };
+  ctx.DrillRegistry.define({ id: run, lesson: "x", goal: "charge",
+    setup: { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" },
+    begin: () => true, sample() {},
+    score: (g, last) => ({ value, unit: "km/h", better: "high", clean: last.clean, reason: last.reason, metrics: [], verdict: "" }),
+    medals: ctx.DrillRegistry.get(id).medals });
+  const drills = ctx.DrillRegistry.create(G, { retry: () => true, setDirtyAir() {}, insights: () => ({ summary: () => summary }), reopenLesson() {} });
+  drills.launch(run);
+  G.state = "race";
+  summary = { drill: { mode: "charge", done: false } };
+  drills.tick();
+  summary = { drill: { mode: "charge", done: true }, lastDrill: { clean, reason: clean ? "" : "borrowed" } };
+  return drills.tick().medal;
+}
+
+test("Charge medal through the host: an unclean silver-band lap earns nothing; a clean one earns its tier (#8338 m3)", () => {
+  const { ctx } = loadDrills();
+  const T = ctx.ChargeDrill.MEDALS, silverBand = (T.silver + T.gold) / 2;
+  assert.equal(hostMedal(ctx, "charge", silverBand, false), null, "unclean, silver band");
+  assert.equal(hostMedal(ctx, "charge", T.gold + 1, false), null, "unclean, gold band");
+  assert.equal(hostMedal(ctx, "charge", T.bronze, false), null, "unclean, bronze band");
+  assert.equal(hostMedal(ctx, "charge", silverBand, true), "silver");
+  assert.equal(hostMedal(ctx, "charge", T.gold, true), "gold");
+  assert.equal(hostMedal(ctx, "charge", T.bronze, true), "bronze");
+  assert.equal(hostMedal(ctx, "charge", T.bronze - 0.1, true), null);
+  assert.equal(hostMedal(ctx, "charge", NaN, true), null);
+});
+
+/** The live card's DOM as a plain tree: tag, id, hidden, role, aria-hidden, canvas size, button text. */
+function tree(el) {
+  const o = { tag: el.tagName };
+  if (el.id) o.id = el.id;
+  if (el.hidden) o.hidden = true;
+  for (const a of ["role", "aria-hidden", "aria-label"]) if (el.getAttribute(a) != null) o[a] = el.getAttribute(a);
+  if (el.tagName === "CANVAS") o.size = [el.width, el.height];
+  if (el.tagName === "BUTTON") o.text = el.textContent;
+  if (el.children.length) o.children = el.children.map(tree);
+  return o;
+}
+
+test("dive + charge live cards: one chrome (hidden root, 280x148 canvas, role=status task, readout, RETRY) (#8338 m5)", () => {
+  const { ctx, dom } = loadDrills();
+  const calls = [];
+  const port = { retry: () => calls.push("retry"), variant: () => "low" };
+  const G = { state: "menu", paused: false, player: null };
+  const guides = { charge: ctx.DrillRegistry.get("charge").guide(G, port), dive: ctx.DrillRegistry.get("dive").guide(G, port) };
+  const chrome = (name, controls) => ({ tag: "DIV", id: "learn-" + name + "-guide", hidden: true, children: [
+    { tag: "CANVAS", "aria-hidden": "true", size: [280, 148] },
+    { tag: "DIV", children: [{ tag: "STRONG", role: "status" }, { tag: "SPAN" }, ...controls] }] });
+  const retry = (name) => ({ tag: "BUTTON", id: "learn-" + name + "-retry", text: "RETRY" });
+  const chip = (s) => ({ tag: "BUTTON", id: "learn-charge-s" + s, text: "S" + s + " MANUAL" });
+  assert.deepEqual(tree(dom.document.getElementById("learn-charge-guide")),
+    chrome("charge", [{ tag: "DIV", id: "learn-charge-chips", children: [chip(1), chip(2), chip(3), retry("charge")] }]));
+  const predict = { tag: "DIV", id: "learn-dive-predict", hidden: true, role: "group", "aria-label": "Predict the front load with higher anti-dive",
+    children: ["Less", "Same", "More"].map(() => ({ tag: "BUTTON" })) };
+  const dive = tree(dom.document.getElementById("learn-dive-guide"));
+  dive.children[1].children[2].children = dive.children[1].children[2].children.map(b => ({ tag: b.tag }));   // the chips' wording is dive.js's PREDICT
+  assert.deepEqual(dive, chrome("dive", [predict, retry("dive")]));
+  assert.equal(dom.document.body.children.filter(c => /^learn-(charge|dive)-guide$/.test(c.id)).length, 2, "both on the body");
+  dom.document.getElementById("learn-charge-retry").click();
+  dom.document.getElementById("learn-dive-retry").click();
+  assert.deepEqual(calls, ["retry", "retry"], "RETRY is port.retry");
+  guides.charge.remove(); guides.dive.remove();
+  assert.equal(dom.document.getElementById("learn-dive-guide")?.parentNode ?? null, null);
+});
