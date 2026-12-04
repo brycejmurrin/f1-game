@@ -10,17 +10,25 @@ window.UiLayers = (function () {
      the car. #overlay (the main menu) is the only one: nothing is driving while
      it is up, so a latched key is harmless, and several input specs dispatch
      keys straight at a freshly-loaded page — gating those on the title screen
-     being closed would make the guard the thing under test. */
+     being closed would make the guard the thing under test.
+     `selfFocus: 1` marks a layer that places its own focus, so TopModal
+     neither wires focus memory on it (scanLayers) nor pulls Tab into it
+     (onFocusIn). The rotate blocker contains its own Tab; photo mode remembers
+     its opener across two sibling layers; the dock editor restores its opener
+     and keeps the editable buttons outside its toolbar Tab-reachable; the thumb
+     trainer's drill is pressed on race buttons outside its panel; the ceremony
+     cooldown keeps the driving controls reachable. Pinned by
+     tests/unit/layer-flags-pin.test.mjs (was modal.js LAYER_SKIP, #7924 m7). */
   const DEFS = [
     { id: "overlay", gate: false },
     // Built on demand; owns focus and driving-key gating while pieces stay draggable.
     // TRANSIENT: absent until their lazy editor first opens; each builder sets its own
     // data-esc-close (tests/unit/menu-a11y-audit.test.mjs; the live door: appearance-orientation.spec.js).
     { id: "hud-arrange-bar", transient: true },
-    { id: "dock-edit-bar", transient: true },
+    { id: "dock-edit-bar", transient: true, selfFocus: 1 },
     // LEARN's thumb trainer (js/ui/thumb-trainer.js): over the previewed race dock, whose buttons it reads.
-    { id: "thumb-trainer", transient: true },
-    { id: "ceremony-cooldown", transient: true, gate: false }, // the driver still has the car
+    { id: "thumb-trainer", transient: true, selfFocus: 1 },
+    { id: "ceremony-cooldown", transient: true, gate: false, selfFocus: 1 }, // the driver still has the car
     { id: "ceremony-parc", transient: true },
     { id: "ceremony-podium", transient: true },
     { id: "screen-arranger", transient: true },
@@ -34,7 +42,7 @@ window.UiLayers = (function () {
        this entry, Tab walked out of the blocker into #pausebtn and the
        touch controls behind the opaque backdrop. No data-esc-close on the
        element — onEscape returns without consuming, deliberately. */
-    { id: "rotate-device", gate: false },
+    { id: "rotate-device", gate: false, selfFocus: 1, needsBox: 1 },
     /* Pre-race plate (js/ui/loading-screen.js). Default gate so anyOpen() is
        true while it is up: Escape must not pause under the card (input.js
        only pauses when !anyOpen()), and driving keys stay off the car. The
@@ -62,15 +70,15 @@ window.UiLayers = (function () {
     { id: "howtoplay" },
     { id: "spotifypanel" },
     { id: "track-detail" },
-    { id: "lighting" },
-    { id: "camtune" },
+    { id: "lighting", needsBox: 1 }, // a zero-size wrapper: its children hold the box
+    { id: "camtune", needsBox: 1 },
     { id: "flyby" },
     { id: "freecam" },
     { id: "garrival" },
     /* The TITLE LAYOUT editor's docked toolbar (js/ui/title-layout.js): over
        #overlay while the title screen is being dragged about. */
     { id: "tl-editor" },
-    { id: "photo-controls" },
+    { id: "photo-controls", selfFocus: 1 },
     { id: "photo-studio" },
     { id: "datahub" },
     { id: "learn", transient: true }, // LearnDoor builds and wires the dialog on first open.
@@ -81,6 +89,7 @@ window.UiLayers = (function () {
 
   const LAYER_IDS = DEFS.map((d) => d.id);
   const TRANSIENT_IDS = DEFS.filter((d) => d.transient).map((d) => d.id);
+  const SELF_FOCUS_IDS = DEFS.filter((d) => d.selfFocus).map((d) => d.id);
 
   /* Open layers by id (0.01 ms) — a 36-id comma querySelectorAll walks the whole
      tree (3.6 ms at 5.3k nodes, uihunt4 #6) — in DOCUMENT order, which breaks
@@ -119,7 +128,7 @@ window.UiLayers = (function () {
      Title→Settings, survey #3248. `shownLayer` still measures non-dialogs
      so navOpen/anyOpen memo pins keep their layout-count assertions;
      `top()` uses `layerOpen` so ranking itself does not flush layout. */
-  const NEEDS_BOX = { "rotate-device": 1, lighting: 1, camtune: 1 };
+  const NEEDS_BOX = new Set(DEFS.filter((d) => d.needsBox).map((d) => d.id)); // the `needsBox` DEFS flag
 
   function shownLayer(el) {
     if (!el || el.hidden) return false;
@@ -145,7 +154,7 @@ window.UiLayers = (function () {
       if (!root || !root.classList || !root.classList.contains("in-race")) return false;
       return shownLayer(el);
     }
-    if (NEEDS_BOX[el.id]) return shownLayer(el);
+    if (NEEDS_BOX.has(el.id)) return shownLayer(el);
     return true;
   }
 
@@ -395,5 +404,5 @@ window.UiLayers = (function () {
   }
   function inRace() { return !!(raceGetter && raceGetter()); }
 
-  return { LAYER_IDS, TRANSIENT_IDS, top, anyOpen, navOpen, shown, inRace, setRaceGetter, trackDialog };
+  return { LAYER_IDS, TRANSIENT_IDS, SELF_FOCUS_IDS, top, anyOpen, navOpen, shown, inRace, setRaceGetter, trackDialog };
 })();
