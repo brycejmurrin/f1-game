@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parse as parseYAML } from "yaml";
 import { readScreen } from "../../tools/ci/merge-train.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LAND = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/land.yml"), "utf8"));
@@ -36,7 +37,7 @@ export -f gh`;
   for (const f of Object.values(logs)) fs.writeFileSync(f, "");
   for (const [k, v] of Object.entries(env)) if (k.startsWith("FAIL_")) fs.writeFileSync(path.join(dir, `fail-${k.slice(5)}`), `${v}\n`);
   const r = spawnSync("bash", ["-c", `${stub}\nnode() { echo "node $*" >> "$GH_LOG"; }\nexport -f node\n${script}`], { encoding: "utf8", cwd: dir,
-    env: { ...process.env, WORK: dir, GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", DEPLOY_BRANCH: DEPLOY, PAUSE_REREAD_S: "0",
+    env: { ...cleanEnv(), WORK: dir, GITHUB_REPOSITORY: "o/r", GITHUB_REPOSITORY_OWNER: "o", DEPLOY_BRANCH: DEPLOY, PAUSE_REREAD_S: "0",
       GITHUB_TOKEN: "job-token", LAND_TOKEN: "land-token", ISSUES: "[]", EVENTS: PAUSE_EV, PULLS: "[]", STACKS: "[]", TIP: "d".repeat(40), ...logs, ...env } });
   const calls = fs.readFileSync(logs.GH_LOG, "utf8").split("\n").filter(Boolean);
   const summary = fs.readFileSync(logs.GITHUB_STEP_SUMMARY, "utf8").split("\n").filter(Boolean);

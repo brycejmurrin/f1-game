@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { commitMerge } from "../../tools/ci/deploy.mjs";
 import { returnTo, leftoverAction, headMoved } from "../../tools/ci/sync-pr.mjs";
 import { parseTestBgArgv, shQuote } from "../../tools/ci/test-bg.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ok = (out = "") => ({ code: 0, out, err: "" });
@@ -141,7 +142,7 @@ test("session-start.sh dry mode: names the bounded install and an open hatch, an
     r.put("package.json", "{}\n"); r.put("package-lock.json", "{}\n"); r.put(".githooks/pre-commit", "#!/bin/sh\n");
     r.put(".claude/allow-protected", "");
     const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/session-start.sh")], { encoding: "utf8", timeout: 60000,
-      env: { ...process.env, CLAUDE_PROJECT_DIR: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "" } });
+      env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "" } });
     assert.equal(out.status, 0, out.stderr);
     // The first two fields and the last are fixed; the ones between (Chromium, lsp, branch, loadavg) depend on the box.
     const head = "apex26 session-start: npm ci: would run (dry); hooksPath: would set .githooks (was unset; dry); ";
@@ -160,7 +161,7 @@ test("session-start.sh prints apex-lsp up only when tsc answers and the server e
     r.put("package.json", "{}\n"); r.put("package-lock.json", "{}\n");
     const line = () => {
       const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/session-start.sh")], { encoding: "utf8", timeout: 60000,
-        env: { ...process.env, CLAUDE_PROJECT_DIR: r.dir, HOME: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "" } });
+        env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: r.dir, HOME: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "" } });
       assert.equal(out.status, 0, out.stderr);
       return (out.stdout.match(/lsp: ([^;]*);/) || [])[1];
     };
@@ -179,7 +180,7 @@ test("session-start.sh prints orchestrator: yes|no with github-mcp-guard's predi
     r.put("package.json", "{}\n"); r.put("package-lock.json", "{}\n");
     const line = (env) => {
       const out = spawnSync("bash", [path.join(ROOT, ".claude/hooks/session-start.sh")], { encoding: "utf8", timeout: 60000,
-        env: { ...process.env, CLAUDE_PROJECT_DIR: r.dir, HOME: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "",
+        env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: r.dir, HOME: r.dir, APEX_SESSION_START_DRY: "1", APEX_SKIP_SESSION_INSTALL: "",
           APEX_ROLE: "", APEX_ORCH_ENV: "", CLAUDE_CODE_CHILD_SESSION: "", ...env } });
       assert.equal(out.status, 0, out.stderr);
       return (out.stdout.match(/orchestrator: (yes|no);/) || [])[1];
