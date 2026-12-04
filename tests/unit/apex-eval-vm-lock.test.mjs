@@ -6,9 +6,8 @@ import { LOCK } from "../helpers/apex-tools-mcp.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 const LIVE_BROWSER = "88 node /opt/cursor/node_modules/@playwright/mcp/cli.js --headless\n"
   + "91 /opt/pw-browsers/chromium --user-data-dir=/tmp/playwright-mcp-abc --headless\n";

@@ -195,7 +195,11 @@
     }
 
     const glowStr = uniform(0.12);   // uStr — set per drawGlow call (LT.glareStr def)
-    const glowMat = trackFx(fxMaterial({ additive: true, doubleSided: true, key: "tlx-fx-glow" }));
+    // APEX lampGlareHi (#7919 m2, D5 A): a subtle 4-point starburst on the halo, two thin diagonal rays (an X, the
+    // broadcast-camera look; no anamorphic horizontal streak) that taper to zero at the quad edge, so the quad is the
+    // pixel clamp. Fixed at graph build: without the flag the graph and its cache key are today's.
+    const STAR = !!opts.lampGlareHi;
+    const glowMat = trackFx(fxMaterial({ additive: true, doubleSided: true, key: STAR ? "tlx-fx-glow+star" : "tlx-fx-glow" }));
     glowMat.positionNode = billboardPosition(attribute("fxRadius", "float"), attribute("fxCenter", "vec3"));
     glowMat.colorNode = Fn(() => {
       const c = vec2(attribute("fxCorner", "vec2")).toVar();    // anchor
@@ -203,8 +207,13 @@
       const r2 = dot(c, c);
       const core = exp(r2.mul(-28.0));   // hot centre right at the lens
       const veil = exp(r2.mul(-5.0));    // broad soft glare veil
-      const a = core.mul(0.75).add(veil.mul(0.28)).mul(glowStr);
-      return col.mul(a);                 // premultiplied for ONE/ONE
+      let a = core.mul(0.75).add(veil.mul(0.28));
+      if (STAR) {
+        const u = abs(c.x.add(c.y)).mul(0.7071), v = abs(c.x.sub(c.y)).mul(0.7071);   // the diagonals, 0..1.414
+        const ray = (along, across) => exp(across.mul(-36.0)).mul(max(float(1.0).sub(along.mul(0.7071)), 0.0).pow(2.0));
+        a = a.add(ray(u, v).add(ray(v, u)).mul(0.22));
+      }
+      return col.mul(a.mul(glowStr));    // premultiplied for ONE/ONE
     })();
     glowMat.opacityNode = float(1.0);
 

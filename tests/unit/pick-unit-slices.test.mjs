@@ -86,6 +86,62 @@ test("an unknown path fail-safes to every slice", () => {
   assert.deepEqual([...r.slices.keys()].sort(), [...SLICES].sort());
 });
 
+// Lens 11 N5 (2026-12-03): these paths had no RULES row, so one of them alone spun all nine slices (30 of 237 merged
+// PRs, 21 of 51 trains; js/roster.js, a generated file, in 27 of them).
+const ROUTED_2026_12 = {
+  // fixture path (joined: not a reference for the docs lint or the pin index) -> the literal its readers name
+  [["js", "roster.js"].join("/")]: ["js", "roster.js"].join("/"),
+  [["js", "editor", "stamps.js"].join("/")]: ["js", "editor", ""].join("/"),
+  [["js", "learn-drills", "registry.js"].join("/")]: ["js", "learn-drills", ""].join("/"),
+  [["js", "workers", "bitmap-decode-worker.js"].join("/")]: ["js", "workers", ""].join("/"),
+  [["js", "overlay", "feed.js"].join("/")]: ["js", "overlay", ""].join("/"),
+  [["js", "share", "share-card.js"].join("/")]: ["js", "share", ""].join("/"),
+  [["controller", "html"].join(".")]: ["controller", "html"].join("."),
+  [[".githooks", "pre-commit"].join("/")]: [".githooks", ""].join("/"),
+  [[".github", "labels.json"].join("/")]: [".github", "labels.json"].join("/"),
+};
+
+test("lens 11 N5: the newly routed paths no longer fail-safe, and each route covers every slice whose tests read the path", () => {
+  const owners = testFileOwners();
+  const unit = fs.readdirSync(path.join(ROOT, "tests/unit")).filter((f) => /\.test\.mjs$/.test(f)).map((f) => `tests/unit/${f}`);
+  const text = new Map(unit.map((f) => [f, fs.readFileSync(path.join(ROOT, f), "utf8")]));
+  const helperDir = path.join(ROOT, "tests/helpers");
+  const helpers = fs.readdirSync(helperDir).filter((f) => /\.(mjs|cjs|js)$/.test(f));
+  for (const [file, literal] of Object.entries(ROUTED_2026_12)) {
+    const r = pick([file], { dropped: [] });
+    assert.equal(r.reason, "matched", `${file} is routed`);
+    assert.deepEqual(r.unmatched, []);
+    const routed = new Set(r.slices.keys());
+    assert.equal(routed.has("guards"), true, `${file} keeps the structural slice`);
+    assert.equal(routed.size < SLICES.length, true, `${file} no longer spins every slice`);
+    // The readers: unit tests naming the path, or loading a tests/helpers module that names it.
+    const viaHelper = helpers.filter((h) => fs.readFileSync(path.join(helperDir, h), "utf8").includes(literal));
+    const missing = [];
+    for (const f of unit) {
+      const src = text.get(f);
+      if (!src.includes(literal) && !viaHelper.some((h) => src.includes(h))) continue;
+      for (const slice of owners.get(f) || []) if (!routed.has(slice)) missing.push(`${f} runs on ${slice}`);
+    }
+    assert.deepEqual(missing, [], `${file}: a slice whose tests read ${literal} is not on its route`);
+  }
+});
+
+test("lens 11 N5: what was left unrouted still spins every slice, alone or beside a routed path", () => {
+  // package.json decides what every slice runs (the generated scripts); vendor/, the standalone page trees and an
+  // unknown .github file have readers on several slices or none this tool can see: they keep the fail-safe.
+  const still = [["package", "json"].join("."), ["vendor", "three-0.187.0", "MANIFEST.json"].join("/"),
+    ["learn", "vsc", "lab.js"].join("/"), ["mobile", "capacitor.config.json"].join("/"),
+    [".github", "gpu-census-request.json"].join("/"), ["js", "brand-new-dir", "x.js"].join("/")];
+  for (const f of still) {
+    for (const files of [[f], [f, ...Object.keys(ROUTED_2026_12)]]) {
+      const r = pick(files, { dropped: [] });
+      assert.equal(r.reason, "fail-safe", `${files.join(" + ")}`);
+      assert.deepEqual(r.unmatched, [f]);
+      assert.deepEqual([...r.slices.keys()].sort(), [...SLICES].sort());
+    }
+  }
+});
+
 test("REPLAY: scenery + phone-pad-netplay-vm keeps the historically failing vm-b2 slice", () => {
   // 2026-09-29: scenery-only plan skipped packed vm-b, then a later push edited a
   // test-file ownership. Must not skip the slice that owns the failing file.

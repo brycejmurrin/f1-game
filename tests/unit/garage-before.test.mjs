@@ -10,7 +10,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { parse as parseYAML } from "yaml";
 import {
   SHIP_BRANCH, WORKFLOW_FILE, WORKFLOW_NAME, ARTIFACT_PREFIX, RETENTION_DAYS,
@@ -20,8 +19,8 @@ import {
   writeManifest, USAGE,
 } from "../../tools/shot/garage-before.mjs";
 import { USAGE as FETCH_USAGE, loadArtifactsOverride, fetchPack } from "../../tools/garage-angles-fetch.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // Temp dirs live under scratch/ (repo rule: never /tmp) and go in after(), so a
 // red test does not leak them.
 const _scratch = [];

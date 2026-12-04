@@ -22,7 +22,6 @@ import cp from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { rosterOf } from "../../tools/gen/gen-arch-table.mjs";
 import { specsAffectedByImpact } from "../../tools/lib/impact-map.mjs";
 import {
@@ -39,8 +38,8 @@ import {
   sortImpactMap,
 } from "../../tools/docs/gen-agent-index.mjs";
 import { gitIn } from "../helpers/git-fixture-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = createRequire(import.meta.url)("../../tools/manifest.cjs");
 const INDEX_FILE = "docs/agent-index.json";
 

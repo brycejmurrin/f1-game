@@ -6,10 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const git = (...a) => spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
 
 test("dotenv files, .pem and .key are ignored; .env.example is not", () => {

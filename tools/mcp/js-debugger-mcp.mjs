@@ -41,6 +41,10 @@ export const TOOLS = [
     { operationId: integer("ID of a retained operation from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
       evidenceOnly: { type: "boolean", description: "Show up to eight recent oversized logpoint clear receipts. Survives detach. Pass a recoveryKey to read its receipts across a debugger restart. Use without operationId." },
       recoveryKey }, [], true),
+  def("debugger_wait", "Wait for a retained operation on the current attachment. Returns the operation when settled or wait-expired. Use until:pause to also return an observed pause token. Detach or target loss ends the wait. Waiting does not resume or cancel execution.",
+    { operationId: integer("A retained operation ID from debugger_run or debugger_state", 1, Number.MAX_SAFE_INTEGER),
+      until: { type: "string", enum: ["settled", "pause"], description: "Default settled. pause also returns if the operation pauses before settling." },
+      timeoutMs: integer("Wait deadline in ms (default 5000, max 10000, 0 checks immediately). Separate from the operation's execution deadline.", 0, 10000) }, ["operationId"], true),
   def("debugger_incident", "Save the latest exception-log entry, current Apex state and a JPEG of the attached local page under scratch/debug-incidents. Call after an exception while the page is running; the screenshot is later than the failing frame. Never launches a browser.", {}, [], false),
   def("debugger_scripts", "List parsed scripts (named URLs first, default 50, `limit` up to 200; reports total/truncated). Anonymous/eval scripts hidden unless includeAnonymous. Filter = URL substring, or regex with regex:true.",
     { filter: { type: "string", maxLength: 1000 }, regex: { type: "boolean" }, includeAnonymous: { type: "boolean" }, limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows to return (default 50)" } }, [], true),
@@ -153,6 +157,7 @@ export async function callTool(session, name, args = {}) {
     const routes = {
       debugger_targets: () => session.listTargets(a.endpoint, a.targetType), debugger_attach: () => session.attach(a.endpoint, a.targetId),
       debugger_detach: () => session.detach(), debugger_state: () => a.evidenceOnly ? session.evidenceState(digest) : session.stateWithHealth(undefined, a.operationId),
+      debugger_wait: () => session.waitForOperation(a),
       debugger_incident: () => session.incident(), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints({ id: a.id, clear: a.clear, limit: a.limit, recoveryDigest: digest }),
       debugger_exception_log: () => session.exceptionLogControl(a), debugger_listeners: () => session.listeners(a), debugger_instances: () => session.instances(a),
@@ -166,7 +171,7 @@ export async function callTool(session, name, args = {}) {
     };
     // detach never waits behind a stuck command: it is the recovery path (T13).
     // debugger_node_test owns its own processes and sockets, so it runs beside the attached session.
-    const changesSession = !["debugger_targets", "debugger_state", "debugger_scripts", "debugger_detach", "debugger_node_test"].includes(name);
+    const changesSession = !["debugger_targets", "debugger_state", "debugger_wait", "debugger_scripts", "debugger_detach", "debugger_node_test"].includes(name);
     if (changesSession && session.toolBusy) throw Error("Another debugger command is in progress; inspect state or retry after its response");
     const owner = changesSession ? Symbol(name) : session.toolBusy;
     let body;

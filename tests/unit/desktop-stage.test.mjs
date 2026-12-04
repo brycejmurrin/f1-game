@@ -9,7 +9,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { STAGE_DIRS, STAGE_ROOT_FILES } from "../../tools/desktop/stage-files.mjs";
 import {
   assertStageDest,
@@ -18,8 +17,8 @@ import {
   stampStaged,
 } from "../../tools/desktop/stage.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("desktopVersionFromBuild maps version.json build → <apexVersion>.<build>", () => {
   assert.equal(desktopVersionFromBuild(1695, "1.0"), "1.0.1695");
