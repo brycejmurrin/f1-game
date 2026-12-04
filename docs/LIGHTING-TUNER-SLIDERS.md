@@ -688,18 +688,18 @@ FLOODLIGHTS / LAMP BEHAVIOUR — both drove the same `lampPosts` pipeline.
 | `cloudDef` | CLOUD DEFINITION | 0 … 1.2 | 1 | `uCloudDef` |   | game.js×2, glx.js×2 |
 | `skyColorSat` | SKY COLOUR SATURATION | 0 … 2.5 | 1 | — | ✓ | atmosphere.js×2 |
 | `wetness` | WETNESS | -0.05 … 1 | -0.05 | — |   | apex.js, game.js×12, driving-coach.js, race-control.js, real-race.js, weather-arc.js×8, glx.js×2, puddles.js×2 |
-| `rainCount` | RAIN INTENSITY | 20 … 1000 | 360 | — | ✓ | particles.js×3 |
-| `rainStreak` | RAIN STREAK LEN | 0.04 … 2.44 | 1 | — | ✓ | particles.js×2 |
-| `rainSpeed` | RAIN FALL SPEED | 0.04 … 2.44 | 1 | — | ✓ | particles.js×4 |
-| `drizzleCount` | DRIZZLE DENSITY | 0 … 1 | 0.3 | — | ✓ | particles.js×4 |
-| `drizzleLen` | DRIZZLE STREAK | 0 … 1 | 0.5 | — |   | particles.js×4 |
-| `drizzleSpeed` | DRIZZLE FALL SPEED | 0 … 1 | 0.6 | — |   | particles.js×4 |
-| `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — |   | particles.js×4 |
-| `rainWind` | RAIN WIND | -3 … 3 | 0.18 | — | ✓ | particles.js×4 |
-| `rainShearWind` | RAIN SPEED SLANT | 0 … 2.25 | 0.9 | — |   | particles.js×4 |
-| `rainShearLen` | RAIN SPEED STRETCH | 0 … 5 | 2 | — |   | particles.js×4 |
+| `rainCount` | RAIN INTENSITY | 20 … 1000 | 360 | — | ✓ | particles.js×2 |
+| `rainStreak` | RAIN STREAK LEN | 0.04 … 2.44 | 1 | — | ✓ | particles.js |
+| `rainSpeed` | RAIN FALL SPEED | 0.04 … 2.44 | 1 | — | ✓ | particles.js×2 |
+| `drizzleCount` | DRIZZLE DENSITY | 0 … 1 | 0.3 | — | ✓ | particles.js×2 |
+| `drizzleLen` | DRIZZLE STREAK | 0 … 1 | 0.5 | — |   | particles.js×2 |
+| `drizzleSpeed` | DRIZZLE FALL SPEED | 0 … 1 | 0.6 | — |   | particles.js×2 |
+| `rainOpacity` | RAIN OPACITY | 0 … 4 | 1 | — |   | particles.js×2 |
+| `rainWind` | RAIN WIND | -3 … 3 | 0.18 | — | ✓ | particles.js×2 |
+| `rainShearWind` | RAIN SPEED SLANT | 0 … 2.25 | 0.9 | — |   | particles.js×2 |
+| `rainShearLen` | RAIN SPEED STRETCH | 0 … 5 | 2 | — |   | particles.js×2 |
 | `windSpeed` | WIND | 0 … 3 | 1 | `uWind` |   | live.js×2 |
-| `windDir` | WIND DIRECTION | -180 … 180 | 35 | — |   | particles.js×4 |
+| `windDir` | WIND DIRECTION | -180 … 180 | 35 | — |   | particles.js×2 |
 | `lightning` | LIGHTNING FREQ | 0 … 2.75 | 1 | — | ✓ | game.js, storm-flash.js×3, glx.js×2 |
 | `lightningFlash` | LIGHTNING FLASH | 0 … 2 | 1 | — |   | storm-flash.js×2 |
 | `lightningDecay` | LIGHTNING DECAY | 0.4 … 19.35 | 8 | — |   | storm-flash.js×2 |
