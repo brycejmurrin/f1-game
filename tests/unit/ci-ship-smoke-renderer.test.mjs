@@ -246,12 +246,13 @@ test("the renderer specs have their own macOS job that runs test:gfx", () => {
   assert.ok(rendererJob, "renderer-macos job missing from ci.yml");
   assert.ok(rendererFilter, "the renderer filter step is missing from ci.yml");
   assert.match(rendererJob, /^    runs-on: macos-latest$/m, "the renderer job must run on the image with the Metal adapter");
-  assert.match(rendererJob, /run: npm run test:gfx -- --config=playwright\.gpu\.config\.js --timeout=\d+/);
+  // Two matrix rows since 2026-12-04 (CI review 2026-12-03b item 8), each one file piece of test:gfx.
+  assert.match(rendererJob, /run: node tools\/ci\/gfx-shard\.mjs test:gfx \$\{\{ matrix\.shard \}\}\/2 -- --config=playwright\.gpu\.config\.js --timeout=\d+/);
   // ONE worker: two Chromium instances on the shared Metal GPU wedged
   // Playwright's "Create context" in two of four runs (3500, 3509), 27 min
   // each on the per-test budget until a hand cancel (docs/notes/DEFECT-LEDGER.md).
   assert.match(rendererJob, /APEX_WORKERS: 1/);
-  assert.match(rendererJob, /^    timeout-minutes: 30$/m);
+  assert.match(rendererJob, /^    timeout-minutes: 22$/m);
   assert.deepEqual(report.rendererGate.specs, groupSpecs("test:gfx"));
   // >= 5, not 6: tlx-probes.spec.js left test:gfx with the 2026-09-03 WGX/TLX
   // spike-out. The five that remain are the GLX renderer specs this macOS job

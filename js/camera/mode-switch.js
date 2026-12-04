@@ -40,6 +40,9 @@ window.CamModes = (function () {
     { id: "broadcast", label: "BROADCAST", modes: ["reverse", "rear", "side", "cinematic", "trackside", "rival", "pitwall", "tv"] },
   ]);
   const HOLD_MS = 340;   // CAM button hold before the picker opens
+  /** The player's camera mode as its CAM_MODES record / id (the first mode when G.camMode is out of range). */
+  const activeMode = (G) => CAM_MODES[G.camMode] || CAM_MODES[0];
+  const activeId = (G) => activeMode(G).id;
 
   function create(G) {
     Log.info("game", "CamModes.create");
@@ -78,9 +81,9 @@ window.CamModes = (function () {
       // https://www.w3.org/WAI/WCAG22/Understanding/label-in-name.html
       // In a WATCH with the director on the picture, the word is AUTO.
       if (b && r && r.autoOn()) {
-        b.textContent = "AUTO · " + CAM_MODES[G.camMode].label;
-        b.setAttribute("aria-label", `AUTO camera, ${CAM_MODES[G.camMode].label}`);
-      } else if (b) { b.textContent = CAM_MODES[G.camMode].label; b.setAttribute("aria-label", `${CAM_MODES[G.camMode].label} camera`); }
+        b.textContent = "AUTO · " + activeMode(G).label;
+        b.setAttribute("aria-label", `AUTO camera, ${activeMode(G).label}`);
+      } else if (b) { b.textContent = activeMode(G).label; b.setAttribute("aria-label", `${activeMode(G).label} camera`); }
       // cockpit-cam hides the HUD readouts the wheel's LCD carries — only while
       // the chosen wheel HAS one (js/camera/cockpit-opts.js WHEEL), and only in
       // COCKPIT. HELMET looks at the same wheel but keeps the floating SPEED:
@@ -88,14 +91,14 @@ window.CamModes = (function () {
       // CLASSIC / NONE keep the chip. Helmet wears
       // the visor frame (css/hud.css), keyed on an attribute because the
       // cssClasses ratchet has no room for a class.
-      const camId = CAM_MODES[G.camMode].id;
+      const camId = activeId(G);
       document.body.classList.toggle("cockpit-cam", camId === "cockpit"
         && (typeof CockpitOpts === "undefined" || CockpitOpts.wheelHasScreen()));
       document.body.toggleAttribute("data-helmet-cam", camId === "helmet");
       // MOVE & SIZE swaps its cockpit / other layout on the SAME frame: waiting
       // for the HUD's 10 Hz tick (js/ui/hud.js) left one tick of chips at the
       // cockpit offsets over the touch buttons after leaving the cockpit.
-      if (typeof HudLayout !== "undefined") HudLayout.setCam(CAM_MODES[G.camMode].id);
+      if (typeof HudLayout !== "undefined") HudLayout.setCam(activeId(G));
       // hud-bcam / hud-prof-* and --hud-top-h live in that same tick. A player
       // (or __apex.camera) cut must not wait for rAF either — software GL can
       // block the thread longer than layout probes budget.
@@ -117,7 +120,7 @@ window.CamModes = (function () {
       const owner = opts && opts.owner;
       if (owner) {
         if (opts.release) {
-          if (!cameraOwners.delete(owner)) return CAM_MODES[G.camMode].id;
+          if (!cameraOwners.delete(owner)) return activeId(G);
         } else {
           if (!cameraOwners.size) {
             const base = Number(G.camMode);
@@ -152,20 +155,20 @@ window.CamModes = (function () {
         if (preset) G.store.set("camChasePreset", preset);
       }
       if (G.camMode !== prev) {
-        G.camCutT = (CAM_MODES[G.camMode] || CAM_MODES[0]).cut ?? 0.35;   // cut: 0 is an instant cut, not missing
+        G.camCutT = activeMode(G).cut ?? 0.35;   // cut: 0 is an instant cut, not missing
         const from = (prev >= 0 && CAM_MODES[prev]) ? CAM_MODES[prev].id : "?";
-        Log.info("game", `CamModes.setCamMode ${from} -> ${CAM_MODES[G.camMode].id}`);
+        Log.info("game", `CamModes.setCamMode ${from} -> ${activeId(G)}`);
         // A cut: the new rig's eased follows and held bend sides start from its own target, not from wherever
         // that rig was last on air (extra-rigs, cam-feel, game-cams register this on the camera-mode scope).
-        if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode: CAM_MODES[G.camMode].id });
+        if (typeof Scopes !== "undefined") Scopes.exit("camera-mode", { why: "cut", mode: activeId(G) });
       }
-      if (typeof GameAudio !== "undefined") GameAudio.setCameraMix(CAM_MODES[G.camMode].id);   // onboard / chase / TV mix
+      if (typeof GameAudio !== "undefined") GameAudio.setCameraMix(activeId(G));   // onboard / chase / TV mix
       refreshCamBtn();   // the CAM button label is the only mode indicator (no big announce)
       // The CAMERA TUNER edits whichever mode you are looking through, so every
       // mode change re-points its sliders. Reached through the global, not a
       // create() const: this also runs at boot, before any such const exists.
       CamTunerPanel.refresh();
-      return CAM_MODES[G.camMode].id;
+      return activeId(G);
     }
     // The viewer picks a shot: in a WATCH that takes the picture from the director.
     function pickCam(m) {
@@ -178,7 +181,7 @@ window.CamModes = (function () {
     // In a WATCH the cycle runs the shots and then AUTO (where it would wrap);
     // from AUTO the next press is the next shot, the viewer's.
     function chaseMode() {
-      const current = CAM_MODES[G.camMode].id;
+      const current = activeId(G);
       const saved = CHASE.includes(current) ? current : G.store.get?.("camChasePreset", "chase");
       return CAM_MODES.findIndex(m => m.id === (CHASE.includes(saved) ? saved : "chase"));
     }
@@ -188,20 +191,20 @@ window.CamModes = (function () {
       const r = watchReplay();
       if (r && !r.autoOn() && G.camMode === CAM_MODES.length - 1) return toAuto();
       if (r) return pickCam(G.camMode + 1);
-      const current = CAM_MODES[G.camMode].id;
+      const current = activeId(G);
       const at = DRIVE.indexOf(CHASE.includes(current) ? "chase" : current);
       const next = DRIVE[(at + 1) % DRIVE.length];
       return setCamMode(next === "chase" ? chaseMode() : CAM_MODES.findIndex(m => m.id === next));
     }
 
-    const camUi = CamPicker.attach({ G, $, CAM_MODES, HOLD_MS, watchReplay, pickCam, toAuto, cycleCam, chaseMode, PICKER_GROUPS });
+    const camUi = CamPicker.attach({ G, $, CAM_MODES, activeId, HOLD_MS, watchReplay, pickCam, toAuto, cycleCam, chaseMode, PICKER_GROUPS });
     refreshCamBtn();
     // A WHEEL change mid-race flips whether the HUD shows gear and speed.
     if (typeof CockpitOpts !== "undefined") CockpitOpts.onWheel(refreshCamBtn);
     // The SAVED camera's mix, at boot: setCamMode is the only other caller,
     // so a session that starts in the cockpit heard the chase mix until the
     // first camera change.
-    if (typeof GameAudio !== "undefined") GameAudio.setCameraMix(CAM_MODES[G.camMode].id);
+    if (typeof GameAudio !== "undefined") GameAudio.setCameraMix(activeId(G));
     // AUTO COMFORT on first touch/XR boot (js/camera/cam-comfort.js) — no-op
     // when the player already chose a preference.
     if (typeof CamComfort !== "undefined" && G.store) CamComfort.boot(G.store);
@@ -209,5 +212,5 @@ window.CamModes = (function () {
     return { refreshCamBtn, setCamMode, cycleCam, hideCamPicker: camUi.hide, showCamPicker: camUi.show };
   }
 
-  return { CAM_MODES, fromSaved, toSaved, DRIVE, CHASE, PICKER_GROUPS, create };
+  return { CAM_MODES, activeMode, activeId, fromSaved, toSaved, DRIVE, CHASE, PICKER_GROUPS, create };
 })();

@@ -59,8 +59,8 @@ const TracksideCams = (function () {
       // Prefer a clear eye (open-circuit buildings) without re-planning the slot.
       if (typeof CamAvoid !== "undefined") {
         CamAvoid.freeEye(track, eye, _smp);
-      } else if (typeof FlybySeq !== "undefined" && FlybySeq.clearEye) {
-        FlybySeq.clearEye(track, eye);
+      } else if (typeof FlybyClear !== "undefined") {
+        FlybyClear.clearEye(track, eye);
       }
       out.push({
         n: n,

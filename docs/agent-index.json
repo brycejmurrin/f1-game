@@ -1117,6 +1117,7 @@
         "tests/unit/aero-zones-vm.test.mjs",
         "tests/unit/agent-hooks-vm.test.mjs",
         "tests/unit/ai-field-spread-full-vm.test.mjs",
+        "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-pack-stuck-vm.test.mjs",
         "tests/unit/ai-pass-defend-vm.test.mjs",
         "tests/unit/ai-rescue-retire-vm.test.mjs",
@@ -1154,6 +1155,8 @@
         "tests/unit/pace-arming-vm.test.mjs",
         "tests/unit/per-frame-scratch-7602.test.mjs",
         "tests/unit/physics-characterization-vm.test.mjs",
+        "tests/unit/physics-feel-vm.test.mjs",
+        "tests/unit/pit-wall-trace-vm.test.mjs",
         "tests/unit/player-dynamics-shipped-vm.test.mjs",
         "tests/unit/player-dynamics-vm.test.mjs",
         "tests/unit/quali-pace-parity-vm.test.mjs",
@@ -1187,7 +1190,6 @@
         "tests/unit/agent-determinism-vm.test.mjs",
         "tests/unit/agent-view-vm.test.mjs",
         "tests/unit/ai-difficulty-pace-vm.test.mjs",
-        "tests/unit/ai-field-spread-vm.test.mjs",
         "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
         "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
@@ -1241,13 +1243,11 @@
         "tests/unit/perf-vm-leak-cycles.test.mjs",
         "tests/unit/persistence-vm.test.mjs",
         "tests/unit/phone-pad-netplay-vm.test.mjs",
-        "tests/unit/physics-feel-vm.test.mjs",
         "tests/unit/physics-oracle.test.mjs",
         "tests/unit/physics-rows-vm.test.mjs",
         "tests/unit/pit-lane-vm.test.mjs",
         "tests/unit/pit-replan-in-stop-vm.test.mjs",
         "tests/unit/pit-short-of-box-vm.test.mjs",
-        "tests/unit/pit-wall-trace-vm.test.mjs",
         "tests/unit/pocket-weekend.test.mjs",
         "tests/unit/quali-absolute-parity-vm.test.mjs",
         "tests/unit/quali-handoff-vm.test.mjs",
@@ -3952,6 +3952,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/garage/scene-moods.js",
+      "global": "GarageSceneMoods",
+      "roster": "LAZY_RACE"
+    },
+    {
       "path": "js/garage/scene-prims.js",
       "global": "GaragePrims",
       "roster": "tag"
@@ -5029,6 +5034,11 @@
     {
       "path": "js/render/three/tlx-mirror.js",
       "global": "TLXMirror",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-post-discard.js",
+      "global": "TLXShaders",
       "roster": "DEFERRED:three"
     },
     {

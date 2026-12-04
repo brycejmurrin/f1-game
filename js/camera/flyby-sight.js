@@ -68,7 +68,7 @@ const FlybySight = (function () {
       else if (/bush|hedge/.test(p.kind)) op = 0.6;
       else if (p.kind === "prop") op = 0.7;
       if (op < 0.05) return;
-      out.push(Object.assign({}, base, { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, op, solid: FlybySeq.isSolid(p) }));
+      out.push(Object.assign({}, base, { x: p.x, y: p.y, z: p.z, w: p.w, h: p.h, d: p.d, op, solid: FlybyClear.isSolid(p) }));
     });
     return out;
   }

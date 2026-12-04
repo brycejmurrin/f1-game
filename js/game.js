@@ -5430,8 +5430,9 @@ function updateCarBrakePlan(c, dt, ranked, S) {
     if (aiLod && aiLod.skip(c, player, pits.inLane(c), blockerGap, unstuckActive)) { braking = aiLod.braking(c); brakeLvl = aiLod.level(c); kMax = aiLod.kMax(c); } else {
     // ON THE LINE the brake target reads the PATH's curvature (TrackLine.pathK:
     // the larger radius the line buys), off it the road's — so a car fighting
-    // off-line is slower through the corner, as a real one is.
-    const onLine = Math.abs(TrackLine.at(track, c.s).x - c.x) < 1.5;
+    // off-line is slower through the corner, as a real one is. Or on the line 0.4 s back: through fast esses
+    // the yaw budget trails the line by 2-6 m at 245 km/h, and read as off-line it braked for the road (#8470).
+    const onLine = Math.abs(TrackLine.at(track, c.s).x - c.x) < 1.5 || Math.abs(TrackLine.at(track, c.s - c.speed * 0.4).x - c.x) < 1.5;
     // EVERY NODE, NODE-ALIGNED — not every 14 m from the car. A 14 m stride
     // anchored on c.s slid across the 4 m curvature nodes as the car moved, so
     // the sample set (and the min over it) changed every frame and the brake

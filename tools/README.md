@@ -278,7 +278,7 @@ Author-time generation: the generated doc blocks, the shell, and the asset bakes
 | **gen/blender/garage-camera-rigs.py** | Blender-authors moving garage camera rigs (crane, orbit, dolly, rear track, drone, steadicam) into js/garage/arrival.js. | — |
 | **gen/blender/garage-entrance-camera.py** | Author and export editable Blender entrance camera blocking. | — |
 | **gen/blender/garage-entrance.py** | Author and export the entrance car rig from evaluated Blender scenes. | — |
-| **gen/blender/garage-light-cues.py** | Blender-authors the garage LIGHT CUES (lights up, flashes, beacon, pulse, lights out, spot) into js/garage/scene.js. | — |
+| **gen/blender/garage-light-cues.py** | Blender-authors the garage LIGHT CUES into js/garage/scene-moods.js (lazy) and their index into scene.js. | — |
 | **gen/blender/garage-previz.py** | Editable Blender previz of the garage arrival / drive-out (bay, shutter, car, keyed camera) from arrival-poses JSON. | — |
 | **gen/blender/garage_entrance_camera_export.py** | Export saved entrance camera F-curves without rebuilding the source. | — |
 | **gen/compress-audio.mjs** | Cap soundtrack bitrate: re-encode listed assets/music tracks to 128 kbps from their git originals; --check scans frames. | — |
@@ -744,6 +744,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/file-verdict-reporter.mjs** | A `node --test` reporter writing per-file event counts, so a group runner can refuse an exit 0 that verified nothing. |
 | **ci/fixture-consumer-audit.mjs** | RATCHET on `tests/helpers/fixtures.js` adoption: `FLOOR` only rises, and fails when it lags adoption by > `FLOOR_SLACK`. |
 | **ci/flake-tally.mjs** | Nightly flake tally — first-try fails and pass-on-retry by spec+title across recent scheduled CI runs. |
+| **ci/gfx-shard.mjs** | Runs one duration-balanced piece of a browser group's spec files (the renderer-macos Metal shards). |
 | **ci/gh-body.mjs** | Edits one PR/issue body line per op (Plan tick/now/append/drop, Hand-off set) and PATCHes it in one call. |
 | **ci/gh-post.mjs** | Posts an issue/PR comment from a file or stdin with the Claude Code footer once; prints its URL. |
 | **ci/github-api.mjs** | The one GitHub REST client: token on curl stdin, 5xx/429 backoff, ETag/304 GETs, JSON bodies; repo constants. |
