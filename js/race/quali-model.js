@@ -73,17 +73,17 @@ const Quali = (function () {
   // TRACK DESIGNER layout) takes CALIB_DEFAULT, the calendar median.
   // @gen-quali-calib start
   const CALIB = {
-    abudhabi: 0.9761, albert_park: 0.9707, anderstorp: 1.0001, bahrain: 0.9703, baku: 0.9950, brands_hatch: 0.9923,
-    buddh: 0.9797, buenos_aires: 0.9829, catalunya: 0.9858, cota: 0.9677, dijon: 0.9622, donington: 0.9967,
-    estoril: 0.9764, fuji: 0.9629, hockenheim: 0.9852, hungaroring: 0.9756, imola: 0.9973, indianapolis: 0.9868,
-    interlagos: 0.9740, istanbul: 0.9704, jacarepagua: 0.9816, jeddah: 0.9845, jerez: 0.9764, korea: 0.9652,
-    kyalami: 0.9861, madrid: 0.9717, magny_cours: 0.9834, mexico: 0.9661, miami: 0.9792, monaco: 0.9816,
-    mont_tremblant: 0.9933, montreal: 0.9863, monza: 0.9864, mosport: 0.9524, mugello: 0.9897, nurburgring: 0.9829,
-    okayama: 0.9879, paul_ricard: 0.9616, portimao: 1.0055, qatar: 1.0226, redbull: 0.9727, sepang: 0.9896,
-    shanghai: 0.9759, silverstone: 0.9788, singapore: 0.9765, sochi: 0.9686, spa: 0.9904, suzuka: 0.9676,
-    vegas: 0.9848, watkins_glen: 0.9990, zandvoort: 0.9908, zolder: 0.9661,
+    abudhabi: 0.9734, albert_park: 0.9687, anderstorp: 1.0001, bahrain: 0.9693, baku: 0.9946, brands_hatch: 0.9922,
+    buddh: 1.0021, buenos_aires: 0.9884, catalunya: 0.9799, cota: 0.9625, dijon: 0.9651, donington: 0.9959,
+    estoril: 0.9761, fuji: 0.9586, hockenheim: 0.9831, hungaroring: 0.9732, imola: 0.9913, indianapolis: 0.9809,
+    interlagos: 0.9739, istanbul: 0.9679, jacarepagua: 0.9818, jeddah: 1.0000, jerez: 0.9712, korea: 0.9621,
+    kyalami: 0.9810, madrid: 0.9684, magny_cours: 0.9883, mexico: 0.9691, miami: 0.9740, monaco: 0.9846,
+    mont_tremblant: 0.9904, montreal: 0.9928, monza: 0.9951, mosport: 0.9508, mugello: 1.0070, nurburgring: 0.9778,
+    okayama: 0.9873, paul_ricard: 0.9624, portimao: 1.0024, qatar: 1.0141, redbull: 0.9727, sepang: 0.9854,
+    shanghai: 0.9747, silverstone: 0.9774, singapore: 0.9755, sochi: 0.9679, spa: 0.9920, suzuka: 0.9723,
+    vegas: 0.9832, watkins_glen: 0.9990, zandvoort: 0.9913, zolder: 0.9623,
   };
-  const CALIB_DEFAULT = 0.9816;
+  const CALIB_DEFAULT = 0.9804;
   // @gen-quali-calib end
   const EXEC_SPREAD = 0.012;
   const QUALI_BIAS = 0.003;
@@ -218,7 +218,13 @@ const Quali = (function () {
         kc = new Float64Array(2 * m);
         const gMax = PhysicsConsts.ACCEL * 0.5;
         for (let i = 0; i < m; i++) {
-          kc[i] = Math.abs(Tracks.curvature(track, (i / m) * total));
+          // The road, opened where the AI's on-line brake curvature opens it PAST the line's usual 0.85 floor: the
+          // linked fast esses (TrackLine.bakePathK, #8470). Everywhere else min() keeps the road, so the trims hold.
+          // HALF the opening (the geometric mean): the driven car trails the line through an esses and realises
+          // part of it. Measured on quali-pace-parity (model/driven at PACE 1): full credit monza 0.937 against
+          // 0.967 driven-only, no credit monaco 0.993 against base 0.984 — each 3 % off its slider ends.
+          const sK = (i / m) * total, kR = Math.abs(Tracks.curvature(track, sK));
+          kc[i] = track.lineK ? Math.sqrt(kR * Math.min(kR, Math.abs(TrackLine.pathK(track, sK)) / TrackLine.PATH_FLOOR)) : kR;
           Tracks.sample(track, (i / m) * total, _gSmp);
           kc[m + i] = Math.max(-gMax, Math.min(gMax, -PhysicsConsts.GRAVITY_SLOPE * _gSmp.t[1]));
         }
