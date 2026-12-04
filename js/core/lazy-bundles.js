@@ -328,16 +328,24 @@ const trackBuildLoaded = new Set();
 let trackBuildLoad = null;
 // A miss fails this load. FlybySeq is on the bundle (#7965): the frame loop
 // calls it the moment a track is up, so a half-loaded toolkit must not report ready.
+// TrackTerrainQuery / TrackBuildRun: Tracks.terrainY / Tracks.build forward to them at call time (#7927); __apex's
+// sync loadTrack mid-load threw "TrackTerrainQuery is not defined" (train #8601 career.spec).
+// Each probe names its global bare: an unevaluated script's const is a ReferenceError, which isUp() reads as false.
 const TRACK_BUILD_READY = {
-  "js/track/scenery/build-props.js": () => typeof TrackBuildProps !== "undefined" && !!TrackBuildProps,
-  "js/track/scenery/models.js": () => typeof TrackModels !== "undefined" && !!TrackModels,
-  "js/track/core/hidden-faces.js": () => typeof TrackHiddenFaces !== "undefined" && !!TrackHiddenFaces,
-  "js/track/scenery/graph.js": () => typeof TrackGraph !== "undefined" && !!TrackGraph,
-  "js/camera/flyby-seq.js": () => typeof FlybySeq !== "undefined" && !!FlybySeq,
+  "js/track/scenery/build-props.js": () => TrackBuildProps,
+  "js/track/scenery/models.js": () => TrackModels,
+  "js/track/core/hidden-faces.js": () => TrackHiddenFaces,
+  "js/track/scenery/graph.js": () => TrackGraph,
+  "js/camera/flyby-seq.js": () => FlybySeq,
+  "js/track/core/terrain-query.js": () => TrackTerrainQuery,
+  "js/track/core/build-run.js": () => TrackBuildRun,
 };
+const isUp = (s) => { try { return !TRACK_BUILD_READY[s] || TRACK_BUILD_READY[s](); } catch { return false; } };
+// Not resident while this bundle's own load still has files outstanding: scripts evaluate in arrival order,
+// so the probed globals can all be up while an unprobed sibling (nature, stands, …) has not run yet.
 function trackBuildResident() {
-  for (const src of Object.keys(TRACK_BUILD_READY)) if (!TRACK_BUILD_READY[src]()) return false;
-  return true;
+  if (trackBuildLoad && TRACK_BUILD_FILES.some((f) => !trackBuildLoaded.has(f))) return false;
+  return Object.keys(TRACK_BUILD_READY).every(isUp);
 }
 function ensureTrackBuild() {
   if (trackBuildResident() && (!TRACK_BUILD_FILES.length || TRACK_BUILD_FILES.every((f) => trackBuildLoaded.has(f)))) {
@@ -353,7 +361,7 @@ function ensureTrackBuild() {
   }
   trackBuildLoad = loadBackendScripts(TRACK_BUILD_FILES, TRACK_BUILD_EDGES, {
     strict: true, loaded: trackBuildLoaded,
-    ready: (src) => !TRACK_BUILD_READY[src] || TRACK_BUILD_READY[src](),
+    ready: isUp,
   }).then((ok) => {
     if (!ok || !trackBuildResident()) {
       Log.warn("track", "the track-build bundle did not load");
