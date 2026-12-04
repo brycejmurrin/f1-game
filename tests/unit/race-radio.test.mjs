@@ -32,7 +32,7 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const get = (n) => vm.runInContext(n, ctx);
@@ -837,7 +837,7 @@ test("two finishers are ordered by their own flag times, not by the tick the rad
 test("everyone in: a penalty-held finish is released before endRace, not lost", () => {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map, Set });
   seedLog(ctx); ctx.window = ctx;
-  for (const f of ["js/race/race-facts.js", "js/race/race-control.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  for (const f of ["js/race/sporting-regs.js", "js/race/race-facts.js", "js/race/race-control.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const RF = vm.runInContext("RaceFacts", ctx), RC = vm.runInContext("RaceControl", ctx);
   const facts = RF.create();
   const p = { isPlayer: true, human: true, name: "You", prog: 0, lap: 1, penalty: 0 };
@@ -1105,7 +1105,7 @@ test("a WATCH has no spotter: no 'car left' round a puppet, and a live race stil
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb);
@@ -1144,7 +1144,7 @@ test("trafficSide: the spotter's left/right occupancy reaches the HUD with the s
   seedLog(sb);
   sb.window = sb;
   sb.CamModes = { CAM_MODES: [{ id: "chase" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-facts.js", "js/race/race-control.js", "js/race/spotter.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
   }
   const RRs = vm.runInContext("RaceRadio", sb), Sp = vm.runInContext("Spotter", sb);
@@ -1223,6 +1223,7 @@ test("observe reuses one answer: f is the latest facts, ev only this tick's even
 // every few seconds. A quiet second of 60 steps sorts at most ceil(60/6) times.
 test("observe ranks the field at 10 Hz, not every physics step", () => {
   const rctx = vm.createContext({});
+  vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), rctx, { filename: absSrc("js/race/sporting-regs.js") });   // SportingRegs.inPits (#7930 m9)
   vm.runInContext(readFileSync(join(ROOT, "js/race/race-facts.js"), "utf8"), rctx, { filename: absSrc("js/race/race-facts.js") });
   const facts = vm.runInContext("RaceFacts", rctx).create();
   const cars = [];

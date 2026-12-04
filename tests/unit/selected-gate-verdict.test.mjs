@@ -7,6 +7,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectedGateVerdict, shardEvidence, plannedSpecs, ranSpecsUnder, recoverLostJunit, evidenceGap, tallyLine, parseTally, tallyUnder, TALLY_TITLE, SELECTED_JOB } from "../../tools/ci/selected-gate-verdict.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const base = {
@@ -108,7 +109,7 @@ test("CLI: cancelled + staged clean junit fails closed despite clean sibling jun
     cwd: ROOT,
     encoding: "utf8",
     env: {
-      ...process.env,
+      ...cleanEnv(),
       SELECT: "success",
       SELECTED: "cancelled",
       GUARDS: "success",
@@ -135,7 +136,7 @@ test("CLI: cancelled + junit failure exits 1", () => {
       cwd: ROOT,
       encoding: "utf8",
       env: {
-        ...process.env,
+        ...cleanEnv(),
         SELECT: "success",
         SELECTED: "cancelled",
         GUARDS: "success",
@@ -223,7 +224,7 @@ test("15-F2 CLI: cancelled + a started shard with an empty junit exits 1; a clas
     try {
       return { status: 0, out: execFileSync("node", ["tools/ci/selected-gate-verdict.mjs", "--junit-in", path.join(dir, "junit-in"),
         "--started-in", path.join(dir, "started-in"), ...extra], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-        env: { ...process.env, SELECT: "success", SELECTED: "cancelled", GUARDS: "success", DROPPED: "0", CALLED: "false", DRAFT: "false", DOWNLOAD_FAILED: "false" } }) };
+        env: { ...cleanEnv(), SELECT: "success", SELECTED: "cancelled", GUARDS: "success", DROPPED: "0", CALLED: "false", DRAFT: "false", DOWNLOAD_FAILED: "false" } }) };
     } catch (e) { return { status: e.status, out: String(e.stderr) + String(e.stdout) }; }
   };
   const r = run();
@@ -248,7 +249,7 @@ test("CI selection reporter annotates unreadable specs and counts them as droppe
   try {
     fs.writeFileSync(path.join(dir, "sel.json"), JSON.stringify({ reason: "helper", selected: [], groups: [], tracked: [], overBudgetSpecs: [], coveredByFixedGates: [], skipped: [], unreadable: [{ file: brokenSpec, tests: null }] }));
     const output = path.join(dir, "output");
-    const text = execFileSync(process.execPath, ["-e", report], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output }, encoding: "utf8" });
+    const text = execFileSync(process.execPath, ["-e", report], { cwd: dir, env: { ...cleanEnv(), GITHUB_OUTPUT: output }, encoding: "utf8" });
     assert.match(text, /::error::DROPPED .*unreadable.*tests\/specs\/broken.spec.js/);
     assert.match(fs.readFileSync(output, "utf8"), /dropped=1/);
     assert.equal(selectedGateVerdict({ ...base, dropped: "1" }).ok, false);
@@ -273,7 +274,7 @@ test("W31: the select step fails closed on an empty plan for a code diff; a docs
   try {
     const run = (reason) => {
       fs.writeFileSync(path.join(dir, "sel.json"), JSON.stringify({ reason, selected: [], shards: [], groups: [], tracked: [], unmatched: [], overBudgetSpecs: [], coveredByFixedGates: [], skipped: [] }));
-      try { execFileSync(process.execPath, ["-e", report], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: path.join(dir, "out") }, encoding: "utf8", stdio: "pipe" }); return 0; }
+      try { execFileSync(process.execPath, ["-e", report], { cwd: dir, env: { ...cleanEnv(), GITHUB_OUTPUT: path.join(dir, "out") }, encoding: "utf8", stdio: "pipe" }); return 0; }
       catch (e) { return e.status; }
     };
     assert.equal(run("infra"), 1, "infra with no job fails closed");
@@ -348,7 +349,7 @@ test("#5403 CLI: SHARDS names a spec no junit ran -> exit 1; every planned spec 
     try {
       execFileSync(process.execPath, [path.join(ROOT, "tools/ci/selected-gate-verdict.mjs"), "--junit-in", "junit-in", "--started-in", "started-in"], {
         cwd: dir, encoding: "utf8", stdio: "pipe",
-        env: { ...process.env, SELECT: "success", SELECTED: "success", GUARDS: "success", DROPPED: "0", CALLED: "false", DRAFT: "false", DOWNLOAD_FAILED: "false",
+        env: { ...cleanEnv(), SELECT: "success", SELECTED: "success", GUARDS: "success", DROPPED: "0", CALLED: "false", DRAFT: "false", DOWNLOAD_FAILED: "false",
           SHARDS: JSON.stringify([{ name: "selected-1", specs, circuits: "" }]) },
       });
       return { code: 0, err: "" };

@@ -7,8 +7,9 @@ import {createHash} from 'node:crypto';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
 import {checkCatalog,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
 import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
-import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE} from '../../tools/mcp/chat-gateway.mjs';
-import {inputSchemaDigest} from '../../tools/mcp/doctor-catalog.mjs';
+import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE,TIMING_META,OUTCOME_META} from '../../tools/mcp/chat-gateway.mjs';
+import {inputSchemaDigest,verifyNativeGatewayReceipt} from '../../tools/mcp/doctor-catalog.mjs';
+import {nodeRun} from '../helpers/node-run.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
@@ -163,6 +164,116 @@ test('gateway contract exposes digest and availability evidence without calling 
   } finally { await client.close(); await gateway.close(); await gateway.server.close(); }
 });
 
+test('saved native receipt verification recomputes checkout, freshness and complete catalog evidence', async t => {
+  const expectedCheckout = 'a'.repeat(40);
+  const now = Date.now();
+  const status = {ok:true, server:{version:'1.19.0', checkout:expectedCheckout, stale:false}};
+  const gateway = await createGateway({connect:async family=>({
+    ...mockUpstream(),
+    listTools:async()=>({tools:family==='apex-tools' ? [{...probeTool,name:'apex_status'}] : [probeTool]}),
+    callTool:async()=>mcpBody(status),
+  })});
+  const receipt = (await gateway.call({name:CONTRACT,arguments:{includeDigests:true}})).structuredContent;
+  await gateway.close();
+  assert.equal(receipt.apexBinding, 'same_client');
+  const {digestFormat, schemaDigests, toolCount} = receipt;
+  const expectedCatalog = {digestFormat, schemaDigests, toolCount};
+  const check = (candidate, expected = expectedCatalog, sha = expectedCheckout) =>
+    verifyNativeGatewayReceipt(candidate, {expectedCheckout:sha, expectedCatalog:expected,
+      requiredFamilies:['gateway', ...UPSTREAMS], now});
+  assert.equal(check(receipt).verdict, 'full');
+  assert.deepEqual(check(receipt, schemaDigests.map(({name})=>name)).issues,
+    [{severity:'partial',code:'expected_schema_digests_missing'}]);
+  assert.deepEqual(check(receipt, expectedCatalog, 'b'.repeat(40)).issues,
+    [{severity:'fail',code:'checkout_mismatch'}]);
+  assert.deepEqual(check({...receipt,apex:{...receipt.apex,stale:true}}).issues,
+    [{severity:'fail',code:'stale_apex_process'}]);
+  const old = check({...receipt,observedAt:new Date(now - 601000).toISOString()});
+  assert.equal(old.verdict, 'partial');
+  assert.deepEqual(old.issues, [{severity:'partial',code:'observation_expired'}]);
+
+  const changed = {...receipt, comparison:{verdict:'match'}, schemaDigests:schemaDigests.map(row=>
+    row.name === 'apex_tools__apex_status' ? {...row,digest:'0'.repeat(64)} : row)};
+  assert.equal(check(changed).verdict, 'fail', 'a claimed match cannot override recomputed schema drift');
+  assert.equal(check(changed).comparison.schemaChanges.count, 1);
+
+  const unavailable = {...receipt, families:receipt.families.map(row=>row.name==='chrome-devtools'
+    ? {...row,available:false,count:0} : row),
+    schemaDigests:schemaDigests.filter(({name})=>!name.startsWith('chrome_devtools__')), toolCount:toolCount-1};
+  assert.deepEqual(check(unavailable).issues,
+    [{severity:'partial',code:'families_unavailable',families:['chrome-devtools']}]);
+
+  const dir = fixture(t), receiptFile = path.join(dir,'receipt.json'), catalogFile = path.join(dir,'catalog.json');
+  fs.writeFileSync(receiptFile, JSON.stringify({structuredContent:receipt}));
+  const checkCli = catalog => {
+    fs.writeFileSync(catalogFile, JSON.stringify(catalog));
+    return nodeRun('tools/mcp/check-chat-contract.mjs', [
+      '--native-receipt',receiptFile,'--expected-checkout',expectedCheckout,'--expected-catalog',catalogFile,
+    ]);
+  };
+  const cli = checkCli(expectedCatalog);
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(JSON.parse(cli.stdout).verdict, 'full');
+  const partialCli = checkCli(schemaDigests.map(({name})=>name));
+  assert.equal(partialCli.status, 2, partialCli.stderr);
+  assert.equal(JSON.parse(partialCli.stdout).verdict, 'partial');
+  fs.writeFileSync(receiptFile, JSON.stringify(changed));
+  const failedCli = checkCli(expectedCatalog);
+  assert.equal(failedCli.status, 1, failedCli.stderr);
+  assert.equal(JSON.parse(failedCli.stdout).verdict, 'fail');
+});
+
+test('native receipt never joins an older Apex catalog to a replacement connection', {timeout:5000}, async () => {
+  const apexListed = Promise.withResolvers(), finishChrome = Promise.withResolvers();
+  let connections = 0, reads = 0;
+  const peers = [];
+  const gateway = await createGateway({connect:async family=>{
+    if (family === 'chrome-devtools') return {
+      ...mockUpstream(), listTools:async()=>{await finishChrome.promise; return {tools:[probeTool]};},
+    };
+    if (family !== 'apex-tools') return mockUpstream();
+    const generation = ++connections;
+    const peer = await memoryUpstream([{...probeTool,name:'apex_status'},{...probeTool,name:'probe_'+generation}], async()=>{
+      reads++;
+      return mcpBody({ok:true, server:{checkout:String(generation).repeat(40),stale:false}});
+    });
+    peers.push(peer.server);
+    if (generation === 1) {
+      const list = peer.client.listTools.bind(peer.client);
+      peer.client.listTools = async (...args)=>{
+        const response = await list(...args);
+        apexListed.resolve();
+        return response;
+      };
+    }
+    return peer.client;
+  }});
+  const read = async () => (await gateway.call({name:CONTRACT,arguments:{includeDigests:true}})).structuredContent;
+  try {
+    const first = read();
+    await apexListed.promise;
+    await peers[0].close();
+    // Explicitly reconnect with a separate live request while the old snapshot waits for another family.
+    assert.deepEqual((await gateway.call({name:'apex_tools__apex_status'})).structuredContent.server.checkout, '2'.repeat(40));
+    finishChrome.resolve();
+    const mixed = await first;
+    assert.equal(mixed.apexBinding, 'connection_changed');
+    assert.equal(mixed.apex, null);
+    assert.equal(mixed.schemaDigests.some(({name})=>name==='apex_tools__probe_1'), true);
+    assert.equal(reads, 1, 'the older receipt never reads the replacement status');
+    const recovered = await read();
+    assert.equal(recovered.apexBinding, 'same_client');
+    assert.equal(recovered.apex.checkout, '2'.repeat(40));
+    assert.equal(recovered.schemaDigests.some(({name})=>name==='apex_tools__probe_2'), true);
+    assert.equal(connections, 2);
+    assert.equal(reads, 2);
+  } finally {
+    finishChrome.resolve();
+    await gateway.close();
+    await Promise.allSettled(peers.map(peer=>peer.close()));
+  }
+});
+
 test('gateway browser status preserves a terminal capture-set lease and reports cleanup failures', {timeout: 5000}, async () => {
   const calls = [], closes = [];
   const jobId = 'capture_set-abc-123-012345abcdef';
@@ -283,6 +394,38 @@ test('gateway checks summary metadata first and confirms flagged cleanup with fu
     detail.out = {cleanupComplete:true};
     assert.equal((await status()).readiness,'ready');
     assert.equal((await call(RELEASE)).isError,undefined);
+  } finally { await gateway.close(); }
+});
+
+test('gateway accepts verified managed cleanup over the historical timeout result', async () => {
+  const jobId = 'capture_shot-abc-123-012345abcdef';
+  let cleanupPending = true;
+  let cleanupVerified = false;
+  const gateway = await createGateway({connect:async family=>({
+    ...mockUpstream(),
+    listTools:async()=>({tools:family === 'apex-tools' ? [
+      {...probeTool,name:'apex_job_start'},
+      {...probeTool,name:'apex_status'},
+      {...probeTool,name:'apex_job_status',inputSchema:{type:'object',properties:{detail:{enum:['summary']}}}},
+    ] : [probeTool]}),
+    callTool:async({name})=>{
+      if (name === 'apex_job_start') return mcpBody({ok:true,jobId,state:'running'});
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (name === 'apex_job_status') return mcpBody({jobId,kind:'capture_shot',state:'failed',
+        cleanupPending,cleanupVerified,out:{cleanupComplete:false}});
+      return probeResult;
+    },
+  })});
+  const call = (name,args) => gateway.call({name,arguments:args});
+  const readiness = () => call(BROWSER_STATUS,{target:'playwright'}).then(result=>result.structuredContent);
+  try {
+    await call('apex_tools__apex_job_start',{kind:'capture_shot'});
+    assert.equal((await readiness()).blocker,'job_cleanup_pending');
+    cleanupPending = false;
+    assert.equal((await readiness()).blocker,'job_cleanup_unverified');
+    cleanupVerified = true;
+    assert.equal((await readiness()).readiness,'ready');
+    assert.deepEqual(await call('playwright_official__probe'),probeResult);
   } finally { await gateway.close(); }
 });
 
@@ -474,17 +617,18 @@ test('an unresponsive upstream discovery is bounded even when it never rejects',
   } finally { await gateway.close(); }
 });
 
-test('LSP navigation bypasses browser work without overlapping diagnostics', {timeout: 5000}, async () => {
+for (const diagnosticTool of ['lsp_diagnostics', 'lsp_diagnostics_change']) test(
+  `LSP navigation bypasses browser work without overlapping ${diagnosticTool}`, {timeout: 5000}, async () => {
   const firstBrowser = Promise.withResolvers(), finishBrowser = Promise.withResolvers();
   const firstDiagnostic = Promise.withResolvers(), finishDiagnostic = Promise.withResolvers();
   const graphStarted = Promise.withResolvers(), graphFinished = Promise.withResolvers();
   const calls = [];
   const gateway = await createGateway({connect: async upstream => ({...mockUpstream(),
-    listTools: async () => ({tools: upstream === 'apex-lsp' ? [probeTool, ...['lsp_diagnostics', 'lsp_script_edges'].map(name => ({...probeTool, name}))] : [probeTool]}),
+    listTools: async () => ({tools: upstream === 'apex-lsp' ? [probeTool, ...[diagnosticTool, 'lsp_script_edges'].map(name => ({...probeTool, name}))] : [probeTool]}),
     callTool: async ({name}) => {
       calls.push([upstream, name]);
       if (upstream === 'playwright-official') { firstBrowser.resolve(); await finishBrowser.promise; }
-      if (name === 'lsp_diagnostics') { firstDiagnostic.resolve(); await finishDiagnostic.promise; }
+      if (name === diagnosticTool) { firstDiagnostic.resolve(); await finishDiagnostic.promise; }
       if (name === 'lsp_script_edges') { graphStarted.resolve(); await graphFinished.promise; }
       return probeResult;
     },
@@ -492,7 +636,7 @@ test('LSP navigation bypasses browser work without overlapping diagnostics', {ti
   try {
     const browser = gateway.call({name: 'playwright_official__probe'});
     await firstBrowser.promise;
-    const diagnostic = gateway.call({name: 'apex_lsp__lsp_diagnostics'});
+    const diagnostic = gateway.call({name: `apex_lsp__${diagnosticTool}`});
     assert.deepEqual(await gateway.call({name: 'apex_lsp__probe'}), probeResult);
     assert.equal(calls.length, 2, 'diagnostics must wait for ordered browser work');
     finishBrowser.resolve(); await browser;
@@ -509,6 +653,51 @@ test('LSP navigation bypasses browser work without overlapping diagnostics', {ti
     graphFinished.resolve();
     assert.deepEqual(await graph, probeResult);
   } finally { finishBrowser.resolve(); finishDiagnostic.resolve(); graphFinished.resolve(); await gateway.close(); }
+});
+
+test('gateway timing metadata describes actual stages and stays local to the gateway', {timeout:5000}, async () => {
+  const started = Promise.withResolvers(), finish = Promise.withResolvers();
+  const requests = [];
+  let now = 0;
+  const gateway = await createGateway({now:()=>now,connect:async family=>{
+    if (family === 'apex-lsp') now += 3;
+    const tools = family === 'apex-lsp'
+      ? [{...probeTool,name:'lsp_diagnostics'},{...probeTool,name:'lsp_script_edges'}]
+      : [probeTool];
+    return {
+      ...mockUpstream(),
+      listTools:async()=>{if (family === 'apex-lsp') now += 5; return {tools};},
+      callTool:async request=>{
+        requests.push(request);
+        if (family === 'playwright-official') {
+          started.resolve();
+          await finish.promise;
+        } else now += 7;
+        return {...probeResult,_meta:{fixture:true}};
+      },
+    };
+  }});
+  const client = new Client({name:'fixture-timing',version:'1'});
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const args = {filter:'fixture'};
+  const meta = {[TIMING_META]:true};
+  try {
+    await gateway.server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const browser = gateway.call({name:'playwright_official__probe',arguments:args});
+    await started.promise;
+    const warmLater = gateway.call({name:'apex_lsp__lsp_diagnostics',arguments:args,_meta:meta});
+    const direct = await client.callTool({name:'apex_lsp__lsp_script_edges',arguments:args,_meta:meta});
+    assert.deepEqual(direct._meta, {fixture:true,[TIMING_META]:{discoveryMs:8,upstreamMs:7,totalMs:15}});
+    now += 20;
+    finish.resolve();
+    assert.deepEqual((await browser)._meta, {fixture:true});
+    assert.deepEqual((await warmLater)._meta, {fixture:true,
+      [TIMING_META]:{orderedWaitMs:35,lspWaitMs:0,discoveryMs:0,admissionMs:0,upstreamMs:7,totalMs:42}});
+    assert.deepEqual(requests, ['probe','lsp_script_edges','lsp_diagnostics'].map(name=>({name,arguments:args})));
+    const plain = await client.callTool({name:'apex_lsp__lsp_script_edges',arguments:args});
+    assert.deepEqual(plain._meta, {fixture:true});
+  } finally { finish.resolve(); await client.close(); await gateway.close(); await gateway.server.close(); }
 });
 
 test('a bounded Apex wait lane lets the same job cancel and immediate status reads dispatch', {timeout: 5000}, async () => {
@@ -739,6 +928,147 @@ test('independent browser wrappers atomically reserve one Apex slot until actual
   } finally { await Promise.allSettled(peers.map(peer => peer.close())); }
 });
 
+test('a second browser wrapper waits for a managed capture survivor and refuses unknown cleanup', {timeout:15000}, async t => {
+  const {createExtras} = await import('../../tools/mcp/apex-extras.mjs');
+  const {extrasCtx, rpc} = await import('../helpers/apex-tools-mcp.mjs');
+  const {alive} = await import('../../tools/lib/process-tree.mjs');
+  const {lockPayload, processBirth, readLock, recordCaptureBrowserCleanup, writeLock} =
+    await import('../../tools/mcp/job-admission.mjs');
+  const {statusNext} = await import('../../tools/mcp/apex-tools-mcp.mjs');
+  const {setTimeout:delay} = await import('node:timers/promises');
+  const dir = fixture(t);
+  const lock = path.join(dir,'browser.lock');
+  const stop = path.join(dir,'stop-survivor');
+  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/cli-args.mjs']) {
+    fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});
+    fs.copyFileSync(path.join(root,name),path.join(dir,name));
+  }
+  fs.writeFileSync(path.join(dir,'capture-survivor.mjs'), `
+    import {existsSync} from 'node:fs';
+    const check = setInterval(() => { if (existsSync('stop-survivor')) clearInterval(check); }, 25);
+    setTimeout(() => clearInterval(check), 12000).unref();
+  `);
+  fs.writeFileSync(path.join(dir,'tools/shot/shot.mjs'), `
+    import {readFileSync, writeFileSync} from 'node:fs';
+    import {spawn} from 'node:child_process';
+    function checkpoint(phase) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(Error('fixture handshake stalled')),3000);
+        process.once('message', reply => {
+          clearTimeout(timer);
+          if (reply.captureLeaseAck === phase) resolve();
+          else reject(Error('unexpected handshake'));
+        });
+        process.send({captureLeaseCheckpoint:phase});
+      });
+    }
+    const mode = readFileSync('mode','utf8');
+    if (mode !== 'preboot') await checkpoint('launch');
+    if (mode === 'cancel') {
+      writeFileSync('cancel-ready', '');
+      await new Promise(resolve => setTimeout(resolve, 8000));
+    }
+    if (mode === 'survivor') {
+      const survivor = spawn(process.execPath, ['capture-survivor.mjs'], {detached:true,stdio:'ignore'});
+      writeFileSync('survivor.pid', String(survivor.pid));
+      survivor.unref();
+      await checkpoint('shutdown');
+    }
+    process.exitCode = 7;
+  `);
+  const originalListeners = new Set(process.listeners('exit'));
+  const {ctx} = extrasCtx({ROOT:dir,captureLockPath:()=>lock,acquireLock:tool=>writeLock(lock,lockPayload(tool)),
+    releaseLock:()=>assert.fail('the original server must not unlink an adopted live lease')});
+  const owner = createExtras(ctx).handlers;
+  const client = new Client({name:'capture-recovery-browser-peer',version:'1'});
+  const transport = new StdioClientTransport({command:process.execPath,
+    args:[path.join(root,'tools/mcp/output-level-mcp.mjs'),'--server','playwright-official','--',process.execPath,'-e',browserPeer],
+    cwd:dir,stderr:'pipe',env:{APEX_BROWSER_LOCK:lock,APEX_PW_CDP:'',APEX_CDT_BROWSER_URL:''}});
+  const parse = result => JSON.parse(result.content[0].text);
+  const open = () => client.callTool({name:'open',arguments:{outputLevel:'full'}});
+  const close = () => client.callTool({name:'browser_close'});
+  async function terminal(mode) {
+    fs.writeFileSync(path.join(dir,'mode'),mode);
+    const job = parse(owner.apex_job_start({kind:'capture_shot',track:'monza'}));
+    assert.equal(job.ok,true,JSON.stringify(job));
+    assert.equal(readLock(lock).captureId,job.jobId);
+    for (let n=0;n<120;n++) {
+      const info = parse(owner.apex_job_status({jobId:job.jobId,detail:'summary'}));
+      if (info.state === 'failed') return info;
+      await delay(25);
+    }
+    assert.fail('fixture capture did not reach terminal state');
+  }
+  try {
+      await client.connect(transport);
+    const preboot = await terminal('preboot');
+    assert.equal(preboot.cleanupPending,false);
+    assert(!(await open()).isError,'a proven pre-boot failure frees the shared slot');
+    assert(!(await close()).isError);
+
+    const retained = await terminal('survivor');
+    assert.equal(retained.cleanupPending,true);
+    assert.equal(readLock(lock).cleanup,'pending');
+    assert((await open()).isError,'another wrapper cannot take the slot while the captured descendant lives');
+    const survivor = Number(fs.readFileSync(path.join(dir,'survivor.pid'),'utf8'));
+    assert(alive(survivor));
+    const survivorBirth = processBirth(survivor);
+    const reusedBirth = survivorBirth.replace(/\d+$/, ticks=>String(Number(ticks)+1));
+    assert.equal(readLock(lock,{alive:pid=>pid===survivor,birthOf:()=>reusedBirth}).stale,true,
+      'a provably reused PID is not confused with the owned survivor');
+    fs.writeFileSync(stop,'');
+    for (let n=0;n<80 && alive(survivor);n++) await delay(25);
+    assert(!alive(survivor));
+    assert(!(await open()).isError,'the second wrapper reaps and acquires after positive liveness proof');
+    const recovered = parse(owner.apex_job_status({jobId:retained.jobId,detail:'summary'}));
+    assert.equal(recovered.cleanupPending,false);
+    assert.equal(recovered.cleanupVerified,true,'the old job retains affirmative proof after the lock is replaced');
+    assert(!(await close()).isError);
+
+    fs.writeFileSync(path.join(dir,'mode'),'cancel');
+    const cancellable = parse(owner.apex_job_start({kind:'capture_shot',track:'monza'}));
+    assert.equal(cancellable.ok,true);
+    for (let n=0;n<120 && !fs.existsSync(path.join(dir,'cancel-ready'));n++) await delay(25);
+    assert(fs.existsSync(path.join(dir,'cancel-ready')));
+    assert.equal(parse(await owner.apex_job_cancel({jobId:cancellable.jobId})).survivors,0);
+    assert(!(await open()).isError,'durable cancellation supplies independent cleanup proof');
+    assert(!(await close()).isError);
+
+    const unknown = await terminal('unknown');
+    assert.equal(unknown.cleanupPending,true);
+    const unknownLock = readLock(lock);
+    assert.equal(unknownLock.cleanup,'unverified');
+    const next = statusNext(unknownLock,null,[],{jobId:unknown.jobId});
+    assert.equal(next.code,'capture_cleanup_unverified');
+    assert(next.hint.includes('host operator'));
+    const refusal = rpc([{jsonrpc:'2.0',id:'unknown-cleanup',method:'tools/call',params:{
+      name:'apex_debug_chrome',arguments:{action:'start',dryRun:true},
+    }}],{APEX_BROWSER_LOCK:lock,APEX_MCP_MOCK:'0'})[0].result;
+    assert.equal(refusal.isError,true);
+    assert.equal(refusal.structuredContent.error,'lock_held');
+    assert.equal(refusal.structuredContent.reason,'capture_cleanup_unverified');
+    assert((await open()).isError,'an exit without a known tree does not free the lease');
+
+    // Model the worker disappearing before its terminal receipt, then a
+    // canceller arriving after the launched shot supervisor itself is gone.
+    const {token} = JSON.parse(fs.readFileSync(lock,'utf8'));
+    fs.unlinkSync(`${lock}.${token}.capture-worker.json`);
+    const launchReceipt = JSON.parse(fs.readFileSync(`${lock}.${token}.capture-launch.json`,'utf8'));
+    assert.equal(alive(launchReceipt.identities[0].pid),false);
+    assert.equal(recordCaptureBrowserCleanup({file:lock,id:unknown.jobId,token},'cancel',
+      {state:'tracked',identities:[...launchReceipt.identities,{pid:survivor,birth:survivorBirth}]}),false);
+    assert.equal(readLock(lock).cleanup,'unverified');
+    assert((await open()).isError,'a cancellation snapshot missing the launch supervisor cannot authorize release');
+  } finally {
+    fs.writeFileSync(stop,'');
+    for (const listener of process.listeners('exit')) {
+      if (!originalListeners.has(listener)) process.removeListener('exit',listener);
+    }
+    await client.close();
+    await transport.close();
+  }
+});
+
 test('gateway reconnects a terminal read-only client on the next explicit call without replay',async()=>{
   let connections=0,calls=0,peer;
   let started;
@@ -816,13 +1146,46 @@ test('gateway preserves unresolved debugger attachment when the transport closes
   }});
   try {
     await gateway.call({name:'playwright_official__probe'});
-    const interrupted=assert.rejects(gateway.call({name:'js_debugger__debugger_attach'}),/Connection closed/);
+    const interrupted=assert.rejects(gateway.call({name:'js_debugger__debugger_attach'}), {
+      code:-32000, data:{[OUTCOME_META]:{stage:'upstream',dispatch:'outcome_unknown'}},
+    });
     await inFlight;
     await peer.close();
     await interrupted;
     await assert.rejects(gateway.call({name:'js_debugger__probe'}),/Not connected/);
     assert.equal(connections,1);
     assert((await gateway.call({name:RELEASE})).isError,'release stays guarded until detachment is known');
+  } finally {await gateway.close();}
+});
+
+test('a browser disconnect after dispatch reports uncertainty without replaying or clearing ownership', async () => {
+  const started = Promise.withResolvers();
+  let connections = 0, calls = 0, now = 0;
+  let peer;
+  const gateway = await createGateway({now:()=>now,connect:async family=>{
+    if (family !== 'playwright-official') return mockUpstream();
+    connections++;
+    peer = await memoryUpstream([probeTool], async(_request,{signal})=>{
+      calls++;
+      started.resolve();
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+      return probeResult;
+    });
+    return peer.client;
+  }});
+  try {
+    const pending = assert.rejects(gateway.call({name:'playwright_official__probe',_meta:{[TIMING_META]:true}}), {
+      code:-32000, data:{
+        [OUTCOME_META]:{stage:'upstream',dispatch:'outcome_unknown'},
+        [TIMING_META]:{orderedWaitMs:0,discoveryMs:0,admissionMs:0,upstreamMs:23,totalMs:23},
+      },
+    });
+    await started.promise;
+    now = 23;
+    await peer.server.close();
+    await pending;
+    assert.equal((await gateway.call({name:'chrome_devtools__probe'})).isError, true);
+    assert.deepEqual([connections,calls], [1,1]);
   } finally {await gateway.close();}
 });
 
@@ -1075,6 +1438,27 @@ test('evidence compare refuses unequal dimensions and known capture condition di
   assert.equal(incompatible.structuredContent.reason, 'provenance');
   assert.deepEqual(incompatible.structuredContent.provenance, {status: 'incompatible', mismatches: ['visor', 'visorPortDisplayed']});
   assert.equal(incompatible.content.length, 1);
+});
+
+test('evidence compare requires matching observed race seeds and keeps legacy seed evidence unknown', async () => {
+  const bytes = await solidPng();
+  const before = comparisonRef(bytes, 'baseline'), after = comparisonRef(bytes, 'candidate');
+  const observed = {rendering: 'race', track: 'bahrain', fraction: 0.2, raceCamera: 'helmet', visor: 'clear',
+    visorPortDisplayed: true, backend: 'webgl2', gpu: 'SwiftShader'};
+  let candidateSeed = 31;
+  const compare = evidenceCompare((_jobId, _role, cellId) => pngEvidence(bytes, {
+    ...observed, seed: cellId === before.cellId ? 31 : candidateSeed,
+  }));
+  const same = await compare({before, after});
+  assert.equal(same.structuredContent.provenance.status, 'compatible');
+  assert.deepEqual(same.structuredContent.provenance.compared, [...Object.keys(observed), 'seed']);
+  candidateSeed = 17;
+  const different = await compare({before, after});
+  assert.deepEqual(different.structuredContent.provenance, {status: 'incompatible', mismatches: ['seed']});
+  candidateSeed = undefined;
+  const legacy = await compare({before, after});
+  assert.equal(legacy.structuredContent.provenance.status, 'unknown');
+  assert.deepEqual(legacy.structuredContent.provenance.unverified, ['seed']);
 });
 
 test('evidence compare stops on a stale pin, an oversized PNG or a cancelled request', async () => {

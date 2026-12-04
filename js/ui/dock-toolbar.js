@@ -19,6 +19,9 @@ const DockToolbar = (() => {
     let focusGeneration = 0;
     let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, sectionPicker, actionRow, status, notch, expanded = false, visible = false;
     let initial, current;
+    let linked = false, testing = false, guide = "idle", lastHandoff = "";
+    const contacts = new Map();
+    const pairOf = id => [targets.steer, pedals].find(pair => pair.includes(id));
     const history = [];
     const scaleKeys = ["hudScale", "hudBtnScale", "hudBotKeep"];
     const snapshot = () => ({ side: notch.value, layout: readLayout(), shape: getShape(), scales: Object.fromEntries(scaleKeys.map(key => [key, scalePrefs?.get(key, null)])) });
@@ -51,7 +54,48 @@ const DockToolbar = (() => {
     }
     function targetButtons() {
       if (target === "all" && inNotchPreset()) return controls.filter(available).map(el => el.id);
+      if (linked && pairOf(target)) return pairOf(target);
       return targets[target] || (labels[target] ? [target] : []);
+    }
+    function moveButton(id, dx, dy) {
+      const pads = docks(), side = pads.L?.contains(byId.get(id)) ? "L" : "R", pad = measurePad(pads);
+      const from = boundedControlXY(null, side, pad, id, true);
+      return boundedControlXY({ x: from.x + dx * inboard(side) / pad.w, y: from.y - dy / pad.h }, side, pad, id);
+    }
+    function pairGap(gap) {
+      const [gas, brake] = pedals.map(id => byId.get(id));
+      if (![gas, brake].every(available)) return;
+      const lower = actionRect(gas), upper = actionRect(brake);
+      if (upper.top >= lower.top || upper.left >= lower.right || lower.left >= upper.right) return;
+      const before = readLayout();
+      Object.assign(record(brake.id), moveButton(brake.id, lower.right - upper.right, lower.top - gap - upper.bottom));
+      repaintDock();
+      const next = actionRect(brake), bottom = actionRect(gas);
+      const touchesAction = actionButtons().filter(available).some(el => {
+        const r = actionRect(el);
+        return r.left < next.right && next.left < r.right && r.top < next.bottom && next.top < r.bottom;
+      });
+      if (touchesAction || Math.abs(bottom.top - next.bottom - gap) > 1 || Math.abs(bottom.right - next.right) > 1) {
+        restoreLayout(before);
+        status.textContent = "The pedal gap would hit an action button or the safe edge.";
+        status.hidden = false;
+        return;
+      }
+      commitLayout();
+    }
+    function lineUpPair() {
+      if (target === "pedals" || pedals.includes(target)) {
+        if (!pedals.every(id => available(byId.get(id)))) return;
+        const [gas, brake] = pedals.map(id => actionRect(byId.get(id)));
+        pairGap(Math.max(4, gas.top - brake.bottom));
+        return;
+      }
+      const [left, right] = targets.steer.map(id => byId.get(id));
+      if (![left, right].every(available)) return;
+      const offset = actionRect(left).bottom - actionRect(right).bottom;
+      if (Math.abs(offset) < alignmentTolerance) return;
+      Object.assign(record(right.id), moveButton(right.id, 0, offset));
+      commitLayout();
     }
     const alignments = {
       left: ["left", "x"], right: ["right", "x"], top: ["top", "y"], bottom: ["bottom", "y"],
@@ -184,8 +228,14 @@ const DockToolbar = (() => {
       toolsButton.setAttribute("aria-expanded", String(expanded));
       toolsButton.textContent = "Tools";
       toolsButton.setAttribute("aria-label", toolsButton.textContent + ". Arrow keys move the selected controls");
-      toolsPanel.hidden = !expanded;
+      toolsPanel.hidden = !expanded || testing;
+      if (testing) editBar.setAttribute("data-testing", "");
+      else editBar.removeAttribute?.("data-testing");
       const field = key => editBar.querySelector("[data-k=" + key + "]");
+      field("test").textContent = testing ? "End test" : "Test controls";
+      field("test").setAttribute("aria-pressed", String(testing));
+      field("link").setAttribute("aria-pressed", String(linked));
+      field("cutout").value = guide;
       const scheme = getScheme();
       const options = field("target").options || [];
       for (const option of options) {
@@ -195,7 +245,7 @@ const DockToolbar = (() => {
       }
       if (Array.from(options).some(option => option.value === target && option.hidden)) target = "all";
       const ids = targetButtons();
-      const canAlign = !!labels[target];
+      const canAlign = !!labels[target] && !(linked && pairOf(target));
       const own = inNotchPreset() && hasOwnNotch?.(), other = inNotchPreset() && hasOtherNotch?.();
       if (section === "presets" && !own && !other) section = "size";
       for (const option of sectionPicker.options || []) {
@@ -212,6 +262,11 @@ const DockToolbar = (() => {
       field("undo").hidden = !expanded;
       field("undo").disabled = !history.length;
       field("gap").hidden = !shaping || target !== "steer";
+      field("link").hidden = !shaping;
+      field("lineUpPair").hidden = !shaping || (!targets.steer.includes(target) && !pedals.includes(target) && target !== "steer" && target !== "pedals");
+      field("pedalGap").hidden = !shaping || (target !== "pedals" && !pedals.includes(target));
+      field("roundActions").hidden = !shaping || target !== "actions";
+      field("cutout").hidden = !shaping;
       field("layout").hidden = !shaping || target !== "drive";
       field("evenGaps").hidden = !shaping || target !== "actions"
         || !actionButtons().every(el => available(el) && hasArea(actionRect(el)));
@@ -314,6 +369,9 @@ const DockToolbar = (() => {
       toolsButton = mk("tools", "Arrange", "Open or close arrange tools. Arrow keys move the selected controls", () => { expanded = !expanded; paintBar(); });
       toolsButton.setAttribute("aria-controls", "dock-edit-tools");
       toolsButton.setAttribute("data-arrows", "own");
+      mk("test", "Test controls", "Test controls without driving the car", () => {
+        cancelDrag(); testing = !testing; contacts.clear(); lastHandoff = ""; paintTest(); paintBar();
+      });
       if (switchToHud) {
         mk("switch", "HUD", "Arrange HUD panels", async () => {
           const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
@@ -327,9 +385,6 @@ const DockToolbar = (() => {
             button.focus?.();
           }
         }).setAttribute("aria-pressed", "false");
-        const controlsMode = mk("active-mode", "Controls", "", null);
-        controlsMode.setAttribute("aria-pressed", "true");
-        controlsMode.setAttribute("aria-disabled", "true");
       }
       mk("cancel", "Cancel", "Cancel arrangement edits", () => close(false)).id = "dock-edit-cancel";
       doneBtn = mk("done", "Apply", "Apply arrangement edits", () => close());
@@ -367,6 +422,19 @@ const DockToolbar = (() => {
         const scheme = getScheme(true);
         if (value === "") delete scheme.gap; else scheme.gap = Number(value);
         commitLayout();
+      });
+      mk("link", "Link pairs", "Edit the selected steering or pedal pair together", () => { linked = !linked; paintBar(); });
+      mk("lineUpPair", "Line up pair", "Line up the current steering or pedal pair", lineUpPair);
+      const pedalSpacing = select("pedalGap", "Vertical pedal gap", [["", "Pedal gap"], ...[4, 6, 8, 12, 16, 24].map(px => [String(px), px + " px"])], value => {
+        if (value) pairGap(Number(value));
+        pedalSpacing.value = "";
+      });
+      mk("roundActions", "Round actions", "Round only Boost, Overtake and Active Aero", () => {
+        for (const id of actions) record(id).shape = "round";
+        commitLayout();
+      });
+      select("cutout", "Cutout clearance preview", [["idle", "Idle island"], ["expanded", "Expanded island"], ["safe", "Browser safe area"]], value => {
+        guide = value; document.documentElement.setAttribute("data-arrange-cutout-preview", guide);
       });
       select("layout", "Driving button layout", DockLayout.DRIVE_LAYOUTS, value => {
         const scheme = getScheme(true);
@@ -469,6 +537,52 @@ const DockToolbar = (() => {
       if (typeof requestAnimationFrame === "function") fitRaf = requestAnimationFrame(fitNow);
       else fitNow();
     }
+    function paintTest() {
+      if (!status) return;
+      const active = [...contacts.values()];
+      for (const el of byId.values()) {
+        if (active.some(contact => contact.id === el.id)) el.setAttribute("data-dock-test-contact", "");
+        else el.removeAttribute("data-dock-test-contact");
+      }
+      status.hidden = !testing;
+      status.textContent = testing ? [active.map(({ id, level }) => labels[id] + " " + Math.round(level * 100) + "%").join(" · ") || "Press or slide across the controls",
+        lastHandoff].filter(Boolean).join(" · ") : "";
+    }
+    function testContact(id, event, crossing = false) {
+      const type = { "btn-throttle": "gas", "btn-brake": "brake", "btn-steer-left": "left", "btn-steer-right": "right" }[id];
+      const pedal = pedals.includes(id), el = byId.get(id);
+      const profile = type && PedalTravel.contactProfile(type, undefined, crossing && !pedal ? null : event, el, crossing);
+      const tracked = !!profile && (!!profile.sliderEdge || !crossing || profile.trackCrossover || profile.slide === "response");
+      const ramp = crossing && pedal && !profile.sliderEdge && profile.slide === "ease";
+      const level = profile?.sliderEdge ? PedalTravel.sliderLevel(profile, event)
+        : ramp ? PedalTravel.MIN : tracked ? PedalTravel.level(profile, 0) : 1;
+      const contact = { id, x: event.clientX, y: event.clientY, level, profile, tracked, ramp };
+      contacts.set(event.pointerId, contact);
+      if (tracked && !ramp && !profile.sliderEdge) PedalTravel.buildOnHold(contact, () => contacts.get(event.pointerId) === contact, value => {
+        contact.level = value; paintTest();
+      });
+      paintTest();
+    }
+    function moveTestContact(e, contact) {
+      const sibling = pairOf(contact.id)?.find(id => id !== contact.id);
+      const hit = document.elementFromPoint?.(e.clientX, e.clientY)?.closest?.(".touchbtn")?.id;
+      if (hit && hit === sibling && available(byId.get(hit))) {
+        lastHandoff = labels[contact.id] + " → " + labels[hit];
+        testContact(hit, e, true);
+        return;
+      }
+      const dx = e.clientX - contact.x, dy = e.clientY - contact.y, profile = contact.profile;
+      if (contact.ramp) {
+        contact.level = Math.max(contact.level, PedalTravel.arrive(Math.hypot(dx, dy)));
+        if (contact.level === 1) { contact.ramp = false; contact.x = e.clientX; contact.y = e.clientY; }
+      } else if (profile?.sliderEdge) contact.level = PedalTravel.sliderLevel(profile, e);
+      else if (contact.tracked) {
+        const axis = pedals.includes(contact.id) ? -dy : contact.id === "btn-steer-left" ? dx : -dx;
+        contact.advance = PedalTravel.advance(profile, dx, dy, axis);
+        contact.level = PedalTravel.level(profile, contact.advance, contact.holdFraction);
+      }
+      paintTest();
+    }
     let drag = null;
     function onPointerDown(e) {
       if (!visible) return;
@@ -483,9 +597,16 @@ const DockToolbar = (() => {
       // before the target, so stopping here means the button never sees it.
       e.preventDefault();
       if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+      const hit = t.closest(".touchbtn")?.id;
+      if (testing) {
+        if (labels[hit] && (e.pointerType !== "mouse" || e.button === 0)) {
+          testContact(hit, e);
+          try { t.setPointerCapture?.(e.pointerId); } catch (_) { /* contact may already have ended */ }
+        }
+        return;
+      }
       if (drag || e.isPrimary === false) return;
       const scheme = getScheme();
-      const hit = t.closest(".touchbtn")?.id;
       const pad = measurePad(docks()), before = scheme[side];
       drag = {
         side, hit, buttons: buttonDrag(hit, side, pad), before, moved: false,
@@ -496,6 +617,8 @@ const DockToolbar = (() => {
       try { t.setPointerCapture && t.setPointerCapture(e.pointerId); } catch (_) { /* */ }
     }
     function onPointerMove(e) {
+      const contact = contacts.get(e.pointerId);
+      if (contact) { e.stopImmediatePropagation?.(); moveTestContact(e, contact); return; }
       if (!drag || e.pointerId !== drag.pid) return;
       if (drag.lastX === e.clientX && drag.lastY === e.clientY) return;
       drag.lastX = e.clientX; drag.lastY = e.clientY;
@@ -511,6 +634,7 @@ const DockToolbar = (() => {
       paintDrag(pad);
     }
     function onPointerUp(e) {
+      if (contacts.delete(e.pointerId)) { e.stopImmediatePropagation?.(); paintTest(); return; }
       if (!drag || e.pointerId !== drag.pid) return;
       if (Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) onPointerMove(e);
       const finished = drag;
@@ -520,6 +644,8 @@ const DockToolbar = (() => {
       fitNow();
     }
     function cancelDrag(e) {
+      if (e?.pointerId == null) { if (contacts.size) { contacts.clear(); paintTest(); } }
+      else if (contacts.delete(e.pointerId)) paintTest();
       if (!drag || (e?.pointerId != null && drag.pid !== e.pointerId)) return;
       const saved = drag.layoutBefore;
       if (drag.buttons) drag.buttons.cancel();
@@ -533,6 +659,8 @@ const DockToolbar = (() => {
       const generation = ++focusGeneration;
       if (!on) {
         drag = null;
+        testing = false; contacts.clear(); paintTest();
+        document.documentElement.removeAttribute?.("data-arrange-cutout-preview");
         if (preview) {
           previewControls?.(false);
           preview.hud.hidden = true;
@@ -547,6 +675,7 @@ const DockToolbar = (() => {
           history.length = 0; target = "all"; reference = ""; section = "size"; expanded = false;
         }
         ensureDone();
+        document.documentElement.setAttribute?.("data-arrange-cutout-preview", guide);
         status.hidden = true; status.textContent = "";
         const side = entry?.side ?? document.documentElement?.getAttribute?.("data-hud-island");
         selectPreset(side === "left" || side === "right" ? side : "off");
@@ -589,8 +718,9 @@ const DockToolbar = (() => {
     function buttonDrag(hit, side, pad) {
       if (!labels[hit]) return null;
       const subset = target === "pedals" || target === "actions";
-      if (!subset && !labels[target]) return null;
-      const ids = subset && targets[target].includes(hit) ? targets[target] : [hit];
+      const pair = linked && pairOf(hit);
+      if (!pair && !subset && !labels[target]) return null;
+      const ids = pair || (subset && targets[target].includes(hit) ? targets[target] : [hit]);
       if (ids.length === 1) pick(hit, false);
       const scheme = getScheme(), name = schemeOf();
       const members = ids.map(id => {
@@ -656,8 +786,10 @@ const DockToolbar = (() => {
         const dir = directions[e.key];
         if (!dir && (isHandle || (e.key !== " " && e.key !== "Enter"))) return;
         e.preventDefault(); e.stopImmediatePropagation();
-        if (!isHandle) pick(el.id, true);
-        if (dir) nudgeSelection(...dir, e.shiftKey ? 16 : 2);
+        if (!testing) {
+          if (!isHandle) pick(el.id, true);
+          if (dir) nudgeSelection(...dir, e.shiftKey ? 16 : 2);
+        }
       }, true);
     }
     return { show, paint: paintBar, cancelDrag, dragging: () => !!drag, remember, cancel: () => restore(initial, false),

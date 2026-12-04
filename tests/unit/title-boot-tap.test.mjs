@@ -82,6 +82,36 @@ test("TitleMenu replays the queued door once wired, only on the bare title", () 
     "pre-boot doors take the tap so it can be queued");
 });
 
+// #8613 (D2 A): HELP acts before boot (TitleMenu.wireEarly) without stealing an engine door's queued tap.
+test("an early door acts pre-boot and hands the queue back to the engine door", () => {
+  const m = html.match(/\/\/ BOOT TAP \(#5995\)[\s\S]*?\n(\s*try \{[\s\S]*?\} catch \(e\) \{ \/\* the tap is just lost, as before \*\/ \})/);
+  const root = el("html"), sheet = el("howtoplay", { hidden: true, addEventListener() {} });
+  const doors = new Map(["mb-race", "mb-help", "mb-phonepad"].map((id) => [id, el(id)]));
+  const close = el("htp-close", { focus() {} });
+  let shellFn = null, winFn = null;
+  const ids = new Map([...doors, ["howtoplay", sheet], ["htp-close", close]]);
+  const window = { addEventListener: (t, fn, c) => { assert.equal(c, true); winFn = fn; } };
+  const document = { documentElement: root, defaultView: window, getElementById: (id) => ids.get(id) || null,
+    querySelector: (sel) => (sel === "#menu-buttons [aria-busy]" ? [...doors.values()].find((d) => d.hasAttribute("aria-busy")) || null : null),
+    addEventListener: (t, fn) => { shellFn = fn; } };
+  vm.runInNewContext(m[1], { document }, { filename: absSrc("index.html") });
+  const ctx = vm.createContext({ Log: { info() {} } });
+  vm.runInContext(read("js/ui/title-menu.js").replace(/^const\b/m, "var"), ctx, { filename: absSrc("js/ui/title-menu.js") });
+  ctx.TitleMenu.wireEarly(document, sheet, close);   // game.js passes the sheet it owns
+  const tap = (id) => {   // window capture, then the shell's document capture, then the door's onclick
+    const d = doors.get(id), ev = { target: { closest: () => d }, preventDefault() {} };
+    winFn(ev); shellFn(ev); if (d.onclick) d.onclick(ev);
+  };
+  tap("mb-race");
+  assert.equal(doors.get("mb-race").getAttribute("aria-busy"), "true", "RACE waits on the engine");
+  tap("mb-help");
+  assert.equal(sheet.hidden, false, "HELP opens before boot");
+  assert.equal(doors.get("mb-help").getAttribute("aria-busy"), null, "HELP acted, so it is not queued");
+  assert.equal(doors.get("mb-race").getAttribute("aria-busy"), "true", "RACE stays queued for the boot replay");
+  close.onclick();
+  assert.equal(sheet.hidden, true, "CLOSE works before boot");
+});
+
 test("the boot stripe is monotonic while script tags keep parsing", () => {
   const m = html.match(/\n(\s*try \{\n\s*var bn = 0, bp = 0[\s\S]*?\} catch \(e\) \{ \/\* the rule just stays short \*\/ \})/);
   assert.ok(m, "index.html carries the boot progress observer");

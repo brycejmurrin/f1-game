@@ -9,6 +9,7 @@ import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFi
 import { readLock, lockPayload, reapStaleLock } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 const REPO = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("discovery honors an absolute XDG config root without redirecting home", () => {
@@ -195,7 +196,7 @@ test("apex_debug_chrome start takes the browser lock; status and stop stay tree"
   nodeFs.writeFileSync(lock, JSON.stringify({ pid: process.pid, tool: "test", since: Date.now() }));
   try {
     const call = (args) => JSON.parse(spawnSync(process.execPath, [nodePath.join(REPO, "tools/mcp/apex-tools-mcp.mjs"), "call", "apex_debug_chrome", JSON.stringify(args)],
-      { cwd: REPO, encoding: "utf8", env: { ...process.env, APEX_MCP_MOCK: "0", APEX_MCP_PS: "" }, timeout: 15000 }).stdout);
+      { cwd: REPO, encoding: "utf8", env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_MCP_PS: "" }, timeout: 15000 }).stdout);
     assert.equal(call({ action: "start", dryRun: true }).error, "lock_held");
     for (const action of ["status", "stop"]) assert.equal(call({ action, dryRun: true }).ok, true, action);
   } finally { nodeFs.rmSync(lock, { force: true }); }

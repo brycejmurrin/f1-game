@@ -8,6 +8,7 @@ import {
   canonicalSurveyOutput,
   normalizeSurveyRequest,
 } from "../../tools/shot/lib/survey-runner.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // Scratch dirs live under the ignored artifacts/ tree, never the system tmp (AGENTS.md).
 const TMP_BASE = (() => {
@@ -58,7 +59,7 @@ function runCli(root, name, { fail = [], fracs = SPEC.fracs } = {}) {
   const r = spawnSync(process.execPath, ["tools/shot/shot-survey.mjs", "--tracks", "monza", "--preset", "custom",
     "--fracs", fracs.join(","), "--plan-json", JSON.stringify({ cam: SPEC.cam }), "--label", SPEC.label, "--no-panel", "--out", outRoot], {
     cwd: ROOT, encoding: "utf8", timeout: 60000,
-    env: { ...process.env, APEX_SURVEY_HOST_MODULE: hostFile, APEX_FAKE_FAIL: fail.join(",") },
+    env: { ...cleanEnv(), APEX_SURVEY_HOST_MODULE: hostFile, APEX_FAKE_FAIL: fail.join(",") },
   });
   return { status: r.status, outRoot, stderr: r.stderr };
 }

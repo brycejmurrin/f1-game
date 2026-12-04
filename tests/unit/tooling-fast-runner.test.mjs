@@ -788,6 +788,29 @@ test("CLI: --bail is a first-class flag and defaults off", () => {
   assert.match(TOOLING_FAST_USAGE, /--bail/);
 });
 
+test("selected preflight guards run once before isolated tests and honor bail", async () => {
+  const dir = tmp();
+  try {
+    const file = (name) => path.join(dir, `${name}.test.mjs`);
+    const guard = file("guard"), isolated = file("isolated"), ordinary = file("ordinary");
+    const logPath = path.join(dir, "suite.log");
+    const source = 'import test from "node:test"; test("passes", () => {});';
+    const files = [ordinary, isolated, guard];
+    const options = { order: "list", jobs: 1, logPath, localTimingsPath: null,
+      preflightFiles: [guard, file("unselected")], isolatedFiles: [guard, isolated] };
+    for (const name of files) fs.writeFileSync(name, source);
+    const green = await runToolingFast(files, options);
+    assert.equal(green.ok, true);
+    assert.deepEqual(green.results.map((r) => path.basename(r.file)), [guard, isolated, ordinary].map((name) => path.basename(name)));
+
+    fs.writeFileSync(guard, 'import test from "node:test"; test("fails", () => { throw Error("guard red"); });');
+    const red = await runToolingFast(files, { ...options, bail: true });
+    assert.equal(red.ok, false);
+    assert.equal(red.notStarted, 2);
+    assert.deepEqual(red.results.map((r) => path.basename(r.file)), [path.basename(guard)]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // #3951: ci.yml's guards shards ask --print-scope whether to run the whole floor.
 test("guards scope: a pull request narrows to --changed unless it touches shared tooling; every other event is full", () => {
   const js = ["js/perf/governor.js", "css/hud.css"];
@@ -1356,4 +1379,42 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
     "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 137").code, 1, "a run killed before its verdict is a red");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 0").code, 1, "a clean exit with no verdict line is not green, and not 'running' forever");
+});
+
+// #7935 m6: the floor's data (lib/node-floor.mjs) and the --changed selection (tooling-fast-select.mjs) left this
+// runner; tooling-fast.mjs re-exports both so merge-gate's retest (it imports the MERGE RESULT's tooling-fast.mjs),
+// verify-change, run-group and the rest keep one import. And the two import cycles stay broken.
+test("module split: tooling-fast re-exports node-floor and tooling-fast-select by identity", async () => {
+  const tf = await import("../../tools/ci/tooling-fast.mjs");
+  const floor = await import("../../tools/ci/lib/node-floor.mjs");
+  const sel = await import("../../tools/ci/tooling-fast-select.mjs");
+  const plan = await import("../../tools/ci/node-plan.mjs");
+  for (const [name, v] of Object.entries(sel)) assert.equal(tf[name], v, `tooling-fast.mjs re-exports ${name} from tooling-fast-select.mjs`);
+  for (const name of ["TOOLING_FAST_FILES", "TIMINGS_FILE", "loadTimings", "CI_SHARDS", "shardsCoveringFiles", "topicalPool",
+    "isPlanNeutralData", "applyFileShard", "ciShardFiles"]) assert.equal(tf[name], floor[name], `tooling-fast.mjs re-exports ${name}`);
+  assert.equal(plan.ALWAYS_ON_TOPICAL, floor.ALWAYS_ON_TOPICAL, "node-plan re-exports the floor's ALWAYS_ON_TOPICAL");
+  for (const name of ["selectToolingFastChanged", "selectSyncMerge", "guardsScope", "estimateToolingFast", "loadTimings"])
+    assert.equal(typeof tf[name], "function", `merge-gate's retest calls m.${name} on the merge result's tooling-fast.mjs`);
+});
+
+test("no import cycle through tooling-fast, node-plan, needs-sync or pr-board (#7935 m6)", () => {
+  const rel = (f) => path.relative(ROOT, f).replace(/\\/g, "/");
+  const edges = (file) => [...fs.readFileSync(path.join(ROOT, file), "utf8").matchAll(/^\s*(?:import|export)\s[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/gms)]
+    .map((m) => rel(path.resolve(ROOT, path.dirname(file), m[1])));
+  const roots = ["tools/ci/tooling-fast.mjs", "tools/ci/tooling-fast-select.mjs", "tools/ci/lib/node-floor.mjs", "tools/ci/node-plan.mjs",
+    "tools/ci/needs-sync.mjs", "tools/ci/pr-board.mjs"];
+  for (const start of roots) {
+    const seen = new Set();
+    const stack = [[start, [start]]];
+    while (stack.length) {
+      const [file, trail] = stack.pop();
+      for (const next of edges(file)) {
+        assert.notEqual(next, start, `import cycle: ${[...trail, next].join(" -> ")}`);
+        if (seen.has(next) || !next.startsWith("tools/") || !fs.existsSync(path.join(ROOT, next))) continue;
+        seen.add(next);
+        stack.push([next, [...trail, next]]);
+      }
+    }
+  }
+  assert.deepEqual(edges("tools/ci/lib/node-floor.mjs"), ["tools/gen/gen-test-groups.mjs"], "node-floor is a leaf over groups.json");
 });

@@ -1646,7 +1646,7 @@ return {
   captureCamera, restoreCamera, currentFov: () => _spStockFov,
   // A sequence's bars and mood go with it even when no garage frame follows (the race, a quit).
   startArrival(...args) { endHome(); homeScene = null; return arrival.start(...args); }, cancelArrival() { handoff = null; arrival.cancel(); sequenceLook(null); }, startPitOut, startPitIn, skipPitOut, noteResult, startHome,
-  startDriveOut, driveOutLeft, stopDriveOut() { driveOut = null; driveOutEngine(false); clearSetupGestures(); if (departureWheels) departureWheels.release(); _spMeshKey = ""; sequenceLook(null); },
+  startDriveOut, driveOutLeft, driveOutPlays, stopDriveOut() { driveOut = null; driveOutEngine(false); clearSetupGestures(); if (departureWheels) departureWheels.release(); _spMeshKey = ""; sequenceLook(null); },
   renderSetupPreview: (dt, hold) => renderSetupPreview(dt, hold) && !(driveOutCovered(hold) && (refusal = "drive-out")), refusal: () => refusal, resetSetupCam, setSetupCamPanel, spMeshBust, endGarageRes,
   stepSetupAero, setSetupView, setSetupAero, setupPan, nudgeSetupCam,
   setSetupAim(p) { setupPreviewOrbit = p.slice(); setupPreviewTgt = p.slice(); },

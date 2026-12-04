@@ -126,7 +126,7 @@ test("RaceRadio.update runs once per G._s8Stamp", () => {
   seedLog(ctx);
   ctx.window = ctx;
   ctx.CamModes = { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }, { id: "heli" }] };
-  for (const f of ["js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-control.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
+  for (const f of ["js/race/sporting-regs.js", "js/audio/radio-voice.js", "js/race/radio-lines.js", "js/race/race-control.js", "js/race/race-facts.js", "js/race/race-radio.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   const RR = vm.runInContext("RaceRadio", ctx);

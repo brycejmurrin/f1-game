@@ -30,7 +30,7 @@ var RaceFacts = (function () {
   const BATTLE_GAP = 0.8;    // seconds — two cars this close are a fight
   const RANK_S = 0.1;        // rank / pairs / battles at 10 Hz (checkpoints stay per step)
 
-  const inPits = (c) => !!(c && c.pitState && c.pitState !== "none");
+  const inPits = (c) => SportingRegs.inPit(c);   // the one in-pits predicate (#7930 m9)
 
   function create() {
     let t = 0, lapLen = 0, cars = null, nextId = 1, pairVisit = 0;

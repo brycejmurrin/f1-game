@@ -642,6 +642,7 @@ test("the gated workload skips execution if a durable cancel lands before launch
       },
     });
     const { jobId } = body(owner.handlers.apex_job_start({kind:"survey_track",track:"monza"}));
+    child.ref(); // This test waits for the detached workload after its stdin closes.
     const [code] = await once(child,"exit");
     assert.equal(code,125);
     assert.equal(fs.existsSync(workload),false);

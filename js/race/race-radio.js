@@ -169,7 +169,7 @@ var RaceRadio = (function () {
     const gapT = RadioLines.gapText, timeT = RadioLines.timeText;
     const S = (c) => (watch && watch.nameOf && c ? watch.nameOf(c) || RadioLines.surname(c) : RadioLines.surname(c));
     const lvl = () => CHAT.indexOf(chat);
-    const inPits = (c) => !!(c && c.pitState && c.pitState !== "none");
+    const inPits = (c) => SportingRegs.inPit(c);   // the one in-pits predicate (#7930 m9)
     const cool = (key, cd) => !(m.said.has(key) && t - m.said.get(key) < cd);
     /** A `still` for a line that names a position: dropped once the player's
      *  place (or whatever `and` checks) is no longer what it says — the line
