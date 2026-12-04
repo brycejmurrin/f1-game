@@ -1175,3 +1175,25 @@ test("a running job has no inferred failure or verified renderer", () => {
   assert.equal(detail.failure, null);
   assert.equal(detail.observed, undefined);
 });
+
+// #8563 row 3: a failed running-state manifest publish removed the manifest but left the empty .log/.err behind.
+test("a failed running-manifest publish removes the job's manifest, log and stderr and releases the lock", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-publish-fail-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const dir = path.join(fake, "artifacts/logs/apex-jobs");
+  const child = Object.assign(new EventEmitter(), { pid: 2147483647, unref() {}, stdin: { on() {}, end() {} } });
+  // Inject the publish failure: a directory where the manifest goes makes its atomic rename fail.
+  const spawnJob = () => {
+    const manifest = fs.readdirSync(dir).find((f) => f.endsWith(".json"));
+    fs.rmSync(path.join(dir, manifest)); fs.mkdirSync(path.join(dir, manifest, "blocker"), { recursive: true });
+    return child;
+  };
+  const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob });
+  const { handlers } = createExtras(ctx);
+  const r = JSON.parse(handlers.apex_job_start({ kind: "float_all" }).content[0].text);
+  assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
+  const left = fs.readdirSync(dir).filter((f) => /\.(log|err)$/.test(f));
+  assert.deepEqual(left, [], "no orphan .log/.err under artifacts/logs/apex-jobs/");
+  assert.equal(released.n, 0, "a non-browser job holds no lock to release");
+});

@@ -1153,7 +1153,7 @@ export function createExtras(ctx) {
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
     // runs, and refreshDiskJob would otherwise have to guess the verdict from the log's last line.
-    fs.closeSync(logFd); fs.closeSync(errFd);
+    fs.closeSync(logFd); fs.closeSync(errFd); logFd = errFd = undefined;
     try { child.unref(); } catch { /* */ }
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
@@ -1164,8 +1164,7 @@ export function createExtras(ctx) {
     if (!writeJobManifest(j)) {
       child.stdin?.on("error", () => {}); child.stdin?.end();
       jobs.delete(id);
-      fs.rmSync(jobManifestPath(id), { force: true });
-      if (browserLocked) releaseLock();
+      cleanupPrelaunch(); // the manifest, .log and .err this start created, then the browser lock (#8563 row 3)
       child.on("error", () => {});
       return refuse("job_spawn_failed", "could not publish running job", "Check the job artifact directory, then retry.");
     }
