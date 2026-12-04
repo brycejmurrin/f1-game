@@ -327,7 +327,7 @@ async function casterBytes(t, usage) {
   globalThis.localStorage = { getItem: (k) => (k === "apex26.tlxCasterAttr" ? "0" : null), setItem() {}, removeItem() {} };
   try {
     let sys;
-    try { sys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer: h.renderer, isMobile: false, softwareGL: false, isWarming: () => false }); }
+    try { sys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer: h.renderer, isWebGPU: () => !!h.renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false }); }
     finally { globalThis.localStorage = ls0; }
     assert.ok(sys.S.enabled && sys.S.lampEnabled, "sun and lamp maps on (desktop)");
     const n = 40;

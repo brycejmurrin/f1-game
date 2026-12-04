@@ -1336,6 +1336,8 @@ function realStrategy() {
   if (!realStrategy.v) {
     const c = realTyreContext();
     vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", c, { filename: absSrc("js/physics/ai-strategy.js") });
+    // The planner reads SportingRegs.compoundRuleMet and DriverRatings.toTraits at call time (#7506 phases 11, 12).
+    for (const f of ["js/race/sporting-regs.js", "js/core/hash32.js", "js/data/driver-ratings.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), c, { filename: absSrc(f) });
     // cautionWindow reads RaceControl.pitWindowOpen at call time (#7930 m5): the real flag vocabulary beside it.
     vm.runInContext(readFileSync(join(ROOT, "js/race/race-control.js"), "utf8"), c, { filename: absSrc("js/race/race-control.js") });
     realStrategy.v = c.AiStrategy;
@@ -1351,6 +1353,7 @@ function strategySession(laps) {
   const { ctx, G } = s;
   Object.assign(ctx.TyreModel, realTyreNums());   // the planner's tyre numbers, read at eval (#7896)
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-strategy.js"), "utf8") + "\n;globalThis.AiStrategy = AiStrategy;", ctx, { filename: absSrc("js/physics/ai-strategy.js") });
+  for (const f of ["js/core/hash32.js", "js/data/driver-ratings.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });   // toTraits (#7506 phase 12)
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8") + "\n;globalThis.AiDrive = AiDrive;", ctx, { filename: absSrc("js/physics/ai-drive.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8") + "\n;globalThis.SportingRegs = SportingRegs;", ctx, { filename: absSrc("js/race/sporting-regs.js") });

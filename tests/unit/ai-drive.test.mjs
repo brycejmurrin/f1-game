@@ -19,7 +19,8 @@ function load() {
   seedLog(ctx);
   ctx.window = ctx;   // consts.js publishes window.PhysicsConsts; TyreModel reads it at eval
   // AiStrategy reads its tyre numbers from TyreModel at eval (#7896; manifest HARD_EDGES).
-  for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"]) {
+  // AiDrive.traits reads DriverRatings.toTraits at call time (#7506 phase 12; Hash32 at its eval).
+  for (const f of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js", "js/physics/tyre-model.js", "js/physics/ai-strategy.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
@@ -1667,7 +1668,7 @@ test("the overtake car-ahead pre-reject is result-identical to the full wrap sca
     DebrisWorld: { active: () => false },
     Tracks: { wallAt: () => 100 },
   });
-  for (const path of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
+  for (const path of ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"]) {
     vm.runInContext(readFileSync(join(ROOT, path), "utf8"), ctx, { filename: absSrc(path) });
   }
   const Collide = vm.runInContext("Collide", ctx);

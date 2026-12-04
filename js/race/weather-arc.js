@@ -27,6 +27,8 @@ const WeatherArc = (function () {
   // frame.wetnessSegs length: the RainCells grid (24), fixed so a renderer can size a uniform array to it.
   const WET_SEGS = 24;
   const hasTM = () => typeof TyreModel !== "undefined" && !!TyreModel && !!TyreModel.treadFor;
+  // TyreModel.treadFor's ladder for a VM with no tyre model; rule-numbers-traits.test.mjs pins it equal (#7506 phase 11).
+  const treadFallback = (w) => w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0;
   const wetOf = (w) => hasTM() ? TyreModel.wetness(asRain(w), null)
     : asRain(w) === "rain" ? 1 : w === "wet" ? 0.5 : 0;
 
@@ -363,9 +365,9 @@ const WeatherArc = (function () {
       return m;
     }
     // What a weather means as wetness, and the tread ladder that splits it:
-    // TyreModel's own (wetValue via wetness(w, null); treadFor — 0.25 inter,
-    // 0.72 full wet), with the same numbers inline for a VM with no tyre model.
-    const treadOf = (w) => hasTM() ? TyreModel.treadFor(null, w) : (w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0);
+    // TyreModel's own (wetValue via wetness(w, null); treadFor — WET_ROAD inter,
+    // RAIN full wet), with treadFallback for a VM with no tyre model.
+    const treadOf = (w) => hasTM() ? TyreModel.treadFor(null, w) : treadFallback(w);
     // THE SHARED RACE CLOCK. game.js snaps raceT to the host's wall clock in a
     // friend race; summed sim dt drops time to the 5-step cap and background
     // tabs, so two peers summing dt walked different wetness → different grip.
@@ -674,6 +676,6 @@ const WeatherArc = (function () {
       get plan() { return plan; }, set plan(v) { plan = v; },
     };
   }
-  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS };
+  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS, treadFallback };
 })();
 Object.freeze(WeatherArc);

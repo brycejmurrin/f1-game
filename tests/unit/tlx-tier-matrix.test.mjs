@@ -5,7 +5,8 @@
  *  - member 5 (row 10): apex26.tlxTagDiscard has one reader, TLXUtil.tagDiscardOn (the polarity table), read once by
  *    create() and handed to the post chain and the shadow system.
  *  - member 2: create() spells the bound-backend test once, isWebGPU(); `.isWebGPUBackend` appears in tlx.js only
- *    there, in bootRenderer (its own renderer, not yet the bound one) and at module scope.
+ *    there, in bootRenderer (its own renderer, not yet the bound one) and at module scope; every other
+ *    js/render/three/ module takes it as ctx/env.isWebGPU (m2 routing, the RAW_OK list names the non-bound reads).
  *  Member 6 (XR state owner) ships with the tlx-xr.js carve, #8197 (#7875). */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -54,6 +55,26 @@ test("create() spells the tier once: no _liteGpu / _deskTier copy, no bare `!isM
 test("one isWebGPU(): no inline .isWebGPUBackend in create() outside it and bootRenderer", () => {
   assert.deepEqual(offenders(/\.isWebGPUBackend\b/, ["async function bootRenderer(forceWebGL, texAsk) {", "function isWebGPU() {"]), [],
     "route these through isWebGPU()");
+});
+
+// #7926 m2: every js/render/three/ module asks tlx.js's isWebGPU() (handed in as ctx/env.isWebGPU). The only raw reads
+// left are about a renderer or backend that is NOT the bound one, so isWebGPU() cannot answer them without moving init:
+// bootRenderer's own renderer and installUboRangeMerge (called from it, before `renderer` is assigned),
+// disposeKeepingContext's half-booted renderer, and tlx-mem's row(), which takes the backend that owns a census row.
+const RAW_OK = {
+  "tlx.js": ["async function bootRenderer(forceWebGL, texAsk) {", "function isWebGPU() {", "function disposeKeepingContext(r) {"],
+  "tlx-util.js": ["function installUboRangeMerge(backend, revision) {"],
+  "tlx-mem.js": ["function row(T, tex, owner, backend) {"],
+};
+test("one isWebGPU() across js/render/three: no raw .isWebGPUBackend read outside the named non-bound sites", () => {
+  const dir = new URL("../../js/render/three/", import.meta.url);
+  const left = [];
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js")).sort()) {
+    let body = code(fs.readFileSync(new URL(f, dir), "utf8"));
+    for (const decl of RAW_OK[f] || []) body = body.replace(fnSource(body, decl), "");
+    body.split("\n").forEach((l) => { if (/\.isWebGPUBackend\b/.test(l)) left.push(f + ": " + l.trim()); });
+  }
+  assert.deepEqual(left, [], "route these through ctx.isWebGPU / env.isWebGPU (tlx.js's isWebGPU())");
 });
 
 test("isWebGPU() answers exactly like the inline spelling it replaced, for every backend shape", () => {

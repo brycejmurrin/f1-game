@@ -586,6 +586,25 @@ field, not the gap to the player.
 (`ai-pace` / `ai-field` / `ai-line`) have no human, so the band never fires
 there either way. Measure catch-up with `node tools/check/ai-race.mjs band`.
 
+### Deliberate AI / player differences
+
+The AI and the player do not run one model, on purpose. Each row is a decision, not drift to merge away; the
+home names the file and the exported symbol that hold the AI side (`tests/unit/rule-numbers-traits.test.mjs` loads
+each file and fails when its symbol is gone). The energy row is Bryce's `D6 A` on #7506: write the shortcut down, do not
+give the AI a per-lap budget now.
+
+| Difference | AI | Player | Home |
+|---|---|---|---|
+| Corner grip from the wing | setup-only, `1 + (aeroLoad − 0.5)·AI_WING_GRIP` (§AI aero grip) | speed-dependent downforce in the slip model | `js/physics/ai-drive.js` `AiDrive.aeroGrip` |
+| Driver ratings | racecraft axes and style traits steer attack, defence, ERS and strategy | never read on the force path | `js/data/driver-ratings.js` `DriverRatings.toTraits` |
+| Pace and stat mods | no mods (`NEUTRAL_MODS` in game.js): `tierV × skill × DIFF.ai`, skill ~0.90–1.0 | `modsFor`: the garage build over the works car | `js/data/driver-ratings.js` `DriverRatings.skill` |
+| Catch-up band | opt-in `catchup` raises AI vmax and corner authority | never | `js/physics/ai-band.js` `AiBand.applyVmax` |
+| Track curvature | the racing line, brake targets and lane choice read it | never (§Curvature channels) | `js/physics/ai-drive.js` `AiDrive.cornerSpeed` |
+| ERS energy | a deploy wish per situation, no per-lap budget (D6 A) | ENERGY PLAN per sector plus the BOOST toggle | `js/physics/ai-drive.js` `AiDrive.wantBoost` |
+| Tyre tread with wear off | `tread: null`: the right tyre for the conditions | the fitted compound's tread | `js/physics/tyre-model.js` `TyreModel.treadOf` |
+| Strategy roll | the plan roll widened by the strategic temper (a rookie gambles) | the book roll, 0.5 | `js/physics/ai-strategy.js` `AiStrategy.tasteRoll` |
+| Two-compound rule | the planner refuses a one-compound plan | judged at the flag | `js/race/sporting-regs.js` `SportingRegs.compoundRuleMet` (one predicate for both) |
+
 ### The racing line the AI drives
 
 `js/track/core/line.js` (`TrackLine`) bakes a lateral offset per centreline
