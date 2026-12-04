@@ -1881,6 +1881,7 @@ function updateHud(force, dtMs) {
   if (!tick) paintDash(player);
   if (typeof HudInputs !== "undefined") HudInputs.frame(G, player, dtMs);
   if (!tick) return;
+  els.pos?.parentElement?.toggleAttribute?.("data-timing-trial", !!timeTrial);
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
   fitHud();                    // below the throttle: this reads layout, per TICK not per frame
   syncAlong();
