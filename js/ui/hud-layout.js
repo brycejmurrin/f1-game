@@ -992,6 +992,25 @@ const HudLayout = (function () {
       }
       return cost === Infinity ? null : { left: bx, top: by, right: bx + r.width, bottom: by + r.height, width: r.width, height: r.height };
     };
+    const relativeSlot = (r) => {
+      const map = box(HudRelative.phoneStackMap?.());
+      if (!map || map.left < 0) return null;
+      const at = (left, top, inset = 0) => {
+        const right = left + r.width, bottom = top + r.height;
+        return top >= bounds.top && right <= bounds.right && bottom <= bounds.bottom
+          && !blocked(left + inset, top + inset, right - inset, bottom - inset)
+          ? { left, top, right, bottom } : null;
+      };
+      // Reuse the cutout clearance of the painted map's left edge.
+      const flag = box(doc.querySelector("#hud-flag")), radio = box(doc.querySelector("#announce"));
+      const top = [flag, radio].reduce((y, card) => card && card.left < map.right && card.right > map.left
+        ? Math.max(y, card.bottom) : y, map.bottom);
+      const under = r.width <= map.width && (at(map.left, top + EDGE) || at(map.left, top + EDGE / 2, EDGE / 2));
+      if (under) return under;
+      const gaps = box(doc.querySelector(".hud-gaps")), tower = box(doc.querySelector(".hud-top"));
+      const left = Math.max(map.right + EDGE, gaps?.left || 0), beside = Math.max(map.top, gaps?.bottom || 0);
+      return at(left, beside + EDGE) || at(left, Math.max(beside, tower?.bottom || 0) + EDGE);
+    };
     for (const id of CLEAR_READOUTS) {
       const row = rows.find((e) => e[0] === id), el = doc.querySelector(row[2]);
       if (fixedReadout(el)) continue;
@@ -1011,7 +1030,7 @@ const HudLayout = (function () {
       // enlarged gearbox (desktop) or, on touch, OT / AERO once TEXT LARGER or a big
       // BUTTON SIZE widens the row (UI-HUNT-2-HUD). Everywhere else it has priority.
       if (id === "speed" && shown() !== "helmet") { blocks.push(r); continue; }
-      let best = findSlot(r);
+      let best = (id === "rel" && typeof HudRelative !== "undefined" ? relativeSlot(r) : null) || findSlot(r);
       // A narrow dock lane can wrap a long call beyond the available height.
       // Let placement try the card's normal width before accepting a collision.
       if (!best && id === "announce") {

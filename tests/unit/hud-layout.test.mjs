@@ -1509,6 +1509,39 @@ test("automatic Strategy clears visible Metrics and returns to its slot when Met
   assert.deepEqual(fit(), base, "turning Metrics off removes its temporary clearance");
 });
 
+test("automatic phone Relative follows the map and uses the Gaps column when tall", () => {
+  const els = {};
+  const make = (sel, x, y, width, height) => {
+    const el = els[sel] = fakeEl();
+    el.id = sel.slice(1);
+    el.height = height;
+    el.getBoundingClientRect = () => {
+      const left = x + (parseFloat(el.props["--hud-clear-x"]) || 0);
+      const top = y + (parseFloat(el.props["--hud-clear-y"]) || 0);
+      return { left, top, right: left + width, bottom: top + el.height, width, height: el.height };
+    };
+    return el;
+  };
+  const map = make("#minimap", 16, 8, 174, 174), rel = make("#hud-rel", 63, 210, 66, 22);
+  const flag = make("#hud-flag", 16, 186, 174, 24), radio = make("#announce", 16, 214, 112, 22);
+  const gaps = make(".hud-gaps", 196, 8, 84, 31), tower = make(".hud-top", 330, 8, 322, 34);
+  const steer = make("#btn-steer-left", 16, 270, 228, 103);
+  const { H } = load({}, { phone: true, ctx: { HudRelative: { phoneStackMap: () => map } }, doc: {
+    querySelector: (sel) => els[sel] || null,
+    querySelectorAll: (sel) => sel.includes("#pausebtn") ? [map, flag, gaps, tower, steer] : [],
+  } });
+  const fit = () => { H.clearReadouts(852, 393); const r = rel.getBoundingClientRect(); return [r.left, r.top]; };
+  assert.deepEqual(fit(), [16, 240], "the compact board follows the map edge below radio");
+  rel.height = 77;
+  assert.deepEqual(fit(), [196, 43], "the full board fits directly under Gaps beside the map");
+  rel.height = 22;
+  assert.deepEqual(fit(), [16, 240], "the compact slot is restored without saving a position");
+  radio.hidden = true;
+  assert.deepEqual(fit(), [16, 214], "a hidden message leaves no empty slot");
+  rel.setAttribute("data-hl-user", "");
+  assert.deepEqual(fit(), [63, 210], "manual placement takes ownership");
+});
+
 test("all temporarily corrected readouts restrict transitions to paint properties", () => {
   const block = CSS.match(/:is\(#minimap, #hud-speed, #hud-limits, #announce, #hud-damage, #hud-rel, #hud-strat, #hud-inputs\)\s*\{([^}]+)\}/);
   assert.ok(block, "an unconditional rule covers every measured clearance target");
