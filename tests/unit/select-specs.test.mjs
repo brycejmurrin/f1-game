@@ -2801,3 +2801,24 @@ test("#7916 m4: a train's carried failed specs run even when its diff does not r
   assert.ok(planned(train).includes(X), "the train's must-run spec is planned");
   assert.deepEqual(train.mustRun, [X], "only existing spec files ride");
 });
+
+test("riskOrder: a train lists its likeliest red first (edited, then failed before, then imported, then routed); same legs", async () => {
+  const { riskOrder } = await import("../../tools/ci/select-specs.mjs");
+  const spec = (n) => ["tests", "specs", `${n}.spec.js`].join("/");
+  const ranks = { [spec("edited")]: 0, [spec("failed")]: 1, [spec("imports")]: 2 };
+  const rank = (f) => ranks[f] ?? 3;
+  const legs = [
+    { name: "selected-1", specs: `${spec("routed-a")} ${spec("routed-b")}` },
+    { name: "selected-2", specs: `${spec("routed-c")} ${spec("imports")}` },
+    { name: "oversize-failed-1of2", specs: spec("failed") },
+    { name: "packed-1", specs: spec("routed-d") },
+    { name: "oversize-edited", specs: spec("edited") },
+    { name: "oversize-failed-2of2", specs: spec("failed") },
+  ];
+  const out = riskOrder(legs, rank);
+  assert.deepEqual(out.map((j) => j.name), ["oversize-edited", "oversize-failed-1of2", "oversize-failed-2of2", "selected-2", "selected-1", "packed-1"],
+    "lowest rank first; a tie keeps shards()'s order");
+  assert.deepEqual([...out].sort((a, b) => a.name.localeCompare(b.name)), [...legs].sort((a, b) => a.name.localeCompare(b.name)), "the same leg objects, nothing added or dropped");
+  assert.equal(out[0], legs[4], "objects are reordered, not copied");
+  assert.deepEqual(riskOrder([{ name: "x", specs: "" }], () => NaN).map((j) => j.name), ["x"], "an unknown rank reads as routed");
+});
