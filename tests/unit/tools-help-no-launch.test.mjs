@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const TOOLS = [
@@ -38,7 +39,7 @@ for (const rel of TOOLS) {
     test(`${rel} ${flag}: exit 0, usage printed, no browser, no fetch`, () => {
       const r = spawnSync(process.execPath,
         ["--import", "data:text/javascript," + encodeURIComponent(PRELOAD), rel, flag],
-        { cwd: ROOT, encoding: "utf8", timeout: 30000, env: { ...process.env, CHROME: "/nonexistent", PW_CHROMIUM: "/nonexistent" } });
+        { cwd: ROOT, encoding: "utf8", timeout: 30000, env: { ...cleanEnv(), CHROME: "/nonexistent", PW_CHROMIUM: "/nonexistent" } });
       assert.ok(!/HELP-SIDE-EFFECT/.test(r.stderr), `${rel} ${flag} reached a side effect: ${r.stderr}`);
       assert.equal(r.status, 0, `${rel} ${flag}: exit ${r.status}\n${r.stderr}`);
       assert.match(r.stdout, /^Usage:/, `${rel} ${flag}: no usage line`);

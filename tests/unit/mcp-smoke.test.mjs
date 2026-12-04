@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { smokePlan, realCalls } from "../../tools/mcp/mcp-smoke.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SMOKE = path.join(ROOT, "tools/mcp/mcp-smoke.mjs");
@@ -53,7 +54,7 @@ test("preflight reports both npm markers consistently before and after the wait"
       'sleep() { if [[ "$finishing" == true ]]; then : > "$ROOT/node_modules/.package-lock.json"; fi; }',
       'mcp_preflight',
     ].join("\n"), "preflight-test", path.join(ROOT, "tools/mcp/mcp-preflight.sh"), String(finishing)], {
-      env: { ...process.env, ROOT: root, APEX_MCP_PREFLIGHT_SECS: "1" },
+      env: { ...cleanEnv(), ROOT: root, APEX_MCP_PREFLIGHT_SECS: "1" },
       encoding: "utf8",
       timeout: 5000,
     });
@@ -67,7 +68,7 @@ function run(args, extraEnv = {}) {
   return spawnSync(process.execPath, [SMOKE, ...args], {
     encoding: "utf8",
     cwd: ROOT,
-    env: { ...process.env, ...extraEnv },
+    env: { ...cleanEnv(), ...extraEnv },
     timeout: 15000,
   });
 }
@@ -154,7 +155,7 @@ test("mcp-smoke reads no TinyFish key and reports none (the proxy left 2026-11-0
 test("smoke --real: tree tools only, judged on ok + a result, exit 0 in mock mode", async () => {
   const { realTools, judgeReal, REAL_SKIP } = await import("../../tools/mcp/mcp-smoke.mjs");
   const lt = spawnSync(process.execPath, [path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs"), "list-tools"], {
-    encoding: "utf8", cwd: ROOT, env: { ...process.env, APEX_MCP_MOCK: "1" }, timeout: 15000, maxBuffer: 16e6,
+    encoding: "utf8", cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" }, timeout: 15000, maxBuffer: 16e6,
   });
   const names = realTools(JSON.parse(lt.stdout));
   assert.ok(names.includes("apex_status") && names.includes("apex_pick_tests"));
@@ -281,7 +282,7 @@ test("mcp-smoke exits 1 on a broken CLI step or a broken launch line, and passes
       broken: { type: "stdio", command: process.execPath, args: ["-e", "process.exit(4)"] },
     } }));
     const r = spawnSync(process.execPath, [SMOKE, "--json", `--mcp-json=${path.join(dir, "mcp.json")}`], {
-      encoding: "utf8", cwd: ROOT, env: { ...process.env, PATH: `${path.join(dir, "bin")}:${process.env.PATH}` }, timeout: 60000,
+      encoding: "utf8", cwd: ROOT, env: { ...cleanEnv(), PATH: `${path.join(dir, "bin")}:${process.env.PATH}` }, timeout: 60000,
     });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     const body = JSON.parse(r.stdout);

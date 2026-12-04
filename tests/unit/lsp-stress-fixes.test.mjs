@@ -11,6 +11,7 @@ import path from "node:path";
 import test from "node:test";
 import { Lsp, callTool, classify, nearNames, staleNote } from "../../tools/mcp/lsp-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("classify: a call argument is a use, a numeric literal declares, a member read aliases", () => {
   const tag = (line, word) => classify(line, line.indexOf(word));
@@ -157,7 +158,7 @@ test("a timed-out request restarts tsc instead of leaving every later call behin
 test("serve: ping answers while a tools/call waits on a hung tsc (B3)", { timeout: 30000 }, async () => {
   const { spawn } = await import("node:child_process");
   const dir = hungFixture();
-  const srv = spawn(process.execPath, [path.resolve("tools/mcp/lsp-mcp.mjs"), "serve"], { env: { ...process.env, APEX_LSP_TSC: path.join(dir, "fake-tsc") }, stdio: ["pipe", "pipe", "ignore"] });
+  const srv = spawn(process.execPath, [path.resolve("tools/mcp/lsp-mcp.mjs"), "serve"], { env: { ...cleanEnv(), APEX_LSP_TSC: path.join(dir, "fake-tsc") }, stdio: ["pipe", "pipe", "ignore"] });
   try {
     const seen = [];
     const got = new Promise(resolve => {

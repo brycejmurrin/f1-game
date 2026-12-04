@@ -11,6 +11,7 @@ import { matchesOracle, checkFeedback, performAction, installFault, inspectUI, c
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("explorer CLI rejects unbounded probes, typo modes and credential URLs before browser acquisition", () => {
   for (const args of [["all", "--max-shots", "26"], ["all", "--max-shots", "NaN"], ["all", "--max-attempts", "0"], ["all", "--frac", "1.1"], ["all", "--out"], ["all", "--modes", "typo"], ["all", "--url", "https://secret:password@example.com/"], ["all", "--unknown"], ["all", "extra"]]) assert.throws(() => parseOptions(args));
@@ -61,7 +62,7 @@ test("named replay claims its output once and refuses a used directory before br
   fs.writeFileSync(report, '{"previous":true}');
   assert.throws(() => claimMissionOutput(out), { code: "EEXIST" });
   const result = spawnSync(process.execPath, [absSrc("tools/ui/explorer.mjs"), ...named, "--out", out, "--dry-run"], {
-    encoding: "utf8", timeout: 15000, env: { ...process.env, APEX_SUBAGENT: "1" },
+    encoding: "utf8", timeout: 15000, env: { ...cleanEnv(), APEX_SUBAGENT: "1" },
   });
   assert.equal(result.status, 2, result.stderr);
   assert.match(result.stderr, /Named replay output already exists/);
