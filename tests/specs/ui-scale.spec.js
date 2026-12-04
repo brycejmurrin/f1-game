@@ -156,6 +156,9 @@ const PROBE = (rootSel) => {
     let l = b.left, t = b.top, r = b.right, bo = b.bottom, scrollable = false;
     for (let p = el.parentElement; p; p = p.parentElement) {
       const cs = getComputedStyle(p);
+      // A `display: contents` ancestor generates no box, so its overflow clips nothing (the compact Garage's
+      // #cs-body around the #cs-category chooser); its 0x0 rect is not a clip.
+      if (cs.display === "contents") continue;
       const clipsX = cs.overflowX !== "visible", clipsY = cs.overflowY !== "visible";
       if (!clipsX && !clipsY) continue;
       if (/auto|scroll/.test(cs.overflowX) || /auto|scroll/.test(cs.overflowY)) scrollable = true;
@@ -1283,7 +1286,8 @@ test("UI inspector keeps Garage categories actionable through a viewport sweep",
   await page.evaluate(() => { __apex.agentHelp(); __apex.headless(true); });
   await page.locator("#mb-garage").click();
   await expect(page.locator('#carsetup:not([aria-busy="true"])')).toBeVisible();
-  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team, #cs-category", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
+  // No `styles`: CSS evidence takes exactly one element, and the assertions below read only controls and layout contexts.
+  const report = await inspectResponsive(page, { root: "#carsetup", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
   for (const [i, r] of report.records.entries()) {
     const tab = r.inspection.controls.find(c => c.selector === (i === 0 ? "#cs-tab-team" : "#cs-category"));
     expect(tab).toBeTruthy();
