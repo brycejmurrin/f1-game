@@ -1,4 +1,5 @@
 // @doc Doctor catalog: canonical F1 environment and plugin support.
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 
@@ -31,4 +32,132 @@ export async function doctorWithCatalog(root, args) {
   return {ok: out.ok, exit: out.ok ? 0 : 1, out,
     catalogSource: 'caller-supplied-host-tool-names', catalogInspectedAt: new Date().toISOString(),
     checkout: root};
+}
+
+const MAX_HOST_TOOLS = 512;
+const MAX_DIFFERENCE_ROWS = 50;
+const TOOL_NAME = hostToolNamesSchema.items;
+const NAME_PATTERN = new RegExp(TOOL_NAME.pattern);
+const DIGEST_PATTERN = /^[a-f0-9]{64}$/;
+export const DIGEST_FORMAT = 'sha256-json-key-order-v1';
+export const contractInputSchema = {
+  type: 'object',
+  properties: {
+    hostToolNames: {
+      ...hostToolNamesSchema, maxItems: MAX_HOST_TOOLS,
+      description: 'Complete route names actually exposed by the calling host. Omit to report the gateway catalog without a comparison.',
+    },
+    hostSchemaDigests: {
+      type: 'array', maxItems: MAX_HOST_TOOLS,
+      description: 'Observed input-schema digests. May cover a subset of hostToolNames; without hostToolNames this list is the complete host snapshot.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['name', 'digest'],
+        properties: {name: TOOL_NAME, digest: {type: 'string', pattern: DIGEST_PATTERN.source}},
+      },
+    },
+    includeDigests: {
+      type: 'boolean',
+      description: 'Include all gateway route names and input-schema digests for reuse as a snapshot.',
+    },
+  },
+  additionalProperties: false,
+};
+
+export function normalizeHostName(name) {
+  return name.replace(/^mcp__codex_apps__f1_cloud_mcp_(?:\d+_\d+(?:_\d+)?_)?/, '');
+}
+
+function keyOrderedJson(value) {
+  if (Array.isArray(value)) return '[' + value.map(keyOrderedJson).join(',') + ']';
+  if (value !== null && typeof value === 'object') {
+    const fields = Object.keys(value).sort().map(key => JSON.stringify(key) + ':' + keyOrderedJson(value[key]));
+    return '{' + fields.join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+/** Object keys use lexicographic order at every level; JSON array order is preserved. */
+export function inputSchemaDigest(schema) {
+  return createHash('sha256').update(keyOrderedJson(schema)).digest('hex');
+}
+
+function validToolName(name) {
+  if (typeof name !== 'string' || name.length > TOOL_NAME.maxLength || !NAME_PATTERN.test(name)) {
+    throw new TypeError('Host snapshots require bounded tool names');
+  }
+  const normalized = normalizeHostName(name);
+  if (!normalized) throw new TypeError('Host snapshots require bounded tool names');
+  return normalized;
+}
+
+export function parseHostSnapshot(args) {
+  for (const key of Object.keys(args)) {
+    if (!Object.hasOwn(contractInputSchema.properties, key)) throw new TypeError('Unknown gateway contract argument: ' + key);
+  }
+  const {hostToolNames, hostSchemaDigests, includeDigests} = args;
+  if (includeDigests !== undefined && typeof includeDigests !== 'boolean') {
+    throw new TypeError('includeDigests must be boolean');
+  }
+  for (const [key, rows] of Object.entries({hostToolNames, hostSchemaDigests})) {
+    if (rows !== undefined && (!Array.isArray(rows) || rows.length > MAX_HOST_TOOLS)) {
+      throw new TypeError(key + ' must contain at most ' + MAX_HOST_TOOLS + ' entries');
+    }
+  }
+
+  const names = new Set();
+  for (const rawName of hostToolNames ?? []) {
+    const name = validToolName(rawName);
+    if (names.has(name)) throw new TypeError('Duplicate host tool name: ' + name);
+    names.add(name);
+  }
+
+  const digests = new Map();
+  for (const row of hostSchemaDigests ?? []) {
+    if (!row || typeof row !== 'object' || Object.keys(row).length !== 2 ||
+        typeof row.digest !== 'string' || !DIGEST_PATTERN.test(row.digest)) {
+      throw new TypeError('Each host schema digest needs a tool name and a lowercase SHA-256 digest');
+    }
+    const name = validToolName(row.name);
+    if (digests.has(name)) throw new TypeError('Duplicate host schema digest: ' + name);
+    if (hostToolNames && !names.has(name)) throw new TypeError('Host schema digest has no tool in hostToolNames: ' + name);
+    names.add(name);
+    digests.set(name, row.digest);
+  }
+  return {names, digests, supplied: hostToolNames !== undefined || hostSchemaDigests !== undefined};
+}
+
+function differences(rows) {
+  return {count: rows.length, rows: rows.slice(0, MAX_DIFFERENCE_ROWS)};
+}
+
+export function compareGatewayCatalog(tools, unavailable, host, includeDigests = false) {
+  const local = new Map(tools.map(tool => [tool.name, tool.inputSchema]));
+  const allNames = [...local.keys()].sort();
+  const report = {digestFormat: DIGEST_FORMAT, toolCount: allNames.length};
+  const getDigest = name => inputSchemaDigest(local.get(name));
+  if (includeDigests) report.schemaDigests = allNames.map(name => ({name, digest: getDigest(name)}));
+  if (!host.supplied) return {...report, comparison: {mode: 'not_provided', verdict: 'not_compared'}};
+
+  const unavailablePrefixes = unavailable.map(family => family.replaceAll('-', '_') + '__');
+  const missingFromGateway = [], unverified = [], schemaChanges = [];
+  let schemasCompared = 0;
+  for (const name of [...host.names].sort()) {
+    if (!local.has(name)) {
+      const rows = unavailablePrefixes.some(prefix => name.startsWith(prefix)) ? unverified : missingFromGateway;
+      rows.push(name);
+    } else if (host.digests.has(name)) {
+      const gateway = getDigest(name), hostDigest = host.digests.get(name);
+      schemasCompared++;
+      if (gateway !== hostDigest) schemaChanges.push({name, gateway, host: hostDigest});
+    }
+  }
+  const missingFromHost = allNames.filter(name => !host.names.has(name));
+  const hasDrift = missingFromGateway.length || missingFromHost.length || schemaChanges.length;
+  return {...report, comparison: {
+    mode: host.digests.size === 0 ? 'names_only' : host.digests.size === host.names.size ? 'schemas' : 'partial_schemas',
+    verdict: hasDrift ? 'drift' : unavailable.length ? 'incomplete' : 'match',
+    hostToolCount: host.names.size, schemasCompared,
+    missingFromGateway: differences(missingFromGateway), missingFromHost: differences(missingFromHost),
+    unverified: differences(unverified), schemaChanges: differences(schemaChanges),
+  }};
 }

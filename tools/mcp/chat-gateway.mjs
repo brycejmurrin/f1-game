@@ -9,20 +9,46 @@ import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema,
-  ListResourceTemplatesRequestSchema, ReadResourceRequestSchema} from '@modelcontextprotocol/sdk/types.js';
-import {hostToolNamesSchema, doctorWithCatalog} from './doctor-catalog.mjs';
+  ListResourceTemplatesRequestSchema, ReadResourceRequestSchema, ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
+import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
 import {apexBrowserRunnerCanCancel, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import { isMain } from "../lib/is-main.mjs";
 
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
 export const RELEASE = 'f1_gateway_browser_release';
+export const BROWSER_STATUS = 'f1_gateway_browser_status';
+export const CONTRACT = 'f1_gateway_contract';
+const GATEWAY_INFO = {name: 'apex-chat-gateway', version: '1.0.0'};
+const BROWSER_TARGETS = {apex: 'apex-tools', playwright: 'playwright-official', devtools: 'chrome-devtools'};
+const READ_ONLY = {readOnlyHint: true, idempotentHint: true, openWorldHint: false};
+export const GATEWAY_TOOLS = new Map([
+  [RELEASE, {
+    name: RELEASE,
+    description: 'Close this gateway session’s active browser client and release ownership. Detach debugger first. A running Apex browser job or shared debug browser must finish or stop first.',
+    inputSchema: {type: 'object', properties: {}, additionalProperties: false},
+  }],
+  [BROWSER_STATUS, {
+    name: BROWSER_STATUS,
+    description: 'Observe whether this gateway session can use Apex, Playwright, or DevTools. Reports the owner and cleanup state without launching or releasing a browser.',
+    inputSchema: {type: 'object', additionalProperties: false, required: ['target'], properties: {
+      target: {type: 'string', enum: Object.keys(BROWSER_TARGETS)},
+    }},
+    annotations: READ_ONLY,
+  }],
+  [CONTRACT, {
+    name: CONTRACT,
+    description: 'Report the running gateway catalog and compare it with observed host tool names and optional input-schema digests. Does not execute the tools it lists.',
+    inputSchema: contractInputSchema,
+    annotations: READ_ONLY,
+  }],
+]);
 const PREFIXES = UPSTREAMS.map(name => [name.replaceAll('-', '_') + '__', name]);
 const APEX = 'apex-tools';
 const TOOL_TIMEOUT = 180000;
 const MAX_STATUS_WAITS = 4;
-const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_survey', 'apex_hud_mock']);
+const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_survey', 'apex_hud_mock', 'apex_capture_set']);
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
-  'apex_tools__apex_catalog', 'apex_tools__apex_help']);
+  'apex_tools__apex_catalog', 'apex_tools__apex_help', 'apex_tools__apex_evidence_pack']);
 
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');
@@ -30,6 +56,32 @@ function mayStartSurveyJob(route, args) {
 
 function textResult(text, isError = false) {
   return { ...(isError ? {isError} : {}), content: [{type: 'text', text}] };
+}
+
+function structuredResult(body) {
+  return {content: [{type: 'text', text: JSON.stringify(body)}], structuredContent: body};
+}
+
+function apexOccupancy(status) {
+  if (status?.ok !== true || typeof status.lock?.held !== 'boolean' ||
+      typeof status.debugChrome?.up !== 'boolean' || typeof status.chromeDaemon?.up !== 'boolean') {
+    return {state: 'unknown', reason: 'host_status_unverified'};
+  }
+  if (status.browserJob != null) return {state: 'blocked', reason: 'host_apex_job'};
+  if (status.debugChrome.up) return {state: 'blocked', reason: 'shared_debug_chrome'};
+  if (status.chromeDaemon.up) return {state: 'blocked', reason: 'chrome_daemon'};
+  if (status.testBg?.browserRunning?.length) return {state: 'blocked', reason: 'host_browser_suite'};
+  if (status.playwright?.busy) return {state: 'blocked', reason: 'host_playwright'};
+  if (status.sessions?.garage) return {state: 'blocked', reason: 'garage_session'};
+  if (status.sessions?.track) return {state: 'blocked', reason: 'track_session'};
+  if (status.lock.held) return {state: 'blocked', reason: 'host_browser_lock'};
+  return {state: 'clear', reason: null};
+}
+
+function usesSharedDebugChrome(lease, upstream, status) {
+  const env = EXTERNAL_BROWSER_ENDPOINTS[upstream];
+  return lease?.guard === 'debug-chrome' && !!env && status?.debugChrome?.up === true &&
+    typeof status.debugChrome.endpoint === 'string' && process.env[env] === status.debugChrome.endpoint;
 }
 
 function resultBody(response) {
@@ -66,9 +118,9 @@ function isStatusWait(name, args) {
     Number.isInteger(args.wait) && args.wait > 0 && args.wait <= 300;
 }
 
-async function withDeadline(action, ms) {
+async function withDeadline(action, ms, message = 'discovery timed out') {
   let timer;
-  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('discovery timed out')), ms); });
+  const deadline = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
   try { return await Promise.race([action, deadline]); }
   finally { clearTimeout(timer); }
 }
@@ -164,7 +216,7 @@ export async function createGateway({
         if (process.env.APEX_CHAT_MCP_DIAGNOSTICS === '1') process.stderr.write(snapshot.reason.message + '\n');
       }
     }
-    routes.set(RELEASE, {tool: {name: RELEASE, description: 'Close this gateway session’s active browser client and release ownership. Detach debugger first. A running Apex browser job or shared debug browser must finish or stop first.', inputSchema: {type: 'object', properties: {}, additionalProperties: false}}});
+    for (const [name, tool] of GATEWAY_TOOLS) routes.set(name, {tool});
     return {routes, unavailable};
   }
 
@@ -188,18 +240,99 @@ export async function createGateway({
     if (properties?.outputLevel) args = {...args, outputLevel: 'full'};
     if (name === 'apex_job_status' && properties?.image) args = {...args, image: false};
     const client = await upstream(APEX);
-    const response = await client.callTool({name, arguments: args}, undefined, {timeout: discoveryTimeoutMs});
+    const response = await withDeadline(client.callTool({name, arguments: args}, undefined, {timeout: discoveryTimeoutMs}),
+      discoveryTimeoutMs, 'Apex observation timed out');
     return resultBody(response);
   }
 
-  async function apexIdle(lease, status) {
-    if (status?.ok !== true || status.lock?.held !== false || status.debugChrome?.up !== false ||
-        status.chromeDaemon?.up !== false || status.playwright?.busy || status.sessions?.garage || status.sessions?.track) return false;
-    if (status.browserJob != null) return false;
-    if (lease.guard !== 'job') return true;
-    if (!lease.jobId) return status.browserJob === null;
+  async function apexCleanup(lease, status) {
+    const occupancy = apexOccupancy(status);
+    if (occupancy.state !== 'clear' || lease?.guard !== 'job') return occupancy;
+    if (!lease.jobId) return status.browserJob === null ? occupancy : {state: 'unknown', reason: 'job_unverified'};
     const job = await observeApex('apex_job_status', {jobId: lease.jobId});
-    return job?.jobId === lease.jobId && ['done', 'failed', 'cancelled'].includes(job.state) && job.cleanupPending !== true;
+    if (job?.jobId !== lease.jobId) return {state: 'unknown', reason: 'job_unverified'};
+    if (job.cleanupPending === true) return {state: 'blocked', reason: 'job_cleanup_pending', jobState: job.state};
+    if (job.out?.cleanupComplete === false) return {state: 'unknown', reason: 'job_cleanup_unverified', jobState: job.state};
+    if (['starting', 'running'].includes(job.state)) return {state: 'blocked', reason: 'job_running', jobState: job.state};
+    if (['done', 'failed', 'cancelled'].includes(job.state)) return {...occupancy, jobState: job.state};
+    return {state: 'unknown', reason: 'job_unverified'};
+  }
+
+  async function browserStatus(args, signal) {
+    if (typeof args?.target !== 'string' || !Object.hasOwn(BROWSER_TARGETS, args.target) || Object.keys(args).length !== 1) {
+      throw new McpError(ErrorCode.InvalidParams, 'Browser status needs target: apex, playwright, or devtools');
+    }
+    const active = owner;
+    const lease = active && {upstream: active.upstream, guard: active.guard, jobId: active.jobId};
+    const target = BROWSER_TARGETS[args.target];
+    let status, cleanup;
+    try {
+      status = await observeApex('apex_status');
+      cleanup = await apexCleanup(lease, status);
+    } catch {
+      cleanup = {state: 'unknown', reason: status ? 'job_unverified' : 'host_status_unverified'};
+    }
+    signal?.throwIfAborted();
+    let readiness = cleanup.state === 'clear' ? 'ready' : cleanup.state;
+    let blocker = cleanup.reason;
+    if (owner !== active || owner?.guard !== lease?.guard || owner?.jobId !== lease?.jobId) {
+      readiness = 'unknown';
+      blocker = 'owner_changed';
+    } else if (usesSharedDebugChrome(lease, target, status)) {
+      readiness = 'ready';
+      blocker = null;
+    } else if (lease && !lease.guard && lease.upstream !== target) {
+      readiness = 'blocked';
+      blocker = 'gateway_browser_owner';
+    } else if (lease?.upstream === target && !lease.guard && status?.lock?.tool === target &&
+        ['host_browser_lock', 'host_playwright'].includes(blocker)) {
+      readiness = 'ready';
+      blocker = null;
+    }
+    return structuredResult({
+      target: args.target, readiness, blocker,
+      owner: lease && {family: lease.upstream, guard: lease.guard, ...(lease.jobId && {jobId: lease.jobId})},
+      debuggerAttached: debugAttached,
+      releaseBlocker: debugAttached ? 'debugger_attached' : lease?.guard ? cleanup.reason : null,
+      cleanup,
+      host: status?.ok === true ? {
+        lockHeld: status.lock?.held ?? null, lockTool: status.lock?.tool ?? null, browserJob: status.browserJob ?? null,
+        debugChromeUp: status.debugChrome?.up ?? null, chromeDaemonUp: status.chromeDaemon?.up ?? null,
+        playwrightBusy: status.playwright?.busy ?? null,
+        browserSuites: status.testBg?.browserRunning?.length ?? null,
+      } : null,
+      observedAt: new Date().toISOString(),
+    });
+  }
+
+  async function gatewayContract(args, signal) {
+    let host;
+    try { host = parseHostSnapshot(args); }
+    catch (error) { throw new McpError(ErrorCode.InvalidParams, error.message); }
+    const {routes, unavailable} = await catalogSnapshot();
+    signal?.throwIfAborted();
+    let apex = null;
+    if (!unavailable.includes(APEX)) {
+      try {
+        const status = await observeApex('apex_status');
+        const server = status?.ok === true && status.server;
+        if (server) apex = {
+          version: server.version ?? null, checkout: server.checkout ?? null,
+          startedAt: server.startedAt ?? null, stale: server.stale ?? null,
+        };
+      } catch { /* catalog availability is independent of the status read */ }
+    }
+    signal?.throwIfAborted();
+    const counts = new Map([['gateway', 0], ...UPSTREAMS.map(name => [name, 0])]);
+    for (const route of routes.values()) {
+      const name = route.upstream ?? 'gateway';
+      counts.set(name, counts.get(name) + 1);
+    }
+    const families = [...counts].map(([name, count]) => ({name, available: !unavailable.includes(name), count}));
+    const tools = [...routes.values()].map(route => route.tool);
+    return structuredResult({
+      gateway: GATEWAY_INFO, apex, families, ...compareGatewayCatalog(tools, unavailable, host, args.includeDigests),
+    });
   }
 
   async function release() {
@@ -208,7 +341,7 @@ export async function createGateway({
       const active = owner;
       if (active.guard) {
         try {
-          if (!(await apexIdle(active, await observeApex('apex_status')))) {
+          if ((await apexCleanup(active, await observeApex('apex_status'))).state !== 'clear') {
             return textResult('Apex still owns its browser or cleanup is unresolved. Stop the debug browser or finish/cancel the job before releasing.', true);
           }
         } catch { return textResult('Apex browser cleanup could not be verified. Ownership stays reserved.', true); }
@@ -228,12 +361,10 @@ export async function createGateway({
       const current = owner;
       try {
         const status = await observeApex('apex_status');
-        const env = EXTERNAL_BROWSER_ENDPOINTS[route.upstream];
-        if (current.guard === 'debug-chrome' && env && status?.debugChrome?.up === true &&
-            typeof status.debugChrome.endpoint === 'string' && process.env[env] === status.debugChrome.endpoint) {
+        if (usesSharedDebugChrome(current, route.upstream, status)) {
           return {allowed: true, attached: true};
         }
-        if (await apexIdle(current, status)) {
+        if ((await apexCleanup(current, status)).state === 'clear') {
           owner = null;
           return {allowed: true, attached: false};
         }
@@ -249,7 +380,7 @@ export async function createGateway({
     const route = await routeFor(name);
     if (name === 'apex_tools__apex_doctor' && args.hostToolNames !== undefined) {
       const body = await doctorWithCatalog(root, args);
-      return {isError: !body.ok, content: [{type: 'text', text: JSON.stringify(body)}], structuredContent: body};
+      return {...structuredResult(body), isError: !body.ok};
     }
     const effect = browserEffect(route, args);
     const admission = await browserAdmission(route, effect);
@@ -301,9 +432,25 @@ export async function createGateway({
 
   function call(request, signal) {
     const {name, arguments: args = {}} = request;
+    if (name === BROWSER_STATUS || name === CONTRACT) {
+      signal?.throwIfAborted();
+      return name === BROWSER_STATUS ? browserStatus(args, signal) : gatewayContract(args, signal);
+    }
+    if (name === 'apex_tools__apex_help' && GATEWAY_TOOLS.has(args?.tool)) {
+      signal?.throwIfAborted();
+      if (Object.keys(args).some(key => !['tool', 'outputLevel'].includes(key)) ||
+          (args.outputLevel !== undefined && !['compact', 'diagnostic', 'full'].includes(args.outputLevel))) {
+        throw new McpError(ErrorCode.InvalidParams, 'Gateway tool help takes tool and an optional outputLevel');
+      }
+      const {name: tool, description, inputSchema} = GATEWAY_TOOLS.get(args.tool);
+      return Promise.resolve(structuredResult({ok: true, tool, description, inputSchema}));
+    }
     if (isStatusWait(name, args)) return statusWait(name, args, signal);
-    // The pinned agent VM branch cannot launch Chromium. Keep it available under a live browser owner or queue.
-    if (APEX_READS.has(name) || (name === 'apex_tools__apex_agent' && args?.vm === true)) {
+    // Keep reads available under a live browser owner. A debugger wait must also
+    // let execution control and detach reach the attachment while it is pending.
+    if (APEX_READS.has(name) || name === 'js_debugger__debugger_wait' ||
+        (name === 'apex_tools__apex_agent' && args?.vm === true) ||
+        (name === 'apex_tools__apex_capture_set' && args?.dryRun === true)) {
       return routeFor(name).then(route => dispatch(route, args, signal));
     }
     const run = () => orderedCall(name, args, signal);
@@ -317,7 +464,7 @@ export async function createGateway({
     return result;
   }
 
-  const server = new Server({name: 'apex-chat-gateway', version: '1.0.0'}, {capabilities: {tools: {}, resources: {}}});
+  const server = new Server(GATEWAY_INFO, {capabilities: {tools: {}, resources: {}}});
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const {routes, unavailable} = await catalogSnapshot();
     return {tools: [...routes.values()].map(r => r.tool),

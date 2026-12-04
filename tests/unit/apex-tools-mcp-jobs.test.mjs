@@ -5,11 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
 
 test("2026-10-03 tools: track session, jobs and UI pin their argv and refuse bad input", () => {
   const body = (r) => JSON.parse(r.stdout);
@@ -154,7 +155,8 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   fs.writeFileSync(file("index.md"), markdown);
   fs.writeFileSync(file("findings.md"), markdown);
   const write = (kind, serial, state, fields) => {
-    const id = jid(kind, serial);
+    const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
+    const id = `${kind}-t${serial}-${process.pid}-${suffix}`;
     const log = path.join(jobDir, `${id}.log`);
     const manifest = path.join(jobDir, `${id}.json`);
     const now = Date.now();
@@ -350,7 +352,9 @@ test("a job's reported log is the file holding its output, and status tails it",
     fs.writeFileSync(path.join(fake, "tools/track/verify-track.cjs"),
       'console.log("52/52 circuits ok"); console.error("a warning"); console.log(JSON.stringify({ ok: true, n: 52 }));\n');
     fs.writeFileSync(path.join(fake, "tools/track/graph-parity.cjs"),
-      'console.log(`BASE=${process.env.BASE} args=${process.argv.slice(2).join(" ")}`);\n');
+      'console.log(`BASE=${process.env.BASE} args=${process.argv.slice(2).join(" ")}`);\n' +
+      'console.log(JSON.stringify({kind:"graph_parity",schemaVersion:1,ok:true,verdict:"equal",' +
+      'tracks:[{id:"monza",verdict:"equal"}],summary:{total:1,equal:1,different:0,failed:0}}));\n');
     const toolResult = (body, { isError = false } = {}) => ({ content: [{ type: "text", text: JSON.stringify(body) }], ...(isError || body.ok === false ? { isError: true } : {}) });
     const refuse = (error, message, fix) => toolResult({ ok: false, error, message, fix });
     const x = createExtras({ ROOT: fake, toolResult, refuse, acquireLock: () => null, releaseLock() {}, occupancyRefuse: () => null,
@@ -377,7 +381,10 @@ test("a job's reported log is the file holding its output, and status tails it",
 
     // graph_parity_all: BASE travels by env, --all is pinned.
     const gp = body(x.handlers.apex_job_start({ kind: "graph_parity_all", base: "HEAD~1" }));
-    assert.match((await settle(gp.jobId)).tail, /BASE=HEAD~1 args=--all/);
+    const compared = await settle(gp.jobId);
+    assert.equal(compared.state, "done");
+    assert.equal(compared.out.verdict, "equal");
+    assert.equal(fs.readFileSync(path.join(fake, compared.log), "utf8").split("\n")[0], "BASE=HEAD~1 args=--json --all");
 
     // Cached connector schemas can retrieve a preview without an image argument.
     fs.mkdirSync(path.join(fake, "tools/shot"));
@@ -394,7 +401,7 @@ test("a job's reported log is the file holding its output, and status tails it",
       fs.mkdirSync(path.dirname(artifact), { recursive: true });
       fs.copyFileSync(${JSON.stringify(path.join(fake, "full.png"))}, artifact);
       fs.copyFileSync(${JSON.stringify(path.join(fake, "preview.jpg"))}, artifact + ".preview.jpg");
-      console.log(JSON.stringify({ ok: true, artifact }));
+      console.log(JSON.stringify({ ok: true, artifact, camera: "helmet", backend: "webgl2", gpu: "SwiftShader", width: 640, height: 320 }));
     `);
     const capture = body(x.handlers.apex_job_start({ kind: "capture_shot", track: "monza" }));
     assert.equal((await settle(capture.jobId)).state, "done");
@@ -407,6 +414,14 @@ test("a job's reported log is the file holding its output, and status tails it",
     const page = body(x.handlers.apex_job_status({ jobId: capture.jobId, evidence: { role: "capture", limit: 12 } }));
     assert.equal(page.evidence.uri, attachments(false)[0].uri);
     assert.deepEqual(Buffer.from(page.evidence.data, "base64"), full.subarray(0, 12));
+    const diagnosis = x.handlers.apex_job_status({ jobId: capture.jobId, detail: "diagnosis" });
+    assert.deepEqual(diagnosis.content.slice(1).map(c => c.type), ["resource_link"]);
+    assert.equal(body(diagnosis).diagnosis.requested.placement, "park");
+    assert.equal(body(diagnosis).diagnosis.observed.camera, "helmet");
+    const pack = await x.handlers.apex_evidence_pack({ sources: [{ jobId: capture.jobId, role: "capture", version: page.evidence.version }], contactSheet: false });
+    assert.equal(body(pack).entries[0].version, page.evidence.version);
+    assert.deepEqual([body(pack).entries[0].width, body(pack).entries[0].height], [640, 320]);
+    assert.equal(pack.content[1].uri, page.evidence.uri);
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
@@ -528,7 +543,9 @@ test("job exit code survives the parent (disk-only status) and a huge result is 
     fs.writeFileSync(path.join(fake, "tools/track/verify-track.cjs"),
       'const big = Array.from({ length: 4000 }, (_, i) => ({ cell: "c" + i, pad: "x".repeat(20) }));\n'
       + 'console.log(JSON.stringify({ ok: true, counts: { total: 4000 }, cells: big }));\n');
-    fs.writeFileSync(path.join(fake, "tools/track/graph-parity.cjs"), 'console.log("all within caps - exit 0");\n');
+    fs.writeFileSync(path.join(fake, "tools/track/graph-parity.cjs"),
+      'console.log(JSON.stringify({kind:"graph_parity",schemaVersion:1,ok:true,verdict:"different",' +
+      'tracks:[{id:"bahrain",verdict:"different"}],summary:{total:1,equal:0,different:1,failed:0}})); process.exitCode=1;\n');
     fs.writeFileSync(path.join(fake, "tools/track/float-audit.cjs"), 'console.log("nope"); process.exit(3);\n');
     const bin = path.join(fake, "bin"), trace = path.join(fake, "receipt-trace");
     fs.mkdirSync(bin);
@@ -558,10 +575,10 @@ exec /bin/mv "$@"
     const big = body(first.handlers.apex_job_start({ kind: "verify_all" }));   // two jobs at a time
     await settle(first, big.jobId);
     const dir = path.join(fake, "artifacts/logs/apex-jobs");
-    assert.equal(fs.readFileSync(path.join(dir, `${ok.jobId}.exit`), "utf8"), "0");
+    assert.equal(fs.readFileSync(path.join(dir, `${ok.jobId}.exit`), "utf8"), "1");
     assert.equal(fs.readFileSync(path.join(dir, `${bad.jobId}.exit`), "utf8"), "3");
     const published = fs.readFileSync(trace, "utf8").trim().split("\n").map((line) => line.split("\t"));
-    assert.deepEqual(published.map(([, code]) => code).sort(), ["0", "0", "3"], "only complete sibling receipts reach rename");
+    assert.deepEqual(published.map(([, code]) => code).sort(), ["0", "1", "3"], "only complete sibling receipts reach rename");
     for (const [staged] of published) assert.equal(fs.existsSync(staged), false, "rename consumes the staged receipt");
 
     // The parent "died" with the manifest still running: a fresh process judges by the exit file, not the log.
@@ -575,8 +592,9 @@ exec /bin/mv "$@"
     }
     const second = mk();
     const okS = body(second.handlers.apex_job_status({ jobId: ok.jobId }));
-    assert.equal(okS.state, "done", "plain-text last line, exit 0: done");
-    assert.equal(okS.exit, 0);
+    assert.equal(okS.state, "done", "classified comparator difference survives process restart");
+    assert.equal(okS.exit, 1);
+    assert.equal(okS.out.verdict, "different");
     assert.equal(body(second.handlers.apex_job_status({ jobId: bad.jobId })).exit, 3);
     const bigS = body(second.handlers.apex_job_status({ jobId: big.jobId }));
     assert.equal(bigS.out.truncated, true, "over the cap");
@@ -651,7 +669,7 @@ test("apex_graph_parity all:true routes to the graph_parity_all job, never the 1
   assert.equal(b.kind, "graph_parity_all");
   assert.equal(b.routed, "apex_job_start graph_parity_all");
   assert.deepEqual(b.env, { BASE: "HEAD~1" });
-  assert.match(JSON.stringify(b.argv), /graph-parity\.cjs","--all"\]$/);
+  assert.deepEqual([path.basename(b.argv[1]), ...b.argv.slice(2)], ["graph-parity.cjs", "--json", "--all"]);
   const job = body(callCli("apex_job_start", { dryRun: true, kind: "graph_parity_all", base: "origin/main" }));
   assert.deepEqual(job.env, { BASE: "origin/main" });
   for (const args of [{ kind: "graph_parity_all" }, { kind: "graph_parity_all", base: "--output=/x" }, { kind: "graph_parity_all", base: "a b" }]) {
@@ -751,4 +769,229 @@ test("capture job rejects malformed evidence after a successful child exit", () 
     phase: "verify-output",
   });
   assert.match(stderr, /capture output verification failed:/);
+});
+
+const mixedCaptureCells = [
+  { id: "title", surface: "menu", screen: "title" },
+  { id: "settings", surface: "menu", screen: "settings" },
+  { id: "bay", surface: "garage", team: "ferrari", frame: "bay" },
+  { id: "helmet", surface: "race", track: "bahrain", fraction: 0.2, raceCamera: "helmet", visor: "clear" },
+];
+
+test("capture sets publish the typed cells and return a browser-free ordered plan", () => {
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }])[0].result.tools;
+  const shape = listed.find((tool) => tool.name === "apex_capture_set").inputSchema;
+  assert.deepEqual(shape.properties.cells.items.required, ["id", "surface"]);
+  assert.deepEqual(Object.keys(shape.properties.cells.items.properties),
+    ["id", "surface", "screen", "team", "frame", "track", "fraction", "raceCamera", "visor"]);
+  assert.deepEqual(shape.properties.viewport.properties.width.enum, [1280]);
+  const [
+    { body }, { body: duplicate }, { body: crossed }, { body: bare }, { body: oversized },
+  ] = callTools([
+    ["apex_capture_set", { cells: mixedCaptureCells, dryRun: true }],
+    ["apex_capture_set", { cells: [mixedCaptureCells[0], mixedCaptureCells[0]], dryRun: true }],
+    ["apex_capture_set", { cells: [{ ...mixedCaptureCells[0], visor: "clear" }], dryRun: true }],
+    ["apex_job_start", { kind: "capture_set", dryRun: true }],
+    ["apex_capture_set", { cells: Array(9).fill(mixedCaptureCells[0]), dryRun: true }],
+  ]);
+  assert.equal(body.browser, false);
+  assert.equal(body.plan.browserBoots, 4);
+  assert.deepEqual(body.plan.viewport, { width: 1280, height: 720 });
+  assert.deepEqual(body.plan.cells.map((cell) => cell.id), ["title", "settings", "bay", "helmet"]);
+  for (const error of [duplicate, crossed, bare, oversized]) assert.equal(error.error, "bad_args");
+});
+
+test("capture-set runner pins helmet/visor flags and bounds sequential partial evidence", async (t) => {
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { runCaptureSet } = await import("../../tools/shot/capture-set.mjs");
+  const { parseShotArgv } = await import("../../tools/shot/shot-jobs.mjs");
+  const dir = mkTmpDir("capture-set-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const plan = planCaptureSet({ cells: mixedCaptureCells, timeoutS: 30 });
+  const boxes = [];
+  let active = 0, elapsed = 0;
+  const result = await runCaptureSet(dir, "fdcacac8-f36d-4c9d-a43a-bbed477802eb", plan, {
+    now: () => elapsed,
+    runCell: async (argv, cellDir, root, timeout) => {
+      assert.equal(active++, 0);
+      const cell = path.basename(cellDir);
+      boxes.push({ cell, timeout });
+      await Promise.resolve();
+      active--;
+      if (cell === "helmet") {
+        const shot = parseShotArgv(argv.slice(2), root).jobs[0];
+        assert.equal(shot.capture.gpu, "swiftshader");
+        assert.equal(shot.capture.scope, "page");
+        assert.equal(shot.backend, "webgl2");
+        assert.equal(shot.cam, "park");
+        assert.equal(shot.raceCamera, "helmet");
+        assert.equal(shot.visor, "clear");
+        assert.equal(shot.showHud, true);
+        return { error: "cell_timeout", cleanupComplete: true };
+      }
+      elapsed += 7000;
+      return {};
+    },
+    verify: async (_, __, cell) => {
+      if (cell.id === "settings") throw new Error("Fixture unavailable");
+      return { path: cell.id + ".png" };
+    },
+  });
+  assert.deepEqual(boxes.map(c => [c.cell, c.timeout]), [
+    ["title", 30000], ["settings", 23000], ["bay", 16000], ["helmet", 9000],
+  ]);
+  assert.deepEqual(result.cells.map(c => c.status), ["verified", "failed", "verified", "failed"]);
+  assert.equal(result.state, "partial");
+  assert.equal(result.ok, false);
+  assert.equal(result.cells.at(-1).cleanupComplete, true);
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, result.report), "utf8"));
+  assert.deepEqual(saved.cells, result.cells);
+});
+
+test("capture-set race evidence rejects wrong camera, compositor state or PNG dimensions", async (t) => {
+  const { default: sharp } = await import("sharp");
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { verifyCellEvidence } = await import("../../tools/shot/capture-set.mjs");
+  const dir = mkTmpDir("capture-set-race-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const plan = planCaptureSet({ cells: [mixedCaptureCells.at(-1)] });
+  const cell = plan.cells[0];
+  const png = path.join(dir, "shot.png");
+  const sidecar = {
+    renderer: { actual: "webgl2", api: "webgl2", positive: true }, pixels: { meaningful: true },
+    browser: { actual: { renderer: "ANGLE SwiftShader" } }, frame: { camera: { mode: "helmet" } },
+    state: { info: { track: "bahrain" }, lapFraction: 0.2, visor: {
+      helmet: true, setting: "clear", portPresent: true, portDisplayed: true,
+    } }, image: { scope: "page" },
+  };
+  const writeSidecar = () => fs.writeFileSync(png + ".capture.json", JSON.stringify(sidecar));
+  const bytes = await sharp({
+    create: { width: 2, height: 1, channels: 3, background: "#000000" },
+  }).composite([{
+    input: Buffer.from([255, 255, 255]), raw: { width: 1, height: 1, channels: 3 }, left: 1, top: 0,
+  }]).png().toBuffer();
+  await sharp(bytes).resize(1280, 720, { fit: "fill" }).png().toFile(png);
+  writeSidecar();
+  const verified = await verifyCellEvidence(dir, dir, cell, plan);
+  assert.equal(verified.observed.visorEvidence, "page-compositor-state");
+  assert.equal(verified.observed.visorPortDisplayed, true);
+  assert.deepEqual([verified.width, verified.height], [1280, 720]);
+  assert.equal(verified.sha256, createHash("sha256").update(fs.readFileSync(png)).digest("hex"));
+  sidecar.frame.camera.mode = "chase";
+  writeSidecar();
+  await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /helmet camera/);
+  sidecar.frame.camera.mode = "helmet";
+  sidecar.state.visor.portDisplayed = false;
+  writeSidecar();
+  await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /visor state/);
+  sidecar.state.visor.portDisplayed = true;
+  writeSidecar();
+  fs.writeFileSync(png, bytes);
+  await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /1280x720 PNG/);
+});
+
+test("capture-set partial durable job takes one lock and exposes its native report", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const dir = mkTmpDir("capture-set-job-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const shot = path.join(dir, "tools", "shot");
+  fs.mkdirSync(shot, { recursive: true });
+  fs.writeFileSync(path.join(shot, "capture-set.mjs"), [
+    'import fs from "node:fs";',
+    'const out = "artifacts/capture-sets/" + process.argv[2];',
+    'const report = out + "/capture-set.json";',
+    'const cells = JSON.parse(process.argv[3]).cells;',
+    'const result = { ok: false, state: "partial", out, report, cells };',
+    'fs.mkdirSync(out, {recursive:true}); fs.writeFileSync(report, JSON.stringify(result));',
+    'console.log(JSON.stringify(result)); process.exitCode = 1;',
+  ].join("\n"));
+  const admissions = [];
+  const { ctx, released } = extrasCtx({ ROOT: dir, splitOut, acquireLock: (label) => { admissions.push(label); return null; } });
+  const { handlers, readJobEvidence } = createExtras(ctx);
+  const body = (r) => JSON.parse(r.content[0].text);
+  const start = body(handlers.apex_capture_set({ cells: mixedCaptureCells }));
+  assert.equal(start.state, "running");
+  assert.equal(start.report, `artifacts/capture-sets/${start.argv[2]}/capture-set.json`);
+  assert.deepEqual(admissions, ["apex_job:capture_set"]);
+  const reply = await handlers.apex_job_status({ jobId: start.jobId, wait: 5 });
+  assert.equal(body(reply).state, "failed");
+  assert.equal(body(reply).out.state, "partial");
+  assert.equal(released.n, 1);
+  const uri = reply.content.find((item) => item.type === "resource_link")?.uri;
+  assert.equal(uri, `apex://job-evidence/${start.jobId}/report`);
+  const resource = readJobEvidence(uri);
+  assert.equal(JSON.parse(resource.text).state, "partial");
+  const page = body(handlers.apex_job_status({ jobId: start.jobId, evidence: { role: "report" } }));
+  assert.equal(Buffer.from(page.evidence.data, "base64").toString(), resource.text);
+});
+
+test("capture-set garage evidence distinguishes requested frame from live team and pose", async (t) => {
+  const { default: sharp } = await import("sharp");
+  const { planCaptureSet } = await import("../../tools/mcp/capture-set-plan.mjs");
+  const { verifyCellEvidence } = await import("../../tools/shot/capture-set.mjs");
+  const dir = mkTmpDir("capture-set-garage-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const plan = planCaptureSet({ cells: [mixedCaptureCells[2]] });
+  const cell = plan.cells[0];
+  const shot = {
+    team: "ferrari", cam: "bay", png: "bay.png", spread: 52,
+    renderer: { backend: "webgl2", api: "webgl2", contextLost: false, gpuErrors: 0 },
+    observedTeam: "mclaren", cameraPose: {
+      active: true, az: 2.136, el: 0.26, configuredDistance: 9.2, effectiveDistance: 11.5, pan: [0, 0],
+    },
+  };
+  const put = () => fs.writeFileSync(path.join(dir, "ferrari-angles.json"), JSON.stringify({
+    shots: [shot], browserEvidence: { actual: { renderer: "ANGLE SwiftShader" } },
+  }));
+  put();
+  await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /live camera pose/);
+  shot.observedTeam = "ferrari";
+  shot.cameraPose.active = false;
+  put();
+  await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /live camera pose/);
+  shot.cameraPose.active = true;
+  put();
+  const image = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="white"/><rect width="640" height="720" fill="black"/></svg>');
+  await sharp(image).png().toFile(path.join(dir, shot.png));
+  const { observed } = await verifyCellEvidence(dir, dir, cell, plan);
+  assert.equal(observed.team, "ferrari");
+  assert.equal(observed.requestedFrame, "bay");
+  assert.equal(observed.frameIdentityVerified, false);
+  assert.equal(observed.cameraPose.effectiveDistance, 11.5);
+  assert.equal(observed.cameraPose.configuredDistance, 9.2);
+});
+
+const argv = ["node", "/checkout/tools/shot/capture-job.mjs", "360", "bahrain", "0.2", "park", "/capture.png",
+  "--backend", "webgl2", "--gpu", "swiftshader", "--width", "1280", "--height", "720"];
+
+test("job diagnosis keeps a failure phase even after shutdown begins", () => {
+  const stderr = "[capture-phase] race-entry\n[capture-failure] race-entry\n[capture-phase] shutdown";
+  const view = { kind: "capture_shot", state: "failed", exit: 124, argv, cleanupPending: true,
+    out: { error: "capture_timeout", cleanupComplete: false, remainingProcesses: 2 } };
+  assert.deepEqual(describeJobDiagnosis(view, stderr), {
+    phase: "race-entry", failure: { code: "capture_timeout", exit: 124 },
+    cleanup: { pending: true, complete: false, remainingProcesses: 2 },
+    requested: { track: "bahrain", fraction: 0.2, placement: "park", timeoutS: 360,
+      backend: "webgl2", gpu: "swiftshader", width: 1280, height: 720 },
+  });
+});
+
+test("job diagnosis distinguishes requested placement from observed race camera", () => {
+  const view = { kind: "capture_shot", state: "done", exit: 0, argv,
+    out: { ok: true, track: "bahrain", fraction: 0.2, backend: "webgl2", gpu: "ANGLE (SwiftShader)",
+      camera: "helmet", width: 1280, height: 720 } };
+  const detail = describeJobDiagnosis(view, "[capture-phase] shutdown");
+  assert.equal(detail.failure, null);
+  assert.equal(detail.requested.placement, "park");
+  assert.equal(detail.observed.camera, "helmet");
+  assert.equal(detail.observed.renderer, "ANGLE (SwiftShader)");
+  assert.equal(detail.cleanup.complete, null);
+});
+
+test("a running job has no inferred failure or verified renderer", () => {
+  const detail = describeJobDiagnosis({ kind: "capture_shot", state: "running", argv }, "[capture-phase] present");
+  assert.equal(detail.phase, "present");
+  assert.equal(detail.failure, null);
+  assert.equal(detail.observed, undefined);
 });
