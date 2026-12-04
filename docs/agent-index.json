@@ -2397,6 +2397,11 @@
   ],
   "modules": [
     {
+      "path": "js/agent/agent-race.js",
+      "global": "AgentRace",
+      "roster": "LAZY_AGENT"
+    },
+    {
       "path": "js/agent/agentview-corners.js",
       "global": "AgentCorners",
       "roster": "LAZY_AGENT"

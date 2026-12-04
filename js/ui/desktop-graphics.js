@@ -18,6 +18,7 @@ const DesktopGraphics = (() => {
       contactSS: ["Long contact shadows", "Extends the short shadow where the car, kerbs and barriers meet the ground to about a metre, with a soft edge. Requires three.js WebGPU on a desktop GPU."],
       aerialPersp: ["Aerial perspective haze", "Distance haze picks up the sky colour while keeping the same brightness. Requires three.js WebGPU on a desktop GPU."],
       lampGlareHi: ["Floodlight starburst", "Adds a soft four-point star to floodlight and lamp glare at night. Requires three.js WebGPU on a desktop GPU."],
+      cloudShadowHi: ["Sky-matched cloud shadows", "Ground shade follows the clouds overhead and drifts with them. Requires three.js WebGPU on a desktop GPU."],
       lampShadows: ["Floodlight shadows", "Lets floodlights cast shadows during night sessions."],
       brakeLightSpill: ["Brake heat lighting", "After dark, hot front brakes light the area around the wheels. With per-chunk lighting, ground illumination requires three.js."],
       lightsHi: ["Extended light count", "Allows more lights to illuminate the scene at once, especially around floodlit sections."],

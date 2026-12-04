@@ -21,6 +21,9 @@ states whose existing classes carry different semantics. `(tree) dynamicIdReads`
 `(tree) assertPins` 8460 → **8475** (+15) and `(tree) assertPinsAll` 10901 → **10916** (+15)
 cover the mode-specific labels, restore outcomes, and re-entry states. Fragment:
 `ratchets.d/cursor--apex-ux-integration-b8320a4.json`.
+## 2026-12-04 — PR (cursor/agent-race-or-count-d41d78): AgentRace leaf (#7932 m10)
+
+`(tree) eagerCodeBytes` 4000267 → **4000510** (+243): `js/agent/agent-race.js` joins LAZY_AGENT, so generated `js/roster.js` grows. Inside the 5000 B absorb. `js/agent/apex.js` and `js/agent/agentview.js` line ceilings unchanged. Fragment: `ratchets.d/cursor--agent-race-or-count-d41d78.json`.
 ## 2026-12-04 — PR #8659 (claude/evening-run-8619): Evening Run tile, #8619 (decision 1A, ratchet-raise)
 
 `(tree) shellNodes` 2338 → **2343** (+5): the static `#mb-evening` title tile in `#menu-retention` (button, svg, path,
