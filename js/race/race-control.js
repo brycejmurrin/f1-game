@@ -603,6 +603,7 @@ const RaceControl = (function () {
           else st.caution.sector = 0;
           st.caution.frac = dfrac; st.caution.cause = dcause; st.caution.sinceT = 0;
           st.stopOwned = fromStop && desired > 0;
+          if (desired === LEVEL.GREEN) { st.flagAgeT = 0; st.flagPeak = 0; }   // ends the episode (#8569)
           flag(prev, desired);
         }
       } else {
