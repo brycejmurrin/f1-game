@@ -131,6 +131,10 @@ class ScriptEdgeIndex {
     return catalog;
   }
 
+  declaredDependents(providers) {
+    return declaredEdges(this.#catalog()).filter(edge => providers.has(edge.provider)).sort(compareRows);
+  }
+
   async query({ file, direction = "dependencies", kind, offset = 0, limit = EDGE_PAGE_SIZE }) {
     const { buildGraph, listFiles, scanRepo, scanSource } = await import("../check/scan-globals.mjs");
     const catalog = this.#catalog();
@@ -172,6 +176,11 @@ export class ScriptEdges {
   #nextId = 0;
 
   constructor(root) { this.root = fs.realpathSync(root); }
+
+  declaredDependents(providers) {
+    this.#declared ??= new ScriptEdgeIndex(this.root);
+    return this.#declared.declaredDependents(providers);
+  }
 
   #disconnect(worker, error) {
     if (worker !== this.#worker) return;

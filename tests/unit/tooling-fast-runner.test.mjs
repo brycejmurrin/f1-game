@@ -788,6 +788,29 @@ test("CLI: --bail is a first-class flag and defaults off", () => {
   assert.match(TOOLING_FAST_USAGE, /--bail/);
 });
 
+test("selected preflight guards run once before isolated tests and honor bail", async () => {
+  const dir = tmp();
+  try {
+    const file = (name) => path.join(dir, `${name}.test.mjs`);
+    const guard = file("guard"), isolated = file("isolated"), ordinary = file("ordinary");
+    const logPath = path.join(dir, "suite.log");
+    const source = 'import test from "node:test"; test("passes", () => {});';
+    const files = [ordinary, isolated, guard];
+    const options = { order: "list", jobs: 1, logPath, localTimingsPath: null,
+      preflightFiles: [guard, file("unselected")], isolatedFiles: [guard, isolated] };
+    for (const name of files) fs.writeFileSync(name, source);
+    const green = await runToolingFast(files, options);
+    assert.equal(green.ok, true);
+    assert.deepEqual(green.results.map((r) => path.basename(r.file)), [guard, isolated, ordinary].map((name) => path.basename(name)));
+
+    fs.writeFileSync(guard, 'import test from "node:test"; test("fails", () => { throw Error("guard red"); });');
+    const red = await runToolingFast(files, { ...options, bail: true });
+    assert.equal(red.ok, false);
+    assert.equal(red.notStarted, 2);
+    assert.deepEqual(red.results.map((r) => path.basename(r.file)), [path.basename(guard)]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // #3951: ci.yml's guards shards ask --print-scope whether to run the whole floor.
 test("guards scope: a pull request narrows to --changed unless it touches shared tooling; every other event is full", () => {
   const js = ["js/perf/governor.js", "css/hud.css"];

@@ -56,6 +56,8 @@ Named unit files: `node tools/ci/tooling-fast.mjs <file…> --quiet` (console: F
 `= tooling-fast` verdict), never a `for f in …; do node --test $f | grep …; done` loop; a `| tail` or `| grep` after
 `node --test` masks its exit code, so a `not ok` goes unnoticed.
 
+When a local `--changed` run widens, it starts the selected documentation and fixture guards before the expensive suites. Add `--bail` to stop scheduling after a guard failure. Green runs still execute the full selection. The preflight log records the Node version used for the run.
+
 A green `--changed` run is evidence for the changed slice, not that the deploy
 gate will pass (§4). Make ALL source edits first, then verify once: the tests
 serve `js/` and `css/` from the working tree.

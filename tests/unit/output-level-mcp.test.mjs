@@ -291,17 +291,32 @@ test('late discovery replies after a catalog change stay private and cannot repl
 });
 
 test('discovery timeout permits a fresh request and keeps a delayed internal response private', async t => {
-  const fasterDeadline = "const set=globalThis.setTimeout; globalThis.setTimeout=(fn,ms,...args)=>set(fn,ms>=19000&&ms<=20000?60:ms,...args);";
-  const code = fixture.replace('let calls=0;', 'let calls=0, pages=0;').replace(" if(m.method==='tools/list') return", ` if(m.method==='tools/list' && ++pages===1) return setTimeout(()=>{
-   send({jsonrpc:'2.0',id:m.id,result:{tools:[],nextCursor:'stale'}});
-   send({jsonrpc:'2.0',method:'timed-page-sent'});
- },170);
+  const fasterDeadline = `
+    const set = globalThis.setTimeout;
+    let shortened = false;
+    globalThis.setTimeout = (fn, ms, ...args) => {
+      if (!shortened && ms >= 19000 && ms <= 20000) {
+        shortened = true;
+        return set(fn, 60, ...args);
+      }
+      return set(fn, ms, ...args);
+    };
+  `;
+  const code = fixture.replace('let calls=0;', 'let calls=0, heldPage;').replace(" if(m.method==='tools/list') return", ` if(m.method==='tools/list' && !heldPage) {
+   heldPage={jsonrpc:'2.0',id:m.id,result:{tools:[],nextCursor:'stale'}};
+   return;
+ }
+ if(m.method==='release-timed-page') {
+   send(heldPage);
+   return send({jsonrpc:'2.0',method:'timed-page-sent'});
+ }
  if(m.method==='tools/list') return`);
   const h = harness(t, code, 'fixture', ['--import', `data:text/javascript,${encodeURIComponent(fasterDeadline)}`]);
   const timed = await h.call('deadline', 'echo', {});
   assert.deepEqual(timed.error, { code: -32000, message: 'Upstream tools/list discovery timed out' });
   const fresh = await h.call('fresh', 'echo', { outputLevel: 'full' });
   assert.equal(fresh.result.structuredContent.calls, 1);
+  h.send({ jsonrpc: '2.0', method: 'release-timed-page' });
   await h.wait(m => m.method === 'timed-page-sent');
   assert.ok(h.messages.every(m => !String(m.id).startsWith('output-gateway:')));
 });
