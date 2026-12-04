@@ -4,7 +4,8 @@
    angles, then spline and resample — scaled to a 3.5–6 km lap and rotated so the
    start line sits on the longest straight. Deterministic per seed
    (TrackShape.rng), so a share code's seed reproduces the same loop and a test
-   can pin one. LAZY_EDITOR; needs TrackShape at eval. */
+   can pin one. Also DESIGNED RANDOMISE's style scorer (features / score /
+   rate). LAZY_EDITOR; needs TrackShape at eval, TrackInsight at call time. */
 const TrackRandom = (function () {
   "use strict";
   const S = TrackShape;
@@ -120,7 +121,7 @@ const TrackRandom = (function () {
   }
 
   // ── DESIGNED RANDOMISE: many seeds, judged and ranked for a style ─────────
-  /** The style weights TrackInsight.score reads (named, not pinned by a test). */
+  /** The style weights score() reads (named, not pinned by a test). */
   const STYLES = Object.freeze({
     FAST: Object.freeze({ F: 2, P: 0.5, Hv: 0.5, A: -0.3, C: -0.2, cFree: 3 }),     // flat out, a place to pass, a varied speed trace
     TECHNICAL: Object.freeze({ Hc: 1.5, C: 0.4, F: -1, P: 0.2, A: -0.3 }),          // many corners of many radii
@@ -197,6 +198,59 @@ const TrackRandom = (function () {
     return last;
   }
 
-  return { generate, generateValid, fixAngles, longestStraight, STYLES, designSeed, designOne, rank, design, mutate };
+  // ── DESIGNED RANDOMISE's scorer: what a circuit is like, and how well it fits a style ──
+  // Moved from insight.js (#8338 m6); reads TrackInsight's bands / passingZones /
+  // speedProfile / THRESH at CALL time (insight.js loads after this file).
+  const R_BINS = [15, 25, 40, 70, 120, 250];         // corner radius bins (m): [<25 incl. under 15, …, ≥ 250)
+  const V_EDGES = [40, 55, 70, 85];                  // SPEED's heat buckets (m/s): < 40 · < 55 · < 70 · < 85 · ≥ 85
+  /** Shannon entropy of a histogram over `bins` buckets, normalised to 0–1. */
+  function entropy(h, bins) {
+    let tot = 0; for (const w of h) tot += w;
+    if (!(tot > 0)) return 0;
+    let H = 0; for (const w of h) if (w > 0) { const p = w / tot; H -= p * Math.log(p); }
+    return H / Math.log(bins);
+  }
+  /** A circuit's character over its built centreline `tr`, speeds `v` (default
+   *  TrackInsight.speedProfile) and verdict (its turns and amber count): { Hc:
+   *  corner-radius variety (length-weighted nodes with |k| > straightK over
+   *  R_BINS, 0–1), Hv: speed variety (time-weighted over the five heat buckets,
+   *  0–1), F: lap fraction at ≥ 85 m/s, C: corners per km, P: passing zones
+   *  (≤ 4), A: ambers }. */
+  function features(tr, v, verdict) {
+    if (!tr || !(tr.n > 2) || !tr.curv) return { Hc: 0, Hv: 0, F: 0, C: 0, P: 0, A: 0 };
+    const I = TrackInsight;
+    v = v || I.speedProfile(tr);
+    const n = tr.n, ds = tr.total / n, hc = new Array(R_BINS.length).fill(0), hv = new Array(V_EDGES.length + 1).fill(0);
+    let fast = 0;
+    for (let k = 0; k < n; k++) {
+      const c = Math.abs(tr.curv[k]);
+      if (c > I.THRESH.straightK) { const R = 1 / c; let b = 0; while (b < R_BINS.length - 1 && R >= R_BINS[b + 1]) b++; hc[b] += ds; }
+      let b = 0; while (b < V_EDGES.length && v[k] >= V_EDGES[b]) b++;
+      hv[b] += ds / Math.max(1, v[k]);
+      if (v[k] >= 85) fast++;
+    }
+    const turns = verdict && Array.isArray(verdict.turns) ? verdict.turns : undefined;
+    const amber = verdict ? (Number.isFinite(verdict.amber) ? verdict.amber : (verdict.issues || []).filter((i) => i.level === "amber").length) : 0;
+    return { Hc: entropy(hc, hc.length), Hv: entropy(hv, hv.length), F: fast / n, C: I.bands(tr, turns).length / (tr.total / 1000), P: Math.min(4, I.passingZones(tr, v).length), A: amber };
+  }
+  /** A style's score: Σ weight · feature, C past the style's free corners/km
+   *  (STYLES: FAST 2F + 0.5P + 0.5Hv − 0.3A − 0.2·max(0, C − 3),
+   *  TECHNICAL 1.5Hc + 0.4C − F + 0.2P − 0.3A, MIXED Hc + Hv + 0.3P − 0.3A).
+   *  `style`: a STYLES name or a weights object. */
+  function score(feats, style) {
+    const w = typeof style === "string" ? STYLES[style] : style;
+    if (!w || !feats) return 0;
+    let s = 0;
+    for (const key of ["Hc", "Hv", "F", "P", "A"]) if (w[key]) s += w[key] * feats[key];
+    if (w.C) s += w.C * Math.max(0, feats.C - (w.cFree || 0));
+    return s;
+  }
+  /** design()'s scorer over a validator verdict: { score, feats }. */
+  function rate(verdict, style) {
+    const feats = features(verdict && verdict.tr, null, verdict);
+    return { score: score(feats, style), feats };
+  }
+
+  return { generate, generateValid, fixAngles, longestStraight, STYLES, designSeed, designOne, rank, design, mutate, features, score, rate };
 })();
 Object.freeze(TrackRandom);
