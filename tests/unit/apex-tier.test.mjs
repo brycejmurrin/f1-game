@@ -325,3 +325,58 @@ test("rainHi on: heavier streaks, the same drop count, the pool cap pinned", () 
   const quads = a.length / 60;
   assert.ok(wider > quads * 0.9 && brighter === quads, `${wider} wider, ${brighter} brighter of ${quads}`);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// lampGlareHi (#7919 m2, D5 A): a 4-point starburst on the TLX lamp halos (tsl-fx.js glowMat). Listed, never below
+// APEX or on a phone; without the flag the glow graph and its cache key are today's.
+// ---------------------------------------------------------------------------------------------------------------
+test("lampGlareHi is an APEX key with a Graphics details row; off below APEX and on every phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.equal(Q.feature("lampGlareHi"), true);
+  assert.equal(Q.presetRule("lampGlareHi"), "apex");
+  assert.equal(Q.FEATURES.lampGlareHi, undefined, "not a detail-level feature");
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["lampGlareHi"]), "1 effect reduced to hold frame rate: Floodlight starburst.");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(quality({ gfxPreset: preset }).Q.feature("lampGlareHi"), false, preset);
+    assert.equal(Q.presetDefault("lampGlareHi", preset), false, preset);
+  }
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { lampGlareHi: true } }, { isMobile: true }, { "apex26.gfxx.lampGlareHi": "1" }).Q;
+  assert.equal(phone.feature("lampGlareHi"), false);
+  assert.equal(phone.supportsOption("lampGlareHi"), false);
+  assert.ok(/lampGlareHi: _apexTier && _gfxx\("lampGlareHi"\)/.test(read("js/render/three/tlx.js")), "tlx.js opens it on the APEX tier only");
+});
+
+async function glowWgsl(t, lampGlareHi) {
+  if (!globalThis.TLXShaders.fx) vm.runInThisContext(read("js/render/three/tsl-fx.js"), { filename: absSrc("js/render/three/tsl-fx.js") });
+  const fg = makeFakeGL(64, 64);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  const T = globalThis.TLXShaders, TSL = THREE.TSL;
+  const lit = T.lit(THREE, TSL, { chunks: T.chunks(THREE, TSL), shadow: null, ssrTag: false, maxLights: 16, sharedUniforms: true });
+  const fx = T.fx(THREE, TSL, { chunks: T.chunks(THREE, TSL), sharedUniforms: true, lit,
+    ...(lampGlareHi === undefined ? {} : { lampGlareHi }) });
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of [["position", 3], ["fxCorner", 2], ["fxCenter", 3], ["fxColor", 3], ["fxRadius", 1]])
+    g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(3 * k), k));
+  const m = new THREE.Mesh(g, fx.glowMat);
+  m.frustumCulled = false;
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const builder = new THREE.WGSLNodeBuilder(m, renderer);
+  builder.camera = new THREE.PerspectiveCamera();
+  builder.scene = new THREE.Scene();
+  builder.build();
+  t.after(() => { g.dispose(); renderer.dispose(); });
+  return { wgsl: builder.fragmentShader, key: fx.glowMat.customProgramCacheKey() };
+}
+
+test("lampGlareHi off builds today's glow shader under today's key; on adds the star under its own key", async (t) => {
+  const absent = await glowWgsl(t, undefined), off = await glowWgsl(t, false), on = await glowWgsl(t, true);
+  assert.equal(normWgsl(off.wgsl), normWgsl(absent.wgsl), "false builds the same shader text as a factory that never heard of it");
+  assert.equal(off.key, "tlx-fx-glow");
+  const exps = (w) => (w.match(/\bexp\s*\(/g) || []).length;
+  assert.equal(exps(off.wgsl), 2, "today's core + veil");
+  assert.equal(on.key, "tlx-fx-glow+star", "a different program never shares a cache key");
+  assert.equal(exps(on.wgsl), 4, "two thin diagonal rays (an X), no third streak term");
+});
