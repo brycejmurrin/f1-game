@@ -98,6 +98,7 @@ export async function runStepTrace({
   steps = 30,
   dt = 1 / 60,
   input = { throttle: true, steer: 0.05 },
+  start = { fraction: 0.02, speedMps: 55, lateralM: 0 },
   inject = null,
   injectBefore = null,
   game = null,
@@ -108,7 +109,9 @@ export async function runStepTrace({
     if (owned) await g.race(track);
     const A = g.apex;
     A.headless(true);
-    A.reset(0.02, 55, 0, seed);
+    if (A.reset(start.fraction, start.speedMps, start.lateralM, seed) === false) {
+      throw new Error("The VM could not stage the trace episode.");
+    }
     A.setInput(input);
     g.clearStepTrace();
     for (let i = 0; i < steps; i++) {

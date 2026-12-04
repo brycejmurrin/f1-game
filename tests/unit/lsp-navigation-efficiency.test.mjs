@@ -35,6 +35,55 @@ async function query(lsp, name, args) {
 }
 const locationRows = text => text.split("\n").filter(row => /^src\/[^:]+:\d+/.test(row));
 
+test("workspace qualified navigation anchors on optional and quoted global members", async () => {
+  await fixture(async (lsp, root) => {
+    fs.writeFileSync(path.join(root, "src/00-decoys.js"), [
+      'const Foreign = { ReceiverAudit: { go: () => "foreign" } };',
+      'function foreign() { return Foreign.ReceiverAudit.go(); }',
+      'function nested() { return Foreign. /* gap */ ReceiverAudit.go(); }',
+      'function shadow(ReceiverAudit) { return ReceiverAudit.go(); }',
+      'function shadowHost(window) { return window.ReceiverAudit.go(); }',
+      '// ReceiverAudit.go();',
+      'const sample = "ReceiverAudit.go()";',
+    ].join("\n"));
+    fs.writeFileSync(path.join(root, "src/01-owner.js"), [
+      'const ReceiverAudit = (() => {',
+      '  function go() { return 7; }',
+      '  return { go };',
+      '})();',
+    ].join("\n"));
+    fs.writeFileSync(path.join(root, "src/02-uses.js"), [
+      'function optional() { return ReceiverAudit?.go(); }',
+      'function quoted() { return ReceiverAudit["go"](); }',
+      'function multiline() { return ReceiverAudit',
+      '  ?.["go"](); }',
+      'function hosted() { return globalThis["ReceiverAudit"].go(); }',
+    ].join("\n"));
+    const args = { symbol: "ReceiverAudit.go" };
+    await lsp.prepare();
+    const { cands, uses } = await lsp.candidates(args);
+    assert.equal(uses, 4);
+    assert.deepEqual(cands.slice(0, uses).map(({ file, line0, col0 }) => [file, line0 + 1, lsp.textLines(file)[line0].slice(col0, col0 + 2)]),
+      [1, 2, 4, 5].map(line => ["src/02-uses.js", line, "go"]));
+
+    const definition = await query(lsp, "lsp_definition", { ...args, body: true });
+    assert.deepEqual(locationRows(definition), [
+      "src/01-owner.js:2:12  [def] function go() { return 7; }",
+      "src/01-owner.js:3:12  [export] return { go };",
+    ]);
+    const hover = await query(lsp, "lsp_hover", args);
+    const hoverLines = hover.split("\n");
+    assert.equal(hoverLines[1], "(property) go: () => number");
+    assert.equal(hoverLines.find(row => row.startsWith("at "))?.split("  ")[0], "at src/02-uses.js:1:45");
+    const callers = await query(lsp, "lsp_callers", args);
+    assert.deepEqual(locationRows(callers), [
+      "src/02-uses.js:1  optional  ×1",
+      "src/02-uses.js:2  quoted  ×1",
+      "src/02-uses.js:4  multiline  ×1",
+    ]);
+  });
+});
+
 test("navigation scopes retain aliases and filter before paging at directory boundaries", async () => {
   await fixture(async lsp => {
     const all = await query(lsp, "lsp_references", { symbol: "Ops.run", limit: 100, format: "concise" });

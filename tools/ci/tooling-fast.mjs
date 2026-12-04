@@ -67,7 +67,7 @@ const { augmentNodeCompileCache } = require("../lib/node-compile-cache.cjs");
 import { changedPaths, changedWithUntracked, noDeployBaseMessage, resolveDeployBase } from "../lib/changed-files.mjs";
 import { loadGroups, filesOnly } from "../gen/gen-test-groups.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
-import { verificationIdentity, beginVerification, finishVerification, verificationMarker } from "./verification-receipt.mjs";
+import { verificationIdentity, beginVerification, finishVerification, guardRuntime, verificationMarker } from "./verification-receipt.mjs";
 import { DEPLOY_BRANCH, selectionReceipt } from "./pick-tests.mjs";
 import { TRACKED, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
 // Cycle-safe: node-plan reads TOOLING_FAST_FILES only inside functions, and this
@@ -175,6 +175,15 @@ export function tapSummary(text) {
     out[k] = m ? Number(m[1]) : null;
   }
   return out;
+}
+
+/** Account for the one optional E2E probe that the ordinary local guard command skips. */
+export function eligibleGuardPass(file, stdout) {
+  const tap = tapSummary(stdout);
+  const optionalE2e = process.env.APEX_RUNNER_E2E !== "1" && file === "tests/unit/twinned-specs.test.mjs" &&
+    /^ok \d+ - run-playwright on a fully twinned spec runs only the node twin \(E2E, APEX_RUNNER_E2E=1\) # SKIP set APEX_RUNNER_E2E=1 \(by hand or in a serial lane\): spawns the real runner\r?$/m.test(stdout);
+  return tap.pass > 0 && tap.tests === tap.pass + tap.skipped && tap.fail === 0 && tap.cancelled === 0 && tap.todo === 0 &&
+    (tap.skipped === 0 || (tap.skipped === 1 && optionalE2e));
 }
 
 /** Files whose tests are LEGITIMATELY all-skipped on some machines (a precondition the runner cannot
@@ -304,6 +313,8 @@ export const TEST_ISOLATION_FLAG = NODE_MAJOR > 23 || (NODE_MAJOR === 23 && NODE
 
 const PER_TEST_TIMEOUT_MS = (Number(process.env.APEX_TOOLING_TEST_TIMEOUT_S) || 540) * 1000;
 const PER_FILE_TIMEOUT_MS = (Number(process.env.APEX_TOOLING_FILE_TIMEOUT_S) || 600) * 1000;
+const FLOOR_PROGRESS_INTERVAL_MS = 1000;
+const FLOOR_PROGRESS_LIMIT = 8;
 const LOCAL_PREFLIGHT_FILES = [
   "tests/unit/docs-integrity.test.mjs",
   "tests/unit/git-fixture-env.test.mjs",
@@ -313,7 +324,7 @@ const LOCAL_PREFLIGHT_FILES = [
 /**
  * Run the structural suites one file at a time.
  * @param {string[]} [files]
- * @param {{ logPath?: string, preflightFiles?: string[], isolatedFiles?: string[], workflowAnnotations?: boolean }} [opts]
+ * @param {{ logPath?: string, preflightFiles?: string[], isolatedFiles?: string[], workflowAnnotations?: boolean, progress?: Function }} [opts]
  * @returns {{ ok: boolean, passed: number, failed: number, results: object[], notStarted: number }}
  */
 export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {}) {
@@ -351,7 +362,10 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const fullSuite = ran.size === TOOLING_FAST_FILES.length && TOOLING_FAST_FILES.every((f) => ran.has(f));
   const source = opts.verification ? verificationIdentity(ROOT) : null;
   const evidenceLog = opts.verification ? path.join(path.dirname(logPath), `verification-${randomUUID()}.log`) : null;
-  const evidence = evidenceLog ? beginVerification({ logPath: evidenceLog, files: files.map(rel), source }) : null;
+  const runtime = evidenceLog ? guardRuntime(ROOT) : null;
+  const guardFiles = new Set(runtime ? loadGroups().groups?.["test:guards"]?.files : []);
+  const fullPasses = [];
+  const evidence = evidenceLog ? beginVerification({ logPath: evidenceLog, files: files.map(rel), source, runtime }) : null;
   if (evidence) emit(verificationMarker(evidence).replace(/^\[tooling-fast\] /, ""));
   const startHead = source?.head || (fullSuite ? spawnSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).stdout.trim() : "");
   const startTree = source?.tree || (fullSuite ? workTreeId(ROOT) : null);
@@ -370,6 +384,14 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   const results = [];
   let passed = 0;
   let failed = 0;
+  const active = new Map();
+  const reportProgress = () => opts.progress({ phase: "testing", total: files.length, completed: passed + failed, failed,
+    active: [...active.values()].slice(0, FLOOR_PROGRESS_LIMIT), activeCount: active.size });
+  const progressTimer = opts.progress && setInterval(reportProgress, FLOOR_PROGRESS_INTERVAL_MS);
+  if (progressTimer) {
+    progressTimer.unref();
+    reportProgress();
+  }
   // Each child leads its own process group (see runOne), so a signal to THIS
   // process no longer reaches them by itself: forward it, then exit, or an
   // interrupted run (Ctrl-C, test-bg --stop) would orphan every file in flight.
@@ -381,6 +403,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // both hang tests "passed" until this line. Each child is a fresh runner.
   const childEnv = { ...process.env, ...augmentNodeCompileCache(process.env, ROOT) };
   delete childEnv.NODE_TEST_CONTEXT;
+  delete childEnv.APEX_TOOLING_PROGRESS_ID;
   const reap = (sig) => {
     for (const c of live) { try { process.kill(-c.pid, "SIGKILL"); } catch (_) { /* already gone */ } }
     process.exit(sig === "SIGINT" ? 130 : 143);
@@ -393,7 +416,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   // this did exactly that and was serial with extra ceremony. Async spawn, awaited.
   const runOne = (file, n) => new Promise((resolve) => {
     const abs = path.isAbsolute(file) ? file : path.join(ROOT, file);
-    const rel = path.relative(ROOT, abs);
+    const rel = path.relative(ROOT, abs).replace(/\\/g, "/");
     const t0 = Date.now();
     emit(`START ${n}/${files.length} ${rel} at=${new Date(t0).toISOString()} ${loadavgLine()}`);
 
@@ -414,6 +437,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
                         ["--test", TEST_ISOLATION_FLAG, "--test-reporter=tap", "--test-concurrency=1", `--test-timeout=${testTimeoutMs}`, abs],
                         { cwd: ROOT, env: childEnv, detached: true });
     live.add(child);
+    if (progressTimer) active.set(n, rel.slice(0, 200));
     let out = "", err = "", timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -427,11 +451,13 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
     const r = { status, stdout: out, stderr: err };
     const dur = Date.now() - t0;
     const cleanExit = r.status === 0 && !timedOut;
-    const empty = cleanExit ? emptyRunReason((r.stdout || "") + (r.stderr || ""), rel.replace(/\\/g, "/")) : null;
+    const empty = cleanExit ? emptyRunReason((r.stdout || "") + (r.stderr || ""), rel) : null;
     const ok = cleanExit && !empty;
+    if (ok && guardFiles.has(rel) && eligibleGuardPass(rel, r.stdout)) fullPasses.push(rel);
     if (ok) passed++; else failed++;
     const verdict = ok ? "PASS" : "FAIL";
     live.delete(child);
+    active.delete(n);
     emit(`${verdict}  ${n}/${files.length} ${rel} duration=${fmtDur(dur)} exit=${r.status ?? signal}` +
       `${timedOut ? ` reason=timeout (no exit within ${fmtDur(fileTimeoutMs)}; process group killed)` : ""}` +
       `${empty ? ` reason=empty-run (${empty})` : ""} ${loadavgLine()}`);
@@ -490,6 +516,7 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   };
   await Promise.all(Array.from({ length: Math.min(jobs, parallelEntries.length) }, worker));
   const notStarted = bail && failed > 0 ? files.length - started : 0;
+  if (progressTimer) clearInterval(progressTimer);
   if (notStarted) emit(`bail: stopped starting files after the first failure; ${notStarted} of ${files.length} file(s) not started`);
 
   const suiteDur = Date.now() - suiteStart;
@@ -518,7 +545,8 @@ export async function runToolingFast(files = [...TOOLING_FAST_FILES], opts = {})
   fs.writeFileSync(logPath, lines.join("\n") + "\n");
   if (evidenceLog) {
     fs.writeFileSync(evidenceLog, lines.join("\n") + "\n");
-    if (!finishVerification(evidence, { logPath: evidenceLog, source: endSource, ok, notStarted })) {
+    if (!finishVerification(evidence, { logPath: evidenceLog, source: endSource, ok, notStarted,
+      runtime: runtime ? guardRuntime(ROOT) : null, fullPasses })) {
       console.warn("[tooling-fast] source receipt unavailable; verdict remains historical evidence only");
     } else console.log(`[tooling-fast] source receipt: ${path.relative(ROOT, evidenceLog)}.receipt.json`);
   }
@@ -1443,6 +1471,8 @@ export function parseToolingFastArgv(argv) {
  * .output file, sleep loops and broken Monitor calls just to learn whether the floor ended and what failed. --bg runs
  * the same selection detached into ONE log per branch and prints the waiter to arm; --last reads that log back. */
 const SELF = fileURLToPath(import.meta.url);
+const FLOOR_PROGRESS_ID = /^[a-f0-9-]{36}$/;
+const floorProgressFile = (id, logDir) => path.join(logDir, `floor-progress-${id}.json`);
 /** The waiter regex: the closing `= tooling-fast …` line, or the `= bg exit N` trailer of a run that died before it. */
 export const FLOOR_VERDICT_RE = "^= ";
 
@@ -1460,18 +1490,48 @@ export function liveFloorPid(file = path.join(ROOT, "artifacts/run/tooling-fast.
   try { const { pid } = JSON.parse(fs.readFileSync(file, "utf8")); return Number.isInteger(pid) && alive(pid) ? pid : null; } catch { return null; }
 }
 
+function writeFloorProgress(file, snapshot) {
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify({ ...snapshot, pid: process.pid, updatedAt: Date.now() }));
+    fs.renameSync(temp, file);
+  } catch { try { fs.rmSync(temp, { force: true }); } catch { /* best effort */ } }
+}
+
+/** Associate a small progress snapshot with this background log and live runner. */
+export function readFloorProgress(text, livePid, { logDir = LOGDIR, now = Date.now() } = {}) {
+  const id = /^\[tooling-fast\] --bg start at=\S+ progress=([a-f0-9-]{36}) argv=/.exec(text)?.[1];
+  if (!id || !livePid) return null;
+  try {
+    const file = floorProgressFile(id, logDir);
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 8192) return null;
+    const snapshot = JSON.parse(fs.readFileSync(file, "utf8"));
+    const age = now - snapshot.updatedAt;
+    if (snapshot.pid !== livePid || !(age >= 0 && age <= 10 * FLOOR_PROGRESS_INTERVAL_MS)) return null;
+    if (snapshot.phase === "preparing") return snapshot;
+    const { total, completed, failed, active, activeCount } = snapshot;
+    if (snapshot.phase !== "testing" || ![total, completed, failed, activeCount].every(Number.isSafeInteger) ||
+        failed < 0 || failed > completed || completed > total || !Array.isArray(active) ||
+        active.length > FLOOR_PROGRESS_LIMIT || activeCount < active.length || activeCount > total - completed ||
+        !active.every((label) => typeof label === "string" && label.length <= 200)) return null;
+    return snapshot;
+  } catch { return null; }
+}
+
 /** Start `tooling-fast <argv minus --bg>` detached, stdout+stderr into the branch's floor log, a `= bg exit N`
  *  trailer after it. Returns { pid, log, waiter }; never waits. `spawnChild` is injectable for tests. */
 export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = {}) {
   const log = floorLogPath(branch, logDir);
+  const progressId = randomUUID();
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const fd = fs.openSync(log, "w");   // truncate now, before the waiter is printed: an old verdict can never satisfy it
   let child;
   try {
-    fs.writeSync(fd, `[tooling-fast] --bg start at=${new Date().toISOString()} argv=${argv.join(" ")}\n`);
+    fs.writeSync(fd, `[tooling-fast] --bg start at=${new Date().toISOString()} progress=${progressId} argv=${argv.join(" ")}\n`);
     // "$0" is node and "$@" the script + flags: no argument is ever re-quoted through the shell.
     child = spawnChild("sh", ["-c", '"$0" "$@"; ec=$?; echo "= bg exit $ec"', process.execPath, SELF, ...argv.filter((a) => a !== "--bg")],
-      { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd] });
+      { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, APEX_TOOLING_PROGRESS_ID: progressId } });
     child.unref?.();
   } finally { fs.closeSync(fd); }
   return { pid: child.pid, log, waiter: waiterCommand(log, FLOOR_VERDICT_RE) };
@@ -1479,10 +1539,10 @@ export function startBg(argv, { branch, logDir = LOGDIR, spawnChild = spawn } = 
 
 /** --last: the verdict-bearing lines of a floor log. → { code, lines }: 0 passed, 1 failed (or the run died),
  *  2 no log, 3 no verdict yet. Pure over the log text (null = no log). */
-export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null) {
+export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", livePid = null, progress = null) {
   if (text == null) return { code: 2, lines: [`[tooling-fast] --last: no floor log at ${log}; start one with: node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg`] };
   const all = String(text).split("\n");
-  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |  \| |failing files:|log:|gen:check FAILED|= run )/.test(l)
+  const keep = all.filter((l) => /^\[tooling-fast\] (--changed |--bg start|FAIL |  \| |failing files:|log:|source receipt:|gen:check FAILED|= run )/.test(l)
     || /^(WIDENED:|= tooling-fast |= bg exit )/.test(l));
   const closing = all.find((l) => /^= tooling-fast (passed|failed)/.test(l));
   // Any trailer without a closing line ended before a verdict (a kill, a crash, or a mode that prints none): not green.
@@ -1490,6 +1550,11 @@ export function lastReport(text, log = "artifacts/logs/floor-<branch>.log", live
   const lines = [`[tooling-fast] --last ${log}`, ...keep];
   if (closing) return { code: /passed/.test(closing) ? 0 : 1, lines };
   if (died) return { code: 1, lines: [...lines, "[tooling-fast] --last: the run exited before its verdict line (see the log)"] };
+  if (progress) {
+    const summary = progress.phase === "preparing" ? "preparing tests" :
+      `${progress.completed}/${progress.total} completed, ${progress.failed} failed, ${progress.activeCount} active${progress.active.length ? ` (${progress.active.map((file) => JSON.stringify(file)).join(", ")})` : ""}`;
+    lines.push(`[tooling-fast] progress: ${summary} as of ${new Date(progress.updatedAt).toISOString()}`);
+  }
   return { code: 3, lines: [...lines, `[tooling-fast] --last: no verdict yet (still running${livePid ? `, pid ${livePid}` : ""}); arm: ${waiterCommand(log, FLOOR_VERDICT_RE)}`] };
 }
 
@@ -1519,7 +1584,8 @@ if (isMain) {
     const log = floorLogPath();
     let text = null;
     try { text = fs.readFileSync(log, "utf8"); } catch { /* no log: exit 2 with the hint */ }
-    const r = lastReport(text, path.relative(ROOT, log), liveFloorPid());
+    const pid = liveFloorPid();
+    const r = lastReport(text, path.relative(ROOT, log), pid, readFloorProgress(text, pid));
     for (const l of r.lines) console.log(l);
     process.exit(r.code);
   }
@@ -1541,9 +1607,20 @@ if (isMain) {
       : r.state === "stale" ? `[tooling-fast] the registered run (pid ${r.pid}) is already gone` : "[tooling-fast] no registered run");
     process.exit(0);
   }
+  let progress;
   {
     const { register, release } = await import("../lib/run-pid.mjs");
-    if (register("tooling-fast").ok) process.on("exit", () => release("tooling-fast"));   // a nested run (a test) leaves the outer's record alone
+    // A nested run (a test) leaves the outer's record and progress alone.
+    if (register("tooling-fast").ok) {
+      process.on("exit", () => release("tooling-fast"));
+      const id = process.env.APEX_TOOLING_PROGRESS_ID;
+      if (FLOOR_PROGRESS_ID.test(id || "")) {
+        const file = floorProgressFile(id, LOGDIR);
+        progress = (snapshot) => writeFloorProgress(file, snapshot);
+        progress({ phase: "preparing" });
+        process.on("exit", () => { try { fs.rmSync(file, { force: true }); } catch { /* best effort */ } });
+      }
+    }
   }
   let files0 = parsed.files;
   let changedMeta = null;
@@ -1617,6 +1694,7 @@ if (isMain) {
   }
   const { ok, failed: nFailed } = await runToolingFast(files, {
     verification: true,
+    progress,
     workflowAnnotations: true,
     preflightFiles: changedMeta?.widened && !parsed.shard && !process.env.CI && !process.env.GITHUB_ACTIONS
       ? LOCAL_PREFLIGHT_FILES : undefined,

@@ -1977,9 +1977,9 @@
       "preserve": "Pinned PNG references, comparison conditions, exact pixel metrics and bounded heatmap"
     },
     "tools/mcp/apex-evidence-pack.mjs": {
-      "action": "no-direct-output",
+      "action": "keep-native",
       "presentation": "native",
-      "preserve": "Ordered evidence, missing and changed versions, original byte read arguments, contact sheet preview"
+      "preserve": "Ordered evidence, pinned original reads, contact sheet previews, export receipts and offline verification verdicts"
     },
     "tools/mcp/apex-extras.mjs": {
       "action": "job-status",
@@ -2001,10 +2001,15 @@
       "presentation": "shared-levels",
       "preserve": "Report JSON, download/POST error, tokenized transport"
     },
+    "tools/mcp/apex-sim-trace.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Pinned VM trace receipts, source provenance, comparison verdict and first divergent tick and fields"
+    },
     "tools/mcp/apex-tools-mcp.json": {
       "action": "protocol-only",
       "presentation": "native",
-      "preserve": "40 native tool names, stdio/HTTP route"
+      "preserve": "Native Apex tool names and the configured stdio/HTTP routes"
     },
     "tools/mcp/apex-tools-mcp.mjs": {
       "action": "targeted-summary",

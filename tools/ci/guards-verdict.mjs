@@ -23,6 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { guardRuntime, readVerification, verificationIdentity, verificationPath } from "./verification-receipt.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -106,6 +107,34 @@ export function checkVerdict({ root = ROOT, freshMs = FRESH_MS, now = Date.now()
   return { hit: false, tree, message: `guards: cache miss ${tree}` };
 }
 
+/** Accept local floor evidence only when every staged-tree guard ran fully. */
+export function checkFloorVerdict({ root = ROOT, log, now = Date.now() } = {}) {
+  const miss = { hit: false, message: "guards: local floor receipt did not certify the complete staged-tree guards" };
+  try {
+    const checkout = fs.realpathSync(root);
+    const file = path.resolve(checkout, log);
+    if (path.dirname(file) !== path.join(checkout, "artifacts/logs") ||
+        !/^verification-[a-f0-9-]{36}\.log$/.test(path.basename(file)) ||
+        ![file, verificationPath(file)].every((entry) => fs.realpathSync(entry) === entry && fs.statSync(entry).isFile())) return miss;
+    const runtime = guardRuntime(checkout);
+    if (!runtime) return miss;
+    const source = verificationIdentity(checkout);
+    if (!source.tree || source.tree !== writeTree(checkout)) return miss;
+    const evidence = readVerification(file, source, { includeGuards: true });
+    const details = evidence.guards;
+    if (evidence.status !== "current" || evidence.verdict !== "passed" || !details ||
+        details.runtime !== runtime || details.notStarted !== 0 || !Array.isArray(details.fullPasses)) return miss;
+    const age = now - Date.parse(details.finishedAt);
+    if (!(age >= 0 && age <= FRESH_MS)) return miss;
+    const selected = new Set(evidence.files);
+    const fullyPassed = new Set(details.fullPasses);
+    const roster = loadGuardFiles(checkout);
+    if (selected.size !== evidence.files.length || fullyPassed.size !== details.fullPasses.length ||
+        fullyPassed.size !== roster.length || !roster.every((test) => selected.has(test) && fullyPassed.has(test))) return miss;
+    return { hit: true, tree: source.tree, message: `guards: verified local floor receipt for ${source.tree}` };
+  } catch { return miss; }
+}
+
 /**
  * Run the guard suite. Writes the cache only when green and the worktree was
  * clean (matched the index) both before and after.
@@ -156,16 +185,19 @@ export function runGuards({
 }
 
 async function main(argv) {
-  exitIfHelp(argv, `usage: node tools/ci/guards-verdict.mjs <check|run> [-- file.mjs…]`);
+  const usage = "usage: node tools/ci/guards-verdict.mjs check [--floor-log LOG] | run [-- file.mjs…]";
+  exitIfHelp(argv, usage);
   const cmd = argv[0];
   if (cmd !== "check" && cmd !== "run") {
-    console.error(`guards-verdict: unknown command ${cmd || "(none)"}\nusage: node tools/ci/guards-verdict.mjs <check|run> [-- file.mjs…]`);
+    console.error(`guards-verdict: unknown command ${cmd || "(none)"}\n${usage}`);
     process.exit(2);
   }
   const dash = argv.indexOf("--");
   const files = dash >= 0 ? argv.slice(dash + 1).filter(Boolean) : [];
   if (cmd === "check") {
-    const v = checkVerdict({ root: ROOT });
+    const floorLog = argv.length === 3 && argv[1] === "--floor-log" && argv[2];
+    if (argv.length !== 1 && !floorLog) { console.error(usage); process.exit(2); }
+    const v = floorLog ? checkFloorVerdict({ root: ROOT, log: floorLog }) : checkVerdict({ root: ROOT });
     if (v.hit) {
       console.log(v.message);
       process.exit(0);

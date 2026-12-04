@@ -7,12 +7,13 @@ import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid } from "../helpers/apex-tools-mcp.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
 import { pngBytesProblem } from "../../tools/lib/track-shot-survey.mjs";
-import { createEvidencePack, EVIDENCE_PACK_SCHEMA } from "../../tools/mcp/apex-evidence-pack.mjs";
+import { createEvidencePack, EVIDENCE_PACK_SCHEMA, verifyEvidenceBundle } from "../../tools/mcp/apex-evidence-pack.mjs";
 import { completedGraphParity } from "../../tools/mcp/graph-parity-receipt.mjs";
 import { captureSetRecipe, planCaptureSet } from "../../tools/mcp/capture-set-plan.mjs";
 import { planCaptureSetRetry } from "../../tools/mcp/capture-set-retry.mjs";
@@ -121,12 +122,12 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
   }
   assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
-    "apex_status", "apex_viewer"], "exactly the tools with a measured result shape");
+    "apex_sim_trace", "apex_status", "apex_viewer"], "exactly the tools with a measured result shape");
   // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
   assert.deepEqual(destructive, ["apex_job_cancel"]);
   assert.deepEqual(openWorld.sort(), ["apex_cursor_agents"], "only the Cursor READS reach a network");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
-  for (const n of ["apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
+  for (const n of ["apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
   assert.deepEqual(call.structuredContent, JSON.parse(call.content[0].text), "structuredContent mirrors the first text block");
 });
@@ -152,7 +153,7 @@ test("real results of the fast tree tools conform to their advertised outputSche
   };
   const calls = [
     ["apex_status", {}], ["apex_doctor", {}], ["apex_pick_tests", {}], ["apex_select_specs", { since: "HEAD~1" }],
-    ["apex_bump_cache_check", {}], ["apex_job_status", {}],
+    ["apex_bump_cache_check", {}], ["apex_job_status", {}], ["apex_sim_trace", { op: "record", dryRun: true }],
   ];
   const results = rpc(calls.map(([name, args], i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name, arguments: args } })));
   for (const [i, [name]] of calls.entries()) {
@@ -630,10 +631,10 @@ const findings = { jobId: "hud_survey-l8l8l8-102-c1234bcd7890", role: "findings"
 const previous = `sha256:${"0".repeat(64)}`;
 const versionOf = bytes => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
-function packWith(resolveEvidence) {
+function packWith(resolveEvidence, root) {
   const toolResult = body => ({ structuredContent: body, content: [{ type: "text", text: JSON.stringify(body) }] });
   const refuse = (error, message, fix) => ({ ...toolResult({ ok: false, error, message, fix }), isError: true });
-  return createEvidencePack({ resolveEvidence, toolResult, refuse });
+  return createEvidencePack({ root, resolveEvidence, toolResult, refuse });
 }
 
 function png({ width = 96, height = 54, background = "#ff0000" } = {}) {
@@ -652,6 +653,7 @@ test("the whole request is validated before resolving any evidence", async () =>
     { sources: Array(1) },
     { sources: [capture], path: "/test/private" },
     { sources: [capture], contactSheet: "true" },
+    { sources: [capture], exportBundle: "true" },
     { sources: [capture, { ...shot, path: "../../test/private" }] },
     { sources: [capture, { ...shot, uri: "file:///test/private" }] },
     { sources: [capture, { jobId: "../../test/private", role: shot.role }] },
@@ -669,6 +671,7 @@ test("the whole request is validated before resolving any evidence", async () =>
     assert.deepEqual(result.content, [{ type: "text", text: JSON.stringify(expected) }]);
     assert.equal(result.isError, true);
   }
+  assert.equal((await pack({ sources: [capture], exportBundle: true })).structuredContent.error, "bad_args");
   assert.equal(calls, 0);
 });
 
@@ -700,6 +703,7 @@ test("the manifest carries ordered originals with exact versions and typed missi
     assert.equal(entry.totalBytes, bytes.length);
     assert.deepEqual(entry.read, { tool: "apex_job_status", arguments: { jobId: original.jobId, evidence: { role: original.role, version } } });
     assert.equal(entry.uri, `apex://job-evidence/${original.jobId}/${original.role}`);
+    assert.equal(entry.pinnedUri, `${entry.uri}?version=${version}`);
   }
   assert.deepEqual(result.content.slice(1).map(({ uri }) => uri), [entries[0].uri, entries[3].uri]);
   assert.doesNotMatch(JSON.stringify(result), /private|secret|description.*file:\/\/|Élodie/);
@@ -783,4 +787,86 @@ test("resolver failures and cancellation do not expose host paths or partial pac
   const before = await pack({ sources: [shot] }, { signal: controller.signal });
   assert.equal(before.structuredContent.error, "cancelled");
   assert.deepEqual(calls, [capture.jobId]);
+});
+
+test("pinned evidence bundles preserve originals, deduplicate them and verify through the offline CLI", async () => {
+  const root = mkTmpDir("evidence-bundle-");
+  const original = await png();
+  const sourceFile = path.join(root, "original.png");
+  fs.writeFileSync(sourceFile, original);
+  const pack = packWith(() => ({ bytes: fs.readFileSync(sourceFile), mimeType: "image/png", name: "shot.png",
+    requested: { surface: "race" }, observed: { track: "bahrain" } }), root);
+  const source = { ...capture, version: versionOf(original) };
+  const args = { sources: [source, source], exportBundle: true, contactSheet: false };
+  const response = await pack(args);
+  assert.equal(response.structuredContent.ok, true);
+  const { bundle } = response.structuredContent;
+  const directory = path.join(root, bundle.path);
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, bundle.manifest), "utf8"));
+  assert.deepEqual(manifest.entries.map(entry => entry.version), [source.version, source.version]);
+  assert.deepEqual(manifest.entries[0].observed, { track: "bahrain" });
+  assert.equal(manifest.entries[0].file, manifest.entries[1].file);
+  assert.deepEqual(fs.readFileSync(path.join(directory, manifest.entries[0].file)), original);
+  assert.deepEqual((await pack(args)).structuredContent.bundle, bundle);
+  assert.equal(fs.readdirSync(path.dirname(directory)).length, 1);
+  fs.rmSync(sourceFile);
+  const cli = path.join(ROOT, "tools/mcp/apex-evidence-pack.mjs");
+  const offline = spawnSync(process.execPath, [cli, "--verify", directory, bundle.version], { encoding: "utf8" });
+  assert.equal(offline.status, 0, offline.stderr);
+  assert.deepEqual(JSON.parse(offline.stdout), { ok: true, version: bundle.version, entries: 2, files: 1, totalBytes: original.length });
+  assert.throws(() => verifyEvidenceBundle(directory, previous), /manifest digest/);
+  const file = path.join(directory, manifest.entries[0].file);
+  const tampered = Buffer.from(original);
+  tampered[tampered.length - 1] ^= 1;
+  fs.writeFileSync(file, tampered);
+  assert.throws(() => verifyEvidenceBundle(directory, bundle.version), /file digest/);
+  const failed = spawnSync(process.execPath, [cli, "--verify", directory], { encoding: "utf8" });
+  assert.equal(failed.status, 1);
+});
+
+test("evidence export leaves no bundle after stale pins, cancellation, overflow or publication failure", async t => {
+  const root = mkTmpDir("evidence-bundle-failed-");
+  const original = await png();
+  const source = { ...capture, version: versionOf(original) };
+  const args = { sources: [source], exportBundle: true, contactSheet: false };
+  const image = { bytes: original, mimeType: "image/png", name: "shot.png" };
+  const pack = packWith(() => image, root);
+  const mixed = await pack({ ...args, sources: [source, { ...source, version: previous }] });
+  assert.equal(mixed.structuredContent.error, "evidence_bundle_incomplete");
+  assert.deepEqual(mixed.structuredContent.entries.map(entry => entry.status), ["ready", "changed"]);
+  const aborted = new AbortController();
+  const aborting = packWith(() => { aborted.abort(); return image; }, root);
+  const cancelled = await aborting(args, { signal: aborted.signal });
+  assert.equal(cancelled.structuredContent.error, "cancelled");
+  const sources = [];
+  const bytesByJob = new Map();
+  for (let index = 0; index < 5; index++) {
+    const bytes = Buffer.alloc(5 * 1024 * 1024, index);
+    const jobId = jid("capture_shot", 7100 + index);
+    sources.push({ jobId, role: "capture", version: versionOf(bytes) });
+    bytesByJob.set(jobId, bytes);
+  }
+  const tooLarge = await packWith(jobId => ({ ...image, bytes: bytesByJob.get(jobId) }), root)({ ...args, sources });
+  assert.equal(tooLarge.structuredContent.error, "evidence_bundle_limit");
+  const output = path.join(root, "artifacts", "evidence-bundles");
+  assert.equal(fs.existsSync(output), false);
+
+  const rename = fs.renameSync;
+  t.mock.method(fs, "renameSync", (sourceDir, destination) => {
+    if (path.dirname(sourceDir) === output) throw new Error("fixture: publication failed");
+    return rename(sourceDir, destination);
+  });
+  assert.equal((await pack(args)).structuredContent.error, "evidence_bundle_failed");
+  assert.deepEqual(fs.readdirSync(output), []);
+});
+
+test("evidence bundle export refuses a symlinked output root", async () => {
+  const root = mkTmpDir("evidence-bundle-symlink-");
+  const sibling = mkTmpDir("evidence-bundle-outside-");
+  const bytes = await png();
+  fs.symlinkSync(sibling, path.join(root, "artifacts"));
+  const pack = packWith(() => ({ bytes, mimeType: "image/png" }), root);
+  const result = await pack({ sources: [{ ...capture, version: versionOf(bytes) }], exportBundle: true, contactSheet: false });
+  assert.equal(result.structuredContent.error, "evidence_bundle_failed");
+  assert.deepEqual(fs.readdirSync(sibling), []);
 });

@@ -169,6 +169,16 @@ test("attach a live Node target: Break on start, debugger_break returns locals, 
     assert.equal(finished.outcome, "settled");
     assert.equal(finished.operation.result.result.value, 42);
 
+    const timed = await callTool(s, "debugger_run", { awaitPromise: true,
+      expression: "new Promise(resolve => setTimeout(() => resolve(mul(8, 9)), 0))" });
+    const timerPause = (await callTool(s, "debugger_wait", { ...waiting, operationId: timed.structuredContent.operationId })).structuredContent;
+    assert.equal(timerPause.outcome, "paused");
+    const snapshot = (await callTool(s, "debugger_state", { includeAsyncStack: true })).structuredContent;
+    assert.ok(snapshot.pause.asyncStack.segments.some(segment => segment.description === "Timeout"));
+    assert.ok(snapshot.pause.asyncStack.segments.some(segment => segment.frames.some(item => item.line >= 1)));
+    await s.control("resume", timerPause.pause.token, 0);
+    assert.equal((await callTool(s, "debugger_state", { includeAsyncStack: true })).structuredContent.pause, null);
+
     for (const bp of [...s.breakpoints.values()]) await s.removeBreakpoint(bp.id);
     const start = await callTool(s, "debugger_collect", { async: true,
       logpoints: [{ url: `${FX}/live.fixture.cjs`, line: 4, expression: "product" }],
