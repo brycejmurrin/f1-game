@@ -89,3 +89,39 @@ test("the seven speaking paths ask canSpeak instead of re-deriving the gate", ()
   assert.equal(count("js/audio/announcer-recorded.js"), 2, "recorded play() and valid()");
   assert.equal(count("js/audio/radio-voice.js"), 3, "onstart, preview() and its pack play");
 });
+
+// ── The audible gate, RadioVoice.audioOn(G) (#7934 member 7) ──
+// One pure function replaced three identical closures in driving-cues.js,
+// announcer.js and radio-voice.js. Stored setting AND mixer; a host with no
+// enabled() answers by the stored setting alone.
+
+test("audioOn: the three cases (soundOn off, mixer off, a host with no enabled())", () => {
+  const mixer = (on) => ({ enabled: () => on });
+  assert.equal(RV.audioOn({ soundOn: false }, mixer(true)), false, "soundOn false: silent even with the mixer on");
+  assert.equal(RV.audioOn({ soundOn: true }, mixer(false)), false, "GameAudio.enabled() false: silent even with soundOn");
+  assert.equal(RV.audioOn({ soundOn: true }, {}), true, "a stub host with no enabled(): the stored setting decides");
+  assert.equal(RV.audioOn({ soundOn: false }, {}), false);
+  assert.equal(RV.audioOn({ soundOn: true }, mixer(true)), true, "both on: audible");
+  assert.equal(RV.audioOn({ soundOn: true }, undefined), true, "no host at all: the stored setting decides");
+  assert.equal(RV.audioOn(null, mixer(true)), false, "no G: silent");
+});
+
+test("audioOn: with no host argument it reads the live GameAudio global", () => {
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, Set, console, setTimeout, clearTimeout });
+  seedLog(ctx);
+  ctx.window = {};
+  for (const f of ["js/audio/radio-fx.js", "js/audio/radio-voice.js"]) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const rv = vm.runInContext("RadioVoice", ctx);
+  ctx.GameAudio = { enabled: () => false };
+  assert.equal(rv.audioOn({ soundOn: true }), false, "the mixer is read at call time");
+  ctx.GameAudio = { enabled: () => true };
+  assert.equal(rv.audioOn({ soundOn: true }), true);
+});
+
+test("driving-cues, announcer and radio-voice share the one audioOn(G), with no local copy", () => {
+  const FILES = ["js/audio/driving-cues.js", "js/audio/announcer.js", "js/audio/radio-voice.js"];
+  const all = FILES.map(read).join("\n");
+  assert.equal((all.match(/ga\.enabled\s*&&\s*!ga\.enabled\(\)/g) || []).length, 1, "the gate expression is written once, in RadioVoice.audioOn");
+  const callers = FILES.slice(0, 2).filter((p) => /RadioVoice\.audioOn\(G\)/.test(read(p)));
+  assert.deepEqual(callers, FILES.slice(0, 2), "driving-cues.js and announcer.js call RadioVoice.audioOn(G)");
+});
