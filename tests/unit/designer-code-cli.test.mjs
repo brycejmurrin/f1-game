@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { bootEditor, design, ellipse } from "../helpers/editor-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import {
   analyzeCode,
   formatReport,
@@ -17,7 +18,6 @@ import {
   run,
 } from "../../tools/track/designer-code.mjs";
 
-import { ROOT } from "../helpers/root.mjs";
 const CLI = path.join(ROOT, "tools/track/designer-code.mjs");
 
 const cli = (args, opts = {}) => spawnSync(process.execPath, [CLI, ...args], {

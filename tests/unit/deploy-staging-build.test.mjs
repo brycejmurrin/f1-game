@@ -18,8 +18,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { headSha, pagesBuild, stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
-
 import { ROOT } from "../helpers/root.mjs";
+
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const COMMITTED = JSON.parse(fs.readFileSync(path.join(ROOT, "version.json"), "utf8")).build;
 

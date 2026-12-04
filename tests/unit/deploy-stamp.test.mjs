@@ -14,8 +14,8 @@ import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 import { STAGE_ROOT_FILES } from "../../tools/desktop/stage-files.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-
 import { ROOT } from "../helpers/root.mjs";
+
 const pages = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
 const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 

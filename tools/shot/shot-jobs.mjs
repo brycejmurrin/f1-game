@@ -64,6 +64,14 @@ export function normalizeJob(raw, defaults = {}) {
   const weather = String(raw.weather ?? defaults.weather ?? "dry");
   if (!WEATHERS.includes(weather)) throw new Error(`unknown weather "${weather}" — ${WEATHERS.join("|")}`);
   const showHud = !!(raw.hud ?? raw.showHud ?? defaults.showHud);
+  const raceCamera = raw.raceCamera ?? defaults.raceCamera;
+  const visor = raw.visor ?? defaults.visor;
+  if (raceCamera != null && (cam !== "park" || raceCamera !== "helmet")) {
+    throw new Error("race camera must be helmet with park placement");
+  }
+  if (visor != null && (raceCamera !== "helmet" || !showHud || !["clear", "smoke", "off"].includes(visor))) {
+    throw new Error("visor must be clear, smoke or off and requires helmet camera with HUD enabled");
+  }
   const traffic = !!(raw.traffic ?? defaults.traffic);
   const noLine = !!(raw.noLine ?? defaults.noLine);
   const team = raw.team ?? defaults.team ?? null;
@@ -89,6 +97,8 @@ export function normalizeJob(raw, defaults = {}) {
   const format = capture.type ? captureScreenshotOptions(capture) : imageFormatFor(out, { jpegFlag: jpegFlag || fmtHint.type === "jpeg" });
   return {
     trackId, frac, cam, az, el, dist, side, tod, weather, showHud, team, out, backend, capture, viewport,
+    ...(raceCamera == null ? {} : { raceCamera }),
+    ...(visor == null ? {} : { visor }),
     type: format.type,
     quality: format.type === "jpeg" ? capture.quality ?? format.quality ?? 85 : undefined,
     raster: !!(raw.raster ?? defaults.raster),
@@ -118,7 +128,7 @@ export function loadBatchFile(path) {
   });
 }
 
-const SHOT_VALUE_FLAGS = ["--batch", "--team", "--wait", "--backend", "--az", "--el", "--dist", "--side", "--tod", "--weather"];
+const SHOT_VALUE_FLAGS = ["--batch", "--team", "--wait", "--backend", "--az", "--el", "--dist", "--side", "--tod", "--weather", "--race-camera", "--visor"];
 const SHOT_BOOL_FLAGS = ["--raster", "--jpeg", "--hud", "--clear", "--traffic", "--no-line", "--all-models"];
 
 /** Single-shot positionals + flags → one job. */
@@ -144,6 +154,8 @@ export function parseShotArgv(argv, ROOT) {
     tod: f.flag("--tod", "day"),
     weather: f.flag("--weather", "dry"),
     showHud: f.has("--hud"),
+    raceCamera: f.flag("--race-camera", null),
+    visor: f.flag("--visor", null),
     team: TEAM,
     jpeg,
     raster,
@@ -203,6 +215,7 @@ export const SHOT_USAGE = `usage: node tools/shot/shot.mjs <trackId> <frac> [cam
   --backend three|webgl2|webgpu --tlx-webgpu (hardware Three.js/WebGPU) --trace[=path] --cache-assets --isolated --seed N
   --ultra pins the game's Ultra preset; --traffic stages nearby AI cars; --no-line hides the suggested driving line.
   cam: park | eye | orbit | cinematic | trackside.
+  --race-camera helmet pins the driving mode with park placement. --visor clear|smoke|off also requires --hud.
   --clear: orbit/cinematic/trackside re-site the eye out of scenery (batch field clear).
   --jpeg / .jpg → JPEG q85 (human review). --raster → __apex.render view only (no PNG).
   --all-models: prefetch the WHOLE pack (default loads only the models a player's page would for the track, #6037).

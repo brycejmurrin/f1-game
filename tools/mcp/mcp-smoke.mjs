@@ -206,6 +206,7 @@ const REAL_ARGS = {
   apex_help: { tool: "apex_status" },
   apex_claude_agents: { verb: "capabilities" },
   apex_cursor_agents: { verb: "list", options: { limit: 1 }, dryRun: true },
+  apex_evidence_pack: { sources: [{ jobId: "capture_shot-0-1-000000000000", role: "capture" }], contactSheet: false },
   apex_ui_mission_plan: { mission: "first-race", dryRun: true },
   apex_ui_diff: { before: "scratch/mcp-smoke-before.json", after: "scratch/mcp-smoke-after.json", dryRun: true },
   apex_select_specs: { since: "HEAD~1" },

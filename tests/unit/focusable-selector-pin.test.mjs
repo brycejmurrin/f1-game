@@ -11,9 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 // A string expression made of quoted literals joined by `+`, starting at `from`.

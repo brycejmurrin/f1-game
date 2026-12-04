@@ -25,6 +25,7 @@
   "tools": [
     "apex_claude_agents",
     "apex_garage_plan",
+    "apex_capture_set",
     "apex_ui_mission_plan",
     "apex_ui_inspect",
     "apex_ui_diff",
@@ -51,6 +52,7 @@
     "apex_track",
     "apex_profile",
     "apex_job_start",
+    "apex_evidence_pack",
     "apex_job_status",
     "apex_job_cancel",
     "apex_ui_fit",
