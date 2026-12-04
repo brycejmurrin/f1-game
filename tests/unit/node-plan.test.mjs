@@ -16,7 +16,7 @@ import { filesFor, runGroup } from "../../tools/ci/run-group.mjs";
 import { spawnSync } from "node:child_process";
 import { nodeGroupPhases, fileVerdicts, runNodeGroup, withFileVerdict } from "../../tools/ci/run-node-group.mjs";
 import { collect } from "../../tools/ci/file-verdict-reporter.mjs";
-import { TOOLING_FAST_FILES, guardsRanFiles } from "../../tools/ci/tooling-fast.mjs";
+import { TOOLING_FAST_FILES, guardsRanFiles, isPlanNeutralData } from "../../tools/ci/tooling-fast.mjs";
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
 import { ADAPTED, ADAPTED_RUNNER } from "../../tools/ci/twinned-specs.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -191,6 +191,44 @@ test("fail safe: no diff, an infra path, a unit file, a harness, or an unrouted 
     assert.deepEqual([...p.run].sort(), Object.keys(SCOPED).sort());
   }
   for (const re of RUN_ALL_PATHS) assert.ok(re instanceof RegExp);
+});
+
+// Lens 11 N4 (2026-12-03): 80 of 237 merged PRs ran every VM script only because they carried a ratchet fragment.
+test("a ratchet fragment or the generated impact map does not send the plan to run-everything; other tests/data does", () => {
+  // Joined: fixture paths, not references the docs lint or the pin index should follow.
+  const frag = ["tests/data/ratchets.d", "claude--topic-0000.json"].join("/");
+  const map = ["tests/data", "impact-map.json"].join("/");
+  const ui = ["js/ui", "hud.js"].join("/");
+  const alone = plan([ui], "", undefined, { dropped: [] });
+  for (const extra of [[frag], [map], [frag, map]]) {
+    const p = plan([ui, ...extra], "", undefined, { dropped: [] });
+    assert.equal(p.all, false, `${extra.join(" + ")} beside a UI edit keeps the matched plan (${p.reason})`);
+    assert.deepEqual(p.run, alone.run, "the fragment adds no script");
+    assert.equal(p.skipTf, true);
+  }
+  const only = plan([frag], "", undefined, { dropped: [] });
+  assert.equal(only.all, false);
+  assert.deepEqual(only.run, [], "a fragment alone reaches no VM script");
+  // The exemption is exactly the shared predicate: every other tests/data path, and a non-JSON file in the
+  // fragment directory, still runs everything.
+  assert.equal(isPlanNeutralData(frag), true);
+  for (const f of [["tests/data", "ratchets.json"].join("/"), ["tests/data", "flaky-quarantine.json"].join("/"),
+    frag.replace(".json", ".txt"), ["tests/data/ratchets.d/sub", "x.json"].join("/")]) {
+    assert.equal(isPlanNeutralData(f), false, f);
+    const p = plan([ui, frag, f], "", undefined, { dropped: [] });
+    assert.equal(p.all, true, `${f} still runs everything`);
+    assert.equal(p.reason, `infra path changed (${f})`, "the reason names the path that forced it, never the exempt fragment");
+  }
+  // A harness beside a fragment still wins.
+  assert.equal(plan([frag, "tools/lib/game-vm.cjs"], "", undefined, { dropped: [] }).all, true);
+  // Why the exemption is safe: no file of a script this plan can skip reads the ratchet table or the impact map.
+  const readers = [];
+  for (const script of Object.keys(SCOPED)) {
+    for (const f of groups[script]?.files || []) {
+      if (/ratchets(\.d|\.json|\.mjs)|impact-map/.test(fs.readFileSync(path.join(ROOT, f), "utf8"))) readers.push(`${script}: ${f}`);
+    }
+  }
+  assert.deepEqual(readers, [], "a file of a skippable script reads a ratchet or impact-map input: node-plan must not skip that script for one");
 });
 
 test("ci.yml: the node-suites job plans on a pull request and guards exactly the scoped scripts", () => {
