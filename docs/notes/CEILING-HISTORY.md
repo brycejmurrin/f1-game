@@ -2,7 +2,7 @@
 
 ## 2026-12-04 — PR (cursor/agent-race-or-count-d41d78): AgentRace leaf (#7932 m10)
 
-`(tree) eagerCodeBytes` 4000267 → **4000510** (+243): `js/agent/agent-race.js` joins LAZY_AGENT and `bridge-link.js` moves before `apex-bridge.js` in the roster (issueInSearch load order). `(tree) typeofGuards` 2360 → **2361** (+1): the new leaf IIFE. `(tree) vmSrcLoads` 597 → **600** (+3): VM pins in `agent-race.test.mjs`, `apex-arg-guards.test.mjs`, and `apex-cam-fallback.test.mjs`. `js/agent/apex.js` and `js/agent/agentview.js` line ceilings unchanged. Fragment: `ratchets.d/cursor--agent-race-or-count-d41d78.json`. Human step: `ratchet-raise`.
+`(tree) eagerCodeBytes` 4000267 → **4000510** (+243): `js/agent/agent-race.js` joins LAZY_AGENT, so generated `js/roster.js` grows. Inside the 5000 B absorb. `js/agent/apex.js` and `js/agent/agentview.js` line ceilings unchanged. Fragment: `ratchets.d/cursor--agent-race-or-count-d41d78.json`.
 
 ## 2026-12-03 — PR #8388 (claude/a11y-waves-8334): a11y waves (#8334, #8339)
 

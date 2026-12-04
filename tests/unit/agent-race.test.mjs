@@ -10,7 +10,11 @@ const SRC = fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.
 function raceOrCount(state) {
   const ctx = vm.createContext({ Object });
   vm.runInContext(SRC, ctx, { filename: absSrc("js/agent/agent-race.js") });
-  return vm.runInContext(`AgentRace.raceOrCount({ state: ${JSON.stringify(state)} })`, ctx);
+  return vm.runInContext(
+    "AgentRace.raceOrCount(" + JSON.stringify({ state }) + ")",
+    ctx,
+    { filename: absSrc("js/agent/agent-race.js") },
+  );
 }
 
 // Pin table: old inline `G.state === "race" || G.state === "count"` on d59924e.

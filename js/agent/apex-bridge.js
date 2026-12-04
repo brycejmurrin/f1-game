@@ -87,7 +87,7 @@ const ApexBridge = (function () {
   }
   // The issue number from `?bridge=<n>`, or 0 (BridgeLink.issueInSearch is the one regex).
   function issueOf(search) {
-    return typeof BridgeLink !== "undefined" ? BridgeLink.issueInSearch(search || "") : 0;
+    return BridgeLink.issueInSearch(search);
   }
   function token() {
     try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (_) { return ""; }

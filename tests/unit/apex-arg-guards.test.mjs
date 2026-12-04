@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 // Live js-debugger sweep (#2586): non-finite hook arguments wrote NaN into the player / camera / career.
 function loadApex(G, extra) {
@@ -10,7 +11,7 @@ function loadApex(G, extra) {
     AgentView: { create: () => ({}) },
   }, extra));
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex-net.js", import.meta.url), "utf8"), context);
-  vm.runInContext(fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.url), "utf8"), context);
+  vm.runInContext(fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.url), "utf8"), context, { filename: absSrc("js/agent/agent-race.js") });
   for (const f of ["apex-cam.js", "apex-track.js", "apex-lobby.js"])
     vm.runInContext(fs.readFileSync(new URL("../../js/agent/" + f, import.meta.url), "utf8"), context);
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex.js", import.meta.url), "utf8"), context);
