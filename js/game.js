@@ -4341,6 +4341,7 @@ function syncRotateBlocker(moveFocus) {
   const active = getComputedStyle(box).display !== "none";
   if (body) body.classList.remove("rotate-measure");
   box.setAttribute("aria-hidden", active ? "false" : "true");
+  if (active && typeof DockLayout !== "undefined") DockLayout.cancelArrange?.();
   // The pause CARD and an active blocker never share the screen. #pausemenu is
   // a modal <dialog> (TopModal), so left open it sits in the top layer ABOVE
   // the z-9000 blocker — visually over it, and refusing focus to anything

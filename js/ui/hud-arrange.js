@@ -136,12 +136,13 @@ const HudArrange = (() => {
     return { l: best.l, t: best.t };
   }
 
-  function create(G, { previewControls, switchToButtons } = {}) {
+  function create(G, { previewControls, switchToButtons, close } = {}) {
     if (typeof document === "undefined" || typeof HudLayout === "undefined" || !HudLayout.ELEMENTS) return null;
     Log.info("ui", "HudArrange.create");
     const { $ } = G;   // game.js's literal-id lookup (no dynamic getElementById here: tree ratchet)
     const ELEMENTS = HudLayout.ELEMENTS;   // [id, label, selector, origin]
-    let editing = false;
+    let editing = false, draftOpen = false;
+    const requestClose = (accept, restore = true) => close ? close(accept, restore) : setEditing(false, restore, accept);
     let drag = null;       // { id, pid, startX, startY, orig }
     let pinch = null;      // { id, pid, d0, s0 } — the second pointer
     const pointers = new Map();   // pointerId -> {x, y}
@@ -176,14 +177,8 @@ const HudArrange = (() => {
       if (!Object.hasOwn(initial, side)) initial[side] = layoutSnapshot();
     }
     function changedOnAnotherSide() {
-      let changed = false;
-      for (const [side, before] of Object.entries(initial)) {
-        if (side === editSide) continue;
-        document.body.setAttribute("data-hud-edit-island", side);
-        changed ||= JSON.stringify(before) !== JSON.stringify(layoutSnapshot());
-      }
-      document.body.setAttribute("data-hud-edit-island", editSide);
-      return changed;
+      return Object.entries(initial).some(([side, before]) => side !== editSide
+        && JSON.stringify(before) !== JSON.stringify(layoutSnapshot(side === "off" ? "" : side)));
     }
     function remember() {
       const snap = snapshot(), last = history[history.length - 1];
@@ -306,7 +301,7 @@ const HudArrange = (() => {
       move.setAttribute("aria-controls", "hud-arrange-tools");
       notch = document.createElement("select");
       notch.id = "hud-arrange-notch-guide";
-      notch.setAttribute("aria-label", "Layout and cutout side");
+      notch.setAttribute("aria-label", "Layout to edit");
       notch.setAttribute("data-arrows", "own");
       notch.style.cssText = selectCss;
       for (const side of ["off", "left", "right"]) {
@@ -337,21 +332,26 @@ const HudArrange = (() => {
       }, "hud-arrange-end-preview");
       header.appendChild(endPreview);
       if (switchToButtons) {
-        switchButton = mk("Save → Controls", "Save → Controls. Save HUD edits and arrange touch controls", async () => {
-          const from = context;
-          const active = () => editing && context === from;
+        const hudMode = mk("HUD", "Arrange HUD panels", null, "hud-arrange-mode-hud");
+        hudMode.setAttribute("aria-pressed", "true");
+        hudMode.setAttribute("aria-disabled", "true");
+        header.appendChild(hudMode);
+        switchButton = mk("Controls", "Arrange touch controls", async () => {
+          const generation = focusGeneration;
+          const active = () => editing && generation === focusGeneration;
           switchButton.disabled = true;
           const switched = await switchToButtons(() => ({ side: notch.value, opener }), active);
           switchButton.disabled = false;
           if (!switched && active()) {
-            after("Could not open touch controls. Tap Save → Controls to retry.");
+            after("Could not open touch controls. Tap Controls to retry.");
             switchButton.focus?.();
           }
         }, "hud-arrange-switch");
+        switchButton.setAttribute("aria-pressed", "false");
         header.appendChild(switchButton);
       }
-      header.appendChild(mk("Cancel", "Cancel: discard HUD edits", () => setEditing(false, true, false), "hud-arrange-cancel"));
-      const apply = mk("Apply", "Apply HUD edits", () => setEditing(false), "hud-arrange-done");
+      header.appendChild(mk("Cancel", "Cancel arrangement edits", () => requestClose(false), "hud-arrange-cancel"));
+      const apply = mk("Apply", "Apply arrangement edits", () => requestClose(true), "hud-arrange-done");
       header.appendChild(apply);
 
       toolPanel = document.createElement("div");
@@ -598,7 +598,7 @@ const HudArrange = (() => {
         SettingRow.disable(visibilityRow, !vis);
         visibilityRow.title = vis ? "" : "Shown automatically with race events";
       }
-      move.textContent = expanded ? "Close tools" : "Arrange";
+      move.textContent = "Tools";
       move.setAttribute("aria-label", expanded ? "Close tools" : "Open arrange tools. Arrow keys move the selected HUD element");
       move.setAttribute("aria-expanded", String(expanded));
       toolPanel.hidden = !expanded;
@@ -1218,22 +1218,36 @@ const HudArrange = (() => {
       else focus();
     }
 
+    function finishDraft(accept) {
+      if (!draftOpen) return;
+      draftOpen = false;
+      HudLayout.colors?.finish(accept);
+      HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide],
+        accept && changedOnAnotherSide(), bankMirrors[editSide], editSide === "off" ? "" : editSide);
+      if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
+      history.length = 0; visibilityDraft = {};
+      HudLayout.holdArrangePreview(false);
+    }
+
     function setEditing(on, restore, accept = true, entry) {
       const was = editing;
       editing = !!on;
       if (editing !== was) focusGeneration++;
       if (editing && !was) {
         ensureBar();
-        expanded = false;
-        toolSection = "place";
-        referencePick.value = referenceAction.value = "";
-        opener = entry?.opener || document.activeElement;
-        context = { set: HudLayout.shown(), profile: HudLayout.profile() };
-        history.length = 0; visibilityDraft = {};
-        locks = {};
-        HudLayout.colors?.preview({});
-        initial = {}; bankMirrors = {};
-        HudLayout.holdArrangePreview(true);
+        if (!draftOpen) {
+          draftOpen = true;
+          expanded = false;
+          toolSection = "place";
+          referencePick.value = referenceAction.value = "";
+          opener = entry?.opener || document.activeElement;
+          context = { set: HudLayout.shown(), profile: HudLayout.profile() };
+          history.length = 0; visibilityDraft = {};
+          locks = {};
+          HudLayout.colors?.preview({});
+          initial = {}; bankMirrors = {};
+          HudLayout.holdArrangePreview(true);
+        }
         hideDialogs();
         reveal();
         for (const [, , sel] of ELEMENTS) { const el = document.querySelector(sel); if (el) el.setAttribute("data-hl-arr", ""); }
@@ -1245,7 +1259,7 @@ const HudArrange = (() => {
         // OVERTAKE / AERO / BRAKE BIAS are carried by the touch buttons: no box to arrange on touch (#5256).
         const touch = !!document.body.classList && !Dom.isDesktop();
         const rows = ELEMENTS.filter(([id]) => !(touch && TOUCH_CARRIED.includes(id)));
-        selected = (rows.find(([id]) => visible(elOf(id))) || rows.find(([id]) => HudLayout.visibility(id)))?.[0] || null;
+        if (!entry?.resume) selected = (rows.find(([id]) => visible(elOf(id))) || rows.find(([id]) => HudLayout.visibility(id)))?.[0] || null;
         colorElement = undefined;
         picker.textContent = "";
         for (const [id, label] of rows) {
@@ -1261,10 +1275,6 @@ const HudArrange = (() => {
         if (typeof RetiredCard !== "undefined") RetiredCard.preview(false);
         flush();
         setExpandedPreview(false);
-        HudLayout.colors?.finish(accept);
-        HudLayout.endArrangeDraft(accept, context.set, context.profile, initial[editSide], accept && changedOnAnotherSide(), bankMirrors[editSide]);
-        if (accept) for (const [id, value] of Object.entries(visibilityDraft)) HudLayout.setVisibility(id, value);
-        history.length = 0; visibilityDraft = {};
         if (reflow) { cancelAnimationFrame(reflow); reflow = 0; }
         document.body.removeAttribute("data-hud-arrange");
         document.body.removeAttribute("data-hud-edit-island");
@@ -1286,7 +1296,7 @@ const HudArrange = (() => {
           preview = null;
         }
         if (restore === false) shown = null; else restoreDialogs();
-        HudLayout.holdArrangePreview(false);
+        if (!entry?.suspend) finishDraft(accept);
         if (HudLayout.apply) HudLayout.apply();
         else HudLayout.fit();
         drag = null; pinch = null; pointers.clear();
@@ -1397,15 +1407,15 @@ const HudArrange = (() => {
     document.addEventListener("lostpointercapture", cancelGesture, true);
     const watched = [$("pmsettings"), $("pausemenu")].filter(Boolean);
     if (watched.length && typeof MutationObserver !== "undefined") {
-      const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) setEditing(false, false, false); });
+      const mo = new MutationObserver(() => { if (editing && watched.some((el) => !el.hidden)) requestClose(false, false); });
       for (const el of watched) mo.observe(el, { attributes: true, attributeFilter: ["hidden"] });
     }
     if (typeof MutationObserver !== "undefined") {
       const rotate = $("rotate-device");
       const mo = new MutationObserver(() => {
-        if (!editing) return;
-        if (HudLayout.shown() !== context.set || HudLayout.profile() !== context.profile) setEditing(false, true, false);
-        else if (rotate && rotate.getAttribute("aria-hidden") === "false") setEditing(false, true, false);
+        if (!draftOpen) return;
+        if (HudLayout.shown() !== context.set || HudLayout.profile() !== context.profile) requestClose(false);
+        else if (rotate && rotate.getAttribute("aria-hidden") === "false") requestClose(false);
       });
       mo.observe(document.body, { attributes: true, attributeFilter: ["class", "data-hl-set"] });
       if (rotate) mo.observe(rotate, { attributes: true, attributeFilter: ["aria-hidden"] });
@@ -1421,7 +1431,7 @@ const HudArrange = (() => {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      setEditing(false, true, false);
+      requestClose(false);
     }, true);
     if (typeof window !== "undefined" && window.addEventListener) {
       const resize = () => {
@@ -1443,7 +1453,7 @@ const HudArrange = (() => {
       }
     }
 
-    return Object.freeze({ setEditing, isEditing: () => editing, selected: () => selected });
+    return Object.freeze({ setEditing, finishDraft, isEditing: () => editing, selected: () => selected });
   }
 
   return Object.freeze({ STEP, MIN_CLASH, BAR_H, TOUCH_CARRIED, dragTo, pinchTo, stepSize, paintedSize, clashes, barSlot, fitBox, create });
