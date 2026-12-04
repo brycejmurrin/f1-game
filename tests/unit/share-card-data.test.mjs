@@ -158,7 +158,7 @@ function loadCareer() {
   });
   seedLog(ctx);
   seedHash32(ctx);
-  for (const file of ["js/core/mat4.js", "js/career/career.js", "js/career/season-cal.js"]) {
+  for (const file of ["js/core/mat4.js", "js/career/career-market.js", "js/career/career.js", "js/career/season-cal.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   }
   return vm.runInContext("Career", ctx);

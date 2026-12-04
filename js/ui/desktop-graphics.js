@@ -33,6 +33,7 @@ const DesktopGraphics = (() => {
     },
     "Weather and debris": {
       gravelDebris: ["Loose gravel", "Rear tyres throw small bouncing stones when a car enters gravel runoff at speed."],
+      rainHi: ["Heavier rain", "Wider, longer, denser rain streaks. Same number of drops."],
       rainCurtains: ["Distant showers", "Shows the rain falling over a wet section of the circuit during a moving local shower."],
     },
     "Cars and scenery": {

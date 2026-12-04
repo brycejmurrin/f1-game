@@ -52,7 +52,7 @@ function loadHarness() {
     Hash32: { fnv1a: (s) => String(s).length },
   });
   for (const f of ["js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js", "js/career/save-migrate.js",
-    "js/core/store.js", "js/career/career-backup.js", "js/career/team-identity.js", "js/career/career.js",
+    "js/core/store.js", "js/career/career-backup.js", "js/career/team-identity.js", "js/career/career-market.js", "js/career/career.js",
     "js/career/season-cal.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   // src() turns each top-level const into a var, so the globals are ctx members.
   return { SaveMigrate: ctx.SaveMigrate, CareerBackup: ctx.CareerBackup, SeasonCal: ctx.SeasonCal,

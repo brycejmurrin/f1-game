@@ -45,7 +45,7 @@ function load(n = 24, realParts = false) {
   ctx.Tracks = { LIST: list, SEASON: list.slice(), seasonIndex(i) { return this.LIST.indexOf(this.SEASON[i]); } };
   for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/hash32.js", "js/data/teams.js", "js/data/driver-ratings.js",
     ...(realParts ? ["js/physics/consts.js", "js/car/parts.js"] : []),
-    "js/career/save-migrate.js", "js/career/regulations.js", "js/career/career-planning.js", "js/career/career.js", "js/career/season-cal.js"]) {
+    "js/career/save-migrate.js", "js/career/regulations.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js", "js/career/season-cal.js"]) {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   ctx.GameStore.CAREER_V = vm.runInContext("SaveMigrate.CAREER_V", ctx);   // the real schema version, not a hand copy

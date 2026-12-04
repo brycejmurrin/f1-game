@@ -31,6 +31,17 @@ import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
+// 2026-12-03 #7910 (TecPro follow-up): spa 382665 -> 384722 (+0.54 %), monza 287154 -> 287895,
+// shanghai 246297 -> 246868 take kit.tyre "tecpro" (their scenery tyre walls draw TecPro blocks,
+// not tyre stacks); interlagos 220526 -> 221751 (+0.56 %, all already TecPro): every other block
+// now sits MIN_SEP lower so overlapping neighbours stop sharing a top plane (flatCoplanar), and the
+// hidden-face strip keeps the faces it used to drop there (+175 of it measured with the drop
+// reverted). Compaction stays identical on all four.
+// 2026-12-04 #7910 m3 (PR #8458, spectator catch fence: a 3.6 m fence behind the barrier in front of each
+// stand, one 12 m bay model, at most 320 m a circuit; re-measured on the merge with tip 5920fd2d):
+// bahrain 192688 -> 194041 (tip measures 193549; the fence adds 492), catalunya 182353 -> 183672 (tip
+// 183212, +460). Interlagos (tip 221751, +232) and monza (tip 287895, +344) stay inside their band,
+// so their caps are unchanged. Compaction stays identical.
 // 2026-10-04: Spa tightened to the measured 415554 after reconciling the
 // woodland/backdrop pass with the shared elevation and registered landmarks.
 // Shared default measures 418801 under its 418845 cap. Compaction remains

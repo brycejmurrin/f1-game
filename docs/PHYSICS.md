@@ -128,11 +128,13 @@ gates only the pedal's share, so the load moving forward still unloads the
 rear. With factory parts at ×1.0 (§Parts parity) no car had the grip reserve
 that hid it, and a mid-corner stamp slid the rear past the front (shipped seat
 18.2° and yaw +29 %, pin 14.5° and +16 %). While the pedal is in, an extra yaw
-damp engages as the rear's slip angle runs past the front's (0 at equal slip,
-full 1° beyond, gain 80/s per `YAW_DAMP`, applied implicitly so it cannot flip
-the yaw rate's sign), and the car pushes wide instead: 7.4° / 7.5° and −4 %
+damp engages as the rear's slip angle runs past the front's (0 up to 0.35°
+beyond, full at 1°, gain 80/s per `YAW_DAMP`, applied implicitly so it cannot
+flip the yaw rate's sign), and the car pushes wide instead
 (`trail-brake-turnin.test.mjs`: rear ≤ 8°, yaw rise ≤ 15 % on every seat). A
-braked turn-in keeps |αR| ≤ |αF| and keeps its rotation. It reads only the
+braked turn-in stays inside that 0.35° and keeps its rotation: at DOWNFORCE 1.3
+an onset at equal slip clamped a full-pedal turn-in to 0.964× a coast; the
+0.35° onset reads 1.049× (#8153). It reads only the
 axles' own slip angles, never the road. Engine braking — the coast
 part of a deceleration, `brakeMix` ramps the pedal's share in from coast drag
 to 1.5× it — and the THROTTLE charge the driven rear only: the undriven front
@@ -821,7 +823,12 @@ other or me." Measured with `tools/check/ai-tactics.mjs` (before/after in
   costs a real car. The whole geometric gain is not handed over because the
   AI's corner-speed model is an abstraction calibrated on the road's curvature
   against what the player can do; 85% is an 8% corner-speed edge for the line.
-  Measured on a solo lap: monza 124.97 → 123.30 s, monaco 86.05 → 85.03 s, and
+  **Linked fast esses are the exception (#8470):** where a corner's window
+  overlaps an opposite-sign neighbour's and both are at least 30 m in radius
+  (Maggotts–Becketts, Suzuka's Esses, Ascari), the per-corner arc does not
+  exist — the line runs apex to apex across the pair — so `pathK` there is the
+  relaxed line's own curvature (±25 m mean), never tighter than the road and
+  never below 40% of it. AI-only like the rest of `pathK`. Measured on a solo lap: monza 124.97 → 123.30 s, monaco 86.05 → 85.03 s, and
   the difficulty scales in `js/physics/consts.js` came down 1% so each level's
   lap time holds — the pace moved from the straights into the corners.
   **The AI's lateral controller is a heading state** (2026-09-08, game.js
@@ -1349,7 +1356,7 @@ grip or racing-line read, 2026-11-10).
 | `js/physics/debris-world.js` | `registerFurniture` | **broadcast-only** | apex-kerb cones in the one-way cosmetic Rapier side-world |
 | `js/camera/vantage.js` | `vantage` | **broadcast-only** | heli/side/cinematic plus ExtraRigs drone (side sway); trackside uses corner poses (no curvature); cam-avoid uses prop boxes only; 0 in every driven mode |
 | `js/camera/extra-rigs.js` | `droneFollow` | **broadcast-only** | optional `Tracks.curvature` read for drone side sway only; never reaches the car |
-| `js/race/quali-model.js` | `lapTime` | **AI-only** | offline lap-time model for the simulated field; a player-driven lap always overrides it |
+| `js/race/quali-model.js` | `lapTime` | **AI-only** | offline lap-time model for the simulated field; a player-driven lap always overrides it. Its corner samples read the road opened by half of the AI's `TrackLine.pathK` gain through linked fast esses (#8470), the same AI-only channel |
 | `js/physics/brake-cue.js` | `tick` | **assist-gated** | behind the BRAKE CUE slider (notch 1 = OFF); audio/haptic pulse only, no force path. Ships OFF: the store fallback is notch 1 (`store.get("brakeCue", 1)` in `js/input/steer-tuning.js` `applySteerTuning`, matched by the STANDARD preset); only picking a preset that writes a higher notch (ROOKIE 9, RELAX 8, PRO 4) or moving the slider turns it on. Its condition-aware estimate (`conditionCues`, default ON since #2177) scales the cue's grip by weather/tread and solves the corner speed with the car's aero load; still no force path (docs/notes/BRAKE-CUE-CALIBRATION-2026-10-27.md) |
 | `js/audio/driving-cues.js` | `tick` / `cornerSide` | **assist-gated** | behind the AUDIO DRIVING CUES slider (`audioCues`, notch 1 = OFF, STANDARD/PRO stay OFF; ROOKIE/RELAX bundle mid notches); braking tone + L/R corner calls via `GameAudio.driveBrakeTone` / `cornerCall` — audio-only, no force/steer path, never `G.announce` / race radio. Early-returns before any `Tracks.curvature` read when OFF |
 | `js/agent/apex.js` | probe/scan/cinematic/tourShots/corners/obs/trackShape/trackProfile | **broadcast-only** | `__apex` dev/telemetry reads; nothing writes into the driving model |

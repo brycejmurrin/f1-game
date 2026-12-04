@@ -48,6 +48,24 @@ const UiScale = (() => {
     if (reset) Log.info("ui", "resMode: implicit phone LOW -> default " + defaultResMode());
     return reset;
   }
+  // HudEnv (#7924 m3; #7401 P4, P5; #7344 item 4): the ONE reader of the three size variables on <html>.
+  // env() is what <html>'s INLINE style holds (the wishes applyScale writes; 0 = unset); env(true) is what the
+  // cascade resolves (the css/tokens.css media default when unset; 0 without a CSSOM). Never writes. The snapshot is
+  // frozen and `rev` moves only when a value changes, so a no-op read hands back the same object.
+  const ENV_VARS = Object.freeze({ ui: "--ui-scale", hud: "--hud-scale", btn: "--hud-btn-scale" });
+  const envLast = { inline: null, css: null };
+  let envRev = 0;
+  function env(computed) {
+    const kind = computed ? "css" : "inline", prev = envLast[kind];
+    let src = null;
+    try { const root = document.documentElement; src = computed ? getComputedStyle(root) : root.style; } catch (_) { /* no DOM / CSSOM */ }
+    const o = { ui: 0, hud: 0, btn: 0 };
+    for (const k in ENV_VARS) { const v = src && src.getPropertyValue ? parseFloat(src.getPropertyValue(ENV_VARS[k])) : NaN; o[k] = v > 0 ? v : 0; }
+    if (prev && prev.ui === o.ui && prev.hud === o.hud && prev.btn === o.btn) return prev;
+    return (envLast[kind] = Object.freeze({ ...o, css: !!computed, rev: ++envRev }));
+  }
+  /** The menus' resolved zoom (#7344 item 4): --ui-scale as the cascade paints it, 1 when unknown. */
+  const current = () => env(true).ui || 1;
   function create(G) {
     Log.info("ui", "UiScale.create");
     const { $, els, store } = G;
@@ -431,5 +449,5 @@ const UiScale = (() => {
   // A phone's UI SIZE FLOOR (#5452, Bryce 2026-11-11: "Down to 50 %"; it was 70 under #5235, which left the slider
   // stuck at its left end). A stored value under it is raised to it on load; one above it (his 61) is kept.
   const UI_PHONE_MIN = 50;
-  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps };
+  return { create, phone, shortSide, defaultResMode, migrateResMode, RES_SCHEMA, sizeRow, parseCaps, env, current, ENV_VARS };
 })();

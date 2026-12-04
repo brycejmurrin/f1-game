@@ -25,6 +25,8 @@ function stubSandbox(solve, shots) {
       DEFAULT: shots || [{ eye: [{}, {}], tgt: [{}, {}] }],
       reset() {},
       solve: (track, u) => solve(u),
+    },
+    FlybyClear: {
       onRoadPose: () => false,
       insideProp: (track, eye) => eye[1] === INSIDE_Y,
     },
