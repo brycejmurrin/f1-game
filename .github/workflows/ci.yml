@@ -342,8 +342,9 @@ jobs:
       guards_mode: ${{ steps.record.outputs.guards_mode }}
     env:
       # #1712: nightly schedule is the NO_MEMO auditor (always runs); other events
-      # may skip on an inputs-hash verdict-cache hit.
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      # may skip on an inputs-hash verdict-cache hit. The deploy gate (pages.yml's
+      # call, concurrency_key pages-<run_id>) never trusts a cached verdict either.
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
       # DRAFT PAIRS (#6557 P9, 2026-11-25): a draft PR runs the four guard shards in TWO jobs, not four. Tooling A
       # runs shards 1/4 and 2/4 plus tooling B's tail (ratchets, tolerances, test:audit, coverage, behind-ship);
       # tooling C runs 3/4 and 4/4; B and D skip. The same files and the same steps run on the same tree: a draft
@@ -518,8 +519,8 @@ jobs:
       actions: read
       checks: read     # the reuse step reads the draft run's guards record (an annotation)
     env:
-      # #1712: same NO_MEMO auditor as guards-a (nightly schedule always runs).
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      # #1712: same NO_MEMO auditor as guards-a (nightly schedule and the pages.yml deploy gate always run).
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -639,8 +640,9 @@ jobs:
       checks: read     # the reuse step reads the draft run's guards record (an annotation)
     env:
       # #1712: nightly schedule is the NO_MEMO auditor (always runs); other events
-      # may skip on an inputs-hash verdict-cache hit.
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      # may skip on an inputs-hash verdict-cache hit. The deploy gate (pages.yml's
+      # call, concurrency_key pages-<run_id>) never trusts a cached verdict either.
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
       # DRAFT PAIRS (guards-a): on a draft this job also runs shard 4/4, and tooling D skips.
       DRAFT_PAIR: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft && '1' || '' }}
     steps:
@@ -748,7 +750,7 @@ jobs:
       actions: read
       checks: read     # the reuse step reads the draft run's guards record (an annotation)
     env:
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
     steps:
       # Same steps as guards-c (blob-less checkout, draft reuse, #1712 verdict cache, --bail); the fourth
       # shard since 2026-10-24 (BUILD-HUNT B2: E[slowest shard] 7.22 -> 5.57 min under measured runner noise).
