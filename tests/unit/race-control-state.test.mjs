@@ -16,9 +16,9 @@ import { withM4 } from "../helpers/mat4-vm.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = readFileSync(join(ROOT, "js/race/race-control.js"), "utf8");
 
-function load() {
+function load(debris = { active: () => false, hazards: () => null }) {
   const ctx = withM4(vm.createContext({ Math, JSON, Object, Array, String, Number, isNaN, isFinite, console,
-    DebrisWorld: { active: () => false, hazards: () => null } }));
+    DebrisWorld: debris }));
   seedLog(ctx);
   vm.runInContext(SRC, ctx, { filename: absSrc("js/race/race-control.js") });
   return vm.runInContext("RaceControl", ctx);
@@ -130,4 +130,33 @@ test("load() refuses what is not a race-control state", () => {
   assert.equal(rc.load({ caution: { level: 2, sector: -1, frac: 0, total: 0, sectors: [0, 0, 0], sinceT: 0, cause: "VSC", phase: "" } }), true);
   assert.equal(rc.level, 2);
   assert.equal(rc.snapshot().otHoldLap, null);
+});
+
+// #8569 member 1: a hazard that clears after the hold lowers the flag to GREEN
+// through the query loop, not dropToGreen(). The episode's age and peak must
+// reset there too, or the next caution inherits the old SC's cap.
+test("a flag that lowers naturally to green ends the episode: age and peak zero", () => {
+  let pic = { total: 10, redTotal: 10, sectors: [0, 5, 5], worst: { count: 5, sector: 1, frac: 0.4 } };
+  const RC = load({ active: () => true, hazards: () => pic });
+  const rc = RC.create(makeCtx());
+  const run = (secs) => { for (let i = 0; i < secs * 60; i++) rc.update(1 / 60); };
+  run(1);
+  assert.equal(rc.info().level, 3, "ten hazards raise the safety car");
+  run(50);                                         // past SC_HOLD (45 s), short of SC_MAX (90 s)
+  pic = { total: 0, redTotal: 0, sectors: [0, 0, 0], worst: { count: 0, sector: -1, frac: 0 } };
+  run(1);
+  assert.equal(rc.info().level, 0, "the hazard cleared: GREEN");
+  assert.deepEqual([rc.snapshot().flagAgeT, rc.snapshot().flagPeak], [0, 0], "the episode's age and peak reset");
+  pic = { total: 3, redTotal: 3, sectors: [0, 3, 0], worst: { count: 3, sector: 1, frac: 0.4 } };
+  run(1);
+  assert.equal(rc.info().level, 1, "a new local yellow");
+  run(28);
+  assert.equal(rc.info().level, 1, "inside YELLOW_MAX from its own raise");
+  run(3);
+  assert.equal(rc.info().level, 0, "the yellow caps at YELLOW_MAX (30 s), not the stale SC's SC_MAX");
+  pic = { total: 6, redTotal: 6, sectors: [2, 2, 2], worst: { count: 2, sector: 0, frac: 0.4 } };
+  run(1);
+  assert.equal(rc.info().level, 2, "a VSC escalates above the capped yellow's hold");
+  run(85);
+  assert.equal(rc.info().level, 2, "the VSC runs its full SC_MAX from its own raise");
 });
