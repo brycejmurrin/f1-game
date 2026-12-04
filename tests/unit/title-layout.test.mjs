@@ -1029,3 +1029,57 @@ test("a second fit() with an unchanged key does 0 layout reads; a request or doo
   M.fit();
   assert.ok(reads.ov + reads.mb + reads.brand > n2, "a new layout request re-measures");
 });
+
+// #8337 row 2 (Bryce's pick A, 2026-12-04): the touch floor holds at 44 painted px and the column scrolls. Safari's
+// 852x283 tab fit no row tier at the floor, so floorTier wrote data-home-floor=off and fit() shrank the doors to
+// 25.5-29.6 px. A cluster with no tier at the floor now keeps --tf AT the floor, picks the shortest tier whose labels
+// fit across, and fit() neither shrinks it nor pulls it up by the doors below its fold.
+function floorRig({ rowH, clipAt = null }) {
+  const media = (q) => ({ matches: /pointer: coarse|max-height: 519px/.test(q), addEventListener() {}, removeEventListener() {} });
+  const stored = { titleLayout: { v: 2, wide: { btns: { x: 0, y: 0, size: 120, width: 0 }, title: { x: 0, y: 0, size: 100 }, art: { x: 0, y: 0, size: 100 }, layout: "grid", side: "auto" } } };
+  const { dom, M, ctx } = boot(stored, { editor: true, viewport: { matchMedia: media, innerWidth: 852, innerHeight: 283 } });
+  const ov = dom.byId("overlay"), mb = dom.byId("menu-buttons"), brand = dom.byId("menu-brand"), door = dom.byId("mb-race");
+  door.className = "bigbtn";
+  const rect = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h, x: l, y: t });
+  const availH = 283 - 20;   // safari-short: insets T0 B20
+  ov.getBoundingClientRect = () => rect(0, 0, 852, 283);
+  const rows = () => ({ "7": 7, "6": 6 })[mb.getAttribute("data-home-rows")] || 8;
+  const tf = () => parseFloat(mb.style.getPropertyValue("--tf")) || 1;
+  // The cluster's painted height is its rows at the fit's zoom; a scroller's rect is its clipped box.
+  mb.getBoundingClientRect = () => { const h = rows() * rowH * tf(); return rect(400, 0, 300, mb.getAttribute("data-home-floor") === "scroll" ? Math.min(h, availH) : h); };
+  door.getBoundingClientRect = () => rect(400, rows() * rowH * tf() - 44, 100, 44);   // the last row's door
+  Object.defineProperty(door, "clientWidth", { get: () => 100, configurable: true });
+  Object.defineProperty(door, "scrollWidth", { get: () => (clipAt && mb.getAttribute("data-home-rows") === clipAt ? 120 : 100), configurable: true });
+  door.querySelectorAll = () => [];
+  mb.querySelectorAll = (sel) => (sel === ".bigbtn" ? [door] : []);
+  brand.getBoundingClientRect = () => rect(70, 0, 200, 100);
+  brand.querySelectorAll = () => [];
+  for (const el of [mb, brand]) { for (const k of ["scrollHeight", "clientHeight", "scrollWidth", "clientWidth"]) Object.defineProperty(el, k, { value: 10, configurable: true }); Object.defineProperty(el, "offsetHeight", { value: 100, configurable: true }); }
+  ctx.getComputedStyle = () => ({ paddingLeft: "59px", paddingRight: "59px", paddingTop: "0px", paddingBottom: "20px", getPropertyValue: () => "" });
+  M.fit();
+  return { mb, availH };
+}
+
+test("touch floor: a cluster no tier fits at 44 px scrolls at the floor, never shrinks under it (#8337)", () => {
+  // 6 rows x 60 px x the floor (100 / SIZE 120 = 0.833) = 300 px in a 263 px box: no tier fits.
+  const { mb } = floorRig({ rowH: 60 });
+  assert.equal(mb.getAttribute("data-home-floor"), "scroll", "the floor holds; the column scrolls");
+  assert.equal(mb.style.getPropertyValue("--tf"), (100 / 120).toFixed(3), "--tf stops AT the floor: a door paints 44 px");
+  assert.equal(mb.getAttribute("data-home-rows"), "6", "the shortest tier, the least to scroll");
+  assert.equal(mb.style.getPropertyValue("--tf-dy"), "", "the doors below the fold do not pull the cluster up");
+});
+
+test("touch floor: the scroll tier skips one whose labels clip across (#8337)", () => {
+  const { mb } = floorRig({ rowH: 60, clipAt: "6" });
+  assert.equal(mb.getAttribute("data-home-floor"), "scroll");
+  assert.equal(mb.getAttribute("data-home-rows"), "7", "6 clips a label, so 7 rows");
+});
+
+test("touch floor: a cluster that fits at the floor keeps the shrink between floor and request, no scroll (#8337)", () => {
+  // 6 rows x 50 px: 300 at --tf 1 (over 263), 250 at the floor (under): the fit holds a --tf in between.
+  const { mb, availH } = floorRig({ rowH: 50 });
+  assert.equal(mb.getAttribute("data-home-floor"), null, "no scroll when a tier fits");
+  const tf = parseFloat(mb.style.getPropertyValue("--tf"));
+  assert.ok(tf >= 100 / 120 && tf < 1, `--tf ${tf} between the floor and the request`);
+  assert.ok(6 * 50 * tf <= availH, "and the cluster fits the box");
+});
