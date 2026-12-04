@@ -41,7 +41,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["donington"] =
   function (api) {
-      const { mountain, n, hash, every, anchor, onTrack, out, terrainYAt,
+      const { mountain, n, hash, every, anchor, onTrack, out, terrainYAt, groundAt,
         tree, bush, hedge, forestEdge,
         building, grandstandEx, spectatorHill, terrace,
         guardrail, fence, tyreWall, marshalPost, cameraTower, broadcastCompound,
@@ -101,8 +101,8 @@
         const a = anchor(k, side, dist);
         const x = a.c[0], z = a.c[2];
         if (onTrack(x, z, 10)) return;
-        const gy = terrainYAt(x, z);   // null off the ribbon (#7292)
-        ridge(x, z, (gy == null ? a.c[1] : gy) - h * 0.35, headingAt(k), len, w, h, col);
+        const gy = groundAt(x, z, { fallback: a.c[1] });   // a.c[1] off the ribbon (#7292)
+        ridge(x, z, gy - h * 0.35, headingAt(k), len, w, h, col);
       };
       // A single well-spaced specimen: jittered so a row never lines up.
       const specimen = (k, side, dist, seed) => {
@@ -137,7 +137,7 @@
           if (relief != null) {
             let lo = Infinity, hi = -Infinity;
             for (const [dx, dz] of [[0, 0], [5, 0], [-5, 0], [0, 5], [0, -5]]) {
-              const y = terrainYAt(a.c[0] + dx, a.c[2] + dz);
+              const y = groundAt(a.c[0] + dx, a.c[2] + dz);
               lo = Math.min(lo, y); hi = Math.max(hi, y);
             }
             if (hi - lo > relief) continue;
@@ -303,9 +303,9 @@
             const len = 46;
             const rows = 5;
             // Pad on the highest of centre + 4 corners.
-            let padY = terrainYAt(a.c[0], a.c[2]);
+            let padY = groundAt(a.c[0], a.c[2]);
             for (const [rr, tt] of [[-4, -24], [-4, 24], [4, -24], [4, 24]])
-              padY = Math.max(padY, terrainYAt(...[0, 2].map((i) => a.c[i] + a.r[i] * rr + a.t[i] * tt)));
+              padY = Math.max(padY, groundAt(...[0, 2].map((i) => a.c[i] + a.r[i] * rr + a.t[i] * tt)));
             const pad = [a.c[0], padY + 0.15, a.c[2]];
             stage._mat = MAT.CONCRETE;
             seat.box(stage, pad, [8, 0.4, len + 2], [0.52, 0.52, 0.50], b);
@@ -474,6 +474,7 @@
       {
         const sAir = 0.640;                         // between McLeans and Coppice
         const a = anchor(K(sAir), -1, 480);          // east of Coppice woods; ~EMA side
+        // Raw on purpose (#7874): keeping a's height on a miss is the design (1 miss).
         const gy = terrainYAt(a.c[0], a.c[2]);
         const groundY = gy == null ? a.c[1] : gy;
         // Fuselage centre ~2.1 m above apron (narrow-body parked height).
@@ -678,12 +679,14 @@
         const sx = -rz, sz = rx;                                       // across the sightline
         const { cx, cz } = lapBounds();
         const hx = cx + rx * RAT_DIST, hz = cz + rz * RAT_DIST;
+        // Raw on purpose (#7874): the hub sits off the ribbon; pyMin is the design (1 miss).
         const hg = terrainYAt(hx, hz);
         const hubY = hg === null ? pyMin : hg;
         const COOL = [0.60, 0.62, 0.64];
         const CHIM = [0.54, 0.56, 0.58];
         const UP = [[sx, 0, sz], [0, 1, 0], [rx, 0, rz]];
         const at = (across, depth) => [hx + sx * across + rx * depth, hz + sz * across + rz * depth];
+        // Raw on purpose (#7874): the cooling towers stand off the ribbon on hubY (9 misses).
         const floor = (x, z) => { const g = terrainYAt(x, z); return (g === null ? hubY : g) - 1; };
         const TH = 114, TR0 = 43.5, TR_WAIST = 25, TR_TOP = 27.5;   // m; hyperbolic shell as two frusta
         const CHIM_H = 199, CHIM_R0 = 11, CHIM_R1 = 6.5;
@@ -718,6 +721,7 @@
       // float on it.
       const farHill = (frac, side, dist, w, h, dy) => {
         const a = anchor(K(frac), side, dist).c;
+        // Raw on purpose (#7874): far hills sit off the ribbon on the anchor height (5 misses).
         const y = terrainYAt(a[0], a[2]);
         // snowline ABOVE the summit: the default is 0.62, which put snow and
         // rock on the top 38% of hills this size — Leicestershire hedgerow and pasture
