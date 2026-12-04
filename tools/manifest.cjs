@@ -1608,6 +1608,7 @@ const LAZY_NET = [
   "js/net/scan.js",
   "js/net/ice.js",        // NetIce: STUN/TURN list; create() per transport evaluation
   "js/net/transport.js",
+  "js/net/transport-rtc.js", // NetRtc: the WebRTC wire; NetTransport.rtc binds it at call time (#7928 m9)
   "js/net/handshake.js",
   "js/net/lobby-codes.js",  // LobbyCodes: paste/copy/share/scan/QR for invite+answer (before lobby)
   "js/net/lobby-roster.js", // LobbyRoster: the room roster's stateless DOM leaves (before lobby)
@@ -1668,8 +1669,9 @@ const CONTROLLER = [
   "js/net/nostr.js",
   "js/net/rendezvous.js",
   "js/net/sdp.js",
-  "js/net/ice.js",          // before transport: rtc() calls NetIce.create() at eval
+  "js/net/ice.js",          // before transport: it calls NetIce.create() at eval
   "js/net/transport.js",
+  "js/net/transport-rtc.js", // NetRtc: the pad's wire is rtc()
   "js/net/handshake.js",
   "js/net/scan.js",         // the pairing screen's SCAN QR CODE (jsQR is injected on demand)
   "js/input/tilt-roll.js",

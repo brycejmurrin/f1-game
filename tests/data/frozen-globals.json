@@ -134,6 +134,7 @@
     "NetPlay",
     "NetQr",
     "NetRendezvous",
+    "NetRtc",
     "NetScan",
     "NetSdp",
     "NetSession",
