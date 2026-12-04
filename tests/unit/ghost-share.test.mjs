@@ -535,8 +535,9 @@ test("BACK consumes the latest link once after overlapping decodes defer under S
   assert.equal(h.writes.length, 1);
 });
 
-function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, extra = {} } = {}) {
+function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, daily = null, extra = {} } = {}) {
   const dom = makeDom();
+  const encodes = [];   // the shareOpts each GhostShare.encode received
   const Ghost = {
     hasGhost: () => !!ghost,
     bestTime: () => ghost ? ghost.time : Infinity,
@@ -551,7 +552,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     guest: () => ({ context: recordedContext }),
     contextNotice: harness().GhostShare.contextNotice,
     bestTime: () => guest ? 79 : Infinity,
-    encode: async () => ({ ok: true, code: "APXG1.p.code", url: "https://example.test/#ghost=APXG1.p.code" }),
+    encode: async (_lap, opts) => { encodes.push(opts); return { ok: true, code: "APXG1.p.code", url: "https://example.test/#ghost=APXG1.p.code" }; },
     fileExport: () => ({ ok: true, name: "lap.apexghost.json", text: "{}" }),
   };
   const sandbox = {
@@ -590,14 +591,25 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     teamById: () => null,
     cssCol: () => "#fff",
     fmtTime: (value) => value.toFixed(3),
-    daily: { isActive: () => false, current: () => null },
+    daily: daily || { isActive: () => false, current: () => null },
     // game.js armConfirm's contract: the first press arms, the second runs the action (#5672).
     armConfirm: (btn, text, action) => { if (!btn._armed) { btn._armed = true; btn.textContent = text; return false; } btn._armed = false; action(); return true; },
   };
   const api = vm.runInContext("GameResultsSheet", ctx).create(G);
   api.buildTTResults();
-  return { dom, G, api };
+  return { dom, G, api, encodes };
 }
+
+test("an Evening Run lap shares untagged; only the plain Daily tags its day (#8664)", () => {
+  const run = (plan) => resultsHarness({ ghost: fixture, daily: { isActive: () => true, current: () => plan, shareText: () => "" } });
+  const evening = run({ day: "2026-12-04", trackId: "monza", evening: true });
+  assert.equal(evening.encodes.length, 1);
+  assert.equal(evening.encodes[0].day, null, "an evening lap must not restage the Daily");
+  assert.equal(evening.dom.byId("res-daily-share").textContent, "COPY EVENING RESULT");
+  const plain = run({ day: "2026-12-04", trackId: "monza" });
+  assert.equal(plain.encodes[0].day, "2026-12-04");
+  assert.equal(plain.dom.byId("res-daily-share").textContent, "COPY DAILY RESULT");
+});
 
 test("time-trial results offer link, code, and file only for a shareable local ghost", () => {
   const none = resultsHarness();

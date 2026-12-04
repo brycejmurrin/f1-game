@@ -523,3 +523,81 @@ test("shareCard() loads the lazy share-card group before rendering, and the stac
     assert.equal(wall.has(f), false, f + " has no boot <script> tag");
   }
 });
+
+// #8619 PIN, captured on tip 4802e27d before the Evening Run landed: the daily plan and its
+// daily.v1 record must stay byte-identical whatever variants ride beside them.
+test("the daily plan and its daily.v1 record are pinned byte for byte (#8619)", () => {
+  const { D, d, stored } = load();
+  assert.equal(JSON.stringify(["2026-09-03", "2026-12-04", "2027-01-01"].map((day) => D.plan(day))),
+    '[{"day":"2026-09-03","trackId":"spa","trackName":"SPA","weather":"fog","tod":"default","seed":1665499505},'
+    + '{"day":"2026-12-04","trackId":"monaco","trackName":"MONACO","weather":"fog","tod":"dawn","seed":1944661324},'
+    + '{"day":"2027-01-01","trackId":"melbourne","trackName":"MELBOURNE","weather":"fog","tod":"night","seed":3763029321}]');
+  d.open("2026-09-03"); d.record(90.1234, "ctx-a"); d.record(88.5);
+  d.open("2026-09-04"); d.record(70);
+  assert.equal(stored.get("daily.v1"), '{"days":{"2026-09-03":{"best":88.5,"laps":2,"classes":{"ctx-a":{"best":90.123,"laps":1}}},'
+    + '"2026-09-04":{"best":70,"laps":1}},"streak":{"count":2,"last":"2026-09-04"}}');
+});
+
+// EVENING RUN (#8619): eveningPlan(day) is the day's circuit and weather at dusk or night over a
+// shorter run, its own seed and its own store (evening.v1); the pin above holds the Daily still.
+const days = (n) => Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+
+test("the evening plan is a pure function of the day and always after dark", () => {
+  const { D } = load();
+  assert.equal(JSON.stringify(D.eveningPlan("2026-12-04")), JSON.stringify(D.eveningPlan("2026-12-04")));
+  const tods = new Set();
+  for (const day of days(120)) {
+    const e = D.eveningPlan(day), p = D.plan(day);
+    assert.ok(e.tod === "dusk" || e.tod === "night", day + " " + e.tod);
+    tods.add(e.tod);
+    assert.equal(e.evening, true);
+    assert.equal(e.trackId, p.trackId, "the day's circuit");
+    assert.equal(e.weather, p.weather, "the day's weather");
+    assert.ok(e.laps > 0 && e.laps < 4, "shorter than the Daily's four-lap run");
+    assert.ok(Number.isInteger(e.seed) && e.seed > 0 && e.seed !== p.seed, "its own seed");
+  }
+  assert.deepEqual([...tods].sort(), ["dusk", "night"], "both evening times appear across days");
+});
+
+test("select(day, mode, 'evening') stages the evening run without touching the Daily", () => {
+  const { D, d, G } = load();
+  const e = d.select("2026-12-04", "open", "evening");
+  assert.equal(e.evening, true);
+  assert.equal(G.timeTrial, true);
+  assert.equal(G.trackIdx, ["bahrain", "jeddah", "melbourne", "suzuka", "monaco", "montreal", "monza", "spa"].indexOf(e.trackId));
+  assert.equal(G.raceTimeOfDay, e.tod);
+  assert.equal(G.raceLaps, e.laps, "the shorter run");
+  assert.equal(G.seed, e.seed);
+  d.stop();
+  d.select("2026-12-04", "open");
+  assert.equal(G.raceLaps, 4, "the plain Daily keeps the time-trial distance");
+  assert.equal(G.raceTimeOfDay, D.plan("2026-12-04").tod);
+});
+
+test("an evening lap records its own best in evening.v1; daily.v1 and the Daily streak badge stay put", () => {
+  const { D, d, stored, ctx } = load();
+  const streaks = [];
+  ctx.Badges = { onStreak: (n) => streaks.push(n) };
+  d.open("2026-12-04"); d.record(80);
+  const daily = stored.get("daily.v1");
+  assert.deepEqual(streaks, [1]);
+  d.select("2026-12-04", "open", "evening"); d.record(75.5); d.record(74.25);
+  assert.equal(stored.get("daily.v1"), daily, "the Daily's record is byte-identical");
+  assert.deepEqual(streaks, [1], "an evening lap does not drive the Daily streak badge");
+  const ev = JSON.parse(stored.get(D.EVENING_KEY));
+  assert.equal(ev.days["2026-12-04"].best, 74.25);
+  assert.equal(ev.days["2026-12-04"].laps, 2);
+  assert.equal(d.data(D.EVENING_KEY).days["2026-12-04"].best, 74.25);
+  assert.equal(d.data().days["2026-12-04"].best, 80);
+});
+
+test("the evening share line names the run, never the Daily or its streak", () => {
+  const { d } = load();
+  d.open("2026-12-04"); d.record(80);
+  d.select("2026-12-04", "open", "evening"); d.record(74.25);
+  const line = d.shareText(null);
+  assert.equal(line, "APEX 26 EVENING RUN 2026-12-04 · " + d.current().trackName.toUpperCase() + " · 74.250");
+  assert.equal(d.shareResult().best, 74.25);
+  assert.equal(d.shareResult().streak, 0);
+  assert.equal(d.shareResult().evening, true, "marked, so ShareCode refuses a daily code for it");
+});

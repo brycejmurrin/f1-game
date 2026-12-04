@@ -354,11 +354,16 @@ export function landRunsInFlight(pages, { selfRun = "", heads = [] } = {}) {
 const FIXER_LABEL = "deploy:red"; // merge-gate FIXER_LABEL (imported lazily there, so not imported here)
 // `tipRed` (#6686 finding 4): post exempts only the red-tip fixer (its base row passed as the fixer), so a `deploy:red`
 // label counts here only while the deploy tip is red; a stale label on a green tip boards like any car.
-export function soloLane(landing, { gate = () => "", runs = new Map(), trainOpen = false, tipRed = true } = {}) {
+// DEFERRED CARS (research-ci row 4, #8583): a gate that waits `ci=TRAIN` (D-061) passes only as a train car, so no land
+// run can arm it alone. Counted as an ORPHAN whatever runs are in flight (the run that KICKed this build is one of
+// them); before this a lone deferred car never made `enough` at a cap of 2 or more and waited for a second car.
+export const trainOnlyGate = (why) => /^= merge-gate waiting — /.test(String(why || "")) && ` ${why} `.includes(" ci=TRAIN ");
+export function soloLane(landing, { gate = () => "", runs = new Map(), trainOpen = false, tipRed = true, trainOnly = () => false } = {}) {
   const solo = new Map(), orphans = new Set();
   for (const p of landing || []) {
     const n = p?.number;
     if (p?.auto_merge) { solo.set(n, "armed: auto-merge is on (it lands alone)"); continue; }
+    if (gate(p) === "pending" && trainOnly(p)) { orphans.add(n); continue; }
     if (gate(p) !== "success") continue;
     if (runs.has(n) && trainOpen && !(tipRed && labelNames(p.labels).includes(FIXER_LABEL))) continue;
     if (runs.has(n)) solo.set(n, `its own gate passed and land run ${runs.get(n)} is still in flight (it may arm alone)`);
@@ -719,21 +724,67 @@ export function shrinkTree({ tree, parent, car, base, git, conflicted = [] }) {
   } finally { fs.rmSync(env.GIT_INDEX_FILE, { force: true }); }
 }
 
-/** One car's merge onto `parent` as the build and verifyTrain both make it: merge-tree, resnapTree, shrinkTree. A
- *  conflict only in registered fixtures that shrinkTree resolves is clean (both parents' trees, so deterministic). → { tree, resnapped, refused, regenerated }
- *  or { conflict: [path], status }. */
+/* THE TIP'S DELETION ON THE FOLD (research-ci row 6, #8583 A3 evidence c7404837003). A path the tip made BUILT
+ * (gitignored, rebuilt by ensure-built), ON_DEMAND or RETIRED conflicts with an older car only as modify/delete: the
+ * tip deleted it, the car still edits it. js/roster.js left git at #8548 and every open car that touched it was left out
+ * of train #8595 with `conflicts in js/roster.js (sync-pr.mjs)`; three of those syncs existed for nothing else. The
+ * cure is deploy.mjs cureableConflicts' builtF (take the deletion) and needs no PR code, so the fold runs it: the lists
+ * come from the PARENT's tools/lib/generated-paths.mjs, and the choice is the `remove` half of conflict-cure.mjs
+ * planTipCures with no branch lists (the fold has none) and `tipTracks` = the parent's tree holds the path. Only
+ * `remove`: a GENERATED path's cure regenerates, which runs PR code, so it stays sync-pr's (#8616) and the car is
+ * still left out. INLINED, NOT IMPORTED: this module is in the gate's import closure, and an import would make
+ * conflict-cure.mjs a gate module that merge-gate's PROTECTED_CONFIG_PATH must name; merge-train.test.mjs pins this
+ * copy to planTipCures on the same inputs. */
+const PATH_LISTS = "tools/lib/generated-paths.mjs";
+const GONE_LISTS = Object.freeze(["BUILT_PATHS", "ON_DEMAND_PATHS", "RETIRED_PATHS"]);
+const NEVER_WHOLE = Object.freeze(["package.json", "index.html", "tests/data/ratchets.json"]);
+
+/** The conflicted paths the tip lists as BUILT, ON_DEMAND or RETIRED (in generated-paths.mjs's SOURCE `src`) and no
+ *  longer tracks (`tipTracks(f)` false); never a partly authored file (NEVER_WHOLE). Pure. */
+export function tipGone({ conflicted = [], src = "", tipTracks = () => true } = {}) {
+  const listed = new Set(GONE_LISTS.flatMap((name) => {
+    const m = new RegExp(`export\\s+const\\s+${name}\\s*=\\s*Object\\.freeze\\(\\[([\\s\\S]*?)\\]\\)`).exec(String(src || ""));
+    return m ? [...m[1].matchAll(/["']([^"'\n]+)["']/g)].map((x) => x[1]) : [];
+  }));
+  return [...new Set(conflicted)].filter((f) => !NEVER_WHOLE.includes(f) && listed.has(f) && !tipTracks(f));
+}
+
+/** The conflicted paths the fold cures by the tip's deletion, and `tree` without them. Writes only git objects.
+ *  → { tree, removed: [path] } (removed [] leaves `tree` as is). */
+export function tipDeletions({ tree, parent, conflicted, git }) {
+  const src = conflicted.length ? git(["cat-file", "blob", `${parent}:${PATH_LISTS}`]) : null;
+  if (!src || src.status !== 0) return { tree, removed: [] };
+  const remove = tipGone({ conflicted, src: src.stdout, tipTracks: (f) => git(["cat-file", "-e", `${parent}:${f}`]).status === 0 });
+  if (!remove.length) return { tree, removed: [] };
+  const gd = git(["rev-parse", "--absolute-git-dir"]);
+  if (gd.status !== 0) return { tree, removed: [] };
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(gd.stdout.trim(), `apex-tipcure-${process.pid}.index`) };
+  try {
+    if (git(["read-tree", tree], { env }).status !== 0) return { tree, removed: [] };
+    if (git(["update-index", "--force-remove", "--", ...remove], { env }).status !== 0) return { tree, removed: [] };
+    const wt = git(["write-tree"], { env });
+    return wt.status === 0 ? { tree: wt.stdout.trim(), removed: remove } : { tree, removed: [] };
+  } finally { fs.rmSync(env.GIT_INDEX_FILE, { force: true }); }
+}
+
+/** One car's merge onto `parent` as the build and verifyTrain both make it: merge-tree, tipDeletions, resnapTree,
+ *  shrinkTree. A conflict only in registered fixtures that shrinkTree resolves, or in paths the tip deleted as BUILT or
+ *  RETIRED (tipDeletions), is clean (both parents' trees, so deterministic). → { tree, resnapped, refused,
+ *  regenerated, cured } or { conflict: [path], status }. */
 export function carTree({ parent, car, base, git }) {
   const mt = git(["merge-tree", "--write-tree", "--name-only", "--no-messages", parent, car.head]);
   const lines = String(mt.stdout || "").split("\n");
-  const conflicted = mt.status === 1 ? [...new Set(lines.slice(1).filter(Boolean))] : [];
-  if (mt.status !== 0) {
+  const all = mt.status === 1 ? [...new Set(lines.slice(1).filter(Boolean))] : [];
+  const td = mt.status === 1 ? tipDeletions({ tree: lines[0].trim(), parent, conflicted: all, git }) : { tree: lines[0].trim(), removed: [] };
+  const conflicted = all.filter((p) => !td.removed.includes(p));
+  if (mt.status !== 0 && !(mt.status === 1 && td.removed.length && !conflicted.length)) {
     const fixtures = new Set(shrinkEntries(base, git).map((e) => e.fixture));
-    if (mt.status !== 1 || !conflicted.length || !conflicted.every((p) => fixtures.has(p))) return { conflict: conflicted, status: mt.status, stderr: String(mt.stderr || "") };
+    if (mt.status !== 1 || !conflicted.length || !conflicted.every((p) => fixtures.has(p))) return { conflict: all, status: mt.status, stderr: String(mt.stderr || "") };
   }
-  const rs = resnapTree({ tree: lines[0].trim(), parent, car, base, git });
+  const rs = resnapTree({ tree: td.tree, parent, car, base, git });
   const sh = shrinkTree({ tree: rs.tree, parent, car, base, git, conflicted });
-  if (sh.unresolved.length) return { conflict: conflicted, status: 1, stderr: "" };
-  return { tree: sh.tree, resnapped: rs.resnapped, refused: rs.refused, regenerated: sh.regenerated };
+  if (sh.unresolved.length) return { conflict: all, status: 1, stderr: "" };
+  return { tree: sh.tree, resnapped: rs.resnapped, refused: rs.refused, regenerated: sh.regenerated, cured: td.removed };
 }
 
 /** Fold the car heads onto `base` in order: one clean merge commit each, a conflicting car is dropped. Writes only
@@ -765,7 +816,8 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     if (!a?.ok && a?.defer && !lead) { late.push({ car: c, why: String(a.why || "deferred by the screen") }); continue; }
     if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen") }); continue; }
     const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "")
-      + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "");
+      + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "")
+      + (rs.cured?.length ? `\n\nthe tip's deletion taken on the fold: ${rs.cured.join(", ")}` : "");
     const ct = git(["commit-tree", tree, "-p", cur, "-p", c.head, "-m", msg], { env: cenv });
     if (ct.status !== 0) return { error: `commit-tree for #${c.pr} failed: ${String(ct.stderr || "").trim()}` };
     cur = ct.stdout.trim();
@@ -1036,7 +1088,6 @@ const gateStatus = (sha, request) => {
   const g = r.error ? null : (r.json || []).find((s) => s.context === "gate");
   return { state: g?.state || "", at: Date.parse(g?.created_at || ""), why: String(g?.description || "") };
 };
-const gateState = (sha, request) => gateStatus(sha, request).state;
 
 /** T1's inputs for an open train whose `gate` is a success: read the tip's commit time and the retry dispatches only
  *  when the age rule alone does not already close it. */
@@ -1122,7 +1173,8 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   // unreadable tip keeps the exemption (as before).
   const tipRed = landing.some((p) => labelNames(p.labels).includes(FIXER_LABEL)) ? (() => { const t = readDeployTip(DEPLOY, request); return Boolean(t.error) || t.state === "code-red"; })() : false;
   const trainOpen = open.rows.some(trainInFlight);
-  const { solo, orphans } = soloLane(landing, { gate: (p) => gateState(p.head.sha, request), runs: landRunsInFlight(pages, { selfRun: process.env.GITHUB_RUN_ID || "", heads: landing }), trainOpen, tipRed });
+  const gs = new Map(), gsOf = (p) => { if (!gs.has(p.head.sha)) gs.set(p.head.sha, gateStatus(p.head.sha, request)); return gs.get(p.head.sha); };
+  const { solo, orphans } = soloLane(landing, { gate: (p) => gsOf(p).state, trainOnly: (p) => trainOnlyGate(gsOf(p).why), runs: landRunsInFlight(pages, { selfRun: process.env.GITHUB_RUN_ID || "", heads: landing }), trainOpen, tipRed });
   // STARVATION BOUND: the bodies of the trains closed in HISTORY_H and of any open one.
   const trainRows = [...open.rows, ...closed.rows].filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
   const starved = starvedPrs(trainRows.map((p) => p.body));

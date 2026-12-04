@@ -817,6 +817,7 @@
   "results.copyCode": "COPY CODE",
   "results.copyDailyCode": "COPY DAILY CODE",
   "results.copyDailyResult": "COPY DAILY RESULT",
+  "results.copyEveningResult": "COPY EVENING RESULT",
   "results.copyLink": "COPY LINK",
   "results.craftCount": "{label} × {count}",
   "results.craftLaps": "lap {laps}",
