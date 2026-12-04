@@ -100,7 +100,9 @@ PR or red run id; a TASK's `slug`, `[a-z0-9-]+`), `role`, `ask` + `askAt` (when 
 at render, none prints none), `skills` (names: the `SKILLS:` line), `task`, `evidence`, `state`, `profile` (the phone
 settings export only; a skill there warns), `stopAndTell`, `scope`, `owned` (`[]` only with `readOnly: true`),
 `forbidden`, `humanSteps`, `tip` {`state`, `sha`, `note`}, `stopAt`, `report`, `subagents`, `env` (a role),
-`permissionMode`. Line 1 is fixed: the message is the task, and authority is OWNED/FORBIDDEN and GitHub state, not the
+`permissionMode`, `model` (default inherited; only a sentinel, doc or triage role may set `sonnet`) and `quotaOverride`
+{`words`, `at`}. Quota gate (opt-in, #8502 item 10): pass the rate-limit status as `--quota=<state>` (or `APEX_QUOTA`);
+at `allowed_warning` or `rejected` render exits 2 unless `quotaOverride` quotes Bryce's words and time. Line 1 is fixed: the message is the task, and authority is OWNED/FORBIDDEN and GitHub state, not the
 ASK quote. A read-only TASK or a sentinel gets the Hunt and survey output rule in place of `Load skill steward`. It
 predicts the `config-ok` / `ratchet-raise` human steps from the owned paths and refuses a duplicate launch: an open PR
 closing the issue, a live session tagged `apex:issue-<n>` / `apex:pr-<n>` / `apex:deploy-red-<id>` /
@@ -140,6 +142,7 @@ SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-ar
 
 LAUNCH: (create_session metadata; not part of the sent text)
   env: <role> ("<environment name>") · permission_mode <mode> · tags ["apex:<kind>-<n>"]
+  model: inherited (omit create_session model) | sonnet (create_session model)
 ```
 
 ## While workers run

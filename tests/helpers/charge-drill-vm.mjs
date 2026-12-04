@@ -76,7 +76,7 @@ export async function calibrate(plans = PLANS) {
       if (!run.retry()) throw new Error("retry refused before " + plan);
       const r = run.drive(plan);
       if (!r) throw new Error("no finish on " + plan);
-      runs.push({ plan: plan.join("/"), kmh: r.value, lapS: r.lapS, netMJ: r.netMJ, clean: r.clean, reason: r.reason });
+      runs.push({ plan: plan.join("/"), kmh: r.kmh, lapS: r.lapS, netMJ: r.netMJ, clean: r.clean, reason: r.reason });
       if (process.env.CHARGE_VERBOSE) console.log(JSON.stringify(runs[runs.length - 1]));
     }
   } finally { run.close(); }

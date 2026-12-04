@@ -745,7 +745,7 @@ function blueFlagCall(ev) {
 // then you are leaving, and not `missed`.
 const PIT_LAMP_GREEN = ["near", "enter", "armed", "lane", "keep", "near-box", "square", "stop", "box"];
 let /** @type {ReturnType<typeof RaceEngineer.create> | null} */ engineer = null;  // RaceEngineer.create(G), same deferral
-function setCautionEnabled(on) { const enabled = raceCtl.setEnabled(on); if (!enabled) redOrder.clear(); return enabled; }
+function setCautionEnabled(on) { return raceCtl.setEnabled(on); }   // syncRedOrder clears redOrder once no red/restart needs it (#8345 F4)
 const redOrder = new Map(), anyFinished = () => { for (let i = 0; i < cars.length; i++) if (cars[i].finished) return true; return false; };
 function syncRedOrder() {
   // Auto-clear drops the flag one step before the restart consumes this snapshot.
@@ -932,7 +932,7 @@ let camCutT = 0;        // s; >0 just after a camera-mode cut → eased glide to
 // construction — so js/net/netplay.js needs this number too, via G.countdownS.
 // Three private copies of it is exactly how that drifts back apart.
 const COUNTDOWN_S = 5;
-let paused = false;
+let paused = false, rotatePauseOnly = false;   // rotatePauseOnly: the portrait blocker alone paused this race (#8337)
 // Player racing-line assist, set by the pause-menu slider. -1..1: 0 = pure
 // manual (default), >0 gently pulls toward the racing line through corners,
 // <0 pushes the car wide. Always an added bias the driver can steer against.
@@ -4343,7 +4343,7 @@ function syncRotateBlocker(moveFocus) {
     const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
-    els.pausemenu.hidden = hide;
+    els.pausemenu.hidden = hide; if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
   if (active && moveFocus) requestAnimationFrame(() => {
@@ -5606,7 +5606,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
       // Tread pays braking back in the wet — the ratio is exactly 1 on slicks and in the dry (docs/PHYSICS.md). The AI earns it too: its
       // `tread: null` resolves to the right compound for braking as well as cornering.
       c.speed = Math.max(0, c.speed - brakeDecel * dt);
-    } else if (c.human && state === "race") {
+    } else if (c.human && state === "race" && (pitV < 0 || !c.pitArmed)) {   // a called stop braked short of its box reversed away from it (#8345 F1)
       // Stopped and still braking: crawl backwards so the player can ease off a
       // wall or re-aim after a spin. Capped slow; throttle drives forward again.
       c.speed = Math.max(REVERSE_MAX, c.speed - REVERSE_ACCEL * surfaceMu * dt);
@@ -8871,7 +8871,9 @@ function setPortraitOk(on) {
   if (portraitUi.row) SettingRow.paint(portraitUi.row, on ? "on" : "off");
   syncRotateBlocker(true);
 }
-$("rotate-race").onclick = () => { document.body.classList.add("rotate-ok"); setPortraitOk(true); };
+// A race the blocker alone paused resumes; a pause the player took before rotating keeps its card (#8337).
+function racePortrait() { document.body.classList.add("rotate-ok"); if (paused && rotatePauseOnly) setPaused(false, "rotate-ok"); setPortraitOk(true); }
+$("rotate-race").onclick = racePortrait;
 try {
   if (localStorage.getItem("apex26.portraitOk") === "1") document.body.classList.add("rotate-ok");
 } catch (_) { /* no storage: it asks again */ }
@@ -9388,6 +9390,7 @@ function setPaused(p, why) {
   // with the wake lock released (bug-hunt 3, 2026-10-10). The garage is the screen; it stays paused.
   if (p && garageReturn === "pit" && !$("carsetup").hidden) { paused = true; return; }
   if (paused && !p) Input.invalidateRemoteDrive();
+  if (!paused || !p) rotatePauseOnly = !!p && why === "rotate-block";   // set on entry, so a direct `paused = false` (quit, race start) never leaves it stale
   if (paused !== !!p) Log.info("game", "Race " + (p ? "paused" : "resumed") + " why=" + (why || "button") + " state=" + state + " raceT=" + raceT.toFixed(1));
   if (paused !== !!p && typeof TouchButtonActions !== "undefined") TouchButtonActions.cancelAll();
   paused = p; GameAudio.resetReplayScrub(); replayBuf.onPause(!!p); // REPLAY overlay while paused

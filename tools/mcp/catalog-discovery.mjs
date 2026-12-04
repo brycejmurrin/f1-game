@@ -14,8 +14,8 @@ export const DISCOVERY_SCHEMA = {
   category: { type: "string", description: "Canonical part category id; parts section only." },
   team: { type: "string", description: "Canonical team id. Parts use supplier/team availability; liveries include that team's default." },
   filter: { type: "string", maxLength: 80, description: "Case-insensitive literal id/name/field search." },
-  limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
-  offset: { type: "integer", minimum: 0, maximum: 100000, default: 0 },
+  limit: { type: "integer", minimum: 1, maximum: 100, description: "Rows per focused page or entries per general list. Paging defaults to 25; omit both limit and offset for the full general catalog." },
+  offset: { type: "integer", minimum: 0, maximum: 100000, description: "Start index after filtering (default 0). In a general catalog it applies to each list." },
 };
 export const CAR_FILTER_SCHEMA = {
   categories: { type: "array", minItems: 1, maxItems: 12, uniqueItems: true, items: { type: "string" }, description: "Canonical part category ids from apex_catalog section parts." },

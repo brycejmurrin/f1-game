@@ -10,6 +10,7 @@
 // and "Deploy verdict"). That one excuse is the only one: any other failed job, or a `deploy` failure WITHOUT the
 // marker (a refusal under the Pages lock is a fixer's job, as dispatch already treats it), is a code red.
 // Pure except readDeployTip, whose `request` is injected (github-api.mjs's { json, error } shape).
+import { REPO } from "../github-api.mjs";
 
 /** pages.yml's REST-visible marker (job `deploy`): `failure` only when both publish attempts failed after the recheck. */
 export const PLATFORM_STEP = "Pages publish failed (platform)";
@@ -61,14 +62,18 @@ export function tipState(run, jobs = null) {
 
 /** Run conclusions that say nothing about the tip (a cancelled or skipped train): the read looks past them. */
 const SILENT_RUN = new Set(["cancelled", "skipped", "neutral", "stale"]);
-/** Read the tip: the newest completed pages.yml run on `branch` that is not cancelled or skipped (of the newest 20),
- *  then (only when it failed) its jobs, every page. A response without its array is an error, never "none" or "green".
- *  → tipState(...) | { error }. `request(path)` → { json, error }. */
-export function readDeployTip(branch, request) {
+/** pages.yml's own triggers: only these runs speak for the deploy tip. */
+export const TIP_EVENTS = new Set(["push", "schedule", "workflow_dispatch"]);
+/** Does `run` speak for the tip of `repo`: one of pages.yml's own triggers, on this repository's branch? Pure. */
+export const tipRun = (run, repo) => TIP_EVENTS.has(run?.event) && Boolean(repo) && run?.head_repository?.full_name === repo;
+/** Read the tip: the newest completed pages.yml run on `branch` of `repo` (tipRun) that is not cancelled or skipped
+ *  (of the newest 20), then (only when it failed) its jobs, every page. A response without its array is an error,
+ *  never "none" or "green". → tipState(...) | { error }. `request(path)` → { json, error }. */
+export function readDeployTip(branch, request, repo = REPO) {
   const r = request(`actions/workflows/pages.yml/runs?branch=${encodeURIComponent(branch)}&status=completed&per_page=20`);
   if (r?.error) return { error: `pages.yml runs on ${branch}: ${r.error}` };
   if (!Array.isArray(r?.json?.workflow_runs)) return { error: `pages.yml runs on ${branch}: no workflow_runs array in the response` };
-  const run = r.json.workflow_runs.find((x) => !SILENT_RUN.has(x?.conclusion)) || null;
+  const run = r.json.workflow_runs.find((x) => tipRun(x, repo) && !SILENT_RUN.has(x?.conclusion)) || null;
   if (!run || !RED_RUN.has(run.conclusion)) return tipState(run);
   const jobs = [];
   for (let page = 1; page <= 10; page++) {

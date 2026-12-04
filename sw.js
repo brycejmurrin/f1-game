@@ -66,6 +66,105 @@ const INSTALL_SETTLED_URL = "__apex_install_settled__";
 const OFFLINE_STATUS_URL = "__apex_offline_status__";
 const offlineRetries = new Map();
 
+// Optional seeds that ScriptLoader requests as `<path>?v=<hash>`, so install must seed them under that key (see
+// the `stamped` comment in install). A trailing "/" covers a whole directory; anything else is one exact file.
+// ONE ENTRY PER LINE, KEEP SORTED: concurrent PRs then merge cleanly. The block is JSON (double quotes, no
+// trailing comma): load-order.test.mjs parses it and pins the order.
+const STAMPED_LAZY = [
+  "js/audio/",
+  "js/camera/cam-avoid.js",
+  "js/camera/extra-rigs.js",
+  "js/camera/feel-fx.js",
+  "js/camera/flyby-editor.js",
+  "js/camera/flyby-seq.js",
+  "js/camera/trackside.js",
+  "js/camera/tuner-panel.js",
+  "js/car/car-hero.js",
+  "js/car/decal-cache.js",
+  "js/career/ai-dev.js",
+  "js/career/career-backup-merge.js",
+  "js/career/career-backup.js",
+  "js/career/career-planning-ui.js",
+  "js/career/career-ui.js",
+  "js/career/experience.js",
+  "js/career/regulations.js",
+  "js/career/save-file.js",
+  "js/circuits/",
+  "js/core/sim-state.js",
+  "js/data/",
+  "js/editor/",
+  "js/fx/visor-optics.js",
+  "js/garage/arrival-rows.js",
+  "js/garage/departure-wheels.js",
+  "js/garage/entrance-motion.js",
+  "js/garage/exterior-geometry.js",
+  "js/garage/exterior.js",
+  "js/garage/garage-data.js",
+  "js/garage/hi-prims.js",
+  "js/garage/scene-moods.js",
+  "js/input/phone-pad-codec.js",
+  "js/input/phone-pad-page.js",
+  "js/input/phone-pad.js",
+  "js/input/touch-button-actions.js",
+  "js/learn-drills/",
+  "js/lighting/presets.js",
+  "js/lighting/tuner-panel.js",
+  "js/net/",
+  "js/perf/bench-capture.js",
+  "js/perf/bench-run.js",
+  "js/perf/gpu-test-run.js",
+  "js/perf/metrics-panel.js",
+  "js/perf/phone-recorder.js",
+  "js/perf/soak-run.js",
+  "js/perf/thermal-drift.js",
+  "js/race/",
+  "js/render/glx/",
+  "js/render/shared/gfx-hi.js",
+  "js/render/shared/mesh-detail.js",
+  "js/render/shared/pack-decode.js",
+  "js/render/three/",
+  "js/render/webgpu/",
+  "js/share/share-card-chips.js",
+  "js/share/share-card-data.js",
+  "js/share/share-card-layout.js",
+  "js/share/share-card.js",
+  "js/track/build-worker.js",
+  "js/track/core/build-run.js",
+  "js/track/core/hidden-faces.js",
+  "js/track/core/terrain-query.js",
+  "js/track/scenery/",
+  "js/ui/appearance-arrangement-picker.js",
+  "js/ui/appearance-studio-ui.js",
+  "js/ui/circuit-details-panel.js",
+  "js/ui/companion-return.js",
+  "js/ui/desktop-graphics.js",
+  "js/ui/dock-toolbar.js",
+  "js/ui/hud-arrange.js",
+  "js/ui/hud-inputs.js",
+  "js/ui/hud-layout-editor.js",
+  "js/ui/layout-presets.js",
+  "js/ui/learn-door.js",
+  "js/ui/look-avail.js",
+  "js/ui/photo-library.js",
+  "js/ui/photo-studio-ui.js",
+  "js/ui/podium-beat.js",
+  "js/ui/progress-backup.js",
+  "js/ui/quali-sheet.js",
+  "js/ui/results-sheet.js",
+  "js/ui/save-file-ui.js",
+  "js/ui/save-health.js",
+  "js/ui/screen-arranger.js",
+  "js/ui/screen-placement.js",
+  "js/ui/screen-regions.js",
+  "js/ui/settings-export-body.js",
+  "js/ui/thumb-trainer.js",
+  "js/ui/touch-button-settings.js",
+  "js/ui/watch-transport.js",
+  "js/workers/",
+  "js/xr/"
+];
+const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.startsWith(p) : u === p));
+
 // Default chosen backend at install: TLX (three) is the shipped picker default.
 // GLX stays in the required pool separately. Scenery + data/net are the
 // background pool, fetched after it (download priority only — see install).
@@ -1531,7 +1630,7 @@ async function precacheGeneration(onName) {
   // Everything loadBackendScripts() injects is requested as `<path>?v=<build>`,
   // so it must be SEEDED under that key: the DEFERRED backends, and now the
   // race payload (light-presets + the per-circuit scenery closures) too.
-  // Stamp regex covers ScriptLoader injects: DEFERRED + LAZY_* incl. js/race/
+  // STAMPED_LAZY (top of file) covers ScriptLoader injects: DEFERRED + LAZY_* incl. js/race/
   // (LAZY_RACE_SESSION), js/workers/ (bitmap-decode), and the phone-pad trio
   // (codec, page, session — all three are injected, none is a shell tag).
   // Keep both path classes.
@@ -1543,8 +1642,7 @@ async function precacheGeneration(onName) {
   const keepCircuits = new Set([DEFAULT_CIRCUIT, FIRST_RACE_CIRCUIT, ...(await recentCircuits())]);
   const unplayedScenery = (u) => { const id = sceneryCircuitId(u); return !!id && !keepCircuits.has(id); };
   const stamped = urls.optional.map((u) =>
-    /^js\/render\/(glx|webgpu|three)\/|^js\/circuits\/|^js\/core\/sim-state\.js$|^js\/audio\/|^js\/race\/|^js\/fx\/visor-optics\.js$|^js\/data\/|^js\/render\/shared\/(?:mesh-detail|gfx-hi|pack-decode)\.js$|^js\/car\/(?:car-hero|decal-cache)\.js$|^js\/garage\/(departure-wheels|entrance-motion|arrival-rows|hi-prims|scene-moods|exterior(?:-geometry)?)\.js$|^js\/net\/|^js\/editor\/|^js\/xr\/|^js\/camera\/(tuner-panel|flyby-editor|extra-rigs|trackside|cam-avoid|feel-fx|flyby-seq)\.js$|^js\/career\/career-(ui|planning-ui|backup(?:-merge)?)\.js$|^js\/career\/(regulations|ai-dev|experience|save-file)\.js$|^js\/perf\/(thermal-drift|soak-run|gpu-test-run|phone-recorder|bench-capture|bench-run|metrics-panel)\.js$|^js\/input\/(?:phone-pad(?:-codec|-page)?|touch-button-actions)\.js$|^js\/ui\/(podium-beat|layout-presets|look-avail|touch-button-settings|appearance-(?:studio-ui|arrangement-picker)|companion-return|photo-(?:studio-ui|library)|results-sheet|quali-sheet|watch-transport|progress-backup|save-health|save-file-ui|settings-export-body|learn-door|thumb-trainer|circuit-details-panel|hud-inputs|screen-(regions|placement|arranger)|hud-arrange|hud-layout-editor|desktop-graphics|dock-toolbar)\.js$|^js\/share\/share-card(?:-chips|-data|-layout)?\.js$|^js\/lighting\/(presets|tuner-panel)\.js$|^js\/garage\/garage-data\.js$|^js\/track\/(build-worker\.js$|scenery\/|core\/(?:hidden-faces|terrain-query|build-run)\.js$)|^js\/workers\/|^js\/learn-drills\//.test(u)
-      ? stampKey(u) : u).filter((u) => {
+    isStampedLazy(u) ? stampKey(u) : u).filter((u) => {
         const bare = u.replace(/\?v=.*$/, "");
         // GLX and career UI went in `required`; runtime-only doors and unplayed scenery are skipped.
         return !isRequiredLazy(bare) && !isRuntimeOnlyOptional(bare) && !unplayedScenery(bare);

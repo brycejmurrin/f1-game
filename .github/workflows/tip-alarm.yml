@@ -27,9 +27,14 @@ concurrency:
 jobs:
   alarm:
     name: Post the tip bulletin
+    # This repository's own branch only, and a Pages run only from pages.yml's own triggers (tip-alarm.mjs decides
+    # the same again from the run it reads back).
     if: >-
       github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
-      && (github.event.workflow_run.name == 'Deploy to GitHub Pages' || github.event.workflow_run.event == 'schedule')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && ((github.event.workflow_run.name == 'Deploy to GitHub Pages'
+           && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event))
+          || github.event.workflow_run.event == 'schedule')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
