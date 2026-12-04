@@ -97,6 +97,8 @@ test("Title circuit photo provides a car to place without starting a race", asyn
   await clickLive(page, "ps-capture");
   await page.waitForFunction(() => PhotoStudio.state().captured && !PhotoStudio.state().busy,
     null, { polling: 100, timeout: BOOT_MS });
+  // A capture opens the review; BACK TO CAMERA returns to the subject controls (#8590).
+  await nativeClick(page, "ps-back-camera");
   await page.locator("#ps-subject").selectOption("garage");
   await page.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home",
     null, { polling: 100, timeout: BOOT_MS });
