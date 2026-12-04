@@ -1,0 +1,21 @@
+{
+  "files": {
+    "css/hud.css": {
+      "codeLines": 5,
+      "lines": 7
+    },
+    "css/overlays.css": {
+      "lines": 2
+    },
+    "js/ui/hud-layout.js": {
+      "lines": 2
+    },
+    "js/ui/hud.js": {
+      "codeLines": 8,
+      "lines": 11
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": 871
+  }
+}

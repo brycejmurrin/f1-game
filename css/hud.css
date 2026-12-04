@@ -962,6 +962,13 @@ body:is(.hud-met-timing, .hud-met-compact):not(.hud-hidden):not([data-hud-hide~=
   body:not(.desktop) .sec-val {
     font-size: max(calc(var(--fs-micro) * var(--hl-type, 1)), calc(var(--fs-micro) / 1.4 / var(--hud-z, 1)));
   }
+  /* #8623 N2: the seeded SPEED / ERS / OT / AERO hang off the screen, not between the buttons, so the gear
+     row's squeeze cap (--hud-z-bot 0.4 painted 6.9 px) is not theirs: the same 10 px READABLE_Z floor. A placed
+     MOVE & SIZE map / gap chip keeps the stack under the tower (its landscape home is the tower's own row). */
+  body:not(.desktop) [data-hl-seed][data-hl-bottom] { --hl-z-seed: max(var(--hud-z-bot, var(--hud-scale)), 10 / 14); }
+  body:not(.desktop) :is(#minimap, .hud-gaps)[data-hl-v4] { --hl-row-drop: calc(var(--hud-top-h, var(--hud-top-h-0)) + 12px); }
+  /* …and under the mirror frame the gap chip would otherwise share that row with (the v4 homes below read both). */
+  body:not(.desktop) .hud-gaps[data-hl-v4] { --hl-row-floor: calc(var(--mir-paint-b, 0px) / var(--hud-z) + 4px); }
   /* A readable sector plate and the centred caution banner cannot share a
      390 px row. Stack the flag under the plate (the data-flag-low slot). */
   body:not(.desktop):not(.hud-prof-broadcast) #hud-sectors ~ #hud-flag {
@@ -2537,8 +2544,8 @@ body:is(.hud-hidden, .bc-on, .hud-prof-broadcast.hud-bcam) [data-hl-bottom] { di
    MOVE & SIZE values above; these rules never alter their internal content. */
 .hud-top[data-hl-v4] { top: calc(8px + var(--sat) / var(--hud-z)) !important; left: 50% !important; transform: translateX(-50%) !important; flex-wrap: nowrap; }
 body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / var(--hud-z)) !important; transform: none !important; }
-#minimap[data-hl-v4] { top: calc(8px + var(--sat) / var(--hud-z)) !important; width: 128px !important; height: 128px !important; }
-.hud-gaps[data-hl-v4] { top: calc(8px + var(--sat) / var(--hud-z)) !important; left: calc(var(--hud-map-x) + var(--sal) / var(--hud-z)) !important; }
+#minimap[data-hl-v4] { top: calc(8px + var(--sat) / var(--hud-z) + var(--hl-row-drop, 0px)) !important; width: 128px !important; height: 128px !important; }
+.hud-gaps[data-hl-v4] { top: max(calc(8px + var(--sat) / var(--hud-z) + var(--hl-row-drop, 0px)), var(--hl-row-floor, 0px)) !important; left: calc(var(--hud-map-x) + var(--sal) / var(--hud-z)) !important; }
 :is(#hud-sectors, #hud-limits, #hud-damage, #hud-rel)[data-hl-v4] { right: calc(10px + var(--sar) / var(--hud-z)) !important; left: auto !important; }
 #hud-sectors[data-hl-v4] { top: calc((12px + var(--tap) + var(--sat)) / var(--hud-z)) !important; }
 #hud-limits[data-hl-v4] { top: calc((12px + var(--tap) + var(--sat)) / var(--hud-z) + 4.8em + var(--limits-drop)) !important; }

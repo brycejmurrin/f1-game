@@ -11,10 +11,12 @@
 // landscape block changed, and hud-layout.spec.js / touch-buttons.spec.js hold it.
 //
 // Keep this file under 10 tests (tests/helpers/touch-input.js says why).
+import fs from "node:fs";
 import { test, expect } from "@playwright/test";
 import { BOOT_MS } from "../helpers/fixtures.js";
 import { analyzeOverlap, probeHudElements } from "../../tools/lib/hud-geometry.mjs";
 import { HUD_TARGETS } from "../../tools/lib/hud-survey-matrix.mjs";
+import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 
 const PHONES = [
   { name: "phone-portrait-390", w: 390, h: 844, sal: 0, sar: 0, sat: 47, sab: 34 },
@@ -25,8 +27,9 @@ const BASE = { "btn-throttle": 76, "btn-brake": 76, "btn-steer-left": 84, "btn-s
 const LADDER_SCALE = 1.25;   // base units of the original portrait ladder
 
 /** A portrait race the player chose (RACE IN PORTRAIT), steer BUTTONS, chase camera, HUD frozen. */
-async function portraitRace(page, v, btnScale) {
-  await page.addInitScript(([btn]) => {
+async function portraitRace(page, v, btnScale, seed = {}) {
+  await page.addInitScript(([btn, extra]) => {
+    try { for (const [k, val] of Object.entries(extra)) localStorage.setItem("apex26." + k, JSON.stringify(val)); } catch (_) { /* storage blocked */ }
     try {
       localStorage.setItem("apex26.portraitOk", "1");
       localStorage.setItem("apex26.steerMode", JSON.stringify("buttons"));
@@ -39,7 +42,7 @@ async function portraitRace(page, v, btnScale) {
       localStorage.setItem("apex26.commentary", JSON.stringify("off"));
       if (btn != null) localStorage.setItem("apex26.hudBtnScale", JSON.stringify(btn));
     } catch (_) { /* storage blocked */ }
-  }, [btnScale]);
+  }, [btnScale, seed]);
   await page.goto("/");
   await page.waitForFunction(() => window.__apex != null && window.__apex.race, null, { polling: 100, timeout: BOOT_MS });
   await page.addStyleTag({ content: `:root{--sal:${v.sal}px;--sar:${v.sar}px;--sat:${v.sat}px;--sab:${v.sab}px;}` });
@@ -119,3 +122,30 @@ for (const v of PHONES) {
     }
   });
 }
+
+// BRYCE'S PORTRAIT CELL (#8623 N2): 393x852, his live export's custom dock (120 % steer pair, the taps column beside
+// the pedals) and BUTTON 130. The two docks were 402 px on a 393 px row (OT / AERO on STEER RIGHT) and the squeezed
+// gear row's cap painted SPEED / ERS / OT / AERO at 6.9 px. The fit holds both: no control or readout overlaps, and
+// the seeded readouts paint at the 10 px READABLE_Z floor (js/ui/hud.js).
+test.describe("portrait race on Bryce's custom dock (bryce-portrait)", () => {
+  const win = BRYCE_WINDOWS.portrait, n = win.insets;
+  const v = { name: "bryce-portrait", w: win.width, h: win.height, sal: n.left, sar: n.right, sat: n.top, sab: n.bottom };
+  const live = JSON.parse(fs.readFileSync(new URL("../data/settings-live-export-2026-11-26.json", import.meta.url), "utf8")).settings;
+  test.setTimeout(300_000);
+  test.use({ viewport: { width: v.w, height: v.h }, hasTouch: true });
+  test("the docks share the row and the readouts paint >= 10 px", async ({ page }) => {
+    await portraitRace(page, v, 130, { dockLayout: live.driving.dockLayout, hudLayout: live.hud.hudLayout });
+    for (let i = 0; i < 3; i++) await refit(page);
+    const recs = await page.evaluate(probeHudElements, { targets: HUD_TARGETS.map((t) => ({ ...t })) });
+    const r = analyzeOverlap(recs, v.w, v.h, v);
+    const boxes = recs.filter((e) => e.visible).map((e) => `${e.key} ${e.x.toFixed(1)},${e.y.toFixed(1)},${e.r.toFixed(1)},${e.b.toFixed(1)} ${e.minFontPx}`);
+    expect(await page.evaluate(() => !!document.querySelector("#dock-right[data-dock-custom]")), "the export's dock is custom").toBe(true);
+    expect(r.overlaps, JSON.stringify(boxes)).toEqual([]);
+    expect(r.hudClash, JSON.stringify(boxes)).toEqual([]);
+    for (const key of ["speed", "energy", "ot", "aero"]) {
+      const e = recs.find((x) => x.key === key && x.visible);
+      expect(e, `${key} is painted`).toBeTruthy();
+      expect(e.minFontPx, `${key} "${e.minFontText}" paints >= 10 px`).toBeGreaterThanOrEqual(10);
+    }
+  });
+});
