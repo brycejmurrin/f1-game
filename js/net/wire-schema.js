@@ -37,6 +37,7 @@ const NetWire = (function () {
     LAP: "lap",                           // completed lap / sector
     RESULT: "result",                     // final classification
     CAUTION: "caution",                   // host -> guest race control (flags)
+    DIGEST: "digest",                     // host -> guest: 1 Hz race-state digest (#7509 Ph9, D4 A)
     BYE: "bye",                           // clean leave
     LEFT: "left",                         // host -> guests: this wire id went back to AI
   };
@@ -55,6 +56,7 @@ const NetWire = (function () {
     lap: Object.freeze({ host: 4 }),                  // host ingress only: it relays to every guest
     strategy: Object.freeze({ host: 8 }),
     model: Object.freeze({ host: 4 }),                // a start + its ack each count (#6623)
+    digest: Object.freeze({ guest: 2 }),              // host publishes at 1 Hz; one extra covers the window edge
     qabort: Object.freeze({ host: 2 }),
   });
 
@@ -225,6 +227,28 @@ const NetWire = (function () {
   });
   for (const k of Object.keys(STRATEGY.FIELDS)) Object.freeze(STRATEGY.FIELDS[k]);
 
+  // DIGEST (#7509 Ph9): the host's stateDigest. Rows are strictly sorted by wire
+  // id, flags are 0 or 1, caution is the RaceControl level 0..4. A shuffled or
+  // padded frame is refused rather than sorted here, so decode stays idempotent
+  // on exactly the value stateDigest emits.
+  function digestValue(d) {
+    if (!isObj(d) || !Array.isArray(d.rows) || d.rows.length > 32) return null;
+    const caution = d.caution;
+    if (!Number.isInteger(caution) || caution < 0 || caution > 4) return null;
+    const rows = [];
+    let prev = -1;
+    for (const e of d.rows) {
+      if (!isObj(e)) return null;
+      const id = e.id, lap = e.lap, fin = e.fin, ret = e.ret;
+      if (!Number.isInteger(id) || id < 0 || id > 255 || id <= prev) return null;
+      if (!Number.isInteger(lap) || lap < 0 || lap > 255) return null;
+      if ((fin !== 0 && fin !== 1) || (ret !== 0 && ret !== 1)) return null;
+      prev = id;
+      rows.push(Object.freeze({ id, lap, fin, ret }));
+    }
+    return Object.freeze({ caution, rows: Object.freeze(rows) });
+  }
+
   // ---- the table ----------------------------------------------------------
   /** @type {Record<string, {from: string, maxBytes: number, rate: string|null, decode: (d: any) => any}>} */
   const ROWS = {
@@ -258,6 +282,7 @@ const NetWire = (function () {
     [EV.LAP]: { from: "any", maxBytes: 1024, rate: "lap", decode: lapRecord },
     [EV.RESULT]: { from: "host", maxBytes: 8192, rate: null, decode: resultRows },
     [EV.CAUTION]: { from: "host", maxBytes: 4096, rate: null, decode: plainObject },
+    [EV.DIGEST]: { from: "host", maxBytes: 2048, rate: "digest", decode: digestValue },
     [EV.BYE]: { from: "any", maxBytes: 128, rate: null, decode: () => EMPTY },
     [EV.LEFT]: { from: "host", maxBytes: 256, rate: null, decode: (d) => !isObj(d) ? null : frozen({
       wire: fin(d.wire), why: typeof d.why === "string" && d.why ? d.why.slice(0, 32) : undefined,
