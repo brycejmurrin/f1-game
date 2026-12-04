@@ -182,26 +182,43 @@ function pngChunk(type, data) {
   return Buffer.concat([len, body, crc]);
 }
 
-export function encodePNG(w, h, rgba) {
+/** Drop the alpha channel of an RGBA buffer; refuses a pixel whose alpha is not 255 (it would be lost). */
+function rgbaToRgb(rgba) {
+  const n = rgba.length >> 2, out = Buffer.alloc(n * 3);
+  for (let i = 0; i < n; i++) {
+    if (rgba[i * 4 + 3] !== 255) throw new Error(`encodePNG rgb: pixel ${i} has alpha ${rgba[i * 4 + 3]}, not 255`);
+    out[i * 3] = rgba[i * 4]; out[i * 3 + 1] = rgba[i * 4 + 1]; out[i * 3 + 2] = rgba[i * 4 + 2];
+  }
+  return out;
+}
+
+/**
+ * 8-bit PNG from straight RGBA bytes. `{ rgb: true }` writes colour type 2 (RGB) instead of 6, for data
+ * whose alpha is a constant 255 — the normal strips (RG normal + B AO), #7885 m2; the runtime decoder
+ * (js/render/shared/pack-decode.js) and decodePNG both read it back with alpha 255.
+ */
+export function encodePNG(w, h, rgba, { rgb = false } = {}) {
   // ADAPTIVE per-scanline filtering: try all five and keep the one with the
   // smallest sum of absolute signed deviations — the standard heuristic, and
   // the one libpng uses. Sub-only (the original) is fine for synthetic noise
   // but poor on photographic scans, where Paeth usually wins by a wide margin;
   // on the 512² browser bake this is the difference between a pack that fits
   // the commit budget and one that does not.
-  const stride = w * 4;
+  const ch = rgb ? 3 : 4;
+  const px = rgb ? rgbaToRgb(rgba) : rgba;
+  const stride = w * ch;
   const raw = Buffer.alloc((stride + 1) * h);
   const cand = [Buffer.alloc(stride), Buffer.alloc(stride), Buffer.alloc(stride),
                 Buffer.alloc(stride), Buffer.alloc(stride)];
   let prev = Buffer.alloc(stride);
   for (let y = 0; y < h; y++) {
-    const line = rgba.subarray(y * stride, (y + 1) * stride);
+    const line = px.subarray(y * stride, (y + 1) * stride);
     let best = 0, bestScore = Infinity;
     for (let f = 0; f < 5; f++) {
       const c = cand[f];
       let score = 0;
       for (let i = 0; i < stride; i++) {
-        const a = i >= 4 ? line[i - 4] : 0, b = prev[i], cc = i >= 4 ? prev[i - 4] : 0;
+        const a = i >= ch ? line[i - ch] : 0, b = prev[i], cc = i >= ch ? prev[i - ch] : 0;
         let v;
         if (f === 0) v = line[i];
         else if (f === 1) v = line[i] - a;
@@ -223,13 +240,18 @@ export function encodePNG(w, h, rgba) {
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;   // 8-bit RGBA
+  ihdr[8] = 8; ihdr[9] = rgb ? 2 : 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;   // 8-bit RGB / RGBA
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     pngChunk("IHDR", ihdr),
     pngChunk("IDAT", zlib.deflateSync(raw, { level: 9 })),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
+}
+
+/** A material strip: normals (constant alpha) as RGB, albedo (A = roughness) as RGBA. */
+export function encodeStripPNG(which, w, h, rgba) {
+  return encodePNG(w, h, rgba, { rgb: which === "normal" });
 }
 
 // ───────────────────────────── PNG decoder ───────────────────────────────────
@@ -522,8 +544,8 @@ function bakeOneSize(size, ids) {
 
   fs.mkdirSync(PACK, { recursive: true });
   const aFile = `mat-albedo-${size}.png`, nFile = `mat-normal-${size}.png`;
-  const aBuf = encodePNG(size, stripH, albedo);
-  const nBuf = encodePNG(size, stripH, normal);
+  const aBuf = encodeStripPNG("albedo", size, stripH, albedo);
+  const nBuf = encodeStripPNG("normal", size, stripH, normal);
   fs.writeFileSync(path.join(PACK, aFile), aBuf);
   fs.writeFileSync(path.join(PACK, nFile), nBuf);
   return {
@@ -783,7 +805,7 @@ function importPack(args) {
       const f = srcSize / size;
       const small = f === 1 ? png : downsample(png.rgba, png.w, png.h, f);
       const name = `mat-${which}-${size}.png`;
-      const buf = encodePNG(small.w, small.h, small.rgba);
+      const buf = encodeStripPNG(which, small.w, small.h, small.rgba);
       fs.writeFileSync(path.join(PACK, name), buf);
       keep.add(name);
       bytes += buf.length;
@@ -1246,14 +1268,14 @@ function loadStrips(size) {
 function writeStrips(alb, nor, size, lowSize) {
   fs.mkdirSync(PACK, { recursive: true });
   const albName = `mat-albedo-${size}.png`, norName = `mat-normal-${size}.png`;
-  fs.writeFileSync(path.join(PACK, albName), encodePNG(size, size * MAT_LAYERS, alb));
-  fs.writeFileSync(path.join(PACK, norName), encodePNG(size, size * MAT_LAYERS, nor));
+  fs.writeFileSync(path.join(PACK, albName), encodeStripPNG("albedo", size, size * MAT_LAYERS, alb));
+  fs.writeFileSync(path.join(PACK, norName), encodeStripPNG("normal", size, size * MAT_LAYERS, nor));
   if (lowSize && size % lowSize === 0 && lowSize < size) {
     const f = size / lowSize;
     const a = downsample(alb, size, size * MAT_LAYERS, f);
     const n = downsample(nor, size, size * MAT_LAYERS, f);
-    fs.writeFileSync(path.join(PACK, `mat-albedo-${lowSize}.png`), encodePNG(a.w, a.h, a.rgba));
-    fs.writeFileSync(path.join(PACK, `mat-normal-${lowSize}.png`), encodePNG(n.w, n.h, n.rgba));
+    fs.writeFileSync(path.join(PACK, `mat-albedo-${lowSize}.png`), encodeStripPNG("albedo", a.w, a.h, a.rgba));
+    fs.writeFileSync(path.join(PACK, `mat-normal-${lowSize}.png`), encodeStripPNG("normal", n.w, n.h, n.rgba));
   }
   return { albName, norName };
 }
@@ -1368,8 +1390,8 @@ async function bakeMaterial(args) {
     nor.copy(norStrip.rgba, dstOff, srcOff, srcOff + size * 4);
   }
 
-  fs.writeFileSync(albPath, encodePNG(size, stripH, albStrip.rgba));
-  fs.writeFileSync(norPath, encodePNG(size, stripH, norStrip.rgba));
+  fs.writeFileSync(albPath, encodeStripPNG("albedo", size, stripH, albStrip.rgba));
+  fs.writeFileSync(norPath, encodeStripPNG("normal", size, stripH, norStrip.rgba));
 
   // Refresh the low-tier downsample of just this layer by re-downsampling the
   // whole strip — cheap at 256→128 and keeps mobile in sync.
@@ -1378,7 +1400,7 @@ async function bakeMaterial(args) {
     for (const [which, strip] of [["albedo", albStrip], ["normal", norStrip]]) {
       const small = downsample(strip.rgba, strip.w, strip.h, f);
       const name = `mat-${which}-${lowSize}.png`;
-      fs.writeFileSync(path.join(PACK, name), encodePNG(small.w, small.h, small.rgba));
+      fs.writeFileSync(path.join(PACK, name), encodeStripPNG(which, small.w, small.h, small.rgba));
     }
   }
 
