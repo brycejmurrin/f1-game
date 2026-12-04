@@ -29,7 +29,8 @@
 // SPLIT BISECT (#8353 row 4): the bisect train carries only that suspect half, and every other car rides the train
 // stacked on it (bisectAccept modes, bisectMode), so a red bisect never holds a green car that was not a suspect. A build
 // stacked on a train that carries NO suspect is itself the bisect train, and only a merged train that carried a suspect
-// ends the bisect (STACKED TRAINS, 2026-12-03). A red no car caused (a test that also fails on the base, a stale
+// ends the bisect (STACKED TRAINS, 2026-12-03). When the red's failing tests name exactly one suspect's diff, that car
+// is the whole suspect set and rides the bisect train alone (TARGETED SUSPECT, 2026-12-04). A red no car caused (a test that also fails on the base, a stale
 // baseline row: classifyRed) closes stale and halves nothing (NOT THE CARS' RED); a red on specs first runs them on the
 // base (BASE RUN). A train
 // closed because a car moved or lost `land` is `stale`, not red. So is a train whose `gate` success stays unarmed
@@ -166,7 +167,8 @@ export function trainResult(body) {
     if (j?.outcome !== "red" && j?.outcome !== "stale") return null;
     const failed = cleanFailed(j.failed);
     const cause = RED_CAUSES.has(j.cause) ? { cause: j.cause, sig: SPEC_SIG.has(j.cause) ? cleanFailed(j.sig) : cleanSig(j.sig) } : {};
-    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...cause };
+    const units = cleanSig(j.units);
+    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...(units.length ? { units } : {}), ...cause };
   } catch { return null; }
 }
 
@@ -403,6 +405,57 @@ export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max 
   const red = sus.size > 0 && !recent.slice(0, at).some((t) => t.outcome === "merged" && t.cars.some((c) => sus.has(c.pr)));
   const cap = red ? Math.max(1, Math.floor(last.cars.length / 2)) : max;
   return { cap: Math.min(cap, max), exclude, suspects: red ? sus : new Set() };
+}
+
+/* TARGETED SUSPECT (Bryce 2026-12-04 04:36Z "drop the failing car straight away"). Train #8547 (8 cars) went red on
+ * tests/unit/change-driver-tools.test.mjs, which spawns tools/ci/tooling-fast.mjs, and only #8526's diff held that
+ * file; halving 8 cars costs up to 3 rounds of ~26 min. The red close records its failing tests (`failed` specs from
+ * junit, `units` from the tooling-fast FAIL blocks); the next plan matches them against each suspect car's diff: a car
+ * whose diff touches a failing test file itself, or a tools/ or js/ file that test names (a path in its text: an import
+ * or a spawn). Matches are tiered, strongest first (MATCH_TIERS): the test file itself, a tools/ file it names, a js/
+ * file it names; the first tier with any hit decides (#8547: the test names js/game.js as plan INPUT, which #8523
+ * touched, and spawns tools/ci/tooling-fast.mjs, which #8526 touched: tier 2 holds only #8526). EXACTLY ONE car at
+ * that tier → the suspect set is that car, the cap 1: the bisect train carries it alone and every other car rides the
+ * stacked train at full size. Zero, two or more, or any diff unread → halving, unchanged. A wrong pick costs one round:
+ * the lone car merges green, which ends the bisect, and the culprit goes red again in the stacked train. */
+/** Match tiers: [label, (file, test, text) → bool], strongest first.
+ *  @type {ReadonlyArray<[string, (f: string, t: string, text: string) => boolean]>} */
+export const MATCH_TIERS = Object.freeze([
+  ["touches the failing test", (f, t, _text) => f === t],
+  ["touches a tools/ file the test names", (f, t, text) => f.startsWith("tools/") && text.includes(f)],
+  ["touches a js/ file the test names", (f, t, text) => f.startsWith("js/") && text.includes(f)],
+]);
+/** The newest red or stale close in the window, as trainHistory picks it: the train whose cars are the suspects. Pure. */
+export function lastClose(closed, { now = Date.now(), hours = HISTORY_H } = {}) {
+  return (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000 && ["red", "stale"].includes(t.outcome))
+    .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
+}
+/** A car's diff (`files`) against the failing tests (`texts`: Map test → source) → the strongest hit
+ *  { tier, file, test }, or null. Pure. */
+export function carTestMatch(files, texts) {
+  for (let tier = 0; tier < MATCH_TIERS.length; tier++) {
+    for (const [test, text] of texts) for (const f of files || []) if (MATCH_TIERS[tier][1](f, test, String(text || ""))) return { tier, file: f, test };
+  }
+  return null;
+}
+/** → { pr, why } when exactly one suspect holds the strongest tier any suspect hits, else null. `tests`: the red
+ *  train's failing test files; `filesOf(pr)` → its diff paths, null when unread (any unread suspect → null: it could be
+ *  the culprit); `textOf(test)` → the test's source ("" when unread). Pure but for the two readers. */
+export function targetSuspect({ suspects, tests, filesOf, textOf = (_t) => "" }) {
+  if (!suspects?.size || suspects.size < 2 || !tests?.length) return null;
+  const texts = new Map(tests.map((t) => [t, textOf(t)]));
+  const hits = [];
+  for (const pr of suspects) {
+    const files = filesOf(pr);
+    if (!Array.isArray(files)) return null;
+    const h = carTestMatch(files, texts);
+    if (h) hits.push({ pr, ...h });
+  }
+  const top = Math.min(...hits.map((h) => h.tier));
+  const best = hits.filter((h) => h.tier === top);
+  if (best.length !== 1) return null;
+  const h = best[0];
+  return { pr: h.pr, why: h.tier === 0 ? `its diff ${MATCH_TIERS[0][0]}, ${h.test}` : `its diff touches ${h.file}, which ${h.test} names` };
 }
 
 // ---- git: fold and verify -------------------------------------------------------------------------------
@@ -943,15 +996,37 @@ function stuckInputs(t, g, request, now) {
 export function pastTrains(rows) {
   return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p)).map((p) => {
     const m = trainManifest(p.body), r = trainResult(p.body);
-    return m && { cars: m.cars, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
-      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}) };
+    const redTests = p.merged_at ? [] : [...(r?.failed || []), ...(r?.units || [])];
+    return m && { cars: m.cars, base: m.base, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
+      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}) };
   }).filter(Boolean);
+}
+
+/** TARGETED SUSPECT's reads for planTrain: each suspect's diff from the red train's base (`git diff base...head`, the
+ *  head it rode the red train at, else its current head, fetched) and each failing test's source in `cwd` (the deploy
+ *  checkout). → targetSuspect's { pr, why } | null; any git failure reads that car as unread (no targeting). */
+export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = gitIn(cwd) }) {
+  if (!red?.redTests?.length || !SHA.test(String(red.base || "")) || git(["cat-file", "-e", `${red.base}^{commit}`]).status !== 0) return null;
+  const has = (sha) => SHA.test(String(sha || "")) && git(["cat-file", "-e", `${sha}^{commit}`]).status === 0;
+  const filesOf = (pr) => {
+    let head = red.cars.find((c) => c.pr === pr)?.head;
+    if (!has(head)) head = ready.find((c) => c.pr === pr)?.head;
+    if (!has(head)) {
+      git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${pr}/head:refs/remotes/origin/pr/${pr}`]);
+      head = String(git(["rev-parse", `refs/remotes/origin/pr/${pr}`]).stdout || "").trim();
+      if (!has(head)) return null;
+    }
+    const d = git(["diff", "--name-only", `${red.base}...${head}`]);
+    return d.status === 0 ? String(d.stdout || "").split("\n").filter(Boolean) : null;
+  };
+  const textOf = (t) => { try { return fs.readFileSync(path.join(cwd, t), "utf8"); } catch { return ""; } };
+  return targetSuspect({ suspects, tests: red.redTests, filesOf, textOf });
 }
 
 /** The next train from live state. Reads GitHub and fetches car heads into `cwd`; writes only git objects. `onto`: the
  *  open train to stack on ({ number, head: { sha }, body }): the fold's base is its head and its cars are left out
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. */
-export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = () => {}, acceptFor = null, onto = null, carGate = null, bisect = true } = {}) {
+export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true } = {}) {
   const { evaluate } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true }));
   const open = listPulls(request, "open");
@@ -960,10 +1035,10 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
   if (closed.error) return { error: `closed PRs: ${closed.error}` };
   const past = pastTrains(closed.rows);
-  const hist = trainHistory(past, { now, max });
+  let hist = trainHistory(past, { now, max });
   // BISECT ONLY THE SUSPECTS: the halved cap bounds the red train's own cars; every other car boards up to `max`. The
   // screen (bisect: false) measures them all and the build applies the cap (screenMain).
-  const suspectCap = bisect ? hist.cap : max;
+  let suspectCap = bisect ? hist.cap : max;
   const landing = open.rows.filter((p) => labelNames(p.labels).includes("land") && !p.draft);
   const pages = [];
   // Every page: a truncated list would read a mid-arm PR as an orphan (PR #6561 review), so a full last page refuses.
@@ -1008,6 +1083,15 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
     if (!v.ok) { skipped.push({ pr: c.pr, why: v.why }); continue; }
     git(["fetch", "--quiet", "--no-tags", "origin", `+refs/pull/${c.pr}/head:refs/remotes/origin/pr/${c.pr}`]);
     ready.push(c);
+  }
+  // TARGETED SUSPECT: one suspect whose diff the red train's failing tests name is the whole suspect set.
+  if (bisect && hist.suspects.size > 1) {
+    const t = targetedSuspect({ red: lastClose(past, { now }), suspects: hist.suspects, ready, cwd, git });
+    if (t) {
+      log(`  targeted suspect: #${t.pr} (${t.why}); the other ${hist.suspects.size - 1} red-train cars ride at full size`);
+      hist = { ...hist, suspects: new Set([t.pr]), cap: 1 };
+      suspectCap = 1;
+    }
   }
   // SPLIT BISECT (#8353 row 4): the bisect train takes only suspects; the train stacked on it takes only the others. A
   // bisect train with no suspect left to board (excluded, conflicting, screened red) folds as the old mixed train, so
@@ -1800,7 +1884,7 @@ export function ghJobLog(id, { spawn = spawnSync } = {}) {
 /** NOT THE CARS' RED, the reads behind classifyRed: the red run's failed jobs (at most 6) and their tooling blocks, the
  *  newest closed train, and the failing tests on the base (tipCheck = runTipGate with the failed files). Never throws;
  *  null keeps the red. */
-function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobLog, log, quarantine = () => new Set() }) {
+function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobLog, log, quarantine = () => new Set(), seen = {} }) {
   try {
     let run = ciRun;
     if (!run) { const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`); run = wr.error ? null : newestRun(wr.json); }
@@ -1816,6 +1900,7 @@ function redCauseOf({ request, sha, ciRun, base, specs, cwd, now, tipCheck, jobL
       return prev;
     };
     const logs = bad.map((b) => jobLog(b.id));
+    seen.units = cleanSig(logs.flatMap((t) => [...toolingFails(t).keys()])); // TARGETED SUSPECT: the failing unit files
     if (specs.length) { // QUARANTINE-AWARE CAUSE (#8075 row 4): a red only quarantined specs explain
       const q = quarantineCause({ specs, logs, quarantine: quarantine(), prev: prevTrain() });
       log(q ? `  red run ${run.id}: ${q.why}` : `  red run ${run.id}: a failed spec is not quarantined, or a failed job is not a quarantined spec's`);
@@ -1947,8 +2032,9 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       }
       // FAILED SPECS RIDE ON: a red close records the train run's failed spec files for the trains after it.
       let failed = d.outcome === "red" ? redRunFailed({ request, sha: t.head.sha, ciRun, runFailed, log }) : [];
+      const seen = {};
       if (d.outcome === "red" && m) { // NOT THE CARS' RED: a tip-carried test or a stale baseline row halves nothing
-        const c = redCauseOf({ request, sha: t.head.sha, ciRun, base: m.base, specs: failed, cwd, now, tipCheck, jobLog, log, quarantine });
+        const c = redCauseOf({ request, sha: t.head.sha, ciRun, base: m.base, specs: failed, cwd, now, tipCheck, jobLog, log, quarantine, seen });
         // A quarantined red keeps its specs riding: the next train runs them again (a car's red recurs there).
         if (c) { d = redOnRedTip(d, null, c); if (c.cause !== "quarantine") failed = []; }
       }
@@ -1964,7 +2050,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
         // The base carries it: no car's red, and its specs do not ride on (each later train would re-dispatch them).
         if (b.cause) { d = redOnRedTip(d, null, b.cause); failed = []; baseRed = b.cause; }
       }
-      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
+      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.outcome === "red" && seen.units?.length ? { units: seen.units } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
       for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? `${BISECT_NEXT}; a car alone in a red train waits for a new head.` : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
