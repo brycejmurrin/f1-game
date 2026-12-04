@@ -754,7 +754,7 @@ test("TLX frame uniforms share one render-group buffer (setGroup loop after the 
   const fxLast = fx.indexOf("ambGround: uniform(");
   const fxLoop = fx.indexOf("if (!(opts && opts.sharedUniforms === false)) for (const k in U) U[k].setGroup(renderGroup);");
   assert.ok(fxLast > 0 && fxLoop > fxLast, "the decal setGroup loop follows the last U member");
-  assert.match(tlx, /TLXShaders\.fx\(THREE, TSL, \{ chunks, sharedUniforms: _sharedUniforms, lit \}\)/, "the pin reaches the fx factory too");
+  assert.match(tlx, /TLXShaders\.fx\(THREE, TSL, \{ chunks, sharedUniforms: _sharedUniforms, lit[,}\s]/, "the pin reaches the fx factory too");
 });
 
 test("TLX decal cache evicts without Material.dispose (three #33952)", () => {

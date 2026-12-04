@@ -693,10 +693,13 @@ export function carTree({ parent, car, base, git }) {
  *  git objects (merge-tree + commit-tree): no worktree, no checkout, no hooks, no PR code. */
 export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN_MAX, env = {}, accept = null }) {
   let cur = base;
-  const kept = [], dropped = [];
+  const kept = [], dropped = [], late = [];
   const cenv = { ...process.env, GIT_AUTHOR_NAME: "merge-train", GIT_AUTHOR_EMAIL: "merge-train@users.noreply.github.com",
     GIT_COMMITTER_NAME: "merge-train", GIT_COMMITTER_EMAIL: "merge-train@users.noreply.github.com", ...env };
-  for (const c of cars) {
+  // A car the accept DEFERS (retestBudget: too broad to share a train) leads only when no other car boarded: it is
+  // tried again, as the lead, after every other car; with a car aboard it is dropped with the accept's reason.
+  const order = function* () { for (const c of cars) yield [c, false]; if (!kept.length) for (const l of late.splice(0)) yield [l.car, true]; };
+  for (const [c, lead] of order()) {
     if (kept.length >= max) break;
     if (git(["cat-file", "-e", `${c.head}^{commit}`]).status !== 0) { dropped.push({ pr: c.pr, why: `head ${c.head.slice(0, 8)} not fetched` }); continue; }
     if (git(["merge-base", "--is-ancestor", c.head, cur]).status === 0) { dropped.push({ pr: c.pr, why: "already on the tip" }); continue; }
@@ -711,7 +714,8 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     const tree = rs.tree;
     // The screen (screenFold on the tokenless screen job, screenAccept on the build): a car whose merge turns the fold
     // red is left out and the fold stays where it was, so the next car is measured without it.
-    const a = accept ? accept({ car: c, tree, parent: cur, kept: kept.length }) : { ok: true };
+    const a = accept ? accept({ car: c, tree, parent: cur, kept: kept.length, lead }) : { ok: true };
+    if (!a?.ok && a?.defer && !lead) { late.push({ car: c, why: String(a.why || "deferred by the screen") }); continue; }
     if (!a?.ok) { dropped.push({ pr: c.pr, why: String(a?.why || "refused by the screen") }); continue; }
     const msg = carMessage(c) + (rs.resnapped.length ? `\n\nratchets re-snapped on the fold: ${rs.resnapped.map(resnapLine).join(", ")}` : "")
       + (rs.regenerated.length ? `\n\nbaselines re-derived on the fold: ${rs.regenerated.join(", ")}` : "");
@@ -720,6 +724,7 @@ export function foldCars({ base, cars, cwd = ROOT, git = gitIn(cwd), max = TRAIN
     cur = ct.stdout.trim();
     kept.push(rs.resnapped.length ? { ...c, resnapped: rs.resnapped } : c);
   }
+  for (const l of late) dropped.push({ pr: l.car.pr, why: l.why });
   return { head: cur, cars: kept, dropped };
 }
 
@@ -837,12 +842,13 @@ export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare =
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
     return "";
   };
-  const accept = ({ car, tree, kept = 0, parent = "" }) => {
-    const record = (ok, why) => { out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
+  const accept = ({ car, tree, kept = 0, parent = "", lead = false }) => {
+    // One verdict per car head: a deferred car that is later tried as the lead replaces its first verdict.
+    const record = (ok, why) => { const i = out.findIndex((v) => v.pr === car.pr && v.head === car.head); if (i >= 0) out.splice(i, 1); out.push({ pr: car.pr, head: car.head, ok, why: plainWhy(why) }); return { ok, why }; };
     if (now() - started > budgetMs) return { ok: false, why: "not screened (screen time budget spent)" };
     // The car cap by retest seconds (retestBudget), before the ratchets: a car it refuses costs no screen time.
-    const rb = retest ? retest({ tree, kept }) : null;
-    if (rb && !rb.ok) return record(false, rb.why);
+    const rb = retest ? retest({ tree, kept, lead }) : null;
+    if (rb && !rb.ok) { record(false, rb.why); return rb; }
     if (ready === null) ready = setup();
     if (ready) return record(false, `screen: ${ready}`);
     const rt = git(["read-tree", "-u", "--reset", tree], { cwd: wt });
@@ -905,8 +911,15 @@ export const bothChecks = (a, b) => (o) => {
  * 18:26–18:30Z 2026-11-25). A train whose retest row refuses for breadth closes `stale` and is rebuilt from the same
  * cars, so a fold too broad to re-test could loop. The screen stops adding cars once the fold's own retest bound
  * (merge-gate retestBound, the gate's own selection and committed timings) passes the gate's own refusal line
- * (RETEST_REFUSE_MS, 336 s). No new number: the line is the gate's. The first car always rides (a 1-car train re-tests
- * no more than that PR would alone); a refused car rides a later train.
+ * (RETEST_REFUSE_MS, 336 s). No new number: the line is the gate's. A refused car rides a later train.
+ *
+ * A BROAD CAR NEVER LEADS OTHERS (2026-12-04). The first car used to ride unmeasured (a 1-car train re-tests no more
+ * than that PR would alone). #8496 (tests/groups.json + 100 unit files: the full suite, ~900 s alone) was the oldest
+ * candidate, so it led every fold and the cumulative bound then refused every other car, whatever it touched; one car
+ * is too few, so no train opened while 11 green cars waited (land.yml runs 47258106886 … 47260784201, five screens
+ * 03:17–03:43Z, each `1 of N car(s) green … cars=#8496` then `merge-train idle … too few cars`). A first car that is
+ * over the line ALONE is now deferred (`defer`): foldCars folds the other cars first and tries it as the lead (`lead`,
+ * unmeasured as before) only when none boarded, so it still gets its 1-car fold and never blocks a train it cannot share.
  *
  * THE TIP SIDE (merge-train-throughput, 2026-12-03): the bound used to read the tip side as reaching every file, so a
  * car's whole unit selection counted (#8281: 578 files ~800 s, #8296: 300 files ~591 s at the 08:13Z screen) and a
@@ -935,10 +948,10 @@ export function screenTipSide({ base, onto = null, git }) {
 /** The screen's retest budget for folds onto `base`: `bound(paths, { newer })` → { ms, files, how } | { error };
  *  `limitMs` the gate's line; `newer` screenTipSide (null: the bound reads every file). Every doubt in the bound itself
  *  (a diff or bound that cannot be read or throws, no estimate) accepts: the train's own retest row still measures it,
- *  as before. → ({ tree, kept }) → { ok, why?, ms? }. */
+ *  as before. → ({ tree, kept, lead }) → { ok, why?, ms?, defer? }. */
 export function retestBudget({ base, newer = null, cwd = ROOT, git = gitIn(cwd), bound, limitMs, log = () => {} }) {
-  return ({ tree, kept = 0 }) => {
-    if (!kept) return { ok: true };
+  return ({ tree, kept = 0, lead = false }) => {
+    if (!kept && lead) return { ok: true };
     const d = git(["diff", "--name-only", base, tree]);
     if (d.status !== 0) return { ok: true };
     let b;
@@ -948,6 +961,7 @@ export function retestBudget({ base, newer = null, cwd = ROOT, git = gitIn(cwd),
       return { ok: true, ms: null };
     }
     if (!b || b.error || !Number.isFinite(b.ms) || b.ms <= limitMs) return { ok: true, ms: b?.ms ?? null };
+    if (!kept) return { ok: false, defer: true, ms: b.ms, why: `retest bound ~${Math.round(b.ms / 1000)} s alone (${b.files.length} unit file(s), ${b.how}), over the gate's ${Math.round(limitMs / 1000)} s line: too broad to share a train, it leads one only when no other car boards` };
     return { ok: false, ms: b.ms, why: `retest bound ~${Math.round(b.ms / 1000)} s with this car (${b.files.length} unit file(s), ${b.how}), over the gate's ${Math.round(limitMs / 1000)} s line: it rides a later train` };
   };
 }
@@ -990,11 +1004,17 @@ function stuckInputs(t, g, request, now) {
   return s;
 }
 
+/** A closed PR counts as a past train only when it was one: its head branch lives in this repository and it carries
+ *  the `train` label, as trainInFlight requires of an open one. A `train/`-named PR from any other head repository,
+ *  or one without the label, is not a train. Pure. */
+export const ownTrainPr = (p) => p?.head?.repo?.full_name === REPO && labelNames(p.labels).includes(TRAIN_LABEL);
+
 /** Closed train PRs (pulls rows) → [{cars, closed, rebased, outcome, failed}]. A speculative stacked PR closed
- *  unpromoted never ran as a train: it neither ends nor feeds a bisect. `failed`: the specs that train carried plus
- *  the ones its red close recorded (FAILED SPECS RIDE ON). Pure. */
+ *  unpromoted never ran as a train: it neither ends nor feeds a bisect. Only this repository's labelled train PRs
+ *  count (ownTrainPr). `failed`: the specs that train carried plus the ones its red close recorded (FAILED SPECS RIDE
+ *  ON). Pure. */
 export function pastTrains(rows) {
-  return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p)).map((p) => {
+  return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p) && ownTrainPr(p)).map((p) => {
     const m = trainManifest(p.body), r = trainResult(p.body);
     const redTests = p.merged_at ? [] : [...(r?.failed || []), ...(r?.units || [])];
     return m && { cars: m.cars, base: m.base, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",

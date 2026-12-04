@@ -1,0 +1,16 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": 8,
+      "lines": 12
+    },
+    "js/render/three/tlx.js": {
+      "lines": 2
+    }
+  },
+  "tree": {
+    "assertPins": 1,
+    "assertPinsAll": 1,
+    "eagerCodeBytes": 598
+  }
+}

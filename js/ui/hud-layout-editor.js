@@ -316,10 +316,19 @@ const HudLayoutEditor = (() => {
 
   function phoneHelmetPreset(side) {
     const helmet = Object.fromEntries(Object.entries(PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
-    if (side === "left" || side === "right") {
-      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
-      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
+    if (side !== "left" && side !== "right") {
+      // Shared lines up with the outside edges of the steering and pedal banks
+      // at the 59 px safe insets on the 852 × 393 reference viewport.
+      offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], 35.10);
+      offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], -35.06);
+      // Recenter the wider flag box on the same left edge.
+      helmet.flag = { ...helmet.flag, x: -32.859304, width: 24.314 };
+      helmet.damage = { ...helmet.damage, y: -37.073792, textSize: 115 };
+      helmet.limits = { ...helmet.limits, y: -13.531647, textSize: 90 };
+      return helmet;
     }
+    offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+    offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
     if (side === "right") {
       // Fill the open strip between the 174 px map and the steering pair at 852 × 393.
       // Flag, Radio and Gaps start at about y=184, 210 and 243 on the 16 px rail.
