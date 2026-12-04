@@ -14,6 +14,81 @@ import sharp from "sharp";
 import { pngBytesProblem } from "../../tools/lib/track-shot-survey.mjs";
 import { createEvidencePack, EVIDENCE_PACK_SCHEMA } from "../../tools/mcp/apex-evidence-pack.mjs";
 import { completedGraphParity } from "../../tools/mcp/graph-parity-receipt.mjs";
+import { planCaptureSet } from "../../tools/mcp/capture-set-plan.mjs";
+import { planCaptureSetRetry } from "../../tools/mcp/capture-set-retry.mjs";
+
+const retryCells = [
+  { id: "title", surface: "menu", screen: "title" },
+  { id: "helmet", surface: "race", track: "bahrain", fraction: 0.31, raceCamera: "helmet", visor: "smoke" },
+  { id: "bay", surface: "garage", team: "mclaren", frame: "bay" },
+  { id: "settings", surface: "menu", screen: "settings" },
+  { id: "other", surface: "race", track: "bahrain", fraction: 0.92, raceCamera: "helmet", visor: "off" },
+];
+const retryPlan = planCaptureSet({ cells: retryCells, timeoutS: 380 });
+const retainedImage = { path: "artifacts/capture-sets/673779dd-3b80-4b12-9bc1-0b763766ef69/title/title.png",
+  width: 1280, height: 720, bytes: 503298, sha256: "a".repeat(64) };
+const captureRetryReport = () => ({
+  version: 1, state: "partial", ok: false, cleanupComplete: true, verified: 1, requested: 5,
+  plan: structuredClone(retryPlan),
+  cells: [
+    { ...retryPlan.cells[3], status: "skipped", error: "set_timeout" },
+    { ...retryPlan.cells[0], status: "verified", evidence: structuredClone(retainedImage) },
+    { ...retryPlan.cells[2], status: "failed", error: "cell_timeout", cleanupComplete: true },
+    { ...retryPlan.cells[1], status: "failed", error: "cell_evidence_unverified" },
+    { ...retryPlan.cells[4], status: "failed", error: "unrecognized_future_failure" },
+  ],
+});
+
+test("capture-set retry planning keeps recipe order, explicit settings and verified evidence", () => {
+  const report = captureRetryReport(), before = structuredClone(report);
+  const plan = planCaptureSetRetry(report, { jobState: "failed" });
+  assert.deepEqual(plan, {
+    retry: { tool: "apex_capture_set", args: {
+      cells: retryCells.slice(1, 4), viewport: { width: 1280, height: 720 },
+      backend: "webgl2", gpu: "swiftshader", timeoutS: 380,
+    } },
+    preserved: [{ id: "title", evidence: retainedImage }],
+  });
+  assert.deepEqual(planCaptureSet(plan.retry.args).cells, retryPlan.cells.slice(1, 4));
+  assert.deepEqual(report, before);
+  assert.notEqual(plan.preserved[0].evidence, report.cells[1].evidence);
+});
+
+test("capture-set retry planning suppresses active, successful and unresolved cleanup cases", () => {
+  const report = captureRetryReport();
+  assert.equal(planCaptureSetRetry(report, { jobState: "running" }).reason, "job-active");
+  assert.equal(planCaptureSetRetry(report, { jobState: "starting" }).retry, null);
+  assert.equal(planCaptureSetRetry({ ...report, state: "running" }, { jobState: "failed" }).reason, "report-not-terminal");
+  assert.equal(planCaptureSetRetry({ ...report, state: "verified", ok: true }, { jobState: "done" }).retry, null);
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed", cleanupPending: true }).reason, "cleanup-pending");
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed", cleanupComplete: false }).reason, "cleanup-incomplete");
+  assert.equal(planCaptureSetRetry({ ...report, cleanupComplete: false }, {
+    jobState: "failed", cleanupComplete: true,
+  }).reason, "cleanup-incomplete");
+  assert.equal(planCaptureSetRetry(report, { jobState: "cancelled" }).reason, "cleanup-unconfirmed");
+  assert.ok(planCaptureSetRetry(report, { jobState: "cancelled", cleanupPending: false, cleanupComplete: true }).retry);
+  delete report.cells[2].cleanupComplete;
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed" }).reason, "cleanup-unconfirmed");
+  report.cells[2] = { ...report.cells[2], status: "skipped", error: "cleanup_incomplete" };
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed", cleanupComplete: true }).reason, "cleanup-incomplete");
+});
+
+test("older capture-set reports need trusted recipe and cleanup evidence", () => {
+  const report = captureRetryReport();
+  delete report.plan;
+  delete report.cleanupComplete;
+  const originalArgs = { cells: retryCells, timeoutS: 380 };
+  const completedJob = { jobState: "failed", cleanupComplete: true };
+  assert.equal(planCaptureSetRetry(report, { ...completedJob, originalArgs: undefined }).reason, "recipe-unavailable");
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed", originalArgs }).reason, "cleanup-unconfirmed");
+  const plan = planCaptureSetRetry(report, { ...completedJob, originalArgs });
+  assert.equal(plan.retry.args.timeoutS, 380);
+  assert.deepEqual(plan.retry.args.cells, retryCells.slice(1, 4));
+  delete report.cells[1].evidence;
+  assert.deepEqual(planCaptureSetRetry(report, { ...completedJob, originalArgs }).preserved, [{ id: "title" }]);
+  report.cells[0].id = "bay";
+  assert.equal(planCaptureSetRetry(report, { ...completedJob, originalArgs }).reason, "report-inconsistent");
+});
 
 // Regression evidence from the tool survey: malformed callers must fail at
 // the seam, before any tree command, browser occupancy check or VM boot.

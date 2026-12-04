@@ -392,6 +392,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_verify_change_fast` | `ci/verify-change.mjs` | tree | check-changes |
 | `apex_bump_cache_check` | `ci/bump-cache.mjs` | tree | check-changes |
 | `apex_graph_parity` | `track/graph-parity.cjs` | tree | scenery-dress |
+| `apex_track_model_usage` | `track/track-model-usage.cjs` | tree | scenery-dress |
 | `apex_frame_report` | `shot/frame-report.mjs` | tree | playwright-probe |
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
@@ -399,6 +400,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_evidence_pack` | `mcp/apex-evidence-pack.mjs` | tree | check-changes |
+| `apex_evidence_compare` | `mcp/apex-evidence-compare.mjs` | tree | check-changes |
 | `apex_job_status` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_job_cancel` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_ui_fit` | `ui/layout-audit.mjs` | browser | ui-menu-a11y |
@@ -472,6 +474,10 @@ Completed HUD job details can include verified `apex://job-evidence/` links for 
 Use `apex_capture_set` to plan and run an ordered set of title, settings, garage and helmet-view shots. Pass `dryRun:true` to validate up to eight cells and see the number of browser starts. The live job holds one browser lock and runs each scene at 1280×720. Garage and race use WebGL2 with SwiftShader. The native `report` evidence records per-cell results, observed settings and digests for the original PNGs.
 
 Use `apex_job_status` with `detail:"diagnosis"` to see the observed phase, failure, cleanup and available render settings for one job. `apex_evidence_pack` gathers existing evidence roles into an ordered manifest with version-pinned original reads. Use `outputLevel:"full"` for the optional inline JPEG contact sheet.
+
+For a verified capture-set cell, use its PNG resource link or pass `evidence:{role:"capture",cellId}` to `apex_job_status`. Keep the returned version when paging, packing or comparing the PNG. `apex_evidence_compare` takes two pinned PNG references. It reports pixel differences and capture-setting compatibility and can attach a heatmap at `outputLevel:"full"`.
+
+Use `apex_job_status {jobId,detail:"retry"}` to plan a fresh job from retryable cells after a terminal capture-set failure. It keeps the completed cells' original references and offers retry arguments once cleanup is confirmed. `apex_track_model_usage` runs one circuit build in the Node VM and reports model lookups, placements and declared pack metadata.
 
 On the chat gateway, `f1_gateway_browser_status` reports ownership for `apex`, `playwright` or `devtools`. `f1_gateway_contract` can compare the active catalog with a host's names and input-schema digests. `lsp_script_edges` lists manifest and static load dependencies for a classic script. After `debugger_run`, pass its operation ID to `debugger_wait` for bounded observation of settlement or a pause.
 
