@@ -12,6 +12,7 @@ import { handleRpc } from "../../tools/mcp/js-debugger-mcp.mjs";
 import http from "node:http";
 import { startDebuggerHttp, debuggerRequest, debuggerPort, httpRefusal } from "../../tools/mcp/js-debugger-http.mjs";
 import { frame, paused, attached } from "../helpers/js-debugger-rig.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("CDP timeout and close reject pending calls without claiming cancellation", async () => {
   const socket = new EventTarget(); socket.readyState = 1; socket.send = () => {}; socket.close = () => {};
@@ -65,7 +66,7 @@ test("project catalogs launch the separate debugger wrapper and discover its too
 
 async function shell(command, port) {
   const child = spawn("bash", [new URL("../../tools/mcp/js-debugger-mcp.sh", import.meta.url).pathname, ...command],
-    { cwd: new URL("..", import.meta.url), env: { ...process.env, APEX_DEBUGGER_PORT: String(port) } });
+    { cwd: new URL("..", import.meta.url), env: { ...cleanEnv(), APEX_DEBUGGER_PORT: String(port) } });
   let out = "", err = "";
   child.stdout.on("data", b => { out += b; }); child.stderr.on("data", b => { err += b; });
   const [code] = await once(child, "exit"); return { code, body: JSON.parse(out), err };

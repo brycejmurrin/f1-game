@@ -7,10 +7,11 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const run = (command) => spawnSync("bash", [path.join(ROOT, "tools/hooks/readonly-bash.sh")], {
   cwd: ROOT, input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }), encoding: "utf8",
-  env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+  env: cleanEnv({ CLAUDE_PROJECT_DIR: ROOT }) });
 
 test("readonly-bash refuses the write flags of extract-module and lsp-mcp", () => {
   for (const c of ["node tools/check/extract-module.mjs js/game.js 1 9 --out js/core/log.js",

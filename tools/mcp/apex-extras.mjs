@@ -16,9 +16,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { profileOptionProblem } from "../perf/lib.mjs";
-import { sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
+import { captureIdentity, sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import {
   estimateSurveyMs,
@@ -41,16 +40,19 @@ import { processTree, killTreeAndWait, alive } from "../lib/process-tree.mjs";
 export { processTree, killTreeAndWait } from "../lib/process-tree.mjs";
 import { DIAGNOSTIC_JOB_KINDS, diagnosticsJobSpec } from "./diagnostics-tools.mjs";
 import { carFilterArgv } from "./catalog-discovery.mjs";
-import { captureSetReportPath, planCaptureSet } from "./capture-set-plan.mjs";
+import { captureSetRecipe, captureSetReportPath, planCaptureSet } from "./capture-set-plan.mjs";
 import { planCaptureSetRetry } from "./capture-set-retry.mjs";
-import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, captureSetEvidenceCells,
+import { CAPTURE_CELL_ID_SCHEMA, captureSetCellPath, captureSetCellProvenance, captureSetCheckpointCells, captureSetEvidenceCells,
   validCaptureCellId } from "./capture-set-evidence.mjs";
-import { createEvidencePack } from "./apex-evidence-pack.mjs";
+import { createEvidencePack, evidenceVersion, pinnedEvidenceUri } from "./apex-evidence-pack.mjs";
 import { describeJobDiagnosis } from "./apex-job-diagnosis.mjs";
 import { completedGraphParity } from "./graph-parity-receipt.mjs";
 import { apexJobNeedsCleanupDetail, apexJobUsesBrowser } from "./apex-job-browser-policy.mjs";
 import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission, processBirth, compareJobBirth,
-  readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus } from "./job-admission.mjs";
+  readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus, prepareCaptureBrowserLease,
+  bindCaptureBrowserLease, captureBrowserLeaseStatus, forgetCaptureBrowserCleanup, reapCaptureBrowserLease, recordCaptureBrowserCleanup,
+  captureRequestFiles, captureRequestRevision, readCaptureRequestOutcome, readCaptureRequestReservation,
+  validCaptureRequestId } from "./job-admission.mjs";
 
 /** An MCP image block for a PNG: a 640-px JPEG thumbnail, so an agent sees the
  *  frame in the result instead of spending a Read on it. */
@@ -71,21 +73,25 @@ const EVIDENCE_TYPES = {
 const EVIDENCE_PAGE_DEFAULT = 4096;
 const EVIDENCE_PAGE_MAX = 16384;
 const EVIDENCE_VERSION = /^sha256:[0-9a-f]{64}$/;
+const JOB_STATUS_POLL_MS = 1000;
+const JOB_STATUS_MAX_WAITERS_PER_JOB = 16;
+const JOB_STATUS_MAX_WAITERS = 64;
 export const JOB_EVIDENCE_INPUT_SCHEMA = {
   type: "object", additionalProperties: false, required: ["role"],
   description: "With jobId: read a verified evidence file as an exact base64 byte page. Incompatible with wait and list options.",
   properties: {
-    role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from the completed job's resource link." },
+    role: { type: "string", enum: Object.keys(EVIDENCE_TYPES), description: "Evidence role from a terminal resource link, evidence index or capture checkpoint." },
     cellId: CAPTURE_CELL_ID_SCHEMA,
     offset: { type: "integer", minimum: 0, maximum: EVIDENCE_TYPES.capture.limit, description: "Byte offset, default 0. Pass nextOffset and version from the previous page." },
     limit: { type: "integer", minimum: 1, maximum: EVIDENCE_PAGE_MAX, description: "Maximum raw bytes, default 4096. Use outputLevel full with the output gateway for larger unabridged pages." },
-    version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version returned by a prior page, required whenever offset is positive." },
+    version: { type: "string", minLength: 71, maxLength: 71, pattern: EVIDENCE_VERSION.source, description: "SHA-256 version from the evidence index, capture checkpoint or a prior page, required whenever offset is positive." },
+    checkpoint: { type: "boolean", description: "Read from the capture progress receipt. Requires role capture, a cellId and the exact version from that receipt, even at offset zero." },
   },
 };
 
 export function createExtras(ctx) {
   const { ROOT, toolResult, refuse, acquireLock, releaseLock, occupancyRefuse, assertSafeOut,
-    knownCircuits, runSpawn, log, mockMode, spawnJob = spawn } = ctx;
+    knownCircuits, runSpawn, log, mockMode, captureLockPath, spawnJob = spawn } = ctx;
   const killJobTree = ctx.killJobTree || killTreeAndWait;
   const spawnChild = ctx.spawnChild || spawn;   // tests inject a fake track-session child
   const isGraphParityRun = (job) => job.kind === "graph_parity_all" && job.argv?.includes("--json");
@@ -450,18 +456,19 @@ export function createExtras(ctx) {
         if (!config) throw Object.assign(new Error("capture set recipe"), {
           refuse: refuse("bad_args", "Capture sets need a validated recipe.", "Use apex_capture_set with typed cells."),
         });
-        return { argv: nodeArgv("shot/capture-set.mjs", config.id, JSON.stringify(config.args)) };
+        return { argv: nodeArgv("shot/capture-set.mjs", config.id, JSON.stringify(config.args)), requestInputs: config.args,
+          report: captureSetReportPath(config.id) };
       }
       case "capture_shot": {
         const track = needTrack(a.track);
         const view = a.view ?? "park";
         const clearance = ["orbit", "cinematic", "trackside"].includes(view) ? ["--clear"] : [];
         const out = assertSafeOut(`artifacts/shot-jobs/${track}-${randomUUID()}.png`);
-        return { argv: nodeArgv("shot/capture-job.mjs",
-          String(a.timeoutS ?? 360), track, String(a.frac ?? 0.2), view, out,
-          "--backend", a.backend ?? "webgl2", "--gpu", a.gpu ?? "swiftshader",
+        const placement = [String(a.timeoutS ?? 360), track, String(a.frac ?? 0.2), view];
+        const settings = ["--backend", a.backend ?? "webgl2", "--gpu", a.gpu ?? "swiftshader",
           "--width", String(a.width ?? 1280), "--height", String(a.height ?? 720),
-          "--dpr", "1", "--tod", a.tod ?? "day", ...clearance) };
+          "--dpr", "1", "--tod", a.tod ?? "day", ...clearance];
+        return { argv: nodeArgv("shot/capture-job.mjs", ...placement, out, ...settings), requestInputs: [...placement, ...settings] };
       }
       case "shot_survey": {
         let tracks, designsAbs;
@@ -607,6 +614,7 @@ export function createExtras(ctx) {
       publishManifest(j.id, {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
         birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
+        ...(j.captureLeaseToken && { captureLeaseToken: j.captureLeaseToken }),
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
       });
       return true;
@@ -628,9 +636,12 @@ export function createExtras(ctx) {
   const readCancellation = (id) => readJobCancellation(jobCancelPath(id));
   // A marker is authoritative across one-shot and persistent owners. Terminal
   // cancellation does not mean its descendants have finished shutting down.
-  const cleanupPending = (j) => {
+  const managedCaptureCleanup = (j) => j.captureLeaseToken && captureLockPath
+    ? captureBrowserLeaseStatus(captureLockPath(), j.id, j.captureLeaseToken) : null;
+  const cleanupPending = (j, capture = managedCaptureCleanup(j)) => {
     const cleanup = jobCleanupStatus(jobCancelPath(j.id));
-    return cleanup === "pending" || (cleanup === null && j.state === "cancelled");
+    return cleanup === "pending" || (cleanup === null && j.state === "cancelled") ||
+      capture === "pending" || capture === "unverified";
   };
   const ownerGone = (owner) => jobOwnerGone(owner, processBirth);
   const takeAdmission = () => {
@@ -640,6 +651,13 @@ export function createExtras(ctx) {
   const jobActive = (j) => j.state === "starting" || j.state === "running" || cleanupPending(j);
   const releaseJobLock = (j) => {
     if (!j.browser || j.lockReleased || jobs.get(j.id) !== j) return;
+    if (j.captureLeaseToken && captureLockPath) {
+      // The gated supervisor owns this lease. The common reaper keeps it
+      // visible to other providers until the recorded identities clear.
+      try { reapCaptureBrowserLease(captureLockPath(), j.id, j.captureLeaseToken); }
+      catch (error) { log(`capture lease reconciliation failed: ${error.message}`); }
+      return;
+    }
     if (!cleanupPending(j)) {
       if (j.cleanupWatcher) { clearInterval(j.cleanupWatcher); j.cleanupWatcher = null; }
       j.lockReleased = true; releaseLock(); return;
@@ -723,6 +741,7 @@ export function createExtras(ctx) {
         const logAbs = confined(m.log) || "";
         const exitAbs = confined(jobExitPath(m.id));
         if (m.ended && Date.now() - m.ended > JOB_TTL_MS) {
+          if (m.captureLeaseToken && captureLockPath) forgetCaptureBrowserCleanup(captureLockPath(), m.id, m.captureLeaseToken);
           for (const x of [mf, logAbs, confined(m.stderr), exitAbs, jobCancelPath(m.id)]) if (x) fs.rmSync(x, { force: true });
           continue;
         }
@@ -742,6 +761,7 @@ export function createExtras(ctx) {
    *  Over the cap, keep the headline keys and point at the log, which still holds all of it. */
   const JOB_OUT_CAP = 20000;
   const JOB_SUMMARY_MANIFEST_BYTES = 64 * 1024;
+  const CAPTURE_CHECKPOINT_BYTES = 64 * 1024;
   const JOB_REPORT_CAP = 5 * 1024 * 1024;
   const JOB_RESULT_WINDOW = 64 * 1024;
   const JOB_RESULT_CAP = 5 * 1024 * 1024;
@@ -820,15 +840,75 @@ export function createExtras(ctx) {
       return { ...meta, bytes, text };
     } catch { return null; }
   }
-  function captureSetCells(job, out, reportEvidence = jobEvidence(job.kind, out, "report")) {
-    if (!out || !reportEvidence || job.kind !== "capture_set" ||
-        (job.state === "done" ? out.state !== "verified" || out.ok !== true : out.state !== "partial" || out.ok !== false)) return [];
+  function captureSetCells(job, out, reportEvidence = jobEvidence(job.kind, out, "report"), includeUnverified = false) {
+    if (!out || !reportEvidence || job.kind !== "capture_set") return [];
+    const validState = job.state === "done" ? out.ok === true && out.state === "verified" :
+      out.ok === false && (out.state === "partial" || (includeUnverified && out.state === "failed"));
+    if (!validState) return [];
     try {
       const reportPath = captureSetReportPath(job.argv?.[2]);
       if (out.report !== reportPath || out.out !== path.dirname(reportPath) ||
           evidencePath(reportPath) !== path.resolve(fs.realpathSync(ROOT), reportPath)) return [];
-      return captureSetEvidenceCells(out, JSON.parse(reportEvidence.text));
+      return captureSetEvidenceCells(out, JSON.parse(reportEvidence.text), { includeUnverified });
     } catch { return []; }
+  }
+  function captureSetEvidenceIndex(job) {
+    if (job.kind !== "capture_set") {
+      return refuse("bad_args", "The evidence index requires a capture-set job.", "Pass the jobId from apex_capture_set.");
+    }
+    const out = hasJobEvidence(job) ? readJobEvidenceOutput(job) : null;
+    const cells = captureSetCells(job, out, undefined, true);
+    if (!cells.length) {
+      return refuse("job_evidence_unavailable", "No consistent terminal capture-set receipt.",
+        "Check the job status or wait for the capture set to finish.");
+    }
+    const entries = cells.map((cell) => {
+      const { id: cellId, status } = cell;
+      const row = { cellId, status };
+      if (status !== "verified" || !captureSetCellPath(out.out, cell, EVIDENCE_TYPES.capture.limit)) return row;
+      const { width, height, bytes, sha256 } = cell.evidence;
+      const version = `sha256:${sha256}`;
+      const uri = jobEvidenceUri(job.id, "capture", cellId);
+      return { ...row, uri, pinnedUri: pinnedEvidenceUri(uri, version), width, height, bytes, ...captureSetCellProvenance(cell),
+        read: { jobId: job.id, evidence: { role: "capture", cellId, version } } };
+    });
+    return toolResult({ ...jobSummary(job), ok: true, evidenceIndex: { receiptOnly: true, cells: entries } });
+  }
+  function captureSetCheckpoint(job) {
+    try {
+      const reportPath = captureSetReportPath(job.argv?.[2]);
+      const reportFile = evidencePath(reportPath);
+      if (reportFile !== path.resolve(fs.realpathSync(ROOT), reportPath)) return null;
+      const bytes = readEvidenceBytes(reportFile, CAPTURE_CHECKPOINT_BYTES);
+      if (!bytes || typeof job.argv[3] !== "string" || job.argv[3].length > CAPTURE_CHECKPOINT_BYTES) return null;
+      const report = JSON.parse(bytes);
+      const plan = planCaptureSet(JSON.parse(job.argv[3]));
+      const cells = captureSetCheckpointCells(report, reportPath, plan, EVIDENCE_TYPES.capture.limit);
+      return cells.length ? { recipeDigest: report.recipe.digest, cells, out: report.out } : null;
+    } catch { return null; }
+  }
+  function captureSetProgress(job) {
+    if (job.kind !== "capture_set") {
+      return refuse("bad_args", "Capture progress requires a capture-set job.", "Pass the jobId from apex_capture_set.");
+    }
+    const checkpoint = captureSetCheckpoint(job);
+    if (!checkpoint) return refuse("job_evidence_unavailable", "No consistent capture-set checkpoint.",
+      "Check the job status or wait for the runner to publish its next checkpoint.");
+    const cells = checkpoint.cells.map((cell) => {
+      const { id: cellId, status } = cell;
+      if (status !== "verified") return { cellId, status };
+      const { width, height, bytes, sha256 } = cell.evidence;
+      return { cellId, status, width, height, bytes, ...captureSetCellProvenance(cell),
+        read: { jobId: job.id, evidence: { role: "capture", cellId, version: `sha256:${sha256}`, checkpoint: true } } };
+    });
+    return toolResult({ ...jobSummary(job), ok: true, captureProgress: {
+      source: "checkpoint", recipeDigest: checkpoint.recipeDigest, cells,
+    } });
+  }
+  function readCheckpointCapture(job, cellId) {
+    const checkpoint = captureSetCheckpoint(job);
+    const cell = checkpoint?.cells.find((row) => row.id === cellId && row.status === "verified");
+    return cell ? captureSetPng(job, checkpoint, cell) : null;
   }
   function captureSetPng(job, out, cell) {
     const type = EVIDENCE_TYPES.capture;
@@ -879,22 +959,33 @@ export function createExtras(ctx) {
   };
   const jobMetadata = (j) => ({ jobId: j.id, kind: j.kind, state: j.state, exit: j.exit,
     elapsedMs: (j.ended || Date.now()) - j.started, durable: true });
+  function jobCleanupView(job) {
+    const capture = managedCaptureCleanup(job);
+    const pending = cleanupPending(job, capture);
+    return { pending, verified: !pending && capture === "clear" && ["done", "failed", "cancelled"].includes(job.state) };
+  }
   const jobView = (j) => {
     j = reconcileCancellation(j);
     // log is the CLI's stdout, with stderr beside it.
     const logRel = j.log.startsWith(ROOT) ? path.relative(ROOT, j.log) : j.log;
     const errRel = j.err ? (j.err.startsWith(ROOT) ? path.relative(ROOT, j.err) : j.err) : (j.stderr || "");
-    return { ...jobMetadata(j), log: logRel, stderr: errRel, argv: j.argv, ...(cleanupPending(j) ? { cleanupPending: true } : {}) };
+    const cleanup = jobCleanupView(j);
+    return { ...jobMetadata(j), log: logRel, stderr: errRel, argv: j.argv, ...(cleanup.pending && { cleanupPending: true }),
+      ...(cleanup.verified && { cleanupVerified: true }) };
   };
   const findJob = (id, summary = false) => reconcileCancellation(jobs.get(id)) || loadDiskJob(id, summary);
-  const jobSummary = (job) => ({
-    ok: job.state !== "failed",
-    ...jobMetadata(job),
-    cleanupPending: cleanupPending(job),
-    ...(job[STATUS_NEEDS_DETAIL] ? { state: "unknown", recordedState: job.state, statusNeedsDetail: true } : {}),
-    // Capture-specific child cleanup is logged separately from the durable cancellation marker.
-    ...(apexJobNeedsCleanupDetail(job) ? { cleanupNeedsDetail: true } : {}),
-  });
+  const jobSummary = (job) => {
+    const cleanup = jobCleanupView(job);
+    return {
+      ok: job.state !== "failed",
+      ...jobMetadata(job),
+      cleanupPending: cleanup.pending,
+      ...(cleanup.verified && { cleanupVerified: true }),
+      ...(job[STATUS_NEEDS_DETAIL] ? { state: "unknown", recordedState: job.state, statusNeedsDetail: true } : {}),
+      // Legacy captures report cleanup inside the terminal result.
+      ...(apexJobNeedsCleanupDetail(job) && !cleanup.verified ? { cleanupNeedsDetail: true } : {}),
+    };
+  };
   const hasJobEvidence = (j) => Object.hasOwn(JOB_EVIDENCE, j.kind) &&
     (j.state === "done" || (j.kind === "capture_set" && j.state === "failed"));
   function jobDetail(j, image, detail) {
@@ -996,15 +1087,16 @@ export function createExtras(ctx) {
   }
   function readJobEvidence(uri) {
     if (typeof uri !== "string") return null;
-    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})(?:\/([a-z0-9][a-z0-9-]{0,31}))?$/.exec(uri);
+    const match = /^apex:\/\/job-evidence\/([a-z0-9_-]{1,80})\/([a-z]{1,10})(?:\/([a-z0-9][a-z0-9-]{0,31}))?(?:\?version=(sha256:[0-9a-f]{64}))?$/.exec(uri);
     if (!match || match[0] !== uri) return null;
-    const [, id, role, cellId] = match;
+    const [, id, role, cellId, version] = match;
     const evidence = resolveJobEvidence(id, role, cellId);
     if (!evidence) return null;
+    if (version !== undefined && version !== (evidence.sha256 ? `sha256:${evidence.sha256}` : evidenceVersion(evidence.bytes))) return null;
     return evidence.text === undefined ? { uri, mimeType: evidence.mimeType, blob: evidence.bytes.toString("base64") }
       : { uri, mimeType: evidence.mimeType, text: evidence.text };
   }
-  function jobEvidencePage(j, { role, cellId, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version }) {
+  function jobEvidencePage(j, { role, cellId, offset = 0, limit = EVIDENCE_PAGE_DEFAULT, version, checkpoint = false }) {
     if (cellId !== undefined && (role !== "capture" || j.kind !== "capture_set" || !validCaptureCellId(cellId)) ||
         cellId === undefined && role === "capture" && j.kind === "capture_set") {
       return refuse("bad_args", "Cell ids select capture-set PNGs only.", "Pass role capture and the cellId from the capture-set evidence link.");
@@ -1012,15 +1104,19 @@ export function createExtras(ctx) {
     if (version !== undefined && !EVIDENCE_VERSION.test(version)) {
       return refuse("bad_args", "Invalid evidence version.", "Pass the version from a prior page unchanged.");
     }
+    if (checkpoint && (role !== "capture" || cellId === undefined || version === undefined)) {
+      return refuse("bad_args", "Checkpoint evidence requires a capture cell and its exact version.",
+        "Pass the read arguments from the capture progress receipt.");
+    }
     if (offset > 0 && version === undefined) {
       return refuse("bad_args", "Evidence offsets above zero need a version.", "Start at offset 0, then pass nextOffset and version.");
     }
-    const evidence = lookupJobEvidence(j, role, cellId);
+    const evidence = checkpoint ? readCheckpointCapture(j, cellId) : lookupJobEvidence(j, role, cellId);
     if (!evidence) return refuse("job_evidence_unavailable", "No verified evidence for this job and role.",
       "Check apex_job_status with just the jobId for completed evidence links.");
     if (evidence.changed) return refuse("job_evidence_changed", "Capture PNG no longer matches its verified receipt.",
       "Re-capture the cell to obtain new verified evidence.");
-    const currentVersion = `sha256:${evidence.sha256 ?? createHash("sha256").update(evidence.bytes).digest("hex")}`;
+    const currentVersion = evidence.sha256 ? `sha256:${evidence.sha256}` : evidenceVersion(evidence.bytes);
     if (version !== undefined && version !== currentVersion) {
       return refuse("job_evidence_changed", "Job evidence changed since the previous page.", "Restart at offset 0 without the previous version.");
     }
@@ -1028,7 +1124,7 @@ export function createExtras(ctx) {
     if (offset > totalBytes) return refuse("bad_args", "Evidence offset exceeds the file size.", "Pass nextOffset from a prior page or an offset within totalBytes.");
     const page = evidence.bytes.subarray(offset, offset + limit);
     const end = offset + page.length;
-    return toolResult({ ok: true, jobId: j.id, evidence: { role, uri: evidence.uri, name: evidence.name,
+    return toolResult({ ok: true, jobId: j.id, evidence: { role, ...(checkpoint ? { checkpoint } : { uri: evidence.uri }), name: evidence.name,
       ...(cellId === undefined ? {} : { cellId, width: evidence.width, height: evidence.height }),
       mimeType: evidence.mimeType, encoding: "base64", version: currentVersion, offset, bytes: page.length, totalBytes,
       nextOffset: end < totalBytes ? end : null, data: page.toString("base64") } });
@@ -1058,23 +1154,66 @@ export function createExtras(ctx) {
     return { estimateMs: cells * per, cells, screens, viewports, scales };
   }
   function captureSet(args) {
+    if (args.requestId !== undefined && !validCaptureRequestId(args.requestId)) return invalidRequestId();
     let plan;
     try { plan = planCaptureSet(args); }
     catch (error) {
       return refuse("bad_args", error.message, "Use unique cell ids, canonical capture inputs, and the fixed 1280x720 profile.");
     }
-    if (args.dryRun) return toolResult({ ok: true, dryRun: true, kind: "capture_set", browser: false, plan });
+    const recipe = captureSetRecipe(plan);
+    if (args.dryRun) return toolResult({ ok: true, dryRun: true, kind: "capture_set", browser: false, plan, recipe });
     const id = randomUUID();
     const report = captureSetReportPath(id);
     assertSafeOut(report);
-    const result = jobStart({ kind: "capture_set", [CAPTURE_SET_JOB]: { id, args } });
+    const result = jobStart({ kind: "capture_set", requestId: args.requestId, [CAPTURE_SET_JOB]: { id, args: recipe.args } });
     const body = result.structuredContent ?? bodyOf(result);
-    if (body.ok === false || body.mock) return result;
-    return toolResult({ ...body, report, requested: plan.cells.length,
+    if (body.ok === false || body.mock || body.reused) return result;
+    return toolResult({ ...body, report, recipe, requested: plan.cells.length,
       routed: "apex_job_start capture_set", hint: "Poll apex_job_status {jobId, wait:100} for per-cell evidence." });
+  }
+  const invalidRequestId = () => refuse("bad_args", "requestId must be 16–96 letters, digits, underscores or hyphens.",
+    "Use a random opaque capture request ID.");
+  const unavailableRequestReceipt = () => refuse("job_request_receipt_unavailable", "The capture request receipt could not be verified.",
+    "Check the durable receipt before submitting another capture.");
+  function recoverCaptureRequest(files, expected) {
+    try { assertSafeOut(files.dir); } catch { return unavailableRequestReceipt(); }
+    const saved = readCaptureRequestReservation(files.reservation);
+    if (saved === undefined) return null;
+    if (!saved || !validJobId(saved.jobId) || !["capture_set", "capture_shot"].includes(saved.kind) ||
+        !saved.jobId.startsWith(`${saved.kind}-`) ||
+        (saved.kind === "capture_set" && (typeof saved.report !== "string" ||
+          !/^artifacts\/capture-sets\/[a-f0-9-]{36}\/capture-set\.json$/.test(saved.report)))) return unavailableRequestReceipt();
+    if (expected && (saved.revision !== expected.revision || saved.inputDigest !== expected.inputDigest)) {
+      return refuse("job_request_conflict", "This request ID belongs to a different capture plan or checkout.",
+        "Recover the original job with apex_job_status {requestId}, or choose a new ID for a different capture.");
+    }
+    const requestState = readCaptureRequestOutcome(files.outcome, saved.jobId);
+    const receipt = { jobId: saved.jobId, kind: saved.kind, requestState,
+      ...(saved.kind === "capture_set" && { report: saved.report }) };
+    if (expected && requestState === "not_started") {
+      return toolResult({ ok: false, error: "job_request_not_started", ...receipt,
+        message: "The reserved capture did not start. Use a fresh request ID to submit it again." });
+    }
+    return toolResult({ ok: true, ...receipt, ...(expected && { reused: true }) });
+  }
+  function captureRequestStatus(args) {
+    if (!validCaptureRequestId(args.requestId)) return invalidRequestId();
+    if (["jobId", "jobIds", "state", "kind", "offset", "cursor", "limit", "evidence", "detail", "image", "wait", "dryRun"]
+      .some((key) => args[key] !== undefined)) {
+      return refuse("bad_args", "Request ID lookup is a standalone capture receipt read.",
+        "Pass requestId alone, then use the returned jobId for progress or evidence.");
+    }
+    return recoverCaptureRequest(captureRequestFiles(JOB_DIR, args.requestId)) ??
+      toolResult({ ok: true, requestState: "not_found" });
   }
   function jobStart(args) {
     const kind = String(args.kind || "");
+    if (args.requestId !== undefined) {
+      if (!validCaptureRequestId(args.requestId)) return invalidRequestId();
+      if (kind !== "capture_shot" && kind !== "capture_set") {
+        return refuse("bad_args", "requestId is only supported for capture starts.", "Use requestId with apex_capture_set or a capture_shot job.");
+      }
+    }
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
     const browser = apexJobUsesBrowser(kind);
@@ -1086,12 +1225,24 @@ export function createExtras(ctx) {
       return toolResult({ ok: true, dryRun: true, kind, argv: plan.argv, env: plan.env, browser, ...(est || {}) });
     }
     if (mockMode()) return toolResult({ ok: true, mock: true, kind, argv: plan.argv, env: plan.env, ...(est || {}) });
+    let requestFiles, requestPlan;
+    if (args.requestId !== undefined) {
+      const revision = (ctx.captureRequestRevision ?? captureRequestRevision)(ROOT);
+      if (!revision) return refuse("job_request_revision_unavailable", "The capture checkout revision could not be read.",
+        "Retry in a Git checkout with a valid HEAD.");
+      requestFiles = captureRequestFiles(JOB_DIR, args.requestId);
+      requestPlan = { revision, inputDigest: captureIdentity({ kind, inputs: plan.requestInputs }) };
+      const recovered = recoverCaptureRequest(requestFiles, requestPlan);
+      if (recovered) return recovered;
+    }
     let admission;
     try { admission = takeAdmission(); }
     catch (e) { return refuse("job_spawn_failed", String(e.message || e), "Check the job artifact directory, then retry."); }
-    if (!admission) return refuse("jobs_busy", "another owner is admitting a job", "Retry after that short admission finishes.");
+    if (!admission) return (requestFiles && recoverCaptureRequest(requestFiles, requestPlan)) ??
+      refuse("jobs_busy", "another owner is admitting a job", "Retry after that short admission finishes.");
     let browserLocked = false;
-    let id, log, err, manifestFd, logFd, errFd, child, started;
+    let id, log, err, manifestFd, logFd, errFd, child, started, captureLease;
+    let requestReserved = false;
     const ownedFiles = [];
     const cleanupPrelaunch = () => {
       for (const fd of [manifestFd, logFd, errFd]) if (fd != null) try { fs.closeSync(fd); } catch { /* */ }
@@ -1099,8 +1250,29 @@ export function createExtras(ctx) {
       for (const file of ownedFiles) try { fs.rmSync(file, { force: true }); } catch { /* retry before releasing failed admission */ }
       if (browserLocked) { browserLocked = false; releaseLock(); }
     };
-    const spawnFailed = (e) => { cleanupPrelaunch(); return refuse("job_spawn_failed", String(e.message || e), "Check the job executable and artifact directory, then retry."); };
+    const requestOutcome = (state) => {
+      if (!requestReserved) return undefined;
+      try { publishJobFileOnce(requestFiles.outcome, { jobId: id, state }); }
+      catch { /* The immutable reservation remains usable even when outcome publication is uncertain. */ }
+      return readCaptureRequestOutcome(requestFiles.outcome, id);
+    };
+    const startFailed = (message, fix) => {
+      if (!requestReserved) return refuse("job_spawn_failed", message, fix);
+      const requestState = requestOutcome("not_started");
+      return toolResult({ ok: false, error: "job_spawn_failed", jobId: id, kind, requestState,
+        message: "The launch gate was not sent.",
+        fix: requestState === "not_started" ? "Use a fresh request ID to submit again." : "Check apex_job_status {requestId} for the durable receipt." });
+    };
+    const spawnFailed = (e) => {
+      cleanupPrelaunch();
+      return startFailed(requestFiles ? "The capture launch gate was not sent." : String(e.message || e),
+        "Check the job executable and artifact directory, then retry.");
+    };
     try {
+      if (requestFiles) {
+        const recovered = recoverCaptureRequest(requestFiles, requestPlan);
+        if (recovered) return recovered;
+      }
       const memRunning = [...jobs.values()].map(reconcileCancellation).filter(jobActive);
       const diskRunning = listDiskJobs().filter((j) => jobActive(j) && !jobs.has(j.id));
       if (memRunning.length + diskRunning.length >= 2) {
@@ -1132,13 +1304,29 @@ export function createExtras(ctx) {
         owner: { pid: process.pid, birth: processBirth(process.pid) }, exitReceipt: true, browser, started, ended: null,
         argv: plan.argv, log: path.relative(ROOT, log), stderr: path.relative(ROOT, err) }));
       fs.closeSync(manifestFd); manifestFd = undefined;
+      if (requestFiles) {
+        fs.mkdirSync(requestFiles.dir, { recursive: true, mode: 0o700 });
+        const receipt = { version: 1, jobId: id, kind, ...requestPlan, ...(plan.report && { report: plan.report }) };
+        if (!publishJobFileOnce(requestFiles.reservation, receipt)) {
+          cleanupPrelaunch();
+          return recoverCaptureRequest(requestFiles, requestPlan) ?? unavailableRequestReceipt();
+        }
+        requestReserved = true;
+      }
     } catch (e) { return spawnFailed(e); }
     finally {
       try { admission(); }
       catch (e) { failedAdmissionRelease = () => { cleanupPrelaunch(); admission(); }; return spawnFailed(e); }
     }
     try {
-      const env = plan.env ? { ...process.env, ...plan.env } : process.env;
+      const env = { ...process.env, ...plan.env };
+      if (kind === "capture_shot" && captureLockPath) {
+        captureLease = prepareCaptureBrowserLease(captureLockPath(), id);
+        if (!captureLease) throw new Error("could not prepare the owned capture browser lease");
+        env.APEX_CAPTURE_LEASE_FILE = captureLease.file;
+        env.APEX_CAPTURE_LEASE_ID = captureLease.id;
+        env.APEX_CAPTURE_LEASE_TOKEN = captureLease.token;
+      }
       const exitFile = jobExitPath(id);
       const script = [
         'read -r gate || exit 125; [ "$gate" = go ] || exit 125',
@@ -1157,16 +1345,22 @@ export function createExtras(ctx) {
     try { child.unref(); } catch { /* */ }
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
-    const j = { id, kind, argv: plan.argv, browser, child, pid: child.pid, birth, exitReceipt: true, state: "running", exit: null, started, ended: null, log, err };
+    const j = { id, kind, argv: plan.argv, browser, child, pid: child.pid, birth, exitReceipt: true, state: "running", exit: null, started, ended: null, log, err,
+      ...(captureLease && { captureLeaseToken: captureLease.token }) };
     jobs.set(id, j);
     // The wrapper waits on stdin until running publication succeeds. If the
     // owner dies in the spawn/publication window, EOF prevents any workload.
-    if (!writeJobManifest(j)) {
+    let published = writeJobManifest(j);
+    if (published && captureLease) {
+      try { published = bindCaptureBrowserLease(captureLease, j.pid, birth); }
+      catch (error) { log(`capture lease publication failed: ${error.message}`); published = false; }
+    }
+    if (!published) {
       child.stdin?.on("error", () => {}); child.stdin?.end();
       jobs.delete(id);
       cleanupPrelaunch(); // the manifest, .log and .err this start created, then the browser lock (#8563 row 3)
       child.on("error", () => {});
-      return refuse("job_spawn_failed", "could not publish running job", "Check the job artifact directory, then retry.");
+      return startFailed("could not publish running job", "Check the job artifact directory, then retry.");
     }
     child.on("exit", (code, sig) => {
       j.ended = Date.now();
@@ -1176,17 +1370,23 @@ export function createExtras(ctx) {
       writeJobManifest(j);
       // Cross-owner cancellation releases only after durable cleanup completes.
       releaseJobLock(j);
+      pollJobStatusWaits(id);
     });
     child.on("error", (e) => {
       j.state = "failed"; j.exit = String(e.message); j.ended = Date.now();
       reconcileCancellation(j);
       writeJobManifest(j);
       releaseJobLock(j);
+      pollJobStatusWaits(id);
     });
     child.stdin?.on("error", () => {});
-    child.stdin?.end(j.state === "running" ? "go\n" : undefined);
+    const launch = j.state === "running" && Boolean(child.stdin);
+    child.stdin?.end(launch ? "go\n" : undefined);
+    if (requestReserved && !launch) return startFailed();
+    const requestState = requestOutcome("launch_committed");
     return toolResult({
       ok: true, ...jobView(j),
+      ...(requestState && { requestState }),
       hint: "apex_job_status {jobId} for progress (works across call processes via disk manifest); result in out when done.",
     });
   }
@@ -1249,10 +1449,12 @@ export function createExtras(ctx) {
     const id = String(args.jobId);
     if (!validJobId(id)) return badJobId(id);
     const summary = args.detail === "summary";
-    const j = findJob(id, summary);
+    const j = findJob(id, summary || args.detail === "evidence_index" || args.detail === "capture_progress" || args.evidence?.checkpoint === true);
     if (!j) return refuse("unknown_job", `no job ${id}`, "apex_job_status {} lists in-memory and disk manifests under artifacts/logs/apex-jobs/.");
     if (summary) return toolResult(jobSummary(j), { isError: j.state === "failed" });
     if (args.detail === "retry") return captureSetRetry(j);
+    if (args.detail === "evidence_index") return captureSetEvidenceIndex(j);
+    if (args.detail === "capture_progress") return captureSetProgress(j);
     const image = args.image ?? (args.detail === "diagnosis" ? false : undefined);
     return args.evidence === undefined ? jobDetail(j, image, args.detail) : jobEvidencePage(j, args.evidence);
   }
@@ -1260,13 +1462,16 @@ export function createExtras(ctx) {
    *  apex_job_status in a loop. Returns the same body as without it, plus waitedS / stillRunning. A host may move a long MCP
    *  call to the background on its own (it did at ~120 s for garage shots), so keep waits modest. */
   function jobStatusWait(args, signal) {
+    if (args.requestId !== undefined) return captureRequestStatus(args);
     if (args.jobIds !== undefined) return jobStatusBatch(args);
     if (args.evidence !== undefined && (!args.jobId || ["wait", "state", "kind", "offset", "cursor", "limit", "detail"].some((key) => args[key] !== undefined))) {
       return refuse("bad_args", "Evidence requires jobId and its own paging options.", "Pass jobId and evidence only, with offset and limit inside evidence.");
     }
-    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job detail requires jobId.", "Pass the job ID and detail: summary, diagnosis, or retry.");
-    if (args.detail === "summary" && ["state", "kind", "offset", "cursor", "limit", "image"].some((key) => args[key] !== undefined)) {
-      return refuse("bad_args", "Job summary has no history or image options.", "Pass a job ID, detail: summary, and optionally wait.");
+    if (args.detail !== undefined && !args.jobId) return refuse("bad_args", "Job detail requires jobId.", "Pass the job ID and the requested detail.");
+    if (["summary", "evidence_index", "capture_progress"].includes(args.detail) &&
+        ["state", "kind", "offset", "cursor", "limit", "image"].some((key) => args[key] !== undefined)) {
+      const name = { summary: "Job summary", evidence_index: "The evidence index", capture_progress: "Capture progress" }[args.detail];
+      return refuse("bad_args", `${name} has no history or image options.`, `Pass a job ID, detail: ${args.detail}, and optionally wait.`);
     }
     if (args.jobId && (args.kind !== undefined || args.offset !== undefined || args.cursor !== undefined)) {
       return refuse("bad_args", "kind, offset and cursor apply only to job lists.", "Omit jobId for history or omit the list options to check one job.");
@@ -1275,24 +1480,67 @@ export function createExtras(ctx) {
     if (!wait || !args.jobId || !validJobId(args.jobId)) return jobStatus(args);   // synchronous, as before: only a wait returns a promise
     return waitForJob(args, wait, signal);
   }
-  async function waitForJob(args, wait, signal) {
-    const t0 = performance.now();
-    const deadline = t0 + wait * 1000;
-    const active = () => {
-      const j = findJob(String(args.jobId), args.detail === "summary");
-      return Boolean(j && !j[STATUS_NEEDS_DETAIL] && jobActive(j));
-    };
-    let remaining;
+  const jobStatusWatchers = new Map();
+  let jobStatusWaiterCount = 0;
+  function pollJobStatusWaits(id) {
+    const watcher = jobStatusWatchers.get(id);
+    if (!watcher) return;
     try {
-      while (!signal?.aborted && active() && (remaining = deadline - performance.now()) > 0) {
-        await delay(Math.min(1000, remaining), undefined, { signal: signal ?? undefined });
+      let job = findJob(id, true);
+      if (!job) {
+        // A large legacy manifest may only work in full status. Its summary
+        // callers still get the same immediate response as a summary read.
+        for (const waiter of watcher.waiters) if (waiter.summary) waiter.finish();
+        if (!watcher.waiters.size) return;
+        job = findJob(id);
+      }
+      // Advisory summary states already mean an owner is gone. Full callers
+      // recover the old verdict when formatting their final status reply.
+      if (!job || job[STATUS_NEEDS_DETAIL] || !jobActive(job)) {
+        for (const waiter of watcher.waiters) waiter.finish();
       }
     } catch (error) {
-      if (!signal?.aborted) throw error;
+      for (const waiter of watcher.waiters) waiter.finish(error);
     }
-    if (signal?.aborted) {
-      return refuse("cancelled", "Stopped waiting for the job.", "Call apex_job_status with the same jobId to check its progress.");
+  }
+  const waitCancelled = () => refuse("cancelled", "Stopped waiting for the job.",
+    "Call apex_job_status with the same jobId to check its progress.");
+  async function waitForJob(args, wait, signal) {
+    const t0 = performance.now();
+    if (signal?.aborted) return waitCancelled();
+    const id = String(args.jobId);
+    const existing = jobStatusWatchers.get(id);
+    if (jobStatusWaiterCount >= JOB_STATUS_MAX_WAITERS || existing?.waiters.size >= JOB_STATUS_MAX_WAITERS_PER_JOB) {
+      return refuse("job_status_wait_busy", "Too many active job status waits.",
+        "Call apex_job_status without wait for an immediate snapshot.");
     }
+    const watcher = existing ?? { waiters: new Set() };
+    if (!existing) jobStatusWatchers.set(id, watcher);
+    await new Promise((resolve, reject) => {
+      const waiter = { summary: ["summary", "evidence_index", "capture_progress"].includes(args.detail), finish };
+      const stop = () => finish();
+      const timeout = setTimeout(stop, wait * 1000);
+      function finish(error) {
+        if (!watcher.waiters.delete(waiter)) return;
+        jobStatusWaiterCount--;
+        clearTimeout(timeout);
+        signal?.removeEventListener("abort", stop);
+        if (!watcher.waiters.size) {
+          clearInterval(watcher.poll);
+          jobStatusWatchers.delete(id);
+        }
+        if (error) reject(error);
+        else resolve();
+      }
+      watcher.waiters.add(waiter);
+      jobStatusWaiterCount++;
+      signal?.addEventListener("abort", stop, { once: true });
+      if (!existing) {
+        pollJobStatusWaits(id);
+        if (watcher.waiters.size) watcher.poll = setInterval(() => pollJobStatusWaits(id), JOB_STATUS_POLL_MS);
+      }
+    });
+    if (signal?.aborted) return waitCancelled();
     const { wait: _w, ...rest } = args;
     const r = jobStatus(rest);
     try {
@@ -1371,6 +1619,13 @@ export function createExtras(ctx) {
       const candidates = jobCleanupProcesses(cleanup);
       if (!candidates) return unknownCleanup();
       const { owned, unknown } = candidates;
+      if (j.captureLeaseToken && captureLockPath && cleanup.identities?.length && unknown.length === 0) {
+        const lease = { id: j.id, token: j.captureLeaseToken, file: path.resolve(captureLockPath()) };
+        // A concurrent worker receipt remains independent. Never certify
+        // unknown identities or reparented children using an empty snapshot.
+        try { recordCaptureBrowserCleanup(lease, "cancel", { state: "tracked", identities: cleanup.identities }); }
+        catch (error) { log(`capture cancellation receipt failed: ${error.message}`); }
+      }
       if (cleanup.complete === true) survivors = 0;
       else {
         const left = owned.length ? await killJobTree(owned) : { survivors: [] };
@@ -1503,7 +1758,7 @@ export function createExtras(ctx) {
       apex_track: (a, o) => handleTrack(a, o),
       apex_job_start: (a) => jobStart(a),
       apex_capture_set: (a) => captureSet(a),
-      apex_evidence_pack: createEvidencePack({ toolResult, refuse, resolveEvidence: resolveJobEvidence }),
+      apex_evidence_pack: createEvidencePack({ root: ROOT, toolResult, refuse, resolveEvidence: resolveJobEvidence }),
       // The profiler's direct door: a browser-kind tool (guard lists name it) whose run is the profile job, so the lock is
       // taken for the job's life and apex_job_status watches it.
       apex_profile: (a) => {

@@ -137,8 +137,8 @@ mode, pass the same name and a JSON argument object to the wrapper's `call`.
 | `debugger_collect_status` | Read a collection snapshot by `collectionId`. Optionally wait up to 10,000 ms for settlement. The session retains its latest eight collection receipts until it attaches again or exits. |
 | `debugger_collect_cancel` | Request cancellation by collection ID and stop collecting. Read the terminal receipt to confirm probe cleanup. A trigger that has started remains a separate debugger operation. |
 | `debugger_node_test` | **Workflow, no attach:** run up to 8 Node test files under the inspector in parallel with probes (counts, values, locals captures) and exception records; returns exit code, TAP pass/fail and failing test names. See [Node](#node-tests-and-processes). |
-| `debugger_state` | Read attachment, current pause token/stack/scopes and background operation status. Pass `probe:false` to read local state without sending a target health check. Adds `detached: "target gone: …"` after a lost target and `pageUnresponsive` (+`pageNote`) when a run pending > 2 s blocks the page. |
-| `debugger_incident` | After an exception, save its latest log entry, current `__apex` scene state, and a JPEG of the attached local page in `scratch/debug-incidents/`. Returns links to the image and JSON report. It rechecks the current URL before and after capture, refusing a page that navigated away from loopback. The page must be running; the image is taken *after* the exception, so it is not the failing frame. No browser is launched. |
+| `debugger_state` | Read attachment, current pause token/stack/scopes, background operations and `runCapacity`. Pass `probe:false` to skip the target health check. Pass `includeAsyncStack:true` for `pause.asyncStack` when CDP supplied async ancestry. Adds `detached: "target gone: …"` after a lost target and `pageUnresponsive` (+`pageNote`) when a run pending > 2 s blocks the page. |
+| `debugger_incident` | Save the latest exception, current `__apex` state, and a JPEG of the running local page in `scratch/debug-incidents/`. Pass `includeRepro:true` to try collecting a bounded race scene seed. A replay-ready report includes the observed build marker, exception source when available, and Explorer arguments for replaying the saved seed. The incident still records the JPEG and state when the seed is unavailable. These are post-exception observations. Replaying the seed is a separate browser run. |
 | `debugger_scripts` | Find parsed script IDs. Named URLs first; anonymous/eval scripts hidden unless `includeAnonymous:true`; `filter` is a substring (`regex:true` for a regex). Reports `total` and `truncated` (200-row cap). |
 | `debugger_source` | Read a bounded source excerpt using one-based line numbers. Needs a `scriptId` (from `debugger_scripts`, or a stack frame in `pause.frames[].scriptId`), never a URL. |
 | `debugger_breakpoint` | Set an exact-URL breakpoint with one-based line/column and optional condition. Setting the same location again removes the old CDP breakpoint by id first. `locations:[]` returns a `warning` with the exact parsed URLs to try. |
@@ -146,7 +146,7 @@ mode, pass the same name and a JSON argument object to the wrapper's `call`.
 | `debugger_control` | Pause, resume, step over/into/out, or request `cancel` via `Runtime.terminateExecution`. An acknowledgment sets `cancelRequested` on the operations active when it was sent. Inspect `debugger_state` for the evaluation result. |
 | `debugger_exceptions` | Set exception pauses to `none`, `uncaught` or `all`. |
 | `debugger_evaluate` | Inspect an expression in a paused frame; side effects require explicit opt-in. |
-| `debugger_properties` | Read current-pause object property descriptors without invoking getters. |
+| `debugger_properties` | Read current-pause object property descriptors without invoking getters. Pass `snapshot:true` on the first page, then pass the returned `snapshotId` with the same pause token and object ID and the next offset. The session keeps up to four snapshots, each capped at 512 descriptors and 64 KiB. Oversized objects use live paging and report `snapshotUnavailable`. Resume, detach, or an evaluation invalidates prior snapshots. |
 | `debugger_run` | Trigger JavaScript without blocking later inspect/resume calls. **Always mutating**: it has no `allowSideEffects` (only `debugger_evaluate` has one, default off). A new run abandons a pending/unknown one. |
 | `debugger_logpoint` | Non-pausing breakpoint recording an expression per hit into a bounded page-side ring (NaN tracing in hot loops). |
 | `debugger_logpoint_read` | Read (optionally clear) logpoint hits: total count plus the newest values. |
@@ -357,13 +357,23 @@ launch marker before signalling its process group, so a reused PID is skipped.
   `debugger_run` (always mutating, no flag; passing one is an error) and breakpoint
   conditions can mutate state. This is not a sandbox or an authorization layer.
 - CDP command deadlines do not cancel JavaScript. A running evaluation returns
-  `unknown` if its response times out (10 minutes). A new `debugger_run` is then
-  allowed and marks the old operation `abandoned` (its late result is dropped; the
-  page JavaScript it started keeps running). A run is still refused while the page is paused.
+  `unknown` if its response times out (10 minutes). A new `debugger_run` with
+  available capacity marks the old operation `abandoned`. Its late result is
+  dropped, and the page JavaScript it started can keep running. A paused page
+  accepts `debugger_evaluate` in the current frame.
   A run stopped at a breakpoint reports `paused`, and `pending` again after resume.
   `debugger_control cancel` sends an explicit termination request. An evaluation
   can still return normally or throw after acknowledgment, especially while
   awaiting a Promise. An explicit CDP termination error reports `cancelled`.
+- `runCapacity` counts unsettled runs and object groups awaiting cleanup. Each
+  attachment holds up to 16 groups, including abandoned and timed-out runs.
+  A final evaluation reply and acknowledged object-group release free a slot.
+  If the target stops responding, detach to clear the local accounting.
+- `pause.asyncStack` reports inline scheduler frames with one-based lines and
+  columns. It contains up to eight segments, 32 frames, and 12 KiB. `truncated`
+  signals an ancestry limit. `externalParent` signals that CDP supplied a stack
+  reference beyond the inline ancestry. The debugger reads this data from the
+  pause event and clears it on resume or context loss.
 - Keep captures bounded: first10 frames/6 scopes per frame,200 script rows,
   100 breakpoints (first 20 summarized), 10 operation rows (only the newest carries its
   result, so a response does not re-send old ones), 4KB per stored result,

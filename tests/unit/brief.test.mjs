@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
-  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue } from "../../tools/ci/brief.mjs";
+  BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient } from "../../tools/ci/brief.mjs";
 import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -585,6 +585,32 @@ test("a string where a list is expected is a usage error naming the field, never
   assert.deepEqual(out.map((l) => l.split(" (")[0]), ["spec: humanSteps must be a list of strings", "spec: report must be a list of strings", "= brief spec-shape — 2 field(s) of the wrong shape"]);
   assert.deepEqual(specProblems({ ...SPEC, tip: "green" }), ['tip must be an object: { "state": "green"|"red"|"paused", "sha": "…", "note": "…" }']);
   assert.deepEqual(specProblems({ ...SPEC, owned: ["a", 3] }), ["owned must be a list of strings (an item is not a string)"]);
+});
+
+// send (#1780 c7405520684 rank 3; retro #8584 D2: a DONE reached a retired orchestrator 4 min after its rotation).
+test("resolveRecipient: orchestrator and a retired orchestrator resolve to the newest block; others pass through", () => {
+  const { blocks } = parseOrchestratorBlocks([block("session_old111", "2026-12-04T07:31:00Z"), block("session_new222", "2026-12-04T07:35:00Z")]);
+  assert.equal(resolveRecipient("orchestrator", blocks).session, "session_new222");
+  const retired = resolveRecipient("session_old111", blocks);
+  assert.equal(retired.session, "session_new222");
+  assert.match(retired.why, /session_old111 is a retired orchestrator/);
+  assert.equal(resolveRecipient("session_sentinel9", blocks).session, "session_sentinel9", "a non-orchestrator session is sent as given");
+  assert.equal(resolveRecipient("orchestrator", []).code, "no-orchestrator");
+  assert.equal(resolveRecipient("bob", blocks).code, "usage");
+});
+
+test("CLI send: prints the resolved id, the call and the message; --json the send_message args", () => {
+  const blocksText = [block("session_old111", "2026-12-04T07:31:00Z"), block("session_new222", "2026-12-04T07:35:00Z")].join("\n");
+  const run = (args) => { const out = []; const rc = main(["send", ...args, "--blocks", "b"], { log: (l) => out.push(l), read: () => blocksText, api: () => { throw new Error("no network"); } }); return [rc, out]; };
+  const [rc, out] = run(["session_old111", "DONE", "#8601", "land", "added"]);
+  assert.equal(rc, 0);
+  assert.equal(out[0], "session_new222");
+  assert.match(out[1], /^= brief send session_new222 — session_old111 is a retired orchestrator/);
+  assert.equal(out[2], "DONE #8601 land added");
+  const [rcJ, outJ] = run(["orchestrator", "UNOWNED #8601 abc1234", "--json"]);
+  assert.equal(rcJ, 0);
+  assert.deepEqual(JSON.parse(outJ[0]), { session_id: "session_new222", message: "UNOWNED #8601 abc1234" });
+  assert.equal(run(["orchestrator"])[0], 2, "no message is usage");
 });
 
 // #8584 B2 (the adoption line) and B3 (a count-first step outside js/).

@@ -1473,11 +1473,14 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     await expect(card).toBeVisible();
     // The factory placement RESET returns to: automatic, or on a phone the PHONE_STANDARD seed.
     const factory = await page.evaluate(() => ({ v: HudLayout.get("announce"), placed: document.body.hasAttribute("data-radio-placed") }));
-    // Drop in the tower's row (the phone report, 2026-10-14). Leave half the
-    // viewport for the card: this checks manual placement, not edge clamping.
+    // Drop in the tower's row (the phone report, 2026-10-14), BESIDE the tower:
+    // a card dropped on it is moved off after DONE (HudRadioLane.keepMoved, #8623 N1),
+    // and the centred phone tower spans the viewport's middle. Stay in the left half:
+    // this checks manual placement, not edge clamping.
     const tower = await page.locator(".hud-top").boundingBox();
     const a0 = await card.boundingBox();
-    const tx = Math.min(tower.x + tower.width + 12, LANDSCAPE.width / 2), ty = tower.y;
+    const right = tower.x + tower.width + 12;
+    const tx = right <= LANDSCAPE.width / 2 ? right : tower.x - 12 - a0.width, ty = tower.y;
     const sx = a0.x + 20, sy = a0.y + 10;
     await page.mouse.move(sx, sy);
     await page.mouse.down();

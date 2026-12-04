@@ -105,9 +105,7 @@ var DrivingCues = (function () {
   }
 
   function create(G) {
-    // The audible gate: BOTH the stored setting and the mixer (GameAudio.enabled()) must be on: the engine starts enabled until the saved
-    // mute is restored, and a host without enabled() (a stub, a test double) answers by the stored setting alone.
-    const audioOn = () => { const ga = globalThis.GameAudio; return !!G.soundOn && !(ga && ga.enabled && !ga.enabled()); };
+    // The audible gate is RadioVoice.audioOn(G) (#7934 member 7): stored setting AND mixer.
     Log.info("audio", "DrivingCues.create");
     // THE SAVED LEVEL, not OFF. steer-tuning.js restores it at boot, but under
     // LAZY_AUDIO that restore lands on the stub's noop setLevel, and this
@@ -213,7 +211,7 @@ var DrivingCues = (function () {
         nextBrakeT -= dt;
         if (nextBrakeT <= 0) {
           nextBrakeT = PERIOD_LO + (PERIOD_HI - PERIOD_LO) * u;
-          if (audioOn() && typeof GameAudio !== "undefined" && GameAudio.driveBrakeTone) {
+          if (RadioVoice.audioOn(G) && typeof GameAudio !== "undefined" && GameAudio.driveBrakeTone) {
             GameAudio.driveBrakeTone(u);
             brakeFired++;
           }
@@ -245,7 +243,7 @@ var DrivingCues = (function () {
           lastCallSide = side;
           callArmed = false;
           callExitM = cornerExit(track, p.s, look * 0.85, nS, side);
-          if (audioOn() && typeof GameAudio !== "undefined" && GameAudio.cornerCall) {
+          if (RadioVoice.audioOn(G) && typeof GameAudio !== "undefined" && GameAudio.cornerCall) {
             GameAudio.cornerCall(side > 0 ? "L" : "R");
             callFired++;
           }

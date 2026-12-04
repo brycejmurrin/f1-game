@@ -194,7 +194,7 @@ const FULL = [
   "js/track/core/spline.js",
   "js/track/core/line.js",
   "js/track/core/mesh.js",
-  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
+  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw) and circuitRegistry; tracks.js reads it at eval
   CIRCUIT_META, // GENERATED meta — full defs are LAZY_CIRCUIT
   // RACE SESSION STUB — pit / radio / coach / reliability (~320 KB) is
   // LAZY_RACE_SESSION (loaded before startRace / idle prefetch). The stub keeps
@@ -476,7 +476,7 @@ const CSS = [
   "css/tokens.css", "css/components.css", "css/dialogs.css", "css/settings.css",
   "css/settings-controls.css", "css/dialog-platform.css", "css/save-health.css", "css/tuner.css",
   "css/title.css", "css/menus.css", "css/select.css", "css/race-setup.css",
-  "css/carsetup.css", "css/hud.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css", "css/overlays.css",
+  "css/carsetup.css", "css/hud.css", "css/hud-formats.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css", "css/overlays.css",
   "css/loading.css", "css/a11y-loading.css", "css/responsive.css", "css/menu-destinations.css",
   "css/track-detail.css",   // link order == original style.css source order (cascade-preserving)
   "css/career.css",
@@ -501,7 +501,7 @@ const CSS_PRELOAD = [
 // first paint — defer it. Keep every deferred file as rel=stylesheet (sw.js
 // essential-set). fonts-hud.css is Barlow + unused Titillium @font-face.
 const CSS_DEFERRED = [
-  "css/tuner.css", "css/carsetup.css", "css/hud.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css",
+  "css/tuner.css", "css/carsetup.css", "css/hud.css", "css/hud-formats.css", "css/fonts-hud.css", "css/touch-button-colors.css", "css/touch-controls.css",
   "css/overlays.css", "css/loading.css", "css/a11y-loading.css",
   "css/track-detail.css", "css/career.css", "css/data.css", "css/editor.css",
   "css/appearance-studio.css", "css/screen-arranger.css", "css/watch-transport.css",
@@ -621,7 +621,8 @@ const TRACK_VM = [
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: terrainY + propTop/instTop, called by Tracks.build (#7927)
   "js/track/core/build-run.js", // TrackBuildRun: build / buildPaced / building, created by Tracks on the first build (#7927)
-  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw); tracks.js destructures it at eval
+  "js/track/core/start-line.js", // TrackStartLine: the gate + start-line decal, called by Tracks.buildSteps (#7927)
+  "js/track/core/def.js",   // TrackDef: raw def → LIST entry (palettes, realPoints, fromRaw) and circuitRegistry; tracks.js reads it at eval
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -817,7 +818,7 @@ const HARD_EDGES = [
   ["js/track/core/spline.js", "js/track/core/mesh.js"],               // mesh destructures TrackSpline at eval
   ["js/track/core/mesh.js", "js/track/tracks.js"],               // tracks destructures TrackMesh at eval
   ["js/track/core/geom.js", "js/track/core/def.js"],             // def destructures TrackGeom.norm at eval (palettes)
-  ["js/track/core/def.js", "js/track/tracks.js"],                // tracks destructures TrackDef at eval (LIST = DEFS.map(fromRaw))
+  ["js/track/core/def.js", "js/track/tracks.js"],                // tracks calls TrackDef.circuitRegistry at eval (LIST = DEFS.map(fromRaw))
   // build-props / kits / nature band → LAZY_TRACK_BUILD_EDGES (left FULL).
   // Tracks.build reads TrackBuildProps / TrackHiddenFaces / TrackModels at
   // CALL time after ensureScenery; no eval-time HARD_EDGE to tracks.js.
@@ -1014,6 +1015,7 @@ const DEFERRED = {
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",   // TLX car surface detail (EXTREME carSurf): read by tsl-lit at factory time
     "js/render/three/tsl-lit.js",
+    "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",
     "js/render/three/tsl-fx.js",
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
@@ -1550,6 +1552,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js", // TrackTerrainQuery: call time only (Tracks.terrainY forwards; a built track needs this bundle)
   "js/track/core/build-run.js", // TrackBuildRun: call time only (Tracks.build/buildPaced create it; building() is false until then)
+  "js/track/core/start-line.js", // TrackStartLine: call time only (Tracks.buildSteps' trim lap)
   "js/track/scenery/landforms.js",
   "js/track/scenery/nature.js",
   "js/track/scenery/stands.js",
@@ -1607,6 +1610,7 @@ const LAZY_NET = [
   "js/net/scan.js",
   "js/net/ice.js",        // NetIce: STUN/TURN list; create() per transport evaluation
   "js/net/transport.js",
+  "js/net/transport-rtc.js", // NetRtc: the WebRTC wire; NetTransport.rtc binds it at call time (#7928 m9)
   "js/net/handshake.js",
   "js/net/lobby-codes.js",  // LobbyCodes: paste/copy/share/scan/QR for invite+answer (before lobby)
   "js/net/lobby-roster.js", // LobbyRoster: the room roster's stateless DOM leaves (before lobby)
@@ -1667,8 +1671,9 @@ const CONTROLLER = [
   "js/net/nostr.js",
   "js/net/rendezvous.js",
   "js/net/sdp.js",
-  "js/net/ice.js",          // before transport: rtc() calls NetIce.create() at eval
+  "js/net/ice.js",          // before transport: it calls NetIce.create() at eval
   "js/net/transport.js",
+  "js/net/transport-rtc.js", // NetRtc: the pad's wire is rtc()
   "js/net/handshake.js",
   "js/net/scan.js",         // the pairing screen's SCAN QR CODE (jsQR is injected on demand)
   "js/input/tilt-roll.js",

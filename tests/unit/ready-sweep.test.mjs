@@ -39,6 +39,15 @@ test("launchable = dispatch rule 1 without its caps: one per batch, no member, n
   assert.equal(readyCapRow({ ready: 12, launchable: 2, landed: 2, days: 14 }), "ready within cap: 2 launchable of 12 ready vs 2 PRs landed in 14 d");
 });
 
+test("#8022 m-a: tracking and needs-device issues never launch; each launchable unit prints LAUNCHABLE #n and lands in --json", () => {
+  const issues = [issue(30, ["ready"]), issue(31, ["ready", "tracking"]), issue(32, ["ready", "needs-device"]), issue(33, ["ready", "bug"])];
+  assert.deepEqual(launchableReady(issues, []).map((i) => i.number), [30, 33]);
+  const r = sweep({ issues, prs: [], landed: 5 }, tree);
+  assert.deepEqual(r.launchable, [{ number: 30, title: "Task 30" }, { number: 33, title: "Task 33" }]);
+  assert.equal(r.counts.launchable, 2);
+  assert.deepEqual(render(r).filter((l) => l.startsWith("LAUNCHABLE")), ["LAUNCHABLE #30 — Task 30", "LAUNCHABLE #33 — Task 33"]);
+});
+
 test("the sweep, its printed lines and the finding-verifier rows", () => {
   const issues = [issue(1, ["ready"], "src/gone.js:4"), issue(2, ["ready"], "src/app.js:900 then src/app.js:9"), issue(3, ["ready"], "src/app.js:9"), issue(4, ["ready"], "words"), issue(5, ["bug"], "src/gone.js:1")];
   const r = sweep({ issues, prs: [], landed: 3 }, tree);
@@ -46,6 +55,7 @@ test("the sweep, its printed lines and the finding-verifier rows", () => {
   assert.deepEqual(render(r), [
     "STALE #1 1/1 line-cites: src/gone.js:4 gone  — Task 1",
     "DRIFTED #2 1/2 line-cites: src/app.js:900 past-end  — Task 2",
+    "LAUNCHABLE #1 — Task 1", "LAUNCHABLE #2 — Task 2", "LAUNCHABLE #3 — Task 3", "LAUNCHABLE #4 — Task 4",
     "ready over cap: 4 launchable of 4 ready vs 3 PRs landed in 7 d",
     "= ready-sweep: 4 ready, 1 stale, 1 drifted, 1 ok, 1 with no line-cite",
   ]);
@@ -69,7 +79,7 @@ test("the CLI reads with GETs only, pages issues, and reports an unreadable GitH
   assert.deepEqual(readSweepState({ api, now: NOW }).landed, 7);
   const out = [];
   assert.equal(main([], { api, log: (s) => out.push(s), now: () => NOW, tree, queue: () => ({ linux: { queued: 3 } }) }), 0);
-  assert.deepEqual(out, ["queue ok: 3 queued Linux jobs ≤ 100", "STALE #1 1/1 line-cites: src/gone.js:4 gone  — Task 1", "ready within cap: 1 launchable of 1 ready vs 7 PRs landed in 7 d", "= ready-sweep: 1 ready, 1 stale, 0 drifted, 0 ok, 0 with no line-cite"]);
+  assert.deepEqual(out, ["queue ok: 3 queued Linux jobs ≤ 100", "STALE #1 1/1 line-cites: src/gone.js:4 gone  — Task 1", "LAUNCHABLE #1 — Task 1", "ready within cap: 1 launchable of 1 ready vs 7 PRs landed in 7 d", "= ready-sweep: 1 ready, 1 stale, 0 drifted, 0 ok, 0 with no line-cite"]);
   assert.deepEqual(calls.at(-1), ["search/issues?q=repo%3Abrycejmurrin%2Ff1-game%20is%3Apr%20is%3Amerged%20merged%3A%3E%3D2026-11-03&per_page=1", "GET"]);
   assert.deepEqual([...new Set(calls.map((c) => c[1]))], ["GET"]);
   const one = [];
@@ -99,10 +109,10 @@ test("queue hold: above 100 queued Linux jobs the sweep prints hold first and st
   const out = [];
   assert.equal(main([], { api, log: (s) => out.push(s), tree, queue }), 0);
   assert.deepEqual(out, ["= ready-sweep: hold — 101 queued Linux jobs > 100; launch nothing until the queue drains (the list below is for reading)",
-    "ready over cap: 1 launchable of 1 ready vs 0 PRs landed in 7 d", "= ready-sweep: 1 ready, 0 stale, 0 drifted, 0 ok, 1 with no line-cite"]);
+    "LAUNCHABLE #1 — Task 1", "ready over cap: 1 launchable of 1 ready vs 0 PRs landed in 7 d", "= ready-sweep: 1 ready, 0 stale, 0 drifted, 0 ok, 1 with no line-cite"]);
   const json = [];
   assert.equal(main(["--json"], { api, log: (s) => json.push(s), tree, queue }), 0);
-  assert.deepEqual([JSON.parse(json[0]).hold, JSON.parse(json[0]).counts.launchable], [true, 1]);
+  assert.deepEqual([JSON.parse(json[0]).hold, JSON.parse(json[0]).counts.launchable, JSON.parse(json[0]).launchable], [true, 1, [{ number: 1, title: "Task 1" }]]);
   // The default queue reader goes through the same api: a failed queue read is a note and the sweep carries on.
   const err = [];
   assert.equal(main([], { api: () => ({ error: "HTTP 500" }), log: (s) => err.push(s), tree, queue: () => { throw new Error("boom"); } }), 3);

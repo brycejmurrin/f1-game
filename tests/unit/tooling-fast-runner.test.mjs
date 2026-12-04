@@ -18,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { nodeRun } from "../helpers/node-run.mjs";
 import { verificationIdentity, beginVerification, finishVerification, readVerification, verificationPath, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, scheduleLongestFirst, loadTimings, TIMINGS_FILE, TOOLING_FAST_FILES,
-  parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, ALL_SKIP_OK,
+  parseToolingFastArgv, TOOLING_FAST_USAGE, tapFailureDetail, applyFileShard, tapSummary, emptyRunReason, eligibleGuardPass, ALL_SKIP_OK,
   selectToolingFastChanged, shardsCoveringFiles, DEFAULT_JOBS, AUTO_JOBS, AUTO_JOBS_MAX_LOAD, autoJobs, changedHeader, EMPTY_DIFF_MESSAGE,
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, buildDataDirReaders, closingLine, workflowFailureAnnotations,
@@ -788,6 +788,29 @@ test("CLI: --bail is a first-class flag and defaults off", () => {
   assert.match(TOOLING_FAST_USAGE, /--bail/);
 });
 
+test("selected preflight guards run once before isolated tests and honor bail", async () => {
+  const dir = tmp();
+  try {
+    const file = (name) => path.join(dir, `${name}.test.mjs`);
+    const guard = file("guard"), isolated = file("isolated"), ordinary = file("ordinary");
+    const logPath = path.join(dir, "suite.log");
+    const source = 'import test from "node:test"; test("passes", () => {});';
+    const files = [ordinary, isolated, guard];
+    const options = { order: "list", jobs: 1, logPath, localTimingsPath: null,
+      preflightFiles: [guard, file("unselected")], isolatedFiles: [guard, isolated] };
+    for (const name of files) fs.writeFileSync(name, source);
+    const green = await runToolingFast(files, options);
+    assert.equal(green.ok, true);
+    assert.deepEqual(green.results.map((r) => path.basename(r.file)), [guard, isolated, ordinary].map((name) => path.basename(name)));
+
+    fs.writeFileSync(guard, 'import test from "node:test"; test("fails", () => { throw Error("guard red"); });');
+    const red = await runToolingFast(files, { ...options, bail: true });
+    assert.equal(red.ok, false);
+    assert.equal(red.notStarted, 2);
+    assert.deepEqual(red.results.map((r) => path.basename(r.file)), [path.basename(guard)]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 // #3951: ci.yml's guards shards ask --print-scope whether to run the whole floor.
 test("guards scope: a pull request narrows to --changed unless it touches shared tooling; every other event is full", () => {
   const js = ["js/perf/governor.js", "css/hud.css"];
@@ -1356,4 +1379,111 @@ test("--last re-prints the verdict and FAIL blocks of a fixture log; exit 2 with
     "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 137").code, 1, "a run killed before its verdict is a red");
   assert.equal(lastReport("[tooling-fast] START 1/2 a\n= bg exit 0").code, 1, "a clean exit with no verdict line is not green, and not 'running' forever");
+});
+
+test("background progress is scoped to its log, live runner and recent heartbeat", async () => {
+  const { startBg, readFloorProgress, lastReport } = await import("../../tools/ci/tooling-fast.mjs");
+  const dir = tmp();
+  try {
+    let id;
+    const result = startBg(["--quiet", "--bg"], { branch: "test", logDir: dir, spawnChild: (_cmd, _args, opts) => {
+      id = opts.env.APEX_TOOLING_PROGRESS_ID;
+      return { pid: 42 };
+    } });
+    const log = fs.readFileSync(result.log, "utf8");
+    const now = Date.now();
+    const snapshot = { pid: 43, updatedAt: now, phase: "testing", total: 4, completed: 1, failed: 0, activeCount: 2,
+      active: ["a.test.mjs", "b.test.mjs"].map(file => `tests/unit/${file}`) };
+    fs.writeFileSync(path.join(dir, `floor-progress-${id}.json`), JSON.stringify(snapshot));
+    const read = (text, pid, at = now) => readFloorProgress(text, pid, { logDir: dir, now: at });
+    assert.deepEqual(read(log, 43), snapshot);
+    assert.equal(read(log, 42), null);
+    assert.equal(read(log, 43, now + 11_000), null);
+    const newer = startBg(["--bg"], { branch: "test", logDir: dir, spawnChild: () => ({ pid: 42 }) });
+    assert.equal(read(fs.readFileSync(newer.log, "utf8"), 43), null);
+    const waiting = lastReport(log, result.log, 43, snapshot);
+    assert.equal(waiting.code, 3);
+    const activeLabel = snapshot.active.map(file => JSON.stringify(file)).join(", ");
+    assert.equal(waiting.lines.some((line) => line.includes(`1/4 completed, 0 failed, 2 active (${activeLabel})`)), true);
+    const ended = lastReport(`${log}= bg exit 137\n`, result.log, 43, snapshot);
+    assert.equal(ended.code, 1);
+    assert.equal(ended.lines.some((line) => line.includes("progress:")), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("background progress reports the active test while the fixture is still held", async () => {
+  const dir = tmp();
+  try {
+    const fixture = path.join(dir, "held.test.mjs");
+    const release = path.join(dir, "release");
+    fs.writeFileSync(fixture, `import {test} from 'node:test'; import {existsSync} from 'node:fs';
+      import {setTimeout} from 'node:timers/promises';
+      test('held', async () => { while (!existsSync(${JSON.stringify(release)})) await setTimeout(20); });`);
+    const snapshots = [];
+    const result = await runToolingFast([fixture], { logPath: path.join(dir, "fixture.log"), quiet: true, testTimeoutMs: 8000,
+      progress: (snapshot) => {
+        snapshots.push(snapshot);
+        if (snapshot.activeCount) fs.writeFileSync(release, "");
+      } });
+    assert.equal(result.ok, true);
+    assert.equal(snapshots[0].completed, 0);
+    assert.equal(snapshots.some(({ active }) => active.some((file) => file.endsWith("/held.test.mjs"))), true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("guard results accept only a complete TAP pass or the normal optional twinned E2E skip", (t) => {
+  const previous = process.env.APEX_RUNNER_E2E;
+  delete process.env.APEX_RUNNER_E2E;
+  t.after(() => {
+    if (previous === undefined) delete process.env.APEX_RUNNER_E2E;
+    else process.env.APEX_RUNNER_E2E = previous;
+  });
+  const file = "tests/unit/twinned-specs.test.mjs";
+  const summary = (skip, todo = 0) => `# tests 2\n# pass ${2 - skip - todo}\n# fail 0\n# skipped ${skip}\n# todo ${todo}\n# cancelled 0\n`;
+  const optional = "ok 2 - run-playwright on a fully twinned spec runs only the node twin (E2E, APEX_RUNNER_E2E=1) # SKIP set APEX_RUNNER_E2E=1 (by hand or in a serial lane): spawns the real runner\n";
+  assert.equal(eligibleGuardPass(file, summary(0)), true);
+  assert.equal(eligibleGuardPass(file, optional + summary(1)), true);
+  assert.equal(eligibleGuardPass(file, "ok 2 - lost coverage # SKIP unavailable\n" + summary(1)), false);
+  assert.equal(eligibleGuardPass("tests/unit/" + "other.test.mjs", optional + summary(1)), false);
+  assert.equal(eligibleGuardPass(file, summary(0, 1)), false);
+  process.env.APEX_RUNNER_E2E = "1";
+  assert.equal(eligibleGuardPass(file, optional + summary(1)), false);
+});
+
+// #7935 m6: the floor's data (lib/node-floor.mjs) and the --changed selection (tooling-fast-select.mjs) left this
+// runner; tooling-fast.mjs re-exports both so merge-gate's retest (it imports the MERGE RESULT's tooling-fast.mjs),
+// verify-change, run-group and the rest keep one import. And the two import cycles stay broken.
+test("module split: tooling-fast re-exports node-floor and tooling-fast-select by identity", async () => {
+  const tf = await import("../../tools/ci/tooling-fast.mjs");
+  const floor = await import("../../tools/ci/lib/node-floor.mjs");
+  const sel = await import("../../tools/ci/tooling-fast-select.mjs");
+  const plan = await import("../../tools/ci/node-plan.mjs");
+  for (const [name, v] of Object.entries(sel)) assert.equal(tf[name], v, `tooling-fast.mjs re-exports ${name} from tooling-fast-select.mjs`);
+  for (const name of ["TOOLING_FAST_FILES", "TIMINGS_FILE", "loadTimings", "CI_SHARDS", "shardsCoveringFiles", "topicalPool",
+    "isPlanNeutralData", "applyFileShard", "ciShardFiles"]) assert.equal(tf[name], floor[name], `tooling-fast.mjs re-exports ${name}`);
+  assert.equal(plan.ALWAYS_ON_TOPICAL, floor.ALWAYS_ON_TOPICAL, "node-plan re-exports the floor's ALWAYS_ON_TOPICAL");
+  for (const name of ["selectToolingFastChanged", "selectSyncMerge", "guardsScope", "estimateToolingFast", "loadTimings"])
+    assert.equal(typeof tf[name], "function", `merge-gate's retest calls m.${name} on the merge result's tooling-fast.mjs`);
+});
+
+test("no import cycle through tooling-fast, node-plan, needs-sync or pr-board (#7935 m6)", () => {
+  const rel = (f) => path.relative(ROOT, f).replace(/\\/g, "/");
+  const edges = (file) => [...fs.readFileSync(path.join(ROOT, file), "utf8").matchAll(/^\s*(?:import|export)\s[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/gms)]
+    .map((m) => rel(path.resolve(ROOT, path.dirname(file), m[1])));
+  const roots = ["tools/ci/tooling-fast.mjs", "tools/ci/tooling-fast-select.mjs", "tools/ci/lib/node-floor.mjs", "tools/ci/node-plan.mjs",
+    "tools/ci/needs-sync.mjs", "tools/ci/pr-board.mjs"];
+  for (const start of roots) {
+    const seen = new Set();
+    const stack = [[start, [start]]];
+    while (stack.length) {
+      const [file, trail] = stack.pop();
+      for (const next of edges(file)) {
+        assert.notEqual(next, start, `import cycle: ${[...trail, next].join(" -> ")}`);
+        if (seen.has(next) || !next.startsWith("tools/") || !fs.existsSync(path.join(ROOT, next))) continue;
+        seen.add(next);
+        stack.push([next, [...trail, next]]);
+      }
+    }
+  }
+  assert.deepEqual(edges("tools/ci/lib/node-floor.mjs"), ["tools/gen/gen-test-groups.mjs"], "node-floor is a leaf over groups.json");
 });

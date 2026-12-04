@@ -214,6 +214,7 @@ const REAL_ARGS = {
   // parent of the last commit that touched what parity builds, a real diff that stays local and offline.
   get apex_graph_parity() { return { base: parityBase(), id: "monza" }; },
   apex_track_model_usage: { track: "spa", limit: 1 },
+  apex_sim_trace: { op: "record", dryRun: true },
   apex_frame_report: { track: "monza" },
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
 };
@@ -236,11 +237,12 @@ export const BROWSER_CHECKS = [
 ];
 // The PNG comparator needs two retained originals with explicit versions.
 export const REAL_SKIP = new Set(["apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_evidence_compare"]);
+const REAL_SAFE_MODES = new Set(["apex_graph_parity", "apex_evidence_pack", "apex_sim_trace"]);
 
-/** Tree tools of a list-tools catalog: read-only tree tools plus apex_graph_parity, minus the skips. */
+/** Select read-only tree tools and tools whose fixed smoke arguments use safe modes. */
 export function realTools(catalog) {
   return catalog
-    .filter((t) => (t.annotations?.readOnlyHint === true || t.name === "apex_graph_parity") && !REAL_SKIP.has(t.name))
+    .filter((t) => (t.annotations?.readOnlyHint === true || REAL_SAFE_MODES.has(t.name)) && !REAL_SKIP.has(t.name))
     .map((t) => t.name);
 }
 

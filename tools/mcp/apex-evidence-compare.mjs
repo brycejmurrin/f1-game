@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { pngDimensions } from "./apex-evidence-pack.mjs";
 import { CAPTURE_CELL_ID_SCHEMA, validCaptureCellId } from "./capture-set-evidence.mjs";
+import { validCaptureSetSeed } from "./capture-set-plan.mjs";
 
 const MAX_BYTES = 6 * 1024 * 1024;
 const MAX_PIXELS = 4_194_304;
@@ -14,7 +15,7 @@ const ROLES = ["capture", "shot"];
 const CAPTURE_CONDITIONS = {
   dom: ["screen"],
   garage: ["team", "backend", "gpu", "cameraPose.az", "cameraPose.el", "cameraPose.effectiveDistance"],
-  race: ["track", "fraction", "raceCamera", "visor", "visorPortDisplayed", "backend", "gpu"],
+  race: ["track", "fraction", "raceCamera", "visor", "visorPortDisplayed", "backend", "gpu", "seed"],
 };
 
 const REF_SCHEMA = {
@@ -61,6 +62,7 @@ function observedValue(observed, field) {
   const value = observed?.[field];
   if (field === "rendering") return typeof value === "string" && Object.hasOwn(CAPTURE_CONDITIONS, value) ? value : undefined;
   if (field === "fraction") return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
+  if (field === "seed") return validCaptureSetSeed(value) ? value : undefined;
   if (field === "visorPortDisplayed") return typeof value === "boolean" ? value : undefined;
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }

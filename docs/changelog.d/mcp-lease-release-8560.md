@@ -1,0 +1,1 @@
+Fixed: The browser lock taken by the host-browser tools is now released after a cancelled browser call or a close that overlaps another call, and a lock-file write failure reports a tool error naming the lock path (#8560, #8561).

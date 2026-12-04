@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(ROOT, "tools/check/skill-routing-eval.py");
@@ -63,7 +64,7 @@ const MAIN = prompts({
 const FLAKY = prompts({ "agent-view": { fire: ["FLAKY majority"], near: [] } });
 const NEAR_ONLY = prompts({ "slim-bloat": { fire: ["BASHTHENSKILL late"], near: [] } });
 
-const ENV = { ...process.env, PATH: `${BIN}${path.delimiter}${process.env.PATH}`, FAKE_CLAUDE_LOG: LOG };
+const ENV = { ...cleanEnv(), PATH: `${BIN}${path.delimiter}${process.env.PATH}`, FAKE_CLAUDE_LOG: LOG };
 let n = 0;
 function run(file, ...args) {
   const out = path.join(DIR, `out-${n++}.json`);

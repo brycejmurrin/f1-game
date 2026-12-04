@@ -56,6 +56,12 @@ Named unit files: `node tools/ci/tooling-fast.mjs <file…> --quiet` (console: F
 `= tooling-fast` verdict), never a `for f in …; do node --test $f | grep …; done` loop; a `| tail` or `| grep` after
 `node --test` masks its exit code, so a `not ok` goes unnoticed.
 
+When a local `--changed` run widens, it starts the selected documentation and fixture guards before the expensive suites. Add `--bail` to stop scheduling after a guard failure. Green runs still execute the full selection. The preflight log records the Node version used for the run.
+
+While a background floor runs, `node tools/ci/tooling-fast.mjs --last` shows its latest progress, including active test files and completed and failed counts. The waiter still uses the terminal verdict.
+
+After a passing floor, set `APEX_FLOOR_GUARD_LOG` on `git commit` to the `artifacts/logs/verification-<id>.log` named by the source receipt. Use the log path without the `.receipt.json` suffix. Pre-commit checks the receipt after ratchet processing. It reuses complete guard results from the same Node runtime and staged tree for ten minutes, and runs the guards normally if the receipt misses.
+
 A green `--changed` run is evidence for the changed slice, not that the deploy
 gate will pass (§4). Make ALL source edits first, then verify once: the tests
 serve `js/` and `css/` from the working tree.

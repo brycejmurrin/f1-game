@@ -1,0 +1,155 @@
+@layer hud {
+/* The Arranger changes content layout without taking ownership of placement or visibility. */
+:where(body[data-hud-panel-layout~="gaps-inline"]) .hud-gaps,
+:where(body[data-hud-panel-layout~="sectors-inline"]) #hud-sectors {
+  display: flex;
+  flex-wrap: nowrap;
+  min-width: max-content;
+  column-gap: .75em;
+}
+:where(body[data-hud-panel-layout~="limits-stacked"]) .limits-dots { display: block; }
+:where([data-hud-panel-layout~="announce-compact"]) #announce:not([data-kind="warning"], [data-kind^="penalty-"], [data-kind="box"]) #announce-who { display: none; }
+:where(body[data-hud-panel-layout~="tyre-wear"]) #hud-plan,
+:where(body[data-hud-panel-layout~="damage-diagram"]) #hud-damage:not([data-damage-severe]) [data-dmg-text] { display: none; }
+:where(body[data-hud-panel-layout~="strat-next"]) #hud-strat > div:not([data-k="next"]),
+:where(body[data-hud-panel-layout~="rel-near"]) #hud-rel > [data-rel-outer] { display: none; }
+:where(body[data-hud-panel-layout~="damage-stacked"]) #hud-damage {
+  flex-direction: column;
+  align-items: flex-start;
+}
+:where(body[data-hud-panel-layout~="tower-compact"]) #hud-box-best,
+:where(body[data-hud-panel-layout~="tower-trial"]) #hud-box-pos[data-timing-trial],
+:where(body[data-hud-panel-layout~="damage-compact"]) #hud-damage svg { display: none; }
+:where(body[data-hud-panel-layout~="tyre-compact"]) #hud-tyre:not([data-plan="now"], [data-plan="cheap"]) #hud-plan,
+:where(body[data-hud-panel-layout~="energy-text"]) #hud-energy-fill { display: none; }
+body[data-hud-panel-layout~="tyre-compact"] #hud-tyre:is([data-plan="now"], [data-plan="cheap"]) #hud-plan:not(:empty) { display: block; }
+body[data-hud-panel-layout~="damage-compact"] #hud-damage [data-dmg-text] { white-space: pre-line; overflow-wrap: anywhere; }
+:where(body[data-hud-panel-layout~="energy-text"]) #hud-energy .hud-energy-label { position: static; }
+:where(body[data-hud-panel-layout~="gaps-inline"]) .hud-gaps[data-gap-stack] { flex-direction: column; }
+body:not([data-hud-arrange]) [data-hud-yield] { visibility: hidden; }
+
+/* Timing formats retain the positions and visibility of the existing HUD pieces. */
+body[data-hud-panel-layout~="tower-two-rows"] .hud-top {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  column-gap: 0;
+}
+:where(body[data-hud-panel-layout~="gaps-tight"]) .hud-gaps {
+  padding: .1em .35em;
+  line-height: 1.15;
+}
+:where(body[data-hud-panel-layout~="gaps-tight"]) .hud-gaps > div:first-child { min-height: 1.15em; }
+:where(body[data-hud-panel-layout~="sectors-columns"]) #hud-sectors:where(:not([hidden])) {
+  display: grid;
+  grid-template-columns: repeat(3, max-content);
+  column-gap: calc(var(--gap) / 3);
+}
+:where(body[data-hud-panel-layout~="sectors-columns"]) #hud-sectors > .sec-row {
+  display: grid;
+  justify-items: end;
+  gap: 0;
+  margin-inline-start: 0;
+  white-space: nowrap;
+}
+
+:where(body[data-hud-panel-layout~="limits-badge"]) #hud-limits .limits-dots {
+  display: inline-block;
+  padding-inline: .28em;
+  border-radius: var(--r-xs);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 60%, transparent);
+  white-space: nowrap;
+}
+:where(body[data-hud-panel-layout~="flag-wrap"]) #hud-flag {
+  --flag-wrap-width: calc(min(240px, 48vw) / var(--hud-z, 1) / max(1, var(--hl-s, 1)));
+  --hl-max-width: var(--flag-wrap-width);
+  box-sizing: border-box;
+  max-width: var(--flag-wrap-width);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+:root:is([data-hud-island="left"], [data-hud-island="right"], [data-hud-island="shared"])
+  [data-hl-set="helmet"][data-hud-panel-layout~="flag-wrap"] #hud-flag[data-hl-edge] {
+  --flag-wrap-width: calc(min(174px, 48vw) / var(--hud-z, 1) / max(1, var(--hl-s, 1)));
+  text-overflow: clip;
+}
+:where(body[data-hud-panel-layout~="announce-readable"]) #announce-who:not(:empty) {
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  padding-inline: .3em;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+:where(body[data-hud-panel-layout~="announce-readable"]) :is(#announce-who, #announce-text) {
+  overflow-wrap: anywhere;
+}
+:where([data-hud-panel-layout~="announce-readable"]) #announce:is([data-kind="warning"], [data-kind^="penalty-"], [data-kind="box"]) {
+  --hud-alert-lines: 3;
+}
+
+/* Instrument formats change the figure and its supporting readout only. */
+:where(body[data-hud-panel-layout~="gearbox-inline"]) #hud-gearbox { flex-direction: row; }
+:where(body[data-hud-panel-layout~="gearbox-inline"]) #hud-tach { max-inline-size: 88px; }
+:where(body[data-hud-panel-layout~="speed-stacked"]) #hud-speed > .hud-unit {
+  display: block;
+  --hud-speed-unit-gap: 0;
+  margin-left: var(--hud-speed-unit-gap);
+  text-align: center;
+}
+:where(body[data-hud-panel-layout~="speed-stacked"]) #hud-speed-n { text-align: center; }
+body[data-hud-panel-layout~="energy-gauge"] #hud-energy {
+  min-height: calc(var(--fs-micro) * 1.2 + 10px);
+}
+:where(body[data-hud-panel-layout~="energy-gauge"]) #hud-energy-fill {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 5px;
+}
+:where(body[data-hud-panel-layout~="energy-gauge"]) .hud-energy-label { bottom: 5px; }
+:where(body[data-hud-panel-layout~="ot-badge"]) #hud-ot,
+:where(body[data-hud-panel-layout~="aero-badge"]) #hud-aero {
+  border-radius: var(--r-pill);
+  font-style: normal;
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
+:where(body[data-hud-panel-layout~="bb-badge"]) #hud-bb {
+  border-color: var(--look-hud-dim);
+  background: var(--look-hud-bg);
+  color: var(--look-hud-ink);
+}
+
+/* These formats change only the selected widget's paint and available content. */
+:where(body[data-hud-panel-layout~="mirror-outline"]) #hud-mirror {
+  outline: 3px solid var(--look-hud-ink);
+  outline-offset: -1px;
+}
+:where(body[data-hud-panel-layout~="mirror-outline"]) #hud-mirror-chip:not(:focus-visible) {
+  outline: 2px solid var(--look-hud-ink);
+  outline-offset: -2px;
+}
+body[data-hud-panel-layout~="tyre-stacked"] #hud-tyre #hud-plan {
+  order: -1;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+body[data-hud-panel-layout~="tyre-stacked"] #hud-tyre:is(:not([data-tyre-compact]), [data-plan="soon"], [data-plan="now"], [data-plan="cheap"]) #hud-plan:not(:empty) {
+  display: block;
+}
+:where(body[data-hud-panel-layout~="damage-wrap"]) #hud-damage { align-items: flex-start; }
+:where(body[data-hud-panel-layout~="damage-wrap"]) #hud-damage [data-dmg-text] {
+  min-inline-size: 0;
+  max-inline-size: 18ch;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+:where(body[data-hud-panel-layout~="rel-detail"]) #hud-rel > div {
+  grid-template-columns: 3.6ch 4.6ch 3.2ch 3ch;
+}
+:where(body[data-hud-panel-layout~="rel-detail"]) #hud-rel [data-k="pos"],
+:where(body[data-hud-panel-layout~="strat-stacked"]) #hud-strat > div:is([data-k="tyre"], [data-k="loss"]) { display: none; }
+
+} /* @layer hud */

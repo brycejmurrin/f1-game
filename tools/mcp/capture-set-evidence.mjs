@@ -1,6 +1,8 @@
 // @doc Validate terminal capture-set receipts and project bounded capture provenance for MCP readers.
 import path from "node:path";
-import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_SCHEMA, CAPTURE_SET_VIEWPORT } from "./capture-set-plan.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_SCHEMA, CAPTURE_SET_VIEWPORT,
+  captureSetRecipe, validCaptureSetSeed } from "./capture-set-plan.mjs";
 
 const cellSchema = CAPTURE_SET_SCHEMA.properties.cells;
 const idPattern = new RegExp(cellSchema.items.properties.id.pattern);
@@ -16,12 +18,12 @@ export const CAPTURE_CELL_ID_SCHEMA = {
 };
 export const validCaptureCellId = (id) => typeof id === "string" && idPattern.exec(id)?.[0] === id;
 
-export function captureSetEvidenceCells(result, report) {
+export function captureSetEvidenceCells(result, report, { includeUnverified = false } = {}) {
   if (!result || result.version !== 1 || report?.version !== 1 ||
       result.state !== report.state || result.ok !== report.ok ||
       result.report !== report.report || result.out !== report.out ||
       result.requested !== report.requested || result.verified !== report.verified ||
-      result.cleanupComplete !== report.cleanupComplete) return [];
+      result.cleanupComplete !== report.cleanupComplete || !isDeepStrictEqual(result.recipe, report.recipe)) return [];
   const { cells } = result;
   if (!Array.isArray(cells) || cells.length < 1 || cells.length > cellSchema.maxItems ||
       cells.length !== result.requested || !Array.isArray(report.cells) || report.cells.length !== cells.length ||
@@ -29,10 +31,35 @@ export function captureSetEvidenceCells(result, report) {
   if (!cells.every((cell) => validCaptureCellId(cell?.id) && ["verified", "failed", "skipped"].includes(cell.status)) ||
       new Set(cells.map((cell) => cell.id)).size !== cells.length) return [];
   const verified = cells.filter((cell) => cell.status === "verified");
-  if (verified.length === 0 || verified.length !== result.verified ||
-      (result.state === "verified" ? verified.length !== cells.length || result.cleanupComplete === false
-        : verified.length === cells.length && result.cleanupComplete !== false)) return [];
-  return verified;
+  if (verified.length !== result.verified) return [];
+  if (result.state === "verified") {
+    if (verified.length !== cells.length || result.cleanupComplete === false) return [];
+  } else if (result.state === "partial") {
+    if (!verified.length || (verified.length === cells.length && result.cleanupComplete !== false)) return [];
+  } else if (result.state !== "failed" || verified.length) return [];
+  return includeUnverified ? cells : verified;
+}
+
+export function captureSetCheckpointCells(report, reportPath, plan, imageLimit) {
+  if (report?.version !== 1 || report.report !== reportPath || report.out !== path.posix.dirname(reportPath) ||
+      !isDeepStrictEqual(report.recipe, captureSetRecipe(plan)) || !Array.isArray(report.cells) ||
+      report.cells.length !== plan.cells.length) return [];
+  if (report.state !== "running" && !captureSetEvidenceCells(report, report, { includeUnverified: true }).length) return [];
+
+  // A single writer processes cells in recipe order. A pending or active
+  // cell cannot be followed by a completed cell in a saved checkpoint.
+  let reachedUnfinished = false;
+  for (const [index, cell] of report.cells.entries()) {
+    if (!cell || Object.entries(plan.cells[index]).some(([key, value]) => cell[key] !== value)) return [];
+    if (cell.status === "capturing" || cell.status === "pending") {
+      if (cell.status === "capturing" && reachedUnfinished) return [];
+      reachedUnfinished = true;
+    } else {
+      if (reachedUnfinished || !["verified", "failed", "skipped"].includes(cell.status)) return [];
+      if (cell.status === "verified" && !captureSetCellPath(report.out, cell, imageLimit)) return [];
+    }
+  }
+  return report.cells;
 }
 
 /** Only generated descendants of one cell's own directory can name its evidence. */
@@ -71,6 +98,7 @@ export function captureSetCellProvenance(cell) {
   }
   const source = cell.evidence.observed;
   const observed = boundedObserved(source, observedKeys);
+  if (requested.surface === "race" && validCaptureSetSeed(source?.seed)) observed.seed = source.seed;
   if (source?.cameraPose && typeof source.cameraPose === "object") {
     observed.cameraPose = boundedObserved(source.cameraPose, poseKeys);
     const pan = source.cameraPose.pan;

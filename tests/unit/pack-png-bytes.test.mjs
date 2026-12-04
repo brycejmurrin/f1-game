@@ -291,3 +291,49 @@ for (const [why, opts, mkPng] of [
     } finally { manifest.materials = saved; }
   });
 }
+
+// #7885 m2 (PR B2): the bake writes the normal strips as RGB through tools/gen/assets.mjs encodeStripPNG. The
+// shipped normal strip, re-encoded by that writer, must decode — through the runtime reader AND through sharp — to
+// the very bytes the shipped strip carries, for both tiers: a re-bake changes the file, never a layer byte.
+const { encodePNG, encodeStripPNG, decodePNG } = await import("../../tools/gen/assets.mjs");
+const colourType = (png) => png[25];
+
+test("encodePNG { rgb } writes colour type 2, round-trips through decodePNG and refuses a non-opaque pixel", () => {
+  const w = 5, h = 7, rgba = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < rgba.length; i++) rgba[i] = (i % 4 === 3) ? 255 : (i * 53 + (i >> 4) * 7) & 255;
+  const rgb = encodePNG(w, h, rgba, { rgb: true });
+  assert.equal(colourType(rgb), 2);
+  assert.equal(colourType(encodePNG(w, h, rgba)), 6, "RGBA stays the default");
+  const back = decodePNG(rgb);
+  assert.deepEqual([back.w, back.h], [w, h]);
+  assert.ok(back.rgba.equals(rgba), "RGB widens back to the RGBA bytes with alpha 255");
+  assert.equal(colourType(encodeStripPNG("normal", w, h, rgba)), 2, "normal strips bake as RGB");
+  assert.equal(colourType(encodeStripPNG("albedo", w, h, rgba)), 6, "albedo keeps A = roughness");
+  rgba[3 + 4 * 6] = 254;
+  assert.throws(() => encodePNG(w, h, rgba, { rgb: true }), /pixel 6 has alpha 254/, "alpha would be lost: refuse");
+});
+
+for (const tier of ["high", "low"]) {
+  test(`the ${tier} normal strip re-encoded as RGB by the bake writer decodes to the shipped bytes (runtime and sharp)`, async () => {
+    const v = tier === "low" ? manifest.materials.low : manifest.materials;
+    const shipped = decodePNG(fs.readFileSync(path.join(PACK, v.normal)));
+    const rgb = encodeStripPNG("normal", shipped.w, shipped.h, shipped.rgba);
+    assert.equal(colourType(rgb), 2);
+    const { data, info } = await sharp(rgb).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.equal(info.width, v.size);
+    assert.ok(data.equals(shipped.rgba), "sharp decodes the RGB strip to the shipped RGBA bytes");
+    const { A, calls } = loader({ files: { [v.normal]: rgb } });
+    assert.equal(await A.load({ tier }), true);
+    assert.equal(calls.bitmaps, 0, "the RGB strip takes the bytes path");
+    const up = calls.uploads[1], page = v.size * v.size * 4;
+    let checked = 0;
+    for (let i = 0; i < MAT_N; i++) {
+      if (!up.images[i]) continue;
+      const got = up.images[i];
+      assert.ok(Buffer.from(got.buffer, got.byteOffset, got.length).equals(data.subarray(i * page, (i + 1) * page)), `layer ${i}: byte-identical to sharp`);
+      checked++;
+    }
+    assert.ok(checked > 0, "some layer was compared");
+    assert.ok(rgb.length < fs.statSync(path.join(PACK, v.normal)).size, "RGB is the smaller file");
+  });
+}

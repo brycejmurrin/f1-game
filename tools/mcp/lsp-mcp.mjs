@@ -193,6 +193,29 @@ const sourceLanguage = file => /\.(?:[cm]?js|[cm]?ts)$/.test(file);
 const quotedKeyOffset = node => node.type === "Literal" && typeof node.value === "string" ? 1 : 0;
 const objectName = n => n?.type === "Identifier" ? n.name : n?.type === "MemberExpression" && !n.computed ? `${objectName(n.object)}.${objectName(n.property)}` : "";
 const iife = n => n?.type === "CallExpression" && ["FunctionExpression", "ArrowFunctionExpression"].includes(n.callee?.type) ? n.callee : null;
+const GLOBAL_OBJECT_NAMES = ["window", "self", "globalThis"];
+
+function qualifiedPattern(names, allowHost = false) {
+  const [head, ...parts] = names.map(name => name.replace(/[$]/g, "\\$"));
+  const member = (name, capture = false) => {
+    const key = capture ? `(${name})` : name;
+    return `\\s*(?:\\??\\.\\s*${key}(?![\\w$])|(?:\\?\\.\\s*)?\\[\\s*(?:"${key}"|'${key}')\\s*\\])`;
+  };
+  const receiver = allowHost ? `(?:(?<host>${GLOBAL_OBJECT_NAMES.join("|")})${member(head)}|${head}(?![\\w$]))` : `${head}(?![\\w$])`;
+  const chain = parts.map((name, index) => member(name, index === parts.length - 1)).join("");
+  return new RegExp(`(?<![\\w$])${receiver}${chain}`, "gd");
+}
+
+function qualifiedMemberIndex(match) {
+  const [dotted, doubleQuoted, singleQuoted] = match.indices.slice(-3);
+  return (dotted || doubleQuoted || singleQuoted)[0];
+}
+
+function startsQualifiedReceiver(source, index) {
+  let before = index - 1;
+  while (before >= 0 && /\s/.test(source[before])) before--;
+  return source[before] !== "." || source.slice(before - 2, before + 1) === "...";
+}
 
 // B9 (2026-11-20): a typo (`Career.inCarer`, `Carer`) ended at "not found" with no way forward. Near names by edit
 // distance (1 edit under 6 characters, else 2), with the first letter's case kept.
@@ -584,8 +607,10 @@ export class Lsp {
     return t.lexicalRefs = refs;
   }
   isGlobalHead(file, node, head) {
-    if (node?.type === "MemberExpression" && !node.computed && node.object?.type === "Identifier" && node.object.name === "window" && node.property?.name === head)
-      return this.isGlobalHead(file, node.object, "window");
+    if (node?.type === "MemberExpression" && node.object?.type === "Identifier" && GLOBAL_OBJECT_NAMES.includes(node.object.name)) {
+      const member = node.computed ? node.property.value : node.property.name;
+      return member === head && this.isGlobalHead(file, node.object, node.object.name);
+    }
     if (node?.type !== "Identifier" || node.name !== head) return false;
     const refs = this.lexicalRefs(file);
     return refs.has(node.range[0]) && refs.get(node.range[0]) === null;
@@ -1258,13 +1283,13 @@ export class Lsp {
   }
   readDiagnosticBlobs(revision, files) { return readGitBlobs(this.root, revision, files, this.timeout); }
   // ── Diagnostics an edit introduced: per-file // @ts-check, high-signal codes, minus HEAD's ──
-  async diagnose(file, all = false) {
+  async diagnose(file, all = false, baselineRevision) {
     const f = this.inRoot(file);
     if (!/\.(c|m)?js$/.test(f)) throw Error(`lsp_diagnostics checks JavaScript (.js/.mjs/.cjs); ${f} is not one`);
     const git = args => execFileSync("git", args, { cwd: this.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const headRevision = () => git(["rev-parse", "--verify", "HEAD"]).trim();
     let head = null, revision;
-    try { revision = headRevision(); head = git(["show", `${revision}:${f}`]); } catch { }
+    try { revision = baselineRevision ?? headRevision(); head = git(["show", `${revision}:${f}`]); } catch { }
     if (!all && await this.unchangedDiagnosticBaseline(f, head, git) && headRevision() === revision)
       return `0 new since HEAD in ${f} (project inputs unchanged; pre-existing diagnostics were not enumerated; all: true lists them)`;
     const overlay = head === null || all ? null : await this.diagnosticOverlay(f, revision, git);
@@ -1421,7 +1446,7 @@ export class Lsp {
   }
   // Each symbol resolves to CANDIDATE query positions, tried in order until the
   // checker answers: `Name` → its exact-name declarations (top-level first);
-  // `Head.member` → its first code uses in js/ (never inside a comment or string),
+  // `Head.member` → its first unshadowed uses in js/ (including optional and quoted access),
   // then a member symbol in Head's file; file+line → that position alone.
   async candidates({ symbol, file, line, column }) {
     if (file) {
@@ -1475,20 +1500,37 @@ export class Lsp {
       if (top.length > 1 && top.some(s => !selfAlias(s))) top = top.filter(s => !selfAlias(s));
       return { cands: hits.map(at), parts, top: (top.length ? top : hits).map(at) };
     }
-    const re = new RegExp(`\\b${parts.map(p => p.replace(/[$]/g, "\\$")).join("\\??\\.")}\\b`, "g");
+    if (parts.length === 2 && this.facadeOf(parts[0])) return { cands, parts, uses: 0 };
+    const heads = (await this.symbols(parts[0])).filter(s => s.name === parts[0] && !s.containerName);
+    const head = heads[0];
+    let hasGlobal;
+    const knownGlobal = () => hasGlobal ??= heads.some(s => {
+      const { file, line0, col0 } = at(s);
+      if (!this.inProject(file)) return false;
+      const binding = this.lexicalRefs(file).get(this.textOf(file).starts[line0] + col0);
+      return binding?.scope.type === "global";
+    }) || Boolean(this.windowDecl(parts[0]));
+    const re = qualifiedPattern(parts, true);
     for (const f of [...this.mtimes.keys()].filter(f => !f.endsWith(".ts")).sort()) {
-      const { text, lines } = this.textOf(f);
-      if (!text.includes(symbol.replace("?.", "."))) continue;
-      for (let i = 0; i < lines.length && cands.length < CANDIDATES; i++) {
-        for (const m of lines[i].matchAll(re)) {
-          if (this.nonCode(f, i, m.index)) continue;
-          cands.push({ file: f, line0: i, col0: m.index + m[0].length - name.length });
-          break;
-        }
+      const { text } = this.textOf(f);
+      if (!text.includes(parts[0]) || !text.includes(name)) continue;
+      let lastLine = -1;
+      for (const match of text.matchAll(re)) {
+        if (!startsQualifiedReceiver(text, match.index)) continue;
+        const receiver = this.posOf(f, match.index);
+        if (this.nonCode(f, receiver.line0, receiver.col0)) continue;
+        const refs = this.lexicalRefs(f), binding = refs.get(match.index);
+        if (refs.size && !refs.has(match.index)) continue; // A nested property cannot be the receiver binding.
+        // A local instance like pits.update remains queryable when no classic global owns the receiver name.
+        if (binding && (match.groups.host || (binding.scope.type !== "global" && knownGlobal()))) continue;
+        const { line0, col0 } = this.posOf(f, qualifiedMemberIndex(match));
+        if (line0 === lastLine) continue;
+        cands.push({ file: f, line0, col0 });
+        lastLine = line0;
+        if (cands.length >= CANDIDATES) break;
       }
       if (cands.length >= CANDIDATES) break;
     }
-    const head = (await this.symbols(parts[0])).find(s => s.name === parts[0] && !s.containerName);
     const uses = cands.length;
     if (head && parts.length === 2) for (const declaration of this.moduleDeclarations(this.rel(head.location.uri), parts[0])) {
       const file = this.rel(head.location.uri), properties = this.objectMembers(file, declaration.init).nodes;
@@ -2324,6 +2366,10 @@ const BATCH_TOOLS = ["lsp_definition", "lsp_references", "lsp_callers", "lsp_out
 const BATCH_MAX_ITEMS = 6;
 const BATCH_MAX_ROWS = 20;
 const BATCH_ITEM_BYTES = 2048;
+const CHANGE_MAX_FILES = 8;
+const CHANGE_START_BUDGET_MS = 30000;
+const CHANGE_PROVIDER_LIMIT = 128;
+const CHANGE_OMISSION_SAMPLES = 24;
 export const TOOLS = [
   def("lsp_definition", "Where is it defined? Use instead of grep for a global, a module member (Head.member), G.<member> or a local. Rows `file:line:col  [def|export|alias] source`, the real declaration first; same-named top-level functions are all listed. body: true appends the declaration's source (capped at maxLines), saving a Read.",
     { ...where, ...scoped, ...format, body: { type: "boolean", description: "Append the source of the first [def] (function body, object, const), up to maxLines" }, maxLines: int(`Body line cap (default ${BODY_LINES})`, 1, 400) }),
@@ -2339,6 +2385,11 @@ export const TOOLS = [
   def("lsp_hover", "Inferred type and JSDoc (type first, then where it was asked). JS parameters without JSDoc read as any.", where),
   def("lsp_diagnostics", "After an edit: the errors it INTRODUCED in one file. Checks the file with // @ts-check (the project has checkJs off) for high-signal codes only (unknown name, 'did you mean' typo, wrong arity, assign to const, calling a non-function, redeclare, syntax) and hides the ones already present at git HEAD. If project configuration, other JavaScript or declaration dependencies differ from HEAD, subtraction is skipped and current diagnostics are reported explicitly. all: true lists every high-signal one.",
     { file: where.file, all: { type: "boolean", description: "Also list diagnostics already present at HEAD" } }, ["file"]),
+  def("lsp_diagnostics_change", "Plan checks for working-tree JavaScript changes against pinned HEAD, including non-ignored untracked sources and direct dependents declared in the current manifest. The default plan starts no compiler. Set dryRun:false to apply single-file diagnostics to the bounded candidate list.",
+    { dryRun: { type: "boolean", description: "Only plan the checks (default true)" },
+      includeDependents: { type: "boolean", description: "Include direct declared manifest dependents (default true)" },
+      maxFiles: int(`Candidate limit (default ${CHANGE_MAX_FILES})`, 1, CHANGE_MAX_FILES),
+      budgetMs: int(`Time allotted to start checks (default ${CHANGE_START_BUDGET_MS} ms). The active check finishes normally.`, 1, CHANGE_START_BUDGET_MS) }),
   def("lsp_script_edges", "Show load-edge evidence for a manifest-covered classic script. Lists its bundle positions, declared manifest edges, statically derived evaluation-time and call-time reads, typeof-guarded reads, and unresolved sites. Does not start TypeScript or execute game scripts.",
     { file: str("Repo-relative classic script in the manifest"),
       direction: { type: "string", enum: ["dependencies", "dependents"], description: "Incoming (default) or outgoing dependency edges" },
@@ -2367,18 +2418,12 @@ export function fileScopedSymbol(lsp, a) {
   };
   const rows = a.line != null ? [a.line - 1] : lines.map((_, i) => i);
   if (names.length > 1) {
-    const [head, ...parts] = names.map(name => name.replace(/[$]/g, "\\$"));
-    const member = name => `\\s*(?:\\??\\.\\s*(${name})(?![\\w$])|(?:\\?\\.\\s*)?\\[\\s*(?:"(${name})"|'(${name})')\\s*\\])`;
-    const qualified = new RegExp(`(?<![\\w$])${head}(?![\\w$])${parts.map(member).join("")}`, "gd");
     let index = 0;
-    for (const match of source.matchAll(qualified)) {
-      let before = match.index - 1;
-      while (before >= 0 && /\s/.test(source[before])) before--;
-      if (mask[match.index] || source[before] === ".") continue;
-      const [dotted, doubleQuoted, singleQuoted] = match.indices.slice(-3);
-      const [pos] = dotted || doubleQuoted || singleQuoted;
+    for (const match of source.matchAll(qualifiedPattern(names))) {
+      if (mask[match.index] || !startsQualifiedReceiver(source, match.index)) continue;
+      const pos = qualifiedMemberIndex(match);
       while (starts[index + 1] <= pos) index++;
-      if ((dotted && mask[pos]) || (a.line != null && index !== a.line - 1)) continue;
+      if ((match.indices.at(-3) && mask[pos]) || (a.line != null && index !== a.line - 1)) continue;
       return locate(index, pos - starts[index]);
     }
   } else {
@@ -2397,9 +2442,9 @@ export function fileScopedSymbol(lsp, a) {
   throw Error(`${a.symbol} does not appear in ${a.file}${a.line != null ? ` at line ${a.line}` : ""}; pass symbol alone or file+line`);
 }
 
-function boundedBatchItem(item) {
+function boundedBatchItem(item, guidance = "Run this item separately for more.") {
   if (Buffer.byteLength(JSON.stringify(item)) <= BATCH_ITEM_BYTES) return item;
-  const note = "\n… Batch output clipped. Run this item separately for more.";
+  const note = `\n… Batch output clipped. ${guidance}`;
   let end = Math.min(item.text.length, BATCH_ITEM_BYTES);
   for (;;) {
     const text = item.text.slice(0, end).replace(/[\uD800-\uDBFF]$/u, "") + note;
@@ -2407,6 +2452,91 @@ function boundedBatchItem(item) {
     if (Buffer.byteLength(JSON.stringify(clipped)) <= BATCH_ITEM_BYTES) return clipped;
     end = Math.floor(end / 2);
   }
+}
+
+function changeSource(lsp, file) {
+  return typeof file === "string" && file.startsWith(`${lsp.src}/`) &&
+    !file.split("/").includes("..") && /\.[cm]?js$/.test(file);
+}
+
+function changeFileProblem(workspace, file) {
+  const absolute = path.resolve(workspace, file);
+  try {
+    return fs.lstatSync(absolute).isFile() && fs.realpathSync(absolute) === absolute ? null : "non-canonical-file";
+  } catch (error) {
+    return error.code === "ENOENT" ? "removed" : "file-unavailable";
+  }
+}
+
+function planChangeDiagnostics(lsp, workspace, head, changed, includeDependents, maxFiles) {
+  const candidates = [], seen = new Set(), omitted = [], omissionsByReason = {};
+  const recordOmission = (file, reason) => {
+    omissionsByReason[reason] = (omissionsByReason[reason] ?? 0) + 1;
+    if (omitted.length < CHANGE_OMISSION_SAMPLES) omitted.push({ file: file.slice(0, 240), reason });
+  };
+  function consider(file, provenance) {
+    if (typeof file !== "string" || seen.has(file)) return;
+    seen.add(file);
+    if (!changeSource(lsp, file)) return recordOmission(file, "outside-javascript-scope");
+    if (Buffer.byteLength(JSON.stringify(file)) > 512) return recordOmission(file, "path-too-long");
+    if (candidates.length >= maxFiles) return recordOmission(file, "file-limit");
+    const problem = changeFileProblem(workspace, file);
+    if (problem) return recordOmission(file, problem);
+    candidates.push({ file, ...provenance });
+  }
+
+  for (const file of changed) consider(file, { reason: "changed" });
+  const providers = changed.filter(file => changeSource(lsp, file) && Buffer.byteLength(JSON.stringify(file)) <= 512);
+  let dependents = includeDependents ? "no-changed-provider" : "disabled";
+  if (includeDependents && providers.length) {
+    let edges;
+    try {
+      const graph = lsp.scriptEdges ??= new ScriptEdges(workspace);
+      edges = graph.declaredDependents(new Set(providers.slice(0, CHANGE_PROVIDER_LIMIT)));
+    } catch { dependents = "manifest-unavailable"; }
+    if (edges) {
+      dependents = "direct-manifest";
+      for (const { consumer, provider, manifestKey, manifestPosition } of edges)
+        consider(consumer, { reason: "declared-dependent", provider, manifestKey, manifestPosition });
+    }
+  }
+  return { head, changedCount: changed.length, candidates, omitted, omissionsByReason,
+    coverage: { dependents, manifestChanged: changed.includes("tools/manifest.cjs"),
+      unscannedProviders: includeDependents ? Math.max(0, providers.length - CHANGE_PROVIDER_LIMIT) : 0 } };
+}
+
+async function diagnoseChange(lsp, { dryRun = true, includeDependents = true, maxFiles = CHANGE_MAX_FILES, budgetMs = CHANGE_START_BUDGET_MS }) {
+  const deadline = performance.now() + budgetMs;
+  const git = args => execFileSync("git", args, { cwd: lsp.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 2 * 1024 * 1024, timeout: 5000 });
+  const headRevision = () => git(["rev-parse", "--verify", "HEAD"]).trim();
+  const workspace = fs.realpathSync(lsp.root);
+  if (fs.realpathSync(git(["rev-parse", "--show-toplevel"]).trim()) !== workspace)
+    throw Error("Change diagnostics require the Git workspace root");
+  const head = headRevision();
+  const tracked = git(["diff", "--name-only", "--no-renames", "-z", head, "--"]);
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
+  const changed = [...new Set([...tracked.split("\0"), ...untracked.split("\0")].filter(Boolean))].sort();
+  const plan = planChangeDiagnostics(lsp, workspace, head, changed, includeDependents, maxFiles);
+  const results = [];
+  let stopped = headRevision() === head ? null : "head-changed";
+  if (!dryRun) {
+    for (const { file } of plan.candidates) {
+      if (stopped) break;
+      if (performance.now() >= deadline) { stopped = "start-budget"; break; }
+      const problem = changeFileProblem(workspace, file);
+      try {
+        if (problem) throw Error(`File became unavailable after planning (${problem})`);
+        const text = await lsp.diagnose(file, false, head);
+        results.push(boundedBatchItem({ file, text, isError: false }, "Call lsp_diagnostics for this file to see more."));
+      } catch (error) {
+        results.push(boundedBatchItem({ file, text: String(error?.message || error), isError: true }));
+      }
+      if (headRevision() !== head) stopped = "head-changed";
+    }
+  }
+  const result = { dryRun, plan, results, stopped, unstarted: dryRun ? [] : plan.candidates.slice(results.length).map(r => r.file) };
+  return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
 }
 
 async function queryBatch(lsp, { queries, budgetMs = 10000 }) {
@@ -2459,6 +2589,7 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
       if (schema.enum && !schema.enum.includes(value)) throw Error(`${k} must be one of: ${schema.enum.join(", ")}`);
     }
     if (name === "lsp_query_batch") return await queryBatch(lsp, a);
+    if (name === "lsp_diagnostics_change") return await diagnoseChange(lsp, a);
     if (name === "lsp_script_edges") {
       const file = scopePath(a.file);
       const edges = lsp.scriptEdges ??= new ScriptEdges(lsp.root);

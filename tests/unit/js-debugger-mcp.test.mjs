@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, unlinkSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 import { createContext, runInContext } from "node:vm";
 import { ARTIFACT_TTL_MS, readOutputCollection } from "../../tools/agent/output.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
@@ -63,6 +64,79 @@ test("incident bundles the latest exception, local page state and bounded screen
   assert.equal(refused.isError, true);
   assert.match(refused.structuredContent.error, /Resume before/);
   await s.detach();
+});
+test("incident can save a replay seed with build and exception source for the existing Explorer", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  await s.exceptionLogControl({ action: "start" });
+  c.emit("Debugger.paused", { reason: "exception", data: { description: "boom", uncaught: true },
+    callFrames: [{ ...frame, url: `${frame.url}?version=1` }] });
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+  const seed = { v: 1, build: "local-test", track: "bahrain", tod: "dusk", wx: "wet", teamIdx: 0, teamId: "ferrari", halo: true,
+    cam: { mode: "cockpit", tune: { height: 0, dist: 0, side: 0, pitch: 0, yaw: 0, fov: 0, cornerLead: 0.54, cornerHang: 1 } },
+    cars: [{ i: 0, me: true, team: "ferrari", s: 8, x: 0, prog: 0.1, speed: 32 }] };
+  let seedReads = 0;
+  const getSeed = () => {
+    seedReads++;
+    return { ...seed, extra: "omit", cam: { ...seed.cam, tune: { ...seed.cam.tune, extra: "omit" } },
+      cars: [{ ...seed.cars[0], extra: "omit" }] };
+  };
+  const scope = createContext({ location: { href: "http://127.0.0.1:3456/?session=discarded" },
+    document: { querySelector: () => ({ content: "local-test" }) },
+    __apex: { info: () => ({ state: "race", track: "bahrain" }), repro: getSeed } });
+  c.reply = async (method, params) => {
+    if (method === "Runtime.evaluate") return { result: { value: runInContext(params.expression, scope) } };
+    if (method === "Page.captureScreenshot") return { data: jpeg.toString("base64") };
+    return {};
+  };
+  const result = await callTool(s, "debugger_incident", { includeRepro: true });
+  assert.equal(result.isError, false, result.content[0].text);
+  const body = result.structuredContent;
+  t.after(() => { unlinkSync(body.screenshot); unlinkSync(body.report); });
+  const report = JSON.parse(readFileSync(body.report, "utf8"));
+  assert.equal(seedReads, 1);
+  assert.equal(c.calls.filter(call => call.method === "Page.captureScreenshot").length, 1);
+  assert.equal(report.target.url, "http://127.0.0.1:3456/");
+  assert.deepEqual(report.repro, seed);
+  assert.equal(body.repro, undefined);
+  assert.deepEqual(body.replay, report.replay);
+  assert.equal(body.replay.available, true);
+  assert.equal(body.replay.build, "local-test");
+  assert.deepEqual(body.replay.exceptionSource, { url: frame.url, scriptId: "s1", line: 4, column: 3 });
+  const out = path.join(path.dirname(body.report), path.basename(body.report, ".json") + "-replay");
+  assert.equal(body.replay.argv[0], process.execPath);
+  assert.equal(path.basename(body.replay.argv[1]), "explorer.mjs");
+  assert.deepEqual(body.replay.argv.slice(2), ["scene", "--repro", body.report, "--scene-views", "original", "--out", out]);
+  assert.equal(existsSync(out), false, "incident capture prepares a replay without launching one");
+  assert.equal(body.note, "Screenshot and state were collected after the exception; this is not the exact failing frame.");
+});
+test("unavailable, invalid, or failed replay seeds preserve the incident report", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
+  let seed;
+  const scope = createContext({ location: { href: "about:blank" }, document: { querySelector: () => ({ content: "current-build" }) },
+    __apex: { info: () => ({ state: "race" }), repro: () => { if (seed === "timeout") throw Error("seed timed out"); return seed; } } });
+  c.reply = async (method, params) => {
+    if (method === "Page.captureScreenshot") return { data: jpeg };
+    if (method === "Runtime.evaluate") return { result: { value: runInContext(params.expression, scope) } };
+    return {};
+  };
+  for (const [candidate, reason] of [[null, "scene-unavailable"], [{ v: 1, cars: new Array(65) }, "invalid-scene-seed"],
+    ["timeout", "scene-read-failed"]]) {
+    seed = candidate;
+    const result = await callTool(s, "debugger_incident", { includeRepro: true });
+    assert.equal(result.isError, false, result.content[0].text);
+    const body = result.structuredContent;
+    t.after(() => { unlinkSync(body.screenshot); unlinkSync(body.report); });
+    const report = JSON.parse(readFileSync(body.report, "utf8"));
+    assert.equal(report.repro, undefined);
+    assert.equal(body.replay.available, false);
+    assert.equal(body.replay.reason, reason);
+    assert.equal(body.replay.argv, undefined);
+    assert.equal(body.replay.build, candidate === "timeout" ? null : "current-build");
+    assert.equal(existsSync(body.screenshot), true);
+  }
 });
 test("incident refuses a page that navigated away from loopback after attachment", async () => {
   const { s, c } = await attached();
@@ -266,6 +340,72 @@ test("property reads return getter descriptors without invoking them; rejects fo
   const r = await s.properties(s.pause.token, "locals1", 0, 10);
   assert.equal(r.properties[0].get.objectId, "getter1"); assert.equal(c.calls.at(-1).method, "Runtime.getProperties");
   await assert.rejects(s.properties(s.pause.token, "foreign", 0, 10), /not owned/);
+});
+test("a property snapshot is scoped to its pause and object and invalidated even after a thrown evaluation", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  c.reply = async method => {
+    if (method === "Runtime.getProperties") return { result: [
+      { name: "value", value: { type: "object", objectId: "child" } },
+      { name: "accessor", get: { type: "function", objectId: "getter" } },
+    ] };
+    if (method === "Debugger.evaluateOnCallFrame") throw Error("evaluation failed after writing");
+    return {};
+  };
+  paused(c);
+  const token = s.pause.token;
+  const request = { pauseToken: token, objectId: "locals1", limit: 1 };
+  const first = (await callTool(s, "debugger_properties", { ...request, snapshot: true })).structuredContent;
+  assert.equal(first.nextOffset, 1);
+  assert.equal(s.objects.has("getter"), false, "unpaged object handles do not become owned");
+  const saved = { ...request, snapshotId: first.snapshotId, offset: 1 };
+  const second = (await callTool(s, "debugger_properties", saved)).structuredContent;
+  assert.equal(second.nextOffset, null);
+  assert.equal(second.properties[0].get.objectId, "getter");
+  const stale = "Unknown or stale property snapshot for this pause and object; read the object again";
+  assert.equal((await callTool(s, "debugger_properties", { ...saved, objectId: "child" })).structuredContent.error, stale);
+  assert.equal((await callTool(s, "debugger_properties", { ...saved, snapshot: true })).structuredContent.error,
+    "Pass snapshot:true to create a snapshot or snapshotId to read it");
+  const evaluated = await callTool(s, "debugger_evaluate", { pauseToken: token, expression: "throw fixture()", allowSideEffects: true });
+  assert.equal(evaluated.structuredContent.error, "evaluation failed after writing");
+  assert.equal((await callTool(s, "debugger_properties", saved)).structuredContent.error, stale);
+  const newer = (await callTool(s, "debugger_properties", { ...request, snapshot: true })).structuredContent;
+  c.emit("Debugger.resumed");
+  paused(c);
+  assert.equal((await callTool(s, "debugger_properties", { ...saved, pauseToken: s.pause.token, snapshotId: newer.snapshotId })).structuredContent.error, stale);
+  const pending = (await callTool(s, "debugger_properties", { ...request, pauseToken: s.pause.token, snapshot: true })).structuredContent;
+  c.emit("Inspector.detached", { reason: "target removed" });
+  const detached = await callTool(s, "debugger_properties", { ...saved, pauseToken: s.pause.token, snapshotId: pending.snapshotId });
+  assert.equal(detached.structuredContent.error, stale);
+  await s.detach();
+  assert.equal(s.propertySnapshots.size, 0);
+  assert.equal((await callTool(s, "debugger_properties", { ...saved, snapshotId: pending.snapshotId })).isError, true);
+});
+
+test("property snapshots cap retained rows, bytes, and live snapshot IDs", async t => {
+  const { s, c } = await attached();
+  t.after(() => s.detach());
+  paused(c);
+  const params = { pauseToken: s.pause.token, objectId: "locals1", limit: 1 };
+  let rows = [{ name: "small" }];
+  c.reply = async method => method === "Runtime.getProperties" ? { result: rows } : {};
+  const ids = [];
+  for (let i = 0; i < 5; i++) {
+    const result = await callTool(s, "debugger_properties", { ...params, snapshot: true });
+    ids.push(result.structuredContent.snapshotId);
+  }
+  assert.equal(new Set(ids).size, 5);
+  assert.equal((await callTool(s, "debugger_properties", { ...params, snapshotId: ids[0] })).isError, true);
+  for (const oversized of [Array.from({ length: 513 }, (_, i) => ({ name: `p${i}` })),
+    [{ name: "large", value: { type: "string", value: "x".repeat(65 * 1024) } }]]) {
+    rows = oversized;
+    const fallback = (await callTool(s, "debugger_properties", { ...params, snapshot: true })).structuredContent;
+    assert.equal(fallback.snapshotUnavailable, "too-large");
+    assert.equal(fallback.snapshotId, undefined);
+    assert.equal(fallback.total, rows.length);
+  }
+  const preserved = (await callTool(s, "debugger_properties", { ...params, snapshotId: ids[4] })).structuredContent;
+  assert.equal(preserved.properties[0].name, "small");
 });
 test("pending Runtime evaluation cannot block an independent pause inspection and resume", async () => {
   const { s, c } = await attached(); let finish;
