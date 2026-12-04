@@ -84,7 +84,7 @@
 
 /* ---------- body ---------- */
 /* THE STACKED LAYOUT, and it must be gated on `:not([data-pair="on"])` — see the
-   `.pane-pair` contract in css/components.css. An ungated `#cr-body` rule is
+   `.pane-pair` contract in css/overlays.css. An ungated `#cr-body` rule is
    (1,0,0) and beats the primitive's (0,3,0), which leaves a flex column laid out
    inside two grid tracks. Gated on `:not(... "on")` rather than `[data-pair="off"]`
    so an unmeasured sheet — first frame, or no script at all — still stacks. */
@@ -115,7 +115,7 @@
    rule cannot style the element that establishes the container — #cr-inner IS
    the `sheet` container, so a @container block targeting it never applies. */
 /* The columns, the spans and the foot placement all come from `.pane-pair`
-   (css/components.css) now — the shared list-detail primitive that #select and
+   (css/overlays.css) now — the shared list-detail primitive that #select and
    #carsetup also use. Only the numbers that are this screen's are left. */
 #cr-inner {
   --pair-at: 99999px;
