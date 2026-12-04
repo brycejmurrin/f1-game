@@ -22,6 +22,15 @@ from GitHub, not from the summary.
   session's PR. An orchestrator or sentinel with no PR gets the comment on #1780. A hook has no MCP client, so it
   cannot `send_message`.
 
+**The window: repo route.** `.claude/settings.json` `env` sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=300000`. The cloud
+environment refused the variable as a reserved name. Bryce, 00:28 PT: "Repo route pls". Bryce approved the edit in
+the worker session. `tests/unit/session-lifecycle-hooks.test.mjs` pins it.
+- It applies to every Claude Code session in the repo.
+- Workers stop at their 250k `STOP AT` cap before 300k, so in practice it reaches the orchestrator and the sentinel.
+- After merge, check it in a new session:
+  - `env | grep AUTO_COMPACT` shows 300000.
+  - The session's autocompact threshold drops to about 300k.
+
 **Not changed yet.** The 700k rotation rule and the D-060 text both stay. Both change only after this pilot reports.
 
 **Measure (by the re-measure date).** For each compaction on the sentinel and orchestrator:

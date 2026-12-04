@@ -165,3 +165,8 @@ test("settings.json wires the compact SessionStart hook, StopFailure and Session
   assert.match(fs.readFileSync(path.join(HOOKS, "context-cap.py"), "utf8"), /if level == "soft":\n\s+report_cap\(/, "context-cap reports its soft level");
 });
 
+test("settings.json env sets the compaction window the pilot measures (Bryce 2026-12-04, repo route)", () => {
+  const env = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8")).env || {};
+  assert.equal(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, "300000", "docs/notes/COMPACT-IN-PLACE-PILOT-2026-12-04.md");
+  assert.equal(env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "0", "the existing env key is kept");
+});
