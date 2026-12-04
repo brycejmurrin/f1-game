@@ -1298,6 +1298,8 @@ test("UI inspector keeps Garage categories actionable through a viewport sweep",
     expect(tab.reachability.clippedBy.filter(c => boxless.some(b => b.selector === c.selector))).toEqual([]);
     expect(r.inspection.errorOverlay).toEqual([]);
   }
+  // The sweep restores 1280x800, where the tab strip shows; the chooser is the phone control, so pick at W844.
+  await page.setViewportSize(W844);
   await page.locator("#cs-category").selectOption("team");
   await expect(page.locator("#cs-options")).toHaveAttribute("aria-labelledby", "cs-tab-team");
   writeFileSync(testInfo.outputPath("garage-adaptive-inspection.json"), JSON.stringify(report, null, 2));

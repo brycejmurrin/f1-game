@@ -106,8 +106,9 @@ for (const touch of [false, true]) {
       await expect(page.locator("html")).toHaveAttribute("data-booted", /.*/, { timeout: BOOT });
       await activate(page.locator("#mb-settings"));
       await activate(page.locator("#pm-open-appearance"));
-      await activate(page.getByRole("group", { name: "Preview screen" }).getByRole("button", { name: "PAUSE", exact: true }));
       await activate(page.locator("#appearance-show-screen-layouts"));
+      // The illustrative preview no longer drives the picker (#8590): choose Pause in Screen to arrange.
+      await page.getByLabel("Screen to arrange").selectOption("pausemenu");
       const go = page.getByRole("button", { name: "Arrange Pause", exact: true });
       const editor = page.locator('#screen-arranger[data-editing-screen="pausemenu"]');
       const card = page.locator("#pausemenu");
@@ -117,7 +118,7 @@ for (const touch of [false, true]) {
         await expect(card.locator("#pm-quit")).toBeVisible();
         await expect(card).toHaveJSProperty("inert", true);
         await editor.getByLabel("Region").selectOption("tools");
-        await activate(editor.getByRole("button", { name: "Controls", exact: true }));
+        await activate(editor.getByRole("button", { name: "Tools", exact: true }));
         await activate(editor.getByRole("button", { name: "Right", exact: true }));
         if (save) await activate(editor.getByRole("button", { name: "Apply", exact: true }));
         else await page.keyboard.press("Escape");
@@ -140,7 +141,7 @@ for (const touch of [false, true]) {
         await activate(page.locator("#pm-open-appearance"));
         await activate(page.locator("#appearance-show-screen-layouts"));
         await page.getByLabel("Screen to arrange").selectOption(id);
-        await activate(page.locator(".arrange-route"));
+        await activate(page.locator(id === "home" ? "#pm-tl-edit" : ".arrange-route"));
       };
       const layout = () => career.evaluate(el => {
         const rect = el.getBoundingClientRect(), css = getComputedStyle(el);
@@ -184,7 +185,7 @@ for (const touch of [false, true]) {
       const compact = await panel.boundingBox();
       expect(compact.width * compact.height).toBeLessThan(landscape.width * landscape.height * .1);
       await capture("career-before");
-      await activate(button("Controls"));
+      await activate(button("Tools"));
       // An expanded panel still leaves a hit-testable part of the navigation
       // column. Starting there returns to the compact bar for the drag.
       const column = await career.boundingBox(), drawer = await panel.boundingBox();
@@ -200,8 +201,8 @@ for (const touch of [false, true]) {
         await page.mouse.up();
         expect((await layout()).x).toBeGreaterThan(initial.x);
       }
-      await expect(button("Controls")).toHaveAttribute("aria-expanded", "false");
-      await activate(button("Controls"));
+      await expect(button("Tools")).toHaveAttribute("aria-expanded", "false");
+      await activate(button("Tools"));
       if (touch) await activate(button("Right"));
       else { await button("Right").focus(); await page.keyboard.press("Enter"); }
       await activate(button("Width +"));
@@ -226,6 +227,7 @@ for (const touch of [false, true]) {
       await activate(page.locator("#cr-back"));
       await activate(page.locator("#mb-settings"));
       await activate(page.locator("#pm-open-appearance"));
+      await activate(page.locator("#appearance-show-themes"));
       await page.locator("#pm-uitheme-sel").selectOption("endurance");
       await expect(page.locator("html")).toHaveAttribute("data-ui-theme", "endurance");
       expect(await saved()).toEqual(applied);
@@ -236,7 +238,7 @@ for (const touch of [false, true]) {
       await region.selectOption("navigation");
       expect(Math.abs((await layout()).width - changed.width)).toBeLessThan(2);
       expect(await saved()).toEqual(applied);
-      await activate(button("Controls"));
+      await activate(button("Tools"));
       await activate(button("Reset screen"));
       await activate(button("Apply"));
       await expect(page.locator("#career :focus")).toBeVisible();
@@ -271,7 +273,7 @@ test.describe("Choose a page state before arranging", () => {
     await expect(editor).toBeVisible();
     await expect(page.locator("#arrange-prepare")).toHaveCount(0);
     await editor.getByLabel("Region", { exact: true }).selectOption(region);
-    await editor.getByRole("button", { name: "Controls", exact: true }).tap();
+    await editor.getByRole("button", { name: "Tools", exact: true }).tap();
     await editor.getByRole("button", { name: "Right", exact: true }).tap();
     await editor.getByRole("button", { name: "Cancel", exact: true }).tap();
     await expect(page.locator("#screen-arranger, #arrange-prepare, .arrange-selection")).toHaveCount(0);
@@ -340,7 +342,7 @@ test("Race Settings previews and saves a single button's width, height and text 
     await page.locator(".arrange-route").click();
     await page.locator("#sel-go").click();
     await editor.getByLabel("Region").selectOption("start");
-    await adjust("Controls");
+    await adjust("Tools");
   }
 
   await page.goto("/");
@@ -422,10 +424,10 @@ test("Garage animation tuner edits its window on first visit at the measured pho
     };
     await capture("shipped");
     await editor.getByLabel("Region", { exact: true }).selectOption("window");
-    await action("Controls");
+    await action("Tools");
     await action("Width −");
     await action("Left");
-    await action("Controls");
+    await action("Close tools");
     const preview = await width();
     expect(preview).toBeLessThan(shipped);
     await capture("preview");
@@ -435,7 +437,7 @@ test("Garage animation tuner edits its window on first visit at the measured pho
     await page.locator("#pm-settings-close").tap();
     await launch();
     await editor.getByLabel("Region", { exact: true }).selectOption("window");
-    await action("Controls");
+    await action("Tools");
     await action("Reset region");
     await action("Apply");
     expect(await width()).toBe(shipped);
@@ -461,7 +463,7 @@ test("Appearance saves a Learn lesson button layout and restores it on a fresh o
   const action = name => editor.getByRole("button", { name, exact: true }).click();
   await editor.getByLabel("Region", { exact: true }).selectOption("braking");
   const originalFont = await font();
-  await action("Controls");
+  await action("Tools");
   await action("Text size +");
   const savedFont = await font();
   expect(savedFont).toBeGreaterThan(originalFont);

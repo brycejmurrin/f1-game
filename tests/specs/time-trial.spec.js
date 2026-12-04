@@ -720,7 +720,8 @@ for (const device of [
       await expect(select).toHaveValue(value);
       const compound=await select.locator('option:checked').innerText();
       await expect(page.locator("#pm-pit-help")).toContainText(compound.split(" · ")[1]);
-      await expect(page.locator("#pm-pit-help")).toContainText("Choosing tyres does not call you into the pits");
+      // #8590's compact copy: picking tyres does not call the player in, they drive into pit entry.
+      await expect(page.locator("#pm-pit-help")).toContainText("drive into pit entry");
       await expect(page.locator("#pm-pit-estimate")).toContainText("Estimated pit loss:");
       await press("#pm-settings-close");
       await sessionPage("pm-practice");

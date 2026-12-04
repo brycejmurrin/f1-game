@@ -311,7 +311,7 @@ test("arranging the wide telemetry trace resizes the rendered column and Apply k
   await expect(editor).toBeVisible();
   const initial = await width();
   await editor.getByLabel("Region", { exact: true }).selectOption("charts");
-  await editor.getByRole("button", { name: "Controls", exact: true }).click();
+  await editor.getByRole("button", { name: "Tools", exact: true }).click();
   await editor.getByRole("button", { name: "Width −", exact: true }).click();
   await expect(column).toHaveCSS("flex-grow", "0");
   const adjusted = await width();

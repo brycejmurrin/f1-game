@@ -257,7 +257,7 @@ test("custom livery actions are independent keyboard buttons", async ({ page }) 
   await page.locator("#carsetup").waitFor({ state: "visible" });
   // LIVERY is a TAB since the garage grew its category tablist (adaptive-UI
   // round) — the old button query matched nothing and hung the click forever.
-  await page.getByRole("tab", { name: "LIVERY" }).click();
+  await pickGarageCategory(page, "livery");
 
   const select = page.getByRole("button", { name: "Select Test Paint livery" });
   const edit = page.getByRole("button", { name: "Edit Test Paint livery" });

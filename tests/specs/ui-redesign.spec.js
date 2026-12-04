@@ -955,7 +955,7 @@ test("settings offers concise throttle help and separate backup actions", async 
   const arrange = page.locator(".arrange-route");
   await arrange.click();
   const editor = page.locator("#screen-arranger");
-  await editor.getByRole("button", { name: "Controls", exact: true }).click();
+  await editor.getByRole("button", { name: "Tools", exact: true }).click();
   const region = editor.getByLabel("Region", { exact: true });
   await region.selectOption("share-code-in");
   await editor.getByLabel("Browse section").selectOption({ label: "Tab · Restore" });
