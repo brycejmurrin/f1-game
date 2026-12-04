@@ -26,7 +26,8 @@ const DesignerSelection = (function () {
     const end = el("input", "td-input"); end.type = "number"; end.min = "1"; end.step = "1";
     end.placeholder = "End #"; end.setAttribute("aria-label", "Range end point number");
     const pickEnd = () => {
-      if (state && end.value.trim() && Number.isInteger(+end.value)) onSelect(state.sel < 0 ? 0 : state.sel, +end.value - 1);
+      // A range runs from the selected start; with no start there is nothing to extend (#8330 row 10: was point 1).
+      if (state && state.sel >= 0 && end.value.trim() && Number.isInteger(+end.value)) onSelect(state.sel, +end.value - 1);
       if (state) { refresh(state); end.value = state.span < 0 ? "" : String(state.span + 1); }
     };
     end.addEventListener("change", pickEnd);
@@ -57,6 +58,7 @@ const DesignerSelection = (function () {
       if (document.activeElement !== end) end.value = s.span < 0 ? "" : String(s.span + 1);
       endRow.hidden = s.selectionMode !== "range" && s.span < 0;
       prev.disabled = next.disabled = all.disabled = !n;
+      end.disabled = s.sel < 0;
       clear.disabled = focus.disabled = !count;
       hint.textContent = s.selectionMode === "range" ? "Drag between points, or tap a start and an end, on either view. The range follows driving order; an earlier end crosses the start line." : "Tap a point without moving it. Shift-click another point for a range. Use FOCUS to separate crowded points.";
       view.hidden = s.mode !== "elevation";
