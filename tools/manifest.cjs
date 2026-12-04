@@ -2027,6 +2027,10 @@ const LAZY_LEARN = ["js/learn-drills/registry.js", "js/learn-drills/drill-card.j
 // LazyBundles.ensureRaceSession(): no loader in the eager shell, whose bytes are at budget. It reads the coach and
 // SimState (LAZY_RACE_SESSION) at call time, never at eval.
 const LAZY_DRILL_FORK = ["js/race/drill-fork.js"];
+// DebrisPools (#8255): the Rapier debris side-world's pools, spawn / cull, hazard and marble-grip queries and draw.
+// DebrisWorld._load (FULL) ensures it through LazyBundles beside the Rapier import, so only a player with DEBRIS on
+// fetches it; a failed load leaves debris off, as a Rapier failure does. Nothing reads DebrisPools at eval.
+const LAZY_DEBRIS = ["js/physics/debris-pools.js"];
 const SW_LEARN = [
   "learn/appearance.js", "learn/replay.js", "learn/replay.css", "learn/sandbox.js", "learn/sandbox.css",
   ...["chassis", "suspension", "deployment", "hybrid", "brake-blend", "tyre-heat",
@@ -2055,6 +2059,7 @@ const GROUP_TIERS = {
   "DEFERRED.three": { tier: "boot", where: "page", files: { "js/render/three/tlx-chunked.js": "both" } },
   LAZY_LEARN: { tier: "menu", where: "page" },
   LAZY_DRILL_FORK: { tier: "race", where: "page" },
+  LAZY_DEBRIS: { tier: "race", where: "page" },
   LAZY_CIRCUIT: { tier: "menu", where: "page" },     // hydrates on pick
   LAZY_SCENERY: { tier: "race", where: "page" },
   LAZY_AGENT: { tier: "tool", where: "page" },
@@ -2386,7 +2391,7 @@ const TIERS = { GROUP_TIERS, FULL_TIERS };
 
 module.exports = {
   MOVED, TIERS,
-  SW_LOCALES, SW_LEARN, LAZY_LEARN, LAZY_DRILL_FORK,
+  SW_LOCALES, SW_LEARN, LAZY_LEARN, LAZY_DRILL_FORK, LAZY_DEBRIS,
   CIRCUITS, CIRCUITS_DIR, CIRCUIT_META, LAZY_CIRCUIT, FULL, CSS, CSS_PRELOAD, CSS_DEFERRED, CSS_ROUTE, SHELL_NOTES, CARVIEW, CONTROLLER, COMPANION_TAIL, OVERLAY_ROSTER, TRACK_VM, HARD_EDGES,
   DEFERRED, DEFERRED_EDGES, LAZY_AGENT, LAZY_EDGES, LAZY_DEV, LAZY_PERF, LAZY_PERF_EDGES, LAZY_REAL_RACE, LAZY_REAL_RACE_EDGES, OVERLAY_PAGE, LAZY_RACE,
   LAZY_RACE_SESSION, LAZY_RACE_SESSION_EDGES, LAZY_GARAGE_EXTERIOR,

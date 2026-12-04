@@ -4520,6 +4520,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/physics/debris-pools.js",
+      "global": "DebrisPools",
+      "roster": "LAZY_DEBRIS"
+    },
+    {
       "path": "js/physics/debris-world.js",
       "global": "DebrisWorld",
       "roster": "tag"
