@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import {
   REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
-  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree,
+  baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, rootFailures, DERIVED_CI_JOBS,
 } from "../../tools/ci/merge-gate.mjs";
 import { tipState, codeRedJobs, platformStepFailed, readDeployTip, PLATFORM_STEP as TIP_PLATFORM_STEP } from "../../tools/ci/lib/deploy-tip.mjs";
 import { parse as parseYAML } from "yaml";
@@ -2618,6 +2618,66 @@ test("ci retry: a CI that went green only on a re-run after a failed job fails t
   assert.deepEqual(ROWS.filter((k) => !evaluate({ pr: 7, ...f.deps, request: rq }).rows[k].ok), ["ci", "retest"]);
   f.runs[0].run_attempt = 1;
   assert.equal(evaluate({ pr: 7, ...f.deps, request: rq }).ok, true);
+});
+
+test("ci retry: only ROOT failures of an earlier attempt refuse; an aggregator or an early-exit leg restating a cancelled or failed job does not (#8501)", () => {
+  const job = (name, conclusion, ...failed) => ({ name, conclusion, steps: [{ name: "Set up job", conclusion: "success" }, ...failed.map((n) => ({ name: n, conclusion: "failure" })), { name: "Complete job", conclusion: "success" }] });
+  const D = DERIVED_CI_JOBS.jobs;
+  const CI = job("CI", "failure", D["ci-verdict"].step);
+  const leg = (i, ...failed) => job(`Selected specs (change-aware gate) (selected-${i}, some.spec.js, ...`, "failure", ...(failed.length ? failed : ["Is this run already red? (before setup)"]));
+  const legs = Array.from({ length: 10 }, (_, i) => leg(i + 1));
+  const verdict = (rows, attempt = 2) => ciRetryVerdict({ id: 901, run_attempt: attempt }, (p) => (/^actions\/runs\/901\/attempts\/1\/jobs/.test(p) ? { json: { jobs: rows } } : { json: { jobs: [] } }));
+  const refused = (...names) => `CI passed only on re-run 2 of ci.yml run 901: ${names.map((n) => `${n} (attempt 1: failure)`).join(", ")} failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json`;
+  // run 46818231323 (#8177): the macOS leg cancelled at its 30 min cap, and the aggregator restated it as a failure
+  const macos = { name: "Renderer specs on a real GPU (macos-latest, Metal)", conclusion: "cancelled", steps: [] };
+  assert.deepEqual(verdict([macos, CI, job("lint", "success")]), { ok: true, evidence: "attempt 2; earlier attempts had no failed job of their own (1 derived: an aggregator or an early-exit leg restating a cancelled or stopped job)" });
+  assert.equal(verdict([macos, { ...CI, name: "CI (draft fast tier)" }]).ok, true, "the draft tier's aggregator name");
+  assert.equal(verdict([macos, { name: "CI", conclusion: "failure" }]).ok, true, "a jobs row with no steps still reads by name and cause");
+  // run 47196375924 (#8438): tooling B red, then every join and every leg stopped by the early exit
+  const real = [job("Structural guards (tooling A)", "failure", "Test tolerances are not loosened"), job("Structural guards", "failure", D.guards.step), job("Selected specs (verdict)", "failure", D["selected-verdict"].step), CI, ...legs];
+  assert.deepEqual(verdict(real), { ok: false, evidence: refused("Structural guards (tooling A)") }, "the root failure alone is named");
+  assert.deepEqual(rootFailures(real), { red: [{ name: "Structural guards (tooling A)", conclusion: "failure" }], derived: 13 });
+  assert.equal(verdict([CI, ...legs]).ok, true, "early-exit legs and the aggregator with no root failure listed");
+  assert.equal(verdict([{ ...CI, name: "ci / CI" }, { ...legs[0], name: `ci / ${legs[0].name}` }]).ok, true, "a reusable-workflow call's `ci / ` prefix");
+  // Rule 9 is unchanged: a failure of a job's own still refuses.
+  assert.deepEqual(verdict([leg(1, "Run the selection (selected-1, 28 tests)"), leg(2), CI]), { ok: false, evidence: refused(leg(1).name) }, "a leg whose spec failed is a root; the stopped leg beside it is not");
+  assert.equal(verdict([leg(1, "Is this run already red? (before the spec)", "Failure artifacts"), CI]).ok, false, "a leg with a second failed step is not only stopped");
+  assert.equal(verdict([{ name: legs[0].name, conclusion: "failure" }, CI]).ok, false, "a failed leg with no steps reported is not provably stopped");
+  assert.deepEqual(verdict([CI, job("lint", "success")]), { ok: false, evidence: refused("CI") }, "an aggregator red with every other job green failed for a reason of its own");
+  assert.deepEqual(verdict([macos, job("CI", "failure", "Checkout")]), { ok: false, evidence: refused("CI") }, "an aggregator that failed in another step did not restate anything");
+  assert.deepEqual(verdict([macos, job("Selected specs (verdict)", "failure", "Every touched js dir has coverage"), CI]), { ok: false, evidence: refused("Selected specs (verdict)") });
+  assert.deepEqual(verdict([macos, job("Selected specs (verdict)", "failure", D["selected-verdict"].step), CI]), { ok: false, evidence: refused("Selected specs (verdict)") }, "the selected verdict restates only the selected legs and the guards: a cancelled macOS job is not its cause");
+  assert.deepEqual(verdict([macos, job("Structural guards", "failure", D.guards.step), CI]), { ok: false, evidence: refused("Structural guards") }, "the guards join restates only its tooling halves");
+  assert.equal(verdict([{ name: "Structural guards (tooling C)", conclusion: "cancelled" }, job("Structural guards", "failure", D.guards.step), job("Selected specs (verdict)", "failure", D["selected-verdict"].step), CI]).ok, true, "a cancelled half, restated by the join, the selected verdict and the aggregator");
+  assert.equal(verdict([macos, { ...CI, conclusion: "timed_out" }]).ok, false, "a timed-out aggregator restates nothing");
+  assert.equal(verdict([job("Pure-node unit suites (2)", "failure", "Run the slice"), CI, ...legs]).evidence, refused("Pure-node unit suites (2)"));
+});
+
+test("ci retry: DERIVED_CI_JOBS names ci.yml's own jobs, steps and early-exit step (a rename in ci.yml fails here)", () => {
+  const ci = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
+  const names = Object.values(ci.jobs).map((j) => String(j.name || ""));
+  assert.deepEqual(Object.keys(DERIVED_CI_JOBS.jobs).sort(), ["ci-verdict", "guards", "selected-verdict", "sweeps-roll-up"]);
+  for (const [id, d] of Object.entries(DERIVED_CI_JOBS.jobs)) {
+    const j = ci.jobs[id];
+    assert.ok(j, `ci.yml has the job ${id}`);
+    // ci-verdict's name is an expression `cond && 'A' || 'B'` that evaluates to one of two literals; the others are plain
+    const literal = String(j.name).startsWith("${{") ? [...String(j.name).matchAll(/(?:&&|\|\|)\s*'([^']+)'/g)].map((m) => m[1]).sort() : [j.name];
+    assert.deepEqual([...d.names].sort(), literal, `${id}: its check-run name(s)`);
+    assert.equal(j.steps.filter((s) => s.name === d.step).length, 1, `${id}: its restating step "${d.step}"`);
+    const needs = new Set();
+    const walk = (k) => { for (const n of [].concat(ci.jobs[k]?.needs || [])) if (!needs.has(n)) { needs.add(n); walk(n); } };
+    walk(id);
+    assert.ok(needs.size, `${id} needs other jobs: it is an aggregate`);
+    for (const p of d.of) assert.ok(names.some((n) => n !== j.name && n.startsWith(p)), `${id}: "${p}" starts a ci.yml job name`);
+    // every job an `of` prefix names is one this job needs, directly or through a join (it restates nothing else)
+    for (const [oid, o] of Object.entries(ci.jobs)) if (oid !== id && d.of.some((p) => String(o.name || "").startsWith(p))) assert.ok(needs.has(oid), `${id} needs ${oid}`);
+  }
+  assert.equal(DERIVED_CI_JOBS.jobs["ci-verdict"].names[0], REQUIRED_CHECK);
+  const exits = Object.values(ci.jobs).flatMap((j) => (j.steps || []).filter((s) => /leg-early-exit\.mjs/.test(String(s.run || ""))));
+  assert.ok(exits.length >= 2, "ci.yml runs the early exit in its legs");
+  for (const s of exits) assert.ok(String(s.name).startsWith(DERIVED_CI_JOBS.earlyExitStep), `early-exit step "${s.name}"`);
+  const other = Object.values(ci.jobs).flatMap((j) => j.steps || []).filter((s) => String(s.name || "").startsWith(DERIVED_CI_JOBS.earlyExitStep) && !/leg-early-exit\.mjs/.test(String(s.run || "")));
+  assert.deepEqual(other.map((s) => s.name), [], "no other step shares the early-exit name");
 });
 
 test("config: a package.json diff that is only the generated test file lists is not a config edit; any other package.json edit is", async () => {

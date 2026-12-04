@@ -676,6 +676,58 @@ export function generatedPkgCheck({ head, base, request }) {
 const RED_JOB = new Set(["failure", "timed_out", "startup_failure"]);
 
 /**
+ * ci.yml's DERIVED jobs: a `failure` of one only restates another job's result, so it is not a failure of its own
+ * (#8501: run 46818231323 attempt 1 was one cancelled macOS job plus the `CI` aggregator, and #8177's re-run was
+ * refused). Per ci.yml job id: `names` its check-run name(s), `step` the one step it fails in when it restates, `of`
+ * the name prefixes of the jobs it restates (empty: every job). `earlyExitStep` is the name prefix of the step a
+ * browser leg fails in when tools/ci/leg-early-exit.mjs stops it because another job is already red (#8385).
+ * ci.yml lines at 1a51d399: guards :811-:822, sweeps-roll-up :1493-:1500, selected-verdict :3100-:3226, ci-verdict
+ * :3430-:3472 (ci-verdict.mjs: a needed job `failure` or `cancelled` is bad), early exit :2890 and :2933.
+ * tests/unit/merge-gate.test.mjs pins every name, step and prefix against ci.yml: a rename there fails the test.
+ */
+export const DERIVED_CI_JOBS = Object.freeze({
+  jobs: Object.freeze({
+    guards: Object.freeze({ names: ["Structural guards"], step: "Tooling halves must be green", of: ["Structural guards ("] }),
+    "sweeps-roll-up": Object.freeze({ names: ["Per-circuit geometry sweeps"], step: "Every sweep shard succeeded or the planner proved no sweep applies", of: ["Per-circuit geometry sweeps ("] }),
+    "selected-verdict": Object.freeze({ names: ["Selected specs (verdict)"], step: "One answer for the change-aware gate", of: ["Selected specs (change-aware gate)", "Structural guards"] }),
+    "ci-verdict": Object.freeze({ names: [REQUIRED_CHECK, "CI (draft fast tier)"], step: "Aggregate job results", of: [] }),
+  }),
+  earlyExitStep: "Is this run already red?",
+});
+
+const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
+/** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
+const OK_JOB = new Set(["success", "skipped", "neutral"]);
+
+/**
+ * One attempt's jobs (the jobs API rows: name, conclusion, steps[]) → { red: the jobs that failed on their own,
+ * derived: how many failures were only restatements }. A red job is derived, and not counted, only when
+ *  - it is a leg stopped by the early exit: `failure`, at least one failed step, every failed step the early-exit
+ *    step (a leg whose spec failed has another failed step and stays red); or
+ *  - it is a DERIVED_CI_JOBS job that concluded `failure`, any failed step it reports is its restating step, AND the
+ *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped. With no such job the
+ *    aggregator failed for a reason of its own and stays red.
+ * `timed_out` and `startup_failure` are never derived. Rule 9 is unchanged: any other red job refuses. Pure.
+ */
+export function rootFailures(jobs) {
+  const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
+  const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
+  const red = [];
+  let derived = 0;
+  for (const { j, name } of rows) {
+    if (!RED_JOB.has(j?.conclusion)) continue;
+    const steps = failedSteps(j);
+    const d = j.conclusion === "failure" ? spec(name) : undefined;
+    const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
+    const restates = !!d && steps.every((s) => s === d.step)
+      && rows.some((o) => o.j !== j && !OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p))));
+    if (stopped || restates) derived++;
+    else red.push({ name: j.name, conclusion: j.conclusion });
+  }
+  return { red, derived };
+}
+
+/**
  * ci, retry half: the ci.yml run that owns the green `CI` check-run passed only on a re-run (`run_attempt` > 1) and an
  * earlier attempt had a red job → the row fails (AGENTS.md rule 9: a pass that needed a retry is a red). `run` is the
  * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt.
@@ -685,11 +737,15 @@ export function ciRetryVerdict(run, request) {
   const attempt = Number(run?.run_attempt) || 1;
   if (attempt <= 1) return row(true, "first attempt");
   const red = [];
+  let derived = 0;
   for (let n = 1; n < attempt; n++) {
     const jobs = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
     if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id} attempt ${n}: ${jobs.error}` };
-    for (const j of jobs.rows) if (RED_JOB.has(j?.conclusion)) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
+    const roots = rootFailures(jobs.rows);
+    derived += roots.derived;
+    for (const j of roots.red) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
   }
+  if (!red.length && derived) return row(true, `attempt ${attempt}; earlier attempts had no failed job of their own (${derived} derived: an aggregator or an early-exit leg restating a cancelled or stopped job)`);
   if (!red.length) return row(true, `attempt ${attempt}; earlier attempts had no failed job`);
   return row(false, `${REQUIRED_CHECK} passed only on re-run ${attempt} of ${CI_WORKFLOW} run ${run.id}: ${red.slice(0, 3).join(", ")}${red.length > 3 ? ", …" : ""} failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json`);
 }
