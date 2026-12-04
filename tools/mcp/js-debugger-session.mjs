@@ -532,12 +532,18 @@ export class DebugSession {
     this.connected();
     let test = s => s.url.includes(filter);
     if (regex) { const re = new RegExp(filter); test = s => re.test(s.url); }
-    const rows = [...this.scripts.values()].filter(s => (includeAnonymous || s.url) && test(s));
-    rows.sort((a, b) => (a.url ? 0 : 1) - (b.url ? 0 : 1));
     const cap = Math.min(200, Math.max(1, Math.floor(+limit) || 50));
-    const out = { scripts: rows.slice(0, cap), total: rows.length, truncated: rows.length > cap,
-      anonymousHidden: includeAnonymous ? 0 : [...this.scripts.values()].filter(s => !s.url && test(s)).length };
-    if (out.truncated) out.note = `${rows.length} matches, showing ${cap}: narrow filter (or use regex:true), or raise limit (max 200).`;
+    const named = [], anonymous = [];
+    let total = 0, anonymousHidden = 0;
+    for (const script of this.scripts.values()) {
+      if (!test(script)) continue;
+      if (!script.url && !includeAnonymous) { anonymousHidden++; continue; }
+      total++;
+      const rows = script.url ? named : anonymous;
+      if (rows.length < cap) rows.push(script);
+    }
+    const out = { scripts: named.concat(anonymous.slice(0, cap - named.length)), total, truncated: total > cap, anonymousHidden };
+    if (out.truncated) out.note = `${total} matches, showing ${cap}: narrow filter (or use regex:true), or raise limit (max 200).`;
     return out;
   }
   // T12: accept a script URL (+ endLine) instead of a scriptId; the newest parse of that URL wins.
