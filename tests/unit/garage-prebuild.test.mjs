@@ -534,20 +534,24 @@ test("intent prefetch: a touch press that turns into a scroll builds nothing (#8
 });
 
 test("intent prefetch: a held touch press builds one heavy step per task — the per-frame budget (#8621 r2)", () => {
-  assert.equal(pressPage().GP.INTENT_BUILDS_PER_TASK, 1);
   const h = pressPage();
   h.fire("pointerdown");
   h.fire("pointermove", { clientX: 100 + h.GP.INTENT_SLOP_PX - 1 });   // a finger's jitter is still a press
   assert.equal(h.pre.intent("mb-garage"), true);
-  assert.equal(h.task(), h.GP.INTENT_BUILDS_PER_TASK, "the car alone");
+  assert.equal(h.task(), 1, "the car alone");
   assert.equal(h.timers[0].ms, 0);
-  assert.equal(h.task(), h.GP.INTENT_BUILDS_PER_TASK, "the room alone, one task later");
+  assert.equal(h.task(), 1, "the room alone, one task later");
   assert.deepEqual(h.built, ["car", "room"]);
   // A drag that starts after the car built still spares the room.
   const d = pressPage();
   d.fire("pointerdown"); d.pre.intent("mb-garage"); d.task();
   d.fire("pointercancel"); d.task();
   assert.deepEqual(d.built, ["car"]);
+  // A second finger landing inside the settle window ends the first press (review #8634 F2).
+  const two = pressPage();
+  two.fire("pointerdown"); two.pre.intent("sel-car");
+  two.fire("pointerdown", { pointerId: 2 }); two.task();
+  assert.deepEqual(two.built, [], "a two-finger gesture builds nothing");
   // A mouse cannot scroll by dragging: one task, no settle window.
   const m = pressPage();
   m.fire("pointerdown", { pointerType: "mouse" });

@@ -74,7 +74,7 @@ const GaragePrebuild = (function () {
   const PHONE_BUDGET_MS = 3000;
   // intent() (#8621 r2): a touch press must stay down and still this long before a build starts
   // (a scroll's pointercancel or its first move lands well inside it); one heavy build per task.
-  const INTENT_SETTLE_MS = 150, INTENT_SLOP_PX = 10, INTENT_BUILDS_PER_TASK = 1;
+  const INTENT_SETTLE_MS = 150, INTENT_SLOP_PX = 10;
 
   // Settled = uploaded, failed or unsupported (js/render/shared/assets.js state()).
   function packSettled(s) {
@@ -360,12 +360,13 @@ const GaragePrebuild = (function () {
     // if that press is still down and still (no pointercancel — the browser took it for a
     // pan — no move past INTENT_SLOP_PX, no release: a released tap's click already ran). A
     // mouse cannot scroll by dragging, so it builds one task later as before. Each heavy
-    // build is its own task (INTENT_BUILDS_PER_TASK): never car and room in one frame.
+    // build is its own task (the unit pins it): never car and room in one frame.
     const later = (fn, ms = 0) => setTimeout(fn, ms);
     let press = null;   // { id, touch, x, y, gone }: the newest pointer press, from the capture listeners below
     function onPress(e) {
       if (!e) return;
-      if (e.type === "pointerdown") { press = { id: e.pointerId, touch: e.pointerType !== "mouse", x: +e.clientX || 0, y: +e.clientY || 0, gone: false }; return; }
+      // A second finger (a pinch, a two-finger pan) ends the press an intent is waiting on.
+      if (e.type === "pointerdown") { if (press) press.gone = true; press = { id: e.pointerId, touch: e.pointerType !== "mouse", x: +e.clientX || 0, y: +e.clientY || 0, gone: false }; return; }
       if (!press || press.gone || (e.pointerId !== undefined && e.pointerId !== press.id)) return;
       if (e.type !== "pointermove") { press.gone = true; return; }   // pointercancel, pointerup
       if (Math.hypot((+e.clientX || 0) - press.x, (+e.clientY || 0) - press.y) > INTENT_SLOP_PX) press.gone = true;
@@ -525,6 +526,6 @@ const GaragePrebuild = (function () {
 
   // blockers, plan, homeKind, readSwitch, QUIET_MS and PHONE_BUDGET_MS are exported for the garage-prebuild tests.
   return { create, instance: () => _instance, readSwitch, blockers, plan, homeKind, packSettled, saveData, phoneHold, isPhone, lowMemory,
-    sheetOpenNow, QUIET_MS, PHONE_BUDGET_MS, INTENT_SETTLE_MS, INTENT_SLOP_PX, INTENT_BUILDS_PER_TASK };
+    sheetOpenNow, QUIET_MS, PHONE_BUDGET_MS, INTENT_SETTLE_MS, INTENT_SLOP_PX };
 })();
 Object.freeze(GaragePrebuild);
