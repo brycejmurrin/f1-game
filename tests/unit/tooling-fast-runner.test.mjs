@@ -22,7 +22,7 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
-  GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners }
+  GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners, groupsMembershipDelta }
   from "../../tools/ci/tooling-fast.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 
@@ -834,7 +834,7 @@ test("guards scope: own listed unit tests, pinned tools and pinned tests/data na
   }
   // STILL FULL: what no pin can vouch for.
   for (const f of [ghost, loose, ["tests/unit", "fake-audio-vm.cjs"].join("/"), ["tests/specs", "boot-guard.spec.js"].join("/"),
-    ["tests", "groups.json"].join("/"), ["tests/fixtures", "x.json"].join("/"), ["tools", "manifest.cjs"].join("/")]) {
+    ["tests/fixtures", "x.json"].join("/"), ["tools", "manifest.cjs"].join("/")]) {
     assert.deepEqual(scope([js, own, f], fake), { mode: "full", reason: `${f} is tooling` }, f);
   }
   // STILL FULL: a covered-looking diff whose --changed selection widens anyway (an unpinned tests/data file).
@@ -842,7 +842,6 @@ test("guards scope: own listed unit tests, pinned tools and pinned tests/data na
   assert.deepEqual(scope([own, data], { ...fake, select: widened }), { mode: "full", reason: `${data} widens the selection` });
   assert.equal(scope([["tests/data", "nobody-pins-this.json"].join("/")]).mode, "full", "the real selector widens on an unpinned data file");
   assert.equal(scope([["tools", "manifest.cjs"].join("/")]).mode, "full");
-  assert.equal(scope([["tests", "groups.json"].join("/")]).mode, "full");
 
   // TRAIN HEADS: the fold always runs the whole floor, whatever its paths; any other head ref changes nothing.
   for (const paths of [[js], [own], [js, tool, own]]) {
@@ -852,6 +851,56 @@ test("guards scope: own listed unit tests, pinned tools and pinned tests/data na
   }
   assert.equal(TRAIN_HEAD_RE.test("train/x"), true);
   assert.equal(GUARDS_HARD_FULL.every((re) => re instanceof RegExp), true);
+});
+
+// Lens 11 N7: every new unit test registers in tests/groups.json, and that one path ran the whole floor on 46 of 237 PRs.
+test("tests/groups.json: added or moved file entries narrow to those files and the membership tests; anything else widens", () => {
+  const G = ["tests", "groups.json"].join("/");
+  const a = "tests/unit/" + "a.test.mjs", b = "tests/unit/" + "b.test.mjs", fresh = "tests/unit/" + "fresh.test.mjs", contract = "tests/unit/" + "groups-contract.test.mjs";
+  const doc = (over = {}) => JSON.stringify({ _doc: "x", toolingFast: ["// section", a, contract], groups: { "test:one": { runner: "node", files: [b] }, "test:two": { runner: "node", files: [] } }, ...over });
+  const before = doc();
+  // The pure classifier.
+  assert.deepEqual(groupsMembershipDelta(before, before), { benign: true, files: [] });
+  assert.deepEqual(groupsMembershipDelta(before, doc({ toolingFast: ["// section", a, contract, fresh] })), { benign: true, files: [fresh] }, "an added floor file");
+  assert.deepEqual(groupsMembershipDelta(before, doc({ groups: { "test:one": { runner: "node", files: [b, fresh] }, "test:two": { runner: "node", files: [] } } })),
+    { benign: true, files: [fresh] }, "an added group file");
+  assert.deepEqual(groupsMembershipDelta(before, doc({ groups: { "test:one": { runner: "node", files: [] }, "test:two": { runner: "node", files: [b] } } })),
+    { benign: true, files: [b] }, "a moved file");
+  assert.deepEqual(groupsMembershipDelta(before, doc({ toolingFast: ["// section", contract, a] })), { benign: true, files: [] }, "a reorder moves nothing between lists");
+  const refused = {
+    "a file left every list": doc({ toolingFast: ["// section", contract] }),
+    "a group setting changed": doc({ groups: { "test:one": { runner: "playwright", files: [b] }, "test:two": { runner: "node", files: [] } } }),
+    "a group was added": doc({ groups: { "test:one": { runner: "node", files: [b] }, "test:two": { runner: "node", files: [] }, "test:three": { runner: "node", files: [fresh] } } }),
+    "a group was removed": doc({ groups: { "test:one": { runner: "node", files: [b] } } }),
+    "a comment row changed": doc({ toolingFast: ["// another section", a, contract] }),
+    "another key changed": doc({ _doc: "y" }),
+    "not JSON": "{",
+  };
+  for (const [why, after] of Object.entries(refused)) assert.deepEqual(groupsMembershipDelta(before, after), { benign: false, files: [] }, why);
+
+  // The selector: the added file runs, with the tests that pin groups.json; a non-membership edit still runs everything.
+  // test:audit claims tests/groups.json in pick-tests' receipt; without it the path reads as unmatched.
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs", "test:audit": "node tools/ci/run-group.mjs test:audit" };
+  const all = [a, contract, fresh];
+  const pinIndex = new Map([[G, new Set([contract])]]);
+  const added = doc({ toolingFast: ["// section", a, contract, fresh] });
+  const narrow = selectToolingFastChanged([G, fresh], { allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after: added } } });
+  assert.deepEqual([narrow.reason, narrow.files], ["matched", [contract, fresh]]);
+  const alone = selectToolingFastChanged([G], { allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after: added } } });
+  assert.deepEqual(alone.files, [contract, fresh], "the registered file is seeded even when the diff does not carry it");
+  for (const [why, after] of Object.entries(refused)) {
+    const wide = selectToolingFastChanged([G, fresh], { allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after } } });
+    assert.deepEqual([wide.reason, wide.because, wide.files], ["run-all-path", G, all], why);
+  }
+  // A caller with its own file list and no before/after pair keeps the old fail-safe (an unreadable base reads the same).
+  assert.equal(selectToolingFastChanged([G], { allFiles: all, scripts, pinIndex }).reason, "run-all-path");
+
+  // The CI guards scope follows the same call.
+  const listed = new Set(all);
+  assert.equal(guardsScope([G, fresh], "pull_request", { listed, allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after: added } } }).mode, "changed");
+  assert.deepEqual(guardsScope([G, fresh], "pull_request", { listed, allFiles: all, scripts, pinIndex, filePairs: { [G]: { before, after: refused["a group was added"] } } }),
+    { mode: "full", reason: `${G} widens the selection` });
+  assert.equal(guardsScope([G, fresh], "pull_request", { listed, allFiles: all, scripts, pinIndex, headRef: "train/x", filePairs: { [G]: { before, after: added } } }).mode, "full");
 });
 
 test("CLI: --help and unknown flags never start the suite", () => {

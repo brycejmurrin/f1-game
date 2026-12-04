@@ -1015,6 +1015,66 @@ function readPackagePair(opts = {}) {
   }
 }
 
+/** tests/groups.json, the one RUN_ALL path most PRs touch: every new unit test registers there (46 of 237 merged
+ *  PRs ran the whole floor for it, lens 11 N7). */
+export const GROUPS_JSON = "tests/groups.json";
+
+/** What a tests/groups.json edit changed, from its two texts. `benign` when the ONLY difference is file entries that
+ *  were ADDED to a list or MOVED between lists (`toolingFast` rows and each group's `files`): every other key, every
+ *  comment row and the set of groups must be identical, and no file may leave every list (a removal un-registers a
+ *  test, which only the whole floor's contract tests can judge). `files`: the entries whose membership changed. Pure. */
+export function groupsMembershipDelta(beforeText, afterText) {
+  let before, after;
+  try { before = JSON.parse(beforeText); after = JSON.parse(afterText); } catch (_) { return { benign: false, files: [] }; }
+  const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+  if (!isObj(before) || !isObj(after)) return { benign: false, files: [] };
+  const isFileRow = (x) => typeof x === "string" && !x.startsWith("//");
+  const member = new Map();   // file -> [lists before, lists after]
+  const note = (file, list, side) => {
+    if (!member.has(file)) member.set(file, [new Set(), new Set()]);
+    member.get(file)[side].add(list);
+  };
+  // The document with every file row taken out: what is left must not have changed.
+  const strip = (doc, side) => {
+    const out = { ...doc };
+    if (Array.isArray(doc.toolingFast)) {
+      out.toolingFast = doc.toolingFast.filter((x) => !isFileRow(x));
+      for (const f of doc.toolingFast.filter(isFileRow)) note(f, "toolingFast", side);
+    }
+    if (isObj(doc.groups)) {
+      out.groups = {};
+      for (const [name, entry] of Object.entries(doc.groups)) {
+        if (isObj(entry) && Array.isArray(entry.files) && entry.files.every((x) => typeof x === "string")) {
+          out.groups[name] = { ...entry, files: [] };
+          for (const f of entry.files) note(f, name, side);
+        } else out.groups[name] = entry;
+      }
+    }
+    return JSON.stringify(out);
+  };
+  if (strip(before, 0) !== strip(after, 1)) return { benign: false, files: [] };
+  const files = [];
+  for (const [file, [b, a]] of member) {
+    if (!a.size) return { benign: false, files: [] };   // left every list
+    if (b.size !== a.size || [...b].some((l) => !a.has(l))) files.push(file);
+  }
+  return { benign: true, files: files.sort() };
+}
+
+/** before/after text of a tracked file vs the deploy merge-base; opts.filePairs overrides. null when unreadable. */
+function readFilePair(file, opts = {}) {
+  if (opts.filePairs && opts.filePairs[file]) return opts.filePairs[file];
+  const root = opts.root || ROOT;
+  const ref = opts.diffBase || `origin/${DEPLOY_BRANCH}`;
+  try {
+    const base = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: root, encoding: "utf8" }).trim();
+    const before = execFileSync("git", ["show", `${base}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    return { before, after: fs.readFileSync(path.join(root, file), "utf8") };
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * Classify a narrowable infra path. Returns { benign, widenReason } — benign
  * false (and widenReason set) when the diff cannot be proven narrow (fail-safe).
@@ -1302,8 +1362,18 @@ function selectFloorChanged(changed, opts = {}) {
   if (tracked.length) return full("tracked", { tracked, because: tracked[0] });
 
   const runAllCand = changed.filter((f) => TOOLING_FAST_CHANGED_RUN_ALL.some((re) => re.test(f)));
+  const groupSeeds = new Set();
   for (const f of runAllCand) {
     const norm = f.replace(/\\/g, "/");
+    // A groups.json diff that only ADDS or MOVES file entries: those files run, with the tests that pin groups.json
+    // (the membership contracts) through the walk below. Anything else in the diff, or an unreadable base, widens.
+    if (norm === GROUPS_JSON && (!opts.allFiles || opts.filePairs?.[GROUPS_JSON])) {
+      const pair = readFilePair(GROUPS_JSON, opts);
+      const delta = pair ? groupsMembershipDelta(pair.before, pair.after) : { benign: false };
+      if (!delta.benign) return full("run-all-path", { because: norm, widened: `${GROUPS_JSON} changed beyond added or moved file entries` });
+      for (const t of delta.files) groupSeeds.add(t);
+      continue;
+    }
     if (NARROWABLE_INFRA.includes(norm)) {
       if (benignNarrow.has(norm)) continue;
       const { benign, widenReason } = classifyOnce(norm);
@@ -1329,7 +1399,7 @@ function selectFloorChanged(changed, opts = {}) {
     if (receipt.reason === "unmatched" || (hasFragment && receipt.unclaimed.length)) return full("unmatched", { unclaimed: receipt.unclaimed, because: (receipt.unclaimed || [])[0] });
   }
 
-  const selected = new Set(narrowSeeds);
+  const selected = new Set([...narrowSeeds, ...groupSeeds]);
   const index = opts.pinIndex || pinIndex();
 
   for (const f of changed) {
@@ -1376,7 +1446,8 @@ function selectFloorChanged(changed, opts = {}) {
  * path adds no uncertainty to `--changed`: a listed tests/unit file is selected as itself (with every test that
  * scans tests/unit), a tools/ file by the tests that name it, a tests/data file by the tests that pin it. So a tooling
  * path keeps the whole floor only when it is one of GUARDS_HARD_FULL (shared helpers, harness, CI tooling, hooks,
- * workflows, package files), is not one of those three kinds, or makes `--changed` itself widen. A `train/*` head
+ * workflows, package files), is not one of those three kinds, or makes `--changed` itself widen (tests/groups.json
+ * rides the same call: added or moved file entries narrow, anything else widens). A `train/*` head
  * always runs the whole floor: the fold is the last check before the tip moves. */
 export const GUARDS_FULL_PATHS = Object.freeze([/^tools\//, /^tests\//, /^\.github\//, /^package(-lock)?\.json$/]);
 /** Tooling paths no pin can stand in for: they decide what every other test does or which tests run at all. */
@@ -1404,6 +1475,7 @@ export function guardsScope(changed, eventName, opts = {}) {
   const covered = (f) => {
     if (LISTED_UNIT_TEST.test(f)) return listed.has(f);           // --changed selects a listed unit file as itself
     if (TESTS_DATA_RE.test(f)) return true;                       // pinned or not is the selection's call, below
+    if (f === GROUPS_JSON) return true;                           // added / moved entries only is the selection's call too
     if (/^tools\/.+\.[^/]+$/.test(f)) return [...(index.get(f) || [])].some((t) => listed.has(t));   // a test names this exact file
     return false;                                                 // specs, fixtures, groups.json, unlisted tests …
   };
