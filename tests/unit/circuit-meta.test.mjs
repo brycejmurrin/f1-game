@@ -39,6 +39,11 @@ test("ensure-built: BUILT_PATHS carries the roster, buildInto renders it, a seco
     assert.deepEqual(buildInto(dir), [...BUILT_PATHS]);
     assert.equal(readFileSync(join(dir, MANIFEST.CIRCUIT_META), "utf8"), generate());
     assert.deepEqual(readdirSync(join(dir, "js/track")), ["circuit-meta.js"], "no temp file left behind");
+    const roster = await import(join(ROOT, "tools/gen/gen-roster.mjs"));
+    // js/roster.js is a build product too (#7918 member 10): buildInto staged it.
+    const built = { self: {} };
+    vm.runInNewContext(readFileSync(join(dir, roster.TARGET), "utf8"), built, { filename: join(dir, roster.TARGET) });
+    assert.deepEqual([...built.self.ApexRoster.LAZY_GFX_HI], MANIFEST.LAZY_GFX_HI, "buildInto renders the ApexRoster from the manifest");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -91,12 +96,14 @@ for (const mode of ["module root", "alternate root"]) {
       source("first");
       let builders;
       if (mode === "module root") {
-        for (const file of ["tools/gen/ensure-built.mjs", "tools/gen/gen-circuit-meta.mjs", "tools/gen/gen-lib.mjs", "tools/lib/generated-paths.mjs", "tools/lib/is-main.mjs"]) {
+        for (const file of ["tools/gen/ensure-built.mjs", "tools/gen/gen-circuit-meta.mjs", "tools/gen/gen-roster.mjs", "tools/gen/gen-lib.mjs", "tools/lib/generated-paths.mjs", "tools/lib/is-main.mjs"]) {
           put(file, readFileSync(join(ROOT, file), "utf8"));
         }
         builders = await import(pathToFileURL(join(dir, "tools/gen/ensure-built.mjs")).href);
       } else builders = await import(join(ROOT, "tools/gen/ensure-built.mjs"));
-      const ensure = () => mode === "module root" ? builders.ensureBuilt() : builders.ensureBuilt({ root: dir });
+      // Only the circuit-meta row: the fixture manifest leaves the other built paths unchanged between calls.
+      const ensure = () => (mode === "module root" ? builders.ensureBuilt() : builders.ensureBuilt({ root: dir }))
+        .filter(row => row.target === "js/track/circuit-meta.js");
       const target = join(dir, "js/track/circuit-meta.js");
       ensure();
       assert.deepEqual(ids(target), ["first"]);

@@ -16,10 +16,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { bootGlx } from "../helpers/glx-mock.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const GLX_DIR = path.join(ROOT, "js/render/glx");
 const FILES = ["glx.js", "post.js", "shadow.js", "chunked.js"];
 const MARKER = "glx-default-fb: reset only";

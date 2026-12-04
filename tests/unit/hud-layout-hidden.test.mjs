@@ -12,6 +12,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
@@ -94,7 +95,7 @@ function foldEditor(stored = {}) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/setting-row.js"), "utf8"), ctx, { filename: absSrc("js/ui/setting-row.js") });
   loadUiShape(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8") + "; this.HudElements = HudElements;", ctx, { filename: absSrc("js/ui/hud-elements.js") });
+  stubHudLayout(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8") + "; this.HudElements = HudElements;", ctx, { filename: absSrc("js/ui/hud-elements.js") });
   loadDom(ctx);
   vm.runInContext(EDITOR, ctx, { filename: absSrc("js/ui/hud-layout-editor.js") });
   loadDom(ctx);

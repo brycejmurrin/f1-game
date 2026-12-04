@@ -5,13 +5,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import geo from "../../tools/lib/geo-trace.cjs";
 import features from "../../tools/lib/circuit-features.cjs";
 import { CIRCUIT_MAP as ACCURACY_MAP } from "../helpers/track-accuracy-map.mjs";
 import { project } from "../../tools/track/import-circuit-path.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = (await import("node:module")).createRequire(import.meta.url);
 
 test("projector: mirrored x, closing duplicate dropped, bbox-centred, 0.1 m rounding, no -0", () => {

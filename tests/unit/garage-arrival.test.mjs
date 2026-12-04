@@ -229,7 +229,8 @@ test('a preparation that rejects during the drive-out is the PREPARATION FAILED 
 test('the first presented garage frame takes over its preparation cover, then hands off after driving out', async () => {
   const game = readFileSync(new URL('../../js/game.js', import.meta.url), 'utf8');
   // The studio helpers and introGarage (the ready-world path), run for real.
-  const src = game.slice(game.indexOf('let _studio = null'), game.indexOf('function introBuild(go)'));
+  const src = game.slice(game.indexOf('// PROGRESS-AWARE PREP CAPS'), game.indexOf('// THE STUDIO DRIVE-OUT:')) +   // studioDone's stall cap (#7706 F3)
+    game.slice(game.indexOf('let _studio = null'), game.indexOf('function introBuild(go)'));
   for (const mode of ['ready', 'quit', 'off', 'watched', 'skipper', 'hidden', 'skip', 'warming']) {
     let now = 0;
     const events = [];

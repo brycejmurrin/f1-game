@@ -20,13 +20,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { parseBlob, readBlob, blobName, validateShots as bakeValidate, shotErrors as bakeShotErrors, FOV as bakeFov, bake, render, DEFAULT_RE, parseLiteral }
   from "../../tools/gen/bake-flyby.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 test("selecting a flyby shot retains focus and names its panel after the selected tab", () => {

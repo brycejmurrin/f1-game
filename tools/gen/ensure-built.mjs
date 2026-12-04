@@ -36,10 +36,12 @@ import { ROOT, isMain, argGate, ensureFile } from "./gen-lib.mjs";
 import { createRequire } from "node:module";
 import { BUILT_PATHS, ON_DEMAND_PATHS } from "../lib/generated-paths.mjs";
 import * as circuitMeta from "./gen-circuit-meta.mjs";
+import * as roster from "./gen-roster.mjs";
 
 /** BUILT_PATHS entry → the generator that renders it (sync, reads this checkout's sources). */
 const RENDER = new Map([
   [circuitMeta.TARGET, circuitMeta.generate],
+  [roster.TARGET, roster.generate],
 ]);
 for (const p of BUILT_PATHS) {
   if (!RENDER.has(p)) throw new Error(`ensure-built: ${p} is in BUILT_PATHS but no generator here renders it`);

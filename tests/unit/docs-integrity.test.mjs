@@ -17,11 +17,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import cp from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { BUILT_PATHS, ON_DEMAND_PATHS } from "../../tools/lib/generated-paths.mjs";
 import { expandScripts } from "../../tools/gen/gen-test-groups.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const ls = (dir, re) => fs.readdirSync(path.join(ROOT, dir)).filter((f) => re.test(f));
 
