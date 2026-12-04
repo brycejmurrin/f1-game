@@ -17,7 +17,8 @@ A session with no brief (one Bryce opened) has no cap and gets nothing; a worker
 (.claude/agents/README.md §Parent and child).
 
   UserPromptSubmit, PostToolUse — advisory: one line, `context N k / cap C k`, once per level (soft, hard) per
-                                   session (state in artifacts/ctx-cap/). Any error → no output.
+                                   session (state in artifacts/ctx-cap/). Any error → no output. The first soft
+                                   crossing also starts session-report.mjs --cap (a `CAP …` line on the PR).
   PreToolUse (Agent)             — over the HARD cap, deny a new spawn (permissionDecision "deny",
                                    https://code.claude.com/docs/en/hooks §PreToolUse decision control); the
                                    way out is to push and hand off (skill handoff). settings.json runs this mode as
@@ -127,6 +128,23 @@ def once(root, session, level):
     return True
 
 
+def report_cap(root, env, cause, transcript):
+    """Start session-report.mjs --cap detached (the one-line `CAP <session> <pr> <head7> <cause>` report on the PR,
+    #1780 c7405520684 rank 5); it does network reads, so this hook never waits on it. Any error is swallowed."""
+    if env.get("APEX_SESSION_REPORT") == "off":
+        return
+    try:
+        import subprocess
+        here = os.path.dirname(os.path.abspath(__file__))
+        args = ["node", os.path.join(here, "session-report.mjs"), "--cap", cause]
+        if transcript:
+            args += ["--transcript", transcript]
+        subprocess.Popen(args, cwd=root, env=dict(env), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except Exception:
+        pass
+
+
 def decide(data, root, env):
     """The hook's stdout for one event payload ('' for nothing)."""
     if env.get("APEX_CTX_CAP") == "off":
@@ -179,7 +197,9 @@ def decide(data, root, env):
     level = "hard" if k >= hard else "soft"
     if not once(root, data.get("session_id"), level):
         return ""
-    msg = ("context-cap: %s (%s; hard %dk). %s (skill handoff)." % (line, src, hard,
+    if level == "soft":
+        report_cap(root, env, "soft %dk/%dk (%s)" % (k, soft, src), path)
+    msg =("context-cap: %s (%s; hard %dk). %s (skill handoff)." % (line, src, hard,
            "Over the hard cap: push and hand off now; new Agent spawns are refused" if level == "hard"
            else "Over the soft cap: finish the current unit, push, hand off"))
     if event == "UserPromptSubmit":
