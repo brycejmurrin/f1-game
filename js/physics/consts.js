@@ -265,7 +265,10 @@ window.PhysicsConsts = {
   // corners past 1, at the player's grip. Mistakes (`err`) stay the third axis.
   DIFF: {
     easy:   { ai: 0.95, band: 0.18, corner: 0.96, err: 3.5 },   // was ai 0.851, corner 0.93
-    normal: { ai: 1.025, band: 0.08, corner: 1.0, err: 1.8 },   // was ai 0.911, corner 0.97
+    // corner 0.995 (#8470, Bryce pick 2, c7394335278): the linked-esses line gain reached NORMAL more than HARD
+    // (HARD sits power- and lag-limited through Ascari), closing Monza HARD->NORMAL to 1.14 %; 0.995 restores 1.54 %
+    // (Red Bull Ring 1.90 %). Measured on tests/unit/ai-difficulty-pace-vm (0.99 overshot NORMAL's band).
+    normal: { ai: 1.025, band: 0.08, corner: 0.995, err: 1.8 },   // was ai 0.911, corner 0.97, then 1.0
     // 1.030 is a ceiling, not a taste: the fastest team's TIER_V is 0.9695 and
     // the best driver's skill clamps at 1.0, so 0.9695 x 1.030 = 0.9986 keeps
     // even the quickest AI just under the player's own top-speed scale. A
