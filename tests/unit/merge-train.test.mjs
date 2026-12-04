@@ -4,7 +4,6 @@ import { test } from "node:test";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -2204,7 +2203,7 @@ const TIP_LISTS = (built, generated = []) => [
  *  rewrites tools/README.md (GENERATED); car 1 edits js/roster.js only, car 2 edits js/roster.js and fx/a.js (which the
  *  tip also edits), car 3 edits tools/README.md, car 4 edits js/roster.js with no list naming it on the tip. */
 function tipCureRepo() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apex-tipcure-"));
+  const dir = scratch("apex-tipcure-");
   const g = initRepo(dir, { branch: "main" });
   const write = (p, t) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); };
   write("tools/lib/generated-paths.mjs", TIP_LISTS([], ["tools/README.md"]));
