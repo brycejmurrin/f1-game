@@ -646,3 +646,28 @@ test("encodeSnapshot / encodeAged build no list (0 array pushes) and skip invali
   assert.deepEqual(a.cars.map((c) => [c.id, c.age]), [[1, 10], [2, 0], [4, 40]], "aged: a non-finite `at` skipped too; ages from the newest");
   assert.equal(a.tick, 1000);
 });
+
+// ---- race-state digest (#7509 Ph8): lap / finished / retired / caution, per wire id, never position ----
+test("stateDigest agrees on equal race state, ignores position, and changes when one field does", () => {
+  const field = [
+    { id: 2, lap: 3, finished: false, retired: false, s: 10, x: 1, speed: 70, head: 0.2 },
+    { id: 0, lap: 4, finished: true, retired: false, s: 4000, x: -3, speed: 0, head: 1 },
+  ];
+  const a = NetSnapshot.stateDigest(field, 1);
+  const moved = field.map((c) => ({ ...c, s: c.s + 500, x: -c.x, speed: 12, head: 3 }));
+  assert.deepEqual(NetSnapshot.stateDigest(moved.reverse(), 1), a, "position and input order are not in the digest");
+  assert.deepEqual(a, {
+    caution: 1,
+    rows: [{ id: 0, lap: 4, fin: 1, ret: 0 }, { id: 2, lap: 3, fin: 0, ret: 0 }],
+  });
+  assert.ok(Object.isFrozen(a) && Object.isFrozen(a.rows) && Object.isFrozen(a.rows[0]));
+  const differ = (cars, caution, why) => assert.notDeepEqual(NetSnapshot.stateDigest(cars, caution), a, why);
+  differ(field.map((c) => c.id === 2 ? { ...c, lap: 4 } : c), 1, "lap");
+  differ(field.map((c) => c.id === 2 ? { ...c, finished: true } : c), 1, "finished");
+  differ(field.map((c) => c.id === 2 ? { ...c, retired: true } : c), 1, "retired");
+  differ(field, 0, "caution");
+  differ(field.concat([{ id: 5, lap: 1 }]), 1, "a wire id only one side has");
+  const skipped = NetSnapshot.stateDigest([...field, { id: -1, lap: 9 }, { id: 1.5, lap: 9 }, { id: 300, lap: 9 }, null], 1.9);
+  assert.deepEqual(skipped, a, "a non-integer caution floors into 0..4, and a bad wire id is omitted");
+  assert.equal(NetSnapshot.stateDigest([], NaN).caution, 0);
+});
