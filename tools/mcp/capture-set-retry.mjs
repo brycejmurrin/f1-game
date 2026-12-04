@@ -1,15 +1,12 @@
 // @doc Plan a new capture set from a trusted terminal report and reconciled job state.
-import { planCaptureSet } from "./capture-set-plan.mjs";
+import { isDeepStrictEqual } from "node:util";
+import { captureSetRecipe, captureSetRecipeArgs, planCaptureSet } from "./capture-set-plan.mjs";
 
 const RETRYABLE_FAILURES = new Set(["cell_timeout", "cell_process_failed", "cell_evidence_unverified"]);
 const TERMINAL_CELL_STATES = new Set(["verified", "failed", "skipped"]);
 
 function isRetryable({ status, error }) {
   return status === "failed" && RETRYABLE_FAILURES.has(error) || status === "skipped" && error === "set_timeout";
-}
-
-function recipeArgs({ cells, viewport, backend, gpu, timeoutS }) {
-  return { cells: cells.map(({ timeoutS: _cellTimeout, ...cell }) => cell), viewport, backend, gpu, timeoutS };
 }
 
 /** Accepts the saved report or terminal stdout plus the original typed job args. */
@@ -52,13 +49,16 @@ export function planCaptureSetRetry(report, { jobState, cleanupPending, cleanupC
     return unavailable("recipe-unavailable");
   }
   let plan;
-  try { plan = planCaptureSet(recipeArgs(savedPlan ?? originalArgs)); }
+  try { plan = planCaptureSet(captureSetRecipeArgs(savedPlan ?? originalArgs)); }
   catch { return unavailable("recipe-unavailable"); }
+  if (report.recipe !== undefined && !isDeepStrictEqual(report.recipe, captureSetRecipe(plan))) {
+    return unavailable("report-inconsistent");
+  }
   if (plan.cells.length !== byId.size || plan.cells.some(cell => {
     const row = byId.get(cell.id);
     return !row || Object.entries(cell).some(([key, value]) => row[key] !== undefined && row[key] !== value);
   })) return unavailable("report-inconsistent");
 
-  const args = recipeArgs({ ...plan, cells: plan.cells.filter(cell => isRetryable(byId.get(cell.id))) });
-  return { retry: { tool: "apex_capture_set", args: { ...args, viewport: { ...args.viewport } } }, preserved };
+  const args = captureSetRecipeArgs({ ...plan, cells: plan.cells.filter(cell => isRetryable(byId.get(cell.id))) });
+  return { retry: { tool: "apex_capture_set", args }, preserved };
 }

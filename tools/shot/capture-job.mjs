@@ -6,7 +6,9 @@ import { relative } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { killTreeAndWait, processTree } from "../lib/process-tree.mjs";
+import { alive, killTreeAndWait, processTree } from "../lib/process-tree.mjs";
+import { captureBrowserLeaseFromEnv, compareJobBirth, jobCleanupProcesses, processBirth,
+  recordCaptureBrowserCleanup } from "../mcp/job-admission.mjs";
 
 const argv = process.argv.slice(2);
 exitIfHelp(argv, "Usage: node tools/shot/capture-job.mjs <timeout-seconds> <track> <fraction> <view> <out.png> [shot flags]");
@@ -16,11 +18,17 @@ if (!Number.isInteger(seconds) || seconds < 30 || seconds > 600 || !out) {
   throw new Error("capture-job requires a 30–600 second budget and an output path");
 }
 
+const lease = captureBrowserLeaseFromEnv();
+if (process.env.APEX_CAPTURE_LEASE_FILE && !lease) throw new Error("The managed capture has no matching browser lease");
 const shot = fileURLToPath(new URL("./shot.mjs", import.meta.url));
+const { APEX_CAPTURE_LEASE_FILE: _file, APEX_CAPTURE_LEASE_ID: _id, APEX_CAPTURE_LEASE_TOKEN: _token,
+  APEX_CAPTURE_LEASE_CONTROL: _control, ...env } = process.env;
 const child = spawn(process.execPath, [shot, track, frac, view, out, ...args], {
-  detached: true, stdio: ["ignore", "inherit", "pipe"], env: { ...process.env, APEX_CAPTURE_PHASES: "1" },
+  detached: true, stdio: ["ignore", "inherit", "pipe", ...(lease ? ["ipc"] : [])],
+  env: { ...env, APEX_CAPTURE_PHASES: "1", ...(lease && { APEX_CAPTURE_LEASE_CONTROL: "1" }) },
 });
-let phase = "launch", failurePhase, cleanup;
+const birth = lease ? processBirth(child.pid) : null;
+let phase = "launch", failurePhase, cleanup, timer, launchGranted = false, cleanupRecordState;
 const feedback = createInterface({ input: child.stderr, crlfDelay: Infinity });
 feedback.on("line", (line) => {
   const marker = /^\[capture-(phase|failure)\] ([a-z-]+)$/.exec(line);
@@ -31,27 +39,102 @@ feedback.on("line", (line) => {
   }
   console.error(line);
 });
-const timer = setTimeout(() => {
-  cleanup = killTreeAndWait(processTree(child.pid));
-}, seconds * 1000);
+
+function publishCleanup(state, identities) {
+  if (!lease || cleanupRecordState) return;
+  try {
+    if (recordCaptureBrowserCleanup(lease, "worker", { state, ...(identities && { identities }) })) cleanupRecordState = state;
+    else if (state !== "unknown") publishCleanup("unknown");
+  } catch (error) { console.error("capture browser cleanup receipt failed:", error.message); }
+}
+
+function snapshotOwnedTree() {
+  const rootMatches = () => alive(child.pid) && compareJobBirth(birth, processBirth(child.pid)) === "same";
+  if (!rootMatches()) return null;
+  try {
+    const deadline = performance.now() + 5000;
+    const pids = processTree(child.pid, { strict: true });
+    const identities = [];
+    for (const pid of pids) {
+      if (performance.now() >= deadline) return null;
+      identities.push({ pid, birth: processBirth(pid) });
+    }
+    return rootMatches() ? { pids, identities } : null;
+  } catch { return null; }
+}
+
+if (lease) {
+  child.on("message", (message) => {
+    const checkpoint = message?.captureLeaseCheckpoint;
+    if (checkpoint !== "launch" && checkpoint !== "shutdown") return;
+    if (checkpoint === "launch") {
+      if (cleanup || compareJobBirth(birth, processBirth(child.pid)) !== "same") return;
+      try {
+        if (!recordCaptureBrowserCleanup(lease, "launch", { state: "tracked", identities: [{ pid: child.pid, birth }] })) return;
+      } catch (error) {
+        console.error("capture browser launch receipt failed:", error.message);
+        return;
+      }
+      launchGranted = true;
+    } else if (!launchGranted) publishCleanup("preboot");
+    else {
+      const snapshot = snapshotOwnedTree();
+      if (snapshot) publishCleanup("tracked", snapshot.identities);
+      else publishCleanup("unknown");
+    }
+    if (child.connected) child.send({ captureLeaseAck: checkpoint }, () => {});
+  });
+}
+
+async function stopAtDeadline() {
+  if (!lease) {
+    const { survivors } = await killTreeAndWait(processTree(child.pid));
+    return { cleanupComplete: survivors.length === 0, remainingProcesses: survivors.length };
+  }
+  const snapshot = snapshotOwnedTree();
+  if (!launchGranted) publishCleanup("preboot");
+  else if (snapshot) publishCleanup("tracked", snapshot.identities);
+  else publishCleanup("unknown");
+  const candidates = jobCleanupProcesses(snapshot);
+  if (candidates?.owned.length) await killTreeAndWait(candidates.owned);
+  else if (alive(child.pid) && compareJobBirth(birth, processBirth(child.pid)) === "same") child.kill("SIGTERM");
+  const remaining = jobCleanupProcesses(snapshot);
+  const remainingProcesses = remaining ? remaining.owned.length + remaining.unknown.length : null;
+  const cleanupComplete = cleanupRecordState === "preboot" || (cleanupRecordState === "tracked" && remainingProcesses === 0);
+  return { cleanupComplete, remainingProcesses };
+}
 
 try {
-  const [exit, signal] = await once(child, "close");
-  // The browser deadline cannot target this PID after the child has exited,
-  // including while Sharp validates the PNG and generates the preview.
+  const closed = once(child, "close").then(([exit, signal]) => ({ exit, signal }));
+  const deadline = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      cleanup = stopAtDeadline();
+      cleanup.then(() => resolve(null), reject);
+    }, seconds * 1000);
+  });
+  const result = await Promise.race([closed, deadline]);
   clearTimeout(timer);
   if (cleanup) {
-    const { survivors } = await cleanup;
+    const outcome = await cleanup;
+    if (child.connected) child.disconnect();
+    child.stderr.destroy();
+    child.unref();
     console.log(JSON.stringify({ ok: false, error: "capture_timeout", timeoutS: seconds,
-      phase: failurePhase ?? phase,
-      cleanupComplete: survivors.length === 0, remainingProcesses: survivors.length }));
+      phase: failurePhase ?? phase, ...outcome }));
     process.exitCode = 124;
-  } else if (exit !== 0) {
-    console.log(JSON.stringify({ ok: false, error: "capture_failed", phase: failurePhase ?? phase, childExit: exit, signal }));
-    process.exitCode = 1;
   } else {
-    await verifyOutput();
+    if (!launchGranted) publishCleanup("preboot");
+    else if (!cleanupRecordState) publishCleanup("unknown");
+    const { exit, signal } = result;
+    if (exit !== 0) {
+      console.log(JSON.stringify({ ok: false, error: "capture_failed", phase: failurePhase ?? phase, childExit: exit, signal }));
+      process.exitCode = 1;
+    } else await verifyOutput();
   }
+} catch (error) {
+  if (!launchGranted) publishCleanup("preboot");
+  else if (!cleanupRecordState) publishCleanup("unknown");
+  throw error;
 } finally {
   clearTimeout(timer);
   feedback.close();

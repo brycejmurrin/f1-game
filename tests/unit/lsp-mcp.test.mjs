@@ -71,7 +71,7 @@ test(".mcp.json launches apex-lsp with the repo server", () => {
 });
 
 test("argument errors come back as tool errors before tsc starts", async () => {
-  assert.deepEqual(TOOLS.map(t => t.name), ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover", "lsp_diagnostics", "lsp_script_edges", "lsp_query_batch"]);
+  assert.deepEqual(TOOLS.map(t => t.name), ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover", "lsp_diagnostics", "lsp_diagnostics_change", "lsp_script_edges", "lsp_query_batch"]);
   const never = { prepare() { throw Error("must not start tsc"); } };
   for (const [name, args, re] of [["lsp_symbols", {}, /Missing argument: query/], ["lsp_definition", { sym: "X" }, /Unknown argument: sym/],
     ["lsp_references", { file: "js/game.js" }, /file needs line/], ["nope", {}, /Unknown tool/]]) {
