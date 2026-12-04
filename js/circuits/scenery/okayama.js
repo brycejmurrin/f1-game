@@ -64,7 +64,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["okayama"] =
   function (api) {
-      const { n, hash, every, anchor, onTrack, terrainYAt,
+      const { n, hash, every, anchor, onTrack, groundAt,
         tree: rawTree, bush, hedge, forestEdge, building, grandstandEx, spectatorHill,
         guardrail, fence, tyreWall, marshalPost, cameraTower, billboard,
         sponsorHoarding, place, ridge, groundPatch,
@@ -189,8 +189,7 @@
         const k = K(s);
         if (!clear(k, side, dist, 7) || !clear(k, side, dist + w * 0.5, 7)) return;
         const a = anchor(k, side, dist);
-        const gy = terrainYAt(a.c[0], a.c[2]);
-        if (gy != null && a.c[1] < gy - 0.25) return;
+        if (a.c[1] < groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) - 0.25) return;
         building(k, side, dist, w, h, d,
           { col: col, roof: roof, floors: floors == null ? 1 : floors });
       };
@@ -247,7 +246,7 @@
             if (onTrack(a.c[0], a.c[2], 6)) continue;
             // Require terrain agreement — null gy or >0.55 m drift floated
             // three trunks at 6.5 m (ground-audit unsupported).
-            const gy = terrainYAt(a.c[0], a.c[2]);
+            const gy = groundAt(a.c[0], a.c[2]);
             if (gy == null || Math.abs(a.c[1] - gy) > 0.55) continue;
             const bam = hr > 0.82;
             const sugi = !bam && hr > 0.78;
@@ -285,8 +284,7 @@
         const BAYS = 14, PITCH = 4.4, LEN = BAYS * PITCH;
         const a = anchor(K(0.018), 1, 11);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
+        foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }) - 0.12);
         const b = [a.r, a.u, a.t];
         modelGroup("okayama-pit-garages", {
           center: vadd(foot, a.u, 4.2), size: [18, 14, LEN + 8], basis: b,
@@ -318,8 +316,7 @@
         // seat.box feet are UNDERSIDES; body sits on grade.
         const a = anchor(K(0.048), 1, 18);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
+        foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }) - 0.12);
         const b = [a.r, a.u, a.t];
         modelGroup("okayama-control-tower", {
           center: vadd(foot, a.u, 10), size: [16, 28, 16], basis: b,
@@ -477,8 +474,7 @@
       {
         const a = anchor(K(0.214), 1, 18);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
-        if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
+        foot[1] = Math.max(foot[1], groundAt(foot[0], foot[2], { fallback: foot[1] }) - 0.12);
         const b = [a.r, a.u, a.t];
         modelGroup("okayama-paddock-block", {
           center: vadd(foot, a.u, 4.5), size: [28, 14, 52], basis: b,

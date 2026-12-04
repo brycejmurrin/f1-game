@@ -218,7 +218,7 @@ test("Silverstone camping preserves every object on grounded running gear and fl
   const api = new Proxy({
     out, MAT: Geom.MAT, n, ds: 4, px: Array(n).fill(0), pz: Array(n).fill(0), pyMin: 0,
     pal: {}, ATM: {}, circuitKit: null, landmarkKit: null, hash: () => 0.25, onTrack: () => false,
-    vadd: Geom.vadd, terrainYAt: ground, lapBounds: () => ({ cx: 0, cz: 0, radius: 1000 }),
+    vadd: Geom.vadd, terrainYAt: ground, groundAt: (x, z) => ground(x, z), lapBounds: () => ({ cx: 0, cz: 0, radius: 1000 }),
     anchor: (k, side, gap) => { const x = side * (6 + gap), z = k * 4; return { c: [x, ground(x, z) - 0.3, z], r, u, t }; },
     modelGroup: (id, bounds, build) => {
       if (!id.startsWith("silverstone-camping-field-")) return true;
