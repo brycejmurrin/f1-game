@@ -158,7 +158,7 @@ LAUNCH: (create_session metadata; not part of the sent text)
   act on every PARK / RELAUNCH row it prints (`needs-owner`, a `CONTINUE PR <n>` brief on another model or after the
   reset) and every WAITING row (a child in need_input: answer it, or park and relaunch its PR). Six PRs sat ownerless 7.8–9.1 h on 2026-11-18 because nothing read the children between waves.
 - Big reads stay out of your context: session transcripts (`list_events`), `actions_list` and job logs go through a
-  subagent, or to a file read with `jq`, never inline. At ~400k context, rotate: skill `handoff` (Orchestrator ending).
+  subagent, or to a file read with `jq`, never inline. At ~700k context (D-060), rotate: skill `handoff` (Orchestrator ending).
   A red you need explained → agent `ci-red-triage`, not job-log greps; a sha's job tally → `ci-watch --sha <sha>
   --once` (skill `steward` §Red 1).
 - Messages reach a busy worker when its turn ends (median 0.3 min, p90 7.5, max 78). Send a hold or stop with
@@ -199,7 +199,7 @@ round 2).
   ONE subagent surveys open PRs (CI, gate, conflicts, `owner:`) and live sessions into `scratch/`; act reversibly and
   log it (a `CONTINUE PR` per ownerless red or conflict, nudge idle owners, archive the finished, `rerun_failed_jobs`
   only for infra or a designed cancel, diff read before `config-ok`, protected and `needs-decision` items to Bryce by
-  AskUserQuestion while he is active, else the Needs comment); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~400k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
+  AskUserQuestion while he is active, else the Needs comment); a staging issue whose rows are all handed off is closed with its row ledger (D-059); no new hunt, survey or plan session while 30+ `batch` issues are open (D-059 intake pause); queue health per #6463 (`node tools/ci/queue-depth.mjs`); one Claude Link window per wave; the task list; rotate at ~700k (the status page prints your context and `brief.mjs orchestrator` your lineage depth; skill `handoff`).
 - **LIGHT `49 * * * *`, no subagent:** ends by rebuilding the status page. Notifications, deploy tip, open PRs (`ci-watch` on ready+land or new reports),
   `node tools/ci/land-stall.mjs` (one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE`, onto the status page; #7837 F3),
   land-stall: a `→ RETRIGGER` row (`land`, no ready-tier CI on its head: no train boards it) is a stall: its live
@@ -232,7 +232,7 @@ sessions etc."; "A section that breaks down what recent things have merged that 
   where to try it and whether the deployed sha holds it); Needs Bryce (from `state.json` `needs`); batches against the
   intake cap; open PRs; sessions by role with status, quiet 45+ min flagged; what to launch now (§Launch precedence)
   and its rules table; the screenshot gallery link; the orchestrator with its lineage depth and context (`state.json`
-  `lineage` from the newest block, `ctx`; flagged at depth 6 and at 400k, #8019), rotation block and routines.
+  `lineage` from the newest block, `ctx`; flagged at depth 6 and at 700k, #8019, D-060), rotation block and routines.
 - **A view, never a store:** GitHub is the record. Nothing reads the page back; an item for Bryce still goes through
   AskUserQuestion or a `needs-decision` comment, and `scratch/orch/state.json` is rebuilt from GitHub by a successor.
 
