@@ -97,7 +97,7 @@ test("an early door acts pre-boot and hands the queue back to the engine door", 
   vm.runInNewContext(m[1], { document }, { filename: absSrc("index.html") });
   const ctx = vm.createContext({ Log: { info() {} } });
   vm.runInContext(read("js/ui/title-menu.js").replace(/^const\b/m, "var"), ctx, { filename: absSrc("js/ui/title-menu.js") });
-  ctx.TitleMenu.wireEarly(document);
+  ctx.TitleMenu.wireEarly(document, sheet, close);   // game.js passes the sheet it owns
   const tap = (id) => {   // window capture, then the shell's document capture, then the door's onclick
     const d = doors.get(id), ev = { target: { closest: () => d }, preventDefault() {} };
     winFn(ev); shellFn(ev); if (d.onclick) d.onclick(ev);

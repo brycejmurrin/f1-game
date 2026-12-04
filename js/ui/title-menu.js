@@ -185,8 +185,10 @@ const TitleMenu = (function () {
   // The rest still queue through BOOT TAP (html[data-booted] stays unset until
   // create()). Each handler is an onclick property that game.js's full one
   // replaces once boot completes; no sound here (soundOn is not read yet).
+  // The HOW TO PLAY sheet and its CLOSE come in from game.js (their owner):
+  // this module names no id inside that shell container (dom-ownership test).
   const EARLY_DOORS = ["mb-help", "mb-phonepad"];
-  function wireEarly(doc) {
+  function wireEarly(doc, help, close) {
     const byId = (id) => doc && doc.getElementById ? doc.getElementById(id) : null;
     const root = doc && doc.documentElement, booted = () => !root || root.hasAttribute("data-booted");
     // The shell's capture listener (on document) moves aria-busy onto the door just
@@ -203,7 +205,6 @@ const TitleMenu = (function () {
         fn();
       };
     };
-    const help = byId("howtoplay"), close = byId("htp-close");
     act("mb-help", () => { if (help) help.hidden = false; if (close) close.focus(); });
     if (close && !close.onclick) close.onclick = () => { if (help) help.hidden = true; };
     // Escape (data-esc-close) is PlatformSession's once booted; until then the sheet closes itself.
