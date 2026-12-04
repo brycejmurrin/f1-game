@@ -1,5 +1,6 @@
 /* Apex 26 — track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js,
-   the paced-build lifecycle to core/build-run.js, the gate and start-line decal to core/start-line.js).
+   the paced-build lifecycle to core/build-run.js, the gate and start-line decal to core/start-line.js; the LIST /
+   SEASON / hydrate registry is built by core/def.js TrackDef.circuitRegistry).
    Props orchestration is js/track/scenery/build-props.js (TrackBuildProps). */
 const Tracks = (function () {
   "use strict";
@@ -19,7 +20,7 @@ const Tracks = (function () {
   // The def factory (js/track/core/def.js): palettes, SRTM readers, realPoints
   // and the LIST field copy all live there, so a runtime def (the track
   // designer's) is built by the same code as a script-tag circuit.
-  const { elevationAt, hasRealElevation, fromRaw } = TrackDef;
+  const { elevationAt, hasRealElevation } = TrackDef;
 
   // Adopted or explicitly primed centrelines serve the picker and garage; TrackMaps caches finished maps.
   const previewCL = new Map();
@@ -482,8 +483,6 @@ const Tracks = (function () {
 
   // Props orchestration lives in js/track/scenery/build-props.js (TrackBuildProps), which Tracks.build calls.
 
-  const DEFS = (typeof window !== "undefined" && window.TrackDefs) || [];
-
   // The survey at every 4 m node, not just at the control points: a control
   // point can only carry its own height, and splining between them drew a
   // straight line across a dip under dijon's 399 m first segment (9.7 m off).
@@ -510,50 +509,6 @@ const Tracks = (function () {
     }
   }
 
-  // fromRaw (def.js): authored fields + lazy points (realPoints / startFrac / hwZones).
-  const LIST = DEFS.map((d) => {
-    const def = fromRaw(d);
-    if (d && d._metaOnly) def._metaOnly = true;
-    return def;
-  });
-
-  // LAZY_CIRCUIT: title meta stubs; hydrate in place so SEASON / saved indexes hold.
-  function circuitPayloadResident(def) {
-    return !!(def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly);
-  }
-  function hydrate(raw) {
-    if (!raw || !raw.id) return false;
-    const idx = LIST.findIndex((t) => t && t.id === raw.id);
-    if (idx < 0) return false;
-    if (circuitPayloadResident(LIST[idx])) return true;
-    const next = fromRaw(raw);
-    // Force points on `next` first (elev/bridge fmap), then copy onto LIST[idx].
-    // Moving the getter alone closes over `next` → Shanghai/Singapore/Suzuka CI reds.
-    const pts = next.points, cur = LIST[idx];
-    for (const k of Object.keys(next)) if (k !== "points") cur[k] = next[k];
-    delete cur._metaOnly;
-    Object.defineProperty(cur, "points", { value: pts, writable: true, configurable: true, enumerable: true });
-    // Mutate TrackDefs in place — foundation holds find() refs across race().
-    const TD = (typeof window !== "undefined" && window.TrackDefs) || [];
-    for (let i = 0; i < TD.length; i++) {
-      if (!TD[i] || TD[i].id !== raw.id) continue;
-      if (TD[i] === raw) { delete TD[i]._metaOnly; continue; }
-      const dst = TD[i];
-      for (const k of Object.keys(dst)) delete dst[k];
-      Object.assign(dst, raw);
-      delete dst._metaOnly;
-    }
-    if (typeof TrackMaps !== "undefined" && TrackMaps.invalidate) TrackMaps.invalidate(raw.id);
-    forgetPreviewCenterline(raw.id);
-    return true;
-  }
-
-  const SEASON = LIST.filter((t) => !t.classic);
-
-  function seasonIndex(round) {
-    const t = SEASON[round];
-    return t ? LIST.indexOf(t) : -1;
-  }
 
   // Terrain queries live in core/terrain-query.js (TrackTerrainQuery, LAZY_TRACK_BUILD); every caller holds a built track.
   function terrainY(track, x, z) { return TrackTerrainQuery.terrainY(track, x, z); }
@@ -598,5 +553,7 @@ const Tracks = (function () {
     track._ribbonCpuDropped = true;
   }
 
-  return { LIST, SEASON, seasonIndex, build, buildSteps, buildPaced, building, free, buildCenterline, adoptPreviewCenterline, forgetPreviewCenterline, sample, curvature, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, banking, bankAngle, project, wallAt, postLimits, terrainY, setKeepGeometry, keepGeometry: getKeepGeometry, setCompactProps, diagnosticBuild, pitWindow, pitLaneAt, pitLaneSpan, inPitLane, hydrate, circuitPayloadResident, dropRibbonCpuIfReady };
+  // LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident: the circuit registry, built here at Tracks eval
+  // (window.TrackDefs is full by now) by core/def.js TrackDef.circuitRegistry (#7927 m1c).
+  return { ...TrackDef.circuitRegistry(forgetPreviewCenterline), build, buildSteps, buildPaced, building, free, buildCenterline, adoptPreviewCenterline, forgetPreviewCenterline, sample, curvature, onKerb, kerbEdge, kerbGrassDepth, kerbStyleAt, banking, bankAngle, project, wallAt, postLimits, terrainY, setKeepGeometry, keepGeometry: getKeepGeometry, setCompactProps, diagnosticBuild, pitWindow, pitLaneAt, pitLaneSpan, inPitLane, dropRibbonCpuIfReady };
 })();

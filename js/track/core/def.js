@@ -335,8 +335,62 @@ const TrackDef = (function () {
     return src;
   }
 
+  // The circuit REGISTRY: Tracks.LIST / SEASON / seasonIndex / hydrate / circuitPayloadResident, moved verbatim
+  // out of tracks.js (#7927 m1c; folded here, not a new eager file: eagerScripts sits at its exact ceiling). Tracks
+  // calls this ONCE at its own eval, after circuit-meta.js has filled window.TrackDefs (def.js loads before it), so
+  // LIST is built at the same moment as before. forgetPreviewCenterline is Tracks' preview-centreline cache drop.
+  function circuitRegistry(forgetPreviewCenterline) {
+    const DEFS = (typeof window !== "undefined" && window.TrackDefs) || [];
+
+    // fromRaw (def.js): authored fields + lazy points (realPoints / startFrac / hwZones).
+    const LIST = DEFS.map((d) => {
+      const def = fromRaw(d);
+      if (d && d._metaOnly) def._metaOnly = true;
+      return def;
+    });
+
+    // LAZY_CIRCUIT: title meta stubs; hydrate in place so SEASON / saved indexes hold.
+    function circuitPayloadResident(def) {
+      return !!(def && def.path && def.path.pts && def.path.pts.length && !def._metaOnly);
+    }
+    function hydrate(raw) {
+      if (!raw || !raw.id) return false;
+      const idx = LIST.findIndex((t) => t && t.id === raw.id);
+      if (idx < 0) return false;
+      if (circuitPayloadResident(LIST[idx])) return true;
+      const next = fromRaw(raw);
+      // Force points on `next` first (elev/bridge fmap), then copy onto LIST[idx].
+      // Moving the getter alone closes over `next` → Shanghai/Singapore/Suzuka CI reds.
+      const pts = next.points, cur = LIST[idx];
+      for (const k of Object.keys(next)) if (k !== "points") cur[k] = next[k];
+      delete cur._metaOnly;
+      Object.defineProperty(cur, "points", { value: pts, writable: true, configurable: true, enumerable: true });
+      // Mutate TrackDefs in place — foundation holds find() refs across race().
+      const TD = (typeof window !== "undefined" && window.TrackDefs) || [];
+      for (let i = 0; i < TD.length; i++) {
+        if (!TD[i] || TD[i].id !== raw.id) continue;
+        if (TD[i] === raw) { delete TD[i]._metaOnly; continue; }
+        const dst = TD[i];
+        for (const k of Object.keys(dst)) delete dst[k];
+        Object.assign(dst, raw);
+        delete dst._metaOnly;
+      }
+      if (typeof TrackMaps !== "undefined" && TrackMaps.invalidate) TrackMaps.invalidate(raw.id);
+      forgetPreviewCenterline(raw.id);
+      return true;
+    }
+
+    const SEASON = LIST.filter((t) => !t.classic);
+
+    function seasonIndex(round) {
+      const t = SEASON[round];
+      return t ? LIST.indexOf(t) : -1;
+    }
+    return { LIST, SEASON, seasonIndex, hydrate, circuitPayloadResident };
+  }
+
   // dayPal / nightPal / realPoints / applyHwZones / materializeListPoints stay
   // module-local (fromRaw only); elevation readers + fromRaw stay public.
-  return { elevationAt, hasRealElevation, fromRaw, scenerySource, ENGINE_MODELS };
+  return { elevationAt, hasRealElevation, fromRaw, scenerySource, ENGINE_MODELS, circuitRegistry };
 })();
 Object.freeze(TrackDef);
