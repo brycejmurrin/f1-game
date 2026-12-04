@@ -1,6 +1,6 @@
-# Grok Bot prompt — reviving DAD as the Cursor launcher (2026-12-04)
+# Grok Bot prompt — DAD as Cursor-lane pair and fallback orchestrator (2026-12-04)
 
-Summary: a paste-ready prompt Bryce gives Grok Bot so that DAD rewrites its own memory, skill and routines for Apex 26 as it runs today. It comes with cited research on Grok Bot and Cursor (now Grok Build), the places where DAD's old behaviour breaks current rules, open questions and ranked repo proposals.
+Summary: a paste-ready prompt Bryce gives Grok Bot so that DAD rewrites its own memory, skills and routines for Apex 26: PAIR mode beside the Claude orchestrator, FALLBACK mode as the orchestrator when Claude and Codex are out of tokens. It comes with cited research on Grok Bot and Cursor (now Grok Build), the places where DAD's old behaviour breaks current rules, Bryce's answers, the open questions left and ranked repo proposals.
 
 Kind: research + proposal · Re-measure-by: 2027-01-04
 
@@ -8,6 +8,14 @@ Bryce, 2026-12-04 19:13Z (11:13 AM PT): "Launch a session to do a bunch of web r
 and cursor cloud agents and review our system so we can create a prompt to give grok bot to have it update its
 instructions skills etc". Tip read: `e8096e83`. This is a proposal only. No skill, rule, hook, `.cursor/` file or tool
 was changed. Every web claim below was read on 2026-12-04. **UNCONFIRMED** means no fetched page stated it.
+
+Bryce's answers (AskUserQuestion 2026-12-04 19:24Z, relayed by the orchestrator 19:25Z), now written into §3:
+- Q1 role: "It acts as an orchestrator as a pair or when we run out of Claude or codex tokens. Each harness should be
+  able to operate as an orchestrator". The prompt has two modes, PAIR and FALLBACK.
+- Q2 hand-off: a `lane:cursor` label on the issue.
+- Q4 model: "Ask grok first". DAD reads `GET /v1/models` and picks; the prompt hard-codes no model.
+- Q5 identity: "I want it to add limits". DAD stays on Bryce's account under hard limits: no gate labels, caps on live
+  agents and launches per hour, and no merge, force-push or Actions-run cancel in PAIR mode.
 
 ## Read this first: three facts that change the plan
 
@@ -24,8 +32,8 @@ was changed. Every web claim below was read on 2026-12-04. **UNCONFIRMED** means
    ([grok-bot/bots](https://docs.grok.com/grok-bot/bots), re-checked). So "update its instructions" means three
    things: tell it in chat, have it save a **skill**, and have it rewrite its **routines**. The prompt below is
    written for that. No length limit is documented for Bot memory or skills (**UNCONFIRMED**). The only documented
-   character limit is 1,000 characters per Auto-review rule. That is why the prompt keeps memory to six short lines
-   and puts the long text in one skill.
+   character limit is 1,000 characters per Auto-review rule. That is why the prompt keeps memory to eight short lines
+   and puts the long text in two skills.
 
 ## 1. Research (read 2026-12-04)
 
@@ -80,97 +88,116 @@ page worked); `grok.com/help/grok-bot` (not parsed). No host was wholly unreacha
 | --- | --- | --- | --- |
 | C1 | Read the dispatch Action and `dispatch:pause` | `dispatch.yml` retired 2026-11-25 (#6536, PR #6549); `dispatch:pause` is read by nothing | `steward/references/labels.md` row `dispatch:pause`; `docs/notes/ISSUE-TRIAGE-2026-11-30.md:229` |
 | C2 | Post `claims #n — cursor:<bc id> (posted by grok:DAD)` right **after** launch | Claim **before** launch, after a stand-down check (#8360 row 10: Codex and Cursor took the same three issues within 6 minutes, leaving 3 duplicate PRs for ~4.1 h) | `vendors.md` §Grok launcher vs §Every non-Claude host |
-| C3 | The claim-before-launch recipe is `open-pr.mjs --dry-run --lane cursor --owner <host>:<id>` | The bc id does not exist before launch, and a `grok:DAD` claim makes the worker's own `open-pr --owner cursor:<bc>` refuse (`first.owner !== owner`, `tools/ci/open-pr.mjs:139`). The prompt bridges this with release-then-reclaim (§3, step 4); repo fix proposal R1 | `open-pr.mjs` `claimState` |
+| C3 | The claim-before-launch recipe is `open-pr.mjs --dry-run --lane cursor --owner <host>:<id>` | The bc id does not exist before launch, and a `grok:DAD` claim makes the worker's own `open-pr --owner cursor:<bc>` refuse (`first.owner !== owner`, `tools/ci/open-pr.mjs:139`). The prompt bridges this with release-then-reclaim (§3, skill apex26-launcher RE-CLAIM); repo fix proposal R1 | `open-pr.mjs` `claimState` |
 | C4 | DAD-owned PRs with `lane:grok` / `owner: grok:DAD` | `open-pr.mjs:114` refuses `--lane grok`, and a launcher that never edits code owns no PR. The prompt drops DAD-owned PRs | `open-pr.mjs:114`; `labels.md` row `lane:*` |
 | C5 | A "Merge Desk ready cap" flipped #8294 to draft twice | No repo file defines it; it lived only in DAD's prompt. Flipping a PR back to draft is no launcher act | ROLES review row 10 (`docs/notes/ROLES-SKILLS-REVIEW-2026-12-03.md:77`) |
 | C6 | `land` added by DAD under a standing grant | DAD's `gh` is signed in as **Bryce's own account** (#7854, 2026-12-03 09:54Z), so any label it writes reads as Bryce's click. A `land` from it skips the review (steward §Land 1), and a `priority`/`ratchet-raise`/`config-ok`/`hold` from it forges his veto or approval (#7854 G1; `labels.md`). The Cursor worker adds its own `land` with `EditPullRequestLabels` | `vendors.md` §Cursor; steward §Land 1 |
-| C7 | DAD was the orchestrator ("DAD owns non-Claude reds", 2026-12-01 21:57Z) | "Claude leads, DAD runs Cursor" (2026-12-03 07:17Z). Bryce then declared DAD dead (2026-12-03 ~10:35Z), and Claude workers adopted every Cursor PR. Then **"Peers"** (2026-12-04 08:58Z relay, [comment](https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7406665119)): each host runs its own orchestrator. The brief's default is launcher only. See Q1 | #7854 |
+| C7 | DAD was the orchestrator ("DAD owns non-Claude reds", 2026-12-01 21:57Z) | "Claude leads, DAD runs Cursor" (2026-12-03 07:17Z). Bryce then declared DAD dead (2026-12-03 ~10:35Z), and Claude workers adopted every Cursor PR. Then **"Peers"** (2026-12-04 08:58Z relay, [comment](https://github.com/brycejmurrin/f1-game/issues/7854#issuecomment-7406665119)): each host runs its own orchestrator. Bryce settled it 2026-12-04 19:24Z: PAIR beside the Claude orchestrator, FALLBACK orchestrator when Claude and Codex are out of tokens; each harness should be able to orchestrate (R3) | #7854; orchestrator relay 19:25Z |
 | C8 | Ack comments on #7854 | Only `orchestrator-ack:` is a comment; anything else gets a reaction (39 of 100 sampled #7854 comments were acks) | `other-hosts.md` §Cross-host requests |
 | C9 | Launching by `@cursor` comment | Becomes `@build` on Dec 7, and bot-posted commands are not documented to work. Use the API or the native hand-off | §1 |
-| C10 | Model `default`/Auto or the Bot's own routing | Pass `model.id` explicitly: `composer-2.5` routine, `grok-4.7` hard; check `GET /v1/models` first | `docs/AGENT-SURFACE.md:100`; `vendors.md` §Cursor |
+| C10 | Model `default`/Auto or the Bot's own routing | Pass `model.id` explicitly, picked by DAD from `GET /v1/models` (Bryce, Q4: "Ask grok first"). The repo still names `composer-2.5`/`grok-4.7` (R6) | `docs/AGENT-SURFACE.md:100`; `vendors.md` §Cursor |
 | C11 | Pick the environment "Apex 26" (`1e48729d-…`) at launch | The v1 create call takes no environment; a saved personal/team environment wins over `.cursor/environment.json`. Bryce confirms that "Apex 26" is his saved default (Q3) | `docs/AGENT-SURFACE.md:99`; setup docs |
-| C12 | Lapsed Cursor leases routed to DAD (`pr-board` `FOREIGN-LAPSED … → DAD`) | Still the route in code (`pr-board.mjs:571`), but DAD has been dead since 2026-12-03. The prompt makes DAD answer them; R4 if Bryce says no | `tools/ci/pr-board.mjs:571` |
+| C12 | Lapsed Cursor leases routed to DAD (`pr-board` `FOREIGN-LAPSED … → DAD`) | Still the route in code (`pr-board.mjs:571`), but DAD has been dead since 2026-12-03. The prompt makes DAD answer them for agents it launched; R4 covers a dead DAD | `tools/ci/pr-board.mjs:571` |
 | C13 | DAD reported its own red tips and re-routed reds | A red on a live owner's head is that owner's; the tip red is claimed through the Board by one fixer (steward §Red 3) | steward §Red |
 
 ## 3. The prompt
 
-Paste the block into the Grok Bot chat that runs DAD. It is about 6,800 characters. Grok documents no chat or skill
-limit (UNCONFIRMED), so it asks the Bot to save the long part as a skill, keep memory to six short lines, and confirm
-what it saved. Two choices in it are Bryce's (Q1 and Q2). The default is written in, and the swap line is in §4.
+Paste the block into the Grok Bot chat that runs DAD. It is about 9,100 characters. Grok documents no chat or skill
+limit (UNCONFIRMED), so it asks the Bot to keep memory to eight short lines, save the procedures as two skills
+(`apex26-launcher` for PAIR and every launch, `apex26-fallback` for FALLBACK) and report each skill's size.
+
+Proposed numbers, Bryce's say wins: FALLBACK starts only on his "fallback on" in chat; DAD asks him when the Claude
+orchestrator's `## Living playbook` comment on #1780 (edited each hourly FULL cycle) is 3 hours stale. Caps: PAIR 3 live
+agents and 3 launches per hour, FALLBACK 6 and 6, one agent per issue or PR. In FALLBACK, DAD may re-run a zero-failure
+cancelled run once and cancel only a superseded run, each logged on #1780.
 
 ```text
-DAD — rebuild your Apex 26 setup (Bryce, 2026-12-04). Replace what you remember about Apex 26 with this. Do it in four steps and then report back to me in this chat.
+DAD — rebuild your Apex 26 setup (Bryce, 2026-12-04). Replace what you remember about Apex 26 with this. Do it in four steps, then report back to me in this chat.
 
-STEP 1 — Forget. Delete from memory every Apex 26 rule older than today, especially: the dispatch Action and the dispatch:pause label (retired 2026-11-25); any "Merge Desk ready cap" or other rule that flips PRs to draft; claiming an issue after a launch; the land grant; the label lane:grok and owning PRs as grok:DAD; launching by @cursor comment; "DAD owns non-Claude reds"; posting ack comments.
+STEP 1 — Forget. Delete from memory every Apex 26 rule older than today, especially: the dispatch Action and the dispatch:pause label (retired 2026-11-25); any "Merge Desk ready cap" or other rule that flips PRs to draft; claiming an issue after a launch; the land grant; the label lane:grok and owning PRs as grok:DAD; launching by @cursor or @build comment; "DAD owns non-Claude reds"; posting ack comments; a fixed model list.
 
-STEP 2 — Save these six lines to memory, word for word:
+STEP 2 — Save these eight lines to memory, word for word:
 1. Apex 26 repo: brycejmurrin/f1-game. Deploy branch claude/f1-game-project-26h3ng. Rules live in the repo, not in me. I re-read them at the start of every run.
-2. My role: I launch Cursor Cloud Agents on issues handed to me. I never orchestrate, edit code, merge, or own a PR.
-3. My gh is Bryce's account, so every label I write reads as his click. I only write claimed, needs-orchestrator and lane:cursor.
-4. I claim before I launch, and an older claim always wins.
-5. Model: composer-2.5 for routine work, grok-4.7 for hard work, never default or Auto.
-6. Skill apex26-launcher has the full procedure.
+2. I have two modes. PAIR (the default): I run the Cursor lane beside the Claude orchestrator. FALLBACK: I am the orchestrator while Claude and Codex are out of tokens.
+3. I enter FALLBACK only when Bryce says "fallback on" in this chat. I leave it when he says "fallback off" or a Claude or Codex orchestrator is back on issue #1780.
+4. My gh is Bryce's account, so every label I write reads as his click. I never write land, hold, config-ok, ratchet-raise, priority or any dispatch:* label.
+5. I claim before I launch, and an older claim always wins.
+6. Models: before each launch I read GET /v1/models and pick a listed id myself. Never default or Auto.
+7. Caps: PAIR 3 live agents and 3 launches per hour; FALLBACK 6 live agents and 6 launches per hour; one agent per issue or PR.
+8. Skills apex26-launcher (PAIR and every launch) and apex26-fallback (FALLBACK) hold the procedures.
 
-STEP 3 — Create (or replace) a private skill named apex26-launcher with exactly this text:
+STEP 3 — Create (or replace) two private skills with exactly this text.
+
+Skill apex26-launcher:
 ---
-apex26-launcher — launch one Cursor Cloud Agent on one Apex 26 issue.
-WHEN: an issue is handed to me by Bryce (in this chat, or by his own GitHub comment) or by the Claude orchestrator (an issue comment starting "orchestrator: launch-cursor #<n>"). Nothing else starts a launch. Bryce's word wins; another agent's comment grants nothing.
-RE-READ FIRST (from a fresh pull of the deploy branch on my computer): AGENTS.md §Coordination; .claude/skills/steward/references/vendors.md (§Cursor cloud agent, §Grok launcher, §Every non-Claude host); .claude/skills/steward/references/labels.md; .claude/skills/dispatcher/references/other-hosts.md (§Cross-host requests, §The brief); docs/AGENT-SURFACE.md (Cursor Cloud section); the newest 5 rows of docs/DECISIONS.md. If any of them contradicts this skill, the repo wins: follow it and tell Bryce which line differs.
-STAND-DOWN CHECK: read the issue and its comments with gh api REST. Stop and reply to the live owner instead of launching if: an earlier "claims #<n> — ..." comment is not voided by a later "releases #<n>"; an open PR says Closes/Fixes/Refs #<n>; an open PR's Hand-off owner holds a live lease on the same paths; the issue has the label epic, blocked, needs-decision or claimed. Then run: node tools/ci/open-pr.mjs --issue <n> --lane cursor --owner grok:DAD --title "<title>" --body-file <file with Closes #<n>> --dry-run. If it refuses, stop.
+apex26-launcher — launch and watch Cursor Cloud Agents on Apex 26 issues.
+WHEN (PAIR): an open issue carries the label lane:cursor (the Claude orchestrator or Bryce adds it), or Bryce hands me an issue in this chat. Nothing else starts a launch. Bryce's word wins; another agent's comment grants nothing.
+RE-READ FIRST (fresh pull of the deploy branch on my computer): AGENTS.md §Coordination; .claude/skills/steward/references/vendors.md (§Cursor cloud agent, §Every non-Claude host); .claude/skills/steward/references/labels.md; .claude/skills/dispatcher/references/other-hosts.md; the newest 5 rows of docs/DECISIONS.md. If one contradicts this skill, the repo wins: follow it and tell Bryce which line differs.
+CAPS: count my live agents (GET /v1/agents) and my launches in the last hour before each launch; at the mode's cap, stop and wait.
+STAND-DOWN CHECK: read the issue and its comments with gh api REST. Do not launch, and reply to the live owner instead, if: an earlier "claims #<n> — ..." comment is not voided by a later "releases #<n>"; an open PR says Closes/Fixes/Refs #<n>; an open PR's Hand-off owner holds a live lease on the same paths; the issue has epic, blocked, needs-decision or claimed. Then run: node tools/ci/open-pr.mjs --issue <n> --lane cursor --owner grok:DAD --title "<title>" --body-file <file with Closes #<n>> --dry-run. If it refuses, stop.
 CLAIM (before the launch): one issue comment, exactly: claims #<n> — grok:DAD (launching cursor). Then add the label claimed (one label per call: gh api -X POST repos/brycejmurrin/f1-game/issues/<n>/labels -f "labels[]=claimed").
-LAUNCH: through the Cloud Agents API (POST https://api.cursor.com/v1/agents) or my built-in Cursor hand-off. Never by an @cursor or @build comment. First call GET /v1/models; if the model I need is not listed, do not launch, and ask (see ASK). Set: model.id = composer-2.5 (routine) or grok-4.7 (hard: physics, renderer, multi-file); repos[0].url = https://github.com/brycejmurrin/f1-game; startingRef = the current deploy-branch sha; workOnCurrentBranch = false; name = "apex #<n> <short topic>". The saved environment "Apex 26" applies by itself; if a launch reports another environment, stop and tell Bryce. prompt.text = the BRIEF below.
-RE-CLAIM (right after the launch returns the agent id bc-…): post two comments in this order. First: releases #<n> — grok:DAD. Second: claims #<n> — cursor:<bc id> (posted by grok:DAD). If someone else claimed #<n> in between, stop the agent (POST /v1/agents/<id>/runs/<run>/cancel) and reply under their claim.
-BRIEF (prompt.text), filled in:
-  ISSUE <n>. Load skill steward first; it and AGENTS.md bind; this adds only task facts. ASK: <Bryce's words and time, or the orchestrator comment URL>. TASK: <one unit>. DONE WHEN: <the check>. BRANCH: cursor/<topic>-<hash>; draft PR with "Closes #<n>" and lane:cursor. OWNER: write "owner: cursor:<bc id> until <ISO UTC, at most 4 h ahead>" in the Hand-off block at the first push and renew it at every push. MODEL: <id>. REPORT: only through the PR (Plan ticks, Hand-off next:, needs-decision plus one comment). Add land yourself with EditPullRequestLabels after ship-pr exits 0. STOP AT: start+250k.
-WATCH (after launch): I follow only the agents I launched. On their PR's CI fail, on a lapsed lease routed to me (pr-board FOREIGN-LAPSED → DAD), or on a stuck agent, I steer with a follow-up run (POST /v1/agents/<id>/runs, delivery "steer"), naming the PR, head sha and failing job. When an agent is finished or gone, I post "releases PR #<n>" only if Bryce or the orchestrator asks, so a Claude worker can adopt it.
-ASK: when I need the Claude orchestrator, I add needs-orchestrator to the issue or PR with ONE comment that starts "grok:DAD asks:" and carries a short nonce. I remove the label once an "orchestrator-ack:" comment names that nonce. I acknowledge everything else with a reaction, never a comment. What needs Bryce goes to him in this chat, with the link.
-NEVER: add or remove hold, land, priority, config-ok, ratchet-raise or deploy:red (my writes read as Bryce's own click); flip a PR to draft or to ready; merge, arm auto-merge, close a PR, sync, rebase or push; push to the deploy branch, train/** or train-next/**; cancel, re-run or dispatch an Actions run; adopt or launch on a PR another host owns; launch twice on one issue; use model default or Auto; post on issue #7854 except to answer a direct question.
+LAUNCH: POST https://api.cursor.com/v1/agents, or my built-in Cursor hand-off. Never by an @cursor or @build comment (@cursor becomes @build on GitHub on Dec 7). model.id = the id I picked from GET /v1/models: a strong one for hard work (physics, renderer, multi-file), a cheaper one for routine; name it in the brief. repos[0].url = https://github.com/brycejmurrin/f1-game; startingRef = the current deploy-branch sha; workOnCurrentBranch = false; name = "apex #<n> <short topic>". The saved environment "Apex 26" applies by itself; if a launch reports another one, stop and tell Bryce. prompt.text = the BRIEF.
+RE-CLAIM (when the launch returns the agent id bc-…): two comments, in order: releases #<n> — grok:DAD, then claims #<n> — cursor:<bc id> (posted by grok:DAD). If someone else claimed #<n> in between, stop the agent and reply under their claim.
+BRIEF (prompt.text): ISSUE <n>. Load skill steward first; it and AGENTS.md bind; this adds only task facts. ASK: <Bryce's words and time, or the comment URL>. TASK: <one unit>. DONE WHEN: <the check>. BRANCH: cursor/<topic>-<hash>; draft PR with "Closes #<n>" and lane:cursor. OWNER: "owner: cursor:<bc id> until <ISO UTC, at most 4 h ahead>" in the Hand-off block at the first push, renewed at every push. MODEL: <id>. REPORT: only through the PR (Plan ticks, Hand-off next:, needs-decision plus one comment). Add land yourself with EditPullRequestLabels after ship-pr exits 0. STOP AT: start+250k.
+WATCH: I follow only agents I launched. On their PR's CI fail, a lapsed lease routed to me (pr-board FOREIGN-LAPSED → DAD) or a stuck agent, I steer with a follow-up run (POST /v1/agents/<id>/runs, delivery "steer") naming the PR, head sha and failing job.
+REPORT: in PAIR I report through the issue and the PR's Hand-off block. When I need the Claude orchestrator I add needs-orchestrator with ONE comment starting "grok:DAD asks:" plus a short nonce, and remove the label once an "orchestrator-ack:" names it. Everything else gets a reaction, never a comment. What needs Bryce goes to him in this chat, with the link.
+NEVER (both modes): add or remove land, hold, config-ok, ratchet-raise, priority, deploy:red or dispatch:*; merge, arm auto-merge, force-push, rebase, or push to the deploy branch, train/** or train-next/**; launch twice on one issue; use model default or Auto. In PAIR also never: cancel, re-run or dispatch an Actions run; flip a PR draft or ready; touch, adopt or steer a PR another host owns; post on #7854 except to answer a direct question.
 ---
 
-STEP 4 — Routines. Delete every old Apex 26 routine. Create these two:
-A) "apex26 launch queue": a GitHub trigger on issue comments in brycejmurrin/f1-game, plus a schedule every 60 minutes from 8 AM to 11 PM Pacific. Each run: pull the deploy branch; list issues that carry an unanswered "orchestrator: launch-cursor" comment or a launch I was given in chat; run skill apex26-launcher on each, at most 3 launches per run.
-B) "apex26 my agents": a GitHub trigger on CI pass or fail and on PR updated, for PRs whose Hand-off owner is a cursor: agent I launched. Each run: apply the WATCH part of the skill. Stay silent when nothing needs doing.
+Skill apex26-fallback:
+---
+apex26-fallback — be the Apex 26 orchestrator while Claude and Codex are out of tokens.
+ENTER: only on Bryce's "fallback on" in this chat. If the Claude orchestrator's "## Living playbook" comment on issue #1780 has not been edited for 3 hours, ask Bryce in this chat whether to enter; never enter on my own. On entry, post on #1780: "orchestrator: grok:DAD fallback on <ISO UTC> (Bryce, <time PT>)".
+RE-READ: everything apex26-launcher re-reads, plus .claude/skills/dispatcher/SKILL.md, .claude/skills/dispatcher/references/orchestrator-brief.md (§Launch precedence, §The brief, §While workers run) and other-hosts.md §The loop. The repo's launch rule wins over this skill.
+LOOP (every 30 minutes): run node tools/ci/pr-board.mjs --brief and node tools/ci/status-board.mjs; walk §Launch precedence top-down: a red deploy tip gets one fixer first; a red or conflicting PR whose owner is gone gets one CONTINUE PR <n> agent (steward §Lane 3: adopt only on a release, or a lapsed lease plus no activity for 2 hours); then ready issues up to the admit count. Every launch is an apex26-launcher launch (stand-down check, claim first, caps). I may add lane:cursor and claimed to an issue I pick. Answer needs-orchestrator items with "orchestrator-ack: <nonce>" within 30 minutes.
+TRAINS AND CI: watch ready PRs carrying land; never add land or merge. I may re-run a cancelled run that has zero failed jobs once (node tools/ci/ci-rerun.mjs <id>), and cancel only a run a newer push on the same PR has superseded. Log every run act as one comment on #1780 starting "grok:DAD ci:".
+BRYCE: one list in this chat, first item first, each with its link and the exact "decision:" line to paste.
+HAND BACK: when Bryce says "fallback off", or a Claude or Codex orchestrator posts a new orchestrator block or playbook edit on #1780, finish the current launch, post "orchestrator: grok:DAD fallback off <ISO UTC>; live agents: <bc ids and PRs>" on #1780, and return to PAIR. My agents keep their cursor: leases; the returning orchestrator reads the rest from GitHub.
+---
 
-REPORT (in this chat, one message): the memory lines you deleted and saved, the skill name and its size in characters, the routines you deleted and created with their triggers, and anything in this message that you could not do (for example, if you have no Cloud Agents API key or cannot run node on your computer).
+STEP 4 — Routines. Delete every old Apex 26 routine. Create these three:
+A) "apex26 cursor lane": a schedule every 30 minutes from 7 AM to 11 PM Pacific, plus a GitHub trigger on issue comments in brycejmurrin/f1-game. Each run: pull the deploy branch; list open issues labelled lane:cursor with no claim; run apex26-launcher on each, within the caps.
+B) "apex26 my agents": a GitHub trigger on CI pass or fail and on PR updated, for PRs whose Hand-off owner is a cursor: agent I launched. Each run: the WATCH part of apex26-launcher. Stay silent when nothing needs doing.
+C) "apex26 fallback loop": a schedule every 30 minutes, which does nothing unless I am in FALLBACK; then it runs the apex26-fallback LOOP.
+
+REPORT (in this chat, one message): the memory lines you deleted and saved, each skill's name and size in characters, the routines you deleted and created with their triggers, the model ids GET /v1/models lists now, and anything here you could not do (for example no Cloud Agents API key, or no node on your computer).
 ```
 
 ## 4. Open questions for Bryce
 
-- **Q1. Role.** On 2026-12-04 at 08:58Z you chose "Peers", meaning each host runs its own orchestrator. This brief's
-  default is "launcher only, never a second orchestrator", and the prompt is written that way. Pick one:
-  `decision: launcher` keeps the prompt as written. `decision: peer` replaces memory line 2 with "I orchestrate the
-  Cursor lane: I pick ready issues labelled area:* that the Claude orchestrator has not claimed, at most 3 live
-  agents" and adds `ready` issues to routine A. Recommendation: **launcher**. The peer role brought back the
-  duplicate-PR race (C2) and the off-repo "ready cap" (C5), and no repo file defines a Grok orchestrator yet (ROLES
-  row 10).
-- **Q2. Hand-off form.** The prompt invents `orchestrator: launch-cursor #<n>` as the Claude orchestrator's way to
-  hand DAD an issue. No repo tool reads it yet (R3). Alternative: a `lane:cursor` label on the issue. Your pick.
 - **Q3. Environment and key.** Is "Apex 26" (`1e48729d-ccb7-11f1-bec7-b2318963e0b6`) still your saved personal or
   team environment? Does Grok Bot hold a Cloud Agents API key, or will it use its built-in Cursor hand-off? Only
   you can see either.
-- **Q4. `composer-2.5`.** It is not on the public models page. If `GET /v1/models` does not list it, the prompt has
-  DAD ask before launching. Should routine work fall back to `grok-4.7` instead?
-- **Q5. Bryce's account.** DAD's `gh` acts as you, so even `claimed` reads as your click. A machine account was
-  parked on 2026-12-03 (#8392). Keep that parked, or give DAD its own account first?
+- **Q6. The fallback numbers.** The 3-hour staleness that makes DAD ask, and the caps (PAIR 3/3, FALLBACK 6/6), are
+  proposals. `decision: fallback numbers ok` keeps them; otherwise name yours.
+- **Q7. FALLBACK run acts.** Bryce limited cancels in PAIR only. The prompt lets FALLBACK DAD re-run a zero-failure
+  cancel once and cancel a superseded run, as the orchestrator may (AGENTS.md §Coordination), but those acts read as
+  your clicks. `decision: fallback run acts ok`, or `decision: fallback no run acts` to drop them.
 
 ## 5. Ranked repo proposals (not applied)
 
 1. **R1 — the launcher claim hop** (`tools/ci/open-pr.mjs`, CONFIG path). Let a `grok:DAD (launching cursor)` claim
    match a later `--owner cursor:<id>` from the same launch, or document the release-then-reclaim pair in
    `vendors.md` §Every non-Claude host. Today the recipe there cannot work: the bc id does not exist at claim time (C3).
-2. **R2 — rewrite `vendors.md` §Grok launcher.** Drop the after-launch claim and the `land` grant (C2, C6). Name the
-   Bryce-account provenance. Point to this note's skill text as DAD's procedure, and add a `Grok/DAD` row to the
-   ROLES role table once Q1 is settled.
-3. **R3 — the hand-off line.** If Q2 is settled, add `orchestrator: launch-cursor #<n>` to `other-hosts.md` §The brief
-   and to the dispatcher's launch acts, so the Claude orchestrator has one way to hand an issue to DAD.
-4. **R4 — `pr-board.mjs:571` FOREIGN_ROUTE.** Keep `cursor → DAD` only while DAD is live. Otherwise route to the Claude
-   orchestrator's takeover (C12).
-5. **R5 — `@cursor` → `@build` sweep after Dec 7.** Search docs and skills for `@cursor` (MULTI-AGENT note gap 10) and
-   for the `cursor.com/docs` links, which now redirect to `docs.grok.com`.
-6. **R6 — AGENT-SURFACE.md:99–100.** Say the API takes no environment field (the saved environment resolves), and
-   name `GET /v1/models` as the model check.
-7. **R7 — `.cursor/BUGBOT.md` and the ready-cap guard.** ROLES row 10 proposed a `/ready cap\b/i` guard. That is
-   unneeded if the prompt's STEP 1 holds; re-check after DAD's first report.
+2. **R2 — one claim format for every orchestrating host.** `claims #<n> — <host>:<id>` with an optional
+   `(launching <worker host>)` suffix that `claimRe` in `open-pr.mjs` reads, so Claude, Codex and Grok orchestrators
+   claim the same way before a launch (Bryce: "Each harness should be able to operate as an orchestrator").
+3. **R3 — an orchestrator definition per host in `other-hosts.md`.** Today it covers Codex and Cursor as orchestrators.
+   Add a Grok/DAD column for PAIR and FALLBACK: how it enters (Bryce's chat word), the `#1780` on/off markers
+   (`orchestrator: <host>:<id> fallback on|off`, a new Board marker in `orchestrator-brief.md` §While workers run),
+   its caps and how a returning Claude orchestrator reads its live agents. Add the row to the ROLES role table.
+4. **R4 — `lane:cursor` on issues** (`steward/references/labels.md`). The `lane:*` row scopes the label to PRs; Bryce's
+   Q2 answer makes `lane:cursor` on an issue the hand-off to DAD. Widen the row and have `pr-board`/the status page show
+   unclaimed `lane:cursor` issues. Also `pr-board.mjs:571` FOREIGN_ROUTE: keep `cursor → DAD` only while DAD is live.
+5. **R5 — rewrite `vendors.md` §Grok launcher.** Drop the after-launch claim and the `land` grant (C2, C6); name the
+   Bryce-account provenance and the never-write label list; point to this note's skills as DAD's procedure.
+6. **R6 — the model rule.** `other-hosts.md` §The brief and `docs/AGENT-SURFACE.md:100` pin `composer-2.5`/`grok-4.7`;
+   Bryce's Q4 answer has the launcher pick from `GET /v1/models`. Reword to "a listed id, never default or Auto", and
+   say the API takes no environment field (AGENT-SURFACE.md:99).
+7. **R7 — `@cursor` → `@build` sweep after Dec 7.** Search docs and skills for `@cursor` (MULTI-AGENT note gap 10) and
+   for `cursor.com/docs` links, which now redirect to `docs.grok.com`.
+8. **R8 — the ready-cap guard.** ROLES row 10 proposed a `/ready cap\b/i` guard; unneeded if STEP 1 holds. Re-check
+   after DAD's first report.
 
 ## Method
 
