@@ -90,7 +90,13 @@ mid-run (stale key, at most one duplicate room build). Belongs with row 2.
   `CareerSetupUI` → START CAREER → GO RACING → quali sim → TO THE GRID): Albert Park in race, 0 throws.
 - `__apex.finishRace()` → results sheet (`ResultsCoach` loaded; podium, points, share card, NEXT ROUND), 0 throws.
 - NEXT ROUND → hub → round 2 race entry (Shanghai, a circuit switch from results): heap 152 → 132 MB, 0 throws.
-- Restart soak on the career race (10 restarts, heap snapshots before and after): in progress at this commit.
+- Restart soak on the career race (Shanghai, round 2): 3 full restarts before my Escape-retry harness toggled the
+  pause card shut mid-stall (harness, not game). Heap 132 → 135 → 134 → 135 MB, DOM 5895 flat, TLX 142.3 MB flat,
+  0 throws. Heap snapshot diff before → after (`compare_heapsnapshots`): +907 kB total, led by compiled code (+291 kB)
+  and strings; the largest closure-context group +39 kB. Below the leak bar. Box: 4-5 s GL stalls per frame and one
+  175 s stall right after `renderScale(0.5)`, which is SwiftShader re-allocating targets.
+- Not run: the #6390 time-trial black-garage calibration (≈0.2 fps here makes a TT lap impractical) and a phone-touch
+  repro of row 2 (code-traced and verifier-confirmed, not driven).
 - #8538 head: its train red is fixed at the head (`js/core/lazy-bundles.js:326-337` probes `TrackTerrainQuery` and
   `TrackBuildRun` by bare name); merges cleanly with the tip.
 - TLX WebGPU NEEDS-BROWSER row: settled as this box. `renderer_probe {backend:"webgpu"}` under Playwright Chromium
