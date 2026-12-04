@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
-//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold]
+//   node tools/ci/brief.mjs render --spec <spec.json> [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--quota=<state>]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>]
@@ -19,7 +19,13 @@
 //   [a-z0-9-]+ goes in `slug` or `number`), orchestrator, role, ask, askAt, task, evidence, state, profile, stopAndTell,
 //   scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
-//   env: "worker", permissionMode: "auto" }.
+//   env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at } }.
+// Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
+// rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
+// quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
+// variable nothing is read and nothing blocks (Bryce, 2026-12-04 00:05Z: "Keep current pace"). `model` prints in the
+// LAUNCH block (create_session `model`): default inherited; only sentinel, doc and triage roles (MODEL_ROLE_RE) may
+// set a cheaper one (117 of 131 launches inherited Opus).
 // `render` prints the brief (the text to send), a blank line, then a `LAUNCH:` block: the create_session metadata
 // (env, permission mode, tags), which is not part of the sent text (#7472).
 // `env` is a ROLE from tests/data/fleet-roles.json (or its display name); the brief prints the resolved name, never
@@ -59,7 +65,7 @@ import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapA
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--quota=<state>] | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -83,6 +89,28 @@ export const REQUIRED = Object.freeze([
   ["STOP AT: start+<N>k (context-cap.py reads this form)", STOP_AT_RE],
   ["MESSAGE ME ONLY WHEN:", /^MESSAGE ME ONLY WHEN:\s*\S/m],
 ]);
+
+/** Roles that may launch on a cheaper model than the inherited one (#8502 item 10; .claude/agents/README.md). */
+export const MODEL_ROLE_RE = /sentinel|\bdoc|triage/i;
+export const MODELS = Object.freeze(["inherited", "opus", "sonnet", "haiku"]);
+/** The model a launch passes to create_session: the spec's, else inherited. Pure. */
+export const modelOf = (s) => String(s.model || "inherited").trim();
+/** The quota states that gate a launch (the rate-limit status the caller passes; opt-in). */
+export const QUOTA_GATED = Object.freeze(["allowed_warning", "rejected"]);
+export const QUOTA_ENV = "APEX_QUOTA";
+/** The quota state the caller passed: --quota=<s> / --quota <s>, else $APEX_QUOTA; "" when neither (no gate). Pure. */
+export function quotaState(argv, env = {}) {
+  const i = argv.findIndex((a) => a === "--quota" || a.startsWith("--quota="));
+  const v = i < 0 ? env[QUOTA_ENV] : argv[i].includes("=") ? argv[i].slice(8) : argv[i + 1];
+  return String(v || "").trim().toLowerCase();
+}
+/** The quota gate: null when the launch may go, else the refusal line. Pure. */
+export function quotaRefusal(spec, state) {
+  if (!QUOTA_GATED.includes(state)) return null;
+  const o = spec.quotaOverride;
+  if (o && String(o.words || "").trim() && String(o.at || "").trim()) return null;
+  return `= brief quota-refused — the rate limit reads ${state}: launch nothing new unless Bryce says so; quote his words and time as quotaOverride: { "words": "…", "at": "…" } (#8502 item 10)`;
+}
 
 const TAG_HEAD = Object.freeze({ "ISSUE": "issue", "CONTINUE PR": "pr", "DEPLOY-RED": "deploy-red", "TASK": "task" });
 export const sessionTag = (kind, n) => `apex:${TAG_HEAD[kind] || "pr"}-${n}`;
@@ -134,6 +162,10 @@ export function specProblems(s, roles = loadRoles()) {
   if (s.tip?.state && s.tip.state !== "green" && !String(s.tip?.note || "").trim()) p.push("tip.note is required when the tip is not green (what to do until it is)");
   if (!Array.isArray(s.owned) || (!s.owned.length && s.readOnly !== true)) p.push("owned must list the paths the worker may edit (owned: [] only with readOnly: true)");
   if (s.forbidden != null && !Array.isArray(s.forbidden)) p.push("forbidden must be a list");
+  const model = modelOf(s);
+  if (!MODELS.includes(model) && !/^claude-[a-z0-9.-]+$/.test(model)) p.push(`model must be one of ${MODELS.join(" | ")} or a claude-… id`);
+  else if (!["inherited", "opus"].includes(model) && !/opus/.test(model) && !MODEL_ROLE_RE.test(String(s.role || ""))) p.push(`model "${model}": only a sentinel, doc or triage role may launch on a cheaper model (the default stays inherited)`);
+  if (s.quotaOverride != null && (typeof s.quotaOverride !== "object" || !String(s.quotaOverride.words || "").trim() || !String(s.quotaOverride.at || "").trim())) p.push('quotaOverride must quote Bryce: { "words": "<his words>", "at": "<time>" }');
   const ids = findEnvLiterals(JSON.stringify(s));
   if (ids.length) p.push(`a literal environment id (${ids.join(", ")}): name the role (env: "worker"); brief.mjs role <role> prints the id`);
   else if (!resolveRole(s.env || "worker", roles)) p.push(`env "${s.env}" is not a role in tests/data/fleet-roles.json (${Object.keys(roles).join(" | ")})`);
@@ -173,6 +205,8 @@ export function renderBrief(s, roles = loadRoles()) {
     "",
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,
+    `  model: ${modelOf(s) === "inherited" ? "inherited (omit create_session model)" : `${modelOf(s)} (create_session model)`}`,
+    ...(s.quotaOverride ? [`  quota override (Bryce's words, ${s.quotaOverride.at}): "${s.quotaOverride.words}"`] : []),
   ];
   return lines.join("\n");
 }
@@ -294,7 +328,7 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }) } = {}) {
+export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), env = process.env } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -394,6 +428,9 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
     const p = specProblems(spec);
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
+    const q = quotaState(rest, env), refused = quotaRefusal(spec, q);
+    if (refused) { log(refused); return 2; }
+    if (QUOTA_GATED.includes(q)) log(`warning: the rate limit reads ${q}; launching on Bryce's override (${spec.quotaOverride.at})`);
     if (!rest.includes("--no-dup")) {
       const code = dupCheck({ kind: spec.kind, number: specId(spec), sessionsFile: flag(rest, "--sessions"), log, listOpen });
       if (code) return code;

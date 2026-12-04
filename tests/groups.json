@@ -161,6 +161,7 @@
     "tests/unit/bridge-overlay.test.mjs",
     "// tools/bridge/watch.mjs (#6582 unit 10): session-side bridge watcher. OWNER apex-result/hello only, GETs + ETag, token never logged, rate-limit backoff. Stubbed fetch, ~0.1 s.",
     "tests/unit/bridge-watch.test.mjs",
+    "tests/unit/brief-quota.test.mjs",
     "tests/unit/brief.test.mjs",
     "// Phone browser MCP over streamable HTTP (token gate + tools/list) and the",
     "// reuse/start decision for its public tunnel. Pure Node, no Chromium.",

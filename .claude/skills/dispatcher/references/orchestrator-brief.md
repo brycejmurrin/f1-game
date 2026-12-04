@@ -94,7 +94,10 @@ Generate it, do not hand-write it: `node tools/ci/brief.mjs render --spec <spec.
 prints the template below. Spec fields: `kind` (`ISSUE` | `CONTINUE PR` | `DEPLOY-RED` | `TASK`), `number` (the issue,
 PR or red run id; a TASK's `slug`, `[a-z0-9-]+`), `role`, `ask` + `askAt`, `task`, `evidence`, `state`,
 `profile`, `stopAndTell`, `scope`, `owned` (`[]` only with `readOnly: true`, printed `OWNED: none`), `forbidden`,
-`humanSteps`, `tip` {`state`, `sha`, `note`}, `stopAt`, `report`, `subagents`, `env` (a role) and `permissionMode`. It
+`humanSteps`, `tip` {`state`, `sha`, `note`}, `stopAt`, `report`, `subagents`, `env` (a role), `permissionMode`, `model`
+(default inherited; only a sentinel, doc or triage role may set `sonnet`) and `quotaOverride` {`words`, `at`}. Quota
+gate (opt-in, #8502 item 10): pass the rate-limit status as `--quota=<state>` (or `APEX_QUOTA`); at `allowed_warning`
+or `rejected` render exits 2 unless `quotaOverride` quotes Bryce's words and time. It
 predicts the `config-ok` / `ratchet-raise` human steps from the owned paths and refuses a duplicate launch (an open PR
 closing the issue, or a live session tagged `apex:issue-<n>` / `apex:pr-<n>` / `apex:deploy-red-<id>` /
 `apex:task-<slug>`; PR #6349 was launched twice). Send the text above the `LAUNCH:` block; that block is the
@@ -130,6 +133,7 @@ SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-ar
 
 LAUNCH: (create_session metadata; not part of the sent text)
   env: <role> ("<environment name>") · permission_mode <mode> · tags ["apex:<kind>-<n>"]
+  model: inherited (omit create_session model) | sonnet (create_session model)
 ```
 
 ## While workers run
