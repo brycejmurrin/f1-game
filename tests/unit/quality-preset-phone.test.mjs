@@ -3,7 +3,8 @@
  * BrowserStack 2026-10-21 (docs/perf/iphone-browserstack-2026-10-21.md): ULTRA
  * on iPhone 15 averaged 24.5 fps with no recovery; iPhone 13 idled ~25 fps on
  * the previous MEDIUM default. This file pins the phone ceiling (HIGH), the
- * disabled ULTRA row note, weak-phone LOW default, and set()/cycle skip.
+ * disabled ULTRA row note, weak-phone LOW default, and set()/cycle skip, and
+ * the LodLadder table every derived tier list must equal (#7919 m10, at the end).
  *
  * Run: node --test tests/unit/quality-preset-phone.test.mjs
  */
@@ -277,4 +278,69 @@ test("automatic desktop effects follow the saved preset and independent override
       assert.ok(effects.every(k => q.supportsOption(k) === !mobile));
     }
   }
+});
+
+// ---- GfxQuality.LodLadder (#6547 step 2, #7919 m10) ----------------------------------------------------------------
+// The one table of what each tier builds. The lists that used to be
+// typed by hand — DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES — are derived
+// from it, and this test pins every one to its literal from before the table (tip 4802e27d), so the step is neutral.
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+// The pre-table literals (js/perf/quality-preset.js :35-42, :89-90; js/track/scenery/detail.js :15).
+const OLD_DETAIL = { ultra: 1, extreme: 2 };
+const OLD_FEATURES = {
+  mirrorHi: 1, ssaoHi: 1, raysHi: 1, superSample: 1, liveryHi: 1, meshHi: 1,
+  csm: 2, lampShadows: 2, traa: 2, gtao: 2, ssgi: 2, ssrHi: 2, hdrOut: 2, lightsHi: 2, skyAtmo: 2,
+  matDetail: 2, packHd: 2, envAll: 2, heroCar: 2, crowd3d: 2, treesHi: 2, kerbProfile: 2, farTerrain: 2, density: 2,
+  carSurf: 2, propsHi: 2, garageHi: 2, crewHi: 2, closeLayers: 2, wearMask: 2,
+  dof: 3, motionBlur: 3, ss2x: 3,
+};
+const OLD_PHONE = ["garageProbeParallax", "anisotropy", "skyAtmo", "meshHi", "heroCar", "rivalLod", "garageHi", "crewHi",
+  "crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"];
+const OLD_NAMES = ["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"];
+
+function gfxQuality({ preset = "high", mobile = false, overrides = {} } = {}) {
+  const store = { get: (k, d) => (k === "gfxPreset" ? preset : /FeatureOverrides$/.test(k) ? overrides : d), raw: () => null, set() {}, rawSet() {} };
+  const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, GLX: mobile ? { isMobile: true } : undefined });
+  vm.runInContext(read("js/perf/quality-preset.js") + "\nthis.GfxQuality = GfxQuality;", ctx, { filename: absSrc("js/perf/quality-preset.js") });
+  return ctx.GfxQuality;
+}
+function trackDetail(GfxQuality) {
+  const ctx = vm.createContext(GfxQuality ? { GfxQuality } : {});
+  vm.runInContext(read("js/track/scenery/detail.js") + "\nthis.TrackDetail = TrackDetail;", ctx, { filename: absSrc("js/track/scenery/detail.js") });
+  return ctx.TrackDetail;
+}
+const plain = (v) => JSON.parse(JSON.stringify(v));
+
+test("FEATURES derived from the ladder equals today's literal", () => {
+  assert.deepEqual(plain(gfxQuality().FEATURES), OLD_FEATURES);
+});
+
+test("TrackDetail.NAMES: the page (ladder) and the worker / VM copy both equal today's literal", () => {
+  const Q = gfxQuality();
+  assert.deepEqual([...trackDetail(Q).NAMES], OLD_NAMES, "page build: read off GfxQuality.LodLadder");
+  assert.deepEqual([...trackDetail(null).NAMES], OLD_NAMES, "worker / Node VM build: no GfxQuality");
+  assert.deepEqual(plain(Q.LodLadder.scenery.map((s) => s.name)), OLD_NAMES);
+});
+
+test("phoneEffects derived from the ladder equals today's set (a phone offers exactly the old rows)", () => {
+  const names = new Set([...Object.keys(OLD_FEATURES), ...OLD_PHONE, "anisotropy", "rivalLod", "garageProbeParallax", "msaa"]);
+  const Q = gfxQuality({ mobile: true });
+  const offered = [...names].filter((n) => Q.supportsOption(n));
+  assert.deepEqual(offered.sort(), [...OLD_PHONE].sort());
+  // A phone opting into one scenery row turns that flag on, and only that one (option() goes through phoneEffects).
+  const P = gfxQuality({ mobile: true, overrides: { treesHi: true, ssgi: true } });
+  assert.equal(P.option("treesHi", false), true);
+  assert.equal(P.option("ssgi", false), false, "a non-phone row stays unsupported");
+});
+
+test("DETAIL derived from the ladder's tier rows keeps every preset's level", () => {
+  for (const id of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(gfxQuality({ preset: id }).detail(), OLD_DETAIL[id] || 0, id);
+  }
+  const L = gfxQuality().LodLadder;
+  assert.deepEqual(plain(L.tiers.map((t) => t.id)), ["low", "medium", "high", "ultra", "extreme"]);
+  assert.deepEqual(plain(L.bands), ["hero", "near", "mid", "far", "sil", "cull"], "#6547 §2.2 canonical band names");
+  // reach mirrors FieldLod.init: 2 at any detail above 0 (the rivalLod default), else 1.
+  for (const t of L.tiers) assert.equal(t.reach, t.detail > 0 ? 2 : 1, t.id);
+  assert.ok(Object.isFrozen(L) && Object.isFrozen(L.tiers[0]) && Object.isFrozen(L.scenery[0]), "the table is frozen");
 });
