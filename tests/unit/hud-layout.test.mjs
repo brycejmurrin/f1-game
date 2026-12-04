@@ -2377,7 +2377,8 @@ function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
 }
 
 const SHIPPED_SPEED = { x: -22.451413341158062, y: -4.60209892602974, s: 100 };
-const PHONE_MAP = { x: -5.2887323, y: 0, s: 135.9375, edge: true };
+// On the reference phone the Shared map shifts 35.1 px to meet the steering edge.
+const PHONE_MAP = { x: -5.2887323 + 35.10 * 100 / 852, y: 0, s: 135.9375, edge: true };
 const assertSpeedShipped = (speed, label) => {
   assert.equal(speed?.x, SHIPPED_SPEED.x, label + " x");
   assert.equal(speed?.y, SHIPPED_SPEED.y, label + " y");
