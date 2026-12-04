@@ -146,7 +146,7 @@ async function ssaoShader(t, contactSS, failLong = false) {
   Object.defineProperty(globalThis, "localStorage", { configurable: true, writable: true, value: { getItem: () => null, setItem() {}, removeItem() {} } });
   let post;
   try {
-    post = T.postChain(THREE, THREE.TSL, { renderer, isMobile: false, chunks: T.chunks(THREE, THREE.TSL), shadow, viz: null,
+    post = T.postChain(THREE, THREE.TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, chunks: T.chunks(THREE, THREE.TSL), shadow, viz: null,
       ssrTag: true, softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0,
       ...(contactSS === undefined ? {} : { contactSS }) });
   } finally {

@@ -5,11 +5,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const src = fs.readFileSync(path.join(ROOT, "js/physics/brake-cue.js"), "utf8")
   .replace(/^const\b/gm, "var");
 const ctx = {

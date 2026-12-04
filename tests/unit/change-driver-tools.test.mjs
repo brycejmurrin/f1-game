@@ -13,12 +13,11 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { selectionReceipt } from "../../tools/ci/pick-tests.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const run = (args, opts = {}) => {
   try {
     return { out: execFileSync(process.execPath, args, { cwd: ROOT, encoding: "utf8", ...opts }), status: 0 };

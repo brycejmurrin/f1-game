@@ -113,6 +113,7 @@ function bootResults({ state = "menu", season, cars, netPlay, seasonMode = true,
   vm.runInContext(src("js/career/season-cal.js"), ctx, { filename: absSrc("js/career/season-cal.js") });
   vm.runInContext(src("js/race/race-control.js"), ctx, { filename: absSrc("js/race/race-control.js") });   // shortRun: the sheet's points table
   vm.runInContext(src("js/ui/results-story.js"), ctx, { filename: absSrc("js/ui/results-story.js") });
+  vm.runInContext(src("js/ui/results-coach.js"), ctx, { filename: absSrc("js/ui/results-coach.js") });
   vm.runInContext(src("js/ui/results-sheet.js"), ctx, { filename: absSrc("js/ui/results-sheet.js") });
   const SeasonCal = vm.runInContext("SeasonCal", ctx);
   const els = { results: dom.byId("results"), resultsTable: dom.byId("results-table"), resultsTitle: dom.byId("results-title"), resNext: dom.byId("res-next"), resMenu: dom.byId("res-menu") };
@@ -301,6 +302,35 @@ test("a GUEST's RESULTS read NC, not DNF, for a running car the host marked not 
   assert.equal(rows[1].children[0].textContent, "NC", "the host's verdict, as YOUR RACE reads it");
   assert.equal(pts(rows[1]), "0 pts", "not classified is not a retirement");
   assert.equal(pts(rows[0]), "25 pts");
+});
+
+test("a GUEST's RESULTS print the host's penalty reason beside the host's seconds (#8569)", () => {
+  const team = { id: "red", name: "RED", color: [1, 0, 0] };
+  const cars = [
+    { driverId: "w", code: "WIN", name: "Winner", team, lap: 5, finishT: 100, penalty: 0, penaltyWhy: null },
+    // The guest's own car carries a LOCAL reason and seconds the host disagrees with.
+    { driverId: "p", code: "PEN", name: "Penalized", team, lap: 5, finishT: 102, penalty: 5, penaltyWhy: "false start", isPlayer: true },
+    { driverId: "a", code: "AIC", name: "Ai", team, lap: 5, finishT: 104, penalty: 0, penaltyWhy: null },
+  ];
+  const host = [
+    { d: "w", t: 100, p: 0, w: null, lap: 5, r: 0 },
+    { d: "p", t: 102, p: 10, w: "overtaking under caution", lap: 5, r: 0 },
+    { d: "a", t: 104, p: 5, w: "track limits", lap: 5, r: 0 },
+  ];
+  const netPlay = { active: () => true, ownsClassification: () => false, peerResult: () => host };
+  const h = bootResults({ season: null, cars, netPlay, seasonMode: false });
+  h.G.player = cars[1];
+  h.api.buildResults(cars.slice());
+  const rows = rowsOf(h.els.resultsTable);
+  assert.equal(nameOf(rows[1]), "PEN  Penalized  (+10s overtaking under caution)", "the host's seconds AND reason, not the local one");
+  assert.equal(nameOf(rows[2]), "AIC  Ai  (+5s track limits)", "an AI car's host penalty says why");
+  const card = h.els.resultsTable.children.find((e) => e.classList.contains("res-personal"));
+  assert.match(card.children[1].textContent, /PEN \+10s \(overtaking under caution\)$/);
+  // An older host that sends no reason: no local reason beside the host's seconds.
+  const bare = bootResults({ season: null, cars, seasonMode: false,
+    netPlay: { active: () => true, ownsClassification: () => false, peerResult: () => host.map(({ w, ...e }) => e) } });
+  bare.api.buildResults(cars.slice());
+  assert.equal(nameOf(rowsOf(bare.els.resultsTable)[1]), "PEN  Penalized  (+10s)");
 });
 
 test("race RESULTS shows host-corrected elapsed and same-lap gaps only when fields are present", () => {

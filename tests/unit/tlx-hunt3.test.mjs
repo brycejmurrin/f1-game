@@ -282,7 +282,7 @@ async function postChain(ssrTag) {
   const fg = makeFakeGL(320, 180);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
-  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isMobile: true, chunks: globalThis.TLXShaders.chunks(THREE, TSL),
+  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, chunks: globalThis.TLXShaders.chunks(THREE, TSL),
     shadow: null, viz: null, ssrTag, softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 });
   post.resize(320, 180);
   const I = new THREE.Matrix4().toArray();
@@ -1302,7 +1302,7 @@ test("GPU hunt 3 (TLX-P5-3): the TLX composite fetches lens dirt only under lens
   const fg = makeFakeGL(320, 180);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
-  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isMobile: true, chunks: globalThis.TLXShaders.chunks(THREE, TSL),
+  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, chunks: globalThis.TLXShaders.chunks(THREE, TSL),
     shadow: null, viz: null, ssrTag: false, softDest: () => null, wantSpatialUpscale: () => false, getPresentSize: () => [320, 180], sceneSamples: 0 });
   try {
     post.resize(320, 180);

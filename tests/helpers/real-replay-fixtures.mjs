@@ -48,6 +48,7 @@ export function transportReplay(extra = {}, { completeSubject = false } = {}) {
     CamModes: { CAM_MODES: ["cockpit", "side", "heli", "chase", "tcam", "cinematic", "low"].map((id) => ({ id })) },
     Tracks: { sample: (_track, s, out) => { out.p = [s, 0, 0]; out.t = [1, 0, 0]; out.r = [0, 0, 1]; out.hw = 7; } }, ...extra });
   loadReplayBroadcast(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/car-fields.js"), "utf8"), ctx, { filename: absSrc("js/race/car-fields.js") });   // CarFields.retire (#7930 m8)
   const file = "js/race/real-replay.js";
   vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   const cars = [{ code: "AAA" }, { code: "BBB" }], snaps = [];
@@ -94,6 +95,7 @@ export function audioHarness() {
     Log: { info() {}, warn() {}, debug() {} }, PhysicsConsts: { IDLE_RPM: 5000, MAX_RPM: 15000 },
     CamModes: { CAM_MODES: [{ id: "cockpit" }, { id: "heli" }] },
     Tracks: { sample: (_track, s, out) => { out.p = [s, 0, 0]; out.t = [1, 0, 0]; out.r = [0, 0, 1]; out.hw = 7; } } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/car-fields.js"), "utf8"), ctx, { filename: absSrc("js/race/car-fields.js") });   // CarFields.retire (#7930 m8)
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/race/real-replay.js"), "utf8"), ctx, { filename: absSrc("js/race/real-replay.js") });
   const R = vm.runInContext("RealReplay", ctx);
   const a = { code: "RUS", rpm: 12000 }, b = { code: "LEC", rpm: 12000 };

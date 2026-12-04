@@ -75,7 +75,7 @@ const adoptAfterLoad = (h) => {
 const raced = (h) => h.run("Tracks.LIST")[h.Career.trackIndex()].id;
 
 test("NEW CAREER name oninput clears draftFieldErr before the next pane rebuild", () => {
-  const src = readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8");
+  const src = readFileSync(join(ROOT, "js/career/career-setup-ui.js"), "utf8");
   const start = src.indexOf("    const addField = (label, value, maxlen, onInput, type, errKey) => {");
   const end = src.indexOf('    addField("NAME", draft.name, 22', start);
   const addFieldFn = src.slice(start, end);
@@ -97,7 +97,8 @@ test("NEW CAREER name oninput clears draftFieldErr before the next pane rebuild"
   });
   ctx.globalThis = ctx;
   vm.runInContext(`const draft = globalThis.draft; let draftFieldErr = globalThis.draftFieldErr;
-const err = draftFieldErr || {};
+const ctx = { fieldErr: () => draftFieldErr };
+const err = ctx.fieldErr() || {};
 ${addFieldFn}
 const paint = () => addField("NAME", draft.name, 22, (v) => { draft.name = v; }, "text", "name");
 globalThis.stale = paint();
@@ -105,7 +106,7 @@ globalThis.staleHadErr = globalThis.stale.getAttribute("aria-invalid");
 globalThis.stale.value = "Test Driver";
 globalThis.stale.oninput();
 globalThis.fresh = paint();
-`, ctx, { filename: absSrc("js/career/career-ui.js") });
+`, ctx, { filename: absSrc("js/career/career-setup-ui.js") });
   assert.equal(ctx.staleHadErr, "true");
   assert.equal(ctx.draftFieldErr.name, undefined);
   assert.equal(ctx.fresh.getAttribute("aria-invalid"), null);
@@ -312,7 +313,7 @@ for (const changedAfterRender of [false, true]) test(`unsupported career card ke
   h.ctx.GameStore.store.keyRevision = () => "unchanged";
   h.ctx.document = dom.document;
   h.ctx.ScrollFade = { refresh() {} };
-  for (const f of ["js/ui/dom.js", "js/career/career-ui.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), h.ctx);
+  for (const f of ["js/ui/dom.js", "js/career/career-setup-ui.js", "js/career/career-ui.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), h.ctx);
   let opened = 0;
   const ui = h.run("CareerScreen").create({ $: dom.byId, els: { overlay: dom.byId("overlay") },
     openCareer() { opened++; }, announce: (msg) => messages.push(msg) });

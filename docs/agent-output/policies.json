@@ -1981,6 +1981,11 @@
       "presentation": "native",
       "preserve": "Existing-server descriptor and handler exports; MCP text must mirror structuredContent and preserve isError and dryRun. Not a standalone server."
     },
+    "tools/mcp/apex-evidence-compare.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Pinned PNG references, comparison conditions, exact pixel metrics and bounded heatmap"
+    },
     "tools/mcp/apex-evidence-pack.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2036,10 +2041,20 @@
       "presentation": "native",
       "preserve": "Pinned native launch and JSON-RPC stdout; configured gateway controls tool-result presentation. Credentials come from the environment only and are never echoed; `status` prints set/NOT set, never values."
     },
+    "tools/mcp/capture-set-evidence.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Verified cell identity, PNG receipt and bounded observed capture settings"
+    },
     "tools/mcp/capture-set-plan.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Validated cell order and surface inputs, fixed rendering options, time budget and browser boot count"
+    },
+    "tools/mcp/capture-set-retry.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Verified cells, cleanup proof, scoped retry arguments and refused retry reasons"
     },
     "tools/mcp/catalog-discovery.mjs": {
       "action": "page-results",
@@ -2945,6 +2960,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c7"
+    },
+    "tools/track/track-model-usage.cjs": {
+      "action": "page-results",
+      "presentation": "shared-levels",
+      "preserve": "Source revision, declared pack metadata, lookup and placement counts, limitation and page position"
     },
     "tools/track/verify-track.cjs": {
       "action": "targeted-summary",

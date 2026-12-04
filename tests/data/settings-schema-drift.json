@@ -17,6 +17,18 @@
       "target": "pm-steerreturn"
     },
     {
+      "id": "arrange-hud",
+      "target": "pm-hud-arrange"
+    },
+    {
+      "id": "arrange-controls",
+      "target": "pm-dock-reposition"
+    },
+    {
+      "id": "hud-phone-layout",
+      "target": "pm-hl-island-sel"
+    },
+    {
       "id": "appearance-arrange-screen",
       "target": "appearance-arrange-screen"
     },

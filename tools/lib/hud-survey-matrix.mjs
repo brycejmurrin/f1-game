@@ -48,6 +48,7 @@ const devices = {
   "phone-landscape-844x390": phoneDimensions("w844"),
   "bryce-852x393": iPhone15("standalone", true),
   "bryce-852x368": iPhone15("safari", true),
+  "bryce-852x283": iPhone15("safari-short", true),
   "bryce-393x852": iPhone15("portrait", true),
   "phone-portrait-390x844": { w: 390, h: 844, touch: true, ins: { sal: 0, sar: 0, sat: 47, sab: 34 } },
   // iPhone 15/16 Pro Max portrait (lead-only; HUD Desk readable-floor shots).
@@ -83,6 +84,7 @@ export const HUD_DEVICE_ALIASES = Object.freeze({
   "ios-iphone-landscape-844": "phone-landscape-844x390",
   "bryce-standalone": "bryce-852x393",
   "bryce-safari": "bryce-852x368",
+  "bryce-safari-short": "bryce-852x283",
   "bryce-portrait": "bryce-393x852",
   "desktop-1920x1080": "desktop-1920",
 });
@@ -530,6 +532,14 @@ export const LEADS = Object.freeze([
     checks: [{ type: "clip", sel: "#hud-energy", label: "#hud-energy .hud-energy-label" }] },
   { name: "lead14-larger-energy-phone", device: PL, textSize: "larger", lead: "TEXT LARGER on a phone: #hud-energy label clipped?",
     checks: [{ type: "clip", sel: "#hud-energy", label: "#hud-energy .hud-energy-label" }] },
+  // 15. #8623 N1: his MOVED radio card at his short Safari window, 852x283, on his HELMET camera. The saved y is a
+  // share of the height, so the 393 spot fell on the map's foot and TYRES / PLAN NO STOP; HudLayout.keepUser must
+  // clear it. The cell resets MOVE & SIZE, so the three pieces that make the case are his 2026-11-26 helmet-set
+  // entries (tests/data/settings-live-export-2026-11-26.json), pinned; hud-layout.spec boots the live export itself.
+  ...["buttons", "touch"].map((steer) => ({ name: `lead15-radio-safari-short-${steer}`, device: "bryce-852x283", steer, cam: "helmet",
+    preset: { map: { x: -2.03, y: -1.25, s: 105.94 }, announce: { x: -43.61, y: 18.19, s: 60 }, tyre: { x: -43.19, y: -32.62, s: 50 } },
+    lead: `852x283 live export, ${steer.toUpperCase()} steering: the moved #announce clears the map, TYRES and the controls`,
+    checks: [{ type: "noOverlap", a: "announce", b: ["map", "tyre", "tower", "gaps", "sectors", "btn-steer-left", "btn-steer-right", "btn-boost", "btn-throttle", "btn-brake"] }] })),
 ]);
 
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };

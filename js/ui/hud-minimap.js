@@ -37,13 +37,14 @@ function mmWatchDirty() {
 }
 let _mmBgKey = "140|140|1";   // cssW|cssH|ratio of that cache, rebuilt only when it re-measures
 let _mmPitP = null, _mmYou = "";   // the "P"'s local px + map node, and the resolved --you; set with the bg
-let minimapBgCues = false, minimapBgPalette = "off";
+let minimapBgCues = false, minimapBgPalette = "off", minimapBgColors = 0;
 const SECTOR_DASH = [[6, 3], [2, 3], [6, 2, 2, 2]];
 // --you before the bg has resolved it: CvdPalette's row for the current mode (#1595).
 const mmYou = () => _mmYou || (typeof CvdPalette !== "undefined" && CvdPalette.hex("you")) || "#fff";
 
+const colorPolicy = () => typeof HudLayout !== "undefined" ? HudLayout.colors : null;
 function markerColor(id, fallback) {
-  return (typeof HudLayout !== "undefined" && HudLayout.colors?.value(id)) || fallback;
+  return colorPolicy()?.value(id) || fallback;
 }
 
 function drawMinimap() {
@@ -100,7 +101,9 @@ function drawMinimap() {
   // pre-render the static track outline once; reuse as a cheap blit every HUD frame
   const bgKey = _mmBgKey;   // no string built per HUD tick
   const palette = typeof CvdPalette !== "undefined" && CvdPalette.mode ? CvdPalette.mode() : "off";
-  if (!minimapBg || minimapBgKey !== bgKey || minimapBgCues !== cbCues || minimapBgPalette !== palette) {
+  const colorRevision = colorPolicy()?.mapRevision || 0;
+  if (!minimapBg || minimapBgKey !== bgKey || minimapBgCues !== cbCues || minimapBgPalette !== palette || minimapBgColors !== colorRevision) {
+    minimapBgColors = colorRevision;
     minimapBgPalette = palette;
     minimapBgKey = bgKey;
     minimapBgCues = cbCues;
@@ -129,7 +132,7 @@ function drawMinimap() {
     for (let s = 0; s < 3; s++) {
       const from = Math.floor(splits[s] * n);
       const to = s === 2 ? n - 1 : Math.max(from, Math.floor(splits[s + 1] * n));
-      mc.strokeStyle = SC[s];
+      mc.strokeStyle = markerColor("map-sector-" + (s + 1), SC[s]);
       if (cbCues) mc.setLineDash(SECTOR_DASH[s]);
       mc.beginPath();
       for (let i = from; i <= to; i++) {
@@ -159,7 +162,7 @@ function drawMinimap() {
     // zone in one colour.
     const zones = TrackMaps.drsZones(track.def);
     if (zones && zones.length) {
-      const zoneInk = TrackMaps.aeroColor();
+      const zoneInk = markerColor("map-zone", TrackMaps.aeroColor());
       mc.strokeStyle = zoneInk; mc.lineWidth = 3;
       for (const z of zones) {
         // z.b > 1 for a zone across the line: walk on past n and wrap.
@@ -213,7 +216,7 @@ function drawMinimap() {
       const L = track.total, fOf = (s) => (((s % L) + L) % L) / L;
       const fa = fOf(pit.sA), fb = fOf(pit.sB);
       const i0 = Math.floor(fa * n), steps = Math.max(2, Math.round((((fb - fa) % 1) + 1) % 1 * n));
-      mc.strokeStyle = "rgba(236,236,246,0.85)"; mc.lineWidth = 3; mc.setLineDash([3, 3]);
+      mc.strokeStyle = markerColor("map-pit-line", "rgba(236,236,246,0.85)"); mc.lineWidth = 3; mc.setLineDash([3, 3]);
       mmRun(mc, map, n, i0, steps, cssW, cssH);
       mc.stroke(); mc.setLineDash([]);
       // The entry line: a tick across the run, normal to the lane there.
@@ -257,13 +260,14 @@ function drawMinimap() {
     const i = Math.floor(v / track.total * n) % n;
     return Number.isFinite(i) ? map[(i + n) % n] : null;
   };
+  const rivalInk = markerColor("map-rivals");
   for (const c of cars) {
     if (c === player) continue;
     const p = at(c.s);
     if (!p) continue;
     const x = 8 + p[0] * (cssW - 16), y = 8 + p[1] * (cssH - 16);
     const remote = c.human && !c.local;
-    TrackMaps.drawCarMarker(mm, x, y, remote ? 3 : 2, teamCss(c), remote);
+    TrackMaps.drawCarMarker(mm, x, y, remote ? 3 : 2, rivalInk || teamCss(c), remote);
   }
   // ghost replay marker (time trial): shared rival first, otherwise your PB
   const ghost = replayGhost();
@@ -307,7 +311,7 @@ function drawMinimap() {
     mmPitMark(mm, _mmPitP[0], _mmPitP[1], 7, pitColor);
     mm.globalAlpha = 1;
   }
-  const playerInk = inPit ? markerColor("map-lane", mmYou()) : "#fff";
+  const playerInk = inPit ? markerColor("map-lane", mmYou()) : markerColor("map-player", "#fff");
   TrackMaps.drawCarMarker(mm, 8 + p[0] * (cssW - 16), 8 + p[1] * (cssH - 16), 4, playerInk, true);
 }
 

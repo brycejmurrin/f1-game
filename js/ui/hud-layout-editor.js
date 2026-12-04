@@ -97,8 +97,68 @@ const HudLayoutEditor = (() => {
     return hiddenReason;
   }
 
+  function createPanelLayouts(store, doc) {
+    const options = {
+      gaps: { inline: "Side by side" }, sectors: { inline: "Across one row" },
+      limits: { stacked: "Label above strikes" }, announce: { compact: "Hide sender line" },
+      tyre: { wear: "Wear only", plan: "Include pit plan" },
+      damage: { stacked: "Diagram above text", diagram: "Diagram only" },
+      rel: { near: "Nearest cars", full: "Full list" }, strat: { next: "Next stop only" },
+    };
+    const key = "hudElements";
+    let draft = {}, paintedRelative;
+    function read(raw = store?.get(key, null)) {
+      const modes = {};
+      for (const [id, choices] of Object.entries(options)) {
+        const mode = raw?.panelLayouts?.[id];
+        if (typeof mode === "string" && Object.hasOwn(choices, mode)) modes[id] = mode;
+      }
+      if (!modes.rel && raw?.relDetail === "full") modes.rel = "full";
+      return modes;
+    }
+    function paint() {
+      const body = doc?.body;
+      if (!body?.dataset) return;
+      const modes = { ...read(), ...draft };
+      const tokens = Object.entries(modes).filter(([, mode]) => mode !== "auto").map(([id, mode]) => id + "-" + mode);
+      if (tokens.length) body.dataset.hudPanelLayout = tokens.join(" ");
+      else delete body.dataset.hudPanelLayout;
+      if (modes.rel) body.dataset.hudRelLayout = modes.rel;
+      else delete body.dataset.hudRelLayout;
+      if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
+      if (modes.rel !== paintedRelative && !body.hasAttribute?.("data-hud-expanded-preview")) {
+        paintedRelative = modes.rel;
+        if (typeof HudRelative !== "undefined") HudRelative.refit?.(true);
+      }
+    }
+    const choices = id => Object.entries(Object.hasOwn(options, id) ? options[id] : {});
+    function save(changes) {
+      if (!store) return;
+      const next = { ...(store.get(key, null) ?? HudElements.defaults()) };
+      const modes = read(next);
+      for (const [id, mode] of Object.entries(changes)) {
+        if (mode === "auto") delete modes[id];
+        else if (choices(id).some(([value]) => value === mode)) modes[id] = mode;
+      }
+      delete next.relDetail;
+      delete next.panelLayouts;
+      if (modes.rel === "full") { next.relDetail = "full"; delete modes.rel; }
+      if (Object.keys(modes).length) next.panelLayouts = modes;
+      store.set(key, next);
+      paint();
+    }
+    store?.subscribe?.(change => { if (change.clear || change.key === key || change.keys?.includes(key)) paint(); });
+    paint();
+    return { choices, value: id => draft[id] ?? read()[id] ?? "auto", save,
+      preview: modes => { draft = modes; paint(); } };
+  }
+
   function createColors(ELEMENTS, store, doc) {
     const parts = [];
+    const mapLines = {
+      "map-sector-1": "SECTOR 1 · Line", "map-sector-2": "SECTOR 2 · Line", "map-sector-3": "SECTOR 3 · Line",
+      "map-pit-line": "PIT LANE · Line", "map-zone": "AERO ZONES · Line",
+    };
     const add = (id, label, selector, property) => parts.push({ id, label, selector, property });
     function panel(id, label, selector, ink = selector) {
       add(id + "-fill", label + " · Background", selector, "background-color");
@@ -153,11 +213,26 @@ const HudLayoutEditor = (() => {
     }
     event("limits-warn", "TRACK LIMIT WARNING", "#hud-limits.limits-warn");
     event("limits-hot", "TRACK LIMIT PENALTY RISK", "#hud-limits.limits-hot");
+    add("limits-dots", "STRIKE DOTS & PENALTY · Text", "#hud-limits .limits-dots", "color");
+    add("limits-stripe", "TRACK LIMITS · Stripe", "#hud-limits:not(.limits-warn, .limits-hot)", "border-left-color");
+    add("limits-warn-stripe", "TRACK LIMIT WARNING · Stripe", "#hud-limits.limits-warn", "border-left-color");
+    add("limits-hot-stripe", "TRACK LIMIT PENALTY RISK · Stripe", "#hud-limits.limits-hot", "border-left-color");
+    for (const [id, label, ink] of [
+      ["camera", "CAMERA BUTTON", "Label"],
+      ["pause", "PAUSE BUTTON", "Icon"],
+    ]) {
+      add(id + "-fill", label + " · Background", ":root", "--hud-" + id + "-fill");
+      add(id + "-text", label + " · " + ink, ":root", "--hud-" + id + "-text");
+      add(id + "-border", label + " · Outline", ":root", "--hud-" + id + "-border");
+    }
     for (const [state, label] of Object.entries({ session: "SESSION BEST", personal: "PERSONAL BEST", slow: "SLOWER SECTOR" })) {
       const row = '#hud-sectors [data-split="' + state + '"]';
       event("sectors-" + state, label, row, row + " .sec-val");
       add("sectors-" + state + "-stripe", label + " · Stripe", row, "border-left-color");
     }
+    add("sectors-label", "SECTOR LABELS · Text", "#hud-sectors .sec-lbl", "color");
+    add("sectors-pending", "PENDING SPLIT · Text", "#hud-sectors .sec-row:not([data-split]) .sec-val", "color");
+    event("announce-badge", "RADIO BADGE", "#announce-num");
     for (const [kind, label] of Object.entries({ race: "RACE RADIO", comm: "COMMENTARY", coach: "COACH", practice: "PRACTICE", info: "INFORMATION", warning: "WARNING", "penalty-warn": "PENALTY WARNING", "penalty-hit": "PENALTY ISSUED", box: "BOX CALL" })) {
       const card = kind === "race" ? "#announce:not([data-kind])" : '#announce[data-kind="' + kind + '"]';
       event("announce-" + kind, label, card, card + " #announce-text");
@@ -188,15 +263,21 @@ const HudLayoutEditor = (() => {
     states("tyre-cue", "#hud-pit", "data-phase", { near: "APPROACHING ENTRY", enter: "HOLD THE LANE", armed: "STOP CALLED", lane: "STAY IN LANE", keep: "RETURN TO LANE", "near-box": "APPROACHING BOX", stop: "STOP HERE", square: "ALIGN CAR", missed: "BOX MISSED", box: "SERVICE", served: "RELEASE", merge: "MERGE", out: "EXIT ROAD" });
     event("tyre-work", "WORK ON CAR", "#hud-work");
     states("gaps-ghost", ".hud-gaps > div", "data-ghost", { fast: "AHEAD OF GHOST", slow: "BEHIND GHOST" });
+    for (const [id, label] of [["ahead", "CAR AHEAD"], ["behind", "CAR BEHIND"]]) {
+      event("gaps-" + id, label, '#hud-gap-' + id + ':not([data-ghost])');
+    }
     event("gaps-tow", "SLIPSTREAM", ".hud-gaps > div[data-tow]");
     event("gaps-window", "RIVAL PIT WINDOW", '.hud-gaps > div[data-pit]:not([data-pit="IN"])::after');
     event("gaps-in", "RIVAL IN PITS", '.hud-gaps > div[data-pit="IN"]::after');
     states("rel-lap", "#hud-rel > div", "data-lap", { up: "LAP AHEAD", down: "LAP BEHIND" });
     event("rel-self", "PLAYER ROW", "#hud-rel > div[data-self]");
+    add("rel-rival-code", "RIVAL DRIVER · Text", '#hud-rel > div:not([data-self]) [data-k="code"]', "color");
+    add("rel-rival-gap", "RIVAL GAP · Text", '#hud-rel > div:not([data-self]) [data-k="gap"]', "color");
     states("strat", "#hud-strat > div", "data-k", { uc: "UNDERCUT", cov: "COVER" });
     for (const [level, label] of [["1", "LIGHT"], ["2", "MODERATE"], ["3", "SEVERE"]]) {
       add("damage-" + level, label + " DAMAGE · Diagram", '#hud-damage [data-lvl="' + level + '"]', "fill");
     }
+    add("damage-outline", "CAR DIAGRAM · Outline", "#hud-damage [data-part]", "stroke");
     // The start gantry and side warnings have no movable piece of their own.
     add("tower-lights", "START LIGHTS · Lit lamp", "#lights .light.on", "background");
     add("tower-countdown", "START COUNTDOWN · Text", "#lights.count::after", "color");
@@ -204,13 +285,15 @@ const HudLayoutEditor = (() => {
     for (const [side, label] of [["l", "LEFT"], ["r", "RIGHT"]]) {
       add("gaps-along-" + side, "CAR ALONGSIDE · " + label, '#hud[data-along~="' + side + '"]::after', "--along-" + side);
     }
-    for (const [name, label] of Object.entries({ ghost: "GHOST CAR", approaching: "PIT RECOMMENDED", armed: "PIT ARMED", lane: "PLAYER IN PITS" })) {
+    for (const [id, label] of Object.entries(mapLines)) add(id, label, null, null);
+    for (const [name, label] of Object.entries({ player: "PLAYER CAR", rivals: "OTHER CARS", ghost: "GHOST CAR",
+      approaching: "PIT RECOMMENDED", armed: "PIT ARMED", lane: "PLAYER IN PITS" })) {
       add("map-" + name, label + " · Marker", null, null);
     }
     for (const channel of ["throttle", "brake", "steering"]) {
       add("inputs-" + channel, channel.toUpperCase() + " · Trace", null, null);
     }
-    let activeColors = {}, edits = null;
+    let activeColors = {}, edits = null, mapRevision = 0;
     let sheet = null;
     function options(element) {
       return parts.filter(part => part.id.startsWith(element + "-") ||
@@ -226,6 +309,7 @@ const HudLayoutEditor = (() => {
         if (value) colors[id] = value;
         else delete colors[id];
       }
+      if (Object.keys(mapLines).some(id => activeColors[id] !== colors[id])) mapRevision++;
       activeColors = colors;
       if (!sheet && Object.keys(colors).length && doc?.head) {
         sheet = doc.createElement("style");
@@ -268,7 +352,8 @@ const HudLayoutEditor = (() => {
       if (accept && changed && store) store.set("hudColors", Object.keys(activeColors).length ? activeColors : null);
       paint();
     }
-    return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id],
+    return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id], panels: createPanelLayouts(store, doc),
+      get mapRevision() { return mapRevision; },
       snapshot: () => ({ ...edits }), preview: patch => { edits = { ...patch }; paint(); }, finish };
   }
 
@@ -449,7 +534,7 @@ const HudLayoutEditor = (() => {
     const fold = el("details", { className: "pm-renderer-sub" }, [sum, body]);
     fold.id = "pm-hudlayout"; mount(fold);   // a plain assignment, so tools/check/shell-ids.mjs sees the mount-once guard's target
     let editing = camera(), editingProf = profile(), sel = IDS[0];
-    const paintSum = () => { sum.textContent = "MOVE & SIZE · " + (isShipped(undefined, editingProf) ? "SHIPPED" : "CUSTOM"); };
+    const paintSum = () => { sum.textContent = "EXACT HUD PLACEMENT · " + (isShipped(undefined, editingProf) ? "SHIPPED" : "CUSTOM"); };
 
     const help = el("p", { className: "adv-help" });
     body.appendChild(help);
@@ -465,12 +550,12 @@ const HudLayoutEditor = (() => {
       body.appendChild(built.row);
       return built.sel;
     }
-    stepper("pm-hl-island", "PHONE EDGE LAYOUT", PHONE_MODES,
+    stepper("pm-hl-island", "IN-RACE CUTOUT MODE", PHONE_MODES,
       () => store?.get("hudIslandLayout", "off") || "off",
       (value) => store?.set("hudIslandLayout", value));
     const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Shared clears the island on either side. Safe uses browser insets." });
     const phoneStatus = el("p", { className: "adv-help", attrs: { role: "status" } });
-    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "APPLY ALIGNED PHONE PRESET" });
+    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "SET UP IPHONE HUD & TOUCH BUTTONS" });
     phoneApply.onclick = async () => {
       phoneApply.disabled = true;
       try {
@@ -494,10 +579,10 @@ const HudLayoutEditor = (() => {
       }
     };
     body.appendChild(phoneHelp);
-    stepper("pm-hl-cutout-guide", "DEVICE GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
+    stepper("pm-hl-cutout-guide", "PREVIEW CUTOUT GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
       () => store?.get("hudCutoutGuide", "iphone15") || "iphone15",
       (value) => store?.set("hudCutoutGuide", value));
-    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, use Safe under Phone Edge Layout for in-race clearance." }));
+    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, choose Safe for in-race clearance." }));
     body.appendChild(phoneApply);
     body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
     body.appendChild(phoneStatus);

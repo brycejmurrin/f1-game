@@ -207,6 +207,8 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(frame("model", '"rev"').length, 0, "MODEL must be an object");
   const longR = frame("result", JSON.stringify([{ d: "a:0", r: "DSQ — " + "x".repeat(200) }]))[0].d;
   assert.equal(longR[0].r.length, 128, "a long RESULT reason is truncated, never dropped (review #6972)");
+  const why = frame("result", JSON.stringify([{ d: "a:0", p: 5, w: "track limits" }, { d: "b:0", w: "y".repeat(200) }]))[0].d;
+  assert.deepEqual([why[0].w, why[1].w.length], ["track limits", 128], "the host's penalty reason w survives decode, bounded (#8569)");
   // The largest real STRATEGY: 256 stints with 64-char ids and float colours (strategy-wire STINT_MAX).
   const stint = { code: "S", id: "x".repeat(64), colour: [0.123456789, 0.987654321, 0.555555555], lap0: 999.5, lap1: 1000 };
   const fullState = { ...SAMPLES.strategy, tyreLog: Array.from({ length: 256 }, () => stint) };

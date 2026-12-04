@@ -595,7 +595,7 @@ function withFeatures(on, fn) {
 
 test("shadowSys: extras need ctx.extras AND the feature AND a desktop; sizes and cascade info in S / x.state()", async (t) => {
   const renderer = await rig(t);
-  const mk = (ctx) => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ renderer, isMobile: false, softwareGL: false, isWarming: () => false }, ctx));
+  const mk = (ctx) => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false }, ctx));
   assert.equal(withFeatures(["csm", "lampShadows"], () => mk({})).x, null, "no ctx.extras (HIGH, the lite lab): no seam");
   assert.equal(mk({ extras: true }).x, null, "features off: no seam");
   assert.equal(withFeatures(["csm", "lampShadows"], () => mk({ extras: true, isMobile: true })).x, null, "phones never");
@@ -632,7 +632,7 @@ test("shadowSys: extras need ctx.extras AND the feature AND a desktop; sizes and
 test("shadowSys caches: the cascade car layer and the extra lamps' static props run, count, and fail alone", async (t) => {
   const renderer = await rig(t);
   const sys = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL,
-    { renderer, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
+    { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false, extras: true }));
   let st = sys.x.state();
   assert.equal(st.csm.carsOn, true); assert.equal(st.csm.carLayers, 1); assert.equal(st.lampX.staticOn, true);
   assert.equal(sys.S.csm.dither, 0.15);
@@ -677,7 +677,7 @@ async function fragFor(renderer, shadow) {
 
 test("lit shader: extras off compiles the seam-less program; on adds exactly the 4 extra depth maps", async (t) => {
   const renderer = await rig(t);
-  const base = { renderer, isMobile: false, softwareGL: false, isWarming: () => false };
+  const base = { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false };
   const off = globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: true }, base));
   const noSeam = Object.assign({}, off, { x: undefined });
   const fOff = await fragFor(renderer, off), fNoSeam = await fragFor(renderer, noSeam);
@@ -724,7 +724,7 @@ test("extrasTexFit: 16 keeps the cascades only, 17+ both, under 15 neither; unkn
 
 test("shadowSys + lit: a 16-slot budget builds the cascades and no extra lamp maps (2 more depth maps, not 4)", async (t) => {
   const renderer = await rig(t);
-  const base = { renderer, isMobile: false, softwareGL: false, isWarming: () => false };
+  const base = { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false };
   const fit16 = globalThis.TLXShaders.extrasTexFit(16), T = globalThis.TLXShaders.LIT_TEX;
   const sys = withFeatures(["csm", "lampShadows"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: fit16 }, base)));
   assert.ok(sys.x && sys.x.csmOn && !sys.x.lampOn, "cascades on, extra lamps off");
@@ -761,7 +761,7 @@ function cascadeGates(frag) {
 }
 test("far cascades: the projection sits behind the valid-map and feather tests (lit + decals, #7942 m2)", async (t) => {
   const renderer = await rig(t);
-  const base = { renderer, isMobile: false, softwareGL: false, isWarming: () => false };
+  const base = { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false };
   const on = withFeatures(["csm"], () => globalThis.TLXShaders.shadowSys(THREE, THREE.TSL, Object.assign({ extras: true }, base)));
   const litFrag = await fragFor(renderer, on);   // also stubs getTextureSampleData for the decal build below
   const lit = globalThis.TLXShaders.lit(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), maxLights: 16, shadow: on });

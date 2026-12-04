@@ -212,7 +212,8 @@ test("completed HUD job links resolve through MCP to the verified, bounded evide
   assert.deepEqual(Buffer.from(binary.result.structuredContent.evidence.data, "base64"), png);
   const published = listed.result.tools.find((tool) => tool.name === "apex_job_status").inputSchema.properties.evidence;
   assert.deepEqual(published.required, ["role"]);
-  assert.deepEqual(Object.keys(published.properties), ["role", "offset", "limit", "version"]);
+  assert.deepEqual(Object.keys(published.properties), ["role", "cellId", "offset", "limit", "version"]);
+  assert.equal(published.properties.cellId.type, "string");
 
   const [middle, eof, ...invalid] = ask(evidence(shot, "report", { offset: firstPage.nextOffset, version: firstVersion, limit: 16384 }),
     evidence(shot, "report", { offset: reportBytes.length, version: firstVersion }),
@@ -500,6 +501,115 @@ test("job history validates bounded list options through the MCP tool", () => {
   assert.deepEqual(results.map(({ body, isError }) => [body.error, isError]), bad.map(() => ["bad_args", true]));
   const [list] = callTools([["apex_job_status", { offset: 100000, limit: 200, kind: "float_all" }]]);
   assert.deepEqual([list.body.ok, list.body.count, list.body.nextOffset, list.body.nextCursor], [true, 0, null, null]);
+});
+
+test("batch and single job summaries read durable metadata without parsing job logs or evidence", async (t) => {
+  const { createExtras, JOB_STATUS_BATCH_MAX } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = mkTmpDir("apex-jobs-summary-");
+  const dir = "artifacts/logs/apex-jobs";
+  fs.mkdirSync(path.join(fake, dir), { recursive: true });
+  let parsed = 0;
+  const { ctx } = extrasCtx({ ROOT: fake, splitOut: (text) => {
+    parsed++;
+    return { out: JSON.parse(text) };
+  } });
+  const { handlers } = createExtras(ctx);
+  const body = (r) => JSON.parse(r.content[0].text);
+  const status = (args) => handlers.apex_job_status({ detail: "summary", ...args });
+  const started = Date.now() - 1000;
+  const write = (kind, n, state, exit, out) => {
+    const jobId = jid(kind, n);
+    const base = `${dir}/${jobId}`;
+    fs.writeFileSync(path.join(fake, `${base}.json`), JSON.stringify({ id: jobId, kind, state, exit, started,
+      ended: state === "running" ? null : started + 100, exitReceipt: true, pid: null,
+      argv: ["test-argv-does-not-leak"], log: `${base}.log`, stderr: `${base}.err` }));
+    fs.writeFileSync(path.join(fake, `${base}.log`), JSON.stringify(out));
+    return jobId;
+  };
+  const done = write("capture_shot", 701, "done", 0, { ok: true, artifact: "artifacts/shot-jobs/ready.png" });
+  const timeout = write("capture_shot", 702, "failed", 124, { ok: false, cleanupComplete: false });
+  const partial = write("capture_set", 703, "failed", 1, { ok: false, cleanupComplete: false });
+  const pending = write("float_all", 704, "running", null, {});
+  const completed = write("float_all", 705, "running", null, {});
+  const unknown = jid("float_all", 706);
+  const refreshed = write("verify_all", 707, "running", null, {});
+  const oversized = write("verify_all", 708, "done", 0, {});
+  const legacy = write("float_all", 709, "running", null, { ok: true, detail: "x".repeat(96 * 1024) });
+  const graph = write("graph_parity_all", 710, "running", null, {
+    kind: "graph_parity", schemaVersion: 1, ok: true, verdict: "different",
+    summary: { failed: 0, total: 1, equal: 0, different: 1 }, tracks: [{ verdict: "different" }],
+  });
+  const graphPath = path.join(fake, dir, `${graph}.json`);
+  const originalGraph = JSON.stringify({ ...JSON.parse(fs.readFileSync(graphPath, "utf8")), argv: ["--json"] });
+  fs.writeFileSync(graphPath, originalGraph);
+  fs.writeFileSync(path.join(fake, dir, `${graph}.exit`), "1");
+  const legacyPath = path.join(fake, dir, `${legacy}.json`);
+  const legacyLog = path.join(fake, dir, `${legacy}.log`);
+  const original = JSON.stringify({ ...JSON.parse(fs.readFileSync(legacyPath, "utf8")), exitReceipt: false });
+  fs.writeFileSync(legacyPath, original);
+  let legacyReads = 0;
+  const readFile = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (file, ...args) => {
+    if (file === legacyLog) legacyReads++;
+    return readFile(file, ...args);
+  });
+  fs.appendFileSync(path.join(fake, dir, `${oversized}.json`), " ".repeat(64 * 1024));
+  fs.writeFileSync(path.join(fake, dir, `${refreshed}.exit`), "0");
+  fs.writeFileSync(path.join(fake, dir, `${pending}.cancelled`), JSON.stringify({ state: "cancelled", ended: started + 50 }));
+  const marker = path.join(fake, dir, `${completed}.cancelled`);
+  fs.writeFileSync(marker, JSON.stringify({ state: "cancelled", ended: started + 60, cleanup: { complete: false, pids: [] } }));
+
+  const jobIds = [unknown, done, partial, pending, "invalid", completed, timeout, refreshed, oversized, legacy, graph];
+  const batch = status({ jobIds });
+  const { ok, jobs } = body(batch);
+  assert.equal(ok, true);
+  assert.deepEqual(jobs.map((job) => job.jobId), jobIds);
+  assert.deepEqual(jobs.map((job) => [job.ok, job.state ?? job.error, job.cleanupPending ?? null, job.cleanupNeedsDetail ?? null]), [
+    [false, "unknown_job", null, null], [true, "done", false, null], [false, "failed", false, true],
+    [true, "cancelled", true, null], [false, "bad_args", null, null], [true, "cancelled", false, null],
+    [false, "failed", false, true], [true, "done", false, null], [false, "unknown_job", null, null],
+    [true, "unknown", false, null], [true, "unknown", false, null],
+  ]);
+  assert.deepEqual(jobs.slice(-2).map(job => [job.statusNeedsDetail, job.recordedState]),
+    [[true, "running"], [true, "running"]]);
+  assert.deepEqual(body(status({ jobId: done })), { ok: true, jobId: done, kind: "capture_shot", state: "done",
+    exit: 0, elapsedMs: 100, durable: true, cleanupPending: false });
+  assert.equal(body(await status({ jobId: done, wait: 1 })).waitedS, 0);
+  const legacyWait = body(await status({ jobId: legacy, wait: 1 }));
+  assert.deepEqual([legacyWait.state, legacyWait.waitedS, legacyWait.stillRunning], ["unknown", 0, undefined]);
+  assert.equal(batch.content.length, 1);
+  assert.equal(parsed, 0);
+  assert.equal(legacyReads, 0);
+  assert.equal(fs.readFileSync(legacyPath, "utf8"), original);
+  assert.equal(fs.readFileSync(graphPath, "utf8"), originalGraph);
+  assert.equal(fs.existsSync(path.join(fake, dir, ".admission")), false);
+  assert.equal(JSON.parse(fs.readFileSync(marker, "utf8")).cleanup.complete, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fake, dir, `${refreshed}.json`), "utf8")).state, "done");
+
+  assert.equal(body(handlers.apex_job_status({ jobId: timeout, image: false })).out.cleanupComplete, false);
+  assert.equal(parsed, 1);
+  assert.equal(body(handlers.apex_job_status({ jobId: legacy })).state, "done");
+  assert.ok(legacyReads > 0);
+  assert.equal(JSON.parse(fs.readFileSync(legacyPath, "utf8")).state, "done");
+  assert.equal(body(status({ jobId: legacy })).statusNeedsDetail, undefined);
+  assert.equal(body(handlers.apex_job_status({ jobId: graph })).state, "done");
+  assert.equal(body(status({ jobId: graph })).statusNeedsDetail, undefined);
+
+  await t.test("rejects ambiguous or unbounded requests before job lookup", async () => {
+    const jobId = jid("float_all", 710);
+    const batch = { jobIds: [jobId], detail: "summary" };
+    const invalid = [
+      { jobIds: [jobId] }, { ...batch, jobIds: [] }, { ...batch, jobIds: "wrong type" },
+      { ...batch, jobIds: [jobId, jobId] },
+      { ...batch, jobIds: Array.from({ length: JOB_STATUS_BATCH_MAX + 1 }, (_, index) => jid("float_all", 716 + index)) },
+      { ...batch, jobId }, { ...batch, image: false }, { ...batch, wait: 1 }, { ...batch, detail: "diagnosis" },
+      { ...batch, state: "done" }, { ...batch, kind: "float_all" }, { ...batch, limit: 2 }, { ...batch, offset: 0 },
+      { ...batch, cursor: "next" }, { ...batch, evidence: { role: "capture" } },
+      { detail: "summary" }, { jobId, detail: "summary", image: false }, { jobId, detail: "summary", state: "done" },
+      { jobId, detail: "summary", evidence: { role: "capture" } },
+    ];
+    for (const args of invalid) assert.equal(body(await handlers.apex_job_status(args)).error, "bad_args", JSON.stringify(args));
+  });
 });
 
 test("aborting a job-status wait leaves the durable job running", async (t) => {
@@ -795,7 +905,7 @@ test("capture sets publish the typed cells and return a browser-free ordered pla
     ["apex_capture_set", { cells: Array(9).fill(mixedCaptureCells[0]), dryRun: true }],
   ]);
   assert.equal(body.browser, false);
-  assert.equal(body.plan.browserBoots, 4);
+  assert.equal(body.plan.browserBoots, 3);
   assert.deepEqual(body.plan.viewport, { width: 1280, height: 720 });
   assert.deepEqual(body.plan.cells.map((cell) => cell.id), ["title", "settings", "bay", "helmet"]);
   for (const error of [duplicate, crossed, bare, oversized]) assert.equal(error.error, "bad_args");
@@ -890,40 +1000,110 @@ test("capture-set race evidence rejects wrong camera, compositor state or PNG di
   await assert.rejects(verifyCellEvidence(dir, dir, cell, plan), /1280x720 PNG/);
 });
 
-test("capture-set partial durable job takes one lock and exposes its native report", async (t) => {
+test("capture-set partial durable job exposes exact native report and verified cell PNGs", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
+  const { default: sharp } = await import("sharp");
   const dir = mkTmpDir("capture-set-job-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const shot = path.join(dir, "tools", "shot");
   fs.mkdirSync(shot, { recursive: true });
+  const png = await sharp({ create: { width: 1280, height: 720, channels: 3, background: "#137704" } }).png().toBuffer();
+  const small = await sharp(png).resize(16, 9).png().toBuffer();
+  fs.writeFileSync(path.join(dir, "full.png"), png);
+  fs.writeFileSync(path.join(dir, "small.png"), small);
   fs.writeFileSync(path.join(shot, "capture-set.mjs"), [
     'import fs from "node:fs";',
+    'import { createHash } from "node:crypto";',
     'const out = "artifacts/capture-sets/" + process.argv[2];',
     'const report = out + "/capture-set.json";',
-    'const cells = JSON.parse(process.argv[3]).cells;',
-    'const result = { ok: false, state: "partial", out, report, cells };',
-    'fs.mkdirSync(out, {recursive:true}); fs.writeFileSync(report, JSON.stringify(result));',
+    'const cells = JSON.parse(process.argv[3]).cells.map((cell) => {',
+    '  const dir = out + "/" + cell.id;',
+    '  fs.mkdirSync(dir, {recursive:true});',
+    '  const file = dir + "/shot.png";',
+    '  const bytes = fs.readFileSync(cell.id === "helmet" ? "small.png" : "full.png");',
+    '  fs.writeFileSync(file, bytes);',
+    '  const evidence = { path: file, width:1280, height:720, bytes:bytes.length, sha256:createHash("sha256").update(bytes).digest("hex"),',
+    '    observed:{backend:"webgl2", team:"ferrari", ignoredPath:"/do/not/expose", cameraPose:{az:1.2, active:true, pan:[0,1]}} };',
+    '  return { ...cell, evidence, ...(cell.id === "settings" ? {status:"failed",error:"cell_process_failed"} : {status:"verified"}) };',
+    '});',
+    'const result = { version:1, ok:false, state:"partial", out, report, cells, requested:cells.length, verified:cells.length-1, cleanupComplete:true };',
+    'fs.writeFileSync(report, JSON.stringify(result));',
     'console.log(JSON.stringify(result)); process.exitCode = 1;',
   ].join("\n"));
   const admissions = [];
   const { ctx, released } = extrasCtx({ ROOT: dir, splitOut, acquireLock: (label) => { admissions.push(label); return null; } });
-  const { handlers, readJobEvidence } = createExtras(ctx);
+  const { handlers, readJobEvidence, resolveJobEvidence } = createExtras(ctx);
   const body = (r) => JSON.parse(r.content[0].text);
   const start = body(handlers.apex_capture_set({ cells: mixedCaptureCells }));
   assert.equal(start.state, "running");
   assert.equal(start.report, `artifacts/capture-sets/${start.argv[2]}/capture-set.json`);
   assert.deepEqual(admissions, ["apex_job:capture_set"]);
+  const head = `apex://job-evidence/${start.jobId}`;
+  const captureUri = (id) => `${head}/capture/${id}`;
+  assert.equal(readJobEvidence(captureUri("bay")), null);
+  const planRetry = () => body(handlers.apex_job_status({ jobId: start.jobId, detail: "retry" })).retryPlan;
+  assert.equal(planRetry().reason, "job-active");
   const reply = await handlers.apex_job_status({ jobId: start.jobId, wait: 5 });
   assert.equal(body(reply).state, "failed");
   assert.equal(body(reply).out.state, "partial");
   assert.equal(released.n, 1);
-  const uri = reply.content.find((item) => item.type === "resource_link")?.uri;
-  assert.equal(uri, `apex://job-evidence/${start.jobId}/report`);
-  const resource = readJobEvidence(uri);
+  assert.deepEqual(reply.content.filter((item) => item.type === "resource_link").map(({ uri }) => uri),
+    [`${head}/report`, captureUri("title"), captureUri("bay")]);
+  const resource = readJobEvidence(`${head}/report`);
   assert.equal(JSON.parse(resource.text).state, "partial");
-  const page = body(handlers.apex_job_status({ jobId: start.jobId, evidence: { role: "report" } }));
+  const statusPage = (evidence) => body(handlers.apex_job_status({ jobId: start.jobId, evidence }));
+  const page = statusPage({ role: "report" });
   assert.equal(Buffer.from(page.evidence.data, "base64").toString(), resource.text);
+
+  const image = readJobEvidence(captureUri("bay"));
+  assert.equal(image.mimeType, "image/png");
+  assert.deepEqual(Buffer.from(image.blob, "base64"), png);
+  for (const id of ["settings", "helmet", "../bay", "bay?q=1", "bay/"]) assert.equal(readJobEvidence(captureUri(id)), null);
+  assert.equal(readJobEvidence(`${head}/report/bay`), null);
+  assert.equal(statusPage({ role: "capture" }).error, "bad_args");
+  assert.equal(statusPage({ role: "report", cellId: "bay" }).error, "bad_args");
+  assert.equal(statusPage({ role: "capture", cellId: "settings" }).error, "job_evidence_unavailable");
+  assert.equal(statusPage({ role: "capture", cellId: "bay", offset: 1 }).error, "bad_args");
+
+  const resolved = resolveJobEvidence(start.jobId, "capture", "bay");
+  assert.equal(resolved.uri, captureUri("bay"));
+  assert.equal(Object.hasOwn(resolved, "file"), false);
+  assert.equal(resolved.requested.team, "ferrari");
+  assert.deepEqual(resolved.observed, { team: "ferrari", backend: "webgl2", cameraPose: { az: 1.2, active: true, pan: [0, 1] } });
+  const first = statusPage({ role: "capture", cellId: "bay", limit: 19 }).evidence;
+  assert.deepEqual([first.cellId, first.width, first.height], ["bay", 1280, 720]);
+  assert.equal(first.version, `sha256:${createHash("sha256").update(png).digest("hex")}`);
+  const last = statusPage({ role: "capture", cellId: "bay", offset: first.nextOffset, version: first.version, limit: 16384 }).evidence;
+  assert.equal(last.nextOffset, null);
+  assert.deepEqual(Buffer.concat([first, last].map(({ data }) => Buffer.from(data, "base64"))), png);
+
+  const { retry, preserved } = planRetry();
+  assert.equal(retry.tool, "apex_capture_set");
+  assert.deepEqual(retry.args.cells, [mixedCaptureCells[1]]);
+  assert.equal(retry.args.backend, "webgl2");
+  const saved = preserved.find(({ id }) => id === "bay").evidence;
+  assert.equal(saved.uri, first.uri);
+  assert.equal(saved.version, first.version);
+  assert.equal(preserved.find(({ id }) => id === "helmet").evidenceUnavailable, true);
+  assert.deepEqual(admissions, ["apex_job:capture_set"], "retry planning never starts a job");
+  const source = { jobId: start.jobId, role: "capture", cellId: "bay", version: first.version };
+  const pack = body(await handlers.apex_evidence_pack({ sources: [source], contactSheet: false }));
+  assert.equal(pack.entries[0].uri, first.uri);
+  assert.deepEqual(pack.entries[0].read.arguments, { jobId: start.jobId, evidence: { role: "capture", cellId: "bay", version: first.version } });
+
+  const reportPath = path.join(dir, start.report);
+  const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+  const modifiedPath = path.join(dir, report.cells.find((cell) => cell.id === "bay").evidence.path);
+  fs.writeFileSync(modifiedPath, small);
+  assert.equal(readJobEvidence(captureUri("bay")), null);
+  assert.equal(statusPage({ role: "capture", cellId: "bay", offset: first.nextOffset, version: first.version }).error, "job_evidence_changed");
+  fs.rmSync(modifiedPath);
+  fs.symlinkSync(path.join(dir, report.cells[0].evidence.path), modifiedPath);
+  assert.equal(resolveJobEvidence(start.jobId, "capture", "bay"), null, "another cell's exact bytes cannot substitute for this file");
+  report.cells[0].evidence.observed.team = "tampered";
+  fs.writeFileSync(reportPath, JSON.stringify(report));
+  assert.equal(readJobEvidence(captureUri("title")), null, "report and durable job result must agree");
 });
 
 test("capture-set garage evidence distinguishes requested frame from live team and pose", async (t) => {

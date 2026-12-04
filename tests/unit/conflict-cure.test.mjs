@@ -14,7 +14,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveGenBlocks, mergeJson3, mergePackageJson } from "../../tools/lib/conflict-cure.mjs";
+import { resolveGenBlocks, mergeJson3, mergePackageJson, pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
+import * as generatedPaths from "../../tools/lib/generated-paths.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const SHELL = (scripts, extra = "", after = "") => `<head>
@@ -112,4 +113,25 @@ test("a real conflicted merge: hand edits on both sides survive the cure", () =>
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+test("pathListsFromSource reads generated-paths.mjs's four lists from its source text, as the module exports them", () => {
+  const text = fs.readFileSync(new URL("../../tools/lib/generated-paths.mjs", import.meta.url), "utf8");
+  const got = pathListsFromSource(text);
+  for (const name of ["GENERATED_PATHS", "BUILT_PATHS", "ON_DEMAND_PATHS", "RETIRED_PATHS"])
+    assert.deepEqual(got[name], [...generatedPaths[name]], name);
+  assert.deepEqual(pathListsFromSource("nothing here").BUILT_PATHS, [], "a list it cannot find is empty");
+});
+
+test("planTipCures: the tip's new BUILT deletion and GENERATED copy; nothing the branch already cures or authors", () => {
+  const roster = ["js", "roster.js"].join("/"), gen = ["docs", "new-index.json"].join("/"), hand = ["js", "car", "parts.js"].join("/");
+  const tip = { BUILT_PATHS: [roster], RETIRED_PATHS: ["old.md"], GENERATED_PATHS: [gen, "package.json", "tools/README.md"] };
+  const local = { BUILT_PATHS: [], RETIRED_PATHS: ["old.md"], GENERATED_PATHS: ["package.json", "tools/README.md"] };
+  const tracks = new Set([gen, "package.json", "tools/README.md", hand]);
+  const r = planTipCures({ conflicted: [roster, gen, "old.md", "package.json", "tools/README.md", hand], tip, local, tipTracks: (f) => tracks.has(f) });
+  assert.deepEqual(r.remove, [roster], "the deletion the branch's own list does not know yet; old.md the branch already cures");
+  assert.deepEqual(r.takeTip, [gen], "package.json is partly authored and tools/README.md is already cured locally");
+  assert.deepEqual(planTipCures({ conflicted: [roster], tip, local, tipTracks: () => true }).remove, [],
+    "a path the tip still tracks is not a deletion to take");
+  assert.deepEqual(planTipCures({ conflicted: [hand], tip, local, tipTracks: () => true }), { remove: [], takeTip: [] }, "an authored file is never cured");
 });

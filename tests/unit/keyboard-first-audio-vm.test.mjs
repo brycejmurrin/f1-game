@@ -49,3 +49,31 @@ test("Escape alone does not pull LAZY_AUDIO (not an activation gesture)", async 
     assert.equal(fa.made.length, 0);
   } finally { g.close(); }
 });
+
+// #8567 m3: with SOUND OFF saved, a title tap before LAZY_AUDIO lands must not prime an AudioContext on the
+// stub (nothing adopts or suspends it, so it stays "running" over silence). Whether iOS shows a playing
+// indicator for that primer is needs-browser, not covered here.
+async function tapTitle(sound) {
+  let fa = null;
+  const g = await createGame({ carMeshes: false, storage: { sound, music: true }, onSandbox: (sb) => { fa = install(sb); } });
+  try {
+    const sb = g.sandbox;
+    assert.equal(sb.GameAudio._stub, true, "precondition: title boots on the LAZY_AUDIO stub");
+    sb.dispatchEvent({ type: "pointerup", pointerType: "touch", target: sb.document.body });
+    const primedOnStub = fa.made.length;
+    await settle(() => !sb.GameAudio._stub, 4000);
+    await turns(50);
+    return { primedOnStub, running: fa.made.filter((c) => c.state === "running").length };
+  } finally { g.close(); }
+}
+
+test("SOUND OFF: a title tap before the bundle lands primes no AudioContext", async () => {
+  const r = await tapTitle(false);
+  assert.equal(r.primedOnStub, 0, "the stub must not build a primer with sound off");
+  assert.equal(r.running, 0, "no running context with sound off");
+});
+
+test("SOUND ON: the same tap still primes a context inside the gesture", async () => {
+  const r = await tapTitle(true);
+  assert.equal(r.primedOnStub, 1, "the stub primes in the gesture (#6448)");
+});

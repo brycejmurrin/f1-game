@@ -24,7 +24,7 @@ test("JSON-RPC protocol responds to initialize/list/ping, not notifications", as
   const s = new DebugSession();
   const request = method => ({ jsonrpc: "2.0", id: 1, method });
   assert.equal((await handleRpc(s, request("initialize"))).result.serverInfo.name, "js-debugger-mcp");
-  assert.equal((await handleRpc(s, request("tools/list"))).result.tools.length, 24);
+  assert.equal((await handleRpc(s, request("tools/list"))).result.tools.length, 26);
   assert.equal(await handleRpc(s, { jsonrpc: "2.0", method: "notifications/initialized" }), null);
   assert.equal((await handleRpc(s, request("missing"))).error.code, -32601);
   assert.equal((await handleRpc(s, [])).error.code, -32600);
@@ -45,7 +45,7 @@ test("real stdio subprocess discovery and malformed JSON recovery, no browser la
   child.stdin.end('bad json\n{"jsonrpc":"2.0","id":1,"method":"initialize"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"debugger_state","arguments":null}}\n');
   const [code] = await once(child, "exit"); assert.equal(code, 0, err);
   const rows = out.trim().split("\n").map(JSON.parse); assert.equal(rows.length, 4); assert.equal(rows[0].error.code, -32700);
-  assert.equal(rows.find(r => r.id === 2).result.tools.length, 24);
+  assert.equal(rows.find(r => r.id === 2).result.tools.length, 26);
   assert.equal(rows.find(r => r.id === 3).error.code, -32602);
 });
 test("project catalogs launch the separate debugger wrapper and discover its tools", async () => {
@@ -60,7 +60,7 @@ test("project catalogs launch the separate debugger wrapper and discover its too
   assert.equal((await once(child, "exit"))[0], 0, err);
   const rows = out.trim().split("\n").map(JSON.parse);
   assert.equal(rows.find(r => r.id === 1).result.serverInfo.name, "js-debugger-mcp");
-  assert.equal(rows.find(r => r.id === 2).result.tools.length, 24);
+  assert.equal(rows.find(r => r.id === 2).result.tools.length, 26);
   assert.equal(rows.find(r => r.id === 3).result.structuredContent.connected, false);
 });
 
@@ -160,7 +160,7 @@ test("wrapper validates port and missing-daemon calls fail without creating a se
   const daemon = await startDebuggerHttp({ port: 0 }); const port = daemon.server.address().port; await daemon.close();
   const result = await shell(["call", "debugger_state", "{}"], port);
   assert.equal(result.code, 1); assert.match(result.body.error, /start js-debugger-mcp.sh serve-http/);
-  assert.equal((await shell(["list-tools"], port)).body.length, 24);
+  assert.equal((await shell(["list-tools"], port)).body.length, 26);
 });
 test("daemon shutdown drops incomplete uploads before cleaning up a paused target", { timeout: 3000 }, async () => {
   const { s, c } = await attached(); paused(c);
@@ -179,6 +179,36 @@ function httpTool(daemon, name, args = {}) {
   return debuggerRequest("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
     daemon.server.address().port).then(reply => reply.result);
 }
+
+test("HTTP async collection lets control and cancellation pass while installation is pending", async t => {
+  const { s, c } = await attached();
+  const daemon = await startDebuggerHttp({ session: s, port: 0 });
+  const install = Promise.withResolvers();
+  t.after(() => { install.resolve(); return daemon.close(); });
+  c.reply = async method => {
+    if (method === "Debugger.setBreakpointByUrl") {
+      await install.promise;
+      return { breakpointId: "owned", locations: [] };
+    }
+    if (method === "Debugger.pause") paused(c);
+    if (method === "Debugger.resume") c.emit("Debugger.resumed");
+    return {};
+  };
+  const start = await httpTool(daemon, "debugger_collect", { async: true, logpoints: [{ url: frame.url, line: 4, expression: "1" }] });
+  const { collectionId } = start.structuredContent;
+  assert.equal(start.structuredContent.status, "running");
+  const pause = await httpTool(daemon, "debugger_control", { action: "pause" });
+  assert.equal(pause.structuredContent.paused, true);
+  const resume = await httpTool(daemon, "debugger_control", { action: "resume", pauseToken: pause.structuredContent.pause.token });
+  assert.equal(resume.structuredContent.paused, false);
+  const cancel = await httpTool(daemon, "debugger_collect_cancel", { collectionId });
+  assert.equal(cancel.structuredContent.status, "cancelling");
+  install.resolve();
+  const final = await httpTool(daemon, "debugger_collect_status", { collectionId, waitMs: 1000 });
+  assert.equal(final.structuredContent.status, "cancelled");
+  assert.equal(final.structuredContent.cleanup.complete, true);
+  assert.equal(s.breakpoints.size, 0);
+});
 
 test("failed automatic exception resume becomes inspectable and manually resumable over HTTP", { timeout: 2500 }, async t => {
   const { s, c } = await attached();

@@ -213,6 +213,7 @@ const REAL_ARGS = {
   // base HEAD on a clean tree compared the tree with itself (a vacuous pass, now refused): measure against the
   // parent of the last commit that touched what parity builds, a real diff that stays local and offline.
   get apex_graph_parity() { return { base: parityBase(), id: "monza" }; },
+  apex_track_model_usage: { track: "spa", limit: 1 },
   apex_frame_report: { track: "monza" },
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
 };
@@ -233,7 +234,8 @@ export const BROWSER_CHECKS = [
   ["apex_ui_shot", { screen: "title", image: false }],
   ["apex_eval", { track: "monza", expr: "1+1" }],
 ];
-export const REAL_SKIP = new Set(["apex_job_start", "apex_job_cancel", "apex_verify_change_fast"]);
+// The PNG comparator needs two retained originals with explicit versions.
+export const REAL_SKIP = new Set(["apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_evidence_compare"]);
 
 /** Tree tools of a list-tools catalog: read-only tree tools plus apex_graph_parity, minus the skips. */
 export function realTools(catalog) {

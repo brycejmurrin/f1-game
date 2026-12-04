@@ -3,9 +3,8 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { decide, stopRecorded, tunnelUrlFromLog, parseUpArgs, hashMatches, sha256Of, ensureCloudflared, connectorLines, CLOUDFLARED_PIN } from "../../tools/mcp/browser-http-up.mjs";
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("a live local server and a live public host is reused", () => {
   assert.equal(decide({ localOk: true, publicOk: true, url: "https://x.trycloudflare.com/mcp?token=a" }), "reuse");

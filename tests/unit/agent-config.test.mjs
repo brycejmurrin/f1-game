@@ -18,11 +18,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { parse as parseYAML } from "yaml";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // Every size/word budget lives in one data file (raise a number there, with the reason).
 const BUDGET = JSON.parse(read("tests/data/agent-config-budgets.json"));

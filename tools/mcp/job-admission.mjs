@@ -42,10 +42,14 @@ export function readJobExitReceipt(file) {
 
 /** Null means no cancellation marker. Undefined is unreadable, so cleanup remains unproven. */
 export function readJobCancellation(file) {
+  let fd;
   try {
-    const marker = JSON.parse(fs.readFileSync(file, "utf8"));
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return undefined;
+    const marker = JSON.parse(fs.readFileSync(fd, "utf8"));
     return marker?.state === "cancelled" ? marker : undefined;
-  } catch (e) { return e.code === "ENOENT" ? null : undefined; }
+  } catch (e) { return e.code === "ENOENT" && fd === undefined ? null : undefined; }
+  finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
 function cleanupSnapshot(cleanup) {

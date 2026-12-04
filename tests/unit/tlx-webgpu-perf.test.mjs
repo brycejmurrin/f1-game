@@ -321,7 +321,7 @@ async function postRig(t, { up = false } = {}) {
   T.post = (...a) => (P = orig(...a));
   let post;
   try {
-    post = withStore({ "apex26.tlxAoFold": "0" }, () => T.postChain(THREE, TSL, { renderer, isMobile: true,
+    post = withStore({ "apex26.tlxAoFold": "0" }, () => T.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true,
       chunks: T.chunks(THREE, TSL), shadow, viz: null, ssrTag: false, softDest: () => null,
       wantSpatialUpscale: () => up, getPresentSize: () => [320, 180], sceneSamples: 0 }));
   } finally { T.post = orig; }

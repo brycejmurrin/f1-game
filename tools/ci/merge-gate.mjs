@@ -28,7 +28,10 @@
 //             of H0 (cleanTipSync: two parents, the second a deploy first-parent commit, `git merge-tree --write-tree`
 //             reproduces the head's tree byte for byte, so no conflict resolution and no hand edit). The row and the
 //             summary (`credited=<sha>`) name H0, and the retest row then always runs against H0. A red head CI is
-//             never credited over.
+//             never credited over. DEFERRED TO THE TRAIN (D-061, Bryce 2026-12-04 04:48Z "Approve, one PR"): a green
+//             run whose selected browser legs ci.yml deferred to the merge train (trainDeferral) is not a verdict
+//             for a PR landing ALONE: the row WAITs, marked `ci=TRAIN` (not `ci=WAIT`, which land.yml re-gates), and
+//             passes only as a train car (forTrainCar) or on a run that ran the legs.
 //   base      the deploy tip is not red on CODE (#5425, Bryce's decision 1 "Gate holds merges, one fixer"): the newest
 //             completed pages.yml run on the base branch, read through its jobs (tools/ci/lib/deploy-tip.mjs). A
 //             failed job other than a Pages-side publish failure (`deploy` with PLATFORM_STEP failed; run 42880431465)
@@ -694,6 +697,28 @@ export const DERIVED_CI_JOBS = Object.freeze({
   }),
   earlyExitStep: "Is this run already red?",
 });
+
+/**
+ * D-061 (Bryce 2026-12-04 04:38Z "skip the full ready-stage CI run when the train will run the same tests anyway",
+ * 04:48Z "Approve, one PR"): a ready PR run may defer its `selected` browser legs to the merge train, which runs
+ * them on the fold. ci.yml's selected-verdict job then runs the step named here, and only then (its `if:` is the
+ * select job's `selected_deferred` output). tests/unit/merge-gate.test.mjs pins both names against ci.yml.
+ */
+export const TRAIN_DEFER = Object.freeze({ job: "Selected specs (verdict)", step: "Selected legs deferred to the merge train" });
+
+/**
+ * Did this ci.yml run defer its selected legs to the train? `run` is the workflow run backing the ci row (the head's
+ * own or the credited H0's). Reads the newest attempt's jobs: the deferral step concluded `success` in the verdict
+ * job → deferred. → { deferred: boolean } | { error } (an unreadable list is an error, never a pass).
+ */
+export function trainDeferral(run, request) {
+  if (!run?.id) return { error: `${CI_WORKFLOW}: no run behind the green ${REQUIRED_CHECK} to read a train deferral from` };
+  const jobs = listAll(`actions/runs/${run.id}/jobs?filter=latest`, request, (j) => j?.jobs, 5);
+  if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id}: ${jobs.error}` };
+  const deferred = jobs.rows.some((j) => String(j?.name || "").replace(/^ci \/ /, "") === TRAIN_DEFER.job
+    && (Array.isArray(j?.steps) ? j.steps : []).some((s) => s?.name === TRAIN_DEFER.step && s?.conclusion === "success"));
+  return { deferred };
+}
 
 const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
 /** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
@@ -1361,6 +1386,16 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
       rows.ci = { ...row(true, `credited H0 ${c.credit.sha} across clean tip-sync${n > 1 ? ` (a chain of ${n})` : ""}: ${c.credit.evidence}, first attempt, on ${c.credit.sha.slice(0, 8)}; the head's own: ${rows.ci.evidence}; the retest row runs against the credited head`), credited: c.credit.sha };
     } else rows.ci = { ...rows.ci, evidence: `${rows.ci.evidence} (no CI credit: ${c.none})` };
   }
+  // D-061: legs deferred to the train prove nothing for a PR landing alone. A car (forTrainCar) and a train pass on.
+  if (rows.ci.ok && !forTrainCar && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
+    const backing = credited ? credited.run : ciRun;
+    const d = trainDeferral(backing, request);
+    if (d.error) return { error: d.error };
+    if (d.deferred) {
+      rows.ci = { ...row(false, `${REQUIRED_CHECK} run ${backing.id} deferred its selected browser legs to the merge train (D-061): it lands as a train car, not alone; to land alone (a \`deploy:red\` fixer, \`priority\`), add the label and push a fresh commit, whose run then runs the legs`), pending: true, deferred: true };
+      ciRun = undefined;
+    }
+  }
   if (trusted && queueCandidate && !rows.ci.ok) return { skip: rows.ci.evidence };
   say(`ci row: ${rows.ci.ok ? "ok" : rows.ci.pending ? "WAIT" : "FAIL"}; reading the deploy tip`);
   const pages = readDeployTip(base, request);
@@ -1443,7 +1478,8 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
 
 /** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
 export function rowLines(v) {
-  const mark = (r) => (r.ok ? "ok" : r.pending ? "WAIT" : "FAIL");
+  // `TRAIN` (D-061): a deferral is a wait that only a train ends; land.yml's late-WAIT re-gate keys on ` ci=WAIT `.
+  const mark = (r) => (r.ok ? "ok" : r.deferred ? "TRAIN" : r.pending ? "WAIT" : "FAIL");
   const lines = ROWS.filter((k) => v.rows?.[k]).map((k) => `= gate ${k}: ${mark(v.rows[k])} ${v.rows[k].evidence}`);
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";

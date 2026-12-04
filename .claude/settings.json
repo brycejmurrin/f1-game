@@ -3,6 +3,8 @@
     "allow": [
       "Bash(gh api -X POST repos/brycejmurrin/f1-game/pulls/*/ccr/ready_for_review)",
       "Bash(gh api -X PATCH repos/brycejmurrin/f1-game/issues/* -f state=closed*)",
+      "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/cancel)",
+      "Bash(gh api -X POST repos/brycejmurrin/f1-game/actions/runs/*/rerun-failed-jobs)",
       "mcp__github",
       "mcp__apex-tools",
       "mcp__playwright-official",
@@ -153,7 +155,8 @@
     "baseRef": "head"
   },
   "env": {
-    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0"
+    "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "0",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "300000"
   },
   "enabledMcpjsonServers": [
     "apex-tools",
@@ -176,6 +179,38 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/memory-sync.sh\" restore",
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/compact-resume.mjs\"",
+            "timeout": 90
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/session-report.mjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/session-report.mjs\"",
+            "timeout": 30
           }
         ]
       }

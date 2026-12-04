@@ -21,6 +21,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { nodeRun } from "../helpers/node-run.mjs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import fs from "node:fs";
@@ -182,6 +183,108 @@ for (const id of ["spa", ID]) test(`every pack model the ${id} build asks for is
   assert.deepEqual(r.asked.filter((m) => !quotedIn(r.src, m)), [],
     "a model id spelled only in an engine helper is never fetched on a player's page: add its def flag to TrackDef.ENGINE_MODELS");
   if (id === ID) assert.equal(quotedIn(r.src, "pine_lod0"), false, "a circuit without the flag does not fetch the pine");
+});
+
+const modelUsageCli = path.join(ROOT, "tools", "track", "track-model-usage.cjs");
+const { trackModelUsage } = require(modelUsageCli);
+
+test("track model usage distinguishes missing lookups, recorded placements, and unused pack entries", () => {
+  const models = {
+    delta_unused: { file: "models/delta.bin", md5: "delta-digest" },
+    charlie_unplaced: { file: "models/charlie.bin", md5: "charlie-digest" },
+    bravo_placed: { file: "models/bravo.bin", md5: "bravo-digest" },
+  };
+  const assets = { modelSync(id) { return Object.hasOwn(models, id) ? {} : null; } };
+  const originalLookup = assets.modelSync;
+  let builds = 0, trims = 0, releases = 0, broken = false;
+  const context = {
+    sandbox: { Assets: assets },
+    Tracks: {
+      LIST: [{ id: "spa" }],
+      build(def) {
+        assert.equal(def.id, "spa");
+        builds++;
+        assets.modelSync("charlie_unplaced");
+        for (let i = 0; i < 3; i++) assets.modelSync("bravo_placed");
+        assets.modelSync("alpha_missing");
+        assets.modelSync("alpha_missing");
+        if (broken) throw new Error("fixture build failed");
+        return { modelInstances: {
+          bravo_placed: { id: "bravo_placed", n: 1 },
+          "bravo_placed|m3": { id: "bravo_placed", n: 2 },
+        } };
+      },
+    },
+    mark: () => 0,
+    trim(mark) { assert.equal(mark, 0); trims++; },
+    release() { releases++; },
+  };
+  const run = options => trackModelUsage({ track: "spa", ...options },
+    { createContext: () => context, readManifest: () => ({ models }) });
+
+  const observed = run();
+  assert.equal(observed.total, 3);
+  assert.equal(observed.fallback, "unmeasured");
+  assert.deepEqual(observed.summary, {
+    requestedModels: 3, resolvedModels: 2, placedModels: 1, unresolvedModels: 1, unusedModels: 1,
+    requests: 6, resolved: 4, unresolved: 2, placements: 3,
+  });
+  assert.deepEqual(observed.rows, [
+    { modelId: "alpha_missing", requests: 2, resolved: 0, unresolved: 2, placements: 0,
+      status: "unresolved", packedFile: null, manifestMd5: null },
+    { modelId: "bravo_placed", requests: 3, resolved: 3, unresolved: 0, placements: 3,
+      status: "placed", packedFile: "models/bravo.bin", manifestMd5: "bravo-digest" },
+    { modelId: "charlie_unplaced", requests: 1, resolved: 1, unresolved: 0, placements: 0,
+      status: "resolved_unplaced", packedFile: "models/charlie.bin", manifestMd5: "charlie-digest" },
+  ]);
+  assert.equal(builds, 1, "one request runs only one track build");
+  const first = run({ includeUnused: true, limit: 2 });
+  assert.equal(first.total, 4);
+  assert.equal(first.nextOffset, 2);
+  assert.deepEqual(first.rows, observed.rows.slice(0, 2));
+  const second = run({ includeUnused: true, limit: 2, offset: first.nextOffset });
+  assert.equal(second.nextOffset, null);
+  assert.deepEqual(second.summary, observed.summary);
+  assert.deepEqual(second.rows, [
+    observed.rows[2],
+    { modelId: "delta_unused", requests: 0, resolved: 0, unresolved: 0, placements: 0,
+      status: "unused", packedFile: "models/delta.bin", manifestMd5: "delta-digest" },
+  ]);
+  broken = true;
+  assert.throws(() => run(), /fixture build failed/);
+  assert.equal(assets.modelSync, originalLookup, "restore the real lookup even on a failed build");
+  assert.equal(builds, 4);
+  assert.equal(trims, 4);
+  assert.equal(releases, 3);
+});
+
+test("track model usage CLI reports Spa's engine-implied pines and refuses unbounded inputs", () => {
+  const cli = (...args) => nodeRun(modelUsageCli, args, {}, { timeout: 30000 });
+  const help = cli("--help");
+  assert.equal(help.status, 0, help.stderr);
+  assert.equal(help.stdout.split("\n")[0], "Usage: node tools/track/track-model-usage.cjs --track ID [--limit 1..100] [--offset 0..100000] [--include-unused]");
+  for (const args of [[], ["--track", "typo"], ["--track", "spa", "--limit", "101"],
+    ["--track", "spa", "--offset", "100001"], ["--track", "spa", "--extra"]]) {
+    const refused = cli(...args);
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.equal(JSON.parse(refused.stdout).error, "bad_args");
+  }
+  const result = cli("--track", "spa", "--limit", "100", "--include-unused");
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.browser, false);
+  assert.equal(report.track, "spa");
+  assert.equal(report.mode, "track_vm");
+  assert.equal(report.source.kind, "working_tree");
+  assert.equal(report.nextOffset, null);
+  const pine = report.rows.find(row => row.modelId === "pine_lod0");
+  assert.equal(pine.status, "placed");
+  assert.ok(pine.placements > 1000);
+  assert.ok(pine.resolved >= pine.placements);
+  assert.equal(pine.unresolved, 0);
+  assert.equal(pine.packedFile, "models/pine_lod0.bin");
+  const declared = require("../../tools/lib/pack-assets.cjs").manifest().models.pine_lod0;
+  assert.equal(pine.manifestMd5, declared.md5);
 });
 
 // A BAKED TREE MUST HAVE A CROWN (#6035 / #6037). #5782 made the page fetch pine_lod0 at Spa, and the old pack pine

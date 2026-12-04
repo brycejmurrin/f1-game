@@ -468,7 +468,7 @@ async function postRig(t, { ls = {}, samples = 0, ssrTag = false, temporal = fal
   let graph, post;
   try {
     shaders.post = (...args) => (graph = makeGraph(...args));
-    post = withStore(ls, () => shaders.postChain(THREE, TSL, { renderer, tagDiscard: ls["apex26.tlxTagDiscard"] !== "0", isMobile: !temporal, traa: temporal, hdrPeak: temporal ? 2 : 1,
+    post = withStore(ls, () => shaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, tagDiscard: ls["apex26.tlxTagDiscard"] !== "0", isMobile: !temporal, traa: temporal, hdrPeak: temporal ? 2 : 1,
       chunks: shaders.chunks(THREE, TSL), shadow: null, viz: null, ssrTag, softDest,
       wantSpatialUpscale, getPresentSize: () => ({ width: 320, height: 180 }), sceneSamples: samples }));
   } finally {
@@ -818,10 +818,10 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
   t.after(() => renderer.dispose());   // first: a throw below must not leave three's frame loop holding the process
-  const shadowSys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isMobile: false, softwareGL: false, isWarming: () => false });
+  const shadowSys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false });
   const lit = globalThis.TLXShaders.lit(THREE, TSL, { chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow: null,
     ssrTag: true, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16 });
-  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isMobile: false,
+  const post = globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false,
     chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow: null, viz: null, ssrTag: true, softDest: () => null,
     wantSpatialUpscale: () => false, getPresentSize: () => ({ width: 320, height: 180 }), sceneSamples: 0 });
   post.resize(320, 180);
@@ -1254,7 +1254,7 @@ async function rig11(t, { ls = {}, isMobile = true, ssrTag = true, wgpu = false 
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
   if (wgpu) renderer.backend.isWebGPUBackend = true;   // the gate reads this flag; nothing else in the chain's construction does
-  const post = withStore(ls, () => globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isMobile,
+  const post = withStore(ls, () => globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile,
     chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow: null, viz: null, ssrTag, softDest: () => null,
     wantSpatialUpscale: () => false, getPresentSize: () => ({ width: 320, height: 180 }), sceneSamples: 0 }));
   post.resize(320, 180);
@@ -1292,7 +1292,7 @@ test("scene11: the WebGPU leg keeps its rg11b10 phone default (vendored patch 18
   const bloomOff = await rig11(t, { wgpu: true, ls: { "apex26.tlxBloom11": "0" } });
   assert.equal(bloomOff.post.sceneTarget().textures[0].type, THREE.UnsignedInt101111Type, "the bloom knob does not reach the scene target");
   const post = read("js/render/three/tlx-post.js");
-  assert.ok(post.includes("const _r11Blendable = r11Renderable && !!(renderer.backend && renderer.backend.isWebGPUBackend);"), "the gate reads the backend kind");
+  assert.ok(post.includes("const _r11Blendable = r11Renderable && isWebGPU();"), "the gate reads the backend kind");
 });
 
 test("scene11: the probe is read before the bloom knob, and no post reader samples scene alpha", () => {
@@ -1314,7 +1314,7 @@ async function godrayRig(t, { ls = {}, wgpu = true, aoFold = "0" } = {}) {
   const identity = new THREE.Matrix4().elements;
   const shadow = { sunTex: new THREE.DepthTexture(1, 1),
     S: { enabled: true, lightVP: identity, lampLightVP: identity, lampArmed: false, lampIdx: -1 } };
-  const post = withStore(store, () => globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isMobile: true,
+  const post = withStore(store, () => globalThis.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true,
     chunks: globalThis.TLXShaders.chunks(THREE, TSL), shadow, viz: null, ssrTag: false, softDest: () => null,
     wantSpatialUpscale: () => false, getPresentSize: () => ({ width: 320, height: 180 }), sceneSamples: 0 }));
   post.resize(320, 180);
@@ -1410,7 +1410,7 @@ test("shadow depth-only on r187: no colour attachment on the phone maps, PCSS ke
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
   t.after(() => renderer.dispose());
-  const phone = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isMobile: true, softwareGL: false, isWarming: () => false });
+  const phone = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, softwareGL: false, isWarming: () => false });
   assert.equal(phone.S.depthOnly, true);
   assert.equal(phone.S.sunColorBytes, 0, "phone 1024² sun map: 0 colour bytes (r186: 1,048,576)");
   assert.equal(!!phone.sunTex, true, "the lit pass still samples the depth texture");

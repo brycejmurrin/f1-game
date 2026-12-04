@@ -73,8 +73,15 @@ test("cameraState returns detached damping snapshots and separate render/simulat
   assert.equal(warm.renderFrame, cold.renderFrame, "VM sim ticks do not invent render frames");
 });
 
-test("reset clears caution holds and queued debris without changing same-seed rollout", () => {
-  const A = g.apex;
+test("reset clears caution holds and queued debris without changing same-seed rollout", async (t) => {
+  // Real Rapier with DEBRIS on: the impact queue lives in the debris pools (LAZY_DEBRIS, #8255), which exist only
+  // once that load lands, so this contract runs on its own rapier:true game.
+  const r = await createGame({ track: "monza", rapier: true });
+  t.after(() => r.close());
+  const A = r.apex;
+  A.debris(true);
+  // Await the load itself: the wasm compiles off-thread, so a settle() turn budget races it (3..6000+ turns).
+  assert.equal(await r.sandbox.DebrisWorld.ready(), true, "Rapier and the debris pools landed");
   const physical = () => {
     const snapshot = A.physState();
     // Coaching state is a UI/session diagnostic, not the physical rollout.
@@ -86,10 +93,10 @@ test("reset clears caution holds and queued debris without changing same-seed ro
   A.reset(0.1, 30, 0, 42);
   A.act({ steer: 0, throttle: true }, 1 / 60, 2);
   const cold = physical();
-  g.G.holdCaution(3, "previous episode");
+  r.G.holdCaution(3, "previous episode");
   A.act({}, 1 / 60, 1);
   assert.equal(A.caution().level, 3, "the hold was really active");
-  const D = require("node:vm").runInContext("DebrisWorld", g.ctx);
+  const D = require("node:vm").runInContext("DebrisWorld", r.ctx);
   D.burst(3, 8);
   assert.equal(D.status().queued, 3, "real impact queue is populated before resetting");
   A.reset(0.1, 30, 0, 42);

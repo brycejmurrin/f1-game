@@ -85,6 +85,7 @@ const STAMPED_LAZY = [
   "js/career/career-backup-merge.js",
   "js/career/career-backup.js",
   "js/career/career-planning-ui.js",
+  "js/career/career-setup-ui.js",
   "js/career/career-ui.js",
   "js/career/experience.js",
   "js/career/regulations.js",
@@ -117,6 +118,7 @@ const STAMPED_LAZY = [
   "js/perf/phone-recorder.js",
   "js/perf/soak-run.js",
   "js/perf/thermal-drift.js",
+  "js/physics/debris-pools.js",
   "js/race/",
   "js/render/glx/",
   "js/render/shared/gfx-hi.js",
@@ -129,6 +131,7 @@ const STAMPED_LAZY = [
   "js/share/share-card-layout.js",
   "js/share/share-card.js",
   "js/track/build-worker.js",
+  "js/track/core/build-run.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js",
   "js/track/scenery/",
@@ -149,6 +152,7 @@ const STAMPED_LAZY = [
   "js/ui/podium-beat.js",
   "js/ui/progress-backup.js",
   "js/ui/quali-sheet.js",
+  "js/ui/results-coach.js",
   "js/ui/results-sheet.js",
   "js/ui/save-file-ui.js",
   "js/ui/save-health.js",
@@ -171,7 +175,7 @@ const isStampedLazy = (u) => STAMPED_LAZY.some((p) => (p.endsWith("/") ? u.start
 // optional Set for gen-shell lockstep with DEFERRED/LAZY_*, but are skipped at
 // install — explicit opt-in; fetch handler runtime-caches on use.
 // @gen-shell:sw-required-lazy
-const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js"];
+const REQUIRED_LAZY = ["js/career/career-backup-merge.js","js/career/career-backup.js","js/career/career-planning-ui.js","js/career/career-setup-ui.js","js/career/career-ui.js","js/career/regulations.js","js/career/ai-dev.js","js/career/experience.js"];
 const ASSET_HASH = {
   "assets/sfx/f1_engine.mp3": "8ac47d82f673",
   "assets/stills/abudhabi-1600.webp": "c016ac9fe64b",
@@ -847,6 +851,7 @@ async function precacheAssetLists() {
     "js/track/scenery/circuit-kit.js",
     "js/track/core/hidden-faces.js",
     "js/track/core/terrain-query.js",
+    "js/track/core/build-run.js",
     "js/track/scenery/landforms.js",
     "js/track/scenery/nature.js",
     "js/track/scenery/stands.js",
@@ -1079,6 +1084,7 @@ async function precacheAssetLists() {
     "js/career/career-backup-merge.js",
     "js/career/career-backup.js",
     "js/career/career-planning-ui.js",
+    "js/career/career-setup-ui.js",
     "js/career/career-ui.js",
     // LAZY_CAREER — ai-dev, regulations, experience behind ensureCareerBody
     "js/career/regulations.js",
@@ -1110,6 +1116,7 @@ async function precacheAssetLists() {
     "js/share/share-card-layout.js",
     "js/share/share-card.js",
     "js/share/share-card-chips.js",
+    "js/ui/results-coach.js",
     "js/ui/results-sheet.js",
     "js/ui/quali-sheet.js",
     // LAZY_GFX_HI — desktop EXTREME / CINEMA detail, fetched beside the backend when GfxQuality.detail() >= 2
@@ -1155,6 +1162,7 @@ async function precacheAssetLists() {
     "js/learn-drills/dive.js",
     "js/learn-drills/sim-drill.js",
     "js/learn-drills/vsc.js",
+    "js/learn-drills/stint.js",
     "learn/appearance.js",
     "learn/replay.js",
     "learn/replay.css",
@@ -1198,6 +1206,8 @@ async function precacheAssetLists() {
     "learn/telemetry/lab.js",
     // LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill
     "js/race/drill-fork.js",
+    // LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)
+    "js/physics/debris-pools.js",
     // LOCALES — manifest only until a non-English language ships
     "locales/manifest.json",
     // /@gen-shell:sw-optional
@@ -1236,7 +1246,7 @@ async function precacheAssetLists() {
   // suspenders if a tag is re-added. Do NOT add them to optional: that is
   // still an install-time put. Fetch-miss still cache.put on first use.
   // @gen-shell:sw-lazy-agent
-  const LAZY_AGENT = ["js/render/shared/puddles.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/apex-bridge.js","js/agent/bridge-link.js"];
+  const LAZY_AGENT = ["js/render/shared/puddles.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/apex-bridge.js","js/ui/survey-hud.js","js/agent/bridge-link.js"];
   // /@gen-shell:sw-lazy-agent
   for (const u of [...essential]) {
     if (LAZY_AGENT.some((p) => u.includes(p))) essential.delete(u);

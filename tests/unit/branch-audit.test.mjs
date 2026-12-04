@@ -11,11 +11,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { addedLines, presence, indexPrs, indexRuns, verdictFor, renderMarkdown, audit, parseRefs, SUPERSEDED_PCT, inSurvey, SURVEY_QUIET_HOURS, surveyScope, main } from "../../tools/ci/branch-audit.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("addedLines keeps added lines worth matching, per file, and skips deletions and short lines", () => {
   const diff = "diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,3 @@\n-const gone = 1;\n+const kept = 2;\n+});\n+\n" +

@@ -833,6 +833,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -925,6 +926,7 @@
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
+        "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
@@ -1005,6 +1007,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -1096,6 +1099,7 @@
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
+        "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/storm-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
@@ -1174,6 +1178,7 @@
         "tests/unit/red-flag-vm.test.mjs",
         "tests/unit/redbull-orbit-clear.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
+        "tests/unit/start-tape-vm.test.mjs",
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
         "tests/unit/wet-audio-spray-strength-vm.test.mjs",
@@ -1220,6 +1225,7 @@
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
@@ -1817,6 +1823,7 @@
         "tests/unit/hud-pins.test.mjs",
         "tests/unit/hud-portrait-cluster.test.mjs",
         "tests/unit/hud-race-keep-5678.test.mjs",
+        "tests/unit/hud-radio-moved.test.mjs",
         "tests/unit/hud-radio-slot.test.mjs",
         "tests/unit/hud-readouts.test.mjs",
         "tests/unit/hud-relative.test.mjs",
@@ -2898,6 +2905,11 @@
       "path": "js/career/career-planning.js",
       "global": "CareerPlanning",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/career-setup-ui.js",
+      "global": "CareerSetupUI",
+      "roster": "LAZY_CAREER_UI"
     },
     {
       "path": "js/career/career-ui-boot.js",
@@ -4125,6 +4137,11 @@
       "roster": "LAZY_LEARN"
     },
     {
+      "path": "js/learn-drills/stint.js",
+      "global": "StintDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
       "path": "js/learn-drills/taper.js",
       "global": "TaperDrill",
       "roster": "LAZY_LEARN"
@@ -4513,6 +4530,11 @@
       "path": "js/physics/debris-draw.js",
       "global": "DebrisDraw",
       "roster": "tag"
+    },
+    {
+      "path": "js/physics/debris-pools.js",
+      "global": "DebrisPools",
+      "roster": "LAZY_DEBRIS"
     },
     {
       "path": "js/physics/debris-world.js",
@@ -5220,6 +5242,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/core/build-run.js",
+      "global": "TrackBuildRun",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/core/def.js",
       "global": "TrackDef",
       "roster": "tag"
@@ -5675,6 +5702,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/results-coach.js",
+      "global": "ResultsCoach",
+      "roster": "LAZY_RESULTS_SHEET"
+    },
+    {
       "path": "js/ui/results-sheet.js",
       "global": "GameResultsSheet",
       "roster": "LAZY_RESULTS_SHEET"
@@ -5772,7 +5804,7 @@
     {
       "path": "js/ui/survey-hud.js",
       "global": "SurveyHud",
-      "roster": "tag"
+      "roster": "LAZY_AGENT"
     },
     {
       "path": "js/ui/thumb-trainer.js",

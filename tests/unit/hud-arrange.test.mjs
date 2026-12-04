@@ -492,7 +492,7 @@ test("expanded preview opens a compact view and restores real suffixes and panel
   const end = e.ids.get("hud-arrange-end-preview");
   tools.onclick();
   preview.onclick();
-  assert.equal(tools.textContent, "Arrange");
+  assert.equal(tools.textContent, "Tools");
   assert.equal(tools.getAttribute("aria-expanded"), "false");
   assert.equal(e.doc.activeElement, end);
   assert.equal(ahead.getAttribute("data-pit"), "P12");
@@ -843,7 +843,7 @@ test("a failed Controls handoff leaves a visible retry message in the compact HU
   assert.equal(e.ids.get("hud-arrange-tools").hidden, true);
   assert.equal(status.parentNode, e.ids.get("hud-arrange-bar"));
   assert.equal(status.hidden, false);
-  assert.equal(status.textContent, "Could not open touch controls. Tap Save → Controls to retry.");
+  assert.equal(status.textContent, "Could not open touch controls. Tap Controls to retry.");
   assert.equal(button.disabled, false);
   assert.equal(e.doc.activeElement, button);
 });
@@ -1099,6 +1099,13 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
     }
   }
   assert.equal(e.ids.get('hud-arrange-vis').parentNode.parentNode.id, 'hud-arrange-appearance');
+  const appearance = e.ids.get('hud-arrange-vis').parentNode.parentNode;
+  const colors = appearance.children.find(el => el.getAttribute('aria-label')?.startsWith('Color to edit'));
+  const raceButtons = colors.children.find(el => el.tagName === 'OPTGROUP');
+  assert.equal(raceButtons.label, 'Race buttons');
+  assert.deepEqual(raceButtons.children.map(el => el.value), [
+    'camera-fill', 'camera-text', 'camera-border', 'pause-fill', 'pause-text', 'pause-border',
+  ]);
   toggle.onclick();
   assert.equal(tools.hidden, true);
 });

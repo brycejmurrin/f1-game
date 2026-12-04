@@ -19,14 +19,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 const run = (sb, p) => vm.runInNewContext(src(p), sb, { filename: absSrc(p) });
@@ -128,6 +127,7 @@ function loadCareerUi(state = hubState(), over = {}) {
   });
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   run(sb, "js/career/experience.js");
+  run(sb, "js/career/career-setup-ui.js");
   run(sb, "js/career/career-ui.js");
   const ui = sb.CareerScreen.create(G);
   return { dom, ui, Career, $: G.$ };

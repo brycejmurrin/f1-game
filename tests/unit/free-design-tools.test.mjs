@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {screenshotReview,localImage,tokenHTML} from '../../tools/ui/design-evidence.mjs';
 import {checkCatalog,normalizeHostName} from '../../tools/mcp/check-chat-contract.mjs';
+import {createEvidenceCompare} from '../../tools/mcp/apex-evidence-compare.mjs';
 import {BROWSER_STATUS,CONTRACT,createGateway,GATEWAY_TOOLS,UPSTREAMS,RELEASE} from '../../tools/mcp/chat-gateway.mjs';
 import {inputSchemaDigest} from '../../tools/mcp/doctor-catalog.mjs';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
@@ -232,6 +234,58 @@ test('gateway browser status preserves a terminal capture-set lease and reports 
   } finally { await gateway.close(); }
 });
 
+test('gateway checks summary metadata first and confirms flagged cleanup with full detail', {timeout: 5000}, async () => {
+  const jobId = 'capture_set-abc-123-012345abcdef';
+  const calls = [];
+  let needsDetail = false, legacyVerdict = false, detail;
+  const schema = {type:'object', properties:{detail:{enum:['summary','diagnosis','retry']}, image:{type:'boolean'}}};
+  const gateway = await createGateway({connect: async family => family !== 'apex-tools' ? mockUpstream() : ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: ['apex_status','apex_job_status','apex_capture_set'].map(name => ({name,inputSchema:schema}))}),
+    callTool: async ({name,arguments:args}) => {
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (name === 'apex_capture_set') return mcpBody({ok:true,jobId,state:'running'});
+      calls.push(args);
+      if (args.detail) {
+        return mcpBody({jobId, state:legacyVerdict ? 'unknown' : needsDetail ? 'failed' : 'done',
+          cleanupPending:false, cleanupNeedsDetail:needsDetail, statusNeedsDetail:legacyVerdict});
+      }
+      return mcpBody({jobId, state:'failed', ...detail});
+    },
+  })});
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const status = () => call(BROWSER_STATUS,{target:'devtools'}).then(result => result.structuredContent);
+  try {
+    await call('apex_tools__apex_capture_set');
+    assert.equal((await status()).readiness,'ready');
+    const summaryArgs = {jobId,detail:'summary'}, detailArgs = {jobId,image:false};
+    assert.deepEqual(calls.splice(0),[summaryArgs]);
+    needsDetail = true;
+    for (const [response, blocker] of [
+      [{out:{cleanupComplete:false}}, 'job_cleanup_unverified'],
+      [{}, 'job_cleanup_unverified'],
+      [{out:{cleanupComplete:null}}, 'job_cleanup_unverified'],
+      [{state:'done'}, 'job_unverified'],
+      [{jobId:'other-job'}, 'job_unverified'],
+      [{cleanupPending:true,out:{cleanupComplete:true}}, 'job_cleanup_pending'],
+    ]) {
+      detail = response;
+      assert.equal((await status()).blocker,blocker);
+      assert.deepEqual(calls.splice(0),[summaryArgs,detailArgs]);
+    }
+    detail = {};
+    assert.equal((await call(RELEASE)).isError,true);
+    assert.equal((await call('playwright_official__probe')).isError,true);
+    needsDetail = false;
+    legacyVerdict = true;
+    detail = {kind:'capture_set',exit:1};
+    assert.equal((await status()).blocker,'job_cleanup_unverified');
+    detail.out = {cleanupComplete:true};
+    assert.equal((await status()).readiness,'ready');
+    assert.equal((await call(RELEASE)).isError,undefined);
+  } finally { await gateway.close(); }
+});
+
 test('gateway browser status notices ownership updates during a read without queuing browser work', {timeout: 5000}, async () => {
   const started = Promise.withResolvers(), observed = Promise.withResolvers();
   const gateway = await createGateway({connect: async family => ({
@@ -339,6 +393,45 @@ test('a pending debugger wait does not queue detach behind it', {timeout: 5000},
   }
 });
 
+test('debugger collection status and cancellation remain reachable while a command is queued', {timeout: 5000}, async () => {
+  const entered = Promise.withResolvers(), command = Promise.withResolvers();
+  const waiting = Promise.withResolvers(), cancelled = Promise.withResolvers();
+  const names = ['debugger_attach', 'debugger_run', 'debugger_collect_status', 'debugger_collect_cancel'];
+  const gateway = await createGateway({connect: async family => family !== 'js-debugger' ? mockUpstream() : ({
+    ...mockUpstream(), listTools: async () => ({tools: names.map(name => ({name,inputSchema:{type:'object'}}))}),
+    callTool: async ({name}) => {
+      if (name === 'debugger_run') {
+        entered.resolve();
+        await command.promise;
+      }
+      if (name === 'debugger_collect_status') {
+        waiting.resolve();
+        await cancelled.promise;
+        return mcpBody({status:'cancelled'});
+      }
+      if (name === 'debugger_collect_cancel') cancelled.resolve();
+      return mcpBody({ok:true});
+    },
+  })});
+  const call = (tool, args = {}) => gateway.call({name:`js_debugger__${tool}`,arguments:args});
+  try {
+    await call('debugger_attach');
+    const running = call('debugger_run');
+    await entered.promise;
+    const collectionId = 'test-collection';
+    const status = call('debugger_collect_status',{collectionId,waitMs:1000});
+    await waiting.promise;
+    assert.equal((await call('debugger_collect_cancel',{collectionId})).structuredContent.ok,true);
+    assert.equal((await status).structuredContent.status,'cancelled');
+    command.resolve();
+    await running;
+  } finally {
+    command.resolve();
+    cancelled.resolve();
+    await gateway.close();
+  }
+});
+
 test('cold discovery is shared per family and a failed browser catalog does not block Apex or LSP', {timeout: 5000}, async () => {
   const chromeList = Promise.withResolvers(), chromeStarted = Promise.withResolvers();
   const count = new Map();
@@ -384,13 +477,15 @@ test('an unresponsive upstream discovery is bounded even when it never rejects',
 test('LSP navigation bypasses browser work without overlapping diagnostics', {timeout: 5000}, async () => {
   const firstBrowser = Promise.withResolvers(), finishBrowser = Promise.withResolvers();
   const firstDiagnostic = Promise.withResolvers(), finishDiagnostic = Promise.withResolvers();
+  const graphStarted = Promise.withResolvers(), graphFinished = Promise.withResolvers();
   const calls = [];
   const gateway = await createGateway({connect: async upstream => ({...mockUpstream(),
-    listTools: async () => ({tools: upstream === 'apex-lsp' ? [probeTool, {...probeTool, name: 'lsp_diagnostics'}] : [probeTool]}),
+    listTools: async () => ({tools: upstream === 'apex-lsp' ? [probeTool, ...['lsp_diagnostics', 'lsp_script_edges'].map(name => ({...probeTool, name}))] : [probeTool]}),
     callTool: async ({name}) => {
       calls.push([upstream, name]);
       if (upstream === 'playwright-official') { firstBrowser.resolve(); await finishBrowser.promise; }
       if (name === 'lsp_diagnostics') { firstDiagnostic.resolve(); await finishDiagnostic.promise; }
+      if (name === 'lsp_script_edges') { graphStarted.resolve(); await graphFinished.promise; }
       return probeResult;
     },
   })});
@@ -405,10 +500,15 @@ test('LSP navigation bypasses browser work without overlapping diagnostics', {ti
     const reading = gateway.call({name: 'apex_lsp__probe'});
     await new Promise(setImmediate);
     assert.equal(calls.length, 3, 'navigation must not observe the compiler while diagnostics is active');
+    const graph = gateway.call({name: 'apex_lsp__lsp_script_edges'});
+    await graphStarted.promise;
+    assert.equal(calls.length, 4, 'disk graph reads can run while diagnostic overlays are active');
     finishDiagnostic.resolve();
     assert.deepEqual(await diagnostic, probeResult);
     assert.deepEqual(await reading, probeResult);
-  } finally { finishBrowser.resolve(); finishDiagnostic.resolve(); await gateway.close(); }
+    graphFinished.resolve();
+    assert.deepEqual(await graph, probeResult);
+  } finally { finishBrowser.resolve(); finishDiagnostic.resolve(); graphFinished.resolve(); await gateway.close(); }
 });
 
 test('a bounded Apex wait lane lets the same job cancel and immediate status reads dispatch', {timeout: 5000}, async () => {
@@ -445,6 +545,57 @@ test('a bounded Apex wait lane lets the same job cancel and immediate status rea
 
 const mcpBody = body => ({content: [{type: 'text', text: JSON.stringify(body)}], structuredContent: body});
 const idleApex = {ok: true, lock: {held: false}, chromeDaemon: {up: false}, debugChrome: {up: false}, browserJob: null};
+
+test('Apex cancels a distinct durable job while browser launch is still ordered', {timeout:5000}, async () => {
+  const browserStarted = Promise.withResolvers(), finishLaunch = Promise.withResolvers();
+  const browserId = 'capture_set-abc-123-012345abcdef', otherId = 'frame_fleet-abc-123-123456abcdef';
+  const names = ['apex_job_start','apex_capture_set','apex_status','apex_job_status','apex_job_cancel'];
+  let occupied = false, cancelCalls = 0;
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools:family === 'apex-tools' ? names.map(name=>({...probeTool,name})) : [probeTool]}),
+    callTool: async ({name,arguments:args}) => {
+      if (name === 'apex_job_start') return mcpBody({ok:true,jobId:otherId,state:'running'});
+      if (name === 'apex_capture_set') {
+        occupied = true;
+        browserStarted.resolve();
+        await finishLaunch.promise;
+        return mcpBody({ok:true,jobId:browserId,state:'running'});
+      }
+      if (name === 'apex_job_cancel') {
+        assert.equal(args.jobId,otherId);
+        cancelCalls++;
+        return mcpBody({ok:true,jobId:otherId,state:'cancelled'});
+      }
+      if (name === 'apex_status') return mcpBody({...idleApex,lock:{held:occupied},
+        browserJob:occupied ? {jobId:browserId,kind:'capture_set'} : null});
+      if (name === 'apex_job_status') {
+        assert.equal(args.jobId,browserId);
+        return mcpBody({jobId:browserId,state:occupied ? 'running' : 'done'});
+      }
+      assert.equal(family,'playwright-official');
+      return probeResult;
+    },
+  })});
+  const call = (name,args={},signal) => gateway.call({name,arguments:args},signal);
+  const status = () => call(BROWSER_STATUS,{target:'playwright'}).then(result=>result.structuredContent);
+  try {
+    await call('apex_tools__apex_job_start',{kind:'frame_fleet'});
+    const launching = call('apex_tools__apex_capture_set');
+    await browserStarted.promise;
+    await assert.rejects(call('apex_tools__apex_job_cancel',{jobId:otherId},AbortSignal.abort(Error('aborted before dispatch'))), /aborted before dispatch/);
+    assert.equal(cancelCalls,0);
+    assert.equal((await call('apex_tools__apex_job_cancel',{jobId:otherId})).structuredContent.state,'cancelled');
+    assert.equal(cancelCalls,1);
+    assert.equal((await status()).owner.guard,'job');
+    finishLaunch.resolve();
+    await launching;
+    assert.equal((await status()).owner.jobId,browserId);
+    assert((await call('playwright_official__probe')).isError);
+    occupied = false;
+    assert.deepEqual(await call('playwright_official__probe'),probeResult);
+  } finally { finishLaunch.resolve(); await gateway.close(); }
+});
 
 test('Apex browser job and debug Chrome actions own the browser until observed cleanup', {timeout: 5000}, async t => {
   const calls = [];
@@ -506,10 +657,10 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
   } finally { await gateway.close(); }
 });
 
-test('UI fit cancellation reaches the leaf and browser ownership waits for cleanup', {timeout: 5000}, async () => {
+for (const tool of ['apex_ui_fit', 'apex_ui_inspect']) test(`${tool} cancellation reaches the leaf and waits for cleanup`, {timeout: 5000}, async () => {
   const started = Promise.withResolvers(), cancelled = Promise.withResolvers(), reap = Promise.withResolvers();
   let held = false;
-  const peer = await memoryUpstream([{...probeTool, name: 'apex_ui_fit', description: 'Browser'}, {...probeTool, name: 'apex_status'}], async (request, {signal}) => {
+  const peer = await memoryUpstream([{...probeTool, name: tool, description: 'Browser'}, {...probeTool, name: 'apex_status'}], async (request, {signal}) => {
     if (request.params.name === 'apex_status') return mcpBody({...idleApex, lock: {held}});
     const aborted = Promise.withResolvers();
     signal.addEventListener('abort', aborted.resolve, {once: true});
@@ -526,10 +677,10 @@ test('UI fit cancellation reaches the leaf and browser ownership waits for clean
     await gateway.server.connect(serverTransport);
     await client.connect(clientTransport);
     const controller = new AbortController();
-    const fit = assert.rejects(client.callTool({name: 'apex_tools__apex_ui_fit', arguments: {screen: 'settings'}}, undefined, {signal: controller.signal}), /cancelled/);
+    const runner = assert.rejects(client.callTool({name: `apex_tools__${tool}`, arguments: {screen: 'settings'}}, undefined, {signal: controller.signal}), /cancelled/);
     await started.promise;
-    controller.abort(Error('UI fit cancelled'));
-    await Promise.all([fit, cancelled.promise]);
+    controller.abort(Error('UI runner cancelled'));
+    await Promise.all([runner, cancelled.promise]);
     assert((await client.callTool({name: 'playwright_official__probe'})).isError);
     assert((await client.callTool({name: RELEASE})).isError);
     reap.resolve(); await new Promise(setImmediate);
@@ -822,4 +973,132 @@ test('VM eval compiles the expr in the game realm and returns JSON; it is not a 
   assert.equal(r.status,0,r.stderr);
   assert.deepEqual(JSON.parse(r.stdout),{process:'undefined',require:'undefined',module:'undefined',slot:'undefined',sameFn:true,dyn:'refused',track:'bahrain',
     hostViaGameGlobal:'object',hostViaHandle:'object'});
+});
+
+function evidenceCompare(resolveEvidence) {
+  const toolResult = (body, options) => ({...mcpBody(body), ...(options?.isError && {isError: true})});
+  const refuse = (error, message, fix) => toolResult({ok: false, error, message, fix}, {isError: true});
+  return createEvidenceCompare({resolveEvidence, toolResult, refuse});
+}
+
+const comparisonJob = 'capture_set-abc-123-012345abcdef';
+const comparisonVersion = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+const comparisonRef = (bytes, cellId) => ({jobId: comparisonJob, role: 'capture', version: comparisonVersion(bytes), cellId});
+const pngEvidence = (bytes, observed) => ({bytes, observed, mimeType: 'image/png', file: '/private/fixture-path/image.png'});
+const solidPng = (width = 12, height = 5) => sharp({create: {width, height, channels: 3, background: '#b03110'}}).png().toBuffer();
+
+test('evidence compare validates both pinned references before resolving either', async () => {
+  let calls = 0;
+  const compare = evidenceCompare(() => calls++);
+  const ref = comparisonRef(await solidPng(), 'race');
+  for (const args of [
+    {before: ref, after: {...ref, file: '/private/source.png'}},
+    {before: ref, after: {...ref, uri: 'file:///private/source.png'}},
+    {before: ref, after: {...ref, version: undefined}},
+    {before: ref, after: {...ref, version: `${ref.version}\n`}},
+    {before: ref, after: {...ref, jobId: '../private/source.png'}},
+    {before: ref, after: {...ref, cellId: '../private/source.png'}},
+    {before: ref, after: {...ref, role: 'report'}},
+    {before: ref, after: {...ref, role: 'shot'}},
+    {before: ref, after: ref, heatmap: 'true'},
+    {before: ref, after: ref, path: '/private/source.png'},
+  ]) {
+    const result = await compare(args);
+    const expected = {ok:false, error:'bad_args', message:'Invalid evidence comparison arguments.',
+      fix:'Pass before and after PNG job evidence with exact versions.'};
+    assert.deepEqual(result.structuredContent, expected);
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.content, [{type:'text', text: JSON.stringify(expected)}]);
+  }
+  assert.equal(calls, 0);
+});
+
+test('evidence compare returns zero for an identical legacy PNG and reports unknown provenance', async () => {
+  const bytes = await solidPng();
+  const original = Buffer.from(bytes);
+  const ref = {jobId: 'hud_shot-abc-123-012345abcdef', role: 'shot', version: comparisonVersion(bytes)};
+  const compare = evidenceCompare(() => pngEvidence(bytes));
+  const result = await compare({before: ref, after: ref});
+  assert.deepEqual(result.structuredContent, {
+    ok: true, width: 12, height: 5,
+    provenance: {status: 'unknown', compared: [], unverified: ['rendering', 'backend', 'gpu']},
+    pixels: {changed: 0, total: 60, fraction: 0, format: 'rgba8-srgb'}, heatmap: null,
+  });
+  assert.deepEqual(result.content, [{type:'text', text: JSON.stringify(result.structuredContent)}]);
+  assert.deepEqual(bytes, original);
+});
+
+test('evidence compare counts a single changed alpha channel and retains it in the downscaled heatmap', async () => {
+  const width = 800, height = 4, channels = 4;
+  const pixels = Buffer.alloc(width * height * channels, 255);
+  const encode = () => sharp(pixels, {raw: {width, height, channels}}).png().toBuffer();
+  const before = await encode();
+  pixels[pixels.length - 1] = 254;
+  const after = await encode();
+  const calls = [];
+  const compare = evidenceCompare((jobId, role, cellId) => {
+    calls.push({jobId, role, cellId});
+    return pngEvidence(cellId === 'baseline' ? before : after, {rendering: 'dom', screen: 'title'});
+  });
+  const sources = {before: comparisonRef(before, 'baseline'), after: comparisonRef(after, 'candidate')};
+  const result = await compare({...sources, heatmap: true});
+  assert.deepEqual(calls, [sources.before, sources.after].map(({jobId, role, cellId}) => ({jobId, role, cellId})));
+  assert.deepEqual(result.structuredContent.provenance, {status: 'compatible', compared: ['rendering', 'screen'], unverified: []});
+  assert.deepEqual(result.structuredContent.pixels, {changed: 1, total: 3200, fraction: 1 / 3200, format: 'rgba8-srgb'});
+  const image = result.content.at(-1);
+  assert.equal(image.type, 'image');
+  assert.equal(image.mimeType, 'image/png');
+  const map = result.structuredContent.heatmap;
+  assert.equal(map.status, 'ready');
+  assert.deepEqual([map.width, map.height], [640, 3]);
+  const {data, info} = await sharp(Buffer.from(image.data, 'base64')).toColourspace('b-w').raw().toBuffer({resolveWithObject: true});
+  assert.deepEqual([info.width, info.height, info.channels], [640, 3, 1]);
+  assert.equal(data.at(-1), 255);
+  assert.equal(data.filter(Boolean).length, 1);
+});
+
+test('evidence compare refuses unequal dimensions and known capture condition differences', async () => {
+  const before = await solidPng();
+  const after = await solidPng(12, 6);
+  const ref = comparisonRef(before, 'baseline');
+  const compareDimensions = evidenceCompare((_jobId, _role, cellId) => pngEvidence(cellId === ref.cellId ? before : after));
+  const dimensions = await compareDimensions({before: ref, after: comparisonRef(after, 'candidate')});
+  assert.equal(dimensions.structuredContent.error, 'evidence_compare_incompatible');
+  assert.equal(dimensions.structuredContent.reason, 'dimensions');
+  assert.deepEqual(dimensions.structuredContent.dimensions, {before: {width: 12, height: 5}, after: {width: 12, height: 6}});
+  const compareObserved = evidenceCompare((_jobId, _role, cellId) => pngEvidence(before, {
+    rendering: 'race', track: 'bahrain', fraction: 0.2, raceCamera: 'helmet', backend: 'webgl2', gpu: 'SwiftShader',
+    visor: cellId === ref.cellId ? 'clear' : 'off', visorPortDisplayed: cellId === ref.cellId,
+  }));
+  const incompatible = await compareObserved({before: ref, after: comparisonRef(before, 'candidate'), heatmap: true});
+  assert.equal(incompatible.structuredContent.error, 'evidence_compare_incompatible');
+  assert.equal(incompatible.structuredContent.reason, 'provenance');
+  assert.deepEqual(incompatible.structuredContent.provenance, {status: 'incompatible', mismatches: ['visor', 'visorPortDisplayed']});
+  assert.equal(incompatible.content.length, 1);
+});
+
+test('evidence compare stops on a stale pin, an oversized PNG or a cancelled request', async () => {
+  const bytes = await solidPng();
+  const before = comparisonRef(bytes, 'baseline');
+  const after = comparisonRef(bytes, 'candidate');
+  let calls = 0;
+  const compare = evidenceCompare(() => { calls++; return pngEvidence(bytes); });
+  const stale = await compare({before: {...before, version: `sha256:${'f'.repeat(64)}`}, after});
+  assert.equal(stale.structuredContent.error, 'job_evidence_changed');
+  assert.equal(stale.structuredContent.side, 'before');
+  assert.equal(calls, 1);
+  const huge = await solidPng(9000, 1);
+  const oversized = await evidenceCompare(() => pngEvidence(huge))({before: comparisonRef(huge, 'baseline'), after});
+  assert.equal(oversized.structuredContent.error, 'evidence_compare_limit');
+
+  const controller = new AbortController();
+  controller.abort();
+  const cancelled = await compare({before, after}, {signal: controller.signal});
+  assert.equal(cancelled.structuredContent.error, 'cancelled');
+  assert.equal(calls, 1);
+  const unavailable = await evidenceCompare(() => { throw new Error('/private/fixture-path/image.png'); })({before, after});
+  const expected = {ok:false, error:'evidence_compare_failed',
+    message:'The job evidence resolver could not complete the comparison.', side:'before'};
+  assert.deepEqual(unavailable.structuredContent, expected);
+  assert.deepEqual(unavailable.content, [{type:'text', text: JSON.stringify(expected)}]);
 });
