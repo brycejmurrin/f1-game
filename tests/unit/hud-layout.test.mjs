@@ -2183,6 +2183,25 @@ test("panel layouts preview independently, reset to Auto and preserve legacy Rel
   assert.equal(restored.value("damage"), "diagram");
 });
 
+test("driving view defaults preserve saved panel overrides and can be previewed without a write", () => {
+  const before = { hudElements: { panelLayouts: { damage: "diagram" } } };
+  const { H, written } = load(before, { editor: true });
+  const layouts = H.colors.panels;
+  layouts.preview({ view: "race" });
+  assert.equal(layouts.mode("damage"), "diagram");
+  assert.equal(layouts.mode("rel"), "near");
+  assert.equal(layouts.value("rel"), "view-default");
+  assert.equal(written.hudElements, before.hudElements);
+  layouts.save({ view: "race", damage: "view-default" });
+  layouts.preview({});
+  assert.equal(layouts.mode("damage"), "compact");
+  assert.deepEqual({ ...written.hudElements.panelLayouts }, { view: "race" });
+  layouts.save({ view: "trial", limits: "auto" });
+  assert.equal(layouts.mode("limits"), "auto");
+  assert.equal(layouts.mode("tower"), "trial");
+  assert.equal(layouts.mode("rel"), "auto");
+});
+
 test("HUD panel dimensions and type round-trip independently in their profile and camera", () => {
   const { H, written, els } = load();
   const id = "rel";

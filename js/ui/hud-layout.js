@@ -850,15 +850,15 @@ const HudLayout = (function () {
   }
   // The widest content a piece paints in a race, written for one synchronous measure and put back
   // (the text node's .data, so js/ui/hud.js hText keeps its node). SECTORS reads "--" until S1.
-  const MAX_TEXT = Object.freeze({ sectors: [".sec-val", "\u25b21:01.980"] });
   /** The painted rect of piece `id` with its widest race content (the editor's OVERLAP check uses it too). */
   function maxRect(id, el) {
-    const r = el.getBoundingClientRect(), m = MAX_TEXT[id];
-    if (!m || !el.querySelectorAll || !(r.width && r.height)) return r;
+    const r = el.getBoundingClientRect();
+    if (id !== "sectors" || !el.querySelectorAll || !(r.width && r.height)) return r;
+    const sample = "▲1:01.980";
     const put = [];
-    for (const n of el.querySelectorAll(m[0])) {
+    for (const n of el.querySelectorAll(".sec-val")) {
       const t = n.firstChild;
-      if (t && t.nodeType === 3) { put.push([t, t.data]); t.data = m[1]; } else { put.push([n, null, n.textContent]); n.textContent = m[1]; }
+      if (t && t.nodeType === 3) { put.push([t, t.data]); t.data = sample; } else { put.push([n, null, n.textContent]); n.textContent = sample; }
     }
     const w = el.getBoundingClientRect();
     for (const [n, d, txt] of put) { if (d != null) n.data = d; else n.textContent = txt; }

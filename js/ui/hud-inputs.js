@@ -64,7 +64,7 @@ const HudInputs = (function () {
   const mKey = [0, 0, 0, 0, 0, false];   // innerWidth, innerHeight, dpr, --hl-s, CSS zoom (HUD SIZE / fit cap) of the last measure
   let cssW = 128, cssH = 48, ratio = 1, zAge = 0, zSeen = 1, vw = 0, vh = 0, vDirty = true, fontOn = false;
   const _rmq = win && win.matchMedia ? win.matchMedia("(prefers-reduced-motion: reduce)") : null;
-  function reduced() { return typeof TitleFx !== "undefined" && typeof TitleFx.mode === "function" ? TitleFx.mode() === "reduce" : !!(_rmq && _rmq.matches) || !!(doc && doc.documentElement && doc.documentElement.dataset.motion === "reduce"); }
+  function reduced() { return typeof TitleFx !== "undefined" && TitleFx.mode ? TitleFx.mode() === "reduce" : !!_rmq?.matches || doc?.documentElement?.dataset.motion === "reduce"; }
   const isOn = () => typeof HudElements === "undefined" || HudElements.isOn("inputs");
 
   // One resize handler for the viewport cache (measure) and the open review sheet.
@@ -120,7 +120,7 @@ const HudInputs = (function () {
     c.beginPath(); c.moveTo(0, h / 2); c.lineTo(lx - 2, h / 2); c.stroke(); c.setLineDash([]);
     const n = trace.count;
     const thrNow = n ? trace.get(trace.thr, n - 1) : 0, brkNow = n ? trace.get(trace.brk, n - 1) : 0, strNow = n ? trace.get(trace.str, n - 1) : 0;
-    if (reduced()) {
+    if (reduced() || doc.body?.dataset?.hudPanelLayout?.includes("inputs-bars")) {
       // Still bars: throttle and brake from the bottom, steer from the centre line.
       const bw = (lx - 8) / 3;
       c.fillStyle = throttleColor; c.fillRect(2, levelY(thrNow, h, pad), bw - 2, h - pad - levelY(thrNow, h, pad));

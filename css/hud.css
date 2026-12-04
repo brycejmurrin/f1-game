@@ -2587,5 +2587,14 @@ body.hud-prof-broadcast .hud-top[data-hl-v4] { left: calc(10px + var(--sal) / va
   flex-direction: column;
   align-items: flex-start;
 }
+:where(body[data-hud-panel-layout~="tower-compact"]) #hud-box-best,
+:where(body[data-hud-panel-layout~="tower-trial"]) #hud-box-pos,
+:where(body[data-hud-panel-layout~="damage-compact"]) #hud-damage svg { display: none; }
+:where(body[data-hud-panel-layout~="tyre-compact"]) #hud-tyre:not([data-plan="now"], [data-plan="cheap"]) #hud-plan,
+:where(body[data-hud-panel-layout~="energy-text"]) #hud-energy-fill { display: none; }
+:where(body[data-hud-panel-layout~="damage-compact"]) #hud-damage [data-dmg-text] { white-space: normal; }
+:where(body[data-hud-panel-layout~="energy-text"]) #hud-energy .hud-energy-label { position: static; }
+:where(body[data-hud-panel-layout~="gaps-inline"]) .hud-gaps[data-gap-stack] { flex-direction: column; }
+body:not([data-hud-arrange]) [data-hud-yield] { visibility: hidden; }
 
 } /* @layer hud */

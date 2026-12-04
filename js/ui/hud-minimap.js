@@ -261,7 +261,7 @@ function drawMinimap() {
     return Number.isFinite(i) ? map[(i + n) % n] : null;
   };
   const rivalInk = markerColor("map-rivals");
-  for (const c of cars) {
+  for (const c of colorPolicy()?.panels?.visibleCars(cars, player, track) || cars) {
     if (c === player) continue;
     const p = at(c.s);
     if (!p) continue;

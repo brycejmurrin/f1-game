@@ -99,11 +99,18 @@ const HudLayoutEditor = (() => {
 
   function createPanelLayouts(store, doc) {
     const options = {
-      gaps: { inline: "Side by side" }, sectors: { inline: "Across one row" },
-      limits: { stacked: "Label above strikes" }, announce: { compact: "Hide sender line" },
-      tyre: { wear: "Wear only", plan: "Include pit plan" },
-      damage: { stacked: "Diagram above text", diagram: "Diagram only" },
+      tower: { compact: "Compact race strip", trial: "Compact Time Trial strip", full: "Full strip" },
+      map: { focus: "Focus on nearby cars" },
+      gaps: { inline: "Side by side", stacked: "Two rows" }, sectors: { inline: "Across one row", stacked: "Three rows" },
+      limits: { stacked: "Label above strikes", compact: "Strikes and penalty" }, announce: { compact: "Hide sender line" },
+      tyre: { wear: "Wear only", plan: "Include pit plan", compact: "Wear and urgent pit call" },
+      damage: { stacked: "Diagram above text", diagram: "Diagram only", compact: "Short damage readout" },
       rel: { near: "Nearest cars", full: "Full list" }, strat: { next: "Next stop only" },
+      inputs: { bars: "Live bars" }, energy: { text: "Charge readout only" },
+    };
+    const templates = {
+      race: { tower: "compact", tyre: "compact", damage: "compact", rel: "near", strat: "next", gaps: "stacked" },
+      trial: { tower: "trial", sectors: "stacked", limits: "compact", map: "focus", gaps: "stacked" },
     };
     const key = "hudElements";
     let draft = {}, paintedRelative;
@@ -111,18 +118,30 @@ const HudLayoutEditor = (() => {
       const modes = {};
       for (const [id, choices] of Object.entries(options)) {
         const mode = raw?.panelLayouts?.[id];
-        if (typeof mode === "string" && Object.hasOwn(choices, mode)) modes[id] = mode;
+        if (mode === "auto" || (typeof mode === "string" && Object.hasOwn(choices, mode))) modes[id] = mode;
       }
       if (!modes.rel && raw?.relDetail === "full") modes.rel = "full";
       return modes;
     }
+    function view() {
+      const value = draft.view ?? store?.get(key, null)?.panelLayouts?.view;
+      return Object.hasOwn(templates, value) ? value : "custom";
+    }
+    function effective() {
+      const overrides = { ...read(), ...draft };
+      const base = templates[view()] || {};
+      for (const [id, mode] of Object.entries(overrides)) if (mode === "view-default" || id === "view") delete overrides[id];
+      return { ...base, ...overrides };
+    }
     function paint() {
       const body = doc?.body;
       if (!body?.dataset) return;
-      const modes = { ...read(), ...draft };
+      const modes = effective();
       const tokens = Object.entries(modes).filter(([, mode]) => mode !== "auto").map(([id, mode]) => id + "-" + mode);
       if (tokens.length) body.dataset.hudPanelLayout = tokens.join(" ");
       else delete body.dataset.hudPanelLayout;
+      const limits = doc.querySelector?.("#hud-limits")?.firstChild;
+      if (limits?.nodeType === 3) limits.data = modes.limits === "compact" ? "TL " : "LIMITS ";
       if (modes.rel) body.dataset.hudRelLayout = modes.rel;
       else delete body.dataset.hudRelLayout;
       if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
@@ -131,15 +150,45 @@ const HudLayoutEditor = (() => {
         if (typeof HudRelative !== "undefined") HudRelative.refit?.(true);
       }
     }
+    // Keep warnings readable when the phone's manually placed panels share a lane.
+    // Visibility keeps Relative's measured footprint so yielding stays stable.
+    if (typeof ResizeObserver !== "undefined" && doc?.querySelector) {
+      const gap = doc.querySelector(".hud-gaps"), tower = doc.querySelector(".hud-top");
+      const relative = doc.querySelector("#hud-rel"), flags = [doc.querySelector("#hud-flag"), doc.querySelector("#announce")];
+      const overlaps = (a, b) => a.width > 0 && b.width > 0 && a.height > 0 && b.height > 0
+        && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      const fit = () => {
+        const phone = ["left", "right", "shared"].includes(doc.documentElement.dataset.hudIsland);
+        const active = phone && !doc.body.hasAttribute("data-hud-arrange");
+        if (gap && tower) {
+          const a = gap.getBoundingClientRect(), b = tower.getBoundingClientRect();
+          const room = b.left - a.left - 6;
+          const width = [...gap.children].reduce((sum, el) => sum + el.getBoundingClientRect().width, 12);
+          gap.toggleAttribute("data-gap-stack", active && b.height > 0 && a.top < b.bottom && width > room);
+        }
+        if (relative) relative.toggleAttribute("data-hud-yield", active && flags.some(el => el && !el.hidden
+          && getComputedStyle(el).visibility !== "hidden" && overlaps(relative.getBoundingClientRect(), el.getBoundingClientRect())));
+      };
+      const observer = new ResizeObserver(fit);
+      for (const el of [gap, tower, relative, ...flags].filter(Boolean)) observer.observe(el);
+      doc.defaultView?.addEventListener("resize", fit);
+      if (typeof MutationObserver !== "undefined") {
+        const viewport = new MutationObserver(fit);
+        viewport.observe(doc.documentElement, { attributeFilter: ["data-hud-island"] });
+        viewport.observe(doc.body, { attributeFilter: ["data-hud-arrange", "data-hud-panel-layout"] });
+      }
+    }
     const choices = id => Object.entries(Object.hasOwn(options, id) ? options[id] : {});
     function save(changes) {
       if (!store) return;
       const next = { ...(store.get(key, null) ?? HudElements.defaults()) };
       const modes = read(next);
+      const preset = changes.view ?? next.panelLayouts?.view;
       for (const [id, mode] of Object.entries(changes)) {
-        if (mode === "auto") delete modes[id];
-        else if (choices(id).some(([value]) => value === mode)) modes[id] = mode;
+        if (mode === "view-default" || (mode === "auto" && !templates[preset]?.[id])) delete modes[id];
+        else if (mode === "auto" || choices(id).some(([value]) => value === mode)) modes[id] = mode;
       }
+      if (Object.hasOwn(templates, preset)) modes.view = preset;
       delete next.relDetail;
       delete next.panelLayouts;
       if (modes.rel === "full") { next.relDetail = "full"; delete modes.rel; }
@@ -149,7 +198,15 @@ const HudLayoutEditor = (() => {
     }
     store?.subscribe?.(change => { if (change.clear || change.key === key || change.keys?.includes(key)) paint(); });
     paint();
-    return { choices, value: id => draft[id] ?? read()[id] ?? "auto", save,
+    function visibleCars(cars, player, track) {
+      if (!doc?.body?.dataset?.hudPanelLayout?.includes("map-focus")) return cars;
+      return cars.filter(car => {
+        const distance = Math.abs(car.s - player.s) % track.total;
+        return Math.min(distance, track.total - distance) <= 250;
+      });
+    }
+    return { choices, value: id => draft[id] ?? read()[id] ?? (templates[view()]?.[id] ? "view-default" : "auto"),
+      mode: id => effective()[id] || "auto", view, save, visibleCars,
       preview: modes => { draft = modes; paint(); } };
   }
 
@@ -682,5 +739,6 @@ const HudLayoutEditor = (() => {
     paintAll();
   }
 
-  return { createColors, createHiddenReason, phoneHelmetPreset, build };
+  return { createColors, createHiddenReason, phoneHelmetPreset, build,
+    mirrorSample: doc => [doc.querySelector("#hud-mirror"), doc.querySelector("#hud-mirror-chip")] };
 })();
