@@ -2,14 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { InboxStore, syncThread } from '../../tools/agent/inbox-store.mjs';
 import { cachePath, run } from '../../tools/agent/inbox.mjs';
 import { formatMessage } from '../../tools/agent/message.mjs';
+import { ROOT } from '../helpers/root.mjs';
 
-const ROOT=fileURLToPath(new URL('../..',import.meta.url));
 const REPO='brycejmurrin/f1-game', TIME='2026-10-30T12:00:00Z';
 const comment=(id,body='ordinary comment',issue=42)=>({id,body,user:{login:'fixture-user'},updated_at:TIME,
   html_url:`https://github.com/${REPO}/issues/${issue}#issuecomment-${id}`});

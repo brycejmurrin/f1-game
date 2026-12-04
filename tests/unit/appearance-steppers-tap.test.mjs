@@ -5,10 +5,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const css = fs.readFileSync(path.join(ROOT, "css/appearance-studio.css"), "utf8");
 const rules = cssRules(css);
 const STEPPER = "#pm-panel-appearance .set-row button[data-step]";
