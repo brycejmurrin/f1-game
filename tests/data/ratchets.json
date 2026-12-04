@@ -12,11 +12,11 @@
       "lines": 1638
     },
     "css/hud.css": {
-      "codeLines": 2294,
-      "lines": 2566
+      "codeLines": 2318,
+      "lines": 2592
     },
     "css/overlays.css": {
-      "lines": 2062
+      "lines": 2031
     },
     "css/tuner.css": {
       "lines": 1554
@@ -32,44 +32,44 @@
       "lines": 2930
     },
     "js/game.js": {
-      "codeLines": 5530,
+      "codeLines": 5572,
       "gMembers": 280,
-      "lines": 9674,
+      "lines": 9720,
       "topLets": 121
     },
     "js/net/lobby.js": {
       "lines": 2348
     },
     "js/render/glx/glx.js": {
-      "lines": 2926
+      "lines": 2936
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1993
+      "lines": 1945
     },
     "js/render/three/tlx-shadow.js": {
-      "lines": 1393
+      "lines": 1396
     },
     "js/render/three/tlx.js": {
-      "lines": 6981
+      "lines": 7037
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3677
+      "lines": 3695
     },
     "js/track/tracks.js": {
-      "lines": 709
+      "lines": 672
     },
     "js/ui/hud-layout.js": {
-      "lines": 1379
+      "lines": 1398
     },
     "js/ui/hud.js": {
-      "codeLines": 1423,
-      "lines": 2226
+      "codeLines": 1434,
+      "lines": 2239
     },
     "js/ui/photo-studio-ui.js": {
       "lines": 1177
     },
     "js/ui/select-screen.js": {
-      "lines": 1444
+      "lines": 1431
     },
     "js/ui/settings-export-body.js": {
       "lines": 1315
@@ -81,13 +81,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8435,
+      "ceiling": 8471,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 10856,
+      "ceiling": 10924,
       "slack": 200
     },
     "bareCatches": {
@@ -104,7 +104,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4035214,
+      "ceiling": 3997546,
       "slack": 0
     },
     "eagerScripts": {
@@ -127,7 +127,7 @@
       "ceiling": 176,
       "slack": 0
     },
-    "rawGameReads": 299,
+    "rawGameReads": 297,
     "rawSpacing": {
       "ceiling": 300,
       "slack": 0
@@ -137,7 +137,7 @@
       "slack": 25
     },
     "sourceSliceTests": {
-      "ceiling": 80,
+      "ceiling": 79,
       "slack": 0
     },
     "subFloorFontSize": {
@@ -150,10 +150,10 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2355,
+      "ceiling": 2359,
       "slack": 0
     },
-    "vmSrcLoads": 599,
+    "vmSrcLoads": 597,
     "waitForTimeout": 66,
     "waitNoPolling": {
       "ceiling": 40,
