@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
+import { carVerdict, carRowsOnly, carRefusalsOf, trainDisposition, CAR_GATE_ROWS, FOLD_GUARDS, foldGuardsFor, foldGuards, bothChecks, SHRINK_REGISTRY, bisectAccept, PARALLEL, WAITING } from "../../tools/ci/merge-train.mjs";
 
 const sha = (c) => c.repeat(40);
 const pull = (h, o = {}) => ({ state: "open", head: { sha: h }, labels: [{ name: "land" }], ...o });
@@ -95,4 +95,20 @@ test("row 4: split bisect — the bisect train takes only suspects, the train st
   const mixed = run(bisectAccept({ suspects: sus, cap: 2 }));
   assert.deepEqual(mixed.filter(([, a]) => a.ok).map(([p]) => p), [1, 5, 2, 6, 7], "the default is the old mixed train");
   assert.equal(bisectAccept({ suspects: new Set(), cap: 2, mode: "suspects" }), null, "no bisect: no wrapper");
+});
+
+// D-061 hotfix: the train builder's default car gate reads every car AS a train car (forTrainCar), so a car whose CI
+// deferred its browser legs to the train boards instead of being refused as "lands as a train car, not alone".
+test("D-061: every merge-gate evaluate call in merge-train passes forTrainCar: true", () => {
+  const src = fs.readFileSync(new URL("../../tools/ci/merge-train.mjs", import.meta.url), "utf8");
+  const calls = src.match(/evaluate\(\{ pr, sha, request[^}]*\}\)/g) || [];
+  assert.ok(calls.length >= 3, `found ${calls.length} evaluate calls`);
+  for (const c of calls) assert.match(c, /forTrainCar: true/, `car gate without forTrainCar: ${c}`);
+});
+
+test("D-061: a deferred car is a candidate only when its gate read it as a train car", () => {
+  const head = sha("a");
+  const alone = { head, rows: { ...okRows(), ci: { ok: false, pending: true, deferred: true, evidence: "ci run 1 deferred its selected browser legs to the merge train (D-061)" } } };
+  assert.equal(carVerdict(alone, head).ok, false, "the alone read refuses the car");
+  assert.deepEqual(carVerdict({ head, rows: okRows() }, head), { ok: true, why: "" }, "the train-car read boards it");
 });
