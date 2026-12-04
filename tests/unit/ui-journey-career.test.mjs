@@ -164,9 +164,9 @@ test("NEW CAREER START is gated on name / 3-letter code / number 1–99", () => 
 });
 
 test("NEW CAREER NUMBER validates the complete input value before starting", () => {
-  const source = read("js/career/career-ui.js");
+  const source = read("js/career/career-ui.js"), setup = read("js/career/career-setup-ui.js");
   // Execute the form's actual number input callback and its START gate together.
-  const field = source.slice(source.indexOf('    const numIn = addField("NUMBER"'), source.indexOf('    numIn.min ='));
+  const field = setup.slice(setup.indexOf('    const numIn = addField("NUMBER"'), setup.indexOf('    numIn.min ='));
   const gate = source.slice(source.indexOf("  function draftErrors(d)"), source.indexOf('  $("cr-back").onclick'));
   const ctx = { draft: { name: "Test Driver", code: "TST", num: 99 }, onInput: null,
     addField(_label, _value, _max, onInput) { ctx.onInput = onInput; return {}; } };
