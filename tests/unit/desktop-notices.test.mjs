@@ -6,11 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { NOTICE_SOURCES, buildNoticesText } from "../../desktop/scripts/notices.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("every notices source path exists in the repo", () => {
   assert.ok(NOTICE_SOURCES.length >= 8);

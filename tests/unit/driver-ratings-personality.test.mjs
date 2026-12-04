@@ -7,11 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { pearson, maxCraftClusterR, correlationMatrix, columnStats, styleZeroMean } from "../../tools/lib/ai-ratings-math.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function loadDR() {
   const ctx = vm.createContext({ console, Object, Math, window: {} });

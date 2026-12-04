@@ -1,6 +1,6 @@
 // @doc Classifies Apex browser jobs, cancellable runners, and external browser endpoints for shared admission.
 const BROWSER_JOB_KINDS = new Set([
-  'survey_track', 'shot_survey', 'capture_shot',
+  'survey_track', 'shot_survey', 'capture_shot', 'capture_set',
   'hud_shot', 'hud_survey', 'hud_mock', 'profile',
   'ui_gallery', 'ui_matrix', 'flicker_gate',
   'memory_census', 'gpu_memory_census', 'renderer_probe',
