@@ -30,8 +30,10 @@ export function isGenerated(p) {
 // served or tested checkout, and tools/desktop/stage.mjs renders them into the staged site from source.
 // A merge conflict in one (an old branch edited its committed copy; the tip deleted it) cures by taking
 // the deletion — deploy.mjs's cureableConflicts. Each entry is in .gitignore (tests/unit/deploy-staging.test.mjs).
+// js/roster.js joined 2026-12-04 (issue #7918 member 10, #7492 D4 A): gen-shell renders it from tools/manifest.cjs.
 export const BUILT_PATHS = Object.freeze([
   "js/track/circuit-meta.js",
+  "js/roster.js",
 ]);
 
 // BUILT ON DEMAND, NOT COMMITTED (2026-11-11; issue #5427, review decision 3 "Build them, stop committing").

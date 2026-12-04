@@ -15,11 +15,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { lintSource, lintAll } from "../../tools/check/evaluate-scope-lint.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("a Node-side const read inside evaluate() is an error", () => {
   const src = `const LAUNCH = 40;
