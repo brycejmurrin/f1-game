@@ -14,7 +14,7 @@ for (const f of ["js/core/mat4.js", "js/data/tab-utils.js", "js/data/telemetry-m
 }
 const M = vm.runInContext("DataTelemetryModel", ctx);
 const R = vm.runInContext("DataTelemetryReplay", ctx);
-const laneSample = R.sampleAt;
+const laneSample = R.sampleLaneAt;
 
 const car = [0, 1, 1, 2.5, 4].map((t, i) => ({ t, date: 1000 + t * 1000 + (i === 2 ? 0 : 0) }));
 
@@ -66,4 +66,5 @@ test("DataTelemetryReplay lane sample: the latest native sample at most 1.5 s ol
   // `car` is the fallback when no native lane exists; neither is a null.
   assert.equal(laneSample({ lap: lane.lap, car: lane.nativeCar }, 2).gear, 3);
   assert.equal(laneSample({ lap: lane.lap }, 2), null);
+  assert.equal(R.sampleAt, undefined, "one telemetry sampleAt: the model's");
 });
