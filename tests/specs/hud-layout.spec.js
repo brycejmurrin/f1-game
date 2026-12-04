@@ -15,9 +15,9 @@
 // the notch is exactly where a 59px inset eats the width these rules assume.
 import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { pinPreviousLookHud } from "../helpers/look-pin.mjs";
-import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
+import { BRYCE_WINDOWS, openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect } from "@playwright/test";
-import { BOOT_MS, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
+import { BOOT_MS, awaitTrackBuild, bootApex, waitApex } from "../helpers/fixtures.js";
 import { awaitApexBoot } from "../helpers/await-track-build.js";
 import { analyzeOverlap, probeHudElements } from "../../tools/lib/hud-geometry.mjs";
 
@@ -1951,4 +1951,57 @@ test.describe("unrestricted manual widgets", () => {
     await page.reload(); await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
     expect(await page.evaluate(() => localStorage.getItem("apex26.hudLayout"))).toBe(saved);
   });
+});
+
+// #8623 N1: Bryce's live export MOVED the radio card (MOVE & SIZE). Its saved y is a share of the height, so the spot
+// that sits between the map and TYRES at 852x393 fell on the map's foot and TYRES / PLAN NO STOP at his short Safari
+// window (852x283). HudLayout.keepUser clears a moved card only on a real hit: 283 moves, 393 keeps the saved spot.
+test.describe("moved radio card on his short Safari window (live export)", () => {
+  test.setTimeout(300_000);
+  /** In-page: show the radio card with its longest tenant, refit in this task (as hud-survey does), read the boxes. */
+  function radioBoxes() {
+    const ann = document.getElementById("announce");
+    document.getElementById("announce-who").textContent = "VERSTAPPEN · RADIO · 33";
+    document.getElementById("announce-text").textContent = "CAUTION — CHEAPER STOP, ABOUT 23s LOST";
+    ann.hidden = false;
+    GameHud.invalidateFit();
+    const box = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el || el.hidden || (el.checkVisibility && !el.checkVisibility())) return null;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? { sel, l: r.left, t: r.top, r: r.right, b: r.bottom } : null;
+    };
+    return { placed: document.body.hasAttribute("data-radio-placed"), card: box("#announce"),
+      others: ["#minimap", "#hud-tyre", ".hud-top", ".hud-gaps", "#hud-sectors", "#btn-steer-left", "#btn-steer-right",
+        "#btn-boost", "#btn-throttle", "#btn-brake", "#pausebtn", "#btn-cam"].map(box).filter(Boolean) };
+  }
+  for (const [win, steer] of [["safari-short", "buttons"], ["safari-short", "touch"], ["standalone", "buttons"]]) {
+    test(`${win} ${steer}: the card clears the map, TYRES and the controls`, async ({ browser, baseURL }) => {
+      const { context, page } = await openBrycePhone(browser, { window: win, dpr: 1 });
+      try {
+        await context.addInitScript(() => { window.__TEST_MODE = true; });
+        await page.goto(String(baseURL), { waitUntil: "domcontentloaded", timeout: 90_000 });
+        await waitApex(page, () => window.__apex && window.__apex.race, { polling: 100, timeout: BOOT_MS });
+        await page.evaluate(() => { window.__apex.headless(true); window.__apex.race("monza"); });
+        await waitApex(page, () => window.__apex.info().track === "monza", { polling: 100, timeout: BOOT_MS });
+        await page.evaluate((want) => {
+          window.__apex.go(); window.__apex.jump(0.2, 45);
+          const sel = document.getElementById("pm-steer-sel");
+          if (sel && sel.value !== want) { sel.value = want; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+          window.__apex.snapCam(); window.__apex.freeze(true);
+        }, steer);
+        await page.waitForSelector("#hud:not([hidden])");
+        await page.evaluate(() => new Promise((r) => setTimeout(r, 600)));   // the steer switch's dock refit
+        const m = await page.evaluate(radioBoxes);
+        expect(m.placed, "the live export moves the radio card (data-radio-placed)").toBe(true);
+        expect(m.card, "the radio card paints").not.toBeNull();
+        const c = /** @type {{l:number,t:number,r:number,b:number}} */ (m.card);
+        const hits = m.others.filter((o) => c.l < o.r - 0.5 && o.l < c.r - 0.5 && c.t < o.b - 0.5 && o.t < c.b - 0.5)
+          .map((o) => `${o.sel} [${Math.round(o.l)},${Math.round(o.t)},${Math.round(o.r)},${Math.round(o.b)}]`);
+        expect(hits, `#announce [${Math.round(c.l)},${Math.round(c.t)},${Math.round(c.r)},${Math.round(c.b)}] overlaps`).toEqual([]);
+        // 393 has room: the saved spot stands (no keepUser nudge), so his everyday layout is unchanged.
+        if (win === "standalone") expect(await page.evaluate(() => document.getElementById("announce").style.getPropertyValue("--hud-clear-x"))).toBe("");
+      } finally { await context.close().catch(() => {}); }
+    });
+  }
 });
