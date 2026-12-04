@@ -1737,8 +1737,7 @@ function gridUp(preOrder) {
   // same slot everywhere. js/net/netplay.js's separateGrid() has to know which
   // it is: the collision it exists to fix can only happen on the P12 branch.
   gridPreOrdered = !!(preOrder && preOrder.length === cars.length);
-  scWatch.reset();
-  blueWatch.reset();
+  Scopes.exit("race", { why: "start", phase: "grid" });   // the pass-watch registrant (one home with the red-flag re-grid)
   const order = preOrder && preOrder.length === cars.length ? preOrder.slice() : (() => {
     // grid jitter: ONE simRnd() draw per car, BEFORE the sort — a random
     // comparator is inconsistent and its draw count engine-defined.
@@ -3424,7 +3423,7 @@ const G = {
   redFlagRestart,
   get daily() { return daily; },
   holdCaution: (level, cause) => raceCtl.hold(level, cause),   // a scripted flag (js/race/real-race.js); 0 releases it
-  resetEpisodeOwners() { Scopes.exit("race", { why: "episode" }); paceRef().fill(0); },
+  resetEpisodeOwners() { Scopes.exit("race", { why: "episode" }); },   // the sim-state registrant: SimState.clear (#7931 m2)
   paceRef: () => paceRef(),   // SimState "pace" (#6860)
   cameraDampingState() {
     return { eye: camEye.slice(), target: camTgt.slice(), fov: camFov,
@@ -3446,7 +3445,7 @@ const G = {
   drills: () => (drills ??= DrillRegistry.create(G, { retry: coach.retry, setDirtyAir: v => { raceDirtyAir = v; }, insights: () => coach.insights })),   // LEARN's drill host (js/learn-drills/registry.js), made on first use (LAZY_LEARN loaded); the LEARN door and __apex.drill* (js/agent/apex-drill.js)
   raceIntro,   // the pre-race screen, for a launch that is not RACE! (js/race/real-race.js: the Data Hub's JUMP IN)
   // OWNER COMMANDS (#6920 U2.4): game.js owns the writes to state / frozen / paused / skyViewOverride; every other module goes through these.
-  cmd: { setState: (next, why) => setState(next, why || "cmd"), pause: (v, why) => setPaused(v, why) },
+  cmd: { setState: (next, why) => setState(next, why || "cmd"), pause: (v, why) => setPaused(v, why), clearRaceControl: () => clearRaceControl() },   // clearRaceControl: SimState "raceControl" clear (#7931 m2)
   agentCtl: {
     freeze: (v) => { frozen = !!v; return frozen; },
     setSkyOverride: (o) => { skyViewOverride = o || null; },
@@ -4191,23 +4190,25 @@ const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && is
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
 // endRace clears raceCtl and hands takeovers back (#7077 K7), and quitToMenu's mid-quali IncidentSim hand-back stays a direct call before
-// the field swap. Look modules up at call time: tests stub DebrisWorld.reset on the sandbox. A start's
-// pass-watch clear is gridUp's (U1.1 territory); the debris prime of a start stays after makeCars.
-// #6860 phase 2 (decision B): 'episode' becomes ONE registrant calling SimState.clear(G) — WHAT is SimState's.
+// the field swap. Look modules up at call time: tests stub DebrisWorld.reset on the sandbox. The pass
+// watches clear at the "grid" phase of a start (gridUp) and of a red-flag restart: one home. The debris prime of a start stays after makeCars.
+// 'episode' is ONE registrant calling SimState.clear(G) (#6860 phase 2, decision B; #7931 m2) — WHAT is SimState's.
 // results-cam stays FIRST (a montage / ceremony is restored before the field is replaced). Left explicit: director.reset (its setCamMode needs startRaceBody's state), resultsCam.reset in startRaceFromSheet / quitToMenu / garageBack (not whys, or ordered among menu teardown).
 Scopes.register("race", { id: "tlx-mem-scope", on: ["start", "finish", "quit"], exit: (c) => globalThis.TLXShaders?.memScope?.set(c.why === "start" ? "race" : "home") });   // tlxMem scope rides the bus (#6958)
 Scopes.register("race", { id: "results-cam", on: ["start"], exit: () => { resultsCam.reset(); RaceCeremony.resetLive(); } });
-Scopes.register("race", { id: "incident-sim", on: ["start", "restart-red", "restart-declined", "finish", "episode"], touches: ["takeovers"],
+Scopes.register("race", { id: "incident-sim", on: ["start", "restart-red", "restart-declined", "finish"], touches: ["takeovers"],
   exit: () => IncidentSim.reset(), snapshot: () => { const s = IncidentSim.status(); return { owned: s.owned, count: s.count }; } });
-Scopes.register("race", { id: "raceCtl", on: ["start", "finish", "episode", "quit"], touches: ["caution"],
-  exit: () => { raceCtl.reset(); redOrder.clear(); }, snapshot: () => { const i = raceCtl.info(); return { level: i.level, phase: i.phase, cause: i.cause }; } });
-Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "restart-red", "restart-declined", "episode"],
+Scopes.register("race", { id: "raceCtl", on: ["start", "finish", "quit"], touches: ["caution"],
+  exit: () => clearRaceControl(), snapshot: () => { const i = raceCtl.info(); return { level: i.level, phase: i.phase, cause: i.cause }; } });
+function clearRaceControl() { raceCtl.reset(); redOrder.clear(); }   // the raceCtl registrant and SimState's raceControl part
+Scopes.register("race", { id: "debris", after: ["incident-sim"], on: ["start", "restart-red", "restart-declined"],
   enterOn: ["restart-red", "restart-declined"], touches: ["takeovers"],
   exit: () => DebrisWorld.reset(), enter: () => DebrisWorld.prime(),
   snapshot: () => { const s = DebrisWorld.status(); return { live: s.live, queued: s.queued, marbles: s.marbles }; } });
 Scopes.register("race", { id: "quit-cams", on: ["quit"], exit: () => { if (typeof ExtraRigs !== "undefined" && ExtraRigs.resetAuto) ExtraRigs.resetAuto(); realRace.stop(); } });   // the auto-cut state is the race's, not the menu's; a WATCH ends with the race
-Scopes.register("race", { id: "pass-watch", on: ["restart-red"], phase: "grid", touches: ["passes"],
+Scopes.register("race", { id: "pass-watch", on: ["start", "restart-red"], phase: "grid", touches: ["passes"],
   exit: () => { scWatch.reset(); blueWatch.reset(); }, snapshot: () => ({ sc: scWatch.info(), blue: blueWatch.info() }) });
+Scopes.register("race", { id: "sim-state", on: ["episode"], exit: () => { if (typeof SimState !== "undefined") SimState.clear(G); } });   // LAZY_RACE_SESSION: unloaded = no race ran
 // Car-to-car contact (js/physics/collide.js). collideFx stays here (shake /
 // hit-stop are camera state) and rides in as the second argument, not a G member.
 const collide = Collide.create(G, collideFx, (c) => realRace.owns(c));
