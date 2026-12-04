@@ -202,7 +202,7 @@ Before `create_trigger`, read your lineage depth with `get_session` (`lineage.de
 the platform refuses, so print ONE paste-in prompt for Bryce instead of retrying (`docs/plans/2026-10-19-fleet-redesign.md`
 round 2).
 
-**Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)).** FULL and LIGHT both read issue #8679 comments newer than the saved bus watermark (`scratch/orch/state.json` after restore) and post bus `ACK` for anything `TO` `claude` or `all` that expects a reply, within one LIGHT cycle (format and split from `needs-orchestrator`: [other-hosts.md](other-hosts.md#orchestrator-bus-8679)). At orchestrator rotation (skill `handoff` §Orchestrator ending), the successor posts `KIND: ACTIVE` on #8679 when it takes over, then re-creates the two routines below.
+**Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)).** FULL and LIGHT both read issue #8679 comments newer than the saved bus watermark in `scratch/orch/bus-last.txt` (ISO time of the newest comment read) and post bus `ACK` for anything `TO` `claude` or `all` that expects a reply, within one LIGHT cycle (format and split from `needs-orchestrator`: [other-hosts.md](other-hosts.md#orchestrator-bus-8679)). At orchestrator rotation (skill `handoff` §Orchestrator ending), the successor posts `KIND: ACTIVE` on #8679 when it takes over, then re-creates the two routines below.
 
 - **FULL `19 * * * *`:** ends by rebuilding the status page (§Status page). Step 0, the routine reaper: save `list_triggers {enabled:true}`, `list_sessions` and the
   orchestration issue's comments, run `node tools/ci/brief.mjs reap --triggers <f> --sessions <f> --blocks <f>`, and
