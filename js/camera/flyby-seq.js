@@ -2131,7 +2131,10 @@ const FlybySeq = (function () {
   /** Called when a run begins, so the first frame of the first shot reads as a
    *  cut and the camera does not glide in from wherever it last was. The last
    *  run's dip timer goes with it (#8343 row 6): it would clear a new run's dip early. */
-  function reset() { _lastIdx = -1; _airCorner = 0; _dipTimer && clearTimeout(_dipTimer); }
+  function reset() {
+    _lastIdx = -1; _airCorner = 0;
+    if (_dipTimer) { clearTimeout(_dipTimer); _dipTimer = 0; if (_loadingEl && _loadingEl.dataset) delete _loadingEl.dataset.dip; }
+  }
 
   return {
     solve: viaStore(solve), shotAt, warmProgress, airCorner, reset,

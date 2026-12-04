@@ -540,4 +540,11 @@ test("#8343: wall debris gets the same lateral speed at 30, 60 and 120 Hz", () =
     });
     for (const v of got) assert.ok(Math.abs(v - lat) < 1e-9, `lateral ${lat} m/s at 30/60/120 Hz: ${got.join(" / ")} (fails before: the raw overrun, ${lat / 60} at 60 Hz)`);
   }
+  const { ctx, WallClamp } = load();
+  const seen = [];
+  ctx.DebrisWorld.active = () => true;
+  ctx.DebrisWorld.wallImpact = (_c, _side, v) => seen.push(v);
+  WallClamp.apply({ s: 10, x: 5.1, human: false, isPlayer: false, speed: 40, vLat: 0, head: 0,
+    wasOnWall: false, wallT: 0, wallHits: 0, collideT: 0 }, baseCtx({ dt: 0 }));
+  assert.deepEqual(seen, [0], "a zero step hands debris 0, never Infinity");
 });

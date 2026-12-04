@@ -1418,7 +1418,7 @@ test("F4: syncPresentation() looks #loading up once, not every frame", () => {
 
 // #8343 row 6: reset() owns the dip timer syncPresentation armed; a stale timer must not
 // clear the next run's dip.
-test("#8343: reset() clears the loading dip timer", () => {
+test("#8343: reset() clears the loading dip timer and its dip mark", () => {
   const timers = new Map(); let next = 1;
   const el = { isConnected: true, dataset: { phase: "run" } };
   const F = loadFlybyRuntime({
@@ -1431,6 +1431,7 @@ test("#8343: reset() clears the loading dip timer", () => {
   assert.equal(timers.size, 1, "and arms one timer");
   F.reset();
   assert.equal(timers.size, 0, "reset() cancels the armed timer (fails before: it survived)");
+  assert.ok(!("dip" in el.dataset), "and does the timer's job: the dip mark goes with it");
   F.syncPresentation({ sectors: 0, dip: 1, dipMs: 150 }, true);   // the new run's first cut
   assert.equal(timers.size, 1);
   F.reset(); F.reset();   // idempotent with nothing armed
