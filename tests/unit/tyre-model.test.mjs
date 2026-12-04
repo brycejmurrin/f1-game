@@ -1499,3 +1499,35 @@ test("create(env) reads only the TyreEnv list game.js builds — no G façade me
   assert.deepEqual(stray, [], "TyreModel read env members outside TyreEnv: " + stray);
   for (const k of ["raceTyreWear", "track", "lapsTarget", "aTop", "vTop", "LAT_MAX", "session"]) assert.ok(read.has(k), "the exercise reached " + k);
 });
+
+// ── 3c. Counterfactual freezes (the LEARN Stint drill, #6559 step 16) ──────────
+// DrillFork.freeze is the only writer, inside a what-if branch. Pinned here: a held tank holds the PACE only (the
+// wear still reads the real tank, so the held branch's set wears like the real one), a frozen set stops the wear
+// integral only (temperature runs on), and a thawed car reads exactly what a never-frozen twin reads.
+test("freeze: a held tank holds the pace, a frozen set stops the wear, and thaw is exact", () => {
+  const s = ctxFor({ laps: 10 }); s.setLevel("real");
+  const a = freshCar(s, 0.74, { lap: 1, fuelLap: 1 }), b = freshCar(s, 0.74, { lap: 1, fuelLap: 1 });
+  const full = s.fuelAccelMul(a);
+  assert.equal(T.frozen(a), null, "nothing is frozen until a branch says so");
+  assert.equal(T.freeze(a, { fuel: true }), true);
+  a.lap = b.lap = a.fuelLap = b.fuelLap = 6;
+  assert.equal(s.fuelAccelMul(a), full, "the held tank's pace stays at the start load");
+  assert.equal(s.fuelVmaxMul(a) < s.fuelVmaxMul(b), true, "the real car is lighter by lap 6");
+  for (let i = 0; i < 30; i++) { s.update(a, 1); s.update(b, 1); }
+  assert.equal(a.tyreWear, b.tyreWear, "the held tank's wear reads the real tank (wear only)");
+  assert.equal(info(s, a).fuel, info(s, b).fuel, "info() shows the real tank");
+  T.thaw(a);
+  assert.equal(T.frozen(a), null);
+  assert.equal(s.fuelAccelMul(a), s.fuelAccelMul(b), "thawed: bit-identical to the never-frozen twin");
+  T.freeze(a, { wear: true });
+  const w = a.tyreWear, ts = a.tyreTs;
+  for (let i = 0; i < 30; i++) { s.update(a, 1); s.update(b, 1); }
+  assert.equal(a.tyreWear, w, "a frozen set does not wear (fuel only)");
+  assert.ok(b.tyreWear > w, "its twin does");
+  assert.notEqual(a.tyreTs, ts, "temperature still runs on a frozen set");
+  assert.equal(T.freeze(a, {}), false, "an empty spec thaws");
+  assert.equal(T.frozen(a), null);
+  T.thaw(a); T.thaw(b);   // idempotent
+  assert.equal(T.frozen(b), null);
+});
+function info(s, c) { return s.info(c); }
