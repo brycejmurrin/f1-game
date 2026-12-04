@@ -914,11 +914,17 @@ function stuckInputs(t, g, request, now) {
   return s;
 }
 
+/** A closed PR counts as a past train only when it was one: its head branch lives in this repository and it carries
+ *  the `train` label, as trainInFlight requires of an open one. A `train/`-named PR from any other head repository,
+ *  or one without the label, is not a train. Pure. */
+export const ownTrainPr = (p) => p?.head?.repo?.full_name === REPO && labelNames(p.labels).includes(TRAIN_LABEL);
+
 /** Closed train PRs (pulls rows) → [{cars, closed, rebased, outcome, failed}]. A speculative stacked PR closed
- *  unpromoted never ran as a train: it neither ends nor feeds a bisect. `failed`: the specs that train carried plus
- *  the ones its red close recorded (FAILED SPECS RIDE ON). Pure. */
+ *  unpromoted never ran as a train: it neither ends nor feeds a bisect. Only this repository's labelled train PRs
+ *  count (ownTrainPr). `failed`: the specs that train carried plus the ones its red close recorded (FAILED SPECS RIDE
+ *  ON). Pure. */
 export function pastTrains(rows) {
-  return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p)).map((p) => {
+  return (rows || []).filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && p.closed_at && !isStackPr(p) && ownTrainPr(p)).map((p) => {
     const m = trainManifest(p.body), r = trainResult(p.body);
     return m && { cars: m.cars, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
       failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}) };
