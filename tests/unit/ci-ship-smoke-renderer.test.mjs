@@ -430,7 +430,12 @@ function runMesaFixture(t, prelude = "Xvfb() { return 0; }; seq() { echo 1; }; s
 }
 
 test("Mesa setup fails before exporting a missing Xvfb display, after one restart", (t) => {
-  const {r, root} = runMesaFixture(t, "Xvfb() { echo start >> $ROOT/starts; }; seq() { echo 1; }; sleep() { :; };");
+  // The action backgrounds `Xvfb … &`, so each stub start writes from a child. With `sleep` stubbed out, the restart's
+  // `kill` could land before the first child wrote, and bash could exit before the second did: `starts` then read
+  // `start\n` under load (#8663, as #8648; 9/400 on a loaded box). `kill` now waits for the start it stops (a server
+  // that exits on TERM; `kill -0` reads it gone) and EXIT waits for the last one. The assertion is unchanged.
+  const {r, root} = runMesaFixture(t, "Xvfb() { echo start >> $ROOT/starts; }; seq() { echo 1; }; sleep() { :; }; "
+    + "kill() { [ \"$1\" = -0 ] && return 1; wait \"$1\" 2>/dev/null; return 0; }; trap wait EXIT;");
   assert.notEqual(r.status, 0, r.stdout + r.stderr);
   const lines = r.stdout.trim().split("\n");
   assert.equal(lines.at(-1), "::error::mesa-xvfb: Xvfb :99 has no socket after 5 s and one restart (10 s)", r.stdout);
