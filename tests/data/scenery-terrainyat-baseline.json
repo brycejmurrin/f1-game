@@ -26,9 +26,9 @@
     "mont_tremblant.js": 3,
     "mosport.js": 4,
     "mugello.js": 3,
-    "paul_ricard.js": 4,
+    "paul_ricard.js": 0,
     "portimao.js": 1,
-    "qatar.js": 4,
+    "qatar.js": 0,
     "sepang.js": 1,
     "shanghai.js": 2,
     "silverstone.js": 3,
@@ -37,7 +37,7 @@
     "spa.js": 2,
     "suzuka.js": 2,
     "vegas.js": 1,
-    "zandvoort.js": 4,
+    "zandvoort.js": 1,
     "zolder.js": 1
   }
 }

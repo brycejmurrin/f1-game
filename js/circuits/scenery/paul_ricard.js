@@ -10,7 +10,7 @@
         pine, tree, bush, ridge, building, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, modelGroup, prop,
-        cameraTower, sponsorHoarding, signBoard, groundUnder, terrainYAt, recordBarrier,
+        cameraTower, sponsorHoarding, signBoard, groundUnder, groundAt, recordBarrier,
         addBox, addCyl, addCone, addFrustum, addPrism } = api;
 
       const PINE = [0.14, 0.30, 0.16], PINE_D = [0.11, 0.24, 0.14];
@@ -309,7 +309,7 @@
             const head = vadd(vadd(a.c, a.r, side * back), a.u, 0.5 + row * rise);
             let foot = head, len = 0;
             for (let it = 0; it < 2; it++) {   // a.u leans with the gradient: re-sample under the foot
-              const g = terrainYAt(foot[0], foot[2]);
+              const g = groundAt(foot[0], foot[2], { fallback: a.c[1] + 0.3 });
               len = (head[1] - (g != null ? g : a.c[1] + 0.3) + 0.2) / Math.max(0.5, a.u[1]);
               foot = vadd(head, a.u, -len);
             }
@@ -444,7 +444,7 @@
           // TRAP B (docs/SCENERY-API.md §2): resample the ground
           // actually under the mast rather than reusing a.c's height.
           const w = vadd(vadd(a.c, a.t, 16), a.r, -6);
-          const wy = terrainYAt(w[0], w[2]);
+          const wy = groundAt(w[0], w[2]);
           if (wy != null) w[1] = wy;
           addCyl(stage, w, 0.14, 9, [0.86, 0.86, 0.88], 6, b);
           addFrustum(stage, vadd(w, a.u, 8.4), 0.95, 0.35, 2.8,
@@ -536,7 +536,7 @@
         // Reseat each stripe on the ground under it — a single anchor height
         // across the paddock apron buried three of these (line 399).
         const p = [a.c[0], a.c[1], a.c[2]];
-        const py = terrainYAt(p[0], p[2]);
+        const py = groundAt(p[0], p[2]);
         if (py != null) p[1] = py;
         addBox(out, vadd(p, a.u, 0.22), [64, 0.09, 0.5], LINE, [a.r, a.u, a.t]);
       }
@@ -592,7 +592,7 @@
       cameraTower(K(0.910), -1, 70, { h: 17 });
 
       {
-        const fieldGround = (x, z) => terrainYAt(x, z) ?? groundUnder(x, z);
+        const fieldGround = (x, z) => groundAt(x, z, { fallback: groundUnder(x, z) });
         // Follow the grade between the two ends of each planting strip.
         const plantRow = (a, offset, length, width, height, color) => {
           const ends = [-0.5, 0.5].map((sign) => {
