@@ -94,6 +94,8 @@ export function createExtras(ctx) {
     knownCircuits, runSpawn, log, mockMode, captureLockPath, spawnJob = spawn } = ctx;
   const killJobTree = ctx.killJobTree || killTreeAndWait;
   const spawnChild = ctx.spawnChild || spawn;   // tests inject a fake track-session child
+  const bindCaptureLease = ctx.bindCaptureLease || bindCaptureBrowserLease;   // tests inject a failed lease transfer
+  const logLine = log;   // jobStart's local `log` is the job's log PATH; logging from there goes through this
   const isGraphParityRun = (job) => job.kind === "graph_parity_all" && job.argv?.includes("--json");
   /** verify-change --fast exits 2 for a "partial" verdict (the browser groups are not run by design): a result, not a failure — the sync tool allowed 0 and 2 too. */
   const jobExitOk = (job, code) => isGraphParityRun(job)
@@ -1341,7 +1343,7 @@ export function createExtras(ctx) {
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
     // runs, and refreshDiskJob would otherwise have to guess the verdict from the log's last line.
-    fs.closeSync(logFd); fs.closeSync(errFd);
+    fs.closeSync(logFd); fs.closeSync(errFd); logFd = errFd = undefined;
     try { child.unref(); } catch { /* */ }
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
@@ -1352,14 +1354,13 @@ export function createExtras(ctx) {
     // owner dies in the spawn/publication window, EOF prevents any workload.
     let published = writeJobManifest(j);
     if (published && captureLease) {
-      try { published = bindCaptureBrowserLease(captureLease, j.pid, birth); }
-      catch (error) { log(`capture lease publication failed: ${error.message}`); published = false; }
+      try { published = bindCaptureLease(captureLease, j.pid, birth); }
+      catch (error) { logLine(`capture lease publication failed: ${error.message}`); published = false; }
     }
     if (!published) {
       child.stdin?.on("error", () => {}); child.stdin?.end();
       jobs.delete(id);
-      fs.rmSync(jobManifestPath(id), { force: true });
-      if (browserLocked) releaseLock();
+      cleanupPrelaunch(); // the manifest, .log and .err this start created, then the browser lock (#8563 row 3)
       child.on("error", () => {});
       return startFailed("could not publish running job", "Check the job artifact directory, then retry.");
     }

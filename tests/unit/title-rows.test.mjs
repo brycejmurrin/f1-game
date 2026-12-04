@@ -26,7 +26,7 @@ test("the block exists and keys on the layout viewport only", () => {
 // phone-shipped-defaults.spec.js exercises Button Style across rotation in a browser.
 test("the door roster each row is built from", () => {
   const ids = (group) => [...html.slice(html.indexOf(`<div id="${group}"`)).split("</div>")[0].matchAll(/<button id="(mb-[a-z]+)"([^>]*)>/g)].filter((m) => !/\shidden[\s>]/.test(m[2] + ">") || m[1] === "mb-continue" || m[1] === "mb-phonepad").map((m) => m[1]);
-  assert.deepEqual(ids("menu-retention"), ["mb-continue", "mb-daily"]);
+  assert.deepEqual(ids("menu-retention"), ["mb-continue", "mb-daily", "mb-evening"]);
   assert.deepEqual(ids("menu-primary"), ["mb-race", "mb-tt", "mb-vs", "mb-season", "mb-practice"]);
   assert.deepEqual(ids("menu-garage"), ["mb-garage"]);
   assert.deepEqual(ids("menu-explore"), ["mb-watch", "mb-data"]);

@@ -38,6 +38,13 @@ test("fromDaily returns a frozen JSON-safe model with only the card schema", () 
   assert.deepEqual(JSON.parse(JSON.stringify(model)), JSON.parse(JSON.stringify(model)));
 });
 
+test("fromDaily titles an Evening Run plan EVENING RUN, the Daily DAILY CHALLENGE (#8664)", () => {
+  const data = load();
+  const plan = { day: "2026-12-04", trackId: "monza", trackName: "Monza", weather: "dry", tod: "night" };
+  assert.equal(data.fromDaily({ ...plan, evening: true }, { best: 80 }, null, 0).title, "EVENING RUN");
+  assert.equal(data.fromDaily(plan, { best: 80 }, null, 0).title, "DAILY CHALLENGE");
+});
+
 test("fromDaily defaults to anonymous DRIVER and rejects dishonest values", () => {
   const data = load();
   const model = data.fromDaily(
