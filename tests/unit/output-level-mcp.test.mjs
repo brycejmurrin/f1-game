@@ -36,9 +36,9 @@ createInterface({input:process.stdin}).on('line',line=>{
 });
 process.stderr.write('PRIVATE RAW OUTPUT SHOULD NEVER BE LOGGED');
 `;
-function harness(t, code = fixture, server = 'fixture', nodeArgs = []) {
+function harness(t, code = fixture, server = 'fixture', nodeArgs = [], env = process.env) {
   const root = mkTmpDir('output-gateway-');
-  const child = spawn(process.execPath, [...nodeArgs, gateway, '--server', server, '--', process.execPath, '-e', code], { cwd: root, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [...nodeArgs, gateway, '--server', server, '--', process.execPath, '-e', code], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const messages = [], waiters = []; let stderr = '';
   child.stderr.on('data', b => { stderr += b; });
   const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
@@ -529,4 +529,104 @@ test('opaque empty cursors and tool-list changes preserve discovery and collisio
   await h.wait(m => m.method === 'notifications/tools/list_changed');
   const changed = (await h.call('changed-call', 'echo', { outputLevel: 'upstream', _outputLevel: 'full' })).result;
   assert.deepEqual(changed.structuredContent.args, { outputLevel: 'upstream' });
+});
+
+// A playwright-official stand-in: `hold` calls get no reply until `release-held` (a cancel drops one, as the SDK does).
+const browserFixture = String.raw`
+const {createInterface}=require('node:readline');
+const held=new Map();
+function send(m){process.stdout.write(JSON.stringify(m)+'\n')}
+const reply=id=>send({jsonrpc:'2.0',id,result:{content:[{type:'text',text:'ok '+id}]}});
+createInterface({input:process.stdin}).on('line',line=>{
+ const m=JSON.parse(line);
+ if(m.method==='tools/list') return send({jsonrpc:'2.0',id:m.id,result:{tools:['browser_navigate','browser_close'].map(name=>({name,inputSchema:{type:'object'}}))}});
+ if(m.method==='notifications/cancelled') { held.delete(JSON.stringify(m.params.requestId)); return send({jsonrpc:'2.0',method:'cancel-observed',params:m.params}); }
+ if(m.method==='release-held') { for(const id of held.values()) reply(id); held.clear(); return; }
+ if(m.method!=='tools/call') return;
+ if(m.params.arguments?.hold) { held.set(JSON.stringify(m.id),m.id); return send({jsonrpc:'2.0',method:'held',params:{id:m.id}}); }
+ reply(m.id);
+});
+`;
+function browserHarness(t) {
+  const h = harness(t, browserFixture, 'playwright-official', [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '' });
+  return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
+}
+
+test('a cancelled playwright browser call no longer pins the lease: a later close releases it (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 'nav', method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'nav');
+  assert.ok(fs.existsSync(h.lock), 'the browser call reserved the lock');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'nav', reason: 'user interrupt' } });
+  await h.wait(m => m.method === 'cancel-observed');
+  assert.ok(fs.existsSync(h.lock), 'a cancel alone does not release the browser');
+  assert.equal((await h.call('close', 'browser_close', {})).result.isError, undefined);
+  assert.ok(!fs.existsSync(h.lock), 'the successful close unlinks the lock');
+});
+
+test('a close that overlaps another browser call releases once both settle (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 'nav', method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'nav');
+  assert.equal((await h.call('close', 'browser_close', {})).result.isError, undefined);
+  assert.ok(fs.existsSync(h.lock), 'the in-flight navigate still holds the browser');
+  h.send({ jsonrpc: '2.0', method: 'release-held' });
+  await h.wait(m => !m.method && m.id === 'nav');
+  assert.ok(!fs.existsSync(h.lock), 'the lease is released once the overlapping call settles');
+  // A browser call after a close reopens the browser and keeps its own reservation.
+  await h.call('nav2', 'browser_navigate', {});
+  assert.ok(fs.existsSync(h.lock), 'a new call reserves again');
+});
+
+test('a browser call after a close cancels the pending release (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 'nav', method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'nav');
+  await h.call('close', 'browser_close', {});
+  await h.call('reopen', 'browser_navigate', {});
+  h.send({ jsonrpc: '2.0', method: 'release-held' });
+  await h.wait(m => !m.method && m.id === 'nav');
+  assert.ok(fs.existsSync(h.lock), 'the reopened browser keeps the reservation');
+});
+
+test('a lock-file write failure is a tool error naming the path, not invalid params (#8561)', async t => {
+  const root = mkTmpDir('output-gateway-lockfail-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const blocker = path.join(root, 'not-a-dir');
+  fs.writeFileSync(blocker, '');
+  const h = harness(t, browserFixture, 'playwright-official', [], { ...process.env, APEX_BROWSER_LOCK: path.join(blocker, 'lease.lock'), APEX_PW_CDP: '' });
+  await h.request('list', 'tools/list');
+  const reply = await h.call('nav', 'browser_navigate', {});
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.result.isError, true);
+  assert.match(reply.result.content[0].text, /could not be reserved/);
+  assert.ok(reply.result.content[0].text.includes(path.join(blocker, 'lease.lock')));
+});
+
+test('cancelling the last overlapping call after an acknowledged close releases the lease (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  h.send({ jsonrpc: '2.0', id: 'nav', method: 'tools/call', params: { name: 'browser_navigate', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'nav');
+  await h.call('close', 'browser_close', {});
+  assert.ok(fs.existsSync(h.lock), 'the in-flight navigate still holds the browser');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'nav', reason: 'user interrupt' } });
+  await h.wait(m => m.method === 'cancel-observed');
+  assert.ok(!fs.existsSync(h.lock), 'the cancel settles the last call, so the close releases');
+});
+
+test('a cancelled browser_close keeps the lease; the next close releases it (#8560)', async t => {
+  const h = browserHarness(t);
+  await h.request('list', 'tools/list');
+  await h.call('nav', 'browser_navigate', {});
+  h.send({ jsonrpc: '2.0', id: 'close', method: 'tools/call', params: { name: 'browser_close', arguments: { hold: true } } });
+  await h.wait(m => m.method === 'held' && m.params.id === 'close');
+  h.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'close', reason: 'user interrupt' } });
+  await h.wait(m => m.method === 'cancel-observed');
+  assert.ok(fs.existsSync(h.lock), 'a cancelled close releases nothing');
+  await h.call('close2', 'browser_close', {});
+  assert.ok(!fs.existsSync(h.lock), 'the next successful close releases');
 });
