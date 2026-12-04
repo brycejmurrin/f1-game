@@ -30,7 +30,7 @@ function harness(load) {
   const warns = [], loads = [], made = [];
   const ctx = {
     Log: { info() {}, warn: (_t, m) => warns.push(m), debug() {} },
-    window: {}, document: { createElement: () => node(null) },
+    window: {}, document: { createElement: () => node(null) }, queueMicrotask,
     ScriptLoader: { create: () => ({ load: (files, edges, opts) => { loads.push({ files, edges, opts }); return load(ctx, files); } }) },
   };
   vm.createContext(ctx);
@@ -108,7 +108,7 @@ test("leaving Settings before Arrange HUD loads keeps the editor closed until th
   assert.equal(opens, 1);
 });
 
-test("the Settings hub opens Arrange and both switches apply the outgoing draft before opening the same notch layout", async () => {
+test("Arrange preserves pending edits and the real opener while switching modes", async () => {
   const h = harness(() => Promise.resolve(true));
   const nav = node("pm-settings-index"), display = node("pm-open-display");
   nav.insertBefore(display, null);
@@ -123,31 +123,38 @@ test("the Settings hub opens Arrange and both switches apply the outgoing draft 
     toButtons = change;
     return {
       isEditing: () => false,
-      setEditing: (on, restore, accept, entry) => steps.push([on ? "open HUD" : "apply HUD", entry && { ...entry }]),
+      setEditing: (on, restore, accept, entry) => steps.push(on ? ["open HUD", { ...entry }] : ["close HUD", accept, !!entry?.suspend]),
     };
   }, {
     ready: () => ready(),
-    apply: () => steps.push(["apply buttons"]),
-    open: entry => steps.push(["open buttons", entry]),
+    setEditing: (on, restore, accept, entry) => steps.push(on ? ["open buttons", { ...entry }] : ["close buttons", accept, !!entry?.suspend]),
+    finishDraft: accept => steps.push(["finish buttons", accept]),
   });
   const hub = nav.children.find(el => el.id === "pm-arrange-layout");
-  hub.onclick();
+  const appearance = node("visible-appearance-door");
+  appearance.focus = () => steps.push(["restored Appearance focus"]);
+  controller.open("hud", appearance);
   await h.settle();
-  assert.deepEqual(steps, [["open HUD", { opener: hub }]]);
+  assert.ok(hub);
+  assert.deepEqual(steps, [["open HUD", { opener: appearance }]]);
   let side = "left";
-  const entry = () => ({ side, opener: hub });
+  const entry = () => ({ side, opener: appearance });
   assert.equal(await toButtons(entry, () => true), false, "a failed load leaves the draft open");
   ready = async () => true;
   assert.equal(await toButtons(entry, () => false), false, "a stale switch cannot reopen an editor");
-  assert.deepEqual(steps, [["open HUD", { opener: hub }]]);
+  assert.deepEqual(steps, [["open HUD", { opener: appearance }]]);
   ready = () => new Promise(resolve => { finishLoad = resolve; });
   const switched = toButtons(entry, () => true);
   side = "right";
   finishLoad(true);
   assert.equal(await switched, true);
   assert.equal(await controller.switchMode("hud", entry, () => true), true);
+  assert.equal(controller.close(false), true);
+  await h.settle();
   assert.deepEqual(steps, [
-    ["open HUD", { opener: hub }], ["apply HUD", undefined], ["open buttons", entry()], ["apply buttons"], ["open HUD", entry()],
+    ["open HUD", { opener: appearance }], ["close HUD", false, true], ["open buttons", { ...entry(), resume: false }],
+    ["close buttons", false, true], ["open HUD", { ...entry(), resume: true }],
+    ["close HUD", false, false], ["finish buttons", false], ["restored Appearance focus"],
   ]);
 });
 

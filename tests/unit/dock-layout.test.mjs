@@ -624,7 +624,7 @@ test("dock tools open compact and keep Done available in both states", () => {
   assert.ok(header.children.includes(control("done")) && header.children.includes(control("cancel")));
   assert.equal(control("tools").getAttribute("aria-controls"), tools.id);
   assert.equal(tools.hidden, true);
-  assert.equal(control("tools").textContent, "Arrange");
+  assert.equal(control("tools").textContent, "Tools");
   assert.equal(Boolean(control("target").hidden), false);
   assert.equal(Boolean(control("cancel").hidden), false);
   for (const key of ["size", "shape", "smaller", "bigger"]) assert.equal(control(key).hidden, true);

@@ -414,7 +414,7 @@ const HudLayoutEditor = (() => {
     const fold = el("details", { className: "pm-renderer-sub" }, [sum, body]);
     fold.id = "pm-hudlayout"; mount(fold);   // a plain assignment, so tools/check/shell-ids.mjs sees the mount-once guard's target
     let editing = camera(), editingProf = profile(), sel = IDS[0];
-    const paintSum = () => { sum.textContent = "MOVE & SIZE · " + (isShipped(undefined, editingProf) ? "SHIPPED" : "CUSTOM"); };
+    const paintSum = () => { sum.textContent = "EXACT HUD PLACEMENT · " + (isShipped(undefined, editingProf) ? "SHIPPED" : "CUSTOM"); };
 
     const help = el("p", { className: "adv-help" });
     body.appendChild(help);
@@ -430,12 +430,12 @@ const HudLayoutEditor = (() => {
       body.appendChild(built.row);
       return built.sel;
     }
-    stepper("pm-hl-island", "PHONE EDGE LAYOUT", PHONE_MODES,
+    stepper("pm-hl-island", "IN-RACE CUTOUT MODE", PHONE_MODES,
       () => store?.get("hudIslandLayout", "off") || "off",
       (value) => store?.set("hudIslandLayout", value));
     const phoneHelp = el("p", { className: "adv-help", textContent: "Auto follows the iPhone 15 island. Shared clears the island on either side. Safe uses browser insets." });
     const phoneStatus = el("p", { className: "adv-help", attrs: { role: "status" } });
-    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "APPLY ALIGNED PHONE PRESET" });
+    const phoneApply = el("button", { type: "button", className: "pm-btn", textContent: "SET UP IPHONE HUD & TOUCH BUTTONS" });
     phoneApply.onclick = async () => {
       phoneApply.disabled = true;
       try {
@@ -459,10 +459,10 @@ const HudLayoutEditor = (() => {
       }
     };
     body.appendChild(phoneHelp);
-    stepper("pm-hl-cutout-guide", "DEVICE GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
+    stepper("pm-hl-cutout-guide", "PREVIEW CUTOUT GUIDE", SettingsExport.CUTOUT_GUIDES.map(([id, label]) => [id, label]),
       () => store?.get("hudCutoutGuide", "iphone15") || "iphone15",
       (value) => store?.set("hudCutoutGuide", value));
-    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, use Safe under Phone Edge Layout for in-race clearance." }));
+    body.appendChild(el("p", { className: "adv-help", textContent: "Shows an estimated cutout or the live browser safe area while arranging. On other phones, choose Safe for in-race clearance." }));
     body.appendChild(phoneApply);
     body.appendChild(el("p", { className: "adv-help", textContent: "Replaces the shared aligned panels in Standard Helmet HUD and the shared Button steering layout. Uses square touch buttons." }));
     body.appendChild(phoneStatus);

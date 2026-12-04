@@ -69,6 +69,21 @@ const UiScale = (() => {
   function create(G) {
     Log.info("ui", "UiScale.create");
     const { $, els, store } = G;
+    let arrangeDraft = null;
+    const readScale = key => arrangeDraft?.has(key) ? arrangeDraft.get(key) : store.get(key, null);
+    const writeScale = (key, value) => arrangeDraft ? arrangeDraft.set(key, value) : store.set(key, value);
+    const arrangeScale = {
+      get: readScale, set: writeScale,
+      begin() { arrangeDraft = new Map(); },
+      finish(accept) {
+        const values = arrangeDraft;
+        arrangeDraft = null;
+        if (accept && values) for (const [key, value] of values) {
+          if (!Object.is(value, store.get(key, null))) store.set(key, value);
+        }
+        refreshFit();
+      },
+    };
 
     // The menus, readouts and touch controls each own a CSS zoom variable.
     // Write overrides to documentElement, where tokens.css computes dependent
@@ -110,7 +125,7 @@ const UiScale = (() => {
       return 100;
     }
     const scalePct = (k) => {
-      const v = store.get(k, null);
+      const v = readScale(k);
       return typeof v === "number" ? scaleSnap(v, k) : scaleDefaultFor(k);
     };
     // UI SIZE: full top (the row names this sheet's zoom); a phone stops at 50 % (#5452; 70 under #5235).
@@ -128,13 +143,13 @@ const UiScale = (() => {
       return r.max > held.max ? sz(key, held.max) : (held.max = r.max, r);
     };
     // Moving one slider pins the OTHER's wish to what it paints: freed room never grows it.
-    const isSet = (key) => typeof store.get(key, null) === "number";
-    const pinPainted = (key) => { const r = rowFor(key); if (isSet(key) && r.value < scalePct(key)) store.set(key, r.value); };
+    const isSet = (key) => typeof readScale(key) === "number";
+    const pinPainted = (key) => { const r = rowFor(key); if (isSet(key) && r.value < scalePct(key)) writeScale(key, r.value); };
     const fromSlider = (key, v) => { const r = rowFor(key); return Math.max(r.min, Math.min(r.max, scaleSnap(+v || scaleDefaultFor(key), key))); };
     let uiRowAgain = 0;
     const applyUiRow = () => applyScale("uiScale", "--ui-scale", "pm-uiscale");
     function applyScale(key, prop, inputId) {
-      const stored = store.get(key, null);
+      const stored = readScale(key);
       // The property is always CLAMPED and step-snapped: an out-of-range value can reach storage from an older build
       // or a direct edit, and this runs on every boot. THE SLIDER IS WHAT PAINTS (#5206): its range is what this
       // window can paint, and the stored wish stays until the player moves it.
@@ -177,7 +192,7 @@ const UiScale = (() => {
     // number, so freed room never grows it; it lapses once HUD SIZE changes by any route. fitHud reads --hud-bot-keep.
     function applyHudScale() {
       applyScale("hudScale", "--hud-scale", "pm-hudscale");
-      const k = store.get("hudBotKeep", null), z = k && k.hud === scalePct("hudScale") && isSet("hudScale") ? String(k.bot / 100) : "";
+      const k = readScale("hudBotKeep"), z = k && k.hud === scalePct("hudScale") && isSet("hudScale") ? String(k.bot / 100) : "";
       if (cssWas.keep !== z) { cssWas.keep = z; const r = document.documentElement; if (z) r.style.setProperty("--hud-bot-keep", z); else r.style.removeProperty("--hud-bot-keep"); }
     }
     // The touch dock keeps its own fixed default and explicit override.
@@ -245,12 +260,13 @@ const UiScale = (() => {
     applyPanelOpacity();
     const btnEl = $("pm-btnscale");
     if (btnEl) btnEl.oninput = (e) => {
-      store.batch(() => {
-        const h = rowFor("hudScale"), c = fitCaps(), k = store.get("hudBotKeep", null), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
-        if (!(k && k.hud === h.value) && isSet("hudScale")) store.set("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
+      const resize = () => {
+        const h = rowFor("hudScale"), c = fitCaps(), k = readScale("hudBotKeep"), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
+        if (!(k && k.hud === h.value) && isSet("hudScale")) writeScale("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
         pinPainted("hudScale");
-        store.set("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
-      });
+        writeScale("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
+      };
+      if (arrangeDraft) resize(); else store.batch(resize);
       refreshFit();
     };
     // Revert restores this axis's independent default.
@@ -409,7 +425,7 @@ const UiScale = (() => {
       },
     });
 
-    return { setScale, applyResMode, applyUiScale, applyHudScale, applyBtnScale, applyBtnOpacity, applyPanelOpacity, applyUpscale, upscaleOn,
+    return { setScale, applyResMode, applyUiScale, applyHudScale, applyBtnScale, applyBtnOpacity, applyPanelOpacity, applyUpscale, upscaleOn, arrangeScale,
              applyOcclusion, occlusionOn, occlusionSupported };
   }
   /** fitHud's --hud-cap ("top bot pedals steer steerKeep btnFloor" zooms; 9 = no limit) -> object or null. */
