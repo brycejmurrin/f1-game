@@ -1817,6 +1817,7 @@
         "tests/unit/hud-pins.test.mjs",
         "tests/unit/hud-portrait-cluster.test.mjs",
         "tests/unit/hud-race-keep-5678.test.mjs",
+        "tests/unit/hud-radio-moved.test.mjs",
         "tests/unit/hud-radio-slot.test.mjs",
         "tests/unit/hud-readouts.test.mjs",
         "tests/unit/hud-relative.test.mjs",

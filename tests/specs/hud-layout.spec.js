@@ -1992,6 +1992,11 @@ test.describe("moved radio card on his short Safari window (live export)", () =>
         }, steer);
         await page.waitForSelector("#hud:not([hidden])");
         await page.evaluate(() => new Promise((r) => setTimeout(r, 600)));   // the steer switch's dock refit
+        // Both legs must really differ (the row exists with the menu shut) and paint his MOVED card's saved spot.
+        const st = await page.evaluate(() => ({ steer: document.body.classList.contains("steer-" + document.getElementById("pm-steer-sel")?.value) && document.getElementById("pm-steer-sel").value,
+          y: HudLayout.get("announce").y }));
+        expect(st.steer, "steering mode applied").toBe(steer);
+        expect(Math.abs(st.y - 18.19), `his saved radio y (${st.y})`).toBeLessThan(0.05);
         const m = await page.evaluate(radioBoxes);
         expect(m.placed, "the live export moves the radio card (data-radio-placed)").toBe(true);
         expect(m.card, "the radio card paints").not.toBeNull();
