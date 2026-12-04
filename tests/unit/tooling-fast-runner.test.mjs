@@ -829,7 +829,8 @@ test("guards scope: own listed unit tests, pinned tools and pinned tests/data na
 
   // STILL FULL, each for its own path: the hard list wins even beside covered paths.
   for (const f of [["tests/helpers", "dom-vm.mjs"].join("/"), ["tools/lib", "game-vm.cjs"].join("/"), ["tools/ci", "pick-tests.mjs"].join("/"),
-    ["tools/hooks", "x.mjs"].join("/"), [".github", "labels.json"].join("/"), "package.json", "package-lock.json"]) {
+    ["tools/hooks", "x.mjs"].join("/"), [".github", "labels.json"].join("/"), "package.json", "package-lock.json",
+    ["tests/data", "ratchets.json"].join("/")]) {
     assert.deepEqual(scope([js, own, tool, f], fake), { mode: "full", reason: `${f} is tooling` });
   }
   // STILL FULL: what no pin can vouch for.

@@ -1450,9 +1450,11 @@ function selectFloorChanged(changed, opts = {}) {
  * rides the same call: added or moved file entries narrow, anything else widens). A `train/*` head
  * always runs the whole floor: the fold is the last check before the tip moves. */
 export const GUARDS_FULL_PATHS = Object.freeze([/^tools\//, /^tests\//, /^\.github\//, /^package(-lock)?\.json$/]);
-/** Tooling paths no pin can stand in for: they decide what every other test does or which tests run at all. */
+/** Tooling paths no pin can stand in for: they decide what every other test does or which tests run at all. The
+ *  ratchet base table is here too: a direct edit moves every ceiling at once (a fold or a raise), and as a generated
+ *  file `--changed` would answer it with 33 files (the replay's #8296 and #8425); a per-branch fragment still narrows. */
 export const GUARDS_HARD_FULL = Object.freeze([/^tests\/helpers\//, /^tools\/lib\//, /^tools\/ci\//, /^tools\/hooks\//,
-  /^\.github\//, /^package(-lock)?\.json$/]);
+  /^\.github\//, /^package(-lock)?\.json$/, /^tests\/data\/ratchets\.json$/]);
 const LISTED_UNIT_TEST = /^tests\/unit\/[^/]+\.test\.mjs$/;
 export const TRAIN_HEAD_RE = /^train\//;
 
