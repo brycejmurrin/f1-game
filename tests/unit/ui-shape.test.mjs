@@ -42,8 +42,35 @@ for (const vp of MATRIX) {
     assert.equal(s.phoneUi(), OLD.phone(vp));
     assert.equal(s.coarsePointer(), vp.coarse);
     assert.equal(s.shortSide(), Math.min(vp.w, vp.h));
+    assert.equal(s.viewport(), s.shortSide());
     assert.equal(s.portraitNarrow(), OLD.portraitNarrow(vp));
     assert.equal(s.orientation(), OLD.orientation(vp));
+  });
+}
+
+// #7924 m10: coarse × short side 499/500/501. phone() is phoneUi(); viewport() returns the short side it held.
+function loadHeld(w, h, coarse) {
+  const dims = { innerWidth: w, innerHeight: h };
+  const win = {
+    get innerWidth() { return dims.innerWidth; },
+    get innerHeight() { return dims.innerHeight; },
+    matchMedia: (q) => ({ matches: q === "(pointer: coarse)" ? coarse : false }),
+    addEventListener() {},
+  };
+  win.window = win;
+  vm.runInNewContext(src, win, { filename: path.join(root, "js/ui/ui-shape.js") });
+  return { shape: win.UiShape, dims };
+}
+const PHONE_ALIAS = [true, false].flatMap((coarse) => [499, 500, 501].map((side) => ({ coarse, side })));
+for (const row of PHONE_ALIAS) {
+  test(`UiShape phone alias: coarse ${row.coarse}, short side ${row.side}`, () => {
+    const { shape: s, dims } = loadHeld(900, row.side, row.coarse);
+    assert.equal(s.viewport(), row.side);
+    dims.innerWidth = 1;
+    dims.innerHeight = 1;
+    assert.equal(s.phone(), s.phoneUi());
+    assert.equal(s.phone(), row.coarse && row.side <= 500);
+    assert.equal(s.viewport(), row.side);
   });
 }
 
