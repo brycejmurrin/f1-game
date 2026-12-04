@@ -33,6 +33,8 @@
     "tests/unit/agent-message-contract.test.mjs",
     "tests/unit/agent-output-config.test.mjs",
     "tests/unit/agent-output.test.mjs",
+    "// AgentRace.raceOrCount: menu / count / race pin (#7932 m10).",
+    "tests/unit/agent-race.test.mjs",
     "tests/unit/agent-scope-hooks.test.mjs",
     "tests/unit/agent-surface.test.mjs",
     "// tools/shot/agent.mjs --vm passes --seed to the VM boot (#5674).",

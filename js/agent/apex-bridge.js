@@ -85,10 +85,9 @@ const ApexBridge = (function () {
   function say(msg) {
     try { Log.info("apex", "[bridge] " + msg); } catch (_) { /* Log may not be up */ }
   }
-  // The issue number from `?bridge=<n>`, or 0.
+  // The issue number from `?bridge=<n>`, or 0 (BridgeLink.issueInSearch is the one regex).
   function issueOf(search) {
-    const m = /[?&]bridge=(\d+)(&|$)/.exec(search || "");
-    return m ? Number(m[1]) : 0;
+    return BridgeLink.issueInSearch(search);
   }
   function token() {
     try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (_) { return ""; }
