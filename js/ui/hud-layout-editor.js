@@ -333,6 +333,37 @@ const HudLayoutEditor = (() => {
     return helmet;
   }
 
+  // The notch banks the previous stock preset saved. Reapplying refreshes an entry that still
+  // matches it and keeps a hand-edited one.
+  const LEGACY_PHONE_HELMET = {
+    ...PHONE_HELMET,
+    flag: { x: -38.08583, y: 21.63, s: 84, width: 21.67694, edge: true },
+    tyre: { x: 27.9367314, y: -69.045804, s: 64.61538, edge: true },
+    damage: { x: -6.3355646, y: -32.404581, s: 55.5, width: 17.764243, minHeight: 14.7, edge: true },
+    sectors: { x: 5.2841504, y: -5.124841, s: 68, width: 15.879591, edge: true },
+    limits: { x: 5.2841574, y: -12.068543, s: 66, width: 16.360791, textSize: 83, edge: true },
+  };
+  const LEGACY_STEER_X = { left: -0.0640284, right: -0.0640284 - 8 / 734 };
+
+  function legacyPhoneHelmetPreset(side) {
+    const helmet = Object.fromEntries(Object.entries(LEGACY_PHONE_HELMET).map(([id, entry]) => [id, { ...entry }]));
+    offsetPhoneHud(helmet, ["map", "gaps", "flag", "announce"], side === "left" ? 32 : -8);
+    offsetPhoneHud(helmet, ["tyre", "damage", "sectors", "limits"], 8);
+    if (side === "right") {
+      helmet.flag = { ...helmet.flag, x: -38.466, y: 21.35, width: 23, textSize: 86 };
+      helmet.announce = { ...helmet.announce, y: 28.31, s: 50 };
+      helmet.gaps = { ...helmet.gaps, x: -22.19, y: 59.67, s: 64, edge: true };
+    }
+    return helmet;
+  }
+
+  function sameStock(a, b) {
+    if (!a || !b) return false;
+    const keys = Object.keys(b);
+    return Object.keys(a).length === keys.length && keys.every((key) =>
+      typeof b[key] === "number" ? Math.abs(a[key] - b[key]) < 1e-6 : a[key] === b[key]);
+  }
+
   function applyPhonePreset(store) {
     if (typeof Dom !== "undefined" && Dom.isDesktop(typeof document !== "undefined" ? document : null)) {
       return { ok: false, failed: true, applied: 0 };
@@ -362,20 +393,24 @@ const HudLayoutEditor = (() => {
       L: { ...PHONE_BUTTONS.L, y: PHONE_BUTTONS.L.y + 12 / 373 },
     };
     const byIsland = { ...layout?.byIsland };
-    const oldGaps = { x: -22.19, y: 59.67, s: 64, width: 12.9, textSize: 95, edge: true };
     dock.byIsland ||= {};
     for (const [side, sideButtons] of [["left", leftButtons], ["right", rightButtons]]) {
       const bank = byIsland[side];
       const saved = bank?.standard?.helmet;
-      if (!saved) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...phoneHelmetPreset(side) } } };
-      else if (side === "right" && Object.entries(oldGaps).every(([key, value]) => saved.gaps?.[key] === value)) {
-        byIsland[side] = { ...bank, standard: { ...bank.standard, helmet: { ...saved, gaps: phoneHelmetPreset(side).gaps } } };
+      const fresh = phoneHelmetPreset(side);
+      if (!saved) byIsland[side] = { ...bank, standard: { ...bank?.standard, helmet: { ...helmet, ...fresh } } };
+      else {
+        const legacy = legacyPhoneHelmetPreset(side);
+        const refreshed = { ...saved };
+        for (const id of Object.keys(fresh)) if (sameStock(saved[id], legacy[id])) refreshed[id] = fresh[id];
+        byIsland[side] = { ...bank, standard: { ...bank.standard, helmet: refreshed } };
       }
       const dockBank = dock.byIsland[side] ||= {};
       dockBank.buttons ??= sideButtons;
       // Reapplying replaces the former stock inset without moving hand-edited steering.
-      if (side === "left" && dockBank.buttons.L?.x === -0.0640284) {
-        dockBank.buttons = { ...dockBank.buttons, L: { ...dockBank.buttons.L, x: PHONE_BUTTONS.L.x } };
+      const steer = dockBank.buttons.L;
+      if (typeof steer?.x === "number" && Math.abs(steer.x - LEGACY_STEER_X[side]) < 1e-6) {
+        dockBank.buttons = { ...dockBank.buttons, L: { ...steer, x: sideButtons.L.x } };
       }
     }
     return SettingsExport.applySettings({

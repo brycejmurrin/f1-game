@@ -2381,7 +2381,7 @@ test("hud-layout ctrlRects and clearReadouts read desktop tier through Dom.isDes
 });
 
 const PHONE_CONSTS = EDITOR.match(/  const PHONE_HELMET = \{[\s\S]*?\n  \};\n  const PHONE_BUTTONS = \{[\s\S]*?\n  \};/)[0];
-const PHONE_PRESET_HELPERS = EDITOR.match(/  function offsetPhoneHud\(helmet, ids, pixels\) \{[\s\S]*?\n  \}\n\n  function phoneHelmetPreset\(side\) \{[\s\S]*?\n  \}/)[0];
+const PHONE_PRESET_HELPERS = EDITOR.match(/  function offsetPhoneHud\(helmet, ids, pixels\) \{[\s\S]*?\n  \}\n\n  function phoneHelmetPreset\(side\) \{[\s\S]*?\n  function sameStock\(a, b\) \{[\s\S]*?\n  \}/)[0];
 const APPLY_PHONE_PRESET = EDITOR.match(/function applyPhonePreset\(store\) \{[\s\S]*?\n  \}/)[0];
 
 function bootPhoneApply({ disk = new Map(), desktop = false } = {}) {
@@ -2474,6 +2474,26 @@ test("reapplying the phone preset updates old stock gaps and steering while pres
     const left = store.get("dockLayout").byIsland.left.buttons.L;
     assert.equal(left.x, edited ? steering.x : store.get("dockLayout").buttons.L.x);
     assert.equal(left.y, steering.y);
+  }
+});
+
+test("reapplying the phone preset refreshes every old stock notch entry and keeps edited ones", () => {
+  const ctx0 = bootPhoneApply().ctx;
+  vm.runInContext("this.__legacy = legacyPhoneHelmetPreset; this.__fresh = phoneHelmetPreset;", ctx0);
+  for (const side of ["left", "right"]) {
+    const legacy = JSON.parse(JSON.stringify(ctx0.__legacy(side)));
+    const fresh = JSON.parse(JSON.stringify(ctx0.__fresh(side)));
+    const edited = { ...legacy.sectors, y: legacy.sectors.y + 1 };
+    const helmet = { ...legacy, sectors: edited, mirror: { x: 17, y: 0, s: 100 } };
+    const layout = { v: 4, standard: { helmet: {}, other: {} }, byIsland: { [side]: { standard: { helmet } } } };
+    const { applyPhonePreset, store } = bootPhoneApply({ disk: new Map([["apex26.hudLayout", JSON.stringify(layout)]]) });
+    assert.equal(applyPhonePreset().ok, true);
+    const bank = store.get("hudLayout").byIsland[side].standard.helmet;
+    for (const id of ["tyre", "damage", "limits", "flag", "gaps"]) {
+      assert.deepEqual({ ...bank[id] }, fresh[id], side + " " + id + " takes the new stock");
+    }
+    assert.deepEqual({ ...bank.sectors }, edited, side + " edited Sectors survives");
+    assert.equal(bank.mirror.x, 17, side + " a non-preset entry survives");
   }
 });
 
