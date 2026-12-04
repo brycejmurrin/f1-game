@@ -573,6 +573,11 @@ test("pages.yml holds its Pages token on deploy only", () => {
   const setup = tsteps.findIndex((st) => st.uses === "./.github/actions/setup-apex");
   assert.ok(setup > tsteps.findIndex((st) => st.id === "fetch"), "npm ci comes after the junit fetch");
   assert.equal(tsteps[setup].if, "steps.fetch.outputs.found == 'true'", "no junit (the normal case): no npm ci");
+  // The checkout stores no credentials; the token is the push step's alone.
+  const checkout = tsteps.find((st) => String(st.uses || "").startsWith("actions/checkout@"));
+  assert.equal(checkout.with["persist-credentials"], false, "the checkout keeps no token in .git/config");
+  const withToken = tsteps.filter((st) => JSON.stringify(st.env || {}).includes("github.token")).map((st) => st.name);
+  assert.deepEqual(withToken, ["Fetch this run's junit artifacts", "Push the record to its side branch"], "gh's read and the push hold the token, no other step");
 });
 
 test("every ROOT html page is named in the Stage site whitelist", async () => {

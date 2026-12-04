@@ -12,7 +12,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), "utf8");
 const ctx = vm.createContext({ PhysicsConsts: { X_OPEN_RATE: 1, X_CLOSE_RATE: 1 } });
 vm.runInContext(read("js/garage/setup-camera.js"), ctx, { filename: absSrc("js/garage/setup-camera.js") });
-const { panelCover, presentOpts, glareScale } = vm.runInContext("SetupCamera", ctx);
+const { panelCover, presentOpts, glareScale, keepInsideDoor } = vm.runInContext("SetupCamera", ctx);
 const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 const noCam = () => { throw new Error("camTop must only be read on the portrait axis"); };
 const CANVAS = rect(0, 0, 1440, 900);
@@ -405,4 +405,62 @@ test("held and drag elevation clamp with spElMin() (dev free mode goes below 0),
   const src = readFileSync(new URL("../../js/garage/setup-camera.js", import.meta.url), "utf8");
   assert.equal((src.match(/spElMin\(\), SP_EL_MAX/g) || []).length, 3, "nudge, held and drag all clamp on spElMin()");
   assert.equal((src.match(/SP_EL_MIN, SP_EL_MAX\)/g) || []).length, 0);
+});
+
+// #8462: the garage AUTO turntable must never leave the bay through the door plane. Its radius is never under
+// SP_DIST_DEF (8.35 m) while the door sits at Z_DOOR = 6.4 m, so on the front arc the eye stood in the pit lane beside
+// the door opening, facing the building's unlit front: a flat luma 11-14 soft blit (garage-first-frame red; the
+// garage's first pose, az 33 deg, was one). keepInsideDoor pulls it back along its own ray; 640x360 is the spec's
+// viewport, 852x393 the iPhone's.
+const SRC = read("js/garage/setup-camera.js");
+const num = (re) => { const m = SRC.match(re); assert.ok(m, "moved: " + re); return Number(m[1]); };
+const SP_DIST_DEF = num(/SP_DIST_DEF = ([\d.]+)/);
+const SP_FIT_HALF_W = num(/const SP_FIT_HALF_W = ([\d.]+)/);
+const SP_FIT_DIST_MAX = num(/const SP_FIT_DIST_MAX = ([\d.]+)/);
+const SP_DIST_MIN = num(/SP_DIST_MIN = ([\d.]+)/), SP_DIST_MAX = num(/SP_DIST_MAX = ([\d.]+)/);
+const SP_EL_DEF = Math.atan2(1.65, 8.5);
+const bay = read("js/track/core/pit.js").match(/const BAY = \{ w: ([\d.]+),[^}]*depth: ([\d.]+)/);
+assert.ok(bay, "TrackPit.BAY moved");
+const HALF_W = Number(bay[1]) / 2, Z_DOOR = Number(bay[2]) / 2;
+
+const DOOR_IN = num(/const SP_DOOR_IN = ([\d.]+)/);
+
+// renderSetupPreview's auto-turntable eye (orbit at the car, no pan), the spFitD formula verbatim.
+function orbit(aspect, panelFrac, az, el = SP_EL_DEF) {
+  const fit = Math.min(SP_FIT_DIST_MAX, SP_FIT_HALF_W / Math.max(Math.tan(18 * Math.PI / 180) * aspect * (1 - Math.abs(panelFrac)), 0.05));
+  const d = Math.min(SP_DIST_MAX, Math.max(SP_DIST_MIN, Math.max(SP_DIST_DEF, fit)));
+  const o = [0, 0.35, 0];
+  return { o, d, eye: [o[0] + Math.sin(az) * d * Math.cos(el), o[1] + d * Math.sin(el), o[2] + Math.cos(az) * d * Math.cos(el)] };
+}
+
+test("the garage's first turntable pose was outside the door, beside the opening (the #8462 flat frame)", () => {
+  // Measured on the soft present: eye (4.63, 2.04, 7.01) at 640x360, every cold garage entry.
+  const { eye } = orbit(640 / 360, 0.38, 33 * Math.PI / 180);
+  assert.ok(eye[2] > Z_DOOR && Math.abs(eye[0]) > 2.7 && Math.abs(eye[0]) < HALF_W, `pose ${eye.map((v) => v.toFixed(2))} reproduces the defect`);
+  const k = keepInsideDoor(eye, 0, 0.35, 0, Z_DOOR);
+  assert.ok(k < 1 && eye[2] <= Z_DOOR - DOOR_IN + 1e-9, "pulled inside the door plane");
+});
+
+for (const [w, h] of [[640, 360], [852, 393]]) {
+  test(`a full turntable revolution at ${w}x${h} keeps the eye inside the door plane, on the same ray`, () => {
+    for (const panelFrac of [0, 0.25, 0.38, 0.5, -0.38]) {
+      let pulled = 0;
+      for (let i = 0; i < 360; i++) {
+        const az = i * Math.PI / 180, { o, d, eye } = orbit(w / h, panelFrac, az), before = eye.slice();
+        const k = keepInsideDoor(eye, o[0], o[1], o[2], Z_DOOR);
+        assert.ok(eye[2] <= Z_DOOR - DOOR_IN + 1e-9, `az ${i}: eye z ${eye[2].toFixed(3)} past the door`);
+        assert.ok(k > 0 && k <= 1, `az ${i}: k ${k}`);
+        for (let a = 0; a < 3; a++) assert.ok(Math.abs((eye[a] - o[a]) - (before[a] - o[a]) * k) < 1e-9, `az ${i}: same ray, aim unchanged`);
+        if (k < 1) pulled++;
+        else assert.deepEqual(eye, before, `az ${i}: an eye already inside (z ${before[2].toFixed(2)}, dist ${d.toFixed(2)}) is untouched`);
+      }
+      assert.ok(pulled > 0 && pulled < 180, `${w}x${h} frac ${panelFrac}: only the front arc is pulled (${pulled}/360)`);
+    }
+  });
+}
+
+test("only the AUTO turntable is held inside: presets, zoom, lenses, Home and arrivals keep their framing", () => {
+  assert.match(SRC, /if \(setupPreviewSpin && !home\.active && !lens\)\s*_spEffDist \*= keepInsideDoor\(eye,/);
+  // Arrivals overwrite the eye after the clamp, so they are untouched by construction.
+  assert.ok(SRC.indexOf("_spEffDist *= keepInsideDoor(") < SRC.indexOf("eye[0] = arriving.eye[0]"));
 });

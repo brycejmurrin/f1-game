@@ -200,7 +200,34 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     const annotations = tool.annotations ? { annotations: withoutDefaultHints(tool.annotations, tool.title) } : {};
     return { ...tool, ...collision, ...annotations, inputSchema: inputWithLevel(input, parameter), ...(tool.outputSchema ? { outputSchema: resultSchema(tool.outputSchema) } : {}) };
   }
-  const retrieval = () => ({ name: retrievalName, description: 'Read saved evidence without repeating its action. format=page: byte pages. format=collection + pointer: exact JSON rows (limit 1..100, max 262144 bytes/page; nextOffset pages retained rows only). format=original + outputLevel=full: the original MCP blocks, images up to 8 MiB.', inputSchema: { type: 'object', properties: { artifact: { type: 'string', description: 'artifact.path returned by a previous tool call' }, format: { type: 'string', enum: ['page', 'collection', 'original'], default: 'page' }, pointer: { type: 'string', description: 'RFC 6901 pointer to retained array; embedded JSON text is decoded while traversing' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 65536 }, outputLevel: LEVEL_DOC }, required: ['artifact'], additionalProperties: false }, annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false } });
+  const retrieval = () => ({
+    name: retrievalName,
+    description: 'Read saved evidence without repeating its action. Page reads bytes. Collection reads exact retained JSON rows (up to 100 rows and 262144 bytes per page). Original replays the MCP blocks, including images up to 8 MiB.',
+    inputSchema: {
+      type: 'object', required: ['artifact'], additionalProperties: false,
+      properties: {
+        artifact: { type: 'string', description: 'artifact.path returned by a previous tool call' },
+        format: { type: 'string', enum: ['page', 'collection', 'original'], default: 'page' },
+        pointer: { type: 'string', description: 'Collection only. RFC 6901 pointer to the retained array. Embedded JSON text is decoded while traversing.' },
+        offset: { type: 'integer', minimum: 0, description: 'Byte offset for page or row offset for collection. Omit for original.' },
+        limit: { type: 'integer', minimum: 1, maximum: 65536, description: '1–65536 bytes for page or 1–100 rows for collection. Omit for original.' },
+        outputLevel: { ...LEVEL_DOC, description: LEVEL_DOC.description + ' Original requires explicit full.' },
+      },
+      // Keep the root property list available to hosts that project tool arguments from it.
+      allOf: [
+        {
+          if: { required: ['format'], properties: { format: { const: 'collection' } } },
+          then: { properties: { limit: { maximum: 100 } } },
+          else: { properties: { pointer: false } },
+        },
+        {
+          if: { required: ['format'], properties: { format: { const: 'original' } } },
+          then: { required: ['outputLevel'], properties: { outputLevel: { const: 'full' }, offset: false, limit: false } },
+        },
+      ],
+    },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  });
   function rememberPage(cursor, result, revision) {
     if (revision !== catalogRevision) throw new CatalogError('Upstream tool catalog changed during discovery; retry the request');
     if (!Array.isArray(result?.tools) || result.tools.some(tool => typeof tool?.name !== 'string') ||

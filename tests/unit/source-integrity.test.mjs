@@ -309,7 +309,7 @@ test("portrait race blocker is an actionable accessible dialog", () => {
   // recovery path for a phone rotation-locked mid-race — so the CSS must gate
   // on a class the player sets, never remove the rule.
   assert.match(html, /id="rotate-race"/);
-  assert.match(game, /\$\("rotate-race"\)\.onclick = \(\) => \{[^}]*rotate-ok/,
+  assert.match(game, /function racePortrait\(\) \{[^}]*rotate-ok[^\n]*\n\$\("rotate-race"\)\.onclick = racePortrait;/,
     "the opt-in must set the class the blocker rule reads");
   assert.match(game, /localStorage\.setItem\("apex26\.portraitOk"/,
     "the choice must survive a reload, or the blocker asks again every race");

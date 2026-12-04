@@ -232,8 +232,7 @@ const LayoutPresets = (function () {
   // Colours, text, units, the home scene and titleLayout ({v:2, wide, tall}
   // itself) stay device-wide. SHARED again keeps the current values for both.
   const SHAPES_KEY = "appearanceShapes";
-  const SHAPE_KEYS = Object.freeze(["uiScale", "hudScale", "hudBtnScale", "hudBtnOpacity", "hudPanelOpacity", "hudMetricsLayout", "hudMapVis", "hudGapsVis", "hudLayout",
-    "pauseLayout", "pauseSide", "pauseDim", "lookPause", "lookDatahub", "lookSelect", "lookRace", "lookCareer", "lookGarage", "lookPopups", "lookDesigner"]);
+  const SHAPE_KEYS = SettingsDefaults.tagged("perShape");   // the schema's perShape tag (#7924 m5)
   const studio = () => (typeof AppearanceStudio !== "undefined" && AppearanceStudio) || null;
   const isObj = M4.isObj;
   const pick = (v) => { const o = {}; for (const k of SHAPE_KEYS) o[k] = v[k] === undefined ? null : v[k]; return o; };

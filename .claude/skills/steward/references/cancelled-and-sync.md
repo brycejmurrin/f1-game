@@ -59,6 +59,14 @@ under the head (an exact `eagerCodeBytes` re-seed, #5975). It needs no `gate` st
 `sync-pr` runs for it, no force flag; then fix what the new CI run shows. An unreadable merge stays `no` and says
 so; `pr-board` skips the merge (it runs `gen:check`), so ask `needs-sync` itself. `--no-merge-check` skips it.
 
+Many PRs: one sweep call, never a loop of single calls (each pays its own fetch and a ~110 s merge):
+`node tools/ci/needs-sync.mjs --prs <n,n,…>`, two or more branch names, or `--all-land` (every open PR with `land`);
+`--json` for the facts. It makes one fetch (`refs/pull/<n>/head`, so a deleted head branch still reads) and one
+deploy-tip read, prints one `= sync needed: <verdict> (<why>) pr=#<n> branch=<b>` line per PR (`unknown` when that
+PR could not be decided) and a `= sweep:` tally. The local merge runs only on a green, behind head that read `no`,
+never on a train car (the fold screen runs `gen`, `ratchets` and the guards on it), and is cached by (head, tip).
+Exit 0 when any PR needs a sync, else 3 when one could not be decided, else 1.
+
 The `retest` row re-runs only the unit
 files BOTH the newer tip merges and the PR select, plus the touched `tests/unit` files (#5597), so "too broad to re-test
 at merge" now means the two sides really share that much; one PR's own wide selection no longer refuses it.

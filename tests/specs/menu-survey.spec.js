@@ -85,6 +85,28 @@ const STORED = {
   "as-music": ["music", (v) => v === "on"],
   "as-sound": ["sfx", (v) => v === "on"],
 };
+// Pick TILT with the game's no-sensor fallback parked. Choosing TILT arms
+// enableTilt's 1.5 s no-reading timer (js/game.js), which switches a sensorless
+// device (CI Chromium) back to BUTTONS unless Input.gyroSeen. A synthetic
+// deviceorientation stream does not settle that race: gyroSeen goes stale after
+// 1.0 s (LOCAL_TILT_STALE_MS, js/input/input.js), and a cold-boot SwiftShader
+// frame blocks the main thread longer than that between the last event and the
+// timer (run 47246055645, job 144750364129: "30" was the leg's cold first test,
+// read() fell back to "buttons" for the whole 5 s while the stream ran). The
+// game's own gate for specs asserting TILT chrome without a sensor is
+// headlessMode (__apex.headless): the timer returns early while it is set. The
+// timer is scheduled inside the change event (requestGyro resolves at once),
+// so a 1.6 s timer set after cycleTo returns is due later and fires after it;
+// only then is rendering restored for the capture. Deterministic, no wider wait.
+async function pickTilt(page, id) {
+  await page.evaluate(() => window.__apex.headless(true));
+  try {
+    return await cycleTo(page, id, "TILT");
+  } finally {
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 1600)));
+    await page.evaluate(() => window.__apex.headless(false));
+  }
+}
 async function cycleTo(page, id, want) {
   const map = STORED[id];
   if (!map) throw new Error(`cycleTo: no stored-setting mapping for #${id}`);
@@ -120,7 +142,7 @@ test.describe("Menu survey — settings sub-menu (portrait)", () => {
   test("30 settings menu — default (steer TILT)", async ({ page }) => {
     await page.goto("/"); await waitReady(page);
     await openSettings(page);
-    expect(await cycleTo(page, "pm-steer", "TILT")).toContain("TILT");
+    expect(await pickTilt(page, "pm-steer")).toContain("TILT");
     await shot(page, "portrait-30-settings-tilt");
   });
 
@@ -142,7 +164,7 @@ test.describe("Menu survey — settings sub-menu (portrait)", () => {
     await page.goto("/"); await waitReady(page);
     await openSettings(page);
     await clickId(page, "pm-open-controls");
-    expect(await cycleTo(page, "pm-steer", "TILT")).toContain("TILT"); // GEARS only active in tilt
+    expect(await pickTilt(page, "pm-steer")).toContain("TILT"); // GEARS only active in tilt
     await clickId(page, "pm-settings-close");
     await clickId(page, "pm-open-driving");
     expect(await cycleTo(page, "pm-gears", "MANUAL")).toContain("MANUAL");

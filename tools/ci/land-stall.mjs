@@ -19,10 +19,15 @@
  *   CLEAN-UNARMED #<n> <age>: …         a `land` PR whose gate passed, mergeable_state `clean`, unarmed, the pass older
  *                                       than 30 min or measured on a moved tip (lib/merge-status.mjs): nothing will
  *                                       arm it (#7803 #7808, 2026-12-01). It replaces that PR's LAND-STALL line.
- *   STALE-GATE #<n> train #<t> closed: …  a `land` PR whose newest `gate` description names a train (`train #<t> in
- *                                       flight`, `car of open train #<t>`) that is no longer open: the gate stopped
- *                                       measuring when that train closed (CI review #8353 row 1: four PRs named a
- *                                       train closed 3-5 h earlier). It replaces that PR's LAND-STALL line.
+ *   STALE-GATE #<n> parked <age>: …     a `land` PR whose newest `gate` is land.yml's park ("waiting — … in flight;
+ *                                       this PR boards the next train") while NO train has been open for more than
+ *                                       PARK_IDLE_MIN: the park outlived every train and nothing measures the PR
+ *                                       (land.yml's sweep re-gates a parked PR well inside that when it works). It
+ *                                       replaces that PR's LAND-STALL line. The text names no train since CI review
+ *                                       2026-12-03b #4, so "names a closed train" (#8353 row 1) is no longer a test.
+ *   A CAR of an open train (a `train/` PR's manifest carries the PR at its head) gets neither LAND-STALL nor
+ *   STALE-GATE: the train measures it and its build never reads the car's `gate` text (2026-12-03 23:47Z: 12 of 15
+ *   STALE-GATE lines were cars of open train #8500). The train PR itself keeps its own LAND-STALL line.
  *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
@@ -36,24 +41,47 @@ import { DEPLOY } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord } from "./lib/merge-status.mjs";
+import { trainManifest } from "./merge-train.mjs";
 
 export const UNMOVED_MIN = 60;
 export const TRAIN_IDLE_MIN = 45;
 export const MIN_CARS = 2;
 export const QUEUE_MIN = 10;
+/** Minutes with no train open after which a parked gate is a STALE-GATE: land.yml's sweep (cron :17/:47) re-gates a
+ *  pending older than 15 min once no train rides, so a healthy park is rewritten well inside this. */
+export const PARK_IDLE_MIN = 45;
 const TRAIN = "train/";
+const isTrain = (p) => String(p?.head?.ref || "").startsWith(TRAIN);
+/** Recent pulls of any state, newest first: the latest train/ PRs (opened, closed).
+ *  https://docs.github.com/en/rest/pulls/pulls#list-pull-requests */
+export const RECENT_PULLS = `pulls?state=all&base=${encodeURIComponent(DEPLOY)}&sort=created&direction=desc&per_page=50`;
 
-/** The train a `gate` description names (`train #<t> in flight`, `car of open train #<t>`), else null. Pure. */
-export function gateTrain(description) {
-  const m = /\btrain #(\d+)\b/.exec(String(description || ""));
-  return m ? Number(m[1]) : null;
+/** True for land.yml's park: a waiting (pending) `gate` reading "… in flight; this PR boards the next train", as
+ *  resolve and post write it (with or without a train's name: statuses from before 2026-12-04 name one). Pure. */
+export const parkedGate = (ms) => ms?.state === "waiting" && /^= merge-gate waiting — .* in flight; this PR boards the next train/.test(String(ms.description || ""));
+
+/** Map of car PR number → the open train carrying it AT THAT HEAD, from the open pulls (list rows carry the body
+ *  with the merge-train manifest). A car that pushed since is no car: train cleanup releases it. Pure. */
+export function openTrainCars(open = []) {
+  const heads = new Map(open.map((p) => [p.number, String(p?.head?.sha || "").toLowerCase()]));
+  const cars = new Map();
+  for (const t of open.filter(isTrain)) {
+    for (const c of trainManifest(t.body)?.cars || []) if (heads.get(c.pr) === c.head) cars.set(c.pr, t.number);
+  }
+  return cars;
 }
-/** The train a land PR's gate names when that train is not in `openTrains` (a Set of open train/ PR numbers), else
- *  null. An unknown open list (null) never flags. Pure. */
-export function staleGateTrain(ms, openTrains) {
-  if (!openTrains || !ms || ms.state === "none") return null;
-  const t = gateTrain(ms.description);
-  return t != null && !openTrains.has(t) ? t : null;
+
+/** When the newest train/ PR in `pulls` closed (merged or not), an ISO time, else null. Pure. */
+export const lastTrainClose = (pulls = []) => pulls.filter(isTrain).map((p) => p.closed_at).filter(Boolean).sort().at(-1) || null;
+
+/** Minutes a parked gate has gone with no train open, once past PARK_IDLE_MIN; else null. Counted from the newest
+ *  train close, or from the park itself when it is newer or no close is known. `openTrains` is a Set of open train/
+ *  PR numbers: any open train, or an unknown list (null), never flags. Pure. */
+export function staleGate(ms, { openTrains = null, trainClosedAt = null, now = Date.now() } = {}) {
+  if (!openTrains || openTrains.size || !parkedGate(ms)) return null;
+  const since = Math.max(Date.parse(ms.at || "") || 0, Date.parse(trainClosedAt || "") || 0);
+  const m = since ? (now - since) / 60000 : 0;
+  return m > PARK_IDLE_MIN ? m : null;
 }
 
 const names = (pr) => (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
@@ -69,7 +97,9 @@ const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
  */
 export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = null, recentTrains = [], landJobs = [], now = Date.now() }) {
   const out = [];
-  const openTrains = new Set(open.filter((p) => String(p?.head?.ref || "").startsWith(TRAIN)).map((p) => p.number));
+  const openTrains = new Set(open.filter(isTrain).map((p) => p.number));
+  const boarded = openTrainCars(open);
+  const trainClosedAt = lastTrainClose(recentTrains);
   for (const pr of [...open].sort((a, b) => a.number - b.number)) {
     const l = names(pr);
     if (pr.draft || !l.includes("land") || l.includes("hold")) continue;
@@ -80,9 +110,11 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
       out.push({ kind: "clean", line: `CLEAN-UNARMED #${pr.number} ${clean.slice(14)}: merge gate ${mergeLabel(ms, now)}, mergeable clean, not armed — ${String(pr.title || "").slice(0, 50)}` });
       continue;
     }
-    const closed = staleGateTrain(ms, openTrains);
-    if (closed != null) {
-      out.push({ kind: "stale-gate", line: `STALE-GATE #${pr.number} train #${closed} closed: merge gate ${mergeLabel(ms, now)} still names it; nothing re-gates this PR until land.yml runs again — ${String(pr.title || "").slice(0, 50)}` });
+    // A car of an open train: the train measures it; its own `gate` text is read by nothing until the train closes.
+    if (boarded.has(pr.number)) continue;
+    const idle = staleGate(ms, { openTrains, trainClosedAt, now });
+    if (idle != null) {
+      out.push({ kind: "stale-gate", line: `STALE-GATE #${pr.number} parked ${ageWord(idle)}: merge gate ${mergeLabel(ms, now)} says a train is in flight, but none has been open for ${ageWord(idle)}; nothing measures this PR until land.yml re-gates it — ${String(pr.title || "").slice(0, 50)}` });
       continue;
     }
     const at = ms.at || pr.updated_at;
@@ -91,7 +123,6 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
     const gate = ms.state === "none" ? "no merge gate posted" : `merge gate ${mergeLabel(ms, now)}${ms.rows.length ? ` (${ms.rows.map((r) => `${r}=FAIL`).join(" ")})` : ""}`;
     out.push({ kind: "land", line: `LAND-STALL #${pr.number} unmoved ${ageWord(m)}: ${gate}${pr.auto_merge ? "; armed" : ""} — ${String(pr.title || "").slice(0, 50)}` });
   }
-  const isTrain = (p) => String(p?.head?.ref || "").startsWith(TRAIN);
   const trainOpen = open.some(isTrain);
   const cars = open.filter((p) => trainBoardable({ draft: p.draft, land: names(p).includes("land"), hold: names(p).includes("hold"), armed: !!p.auto_merge, branch: p.head?.ref }));
   if (!trainOpen && cars.length >= MIN_CARS) {
@@ -125,8 +156,7 @@ export function measure(opts = {}) {
   const open = list.json || [];
   const landing = open.filter((p) => names(p).includes("land") && !p.draft);
   const statusPath = (sha) => `commits/${sha}/statuses?per_page=100`;
-  // https://docs.github.com/en/rest/pulls/pulls#list-pull-requests (newest first: the latest train/ PR).
-  const recentPath = `pulls?state=all&base=${encodeURIComponent(DEPLOY)}&sort=created&direction=desc&per_page=50`;
+  const recentPath = RECENT_PULLS;
   // https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow
   const runPaths = ["queued", "in_progress"].map((s) => `actions/workflows/land.yml/runs?status=${s}&per_page=30`);
   snap.prefetch([recentPath, ...runPaths, ...landing.map((p) => statusPath(p.head?.sha))]);
@@ -172,7 +202,8 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   LAND-STALL #<n>   an open, ready \`land\` PR whose newest \`gate\` status is older than ${UNMOVED_MIN} min
   TRAIN-IDLE        no train open, >= ${MIN_CARS} boardable cars, no train/ PR opened in ${TRAIN_IDLE_MIN} min
   CLEAN-UNARMED #<n>  gate passed, mergeable clean, unarmed > 30 min or on a moved tip
-  STALE-GATE #<n>   the \`gate\` description names a train that is no longer open
+  STALE-GATE #<n>   the \`gate\` is parked behind "a train in flight" and no train has been open for ${PARK_IDLE_MIN} min
+  (a car of an open train gets no LAND-STALL or STALE-GATE line: the train measures it)
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
 Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
   const bad = argv.find((a) => a !== "--json");

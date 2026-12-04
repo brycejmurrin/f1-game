@@ -17,6 +17,7 @@ import {
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
+import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
 import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX } from "../../tools/ci/merge-train.mjs";
 
@@ -379,7 +380,7 @@ test("main --build: a red train whose base the tip gate finds red is closed stal
       if (p === "pulls/5") return { json: { state: "open", head: { sha: sha("b") }, labels: [{ name: "land" }] } };
       if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
       if (p.includes("/statuses")) return { json: [] };
-      if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("9") }] } };
+      if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("9") }] } };
       return { error: `unexpected ${p}` };
     };
     const tipCheck = ({ sha: s }) => { gated.push(s); return { state: gateState, sha: s, jobs: gateState === "code-red" ? ["boot-load-budget"] : [], evidence: `the tip ${s.slice(0, 8)}'s own unit gate ${gateState === "code-red" ? "fails" : "passed"}` }; };
@@ -778,7 +779,10 @@ test("#6584: a rebased train's merge keeps the red train's bisect for the train 
   const red = { outcome: "red", closed: "2026-11-25T10:00:00Z", cars: [1, 2, 3, 4, 5, 6].map((pr) => ({ pr, head: sha(String(pr)) })) };
   const rebased = { outcome: "merged", rebased: true, closed: "2026-11-25T11:00:00Z", cars: [{ pr: 7, head: sha("7") }] };
   assert.equal(trainHistory([red, rebased], { now }).cap, 3, "the rebased train's cars were never suspects");
-  assert.equal(trainHistory([red, { ...rebased, rebased: false }], { now }).cap, TRAIN_MAX, "an ordinary merge ends the bisect, as before");
+  // 2026-12-03 (#8488): a merge ends the bisect by carrying a suspect, not by lacking the `rebased` mark.
+  assert.equal(trainHistory([red, { ...rebased, rebased: false, cars: [red.cars[0]] }], { now }).cap, TRAIN_MAX, "a merge that carried a suspect ends the bisect, as before");
+  assert.equal(trainHistory([red, { ...rebased, cars: [red.cars[0]] }], { now }).cap, TRAIN_MAX, "so does a rebased one that carried a suspect");
+  assert.equal(trainHistory([red, { ...rebased, rebased: false }], { now }).cap, 3, "a promoted train with no suspect keeps it");
   assert.equal(trainManifest(renderManifest({ base: sha("a"), cars: rebased.cars, rebased: true })).rebased, true);
   assert.equal("rebased" in trainManifest(renderManifest({ base: sha("a"), cars: rebased.cars })), false);
 });
@@ -1269,9 +1273,9 @@ test("planTrain wiring (#6686 finding 4): a held or draft train is not in flight
     const fx = [{ name: "land" }, { name: "deploy:red" }];
     r = await plan((q) => q, { labels3: fx });
     assert.deepEqual([r.seen.includes(3), r.solo], [false, why], "an unreadable tip keeps the fixer exemption (as before)");
-    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, conclusion: "failure", head_sha: f.base }] } } });
+    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, event: "push", head_repository: { full_name: REPO }, conclusion: "failure", head_sha: f.base }] } } });
     assert.equal(r.solo, why, "a code-red tip: the fixer goes solo");
-    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, conclusion: "success", head_sha: f.base }] } } });
+    r = await plan((q) => q, { labels3: fx, pages: { json: { workflow_runs: [{ id: 5, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: f.base }] } } });
     assert.deepEqual([r.seen.includes(3), r.solo], [true, ""], "a stale `deploy:red` on a green tip boards like any car (post would only make it wait)");
   } finally { f.rm(); }
 });
@@ -1454,7 +1458,7 @@ test("#7047 member 3: planTrain pages closed PRs back through HISTORY_H, so a re
     f.state.trainOpen = false;
     const now = Date.parse("2026-11-25T12:00:00Z"), at = (minAgo) => new Date(now - minAgo * 60_000).toISOString();
     const car = (i) => ({ number: 1000 + i, state: "closed", closed_at: at(10 + i), updated_at: at(10 + i), head: { sha: "0".repeat(40), ref: `claude/c-${i}` }, base: { ref: DEPLOY }, labels: [] });
-    const redTrain = { number: 99, state: "closed", closed_at: at(200), updated_at: at(200), head: { sha: "9".repeat(40), ref: "train/r-3" }, base: { ref: DEPLOY },
+    const redTrain = { number: 99, state: "closed", closed_at: at(200), updated_at: at(200), head: { sha: "9".repeat(40), ref: "train/r-3", repo: { full_name: REPO } }, base: { ref: DEPLOY },
       labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [{ pr: 3, head: f.heads[3], ref: "car-3" }] }) };
     const closed = [...Array.from({ length: 150 }, (_, i) => car(i)), redTrain];
     const pagesRead = [];
@@ -1484,7 +1488,7 @@ test("#7047 member 3: planTrain pages closed PRs back through HISTORY_H, so a re
 // ---- #8020 (G1): failed specs ride on, every candidate named, starvation bound ----------------------------------
 
 const X = "tests/specs/smoke.spec.js", Y = "tests/specs/boot-guard.spec.js";
-const closedTrain = (n, at, o = {}) => ({ number: n, head: { ref: `train/t-${n}` }, closed_at: at, merged_at: o.merged ? at : null,
+const closedTrain = (n, at, o = {}) => ({ number: n, head: { ref: `train/t-${n}`, repo: { full_name: REPO } }, labels: [{ name: TRAIN_LABEL }], closed_at: at, merged_at: o.merged ? at : null,
   body: `${renderManifest({ base: sha("a"), cars: [{ pr: n * 10, head: sha("b"), ref: "r" }], failed: o.carried || [] })}${o.result ? `\n<!-- merge-train-result ${JSON.stringify(o.result)} -->` : ""}` });
 
 test("#7916 m4: the manifest and the close result carry a cleaned failed-spec list; junk never rides", () => {
@@ -1522,7 +1526,7 @@ test("#7916 m4 main --build: a red close records the train run's failed specs in
     if (p.includes("check-runs?check_name=CI")) return { json: { check_runs: [{ app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }] } };
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [{ id: 77, status: "completed", conclusion: "failure" }] } };
     if (p.includes("/statuses")) return { json: [] };
-    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("a") }] } };
+    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("a") }] } };
     return { error: `unexpected ${p}` };
   };
   const tipCheck = ({ sha: s }) => ({ state: "green", sha: s, jobs: [], evidence: "green" });
@@ -1657,7 +1661,7 @@ test("train-shrink: a tip-carried red closes stale with a cause and does not shr
   assert.equal(trainHistory([{ ...seven, outcome: d.outcome, cause: d.cause }], { now }).cap, TRAIN_MAX, "a tip-carried red halves nothing");
   // An older close recorded as red WITH a cause also counts as no car red (round trip through the body).
   const body = `${renderManifest({ base: sha("a"), cars: seven.cars })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "w", cause: "tip", sig: [UT("miami-cap"), "../x"] })} -->`;
-  const past = pastTrains([{ head: { ref: "train/t-1" }, closed_at: seven.closed, merged_at: null, body }]);
+  const past = pastTrains([{ head: { ref: "train/t-1", repo: { full_name: REPO } }, labels: [TRAIN_LABEL], closed_at: seven.closed, merged_at: null, body }]);
   assert.deepEqual([past[0].cause, past[0].sig], ["tip", [UT("miami-cap")]]);
   const h = trainHistory(past, { now });
   assert.deepEqual([h.cap, h.suspects.size, h.exclude.size], [TRAIN_MAX, 0, 0]);
@@ -1690,7 +1694,7 @@ test("train-shrink: a halved cap bounds only the red train's cars; the rest of t
   try {
     f.state.trainOpen = false;
     const now = Date.parse("2026-11-25T12:00:00Z");
-    const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r-34" }, base: { ref: DEPLOY },
+    const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r-34", repo: { full_name: REPO } }, base: { ref: DEPLOY },
       labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [3, 4].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) };
     const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
     const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
@@ -1714,7 +1718,7 @@ test("split bisect (#8353 row 4): a bisect with no suspect left to board folds t
     f.state.trainOpen = false;
     const now = Date.parse("2026-11-25T12:00:00Z");
     // a red train of ONE car: that car is excluded until its head changes, so no suspect can board
-    const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r-3" }, base: { ref: DEPLOY },
+    const red = { number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r-3", repo: { full_name: REPO } }, base: { ref: DEPLOY },
       labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: [{ pr: 3, head: f.heads[3], ref: "car-3" }] }) };
     const request = (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
     const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
@@ -1736,7 +1740,7 @@ test("train-shrink: a red whose only failed step is set-up (checkout, no test ra
   assert.equal(infraOnly([]), false);
   const d = redOnRedTip({ close: true, outcome: "red", why: "CI failure on the train head" }, null, { cause: "infra", sig: [], why: "no test ran" });
   const body = `${renderManifest({ base: sha("a"), cars: [1, 2, 3, 4].map((pr) => ({ pr, head: sha(String(pr)) })) })}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, cause: d.cause, sig: d.sig })} -->`;
-  const past = pastTrains([{ head: { ref: "train/t-8084" }, closed_at: "2026-12-01T22:09:00Z", merged_at: null, body }]);
+  const past = pastTrains([{ head: { ref: "train/t-8084", repo: { full_name: REPO } }, labels: [TRAIN_LABEL], closed_at: "2026-12-01T22:09:00Z", merged_at: null, body }]);
   assert.deepEqual([past[0].outcome, past[0].cause], ["stale", "infra"]);
   assert.equal(trainHistory(past, { now: Date.parse("2026-12-01T22:30:00Z") }).cap, TRAIN_MAX);
 });
@@ -1801,7 +1805,7 @@ const ffBuild = ({ checkRun = null, run, jobs, logs, failed = [] }) => {
     if (p.startsWith(`actions/workflows/ci.yml/runs?head_sha=${sha("e")}`)) return { json: { workflow_runs: [run] } };
     if (p.startsWith(`actions/runs/${run.id}/jobs`)) return { json: { jobs } };
     if (p.includes("/statuses")) return { json: [] };
-    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, conclusion: "success", head_sha: sha("a") }] } };
+    if (p.startsWith("actions/workflows/pages.yml/runs")) return { json: { workflow_runs: [{ id: 1, event: "push", head_repository: { full_name: REPO }, conclusion: "success", head_sha: sha("a") }] } };
     return { error: `unexpected ${p}` };
   };
   return main(["--build"], { request, log: () => {}, now: Date.parse("2026-12-03T09:00:00Z"), tipCheck: () => ({ state: "green", jobs: [] }), runFailed: () => failed,
@@ -1837,7 +1841,7 @@ test("main --build culprit comment (#8075 row 6): a red close tells each car the
   assert.equal(posts.length, 1, "one comment per car");
   assert.equal(posts[0].body.body, ["merge-train: train #90 (1 car) closed red — CI run 77 on the train head, still running, has a failed job: Structural guards (tooling B) (failure; a unit test failed).",
     `First failure: job \`Structural guards (tooling B)\` (failure) — \`${UT("tools-runnable")}\` (the tool runs) — run https://github.com/brycejmurrin/f1-game/actions/runs/77.`,
-    `This PR rode it at \`${sha("b").slice(0, 8)}\`. The next train takes half these cars (bisect), so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`,
+    `This PR rode it at \`${sha("b").slice(0, 8)}\`. A bisect train takes half these cars (the next train built, or the one stacked on a train that is still running), so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`,
     "---\n_Generated by [Claude Code](https://claude.ai/code)_"].join("\n\n"));
   const qjob = { id: 2, name: "Selected specs (change-aware gate)", conclusion: "failure", steps: [{ name: "Run specs", conclusion: "failure" }] };
   const stale = await ffBuild({ checkRun: { app: { slug: "github-actions" }, status: "completed", conclusion: "failure" }, run: { id: 78, status: "completed", conclusion: "failure" }, jobs: [qjob], logs: { 2: QSPEC }, failed: [QX] });
@@ -1882,4 +1886,99 @@ test("trainRatchetBase: a stacked train diffs against its parent train's head, s
     assert.equal(trainRatchetBase({ ref, body, base: parent.head, isAncestor }), parent.head);
     assert.equal(trainRatchetBase({ ref, body: "no manifest", base: prBase, isAncestor }), prBase);
   } finally { r.rm(); }
+});
+
+test("pastTrains counts only this repository's labelled train PRs", async () => {
+  const { pastTrains, ownTrainPr } = await import("../../tools/ci/merge-train.mjs");
+  const red = closedTrain(5, "2026-12-01T10:00:00Z", { result: { outcome: "red", why: "CI failure", failed: [X] } });
+  assert.equal(pastTrains([red]).length, 1, "this repository's labelled train counts");
+  const other = { ...red, head: { ...red.head, repo: { full_name: "someone/f1-game" } } };
+  const unlabelled = { ...red, labels: [] };
+  const noRepo = { ...red, head: { ref: red.head.ref, repo: null } };
+  for (const p of [other, unlabelled, noRepo]) assert.equal(ownTrainPr(p), false);
+  assert.deepEqual(pastTrains([other, unlabelled, noRepo]), [], "no other head repository, unlabelled or repo-less PR counts");
+  assert.deepEqual(carriedFailed(pastTrains([other])), [], "its failed list never rides");
+});
+
+// ---- STACKED TRAINS (2026-12-03): the split bisect survives a red train that had a stack ---------------------------
+
+test("stacked trains: replaying #8484 → #8485 → #8488 → #8500, the bisect of the 11 red cars is kept and halved", async () => {
+  const { bisectAccept, bisectMode, WAITING, PARALLEL } = await import("../../tools/ci/merge-train.mjs");
+  const car = (pr) => ({ pr, head: sha(String(pr % 10)) });
+  const S = [8401, 8402, 8403, 8404, 8405, 8406, 8407, 8408, 8409, 8410, 8411]; // stand-ins for #8484's 11 cars
+  const t8484 = { cars: S.map(car), outcome: "red", closed: "2026-12-03T22:30:00Z" };
+  const c8485 = [8391, 8436, 8441, 8460, 8463, 8479, 8482], c8488 = [8438, 8446];
+  const sus = new Set(S);
+
+  // 22:43Z, the build of #8488 stacked on the open #8485 (land.yml job 144670166625): #8485 holds no suspect
+  const h1 = trainHistory([t8484], { now: Date.parse("2026-12-03T22:43:00Z") });
+  assert.deepEqual([h1.cap, h1.suspects], [5, sus]);
+  const mode = bisectMode({ bisecting: true, under: new Set(c8485), suspects: h1.suspects });
+  assert.equal(mode, "suspects", "the train underneath carries no suspect: the stacked fold is the bisect train");
+  const acc = bisectAccept({ suspects: h1.suspects, cap: h1.cap, mode, under: 8485 });
+  const seen = [...S, ...c8488].map((pr) => [pr, acc({ car: { pr } })]);
+  assert.deepEqual(seen.filter(([, a]) => a.ok).map(([pr]) => pr), S.slice(0, 5), "five of the eleven board; the old build refused all eleven");
+  assert.equal(seen.some(([, a]) => /carries the bisect half/.test(a.why || "")), false, "no car is told #8485 carries the bisect half: it does not");
+  assert.equal(seen.filter(([pr]) => c8488.includes(pr)).every(([, a]) => a.why.startsWith(`${PARALLEL}: `)), true);
+  assert.equal(seen.filter(([pr]) => S.slice(5).includes(pr)).every(([, a]) => a.why.startsWith(`${WAITING}: `) && a.why.includes("this one takes 5 of its cars")), true);
+
+  // 23:29Z: #8485 (rebased) and #8488 (promoted, NOT rebased) have merged, neither with a suspect; #8500 is built
+  const t8485 = { cars: c8485.map(car), outcome: "merged", rebased: true, closed: "2026-12-03T23:16:00Z" };
+  const t8488 = { cars: c8488.map(car), outcome: "merged", rebased: false, closed: "2026-12-03T23:29:36Z" };
+  const h2 = trainHistory([t8488, t8485, t8484], { now: Date.parse("2026-12-03T23:37:00Z") });
+  assert.deepEqual([h2.cap, h2.suspects], [5, sus], "#8488 carried none of #8484's cars: its merge does not end the bisect");
+  assert.equal(bisectMode({ bisecting: true, suspects: h2.suspects }), "suspects", "#8500, built on the tip, takes only the suspect half");
+  const a8500 = bisectAccept({ suspects: h2.suspects, cap: h2.cap, mode: "suspects" });
+  assert.deepEqual([...S, 8490, 8491, 8492].filter((pr) => a8500({ car: { pr } }).ok), S.slice(0, 5), "5 suspects, not all 11 plus 3");
+});
+
+test("stacked trains: bisectMode is `others` only when the train underneath carries a suspect", async () => {
+  const { bisectMode } = await import("../../tools/ci/merge-train.mjs");
+  const suspects = new Set([1, 2, 3, 4]);
+  assert.equal(bisectMode({ bisecting: false, under: new Set([1]), suspects }), "all", "no bisect: the mixed train");
+  assert.equal(bisectMode({ bisecting: true, suspects }), "suspects", "a fold onto the tip is the bisect train");
+  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 8]), suspects }), "suspects", "stacked on a train with no suspect");
+  assert.equal(bisectMode({ bisecting: true, under: new Set([7, 2]), suspects }), "others", "stacked on the bisect half");
+  assert.equal(bisectMode(), "all");
+});
+
+test("stacked trains: trainHistory ends a bisect on a merge only when that train carried a suspect", () => {
+  const now = Date.parse("2026-12-03T23:50:00Z"), car = (pr) => ({ pr, head: sha(String(pr % 10)) });
+  const red = { cars: [1, 2, 3, 4, 5, 6].map(car), outcome: "red", closed: "2026-12-03T20:00:00Z" };
+  const merged = (prs, closed, rebased = false) => ({ cars: prs.map(car), outcome: "merged", rebased, closed });
+  const none = merged([7, 8], "2026-12-03T21:00:00Z"), half = merged([1, 2, 3], "2026-12-03T22:00:00Z");
+  assert.deepEqual(trainHistory([none, red], { now }), { cap: 3, exclude: new Set(), suspects: new Set([1, 2, 3, 4, 5, 6]) });
+  assert.deepEqual(trainHistory([half, none, red], { now }), { cap: TRAIN_MAX, exclude: new Set(), suspects: new Set() }, "the bisect half went green: the rest ride at full size");
+  assert.equal(trainHistory([merged([9], "2026-12-03T23:00:00Z"), half, none, red], { now }).cap, TRAIN_MAX, "and a later merge without one does not revive it");
+  assert.equal(trainHistory([merged([7, 1], "2026-12-03T21:00:00Z", true), red], { now }).cap, TRAIN_MAX, "a rebased train that carried a suspect ends it too");
+  assert.equal(trainHistory([none, { ...red, outcome: "stale" }], { now }).cap, TRAIN_MAX, "a stale close under the merges: no bisect");
+  assert.equal(trainHistory([none, { ...red, cause: "tip" }], { now }).cap, TRAIN_MAX, "a red no car caused: no bisect");
+  const newer = { cars: [7, 8, 9, 10].map(car), outcome: "red", closed: "2026-12-03T21:30:00Z" };
+  assert.deepEqual([...trainHistory([newer, none, red], { now }).suspects], [7, 8, 9, 10], "a newer red is the one bisected");
+  assert.equal(trainHistory([none], { now }).cap, TRAIN_MAX);
+});
+
+test("stacked trains: planTrain stacked on a train with no suspect folds the bisect half; on the bisect half, the others", async () => {
+  const { planTrain } = await import("../../tools/ci/merge-train.mjs");
+  const f = stackFixture();
+  try {
+    const now = Date.parse("2026-11-25T12:00:00Z");
+    const onto = { number: 100, head: { sha: f.N.head }, body: renderManifest({ base: f.base, cars: [1, 2].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) };
+    const closedRed = (prs) => ({ number: 98, state: "closed", closed_at: "2026-11-25T11:00:00Z", updated_at: "2026-11-25T11:00:00Z", head: { sha: "9".repeat(40), ref: "train/r", repo: { full_name: REPO } }, base: { ref: DEPLOY },
+      labels: [{ name: "land" }, { name: TRAIN_LABEL }], body: renderManifest({ base: f.base, cars: prs.map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) });
+    const requestWith = (red) => (p, o) => (p.startsWith("pulls?state=closed") ? { json: /[?&]page=1(&|$)/.test(p) ? [red] : [] } : f.request(p, o));
+    const ok = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+    // red train of #3 #4; open train #100 carries #1 #2 (no suspect): the stacked fold is the bisect train
+    const r = await planTrain({ request: requestWith(closedRed([3, 4])), cwd: f.dir, now, carGate: ok, onto });
+    assert.equal(r.error, undefined, r.error);
+    assert.deepEqual([r.cap, r.cars.length, [3, 4].includes(r.cars[0]?.pr)], [1, 1, true], JSON.stringify(r.cars));
+    assert.equal(r.dropped.some((d) => d.why.includes("carries the bisect half")), false, JSON.stringify(r.dropped));
+    assert.equal(r.dropped.find((d) => d.pr === 5).why.startsWith("parallel: "), true, JSON.stringify(r.dropped));
+    assert.equal(r.dropped.some((d) => [3, 4].includes(d.pr) && d.why.includes("this one takes 1 of its cars")), true, JSON.stringify(r.dropped));
+    // red train of #1 #2 #3 #4; open train #100 carries the half #1 #2: the stacked fold takes only the others
+    const o = await planTrain({ request: requestWith(closedRed([1, 2, 3, 4])), cwd: f.dir, now, carGate: ok, onto });
+    assert.equal(o.error, undefined, o.error);
+    assert.deepEqual(o.cars.map((c) => c.pr), [5]);
+    assert.deepEqual(o.dropped.filter((d) => d.why === "waiting: the next train (it rode the red train; train #100 under this one carries the bisect half)").map((d) => d.pr).sort(), [3, 4], JSON.stringify(o.dropped));
+  } finally { f.rm(); }
 });

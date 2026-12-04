@@ -36,7 +36,7 @@ test("redbull scenery-orbit: eye clear of solids at #3364 hot fracs", () => {
   for (const f of HOT) {
     const r = a.orbit(f, AZ, EL, DIST, H);
     assert.ok(r && r.eye, `orbit(${f}) returned an eye`);
-    const hit = sb.FlybySeq.insideProp(T, r.eye, 0);
+    const hit = sb.FlybyClear.insideProp(T, r.eye, 0);
     if (hit) bad.push(`f${f.toFixed(3)} inside ${hit.kind} ${hit.w}×${hit.h}×${hit.d}`);
   }
   assert.deepEqual(bad, [], bad.join("; "));

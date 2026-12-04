@@ -61,6 +61,8 @@ test("the same plan scores the same: two RETRY laps on one boot, gold, saved und
 
 test("the ledger adds up: deploy + brake + coast + part per sector sum to the measured change in the store", () => {
   assert.ok(run.retry());
+  const saved = () => JSON.parse(run.g.sandbox.localStorage.getItem("apex26.learnMedals.v1"))["charge|classic"];
+  const before = saved();
   const r = run.drive(["deploy", "deploy", "deploy"]);
   const ES = vm.runInContext("PhysicsConsts.ES_MJ", run.g.ctx);
   const sum = r.ledger.reduce((a, row) => a + row.deploy + row.brake + row.coast + row.part, 0);
@@ -69,7 +71,10 @@ test("the ledger adds up: deploy + brake + coast + part per sector sum to the me
   assert.equal(r.clean, false);
   assert.equal(r.reason, "borrowed " + (-r.netMJ).toFixed(2) + " MJ");
   assert.equal(r.medal, null, "a lap that borrowed earns no medal (cleanRequired), however quick");
-  assert.ok(r.value >= refs.tiers.gold - 1, "it was quick");
+  assert.ok(r.kmh >= refs.tiers.gold - 1, "it was quick (the measured mean speed)");
+  // #8330 row 8: the medal rule rejected the lap, so it saves no best either (value 0, as taper/torque #7713).
+  assert.equal(r.value, 0, "a borrowed lap scores value 0");
+  assert.equal(saved().best, before.best, "the saved best is unchanged by a borrowed lap");
 });
 
 test("a plan chip on the live card cycles the sector's policy: MANUAL -> DEPLOY -> SAVE -> MANUAL", () => {
