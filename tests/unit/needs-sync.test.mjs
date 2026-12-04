@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef } from "../../tools/ci/needs-sync.mjs";
+import { decideSync, needsSync, exitCode, verdictLine, VERDICTS, gateRetestRefusal, gateMergeRefusal, unionTextConflicts, mergeCrossing, SYNC_VERDICTS, mergeBases, githubMergeability, needsSyncSweep, sweepLine, sweepExitCode, parseArgs, createMergeCache, missingRemoteRef, screenDefersAlone } from "../../tools/ci/needs-sync.mjs";
 import { syncRefusal, forceCleanBehindWarning } from "../../tools/ci/sync-pr.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -738,4 +738,35 @@ test("createMergeCache: persists by (head, tip); a corrupt file is an empty cach
   assert.equal(createMergeCache(file).get("h", "t2"), null);
   fs.writeFileSync(file, "{not json");
   assert.equal(createMergeCache(file).get("h", "t"), null);
+});
+
+// #8583 A2: #8496 (tests/groups.json + 100 unit files, ~900 s alone) carried `land` 5.7 h: needs-sync said `no` (a
+// train re-tests it) while every train screen dropped it alone ("rides a later train"), and a sync changed nothing. The
+// broad-car lane (merge-train.mjs broadLane) boards such a car; the verdict stays `no` and names that, not the fold.
+test("decideSync (#8583 A2): a retest-refused train car the screen defers alone = no, naming the broad-car lane", () => {
+  const f = { behind: true, conflict: false, ci: "success", retest: { refused: true, tipMerges: 1 }, boardable: true };
+  assert.equal(decideSync(f).why, "the gate's retest row refused this head, but it is a train car (ready, land, no hold, unarmed): the next train re-tests it on the fold; sync only for a conflict, a stale red or a real red");
+  const alone = { ms: 900_000, files: 110, how: "the touched tests/unit files", limitMs: 336_000 };
+  const d = decideSync({ ...f, screenAlone: alone });
+  assert.deepEqual(d, { verdict: "no", why: "the gate's retest row refused this head, and the train screen defers it alone (retest bound ~900 s, 110 unit file(s), over the gate's 336 s line): a sync changes neither; the broad-car lane gives it a 1-car train once 3 trains have passed it over" });
+  assert.equal(decideSync({ ...f, boardable: false, screenAlone: alone }).verdict, "retest-refused", "not a train car: the old cure");
+});
+test("screenDefersAlone (#8583 A2): the screen's own alone test on the car's merge onto the tip; every doubt is null", () => {
+  const T = "a".repeat(40), H = "b".repeat(40), TREE = "c".repeat(40);
+  const calls = [];
+  const readGit = (args) => {
+    calls.push(args.join(" "));
+    if (args[0] === "merge-tree") return { code: 0, out: `${TREE}\n` };
+    if (args[0] === "diff") return { code: 0, out: "tests/groups.json\nREADME.md\n" };
+    return { code: 1, out: "" };
+  };
+  const seen = [];
+  const bound = (paths, o) => { seen.push([paths, o]); return { ms: 400_000, files: ["a", "b"], how: "the touched files" }; };
+  assert.deepEqual(screenDefersAlone({ tip: T, head: H, readGit, bound, limitMs: 336_000 }), { ms: 400_000, files: 2, how: "the touched files", limitMs: 336_000 });
+  assert.deepEqual(seen, [[["tests/groups.json", "README.md"], { newer: [] }]], "the fold onto the deploy tip: an empty tip side, as the screen's");
+  assert.deepEqual(calls, [`merge-tree --write-tree --no-messages ${T} ${H}`, `diff --name-only ${T} ${TREE}`]);
+  assert.equal(screenDefersAlone({ tip: T, head: H, readGit, bound: () => ({ ms: 336_000, files: [] }), limitMs: 336_000 }), null, "at the line is not over it");
+  assert.equal(screenDefersAlone({ tip: T, head: H, readGit, bound: () => ({ error: "no timings" }), limitMs: 1 }), null);
+  assert.equal(screenDefersAlone({ tip: T, head: H, readGit, bound: () => { throw new Error("x"); }, limitMs: 1 }), null);
+  assert.equal(screenDefersAlone({ tip: T, head: H, readGit: (a) => (a[0] === "merge-tree" ? { code: 1, out: "" } : readGit(a)), bound, limitMs: 1 }), null, "a conflict is its own verdict");
 });

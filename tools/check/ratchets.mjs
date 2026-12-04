@@ -393,26 +393,63 @@ export async function pinVerdict(name, { env = process.env, data = load() } = {}
   const mode = ratchetMode(env);
   const row = { metric: name, value, ceiling, slackMax, over: Math.max(0, value - ceiling), slack: ceiling - value, mode: mode.mode, why: mode.why, inherited: false, indexOnly: snap.indexOnly };
   if (mode.mode === "absolute") return { ...row, ok: row.over === 0, looseOk: row.slack <= slackMax };
-  let baseCeiling = ceiling;
-  try { const b = loadAt(mode.base).tree?.[name]; if (b !== undefined) baseCeiling = entry(b, `tree ${name} at base`).ceiling; } catch { /* base predates the entry */ }
+  let baseCeiling = ceiling, booked;
+  try {
+    const at = layersAt(mode.base), b = applyFragments(at.base, at.frags).tree?.[name];
+    if (b !== undefined) baseCeiling = entry(b, `tree ${name} at base`).ceiling;
+    booked = bookedPins(name, at, { base: loadBase(), frags: readFragments() });
+  } catch { /* base predates the entry */ }
   const { delta, files } = await pinDeltaFiles(name, mode.base, { snap });
-  const judged = pinJudge({ value, ceiling, slackMax, baseCeiling, growth: delta, absorb: absorbOf(raw) });
+  const judged = pinJudge({ value, ceiling, slackMax, baseCeiling, growth: delta, absorb: absorbOf(raw), booked });
   return { ...row, ...judged, deltaFiles: files, base: { ref: mode.base, ...judged.base } };
 }
 
 /** The relative verdict of one pin row, PURE: `growth` is the change's pin delta since the base, `baseCeiling` the
  *  ceiling there. Without an absorb the old rule (no overage beyond the base's); with one, BOOK-OWN (below). */
-export function pinJudge({ value, ceiling, slackMax, baseCeiling, growth, absorb = 0 }) {
+export function pinJudge({ value, ceiling, slackMax, baseCeiling, growth, absorb = 0, booked: own = undefined }) {
   const baseValue = value - growth;
   const over = Math.max(0, value - ceiling), baseOver = Math.max(0, baseValue - baseCeiling);
   const out = { base: { value: baseValue, ceiling: baseCeiling, over: baseOver },
     inherited: over > 0 && over <= baseOver, ok: over <= baseOver,
     looseOk: ceiling - value <= slackMax || baseCeiling - baseValue > slackMax };
   if (!(absorb > 0)) return out;
-  // BOOK-OWN (#6819): growth is judged against what the change BOOKED (its own fragment's raise, ceiling minus base
-  // ceiling), never against headroom the base happened to have.
-  const booked = Math.max(0, ceiling - baseCeiling), unbooked = Math.max(0, growth - booked);
+  // BOOK-OWN (#6819): growth is judged against what the change BOOKED (its own fragments' raises: bookedPins, or the
+  // ceiling minus the base ceiling when the fragments are not read), never against headroom the base happened to have.
+  const booked = Math.max(0, Number.isFinite(own) ? own : ceiling - baseCeiling), unbooked = Math.max(0, growth - booked);
   return { ...out, growth, booked, unbooked, ok: unbooked === 0, inherited: over > 0 && unbooked === 0 };
+}
+
+/* A LOWERING BOOKS NOTHING NEGATIVE (#8585 C1, 2026-12-04). Train #8476 (cars #8391 #8445 #8452 #8463; CI run
+ * 47202234136, job 144596710522) went red on `(tree) assertPinsAll` with every car green alone: #8391's fragment
+ * carried assertPinsAll -2 while its own pin growth was -1 (an own cut that a later commit half gave back; the hook
+ * re-clamps only when it runs). The ceiling minus the base ceiling NETS every fragment, so that stale -1 cancelled a
+ * pin another car had booked: on the merge ref (base fcacc7ba) +10 pins against 9 booked, `unbooked 1`. Each
+ * fragment's delta is now booked on its own and a negative one counts as 0: a cut lowers the ceiling (the tip's
+ * headroom, the deploy branch's to snap) but never un-books a sibling. ratchets.json's own change (an `--update` or
+ * `--fold` on the deploy branch) stays signed, and so does a fragment that is gone (`--fold` moved it into the json). One fragment per branch, so a single PR's verdict is unchanged. */
+/** The pins the change books for tree metric `metric` between two layer sets ({ base: ratchets.json, frags:
+ *  [{name, data}] }): ratchets.json's ceiling change plus each fragment's change, a negative one counted as 0. PURE. */
+export function bookedPins(metric, before, after) {
+  const ceil = (j) => { const r = j?.tree?.[metric]; return r === undefined ? 0 : entry(r, `tree ${metric}`).ceiling; };
+  const own = (frags) => new Map((frags || []).map((f) => [f.name, Number(f.data?.tree?.[metric]) || 0]));
+  const a = own(before.frags), b = own(after.frags);
+  let booked = ceil(after.base) - ceil(before.base);
+  // A fragment that is gone was folded into ratchets.json (`--fold`, the deploy branch only): a transfer, signed.
+  for (const name of new Set([...a.keys(), ...b.keys()])) {
+    const d = (b.get(name) || 0) - (a.get(name) || 0);
+    booked += (after.frags || []).some((f) => f.name === name) ? Math.max(0, d) : d;
+  }
+  return booked;
+}
+
+/** One OVER row as a line. A BOOK-OWN row (`unbooked`) can sit under its ceiling, so it prints its own numbers (the
+ *  measured value, the growth and what was booked), never `value > ceiling` (#8585 C1: "10855 > 10883 (+1)"). PURE. */
+export function overLine(r) {
+  if (r.unbooked > 0 && Number.isFinite(r.growth) && Number.isFinite(r.booked)) {
+    const since = r.base?.ref ? ` since the base ${String(r.base.ref).slice(0, 8)}` : "";
+    return `${r.file} ${r.metric}: ${r.value} at ceiling ${r.ceiling} — +${r.growth} pin(s)${since}, ${r.booked} booked: +${r.unbooked} unbooked (BOOK-OWN)`;
+  }
+  return `${r.file} ${r.metric}: ${r.value} > ceiling ${r.ceiling} (+${r.over})`;
 }
 
 /* BOOK-OWN (#6819, 2026-11-26). The pin ceilings sat at the tip's exact count, so a PR that added one pin while its
@@ -769,7 +806,7 @@ export async function relativize(rows, { env = process.env, data = load() } = {}
     if (!r.tree || !Object.hasOwn(PIN_METRICS, r.metric)) { out.push(r); continue; }
     const v = await pinVerdict(r.metric, { env, data });
     const row = { ...r, mode: v.mode, base: v.base };
-    if (v.unbooked > 0) Object.assign(row, { over: v.unbooked, unbooked: v.unbooked, grew: `+${v.growth} pins since the base ${v.base.ref.slice(0, 8)} but the change books ${v.booked} (BOOK-OWN, #6819): commit through the hook, which books up to the ${r.absorb} absorb, or convert the pins; files: ${pinDeltaText(v.deltaFiles)}` });
+    if (v.unbooked > 0) Object.assign(row, { over: v.unbooked, unbooked: v.unbooked, growth: v.growth, booked: v.booked, grew: `+${v.growth} pins since the base ${v.base.ref.slice(0, 8)} but the change books ${v.booked} (BOOK-OWN, #6819): commit through the hook, which books up to the ${r.absorb} absorb, or convert the pins; files: ${pinDeltaText(v.deltaFiles)}` });
     else if (v.ok && r.over > 0) Object.assign(row, { over: 0, inherited: `over by ${r.over}, as the base ${v.base.ref.slice(0, 8)} already was (${v.base.over})` });
     else if (!v.ok && v.base) row.grew = `+${r.over - v.base.over} past the base ${v.base.ref.slice(0, 8)} (${v.base.value} at ceiling ${v.base.ceiling}); files: ${pinDeltaText(v.deltaFiles)}`;
     if (v.looseOk && r.slack > r.slackMax) Object.assign(row, { slack: r.slackMax, inherited: row.inherited || `loose (slack ${r.slack}), as the base already was` });
@@ -793,7 +830,7 @@ export function triage(v, { only = null, failing = false } = {}) {
   const bad = new Set([...v.over, ...v.loose]);
   const rows = (failing ? [...bad] : v.rows).filter(pick);
   const lines = rows.map((r) => v.over.includes(r)
-    ? `OVER   ${r.file} ${r.metric}: ${r.value} > ceiling ${r.ceiling} (+${r.over}) — extract, or raise it: ${RAISE_CURE}`
+    ? `OVER   ${overLine(r)} — extract, or raise it: ${RAISE_CURE}`
     : v.loose.includes(r) ? `LOOSE  ${looseLine(r)} — ${r.slackMax === 0 ? EXACT_CURE : "node tools/check/ratchets.mjs --update --lower-only"}`
       : `OK     ${r.file} ${r.metric}: ${r.value} / ceiling ${r.ceiling}`);
   const ok = !rows.some((r) => v.over.includes(r) || (!v.looseAdvisory && v.loose.includes(r)));
@@ -980,14 +1017,20 @@ export function diffRatchets(base, current) {
  *  message when the ref (or the file at that ref) is unreachable — a shallow
  *  clone is the usual cause, and the caller's exit code says so. */
 export function loadAt(ref) {
+  // The fragments at <ref> too: --base compares EFFECTIVE ceilings, so a
+  // raise is named once, whichever file carries it.
+  const { base, frags } = layersAt(ref);
+  return applyFragments(base, frags);
+}
+
+/** ratchets.json and the fragments at a git ref, unapplied: { base, frags: [{name, data}] } (bookedPins reads them). */
+export function layersAt(ref) {
   const show = (rel) => cp.execFileSync("git", ["show", `${ref}:${rel}`],
     { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const base = JSON.parse(show(path.relative(ROOT, DATA).split(path.sep).join("/")));
-  // The fragments at <ref> too: --base compares EFFECTIVE ceilings, so a
-  // raise is named once, whichever file carries it.
   const names = cp.execFileSync("git", ["ls-tree", "--name-only", `${ref}`, `${FRAG_REL}/`],
     { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter((f) => f.endsWith(".json")).sort();
-  return applyFragments(base, names.map((f) => ({ name: path.basename(f), data: JSON.parse(show(f)) })));
+  return { base, frags: names.map((f) => ({ name: path.basename(f), data: JSON.parse(show(f)) })) };
 }
 
 /** True when `docs/notes/CEILING-HISTORY.md` differs from <ref> — the written
