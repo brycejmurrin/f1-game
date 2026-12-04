@@ -10,6 +10,7 @@ function loadApex(G, extra) {
     AgentView: { create: () => ({}) },
   }, extra));
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex-net.js", import.meta.url), "utf8"), context);
+  vm.runInContext(fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.url), "utf8"), context);
   for (const f of ["apex-cam.js", "apex-track.js", "apex-lobby.js"])
     vm.runInContext(fs.readFileSync(new URL("../../js/agent/" + f, import.meta.url), "utf8"), context);
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex.js", import.meta.url), "utf8"), context);

@@ -18,6 +18,7 @@ function loadCam(G) {
     },
     Object, Math, Number, Array, isFinite,
   });
+  vm.runInContext(fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.url), "utf8"), ctx);
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex-cam.js", import.meta.url), "utf8"), ctx);
   return vm.runInContext("ApexCam", ctx).hooks(G, {
     smp, smp2: { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0] },

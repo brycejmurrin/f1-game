@@ -40,7 +40,7 @@ camera(m) {
     // seconds after a camera cut (heli + field LOD). hud-bcam and --hud-top-h
     // must publish before the caller returns, or a 5 s layout wait times out
     // while the next frame is still drawing (hud-layout.spec broadcast+heli).
-    if ((G.state === "race" || G.state === "count") && G.refreshHud) G.refreshHud(true);
+    if (AgentRace.raceOrCount(G) && G.refreshHud) G.refreshHud(true);
     return { mode: CAM_MODES[G.camMode].id, index: G.camMode };
   },
 snapCam(paint) {
