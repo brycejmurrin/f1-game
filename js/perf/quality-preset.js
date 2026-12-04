@@ -57,7 +57,8 @@ const FEATURES = Object.freeze({
 // On, never on a phone, and consumed only by TLX on a desktop-class adapter (tlx.js _apexTier). A boot snapshot.
 // rainHi (#7919 A5a): heavier rain streaks in js/fx/particles.js, same drop count and pool (all backends draw them).
 // lampGlareHi (#7919 m2): a 4-point starburst on lamp halos, TLX glow pass (tsl-fx.js).
-const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1 });
+// cloudShadowHi (#7919 m3): TLX ground shade samples the sky's cloud field (tsl-lit.js).
+const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }

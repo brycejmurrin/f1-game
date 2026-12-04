@@ -84,7 +84,7 @@ Load from the SKILL.md index when the task needs this detail.
      succeeded-but-not-nominated pair means something else ended first.
    - **Pair succeeded, but the data channel never opens** (ICE fine, lobby
      stuck "connecting"): the wire is `open` only when BOTH channels fire
-     `onopen` (`js/net/transport.js` `adopt()`: `openCount === CHANNELS.length`,
+     `onopen` (`js/net/transport-rtc.js` `adopt()`: `openCount === CHANNELS.length`,
      then `Log` "rtc open"). Check, in order: the host created `state` + `event`
      (`createDataChannel`), the guest's `pc.ondatachannel` adopted each label once
      (an unknown/duplicate label is logged "ignoring data channel" and closed);

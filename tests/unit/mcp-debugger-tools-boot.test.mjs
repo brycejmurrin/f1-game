@@ -91,7 +91,7 @@ test("js-debugger-mcp.sh waits for npm install and names a node entry failure (n
 test("apex-tools-mcp.sh cds to the repo root before serving (Cloud cwd may be /agent)", () => {
   const src = readWrapper("tools/mcp/apex-tools-mcp.sh");
   assert.equal(has(src, 'cd "$ROOT"'), true);
-  assert.equal(has(src, "apex-tools-mcp: node entry exited"), true);
+  assert.equal(has(src, "apex-tools-mcp: node entry crashed"), true);
 });
 
 test("js-debugger stdio: initialize → tools/list → debugger_node_test from a non-repo cwd", async () => {

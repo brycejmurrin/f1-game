@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import { materializeRuntime } from '../../tools/mcp/chrome-devtools-runtime.mjs';
@@ -171,4 +171,73 @@ test('Chrome wrapper routes local and pinned npm backends through the version ga
   assert.match(wrapper, /runtime_bin="\$\(node "\$PATCHER"/);
   assert.match(wrapper, /exec node "\$runtime_bin"/);
   assert.doesNotMatch(wrapper, /exec npx -y "\$MCP_NPM_PACKAGE"/);
+});
+
+// #8677: chrome-devtools-mcp.sh derived the clone tag `v1.11.0` from the npm pin,
+// but upstream tags releases `chrome-devtools-mcp-v1.11.0`, so `clone` could never
+// fetch its pin. These tests drive the real script against a local fixture repo
+// (file:// remote), so the derivation and the fetch run with no network.
+const PIN_SCRIPT = fileURLToPath(new URL('../../tools/mcp/chrome-devtools-mcp.sh', import.meta.url));
+const pinVersion = () => /MCP_NPM_PACKAGE="chrome-devtools-mcp@([^"]+)"/.exec(fs.readFileSync(PIN_SCRIPT, 'utf8'))[1];
+
+const runWrapper = (args, cwd) => spawnSync('bash', [PIN_SCRIPT, ...args], { cwd, encoding: 'utf8' });
+const git = (cwd, ...args) => {
+  const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+
+/** A bare "upstream" whose only tag is `tag`, plus a shallow clone of it with no tags. */
+function pinFixture(tag) {
+  const dir = mkTmpDir('cdmcp-pin-');
+  const work = path.join(dir, 'work');
+  fs.mkdirSync(work);
+  git(work, 'init', '-q');
+  fs.writeFileSync(path.join(work, 'f'), 'base\n');
+  git(work, 'add', 'f');
+  git(work, 'commit', '-q', '-m', 'base');
+  fs.writeFileSync(path.join(work, 'f'), 'release\n');
+  git(work, 'commit', '-q', '-am', 'release');
+  const tagged = git(work, 'rev-parse', 'HEAD');
+  if (tag) git(work, 'tag', tag);
+  fs.writeFileSync(path.join(work, 'f'), 'later\n');
+  git(work, 'commit', '-q', '-am', 'later');
+  const bare = path.join(dir, 'upstream.git');
+  git(dir, 'clone', '-q', '--bare', work, bare);
+  const clone = path.join(dir, 'clone');
+  git(dir, 'clone', '-q', '--depth', '1', '--no-tags', `file://${bare}`, clone);
+  return { clone, tagged };
+}
+
+test('pin-tags puts the upstream chrome-devtools-mcp-v<ver> form first', () => {
+  const ver = pinVersion();
+  const r = runWrapper(['pin-tags']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n'), [`chrome-devtools-mcp-v${ver}`, `v${ver}`]);
+});
+
+test('checkout-pin fetches the upstream-form tag (the #8677 case)', () => {
+  const ver = pinVersion();
+  const { clone, tagged } = pinFixture(`chrome-devtools-mcp-v${ver}`);
+  const r = runWrapper(['checkout-pin', clone]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), `chrome-devtools-mcp-v${ver}`);
+  assert.equal(git(clone, 'rev-parse', 'HEAD'), tagged);
+});
+
+test('checkout-pin falls back to a bare v<ver> tag', () => {
+  const ver = pinVersion();
+  const { clone, tagged } = pinFixture(`v${ver}`);
+  const r = runWrapper(['checkout-pin', clone]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), `v${ver}`);
+  assert.equal(git(clone, 'rev-parse', 'HEAD'), tagged);
+});
+
+test('checkout-pin fails loudly, naming every tag tried, when origin has none', () => {
+  const ver = pinVersion();
+  const { clone } = pinFixture(null);
+  const r = runWrapper(['checkout-pin', clone]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`chrome-devtools-mcp-v${ver.replace(/\./g, '\\.')} v${ver.replace(/\./g, '\\.')}`));
 });

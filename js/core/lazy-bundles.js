@@ -328,7 +328,7 @@ const trackBuildLoaded = new Set();
 let trackBuildLoad = null;
 // A miss fails this load. FlybySeq is on the bundle (#7965): the frame loop
 // calls it the moment a track is up, so a half-loaded toolkit must not report ready.
-// TrackTerrainQuery / TrackBuildRun: Tracks.terrainY / Tracks.build forward to them at call time (#7927); __apex's
+// TrackTerrainQuery / TrackBuildRun / TrackStartLine: Tracks.terrainY / Tracks.build / Tracks.buildSteps forward to them at call time (#7927, #8656); __apex's
 // sync loadTrack mid-load threw "TrackTerrainQuery is not defined" (train #8601 career.spec).
 // Each probe names its global bare: an unevaluated script's const is a ReferenceError, which isUp() reads as false.
 const TRACK_BUILD_READY = {
@@ -339,6 +339,7 @@ const TRACK_BUILD_READY = {
   "js/camera/flyby-seq.js": () => FlybySeq,
   "js/track/core/terrain-query.js": () => TrackTerrainQuery,
   "js/track/core/build-run.js": () => TrackBuildRun,
+  "js/track/core/start-line.js": () => TrackStartLine,
 };
 const isUp = (s) => { try { return !TRACK_BUILD_READY[s] || TRACK_BUILD_READY[s](); } catch { return false; } };
 // Not resident while this bundle's own load still has files outstanding: scripts evaluate in arrival order,
@@ -482,6 +483,7 @@ const NET_READY = {
   "js/net/ice.js": () => typeof NetIce !== "undefined",
   "js/net/interp.js": () => typeof NetInterp !== "undefined",
   "js/net/transport.js": () => typeof NetTransport !== "undefined",
+  "js/net/transport-rtc.js": () => typeof NetRtc !== "undefined",
   "js/net/handshake.js": () => typeof NetHandshake !== "undefined",
   "js/net/lobby-codes.js": () => typeof LobbyCodes !== "undefined",
   "js/net/snapshot.js": () => typeof NetSnapshot !== "undefined",
