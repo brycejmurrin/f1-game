@@ -97,6 +97,7 @@ function harness({ motion, latest = undefined, realTelemetry = false, drivers = 
   const meetingYears = [];
   let cancels = 0, scheduleCalls = 0;
   const F1API = {
+    placeLabel: (c, n, sep) => [c, n].filter(Boolean).join(sep || ", "),   // F1API owns the label (#7932 10a)
     // Counts SCHEDULE loads: a load whose year is empty also asks for last season (schedule(year - 1)).
     schedule: (year) => { if (year == null) scheduleCalls++; return scheduleOnline ? Promise.resolve([]) : Promise.reject(new Error("offline")); },
     latestSession: () => defer("latestSession", LATEST),

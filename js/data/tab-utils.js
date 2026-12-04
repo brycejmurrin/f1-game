@@ -69,12 +69,6 @@ const DataTabUtils = (function () {
     return counts;
   }
 
-  // F1API owns the venue-country rule; this only guards hand-made test stubs that have no F1API.
-  function placeLabel(circuit, country, sep) {
-    if (typeof F1API !== "undefined" && F1API.placeLabel) return F1API.placeLabel(circuit, country, sep);
-    return [circuit, country].filter(Boolean).join(sep || ", ");
-  }
-
   // Save a Blob: NativeDownload when viable, else an <a download> click; revoke after 4 s (#7932).
   async function saveBlob(blob, name) {
     if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) return void await NativeDownload.saveBlob(blob, name);
@@ -181,7 +175,7 @@ const DataTabUtils = (function () {
     return w;
   }
 
-  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, placeLabel, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG,
+  return { findTeam, cssColor, textColorOn, driverColor, teamShade, countsByDriver, saveBlob, driverIndex, driverLabel, canvasRatio, staleTracker, LIVE_PAD_MS, RACE_MS, sessionSuffix, liveLockout, LOCKOUT_TITLE, LOCKOUT_MSG,
     clear, fmtDateTime, teamChip, spinner, lockoutBlock };
 })();
 Object.freeze(DataTabUtils);
