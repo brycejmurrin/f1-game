@@ -16,12 +16,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { scanFile, ROOTS } from "../../tools/check/dup-keys.mjs";
 import { changedPaths } from "../../tools/lib/changed-files.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SOURCE = (f) => /\.(m|c)?js$/.test(f) && ROOTS.some((r) => f.startsWith(r + "/")) &&
   !f.split("/").includes("node_modules") && fs.existsSync(path.join(ROOT, f));
 

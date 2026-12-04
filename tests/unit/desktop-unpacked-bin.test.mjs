@@ -6,11 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { findUnpackedBinary } from "../../desktop/scripts/unpacked-bin.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DESKTOP = path.join(ROOT, "desktop");
 
 test("findUnpackedBinary resolves linux-unpacked/<name> when present", () => {

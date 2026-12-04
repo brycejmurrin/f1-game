@@ -86,7 +86,8 @@ const executed = new Set();
 // going red changes nothing about whether the site ships.
 const blocking = new Set();
 const viaGroup = [];
-for (const m of ci.matchAll(/run:\s*npm run (test:[\w-]+)/g)) {
+// `node tools/ci/gfx-shard.mjs test:x i/n` runs one file piece of test:x per matrix row; the rows together run it.
+for (const m of ci.matchAll(/run:\s*(?:npm run|node tools\/ci\/gfx-shard\.mjs) (test:[\w-]+)/g)) {
   const specs = groupSpecs(m[1]);
   if (specs === null) continue;
   const job = jobOf(m.index);
@@ -110,7 +111,8 @@ for (const m of ci.matchAll(/run:\s*(?:npm test --|npx playwright test)\s+([^\n]
 // outside the gate by design (its comment in ci.yml says why). Reported as its
 // own contract so the flag rule the real GPU depends on is machine-checked.
 const rendererJob = jobs.find((j) => j.name === "renderer-macos");
-const rendererRun = rendererJob?.body.match(/run:\s*npm run (test:[\w-]+)([^\n]*)/) || null;
+// Since 2026-12-04 the job is a matrix: each row runs one file piece of the group through tools/ci/gfx-shard.mjs.
+const rendererRun = rendererJob?.body.match(/run:\s*(?:npm run|node tools\/ci\/gfx-shard\.mjs) (test:[\w-]+)([^\n]*)/) || null;
 const rendererGate = {
   present: Boolean(rendererJob),
   runsOn: rendererJob?.runsOn || "",

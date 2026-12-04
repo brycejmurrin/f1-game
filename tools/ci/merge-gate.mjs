@@ -28,7 +28,10 @@
 //             of H0 (cleanTipSync: two parents, the second a deploy first-parent commit, `git merge-tree --write-tree`
 //             reproduces the head's tree byte for byte, so no conflict resolution and no hand edit). The row and the
 //             summary (`credited=<sha>`) name H0, and the retest row then always runs against H0. A red head CI is
-//             never credited over.
+//             never credited over. DEFERRED TO THE TRAIN (D-061, Bryce 2026-12-04 04:48Z "Approve, one PR"): a green
+//             run whose selected browser legs ci.yml deferred to the merge train (trainDeferral) is not a verdict
+//             for a PR landing ALONE: the row WAITs, marked `ci=TRAIN` (not `ci=WAIT`, which land.yml re-gates), and
+//             passes only as a train car (forTrainCar) or on a run that ran the legs.
 //   base      the deploy tip is not red on CODE (#5425, Bryce's decision 1 "Gate holds merges, one fixer"): the newest
 //             completed pages.yml run on the base branch, read through its jobs (tools/ci/lib/deploy-tip.mjs). A
 //             failed job other than a Pages-side publish failure (`deploy` with PLATFORM_STEP failed; run 42880431465)
@@ -676,6 +679,80 @@ export function generatedPkgCheck({ head, base, request }) {
 const RED_JOB = new Set(["failure", "timed_out", "startup_failure"]);
 
 /**
+ * ci.yml's DERIVED jobs: a `failure` of one only restates another job's result, so it is not a failure of its own
+ * (#8501: run 46818231323 attempt 1 was one cancelled macOS job plus the `CI` aggregator, and #8177's re-run was
+ * refused). Per ci.yml job id: `names` its check-run name(s), `step` the one step it fails in when it restates, `of`
+ * the name prefixes of the jobs it restates (empty: every job). `earlyExitStep` is the name prefix of the step a
+ * browser leg fails in when tools/ci/leg-early-exit.mjs stops it because another job is already red (#8385).
+ * ci.yml lines at 1a51d399: guards :811-:822, sweeps-roll-up :1493-:1500, selected-verdict :3100-:3226, ci-verdict
+ * :3430-:3472 (ci-verdict.mjs: a needed job `failure` or `cancelled` is bad), early exit :2890 and :2933.
+ * tests/unit/merge-gate.test.mjs pins every name, step and prefix against ci.yml: a rename there fails the test.
+ */
+export const DERIVED_CI_JOBS = Object.freeze({
+  jobs: Object.freeze({
+    guards: Object.freeze({ names: ["Structural guards"], step: "Tooling halves must be green", of: ["Structural guards ("] }),
+    "sweeps-roll-up": Object.freeze({ names: ["Per-circuit geometry sweeps"], step: "Every sweep shard succeeded or the planner proved no sweep applies", of: ["Per-circuit geometry sweeps ("] }),
+    "selected-verdict": Object.freeze({ names: ["Selected specs (verdict)"], step: "One answer for the change-aware gate", of: ["Selected specs (change-aware gate)", "Structural guards"] }),
+    "ci-verdict": Object.freeze({ names: [REQUIRED_CHECK, "CI (draft fast tier)"], step: "Aggregate job results", of: [] }),
+  }),
+  earlyExitStep: "Is this run already red?",
+});
+
+/**
+ * D-061 (Bryce 2026-12-04 04:38Z "skip the full ready-stage CI run when the train will run the same tests anyway",
+ * 04:48Z "Approve, one PR"): a ready PR run may defer its `selected` browser legs to the merge train, which runs
+ * them on the fold. ci.yml's selected-verdict job then runs the step named here, and only then (its `if:` is the
+ * select job's `selected_deferred` output). tests/unit/merge-gate.test.mjs pins both names against ci.yml.
+ */
+export const TRAIN_DEFER = Object.freeze({ job: "Selected specs (verdict)", step: "Selected legs deferred to the merge train" });
+
+/**
+ * Did this ci.yml run defer its selected legs to the train? `run` is the workflow run backing the ci row (the head's
+ * own or the credited H0's). Reads the newest attempt's jobs: the deferral step concluded `success` in the verdict
+ * job → deferred. → { deferred: boolean } | { error } (an unreadable list is an error, never a pass).
+ */
+export function trainDeferral(run, request) {
+  if (!run?.id) return { error: `${CI_WORKFLOW}: no run behind the green ${REQUIRED_CHECK} to read a train deferral from` };
+  const jobs = listAll(`actions/runs/${run.id}/jobs?filter=latest`, request, (j) => j?.jobs, 5);
+  if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id}: ${jobs.error}` };
+  const deferred = jobs.rows.some((j) => String(j?.name || "").replace(/^ci \/ /, "") === TRAIN_DEFER.job
+    && (Array.isArray(j?.steps) ? j.steps : []).some((s) => s?.name === TRAIN_DEFER.step && s?.conclusion === "success"));
+  return { deferred };
+}
+
+const failedSteps = (j) => (Array.isArray(j?.steps) ? j.steps : []).filter((s) => s?.conclusion === "failure").map((s) => String(s?.name || ""));
+/** A job that ran to a verdict of its own: neither red nor cancelled (a job with no conclusion yet counts as not ok). */
+const OK_JOB = new Set(["success", "skipped", "neutral"]);
+
+/**
+ * One attempt's jobs (the jobs API rows: name, conclusion, steps[]) → { red: the jobs that failed on their own,
+ * derived: how many failures were only restatements }. A red job is derived, and not counted, only when
+ *  - it is a leg stopped by the early exit: `failure`, at least one failed step, every failed step the early-exit
+ *    step (a leg whose spec failed has another failed step and stays red); or
+ *  - it is a DERIVED_CI_JOBS job that concluded `failure`, any failed step it reports is its restating step, AND the
+ *    attempt holds a job it restates (`of`) that did not pass: failed, cancelled or stopped. With no such job the
+ *    aggregator failed for a reason of its own and stays red.
+ * `timed_out` and `startup_failure` are never derived. Rule 9 is unchanged: any other red job refuses. Pure.
+ */
+export function rootFailures(jobs) {
+  const rows = (jobs || []).map((j) => ({ j, name: String(j?.name || "").replace(/^ci \/ /, "") }));
+  const spec = (name) => Object.values(DERIVED_CI_JOBS.jobs).find((d) => d.names.includes(name));
+  const red = [];
+  let derived = 0;
+  for (const { j, name } of rows) {
+    if (!RED_JOB.has(j?.conclusion)) continue;
+    const steps = failedSteps(j);
+    const d = j.conclusion === "failure" ? spec(name) : undefined;
+    const stopped = j.conclusion === "failure" && !d && steps.length > 0 && steps.every((s) => s.startsWith(DERIVED_CI_JOBS.earlyExitStep));
+    const restates = !!d && steps.every((s) => s === d.step)
+      && rows.some((o) => o.j !== j && !OK_JOB.has(o.j?.conclusion) && (!d.of.length || d.of.some((p) => o.name.startsWith(p))));
+    if (stopped || restates) derived++;
+    else red.push({ name: j.name, conclusion: j.conclusion });
+  }
+  return { red, derived };
+}
+
+/**
  * ci, retry half: the ci.yml run that owns the green `CI` check-run passed only on a re-run (`run_attempt` > 1) and an
  * earlier attempt had a red job → the row fails (AGENTS.md rule 9: a pass that needed a retry is a red). `run` is the
  * workflow run ({ id, run_attempt }); reads actions/runs/<id>/attempts/<n>/jobs for each earlier attempt.
@@ -685,11 +762,15 @@ export function ciRetryVerdict(run, request) {
   const attempt = Number(run?.run_attempt) || 1;
   if (attempt <= 1) return row(true, "first attempt");
   const red = [];
+  let derived = 0;
   for (let n = 1; n < attempt; n++) {
     const jobs = listAll(`actions/runs/${run.id}/attempts/${n}/jobs`, request, (j) => j?.jobs, 5);
     if (jobs.error) return { error: `jobs of ${CI_WORKFLOW} run ${run.id} attempt ${n}: ${jobs.error}` };
-    for (const j of jobs.rows) if (RED_JOB.has(j?.conclusion)) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
+    const roots = rootFailures(jobs.rows);
+    derived += roots.derived;
+    for (const j of roots.red) red.push(`${j.name} (attempt ${n}: ${j.conclusion})`);
   }
+  if (!red.length && derived) return row(true, `attempt ${attempt}; earlier attempts had no failed job of their own (${derived} derived: an aggregator or an early-exit leg restating a cancelled or stopped job)`);
   if (!red.length) return row(true, `attempt ${attempt}; earlier attempts had no failed job`);
   return row(false, `${REQUIRED_CHECK} passed only on re-run ${attempt} of ${CI_WORKFLOW} run ${run.id}: ${red.slice(0, 3).join(", ")}${red.length > 3 ? ", …" : ""} failed before — a pass that needed a retry is a red: push a fresh commit, or quarantine the test by name in tests/data/flaky-quarantine.json`);
 }
@@ -1084,7 +1165,7 @@ export function fetchForGate({ pr, head, headRef, cwd = ROOT, base = DEPLOY } = 
 
 /** Built on demand, never tracked (ON_DEMAND_PATHS): the gate builds it on the merge. */
 const SCENERY_CATALOG = "tools/shot/scenery-locations.json";
-export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {} } = {}) {
+export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLOY, run = spawnSync, ratchets = ratchetsOnMerge, ciAt = null, ciBase = "", ciTree = "", credited = "", retest = retestOnMerge, runId, progress = () => {}, gitRun = git } = {}) {
   // This run's own worktree (#6494): two gates on one PR no longer remove each other's tree.
   const wt = ownWorktreePath(path.join(cwd, "artifacts", "merge-gate"), `wt-${pr}`, ...(runId ? [runId] : []));
   const cleanup = () => { git(["worktree", "remove", "--force", wt], cwd); git(["worktree", "prune"], cwd); fs.rmSync(wt, { recursive: true, force: true }); };
@@ -1096,12 +1177,28 @@ export function localMergeGenCheck({ pr, head, headRef, cwd = ROOT, base = DEPLO
   progress(`fetched; merging ${String(head).slice(0, 8)} onto the tip ${tip.slice(0, 8)}`);
   const add = git(["worktree", "add", "--detach", wt, tip], cwd);
   if (add.status !== 0) { cleanup(); return { ok: false, evidence: `worktree add failed: ${gitReason(add.stderr)}`, tip, error: true }; }
-  // A runner has no user.name/user.email and a merge without one fails even under --no-commit. Nothing is committed.
-  const m = git(["-c", "user.name=merge-gate", "-c", "user.email=merge-gate@localhost", "merge", "--no-commit", "--no-ff", "--quiet", head], wt, { timeout: 300_000 });
-  if (m.status !== 0) {
-    const conflicted = git(["diff", "--name-only", "--diff-filter=U"], wt).stdout.split("\n").filter(Boolean);
-    return fail(conflicted.length ? `conflicts with the current tip ${tip.slice(0, 8)}: ${conflicted.slice(0, 6).join(", ")}${conflicted.length > 6 ? ", …" : ""} — sync-pr.mjs first` : `merge onto ${tip.slice(0, 8)} failed: ${(m.stderr || m.stdout || "").trim().split("\n")[0]}`);
-  }
+  // The merge is computed on objects, then checked out (#8501, as merge-train's fold and screen do): `git merge` in
+  // the land-gate's blob:none clone (land.yml `filter: blob:none`) asked the promisor for the merge's OWN result blobs
+  // and GitHub answered `upload-pack: not our ref` (#8432, #8428, #8466, 2026-12-03). merge-tree WRITES the result
+  // locally; read-tree then fetches only blobs a ref reaches. Exit 1 with files listed is a conflict (a refusal); any
+  // other failure of either step is a git error the gate reports as exit 1 ("error, will retry"), never a red row.
+  const gitError = (what, r) => { cleanup(); return { ok: false, evidence: `merge onto ${tip.slice(0, 8)} failed (${what}): ${gitReason(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`)}`, tip, error: true }; };
+  const m = gitRun(["merge-tree", "--write-tree", "--name-only", "--no-messages", tip, head], cwd, { timeout: 300_000 });
+  const [tree = "", ...conflicted] = String(m.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean);
+  if (m.status === 1 && conflicted.length) return fail(`conflicts with the current tip ${tip.slice(0, 8)}: ${conflicted.slice(0, 6).join(", ")}${conflicted.length > 6 ? ", …" : ""} — sync-pr.mjs first`);
+  if (m.status !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) return gitError("merge-tree", m);
+  const co = gitRun(["read-tree", "-u", "--reset", tree], wt, { timeout: 300_000 });
+  if (co.status !== 0) return gitError("read-tree", co);
+  // MERGE_HEAD as `git merge --no-commit` left it: the checks on the merge result read it (ratchets.mjs mergeBase,
+  // knowledge-gc noteGitDates: without it a note the PR adds has no commit under HEAD and reads as stale, #8151).
+  // Written as the file `git merge` writes: newer git (2.56 on the runners) refuses `update-ref MERGE_HEAD`
+  // ("refusing to update pseudoref"), which 2.43 allowed (#8513's first CI run).
+  const sha = gitRun(["rev-parse", "--verify", "--quiet", `${head}^{commit}`], wt);
+  const mhPath = gitRun(["rev-parse", "--git-path", "MERGE_HEAD"], wt);
+  if (sha.status !== 0 || !String(sha.stdout || "").trim()) return gitError("rev-parse head", sha);
+  if (mhPath.status !== 0 || !String(mhPath.stdout || "").trim()) return gitError("rev-parse --git-path MERGE_HEAD", mhPath);
+  try { fs.writeFileSync(path.resolve(wt, String(mhPath.stdout).trim()), `${String(sha.stdout).trim()}\n`); }
+  catch (e) { return gitError("write MERGE_HEAD", { stderr: String(e?.message || e) }); }
   try { fs.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
   progress("gen:check on the merge result");
   const gen = run("npm", ["run", "-s", "gen:check"], { cwd: wt, env: untrustedEnv(), encoding: "utf8", timeout: 600_000, maxBuffer: 16 << 20 });
@@ -1289,6 +1386,16 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
       rows.ci = { ...row(true, `credited H0 ${c.credit.sha} across clean tip-sync${n > 1 ? ` (a chain of ${n})` : ""}: ${c.credit.evidence}, first attempt, on ${c.credit.sha.slice(0, 8)}; the head's own: ${rows.ci.evidence}; the retest row runs against the credited head`), credited: c.credit.sha };
     } else rows.ci = { ...rows.ci, evidence: `${rows.ci.evidence} (no CI credit: ${c.none})` };
   }
+  // D-061: legs deferred to the train prove nothing for a PR landing alone. A car (forTrainCar) and a train pass on.
+  if (rows.ci.ok && !forTrainCar && !String(pull.head?.ref || "").startsWith(TRAIN_PREFIX)) {
+    const backing = credited ? credited.run : ciRun;
+    const d = trainDeferral(backing, request);
+    if (d.error) return { error: d.error };
+    if (d.deferred) {
+      rows.ci = { ...row(false, `${REQUIRED_CHECK} run ${backing.id} deferred its selected browser legs to the merge train (D-061): it lands as a train car, not alone; to land alone (a \`deploy:red\` fixer, \`priority\`), add the label and push a fresh commit, whose run then runs the legs`), pending: true, deferred: true };
+      ciRun = undefined;
+    }
+  }
   if (trusted && queueCandidate && !rows.ci.ok) return { skip: rows.ci.evidence };
   say(`ci row: ${rows.ci.ok ? "ok" : rows.ci.pending ? "WAIT" : "FAIL"}; reading the deploy tip`);
   const pages = readDeployTip(base, request);
@@ -1371,7 +1478,8 @@ export function evaluate({ pr, sha = "", request = api, root = ROOT, localMerge 
 
 /** The printed rows: one `= gate <row>: ok|FAIL <reason>` line each, then the summary line. Pure. */
 export function rowLines(v) {
-  const mark = (r) => (r.ok ? "ok" : r.pending ? "WAIT" : "FAIL");
+  // `TRAIN` (D-061): a deferral is a wait that only a train ends; land.yml's late-WAIT re-gate keys on ` ci=WAIT `.
+  const mark = (r) => (r.ok ? "ok" : r.deferred ? "TRAIN" : r.pending ? "WAIT" : "FAIL");
   const lines = ROWS.filter((k) => v.rows?.[k]).map((k) => `= gate ${k}: ${mark(v.rows[k])} ${v.rows[k].evidence}`);
   const credit = v.rows?.ci?.credited ? ` credited=${v.rows.ci.credited}` : "";
   const broad = v.rows?.retest?.broad && !v.rows.retest.ok ? ` ${RETEST_BROAD}` : "";

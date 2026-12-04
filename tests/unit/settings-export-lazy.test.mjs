@@ -304,7 +304,7 @@ function bootCareer(opts = {}) {
   const ctx = vm.createContext(sb);
   ensureM4(ctx);
   seedSaveMigrateCareer(ctx);
-  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/career/save-file.js", "js/ui/save-file-ui.js", "js/ui/settings-export-body.js", "js/career/career-backup.js"]) {
+  for (const file of ["js/core/save-schema-registry.js", "js/core/store.js", "js/input/controller-profiles.js", "js/input/steer-tuning.js", "js/ui/settings-export.js", "js/career/save-file.js", "js/ui/save-file-ui.js", "js/ui/settings-export-body.js", "js/career/career-backup-merge.js", "js/career/career-backup.js"]) {
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
   }
   const SE = vm.runInContext("SettingsExport", ctx);
@@ -422,4 +422,18 @@ test("a dismissed save stays cancelled, and a quota refusal still exports the mi
     files: [{ slots: ["career.driver.0", "career.driver.1"], bias: 60 }],
     backup: { ok: true, reason: null, skipped: 0, slot2: true, bias: 60 },
   });
+});
+
+test("#7923 m8: the body's dep bag reads a sibling at call time — a lazy CareerBackup landing after the body is seen, a dropped one is absent", () => {
+  const { sb, ctx } = boot();
+  const data = vm.runInContext("SettingsExportBody._data", ctx);
+  const CAREER = vm.runInContext("SettingsExport._core.CAREER_FORMAT", ctx);
+  assert.equal(vm.runInContext("typeof CareerBackup", ctx), "undefined");
+  assert.equal(data.saveCap(CAREER), 5 * 1024 * 1024, "absent: the body's own byte cap");
+  assert.equal(data.futureCareerSlot({ v: 99 }, "driver"), false, "absent: no newer-version verdict");
+  sb.CareerBackup = { MAX_BYTES: 12345, validate: () => ({ ok: false, reason: "newer-version" }) };
+  assert.equal(data.saveCap(CAREER), 12345, "landed after the body: its cap wins");
+  assert.equal(data.futureCareerSlot({ v: 99 }, "driver"), true);
+  delete sb.CareerBackup;
+  assert.equal(data.saveCap(CAREER), 5 * 1024 * 1024, "dropped again: absent");
 });

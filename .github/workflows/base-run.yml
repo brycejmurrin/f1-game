@@ -1,0 +1,105 @@
+name: Base run
+
+# A RED TRAIN'S FAILED SPECS ON ITS BASE (#7906 m1, #7517 §3 row 5, Bryce D3 A). Train #8484 closed red on
+# menu-survey.spec.js #30 (a 5 s waitForFunction timeout) and nothing proved which car caused it, so the bisect
+# halved cars that may all have been innocent. merge-train.mjs --build (land.yml, LAND_TOKEN) dispatches this workflow
+# on the deploy branch with exactly the failed specs and the train's base sha, keeps the train open, and reads the
+# verdict on a later build (baseRunStep): red here on every spec → the tip carries the red (stale, no bisect, a
+# `tip-red:` bulletin); green → the train's red stands and the bisect runs as before. Its own file, not a ci.yml
+# input: ci.yml's dispatch starts ~25 jobs (browser-group.yml's header), and ci.yml stays exactly as it was.
+#
+# NOT A GATE: nothing requires it. Every input is text from whoever dispatched, so the validate step checks each one
+# (specs against SPEC_FILE and the repo, base_sha as a 40-hex ancestor of the deploy branch, base_run as `train #<n>`)
+# before anything is checked out at it; no input is interpolated into a shell line. Only deploy-branch commits run.
+#
+# Docs: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch
+#       https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#run-name
+
+on:
+  workflow_dispatch:
+    inputs:
+      specs:
+        description: "space-separated tests/specs/*.spec.js paths (at most 40), e.g. tests/specs/menu-survey.spec.js"
+        required: true
+        type: string
+      base_sha:
+        description: "the train's base: a full 40-hex commit on the deploy branch"
+        required: true
+        type: string
+      base_run:
+        description: "who asked, as `train #<n>`; with base_sha it names the run (merge-train.mjs baseRunTitle)"
+        required: true
+        type: string
+
+# merge-train.mjs finds its run by this exact title (baseRunTitle): keep the two in step.
+run-name: "base-run ${{ inputs.base_sha }} ${{ inputs.base_run }}"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: base-run-${{ inputs.base_run }}
+  cancel-in-progress: false
+
+jobs:
+  specs:
+    name: Failed specs on the train's base
+    runs-on: ubuntu-latest
+    # merge-train waits BASE_RUN_MAX_MIN (45) for a verdict; a run past it is read by nobody.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Validate the inputs (before checking out the base)
+        env:
+          SPECS: ${{ inputs.specs }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          BASE_RUN: ${{ inputs.base_run }}
+        run: node tools/ci/merge-train.mjs --base-run-check
+      - name: Check out the base
+        env:
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: git checkout --quiet --detach "$BASE_SHA"
+      - uses: ./.github/actions/setup-apex   # Node 22 + npm ci
+      - name: Playwright Chromium (cached)
+        uses: ./.github/actions/playwright-chromium
+      - name: Mesa llvmpipe + Xvfb
+        uses: ./.github/actions/mesa-xvfb
+      # The selected leg's settings (ci.yml `selected`): no retry, the selector's 180 s test timeout.
+      - name: Run the specs
+        env:
+          APEX_FAIL_ON_FLAKY: 1
+          APEX_GL: llvmpipe
+          LIBGL_ALWAYS_SOFTWARE: 1
+          # A failed perf spec must be red here as on its lane (#5334; tests/unit/perf-strict-lanes.test.mjs).
+          APEX_PERF_FRAMETIME_STRICT: 1
+          APEX_PERF_RACE_ENTRY_STRICT: 1
+          SPECS: ${{ inputs.specs }}
+        run: |
+          # SPECS was validated above: a space-separated list of spec paths, split on purpose, no globbing.
+          set -f
+          # shellcheck disable=SC2086
+          npm test -- $SPECS --retries=0 --timeout=180000
+      # merge-train.mjs reads the failed specs from this junit (junitFailedOfRun: `spec-timings-junit-*`).
+      - name: Spec junit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spec-timings-junit-base-run
+          path: artifacts/test-results-*/junit.xml
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Failure artifacts
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-artifacts-base-run
+          path: |
+            artifacts/test-results-*/
+            artifacts/report-*/
+          retention-days: 7
+          if-no-files-found: ignore

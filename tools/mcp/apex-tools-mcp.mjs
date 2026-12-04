@@ -778,7 +778,7 @@ const CATALOG = [
   {
     name: "apex_track_model_usage",
     kind: "tree",
-    description: "Tree — build one circuit in the Node VM and list packed model requests, successful lookups and placements. Includes declared pack files and hashes. Skill: scenery-dress.",
+    description: "Tree — build one circuit in the Node VM and list packed model requests, successful lookups and placements. Includes declared pack files and hashes. Shares the two Node VM slots with apex_eval/apex_agent {vm:true} (vm_busy when both are taken). Skill: scenery-dress.",
     inputSchema: {
       type: "object", required: ["track"], properties: {
         track: { type: "string", description: "Canonical circuit id from apex_catalog." },
@@ -2985,6 +2985,11 @@ const OUTPUT_SCHEMAS = {
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
     nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), diagnosis: S("object"), retryPlan: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
+  apex_track_model_usage: cliOut({ ok: S("boolean"), track: S("string"), browser: S("boolean"), mode: S("string"), source: S("object"),
+    summary: S("object"), fallback: S("string"), rows: S("array"), total: S("integer"), offset: S("integer"), limit: S("integer"),
+    includeUnused: S("boolean"), nextOffset: S(["integer", "null"]), limitation: S("string") }),
+  apex_evidence_compare: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), width: S("integer"), height: S("integer"),
+    provenance: S("object"), pixels: S("object"), heatmap: S(["object", "null"]), error: S("string"), message: S("string"), fix: S("string") } },
   apex_hud_shot: HUD_RESULT_SCHEMA,
   apex_hud_survey: HUD_RESULT_SCHEMA,
   apex_hud_mock: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), out: S("string"), sheet: S(["string", "null"]), cells: S("array"), error: S("string"), message: S("string"), fix: S("string") } },

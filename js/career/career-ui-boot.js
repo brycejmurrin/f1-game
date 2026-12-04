@@ -13,8 +13,8 @@ function ensureBody() {
 function ensureScreen() {
   if (typeof CareerScreen !== "undefined") { const b = ensureBody(); return b ? b.then((ok) => ok !== false) : Promise.resolve(true); }   // resident screen, body may still be pending or have failed
   if (_load) return _load;
-  const files = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_CAREER_UI) || [];
-  const edges = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_CAREER_UI_EDGES) || [];
+  const R = typeof ApexRoster !== "undefined" ? ApexRoster : {};
+  const files = R.LAZY_CAREER_UI || [], edges = R.LAZY_CAREER_UI_EDGES || [];
   if (!files.length || typeof ScriptLoader === "undefined") {
     Log.warn("ui", "career UI bundle is not in this build");
     return Promise.resolve(false);

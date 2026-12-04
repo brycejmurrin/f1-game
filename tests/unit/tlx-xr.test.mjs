@@ -32,7 +32,7 @@ function rig({ gl = { calls: [], makeXRCompatible: async () => {}, FRAMEBUFFER: 
     setViewport: (x, y, w, h) => st.calls.push(["viewport", x, y, w, h]),
   };
   const camera = new THREE.PerspectiveCamera();
-  const xr = FACTORY(Log, FakeLayer).create({ renderer, canvas: { width: 640, height: 360 }, camera, gl: () => gl,
+  const xr = FACTORY(Log, FakeLayer).create({ renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, canvas: { width: 640, height: 360 }, camera, gl: () => gl,
     remapClipDepth: (out, p) => { for (let i = 0; i < 16; i++) out[i] = p[i]; out[10] = 0.25; },
     setActive: (on) => { st.active = on; } });
   return { xr, st, renderer, camera, gl };
@@ -50,7 +50,7 @@ test("surface: create(), frozen; the instance's members", () => {
 });
 
 test("attach: no GL throws; a layer on the session's render state, _xrActive mirrored, detach clears it", async () => {
-  const none = FACTORY(Log, FakeLayer).create({ renderer: {}, canvas: null, camera: null, gl: () => null, remapClipDepth() {}, setActive() {} });
+  const none = FACTORY(Log, FakeLayer).create({ renderer: {}, isWebGPU: () => false, canvas: null, camera: null, gl: () => null, remapClipDepth() {}, setActive() {} });
   assert.equal(none.capable(), false);
   await assert.rejects(none.attach(session()), /WebGL2 backend/);
   const { xr, st } = rig();
@@ -84,7 +84,7 @@ test("foveation: null/false with no layer, clamped to 0..1 on one; info() snapsh
   assert.equal(xr.setFoveation(3), true); assert.equal(xr.getFoveation(), 1);
   assert.equal(xr.setFoveation("x"), true); assert.equal(xr.getFoveation(), 0);
   assert.deepEqual(xr.info(), { calls: 7, triangles: 9, points: 0, lines: 1 });
-  const bare = FACTORY(Log, FakeLayer).create({ renderer: {}, canvas: null, camera: null, gl: () => null, remapClipDepth() {}, setActive() {} });
+  const bare = FACTORY(Log, FakeLayer).create({ renderer: {}, isWebGPU: () => false, canvas: null, camera: null, gl: () => null, remapClipDepth() {}, setActive() {} });
   assert.deepEqual(bare.info(), { calls: null, triangles: null, points: null, lines: null });
 });
 

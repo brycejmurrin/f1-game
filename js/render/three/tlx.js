@@ -1453,7 +1453,7 @@ const TLX = (function () {
           // Shrink maps on software WebGPU too (detectSoftwareGL is WebGL-only
           // and returns false once the hidden canvas is a WebGPU context).
           shadowSys = TLXShaders.shadowSys(THREE, TSL, {
-            renderer, mobileTier, isMobile, tagDiscard: _tagDiscard, softwareGL: softContent("shadow"), sunSize: _lite ? _lite.sunSize : (_detailOpt("sunMap") && !softContent("shadow") ? 4096 : 0), carSize: _detailOpt("carMap") ? 2048 : 0,
+            renderer, isWebGPU, mobileTier, isMobile, tagDiscard: _tagDiscard, softwareGL: softContent("shadow"), sunSize: _lite ? _lite.sunSize : (_detailOpt("sunMap") && !softContent("shadow") ? 4096 : 0), carSize: _detailOpt("carMap") ? 2048 : 0,
             isWarming: () => !!_warmPending && !_ownershipFreeDepth,   // releaseGeometry queues its park while a compile holds the casters
             extras: !isMobile && !_lite && (TLXShaders.extrasTexFit ? TLXShaders.extrasTexFit(_fragTexLimit()) : true),   // EXTREME csm / lampShadows may build (tlx-shadow.js asks GfxQuality.feature)
           });
@@ -1476,7 +1476,7 @@ const TLX = (function () {
       // must not fight the immersive layer's drawing-buffer size).
       let _xrActive = false;
       // The XRWebGLLayer binding (tlx-xr.js); it mirrors its layer into _xrActive above.
-      const _xr = TLXXr.create({ renderer, canvas, camera, remapClipDepth,
+      const _xr = TLXXr.create({ renderer, isWebGPU, canvas, camera, remapClipDepth,
         gl: () => ownGL || (renderer && renderer.backend && renderer.backend.gl) || null,
         setActive: (on) => { _xrActive = on; } });
       // The post chain's factory, callable AGAIN: a one-off throw in present()
@@ -1512,7 +1512,7 @@ const TLX = (function () {
       try {
         if (window.TLXShaders && TLXShaders.postChain && TLXShaders.post && chunks) {
           post = TLXShaders.postChain(THREE, TSL,
-            { renderer, isMobile, chunks, shadow: shadowSys, viz: vizMode, ssrTag: _wantTag(), tagDiscard: _tagDiscard,
+            { renderer, isWebGPU, isMobile, chunks, shadow: shadowSys, viz: vizMode, ssrTag: _wantTag(), tagDiscard: _tagDiscard,
               softDest: function () { return softOutRT(); },
               wantSpatialUpscale, getPresentSize,
               fixedTargets, vp: vport, userSpatialUpscale: getSpatialUpscale,
@@ -1640,7 +1640,7 @@ const TLX = (function () {
       }
       // The target's shape (A·W14 MRT), the WebGL2 discard list (A-P2) and the capped mip chain with the glass's
       // LOD latch (A-H5, perf hunt 5 F1): tlx-mirror.js. This file keeps the target itself (mirRT) and the pass.
-      const _mt = TLXMirror.create({ THREE, TSL, renderer, post: () => post, rect: () => _mirRect,
+      const _mt = TLXMirror.create({ THREE, TSL, renderer, isWebGPU, post: () => post, rect: () => _mirRect,
         viewSize: () => (wantSpatialUpscale() ? [presentW, presentH] : [W, H]) });
       const _mirMrt = () => _mt.isMrt(mirRT);
       let _mirDiscards = 0;
@@ -1907,7 +1907,7 @@ const TLX = (function () {
       let fx = null;
       try {
         if (window.TLXShaders && TLXShaders.fx) {
-          fx = TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: _sharedUniforms, lit });
+          fx = TLXShaders.fx(THREE, TSL, { chunks, sharedUniforms: _sharedUniforms, lit, lampGlareHi: _apexTier && _gfxx("lampGlareHi") });   // APEX #7919 m2
         }
       } catch (e) {
         try { Log.warn("gfx", "TLX: fx factory failed, FX paths off —", e); } catch (_) {}
@@ -5277,7 +5277,7 @@ const TLX = (function () {
       isMobile: { get: () => isMobile }, isWebKit: { get: () => isWebKit }, lineStream: { get: () => lineStream }, lit: { get: () => lit },
       matCache: { get: () => matCache }, matOwnedAlbedo: { get: () => _mp.ownedAlbedo() }, meshByGeo: { get: () => meshByGeo },
       meshPool: { get: () => meshPool }, mobileTier: { get: () => mobileTier }, partStreams: { get: () => partStreams },
-      poolRoot: { get: () => poolRoot }, post: { get: () => post }, prunePool: { get: () => prunePool }, renderer: { get: () => renderer },
+      poolRoot: { get: () => poolRoot }, post: { get: () => post }, prunePool: { get: () => prunePool }, renderer: { get: () => renderer }, isWebGPU: { get: () => isWebGPU },
       scene: { get: () => scene }, setSwRaceShed: { get: () => setSwRaceShed }, shadowSys: { get: () => shadowSys },
       skidStream: { get: () => skidStream }, skipBatches: { get: () => skipBatches }, sky: { get: () => sky },
       skyMatFallback: { get: () => skyMatFallback }, skyMatFull: { get: () => skyMatFull }, skyMesh: { get: () => skyMesh },
@@ -6200,6 +6200,8 @@ const TLX = (function () {
         warmSettled() { return _warmPending || Promise.resolve(); },
         cancelWarmRetry() { _warmRequested = false; },
         warmQueued() { return !_deviceLost && !!_rigWarm && !_rigWarm.started; },
+        // The warm's current stage (+ post jobs done): game.js prepStall counts a change as progress (#7706 F3).
+        warmStage() { return _gpuLastOperation + ":" + (_warmStages.postJobs ? _warmStages.postJobs.completed : 0); },
         primeChunkMerge() { _chunkPrime = true; return _chunkPrimeN; },   // car-draw primeRace (#5387): the next present's main pass   // a rig job waits for the next present, which paints nothing (game.js: never the menu's last warm frame)
         warmDraws,   // the cockpit rig's programs under the race-entry cover (car-draw.js warmCockpitRig)
         // --- WebXR (Phase 0): tlx-xr.js (the layer, foveation, the eye matrices and the stereo loop) ---------

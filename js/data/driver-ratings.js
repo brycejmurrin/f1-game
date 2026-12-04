@@ -143,6 +143,24 @@ const DriverRatings = (function () {
     return clamp((v != null ? v : 0) / STYLE_SCALE, -1, 1);
   }
 
+  // ONE car → traits mapping (#7506 phase 12). The racecraft axes the AI reads
+  // off a car (0..1; game.js driverSkill writes them as rating / 100) and the
+  // signed style traits (−1..+1, style01), each with the mid-grid default a car
+  // that never had a rating gets. AiDrive.traits (the driving loop) and
+  // AiStrategy.strategyTemper (the pit wall, through bindTraits) both read it.
+  const TRAIT_DEFAULTS = Object.freeze({
+    craft: 0.75, awareness: 0.75, experience: 0.75, skill: 0.97, consistency: 0.75,
+    aggression: 0, optimism: 0, composure: 0, ersBias: 0,
+  });
+  /** A car's traits with the defaults filled in. `out` is the caller's reused
+   *  scratch (AiDrive: per car per tick, no allocation); omit it for a fresh object. */
+  const TRAIT_KEYS = Object.keys(TRAIT_DEFAULTS);
+  function toTraits(c, out) {
+    const o = out || {}, k = c || TRAIT_DEFAULTS;
+    for (let i = 0; i < TRAIT_KEYS.length; i++) { const n = TRAIT_KEYS[i]; o[n] = k[n] != null ? k[n] : TRAIT_DEFAULTS[n]; }
+    return o;
+  }
+
   // MY TEAM hire pace vs the works car — mean of the four mod axes. Pure; no RNG.
   function buildPace(built, works) {
     const b = built.mods, w = works.mods;
@@ -156,7 +174,7 @@ const DriverRatings = (function () {
     return clamp(ratio, ladder[ladder.length - 1] / ladder[tier], ladder[0] / ladder[tier]);
   }
 
-  return { AXES, STYLE_AXES, BASE, HIRES, get, overall, fromTier, style01,
+  return { AXES, STYLE_AXES, BASE, HIRES, get, overall, fromTier, style01, TRAIT_DEFAULTS, toTraits,
            buildPace, ladderPace, hash32: Hash32.fnv1a, skill };
 })();
 Object.freeze(DriverRatings);

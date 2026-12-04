@@ -10,7 +10,7 @@
  * diagnostics. Successful or genuinely empty plans retain the normal rules.
  *
  *   node tools/ci/selected-gate-verdict.mjs [--junit-root DIR] [--junit-in DIR] [--started-in DIR]
- *     reads DOWNLOAD_FAILED (the artifact download steps' outcome) and SELECT / SELECTED / GUARDS / DROPPED / CALLED / DRAFT / EVENT / REUSED / REUSED_RUN
+ *     reads DOWNLOAD_FAILED (the artifact download steps' outcome) and SELECT / SELECTED / GUARDS / DROPPED / CALLED / DRAFT / EVENT / REUSED / REUSED_RUN / DEFERRED
  *     / GROUP_ACCEPT / GROUP_RUNS / GROUP_WHY (dropped-group-runs.mjs: a separate run covered the dropped specs, #5480) from env
  *     and SHARDS (the select job's `shards` plan JSON: every spec it names must have a junit testcase, #5403; a REUSED
  *     verdict inherits that check: reuse-draft-selected.mjs requires the draft run's own verdict job, which applied it to
@@ -298,6 +298,18 @@ function judgeSpecs(input) {
       return { ok: false, reason: "the selected legs were skipped as reused on a run that is not a ready pull request — only a non-draft pull request run reuses a passed verdict", infraRetry: false, failedSpecs };
     }
     reason = `selected specs reused from run ${run} (same head, same base, deploy tip unmoved, same plan; green on attempt 1)`;
+  } else if (selected === "skipped" && String(input.deferred ?? "") === "true") {
+    // DEFERRED TO THE MERGE TRAIN (D-061, Bryce 2026-12-04). select's defer step (reuse-draft-selected.mjs --defer)
+    // skipped the legs on a ready, non-train PR run with no `priority` / `deploy:red`: the train runs them on its fold,
+    // and merge-gate's ci row reads this run as no verdict for a PR landing alone (TRAIN_DEFER). Only a ready pull
+    // request run may claim it, and only for a plan that dropped nothing.
+    if (draft === "true" || called === "true" || String(input.event ?? "") !== "pull_request") {
+      return { ok: false, reason: "the selected legs were skipped as deferred to the train on a run that is not a ready pull request — failing closed", infraRetry: false, failedSpecs };
+    }
+    if (dropped !== "0") {
+      return { ok: false, reason: `the selected legs were deferred to the train, but the plan dropped ${JSON.stringify(dropped)} spec(s) — a deferral needs a plan that dropped nothing; failing closed`, infraRetry: false, failedSpecs };
+    }
+    reason = "selected specs deferred to the merge train (D-061): the train runs them on its fold; this run lets the PR land only as a train car";
   } else if (selected === "skipped") {
     reason = draft === "true" && called !== "true"
       ? "browser execution deferred until ready for review; use tools/ci/remote-group.mjs for a draft run"
@@ -475,6 +487,7 @@ function main(argv = process.argv.slice(2)) {
     draft: process.env.DRAFT,
     event: process.env.EVENT,
     reused: process.env.REUSED,
+    deferred: process.env.DEFERRED,
     reusedRun: process.env.REUSED_RUN,
     groupAccept: process.env.GROUP_ACCEPT,
     groupRuns: process.env.GROUP_RUNS,

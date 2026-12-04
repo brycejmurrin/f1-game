@@ -19,11 +19,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function meshFreeFields() {
   const src = readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8");

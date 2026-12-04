@@ -6,7 +6,7 @@ const CamPicker = (function () {
   let live = null;   // the attached picker: a pad or paired phone opens and drives it (#6271)
 
   function attach(host) {
-    const G = host.G, $ = host.$, CAM_MODES = host.CAM_MODES, HOLD_MS = host.HOLD_MS;
+    const G = host.G, $ = host.$, CAM_MODES = host.CAM_MODES, HOLD_MS = host.HOLD_MS, curId = () => host.activeId(G);
     const watchReplay = host.watchReplay, pickCam = host.pickCam, toAuto = host.toAuto, cycleCam = host.cycleCam;
     const camTrigger = $("btn-cam");
     let cancelCamHold = () => {}, screenGeneration = 0;
@@ -15,7 +15,7 @@ const CamPicker = (function () {
       const groups = host.PICKER_GROUPS;
       const focusItems = () => [...el.querySelectorAll('button')].filter(b => !b.hidden && !(b.dataset.wheelValue && wheelRow.hidden));
       const modeGroup = () => {
-        const id = CAM_MODES[G.camMode].id;
+        const id = curId();
         return groups.find(g => g.modes.includes(id))?.id || "drive";
       };
       const build = () => {
@@ -104,12 +104,12 @@ const CamPicker = (function () {
           if (b.getAttribute("role") !== "menuitemradio") continue;
           b.hidden = b !== autoBtn && b.dataset.group !== group;
           const family = b.dataset.group === "drive" && b.dataset.mode === "chase";
-          const on = b === autoBtn ? auto : !auto && (family ? groups[1].modes.includes(CAM_MODES[G.camMode].id) : +b.dataset.idx === G.camMode);
+          const on = b === autoBtn ? auto : !auto && (family ? groups[1].modes.includes(curId()) : +b.dataset.idx === G.camMode);
           b.classList.toggle("active", on && !b.hidden);
           b.setAttribute("aria-checked", on && !b.hidden ? "true" : "false");
         }
         if (wheelRow) {
-          wheelTab.hidden = !["cockpit", "helmet"].includes(CAM_MODES[G.camMode].id);
+          wheelTab.hidden = !["cockpit", "helmet"].includes(curId());
           wheelRow.hidden = wheelTab.hidden || group !== "wheel";
           for (const b of wheelRow.querySelectorAll("button")) {
             const on = b.dataset.wheelValue === CockpitOpts.wheel();

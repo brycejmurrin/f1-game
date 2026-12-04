@@ -47,12 +47,20 @@ const XrUi = (function () {
     }, 3500);
   }
 
+  // In VR from the moment the browser grants a session, not only once its first
+  // frame runs: a stuck attach must still offer EXIT VR (#8328 row 4).
+  function inSession() {
+    if (typeof XrSession === "undefined") return false;
+    if (XrSession.isPresenting()) return true;
+    return typeof XrSession.getSession === "function" && !!XrSession.getSession();
+  }
+
   async function onClick(e) {
     if (e) { e.preventDefault(); e.stopPropagation(); }
     if (typeof XrSession === "undefined") return;
     if (_btn && _btn.disabled) return;
     if (_status) _status.textContent = "";
-    if (XrSession.isPresenting()) {
+    if (inSession()) {
       await XrSession.end();
       return;
     }
@@ -78,7 +86,7 @@ const XrUi = (function () {
 
   function syncLabel() {
     if (!_btn || _btn.disabled) return;
-    const on = typeof XrSession !== "undefined" && XrSession.isPresenting();
+    const on = inSession();
     _btn.textContent = on ? "EXIT VR" : _enterPrompt ? "TAP TO ENTER VR" : "ENTER VR";
     _btn.setAttribute("aria-label", on ? "Exit VR" : _enterPrompt ? "Tap to enter VR" : "Enter VR");
     _btn.setAttribute("aria-pressed", on ? "true" : "false");
@@ -102,7 +110,7 @@ const XrUi = (function () {
   /** Supported, and on a handheld only when the player armed VR MODE. */
   function allowed(supported) {
     if (!supported) return false;
-    if (typeof XrSession !== "undefined" && XrSession.isPresenting && XrSession.isPresenting()) return true;
+    if (typeof XrSession !== "undefined" && XrSession.isPresenting && inSession()) return true;
     return !handheld() || vrModeOn();
   }
 
@@ -129,7 +137,7 @@ const XrUi = (function () {
       _unsub = XrSession.on((ev) => {
         if (ev === "capability") {
           show(!!XrSession.isSupported());
-        } else if (ev === "start" || ev === "end") {
+        } else if (ev === "attach" || ev === "start" || ev === "end") {
           syncLabel();
           show(!!XrSession.isSupported());
         }

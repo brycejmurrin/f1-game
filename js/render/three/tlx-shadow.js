@@ -160,11 +160,11 @@
       // A-P2W (vendored patch 17): WebGPU never writes this colour (depthMat.colorWrite) and
       // its blocker reads the depth texture, so the R8 store is never fetched — discard it
       // on every pass. apex26.tlxTagDiscard="0" keeps it (the WebGL2 leg's A-P2 is endPass).
-      if (renderer.backend && renderer.backend.isWebGPUBackend && _colorDiscardOn) rt.apexDiscardColor = 1;
+      if (ctx.isWebGPU() && _colorDiscardOn) rt.apexDiscardColor = 1;
       return rt;
     }
 
-    const isWebGPU = !!(renderer.backend && renderer.backend.isWebGPUBackend);
+    const isWebGPU = ctx.isWebGPU();   // tlx.js's one isWebGPU() (#7926 m2), latched for the system
     // Phones stay on the fixed-R look (GLX mobile compromise). Software GL
     // is fill-bound and never builds the blocker (tlxForceGL path).
     const colorPcss = !isWebGPU && !isMobile && !softwareGL && !!TSL.depth;

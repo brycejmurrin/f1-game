@@ -72,7 +72,7 @@ const DataTelemetry = (function () {
         title.appendChild(el("span", null, meta.name || meta.type || "Session"));
         if (meta.type && meta.type !== meta.name) title.appendChild(el("span", "dh-live-type", meta.type));
         info.appendChild(title);
-        const place = DataTabUtils.placeLabel(meta.circuit, meta.country, " · ");
+        const place = F1API.placeLabel(meta.circuit, meta.country, " · ");
         if (place) info.appendChild(el("div", "dh-live-sub", place));
         // Two short lines — a single long ·-joined string was clipped mid-word
         // in the narrow split pane ("drag chart to .").
