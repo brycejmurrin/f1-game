@@ -969,10 +969,10 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
   padding: 0;
   /* Race chrome, dark in every theme — same reason as .touchbtn. LIGHT's
      --plate is a pale wash, and these two sit on the sky, so they vanished.
-     --look-hud-* stay dark in every theme (no new colour literals). */
-  background: var(--look-hud-bg);
-  color: var(--look-hud-ink);
-  border: 1px solid var(--look-hud-dim);
+     --look-hud-* stay dark in every theme unless changed in HUD Arrange. */
+  background: var(--hud-pause-fill, var(--look-hud-bg));
+  color: var(--hud-pause-text, var(--look-hud-ink));
+  border: 1px solid var(--hud-pause-border, var(--look-hud-dim));
 }
 /* A thumb finds a circle faster than the small rounded square. The hit
    box is the square --hud-chrome-h (width and height are pinned), so this is a
@@ -994,9 +994,9 @@ body.steer-touch #btn-brake { bottom: calc(16px + var(--sab)); }
   font-size: max(var(--touch-label-floor), var(--fs-micro));
   font-weight: 700;
   letter-spacing: var(--ls-3);
-  background: var(--look-hud-bg);
-  color: var(--look-hud-ink);
-  border: 1px solid var(--look-hud-dim);
+  background: var(--hud-camera-fill, var(--look-hud-bg));
+  color: var(--hud-camera-text, var(--look-hud-ink));
+  border: 1px solid var(--hud-camera-border, var(--look-hud-dim));
 }
 /* PORTRAIT KEEPS ITS OLD BAND (#5179 is a landscape fix): CAM / PAUSE at --tap-hud, top-aligned, CAM stacked
    under PAUSE (css/track-detail.css). A narrower CAM there let fitHud grow the tower into the radio card's

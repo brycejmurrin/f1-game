@@ -2124,6 +2124,16 @@ test("Arrange HUD offers independent readout colors through its saved appearance
     ["rel", "rel-rival-gap", '#hud-rel > div:not([data-self]) [data-k="gap"]', "color"],
     ["announce", "announce-badge-fill", "#announce-num", "background-color"],
     ["damage", "damage-outline", "#hud-damage [data-part]", "stroke"],
+    ["limits", "limits-dots", "#hud-limits .limits-dots", "color"],
+    ["limits", "limits-stripe", "#hud-limits:not(.limits-warn, .limits-hot)", "border-left-color"],
+    ["limits", "limits-warn-stripe", "#hud-limits.limits-warn", "border-left-color"],
+    ["limits", "limits-hot-stripe", "#hud-limits.limits-hot", "border-left-color"],
+    ["camera", "camera-fill", ":root", "--hud-camera-fill"],
+    ["camera", "camera-text", ":root", "--hud-camera-text"],
+    ["camera", "camera-border", ":root", "--hud-camera-border"],
+    ["pause", "pause-fill", ":root", "--hud-pause-fill"],
+    ["pause", "pause-text", ":root", "--hud-pause-text"],
+    ["pause", "pause-border", ":root", "--hud-pause-border"],
   ];
   H.colors.preview({});
   for (const [element, id, selector, property] of cases) {
@@ -2138,6 +2148,12 @@ test("Arrange HUD offers independent readout colors through its saved appearance
   restored.save("announce-badge-fill", null);
   assert.equal(restored.value("announce-badge-fill"), undefined);
   assert.equal(restored.value("damage-outline"), "#abcdef");
+  restored.preview({ "pause-border": null, "limits-hot-stripe": "#012345" });
+  assert.equal(restored.value("pause-border"), undefined);
+  assert.equal(restored.value("limits-hot-stripe"), "#012345");
+  restored.finish(false);
+  assert.equal(restored.value("pause-border"), "#abcdef");
+  assert.equal(restored.value("limits-hot-stripe"), "#abcdef");
 });
 
 test("HUD panel dimensions and type round-trip independently in their profile and camera", () => {

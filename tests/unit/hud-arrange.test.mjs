@@ -1096,6 +1096,13 @@ test('HUD tools keep a compact header and show one tool section at a time', () =
     }
   }
   assert.equal(e.ids.get('hud-arrange-vis').parentNode.parentNode.id, 'hud-arrange-appearance');
+  const appearance = e.ids.get('hud-arrange-vis').parentNode.parentNode;
+  const colors = appearance.children.find(el => el.tagName === 'SELECT');
+  const raceButtons = colors.children.find(el => el.tagName === 'OPTGROUP');
+  assert.equal(raceButtons.label, 'Race buttons');
+  assert.deepEqual(raceButtons.children.map(el => el.value), [
+    'camera-fill', 'camera-text', 'camera-border', 'pause-fill', 'pause-text', 'pause-border',
+  ]);
   toggle.onclick();
   assert.equal(tools.hidden, true);
 });

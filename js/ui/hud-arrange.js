@@ -214,12 +214,13 @@ const HudArrange = (() => {
       if (!colorPart || selected === colorElement) return;
       colorElement = selected;
       colorPart.textContent = "";
-      for (const part of HudLayout.colors.options(selected)) {
-        const option = document.createElement("option");
-        option.value = part.id;
-        option.textContent = part.label;
-        colorPart.appendChild(option);
+      for (const part of HudLayout.colors.options(selected)) appendOption(colorPart, part.id, part.label);
+      const raceButtons = document.createElement("optgroup");
+      raceButtons.label = "Race buttons";
+      for (const id of ["camera", "pause"]) {
+        for (const part of HudLayout.colors.options(id)) appendOption(raceButtons, part.id, part.label);
       }
+      colorPart.appendChild(raceButtons);
       paintColor();
     }
 
@@ -462,7 +463,7 @@ const HudArrange = (() => {
       appearance.appendChild(visibilityRow);
       if (HudLayout.colors) {
         colorPart = document.createElement("select");
-        colorPart.setAttribute("aria-label", "Color to edit for selected HUD element");
+        colorPart.setAttribute("aria-label", "Color to edit for the selected HUD panel or race buttons");
         colorPart.setAttribute("data-arrows", "own");
         colorPart.style.cssText = selectCss + "width:190px;max-width:100%;";
         colorPart.onchange = paintColor;

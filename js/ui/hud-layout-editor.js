@@ -157,6 +157,18 @@ const HudLayoutEditor = (() => {
     }
     event("limits-warn", "TRACK LIMIT WARNING", "#hud-limits.limits-warn");
     event("limits-hot", "TRACK LIMIT PENALTY RISK", "#hud-limits.limits-hot");
+    add("limits-dots", "STRIKE DOTS & PENALTY · Text", "#hud-limits .limits-dots", "color");
+    add("limits-stripe", "TRACK LIMITS · Stripe", "#hud-limits:not(.limits-warn, .limits-hot)", "border-left-color");
+    add("limits-warn-stripe", "TRACK LIMIT WARNING · Stripe", "#hud-limits.limits-warn", "border-left-color");
+    add("limits-hot-stripe", "TRACK LIMIT PENALTY RISK · Stripe", "#hud-limits.limits-hot", "border-left-color");
+    for (const [id, label, ink] of [
+      ["camera", "CAMERA BUTTON", "Label"],
+      ["pause", "PAUSE BUTTON", "Icon"],
+    ]) {
+      add(id + "-fill", label + " · Background", ":root", "--hud-" + id + "-fill");
+      add(id + "-text", label + " · " + ink, ":root", "--hud-" + id + "-text");
+      add(id + "-border", label + " · Outline", ":root", "--hud-" + id + "-border");
+    }
     for (const [state, label] of Object.entries({ session: "SESSION BEST", personal: "PERSONAL BEST", slow: "SLOWER SECTOR" })) {
       const row = '#hud-sectors [data-split="' + state + '"]';
       event("sectors-" + state, label, row, row + " .sec-val");
