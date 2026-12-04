@@ -1,6 +1,10 @@
 # Transcript review — agent and subagent sessions, 2026-11-11 → 2026-11-19
 
-Kind: measurement · Re-measure-by: 2026-12-03
+Kind: measurement · Re-measure-by: 2026-12-17
+
+Re-measured 2026-12-03 in `AGENT-TRANSCRIPT-REVIEW-2026-12-03.md` (§Recurrence: 36 findings of this note and the
+10-16 mining judged HELD / MOVED / SHIPPED-NOT-USED / REGRESSED / NEVER-SHIPPED). Bryce's pick, 2026-12-04 ~00:05Z:
+"Re-date it (Recommended)".
 
 A PROPOSAL plus measurements. Bryce, 2026-11-19 ~08:58Z (00:58 PT): "launch a session to go into deep agent and
 subagent transcripts over the last week or so to look for issues or improvements", then "go deeper into analysis and

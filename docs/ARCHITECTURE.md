@@ -622,6 +622,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `setup-sheet.js` | `SetupUI` | tag | the GARAGE screen UI for js/game.js (#carsetup): everything about WHO you are and WHAT you drive. |
 | `entrance-motion.js` | `GarageEntranceMotion` | LAZY_RACE | Blender-authored entrance motion. |
 | `garage-data.js` | `GarageData` | LAZY_RACE | GarageData: the garage's Blender-authored tables, loaded LAZY. |
+| `scene-moods.js` | `GarageSceneMoods` | LAZY_RACE | GarageSceneMoods: the garage's Blender LIGHT CUES, loaded LAZY (#8015 m2). |
 | `arrival-rows.js` | `GarageArrivalRows` | LAZY_RACE | the GARAGE ENTER & LEAVE tuner's extra rows (VISUAL STUDIO, #garrival), out of the eager shell (#5660: each PR pays its boot bytes). |
 | `hi-prims.js` | `GarageHiPrims` | LAZY_RACE | GarageHiPrims: the EXTREME garage's dense primitives (GfxQuality feature "garageHi" / "crewHi", desktop EXTREME only). |
 | `departure-wheels.js` | `GarageDepartureWheels` | LAZY_RACE_SESSION | Cached garage-departure wheel layers; spin is path distance / WHEEL_RADIUS. |
@@ -747,6 +748,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-shadow-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.csmMath: the pure maths of the GRAPHICS: EXTREME shadow extras (far sun cascades and extra lamp maps), carved out of tlx-shadow.js (#7926 m4). |
 | `tlx-shadow.js` | `TLXShaders` | DEFERRED:three | TLXShaders.shadowSys: the three-map shadow subsystem for the TLX backend (M4). |
 | `tlx-chunked.js` | `TLXShaders` | DEFERRED:three | TLXShaders.chunked: the chunked-mesh subsystem for the TLX backend (M7). |
+| `tlx-post-discard.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postDiscard: the scene target's store DISCARDS, carved verbatim out of tlx-post.js (#7926 m4): the depth (A-P1), the ssrTag (A-P2) and the velocity… |
 | `tlx-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postChain: the post-processing ORCHESTRATION for the TLX backend (M8). |
 | `tlx-mem.js` | `TLXShaders` | DEFERRED:three | TLXShaders.memCensus: the texture / render-target / buffer byte census for the TLX backend, the three-path answer to GLX.texCensus() (glx.js). |
 | `tlx-util.js` | `TLXUtil` | DEFERRED:three | TLXUtil: module-level helpers carved out of tlx.js (#6821, #6607 row 8): pumpAnimation (three's rAF pump), texStandIn (the 1x1 canvas a released texture… |
