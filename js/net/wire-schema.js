@@ -172,7 +172,7 @@ const NetWire = (function () {
     for (const k of LAP_KEYS) { const v = scalar(d[k]); if (v !== undefined) out[k] = v; }
     return Object.freeze(out);
   }
-  const RESULT_KEYS = ["d", "t", "p", "lap", "classified", "r"];
+  const RESULT_KEYS = ["d", "t", "p", "w", "lap", "classified", "r"];
   function resultRows(d) {
     if (!Array.isArray(d) || d.length > 64) return null;
     const rows = [];
