@@ -5297,6 +5297,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/track/core/start-line.js",
+      "global": "TrackStartLine",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/core/surface.js",
       "global": "TrackSurface",
       "roster": "tag"

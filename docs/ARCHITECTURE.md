@@ -344,6 +344,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `hidden-faces.js` | `TrackHiddenFaces` | LAZY_TRACK_BUILD | build-time strip of prop triangles no camera can see (enclosed in an opaque box, buried under terrain, down-facing on the ground), then compaction of the… |
 | `terrain-query.js` | `TrackTerrainQuery` | LAZY_TRACK_BUILD | terrain height queries over a built track: terrainY, the 8 m cell grid behind it, and the tallest-prop measures (propTop / instTop) the shadow anchor reads. |
 | `build-run.js` | `TrackBuildRun` | LAZY_TRACK_BUILD | the paced-build lifecycle: run Tracks.buildSteps straight through (build) or a few ms per frame (buildPaced), the generation counter by which a newer build… |
+| `start-line.js` | `TrackStartLine` | LAZY_TRACK_BUILD | the start gantry (gate) and the start-line decal: the chequered line, then the pit lane, the pit boxes and the grid boxes painted onto the same buffer (the… |
 
 **`js/track/scenery/`**
 
@@ -376,7 +377,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `circuit-meta.js` | `TrackDefs` | tag | GENERATED circuit meta (tools/gen/gen-circuit-meta.mjs): picker TrackDefs for the title/menu wall; full defs hydrate via LAZY_CIRCUIT. |
 | `circuit-elevations.js` | `—` | tag | surveyed circuit elevation profiles (metres relative to the start/finish line, 64 samples by arc-fraction around the lap). |
-| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js, the paced-build lifecycle to core/build-run.js). |
+| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js, the paced-build lifecycle to core/build-run.js, the… |
 | `build-client.js` | `TrackBuildClient` | tag | the page side of the track build Worker (js/track/build-worker.js). |
 
 **`js/race/`**
@@ -1304,7 +1305,7 @@ def = { id, name, gp, country, night, theme, lengthKm, baseHW,
 
 ## js/track/tracks.js — `Tracks` (engine shell)
 
-`tracks.js` keeps the registry and drives the build; `js/track/core/def.js`
+`tracks.js` drives the build and exports the registry that `TrackDef.circuitRegistry` builds; `js/track/core/def.js`
 `TrackDef.fromRaw` copies each def field-by-field (palette from the `night` flag, geometry from
 the def's `path` — a def without one is a build error naming the circuit, there
 is no authored-segment fallback) and exposes the lazy `points` getter. The shell samples the
