@@ -69,7 +69,7 @@ import { loadGroups, filesOnly } from "../gen/gen-test-groups.mjs";
 import { workTreeId } from "../lib/work-tree-id.mjs";
 import { verificationIdentity, beginVerification, finishVerification, verificationMarker } from "./verification-receipt.mjs";
 import { DEPLOY_BRANCH, selectionReceipt } from "./pick-tests.mjs";
-import { TRACKED, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
+import { TRACKED, circuitsOf, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
 // Cycle-safe: node-plan reads TOOLING_FAST_FILES only inside functions, and this
 // module reads ALWAYS_ON_TOPICAL only inside topicalPool().
 import { ALWAYS_ON_TOPICAL } from "./node-plan.mjs";
@@ -681,7 +681,7 @@ export function changedVsDeploy(root = ROOT, { branch = DEPLOY_BRANCH, run } = {
  *  selection left game-vm, physics-characterization-vm, real-replay-vm (and more) in no PR job (audit W6).
  *  @returns {{ mode: "full" | "changed", reason: string, files: string[] }} */
 export function guardsRanFiles(changed, eventName, opts = {}) {
-  const scope = guardsScope(changed, eventName);
+  const scope = guardsScope(changed, eventName, opts.headRef === undefined ? {} : { headRef: opts.headRef });
   const floor = (opts.allFiles || TOOLING_FAST_FILES).filter((f) => !f.startsWith("//"));
   if (scope.mode === "full") return { ...scope, files: floor };
   const meta = opts.synced ? selectSyncMerge(opts.synced, opts) : selectToolingFastChanged(changed, opts);
@@ -1015,6 +1015,66 @@ function readPackagePair(opts = {}) {
   }
 }
 
+/** tests/groups.json, the one RUN_ALL path most PRs touch: every new unit test registers there (46 of 237 merged
+ *  PRs ran the whole floor for it, lens 11 N7). */
+export const GROUPS_JSON = "tests/groups.json";
+
+/** What a tests/groups.json edit changed, from its two texts. `benign` when the ONLY difference is file entries that
+ *  were ADDED to a list or MOVED between lists (`toolingFast` rows and each group's `files`): every other key, every
+ *  comment row and the set of groups must be identical, and no file may leave every list (a removal un-registers a
+ *  test, which only the whole floor's contract tests can judge). `files`: the entries whose membership changed. Pure. */
+export function groupsMembershipDelta(beforeText, afterText) {
+  let before, after;
+  try { before = JSON.parse(beforeText); after = JSON.parse(afterText); } catch (_) { return { benign: false, files: [] }; }
+  const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+  if (!isObj(before) || !isObj(after)) return { benign: false, files: [] };
+  const isFileRow = (x) => typeof x === "string" && !x.startsWith("//");
+  const member = new Map();   // file -> [lists before, lists after]
+  const note = (file, list, side) => {
+    if (!member.has(file)) member.set(file, [new Set(), new Set()]);
+    member.get(file)[side].add(list);
+  };
+  // The document with every file row taken out: what is left must not have changed.
+  const strip = (doc, side) => {
+    const out = { ...doc };
+    if (Array.isArray(doc.toolingFast)) {
+      out.toolingFast = doc.toolingFast.filter((x) => !isFileRow(x));
+      for (const f of doc.toolingFast.filter(isFileRow)) note(f, "toolingFast", side);
+    }
+    if (isObj(doc.groups)) {
+      out.groups = {};
+      for (const [name, entry] of Object.entries(doc.groups)) {
+        if (isObj(entry) && Array.isArray(entry.files) && entry.files.every((x) => typeof x === "string")) {
+          out.groups[name] = { ...entry, files: [] };
+          for (const f of entry.files) note(f, name, side);
+        } else out.groups[name] = entry;
+      }
+    }
+    return JSON.stringify(out);
+  };
+  if (strip(before, 0) !== strip(after, 1)) return { benign: false, files: [] };
+  const files = [];
+  for (const [file, [b, a]] of member) {
+    if (!a.size) return { benign: false, files: [] };   // left every list
+    if (b.size !== a.size || [...b].some((l) => !a.has(l))) files.push(file);
+  }
+  return { benign: true, files: files.sort() };
+}
+
+/** before/after text of a tracked file vs the deploy merge-base; opts.filePairs overrides. null when unreadable. */
+function readFilePair(file, opts = {}) {
+  if (opts.filePairs && opts.filePairs[file]) return opts.filePairs[file];
+  const root = opts.root || ROOT;
+  const ref = opts.diffBase || `origin/${DEPLOY_BRANCH}`;
+  try {
+    const base = execFileSync("git", ["merge-base", "HEAD", ref], { cwd: root, encoding: "utf8" }).trim();
+    const before = execFileSync("git", ["show", `${base}:${file}`], { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+    return { before, after: fs.readFileSync(path.join(root, file), "utf8") };
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * Classify a narrowable infra path. Returns { benign, widenReason } — benign
  * false (and widenReason set) when the diff cannot be proven narrow (fail-safe).
@@ -1094,7 +1154,59 @@ export function gateVmMatches(changed, { vmFiles, index } = {}) {
  *  file pin names the edited sheet and a CSS-only change selected 0 of them (#8353 row 7, run 46819631368). */
 export const CSS_SCAN_TEST_RE = /^tests\/unit\/css-[^/]+\.test\.mjs$/;
 
+/** WHOLE-TREE CSS SCANNERS NOT NAMED css-* (lens 18, 2026-12-03). The css-* rule above missed the two files that
+ *  failed #8351 on css/overlays.css (runs 47072087864, 47076774994): scroll-strips.test.mjs lists css/ itself and
+ *  class-usage.test.mjs scans it through tools/check/class-usage.mjs, so neither names a sheet. Read from the files:
+ *  a test whose source lists a directory and joins the bare `css` dir, or takes the all-sheets list (CSS_SOURCES).
+ *  A scanner that reaches css/ only through a tool cannot be seen in its own source and is named in
+ *  CSS_TREE_SCAN_VIA_TOOL. Capped like the roster readers (committed timing over ROSTER_READER_MAX_MS stays out:
+ *  select-specs 192 s and stage-minify 70 s match the pattern and say nothing about a sheet). */
+export const CSS_TREE_SCAN_VIA_TOOL = Object.freeze(["tests/unit/class-usage.test.mjs"]);
+const CSS_TREE_READ_RE = /join\([^()]*["'`]css["'`]\s*\)|\bCSS_SOURCES\b/;
+let _cssTreeScanners = null;
+export function cssTreeScanners(files = null, { timings = loadTimings([TIMINGS_FILE]), maxMs = ROSTER_READER_MAX_MS, root = ROOT,
+  read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { return ""; } } } = {}) {
+  const scans = (f) => {
+    if (CSS_TREE_SCAN_VIA_TOOL.includes(f)) return true;
+    const src = read(f);
+    return /\bCSS_SOURCES\b/.test(src) || (/readdirSync\(/.test(src) && CSS_TREE_READ_RE.test(src));
+  };
+  const pick = (list) => list.filter((f) => !f.startsWith("//") && !(timings[f] > maxMs) && scans(f));
+  if (files) return pick(files);
+  if (!_cssTreeScanners) _cssTreeScanners = pick([...TOOLING_FAST_FILES, ...topicalPool()]);
+  return _cssTreeScanners;
+}
+
+/** WHOLE-ROSTER READERS (lens 11 N2, 2026-12-03). A unit test that walks every circuit (`Tracks.LIST`, the
+ *  manifest's CIRCUITS, a readdir of js/circuits) names no circuit file, so the pin index never selected it for a
+ *  circuit or track-engine edit: #8283 changed two circuit defs, `--changed` picked 89 files without
+ *  track-def-factory.test.mjs, and train #8321 went red on it (run 47035649494). The detector is select-specs'
+ *  own (`circuitsOf(file) === null`, its WHOLE_ROSTER list), so the floor and the browser plan agree on what
+ *  "reads the whole roster" means. A reader whose COMMITTED timing is over ROSTER_READER_MAX_MS stays out: the full
+ *  set costs 671 s of file time (select-specs 192 s, pit-lane 189 s, track-designer-dom 113 s, stage-minify 70 s,
+ *  baked-model-instancing 34 s), which would push a two-circuit re-test past merge-gate's RETEST_REFUSE_MS; the
+ *  capped set adds about 60 s of file time to a circuit edit. The committed table only (never a local measurement), so
+ *  CI, the merge gate and every box select the same files; an unmeasured reader is kept. Additive: a path that
+ *  matched no pin still fails safe to the whole floor first. */
+export const ROSTER_SOURCE_RE = /^js\/(circuits|track)\//;
+export const ROSTER_READER_MAX_MS = 15_000;
+let _rosterReaders = null;
+export function rosterReaders(files = null, { timings = loadTimings([TIMINGS_FILE]), maxMs = ROSTER_READER_MAX_MS, wholeRoster = (f) => circuitsOf(f) === null } = {}) {
+  const pick = (list) => list.filter((f) => !f.startsWith("//") && !(timings[f] > maxMs) && wholeRoster(f));
+  if (files) return pick(files);
+  if (!_rosterReaders) _rosterReaders = pick([...TOOLING_FAST_FILES, ...topicalPool()]);
+  return _rosterReaders;
+}
+
 const RATCHET_FRAGMENT = /^tests\/data\/ratchets\.d\/[^/]+\.json$/;
+/** tests/data paths that are NOT an infra change for a planner: a per-branch ratchet fragment (read only by the
+ *  ratchet tests, which `--changed` selects through the fragment's pins) and the generated impact map (checked by
+ *  `gen:check`). ONE predicate for guardsScope below and node-plan.mjs's TRACKED filter: node-plan ran every VM
+ *  script for a fragment on 80 of 237 merged PRs while guards already narrowed on it (lens 11 N4, 2026-12-03). */
+export const isPlanNeutralData = (f) => {
+  const norm = String(f).replace(/\\/g, "/");
+  return RATCHET_FRAGMENT.test(norm) || norm === "tests/data/impact-map.json";
+};
 const TESTS_DATA_RE = /^tests\/data\//;
 
 /** tests/helpers/ files whose source names `rel`, as repo-relative paths. */
@@ -1105,6 +1217,67 @@ function helpersNaming(rel, root = ROOT) {
   return names.filter((n) => {
     try { return fs.readFileSync(path.join(dir, n), "utf8").includes(rel); } catch (_) { return false; }
   }).map((n) => `tests/helpers/${n}`);
+}
+
+/* INDIRECT tests/data READERS (orchestrator review of #8526, finding 1, 2026-12-04). The pin index keys a test only
+ * by the paths it spells out, so a test that reads a data file through its directory (a readdir or glob sweep,
+ * `path.join(ROOT, "tests", "data", name)`, `"tests/data/ratchets.d/${n}.json"`) never pins that file: an edit
+ * the index answers with ONE pinning test dropped the sweeps (facade-surface.test.mjs reads its pin by a split
+ * join). Each such test is recorded against the deepest directory it names, and a tests/data edit selects every
+ * reader of an ancestor directory beside the file's own pinners. Selected, not widened: the tests/data root alone
+ * has about 18 such readers, so a widen would send every pinned data edit back to the whole floor. */
+const DATA_DIR_JOIN_RE = /["'`]tests["'`]\s*,\s*["'`]data["'`]((?:\s*,\s*["'`][^"'`/$*{]+["'`])*)/g;
+const DATA_DIR_UP_JOIN_RE = /["'`]\.\.["'`]\s*,\s*["'`]data["'`]/;
+let _dataDirReaders = null;
+
+/** The directory a data-path literal stands for, or null when it names one plain file: a glob or template segment
+ *  is cut back to its directory, and a literal that is a directory on disk stays as it is. */
+function dataDirKey(lit, root) {
+  const norm = path.posix.normalize(String(lit).replace(/\\/g, "/")).replace(/\/+$/, "");
+  if (!/^tests\/data(\/|$)/.test(norm)) return null;
+  const segs = norm.split("/");
+  const wild = segs.findIndex((s) => /[*?{}$[\]]/.test(s));
+  if (wild >= 0) return segs.slice(0, wild).join("/");
+  try { if (fs.statSync(path.join(root, norm)).isDirectory()) return norm; } catch (_) { /* a file, or not there */ }
+  return null;
+}
+
+/** test file → the tests/data directories it reads without naming a file (deepest named directory each). */
+export function buildDataDirReaders(files, root = ROOT) {
+  const out = new Map();
+  for (const f of files) {
+    if (f.startsWith("//")) continue;
+    let src = "";
+    try { src = fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { continue; }
+    const dirs = new Set();
+    let m;
+    PATH_PIN_RE.lastIndex = 0;
+    while ((m = PATH_PIN_RE.exec(src))) { const k = dataDirKey(m[1], root); if (k) dirs.add(k); }
+    REL_PIN_RE.lastIndex = 0;
+    while ((m = REL_PIN_RE.exec(src))) {
+      const k = dataDirKey(path.posix.join(path.posix.dirname(f.replace(/\\/g, "/")), m[1]), root);
+      if (k) dirs.add(k);
+    }
+    DATA_DIR_JOIN_RE.lastIndex = 0;
+    while ((m = DATA_DIR_JOIN_RE.exec(src))) {
+      // "tests", "data", "sub", "x.json": the plain segments after "data" are the path; a trailing file name drops.
+      const rest = [...m[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((x) => x[1]);
+      const k = dataDirKey(["tests/data", ...rest].join("/"), root) || dataDirKey(["tests/data", ...rest.slice(0, -1)].join("/"), root) || "tests/data";
+      dirs.add(k);
+    }
+    if (f.startsWith("tests/unit/") && DATA_DIR_UP_JOIN_RE.test(src)) dirs.add("tests/data");
+    if (dirs.size) out.set(f, [...dirs]);
+  }
+  return out;
+}
+
+/** Tests that read `rel` (a tests/data path) through one of its ancestor directories. */
+function dataDirReadersOf(rel, opts, universe) {
+  const map = opts.dataDirReaders || (opts.allFiles ? new Map()
+    : (_dataDirReaders || (_dataDirReaders = buildDataDirReaders(universe, opts.root || ROOT))));
+  const hits = new Set();
+  for (const [test, dirs] of map) if (dirs.some((d) => rel.startsWith(d + "/"))) hits.add(test);
+  return hits;
 }
 
 /** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
@@ -1121,6 +1294,38 @@ function selectFloorChanged(changed, opts = {}) {
   const tfSet = new Set(allFiles);
   const pool = (opts.topicalFiles || (opts.allFiles ? [] : topicalPool())).filter((f) => !tfSet.has(f));
   const poolSet = new Set(pool);
+  // One walk for the narrow selection and for a widened one's topical tests: the path's own key, then each parent
+  // directory. A file edit has a precise dependency key and may also inherit its nearest directory pins, but never
+  // the bare top-level `js`/`css`/`tools` key: those generic pins describe the whole tree and made one UI edit select
+  // hundreds of unrelated structural tests. A directory edit still reaches its root and remains deliberately broad.
+  const walkPins = (norm, index, add) => {
+    const fileLike = /\.[^/]+$/.test(norm);
+    let cur = norm;
+    while (cur) {
+      if (fileLike && !cur.includes("/")) break;
+      const hits = index.get(cur);
+      if (hits) for (const t of hits) add(t);
+      const slash = cur.lastIndexOf("/");
+      if (slash < 0) break;
+      cur = cur.slice(0, slash);
+    }
+  };
+  // WIDENING MUST NOT DROP COVERAGE (lens 18 N2, 2026-12-03). The "full" list is the floor, which holds none of the
+  // always-on topical tests (net-unit, garage-unit, state-unit …) a narrow selection picks through its pins. So a
+  // diff that also touched tests/groups.json ran 1,106 files and lost the one test its own source pinned: run
+  // 47170975047 failed net-lobby-lifecycle, which `--changed` selected without groups.json and dropped with it.
+  // A widened selection therefore keeps the topical tests the changed paths pin (and a changed topical test itself).
+  const topicalPinned = () => {
+    if (!pool.length) return [];
+    const keep = new Set();
+    const index = opts.pinIndex || pinIndex();
+    for (const f of changed) {
+      const norm = String(f).replace(/\\/g, "/");
+      if (poolSet.has(norm)) keep.add(norm);
+      walkPins(norm, index, (t) => { if (poolSet.has(t)) keep.add(t); });
+    }
+    return pool.filter((f) => keep.has(f));
+  };
   // `changed` is the real diff size on EVERY path (it used to exist only on `empty`/`matched`, so a whole-floor
   // fallback printed `changed=0`); `because` names the first path that forced the fallback (#2663 follow-up).
   // `widened` is the human fragment for the first-line `WIDENED:` notice (#2890).
@@ -1129,12 +1334,14 @@ function selectFloorChanged(changed, opts = {}) {
     const widened = extra.widened || (because ? (
       NARROWABLE_INFRA.includes(because) ? narrowWidenReason(because) : `${because} forces full suite`
     ) : reason);
+    const topical = topicalPinned();
     return {
-      files: [...allFiles],
+      files: [...allFiles, ...topical],
       reason,
       shards: shardsCoveringFiles(allFiles, allFiles),
       changed: changed.length,
       widened,
+      ...(topical.length ? { topical } : {}),
       ...extra,
     };
   };
@@ -1199,6 +1406,8 @@ function selectFloorChanged(changed, opts = {}) {
     // A helper that names the file (tests/helpers/flaky-policy.mjs) is imported by relative path: its importers read it too.
     for (const h of helpersNaming(norm, opts.root)) for (const t of (idx.get(h) || [])) hits.add(t);
     if (!hits.size) return full("tests-data-unpinned", { because: norm });
+    // After the unpinned test: a directory sweep alone never vouches for a file no test names (fail-safe stays full).
+    for (const t of dataDirReadersOf(norm, opts, [...allFiles, ...pool])) hits.add(t);
     dataPinned.set(norm, hits);
   }
   const trackedRaw = changed.filter((f) => TRACKED.some((re) => re.test(f)) && !circ.dataResolved.includes(f)
@@ -1216,8 +1425,18 @@ function selectFloorChanged(changed, opts = {}) {
   if (tracked.length) return full("tracked", { tracked, because: tracked[0] });
 
   const runAllCand = changed.filter((f) => TOOLING_FAST_CHANGED_RUN_ALL.some((re) => re.test(f)));
+  const groupSeeds = new Set();
   for (const f of runAllCand) {
     const norm = f.replace(/\\/g, "/");
+    // A groups.json diff that only ADDS or MOVES file entries: those files run, with the tests that pin groups.json
+    // (the membership contracts) through the walk below. Anything else in the diff, or an unreadable base, widens.
+    if (norm === GROUPS_JSON && (!opts.allFiles || opts.filePairs?.[GROUPS_JSON])) {
+      const pair = readFilePair(GROUPS_JSON, opts);
+      const delta = pair ? groupsMembershipDelta(pair.before, pair.after) : { benign: false };
+      if (!delta.benign) return full("run-all-path", { because: norm, widened: `${GROUPS_JSON} changed beyond added or moved file entries` });
+      for (const t of delta.files) groupSeeds.add(t);
+      continue;
+    }
     if (NARROWABLE_INFRA.includes(norm)) {
       if (benignNarrow.has(norm)) continue;
       const { benign, widenReason } = classifyOnce(norm);
@@ -1243,7 +1462,7 @@ function selectFloorChanged(changed, opts = {}) {
     if (receipt.reason === "unmatched" || (hasFragment && receipt.unclaimed.length)) return full("unmatched", { unclaimed: receipt.unclaimed, because: (receipt.unclaimed || [])[0] });
   }
 
-  const selected = new Set(narrowSeeds);
+  const selected = new Set([...narrowSeeds, ...groupSeeds]);
   const index = opts.pinIndex || pinIndex();
 
   for (const f of changed) {
@@ -1252,25 +1471,16 @@ function selectFloorChanged(changed, opts = {}) {
     if (dataPinned.has(norm)) { for (const t of dataPinned.get(norm)) selected.add(t); continue; }
     if (tfSet.has(norm) || poolSet.has(norm)) selected.add(norm);
     if (norm.startsWith("css/")) for (const t of [...allFiles, ...pool]) if (CSS_SCAN_TEST_RE.test(t)) selected.add(t);
-    // A file edit has a precise dependency key and may also inherit its
-    // nearest directory pins. Do not fall through to the bare top-level
-    // `js`/`css`/`tools` key: those generic pins describe the whole tree and
-    // made one UI edit select hundreds of unrelated structural tests. A
-    // directory edit still reaches its root and remains deliberately broad.
-    const fileLike = /\.[^/]+$/.test(norm);
-    let cur = norm;
-    while (cur) {
-      if (fileLike && !cur.includes("/")) break;
-      const hits = index.get(cur);
-      if (hits) for (const t of hits) selected.add(t);
-      const slash = cur.lastIndexOf("/");
-      if (slash < 0) break;
-      cur = cur.slice(0, slash);
-    }
+    if (norm.startsWith("css/")) for (const t of opts.cssScanners || (opts.allFiles ? [] : cssTreeScanners())) selected.add(t);
+    walkPins(norm, index, (t) => selected.add(t));
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
   }
 
   if (!selected.size) return full("no-pin-match");
+  // After the no-pin-match test too: additions never turn a fail-safe full run into a narrow one.
+  if (changed.some((f) => ROSTER_SOURCE_RE.test(f.replace(/\\/g, "/")))) {
+    for (const t of opts.rosterReaders || (opts.allFiles ? [] : rosterReaders())) selected.add(t);
+  }
   // After the no-pin-match test: a generator seed must not turn an unpinned edit's fail-safe full run into a narrow one.
   for (const t of generatorSourceTests(changed.filter((f) => !benignNarrow.has(f.replace(/\\/g, "/"))))) selected.add(t);
 
@@ -1292,23 +1502,58 @@ function selectFloorChanged(changed, opts = {}) {
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks
  * §Handling skipped but required checks), and a job skipped by `if:` reads
  * `skipped`, which the `Structural guards` join rejects. Only the file list
- * narrows. An empty diff stays full: `--changed` exits 3 on one. */
+ * narrows. An empty diff stays full: `--changed` exits 3 on one.
+ *
+ * OWN TESTS AND PINNED TOOLS NARROW TOO (lens 11 improvement 7, 2026-12-04). 207 of 237 merged PRs ran the whole
+ * floor on the ready tier, 96 of them only because the diff carried its own unit test or a tool a test names. Such a
+ * path adds no uncertainty to `--changed`: a listed tests/unit file is selected as itself (with every test that
+ * scans tests/unit), a tools/ file by the tests that name it, a tests/data file by the tests that pin it. So a tooling
+ * path keeps the whole floor only when it is one of GUARDS_HARD_FULL (shared helpers, harness, CI tooling, hooks,
+ * workflows, package files, the ratchet base table, the manifest and tools/gen/), is not one of those three kinds, or makes `--changed` itself widen (tests/groups.json
+ * rides the same call: added or moved file entries narrow, anything else widens). A `train/*` head
+ * always runs the whole floor: the fold is the last check before the tip moves. */
 export const GUARDS_FULL_PATHS = Object.freeze([/^tools\//, /^tests\//, /^\.github\//, /^package(-lock)?\.json$/]);
+/** Tooling paths no pin can stand in for: they decide what every other test does or which tests run at all. The
+ *  ratchet base table is here too: a direct edit moves every ceiling at once (a fold or a raise), and as a generated
+ *  file `--changed` would answer it with 33 files (the replay's #8296 and #8425); a per-branch fragment still narrows. */
+export const GUARDS_HARD_FULL = Object.freeze([/^tests\/helpers\//, /^tools\/lib\//, /^tools\/ci\//, /^tools\/hooks\//,
+  /^\.github\//, /^package(-lock)?\.json$/, /^tests\/data\/ratchets\.json$/,
+  // The module roster and its generators decide what every generated file and load-order test sees: a test that names
+  // one exact generator is no stand-in for the outputs it rewrites (orchestrator review of #8526, finding 2).
+  /^tools\/manifest\.cjs$/, /^tools\/gen\//]);
+const LISTED_UNIT_TEST = /^tests\/unit\/[^/]+\.test\.mjs$/;
+export const TRAIN_HEAD_RE = /^train\//;
 
-/** @returns {{ mode: "full" | "changed", reason: string }} */
-export function guardsScope(changed, eventName) {
+/** `opts.headRef`: the PR's head branch. Pure: the CLI (`--print-scope`) passes GITHUB_HEAD_REF, which Actions sets
+ *  on a pull_request run; a caller that passes none gets the path answer. `opts.listed` / `opts.pinIndex` /
+ *  `opts.select` are injectable for tests.  @returns {{ mode: "full" | "changed", reason: string }} */
+export function guardsScope(changed, eventName, opts = {}) {
   if (eventName !== "pull_request") return { mode: "full", reason: `event ${eventName || "local"}` };
+  const headRef = String(opts.headRef ?? "");
+  if (TRAIN_HEAD_RE.test(headRef)) return { mode: "full", reason: `train head ${headRef}` };
   const paths = changed.map((c) => String(c.path || c).replace(/\\/g, "/"));
   if (!paths.length) return { mode: "full", reason: "empty diff" };
-  const infra = paths.filter((f) => GUARDS_FULL_PATHS.some((re) => re.test(f))
-    && !RATCHET_FRAGMENT.test(f) && f !== "tests/data/impact-map.json");
-  // A same-named, listed unit test already selected by an exact game-source pin adds no uncertainty
-  // to that PR's selection. Shared helpers, unlisted tests and CI tooling still widen it.
-  const gameFiles = paths.filter((f) => /^(js|css)\//.test(f));
-  const hit = infra.find((f) => !TOOLING_FAST_FILES.includes(f)
-    || !gameFiles.some((src) => f === "tests/unit/" + path.parse(src).name + ".test.mjs" && pinIndex().get(src)?.has(f)));
+  const infra = paths.filter((f) => GUARDS_FULL_PATHS.some((re) => re.test(f)) && !isPlanNeutralData(f));
+  const narrow = { mode: "changed", reason: `${paths.length} path(s) covered by changed-file selection` };
+  if (!infra.length) return narrow;
+  const hard = infra.find((f) => GUARDS_HARD_FULL.some((re) => re.test(f)));
+  if (hard) return { mode: "full", reason: `${hard} is tooling` };
+  const listed = opts.listed || new Set([...TOOLING_FAST_FILES, ...topicalPool()]);
+  const index = opts.pinIndex || pinIndex();
+  const covered = (f) => {
+    if (LISTED_UNIT_TEST.test(f)) return listed.has(f);           // --changed selects a listed unit file as itself
+    if (TESTS_DATA_RE.test(f)) return true;                       // pinned or not is the selection's call, below
+    if (f === GROUPS_JSON) return true;                           // added / moved entries only is the selection's call too
+    if (/^tools\/.+\.[^/]+$/.test(f)) return [...(index.get(f) || [])].some((t) => listed.has(t));   // a test names this exact file
+    return false;                                                 // specs, fixtures, groups.json, unlisted tests …
+  };
+  const hit = infra.find((f) => !covered(f));
   if (hit) return { mode: "full", reason: `${hit} is tooling` };
-  return { mode: "changed", reason: `${paths.length} path(s) covered by changed-file selection` };
+  // The narrow answer must really be narrow: an unpinned tests/data file, a TRACKED or run-all path or an unmatched
+  // receipt makes `--changed` return the whole floor, and the scope says so instead of calling that "changed".
+  const sel = (opts.select || selectFloorChanged)(paths, opts);
+  if (sel.widened) return { mode: "full", reason: `${sel.because || sel.reason} widens the selection` };
+  return narrow;
 }
 
 /** First output line when --changed falls back to the full suite (#2890). */
@@ -1501,7 +1746,9 @@ if (isMain) {
     // ci.yml's guards shards: `mode=` and `reason=` lines for $GITHUB_OUTPUT (see guardsScope).
     // No deploy base reads as FULL: the narrow answer needs a diff, and the full floor is the fail-safe one.
     let r;
-    try { r = guardsScope(changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME); }
+    // A train head answers before any diff is read, so the fold's full floor never rests on a resolvable deploy base.
+    const headRef = process.env.GITHUB_HEAD_REF || "";
+    try { r = guardsScope(TRAIN_HEAD_RE.test(headRef) ? [] : changedVsDeploy().paths, process.env.GITHUB_EVENT_NAME, { headRef }); }
     catch (e) { if (e.code !== "NO_DEPLOY_BASE") throw e; r = { mode: "full", reason: "no deploy base (shallow or unfetched clone)" }; }
     console.log(`mode=${r.mode}\nreason=${r.reason}`);
     process.exit(0);

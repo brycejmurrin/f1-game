@@ -21,7 +21,8 @@
 //
 // FAIL SAFE, NEVER FAIL OPEN. Everything runs when: there is no base, a
 // TRACKED path changed (select-specs' infra list: package.json, the manifest,
-// the selectors, tests/data), a unit file or a VM harness changed (a slice
+// the selectors, tests/data except a ratchet fragment and the generated
+// impact map), a unit file or a VM harness changed (a slice
 // cannot know which script hosts it), or the diff matched no rule at all.
 //
 //   node tools/ci/node-plan.mjs --since <ref>          # the plan, one line per script
@@ -36,7 +37,7 @@ import { TRACKED, circuitsOf, circuitsTouched, dropBootFallback, specsOf } from 
 import { ADAPTED, ADAPTED_PAGE_GROUPS, ADAPTED_RUNNER, adaptedPageGroupFor } from "./twinned-specs.mjs";
 import { changedPaths } from "../lib/changed-files.mjs";
 import { droppedTwins, twinHosts } from "./pick-unit-slices.mjs";
-import { TOOLING_FAST_FILES } from "./tooling-fast.mjs";
+import { TOOLING_FAST_FILES, isPlanNeutralData } from "./tooling-fast.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -203,7 +204,11 @@ export function plan(changed, ref = "", scripts = pkgScripts(), opts = {}) {
     run: Object.keys(scoped), skip: [], skipTf: false, skipTfFiles: [] });
   if (!changed.length) return all("no diff — no base to plan against");
   const circ = circuitsTouched(changed, ref);
-  const tracked = changed.filter((f) => TRACKED.some((re) => re.test(f)) && !circ.dataResolved.includes(f));
+  // A ratchet fragment or the generated impact map is TRACKED for the browser selector (tests/data/), but no script
+  // planned here reads either (node-plan.test.mjs checks the files), and guardsScope already narrows on them: the
+  // shared predicate keeps the two planners from disagreeing (lens 11 N4: 80 of 237 PRs ran everything for a fragment).
+  const tracked = changed.filter((f) => TRACKED.some((re) => re.test(f)) && !circ.dataResolved.includes(f)
+    && !isPlanNeutralData(f));
   if (tracked.length) return all(`infra path changed (${tracked.slice(0, 3).join(", ")})`);
   const hosts = changed.filter((f) => RUN_ALL_PATHS.some((re) => re.test(f)));
   if (hosts.length) return all(`a suite or harness changed (${hosts.slice(0, 3).join(", ")})`);

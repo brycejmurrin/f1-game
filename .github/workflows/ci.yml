@@ -384,11 +384,15 @@ jobs:
         if: steps.reuse.outputs.reuse != 'true'
         with:
           scenery-catalog: "true"   # #6569 rank 7: the guard shards' on-demand scenery catalog
-      # GUARDS SCOPE (#3951): a pull request whose diff touches none of tools/,
-      # tests/, .github/ or package.json runs `tooling-fast --changed` (still
-      # sharded here). Ratchet deltas, the generated impact map and already-pinned
-      # same-named game unit tests qualify too. Other tooling PRs and other events run the whole
-      # floor (guardsScope in tools/ci/tooling-fast.mjs). The JOB always runs:
+      # GUARDS SCOPE (#3951, #8526): a pull request runs `tooling-fast --changed`
+      # (still sharded here) unless a path decides what every test sees
+      # (GUARDS_HARD_FULL: tests/helpers, tools/lib, tools/ci, tools/hooks,
+      # tools/gen, tools/manifest.cjs, .github, package files, ratchets.json),
+      # a tooling path no listed test covers (its own listed unit test, a tool a
+      # test names exactly and pinned tests/data narrow; tests/data sweeps ride
+      # along), or `--changed` itself widens. A train/* head and every other
+      # event run the whole floor: the fold is the net under any narrowing hole
+      # (guardsScope in tools/ci/tooling-fast.mjs). The JOB always runs:
       # a path-filtered required workflow stays "Pending" and blocks the merge
       # (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks).
       # The mode is part of the verdict-cache key, so a narrowed green never

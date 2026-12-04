@@ -39,7 +39,9 @@ if (tool === "tools/ci/bump-cache.mjs") console.log(JSON.stringify({consistent: 
 else if (tool !== "tools/ci/tooling-fast.mjs") process.exit(90);
 `, { mode: 0o755 });
   }
-  return { ...process.env, PATH: dir + path.delimiter + process.env.PATH };
+  // Hermetic against the runner's own PR head: a train/* GITHUB_HEAD_REF short-circuits tooling-fast's scope (#8526).
+  const { GITHUB_HEAD_REF: _headRef, ...base } = process.env;
+  return { ...base, PATH: dir + path.delimiter + process.env.PATH };
 }
 
 // ── verify-change --plan ─────────────────────────────────────────────────────
