@@ -6,9 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const run = (command) => spawnSync("bash", [path.join(ROOT, "tools/hooks/readonly-bash.sh")], {
   cwd: ROOT, input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }), encoding: "utf8",
   env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });

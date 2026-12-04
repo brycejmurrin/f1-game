@@ -2,13 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   SHIP, WARN_BEHIND, measure, reportLine, warningAnnotation,
 } from "../../tools/ci/behind-ship.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("defaults name the ship branch and warn threshold of 10", () => {
   assert.equal(SHIP, "claude/f1-game-project-26h3ng");

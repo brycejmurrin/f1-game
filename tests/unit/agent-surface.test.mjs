@@ -4,11 +4,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const DOC = path.join(ROOT, "docs/AGENT-SURFACE.md");
 const CATALOG = path.join(ROOT, "tools/mcp/apex-tools-mcp.json");
 const SKILLS = path.join(ROOT, ".claude/skills");

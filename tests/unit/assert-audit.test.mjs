@@ -16,11 +16,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { scanSource, audit, CAPTURE_HARNESSES } from "../../tools/ci/assert-audit.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 const one = (src) => scanSource(src).tests[0];
 

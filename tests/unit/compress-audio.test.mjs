@@ -13,11 +13,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { CAP_KBPS, TRACKS, check, scanMp3 } from "../../tools/gen/compress-audio.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 // One MPEG-1 Layer III frame header: bitrate index, 44.1 kHz, no padding, joint stereo.
 function frames(kbpsList, { mono = false, id3 = 0 } = {}) {

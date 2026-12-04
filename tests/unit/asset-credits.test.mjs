@@ -6,9 +6,8 @@ import assert from "node:assert/strict";
 import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const AUDIO = /\.(mp3|wav|ogg|opus|m4a|flac|aac)$/i;
 const ROW = /^file: (\S+) \| source: (.+?) \| author: (.+?) \| licence: (.+)$/;
 
