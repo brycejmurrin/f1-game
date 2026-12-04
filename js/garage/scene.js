@@ -602,7 +602,8 @@ function live(liv, now, ctx) {
     rig[o + 3] = t8[0] * e; rig[o + 4] = t8[1] * e; rig[o + 5] = t8[2] * e;
   }
   // A sequence's LIGHT CUE rides on a copy (the cached rig is never scaled).
-  const lit = ctx && ctx.cue && hasCue(ctx.cue.id) ? cueRig(rig, ctx.cue) : rig;
+  const cm = ctx && ctx.cue && hasCue(ctx.cue.id) ? cueMoodsOrAsk() : null;
+  const lit = cm ? cm.cueRig(rig, ctx.cue, CUE_ENV) : rig;
   const u = (now - pulseAt) / 2200;
   if ((ctx && ctx.ambient === false) || u < 0 || u >= 1) return litRig(lit);
   const c2 = rgb(liv && (liv.accent || liv.stripe || liv.c2), [0.6, 0.62, 0.66]);
@@ -619,92 +620,44 @@ function live(liv, now, ctx) {
 // Keyed light curves a sequence plays ON TOP of the mood. GarageArrival's poses
 // hand ctx.cue = { id, t }: id a CUES id, t cue SECONDS since the cue started
 // (not a 0..1 fraction) — a loop cue repeats every len s, a one-shot holds its
-// last key, which is the identity. Absent, live() never reaches cueRig() and the
-// rig is the mood's, bit for bit. The block below is generated (SINE ease-in-out
-// keys, the curve Blender plays; the beacon heading and spot pan LINEAR): rerun the script.
-// @blender-cues:start
-// Blender 5.2.3 LTS; tools/gen/blender/garage-light-cues.py; SINE ease-in-out keys (angle, spotx LINEAR).
-const CUE_SHA256 = "e8b353793828f76cfa69b678b4e99fccae9fb67de48b5cf35aeeccb796f5a7a9";
-const CUE_DATA = {"lightsup":{"label":"LIGHTS UP","len":2.4,"loop":false,"lin":[],"ch":{"key":[0.0,0.02,1.45,0.02,1.51,0.75,1.57,0.35,1.67,1.0,2.4,1.0],"fill":[0.0,0.04,0.85,0.04,0.91,0.75,0.97,0.35,1.07,1.0],"wash":[0.0,0.04,0.3,0.04,0.36,0.75,0.42,0.35,0.52,1.0],"up":[0.0,0.6,1.45,0.6,2.4,1.0]}},"flashes":{"label":"PHOTO FLASHES","len":4.0,"loop":true,"lin":[],"ch":{"key":[0.0,1.1,4.0,1.1],"up":[0.0,1.6,4.0,1.6],"flash":[0.0,0.0,0.179,0.0,0.2,1.0,0.31,0.0,0.519,0.0,0.54,0.7,0.605,0.0,0.609,0.0,0.63,0.9,0.74,0.0,1.239,0.0,1.26,1.0,1.37,0.0,1.709,0.0,1.73,0.55,1.795,0.0,1.799,0.0,1.82,0.8,1.93,0.0,2.459,0.0,2.48,1.0,2.59,0.0,2.979,0.0,3.0,0.65,3.065,0.0,3.069,0.0,3.09,0.9,3.145,0.0,3.149,0.0,3.17,0.5,3.28,0.0,3.619,0.0,3.64,1.0,3.75,0.0,4.0,0.0]}},"beacon":{"label":"AMBER BEACON","len":1.2,"loop":true,"lin":["angle"],"ch":{"key":[0.0,0.55,1.2,0.55],"fill":[0.0,0.5,1.2,0.5],"wash":[0.0,0.45,1.2,0.45],"up":[0.0,0.35,1.2,0.35],"tr":[0.0,1.06,1.2,1.06],"tg":[0.0,0.94,1.2,0.94],"tb":[0.0,0.8,1.2,0.8],"beacon":[0.0,1.0,1.2,1.0],"angle":[0.0,0.0,1.2,6.2832]}},"pulse":{"label":"PULSE","len":3.2,"loop":true,"lin":[],"ch":{"key":[0.0,1.0,1.6,0.86,3.2,1.0],"fill":[0.0,1.0,1.6,0.9,3.2,1.0],"up":[0.0,1.0,1.6,2.6,3.2,1.0]}},"lightsout":{"label":"LIGHTS OUT","len":6.0,"loop":false,"lin":[],"ch":{"key":[0.0,1.0,1.0,0.9,1.9,0.8,2.8,0.7,3.7,0.6,4.6,0.5,4.95,0.5,5.05,0.03,5.25,0.03,5.33,1.25,6.0,1.0],"fill":[0.0,1.0,1.0,0.86,1.9,0.72,2.8,0.58,3.7,0.44,4.6,0.3,4.95,0.3,5.05,0.02,5.25,0.02,5.33,1.2,6.0,1.0],"wash":[0.0,1.0,1.0,0.85,1.9,0.7,2.8,0.55,3.7,0.4,4.6,0.25,4.95,0.25,5.05,0.02,5.25,0.02,5.33,1.2,6.0,1.0],"up":[0.0,1.0,4.95,1.4,5.05,0.0,5.25,0.0,5.33,2.4,6.0,1.0],"tr":[0.0,1.0,1.0,1.08,1.9,1.16,2.8,1.24,3.7,1.32,4.6,1.4,5.25,1.4,5.33,1.0],"tg":[0.0,1.0,1.0,0.87,1.9,0.74,2.8,0.61,3.7,0.48,4.6,0.35,5.25,0.35,5.33,1.0],"tb":[0.0,1.0,1.0,0.87,1.9,0.74,2.8,0.61,3.7,0.48,4.6,0.35,5.25,0.35,5.33,1.0]}},"spotsweep":{"label":"SPOTLIGHT","len":4.0,"loop":false,"lin":["angle","spotx"],"ch":{"key":[0.0,1.0,0.4,0.25,3.0,0.25,4.0,0.6],"fill":[0.0,1.0,0.4,0.25,3.0,0.25,4.0,0.6],"wash":[0.0,1.0,0.4,0.25,3.0,0.25,4.0,0.6],"up":[0.0,1.0,0.4,0.4,3.0,0.4,4.0,1.0],"angle":[0.0,0.85,1.2,0.5,2.4,0.12,3.0,0.0],"spot":[0.0,0.0,0.25,1.0,4.0,1.0],"spotx":[0.0,-3.0,1.2,2.2,2.4,-0.6,3.0,0.0]}}};
-// @blender-cues:end
-const CUES = Object.freeze(Object.keys(CUE_DATA));
-const CUE_GAINS = ["key", "fill", "wash", "up", "gantry"];
-const CUE_DEF = { key: 1, fill: 1, wash: 1, up: 1, gantry: 1, tr: 1, tg: 1, tb: 1, flash: 0, beacon: 0, angle: 0, spot: 0, spotx: 0 };
-const hasCue = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(CUE_DATA, id);
-const cueLabel = (id) => hasCue(id) ? CUE_DATA[id].label : "";
-const cueLen = (id) => hasCue(id) ? CUE_DATA[id].len : 0;
-// One channel at t, flat [t0, v0, t1, v1, …]: SINE ease-in-out between keys (or
-// linear), held before the first key and after the last.
-function cueValue(k, t, lin) {
-  const n = k.length;
-  if (!(t > k[0])) return k[1];
-  if (t >= k[n - 2]) return k[n - 1];
-  let i = 2;
-  while (k[i] < t) i += 2;
-  const f = (t - k[i - 2]) / (k[i] - k[i - 2]), e = lin ? f : (1 - Math.cos(Math.PI * f)) / 2;
-  return k[i - 1] + (k[i + 1] - k[i - 1]) * e;
+// last key, which is the identity. Absent, live() never reaches the cue pass and the
+// rig is the mood's, bit for bit. The key tables, the sampler and the rig pass are
+// js/garage/scene-moods.js (GarageSceneMoods, LAZY_RACE with the garage tables);
+// the index below (each cue's label and length, for the picker) is generated beside
+// them: rerun the script. Until the lazy file lands a cue samples the identity.
+// @blender-cues-index:start
+// tools/gen/blender/garage-light-cues.py: each cue's label and length; the key tables are js/garage/scene-moods.js (lazy).
+const CUE_INDEX = {"lightsup":{"label":"LIGHTS UP","len":2.4},"flashes":{"label":"PHOTO FLASHES","len":4.0},"beacon":{"label":"AMBER BEACON","len":1.2},"pulse":{"label":"PULSE","len":3.2},"lightsout":{"label":"LIGHTS OUT","len":6.0},"spotsweep":{"label":"SPOTLIGHT","len":4.0}};
+// @blender-cues-index:end
+const CUES = Object.freeze(Object.keys(CUE_INDEX));
+const hasCue = (id) => typeof id === "string" && Object.prototype.hasOwnProperty.call(CUE_INDEX, id);
+const cueLabel = (id) => hasCue(id) ? CUE_INDEX[id].label : "";
+const cueLen = (id) => hasCue(id) ? CUE_INDEX[id].len : 0;
+const cueMoods = () => (typeof GarageSceneMoods !== "undefined" && GarageSceneMoods) || null;
+// The first cue live() is handed asks the garage tables' door once (it is normally
+// resident already: idle prefetch and garage entry ask first); release() re-arms it.
+let _cueAsked = false;
+function cueMoodsOrAsk() {
+  const m = cueMoods();
+  if (m || _cueAsked) return m;
+  _cueAsked = true;
+  try {
+    const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
+    if (lb && lb.ensureGarageData) lb.ensureGarageData().catch(() => false);
+  } catch (_) { /* no loader in a VM rig: the identity until something evaluates the file */ }
+  return null;
 }
-const cueGains = () => ({ key: 1, fill: 1, wash: 1, up: 1, gantry: 1, tint: null, flash: 0, beacon: null, spot: 0, spotx: 0, _tint: [1, 1, 1], _beacon: { angle: 0, gain: 0 } });
-const cueClamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
-function cueChan(c, name, t) { const k = c.ch[name]; return k ? cueValue(k, t, c.lin.indexOf(name) >= 0) : CUE_DEF[name]; }
-/** Cue `id` at cue seconds t into `out` (cueGains(); reused, nothing allocated):
- *  gains key/fill/wash/up/gantry multiply the mood's (1 = unchanged, 0..4);
- *  tint is an rgb multiplier on the ceiling fixtures or null; flash 0..1 is the
- *  photographers' strobe; beacon { angle rad, gain 0..1 } or null; spot 0..1 is the
- *  ceiling follow-spot, aimed at floor (spotx, 0, SPOT_Y * tan(angle)). Unknown id → identity. */
-function cueSample(id, t, out = cueGains()) {
-  const c = hasCue(id) ? CUE_DATA[id] : null;
-  let s = Number.isFinite(t) ? t : 0;
-  if (c && c.loop && c.len > 0) s = ((s % c.len) + c.len) % c.len;
-  for (const g of CUE_GAINS) out[g] = c ? cueClamp(cueChan(c, g, s), 0, 4) : 1;
-  const tr = c ? cueClamp(cueChan(c, "tr", s), 0, 2) : 1, tg = c ? cueClamp(cueChan(c, "tg", s), 0, 2) : 1, tb = c ? cueClamp(cueChan(c, "tb", s), 0, 2) : 1;
-  out._tint[0] = tr; out._tint[1] = tg; out._tint[2] = tb;
-  out.tint = Math.abs(tr - 1) + Math.abs(tg - 1) + Math.abs(tb - 1) > 1e-6 ? out._tint : null;
-  out.flash = c ? cueClamp(cueChan(c, "flash", s), 0, 1) : 0;
-  const bg = c ? cueClamp(cueChan(c, "beacon", s), 0, 1) : 0;
-  out._beacon.gain = bg; out._beacon.angle = c ? cueChan(c, "angle", s) : 0;
-  out.beacon = bg > 0 ? out._beacon : null;
-  out.spot = c ? cueClamp(cueChan(c, "spot", s), 0, 1) : 0;
-  out.spotx = c ? cueChan(c, "spotx", s) : 0;
-  return out;
+/** Cue `id` at cue seconds t into `out` (GarageSceneMoods.cueSample once it has
+ *  landed; the identity sample until then, and for an unknown id). */
+function cueSample(id, t, out) {
+  const m = cueMoods();
+  if (m) return m.cueSample(id, t, out);
+  const o = out || { _tint: [1, 1, 1], _beacon: { angle: 0, gain: 0 } };
+  o.key = 1; o.fill = 1; o.wash = 1; o.up = 1; o.gantry = 1; o.tint = null; o.flash = 0; o.beacon = null; o.spot = 0; o.spotx = 0;
+  o._tint[0] = 1; o._tint[1] = 1; o._tint[2] = 1; o._beacon.angle = 0; o._beacon.gain = 0;
+  return o;
 }
-// cueRig: the cue's gains multiply the mood's per bank (key 0-1, fill 2-5, wash
-// 6-9), the dado uplights and the gantry; its tint multiplies the ceiling
-// fixtures. Two records exist only while a cue lights them: the photographers'
-// STROBE at head height in the door, aimed into the bay (a speedlight pool,
-// white, with a glare pop), and the amber recovery BEACON on the lintel, a
-// narrow beam turning at the cue's angle (the pit-lane rotating-beacon look).
-// A third, the SPOTLIGHT follow-spot, hangs on the truss over the car and aims
-// at the floor point the cue's spotx / angle pick: a hard, narrow white pool.
-const _cueRig = [];
-let _cueG = null;
-const STROBE_TINT = [1.0, 1.0, 1.04], BEACON_TINT = [1.0, 0.52, 0.06], SPOT_Y = 4.4;
-function cueRig(rig, cue) {
-  const g = cueSample(cue.id, cue.t, _cueG || (_cueG = cueGains())), out = _cueRig, t = g.tint;
-  for (let i = 0; i < rig.length; i++) out[i] = rig[i];
-  out.length = rig.length;
-  for (let i = 0; i < FIXTURES.length; i++) {
-    const o = i * 15, gn = i < 2 ? g.key : i < 6 ? g.fill : g.wash;
-    for (let k = 0; k < 3; k++) out[o + 3 + k] *= gn * (t ? t[k] : 1);
-  }
-  for (let k = 0; k < 2; k++) for (let c = 3; c < 6; c++) out[(FIXTURES.length + k) * 15 + c] *= g.up;
-  for (let i = 0; i < 4; i++) for (let c = 3; c < 6; c++) out[(GANTRY_AT + i) * 15 + c] *= g.gantry;
-  if (g.flash > 0) {
-    const fe = 34 * E * g.flash;
-    out.push(0.7, 1.85, Z_DOOR + 0.8, STROBE_TINT[0] * fe, STROBE_TINT[1] * fe, STROBE_TINT[2] * fe, 14,
-             -0.06, -0.16, -0.985, 0.55, 0.12, 0.20, 0, 1.6 * g.flash);
-  }
-  if (g.beacon) {
-    const a = g.beacon.angle, be = 9 * E * g.beacon.gain, dx = 0.86 * Math.sin(a), dz = -0.86 * Math.cos(a);
-    out.push(0, 4.55, Z_DOOR - 0.5, BEACON_TINT[0] * be, BEACON_TINT[1] * be, BEACON_TINT[2] * be, 10,
-             dx, -0.51, dz, 0.93, 0.78, 0.10, 0, g.beacon.gain * (0.35 + 0.65 * (0.5 - 0.5 * Math.cos(a))));
-  }
-  if (g.spot > 0) {
-    const se = 16 * E * g.spot, px = g.spotx, pz = SPOT_Y * Math.tan(g._beacon.angle), dl = Math.hypot(px, SPOT_Y, pz);
-    out.push(0, SPOT_Y, 0, se, se, 0.98 * se, 10, px / dl, -SPOT_Y / dl, pz / dl, 0.97, 0.90, 0.04, 0, 0.5 * g.spot);
-  }
-  return out;
-}
+const CUE_ENV = Object.freeze({ nFix: FIXTURES.length, gantryAt: GANTRY_AT, E, zDoor: Z_DOOR });
 // Daytime gantries and the parked lamp stay at energy 0. The lit shader still
 // loops every record, so hand present only the ones that actually emit.
 const _lit = [];
@@ -1127,6 +1080,8 @@ const { seatDriverAt, boardInfo, boardKey, paintDress, paintBoards, buildDress, 
 
 const { LIVE, paintLive, paintTrace } = GarageLive;
 let liveTex = null, liveCanvas = null, liveFail = 0, liveRetryAt = 0;
+// The trace tick's 256×128 copy of GarageLive.TRACE: the backend uploads that subrect alone (#7945 m1).
+let traceCanvas = null;
 const liveMesh = {};
 let liveMeshesReady = false;
 const LIVE_OPTS = { glow: 0.62 }, FLOOR_DECAL_OPTS = { glow: 0 };
@@ -1454,6 +1409,13 @@ function ctxKey(ctx) {
          + `|${ctx.sponsor && ctx.sponsor.label || "-"}|${ctx.studio ? 1 : 0}|${GarageExperience.careerKey(ctx)}`;
 }
 let lastTrace = -1e9, traceFail = 0, shellVerts = 0;   // shellVerts: the walls' own prefix of shellMesh (debug)
+const { TRACE } = GarageLive;
+// The freshly painted trace region of liveCanvas, copied into its own canvas (opaque: paintTrace fills it all).
+function traceRegion() {
+  if (!traceCanvas) { traceCanvas = document.createElement("canvas"); traceCanvas.width = TRACE.w; traceCanvas.height = TRACE.h; }
+  traceCanvas.getContext("2d").drawImage(liveCanvas, TRACE.x, TRACE.y, TRACE.w, TRACE.h, 0, 0, TRACE.w, TRACE.h);
+  return traceCanvas;
+}
 const shutterMat = new Float32Array(MAT_I), arrivalMirror = new Float32Array(MAT_MIRROR);
 function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat) {
   if (!_gfx) return;
@@ -1532,15 +1494,18 @@ function draw(team, liv, eye, getParts, driverIdx, ctx, carMesh, arrival, carMat
   // Three strikes, as the dress: the atlas stays up with its last traces. A
   // Keep the last working handle until the replacement uploads successfully:
   // a transient upload failure can then retry without losing the live atlas.
-  // Phone: the trace is a 256×128 scribble, but the upload replaces the whole
-  // 512² atlas. Stretch the hitch; desktop keeps the 1.5 s tick.
+  // Phone: stretch the tick (it was a whole 512² atlas per trace); desktop keeps 1.5 s. A backend that takes a
+  // subrect (refillTexture's `at`) now uploads the 256×128 trace alone (#7945 m1).
   const traceMs = (_gfx.isMobile || _gfx.mobileTier) ? 4000 : 1500;
   if ((!ctx || ctx.ambient !== false) && liveTex && liveCanvas && traceFail < 3 && (now < lastTrace || now - lastTrace > traceMs)) {
     lastTrace = now;
     try {
       paintTrace(liveCanvas, liv, now);
-      // A backend that re-fills a texture in place (TLX, GLX) allocates nothing per tick; else a fresh upload.
-      const nextTex = _gfx.refillTexture && _gfx.refillTexture(liveTex, liveCanvas) ? liveTex : _gfx.createTexture(liveCanvas);
+      // A backend that re-fills a texture in place (TLX, GLX) allocates nothing per tick: first the trace subrect
+      // (#7945 m1), then the whole atlas (a backend that refuses `at`); else a fresh upload. Team change, allocation
+      // and recovery keep the full upload (uploadLive).
+      const nextTex = _gfx.refillTexture && (_gfx.refillTexture(liveTex, traceRegion(), TRACE) || _gfx.refillTexture(liveTex, liveCanvas))
+        ? liveTex : _gfx.createTexture(liveCanvas);
       if (!nextTex || nextTex._phase === 4) throw new Error("trace texture upload returned no handle");
       if (nextTex !== liveTex && _gfx.freeTexture) _gfx.freeTexture(liveTex);
       liveTex = nextTex;
@@ -1787,9 +1752,9 @@ function release() {
   dressTex = ft(dressTex); liveTex = ft(liveTex);
   for (const ent of previewMeshes.values()) fm(ent.mesh);
   previewMeshes.clear(); previewHulls.clear();
-  dressCanvas = null; liveCanvas = null; releaseDress();
+  dressCanvas = null; liveCanvas = null; traceCanvas = null; releaseDress();
   cacheKey = ""; geomKey = ""; liveKey = ""; dressIdKey = ""; dressFullKey = ""; dressFail = 0; dressRetryAt = 0; liveFail = 0; liveRetryAt = 0; traceFail = 0; lastTrace = -1e9;
-  _rigK0 = NaN; _rigK1 = NaN; _rigK2 = NaN; _rigMood = ""; _rig.length = 0; _chase.length = 0;
+  _rigK0 = NaN; _rigK1 = NaN; _rigK2 = NaN; _rigMood = ""; _rig.length = 0; _chase.length = 0; _cueAsked = false;
   return n;
 }
 
@@ -1799,7 +1764,7 @@ function debug() {
 }
 
   // FIXTURES / LED_DROP / hangerSpan stay public — garage-personality pins the LED hangers.
-  return { init, buildStatic, BACKDROP, SKYLIGHT, AMB_SKY, AMB_GROUND, lights, live, glareStr, CUES, cueLabel, cueLen, cueSample, CUE_SHA256, mood, setMood, moodDef, moodCtx, MOODS, hangerSpan, FIXTURES, LED_DROP, CEIL_Y, draw, framingHull, recentre,
+  return { init, buildStatic, BACKDROP, SKYLIGHT, AMB_SKY, AMB_GROUND, lights, live, glareStr, CUES, cueLabel, cueLen, cueSample, mood, setMood, moodDef, moodCtx, MOODS, hangerSpan, FIXTURES, LED_DROP, CEIL_Y, draw, framingHull, recentre,
            previewMesh, dropPreviewMeshes, pulse, spot, debug, seatDriverAt, ctxKey, prepare, prepared, reflectionProbe, release };
 })();
 if (typeof window !== "undefined") window.GarageScene = GarageScene;

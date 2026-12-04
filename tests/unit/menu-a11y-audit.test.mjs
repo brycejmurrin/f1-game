@@ -42,6 +42,9 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const code = (name) => read(name).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
+// The layers TopModal leaves alone: the `selfFocus` flag on js/ui/layers.js DEFS
+// (its list is pinned by tests/unit/layer-flags-pin.test.mjs).
+const selfFocusIds = () => [...code("js/ui/layers.js").matchAll(/\{ id: "([\w-]+)"[^}]*selfFocus: 1/g)].map((m) => m[1]);
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 const HTML = read("index.html");
 
@@ -92,6 +95,7 @@ function layerStack(dom, ids) {
   const els = ids.map((id) => { const el = dom.byId(id); el._rect = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }; return el; });
   const UiLayers = {
     LAYER_IDS: ids,
+    SELF_FOCUS_IDS: selfFocusIds(),
     shown: shownIn,
     top: () => { let t = null; for (const el of els) if (shownIn(el)) t = el; return t; },
   };
@@ -520,13 +524,13 @@ test("TopModal: no focus is restored to a control whose screen is not up (a race
   h.flip(dialog, false);
   assert.equal(h.focused(), null, "a <dialog> is showModal()'s business, not wired here");
   h.flip(rotate, false);
-  assert.equal(h.focused(), null, "rotate-device manages its own focus (LAYER_SKIP)");
+  assert.equal(h.focused(), null, "rotate-device manages its own focus (selfFocus)");
   assert.notEqual(rotateBtn, h.dom.document.activeElement);
 });
 
-test("TopModal.scanLayers wires every non-dialog UiLayers layer except the two that manage themselves", () => {
+test("TopModal.scanLayers wires every non-dialog UiLayers layer except the ones that place their own focus", () => {
   const s = code("js/ui/modal.js");
-  assert.match(s, /"rotate-device":\s*1,\s*"photo-controls":\s*1/, "LAYER_SKIP names exactly the rotate blocker and the fly-cam");
+  assert.match(s, /if \(selfFocus\(id\)\) continue;/, "the selfFocus DEFS flag (layer-flags-pin.test.mjs pins the list)");
   assert.match(s, /el\.tagName !== "DIALOG"\) wireLayer\(el\)/, "dialogs keep showModal()/close() focus handling");
   assert.match(s, /return \{ scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeTop, onClickShield \}/);
 });

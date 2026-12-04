@@ -99,9 +99,12 @@ tables), so the feature degrades instead of crashing:
     arrays. assets.js supported() detects the pair (GLX + WGX + TLX).
   drawParticles(data, floatCount, additive)    transient FX vertex batch —
     js/fx/particles.js feature-detects it (GLX + WGX + TLX).
-  refillTexture(tex, src) -> bool              re-upload a repainted same-size
+  refillTexture(tex, src, at?) -> bool         re-upload a repainted same-size
     source into the handle's existing texture; false = create instead.
-    TLX + GLX; WGX declares it undefined (js/garage/scene.js trace tick).
+    With `at` {x, y}, src is a subrect placed at that top-left pixel and only
+    it uploads (the 256×128 garage trace, #7945 m1); the mip chain regenerates;
+    false = refill in full. TLX + GLX; WGX declares it undefined
+    (js/garage/scene.js trace tick).
   uploadTexture(tex)                           push a createTexture() handle to
     the GPU now rather than at its first draw. TLX only (GLX and WGX upload
     inside createTexture); the menu's paced car preparation calls it.

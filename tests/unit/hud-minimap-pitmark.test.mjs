@@ -11,6 +11,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The minimap left js/ui/hud.js for js/ui/hud-minimap.js (#1656); the block ends at create()'s return.
@@ -44,6 +45,7 @@ function boot(ratio = 2) {
     },
   };
   vm.createContext(sb);
+  loadUiScale(sb);   // HudEnv (#7924)
   vm.runInContext(hud.slice(a, b) + "\nthis.mmPitMark = mmPitMark;", sb);
   return { sb, canvases };
 }
@@ -118,6 +120,7 @@ function minimap(cues = false, zones = [], sameInk = false, palette = null) {
     GhostShare: { hasGuest: () => false }, Ghost: { hasGhost: () => true },
   };
   vm.createContext(sb);
+  loadUiScale(sb);   // HudEnv (#7924)
   const maps = "js/ui/track-maps.js";
   vm.runInContext(fs.readFileSync(path.join(ROOT, maps), "utf8").replace(/^const TrackMaps/m, "var TrackMaps"), sb, { filename: absSrc(maps) });
   sb.TrackMaps = { ...sb.TrackMaps, drsZones: () => zones,

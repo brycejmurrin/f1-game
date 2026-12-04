@@ -147,7 +147,7 @@ for (const initialFailure of [true, false]) {
 test("post SSR diagnostics agree with uploaded road/car gates and required camera data", async (t) => {
   installThreeGlobals();
   const ctx = vm.createContext(withTlxUtil({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {}, info() {} }, Float32Array }));
-  load(ctx, ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post.js"]);
+  load(ctx, ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"]);
   vm.runInContext("globalThis.TLXShaders = window.TLXShaders", ctx);
   let graph;
   const actualPost = ctx.TLXShaders.post;

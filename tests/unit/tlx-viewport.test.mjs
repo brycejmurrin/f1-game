@@ -167,7 +167,7 @@ test("post lazy targets use their logical rect on first activation and reopening
   ctx.window = ctx;
   for (const file of ["js/lighting/knobs.js", "js/render/shared/post-common.js",
     "js/render/three/tsl-viewport.js", "js/render/three/tsl-chunks.js",
-    "js/render/three/tsl-post.js", "js/render/three/tlx-post.js"])
+    "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
     vm.runInContext(read(file), ctx, { filename: absSrc(file) });
   const VP = ctx.TLXShaders.viewport(THREE, THREE.TSL, { enabled: true });
   const wrappers = [], tex = VP.tex, scope = VP.scope;
@@ -244,7 +244,7 @@ function postFixture() {
   const ctx = { Log: { info() {}, warn() {} }, localStorage: { getItem() { return null; } } };
   ctx.window = ctx; vm.createContext(withTlxUtil(ctx));
   for (const f of ["js/lighting/knobs.js", "js/render/shared/post-common.js", "js/render/three/tsl-viewport.js",
-    "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post.js"])
+    "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const VP = ctx.TLXShaders.viewport(RealThree, RealThree.TSL, { enabled: true });
   const groups = [], scope = VP.scope, rootReaders = [], rootTex = VP.tex;

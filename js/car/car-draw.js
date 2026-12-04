@@ -923,14 +923,23 @@ const CarDraw = (function () {
     // camera, culled; the mirror's prepareRace pulls what it shows), so only those are owed under the cover. A car
     // behind the player keeps its body and LOD steps now and hands its atlas upload and caster to this queue,
     // drained one piece a frame under the lights (game.js tickBody → drainDeferredCarWarm), in grid order; the
-    // lights hold ~5 s for ≤ 22 pieces, and whatever is left still builds on its first draw, as before.
+    // lights hold ~5 s for ≤ 22 pieces; what a green that skips them leaves drains in race frames (quiet window, #8210).
     const _deferredCarWarm = [];
     // SKIP a piece whose kind last cost more than the budget left (hunt 2026-11-24 #4: a 27-39 ms caster ran whole
-    // on a 4 ms race frame); it builds on its first draw. `first` (the lights) runs a call's first piece anyway, and
+    // on a 4 ms race frame) until a quiet window (below). `first` (the lights) runs a call's first piece anyway, and
     // the crew rig is never skipped, so it still warms before the box (#5051).
+    // A QUIET WINDOW, so a skip never strands a piece (#8210): one bad sample (an atlas over 4 ms on a loaded
+    // device) gated its kind for good after a green that skips the lights, and each piece built on its first draw
+    // mid-race. After WARM_QUIET_FRAMES race calls in a row that took nothing, the next call takes its first piece
+    // as the lights do, alone in that frame, and re-measures its kind: a spike drains within budget again, a truly
+    // heavy kind (a 27-39 ms caster, desktop only: no phone casts car shadows) waits another window. Bounded at
+    // WARM_QUIET_FRAMES + 1 frames a piece (22 pieces ≈ 3 s at 60 Hz), sparser than the lights' one piece a frame.
     const _warmMs = [0, 0, 0];   // atlas, caster, crew (the crew is measured, never gated)
+    const WARM_QUIET_FRAMES = 8;
+    let _warmStarved = 0;
     function drainDeferredCarWarm(budgetMs, first) {
-      const t0 = performance.now(), budget = budgetMs > 0 ? budgetMs : 4;
+      const t0 = performance.now(), budget = budgetMs > 0 ? budgetMs : 4, n0 = _deferredCarWarm.length;
+      if (!first && n0 && _warmStarved >= WARM_QUIET_FRAMES) first = true;
       for (let i = 0; i < _deferredCarWarm.length;) {
         const it = _deferredCarWarm[i], k = it.atlas ? 0 : it.caster ? 1 : 2, at = performance.now();
         if (!first && k < 2 && _warmMs[k] > t0 + budget - at) { i++; continue; }
@@ -944,6 +953,7 @@ const CarDraw = (function () {
         } catch (e) { Log.warn("gfx", "deferred car warm failed for " + (it.c && it.c.team && it.c.team.id), e); }
         if ((_warmMs[k] = performance.now() - at) + at - t0 >= budget) break;   // this piece's cost; past the budget, stop
       }
+      _warmStarved = n0 && _deferredCarWarm.length === n0 ? _warmStarved + 1 : 0;
       return _deferredCarWarm.length;
     }
     function warmCarPhase(c, ph, casters, lodWarm, sliced, defer) {
@@ -1087,7 +1097,7 @@ const CarDraw = (function () {
       const cars = G.cars.slice();
       // opts.deferRear: a car more than one slot behind the player (gridUp's gridPos, 1-based) defers its atlas
       // upload and caster to the lights (the queue above). The player and the cars it sees first stay eager.
-      _deferredCarWarm.length = 0;
+      _deferredCarWarm.length = 0; _warmStarved = 0;   // a new race's queue opens no window before its own 8 frames
       const me = cars.find((c) => c.isPlayer), playerPos = me && me.gridPos > 0 ? me.gridPos : 0;
       const rear = (c) => !!(opts && opts.deferRear) && !c.isPlayer && playerPos > 0 && c.gridPos > playerPos + 1;
       let sliceAt = performance.now(), cpuMs = 0, maxStepMs = 0, yields = 0;
