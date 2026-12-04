@@ -1057,26 +1057,26 @@
     "rounds": [
       {
         "id": "fresh",
-        "box": 311.23,
-        "stay": 302.2,
+        "box": 297.55,
+        "stay": 281.38,
         "best": "stay",
-        "boxPick": 9.03,
+        "boxPick": 16.17,
         "stayPick": 0
       },
       {
         "id": "due",
-        "box": 582.72,
-        "stay": 592.12,
+        "box": 563.58,
+        "stay": 571.78,
         "best": "box",
         "boxPick": 0,
-        "stayPick": 9.4
+        "stayPick": 8.2
       },
       {
         "id": "worn",
-        "box": 401.43,
-        "stay": 396.13,
+        "box": 385.68,
+        "stay": 384.5,
         "best": "stay",
-        "boxPick": 5.3,
+        "boxPick": 1.18,
         "stayPick": 0
       }
     ],
