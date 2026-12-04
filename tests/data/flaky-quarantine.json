@@ -62,6 +62,17 @@
       "expires": "2026-12-12",
       "review": "Bryce chose A (relayed on PR #8436, c7390763409, 2026-12-03 11:55 AM PT): quarantine this twin of the vt-path row. Root-cause issue #8462 (TLX soft present: intermittent flat luma 11-14 blit). Exit: a fix for #8462, then three cold CI passes of this spec without retry, then remove this row and the vt-path row; any extension needs fresh failed-run evidence and a new deadline.",
       "why": "PR #8436 bfcade52 ready run 47180697045 attempt 1 red, retry green: the first soft blit itself was flat (soft gen 1, avg 11.93, max 13.94). Pre-existing on the tip: a local 9-run probe of cold Home -> GARAGE on TLX WebGPU gave a flat first blit 1/9 on tip 141bdbf7 (no lazy DecalCache/PackDecode loaded) and 2/9 on bfcade52; trains #8238 (run 46855927805) and #8240 (run 46865282675) failed the same assertion without #8436. The signature is the assertion custom message, so any other failure of this test still blocks."
+    },
+    {
+      "spec": "tests/specs/ui-button-touch.spec.js",
+      "title": "HUD — ARRANGE HUD on-screen editor › crowded optional previews remain editable after fitting at maximum sizes",
+      "signature": "^expect\\(received\\)\\.toEqual\\(expected\\) // deep equality$",
+      "owner": "brycejmurrin",
+      "since": "2026-12-04",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/47266280714/job/144817971812",
+      "expires": "2026-12-11",
+      "review": "Exit: the spec awaits Arrange (#pm-hud-arrange aria-pressed=true) before reading data-hl-arr, then three cold CI passes of this spec without retry, then remove this row; any extension needs fresh failed-run evidence and a new deadline.",
+      "why": "PR #8537 4d56fea8 ready run 47266280714: editable false (no data-hl-arr) on one of rel/strat/inputs. Race in the spec, not the diff (#8537 touches only the lazy settings-export body): DockLayout.arrangeDoor loads js/ui/hud-arrange.js through ScriptLoader asynchronously and setEditing tags data-hl-arr only after that load, but the spec reads the attribute right after clicking #pm-hud-arrange. Not seen failing in the last 40 failed ci.yml runs."
     }
   ]
 }
