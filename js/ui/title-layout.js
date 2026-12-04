@@ -149,7 +149,7 @@ const TitleLayout = (function () {
   const bumpFit = () => { gen++; scheduleFit(); };
   function fitClear(el) { for (const k of FIT_TOKENS) el.style.removeProperty(k); }
   // THE TOUCH PAINT FLOOR (#5213; css/menu-destinations.css): under a finger a door is never under
-  // 44 px, so a cluster too tall RE-FLOWS (8 rows, 7, 6) before it shrinks, then SCROLLS (#8337).
+  // 44 px, so a cluster too tall RE-FLOWS (8 rows, 7, 6) before it shrinks, then SCROLLS under 360 px (#8337).
   const touchHome = () => { try { return phoneWide() && win().matchMedia("(pointer: coarse)").matches; } catch (_) { return false; } };
   const floored = () => { const e = doc && doc.getElementById("menu-buttons"); return !!e && touchHome() && e.getAttribute("data-home-floor") !== "off"; };
   /** BUTTONS SIZE's low end: 100 while the floor holds. */
@@ -203,7 +203,9 @@ const TitleLayout = (function () {
       if (lo > best) { best = lo; bestT = t; }
     }
     if (best) { tier(bestT); el.style.setProperty("--tf", best.toFixed(3)); return; }
-    // No tier fits at the floor (852x283, #8337): hold it and scroll the shortest tier whose labels fit.
+    // Under 360 px (852x283, 734x343) hold the floor and scroll. Taller phones shrink (#5150).
+    const viewH = win().innerHeight || 0;
+    if (!(viewH > 0 && viewH < 360)) { tier(""); el.style.removeProperty("--tf"); el.setAttribute("data-home-floor", "off"); return; }
     let scrollT = null, scrollH = Infinity;
     for (const t of tiers) { tier(t); if (fits(floor, true) && needAt < scrollH) { scrollH = needAt; scrollT = t; } }
     tier(scrollT === null ? "" : scrollT);

@@ -1034,15 +1034,15 @@ test("a second fit() with an unchanged key does 0 layout reads; a request or doo
 // 852x283 tab fit no row tier at the floor, so floorTier wrote data-home-floor=off and fit() shrank the doors to
 // 25.5-29.6 px. A cluster with no tier at the floor now keeps --tf AT the floor, picks the shortest tier whose labels
 // fit across, and fit() neither shrinks it nor pulls it up by the doors below its fold.
-function floorRig({ rowH, clipAt = null }) {
+function floorRig({ rowH, clipAt = null, innerH = 283, layout = "grid" }) {
   const media = (q) => ({ matches: /pointer: coarse|max-height: 519px/.test(q), addEventListener() {}, removeEventListener() {} });
-  const stored = { titleLayout: { v: 2, wide: { btns: { x: 0, y: 0, size: 120, width: 0 }, title: { x: 0, y: 0, size: 100 }, art: { x: 0, y: 0, size: 100 }, layout: "grid", side: "auto" } } };
-  const { dom, M, ctx } = boot(stored, { editor: true, viewport: { matchMedia: media, innerWidth: 852, innerHeight: 283 } });
+  const stored = { titleLayout: { v: 2, wide: { btns: { x: 0, y: 0, size: 120, width: 0 }, title: { x: 0, y: 0, size: 100 }, art: { x: 0, y: 0, size: 100 }, layout, side: "auto" } } };
+  const { dom, M, ctx } = boot(stored, { editor: true, viewport: { matchMedia: media, innerWidth: 852, innerHeight: innerH } });
   const ov = dom.byId("overlay"), mb = dom.byId("menu-buttons"), brand = dom.byId("menu-brand"), door = dom.byId("mb-race");
   door.className = "bigbtn";
   const rect = (l, t, w, h) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h, x: l, y: t });
-  const availH = 283 - 20;   // safari-short: insets T0 B20
-  ov.getBoundingClientRect = () => rect(0, 0, 852, 283);
+  const availH = innerH - 20;   // insets T0 B20 (safari-short is 283)
+  ov.getBoundingClientRect = () => rect(0, 0, 852, innerH);
   const rows = () => ({ "7": 7, "6": 6 })[mb.getAttribute("data-home-rows")] || 8;
   const tf = () => parseFloat(mb.style.getPropertyValue("--tf")) || 1;
   // The cluster's painted height is its rows at the fit's zoom; a scroller's rect is its clipped box.
@@ -1073,6 +1073,16 @@ test("touch floor: the scroll tier skips one whose labels clip across (#8337)", 
   const { mb } = floorRig({ rowH: 60, clipAt: "6" });
   assert.equal(mb.getAttribute("data-home-floor"), "scroll");
   assert.equal(mb.getAttribute("data-home-rows"), "7", "6 clips a label, so 7 rows");
+});
+
+test("touch floor: iPhone 15 keeps a WIDTH 40 stack on the shrink path, no scroller (#8337, #5150)", () => {
+  // The train red: export-w40-stack on 852x393 missed the floor (no row reflow) and scrolled.
+  // Safari's 852x368 is the shortest never-scroll cell; 393 stays with it.
+  const { mb, availH } = floorRig({ rowH: 60, innerH: 393, layout: "stack" });
+  assert.equal(mb.getAttribute("data-home-floor"), "off", "a taller phone shrinks instead of scrolling");
+  const tf = parseFloat(mb.style.getPropertyValue("--tf"));
+  assert.ok(tf < 100 / 120, `--tf ${tf} drops under the floor so the column can fit`);
+  assert.ok(8 * 60 * tf <= availH + 0.5, "the shrunk stack fits the box");
 });
 
 test("touch floor: a cluster that fits at the floor keeps the shrink between floor and request, no scroll (#8337)", () => {
