@@ -4049,6 +4049,28 @@ test("#7047 arm cases: the fixer arms; no train open boards the next train and k
   assert.deepEqual(verdict(go({ FAKE_CHECKS: checks(5), FAKE_ARM_BOARD: JSON.stringify([trainPR()]) })), ["pending", false, "false"], "train in flight: boards it, no kick");
 });
 
+// research-ci row 4 (#8583, A1): a car whose selected legs were deferred (D-061, `ci=TRAIN`) lands only as a train car,
+// so its post KICKs the train build at once when no train is in flight. Before: no kick, and the car waited for the
+// 30-min sweep (and then for a second car).
+test("research-ci row 4: a ci=TRAIN wait kicks the train build when no train is in flight; a train in flight or a plain WAIT does not", () => {
+  const { env, files } = postFixture();
+  const post = LAND.jobs.post.steps.find(s => s.id === "post");
+  const line = (ci) => `= merge-gate waiting — open=ok hold=ok plan=ok ci=${ci} config=ok raise=ok gen=ok ratchets=ok retest=WAIT pr=#7 sha=${HEAD7} tip=${TIP_A}`;
+  const go = (ci, extra = {}) => runStep(post.run, { ...env, TRUSTED: JSON.stringify([{ number: 7, head: HEAD7, code: 3, line: line(ci), tip: TIP_A }]),
+    FAKE_ARM_BOARD: "[]", ...extra }, files);
+  const posted = (r) => r.calls.filter((c) => c.startsWith("body ")).map((c) => JSON.parse(c.slice(5)));
+  let r = go("TRAIN");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.kick, "true", "deferred to the train, no train open: the build starts now");
+  assert.equal(r.out.arm, "", "never armed alone");
+  assert.equal(r.out.retry, "[]", "no retry: only a train ends a deferral");
+  assert.equal(posted(r)[0]?.state, "pending");
+  r = go("TRAIN", { FAKE_ARM_BOARD: JSON.stringify([trainPR()]) });
+  assert.equal(r.out.kick, "false", "a train in flight: the car boards the next one, nothing to kick");
+  r = go("WAIT", { FAKE_CHECKS: JSON.stringify({ check_runs: [] }) });
+  assert.equal(r.out.kick, "false", "a CI wait is not a train wait");
+});
+
 test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (stale sweep: train-screen + train); no kick, no build", () => {
   const run = LAND.jobs.retry.steps[0].run;
   const needs = (o) => ({ needs: { resolve: { result: "success" }, post: { outputs: { retry: "[]", kick: "false", ...o } }, arm: { outputs: { retry: "" } } } });

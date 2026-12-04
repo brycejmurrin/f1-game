@@ -1033,6 +1033,13 @@ jobs:
                      echo "PR #$n: posted ci=WAIT but CI is now $cnow on ${head:0:12}; re-gating" | tee -a "$GITHUB_STEP_SUMMARY"
                      want_retry "$n" "$head"
                    fi
+                 fi
+                 # DEFERRED CAR (research-ci row 4, #8583; D-061): `ci=TRAIN` lands only as a train car, so with no train
+                 # in flight it KICKs the build now, as a code-0 "no train open" does, instead of waiting for the
+                 # 30-min sweep (merge-train counts it an orphan: soloLane `trainOnly`). No retry: only a train ends it.
+                 if [ "$ok" = true ] && [[ " $line " == *" ci=TRAIN "* ]] && ! { train_in_flight && [ -n "$WAIT_ON" ]; }; then
+                   echo "PR #$n: deferred to the train (ci=TRAIN) and no train in flight; kicking the train build"
+                   KICK=true
                  fi ;;
               2) write_gate "$head" completed failure "$line" "$out" || ok=false ;;
               *) echo "::error::PR #$n: merge-gate error (exit $code): ${line:-no verdict}"
