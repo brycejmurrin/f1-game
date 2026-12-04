@@ -10,6 +10,7 @@ import { initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { BASELINES, RUN_OUTPUTS, MANIFEST, isFresh, stageable, mergeStaged } from "../../tools/ci/bless-artifacts.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const CLI = path.join(ROOT, "tools/ci/bless-artifacts.mjs");
 const [PERF, PHYS] = BASELINES;
@@ -41,7 +42,7 @@ test("merge: one writer per baseline, at least one baseline, provenance recorded
 test("run 46814361366 end to end: 4 shard checkouts, one writer, one artifact holding only its file", () => {
   const tmp = mkTmpDir("bless-8188-");
   const shardsDir = path.join(tmp, "shards");
-  const env = { ...process.env, APEX_BASELINE_REASON: "re-bless for #8151" };
+  const env = { ...cleanEnv(), APEX_BASELINE_REASON: "re-bless for #8151" };
   for (const n of [1, 2, 3, 4]) {
     const co = path.join(tmp, `co${n}`);
     for (const p of BASELINES) { fs.mkdirSync(path.dirname(path.join(co, p)), { recursive: true }); fs.writeFileSync(path.join(co, p), doc("old")); }

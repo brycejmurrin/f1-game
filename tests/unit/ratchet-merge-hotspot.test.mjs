@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitIn } from "../helpers/git-fixture-env.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TOOLS = ["tools/check/ratchets.mjs", "tools/check/merge-hygiene.mjs", "tools/lib/cli-args.mjs"];
@@ -37,7 +38,7 @@ function repo() {
   const git = gitIn(dir);
   const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   const tool = (...a) => cp.execFileSync(process.execPath, ["tools/check/ratchets.mjs", ...a],
-    { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GITHUB_EVENT_NAME: "", GITHUB_ACTIONS: "", APEX_RATCHETS_BASE: "ship" } });
+    { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...cleanEnv(), GITHUB_EVENT_NAME: "", GITHUB_ACTIONS: "", APEX_RATCHETS_BASE: "ship" } });
   git("init", "-q", "-b", "ship");
   git("config", "user.email", "t@example.invalid"); git("config", "user.name", "t"); git("config", "commit.gpgsign", "false");
   // No background writer: an auto gc / maintenance child of `git commit` still

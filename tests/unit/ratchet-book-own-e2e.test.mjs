@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PIN = "assert." + "match(x, /y/);\n"; // split so this file is no pin itself
@@ -40,7 +41,7 @@ function fixture(t) {
   const git = (...a) => cp.execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const put = (rel, text, mode = "w") => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); (mode === "a" ? fs.appendFileSync : fs.writeFileSync)(path.join(dir, rel), text); };
   const commit = (msg) => { git("add", "-A"); git("commit", "-q", "--no-verify", "-m", msg); };
-  const run = (op, arg = "") => JSON.parse(cp.execFileSync("node", ["run.mjs", op, arg], { cwd: dir, encoding: "utf8", env: { ...process.env, APEX_RATCHET_BASE_REF: "base", APEX_RATCHET_ABSOLUTE: "" } }));
+  const run = (op, arg = "") => JSON.parse(cp.execFileSync("node", ["run.mjs", op, arg], { cwd: dir, encoding: "utf8", env: { ...cleanEnv(), APEX_RATCHET_BASE_REF: "base", APEX_RATCHET_ABSOLUTE: "" } }));
   git("init", "-q", "-b", "main");
   for (const f of ["ratchets.mjs", "merge-hygiene.mjs"]) put(`tools/check/${f}`, fs.readFileSync(path.join(ROOT, "tools/check", f), "utf8"));
   put("tools/lib/cli-args.mjs", fs.readFileSync(path.join(ROOT, "tools/lib/cli-args.mjs"), "utf8"));
