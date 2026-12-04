@@ -323,6 +323,18 @@ var RadioVoice = (function () {
   }
 
   /**
+   * The audible gate (#7934 member 7): BOTH the stored setting (`G.soundOn`) and
+   * the mixer (`GameAudio.enabled()`) must be on. The engine starts enabled until
+   * the saved mute is restored, and a host without `enabled()` (a stub, a test
+   * double) answers by the stored setting alone. `ga` defaults to the live
+   * GameAudio; it is a parameter so the table test can pass its own host.
+   * It is the soundOn flag callers hand to canSpeak; each keeps its own extra gates.
+   */
+  function audioOn(G, ga = globalThis.GameAudio) {
+    return !!(G && G.soundOn) && !(ga && ga.enabled && !ga.enabled());
+  }
+
+  /**
    * Pure: may a voice be heard right now? The one speech gate every speaking
    * path shares (#7934 member 1). `soundOn` (MASTER SOUND, plus GameAudio's
    * enabled where the caller folds it in) is always checked; every other flag
@@ -410,9 +422,6 @@ var RadioVoice = (function () {
   }
 
   function create(G) {
-    // The audible gate: BOTH the stored setting and the mixer (GameAudio.enabled()) must be on: the engine starts enabled until the saved
-    // mute is restored, and a host without enabled() (a stub, a test double) answers by the stored setting alone.
-    const audioOn = () => { const ga = globalThis.GameAudio; return !!G.soundOn && !(ga && ga.enabled && !ga.enabled()); };
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const api = !!(synth && typeof Utter === "function");
@@ -749,7 +758,7 @@ var RadioVoice = (function () {
     function ensureVoices() {
       // G.soundOn is the stored SOUND setting (game.js `sound`), not the AudioContext's unlock state: with it off no
       // line can play (plan() answers master-off), so the packs (4-9 MB a race) are not fetched until it is back on.
-      if (!pack || !audioOn()) return;
+      if (!pack || !audioOn(G)) return;
       const [lap1, rest] = packsInUse();
       if (pack.ensureStaged) pack.ensureStaged([lap1, rest]);
       else for (const id of lap1.concat(rest)) pack.ensure(id);
@@ -799,7 +808,7 @@ var RadioVoice = (function () {
       // dropped as "too-long" with no retry.
       const hold = pack ? pack.remaining("spotter") : 0;
       if (hold > 0) lead = Math.max(+lead || 0, Number.isFinite(hold) ? hold + 0.08 : SPOTTER_DECODE_LEAD_S);
-      const p = plan({ msg, life, kind, lead, enabled: on, soundOn: audioOn(), state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
+      const p = plan({ msg, life, kind, lead, enabled: on, soundOn: audioOn(G), state: G.state, preRace: !!preRace, api: true, volume, tune, noVoice: !!api && !recordedOk() && noVoice() });
       last = { text: p.text, reason: p.reason || "spoke", rate: p.rate, budgetMs: p.budgetMs, leadMs: p.leadMs, secs: p.secs || 0 };
       // A card that will not be spoken still REPLACES the one on screen: its
       // words stop with it (and its deadline, which would later cut this card's
@@ -890,7 +899,7 @@ var RadioVoice = (function () {
       current = u;
       u.onstart = () => {
         started++;
-        if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(), enabled, volume }) && u.volume > 0
+        if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(G), enabled, volume }) && u.volume > 0
             && (!GameAudio.ctxGen || GameAudio.ctxGen() === focusGen)
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };
@@ -1142,7 +1151,7 @@ var RadioVoice = (function () {
 
   // hashSeed / PACK_STOP_TAIL_S stay module-local (speakPack deadline +
   // radioBand/squelchPlan seeds); no outside caller reaches for them.
-  return { create, inert, plan, canSpeak, pickChannelVoice, ladderVoice, VOICE_LADDER, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
+  return { create, inert, plan, audioOn, canSpeak, pickChannelVoice, ladderVoice, VOICE_LADDER, spokenLang, hasVoiceFor, speakable, cardDurS, cardLifeS, PACK_VOICE, estimate, toneFor, SPEAKERS, TONE, SAMPLE, REMOTE_OK,
            PITCH_MIN, PITCH_MAX, RATE_MIN, RATE_MAX, LEAD_RESERVE_S, WORDS_PER_S,
            ANN_CARD_PAD_S, ANN_CARD_MIN_S, RADIO_LEAD_S, CONTROL_LEAD_S,
            radioBand, squelchPlan, RADIO_LO, RADIO_HI, SQUELCH_MS_MIN, SQUELCH_MS_MAX };
