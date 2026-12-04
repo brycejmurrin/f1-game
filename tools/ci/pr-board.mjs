@@ -68,9 +68,11 @@
  *   node tools/ci/pr-board.mjs --brief --sessions <saved list_sessions mine:true page> [--sessions <next page> …]
  *
  * OWNER-GONE (#8019 C1): with --sessions, one `OWNER-GONE #n <owner> (<why>) → WATCH #n` line per open PR whose
- * Hand-off owner is a `cloud:`/`claude:` session that the saved pages show ARCHIVED or do not list at all (`missing`:
+ * Hand-off owner is a `cloud:`/`claude:` session the saved pages do not list at all (`missing`:
  * save every page of `list_sessions {mine:true}`), or that has no owner (`none`: no owner line, `owner: none`,
- * `owner: released …`). A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
+ * `owner: released …`); `UNOWNED-DEAD #n …` when the pages show the session archived, failed or disconnected
+ * (child-health sessionDeath; #1780 c7405520684 rank 4). --json's `ownerless` joins both with the owner words
+ * (`landing`, `released`, `none`, `bot:`, empty) into the sentinel's one reconcile test. A cursor:/codex:/grok: owner's liveness is unknown here and is skipped. The LIGHT routine
  * sends each one to the PR sentinel as `WATCH #n` (skill `dispatcher` orchestrator-brief §Standing routines): on
  * 2026-12-01 nine open PRs named an archived owner and their events reached nobody. --json adds `ownerGone` per row.
  *
@@ -95,19 +97,20 @@ import { createSnapshot, runsByHead, paths } from "../lib/pr-snapshot.mjs";
 import { guardsVerdict, planVerdict } from "./ready-gate.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { parseSince } from "./gh-comments.mjs";
-import { needsSync, verdictLine } from "./needs-sync.mjs";
+import { needsSync, verdictLine, ciState } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
 import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived } from "./lib/roles.mjs";
-import { sessionsFrom, ownerSession } from "./child-health.mjs";
+import { sessionsFrom, ownerSession, sessionDeath } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
-import { workflowVerdict } from "./lib/green.mjs";
 import { staleGate, parkedGate, lastTrainClose, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
 export { DEPLOY };
+/** ciState lives in needs-sync.mjs since #7935 m6 (the two modules imported each other); the board re-exports it. */
+export { ciState };
 /** The one merge method allowed (AGENTS.md MERGE-COMMIT-ONLY). */
 const MERGE_METHOD = "merge";
 const labelNames = (pr) => (pr.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
@@ -151,19 +154,6 @@ export function ageLabel(at, now = Date.now()) {
 export const SUGGESTIONS = ["LAND", "READY", "SYNC", "FIX", "FOREIGN-ARM", "RETRIGGER", "WAIT", "NONE"];
 const BAD_JOB = RED;
 
-/**
- * ci.yml state on one head sha from its runs (the API list for `head_sha`), read by the one green reader
- * (tools/ci/lib/green.mjs, #8268): a live run wins over any finished one (a rerun, or the draft/ready dedupe whose
- * cancelled sibling is not a red); otherwise the newest run decides. `green` is first-attempt green; `retried` marks
- * a newest run that passed only on attempt > 1, which is red (AGENTS.md rule 9). `state` stays the raw class
- * (`success` for a retried pass too) because needs-sync.mjs mirrors merge-gate's own retry rule on it.
- * @returns {{ state: "none"|"queued"|"in_progress"|"success"|"failure"|"cancelled", runId: number|null, green: boolean, retried: boolean }}
- */
-export function ciState(runs) {
-  const list = (runs || []).filter((r) => r && (r.path ? r.path.endsWith("/ci.yml") : true));
-  const v = workflowVerdict(list);
-  return { state: v.state, runId: v.run?.id ?? null, green: v.verdict === "green", retried: v.state === "success" && v.verdict === "red" };
-}
 
 /** The check-suite ids of the ci.yml runs on a head (merge-gate ciSuitesFor's pin), or null when none carries one. */
 function ciSuites(runs) {
@@ -541,29 +531,45 @@ export function mergedSince(since, { request, maxPages = 10 } = {}) {
 }
 export const mergedLines = (since, prs) => [...prs.map((p) => `#${p.number}  ${p.mergedAt}  ${p.title}`), `= merged since ${since}: ${prs.length}`];
 
-/** Owner liveness for each open row against saved list_sessions rows (#8019 C1). An owner whose session the pages
- *  show archived → `archived`; a cloud/claude session absent from the pages → `missing`; no owner, `owner: none` or
- *  `owner: released …` → `none`. Other hosts (cursor:, codex:, grok:) are skipped: their liveness is unknown here.
- *  Pure. @returns {{ number: number, owner: string, session: string|null, why: "archived"|"missing"|"none" }[]} */
+/** Owner liveness for each open row against saved list_sessions rows (#8019 C1; #1780 c7405520684 rank 4). An owner
+ *  whose session child-health's DEAD test (sessionDeath) reads archived, failed or disconnected → that word; a
+ *  cloud/claude session absent from the pages → `missing`; no owner, `owner: none` or `owner: released …` → `none`.
+ *  Other hosts (cursor:, codex:, grok:) are skipped: their liveness is unknown here (FOREIGN-LAPSED).
+ *  Pure. @returns {{ number: number, owner: string, session: string|null, why: "archived"|"failed"|"disconnected"|"missing"|"none" }[]} */
 export function ownerGone(rows, sessions) {
   const byId = new Map((sessions || []).filter((s) => s && s.id).map((s) => [s.id, s]));
   const out = [];
   for (const r of rows || []) {
     const owner = String(r.owner || "-").trim();
     if (owner === "-" || /^none\b/i.test(owner) || /^released\b/i.test(owner)) { out.push({ number: r.number, owner, session: null, why: "none" }); continue; }
-    if (/^(?:landing\s+)?(?:cursor|codex|grok):/i.test(owner)) continue;
+    if (FOREIGN_OWNER.test(owner)) continue;
     const session = ownerSession(owner);
     if (!session) continue;
     const s = byId.get(session);
-    if (!s) out.push({ number: r.number, owner, session, why: "missing" });
-    else if (isArchived(s) || /archived/i.test(String(s.session_status || ""))) out.push({ number: r.number, owner, session, why: "archived" });
+    if (!s) { out.push({ number: r.number, owner, session, why: "missing" }); continue; }
+    const death = sessionDeath(s);
+    if (death) out.push({ number: r.number, owner, session, why: death });
   }
   return out;
 }
-// list_sessions rows carry `session_status: "SESSION_STATUS_ARCHIVED"` (measured 2026-12-01); roles.isArchived reads
-// `status` / `status_bucket`, so both are checked.
-/** One line per gone owner: `OWNER-GONE #n <owner> (<why>) → WATCH #n`. Pure. */
-export const ownerGoneLines = (gone) => gone.map((g) => `OWNER-GONE #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
+/** The DEAD words: an owner session that exists but cannot act. Printed as UNOWNED-DEAD, the rest as OWNER-GONE. */
+export const DEAD_WHY = Object.freeze(["archived", "failed", "disconnected"]);
+/** One line per gone owner: `UNOWNED-DEAD #n <owner> (<archived|failed|disconnected>) → WATCH #n` for a dead session,
+ *  `OWNER-GONE #n <owner> (<missing|none>) → WATCH #n` otherwise. Pure. */
+export const ownerGoneLines = (gone) => gone.map((g) => `${DEAD_WHY.includes(g.why) ? "UNOWNED-DEAD" : "OWNER-GONE"} #${g.number} ${g.owner} (${g.why}) → WATCH #${g.number}`);
+
+/** The PR sentinel's reconcile test (orchestrator-brief §PR sentinel, HOW 4b): does this open row need a watcher?
+ *  Never a draft or a cursor:/codex:/grok: row (those hosts' leases are watched by their own rules). True for an
+ *  owner line that names no live owner by its words (`landing …`, `released …`, `none`, `bot:`, empty), and, with
+ *  saved sessions (`gone` = this row's ownerGone entry), for a dead, archived or unlisted owner session: a bare
+ *  `cloud:session_…` is NOT proof of a live owner (retro #8584 D1). null when the row is a draft or foreign. Pure. */
+export function ownerless(row, gone = null) {
+  if (!row || row.draft) return null;
+  const owner = String(row.owner || "-").trim();
+  if (FOREIGN_OWNER.test(owner)) return null;
+  if (owner === "-" || owner === "" || /^(?:landing|released|none)\b/i.test(owner) || /^bot:/i.test(owner)) return true;
+  return !!gone;
+}
 
 /** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
 const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
@@ -694,8 +700,10 @@ merged into the deploy branch at/after T, oldest first (\`#n  <merged_at>  <titl
 It reads at most 10 pages of 100 closed PRs; when that cap stops it, stderr says so (the list may be short). A comma --pr skips a
 closed or merged number with a stderr note; a single --pr that is not open exits 2.
 
---sessions (repeatable: every page of list_sessions {mine:true}) adds one \`OWNER-GONE #n <owner> (archived|missing|none) → WATCH #n\`
-line per open PR whose Hand-off owner session is archived, absent from the pages, or none (#8019 C1); --json adds ownerGone.
+--sessions (repeatable: every page of list_sessions {mine:true}) adds one \`UNOWNED-DEAD #n <owner> (archived|failed|disconnected) → WATCH #n\`
+line per open PR whose Hand-off owner session child-health's DEAD test reads dead, and one \`OWNER-GONE #n <owner> (missing|none) → WATCH #n\`
+per owner absent from the pages or none (#8019 C1); --json adds ownerGone. --json always adds \`ownerless\` (true|false; null for a
+draft or a cursor:/codex:/grok: row): the PR sentinel's reconcile test, which counts a dead owner only with --sessions.
 
 --brief prints ONE line per PR (state, ci, ready, merge, suggestion, sha7, plan done/total, owner session, flags, why, the Plan's now: item),
 then one \`FOREIGN-LAPSED #n <owner> (<why>) → <runner>\` line per cursor:/codex:/grok:-owned PR whose lease lapsed or whose
@@ -769,7 +777,7 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
   const foreign = foreignLapsed(v.rows);
   const foreignBy = new Map(foreign.map((f) => [f.number, f]));
   if (args.brief) console.log(brief(v, { sync, needsOrch: args.only == null ? measureNeedsOrch(snapshot) : null }));
-  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
+  else if (args.json) console.log(JSON.stringify({ rows: v.rows.map((r) => ({ ...r, ...(sync[r.number] ? { sync: sync[r.number] } : {}), foreignLapsed: foreignBy.get(r.number) || null, ownerless: ownerless(r, goneBy.get(r.number) || null), ...(sessionRows ? { ownerGone: goneBy.get(r.number) || null } : {}) })) }, null, 2));
   else {
     console.log(render(v));
     for (const n of Object.keys(sync)) console.log(`#${n} ${syncLine(n)}`);

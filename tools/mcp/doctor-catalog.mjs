@@ -136,8 +136,12 @@ export function compareGatewayCatalog(tools, unavailable, host, includeDigests =
   const report = {digestFormat: DIGEST_FORMAT, toolCount: allNames.length};
   const getDigest = name => inputSchemaDigest(local.get(name));
   if (includeDigests) report.schemaDigests = allNames.map(name => ({name, digest: getDigest(name)}));
-  if (!host.supplied) return {...report, comparison: {mode: 'not_provided', verdict: 'not_compared'}};
+  return {...report, comparison: compareCatalog(allNames, getDigest, unavailable, host)};
+}
 
+function compareCatalog(gatewayNames, getDigest, unavailable, host) {
+  if (!host.supplied) return {mode: 'not_provided', verdict: 'not_compared'};
+  const local = new Set(gatewayNames);
   const unavailablePrefixes = unavailable.map(family => family.replaceAll('-', '_') + '__');
   const missingFromGateway = [], unverified = [], schemaChanges = [];
   let schemasCompared = 0;
@@ -151,13 +155,115 @@ export function compareGatewayCatalog(tools, unavailable, host, includeDigests =
       if (gateway !== hostDigest) schemaChanges.push({name, gateway, host: hostDigest});
     }
   }
-  const missingFromHost = allNames.filter(name => !host.names.has(name));
+  const missingFromHost = gatewayNames.filter(name => !host.names.has(name));
   const hasDrift = missingFromGateway.length || missingFromHost.length || schemaChanges.length;
-  return {...report, comparison: {
+  return {
     mode: host.digests.size === 0 ? 'names_only' : host.digests.size === host.names.size ? 'schemas' : 'partial_schemas',
     verdict: hasDrift ? 'drift' : unavailable.length ? 'incomplete' : 'match',
     hostToolCount: host.names.size, schemasCompared,
     missingFromGateway: differences(missingFromGateway), missingFromHost: differences(missingFromHost),
     unverified: differences(unverified), schemaChanges: differences(schemaChanges),
-  }};
+  };
+}
+
+const CHECKOUT_PATTERN = /^[a-f0-9]{40}$/;
+const RECEIPT_MAX_AGE_MS = 10 * 60 * 1000;
+const CLOCK_SKEW_MS = 60 * 1000;
+
+function expectedCatalogSnapshot(snapshot) {
+  const names = Array.isArray(snapshot) ? snapshot : snapshot?.tools;
+  if (Array.isArray(names)) {
+    if (!names.length) throw new TypeError('Expected catalog must contain tools');
+    return parseHostSnapshot({hostToolNames: names.map(tool => typeof tool === 'string' ? tool : tool?.name)});
+  }
+  if (snapshot?.digestFormat !== DIGEST_FORMAT || !Array.isArray(snapshot.schemaDigests) || !snapshot.schemaDigests.length ||
+      (snapshot.toolCount !== undefined && snapshot.toolCount !== snapshot.schemaDigests.length)) {
+    throw new TypeError('Expected catalog needs tool names or a complete supported digest snapshot');
+  }
+  return parseHostSnapshot({hostSchemaDigests: snapshot.schemaDigests});
+}
+
+/** Re-evaluate a saved native gateway receipt without trusting its supplied comparison verdict. */
+export function verifyNativeGatewayReceipt(receipt, {expectedCheckout, expectedCatalog, requiredFamilies, now = Date.now()}) {
+  if (typeof expectedCheckout !== 'string' || !CHECKOUT_PATTERN.test(expectedCheckout)) {
+    throw new TypeError('Expected checkout must be a full lowercase Git commit SHA');
+  }
+  const expected = expectedCatalogSnapshot(expectedCatalog);
+  const issues = [];
+  const fail = code => issues.push({severity: 'fail', code});
+  const partial = (code, details = {}) => issues.push({severity: 'partial', code, ...details});
+  let checkout = null, comparison = null, ageMs = null;
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) {
+    fail('invalid_native_receipt');
+  } else {
+    if (receipt.receiptVersion === undefined) partial('legacy_native_receipt');
+    else if (receipt.receiptVersion !== 1) fail('unsupported_receipt_version');
+
+    if (receipt.observedAt === undefined) partial('observation_time_missing');
+    else {
+      const observedAt = typeof receipt.observedAt === 'string' ? Date.parse(receipt.observedAt) : NaN;
+      if (!Number.isFinite(observedAt) || observedAt > now + CLOCK_SKEW_MS) fail('invalid_observation_time');
+      else {
+        ageMs = Math.max(0, now - observedAt);
+        if (ageMs > RECEIPT_MAX_AGE_MS) partial('observation_expired');
+      }
+    }
+
+    if (receipt.apexBinding !== 'same_client') {
+      const bindings = ['catalog_unavailable', 'connection_changed', 'status_unavailable'];
+      partial('apex_binding_unverified', {binding: bindings.includes(receipt.apexBinding) ? receipt.apexBinding : 'unknown'});
+    }
+    const observedCheckout = receipt.apex?.checkout;
+    if (typeof observedCheckout !== 'string' || !CHECKOUT_PATTERN.test(observedCheckout)) partial('checkout_unverified');
+    else {
+      checkout = observedCheckout;
+      if (checkout !== expectedCheckout) fail('checkout_mismatch');
+    }
+    if (receipt.apex?.stale === true) fail('stale_apex_process');
+    else if (receipt.apex?.stale !== false) partial('source_freshness_unverified');
+
+    const families = new Map();
+    if (!Array.isArray(receipt.families)) partial('family_inventory_missing');
+    else {
+      for (const row of receipt.families) {
+        if (!row || !requiredFamilies.includes(row.name) || families.has(row.name) ||
+            typeof row.available !== 'boolean' || !Number.isSafeInteger(row.count) || row.count < 0 ||
+            (!row.available && row.count !== 0)) {
+          fail('invalid_family_inventory');
+          break;
+        }
+        families.set(row.name, row);
+      }
+    }
+    const unavailable = requiredFamilies.filter(name => !families.get(name)?.available);
+    if (unavailable.length) partial('families_unavailable', {families: unavailable});
+
+    if (!expected.digests.size) partial('expected_schema_digests_missing');
+    if (!receipt.schemaDigests) partial('native_schema_digests_missing');
+    else if (receipt.digestFormat !== DIGEST_FORMAT) fail('unsupported_digest_format');
+    else {
+      let actual;
+      try { actual = parseHostSnapshot({hostSchemaDigests: receipt.schemaDigests}); }
+      catch { fail('invalid_native_schema_digests'); }
+      if (actual) {
+        const names = [...actual.names].sort();
+        if (names.length !== receipt.toolCount) fail('native_catalog_count_mismatch');
+        if (families.size === requiredFamilies.length) {
+          const counts = new Map(requiredFamilies.map(family => [family, 0]));
+          for (const name of names) {
+            const family = requiredFamilies.find(candidate => candidate !== 'gateway' &&
+              name.startsWith(candidate.replaceAll('-', '_') + '__')) ?? 'gateway';
+            counts.set(family, counts.get(family) + 1);
+          }
+          if (requiredFamilies.some(family => families.get(family).count !== counts.get(family))) {
+            fail('native_family_count_mismatch');
+          }
+        }
+        comparison = compareCatalog(names, name => actual.digests.get(name), unavailable, expected);
+        if (comparison.verdict === 'drift') fail('catalog_mismatch');
+      }
+    }
+  }
+  const verdict = issues.some(issue => issue.severity === 'fail') ? 'fail' : issues.length ? 'partial' : 'full';
+  return {ok: verdict === 'full', verdict, expectedCheckout, checkout, ageMs, comparison, issues};
 }

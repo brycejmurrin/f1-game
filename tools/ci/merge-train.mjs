@@ -273,6 +273,53 @@ export function starvedPrs(bodies, bound = STARVE_TRAINS) {
   return new Set([...count].filter(([, k]) => k >= bound).map(([n]) => n));
 }
 
+/* A LANE FOR A BROAD CAR (#8583 A2; Bryce 2026-12-04 07:21Z "Fix them", option A relayed 07:24Z). Since #8540 a car
+ * whose retest bound ALONE is over the gate's line (retestBudget `defer`) leads a fold only when no other car boards, and
+ * a 1-car fold opened only for an orphan (a green gate, which its retest-broad refusal is not). With a train every ~30
+ * min another car always boards, so #8496 (~900 s, 110 unit files) and #8572 (~900 s, tests/helpers/apex-tools-mcp.mjs
+ * forces the full suite) starved for hours with `land` (train #8599's "Not in this train", 07:06Z). THE RULE extends the
+ * STARVATION BOUND (#7877 P1, Bryce decision A, STARVE_TRAINS; no new number) to that reason: a car named for its
+ * retest bound (`- #<n>: … retest bound ~…`, deferred alone or refused with a car aboard) in STARVE_TRAINS train bodies
+ * of HISTORY_H, and broad alone now (broadAlone), rides the NEXT train ALONE: a 1-car train, the two-car minimum waived,
+ * its own full CI its re-test (it leads unmeasured, as any lead). Several such cars: the first in carCandidates order
+ * (`priority`, then starved, then oldest), one per train, never mixed with others; the normal cars ride the train after.
+ * Liveness: a broad car that is the only ready car while no train has closed for TRAIN_IDLE_MIN rides at once, since
+ * no train would ever name it. */
+/** PRs named for their retest bound (`- #<n>: … retest bound ~`) in at least `bound` of the given train bodies. Pure. */
+export function broadStarvedPrs(bodies, bound = STARVE_TRAINS) {
+  const count = new Map();
+  for (const b of bodies || []) {
+    const seen = new Set();
+    for (const m of String(b || "").matchAll(/^- #(\d+): .*\bretest bound ~/gm)) seen.add(Number(m[1]));
+    for (const n of seen) count.set(n, (count.get(n) || 0) + 1);
+  }
+  return new Set([...count].filter(([, k]) => k >= bound).map(([n]) => n));
+}
+/** The broad car that gets the lane, or null: the first `ready` car (carCandidates order) that is in `starved`
+ *  (broadStarvedPrs) and `broadOf`, or the only ready car when the train path is `idle` and it is `broadOf`. Pure but
+ *  for `broadOf`. → car | null. */
+export function broadLane({ ready = [], starved = new Set(), broadOf = () => false, idle = false }) {
+  for (const c of ready) if (starved.has(c.pr) && broadOf(c)) return c;
+  return idle && ready.length === 1 && broadOf(ready[0]) ? ready[0] : null;
+}
+/** Is `car` broad alone on a fold onto `base` (the screen's own retestBudget test with no car aboard)? merge-gate
+ *  retestBound over the paths its merge onto `base` changes, tip side `newer` ([]: the car's own breadth; a stacked
+ *  train's diff as tip side made four normal cars read broad at 06:53Z, screen job 144879019502). Any doubt
+ *  (no merge, a bound error or throw) is not broad: the car keeps the normal path. */
+export function broadAlone({ base, newer = [], git, bound, limitMs }) {
+  return (car) => {
+    const m = git(["merge-tree", "--write-tree", "--no-messages", base, car.head]);
+    const tree = m.status === 0 ? String(m.stdout || "").split("\n")[0].trim() : "";
+    if (!tree) return false;
+    const d = git(["diff", "--name-only", base, tree]);
+    if (d.status !== 0) return false;
+    try {
+      const b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer });
+      return !!b && !b.error && Number.isFinite(b.ms) && b.ms > limitMs;
+    } catch { return false; }
+  };
+}
+
 /** Land runs still queued or running for one PR (#6528), from actions/workflows/land.yml/runs pages: a
  *  pull_request_target run names its PR in `pull_requests`, a retry dispatch in its title (`Land retry pr=<n> …`),
  *  and a `workflow_run` re-gate after a PR's CI (whose `pull_requests` can be empty, and whose run-name is '') carries
@@ -1046,8 +1093,8 @@ export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = g
 /** The next train from live state. Reads GitHub and fetches car heads into `cwd`; writes only git objects. `onto`: the
  *  open train to stack on ({ number, head: { sha }, body }): the fold's base is its head and its cars are left out
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. */
-export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true } = {}) {
-  const { evaluate } = await import("./merge-gate.mjs");
+export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null } = {}) {
+  const { evaluate, retestBound, RETEST_REFUSE_MS } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }));
   const open = listPulls(request, "open");
   if (open.error) return { error: `open PRs: ${open.error}` };
@@ -1119,7 +1166,21 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   // bisect train too (bisectMode).
   const bisecting = bisect && hist.suspects.size > 0 && suspectCap < max;
   const mode = bisectMode({ bisecting, under, suspects: hist.suspects });
+  // A LANE FOR A BROAD CAR (above): a broad car passed over by STARVE_TRAINS trains rides the next train alone.
+  const idle = !running.length && !past.some((t) => now - Date.parse(t.closed) < TRAIN_IDLE_MIN * 60_000);
+  const lane = broadLane({ ready, starved: broadStarvedPrs(trainRows.map((p) => p.body)), idle,
+    broadOf: broadOf || broadAlone({ base, newer: [], git, bound: retestBound, limitMs: RETEST_REFUSE_MS }) });
+  if (lane) log(`  broad-car lane: #${lane.pr} is broad alone and was passed over by ${STARVE_TRAINS} trains (or waits alone): it rides a 1-car train; the other cars ride the next one`);
   const acceptOn = acceptFor ? acceptFor(base) : null;
+  if (lane) {
+    const fl = foldCars({ base, cars: [lane], cwd, git, max: 1, accept: acceptOn });
+    if (fl.error) return { error: fl.error };
+    if (fl.cars.length) {
+      for (const c of ready) if (c.pr !== lane.pr) skipped.push({ pr: c.pr, why: `${WAITING}: the next train (#${lane.pr} rides this one alone: a broad car's lane)` });
+      return { tip, base, cap: suspectCap, running: running.map((p) => p.number), cars: fl.cars, head: fl.head, dropped: [...fl.dropped, ...skipped], enough: true, failed: carriedFailed(past), lane: lane.pr };
+    }
+    log(`  broad-car lane: #${lane.pr} did not fold (${fl.dropped.map((d) => d.why).join("; ") || "refused"}); the normal fold runs`);
+  }
   let fold = foldCars({ base, cars: ready, cwd, git, max, accept: bisectAccept({ suspects: hist.suspects, cap: suspectCap, accept: acceptOn, mode, under: onto?.number || 0 }) });
   if (!fold.error && mode === "suspects" && !fold.cars.length && ready.some((c) => !hist.suspects.has(c.pr))) {
     log("  split bisect: no suspect boards, so the other cars fold as one mixed train");

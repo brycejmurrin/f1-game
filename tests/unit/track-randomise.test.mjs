@@ -43,7 +43,7 @@ test("signedArea: the reversed loop builds anticlockwise (Σk > 0) and reads neg
 
 // ── DESIGNED RANDOMISE: TrackRandom.design / mutate, scored by TrackInsight ──
 // design() runs 16 seeds through the validator and ranks the green ones by a
-// style's score (TrackInsight.rate); mutate() is MORE LIKE THIS's nudge. Both
+// style's score (TrackRandom.rate, which TrackInsight.rate still delegates to); mutate() is MORE LIKE THIS's nudge. Both
 // are deterministic per seed, so a card is a seed and a test can pin one.
 const DZ = (() => {
   const b = bootEditor(), I = b.ctx.TrackInsight, base = design({ pts: [] });
@@ -133,4 +133,27 @@ test("#7715: designOne judges each candidate with its own seed, the one USE comm
   assert.ok(c, "a candidate");
   assert.equal(seen.at(-1), c.seed, "the accepted check saw the candidate's seed, not the design's old one");
   assert.ok(!seen.includes(99));
+});
+
+// #8338 m6 row 7 characterization: the design ranking and one rate() recorded on
+// 2026-12-04 (deploy tip 4802e27d) before features/score/rate moved out of
+// TrackInsight. Seeds exact, scores and features to 1e-9.
+const PIN_TOP = {
+  FAST: [[2266372548, 3.3029655442813777], [926457532, 3.2662728938454855], [1218197195, 2.8291134700906095], [2258189352, 2.594979238141189]],
+  TECHNICAL: [[1071229915, 1.9351983054491044], [1170318151, 1.928725955838307], [2926777020, 1.7067247779817463], [159276124, 1.6384862305369476]],
+  MIXED: [[2266372548, 2.3682268708172973], [1170318151, 2.2863829570786813], [1071229915, 2.2414276984175157], [926457532, 2.148693166123012]],
+};
+const PIN_RATE3 = { score: 2.2652728690959756, feats: { Hc: 0.7805937335383262, Hv: 0.8846791355576493, F: 0.5422696115765423, C: 1.333274781964235, P: 2, A: 0 } };
+const pinNear = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-9, what + ": " + a + " vs " + b);
+
+test("#8338: design(7, style) keeps its recorded top four, and rate() its recorded features", () => {
+  const { TR, V, I, opts } = DZ;
+  for (const [style, want] of Object.entries(PIN_TOP)) {
+    const got = TR.design(7, style, opts);
+    assert.deepEqual(Array.from(got, (c) => c.seed), want.map((w) => w[0]), style + " seeds");
+    got.forEach((c, i) => pinNear(c.score, want[i][1], style + " #" + i));
+  }
+  const r = I.rate(V.check(design({ pts: TR.generate(3).pts })), "MIXED");
+  pinNear(r.score, PIN_RATE3.score, "rate score");
+  for (const k of Object.keys(PIN_RATE3.feats)) pinNear(r.feats[k], PIN_RATE3.feats[k], "feat " + k);
 });

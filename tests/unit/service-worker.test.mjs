@@ -1082,6 +1082,40 @@ test("with the build still unknown, the newest generation answers first", async 
   assert.equal(await (await nav.responsePromise).text(), "newer shell");
 });
 
+// #7918 m13 (#8328 row 6): a worker restarted between install and activate has no
+// memoised name, and offline the no-store version.json read rejects. Activation must
+// still claim, from the newest SETTLED local generation, and sweep nothing.
+function offlineActivateHarness({ fetchImpl, posted } = {}) {
+  const h = createHarness({ fetchImpl: fetchImpl || (async () => { throw new TypeError("offline"); }), posted });
+  h.stores.set("apex26-319", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+  h.stores.set("apex26-320", new Map([[`${ORIGIN}/__apex_install_settled__`, new Response("settled")]]));
+  h.stores.set("apex26-321", new Map([["a", new Response("x")]]));   // newer but never settled
+  return h;
+}
+
+test("activate offline with no memoised name still claims, naming the newest settled generation", async () => {
+  const posted = [];
+  const h = offlineActivateHarness({ posted });
+  await h.lifecycleEvent("activate").done();
+  await settle();
+  assert.equal(h.claimed, 1, "a rejected version.json read must not skip clients.claim()");
+  assert.deepEqual(h.deleted, [], "no known name: the guarded sweep deletes nothing");
+  assert.deepEqual(posted.map((m) => m.msg), ["activate offline: offline; serving apex26-320", "activated apex26-320"]);
+});
+
+test("activate offline with no settled generation on the device still fails", async () => {
+  const h = createHarness({ fetchImpl: async () => { throw new TypeError("offline"); } });
+  h.stores.set("apex26-321", new Map([["a", new Response("x")]]));
+  await assert.rejects(h.lifecycleEvent("activate").done(), /offline/);
+  assert.equal(h.claimed, 0);
+});
+
+test("activate on a swKill version.json does not fall back to a local generation", async () => {
+  const h = offlineActivateHarness({ fetchImpl: async () => new Response('{"build":321,"swKill":true}', { status: 200 }) });
+  await assert.rejects(h.lifecycleEvent("activate").done(), /swKill/);
+  assert.equal(h.claimed, 0, "a retired worker never claims");
+});
+
 function sweepHarness({ complete, settled = complete, clientWindows } = {}) {
   const harness = createHarness({ fetchImpl: generationFetch({ offline: false }), clientWindows });
   harness.stores.set("apex26-319", new Map([["a", new Response("x")]]));
