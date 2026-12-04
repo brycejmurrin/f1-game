@@ -1306,6 +1306,8 @@
     "tests/unit/session-contracts.test.mjs",
     "tests/unit/session-entry-vm.test.mjs",
     "tests/unit/session-kind.test.mjs",
+    "// compact-resume.mjs (SessionStart compact) and session-report.mjs (StopFailure / SessionEnd / CAP): stub gh, fixture git. ~3 s.",
+    "tests/unit/session-lifecycle-hooks.test.mjs",
     "tests/unit/session-predicates.test.mjs",
     "tests/unit/session-rules-vm.test.mjs",
     "tests/unit/session-status.test.mjs",

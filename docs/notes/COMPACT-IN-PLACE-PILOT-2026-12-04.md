@@ -1,0 +1,33 @@
+# Compact-in-place pilot — 2026-12-04
+
+Kind: measurement · Re-measure-by: 2026-12-18
+
+**Ask.** Bryce, 2026-12-04 00:09 PT: "Pilot on sentinel first". At 00:13 PT he widened it: compaction also applies
+to the orchestrator environment now (env H), not only the sentinel. Evidence: research-agents ledger #1780
+c7405520684, rank 1 (compact in place) and rank 5 (DEAD/CAP hooks).
+
+**Why.** The platform runtime sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=80`. No environment's variables set it. A 1M
+session therefore compacts only near 784k, well past the 700k rotation rule, so today a long session rotates and
+never compacts. A smaller window makes compaction fire first. The hook gives the compacted session its state back
+from GitHub, not from the summary.
+
+**What ships (this PR).**
+- `.claude/hooks/compact-resume.mjs`, a SessionStart hook with matcher `compact`. Its stdout goes back into context.
+  - An orchestrator (`APEX_ROLE=orchestrator`) or a sentinel (the launch brief opens `TASK pr-sentinel`): runs
+    `node tools/ci/orch-restore.mjs --no-board` and prints the summary of the newest ```orchestrator block from
+    `scratch/orch/state.json`.
+  - Any other session: prints the branch, its open PR, the Plan's `**now:**` line and the ```handoff block.
+- `.claude/hooks/session-report.mjs` runs on StopFailure and SessionEnd. context-cap.py also starts it the first time
+  a session crosses its soft cap. It writes ONE line, `DEAD|CAP <session> <pr> <head7> <cause>`, as a comment on the
+  session's PR. An orchestrator or sentinel with no PR gets the comment on #1780. A hook has no MCP client, so it
+  cannot `send_message`.
+
+**Not changed yet.** The 700k rotation rule and the D-060 text both stay. Both change only after this pilot reports.
+
+**Measure (by the re-measure date).** For each compaction on the sentinel and orchestrator:
+- Did the session act on the hook's state, or redo its reads from scratch?
+- Did it miss a Monitor or a background task it held?
+- How much context did it have after compaction, compared with a rotation's fresh start?
+- Count the DEAD and CAP lines per day on #1780 and on worker PRs.
+
+The pilot passes if compaction replaces rotation and no state is lost. Then it gets a D-060 amendment.
