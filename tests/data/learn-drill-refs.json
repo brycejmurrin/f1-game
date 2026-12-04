@@ -1085,5 +1085,38 @@
       "silver": 2,
       "gold": 3
     }
+  },
+  "stint": {
+    "how": "node tests/helpers/stint-drill-vm.mjs --write: the stint drill, one boot, one call per round; each round's REAL, WEAR-ONLY (tank held) and FUEL-ONLY (set frozen) branches run by DrillFork over the 10-lap stint",
+    "metric": "least-squares slope of your car's lap times, s/lap, laps 2-10 of each branch (js/learn-drills/stint.js roundOf); a round is right when the pick names the REAL slope's sign",
+    "rule": "medals count right calls: bronze 1, silver 2, gold 3; deterministic, so no noise band (#6559 decision 4)",
+    "rounds": [
+      {
+        "id": "soft",
+        "best": "slower",
+        "real": 0.936,
+        "wear": 1.011,
+        "fuel": -0.103
+      },
+      {
+        "id": "medium",
+        "best": "slower",
+        "real": 0.128,
+        "wear": 0.218,
+        "fuel": -0.075
+      },
+      {
+        "id": "hard",
+        "best": "slower",
+        "real": 0.106,
+        "wear": 0.197,
+        "fuel": -0.048
+      }
+    ],
+    "tiers": {
+      "bronze": 1,
+      "silver": 2,
+      "gold": 3
+    }
   }
 }

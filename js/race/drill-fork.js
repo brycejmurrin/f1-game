@@ -31,7 +31,9 @@
  * THE HOST RUNS A SIM DRILL AS PRACTICE (as Aero Lab does): a branch drives real laps through the live lap code, and
  * only a practice session's records are spoiled by the restore (SessionRecords.invalidate), so a branch's laps never
  * reach the board. Announcements raised inside a branch are the host's to mute while it fast-forwards.
- * NOT HERE (step 16): freezing fuel or wear for a counterfactual. Nothing here reads or writes the tyre model.
+ * FREEZES (step 16): DrillFork.freeze(c, { fuel | wear }) holds one curve still inside a branch (the Stint drill's
+ * wear-only and fuel-only runs); the entry lives in TyreModel's WeakMap and every restore here thaws every car, so
+ * a branch's freeze never outlives it and the live race never carries one.
  * LAZY: its own bundle (LAZY_DRILL_FORK; the drill host loads it with ScriptLoader), only for a kind:"sim" drill. Never read
  * by the physics step, and it adds no G member: the arc never reaches the driver (AGENTS.md §Physics).
  */
@@ -52,7 +54,13 @@ var DrillFork = (function () {
       return c;
     }
     const capture = () => { const w = need().captureWorld(); if (!w) throw new Error("DrillFork: captureWorld returned nothing"); return w; };
-    const restore = (w) => { if (!need().restoreWorld(w, { exact: true })) throw new Error("DrillFork: restoreWorld refused the snapshot"); };
+    const thawAll = () => { for (const c of G.cars || []) TyreModel.thaw(c); };
+    const restore = (w) => {
+      thawAll();
+      const ok = need().restoreWorld(w, { exact: true });
+      thawAll();   // the restore may hand back other car objects
+      if (!ok) throw new Error("DrillFork: restoreWorld refused the snapshot");
+    };
 
     /** The world now. `rc` is RaceControl's read-out, for the drill's own card; it is not restored (see header). */
     function fork() {
@@ -262,5 +270,8 @@ var DrillFork = (function () {
     return Object.freeze({ fork, branch, step, cancel, run, noise, score, cullSet });
   }
 
-  return Object.freeze({ create });
+  /** Inside a branch only (a drive factory runs after the branch's restore): hold the car's fuel ({ fuel: true })
+   *  or its wear ({ wear: true }). The next restore clears it. */
+  const freeze = (c, spec) => TyreModel.freeze(c, spec);
+  return Object.freeze({ create, freeze });
 })();

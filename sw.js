@@ -1155,6 +1155,7 @@ async function precacheAssetLists() {
     "js/learn-drills/dive.js",
     "js/learn-drills/sim-drill.js",
     "js/learn-drills/vsc.js",
+    "js/learn-drills/stint.js",
     "learn/appearance.js",
     "learn/replay.js",
     "learn/replay.css",
