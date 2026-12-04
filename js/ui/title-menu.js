@@ -180,6 +180,38 @@ const TitleMenu = (function () {
     }, 0);
   }
 
+  // EARLY DOORS (#7683 m3, D2 A): game.js calls this BEFORE it awaits the render
+  // backend, so the doors that need no 3D engine act while three.js downloads.
+  // The rest still queue through BOOT TAP (html[data-booted] stays unset until
+  // create()). Each handler is an onclick property that game.js's full one
+  // replaces once boot completes; no sound here (soundOn is not read yet).
+  const EARLY_DOORS = ["mb-help", "mb-phonepad"];
+  function wireEarly(doc) {
+    const byId = (id) => doc && doc.getElementById ? doc.getElementById(id) : null;
+    const root = doc && doc.documentElement, booted = () => !root || root.hasAttribute("data-booted");
+    // The shell's capture listener (on document) moves aria-busy onto the door just
+    // tapped; window capture runs first, so note the engine door already queued and
+    // hand the queue back to it: RACE, then HELP, still replays RACE at boot.
+    let queued = null;
+    const win = doc && doc.defaultView;
+    if (win) win.addEventListener("click", () => { queued = booted() ? null : doc.querySelector("#menu-buttons [aria-busy]"); }, true);
+    const act = (id, fn) => {
+      const btn = byId(id);
+      if (btn && !btn.onclick) btn.onclick = () => {
+        btn.removeAttribute("aria-busy");   // the shell queued this tap: it acts now instead
+        if (queued && queued !== btn) queued.setAttribute("aria-busy", "true");
+        fn();
+      };
+    };
+    const help = byId("howtoplay"), close = byId("htp-close");
+    act("mb-help", () => { if (help) help.hidden = false; if (close) close.focus(); });
+    if (close && !close.onclick) close.onclick = () => { if (help) help.hidden = true; };
+    // Escape (data-esc-close) is PlatformSession's once booted; until then the sheet closes itself.
+    if (help && close) help.addEventListener("keydown", (e) => { if (e.key === "Escape" && !booted() && !help.hidden) { e.preventDefault(); close.click(); } });
+    // USE AS CONTROLLER: a plain navigation to the wheel page (game.js goPhonePad, minus the click sound).
+    act("mb-phonepad", () => location.assign(new URL("controller.html", location.href).href));
+  }
+
   function wireLearn(G, openDataHub, launchDrill, previewControls) {
     // A LEARN drill launches through G.drills() (js/learn-drills/registry.js), the host __apex.drill* drives too;
     // launchDrill is a test seam (tests/unit/menu-a11y-audit.test.mjs), null from game.js.
@@ -374,6 +406,6 @@ const TitleMenu = (function () {
     return { refresh };
   }
 
-  return { create, organize, repairDestinations, replayBootTap, CORE_PLAY_DOORS };
+  return { create, organize, repairDestinations, replayBootTap, wireEarly, CORE_PLAY_DOORS, EARLY_DOORS };
 })();
 Object.freeze(TitleMenu);

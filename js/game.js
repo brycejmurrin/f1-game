@@ -110,6 +110,7 @@ const { ensureGarageExterior, SCENERY_DIR, sceneryResident, ensureCircuit, ensur
 if (typeof AudioPanel !== "undefined") AudioPanel._ensure = ensureAudio;
 const rendererBoot = RendererBoot.create({ $, els, canvas, ensureDataHub, loadBackendScripts });
 const { backendPreference } = rendererBoot;
+TitleMenu.wireEarly(document);   // HELP and USE AS CONTROLLER act while the backend loads (D2 A); engine doors queue
 const backendBoot = await rendererBoot.start();
 if (!backendBoot) return;
 gfx = backendBoot.gfx;
