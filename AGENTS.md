@@ -10,7 +10,7 @@ WebGL2, with a hand-written WebGL2 fallback. `CLAUDE.md` imports this file. Curs
 python3 -m http.server -b 127.0.0.1 3456  # serve (npx serve leaks fds)
 node tools/ci/pick-tests.mjs                # 1. which groups this change needs (they run on the PR)
 #                                             2. make ALL edits, then verify ONCE (rule 2)
-node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet   # 3. the local floor (rule 3); a circuit: tools/track/verify-track.cjs <id>
+node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # 3. the local floor (rule 3), then its `wait:` line; a circuit: tools/track/verify-track.cjs <id>
 git add <paths>                             # 4. stage in its own call
 git commit                                  # 5. the next call (timeout 300000); the hook runs test:guards
 git push -u origin <branch>                # 6. alone, no output pipe; then refresh the draft PR (rule 12)
@@ -26,11 +26,11 @@ Session rules (numbers are cited across the repo; a (hook) rule is refused by th
 do instead).
 1. A fresh container is set up by `session-start.sh`; in a total-red run, read the FIRST failure first.
 2. Make all source edits, then verify once.
-3. The local floor before a push is loop step 3 (`tooling-fast --changed --jobs=3 --quiet`; a circuit: `verify-track`).
-   The PR's tiers prove the rest; never re-run them locally. Ladder: `docs/VERIFICATION.md`.
+3. The local floor before a push is loop step 3 and the `wait:` line it prints, never a hand loop.
+   The PR's tiers prove the rest; never re-run them locally.
 4. Foreground only what takes under 2 minutes and the next step needs; anything longer is ONE background task logging
-   to `artifacts/logs/`. Waiting and Monitor recipes: skill `check-changes`.
-5. No local browser test runs (CI runs them). One interactive browser at a time (hook: `mcp-browser-guard.sh`, beside a live Playwright run).
+   to `artifacts/logs/`. Waits: skill `check-changes`.
+5. No local browser test runs. One interactive browser at a time (hook: `mcp-browser-guard.sh`, beside a live Playwright run).
 6. Never kill by name (`pkill`, `killall`, `pgrep … | kill`; hook: `bash-guard.sh`); kill only a PID you launched.
 7. A timeout on a busy box measures the box; triage: skill `check-changes` `references/triage.md`.
 8. On CI, `cancelled` with zero failures is a timeout until proven otherwise, except a designed cancel:
@@ -46,9 +46,9 @@ do instead).
     Commit in two calls: stage in its own command, then `git commit`. Push with `git push -u origin <branch>`, no
     output pipe. A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
 13. Watch CI only while you own the head: `subscribe_pr_activity`, then end the turn (skill `steward`). No timed
-    check-ins while it works; when it was refused, one check-in of at most 50 minutes, re-armed only after a state
-    change. No sleep or shell-poll loops. A session ends when it adds `land`. A red on your head is work now;
-    never claim done on a red.
+    check-ins while it works; when it was refused, and per awaited `workflow_dispatch` run (it wakes no subscriber), one
+    `send_later` of at most 50 minutes, re-armed only after a state change. No sleep or shell-poll loops. Never claim
+    done on a red: a red on your head is work now. A session ends when it adds `land`.
 
 ## Seeing the game (cheapest first)
 1. `__apex` JSON hooks (`info/probe/physState/world/scene/field`); reference `docs/DEBUG-HOOKS.md`, manifest
