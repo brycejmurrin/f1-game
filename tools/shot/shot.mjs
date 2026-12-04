@@ -67,6 +67,28 @@ const reportCaptureFailure = () => {
   if (reportCapturePhases) console.error(`[capture-failure] ${capturePhaseName}`);
 };
 
+// Only the single managed capture worker requests these checkpoints. The
+// launcher can prove pre-boot failures and snapshot identities before teardown.
+async function captureLeaseCheckpoint(phase) {
+  if (process.env.APEX_CAPTURE_LEASE_CONTROL !== "1") return;
+  if (!process.connected) throw new Error("Managed capture browser lease channel is unavailable");
+  await new Promise((resolve, reject) => {
+    const disconnect = () => finish(new Error("Managed capture browser lease channel closed"));
+    const reply = (message) => { if (message?.captureLeaseAck === phase) finish(); };
+    const timer = setTimeout(() => finish(new Error(`Managed capture ${phase} checkpoint timed out`)), 6500);
+    function finish(error) {
+      clearTimeout(timer);
+      process.off("message", reply);
+      process.off("disconnect", disconnect);
+      if (error) reject(error);
+      else resolve();
+    }
+    process.on("message", reply);
+    process.once("disconnect", disconnect);
+    process.send({ captureLeaseCheckpoint: phase }, (error) => { if (error) finish(error); });
+  });
+}
+
 // Team ORDER is the roster order in js/data/teams.js, which is what the stored
 // index means. Read from the source rather than duplicated here.
 function teamIdsFromSource() {
@@ -323,6 +345,8 @@ export async function openShotSession(plan) {
     if (job.team && !teamIds.includes(job.team)) throw new Error(`unknown team "${job.team}"`);
   }
   async function close() {
+    try { await captureLeaseCheckpoint("shutdown"); }
+    catch (error) { console.error("[shot] capture lease:", error.message); }
     try { await context?.close(); }
     catch (error) {
       reportCaptureFailure();
@@ -338,6 +362,7 @@ export async function openShotSession(plan) {
   try {
     // GPU/binary are browser-process choices: fail before launch for mixed requests.
     for (const job of plan.jobs) validateJob(job);
+    await captureLeaseCheckpoint("launch");
     const browser = await launchChromium(captureLaunchOptions(plan.capture, {
       backend: plan.jobs.some((job) => job.backend === "webgpu") ? "webgpu" : "three",
     }));

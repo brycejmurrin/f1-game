@@ -1258,13 +1258,13 @@ export class Lsp {
   }
   readDiagnosticBlobs(revision, files) { return readGitBlobs(this.root, revision, files, this.timeout); }
   // ── Diagnostics an edit introduced: per-file // @ts-check, high-signal codes, minus HEAD's ──
-  async diagnose(file, all = false) {
+  async diagnose(file, all = false, baselineRevision) {
     const f = this.inRoot(file);
     if (!/\.(c|m)?js$/.test(f)) throw Error(`lsp_diagnostics checks JavaScript (.js/.mjs/.cjs); ${f} is not one`);
     const git = args => execFileSync("git", args, { cwd: this.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const headRevision = () => git(["rev-parse", "--verify", "HEAD"]).trim();
     let head = null, revision;
-    try { revision = headRevision(); head = git(["show", `${revision}:${f}`]); } catch { }
+    try { revision = baselineRevision ?? headRevision(); head = git(["show", `${revision}:${f}`]); } catch { }
     if (!all && await this.unchangedDiagnosticBaseline(f, head, git) && headRevision() === revision)
       return `0 new since HEAD in ${f} (project inputs unchanged; pre-existing diagnostics were not enumerated; all: true lists them)`;
     const overlay = head === null || all ? null : await this.diagnosticOverlay(f, revision, git);
@@ -2324,6 +2324,10 @@ const BATCH_TOOLS = ["lsp_definition", "lsp_references", "lsp_callers", "lsp_out
 const BATCH_MAX_ITEMS = 6;
 const BATCH_MAX_ROWS = 20;
 const BATCH_ITEM_BYTES = 2048;
+const CHANGE_MAX_FILES = 8;
+const CHANGE_START_BUDGET_MS = 30000;
+const CHANGE_PROVIDER_LIMIT = 128;
+const CHANGE_OMISSION_SAMPLES = 24;
 export const TOOLS = [
   def("lsp_definition", "Where is it defined? Use instead of grep for a global, a module member (Head.member), G.<member> or a local. Rows `file:line:col  [def|export|alias] source`, the real declaration first; same-named top-level functions are all listed. body: true appends the declaration's source (capped at maxLines), saving a Read.",
     { ...where, ...scoped, ...format, body: { type: "boolean", description: "Append the source of the first [def] (function body, object, const), up to maxLines" }, maxLines: int(`Body line cap (default ${BODY_LINES})`, 1, 400) }),
@@ -2339,6 +2343,11 @@ export const TOOLS = [
   def("lsp_hover", "Inferred type and JSDoc (type first, then where it was asked). JS parameters without JSDoc read as any.", where),
   def("lsp_diagnostics", "After an edit: the errors it INTRODUCED in one file. Checks the file with // @ts-check (the project has checkJs off) for high-signal codes only (unknown name, 'did you mean' typo, wrong arity, assign to const, calling a non-function, redeclare, syntax) and hides the ones already present at git HEAD. If project configuration, other JavaScript or declaration dependencies differ from HEAD, subtraction is skipped and current diagnostics are reported explicitly. all: true lists every high-signal one.",
     { file: where.file, all: { type: "boolean", description: "Also list diagnostics already present at HEAD" } }, ["file"]),
+  def("lsp_diagnostics_change", "Plan checks for working-tree JavaScript changes against pinned HEAD, including non-ignored untracked sources and direct dependents declared in the current manifest. The default plan starts no compiler. Set dryRun:false to apply single-file diagnostics to the bounded candidate list.",
+    { dryRun: { type: "boolean", description: "Only plan the checks (default true)" },
+      includeDependents: { type: "boolean", description: "Include direct declared manifest dependents (default true)" },
+      maxFiles: int(`Candidate limit (default ${CHANGE_MAX_FILES})`, 1, CHANGE_MAX_FILES),
+      budgetMs: int(`Time allotted to start checks (default ${CHANGE_START_BUDGET_MS} ms). The active check finishes normally.`, 1, CHANGE_START_BUDGET_MS) }),
   def("lsp_script_edges", "Show load-edge evidence for a manifest-covered classic script. Lists its bundle positions, declared manifest edges, statically derived evaluation-time and call-time reads, typeof-guarded reads, and unresolved sites. Does not start TypeScript or execute game scripts.",
     { file: str("Repo-relative classic script in the manifest"),
       direction: { type: "string", enum: ["dependencies", "dependents"], description: "Incoming (default) or outgoing dependency edges" },
@@ -2397,9 +2406,9 @@ export function fileScopedSymbol(lsp, a) {
   throw Error(`${a.symbol} does not appear in ${a.file}${a.line != null ? ` at line ${a.line}` : ""}; pass symbol alone or file+line`);
 }
 
-function boundedBatchItem(item) {
+function boundedBatchItem(item, guidance = "Run this item separately for more.") {
   if (Buffer.byteLength(JSON.stringify(item)) <= BATCH_ITEM_BYTES) return item;
-  const note = "\n… Batch output clipped. Run this item separately for more.";
+  const note = `\n… Batch output clipped. ${guidance}`;
   let end = Math.min(item.text.length, BATCH_ITEM_BYTES);
   for (;;) {
     const text = item.text.slice(0, end).replace(/[\uD800-\uDBFF]$/u, "") + note;
@@ -2407,6 +2416,91 @@ function boundedBatchItem(item) {
     if (Buffer.byteLength(JSON.stringify(clipped)) <= BATCH_ITEM_BYTES) return clipped;
     end = Math.floor(end / 2);
   }
+}
+
+function changeSource(lsp, file) {
+  return typeof file === "string" && file.startsWith(`${lsp.src}/`) &&
+    !file.split("/").includes("..") && /\.[cm]?js$/.test(file);
+}
+
+function changeFileProblem(workspace, file) {
+  const absolute = path.resolve(workspace, file);
+  try {
+    return fs.lstatSync(absolute).isFile() && fs.realpathSync(absolute) === absolute ? null : "non-canonical-file";
+  } catch (error) {
+    return error.code === "ENOENT" ? "removed" : "file-unavailable";
+  }
+}
+
+function planChangeDiagnostics(lsp, workspace, head, changed, includeDependents, maxFiles) {
+  const candidates = [], seen = new Set(), omitted = [], omissionsByReason = {};
+  const recordOmission = (file, reason) => {
+    omissionsByReason[reason] = (omissionsByReason[reason] ?? 0) + 1;
+    if (omitted.length < CHANGE_OMISSION_SAMPLES) omitted.push({ file: file.slice(0, 240), reason });
+  };
+  function consider(file, provenance) {
+    if (typeof file !== "string" || seen.has(file)) return;
+    seen.add(file);
+    if (!changeSource(lsp, file)) return recordOmission(file, "outside-javascript-scope");
+    if (Buffer.byteLength(JSON.stringify(file)) > 512) return recordOmission(file, "path-too-long");
+    if (candidates.length >= maxFiles) return recordOmission(file, "file-limit");
+    const problem = changeFileProblem(workspace, file);
+    if (problem) return recordOmission(file, problem);
+    candidates.push({ file, ...provenance });
+  }
+
+  for (const file of changed) consider(file, { reason: "changed" });
+  const providers = changed.filter(file => changeSource(lsp, file) && Buffer.byteLength(JSON.stringify(file)) <= 512);
+  let dependents = includeDependents ? "no-changed-provider" : "disabled";
+  if (includeDependents && providers.length) {
+    let edges;
+    try {
+      const graph = lsp.scriptEdges ??= new ScriptEdges(workspace);
+      edges = graph.declaredDependents(new Set(providers.slice(0, CHANGE_PROVIDER_LIMIT)));
+    } catch { dependents = "manifest-unavailable"; }
+    if (edges) {
+      dependents = "direct-manifest";
+      for (const { consumer, provider, manifestKey, manifestPosition } of edges)
+        consider(consumer, { reason: "declared-dependent", provider, manifestKey, manifestPosition });
+    }
+  }
+  return { head, changedCount: changed.length, candidates, omitted, omissionsByReason,
+    coverage: { dependents, manifestChanged: changed.includes("tools/manifest.cjs"),
+      unscannedProviders: includeDependents ? Math.max(0, providers.length - CHANGE_PROVIDER_LIMIT) : 0 } };
+}
+
+async function diagnoseChange(lsp, { dryRun = true, includeDependents = true, maxFiles = CHANGE_MAX_FILES, budgetMs = CHANGE_START_BUDGET_MS }) {
+  const deadline = performance.now() + budgetMs;
+  const git = args => execFileSync("git", args, { cwd: lsp.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    maxBuffer: 2 * 1024 * 1024, timeout: 5000 });
+  const headRevision = () => git(["rev-parse", "--verify", "HEAD"]).trim();
+  const workspace = fs.realpathSync(lsp.root);
+  if (fs.realpathSync(git(["rev-parse", "--show-toplevel"]).trim()) !== workspace)
+    throw Error("Change diagnostics require the Git workspace root");
+  const head = headRevision();
+  const tracked = git(["diff", "--name-only", "--no-renames", "-z", head, "--"]);
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
+  const changed = [...new Set([...tracked.split("\0"), ...untracked.split("\0")].filter(Boolean))].sort();
+  const plan = planChangeDiagnostics(lsp, workspace, head, changed, includeDependents, maxFiles);
+  const results = [];
+  let stopped = headRevision() === head ? null : "head-changed";
+  if (!dryRun) {
+    for (const { file } of plan.candidates) {
+      if (stopped) break;
+      if (performance.now() >= deadline) { stopped = "start-budget"; break; }
+      const problem = changeFileProblem(workspace, file);
+      try {
+        if (problem) throw Error(`File became unavailable after planning (${problem})`);
+        const text = await lsp.diagnose(file, false, head);
+        results.push(boundedBatchItem({ file, text, isError: false }, "Call lsp_diagnostics for this file to see more."));
+      } catch (error) {
+        results.push(boundedBatchItem({ file, text: String(error?.message || error), isError: true }));
+      }
+      if (headRevision() !== head) stopped = "head-changed";
+    }
+  }
+  const result = { dryRun, plan, results, stopped, unstarted: dryRun ? [] : plan.candidates.slice(results.length).map(r => r.file) };
+  return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
 }
 
 async function queryBatch(lsp, { queries, budgetMs = 10000 }) {
@@ -2459,6 +2553,7 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
       if (schema.enum && !schema.enum.includes(value)) throw Error(`${k} must be one of: ${schema.enum.join(", ")}`);
     }
     if (name === "lsp_query_batch") return await queryBatch(lsp, a);
+    if (name === "lsp_diagnostics_change") return await diagnoseChange(lsp, a);
     if (name === "lsp_script_edges") {
       const file = scopePath(a.file);
       const edges = lsp.scriptEdges ??= new ScriptEdges(lsp.root);
