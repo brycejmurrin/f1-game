@@ -1765,6 +1765,20 @@ function maybeRepair(force) {
   return _repair;
 }
 
+// LIE-FI AT ACTIVATE (#8642): a read that HANGS (navigator.onLine true, requests never
+// settle) blocked activation and clients.claim() until the browser gave up the event.
+// The wait is bounded like servedGeneration()'s; the timeout rejects into the same
+// localGeneration() fallback as an offline read. A swKill answer that arrives inside the
+// bound still fails activation: the timer covers only the wait, it never swallows a kill.
+const ACTIVATE_NET_MS = 1500;
+function activateCacheName() {
+  let timer = null;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("version.json read timed out after " + ACTIVATE_NET_MS + " ms")), ACTIVATE_NET_MS);
+  });
+  return Promise.race([currentCacheName(), late]).finally(() => clearTimeout(timer));
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     // OFFLINE WITH A FORGOTTEN NAME (#7918 m13, #8328 row 6): a worker restarted after
@@ -1772,7 +1786,7 @@ self.addEventListener("activate", (event) => {
     // skip clients.claim(): name the newest settled generation (localGeneration) for the
     // log and claim. The sweep needs the KNOWN name, so it waits for a later online read.
     // A swKill answer is not offline: it still fails the activation.
-    const name = await currentCacheName().catch(async (e) => {
+    const name = await activateCacheName().catch(async (e) => {
       const local = e && e.swKill ? 0 : await localGeneration().catch(() => 0);
       if (!(local > 0)) throw e;
       swLog("info", "activate offline: " + errMsg(e) + "; serving " + CACHE_PREFIX + local);
