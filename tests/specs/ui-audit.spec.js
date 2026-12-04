@@ -460,6 +460,11 @@ for (const [orient, vp] of [["portrait", PORTRAIT], ["landscape", LANDSCAPE]]) {
       await page.goto("/");
       await waitReady(page);
       await page.locator("#mb-career").click();
+      await page.locator("#career").waitFor({ state: "visible" });
+      // A tall sheet shows one mode at a time (#cr-mode-switch): pick MY TEAM
+      // first, as a player would; side by side the switch is hidden.
+      const myTeam = page.locator('#cr-mode-switch [data-mode="myteam"]');
+      if (await myTeam.isVisible()) await myTeam.click();
       await page.locator("#cr-guide-myteam").click();
       await page.locator("#career-guide").waitFor({ state: "visible" });
       await shot(page, `${orient}-29c-career-guide-myteam`);

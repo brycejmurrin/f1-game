@@ -1399,7 +1399,17 @@ test.describe("HUD — ARRANGE HUD on-screen editor", () => {
     // viewport for the card: this checks manual placement, not edge clamping.
     const tower = await page.locator(".hud-top").boundingBox();
     const a0 = await card.boundingBox();
-    const tx = Math.min(tower.x + tower.width + 12, LANDSCAPE.width / 2), ty = tower.y;
+    // After DONE the keep pass moves a placed card's WIDEST message (maxRect)
+    // off the controls (camera, pause) in that row, so end that footprint
+    // before the first control the card would reach.
+    const room = await page.evaluate(([x0, y]) => {
+      const r = HudLayout.maxRect("announce", document.getElementById("announce"));
+      const w = r.right - r.left, h = r.bottom - r.top;
+      const hit = HudLayout.ctrlRects().filter((c) => c.left >= x0 && c.top < y + h + 8 && c.bottom > y - 8);
+      return Math.min(Infinity, ...hit.map((c) => c.left - w - 12));
+    }, [tower.x, tower.y]);
+    expect(room, "room for the card left of the tower-row controls").toBeGreaterThan(tower.x);
+    const tx = Math.min(tower.x + tower.width + 12, LANDSCAPE.width / 2, room), ty = tower.y;
     const sx = a0.x + 20, sy = a0.y + 10;
     await page.mouse.move(sx, sy);
     await page.mouse.down();
