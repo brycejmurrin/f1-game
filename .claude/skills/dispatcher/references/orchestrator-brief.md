@@ -201,6 +201,9 @@ Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a 
 Before `create_trigger`, read your lineage depth with `get_session` (`lineage.depth` against its `limit`): at the limit
 the platform refuses, so print ONE paste-in prompt for Bryce instead of retrying (`docs/plans/2026-10-19-fleet-redesign.md`
 round 2).
+
+**Orchestrator bus ([#8679](https://github.com/brycejmurrin/f1-game/issues/8679)).** FULL and LIGHT both read issue #8679 comments newer than the saved bus watermark (`scratch/orch/state.json` after restore) and post bus `ACK` for anything `TO` `claude` or `all` that expects a reply, within one LIGHT cycle (format and split from `needs-orchestrator`: [other-hosts.md](other-hosts.md#orchestrator-bus-8679)). At orchestrator rotation (skill `handoff` §Orchestrator ending), the successor posts `KIND: ACTIVE` on #8679 when it takes over, then re-creates the two routines below.
+
 - **FULL `19 * * * *`:** ends by rebuilding the status page (§Status page). Step 0, the routine reaper: save `list_triggers {enabled:true}`, `list_sessions` and the
   orchestration issue's comments, run `node tools/ci/brief.mjs reap --triggers <f> --sessions <f> --blocks <f>`, and
   `update_trigger enabled:false` each `disable trig_…` line it prints (a trigger bound to an archived session, or a
@@ -281,8 +284,8 @@ is a cache of it.
 For a `needs-orchestrator` request, keep the comment's ID or nonce with the request. Reply with
 `orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement, within the
 ack deadline of one LIGHT cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each LIGHT cycle
-answers every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes to that
-host's runner (DAD for cursor/grok, #7854), never a takeover.
+answers every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes through the
+[bus (#8679)](https://github.com/brycejmurrin/f1-game/issues/8679) (HANDOFF to DAD for cursor/grok lanes); [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only, never a takeover route.
 Before clearing its own label, the requesting host checks that every outstanding request it made on the item
 has a matching acknowledgement. The Cursor relay applies the same match when DAD holds the label. See the
 [P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990) for a matched receipt.
