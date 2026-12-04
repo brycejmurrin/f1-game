@@ -28,6 +28,7 @@ import { execFile, execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { buildIndex, checkFile, summarizeFile } from "./member-check.mjs";
+import { EDGE_KINDS, EDGE_PAGE_LIMIT, EDGE_PAGE_SIZE, ScriptEdges } from "./lsp-script-edges.mjs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -2286,6 +2287,11 @@ export const TOOLS = [
   def("lsp_hover", "Inferred type and JSDoc (type first, then where it was asked). JS parameters without JSDoc read as any.", where),
   def("lsp_diagnostics", "After an edit: the errors it INTRODUCED in one file. Checks the file with // @ts-check (the project has checkJs off) for high-signal codes only (unknown name, 'did you mean' typo, wrong arity, assign to const, calling a non-function, redeclare, syntax) and hides the ones already present at git HEAD. If project configuration, other JavaScript or declaration dependencies differ from HEAD, subtraction is skipped and current diagnostics are reported explicitly. all: true lists every high-signal one.",
     { file: where.file, all: { type: "boolean", description: "Also list diagnostics already present at HEAD" } }, ["file"]),
+  def("lsp_script_edges", "Show load-edge evidence for a manifest-covered classic script. Lists its bundle positions, declared manifest edges, statically derived evaluation-time and call-time reads, typeof-guarded reads, and unresolved sites. Does not start TypeScript or execute game scripts.",
+    { file: str("Repo-relative classic script in the manifest"),
+      direction: { type: "string", enum: ["dependencies", "dependents"], description: "Incoming (default) or outgoing dependency edges" },
+      kind: { type: "string", enum: EDGE_KINDS, description: "Optional evidence filter before paging" },
+      offset: page.offset, limit: int(`Evidence rows (default ${EDGE_PAGE_SIZE})`, 1, EDGE_PAGE_LIMIT) }, ["file"]),
 ];
 
 /** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
@@ -2346,6 +2352,11 @@ export async function callTool(lsp, name, a = {}) {
       if (schema.type === "integer" && (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum)) throw Error(`${k} must be an integer from ${schema.minimum} to ${schema.maximum}`);
       if (schema.type === "boolean" && typeof value !== "boolean") throw Error(`${k} must be a boolean`);
       if (schema.enum && !schema.enum.includes(value)) throw Error(`${k} must be one of: ${schema.enum.join(", ")}`);
+    }
+    if (name === "lsp_script_edges") {
+      const file = scopePath(a.file);
+      const edges = lsp.scriptEdges ??= new ScriptEdges(lsp.root);
+      return await edges.query({ ...a, file });
     }
     if (a.file && name !== "lsp_diagnostics" && !sourceLanguage(a.file))
       throw Error(`unsupported language: ${a.file}; navigation supports JavaScript (.js/.mjs/.cjs) and TypeScript (.ts/.mts/.cts)`);
@@ -2625,7 +2636,8 @@ export async function handleRpc(lsp, msg) {
 
 // A long-lived server keeps the code it started with. After a pull, a sync or an edit of the tool, answers came
 // from the old code with no sign (2026-11-20: one session's server missed every fix on its own branch). Say so.
-const SELF_FILES = ["tools/mcp/lsp-mcp.mjs", "tools/mcp/member-check.mjs", "tools/gen/gen-shell.mjs"].map(f => path.join(ROOT, f));
+const SELF_FILES = ["tools/mcp/lsp-mcp.mjs", "tools/mcp/member-check.mjs", "tools/gen/gen-shell.mjs",
+  "tools/mcp/lsp-script-edges.mjs", "tools/check/scan-globals.mjs"].map(f => path.join(ROOT, f));
 const mtimeOf = f => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
 const STARTED = SELF_FILES.map(mtimeOf);
 export function staleNote(r, now = SELF_FILES.map(mtimeOf)) {
@@ -2654,7 +2666,7 @@ export async function serve() {
   await chain; lsp.stop();
 }
 
-const CLI = { def: "lsp_definition", refs: "lsp_references", callers: "lsp_callers", outline: "lsp_outline", sym: "lsp_symbols", hover: "lsp_hover", diag: "lsp_diagnostics" };
+const CLI = { def: "lsp_definition", refs: "lsp_references", callers: "lsp_callers", outline: "lsp_outline", sym: "lsp_symbols", hover: "lsp_hover", diag: "lsp_diagnostics", edges: "lsp_script_edges" };
 async function cli([cmd, target, ...rest]) {
   const name = CLI[cmd];
   if (!name || !target) {
@@ -2662,13 +2674,14 @@ async function cli([cmd, target, ...rest]) {
       "node tools/mcp/lsp-mcp.mjs [serve | --list-tools]",
       "  def|refs|callers|hover <Name | Head.member | file:line[:col]>   flags: --body --max-lines=N (def), --no-decl (refs), --files (refs/callers), --path=FILE_OR_DIR (def/refs/callers), --concise, --limit=N --offset=N",
       "  outline <Global | file.js> [--all] [--concise]     sym <query> [--limit=N]     diag <file.js> [--all]",
+      "  edges <file.js> [--dependents] [--kind=KIND] [--limit=N --offset=N]",
     ].join("\n") + "\n");
     return cmd === "--help" ? 0 : 2;
   }
   // Any `path:line[:col]` is a position (the tool call then names an unsupported language plainly), and .mjs/.cjs
   // and .mts/.cts files are files: `def <file>.mjs:<line>` used to fail as "symbol must be Name or Head.member".
   const pos = /^(.+\.[A-Za-z]+):(\d+)(?::(\d+))?$/.exec(target), file = /\.[cm]?[jt]s$/.test(target);
-  const args = name === "lsp_symbols" ? { query: target } : name === "lsp_diagnostics" ? { file: target }
+  const args = name === "lsp_symbols" ? { query: target } : ["lsp_diagnostics", "lsp_script_edges"].includes(name) ? { file: target }
     : name === "lsp_outline" ? (file ? { file: target } : { symbol: target })
     : pos ? { file: pos[1], line: +pos[2], ...(pos[3] ? { column: +pos[3] } : {}) } : { symbol: target };
   const flag = f => rest.includes(f), num = f => { const v = rest.find(x => x.startsWith(`${f}=`)); return v ? +v.slice(f.length + 1) : undefined; };
@@ -2677,6 +2690,9 @@ async function cli([cmd, target, ...rest]) {
   if (flag("--concise")) args.format = "concise";
   if (flag("--body")) args.body = true;
   if (flag("--all")) args.all = true;
+  if (flag("--dependents")) args.direction = "dependents";
+  const kind = rest.find(x => x.startsWith("--kind="));
+  if (kind) args.kind = kind.slice(7);
   for (const [f, k] of [["--limit", "limit"], ["--offset", "offset"], ["--max-lines", "maxLines"]]) if (num(f) !== undefined) args[k] = num(f);
   const pathFlag = rest.find(x => x.startsWith("--path="));
   if (pathFlag) args.path = pathFlag.slice(7);

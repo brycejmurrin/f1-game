@@ -15,6 +15,8 @@ import { ROOT, MCP, rpc, callCli, callTools, jid } from "../helpers/apex-tools-m
 // ("arguments must match one of the advertised types", "tool needs file"); the survey dropped `cams` and still said ok.
 // These keep every tool answerable to a minimal valid call, and every refusal self-explaining.
 const MIN_ARGS = {
+  apex_capture_set: { cells: [{ id: "title", surface: "menu", screen: "title" }] },
+  apex_evidence_pack: { sources: [{ jobId: jid("capture_shot", 404), role: "capture" }], contactSheet: false },
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
   apex_cursor_agents: { verb: "digest" },
   apex_claude_agents: { verb: "capabilities" },

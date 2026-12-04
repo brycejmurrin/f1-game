@@ -782,6 +782,87 @@ test("debugger_state rejects unknown, expired, and invalid operation IDs", async
   assert.equal(invalid.structuredContent.operations, undefined);
 });
 
+test("debugger_wait separates its deadline from a retained operation's result", async t => {
+  const client = new FakeCdp(), evaluation = deferred();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => session.detach());
+  await session.attach(endpoint, "t");
+  const send = client.send.bind(client);
+  client.send = (method, params) => method === "Runtime.evaluate" && params.expression === "pending()" ? evaluation.promise : send(method, params);
+  const { operationId } = session.run("pending()");
+  const priorCalls = client.calls.length;
+  const expired = await callTool(session, "debugger_wait", { operationId, timeoutMs: 5 });
+  assert.equal(expired.structuredContent.outcome, "wait-expired");
+  assert.equal(expired.structuredContent.operation.status, "pending");
+  assert.equal(expired.structuredContent.operation.timedOut, undefined);
+  assert.equal(client.calls.length, priorCalls);
+  assert.equal(session.operationWaiters.size, 0);
+  const waiting = callTool(session, "debugger_wait", { operationId, timeoutMs: 10000 });
+  evaluation.resolve({ result: { type: "number", value: 42 } });
+  const settled = (await waiting).structuredContent;
+  assert.equal(settled.outcome, "settled");
+  assert.equal(settled.operation.result.result.value, 42);
+  assert.equal(session.operationWaiters.size, 0);
+  const immediate = (await callTool(session, "debugger_wait", { operationId, timeoutMs: 0 })).structuredContent;
+  assert.deepEqual(immediate, settled);
+  assert.equal((await callTool(session, "debugger_wait", { operationId, timeoutMs: 10001 })).isError, true);
+  assert.equal((await callTool(session, "debugger_wait", { operationId: operationId + 1 })).isError, true);
+});
+
+test("debugger_wait ends when detach begins and cannot follow a replacement attachment", async t => {
+  const cleanup = deferred(), evaluation = deferred();
+  const first = new DelayedCleanupCdp(cleanup), second = new FakeCdp();
+  const clients = [first, second];
+  const session = new DebugSession({ discover: async () => [target], open: async () => clients.shift() });
+  t.after(() => { cleanup.resolve({}); evaluation.resolve({}); return session.detach(); });
+  await session.attach(endpoint, "t");
+  const send = first.send.bind(first);
+  first.send = (method, params) => method === "Runtime.evaluate" && params?.expression === "original()" ? evaluation.promise : send(method, params);
+  const { operationId } = session.run("original()");
+  const waiting = callTool(session, "debugger_wait", { operationId, until: "pause", timeoutMs: 10000 });
+  const detaching = callTool(session, "debugger_detach");
+  assert.deepEqual((await waiting).structuredContent, { operationId, outcome: "detached" });
+  assert.equal(session.operationWaiters.size, 0);
+  cleanup.resolve({});
+  assert.equal((await detaching).structuredContent.cleanupAcknowledged, true);
+  await session.attach(endpoint, "t");
+  const sendReplacement = second.send.bind(second);
+  second.send = (method, params) => method === "Runtime.evaluate" && params?.expression === "replacement()"
+    ? Promise.resolve({ result: { type: "number", value: 2 } }) : sendReplacement(method, params);
+  const replacement = session.run("replacement()");
+  evaluation.resolve({ result: { type: "number", value: 1 } });
+  assert.equal((await callTool(session, "debugger_wait", { operationId })).isError, true);
+  const next = (await callTool(session, "debugger_wait", { operationId: replacement.operationId })).structuredContent;
+  assert.equal(next.operation.id, replacement.operationId);
+  assert.equal(next.outcome, "settled");
+  assert.equal(next.operation.result.result.value, 2);
+});
+
+test("debugger_wait sees abandonment, context resets, and unexpected target loss", async t => {
+  const client = new FakeCdp(), evaluation = deferred();
+  const session = new DebugSession({ discover: async () => [target], open: async () => client });
+  t.after(() => { evaluation.resolve({}); return session.detach(); });
+  await session.attach(endpoint, "t");
+  const send = client.send.bind(client);
+  client.send = (method, params) => method === "Runtime.evaluate" && params.expression.startsWith("held") ? evaluation.promise : send(method, params);
+  const first = session.run("heldFirst()");
+  const firstWait = callTool(session, "debugger_wait", { operationId: first.operationId });
+  const second = session.run("heldSecond()");
+  const abandoned = (await firstWait).structuredContent;
+  assert.equal(abandoned.outcome, "settled");
+  assert.equal(abandoned.operation.status, "abandoned");
+  const secondWait = callTool(session, "debugger_wait", { operationId: second.operationId });
+  client.emit("Runtime.executionContextsCleared");
+  const aborted = (await secondWait).structuredContent;
+  assert.equal(aborted.outcome, "settled");
+  assert.equal(aborted.operation.error, "aborted: context destroyed (page reload or navigation)");
+  const third = session.run("heldThird()");
+  const thirdWait = callTool(session, "debugger_wait", { operationId: third.operationId });
+  client.close();
+  assert.deepEqual((await thirdWait).structuredContent, { operationId: third.operationId, outcome: "detached" });
+  assert.equal(session.operationWaiters.size, 0);
+});
+
 test("large operation values and exceptions remain retrievable after newer runs and bounded state eviction", async () => {
   const { session, client } = await attachedPage();
   const original = { result: { type: "string", value: "é\"".repeat(10000) },
