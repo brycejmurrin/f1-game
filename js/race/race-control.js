@@ -434,6 +434,10 @@ const RaceControl = (function () {
         level: st.caution.level, sector: st.caution.sector, frac: st.caution.frac,
         cause: st.caution.cause, total: st.caution.total, sectors: st.caution.sectors,
         sinceT: st.caution.sinceT, phase: st.caution.phase,
+        // #8342 row 1: the storm clock and the cap hold ride this snapshot, so a
+        // peer that takes race control over does not seed them again in stormTick.
+        stormSince: st.stormSince, stormAtStart: st.stormAtStart, stormLastT: st.stormLastT,
+        wxHeld: st.wxHeld, capHoldT: st.capHoldT, capHoldLevel: st.capHoldLevel,
       });
     }
 
@@ -638,6 +642,22 @@ const RaceControl = (function () {
       if (st.caution.level > st.flagPeak) st.flagPeak = st.caution.level;
       st.flagAgeT = Math.max(st.flagAgeT, st.caution.sinceT);
       flag(prev, st.caution.level);
+      // Same snapshot (#8342 row 1). A field that is absent leaves the local
+      // clock alone, so an older payload cannot wipe a storm this peer seeded.
+      if ("stormSince" in d) {
+        const n = d.stormSince == null ? null : +d.stormSince;
+        st.stormSince = n == null || !Number.isFinite(n) ? null : n;
+      }
+      if ("stormAtStart" in d) st.stormAtStart = !!d.stormAtStart;
+      if ("stormLastT" in d) st.stormLastT = Math.max(0, Number.isFinite(+d.stormLastT) ? +d.stormLastT : 0);
+      if ("wxHeld" in d) {
+        st.wxHeld = Math.max(0, Math.min(LEVEL.SC, d.wxHeld | 0));
+        rehold();
+        // The host's storm hold is now this peer's: easing must be able to drop it.
+        if (st.wxHeld > LEVEL.GREEN && st.caution.level <= st.wxHeld && !isRed(st.caution.level)) st.holdOwned = true;
+      }
+      if ("capHoldT" in d) st.capHoldT = Math.max(0, Math.min(CAP_REARM_HOLD, Number.isFinite(+d.capHoldT) ? +d.capHoldT : 0));
+      if ("capHoldLevel" in d) st.capHoldLevel = Math.max(0, Math.min(LEVEL.RED, d.capHoldLevel | 0));
       return true;
     }
 

@@ -1600,3 +1600,104 @@ test("carRule matches the ladder updateCar spelled before it, level by level", (
   assert.ok(Object.isFrozen(carRule(LEVEL.SC)), "the rule is frozen");
   assert.equal(carRule(undefined), carRule(LEVEL.GREEN), "an unknown level reads as green");
 });
+
+// #8342 row 1 (#7930 m10): stormSince / wxHeld / capHoldT ride the CAUTION
+// snapshot. A guest that takes the flag over must not open a fresh storm
+// window, and a cap hold on that snapshot must keep the same picture down.
+test("#8342 row 1: a CAUTION hand-off keeps the storm window and the cap hold", () => {
+  let hz = hazards(0, 0);
+  const { RaceControl, Storm } = loadStormControl({ active: () => true, hazards: () => hz });
+  const saved = new Map([["caution", true]]);
+  const sent = [];
+  const G = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 30, raceWeather: "storm",
+    announce: () => true,
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution: (d) => sent.push({ ...d }) },
+    store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) },
+  };
+  const host = RaceControl.create(G);
+  const adv = (rc, world, secs) => {
+    const n = Math.round(secs * 60);
+    for (let i = 0; i < n; i++) { world.raceT += 1 / 60; rc.update(1 / 60); }
+  };
+  adv(host, G, 1);
+  assert.equal(host.level, 3, "the storm deploys");
+  const deployed = sent.at(-1);
+  assert.equal(deployed.level, 3);
+  assert.equal(deployed.wxHeld, 3, "the snapshot carries the storm hold");
+  assert.equal(typeof deployed.stormSince, "number", "the snapshot carries stormSince");
+  assert.ok(G.raceT - deployed.stormSince < 2, "stormSince is the deploy clock, not a fresh one");
+
+  // Mid-window hand-off: the remaining window still ends on the original clock,
+  // and easing the storm drops the hold the new owner is now keeping.
+  const midNotes = [];
+  let midOwns = false;
+  const mid = makeCtx({
+    state: "race", ranked: [{ lap: 3 }], raceT: G.raceT, raceWeather: "storm",
+    announce: (text) => { midNotes.push(text); return true; },
+    netPlay: { active: () => true, ownsRaceControl: () => midOwns, reportCaution() {} },
+  });
+  const midRc = RaceControl.create(mid);
+  assert.equal(midRc.apply(deployed), true);
+  midOwns = true;
+  adv(midRc, mid, 10);
+  assert.equal(midRc.level, 3, "ten seconds into a carried window the safety car stays out");
+  assert.deepEqual(midNotes, [], "taking over does not announce a second deployment");
+  mid.raceWeather = "dry";
+  mid.raceT += 1 / 60;
+  midRc.update(1 / 60);
+  assert.equal(midRc.level, 0, "the carried storm hold drops when the storm eases");
+
+  adv(host, G, Storm.SC_ROLL_S + 2);
+  assert.equal(host.level, 0, "the host's roll window has elapsed");
+  const green = sent.filter((d) => d.level === 0).at(-1);
+  assert.ok(green, "the elapsed window was broadcast");
+  assert.equal(green.wxHeld, 0);
+  assert.ok(typeof green.stormSince === "number" && G.raceT - green.stormSince >= Storm.SC_ROLL_S,
+    "the green snapshot still carries the elapsed storm clock");
+
+  const lateNotes = [];
+  let lateOwns = false;
+  const late = makeCtx({
+    state: "race", ranked: [{ lap: 4 }], raceT: G.raceT, raceWeather: "storm",
+    announce: (text) => { lateNotes.push(text); return true; },
+    netPlay: { active: () => true, ownsRaceControl: () => lateOwns, reportCaution() {} },
+  });
+  const lateRc = RaceControl.create(late);
+  assert.equal(lateRc.apply(green), true);
+  lateOwns = true;
+  adv(lateRc, late, 2);
+  assert.equal(lateRc.level, 0, "an elapsed storm window does not deploy a second safety car");
+  assert.deepEqual(lateNotes, [], "no second STORM deployment");
+
+  // Second case: capHoldT on the snapshot suppresses the same hazard picture.
+  hz = hazards(12, 2);
+  const capSent = [];
+  const capSaved = new Map([["caution", true]]);
+  const capG = {
+    state: "race", ranked: [{ lap: 3 }], raceT: 10, raceWeather: "dry",
+    announce: () => true,
+    netPlay: { active: () => true, ownsRaceControl: () => true, reportCaution: (d) => capSent.push({ ...d }) },
+    store: { get: (k, d) => (capSaved.has(k) ? capSaved.get(k) : d), set: (k, v) => capSaved.set(k, v) },
+  };
+  const capHost = RaceControl.create(capG);
+  adv(capHost, capG, 1);
+  assert.equal(capHost.level, 3, "twelve hazards deploy the safety car");
+  let guard = 0;
+  while (capHost.level !== 0 && guard < 120) { adv(capHost, capG, 1); guard++; }
+  assert.equal(capHost.level, 0, "the safety-car cap drops the flag");
+  assert.ok(guard >= 80, "the drop was the cap, not a flicker (" + guard + " s)");
+  const capped = capSent.filter((d) => d.level === 0).at(-1);
+  assert.ok(capped && capped.capHoldT > 0, "the green snapshot carries capHoldT");
+  let capOwns = false;
+  const capPeer = makeCtx({
+    state: "race", ranked: [{ lap: 3 }], raceT: capG.raceT, raceWeather: "dry",
+    announce: () => true,
+    netPlay: { active: () => true, ownsRaceControl: () => capOwns, reportCaution() {} },
+  });
+  const capRc = RaceControl.create(capPeer);
+  assert.equal(capRc.apply(capped), true);
+  capOwns = true;
+  adv(capRc, capPeer, 2);
+  assert.equal(capRc.level, 0, "capHoldT on the snapshot suppresses the same hazard picture");
+});
