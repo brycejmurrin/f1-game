@@ -25,7 +25,7 @@
  *   NONE         armed (MERGE), or labelled `land`: land.yml gates and arms it, the ruleset merges. NONE is not
  *                "fine": --brief flags the MERGE gate STALE (passed/waiting > 45 min, or measured on a moved tip),
  *                REFUSED <rows>, ARM-RACE (passed, unarmed > 5 min) or CLEAN-UNARMED (passed, clean, unarmed > 30 min or
- *                on a moved tip) or STALE-GATE #<t> (the gate names train #<t>, no longer open; land-stall.mjs) on
+ *                on a moved tip) or STALE-GATE <age> (the gate is parked behind a train, none open that long; land-stall.mjs) on
  *                these rows (#7837: 34 hid behind NONE)
  *   LAND         ready, Structural guards passed, ci.yml completed with success on
  *                the head plus full-tier job evidence, no `hold` label, Plan
@@ -97,13 +97,13 @@ import { parseSince } from "./gh-comments.mjs";
 import { needsSync, verdictLine } from "./needs-sync.mjs";
 import { ADOPT_RE, RELEASE_RE } from "./lib/gh-rows.mjs";
 import { handoffLease, leaseState, adoptedUnleased } from "./lib/lease.mjs";
-import { mergeStatus, mergeFlags, mergeLabel, trainBoardable } from "./lib/merge-status.mjs";
+import { mergeStatus, mergeFlags, mergeLabel, trainBoardable, ageWord } from "./lib/merge-status.mjs";
 import { isArchived } from "./lib/roles.mjs";
 import { sessionsFrom, ownerSession } from "./child-health.mjs";
 import fs from "node:fs";
 import { RED } from "./lib/conclusions.mjs";
 import { workflowVerdict } from "./lib/green.mjs";
-import { staleGateTrain } from "./land-stall.mjs";
+import { staleGate, parkedGate, lastTrainClose, RECENT_PULLS } from "./land-stall.mjs";
 import { ciVerdict, REQUIRED_CHECK, CI_APP } from "./merge-gate.mjs";
 
 export { DEPLOY };
@@ -244,9 +244,10 @@ export function fullTierPassed(jobs = []) {
  * @param {Array<{ pr: object, runs?: object[], jobs?: object[], jobsRunId?: number, checkRuns?: object[], statuses?: object[], comments?: object[]|{error:string} }>} items
  *   pr = the pulls/{n} object (needs number, title, draft, head.sha/ref, auto_merge, mergeable_state, labels);
  *   statuses = the head's commits/<sha>/statuses page (the merge gate). deployTip = the deploy branch's head sha.
- *   openTrains = a Set of open train/ PR numbers (from the full open list; null skips the STALE-GATE flag).
+ *   openTrains = a Set of open train/ PR numbers (from the full open list; null skips the STALE-GATE flag);
+ *   trainClosedAt = when the newest train/ PR closed (null: none known, the park's own age counts).
  */
-export function evaluate(items, { now = Date.now(), deployTip = null, openTrains = null } = {}) {
+export function evaluate(items, { now = Date.now(), deployTip = null, openTrains = null, trainClosedAt = null } = {}) {
   const rows = [];
   for (const it of [...(items || [])].sort((a, b) => a.pr.number - b.pr.number)) {
     const pr = it.pr;
@@ -297,8 +298,8 @@ export function evaluate(items, { now = Date.now(), deployTip = null, openTrains
     row.churn = adopted === null ? null : adopted >= CHURN_ADOPTIONS;
     row.boardable = trainBoardable(row);
     row.mergeFlags = mergeFlags(row.merge, { deployTip, armed: row.armed, land: row.land, boardable: row.boardable, mergeableState: row.mergeableState, now });
-    row.staleGateTrain = row.land && !row.draft ? staleGateTrain(row.merge, openTrains) : null;
-    if (row.staleGateTrain != null) row.mergeFlags.push(`STALE-GATE #${row.staleGateTrain} (train closed; nothing re-gates it)`);
+    row.staleGateMin = row.land && !row.draft ? staleGate(row.merge, { openTrains, trainClosedAt, now }) : null;
+    if (row.staleGateMin != null) row.mergeFlags.push(`STALE-GATE ${ageWord(row.staleGateMin)} (parked behind a train, none open that long; nothing measures it)`);
     const d = decide(row);
     rows.push({ ...row, suggest: d.action, why: d.why });
   }
@@ -477,10 +478,18 @@ export function measure(opts = {}) {
     items.push({ pr, runs: runs || [], jobs, jobsRunId: ci.runId, checkRuns: checks.json?.check_runs || [], comments,
       statuses: st.error ? [] : st.json, ...(errs.length ? { readError: errs.join("; "), unread } : {}) });
   }
+  // The open trains come from the full list, even under --pr. STALE-GATE (land-stall.mjs): a parked gate with no
+  // train open for PARK_IDLE_MIN. The newest train close is read only when a row could be flagged (no train open and
+  // a parked row); unreadable, nothing is flagged.
+  let openTrains = new Set((list.json || []).filter((p) => String(p.head?.ref || "").startsWith("train/")).map((p) => p.number));
+  let trainClosedAt = null;
+  if (!openTrains.size && items.some((it) => parkedGate(mergeStatus(it.statuses)))) {
+    const recent = snap.get(RECENT_PULLS);
+    if (recent.error) openTrains = null;
+    else trainClosedAt = lastTrainClose(recent.json || []);
+  }
   snap.save();
-  // The open trains come from the full list, even under --pr, so a gate naming a closed train is flagged STALE-GATE.
-  const openTrains = new Set((list.json || []).filter((p) => String(p.head?.ref || "").startsWith("train/")).map((p) => p.number));
-  const result = evaluate(items, { deployTip, openTrains });
+  const result = evaluate(items, { deployTip, openTrains, trainClosedAt });
   return { ok: true, ...result, ...(skipped.length ? { skipped } : {}), requests: snap.stats() };
 }
 
