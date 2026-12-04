@@ -153,6 +153,8 @@ Report to the session `node tools/ci/brief.mjs orchestrator` prints when you sen
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
 4. Refresh the Hand-off block (`owner: landing <host>:<id> until <ISO UTC>`, at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1); on any later wake,
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409).
+   A batch PR that is not the batch's last frees the batch at `land`: remove `claimed` from the batch issue and
+   comment `releases #<batch> — <host>:<id>` with a `remaining: m…` line (the open members), so the next launch takes it (#8022 m-b).
    `config-ok` (a diff on a merge-gate `CONFIG_PATH`): `ready-gate` and `ship-pr` do not read it, so ship first; on ROUTINE paths
    the orchestrator adds it on your final head (a config push voids it), never you; `gate` refuses until then and re-gates on the click.
    What `land.yml`'s `gate` status does next: [`references/land.md`](references/land.md). "Skip the gate" from the

@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { admitOf, dedupeTries, esc, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
+import { admitOf, collect, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -32,7 +32,8 @@ const merges = (k) => Array.from({ length: k }, (_, i) => ({ n: 9000 + i, title:
 test("launchVerdict: a non-green tip stops or holds everything", () => {
   assert.deepEqual(launchVerdict({ tipState: "failure", batches: many(3) }), [["stop", "Deploy tip red: launch ONE fixer, nothing else"]]);
   assert.deepEqual(launchVerdict({ tipState: "running" }).map((v) => v[0]), ["wait"]);
-  assert.deepEqual(launchVerdict({ tipState: "unknown" }).map((v) => v[0]), ["stop"]);
+  // #8022 m-a: an unread tip (the pages.yml GET failed) is not a red tip: wait, never "launch a fixer".
+  assert.deepEqual(launchVerdict({ tipState: "unknown" }), [["wait", "Deploy tip state unread (the pages.yml GET failed): hold launches until it reads"]]);
 });
 
 test("launchVerdict: owner for ownerless reds, workers capped at 5 a cycle and 10 in flight, hunters under 20", () => {
@@ -130,4 +131,45 @@ test("the orchestrator line prints lineage depth and context, flagged at depth 6
     '<span class="is-red">lineage 3/8 · context 712k (rotate: over 700k)</span>');
   assert.equal(orchHealth({}), "<span>lineage ? · context ?</span>");
   assert.equal(renderBoard({ state: { orchestrator: "session_o", lineage: "2/8", ctx: 120000 } }).split("<span>lineage 2/8 · context 120k</span>").length, 2, "the footer carries it once");
+});
+
+test("#8022 m-a: a conflicting PR counts red; an archived owner is not live, so its red PR gets a CONTINUE", () => {
+  assert.equal(isRed({ ci: "success", mergeableState: "dirty" }), true);
+  assert.equal(isRed({ ci: "success", mergeableState: "clean" }), false);
+  const board = [{ number: 7, ci: "success", mergeableState: "dirty", owner: "cloud:session_gone until 2026-12-03T22:00Z" },
+    { number: 8, ci: "failure", owner: "cloud:session_up until 2026-12-03T22:00Z" }];
+  const live = [{ id: "session_gone", status: "archived", role: "Worker" }, { id: "session_up", status_bucket: "SESSION_STATUS_BUCKET_WORKING", role: "Worker" }];
+  const v = launchVerdict({ tipState: "success", board, batches: many(2), live, merged: merges(6), now: NOW });
+  assert.deepEqual(v.filter(([k, t]) => k === "go" && /^CONTINUE/.test(t)), [["go", "CONTINUE PR worker for #7 (red, no live owner)"]]);
+});
+
+test("#8022 m-b: a claimed batch whose claim reads stale (or label-only) is launchable; a live claim keeps it claimed", () => {
+  const batches = [batch(1, true), batch(2, true), batch(3, true), batch(4)];
+  const rows = [{ kind: "stale", number: 1, owner: "cloud:session_x", ageH: 5.2, members: [] }, { kind: "label-only", number: 2 }];
+  const freed = freeStaleClaims(batches, rows);
+  assert.deepEqual(freed.map((b) => [b.n, b.claimed, b.staleClaim || ""]), [[1, false, "cloud:session_x 5.2 h"], [2, false, "label only"], [3, true, ""], [4, false, ""]]);
+  const v = launchVerdict({ tipState: "success", batches: freed, merged: merges(18), now: NOW });
+  assert.ok(v.some(([k, t]) => k === "go" && /3 unclaimed batches/.test(t)), JSON.stringify(v));
+});
+
+test("#8022 m-a/m-b: collect() records failed GETs, prints input ages and frees a stale-claimed batch with no open PR", async () => {
+  const fs = await import("node:fs"); const os = await import("node:os"); const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "status-board-"));
+  try {
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ orchestrator: "session_o" }));
+    fs.utimesSync(path.join(dir, "state.json"), new Date(NOW - 180e3), new Date(NOW - 180e3));
+    const claim = { body: "claims #50 — cloud:session_old", created_at: "2026-12-03T10:00:00Z", html_url: "https://github.com/x" };
+    const gh = (p) => p.includes("label%3Abatch") ? { items: [{ number: 50, title: "batch: a", labels: [{ name: "batch" }, { name: "claimed" }] }, { number: 51, title: "batch: b", labels: [{ name: "batch" }, { name: "claimed" }] }] }
+      : p.startsWith("repos/brycejmurrin/f1-game/pulls?state=open") ? [{ number: 90, body: "Refs #51" }]
+      : p.includes("/issues/50/comments") ? [claim]
+      : p.includes("/issues/51/comments") ? [{ ...claim, body: "claims #51 — cloud:session_old" }]
+      : p.includes("is%3Amerged") ? { items: [] }
+      : { error: "HTTP 502" };
+    const m = collect(dir, { gh, now: NOW });
+    assert.deepEqual(m.batches.map((b) => [b.n, b.claimed]), [[50, false], [51, true]], "#50: stale claim, no PR; #51: an open PR names it");
+    assert.equal(m.tipRun, null);
+    const line = inputsLine(m.inputs, NOW);
+    assert.match(line, /^Inputs: state\.json 3 min ago · sessions\.json missing · pr-board\.json missing · GitHub read now \(\d+ GETs failed: repos\/brycejmurrin\/f1-game\/actions\/workflows\/pages\.yml\/runs: HTTP 502/);
+    assert.ok(renderBoard(m).includes(line), "the footer prints the inputs line");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

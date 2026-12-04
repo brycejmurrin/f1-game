@@ -21,7 +21,9 @@
 //
 // The cap row is one line, the same on every surface: launchable `ready` units against PRs merged into the repository in
 // the last `--days` (7). A unit is what one worker launch would take, by the launch rule (skill `dispatcher`): `ready`
-// without `claimed`, `blocked`, `needs-decision` or `epic`, not a batch member, and with no open PR that closes it.
+// without `claimed`, `blocked`, `needs-decision`, `epic`, `tracking` or `needs-device` (no worker can do a tracker or
+// a device step, #8022 m-a), not a batch member, and with no open PR that closes it. Each one prints `LAUNCHABLE #n`
+// (`--json`: `launchable: [{number, title}]`; `counts.launchable` stays the count).
 //
 // QUEUE HOLD (#7916 m8, #7517 phase 8, D6 A). The sweep reads the runner queue first (tools/ci/queue-depth.mjs
 // `measure`). Above QUEUE_HOLD_LINUX queued Linux jobs it prints `= ready-sweep: hold …` FIRST (`--json`: `hold: true`):
@@ -85,6 +87,9 @@ export function sweepIssue(issue, tree) {
   return { number: issue.number, title: issue.title, verdict, cites, bad: bad.length, judged: judged.length };
 }
 
+/** Labels that keep a `ready` issue out of the launch list (skill `dispatcher` launch rule; #8022 m-a). */
+export const LAUNCH_SKIP = ["claimed", "blocked", "needs-decision", "epic", "batched", "tracking", "needs-device"];
+
 /** The `ready` issues one worker launch each would take (the launch rule, skill `dispatcher`). `issues` and
  *  `prs` are the OPEN ones. Pure. */
 export function launchableReady(issues, prs, repo = REPO) {
@@ -92,7 +97,7 @@ export function launchableReady(issues, prs, repo = REPO) {
   for (const b of issues) if (has(b, "batch")) for (const n of batchMembers(b.body)) member.add(n);
   const closed = new Set(prs.flatMap((p) => closingIssues(p.body, repo)));
   const taken = (i) => closed.has(Number(i.number)) || (has(i, "batch") && batchMembers(i.body).some((n) => closed.has(n)));
-  return issues.filter((i) => !i.pull_request && has(i, "ready") && !["claimed", "blocked", "needs-decision", "epic", "batched"].some((l) => has(i, l))
+  return issues.filter((i) => !i.pull_request && has(i, "ready") && !LAUNCH_SKIP.some((l) => has(i, l))
     && !member.has(Number(i.number)) && !taken(i));
 }
 
@@ -128,8 +133,9 @@ export function sweep({ issues, prs, landed, days = 7 }, tree) {
   const ready = issues.filter((i) => !i.pull_request && has(i, "ready"));
   const rows = ready.map((i) => sweepIssue(i, tree));
   const count = (v) => rows.filter((r) => r.verdict === v).length;
-  const launchable = launchableReady(issues, prs).length;
-  return { rows, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, landed },
+  const units = launchableReady(issues, prs).map((i) => ({ number: Number(i.number), title: String(i.title || "") }));
+  const launchable = units.length;
+  return { rows, launchable: units, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, landed },
     cap: readyCapRow({ ready: ready.length, launchable, landed, days }) };
 }
 
@@ -138,6 +144,7 @@ export function render(result) {
   const badOf = (r) => r.cites.filter((c) => c.line != null && c.state !== "ok").map((c) => `${c.file}:${c.line} ${c.state}`);
   for (const v of ["stale", "drifted"]) for (const r of result.rows.filter((x) => x.verdict === v))
     out.push(`${v.toUpperCase()} #${r.number} ${r.bad}/${r.judged} line-cites: ${badOf(r).slice(0, 4).join("; ")}${r.bad > 4 ? "; …" : ""}  — ${String(r.title).slice(0, 70)}`);
+  for (const u of result.launchable || []) out.push(`LAUNCHABLE #${u.number} — ${u.title.slice(0, 70)}`);
   const c = result.counts;
   out.push(result.cap);
   out.push(`= ready-sweep: ${c.ready} ready, ${c.stale} stale, ${c.drifted} drifted, ${c.ok} ok, ${c.none} with no line-cite`);
@@ -184,7 +191,8 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
        node tools/ci/ready-sweep.mjs --issue <n>
        node tools/ci/ready-sweep.mjs --claims [--hours <h>] [--json] [--now <iso>]
   (no flag)    reads GitHub (GETs only) and the checked-out tree; prints one STALE / DRIFTED line per issue whose
-               file:line cites no longer land, the "ready over|within cap" row, and a "= ready-sweep:" verdict line
+               file:line cites no longer land, one LAUNCHABLE #n line per launchable unit, the "ready over|within cap" row,
+               and a "= ready-sweep:" verdict line (--json: the same, launchable as [{number, title}])
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
   --days <n>   the landing window for the cap row (default 7)
   --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
