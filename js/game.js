@@ -5937,7 +5937,7 @@ function updateCarLateral(c, dt, ranked, S) {
       // commitment is what parked pairs side by side at monaco (standoffs
       // 0 -> 6 in the bench with the zone gate alone). Impatient equal-pace
       // passes go through otWant + the latch above once corridor finds a side.
-      if (!c.passOf) overtake = moveOn && AiCorridor.planAllows(c.passPlan, blocker) ? AiDrive.otPull(_aiOtPull) : 0;   // a plan speaks only for its own blocker (AiCorridor.planAllows)
+      if (!c.passOf) overtake = moveOn && AiCorridor.planFor(_aiOtPull, c, blocker, cars, track.total, CLEAR, dt) ? AiDrive.otPull(_aiOtPull) : 0;   // a plan speaks only for its own blocker (AiCorridor.planFor)
     }
     else c.atkOn = c.atkWant = false;
     if (c.passOf && raceCtl.level >= FLAG.VSC) c.passOf = null;   // a move under way when the SC/VSC comes out is abandoned

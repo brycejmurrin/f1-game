@@ -28,6 +28,7 @@ const AiCorridor = (function () {
     return Number.isFinite(value) ? Math.max(-40, Math.min(20, value)) : 0;
   }
   const snapAccel = new WeakMap();
+  const PLAN_HOLD_S = 0.5;   // a side-0 plan stands this long before it is scored again (#8342 r3)
   // game.js snapshots every car before any updateCar runs.
   function snapshotTraffic(car) {
     car._snapProg = car.prog;
@@ -103,13 +104,21 @@ const AiCorridor = (function () {
     out.side = Number.isFinite(best.score) ? best.side : 0;
     out.reason = out.side ? (out.side < 0 ? "pass left" : "pass right") : "follow: no reachable passing lane";
     out.of = blocker;   // the car this plan was made against (planAllows)
+    out.holdT = PLAN_HOLD_S;   // how long a side-0 verdict stands before planFor asks again
     return out;
   }
-  // A plan gates the pull-aside only against the blocker it was made for (W26): c.passPlan is
-  // refreshed only at latch time, so a side-0 verdict used to block every later blocker.
+  // A plan speaks only for the blocker it was made against (W26: a side-0 verdict used to block
+  // every later blocker), and never authorises a pull against another car (#8342 r3).
   function planAllows(plan, blocker) {
-    return !plan || plan.of !== blocker || !!plan.side;
+    return !!plan && plan.of === blocker && !!plan.side;
   }
-  return Object.freeze({ choose, planAllows, snapshotTraffic });
+  // The pull-aside gate for this tick: (re)score car.passPlan first when it was made against
+  // another car, or is a side-0 verdict older than PLAN_HOLD_S; then planAllows.
+  function planFor(ctx, car, blocker, cars, total, clear, dt) {
+    const p = car.passPlan || (car.passPlan = {});
+    if (p.of !== blocker || (!p.side && !((p.holdT -= dt) > 0))) choose(ctx, car, blocker, cars, total, clear, p);
+    return planAllows(p, blocker);
+  }
+  return Object.freeze({ choose, planAllows, planFor, snapshotTraffic });
 })();
 Object.freeze(AiCorridor);
