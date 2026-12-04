@@ -50,6 +50,7 @@ const SAMPLES = {
   lap: { lap: 2, time: 81.2, best: 80.9, driverId: "ferrari:0" },
   result: [{ d: "ferrari:0", t: 5000, p: 0, lap: 5, classified: true, r: 0 }],
   caution: { level: 1, sector: 2, sectors: [0, 1, 0] },
+  digest: { caution: 1, rows: [{ id: 0, lap: 2, fin: 0, ret: 0 }, { id: 3, lap: 1, fin: 1, ret: 0 }] },
   bye: {},
   left: { wire: 2, why: "bye" },
   qabort: null,
@@ -216,6 +217,10 @@ test("hostile numbers: Infinity, NaN-making and huge values are refused or clamp
   assert.equal(io.send("strategy", fullState).length, 1, "a 256-stint STRATEGY fits its row");
   const deep = "[".repeat(20) + "]".repeat(20);
   assert.equal(frame("caution", `{"a":${deep}}`).length, 0, "a structural row refuses depth past its bound");
+  assert.equal(frame("digest", '{"caution":1,"rows":[{"id":2,"lap":1,"fin":0,"ret":0},{"id":1,"lap":1,"fin":0,"ret":0}]}').length, 0, "DIGEST rows must already be sorted");
+  assert.equal(frame("digest", '{"caution":5,"rows":[]}').length, 0, "DIGEST caution is the flag level 0..4");
+  assert.equal(frame("digest", '{"caution":0,"rows":[{"id":0,"lap":1,"fin":2,"ret":0}]}').length, 0, "DIGEST flags are 0 or 1");
+  assert.equal(frame("digest", '{"caution":0,"rows":[{"id":0,"lap":1,"fin":0,"ret":0,"s":4000}]}')[0].d.rows[0].s, undefined, "DIGEST drops position");
 });
 
 test("wire helpers with no caller outside the module are not exported (#7312 row 6)", () => {
