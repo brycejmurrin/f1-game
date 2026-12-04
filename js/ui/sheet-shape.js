@@ -190,8 +190,7 @@ window.SheetShape = (function () {
     const available = host.clientHeight
       - (parseFloat(hs.paddingTop) || 0) - (parseFloat(hs.paddingBottom) || 0);
     if (!available) return;
-    const desired = parseFloat(getComputedStyle(document.documentElement)
-      .getPropertyValue("--ui-scale")) || 1;
+    const desired = UiScale.current();
     /* NEVER BELOW 100 %. A cap under the shipped size made type smaller than
        the player never asked for (circuit detail painted 0.954 in an 852x283
        Safari tab); a sheet that cannot fit at 1.0 scrolls its list instead
@@ -260,8 +259,7 @@ window.SheetShape = (function () {
        panelW already 210. Prefer --sheet-scale (fit cap) then --ui-scale;
        fall back to CssZoom only when neither is set. */
     const sheetScale = parseFloat(getComputedStyle(el).getPropertyValue("--sheet-scale"));
-    const uiScale = parseFloat(getComputedStyle(document.documentElement)
-      .getPropertyValue("--ui-scale"));
+    const uiScale = UiScale.env(true).ui;
     let z = sheetScale > 0 ? sheetScale : (uiScale > 0 ? uiScale : 0);
     if (!(z > 0)) {
       z = (window.CssZoom ? CssZoom.of(el) / CssZoom.of(host) : 1) || 1;
@@ -559,10 +557,10 @@ window.SheetShape = (function () {
      covers any box that genuinely moved. */
   function watchScale() {
     if (typeof MutationObserver !== "function") return;
-    let lastScale = document.documentElement.style.getPropertyValue("--ui-scale");
+    let lastScale = UiScale.env().ui;
     let raf = 0, generation = 0;
     new MutationObserver(() => {
-      const s = document.documentElement.style.getPropertyValue("--ui-scale");
+      const s = UiScale.env().ui;
       if (s === lastScale) return;
       lastScale = s;
       /* The first pass may change --sheet-scale through classifyFit while
@@ -928,7 +926,7 @@ window.SheetShape = (function () {
     const hs = host ? getComputedStyle(host) : null;
     const r = sheet.getBoundingClientRect();
     const zoom = parseFloat(sheet.style.getPropertyValue("--sheet-scale"))
-      || parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ui-scale")) || 1;
+      || UiScale.current();
     const b = document.body.dataset;
     return {
       id: sheet.id, density: sheet.dataset.density || null, shape: sheet.dataset.shape || null,

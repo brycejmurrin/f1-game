@@ -303,8 +303,11 @@ test("openQuali restores via begin(); quit-to-menu keeps persist; friend-race us
   // so a stop under the SC can close the train (B5.13) instead of freezing gaps.
   // Nested vTop() inside scQueueFrac's args means a flat [^)]* needle cannot pin
   // the call — pin the three-way shape and that SC routes through the queue.
-  assert.match(GAME, /vTop\(\) \* \(lvl >= 4 \? 0\.02[\s\S]*?lvl === 3 \? RaceControl\.scQueueFrac\([\s\S]*?\)\s*:\s*0\.6\)/);
+  // The per-level fractions live in RaceControl.CAR_RULE since #7930 m5 (tests/unit/race-control.test.mjs pins the table).
+  assert.match(GAME, /vTop\(\) \* \(rule\.queue\s*\?\s*RaceControl\.scQueueFrac\([\s\S]*?\)\s*:\s*rule\.cap\)/);
   assert.match(GAME, /RaceControl\.scQueueFrac\(c, cars, track\.total, ranked\[0\], vTop\(\), pits\.inLane\)/);
+  assert.match(GAME, /const rule = RaceControl\.carRule\(raceCtl\.level\)/);   // the level's row, read once
+  assert.match(GAME, /if \(rule\.hold && !c\.human && /);   // the AI keeps its place where the row says so (holdCap)
   // RACE AGAIN / quit-to-menu end the session first. Unguarded since
   // 2026-09-28: stop() on an INACTIVE session forgets a stale disconnect
   // reason (a mid-race drop otherwise read "Disconnected" in every later solo

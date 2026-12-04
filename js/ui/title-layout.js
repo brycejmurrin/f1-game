@@ -127,8 +127,7 @@ const TitleLayout = (function () {
   let fitKeyLast = null, gen = 0, ovSig = "", settling = false;
   const hasRaf = typeof requestAnimationFrame === "function";
   function fitKey(ov) {
-    let sc = 1;
-    try { sc = getComputedStyle(root).getPropertyValue("--ui-scale"); } catch (_) { /* keep 1 */ }
+    const sc = UiScale.env(true).ui || 1;   // HudEnv (js/ui/scale.js)
     const w = typeof window !== "undefined" ? window : {};
     return [shape(), !!ov.hidden, w.innerWidth, w.innerHeight, w.devicePixelRatio, sc, touchHome(), ovSig, gen].join("|");
   }
@@ -539,9 +538,7 @@ const TitleLayout = (function () {
   const byId = (id) => doc.getElementById(id);
   const win = () => (typeof window !== "undefined" ? window : {});
   const pieceEl = (p) => (p === "art" ? ed.els.art : byId(p === "btns" ? "menu-buttons" : "menu-brand"));
-  const uiScale = () => {
-    try { return parseFloat(getComputedStyle(root).getPropertyValue("--ui-scale")) || 1; } catch (_) { return 1; }
-  };
+  const uiScale = () => UiScale.current();
   const shortLandscape = (() => { try { return UiShape.shortLandscapeMedia; } catch (_) { return null; } })();   // js/ui/ui-shape.js
   const phoneWide = () => !!(shortLandscape && shortLandscape.matches);
   if (shortLandscape && shortLandscape.addEventListener) shortLandscape.addEventListener("change", () => { for (const fn of onShape) fn(); });

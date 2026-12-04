@@ -32,6 +32,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -524,6 +525,7 @@ function bootSheetShape(opts = {}) {
   vars.set(dom.documentElement, { "--ui-scale": String(opts.uiScale || 1) });
   const sb = uiSandbox(dom, { getComputedStyle: style, innerWidth: opts.innerWidth || 1000, innerHeight: opts.innerHeight || 600 });
   vm.runInNewContext(src("js/ui/ui-shape.js").replace("window.UiShape = ", "var UiShape = "), sb, { filename: absSrc("js/ui/ui-shape.js") });
+  loadUiScale(sb);   // HudEnv: sheet-shape reads UiScale.env (#7924)
   vm.runInNewContext(src("js/ui/sheet-shape.js"), sb, { filename: absSrc("js/ui/sheet-shape.js") });
   const sheet = (id, o = {}) => {
     const host = dom.makeElement("div"); host._client = o.hostHeight || 0;
