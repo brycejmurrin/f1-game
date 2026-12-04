@@ -52,7 +52,7 @@ function world({ roster = {}, failOnce = [], failTimes = {}, body, globals = {},
     els: {},
     // Empty LAZY_TRACK_BUILD: stubs keep ensureScenery from failing the toolkit gate.
     TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
-    FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {},
+    FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {}, TrackStartLine: {},
     ...globals,
   });
   ctx.window = ctx;
@@ -141,6 +141,26 @@ for (const failing of ["js/net/lobby.js", "js/net/qr.js"]) {
     for (const f of manifest.LAZY_NET) assert.equal(w.injected.get(f), f === failing ? 2 : 1, f);
   });
 }
+
+// #8656: a net file with no NET_READY row reads as ready the moment its <script> loads, so a response that
+// landed without defining its global is marked evaluated and never re-injected. NetRtc (transport-rtc.js,
+// peeled from transport.js in #8645) needs its row: removing it fails this test.
+test("ensureNet: a transport-rtc.js that loaded without NetRtc is not ready, and the retry re-injects it", async () => {
+  const rtc = "js/net/transport-rtc.js";
+  let rtcBodies = 0;
+  const w = world({
+    roster: { LAZY_NET: manifest.LAZY_NET, LAZY_NET_EDGES: manifest.LAZY_NET_EDGES },
+    body: (rel) => (rel === rtc && rtcBodies++ === 0 ? "" : read(rel)),   // first response: no NetRtc
+    deps: { createNetwork: () => ({ wire() {} }) },
+  });
+  vm.runInContext(read("js/core/mat4.js") + "\nthis.M4 = M4;", w.ctx, { filename: absSrc("js/core/mat4.js") });
+  assert.ok(manifest.LAZY_NET.includes(rtc), "fixture: transport-rtc.js is in LAZY_NET");
+  assert.equal(await w.lb.ensureNet(), false, "a landed file without its global fails the strict group");
+  assert.equal(await w.lb.ensureNet(), true);
+  assert.equal(w.injected.get(rtc), 2, "the retry re-injects transport-rtc.js");
+  assert.equal(vm.runInContext("typeof NetRtc", w.ctx), "object");
+  assert.deepEqual(w.evalErrors, []);
+});
 
 test("ensureAudio: a panel.js that failed after engine.js went real is loaded by the next call", async () => {
   let hooks = 0;
@@ -374,7 +394,7 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
   const w = world({
     roster: { LAZY_TRACK_BUILD: ["js/track/scenery/build-props.js"], LAZY_TRACK_BUILD_EDGES: [] },
     globals: {
-      TrackBuildProps: undefined, TrackModels: undefined, TrackHiddenFaces: undefined, TrackGraph: undefined, TrackTerrainQuery: undefined, TrackBuildRun: undefined,
+      TrackBuildProps: undefined, TrackModels: undefined, TrackHiddenFaces: undefined, TrackGraph: undefined, TrackTerrainQuery: undefined, TrackBuildRun: undefined, TrackStartLine: undefined,
       Tracks: { LIST: [{ id: "monza" }], circuitPayloadResident: () => true, hydrate: () => true },
       TrackScenery: { monza() {} },
       Assets: { modelsReady: () => { calls.push("models"); return Promise.resolve(1); } },
@@ -392,6 +412,7 @@ test("ensureScenery asks for baked models while the track-build toolkit is still
           w.ctx.FlybySeq = { solve() {} };
           w.ctx.TrackTerrainQuery = {};
           w.ctx.TrackBuildRun = {};
+          w.ctx.TrackStartLine = {};
           return true;
         });
         return Promise.resolve(true);
@@ -428,7 +449,7 @@ function boot({ agent = false, lazyV = null, audio = ["js/audio/engine.js"] } = 
     },
     window: { __APEX_BUILD: 4100, LightPresets: {}, __TEST_MODE: agent },
     TrackBuildProps: { build() {} }, TrackModels: {}, TrackHiddenFaces: {}, TrackGraph: {},
-    FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {},
+    FlybySeq: { solve() {} }, TrackTerrainQuery: {}, TrackBuildRun: {}, TrackStartLine: {},
     PitLane: { _stub: true },
     Tracks: { LIST: [{ id: "monza", custom: true, scenery: () => {} }], circuitPayloadResident: () => true },
     Assets: { modelsReady: () => Promise.resolve(0) },
