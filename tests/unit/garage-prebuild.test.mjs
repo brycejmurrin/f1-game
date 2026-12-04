@@ -32,7 +32,7 @@ function loadModule(extra = {}) {
 
 const GO = {
   want: "title", kind: "none", state: "menu", setupOpen: false, starting: false, tabHidden: false, headless: false,
-  surface: "title", intro: false, saveData: false, phoneHold: false, packSettled: true, worldReady: false, homePainted: false,
+  surface: "title", intro: false, saveData: false, phone: false, lowMemory: false, phoneSpentMs: 0, packSettled: true, worldReady: false, homePainted: false,
   worldWarm: false, warming: false, sheetOpen: false,
 };
 
@@ -58,7 +58,10 @@ test("blockers: the title is speculative — Save-Data, the intro and the world 
   const { GP } = loadModule();
   const why = (patch) => [...GP.blockers({ ...GO, ...patch })];
   assert.deepEqual(why({ saveData: true }), ["save-data"]);
-  assert.deepEqual(why({ phoneHold: true }), ["phone-hold"], "phones must not hold ~11 MB idle on the title (PERF item 13)");
+  assert.deepEqual(why({ lowMemory: true }), ["low-memory"], "low-RAM clients must not hold ~11 MB idle on the title (PERF item 13)");
+  assert.deepEqual(why({ phone: true }), [], "a phone runs the budgeted plan, no blanket hold (#7706 Phase 4)");
+  assert.deepEqual(why({ phone: true, phoneSpentMs: GP.PHONE_BUDGET_MS }), ["phone-budget"], "until its visit's budget is spent");
+  assert.deepEqual(why({ phone: false, phoneSpentMs: GP.PHONE_BUDGET_MS }), [], "desktop has no budget");
   assert.deepEqual(why({ packSettled: false }), [], "pack no longer blocks car/room; frames wait inside run()");
   assert.deepEqual(why({ intro: true }), ["title-intro"]);
   assert.deepEqual(why({ kind: "track" }), ["world-build"], "a circuit Home finishes its own build first");
@@ -81,9 +84,9 @@ test("blockers: race settings keeps its old gates — RACE! needs that garage", 
   assert.deepEqual([...GP.blockers({ ...settings, surface: "title" })], ["surface"]);
 });
 
-test("blockers: race settings ignores phoneHold — RACE! still needs that garage on phones", () => {
+test("blockers: race settings ignores low memory and the phone budget — RACE! still needs that garage on phones", () => {
   const { GP } = loadModule();
-  const settings = { ...GO, want: "settings", surface: "settings", phoneHold: true };
+  const settings = { ...GO, want: "settings", surface: "settings", phone: true, lowMemory: true, phoneSpentMs: 1e9 };
   assert.deepEqual([...GP.blockers(settings)], [], "desktop-unchanged: settings prewarm still runs on a phone");
 });
 
@@ -97,6 +100,11 @@ test("phoneHold: mobile tier / isMobile / low deviceMemory; desktop stays clear"
   assert.equal(GP.phoneHold({}, { isMobile: true }), true);
   assert.equal(GP.phoneHold({}, { mobileTier: true }), true);
   assert.equal(GP.phoneHold({}, { isMobile: false, mobileTier: false }), false);
+  assert.equal(GP.isPhone({ isMobile: true }), true);
+  assert.equal(GP.isPhone(null), false);
+  assert.equal(GP.lowMemory({ deviceMemory: 2 }), true);
+  assert.equal(GP.lowMemory({ deviceMemory: 6 }), false);
+  assert.equal(GP.lowMemory({}), false, "iOS Safari exposes no deviceMemory: a phone is not low-memory by default");
 });
 
 test("plan: only a hidden canvas gets hidden frames; a Home garage keeps its own room", () => {
@@ -130,7 +138,7 @@ test("homeKind, packSettled and saveData read the real signals", () => {
 // A scripted page: the gate, the camera's prebuild surface and an explicit
 // slice clock (each menuSlice resolves when the test calls flush()).
 // `timers`: when an array, setTimeout pushes the callback so a test can fire tick().
-function page({ kind = "none", painted = true, surface = "title", worldWarm = 0, quiet = true, listeners = null, timers = null, extra = {} } = {}) {
+function page({ kind = "none", painted = true, surface = "title", worldWarm = 0, quiet = true, listeners = null, timers = null, buildMs = 0, extra = {} } = {}) {
   let t = 0, team = "mclaren", meshKey = "", warms = 0, slices = [];
   const built = [];
   const els = {
@@ -146,7 +154,7 @@ function page({ kind = "none", painted = true, surface = "title", worldWarm = 0,
   const cam = {
     previewKey: () => team + ":parts:4",
     prebuildKey: () => team + ":parts:4|monza|day",
-    prebuild(part) { built.push(part); if (part === "car") meshKey = team + ":parts:4"; return true; },
+    prebuild(part) { built.push(part); t += buildMs; if (part === "car") meshKey = team + ":parts:4"; return true; },
     roomReady: () => built.includes("room"),
     get meshKey() { return meshKey; }, set meshKey(v) { meshKey = v; },
     released: 0,
@@ -313,64 +321,165 @@ test("a frameless title prebuild never stands in for race settings' hidden frame
   }
 });
 
-test("phoneHold: title skips / releases on mobile; desktop and settings keep the prebuild", async () => {
-  // Mobile stub: title speculative run is blocked (PERF item 13 — ~11 MB not held).
+test("phone: the title runs the plan (no blanket hold) and keeps it; low memory still skips and frees it (#7706 Phase 4)", async () => {
+  // A phone builds the title prebuild like desktop (the cold GARAGE tap was 2.3-2.6 s black, #7700).
   const mobile = page();
   mobile.G.gfx.isMobile = true;
-  assert.equal(await mobile.pre.run(owned(mobile), "title"), false);
-  assert.deepEqual(mobile.built, []);
-  assert.deepEqual([...mobile.pre.state().blockers], ["phone-hold"]);
-  // Race settings still builds on a phone — RACE! needs that garage.
-  mobile.els["race-settings"].hidden = false; mobile.els.overlay.hidden = true;
-  const settings = mobile.pre.run(owned(mobile), "settings");
+  assert.deepEqual([...mobile.pre.state().blockers], []);
+  const go = mobile.pre.run(owned(mobile), "title");
   await mobile.flush(2); mobile.gate.garageReady = true; await mobile.flush();
-  assert.equal(await settings, true);
+  assert.equal(await go, true);
   assert.deepEqual(mobile.built, ["car", "room"]);
+  assert.deepEqual({ ...mobile.pre.state().phone }, { spentMs: 0, budgetMs: mobile.GP.PHONE_BUDGET_MS });
 
-  // Low deviceMemory on the title is the same gate; desktop (no hint) still builds.
+  // Low deviceMemory on the title keeps the old hold (PERF item 13); desktop (no hint) still builds.
   const lowMem = page();
   lowMem.ctx.navigator = { deviceMemory: 2 };
   assert.equal(await lowMem.pre.run(owned(lowMem), "title"), false);
-  assert.deepEqual([...lowMem.pre.state().blockers], ["phone-hold"]);
+  assert.deepEqual([...lowMem.pre.state().blockers], ["low-memory"]);
+  assert.deepEqual(lowMem.built, []);
   const desk = page();
   const deskGo = desk.pre.run(owned(desk), "title");
   await desk.flush(2); desk.gate.garageReady = true; await desk.flush();
   assert.equal(await deskGo, true, "desktop behaviour unchanged");
   assert.deepEqual(desk.built, ["car", "room"]);
+  assert.equal(desk.pre.state().phone, null);
 
-  // Idle title tick on a phone releases a held prebuild (e.g. after leaving settings).
-  const timers = [];
-  const hold = page({ timers });
-  const built = hold.pre.run(owned(hold), "title");
-  await hold.flush(2); hold.gate.garageReady = true; await hold.flush();
-  assert.equal(await built, true);
-  assert.equal(hold.pre.state().ready, true);
-  hold.G.gfx.isMobile = true;
-  hold.pre.start();
-  assert.ok(timers.length >= 1, "start() arms the title poll");
-  timers.shift()();
-  assert.equal(hold.cam.released, 1, "phone idle tick frees the held garage");
-  assert.equal(hold.gate.garageReady, false);
-  assert.equal(hold.gate.garageKey, "");
-  assert.equal(hold.pre.state().ready, false);
-  assert.ok(hold.logs.includes("game: garage released for the race"));
+  // The idle title poll: a phone keeps its ONE prebuild; a low-memory client frees it.
+  for (const [label, arm, freed] of [["phone", (h) => { h.G.gfx.isMobile = true; }, 0], ["low memory", (h) => { h.ctx.navigator = { deviceMemory: 2 }; }, 1]]) {
+    const timers = [];
+    const hold = page({ timers });
+    const built = hold.pre.run(owned(hold), "title");
+    await hold.flush(2); hold.gate.garageReady = true; await hold.flush();
+    assert.equal(await built, true);
+    arm(hold);
+    hold.pre.start();
+    assert.ok(timers.length >= 1, "start() arms the title poll");
+    timers.shift()();
+    assert.equal(hold.cam.released, freed, `${label}: idle tick`);
+    assert.equal(hold.pre.state().ready, !freed, `${label}: readiness`);
+    if (freed) assert.ok(hold.logs.includes("game: garage released for the race"));
+  }
 });
 
-test("phoneHold: the idle poll keeps a race-settings prebuild — only the title frees it (#7720, the RACE! freeze)", async () => {
+test("low memory: the idle poll keeps a race-settings prebuild — only the title frees it (#7720, the RACE! freeze)", async () => {
   const timers = [];
   const h = page({ surface: "settings", timers });
-  h.G.gfx.isMobile = true;
+  h.ctx.navigator = { deviceMemory: 2 };
   const go = h.pre.run(owned(h), "settings");
   await h.flush(2); h.gate.garageReady = true; await h.flush();
-  assert.equal(await go, true, "race settings builds on a phone");
+  assert.equal(await go, true, "race settings builds on a low-memory client");
   h.pre.start();
   timers.shift()();
-  assert.equal(h.cam.released, 0, "a phone on race settings keeps the garage RACE! drives out of");
+  assert.equal(h.cam.released, 0, "race settings keeps the garage RACE! drives out of");
   assert.equal(h.gate.garageReady, true);
-  // Back on the title, the same poll frees it (PERF item 13).
   h.els["race-settings"].hidden = true; h.els.overlay.hidden = false;
   timers.shift()();
   assert.equal(h.cam.released, 1, "the idle title releases the held build");
+});
+
+test("phone budget: a car step that spends it stops before the room; the title waits until pagehide (#7706 Phase 4)", async () => {
+  const listeners = {};
+  const h = page({ listeners, buildMs: 0 });
+  h.G.gfx.isMobile = true;
+  // The stub's build takes the whole budget in one car step.
+  const slow = page({ listeners, buildMs: h.GP.PHONE_BUDGET_MS });
+  slow.G.gfx.isMobile = true;
+  const go = slow.pre.run(owned(slow), "title");
+  await slow.flush(3);
+  assert.equal(await go, false, "not ready: the room is owed");
+  assert.deepEqual(slow.built, ["car"], "the car stays in the LRU; no room on the budget's far side");
+  const st = slow.pre.state();
+  assert.equal(st.last.result, "budget");
+  assert.equal(st.phone.spentMs, slow.GP.PHONE_BUDGET_MS);
+  assert.deepEqual([...st.blockers], ["phone-budget"]);
+  assert.equal(await slow.pre.run(owned(slow), "title"), false, "the next title run is refused");
+  assert.deepEqual(slow.built, ["car"]);
+  // Race settings is not speculative: it ignores the spent budget and builds the room.
+  slow.els["race-settings"].hidden = false; slow.els.overlay.hidden = true;
+  const rs = slow.pre.run(owned(slow), "settings");
+  await slow.flush(2); slow.gate.garageReady = true; await slow.flush();
+  assert.equal(await rs, true);
+  assert.deepEqual(slow.built, ["car", "room"], "the car was not built again");
+  assert.equal(slow.pre.state().phone.spentMs, slow.GP.PHONE_BUDGET_MS, "settings charged nothing");
+  slow.els["race-settings"].hidden = true; slow.els.overlay.hidden = false;
+  // pagehide frees the held garage and gives the next visit a fresh budget (both pages listen: h is a no-op phone).
+  for (const fn of listeners.pagehide) fn();
+  assert.equal(slow.cam.released, 1, "pagehide frees the phone's garage");
+  assert.equal(slow.pre.state().phone.spentMs, 0);
+  assert.deepEqual([...slow.pre.state().blockers], []);
+  // A desktop page ignores both the budget and pagehide.
+  const desk = page({ listeners: {}, buildMs: h.GP.PHONE_BUDGET_MS * 2 });
+  const dgo = desk.pre.run(owned(desk), "title");
+  await desk.flush(2); desk.gate.garageReady = true; await desk.flush();
+  assert.equal(await dgo, true);
+  assert.deepEqual(desk.built, ["car", "room"]);
+});
+
+test("intent prefetch: a press builds the car, then the room, one task apart; a later title run skips both (#7706 Phase 4)", async () => {
+  const timers = [];
+  const h = page({ timers, quiet: false });
+  assert.equal(h.pre.intent("mb-garage"), true);
+  assert.deepEqual(h.built, [], "nothing on the pointerdown itself: the pressed state paints first");
+  assert.equal(h.pre.intent("mb-garage"), false, "one intent in flight");
+  timers.shift()();
+  assert.deepEqual(h.built, ["car"]);
+  timers.shift()();
+  assert.deepEqual(h.built, ["car", "room"]);
+  const st = h.pre.state();
+  assert.equal(st.intents, 1);
+  assert.equal(st.last.want, "intent");
+  assert.equal(st.last.from, "mb-garage");
+  assert.equal(st.last.result, "ready");
+  assert.equal(st.ready, false, "no frames drawn: programs are still owed on a bare title");
+  // The idle title's run then only arms the hidden frames.
+  h.advance(h.GP.QUIET_MS);
+  const go = h.pre.run(owned(h), "title");
+  await h.flush(1);
+  assert.equal(h.gate.garageWarm, 2);
+  h.gate.garageReady = true; await h.flush();
+  assert.equal(await go, true);
+  assert.deepEqual(h.built, ["car", "room"], "car and room were not built twice");
+  assert.equal(h.pre.intent("mb-garage"), false, "drawn already: nothing to prefetch");
+});
+
+test("intent prefetch: refused or superseded off the menu, under an open garage, switched off; ignores the phone budget", async () => {
+  const timers = [];
+  const h = page({ timers });
+  h.G.setupPreviewOn = true;
+  assert.equal(h.pre.intent("sel-car"), false, "the garage is already open");
+  h.G.setupPreviewOn = false; h.G.state = "race";
+  assert.equal(h.pre.intent("rs-go"), false, "not on the menu");
+  h.G.state = "menu";
+  h.pre.setEnabled(false);
+  assert.equal(h.pre.intent("mb-garage"), false, "the A/B switch turns intent off too");
+  h.pre.setEnabled(true);
+  // The click opens the garage before the first task: the prefetch stands down.
+  assert.equal(h.pre.intent("mb-garage"), true);
+  h.G.setupPreviewOn = true;
+  timers.shift()();
+  assert.deepEqual(h.built, []);
+  assert.equal(h.pre.state().last.result, "superseded");
+  h.G.setupPreviewOn = false;
+  // A Home garage draws the room itself: intent builds the car only.
+  const t2 = [];
+  const home = page({ timers: t2, kind: "garage" });
+  assert.equal(home.pre.intent("mb-garage"), true);
+  t2.shift()();
+  assert.deepEqual(home.built, ["car"]);
+  assert.equal(t2.length, 0, "no room task");
+  // A phone over its budget still prefetches on intent (the player is going there).
+  const t3 = [];
+  const phone = page({ timers: t3, buildMs: h.GP.PHONE_BUDGET_MS });
+  phone.G.gfx.isMobile = true;
+  const run = phone.pre.run(owned(phone), "title");
+  await phone.flush(3); await run;
+  assert.deepEqual([...phone.pre.state().blockers], ["phone-budget"]);
+  phone.setTeam("ferrari");
+  assert.equal(phone.pre.intent("sel-car"), true);
+  t3.shift()(); t3.shift()();
+  assert.deepEqual(phone.built, ["car", "car", "room"]);
+  assert.equal(phone.pre.state().phone.spentMs, phone.GP.PHONE_BUDGET_MS, "intent is not charged");
 });
 
 test("release frees the pit-stop rigs off the menu only, never after a mid-race pit visit (#7720, #5051)", () => {
