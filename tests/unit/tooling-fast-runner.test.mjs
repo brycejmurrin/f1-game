@@ -22,7 +22,7 @@ import { buildToolingFastPinIndex, estimateToolingFast, runToolingFast, schedule
   isScriptTagOnlyIndexHtmlDiff, isScriptsOnlyPackageJsonDiff, isVersionOnlySwJsDiff, widenedLine, ciShardFiles,
   LONG_RUN_HINT, LONG_RUN_MS, NARROW_INFRA_TESTS, guardsScope, closingLine, workflowFailureAnnotations,
   gateVmMatches, gateVmPool, gateVmLine, CSS_SCAN_TEST_RE, ROSTER_SOURCE_RE, ROSTER_READER_MAX_MS, rosterReaders,
-  GUARDS_HARD_FULL, TRAIN_HEAD_RE }
+  GUARDS_HARD_FULL, TRAIN_HEAD_RE, CSS_TREE_SCAN_VIA_TOOL, cssTreeScanners }
   from "../../tools/ci/tooling-fast.mjs";
 import { GUARDS_CASES, guardsRecall } from "../../tools/ci/select-recall.mjs";
 
@@ -603,6 +603,35 @@ test("a widened selection keeps the topical tests the changed paths pin (and a c
   assert.equal(real.reason, "run-all-path");
   assert.deepEqual([lobby].filter((f) => !real.files.includes(f)), [], "the widened selection still runs it");
   assert.deepEqual(TOOLING_FAST_FILES.filter((f) => !f.startsWith("//") && !real.files.includes(f)), [], "and the whole floor");
+});
+
+// Lens 18: #8351 went red twice on css/overlays.css in class-usage and scroll-strips, whole-tree scanners not named css-*.
+test("a css/ edit also selects the whole-tree CSS scanners that are not named css-* (class-usage, scroll-strips)", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const sheet = ["css", "overlays.css"].join("/");
+  const lister = "tests/unit/" + "lists-css.test.mjs", sources = "tests/unit/" + "all-sheets.test.mjs", one = "tests/unit/" + "one-sheet.test.mjs";
+  const slow = "tests/unit/" + "slow-lister.test.mjs", viaTool = CSS_TREE_SCAN_VIA_TOOL[0];
+  // Assembled, so this file does not read as a CSS scanner itself.
+  const dir = JSON.stringify("css"), listing = `const CSS = path.join(ROOT, ${dir}); for (const f of fs.readdirSync(CSS)) read(f);`;
+  const src = {
+    [lister]: listing,
+    [slow]: listing,
+    [sources]: `import { ${["CSS", "SOURCES"].join("_")} } from "../helpers/css-source.mjs";`,
+    [one]: `fs.readFileSync(path.join(ROOT, ${dir}, "hud.css")); fs.readdirSync(somewhereElse);`,
+  };
+  const found = cssTreeScanners([lister, slow, sources, one, viaTool, "// comment row"],
+    { read: (f) => src[f] || "", timings: { [slow]: ROSTER_READER_MAX_MS + 1, [lister]: 10 } });
+  assert.deepEqual(found, [lister, sources, viaTool], "a directory lister and an all-sheets reader; not a one-sheet reader, not one over the cap");
+  // The selector adds them on a css/ edit only.
+  const opts = { allFiles: [lister, one], scripts, cssScanners: [lister], pinIndex: new Map([[sheet, new Set([one])], [["js/ui", "a.js"].join("/"), new Set([one])]]) };
+  assert.deepEqual(selectToolingFastChanged([sheet], opts).files, [lister, one]);
+  assert.deepEqual(selectToolingFastChanged([["js/ui", "a.js"].join("/")], opts).files, [one], "a js/ edit does not pay for the CSS scanners");
+  // The real floor: the two files that failed #8351 are selected for the sheet that broke them.
+  const real = selectToolingFastChanged([sheet]).files;
+  assert.deepEqual(["tests/unit/class-usage.test.mjs", "tests/unit/scroll-strips.test.mjs"].filter((f) => !real.includes(f)), [],
+    "both scan all of css/ and must run on a css/ edit");
+  assert.deepEqual(cssTreeScanners().filter((f) => !real.includes(f)), []);
+  assert.deepEqual(CSS_TREE_SCAN_VIA_TOOL.filter((f) => !fs.existsSync(path.join(ROOT, f))), [], "a named scanner left the tree");
 });
 
 test("gate-only VM suites: an exact pin reports them as vm, never in files (#8353 row 7)", () => {

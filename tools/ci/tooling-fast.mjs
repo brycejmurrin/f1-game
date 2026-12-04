@@ -1094,6 +1094,29 @@ export function gateVmMatches(changed, { vmFiles, index } = {}) {
  *  file pin names the edited sheet and a CSS-only change selected 0 of them (#8353 row 7, run 46819631368). */
 export const CSS_SCAN_TEST_RE = /^tests\/unit\/css-[^/]+\.test\.mjs$/;
 
+/** WHOLE-TREE CSS SCANNERS NOT NAMED css-* (lens 18, 2026-12-03). The css-* rule above missed the two files that
+ *  failed #8351 on css/overlays.css (runs 47072087864, 47076774994): scroll-strips.test.mjs lists css/ itself and
+ *  class-usage.test.mjs scans it through tools/check/class-usage.mjs, so neither names a sheet. Read from the files:
+ *  a test whose source lists a directory and joins the bare `css` dir, or takes the all-sheets list (CSS_SOURCES).
+ *  A scanner that reaches css/ only through a tool cannot be seen in its own source and is named in
+ *  CSS_TREE_SCAN_VIA_TOOL. Capped like the roster readers (committed timing over ROSTER_READER_MAX_MS stays out:
+ *  select-specs 192 s and stage-minify 70 s match the pattern and say nothing about a sheet). */
+export const CSS_TREE_SCAN_VIA_TOOL = Object.freeze(["tests/unit/class-usage.test.mjs"]);
+const CSS_TREE_READ_RE = /join\([^()]*["'`]css["'`]\s*\)|\bCSS_SOURCES\b/;
+let _cssTreeScanners = null;
+export function cssTreeScanners(files = null, { timings = loadTimings([TIMINGS_FILE]), maxMs = ROSTER_READER_MAX_MS, root = ROOT,
+  read = (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { return ""; } } } = {}) {
+  const scans = (f) => {
+    if (CSS_TREE_SCAN_VIA_TOOL.includes(f)) return true;
+    const src = read(f);
+    return /\bCSS_SOURCES\b/.test(src) || (/readdirSync\(/.test(src) && CSS_TREE_READ_RE.test(src));
+  };
+  const pick = (list) => list.filter((f) => !f.startsWith("//") && !(timings[f] > maxMs) && scans(f));
+  if (files) return pick(files);
+  if (!_cssTreeScanners) _cssTreeScanners = pick([...TOOLING_FAST_FILES, ...topicalPool()]);
+  return _cssTreeScanners;
+}
+
 /** WHOLE-ROSTER READERS (lens 11 N2, 2026-12-03). A unit test that walks every circuit (`Tracks.LIST`, the
  *  manifest's CIRCUITS, a readdir of js/circuits) names no circuit file, so the pin index never selected it for a
  *  circuit or track-engine edit: #8283 changed two circuit defs, `--changed` picked 89 files without
@@ -1315,6 +1338,7 @@ function selectFloorChanged(changed, opts = {}) {
     if (dataPinned.has(norm)) { for (const t of dataPinned.get(norm)) selected.add(t); continue; }
     if (tfSet.has(norm) || poolSet.has(norm)) selected.add(norm);
     if (norm.startsWith("css/")) for (const t of [...allFiles, ...pool]) if (CSS_SCAN_TEST_RE.test(t)) selected.add(t);
+    if (norm.startsWith("css/")) for (const t of opts.cssScanners || (opts.allFiles ? [] : cssTreeScanners())) selected.add(t);
     walkPins(norm, index, (t) => selected.add(t));
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
   }
