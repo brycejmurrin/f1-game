@@ -100,8 +100,9 @@ const RETIRED = [
   [/\brun-ci\b/, "the `run-ci` label (every draft push gets the fast tier plus a selected shard, plan §4.2)"],
   // 2026-11-30 (owner decision; .claude/rules/claude-config.md §Hooks, the bash-guard sentence): the GitHub MCP is no
   // longer a write route for any session; agents write with `gh api` REST. Matches a line that TEACHES a write through
-  // it, not a read tool, a `tools:` list, a settings/hook row or history.
-  [/\bwrites? go (?:by|through|via) (?:the )?(?:GitHub )?MCP|\b(?:by|through|via|with) (?:the )?GitHub MCP\b|GitHub MCP `?(?:create_pull_request|update_pull_request|issue_write|add_issue_comment|actions_run_trigger|run_workflow|cancel_workflow_run|rerun_failed_jobs)|^(?!tools:).*mcp__github__(?:create_|update_|issue_write|add_|actions_run_trigger|merge_|push_)/i,
+  // it, not a read tool, a `tools:` list, a settings/hook row or history. #8329 row 2: also the bare `(issue_write`,
+  // `MCP issue_write` and `with update_pull_request` phrasings that never name "GitHub MCP".
+  [/\bwrites? go (?:by|through|via) (?:the )?(?:GitHub )?MCP|\b(?:by|through|via|with) (?:the )?GitHub MCP\b|GitHub MCP `?(?:create_pull_request|update_pull_request|issue_write|add_issue_comment|actions_run_trigger|run_workflow|cancel_workflow_run|rerun_failed_jobs)|^(?!tools:).*mcp__github__(?:create_|update_|issue_write|add_|actions_run_trigger|merge_|push_)|(?:\bMCP |\()`?issue_write\b|\bwith `?update_pull_request\b/i,
     "the GitHub MCP write route (retired 2026-11-30: agents write with `gh api` REST; .claude/rules/claude-config.md §Hooks)"],
 ];
 const HISTORY = /retired|superseded|history|deleted|replaces? the|replace them|no longer|slated for removal|era\b|was \d+ ?min/i;
