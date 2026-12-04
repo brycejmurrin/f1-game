@@ -59,7 +59,7 @@ function shadowHarness() {
   };
   const ctx = vm.createContext(withTlxUtil({ window: {}, localStorage: { getItem: () => null }, Float32Array, Uint16Array }));
   load(ctx, ["js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"]);
-  const sys = ctx.window.TLXShaders.shadowSys(THREE, TSL, { renderer, isMobile: true, mobileTier: true });
+  const sys = ctx.window.TLXShaders.shadowSys(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, mobileTier: true });
   const source = new THREE.BufferGeometry();
   source.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3));
   return { sys, ros, source, renderer, originalTarget, fail(v) { fail = v; },
@@ -155,7 +155,7 @@ test("post SSR diagnostics agree with uploaded road/car gates and required camer
   const fg = makeFakeGL(844, 390);
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init(); t.after(() => renderer.dispose());
-  const post = ctx.TLXShaders.postChain(THREE, TSL, { renderer, isMobile: true, chunks: ctx.TLXShaders.chunks(THREE, TSL), shadow: null, wantSpatialUpscale: () => false });
+  const post = ctx.TLXShaders.postChain(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: true, chunks: ctx.TLXShaders.chunks(THREE, TSL), shadow: null, wantSpatialUpscale: () => false });
   t.after(() => post.dispose()); post.resize(844, 390);
   const camera = new THREE.PerspectiveCamera(60, 844 / 390, 0.1, 1000);
   const proj = camera.projectionMatrix.toArray(), invProj = camera.projectionMatrixInverse.toArray();

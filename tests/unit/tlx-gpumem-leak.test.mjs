@@ -44,7 +44,7 @@ test("G1: shadowSys.warm() releases the previous warm's probe render objects (bu
   const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
   await renderer.init();
   t.after(() => renderer.dispose());
-  const sys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isMobile: false, softwareGL: false, isWarming: () => false });
+  const sys = globalThis.TLXShaders.shadowSys(THREE, TSL, { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false, isWarming: () => false });
   assert.ok(sys.S.enabled, "sun map on (desktop)");
   const live = () => renderer._objects._renderObjects.size;
   const counts = [];
