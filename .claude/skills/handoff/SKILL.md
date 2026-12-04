@@ -23,7 +23,7 @@ Endings by audience (steps 1–2 are shared):
   `STOP AT` line of the session's brief; its number's home is dispatcher `references/orchestrator-brief.md`, Worker cap): steps 1–2, then add `needs-owner` (MCP `issue_write`: the live list plus it, skill `steward` `references/labels.md`)
   and end. No chat prompt: the takeover reads only the Hand-off
   block and the Plan; the orchestrator launches it once no live owner names the PR.
-- **Orchestrator at ~400k context** (retro 2026-11-25: one orchestrator held 594M of 1,901M cache-read tokens; #8019:
+- **Orchestrator at ~700k context** (D-060) (retro 2026-11-25: one orchestrator held 594M of 1,901M cache-read tokens; #8019:
   7 of 7 rotations ran at 607–777k): write the handoff as a comment on the orchestration tracking issue or PR (open
   PRs, live sessions, decisions pending, Bryce's grants quoted with their times, held items, the full task list, the
   status-page URL the successor republishes to, and the PR sentinel's session with its watch list; dispatcher
@@ -41,7 +41,7 @@ Endings by audience (steps 1–2 are shared):
      `send_later`).
   4. **Successor.** Otherwise launch it with `create_session` into the `orchestrator` role's environment
      (`node tools/ci/brief.mjs role orchestrator` prints its id; permission_mode `auto`); its prompt links the comment
-     and carries the line `STOP AT: 400k`, so `context-cap.py` advises it at 400k. Then stop.
+     and carries the line `STOP AT: 700k`, so `context-cap.py` advises it at 700k. Then stop.
 
   No chat prompt. The successor's FIRST act is its rotation record: ONE fenced block on the same issue, the role and
   never an id, which the FULL routine's reaper and `brief.mjs orchestrator` read (`tools/ci/lib/roles.mjs`); until it

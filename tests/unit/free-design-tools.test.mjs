@@ -239,7 +239,7 @@ const idleApex = {ok: true, lock: {held: false}, chromeDaemon: {up: false}, debu
 
 test('Apex browser job and debug Chrome actions own the browser until observed cleanup', {timeout: 5000}, async t => {
   const calls = [];
-  const jobId = 'ui_gallery-abc-123-012345abcdef';
+  const jobId = 'capture_shot-abc-123-012345abcdef';
   const endpoint = 'http://127.0.0.1:9222';
   const prev = process.env.APEX_PW_CDP;
   delete process.env.APEX_PW_CDP;
@@ -247,14 +247,21 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
   let browserJob = null, jobRunning = false, debugUp = false;
   const gateway = await createGateway({connect: async upstream => ({...mockUpstream(),
     listTools: async () => ({tools: upstream === 'apex-tools'
-      ? ['apex_job_start','apex_job_status','apex_status','apex_debug_chrome','apex_shot'].map(name => ({...probeTool, name, ...(name === 'apex_shot' ? {description: 'Browser'} : {})}))
+      ? ['apex_job_start','apex_job_status','apex_status','apex_debug_chrome','apex_shot'].map(name => ({
+        ...probeTool, name,
+        ...(name === 'apex_shot' ? {description: 'Browser'} : {}),
+        ...(name === 'apex_job_status' ? {inputSchema: {type: 'object', properties: {image: {type: 'boolean'}}}} : {}),
+      }))
       : [probeTool]}),
     callTool: async ({name, arguments: args}) => {
       calls.push([upstream, name, args]);
       if (name === 'apex_status') return mcpBody({...idleApex, lock: {held: jobRunning}, browserJob,
         debugChrome: {up: debugUp, endpoint: debugUp ? endpoint : null}});
-      if (name === 'apex_job_status') return mcpBody({jobId, state: jobRunning ? 'running' : 'done'});
-      if (name === 'apex_job_start' && args.kind === 'ui_gallery' && !args.dryRun) {
+      if (name === 'apex_job_status') {
+        assert.equal(args.image, false, 'ownership observations do not transport capture images');
+        return mcpBody({jobId, state: jobRunning ? 'running' : 'done'});
+      }
+      if (name === 'apex_job_start' && args.kind === 'capture_shot' && !args.dryRun) {
         jobRunning = true; browserJob = {jobId, kind: args.kind};
         return mcpBody({ok: true, jobId, state: 'running'});
       }
@@ -265,15 +272,15 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
   const call = (name, args) => gateway.call({name, arguments: args});
   const play = () => call('playwright_official__probe');
   const chrome = () => call('chrome_devtools__probe');
-  const gallery = (args = {}) => call('apex_tools__apex_job_start', {kind: 'ui_gallery', ...args});
+  const capture = (args = {}) => call('apex_tools__apex_job_start', {kind: 'capture_shot', ...args});
   try {
     assert(!(await call('apex_tools__apex_shot', {dryRun: true})).isError);
     assert(!(await play()).isError);
-    assert((await gallery()).isError, 'Playwright prevents a competing Apex launch');
-    assert(!(await gallery({dryRun: true})).isError, 'user can inspect a plan without owning the browser');
+    assert((await capture()).isError, 'Playwright prevents a competing Apex launch');
+    assert(!(await capture({dryRun: true})).isError, 'user can inspect a plan without owning the browser');
     assert(!(await call('apex_tools__apex_job_start', {kind: 'float_all'})).isError, 'Node-only jobs remain available');
     assert(!(await call(RELEASE)).isError);
-    assert(!(await gallery()).isError);
+    assert(!(await capture()).isError);
     assert((await play()).isError);
     assert((await call(RELEASE)).isError, 'release may not close a live durable owner');
     jobRunning = false; browserJob = null;
@@ -286,7 +293,7 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
     assert((await call(RELEASE)).isError, 'the attach must not replace the debug Chrome owner');
     assert(!(await call('apex_tools__apex_debug_chrome', {action: 'stop'})).isError);
     assert(!(await chrome()).isError);
-    assert.equal(calls.filter(([, name, args]) => name === 'apex_job_start' && args.kind === 'ui_gallery' && !args.dryRun).length, 1);
+    assert.equal(calls.filter(([, name, args]) => name === 'apex_job_start' && args.kind === 'capture_shot' && !args.dryRun).length, 1);
   } finally { await gateway.close(); }
 });
 

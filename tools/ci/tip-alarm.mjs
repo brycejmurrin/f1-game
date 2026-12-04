@@ -13,8 +13,10 @@
 // One bulletin per incident, per workflow: the newest `tip-red:` / `tip-green:` comment on the Board that names the
 // workflow is its open state. A red while that workflow's bulletin is already `tip-red:` posts nothing (the label is
 // still re-asserted); a green posts `tip-green:` only over an open `tip-red:` from an OLDER run (run ids grow), so a
-// late green of an earlier commit never closes a newer red. Any author's bulletin counts, so an orchestrator's
-// hand-posted `tip-red:` is not duplicated. `deploy:red` follows pages.yml only: the label means "pages.yml's latest
+// late green of an earlier commit never closes a newer red. A bulletin counts only from the authors that post them:
+// this job (github-actions[bot]) and the repository owner (an orchestrator's hand-posted `tip-red:` is not
+// duplicated); a line in the same form from anyone else is chatter. Only runs of this repository's own branch count
+// (head_repository), and a pages.yml run only from its own triggers (push, schedule, workflow_dispatch). `deploy:red` follows pages.yml only: the label means "pages.yml's latest
 // run failed on the tip" (.github/labels.json) and merge-gate's fixer escape reads it that way; a scheduled-CI red
 // gets the comment alone.
 //
@@ -25,8 +27,12 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const LABEL = "deploy:red";
-/** The workflows the alarm judges, by file name; `events` null = every event. */
-export const WATCHED = Object.freeze({ "pages.yml": { events: null, label: true }, "ci.yml": { events: ["schedule"], label: false } });
+/** The workflows the alarm judges, by file name, and the run events that judge the tip. */
+export const WATCHED = Object.freeze({ "pages.yml": { events: ["push", "schedule", "workflow_dispatch"], label: true }, "ci.yml": { events: ["schedule"], label: false } });
+/** The bot login this job posts as; with the repository owner, the only authors whose bulletins count. */
+export const BULLETIN_BOT = "github-actions[bot]";
+/** Who may post a bulletin for `repo` ("owner/name"): this job and the repository owner. Pure. */
+export const bulletinAuthors = (repo) => [BULLETIN_BOT, String(repo || "").split("/")[0]].filter(Boolean);
 /** First line of a bulletin: `tip-red: <workflow> run <id> ...` / `tip-green: <workflow> run <id> ...`. */
 export const BULLETIN_RE = /^(tip-red|tip-green):\s*(\S+\.ya?ml)\s+run\s+(\d+)/;
 // lib/conclusions.mjs RED, inlined: this job checks out only this file (tests/unit/ci-conclusions.test.mjs pins the copy).
@@ -35,11 +41,14 @@ const RED = new Set(["failure", "timed_out", "startup_failure"]);
 export const workflowFile = (p) => String(p || "").split("/").pop();
 const sha8 = (s) => String(s || "").slice(0, 8);
 
-/** Newest bulletin per workflow from Board comments (REST shape: id, body, created_at, html_url). Pure. */
-export function openBulletins(comments) {
+/** Newest bulletin per workflow from Board comments (REST shape: id, body, created_at, html_url, user.login), read only
+ *  from `authors` (default: this job's bot alone). Pure. */
+export function openBulletins(comments, authors = [BULLETIN_BOT]) {
+  const ok = new Set(authors);
   const out = {};
   const rows = [...(comments || [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || Number(a.id) - Number(b.id));
   for (const c of rows) {
+    if (!ok.has(c?.user?.login)) continue;
     const m = BULLETIN_RE.exec(String(c.body || "").trimStart());
     if (m) out[m[2]] = { kind: m[1], runId: Number(m[3]), commentId: c.id, url: c.html_url || "" };
   }
@@ -47,18 +56,20 @@ export function openBulletins(comments) {
 }
 
 /**
- * The decision, pure. `run` is the finished run (REST: id, path, event, head_branch, head_sha, conclusion, html_url);
- * `comments` the Board's comments; `labels` the Board's label names.
+ * The decision, pure. `run` is the finished run (REST: id, path, event, head_branch, head_repository, head_sha,
+ * conclusion, html_url); `repo` this repository ("owner/name"); `comments` the Board's comments; `labels` the Board's
+ * label names.
  * @returns {{ action: "red"|"green"|"none", reason: string, label: "add"|"remove"|null, workflow: string }}
  */
-export function decide({ run, deployBranch, comments = [], labels = [] }) {
+export function decide({ run, deployBranch, repo, comments = [], labels = [] }) {
   const wf = workflowFile(run?.path);
   const none = (reason, label = null) => ({ action: "none", reason, label, workflow: wf });
   const spec = WATCHED[wf];
   if (!run || !spec) return none(`not a watched workflow (${wf || "?"})`);
   if (run.head_branch !== deployBranch) return none(`run ${run.id} is on ${run.head_branch}, not the deploy branch`);
+  if (!repo || run.head_repository?.full_name !== repo) return none(`run ${run.id} is not on this repository's branch (${run.head_repository?.full_name || "?"})`);
   if (spec.events && !spec.events.includes(run.event)) return none(`${wf} run ${run.id} is a ${run.event} run; only ${spec.events.join("/")} runs judge the tip`);
-  const open = openBulletins(comments);
+  const open = openBulletins(comments, bulletinAuthors(repo));
   const mine = open[wf];
   const hasLabel = (labels || []).includes(LABEL);
   if (RED.has(run.conclusion)) {
@@ -131,7 +142,7 @@ function main(argv) {
     run = JSON.parse(gh([`repos/${repo}/actions/runs/${runId}`]));
     comments = JSON.parse(gh(["--paginate", "--slurp", `repos/${repo}/issues/${board}/comments?per_page=100`])).flat();
     labels = JSON.parse(gh([`repos/${repo}/issues/${board}`])).labels.map((l) => l.name);
-    verdict = decide({ run, deployBranch: branch, comments, labels });
+    verdict = decide({ run, deployBranch: branch, repo, comments, labels });
   } catch (e) {
     console.log(`::warning::tip-alarm: lookup failed (${first(e)}); no bulletin posted`);
     return;
@@ -150,7 +161,7 @@ function main(argv) {
     } catch (e) { console.log(`::warning::tip-alarm: job lookup failed (${first(e)}); the bulletin names the run only`); }
     body = redBody({ run, workflow: verdict.workflow, jobs });
   } else if (verdict.action === "green") {
-    body = greenBody({ run, workflow: verdict.workflow, redRunId: openBulletins(comments)[verdict.workflow].runId });
+    body = greenBody({ run, workflow: verdict.workflow, redRunId: openBulletins(comments, bulletinAuthors(repo))[verdict.workflow].runId });
   }
   if (body) out(`\n${body}\n`);
   if (!apply) return;

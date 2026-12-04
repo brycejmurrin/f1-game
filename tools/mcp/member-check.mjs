@@ -89,15 +89,23 @@ function membersOf(node, vars, depth = 0) {
   return out;
 }
 
-// asts: Map<file, Program>. Returns Map<head, { keys, open, factories: Map<via, { keys, open }> }>.
-export function buildIndex(asts) {
-  const index = new Map();
+function memberEntry(entries, name) {
+  if (!entries.has(name)) entries.set(name, { keys: new Set(), open: false });
+  return entries.get(name);
+}
+
+function mergeMembers(target, source) {
+  for (const key of source.keys) target.keys.add(key);
+  target.open ||= source.open;
+}
+
+// Retain member names and flags only, so the project's parse trees can be released.
+export function summarizeFile(ast) {
+  const definitions = new Map(), writes = new Map();
   const add = (head, init) => {
-    const entry = index.get(head) || { keys: new Set(), open: false, factories: new Map() };
-    const m = membersOf(init);
-    for (const k of m.keys) entry.keys.add(k);
-    entry.open ||= m.open;
-    index.set(head, entry);
+    const entry = memberEntry(definitions, head);
+    entry.factories ??= new Map();
+    mergeMembers(entry, membersOf(init));
     const top = iife(init);
     if (!top || top.body.type !== "BlockStatement") return;
     const fns = new Map(), vars = localVars(top);
@@ -112,29 +120,46 @@ export function buildIndex(asts) {
         const rets = returnsOf(fn);
         if (!rets.length) continue;
         const made = { keys: new Set(), open: false }, scope = new Map([...vars, ...localVars(fn)]);
-        for (const r of rets) { const m2 = membersOf(r, scope); for (const k of m2.keys) made.keys.add(k); made.open ||= m2.open; }
-        const key = String(p.key.name ?? p.key.value), prev = entry.factories.get(key);
-        if (prev) { for (const k of made.keys) prev.keys.add(k); prev.open ||= made.open; } else entry.factories.set(key, made);
+        for (const r of rets) mergeMembers(made, membersOf(r, scope));
+        mergeMembers(memberEntry(entry.factories, String(p.key.name ?? p.key.value)), made);
       }
     }
   };
-  for (const ast of asts.values()) for (const st of ast.body) {
+  for (const st of ast.body) {
     if (st.type === "VariableDeclaration") for (const d of st.declarations) {
       if (d.id.type !== "Identifier" || !d.init) continue;
       if (iife(d.init) || d.init.type === "ObjectExpression" || (d.init.type === "CallExpression" && /^Object\./.test(nameOf(d.init.callee)))) add(d.id.name, d.init);
     }
     if (st.type === "ExpressionStatement" && st.expression.type === "AssignmentExpression" && /^(window|self|globalThis)\.[\w$]+$/.test(nameOf(st.expression.left))) add(nameOf(st.expression.left).split(".")[1], st.expression.right);
   }
-  for (const ast of asts.values()) walk(ast, n => {
+  walk(ast, n => {
     if (n.type === "AssignmentExpression" && n.left.type === "MemberExpression") {
-      const owner = index.get(nameOf(n.left.object).replace(GLOBAL_HEAD, ""));
-      if (owner) { if (n.left.computed) owner.open = true; else owner.keys.add(n.left.property.name); }
+      const head = nameOf(n.left.object).replace(GLOBAL_HEAD, "");
+      if (!head || head.includes(".")) return;
+      const owner = memberEntry(writes, head);
+      if (n.left.computed) owner.open = true; else owner.keys.add(n.left.property.name);
     }
     if (n.type === "CallExpression" && /^Object\.(assign|defineProperty|defineProperties)$/.test(nameOf(n.callee))) {
-      const owner = index.get(nameOf(n.arguments[0]).replace(GLOBAL_HEAD, ""));
-      if (owner) owner.open = true;
+      const head = nameOf(n.arguments[0]).replace(GLOBAL_HEAD, "");
+      if (head && !head.includes(".")) memberEntry(writes, head).open = true;
     }
   });
+  return { definitions, writes };
+}
+
+export function buildIndex(summaries) {
+  const index = new Map();
+  for (const { definitions } of summaries) for (const [head, definition] of definitions) {
+    const entry = memberEntry(index, head);
+    entry.factories ??= new Map();
+    mergeMembers(entry, definition);
+    for (const [via, members] of definition.factories) mergeMembers(memberEntry(entry.factories, via), members);
+  }
+  // Collect all definitions first: a different file can extend a module regardless of file order.
+  for (const { writes } of summaries) for (const [head, write] of writes) {
+    const entry = index.get(head);
+    if (entry) mergeMembers(entry, write);
+  }
   return index;
 }
 

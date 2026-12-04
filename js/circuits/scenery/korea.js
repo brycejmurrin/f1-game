@@ -48,7 +48,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["korea"] =
   function (api) {
-      const { n, hash, every, anchor, onTrack, terrainYAt,
+      const { n, hash, every, anchor, onTrack, groundAt,
         bush, guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
         grandstandEx, sponsorHoarding, billboard, building, motorhome, tower,
         groundPatch, runoffApron, waterBand, fence,
@@ -117,8 +117,7 @@
         // Segmented bays — one 190 m slab self-coplanared and reached the road.
         const a = anchor(K(0.005), -1, 12);
         const b = [a.r, a.u, a.t];
-        const gy = typeof terrainYAt === "function" ? terrainYAt(a.c[0], a.c[2]) : null;
-        const pad = [a.c[0], (gy == null ? a.c[1] : gy) + 0.12, a.c[2]];
+        const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.12, a.c[2]];
         const emitPit = (stage) => {
           const BAYS = 8, PITCH = 22, LEN = BAYS * PITCH;
           stage._mat = MAT.CONCRETE;
@@ -168,8 +167,7 @@
       {
         const a = anchor(K(0.020), 1, 22);
         const b = [a.r, a.u, a.t];
-        const gy = typeof terrainYAt === "function" ? terrainYAt(a.c[0], a.c[2]) : null;
-        const pad = [a.c[0], (gy == null ? a.c[1] : gy) + 0.12, a.c[2]];
+        const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.12, a.c[2]];
         const LEN = 160, ROWS = 5;
         const emitStand = (stage) => {
           stage._mat = MAT.CONCRETE;
@@ -350,16 +348,14 @@
         // size[0]=110 reached the road → required model rejected).
         const a = anchor(K(0.663), -1, 52);
         const b = [a.r, a.u, a.t];
-        const gy = typeof terrainYAt === "function" ? terrainYAt(a.c[0], a.c[2]) : null;
-        const pad = [a.c[0], (gy == null ? a.c[1] : gy) + 0.1, a.c[2]];
+        const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.1, a.c[2]];
         const emitShells = (stage) => {
           // seat.box takes the FOOT (bottom). Sample terrain under each slab.
           // Podiums kept short in `t` so they do not share a face with the
           // tower slabs (coplanar-audit was red at 12.8 m²).
           const grounded = (offR, offT) => {
             const p = vadd(vadd(pad, a.r, offR), a.t, offT);
-            const y = typeof terrainYAt === "function" ? terrainYAt(p[0], p[2]) : null;
-            return [p[0], (y == null ? pad[1] : y), p[2]];
+            return [p[0], groundAt(p[0], p[2], { fallback: pad[1] }), p[2]];
           };
           stage._mat = MAT.CONCRETE;
           seat.box(stage, grounded(-20, 8), [12, 6.4, 28], SHELL, b);
@@ -454,8 +450,7 @@
       {
         const a = anchor(K(0.885), 1, 18);
         const b = [a.r, a.u, a.t];
-        const gy = typeof terrainYAt === "function" ? terrainYAt(a.c[0], a.c[2]) : null;
-        const pad = [a.c[0], (gy == null ? a.c[1] : gy) + 0.1, a.c[2]];
+        const pad = [a.c[0], groundAt(a.c[0], a.c[2], { fallback: a.c[1] }) + 0.1, a.c[2]];
         const emitBridge = (stage) => {
           stage._mat = MAT.CONCRETE;
           seat.box(stage, pad, [10, 12, 14], PALE, b);

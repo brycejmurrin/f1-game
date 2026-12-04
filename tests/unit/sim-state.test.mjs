@@ -100,6 +100,7 @@ test("describe() lists every part in run order with its life; register refuses a
   for (const p of d) assert.ok(Object.hasOwn(SS.LIFE, p.life), p.name + " has a known life");
   const by = Object.fromEntries(d.map((p) => [p.name, p]));
   assert.equal(by.incidents.life, "reset"); assert.equal(by.debris.life, "reset");
+  assert.equal(by.raceControl.life, "continues"); assert.equal(by.raceControl.clears, true);   // #7931 m2, D2 A
   for (const n of ["rng", "cars", "pace", "clock", "sectorValid"]) assert.equal(by[n].life, "race", n);
   assert.equal(by.pace.clears, true); assert.equal(by.rng.clears, false);
   SS.register("tagged", { life: "reset", capture: () => null, restore: () => {} });
@@ -127,4 +128,20 @@ test("the sectorValid part captures and restores LapRecord.current().sectorValid
   SS.restore({ v: SS.VERSION, parts: { sectorValid: null } }, {});
   assert.equal(bag.sectorValid, false, "a null capture restores nothing");
   assert.equal(vm.runInContext("LapRecord.current()", ctx), bag, "current() is the newest bag");
+});
+
+// #7931 member 2, #7397 D2 A: race control CONTINUES through a restore (RETRY LAP and the practice
+// rewind never rewind a deployed safety car); only clear(), the episode reset, resets it.
+test("raceControl: a restore leaves race control running, clear() resets it through G.cmd.clearRaceControl", () => {
+  const SS = load();
+  let cleared = 0;
+  const G = { cmd: { clearRaceControl: () => { cleared++; } } };
+  const names = SS.names();
+  assert.ok(names.indexOf("incidents") < names.indexOf("raceControl") && names.indexOf("raceControl") < names.indexOf("debris"),
+    "the episode clears in the hand list's order: incidents, race control, debris");
+  SS.restore({ v: SS.VERSION, parts: { raceControl: null } }, G);
+  assert.equal(cleared, 0, "a restore never resets race control");
+  SS.clear(G);
+  assert.equal(cleared, 1, "clear() is the episode reset");
+  SS.clear({});   // no G member (a stub G): nothing to call, no throw
 });

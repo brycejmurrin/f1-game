@@ -4,14 +4,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import cp from "node:child_process";
 import { parse as parseYAML } from "yaml";
-import { decide, failingTests, openBulletins, redBody, greenBody } from "../../tools/ci/tip-alarm.mjs";
+import { decide as decideFor, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED } from "../../tools/ci/tip-alarm.mjs";
 
 const DEPLOY = "claude/f1-game-project-26h3ng";
+const REPO = "o/r";
+/** decide() for this fixture repository. */
+const decide = (q) => decideFor({ repo: REPO, ...q });
 const SHA = "dc8ebfdc17596d7c2d7fa24fba6fd0a919ae3ce6";
-const run = (o = {}) => ({ id: 45521203604, path: ".github/workflows/ci.yml", event: "schedule", head_branch: DEPLOY, head_sha: SHA,
+const run = (o = {}) => ({ id: 45521203604, path: ".github/workflows/ci.yml", event: "schedule", head_branch: DEPLOY, head_repository: { full_name: REPO }, head_sha: SHA,
   conclusion: "failure", html_url: "https://github.com/o/r/actions/runs/45521203604", ...o });
 const pages = (o = {}) => run({ path: ".github/workflows/pages.yml", event: "push", ...o });
-const comment = (id, body, at = `2026-11-25T01:0${id % 10}:00Z`) => ({ id, body, created_at: at, html_url: `u#${id}` });
+const comment = (id, body, at = `2026-11-25T01:0${id % 10}:00Z`, login = BULLETIN_BOT) => ({ id, body, created_at: at, html_url: `u#${id}`, user: { login } });
 
 test("the 2026-11-25 01:00Z red: the scheduled CI run posts a tip-red bulletin (no label: ci.yml)", () => {
   const v = decide({ run: run(), deployBranch: DEPLOY, comments: [comment(1, "some Board chatter")] });
@@ -29,7 +32,7 @@ test("a red pages.yml run posts and labels; a second red under an open bulletin 
   assert.equal(again.reason, "pages.yml already has an open tip-red bulletin (run 10, comment 5); not duplicating");
   assert.equal(decide({ run: pages({ id: 11 }), deployBranch: DEPLOY, comments: open, labels: ["deploy:red"] }).label, null);
   // An orchestrator's hand-posted bulletin counts the same.
-  assert.equal(decide({ run: pages({ id: 12 }), deployBranch: DEPLOY, comments: [comment(6, "  tip-red: pages.yml run 9 on abc by hand")] }).action, "none");
+  assert.equal(decide({ run: pages({ id: 12 }), deployBranch: DEPLOY, comments: [comment(6, "  tip-red: pages.yml run 9 on abc by hand", undefined, "o")] }).action, "none");
 });
 
 test("green closes only its own workflow's open red, only from a newer run, and clears the label when no pages red is left", () => {
@@ -101,6 +104,11 @@ test("tip-alarm.yml: workflow_run on CI + Pages, the deploy branch only, least p
   assert.deepEqual(wf.permissions, {});
   assert.equal(wf.concurrency["cancel-in-progress"], false);
   const job = wf.jobs.alarm;
+  assert.equal(job.if.replace(/\s+/g, " ").trim(), [`github.event.workflow_run.head_branch == '${DEPLOY}'`,
+    "&& github.event.workflow_run.head_repository.full_name == github.repository", // this repository's branch only
+    "&& ((github.event.workflow_run.name == 'Deploy to GitHub Pages'", // pages.yml's own triggers only
+    `&& contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event))`,
+    "|| github.event.workflow_run.event == 'schedule')"].join(" "));
   assert.deepEqual(job.permissions, { contents: "read", issues: "write", actions: "read" });
   assert.deepEqual(job.steps.map((s) => s.run || s.uses.split("@")[0]), ["actions/checkout", "node tools/ci/tip-alarm.mjs --apply"]);
   assert.equal(job.steps[0].with["sparse-checkout"], "tools/ci/tip-alarm.mjs");
@@ -110,4 +118,24 @@ test("tip-alarm.yml: workflow_run on CI + Pages, the deploy branch only, least p
     env: { PATH: "/nonexistent", GITHUB_REPOSITORY: "o/r", RUN_ID: "1", DEPLOY_BRANCH: DEPLOY, BOARD_ISSUE: "1780" } });
   assert.equal(dead.status, 0, "no gh at all: a warning, never a red job");
   assert.equal(dead.stdout.slice(0, 37), "::warning::tip-alarm: lookup failed (", "and it says so");
+});
+
+test("only this repository's runs from their own triggers, and only bulletins from the posting authors, count", () => {
+  assert.deepEqual(WATCHED["pages.yml"].events, ["push", "schedule", "workflow_dispatch"]);
+  assert.deepEqual(bulletinAuthors("o/r"), [BULLETIN_BOT, "o"]);
+  const silent = (q, why) => assert.equal(decide({ deployBranch: DEPLOY, ...q }).action, "none", why);
+  silent({ run: pages({ event: "pull_request" }) }, "a pages.yml run from any other event");
+  silent({ run: pages({ head_repository: { full_name: "someone/r" } }) }, "a run of another repository's branch");
+  silent({ run: pages({ head_repository: null }) }, "a run with no head repository");
+  assert.equal(decideFor({ run: pages(), deployBranch: DEPLOY }).action, "none", "no repo given: nothing judged");
+  for (const event of ["push", "schedule", "workflow_dispatch"]) assert.equal(decide({ run: pages({ event }), deployBranch: DEPLOY }).action, "red", event);
+  const someone = comment(5, "tip-red: pages.yml run 10 on x failure", undefined, "someone");
+  assert.deepEqual(openBulletins([someone], bulletinAuthors(REPO)), {}, "another author's line is chatter");
+  assert.deepEqual(openBulletins([comment(5, "tip-red: pages.yml run 10 on x failure", undefined, "o")]), {}, "the default reads the bot alone");
+  assert.equal(decide({ run: pages({ id: 11 }), deployBranch: DEPLOY, comments: [someone] }).action, "red", "so it never suppresses a red");
+  const fakeRed = comment(6, "tip-red: pages.yml run 10 on x failure", undefined, "someone");
+  assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [fakeRed], labels: ["deploy:red"] }).action, "none", "nor opens one a green would close");
+  const botGreen = comment(7, "tip-green: pages.yml run 15 on x passed", "2026-11-25T02:00:00Z", "someone");
+  const red = comment(5, "tip-red: pages.yml run 10 on x failure", "2026-11-25T01:00:00Z");
+  assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red, botGreen] }).action, "green", "nor closes the open red");
 });
