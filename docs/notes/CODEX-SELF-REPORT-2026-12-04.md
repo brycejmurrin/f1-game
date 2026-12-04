@@ -1,5 +1,9 @@
 # Codex orchestration self-report · 2026-12-04
 
+Summary: Codex Cloud observations for the Apex 26 PAIR lane, including claim, lease, bus and GitHub provenance.
+
+Kind: measurement · Re-measure-by: 2027-01-04
+
 I can exercise the claim preflight and publish a leased draft from this Cloud task. An active task can renew its lease and read the bus at checkpoints. I verified no mechanism that will wake this task to renew a lease or ACK while it is idle. Bryce's PAIR assignment is recorded in the [research note, §7](https://github.com/brycejmurrin/f1-game/blob/738e860bd85f525930a524923c5181be59e88b7f/docs/notes/CODEX-ORCH-PROMPT-2026-12-04.md#L287-L299). I used REST GET for GitHub reads. The requested HTTP HEAD probe and Git ref check are recorded below.
 
 Unless otherwise indicated, repository line references are at deploy tip [396ff7da700af34f1a6dbc014f30403a3b22edde](https://github.com/brycejmurrin/f1-game/tree/396ff7da700af34f1a6dbc014f30403a3b22edde). The task checkout had a different HEAD. The research note returned HTTP 404 on the deploy branch and was available on [PR #8697](https://github.com/brycejmurrin/f1-game/pull/8697), head `738e860bd85f525930a524923c5181be59e88b7f`. I read §§2–5 there.
