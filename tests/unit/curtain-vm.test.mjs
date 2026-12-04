@@ -148,6 +148,7 @@ function garagePage({ from, refusals }) {
     gfx: { ctxLost: () => false, warming: () => warming, warmQueued: () => false, resize() {}, invalidateSoftPresent() {}, backendState: () => ({ softwareGL: true }) },
     ensureGarageData() {}, Career: { inCareer: () => false }, ensureCareerBody() {}, GameAudio: { uiSelect() {} },
     resetSetupCam() {}, setSetupCamPanel() {}, recomputePlayerMods() {}, vt: (fn) => fn(), isTimeTrial: () => false,
+    pits: { workS: 15 },
     openSetup() { c.setupPreviewOn = true; nodes.carsetup.hidden = false; },
     setupCam: {
       startHome() {}, startArrival() {}, cancelArrival() {}, endGarageRes() {}, refusal: () => refusal,

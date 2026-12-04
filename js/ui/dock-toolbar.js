@@ -15,9 +15,11 @@ const DockToolbar = (() => {
     const controls = [$("btn-steer-left"), $("btn-steer-right"), $("btn-throttle"), $("btn-brake"),
       $("btn-boost"), $("btn-ot"), $("btn-aero"), $("shift-up"), $("shift-down")];
     const byId = new Map(controls.filter(Boolean).map(node => [node.id, node]));
+    const bankName = side => side === "off" ? "Shared" : "Notch " + side;
+    const steeringName = { tilt: "Tilt steering", buttons: "Button steering", touch: "Touch steering" };
     let target = "all", reference = "", section = "size", shown = null, opener = null, preview = null;
     let focusGeneration = 0;
-    let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, sectionPicker, actionRow, status, notch, expanded = false, visible = false;
+    let editBar = null, doneBtn = null, toolsButton = null, toolsPanel, sectionPicker, actionRow, status, scope, notch, expanded = false, visible = false;
     let initial, current;
     const history = [];
     const scaleKeys = ["hudScale", "hudBtnScale", "hudBotKeep"];
@@ -184,7 +186,7 @@ const DockToolbar = (() => {
     function paintBar() {
       if (!editBar) return;
       toolsButton.setAttribute("aria-expanded", String(expanded));
-      toolsButton.textContent = expanded ? "Close tools" : "Arrange";
+      toolsButton.textContent = expanded ? "Close tools" : "Tools";
       toolsButton.setAttribute("aria-label", toolsButton.textContent + ". Arrow keys move the selected controls");
       toolsPanel.hidden = !expanded;
       const field = key => editBar.querySelector("[data-k=" + key + "]");
@@ -199,6 +201,9 @@ const DockToolbar = (() => {
       const ids = targetButtons();
       const canAlign = !!labels[target];
       const own = inNotchPreset() && hasOwnNotch?.(), other = inNotchPreset() && hasOtherNotch?.();
+      const bank = bankName(notch.value) + (inNotchPreset() && !own ? " (follows Shared)" : "");
+      const scopeText = ["Touch draft", bank, steeringName[schemeOf()], notch.value === "off" ? "Both orientations" : "Landscape"].join(" · ");
+      if (scope.textContent !== scopeText) scope.textContent = scopeText;
       if (section === "presets" && !own && !other) section = "size";
       for (const option of sectionPicker.options || []) {
         if (option.value === "presets") option.disabled = !own && !other;
@@ -218,9 +223,11 @@ const DockToolbar = (() => {
       field("evenGaps").hidden = !shaping || target !== "actions"
         || !actionButtons().every(el => available(el) && hasArea(actionRect(el)));
       field("reset").hidden = !sizing || target === "all";
-      field("resetPreset").hidden = !presets || !own;
+      const reset = field("resetPreset");
+      reset.hidden = !presets || !own;
+      reset.textContent = "Use Shared for " + bankName(notch.value);
       const copy = field("copyPreset"), otherSide = notch.value === "left" ? "right" : "left";
-      copy.textContent = "Copy Notch " + otherSide;
+      copy.textContent = "Copy " + bankName(otherSide) + " to " + bankName(notch.value);
       copy.hidden = !presets || !other;
       field("target").value = target;
       const referenceSelect = field("reference"), alignTool = field("alignTool");
@@ -268,7 +275,7 @@ const DockToolbar = (() => {
     }
     // The editor's floating toolbar: SIZE − / + and SHAPE change the controls
     // in place, on the race HUD, while the player can see them (the SETTINGS
-    // rows are hidden during the edit). DONE keeps its id and label.
+    // rows are hidden during the edit). Apply retains the existing button id.
     function ensureDone() {
       if (doneBtn || typeof document === "undefined" || !document.createElement || !document.body || !document.body.appendChild) return;
       editBar = document.createElement("div");
@@ -276,6 +283,9 @@ const DockToolbar = (() => {
       editBar.setAttribute("role", "toolbar");
       editBar.setAttribute("aria-label", "Arrange touch controls");
       editBar.setAttribute("data-esc-close", "dock-edit-cancel");
+      scope = document.createElement("span");
+      scope.className = "arrange-scope";
+      editBar.appendChild(scope);
       const header = document.createElement("div");
       header.id = "dock-edit-header";
       editBar.appendChild(header);
@@ -306,24 +316,24 @@ const DockToolbar = (() => {
       select("target", "Edit control or group", [["all", "All buttons"], ["steer", "Steering buttons"], ["drive", "Driving buttons"], ["pedals", "Gas + Brake"], ["actions", "Race actions"], ...Object.entries(labels)], value => {
         target = value; paintBar();
       });
-      notch = select("notch", "Layout and cutout side",
-        [["off", "Shared"], ["left", "Notch left"], ["right", "Notch right"]], side => {
+      notch = select("notch", "Layout bank",
+        ["off", "left", "right"].map(side => [side, bankName(side)]), side => {
           cancelDrag();
           selectPreset(side);
           current = snapshot();
           paintBar();
         });
-      toolsButton = mk("tools", "Arrange", "Open or close arrange tools. Arrow keys move the selected controls", () => { expanded = !expanded; paintBar(); });
+      toolsButton = mk("tools", "Tools", "Open or close layout tools. Arrow keys move the selected controls", () => { expanded = !expanded; paintBar(); });
       toolsButton.setAttribute("aria-controls", "dock-edit-tools");
       toolsButton.setAttribute("data-arrows", "own");
-      if (switchToHud) mk("switch", "Save → HUD", "Save → HUD. Save touch control edits and arrange HUD panels", async () => {
+      if (switchToHud) mk("switch", "Apply & edit HUD", "Apply & edit HUD. Saves the touch layout draft first.", async () => {
         const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
         const active = () => visible && generation === focusGeneration;
         button.disabled = true;
         const switched = await switchToHud(() => ({ side: notch.value, opener }), active);
         button.disabled = false;
         if (!switched && active()) {
-          status.textContent = "Could not open HUD tools. Tap Save → HUD to retry.";
+          status.textContent = "Could not open HUD tools. Tap Apply & edit HUD to retry.";
           status.hidden = false;
           button.focus?.();
         }
@@ -394,8 +404,17 @@ const DockToolbar = (() => {
         commitLayout();
       });
       mk("evenGaps", "Even gaps", "Even gaps between race actions", spaceActions);
-      mk("copyPreset", "Copy Notch left", "", copyNotchLayout);
-      mk("resetPreset", "Use Shared buttons", "Use Shared buttons for this notch layout", resetEditSide);
+      mk("copyPreset", "", "", () => {
+        const source = notch.value === "left" ? "right" : "left";
+        copyNotchLayout();
+        status.textContent = bankName(source) + " staged for " + bankName(notch.value) + ".";
+        status.hidden = false;
+      });
+      mk("resetPreset", "", "", () => {
+        resetEditSide();
+        status.textContent = bankName(notch.value) + " will follow Shared on Apply.";
+        status.hidden = false;
+      });
       mk("reset", "Reset selection", "", () => {
         const scheme = getScheme(true);
         for (const id of targetButtons()) if (scheme.controls) delete scheme.controls[id];

@@ -2097,8 +2097,8 @@ test("SEC2-2: LOAD SETTINGS / CAREER FILE refuse an oversized file before readin
   pickerFile(b, b.button, big(b.SettingsExport._core.SETTINGS_MAX_BYTES + 1));
   assert.equal(read, 0, "an oversized settings file is never read");
   assert.match(b.button.textContent, /FILE TOO LARGE/, "the size cap says so, not NOT A JSON FILE (#5743 S5)");
-  pickerFile(b, careerBtn, big(5 * 1024 * 1024 + 1));
-  assert.equal(read, 0, "career: past CareerBackup.MAX_BYTES is never read");
+  pickerFile(b, careerBtn, big(b.SettingsExport._core.SETTINGS_MAX_BYTES + 1));
+  assert.equal(read, 0, "career: past the unified backup cap is never read");
   assert.match(careerBtn.textContent, /FILE TOO LARGE/);
   pickerFile(b, b.button, big(1000));
   await new Promise(setImmediate);
@@ -3096,7 +3096,7 @@ test("LOAD FILE: a settings file previews, then APPLY FILE writes it and reloads
   assert.equal(b.disk.has("apex26.volMusic"), false, "nothing is written before APPLY FILE");
   button.click();
   assert.equal(b.disk.get("apex26.volMusic"), "0.2");
-  assert.equal(button.textContent, "LOAD FILE — 1 APPLIED, RELOADING…");
+  assert.equal(button.textContent, "RELOADING SAVED CHANGES…");
   assert.equal(b.dom.byId("pm-file-preview").hidden, true, "the preview clears with the review");
   b.flushReloads(); assert.equal(b.reloads(), 1);
 });
@@ -3111,12 +3111,13 @@ test("LOAD FILE: an unticked section is kept; CANCEL clears the preview; a recov
   const d = bootImportUI();
   const again = await loadFileReview(d, { format: "apex26-settings-v1", mode: "changes", settings: { audio: { volMusic: 0.4 } } });
   d.dom.byId("pm-restore-cancel").click();
-  assert.equal(again.textContent, "LOAD FILE");
+  assert.equal(again.textContent, "CHOOSE BACKUP FILE");
+  assert.equal(d.dom.document.activeElement, again);
   assert.equal(d.dom.byId("pm-file-preview").hidden, true);
   assert.equal(d.disk.has("apex26.volMusic"), false, "a cancelled review writes nothing");
   const c = bootImportUI();
   const rec = await loadFileReview(c, { format: "apex26-recovery-v1", career: { money: 5 } });
-  assert.equal(rec.textContent, "LOAD FILE — USE RECOVER SLOT IN CAREER MODES");
+  assert.equal(rec.textContent, "CHOOSE BACKUP FILE — USE RECOVER SLOT IN CAREER MODES");
   assert.equal(c.dom.byId("pm-file-preview").hidden, true);
 });
 
@@ -3140,11 +3141,11 @@ test("SAVE FILE: an unticked section is never written; the file loads back throu
   assert.equal(file.sections.career, undefined);
   assert.equal(file.sections.garage, undefined);
   const parts = Object.keys(file.sections).length;
-  assert.equal(button.textContent, `SAVE FILE — SAVED (${parts} PART${parts === 1 ? "" : "S"})`);
+  assert.equal(button.textContent, `DOWNLOAD BACKUP — SAVED (${parts} PART${parts === 1 ? "" : "S"})`);
   assert.equal(button.disabled, false);
   for (const id of ["settings", "progress", "garage", "career"]) b.dom.byId("pm-file-save-" + id).checked = false;
   await button.onclick();
-  assert.equal(button.textContent, "SAVE FILE — NOTHING SELECTED");
+  assert.equal(button.textContent, "DOWNLOAD BACKUP — NOTHING SELECTED");
   assert.equal(urls.length, 1, "nothing ticked downloads nothing");
   const c = bootImportUI();
   const load = await loadFileReview(c, file);
@@ -3160,12 +3161,55 @@ test("SAVE FILE: a ticked career section waits for the mirror snapshot, as SAVE 
   b.GameStore.store.recoveryStatus = () => status;
   const button = b.dom.byId("pm-file-save");
   await button.onclick();
-  assert.equal(button.textContent, "SAVE FILE — CAREER BACKUP PREPARING — TRY AGAIN");
+  assert.equal(button.textContent, "DOWNLOAD BACKUP — CAREER BACKUP PREPARING — TRY AGAIN");
   status = { pending: false, known: false, reason: "unreadable" };
   await button.onclick();
-  assert.equal(button.textContent, "SAVE FILE — CAREER NOT READY — UNTICK IT");
+  assert.equal(button.textContent, "DOWNLOAD BACKUP — CAREER NOT READY — UNTICK IT");
   assert.equal(urls.length, 0, "no partial backup is ever downloaded");
   b.dom.byId("pm-file-save-career").checked = false;
   await button.onclick();
   assert.equal(urls.length, 1, "without the career section the file saves");
+});
+
+test("mixed restore keeps a career conflict distinct from a storage refusal and blocks another picker", async () => {
+  let finish;
+  const CareerBackup = {
+    revisionOf: () => 0,
+    validate: () => ({ ok: true }),
+    applyWithUndo: () => new Promise(resolve => { finish = resolve; }),
+  };
+  const b = bootImportUI({ teams: true, globals: { Career: careerSlots, CareerBackup } });
+  const button = await loadFileReview(b, { format: "apex26-save", v: 1, sections: {
+    settings: { v: 1, data: { audio: { volMusic: 0.3 } } },
+    career: { v: 2, data: { "career.driver.0": CAREER_SAVE } },
+  } });
+  assert.equal(button.textContent, "APPLY FILE");
+  button.click();
+  await new Promise(setImmediate);
+  assert.equal(button.disabled, true);
+  assert.equal(b.choose(Promise.resolve(volumeFile(0.8))), false, "an in-flight restore owns all file loaders");
+  finish({ ok: false, reason: "conflict", slot: "driver:0" });
+  await new Promise(setImmediate);
+  const result = b.dom.byId("pm-restore-result").textContent;
+  assert.match(result, /Settings \(1 applied\)/);
+  assert.match(result, /Career \(driver:0\) refused/);
+  assert.match(result, /destination changed/);
+  assert.equal(b.disk.get("apex26.volMusic"), "0.3");
+  assert.equal(b.dom.byId("pm-restore-reload").hidden, false);
+  assert.equal(button.disabled, false);
+  b.flushReloads();
+  assert.equal(b.reloads(), 0, "a partial restore does not reload itself");
+});
+
+test("the contextual Garage loader reads a mixed file above the legacy garage cap", async () => {
+  const b = bootImportUI({ globals: { Blob } });
+  const button = b.dom.byId("pm-garage-load");
+  const file = JSON.stringify({ format: "apex26-save", v: 1, sections: {
+    garage: { v: 1, data: { "setup.haas": { wingF: 5 } } },
+    progress: { v: 1, data: { progress: { padding: " ".repeat(1024 * 1024) } } },
+  } });
+  pickerFile(b, button, { size: new Blob([file]).size, text: () => Promise.resolve(file) });
+  await new Promise(setImmediate);
+  assert.deepEqual(JSON.parse(b.disk.get("apex26.setup.haas")), { wingF: 5 });
+  assert.match(button.textContent, /RELOADING/);
 });

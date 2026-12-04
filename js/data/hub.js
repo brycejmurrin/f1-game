@@ -399,12 +399,23 @@ const DataHub = (function () {
     loadTab(id);
   }
 
-  function loadTab(id) {
+  function loadTab(id, retry) {
     const myGen = (gen[id] = (gen[id] || 0) + 1);
     lastEmpty = "";
     Log.info("data", "tab " + id + " load");
-    clear(contentEl);
-    contentEl.appendChild(spinner());
+    const cached = state[id];
+    const keepRetry = !!retry && !!cached?.node && cached.hasData !== false;
+    if (keepRetry) {
+      retry.textContent = "REFRESHING…";
+      retry.setAttribute("aria-disabled", "true");
+    } else {
+      clear(contentEl);
+      contentEl.appendChild(spinner());
+      if (cached?.node && cached.hasData !== false) {
+        contentEl.appendChild(cached.node);
+        footer(id, cached);
+      }
+    }
     const stale = DataTabUtils.staleTracker();   // tracks nothing without F1API (hand-made test stubs)
 
     function onOk(node) {
@@ -430,7 +441,11 @@ const DataHub = (function () {
         lockout: !!(SESSION_TABS[id] && session.lockedOutWithin(5 * MINUTE)),
         ...(node && node.tabOutcome || {})
       };
-      if (openFlag && active === id) showTab(id);
+      if (openFlag && active === id) {
+        const restoreFocus = keepRetry && document.activeElement === retry;
+        showTab(id);
+        if (restoreFocus) tabButtons[id]?.focus?.({ preventScroll: true });
+      }
     }
     function onErr(err) {
       if (gen[id] !== myGen) return;
@@ -446,12 +461,15 @@ const DataHub = (function () {
         ? { node: st.node, at: st.at, dataAt: st.dataAt, offlineCopy: st.offlineCopy, status: "failed", error: err }
         : { node: null, at: 0, status: "failed", error: err };
       if (openFlag && active === id) {
+        const restoreFocus = keepRetry && document.activeElement === retry;
+        const failure = errorBlock(id, err, !!st?.node && st.hasData !== false);
         clear(contentEl);
-        contentEl.appendChild(errorBlock(id, err, !!(st && st.node)));
-        if (st && st.node) {
+        contentEl.appendChild(failure);
+        if (st?.node) {
           contentEl.appendChild(st.node);
-          footer(id, st);
+          if (st.hasData !== false) footer(id, st);
         }
+        if (restoreFocus) failure.querySelector(".dh-retry")?.focus?.({ preventScroll: true });
       }
       // Keep the failed state even without a stale node. Switching away and
       // back must not relabel a failed request as an empty successful tab;
@@ -502,8 +520,16 @@ const DataHub = (function () {
     }
     const retry = el("button", "dh-retry", "RETRY");
     retry.type = "button";
-    retry.addEventListener("click", function () { loadTab(id); });
+    retry.addEventListener("click", function () {
+      if (retry.getAttribute("aria-disabled") !== "true") loadTab(id, retry);
+    });
     w.appendChild(retry);
+    if (id === "race") {
+      const schedule = el("button", "dh-retry", "BACK TO SCHEDULE");
+      schedule.type = "button";
+      schedule.addEventListener("click", backToSchedule);
+      w.appendChild(schedule);
+    }
     return w;
   }
 
@@ -597,9 +623,15 @@ const DataHub = (function () {
   });
   // Implementation: js/data/real-race-tab.js — the RACE IT tab: one real Grand
   // Prix's timing as a script, and every real driver's seat as a JUMP IN.
+  function backToSchedule() {
+    doorTab = "schedule";
+    showTab("schedule");
+    tabButtons.schedule?.focus?.({ preventScroll: true });
+  }
+
   const { loadRealRace, cancel: cancelRealRace } = DataRealRace.create({
     el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker,
-    invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen
+    invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule
   });
   // Implementation: js/data/export.js.
   const { loadExport } = DataExport.create({ el, clear, isOpen });

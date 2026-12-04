@@ -1,5 +1,26 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-03 — cursor/apex-ux-integration-b8320a4: layout, session and restore fixes
+
+`css/carsetup.css lines` 2130 → **2165** (+35) for the compact Garage category picker and its sticky placement.
+`css/hud.css codeLines` 2294 → **2300** (+6) and `css/hud.css lines` 2566 → **2573** (+7) for the
+portrait HUD's transient offsets. `js/ui/hud-layout.js lines` 1378 → **1426** (+48) to fit measured timing,
+map, and gap bounds without writing them to the saved layout. `js/game.js codeLines` 5560 → **5568** (+8) and
+`js/game.js lines` 9701 → **9710** (+9) wire the timed attempt boundary and the actual starting grid into their views.
+`js/ui/select-screen.js lines` 1431 → **1447** (+16) for filtered selection and the Designer return guard.
+`js/ui/settings-export-body.js lines` 1302 → **1312** (+10) for serialized restore actions and section receipts.
+`js/net/lobby.js lines` 2348 → **2349** (+1) keeps pending invites actionable in the correct room view.
+
+`(tree) eagerCodeBytes` 4011816 → **4022996** (+11180) across the existing startup modules. The added checks
+protect the timing display, fixed-car scoring, picker selection, and career-slot state at their first use.
+The menu-placement and Photo review work remains in the existing lazy modules. `(tree) shellNodes` 2338 → **2340**
+(+2) adds the Screen Layouts door and its description. `(tree) cssClasses` 670 → **673** (+3) marks layout
+states whose existing classes carry different semantics. `(tree) dynamicIdReads` 76 → **77** (+1) and
+`(tree) typeofGuards` 2372 → **2373** (+1) support UI paths whose targets or optional modules are loaded on demand.
+`(tree) assertPins` 8460 → **8477** (+17) and `(tree) assertPinsAll` 10901 → **10918** (+17)
+cover the mode-specific labels, restore outcomes, and re-entry states. Fragment:
+`ratchets.d/cursor--apex-ux-integration-b8320a4.json`.
+
 ## 2026-12-03 — PR #8388 (claude/a11y-waves-8334): a11y waves (#8334, #8339)
 
 `(tree) eagerCodeBytes` 4032239 → **4033884** (+1645): the HUD aero chip names its zone and distance, the post-restart

@@ -690,7 +690,7 @@ async function applyCareer(file, revisions) {
   // applyWithUndo merges the extras: a newer local season stays, badges combine, daily bests are kept.
   const r = await CareerBackup.applyWithUndo(envelope,
     Object.assign({}, revisions || careerRevisions(), { liveSlot, includeExtras: hasExtras }));
-  if (!r.ok) return refused(r.reason);
+  if (!r.ok) return { ...refused(r.reason), slot: r.slot };
   const failed = r.failed || 0;
   const applied = Array.isArray(r.applied) ? r.applied.length : r.written.length + (r.selectionWritten ? 1 : 0);
   return { ok: true, applied, skipped: skipped + (Array.isArray(r.rejected) ? r.rejected.length : 0), failed, reason: null };
@@ -797,6 +797,7 @@ function create(G) {
   let leaveSubscribed = false;
   let pickVersion = 0;
   let reloading = false;
+  const transfer = SaveFileUI.restoreRunner(() => reloading, () => { ++pickVersion; });
   let review = null;
   const receiptKey = "apex26.settingsRestoreReceipt";
   function clearReview() {
@@ -834,7 +835,9 @@ function create(G) {
         if (version !== pickVersion) return;
         let obj = null;
         try { obj = JSON.parse(text); } catch (_) { obj = null; }
-        onJson(obj);
+        const legacyLimit = obj && Object.hasOwn(SaveFile.FILE_CAP, obj.format) && SaveFile.FILE_CAP[obj.format];
+        if (legacyLimit && f.size > legacyLimit) { onJson(null, "big"); return; }
+        onJson(obj, undefined, f.name);
       };
       const fail = (why) => { if (version === pickVersion) onJson(null, why === "big" ? "big" : "read"); };
       if (maxBytes && f.size > maxBytes) { fail("big"); return; }   // refused before it is read, let alone parsed
@@ -857,7 +860,7 @@ function create(G) {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
     b.onclick = async () => {
-      if (b.disabled) return;
+      if (b.disabled || transfer.applying || reloading) return;
       disarm(); unflash(b);
       b.disabled = true;
       b.textContent = `${label} — SAVING…`;
@@ -895,11 +898,11 @@ function create(G) {
     arm();
     return button;
   }
-  const loadBtn = (id, label, title, apply, what, snapshot, maxBytes) => {
+  const loadBtn = (id, label, title, apply, what, snapshot) => {
     const b = document.createElement("button");
     b.id = id; b.type = "button"; b.textContent = label; b.title = title;
     b.onclick = () => {
-      if (reloading) return;
+      if (reloading || transfer.applying) return;
       const settingsFile = id === "pm-settings-load";
       if (review && review.button === b) {
         const applyReviewed = review.apply;
@@ -940,14 +943,7 @@ function create(G) {
       pick((obj, why) => {
         // Over the size cap is its own reason: "NOT A JSON FILE" for a 2 MB .json misled (#5743 S5).
         if (!obj) { flash(b, label, why === "big" ? "FILE TOO LARGE" : "NOT A JSON FILE", 2200); return; }
-        let r;
-        // A throw here would surface as an unhandled rejection over the game (#2191).
-        const threw = (e) => { Log.warn("ui", "file load threw", e && e.message); return null; };
-        const perform = () => {
-          try { r = apply(obj, revisions); } catch (e) { r = threw(e); }
-          if (r && typeof r.then === "function") r.then(loaded, (e) => loaded(threw(e)));
-          else loaded(r);
-        };
+        const perform = () => transfer.run(b, () => apply(obj, revisions), loaded);
         const scope = settingsFile && SaveFile.settingsView(obj);   // a settings file or SAVE's own envelope (#7933 m6)
         if (scope) {
           const cancel = document.getElementById("pm-restore-cancel");
@@ -957,7 +953,7 @@ function create(G) {
           review = { button: b, label, cancel, apply: perform };
           b.focus();
         } else perform();
-      }, maxBytes);
+      }, SaveFile.MAX_BYTES);
       tick();
     };
     return b;
@@ -965,16 +961,12 @@ function create(G) {
 
   function mount() {
     const host = document.getElementById("pm-panel-files");
-    if (!host || document.getElementById("pm-settings-file")) return;
+    if (!host || document.getElementById("pm-files-nav")) return;
     careerReady();   // warm CareerBackup before the first CAREER FILE tap
     if (!leaveSubscribed && typeof SettingsNav !== "undefined" && SettingsNav.onLeave) {
       SettingsNav.onLeave((page) => { if (page === "files") { disarm(); clearReview(); ++pickVersion; } });
       leaveSubscribed = true;
     }
-    const h = document.createElement("h3");
-    h.className = "pm-group-h";
-    h.id = "pm-settings-file";
-    h.textContent = "SAVES & DATA";
     const note = document.createElement("p");
     note.className = "adv-help";
     note.setAttribute("data-help", "keep");   // HELP TEXT: HIDE keeps it — it is the only word on what LOAD does
@@ -984,7 +976,7 @@ function create(G) {
     otherFiles.id = "pm-other-save-files";
     otherFiles.className = "adv-help";
     otherFiles.setAttribute("data-help", "keep");
-    otherFiles.textContent = "Separate backups: GARAGE → TEAM → SAVE GARAGE FILE saves parts, setups, liveries and your team. CAREER → CAREER MODES → SAVE CAREER FILE saves all six career slots, the season save, licence badges and daily history. The same separate file controls are on the Save and Restore pages here. Garage and career LOAD ask twice and replace their corresponding data, then reload. Settings, garage and career remain separate files. Photos, personal backgrounds, replays and accounts are not included in these backups; ghosts travel in the settings file. STORAGE HEALTH & RESTORE POINTS below reports browser storage and local career history; local history is not an exported backup.";
+    otherFiles.textContent = "Individual backups: GARAGE → TEAM → SAVE GARAGE FILE saves parts, setups, liveries and your team. CAREER → CAREER MODES → SAVE CAREER FILE saves all six career slots, the season save, licence badges and daily history. The same separate file controls are on the Save and Restore pages here. Garage and career LOAD ask twice and replace their corresponding data, then reload. The combined backup can include settings, garage and career in one file. Photos, personal backgrounds, replays and accounts are excluded. Ghosts travel with progress. STORAGE HEALTH & RESTORE POINTS below reports browser storage and local career history; local history is not an exported backup.";
 
     const shareNote = document.createElement("p");
     shareNote.id = "pm-share-code-help";
@@ -1097,9 +1089,7 @@ function create(G) {
       head.className = "pm-group-h"; head.textContent = text;
       return head;
     };
-    const saveHelp = document.createElement("p");
-    saveHelp.className = "adv-help";
-    saveHelp.textContent = "Share changed preferences alone, or save a backup with progress.";
+
     const inventory = document.createElement("details");
     const inventoryTitle = document.createElement("summary");
     inventoryTitle.textContent = "Review backup contents";
@@ -1109,9 +1099,13 @@ function create(G) {
       if (inventory.open) inventoryText.textContent = "Changed settings backup: " + settingsScope(collect("changes", G)) +
         ". All settings backup: " + settingsScope(collect("all", G)) + ".";
     });
-    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, careerRevisions, careerMirror, saveFail, download, stamp, collect, garageExport, collectCareer,   // SaveFileUI (#7933 m4-m5)
+    const fileUi = { G, pick, flash, unflash, receipt, clearReview, disarm, tick, runRestore: transfer.run,
+      get applying() { return transfer.applying; }, reloadOffer, careerRevisions, careerMirror, saveFail, download, stamp, collect, garageExport, collectCareer,   // SaveFileUI (#7933 m4-m5)
       get review() { return review; }, set review(v) { review = v; }, get reloading() { return reloading; }, set reloading(v) { reloading = v; } };
-    sections[0].append(saveHelp, inventory, ...SaveFileUI.saveButton(fileUi),
+    const individual = document.createElement("details");
+    const individualTitle = document.createElement("summary");
+    individualTitle.textContent = "Download individual backups";
+    individual.append(individualTitle, inventory,
       saveBtn("pm-settings-share-preferences", "SHARE CHANGED PREFERENCES", "Changed preferences only, without progress or leaderboards.",
         () => collect("preferences", G), () => `apex26-preferences-${stamp()}.json`),
       saveBtn("pm-settings-changed", "SAVE CHANGED SETTINGS",
@@ -1125,33 +1119,46 @@ function create(G) {
         garageExport, () => `apex26-garage-${stamp()}.json`),
       groupHead("CAREER FILE"),
       careerSaveBtn("pm-career-save", "All six career slots, the active slot, the season save, licence badges and daily history. Settings and garage builds are excluded."));
+    sections[0].append(...SaveFileUI.saveButton(fileUi), individual);
     const restoreHelp = document.createElement("p");
     restoreHelp.className = "adv-help";
     restoreHelp.setAttribute("data-help", "keep");
-    restoreHelp.textContent = "Replace settings, garage or career data from a saved file. LOAD FILE reads any save file and lets you untick what to keep; a settings file is also reviewed before applying. For a garage or career file, press Load twice and choose the file. Each file replaces only its own data and the game reloads after applying it; best laps are merged.";
+    restoreHelp.textContent = "Choose a backup to review its contents and select which sections to restore. Applying a restore reloads the game and ends any race in progress.";
     const result = document.createElement("p");
     result.id = "pm-restore-result";
     result.className = "adv-help";
     result.setAttribute("data-help", "keep");
     result.setAttribute("role", "status");
-    try { result.textContent = sessionStorage.getItem(receiptKey) || ""; } catch (_) { /* private browsing */ }
+    try {
+      result.textContent = sessionStorage.getItem(receiptKey) || "";
+      sessionStorage.removeItem(receiptKey);
+    } catch (_) { /* private browsing */ }
     const cancel = document.createElement("button");
     cancel.id = "pm-restore-cancel";
     cancel.type = "button"; cancel.hidden = true;
     cancel.textContent = "CANCEL RESTORE";
     const settingsLoad = loadBtn("pm-settings-load", "LOAD SETTINGS FILE",
       "Read an apex26-settings file back in. Only allowlisted keys are written; the garage, career and accounts are never touched.",
-      (obj) => SaveFile.applyDoor("settings", obj, { G }), "SETTINGS", null, SETTINGS_MAX_BYTES);
-    cancel.onclick = () => { clearReview(); receipt("Restore cancelled."); settingsLoad.focus(); };
+      (obj) => SaveFile.applyDoor("settings", obj, { G }), "SETTINGS");
+    cancel.onclick = () => { const origin = review?.button; clearReview(); receipt("Restore cancelled."); origin?.focus(); };
     result.hidden = !result.textContent;
-    sections[1].append(restoreHelp, ...SaveFileUI.button(fileUi, cancel), settingsLoad, cancel,
+    const reloadSaved = document.createElement("button");
+    reloadSaved.id = "pm-restore-reload";
+    reloadSaved.type = "button"; reloadSaved.hidden = true;
+    reloadSaved.textContent = "RELOAD TO USE SAVED CHANGES";
+    reloadSaved.onclick = () => { if (!transfer.applying) location.reload(); };
+    function reloadOffer(show) { if (show) reloadSaved.hidden = false; }
+    const restoreOptions = document.createElement("details");
+    const restoreOptionsTitle = document.createElement("summary");
+    restoreOptionsTitle.textContent = "Restore individual sections";
+    restoreOptions.append(restoreOptionsTitle, settingsLoad,
       groupHead("GARAGE FILE"),
       loadBtn("pm-garage-load", "LOAD GARAGE FILE", "Replace garage data only. Settings and career saves are kept.",
-        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),
+        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE"),
       groupHead("CAREER FILE"),
       loadBtn("pm-career-load", "LOAD CAREER FILE", "Replace career slots only, with protection against changes made after confirmation.",
-        loadCareer, "CAREER SAVES", careerRevisions,
-        saveCap(CAREER_FORMAT)));
+        loadCareer, "CAREER SAVES", careerRevisions));
+    sections[1].append(restoreHelp, ...SaveFileUI.button(fileUi, cancel), cancel, reloadSaved, restoreOptions);
     sections[2].append(shareNote, shareIn, shareBtn, shareStatus);
     const scope = document.createElement("details");
     scope.id = "pm-files-included";
@@ -1162,10 +1169,14 @@ function create(G) {
     const exclusions = document.createElement("p");
     exclusions.className = "adv-help";
     exclusions.setAttribute("data-help", "keep");
-    exclusions.textContent = "Settings, garage and career are separate files. Photos, background images, replays and accounts are excluded.";
+    exclusions.textContent = "A backup can include settings, progress, garage and career. Photos, background images, replays and accounts are excluded.";
     selectSection(0);
-    host.append(h, nav, result, ...sections, exclusions, scope);
-    if (typeof SaveHealth !== "undefined" && SaveHealth.mount) SaveHealth.mount(host);
+    host.append(nav, result, ...sections, exclusions, scope);
+    if (typeof SaveHealth !== "undefined" && SaveHealth.mount) SaveHealth.mount(host, {
+      restore: (button, apply) => transfer.applying || reloading
+        ? { ok: false, reason: "another restore is running" }
+        : new Promise(resolve => transfer.run(button, apply, resolve)),
+    });
   }
 
   // The contextual garage pair remains in the Garage: a player looking to back up
@@ -1188,7 +1199,7 @@ function create(G) {
     resetBtn.textContent = resetLabel;
     resetBtn.title = "Clear parts, liveries, setups (career setup sheets included) and team/driver back to the shipped garage. Career saves and settings are never touched.";
     resetBtn.onclick = async () => {
-      if (reloading) return;
+      if (reloading || transfer.applying) return;
       if (!armed || armed.el !== resetBtn) {
         disarm(); unflash(resetBtn);
         armed = { el: resetBtn, label: resetLabel, snapshot: null };
@@ -1218,7 +1229,7 @@ function create(G) {
         garageExport, () => `apex26-garage-${stamp()}.json`),
       loadBtn("cs-garage-load", "LOAD GARAGE FILE",
         "Read an apex26-garage file back in. Career money, results and lap records are never touched.",
-        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE", null, GARAGE_MAX_BYTES),
+        (obj) => SaveFile.applyDoor("garage", obj), "THE GARAGE"),
       resetBtn);
     return wrap;
   }
@@ -1233,8 +1244,7 @@ function create(G) {
       careerSaveBtn("cr-career-save", "All six career slots and which one is live. Settings, garage builds and accounts stay out."),
       loadBtn("cr-career-load", "LOAD CAREER FILE",
         "Read an apex26-career file back in. Only career slots are written; settings and the garage are never touched.",
-        (obj, revisions) => SaveFile.applyDoor("career", obj, { revisions }), "CAREER SAVES", careerRevisions,
-        saveCap(CAREER_FORMAT)));
+        (obj, revisions) => SaveFile.applyDoor("career", obj, { revisions }), "CAREER SAVES", careerRevisions));
     const protection = document.createElement("button");
     protection.type = "button";
     protection.textContent = "PROTECT LOCAL SAVES";

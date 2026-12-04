@@ -452,7 +452,7 @@ test("the sheet paints quali.rows(): a rival's DRIVEN lap is tagged, the title c
   assert.equal(rows.length, 2);
   assert.ok(rows.every((r) => !("car" in r)), "rows() must drop the live car ref the sheet has no use for");
   const { sheet, els, refreshed } = loadSheet();
-  sheet.open(rows);
+  sheet.open(rows, 0);
   const table = els.get("q-table");
   assert.equal(table.children.length, 2);
   const ham = table.children.find((r) => r.className.includes("q-real"));
@@ -462,9 +462,15 @@ test("the sheet paints quali.rows(): a rival's DRIVEN lap is tagged, the title c
   assert.ok(you && !you.className.includes("q-real"), "the local player is `you`, never DRIVEN-tagged");
   assert.equal(table.children[0].children[3].textContent, "T" + rows[0].t, "P1 shows the lap, the rest show gaps");
   assert.match(table.children[1].children[3].textContent, /^\+\d+\.\d{3}$/);
-  assert.match(els.get("q-title").textContent, /^QUALIFYING — P[12]$/);
+  assert.match(els.get("q-title").textContent, /^QUALIFYING — SIMULATED · P[12]$/);
   assert.equal(els.get("quali").hidden, false);
   assert.equal(refreshed(), 1, "open() refreshes the scroll fades once");
+  q.simulate(1);
+  sheet.build(q.rows(), 2);
+  assert.match(els.get("q-title").textContent, /DRIVEN · P1$/);
+  q.simulate(Infinity);
+  sheet.build(q.rows(), 2);
+  assert.match(els.get("q-title").textContent, /NO TIME$/);
   sheet.close();
   assert.equal(els.get("quali").hidden, true);
   sheet.build(null);                              // nothing simulated: an empty table, no throw

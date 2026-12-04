@@ -479,12 +479,14 @@ const ReplayBuf = (function () {
       const b = document.createElement("button");
       b.id = "pm-replay";
       b.type = "button";
-      b.textContent = "REPLAY";
+      b.textContent = "INSTANT REPLAY";
+      b.title = "Instant replay · up to 20 seconds of recent driving";
       b.hidden = true;
       b.onclick = () => {
         if (!beginScrub()) return;
         const menu = document.getElementById("pausemenu");
         if (menu) menu.hidden = true;
+        document.getElementById("pm-replay-scrub")?.focus();
         Log.info("game", "ReplayBuf.scrub t=" + scrubT.toFixed(2));
       };
       // First tile of the pause card's RACE TOOLS tray when it exists.
@@ -510,9 +512,10 @@ const ReplayBuf = (function () {
       dock.setAttribute("role", "group");
       dock.setAttribute("aria-label", "Instant replay");
       dock.innerHTML =
-        '<button type="button" id="pm-replay-exit">EXIT</button>' +
+        '<button type="button" id="pm-replay-exit">BACK TO PAUSE</button>' +
         '<button type="button" id="pm-replay-play">PAUSE</button>' +
-        '<button type="button" id="pm-replay-last">LAST</button>' +
+        '<button type="button" id="pm-replay-last" aria-describedby="pm-replay-event-help">LAST MARKED EVENT</button>' +
+        '<span id="pm-replay-event-help">No marked event in this replay.</span>' +
         '<button type="button" id="pm-replay-prev" aria-label="Previous recorded frame">← FRAME</button>' +
         '<button type="button" id="pm-replay-next" aria-label="Next recorded frame">FRAME →</button>' +
         '<button type="button" id="pm-replay-rate">1×</button>' +
@@ -528,7 +531,10 @@ const ReplayBuf = (function () {
       dock.querySelector("#pm-replay-exit").onclick = () => {
         endScrub();
         const menu = document.getElementById("pausemenu");
-        if (menu && G.paused) menu.hidden = false;
+        if (menu && G.paused) {
+          menu.hidden = false;
+          document.getElementById("pm-replay")?.focus();
+        }
       };
       dock.querySelector("#pm-replay-play").onclick = () => {
         if (sheetBusy) return;
@@ -573,7 +579,7 @@ const ReplayBuf = (function () {
     // One getElementById per frame (the dock itself); the rest re-resolve only when the dock is replaced.
     const DOCK_IDS = { play: "pm-replay-play", rate: "pm-replay-rate", scrub: "pm-replay-scrub", label: "pm-replay-label",
       prev: "pm-replay-prev", next: "pm-replay-next", picker: "pm-replay-tag", sheet: "pm-replay-sheet",
-      cancel: "pm-replay-sheet-cancel", last: "pm-replay-last" };
+      cancel: "pm-replay-sheet-cancel", last: "pm-replay-last", eventHelp: "pm-replay-event-help" };
     function dockEls() {
       const dock = document.getElementById("pm-replay-dock");
       if (!dockRefs || dockRefs.dock !== dock || !dock) {
@@ -592,7 +598,7 @@ const ReplayBuf = (function () {
     function paintDock() {
       if (typeof document === "undefined" || !scrubbing) return;
       const w = windowInfo();
-      const { play, rate, scrub, label, prev: prevFrame, next: nextFrame, picker, sheet, cancel, last } = dockEls();
+      const { play, rate, scrub, label, prev: prevFrame, next: nextFrame, picker, sheet, cancel, last, eventHelp } = dockEls();
       put(play, "textContent", scrubPlaying ? "PAUSE" : "PLAY");
       put(rate, "textContent", scrubRate + "×");
       // A finger on the slider owns its value until the coalesced apply lands.
@@ -621,7 +627,9 @@ const ReplayBuf = (function () {
         put(sheet, "disabled", sheetBusy || !allowed() || !G.paused || !picker || !picker.children.length || w.t1 - w.t0 < 2 / HZ);
         put(sheet, "textContent", sheetBusy ? "CAPTURING…" : "CONTACT SHEET PNG");
       }
-      put(last, "disabled", sheetBusy || !picker || !picker.children.length);
+      const hasEvent = !!lastRecordedTag(w);
+      put(last, "disabled", sheetBusy || !hasEvent);
+      put(eventHelp, "hidden", hasEvent);
       for (const el of [play, rate, scrub]) put(el, "disabled", sheetBusy);
     }
     function refreshButton() {

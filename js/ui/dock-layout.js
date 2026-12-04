@@ -771,7 +771,7 @@ const DockLayout = (function () {
       const arrange = document.createElement("button");
       arrange.id = "pm-arrange-layout";
       arrange.type = "button";
-      arrange.textContent = "ARRANGE HUD & CONTROLS";
+      arrange.textContent = "ARRANGE RACE HUD & TOUCH";
       arrange.onclick = () => openHud(arrange);
       display.parentNode.insertBefore(arrange, display.nextSibling);
     }

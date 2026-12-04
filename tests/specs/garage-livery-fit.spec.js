@@ -6,6 +6,7 @@
 // Measured at the two phone shapes with the touch profile. "Fits" means the
 // options box lies inside the body box and no visible descendant is painted
 // past the options box's left/right edge (the vertical axis scrolls on purpose).
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import fs from "node:fs";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 
@@ -26,7 +27,7 @@ async function fits(page, shapeName, opts = {}) {
     // SheetShape / fit may rewrite scale on open; pin again before measuring.
     await page.evaluate((s) => window.__apex.uiScale(s), opts.scale);
   }
-  await page.locator("#cs-tab-livery").tap();
+  await pickGarageCategory(page, "livery");
   await expect(page.locator("#cs-tab-livery")).toHaveAttribute("aria-selected", "true");
   const m = await page.evaluate(() => {
     const body = document.getElementById("cs-body"), optsEl = document.getElementById("cs-options");
@@ -111,7 +112,7 @@ test.describe("garage TEAM fit, portrait 390x844 @75%", () => {
     await page.waitForFunction(() => document.querySelectorAll('#cs-tabs [role="tab"]').length > 0,
       null, { polling: 100, timeout: BOOT_MS });
     await page.evaluate(() => window.__apex.uiScale(75));
-    await page.locator("#cs-tab-team").tap();
+    await pickGarageCategory(page, "team");
     await expect(page.locator("#cs-tab-team")).toHaveAttribute("aria-selected", "true");
     const m = await page.evaluate(() => {
       const optsEl = document.getElementById("cs-options");

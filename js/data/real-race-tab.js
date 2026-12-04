@@ -15,13 +15,13 @@ const DataRealRace = (function () {
   const DATA_CREDIT = "Timing data: OpenF1 (CC BY-NC-SA 4.0) · pace, stops, flags and the grid are the real ones; the racing is yours.";
   const NO_TRACK_MSG = "This circuit is not in Apex 26 yet — pick another Grand Prix.";
   const NO_RACE_MSG = "No race timing published for this weekend yet.";
-  const FETCH_FAIL_MSG = "Could not fetch the race timing — try again in a minute.";
+  const FETCH_FAIL_MSG = "Race timing could not load. Retry this session or choose another completed Grand Prix.";
   const INCOMPLETE_MSG = "Timing is still coming in for this race — it plays as far as the data goes.";
   const NO_SEAT_MSG = "no seat in this roster";
   const DISTANCES = [1, 0.5, 0.2, 0.1];   // FULL, half, a fifth, a tenth of the real distance
 
   function create(deps) {
-    const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker, invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen } = deps;
+    const { el, clear, emptyMsg, spinner, sel, ensureSession, buildPicker, invalidateOther, teamChip, fmtDateTime, findTeam, close, isOpen, backToSchedule } = deps;
     let bodyGen = 0;
     let distance = 1;   // the fraction of the real distance the player races (DISTANCES)
     let startLap = 1;   // the REAL lap the player drops into (1 = the grid)
@@ -33,7 +33,7 @@ const DataRealRace = (function () {
     let bodyFetch = false; // raceSession/scriptFor in flight (the ~11 OpenF1 bodies before paint)
     let requestGen = 0, replayUi = null, traceError = "", partialTraces = null, traceWork = Promise.resolve();
     let driveAction = null;
-    let queuedGo = null;   // a WATCH tapped while the same race's positions load: runs when they land (latest wins, #5063)
+    let queuedGo = null;   // latest playback request for this session, kept through a failed download
     // A download OR the script-body fetch leaves queued OpenF1 requests in the
     // transport's FIFO that every other tab would wait behind (15 s timeouts and
     // 10–60 s 429 backoffs); drop them (showTab cancels this tab BEFORE it starts
@@ -129,6 +129,11 @@ const DataRealRace = (function () {
         const retry = el("button", "dh-retry", "RETRY"); retry.type = "button";
         retry.addEventListener("click", () => renderBody(meta, body));
         slot.append(failure, retry);
+        if (backToSchedule) {
+          const schedule = el("button", "dh-retry", "BACK TO SCHEDULE"); schedule.type = "button";
+          schedule.addEventListener("click", backToSchedule);
+          slot.appendChild(schedule);
+        }
       }).then(doneFetch, doneFetch);
     }
 
@@ -183,14 +188,19 @@ const DataRealRace = (function () {
       const progress = el("progress"); progress.max = script.drivers.length;
       progress.setAttribute("aria-label", "Download real car positions"); progress.hidden = true; row.appendChild(progress);
       const mk = (label, aria, fn) => { const b = el("button", "dh-pill", label); b.type = "button"; b.setAttribute("aria-label", aria); b.addEventListener("click", fn); row.appendChild(b); return b; };
-      const load = mk("LOAD POSITIONS", "LOAD POSITIONS — real positions of every car", () => loadTraces(script, slot, null, !!(traceFits(traces, script) && !(traces.failed || []).length && traceDetails(script, traces).some((d) => d.gaps.length))));
+      const load = mk("LOAD POSITIONS", "LOAD POSITIONS — real positions of every car", () => loadTraces(script, slot, queuedGo, !!(traceFits(traces, script) && !(traces.failed || []).length && traceDetails(script, traces).some((d) => d.gaps.length))));
       const highlights = mk("HIGHLIGHTS", "Watch the highlights of the race, recreated", () => watch(script, slot, 1, true));
       const full = mk("WATCH FROM L" + startLap, "Watch the race recreated from lap " + startLap, () => watch(script, slot, startLap, false));
+      const partialWatch = mk("WATCH WITH PARTIAL POSITIONS", "Play the selected replay with partial positions", () => {
+        const go = queuedGo; queuedGo = null;
+        updateReplayRow();
+        if (go) go(traces);
+      });
       const cancel = mk("CANCEL DOWNLOAD", "Cancel the real positions download", () => {
         requestGen++; loading = null; queuedGo = null; traceError = "Download cancelled. RETRY keeps the cars already loaded.";
         F1API.cancelAll(); updateReplayRow();
       });
-      replayUi = { script, slot, state, coverage, coverageBody, progress, load, highlights, full, cancel };
+      replayUi = { script, slot, state, coverage, coverageBody, progress, load, highlights, full, partialWatch, cancel };
       updateReplayRow();
       const generation = requestGen;
       if (!have && !loading) traceGet(script.sessionKey, script).then((hit) => {
@@ -219,7 +229,8 @@ const DataRealRace = (function () {
       u.progress.hidden = !busy; if (busy) u.progress.value = loading.done;
       const gaps = tr && traceDetails(u.script, tr).some((d) => d.gaps.length);
       u.load.hidden = !!tr && !failed.length && !gaps; u.load.disabled = !!loading;
-      u.load.textContent = tr && !failed.length && gaps ? "REFRESH POSITIONS · ABOUT 60 MB" : traceError || failed.length ? "RETRY POSITIONS" : "LOAD POSITIONS";
+      u.partialWatch.hidden = !!busy || !queuedGo || !failed.length;
+      u.load.textContent = queuedGo && !busy ? "RETRY AND WATCH" : tr && !failed.length && gaps ? "REFRESH POSITIONS · ABOUT 60 MB" : traceError || failed.length ? "RETRY POSITIONS" : "LOAD POSITIONS";
       u.load.setAttribute("aria-label", tr && !failed.length && gaps ? "Refresh all real positions, about 60 megabytes; the previous recording remains available if refresh fails" : u.load.textContent + " — real positions of every car");
       u.highlights.disabled = u.full.disabled = !!loading; u.cancel.hidden = !busy;
     }
@@ -228,7 +239,7 @@ const DataRealRace = (function () {
         if (!then || loading.sessionKey !== script.sessionKey) return false;
         queuedGo = then; return true;
       }
-      queuedGo = null;
+      queuedGo = then || null;
       const mine = ++requestGen;
       const current = () => mine === requestGen && (!isOpen || isOpen()) && (!slot || slot.isConnected !== false);
       loading = { done: 0, total: script.drivers.length, sessionKey: script.sessionKey }; traceError = ""; updateReplayRow();
@@ -238,12 +249,14 @@ const DataRealRace = (function () {
       }, traceFits(traces, script) ? traces : partialTraces, { refresh, current })
         .then((tr) => {
           if (!current()) return;
-          traces = tr; partialTraces = tr; loading = null; updateReplayRow();
-          const next = queuedGo || then; queuedGo = null;
+          traces = tr; partialTraces = tr; loading = null;
+          const next = tr.failed?.length ? null : queuedGo;
+          if (next) queuedGo = null;
+          updateReplayRow();
           if (next) next(tr);
         }, (e) => {
           if (!current()) return;
-          loading = null; queuedGo = null; traceError = "Could not load real positions. Check your connection and RETRY.";
+          loading = null; traceError = "Could not load real positions. Check your connection and retry.";
           Log.warn("data", "real positions: " + (e && e.message || e)); updateReplayRow();
         });
       return true;
@@ -284,7 +297,10 @@ const DataRealRace = (function () {
         }
         return ok;
       };
-      if (traceFits(traces, script)) return go(traces);
+      if (traceFits(traces, script)) {
+        queuedGo = null; updateReplayRow();
+        return go(traces);
+      }
       return loadTraces(script, slot, go);
     }
 
@@ -510,7 +526,9 @@ const DataRealRace = (function () {
       refresh.onclick = () => {
         // A positions download in flight belongs to the script being replaced:
         // drop its ~20 queued /location requests as CANCEL DOWNLOAD does (hunt #5694 B7).
-        if (loading) { requestGen++; loading = null; queuedGo = null; F1API.cancelAll(); updateReplayRow(); }
+        queuedGo = null;
+        if (loading) { requestGen++; loading = null; F1API.cancelAll(); }
+        updateReplayRow();
         const generation = bodyGen; refresh.disabled = true; status.textContent = "Refreshing timing…";
         scriptFor(script.sessionKey, true, () => generation === bodyGen && slot.isConnected !== false && (!isOpen || isOpen())).then((next) => {
           if (generation !== bodyGen || slot.isConnected === false || (isOpen && !isOpen())) return;

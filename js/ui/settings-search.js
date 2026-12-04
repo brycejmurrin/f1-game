@@ -185,6 +185,8 @@ const SettingsSearch = (function () {
   }
   function reveal(target, query) {
     if (!target) return false;
+    const section = target.closest?.("[data-settings-section]");
+    if (section?.hidden) section.dispatchEvent(new Event("apex:settings-reveal"));
     for (let p = target.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
     const control = /^(BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(target.tagName) ? target
       : namedChip(target, query) ||

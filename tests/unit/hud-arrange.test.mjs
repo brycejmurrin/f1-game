@@ -489,7 +489,7 @@ test("expanded preview opens a compact view and restores real suffixes and panel
   const end = e.ids.get("hud-arrange-end-preview");
   tools.onclick();
   preview.onclick();
-  assert.equal(tools.textContent, "Arrange");
+  assert.equal(tools.textContent, "Tools");
   assert.equal(tools.getAttribute("aria-expanded"), "false");
   assert.equal(e.doc.activeElement, end);
   assert.equal(ahead.getAttribute("data-pit"), "P12");
@@ -598,7 +598,7 @@ test("Notch layout actions preview, undo across sides and commit only the select
   const open = () => { e.api.setEditing(true); click("move"); e.chooseTool("presets"); };
   open();
   assert.equal(e.ids.get("hud-arrange-phone-preset").hidden, true);
-  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy from Notch right");
+  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy Notch right to Notch left");
   assert.equal(e.ids.get("hud-arrange-preset-tools-panel").hidden, false);
   click("lock"); click("use-shared");
   assert.equal(e.ids.get("hud-arrange-hint").textContent.split(" · ")[0], "Unlock panels on Notch left to replace its layout.");
@@ -834,12 +834,13 @@ test("a failed Controls handoff leaves a visible retry message in the compact HU
   const e = editor("piece", { desktop: false, switchToButtons: async () => false });
   e.api.setEditing(true);
   const button = e.ids.get("hud-arrange-switch"), status = e.ids.get("hud-arrange-hint");
+  assert.equal(button.textContent, "Apply & edit touch");
   await button.onclick();
   assert.equal(e.api.isEditing(), true);
   assert.equal(e.ids.get("hud-arrange-tools").hidden, true);
   assert.equal(status.parentNode, e.ids.get("hud-arrange-bar"));
   assert.equal(status.hidden, false);
-  assert.equal(status.textContent, "Could not open touch controls. Tap Save → Controls to retry.");
+  assert.equal(status.textContent, "Could not open touch controls. Tap Apply & edit touch to retry.");
   assert.equal(button.disabled, false);
   assert.equal(e.doc.activeElement, button);
 });

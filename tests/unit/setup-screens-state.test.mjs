@@ -95,6 +95,11 @@ function careerStub(opts = {}) {
       ({ ...s, flavour: f, i, live: !!s.used && ptr.flavour === f && ptr.i === i }))),
     slot: () => ({ ...ptr }),
     useSlot: (f, i) => { ptr = { flavour: f, i }; C.calls.push(["useSlot", f, i]); },
+    selectSlot: (f, i) => {
+      if (opts.slotFailure) return { ok: false, durable: false, reason: opts.slotFailure };
+      C.useSlot(f, i);
+      return { ok: true, career: data[f][i].used ? career : null };
+    },
     firstFree: (f) => data[f].findIndex((s) => !s.used),
     slotRevision: (f, i) => `${f}:${i}:1`,
     deleteSlot: (f, i, revision) => {
@@ -360,6 +365,20 @@ test("career: a NEW CAREER draft does not survive leaving the screen", () => {
 // UI hunt 3: a refused START sent the draft to the picker (build() clears the
 // draft), and that picker's BACK reached close() with the EMPTY slot still the
 // live one — the title showed no career and a reload re-homed the save.
+test("career: slot refusal keeps the picker open for used and empty targets", () => {
+  const { ui, $, Career, G } = loadCareerUi({ slotFailure: "QuotaExceededError" });
+  const notices = [];
+  G.announce = (notice) => notices.push(notice);
+  ui.openSlots();
+  const slots = $("cr-left").querySelectorAll(".cr-slot-main");
+  slots[0].onclick();
+  slots[1].onclick();
+  assert.equal($("cr-title").textContent, "CAREER MODES");
+  assert.equal(Career.slot().i, 0);
+  assert.equal(notices.length, 2);
+  for (const notice of notices) assert.match(notice, /STORAGE FULL.*SLOT KEPT/);
+});
+
 test("career: any exit that abandons a NEW CAREER draft gives the borrowed slot back", () => {
   const { ui, $, Career } = loadCareerUi();
   ui.openSlots();
@@ -500,6 +519,27 @@ test("season setup: the ADD A CIRCUIT shelf never offers a custom circuit (the p
   ui.open();
   const offered = $("ss-pool").querySelectorAll(".track-row").map((r) => r.getAttribute("aria-label"));
   assert.deepEqual(offered, ["Add B to the calendar", "Add C to the calendar", "Add Old to the calendar"], "classics yes, customs no");
+});
+
+test("season setup: Calendar and Weekend Rules keep edits in one draft", () => {
+  const { dom, ui, $, G } = loadSeasonUi(["a", "b"], {
+    applyConfig: (draft) => ({ ok: true, durable: true, season: { config: draft } }),
+  });
+  const header = dom.document.createElement("div");
+  header.appendChild($("ss-title"));
+  ui.open();
+  const [calendar, rules] = header.querySelector("#ss-sections").children;
+  assert.equal(calendar.getAttribute("aria-pressed"), "true");
+  rules.onclick();
+  assert.equal($("ss-inner").dataset.seasonSection, "rules");
+  $("ss-quali").children[1].onclick();
+  assert.equal(rules.getAttribute("aria-pressed"), "true");
+  calendar.onclick();
+  $("ss-pool").querySelector(".track-row").onclick();
+  assert.match($("ss-summary").textContent, /3 rounds · Qualifying off/);
+  $("ss-apply").onclick();
+  assert.deepEqual(G.season.config.trackIds, ["a", "b", "c"]);
+  assert.equal(G.season.config.quali, false);
 });
 
 test("season setup: unchanged qualifying survives APPLY; changing rules requires a fresh confirmation", () => {
@@ -724,8 +764,8 @@ function loadSetupUi(opts = {}) {
 test("garage: the paint editor and its live-preview override die with the screen", () => {
   const { dom, ui, G, $, observers } = loadSetupUi();
   const mo = observers.find((o) => o.target === $("carsetup"));
-  assert.ok(mo, "SetupUI watches #carsetup's hidden attribute");
-  assert.deepEqual([...mo.opts.attributeFilter], ["hidden"]);   // spread: the VM's Array is another realm's
+  assert.ok(mo, "SetupUI watches #carsetup for both a screen hide and a released Photo cover");
+  assert.deepEqual([...mo.opts.attributeFilter], ["hidden", "data-photo-cover"]);   // spread: the VM's Array is another realm's
 
   ui.openSetup();
   assert.equal($("carsetup").hidden, false, "sheet is shown before / while building");

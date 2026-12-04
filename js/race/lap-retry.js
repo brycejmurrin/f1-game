@@ -98,7 +98,9 @@ var LapRetry = (function () {
       const tray = document.getElementById("pm-quick-doors");
       if (!btn && tray) {
         btn = document.createElement("button");
-        btn.id = "pm-retry-lap"; btn.type = "button"; btn.textContent = "RETRY LAP"; btn.hidden = true;
+        btn.id = "pm-retry-lap"; btn.type = "button"; btn.textContent = "RETRY CURRENT LAP"; btn.hidden = true;
+        btn.title = "Retry current lap · keeps saved laps";
+        btn.setAttribute("aria-label", btn.title);
         tray.insertBefore(btn, tray.firstChild);
       }
       // "restart": setPaused's no-3-2-1 resume (the run-up is the countdown)

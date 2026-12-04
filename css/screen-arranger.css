@@ -94,7 +94,7 @@ body:has(> main#overlay) {
   display: grid;
   width: min(24rem, var(--safe-w));
   max-height: min(54svh, calc(100% - var(--safe-t) - max(var(--safe-b), var(--kb))));
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
   padding: calc(var(--gap, .75rem) / 4);
   border: 1px solid var(--card-line);
   border-radius: var(--r-lg);
@@ -103,12 +103,12 @@ body:has(> main#overlay) {
   scroll-padding: .75em;
 }
 #screen-arranger[data-edge="start"] .arrange-tools { right: auto; left: var(--safe-l); }
+#screen-arranger[data-arrange-preview] .arrange-tools { width: fit-content; max-width: var(--safe-w); }
 #screen-arranger #screen-arranger-bar {
   display: flex;
   align-items: center;
   gap: calc(var(--gap, .75rem) / 4);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  flex-wrap: wrap;
   touch-action: manipulation;
 }
 #screen-arranger #screen-arranger-bar select {
@@ -132,7 +132,7 @@ body:has(> main#overlay) {
   touch-action: manipulation;
 }
 #screen-arranger .arrange-tools :is(h2, p) { margin: 0; }
-#screen-arranger .arrange-tools h2 { font-size: var(--fs-6); }
+#screen-arranger .arrange-tools h2 { font-size: var(--fs-2); padding-inline: .4em; }
 #screen-arranger .arrange-row {
   display: flex;
   flex-wrap: wrap;

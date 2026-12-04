@@ -645,7 +645,8 @@ function buildResults(order, race) {
     });
     // The view marker distinguishes a race result from the champion panel;
     // navigation never depends on this translated action label.
-    els.resNext.textContent = sprint ? tr("results.toGrandPrix", null, "TO THE GRAND PRIX")
+    els.resNext.textContent = G.flow === "career" ? tr("results.returnToCareer", null, "RETURN TO CAREER")
+      : sprint ? tr("results.toGrandPrix", null, "TO THE GRAND PRIX")
       : season.round >= SeasonCal.rounds(season) ? tr("results.viewChampion", null, "VIEW CHAMPION") : tr("results.nextRound", null, "NEXT ROUND");
   } else {
     els.resNext.textContent = watched ? tr("results.watchAgain", null, "WATCH AGAIN") : friend ? tr("results.raceAgainSolo", null, "RACE AGAIN (SOLO)") : tr("results.raceAgain", null, "RACE AGAIN");   // a watched real race re-runs the replay, it is not a new race
@@ -673,42 +674,52 @@ function buildTTResults() {
   els.resultsTable.textContent = "";
   els.resultsTitle.style.color = "";
   if (els.resMenu) { els.resMenu.textContent = tr("results.menu", null, "MENU"); els.resMenu.dataset.friend = ""; }   // a friend race's NEW FRIEND ROOM label (and action) must not outlive it
-  els.resultsTitle.textContent = tr("results.ttTitle", { track: track.def.name }, "{track} — TIME TRIAL");
+  const daily = G.daily?.current?.();
+  els.resultsTitle.textContent = daily
+    ? daily.class === "standard"
+      ? tr("results.dailyStandard", { track: track.def.name }, "{track} — DAILY STANDARD")
+      : tr("results.dailyOpen", { track: track.def.name }, "{track} — DAILY OPEN")
+    : tr("results.ttTitle", { track: track.def.name }, "{track} — TIME TRIAL");
   winnerChip(els, "");
-  const sessionBest = G.player.best;
-  const classBest = G.records.acceptedBest ? G.records.acceptedBest() : sessionBest;
-  const best = isFinite(classBest) ? classBest : sessionBest;
-  const classNewRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
+  const best = G.records.acceptedBest ? G.records.acceptedBest() : G.player.best;
+  const newRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
 
-  // headline: your best lap this session in the active setup class (green if it set a new track record)
-  const { row: head } = pairRow(classNewRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.yourBest", null, "YOUR BEST"),
-    isFinite(best) ? lapClock(G, best) : "-");
+  const { row: head } = pairRow(newRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.sessionBest", null, "SESSION BEST"),
+    isFinite(best) ? lapClock(G, best) : tr("results.noValidLap", null, "NO VALID LAP"));
   head.className = "res-row you";
   head.style.fontSize = "var(--fs-5)";   // follows TEXT SIZE; a px here did not (UI contract gap 23)
   els.resultsTable.appendChild(head);
 
-  // A shared guest is the active rival on its circuit; otherwise keep the
-  // personal-best path exactly as before.
+  function comparison(label, reference) {
+    const delta = +(best - reference).toFixed(3);
+    const value = delta === 0 ? tr("results.tied", null, "TIED") : `${delta > 0 ? "+" : ""}${delta.toFixed(3)}s`;
+    const { row, value: marker } = pairRow(label, value);
+    if (delta) marker.style.color = delta < 0 ? "var(--faster)" : "var(--slower-ink)";
+    els.resultsTable.appendChild(row);
+  }
+
+  if (isFinite(best) && G.records.acceptedPriorBest) {
+    const prior = G.records.acceptedPriorBest();
+    if (isFinite(prior)) comparison(tr("results.priorPB", null, "VS PRIOR PB"), prior);
+    else els.resultsTable.appendChild(pairRow(tr("results.personalBest", null, "PERSONAL BEST"),
+      tr("results.firstComparableLap", null, "FIRST COMPARABLE LAP")).row);
+  }
+
   const guestGhost = GhostShare.hasGuest();
-  const replayGhost = guestGhost ? GhostShare : Ghost;
   if (guestGhost) {
+    const guest = GhostShare.guest();
+    const matches = G.records.matchesContext?.(guest.context);
     const note = document.createElement("p");
     note.className = "res-row";
-    note.textContent = GhostShare.contextNotice(GhostShare.guest().context, G.records.key());
+    note.textContent = GhostShare.contextNotice(matches ? G.records.key() : guest.context, G.records.key());
     els.resultsTable.appendChild(note);
+    const rival = GhostShare.bestTime();
+    if (isFinite(best) && isFinite(rival) && matches !== false) comparison(tr("results.rivalGhost", null, "RIVAL GHOST"), rival);
   }
-  if ((guestGhost || Ghost.hasGhost()) && isFinite(best)) {
-    const ghostBest = replayGhost.bestTime(), pm = guestGhost || typeof Ghost.meta !== "function" ? null : Ghost.meta();
-    // A record this session IS the ghost now: compare with the PB it replaced (#5672).
-    const prevBest = pm && typeof pm.prevBest === "number" && isFinite(pm.prevBest) && Math.abs(ghostBest - best) < 0.0006 ? pm.prevBest : null;
-    if (isFinite(ghostBest)) {
-      const delta = best - (prevBest != null ? prevBest : ghostBest);
-      const shown = +delta.toFixed(3);   // sign from the rounded value: -0.0003 reads +0.000, not -0.000
-      const { row: gr, value: gv } = pairRow(guestGhost ? tr("results.rivalGhost", null, "RIVAL GHOST") : tr("results.yourPB", null, "YOUR PB"),
-        `${shown >= 0 ? "+" : ""}${shown.toFixed(3)}s`);
-      gv.style.color = delta <= 0 ? "var(--faster)" : "var(--slower-ink)";
-      els.resultsTable.appendChild(gr);
-    }
+  if (daily && G.daily.shareResult) {
+    const dailyBest = G.daily.shareResult().best;
+    els.resultsTable.appendChild(pairRow(tr("results.dailyBest", { day: daily.day }, "{day} BEST WITH THIS SETUP"),
+      isFinite(dailyBest) ? lapClock(G, dailyBest) : tr("results.noValidLap", null, "NO VALID LAP")).row);
   }
 
   // MEDAL. Thresholds from the model's pole for this circuit at this pace and
@@ -719,7 +730,7 @@ function buildTTResults() {
   if (pole > 0) {
     const held = Ghost.medal();
     const next = Quali.MEDALS.slice().reverse().find(([m]) => !held || Quali.MEDAL_RANK[m] > Quali.MEDAL_RANK[held]);
-    const { row: mr, label: ml } = pairRow(tr("results.medal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "MEDAL — {medal}"),
+    const { row: mr, label: ml } = pairRow(tr("results.replayMedal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "REPLAY MEDAL — {medal}"),
       next ? tr("results.nextMedal", { medal: medalName(next[0]), time: lapClock(G, pole * next[1]) }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: lapClock(G, pole) }, "POLE {time}"));
     if (held) ml.style.color = `var(--${held})`;
     els.resultsTable.appendChild(mr);
@@ -782,11 +793,10 @@ function buildTTResults() {
   // results share the lap this player owns, and installGuest never writes it.
   const shareGhost = Ghost.snapshot();
   if (shareGhost) {
-    const activeDaily = G.daily && G.daily.isActive() && G.daily.current ? G.daily.current() : null;
     const shareOpts = {
       track: track.def.id,
       context: Ghost.context(),
-      day: activeDaily && activeDaily.day ? activeDaily.day : null,
+      day: daily?.day || null,
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track

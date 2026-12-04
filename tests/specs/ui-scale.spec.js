@@ -1274,7 +1274,7 @@ test("UI inspector explains adaptive CSS changes without confusing layout with s
   writeFileSync(testInfo.outputPath("adaptive-inspection.json"), JSON.stringify(report, null, 2));
 });
 
-test("UI inspector keeps flattened Garage tabs actionable through a viewport sweep", async ({ page }, testInfo) => {
+test("UI inspector keeps Garage categories actionable through a viewport sweep", async ({ page }, testInfo) => {
   const { inspectResponsive } = await import("../../tools/ui/explorer/inspector.mjs");
   const { writeFileSync } = await import("node:fs");
   const errors = collectPageErrors(page);
@@ -1283,9 +1283,9 @@ test("UI inspector keeps flattened Garage tabs actionable through a viewport swe
   await page.evaluate(() => { __apex.agentHelp(); __apex.headless(true); });
   await page.locator("#mb-garage").click();
   await expect(page.locator('#carsetup:not([aria-busy="true"])')).toBeVisible();
-  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
-  for (const r of report.records) {
-    const tab = r.inspection.controls.find(c => c.selector === "#cs-tab-team");
+  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team, #cs-category", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
+  for (const [i, r] of report.records.entries()) {
+    const tab = r.inspection.controls.find(c => c.selector === (i === 0 ? "#cs-tab-team" : "#cs-category"));
     expect(tab).toBeTruthy();
     expect(r.settlement.stable).toBe(true);
     expect(tab.reachability.hit).toBe("hits");
@@ -1294,8 +1294,8 @@ test("UI inspector keeps flattened Garage tabs actionable through a viewport swe
     expect(tab.reachability.clippedBy.filter(c => boxless.some(b => b.selector === c.selector))).toEqual([]);
     expect(r.inspection.errorOverlay).toEqual([]);
   }
-  await page.locator("#cs-tab-team").click();
-  await expect(page.locator("#cs-tab-team")).toHaveAttribute("aria-selected", "true");
+  await page.locator("#cs-category").selectOption("team");
+  await expect(page.locator("#cs-options")).toHaveAttribute("aria-labelledby", "cs-tab-team");
   writeFileSync(testInfo.outputPath("garage-adaptive-inspection.json"), JSON.stringify(report, null, 2));
   expect(errors).toEqual([]);
 });

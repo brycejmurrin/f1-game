@@ -808,8 +808,8 @@ test("the pause → settings → sub-sheet Escape ladder presses each sheet's ow
   assert.deepEqual(ids, ["pm-resume", "pm-restart", "pm-settings", "pm-strategy", "pm-review", "pm-practice", "pm-photo", "pm-howto", "pm-checkpoint-save", "pm-checkpoint-retry", "pm-checkpoint-rewind", "pm-standings", "pm-skip-results", "pm-quit"]);
   const settingsIndex = html.slice(html.indexOf('id="pm-settings-index"'), html.indexOf("</nav>", html.indexOf('id="pm-settings-index"')));
   const doors = [...settingsIndex.matchAll(/<button id="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(doors, ["pm-open-controls", "pm-open-driving", "pm-open-display", "pm-open-appearance", "pm-open-a11y", "pm-audio", "pm-open-graphics", "pm-open-visual", "pm-open-progress", "pm-open-files", "pm-open-credits"],
-    "SETTINGS has the eleven top-level doors in category order (ABOUT & CREDITS last)");
+  assert.deepEqual(doors, ["pm-open-controls", "pm-open-driving", "pm-open-display", "pm-open-appearance", "pm-open-screen-layouts", "pm-open-a11y", "pm-audio", "pm-open-graphics", "pm-open-visual", "pm-open-progress", "pm-open-files", "pm-open-credits"],
+    "SETTINGS keeps the twelve static doors in category order with About & Credits last");
   assert.doesNotMatch(settingsIndex, /id="pm-advanced"/);
   assert.match(html, /id="pm-panel-controls"[\s\S]*id="pm-advanced"[^>]*>ADVANCED INPUT &amp; HANDLING/);
   const driving = html.slice(html.indexOf('id="pm-panel-driving"'), html.indexOf("</section>", html.indexOf('id="pm-panel-driving"')));
@@ -1407,15 +1407,16 @@ test("INCIDENTS: one before the first line crossing is LAP 1, never LAP 0 (#5883
 
 // #5672: CLEAR GHOST deleted the PB ghost AND its medal on one tap, and YOUR PB read +0.000s on every record
 // (Ghost.finishLap had already made this lap the ghost). The clear arms first; the PB row compares with the
-// best the record replaced (meta.prevBest, written by session-records.js before finishLap).
-function bootTT(meta) {
+// comparable board best captured by SessionRecords before the timed lap was written.
+function bootTT(priorBest) {
   let cleared = 0;
-  const ghost = { snapshot: () => null, hasGhost: () => true, bestTime: () => 131.055, meta: () => meta, medal: () => null, clear() { cleared++; return true; } };
+  const ghost = { snapshot: () => null, hasGhost: () => true, bestTime: () => 131.055, meta: () => ({ prevBest: 200 }), medal: () => null, clear() { cleared++; return true; } };
   const h = bootResults({ season: null, cars: [], seasonMode: false, globals: { Ghost: ghost } });
   const armed = new Set(), labels = [];
   Object.assign(h.G, {
     player: { best: 131.0552 }, ttNewRecord: true, ttSessionTs: 10,
-    records: { board: () => [{ t: 131.055, code: "AAA", name: "Alpha", teamId: "red", ts: 11 }] }, teamById: () => null,
+    records: { acceptedBest: () => 131.0552, acceptedNewRecord: () => true, acceptedPriorBest: () => priorBest,
+      board: () => [{ t: 131.055, code: "AAA", name: "Alpha", teamId: "red", ts: 11 }] }, teamById: () => null,
     // game.js armConfirm's contract: the first press arms (label swap), the second runs the action.
     armConfirm: (btn, text, action) => { if (!armed.has(btn)) { armed.add(btn); labels.push(text); btn.textContent = text; return false; } armed.delete(btn); action(); return true; },
   });
@@ -1425,13 +1426,13 @@ function bootTT(meta) {
 const ttRow = (h, name) => rowsOf(h.els.resultsTable).find((r) => nameOf(r) === name);
 const ttPts = (row) => row.children.find((c) => c.classList.contains("res-pts")).textContent;
 
-test("TIME TRIAL: YOUR PB shows the gain over the replaced best on a new record (#5672)", () => {
-  assert.equal(ttPts(ttRow(bootTT({ prevBest: 132.252 }).h, "YOUR PB")), "-1.197s");
-  assert.equal(ttPts(ttRow(bootTT({}).h, "YOUR PB")), "+0.000s", "an old ghost with no prevBest (the first lap ever) keeps the old row");
+test("TIME TRIAL: a new record compares to the prior board best even with old ghost metadata (#5672)", () => {
+  assert.equal(ttPts(ttRow(bootTT(132.252).h, "VS PRIOR PB")), "-1.197s");
+  assert.equal(ttPts(ttRow(bootTT(Infinity).h, "PERSONAL BEST")), "FIRST COMPARABLE LAP");
 });
 
 test("TIME TRIAL: CLEAR GHOST arms on the first tap and clears only on the second (#5672)", () => {
-  const t = bootTT({ prevBest: 132.252 });
+  const t = bootTT(132.252);
   const btn = () => t.h.els.resultsTable.children.find((c) => c.id === "res-ghost-clear");
   btn().onclick();
   assert.deepEqual([t.cleared(), btn().textContent, t.labels], [0, "TAP AGAIN TO CLEAR", ["TAP AGAIN TO CLEAR"]]);

@@ -20,7 +20,7 @@ function create(G) {
   // Paint `rows` (the model's classification, car refs already dropped) into
   // #q-table and retitle. null rows clear the table — the sheet opening on an
   // empty model is legitimate (nothing simulated yet).
-  function build(rows) {
+  function build(rows, startPosition = null) {
     const body = $("q-table");
     if (!body) return;
     body.textContent = "";
@@ -44,12 +44,20 @@ function create(G) {
       if (r.isPlayer) row.setAttribute("aria-current", "true");
       body.appendChild(row);
     }
+    // null is the provisional phase; zero means the session ran but the slot is unavailable.
+    const done = startPosition !== null;
     const title = $("q-title");
     if (title) {
       const you = rows.find((r) => r.isPlayer);
       const name = G.seasonMode && typeof SeasonCal !== "undefined" && SeasonCal.qualiLabel ? SeasonCal.qualiLabel(G.season) : I18n.t("quali.title", null, "QUALIFYING");
-      title.textContent = you ? `${name} — P${you.pos}` : name;
+      const outcome = you && (you.noTime ? I18n.t("quali.noTime", null, "NO TIME")
+        : `${you.human ? I18n.t("quali.driven", null, "DRIVEN") : I18n.t("quali.simulated", null, "SIMULATED")} · P${you.pos}`);
+      title.textContent = done
+        ? (outcome ? `${name} — ${outcome}` : name)
+        : I18n.t("quali.estimatedOrder", null, "ESTIMATED QUALIFYING ORDER");
     }
+    const go = $("q-go");
+    if (go) go.dataset.startPosition = done && startPosition > 0 ? String(startPosition) : "";
     // LICENCE BADGES: a DRIVEN pole only — a simulated time for a player who
     // never ran a lap is not one (js/career/badges.js).
     // The banner toast is hidden behind this sheet, so the unlock is a card on
@@ -69,9 +77,9 @@ function create(G) {
   }
   let poleNew = false;
 
-  function open(rows) {
+  function open(rows, startPosition) {
     Log.info("ui", "QualiSheet.open");
-    build(rows);
+    build(rows, startPosition);
     $("quali").hidden = false;
     ScrollFade.refresh();
     // Say the pole badge (see results-sheet.js sayCards).

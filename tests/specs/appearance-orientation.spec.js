@@ -5,6 +5,7 @@
 //      key and no painted size (--ui-scale, --hud-btn-scale).
 //   2. SEPARATE (opt-in): a settled portrait boot loads the lazy LayoutPresets and swaps in portrait's copy once.
 // Chromium emulation: not WebKit, not his device (bryce-phone `limits`).
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { rotateIPhone15, LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
 import { test, expect } from "@playwright/test";
 import { openBrycePhone, brycePhone } from "../../tools/lib/bryce-phone.mjs";
@@ -302,7 +303,7 @@ test.describe("Choose a page state before arranging", () => {
   test("Garage opens the editor on the selected livery tab", async ({ page }) => {
     await prepare(page, "carsetup");
     const tab = page.locator("#cs-tab-livery");
-    await tab.tap();
+    await pickGarageCategory(page, "livery");
     await expect(tab).toHaveAttribute("aria-selected", "true");
     await editThenCancel(page, "carsetup", "liveryOptions");
     await expect(tab).toHaveAttribute("aria-selected", "true");

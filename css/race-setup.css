@@ -27,6 +27,15 @@
    scroll region needs. */
 #ss-inner { --sheet-w: 1020px; --pair-at: 620px; --fit-at: 300px; --pair-compact: wide; --compact-at: 480px; }
 #ss-inner:not([data-shape="tall"]) { --fit-at: 220px; }
+#ss-pool > [data-season-section] { display: contents; }
+#ss-sections { margin-top: var(--gap); }
+#ss-summary { margin: 0; }
+#ss-inner[data-pair="on"] #ss-sections,
+#ss-inner:not([data-pair="on"])[data-season-section="calendar"] #ss-pool > [data-season-section="rules"],
+#ss-inner:not([data-pair="on"])[data-season-section="rules"] :is(#ss-cal, #ss-pool > [data-season-section="calendar"]) {
+  display: none;
+}
+
 /* Compact WIDE keeps the calendar + pool pair (same as #sel-inner). Compact
    TALL still stacks — `--pair-compact: wide` only holds the pair on a wide
    shape. `.pane-pair` still defaults `off` for garage / career. */
@@ -161,8 +170,8 @@
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
   align-content: start; column-gap: calc(var(--gap) * 0.5);
 }
-#ss-inner[data-pair="on"][data-density="compact"] #ss-pool > :not(.track-row) { grid-column: 1 / -1; }
-#ss-inner[data-pair="on"][data-density="compact"] #ss-pool > .track-row {
+#ss-inner[data-pair="on"][data-density="compact"] #ss-pool > [data-season-section] > :not(.track-row) { grid-column: 1 / -1; }
+#ss-inner[data-pair="on"][data-density="compact"] #ss-pool > [data-season-section] > .track-row {
   flex-direction: column; align-items: flex-start; justify-content: center; gap: 0;
   padding-inline: calc(var(--gap) * 0.75);
 }

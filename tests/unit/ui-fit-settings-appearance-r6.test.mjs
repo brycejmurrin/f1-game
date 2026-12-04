@@ -16,7 +16,7 @@ const PAD = "calc(var(--tap) + var(--pad))";
 const PANEL = "#pm-panel-appearance[data-appearance-studio]";
 const BODY = "#pmsettings:has(#pm-panel-appearance:not([hidden])[data-appearance-studio]) #pm-settings-body";
 const FOOT = "#pmsettings:has(#pm-panel-appearance:not([hidden])[data-appearance-studio]) #pmsettings-inner > .sheet-foot";
-const TALL = "#pmsettings-inner[data-shape=\"tall\"] #appearance-studio";
+const TALL = "#pmsettings-inner[data-shape=\"tall\"] #appearance-themes";
 const TALL_CTRL = "#pmsettings-inner[data-shape=\"tall\"] #appearance-studio [data-as=\"controls\"]";
 const TALL_PREV = "#pmsettings-inner[data-shape=\"tall\"] #appearance-studio [data-as=\"preview-side\"]";
 const TALL_LIST = "#pmsettings-inner[data-shape=\"tall\"] #appearance-studio [data-as=\"preset-list\"]";
@@ -50,10 +50,10 @@ test("tall studio puts presets first and uses a 2-col tile track", () => {
 });
 
 test("the studio is one column with the preview on top; two columns only from 52rem of sheet (gap 4)", () => {
-  assert.equal(decl(rules, "#appearance-studio", "grid-template-columns"), "minmax(0, 1fr)");
+  assert.equal(decl(rules, "#appearance-themes", "grid-template-columns"), "minmax(0, 1fr)");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preview-side\"]", "order"), "-1", "preview first in the stack");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preview-side\"]", "position"), "static");
-  assert.equal(decl(rules, "#appearance-studio", "grid-template-columns", WIDE), "minmax(0, 1.15fr) minmax(0, 0.95fr)");
+  assert.equal(decl(rules, "#appearance-themes", "grid-template-columns", WIDE), "minmax(0, 1.15fr) minmax(0, 0.95fr)");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preview-side\"]", "position", WIDE), "sticky");
   assert.equal(decl(rules, "#appearance-studio [data-as=\"preset-list\"]", "grid-template-columns", WIDE), "repeat(4, minmax(0, 1fr))",
     "a laptop sheet: four across, so ENDURANCE fits its tile (#7726)");

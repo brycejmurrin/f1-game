@@ -29,6 +29,20 @@ test.describe.parallel("Career — the modes screen", () => {
     await expect(page.locator("#cr-go")).toBeHidden();
   });
 
+  test("portrait mode switch puts My Team saves above the fold", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await boot(page);
+    await page.locator("#mb-career").click();
+    const switcher = page.locator("#cr-mode-switch");
+    await expect(switcher.getByRole("button", { name: "DRIVER CAREER" })).toBeInViewport();
+    const myTeam = switcher.getByRole("button", { name: "MY TEAM" });
+    await expect(myTeam).toBeInViewport();
+    await myTeam.click();
+    await expect(myTeam).toBeFocused();
+    await expect(page.locator("#cr-right .cr-slot-main").first()).toBeInViewport();
+    await expect(page.locator("#cr-left")).toBeHidden();
+  });
+
   test("Daily class merges still allow a native career backup download", async ({ page }, info) => {
     await page.addInitScript(() => {
       localStorage.setItem("apex26.gfxBackend", "three");
@@ -478,10 +492,11 @@ test.describe.parallel("Career — the hire's contract", () => {
     });
     expect(pending).not.toBeNull();
     expect(["renew", "left"]).toContain(pending.kind);
-    // The hub says so, and will not let the season start.
     await page.evaluate(() => window.__apex.career(true));
-    await expect(page.locator("#cr-go")).toBeDisabled();
-    await expect(page.locator("#cr-go")).toHaveText("SIGN A DRIVER");
+    await expect(page.locator("#cr-go")).toHaveText("REVIEW DRIVERS");
+    await page.locator("#cr-go").click();
+    await expect(page.locator("#cr-hire-heading")).toBeFocused();
+    await expect(page.locator("#race-settings")).toBeHidden();
   });
 
   test("re-signing takes their asking price and clears the block", async ({ page }) => {
@@ -498,7 +513,7 @@ test.describe.parallel("Career — the hire's contract", () => {
       return window.__apex.careerHire();
     });
     expect(offer.kind).toBe("renew");
-    await expect(page.locator("#cr-go")).toBeDisabled();
+    await expect(page.locator("#cr-go")).toHaveText("REVIEW DRIVERS");
     await expect(page.locator("#cr-rehire")).toBeVisible();
     await page.locator("#cr-rehire").click();
     const renewed = await page.evaluate(() => ({
