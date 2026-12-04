@@ -13,9 +13,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const ALLOW_FILE = path.join(ROOT, "tests/data/cli-help-allowlist.json");
 /** The offender count when the lint landed (#8055). Never raise it: fix the CLI's help instead. */
 const CEILING = 22;

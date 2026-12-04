@@ -4,10 +4,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const DATA_CSS = fs.readFileSync(path.join(ROOT, "css/data.css"), "utf8");
 const OVERLAYS_CSS = fs.readFileSync(path.join(ROOT, "css/overlays.css"), "utf8");
 const rules = cssRules(DATA_CSS);

@@ -18,11 +18,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
 const ENV_WILD = { ambientSky: [0.369, 0.374, 0.386], ambientGround: [0.071, 0.092, 0.125],
