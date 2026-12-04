@@ -52,8 +52,11 @@ and a restart). Already counted by the game's own `diag().roLoops`; browser-beni
    only in `LAZY_TRACK_BUILD` (tools/manifest.cjs). Callers (lsp_callers `Tracks.terrainY`: 20 uses, 13 calls, 10
    files) are the build kit, race-bundle flyby, lamp bake after a build, and agent hooks that need a built track; on
    a fresh title `typeof TrackTerrainQuery === "object"` already (prefetched). No reachable path before the bundle.
-5. `js/roster.js` is not in `sw.js`'s precache list; neither was it before #8548 (`git show 2da1e096^1:sw.js`), nor
-   are other eager shell scripts. Not a regression.
+5. `js/roster.js` is precached: `sw.js` has no static list for eager scripts and parses the shell's own tags at
+   install (sw.js:707), and `js/roster.js` is a `FULL` shell tag (tools/manifest.cjs:136). A grep of live `sw.js` for
+   the name finds nothing, by design. Not a gap.
+
+All five static claims above: finding-verifier CONFIRMED 5/5 (0 refuted, 0 stale).
 
 ## NEEDS-BROWSER, not settled
 
