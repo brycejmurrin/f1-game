@@ -27,7 +27,11 @@ two channels — "state" (unreliable/unordered: snapshots + inputs; a late
 packet is worthless) and "event" (reliable/ordered: lobby, start tick, lap
 times, results). loopback() wires two endpoints IN ONE PAGE with injectable
 latency/jitter/loss so the netcode is testable with no network at all; rtc()
-is the real RTCPeerConnection. Both deliver only on pump(), so latency and
+is the real RTCPeerConnection. Each body lives in its own file and binds at
+call time: loopback() in `js/net/transport-loopback.js` (`NetLoopback`, agent
+surface only), rtc() in `js/net/transport-rtc.js` (`NetRtc`: channels, the
+backpressure queue, the disconnect grace and the ICE restart courier).
+Both deliver only on pump(), so latency and
 loss are reproducible rather than wall-clock. No TURN credential ships in the
 client: browser-visible provider keys are reusable by anyone who downloads the
 game. Configure a player-owned, short-lived credentials endpoint through
