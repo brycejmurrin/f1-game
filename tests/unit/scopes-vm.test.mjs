@@ -199,7 +199,8 @@ test("after a raced episode with a wall hit and a debris burst, two episode exit
   games.push(g);
   const a = g.apex, G = g.G;
   a.debris(true);
-  assert.ok(await g.settle(() => g.sandbox.DebrisWorld.status().ready, 4000), "Rapier and the debris pools landed");
+  // Await the load itself: the wasm compiles off-thread, so a settle() turn budget races it (3..6000+ turns).
+  assert.equal(await g.sandbox.DebrisWorld.ready(), true, "Rapier and the debris pools landed");
   a.setInput({ throttle: true, steer: 0 });
   g.step(600);
   a.clearInput();

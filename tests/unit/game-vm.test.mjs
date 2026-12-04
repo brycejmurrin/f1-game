@@ -80,7 +80,8 @@ test("reset clears caution holds and queued debris without changing same-seed ro
   t.after(() => r.close());
   const A = r.apex;
   A.debris(true);
-  assert.ok(await r.settle(() => r.sandbox.DebrisWorld.status().ready, 4000), "Rapier and the debris pools landed");
+  // Await the load itself: the wasm compiles off-thread, so a settle() turn budget races it (3..6000+ turns).
+  assert.equal(await r.sandbox.DebrisWorld.ready(), true, "Rapier and the debris pools landed");
   const physical = () => {
     const snapshot = A.physState();
     // Coaching state is a UI/session diagnostic, not the physical rollout.
