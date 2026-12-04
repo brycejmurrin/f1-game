@@ -23,18 +23,10 @@ function ensureScreen() {
   const saves = typeof SettingsExport !== "undefined" && SettingsExport.ready ? SettingsExport.ready() : null;
   // Regulations / CareerExperience (LAZY_CAREER) are read by the screen's cards: they land before it mounts.
   const body = ensureBody();
-  _load = Promise.all([ScriptLoader.create().load(files, edges, { strict: true }), saves, body]).then(([ok, , bodyOk]) => {
-    if (!ok || bodyOk === false || typeof CareerScreen === "undefined") {
-      _load = null;
-      Log.warn("ui", "the career UI bundle did not load");
-      return false;
-    }
-    return true;
-  }).catch((e) => {
-    _load = null;
-    Log.warn("ui", "the career UI bundle did not load: " + (e && e.message || e));
-    return false;
-  });
+  const fail = (why) => { _load = null; Log.warn("ui", "the career UI bundle did not load" + why); return false; };
+  _load = Promise.all([ScriptLoader.create().load(files, edges, { strict: true }), saves, body]).then(([ok, , bodyOk]) =>
+    (!ok || bodyOk === false || typeof CareerScreen === "undefined") ? fail("") : true
+  ).catch((e) => fail(": " + (e && e.message || e)));
   return _load;
 }
 
