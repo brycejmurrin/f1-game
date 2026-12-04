@@ -67,6 +67,36 @@ All five static claims above: finding-verifier CONFIRMED 5/5 (0 refuted, 0 stale
   Chromium build (158) rather than the game. Not ranked: the browser lock stayed with the chrome-devtools server, so a
   `gfx-probe --tlx-webgpu` cross-check could not run here.
 
+## Deep pass (Bryce: "Go much deeper", same day)
+
+New tip `cef178c6` (adds #8592 SurveyHud lazy, #8544 career-setup carve, #8491 results-coach carve, #8591 debris
+dt). Open PR heads served from worktrees: #8589 `4e5da129`, #8538 `519bc1fe`, #8466 `5b2df7b3`. Static slice by
+agent `code-hunter`, every claim re-read by `finding-verifier` (4/4 CONFIRMED, 0 refuted).
+
+### Confirmed rows
+
+| # | Repro | file:line | Mechanism (trigger → effect) | Player impact | Fix sketch | Test that would catch it |
+|---|---|---|---|---|---|---|
+| 1 | `git -C <#8466 head> merge-tree --write-tree --name-only cef178c6 HEAD` → conflict only in `js/physics/debris-world.js` | #8466 `js/physics/debris-pools.js:196-197` vs tip `js/physics/debris-world.js:584-590`, `js/physics/wall-clamp.js:61` | #8343 (tip) made the 3rd `wallImpact` arg lateral speed `vIn = xOver/dt`; #8466 moved the OLD body `paceSev(xOver*60 + …)` into a new file that merges silently, and its façade forwards the arg unchanged → resolving the one conflict by keeping the façade multiplies `vIn` by 60 again | once #8466 lands: every wall brush scores ~60x severity, debris and marbles spawn on feather touches | in `debris-pools.js` take `vIn`: `paceSev(vIn + Math.abs(c.speed‖0)*0.15)`, port the #8343 comment; rebase #8466 on the tip. It is the only tip change to moved code (`git diff 3040f127 cef178c6 -- js/physics/debris-world.js`: one hunk) | unit: `DebrisWorld.wallImpact` with `vIn=0.5` at 60 and 120 Hz asserts the queued `sev` equals the pre-carve value |
+| 2 | p8589: touch-drag the select-screen car list (`#sel-car`), or tap START RACE (`#rs-go`) on a path with no drive-out | #8589 `js/game.js:3552`, `js/garage/prebuild.js:352-379` | a `pointerdown` on `#mb-garage`/`#sel-car`/`#rs-go` queues `cam.prebuild("car")` then `("room")` on later macrotasks, both synchronous main-thread builds (~1-2.5 s at 4x CPU); no `pointercancel` cancel, no drive-out check, not charged to `phoneSpent` (`spends()` true only for `want:"title"`) | once #8589 lands: a freeze at the start of a phone scroll on the select screen; a slower RACE! when the build is never used | arm on `click`/`pointerup` (or cancel on `pointercancel`); skip `#rs-go` when the drive-out will not play | garage-prebuild unit: `pointerdown` then `pointercancel` asserts no `cam.prebuild` call |
+| 3 | `apex_job_start memory_census {mode:"race", tracks:["suzuka","monaco"], cycles:4}` → verdict `failed`, rows from `1:monaco` on `aliveTracks: []` | `tools/lib/mem-census.mjs:37-43`, `tools/gfx/mem-census.mjs:89`, `:165-173` | race-mode cycles call `__apex.race()` from race state, so `loadTrackStepped` (`js/game.js:1957-1962`) builds via `TrackBuildClient.build` + `replay`, bypassing the wrapped `Tracks.build`/`buildPaced` → no WeakRef, false "expected only the current observed track root" | none to players; the leak gate is blind to the worker-replay path and always reports `failed` in race mode | also observe the track `_loadTrackBody` installs (or wrap `TrackBuildClient.replay`) | the census's own unit: a race-mode fixture with a worker-replayed track expects one alive root |
+
+Lower: #8589 `prebuild.js:352` `intent()` ignores `run()`'s `running` flag, so it can overwrite `gate.garageKey`
+mid-run (stale key, at most one duplicate room build). Belongs with row 2.
+
+### Deep flows run (all clean, on `cef178c6`)
+
+- NEW CAREER through the real setup screen (`#mb-career` → SLOT 1 → team / seat / promise / calendar panes from
+  `CareerSetupUI` → START CAREER → GO RACING → quali sim → TO THE GRID): Albert Park in race, 0 throws.
+- `__apex.finishRace()` → results sheet (`ResultsCoach` loaded; podium, points, share card, NEXT ROUND), 0 throws.
+- NEXT ROUND → hub → round 2 race entry (Shanghai, a circuit switch from results): heap 152 → 132 MB, 0 throws.
+- Restart soak on the career race (10 restarts, heap snapshots before and after): in progress at this commit.
+- #8538 head: its train red is fixed at the head (`js/core/lazy-bundles.js:326-337` probes `TrackTerrainQuery` and
+  `TrackBuildRun` by bare name); merges cleanly with the tip.
+- TLX WebGPU NEEDS-BROWSER row: settled as this box. `renderer_probe {backend:"webgpu"}` under Playwright Chromium
+  also ends "soft-present is STALE" (readback wedged), the known SwiftShader wedge
+  (docs/notes/PERF-GPU3-2026-10-30.md:304). Dropped: box-only.
+
 ## Hand-off
 
 - Orchestrator: one `node tools/gfx/gfx-probe.mjs --backend three --tlx-webgpu --lavapipe monza` (Playwright
