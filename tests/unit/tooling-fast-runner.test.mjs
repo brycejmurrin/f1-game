@@ -574,6 +574,37 @@ test("select-recall guards cases: --changed selects the unit test that caught ea
   assert.equal(guardsRecall(GUARDS_CASES, () => ({ reason: "matched", files: [] })).every((r) => !r.hit), true);
 });
 
+// Lens 18 N2: run 47170975047 failed net-lobby-lifecycle, a topical test the diff's own source pinned; tests/groups.json
+// in the same diff widened the selection to the floor, which holds no topical test, so the local floor dropped it.
+test("a widened selection keeps the topical tests the changed paths pin (and a changed topical test itself)", () => {
+  const scripts = { "test:tooling-fast": "node tools/ci/tooling-fast.mjs" };
+  const floorA = "tests/unit/" + "floor-a.test.mjs", floorB = "tests/unit/" + "floor-b.test.mjs";
+  const topPinned = "tests/unit/" + "topical-pinned.test.mjs", topEdited = "tests/unit/" + "topical-edited.test.mjs", topOther = "tests/unit/" + "topical-other.test.mjs";
+  const src = ["js/net", "lobby.js"].join("/"), groups = ["tests", "groups.json"].join("/");
+  const opts = { allFiles: [floorA, floorB], topicalFiles: [topPinned, topEdited, topOther], scripts,
+    pinIndex: new Map([[src, new Set([topPinned, floorA])]]) };
+  const narrow = selectToolingFastChanged([src], opts);
+  assert.deepEqual([narrow.reason, narrow.files], ["matched", [floorA, topPinned]]);
+  const wide = selectToolingFastChanged([src, groups, topEdited], opts);
+  assert.equal(wide.reason, "run-all-path");
+  assert.equal(wide.because, groups);
+  assert.deepEqual(wide.files, [floorA, floorB, topPinned, topEdited], "the whole floor AND the pinned / edited topical tests; not the unrelated one");
+  assert.deepEqual(wide.topical, [topPinned, topEdited]);
+  assert.deepEqual(narrow.files.filter((f) => !wide.files.includes(f)), [], "widening never drops a file the narrow selection had");
+  // Nothing pinned: the widened list is the floor, as before.
+  const plain = selectToolingFastChanged([groups], opts);
+  assert.deepEqual(plain.files, [floorA, floorB]);
+  assert.equal("topical" in plain, false);
+  // The real floor, the incident's shape: a js/net edit beside a run-all path keeps net-lobby-lifecycle.
+  const real = selectToolingFastChanged([src, ["tests/helpers", "dom-vm.mjs"].join("/")]);
+  const lobby = "tests/unit/net-lobby-lifecycle.test.mjs";
+  assert.deepEqual(TOOLING_FAST_FILES.filter((f) => f === lobby), [], "net-lobby-lifecycle is a topical test, not a floor file");
+  assert.deepEqual([lobby].filter((f) => !selectToolingFastChanged([src]).files.includes(f)), [], "the narrow selection has it");
+  assert.equal(real.reason, "run-all-path");
+  assert.deepEqual([lobby].filter((f) => !real.files.includes(f)), [], "the widened selection still runs it");
+  assert.deepEqual(TOOLING_FAST_FILES.filter((f) => !f.startsWith("//") && !real.files.includes(f)), [], "and the whole floor");
+});
+
 test("gate-only VM suites: an exact pin reports them as vm, never in files (#8353 row 7)", () => {
   const vmFile = "tests/unit/" + "x-vm.test.mjs", src = "js/physics/" + "ai-drive.js", sibling = "js/physics/" + "consts.js";
   const index = new Map([[src, new Set([vmFile])], ["js/physics", new Set([vmFile])]]);

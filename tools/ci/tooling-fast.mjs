@@ -1150,6 +1150,38 @@ function selectFloorChanged(changed, opts = {}) {
   const tfSet = new Set(allFiles);
   const pool = (opts.topicalFiles || (opts.allFiles ? [] : topicalPool())).filter((f) => !tfSet.has(f));
   const poolSet = new Set(pool);
+  // One walk for the narrow selection and for a widened one's topical tests: the path's own key, then each parent
+  // directory. A file edit has a precise dependency key and may also inherit its nearest directory pins, but never
+  // the bare top-level `js`/`css`/`tools` key: those generic pins describe the whole tree and made one UI edit select
+  // hundreds of unrelated structural tests. A directory edit still reaches its root and remains deliberately broad.
+  const walkPins = (norm, index, add) => {
+    const fileLike = /\.[^/]+$/.test(norm);
+    let cur = norm;
+    while (cur) {
+      if (fileLike && !cur.includes("/")) break;
+      const hits = index.get(cur);
+      if (hits) for (const t of hits) add(t);
+      const slash = cur.lastIndexOf("/");
+      if (slash < 0) break;
+      cur = cur.slice(0, slash);
+    }
+  };
+  // WIDENING MUST NOT DROP COVERAGE (lens 18 N2, 2026-12-03). The "full" list is the floor, which holds none of the
+  // always-on topical tests (net-unit, garage-unit, state-unit …) a narrow selection picks through its pins. So a
+  // diff that also touched tests/groups.json ran 1,106 files and lost the one test its own source pinned: run
+  // 47170975047 failed net-lobby-lifecycle, which `--changed` selected without groups.json and dropped with it.
+  // A widened selection therefore keeps the topical tests the changed paths pin (and a changed topical test itself).
+  const topicalPinned = () => {
+    if (!pool.length) return [];
+    const keep = new Set();
+    const index = opts.pinIndex || pinIndex();
+    for (const f of changed) {
+      const norm = String(f).replace(/\\/g, "/");
+      if (poolSet.has(norm)) keep.add(norm);
+      walkPins(norm, index, (t) => { if (poolSet.has(t)) keep.add(t); });
+    }
+    return pool.filter((f) => keep.has(f));
+  };
   // `changed` is the real diff size on EVERY path (it used to exist only on `empty`/`matched`, so a whole-floor
   // fallback printed `changed=0`); `because` names the first path that forced the fallback (#2663 follow-up).
   // `widened` is the human fragment for the first-line `WIDENED:` notice (#2890).
@@ -1158,12 +1190,14 @@ function selectFloorChanged(changed, opts = {}) {
     const widened = extra.widened || (because ? (
       NARROWABLE_INFRA.includes(because) ? narrowWidenReason(because) : `${because} forces full suite`
     ) : reason);
+    const topical = topicalPinned();
     return {
-      files: [...allFiles],
+      files: [...allFiles, ...topical],
       reason,
       shards: shardsCoveringFiles(allFiles, allFiles),
       changed: changed.length,
       widened,
+      ...(topical.length ? { topical } : {}),
       ...extra,
     };
   };
@@ -1281,21 +1315,7 @@ function selectFloorChanged(changed, opts = {}) {
     if (dataPinned.has(norm)) { for (const t of dataPinned.get(norm)) selected.add(t); continue; }
     if (tfSet.has(norm) || poolSet.has(norm)) selected.add(norm);
     if (norm.startsWith("css/")) for (const t of [...allFiles, ...pool]) if (CSS_SCAN_TEST_RE.test(t)) selected.add(t);
-    // A file edit has a precise dependency key and may also inherit its
-    // nearest directory pins. Do not fall through to the bare top-level
-    // `js`/`css`/`tools` key: those generic pins describe the whole tree and
-    // made one UI edit select hundreds of unrelated structural tests. A
-    // directory edit still reaches its root and remains deliberately broad.
-    const fileLike = /\.[^/]+$/.test(norm);
-    let cur = norm;
-    while (cur) {
-      if (fileLike && !cur.includes("/")) break;
-      const hits = index.get(cur);
-      if (hits) for (const t of hits) selected.add(t);
-      const slash = cur.lastIndexOf("/");
-      if (slash < 0) break;
-      cur = cur.slice(0, slash);
-    }
+    walkPins(norm, index, (t) => selected.add(t));
     if (/^tools\/ci\/tooling-fast\.mjs$/.test(norm)) selected.add("tests/unit/tooling-fast-runner.test.mjs");
   }
 
