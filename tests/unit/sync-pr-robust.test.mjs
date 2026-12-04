@@ -13,7 +13,6 @@ import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wai
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
 import { register, stop } from "../../tools/lib/run-pid.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // Records every argv so a test can assert WHAT git was asked, not just what the stub answered.
 const calls = [];
@@ -179,7 +178,7 @@ test("runProbe keeps shared config and caller identity while assigning the merge
   const root = path.join(dir, "repo");
   const remote = path.join(dir, "remote.git");
   fs.mkdirSync(root);
-  const env = { ...cleanEnv() };
+  const env = { ...process.env };
   for (const key of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) delete env[key];
   const exec = (cmd, args, opts = {}) => cmd === "node"
     ? { status: 0, stdout: "", stderr: "" }

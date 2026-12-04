@@ -30,7 +30,6 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { MINIFY_OPTIONS, canMinify, minifyExcluded, minifySource, minifyStaged, minifyTargets, minifyJobCount, unminifiedPolicy,
   minifyCss, minifyShellHtml, minifyStagedShell, cssTargets } from "../../tools/desktop/minify.mjs";
 import { inlineScripts, cspFor, scriptHash } from "../../tools/gen/gen-shell.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -251,7 +250,8 @@ test("a failed minify task leaves every staged source/map untouched in serial an
 
 // A local (non-Actions, non-release) env, so the skip below does not depend on the CI event.
 function localEnv() {
-  const env = cleanEnv();
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith("GITHUB_")) delete env[k];
   delete env.APEX_RELEASE_BUILD;
   return env;
 }
@@ -330,7 +330,8 @@ test("minifyStaged without terser: throws in a release build, logs and skips in 
     return next(name, context);
   }`);
   const moduleURL = pathToFileURL(path.join(ROOT, "tools/desktop/minify.mjs")).href;
-  const base = cleanEnv();
+  const base = { ...process.env };
+  for (const k of Object.keys(base)) if (k.startsWith("GITHUB_")) delete base[k];
   delete base.APEX_RELEASE_BUILD;
   const run = (extra) => spawnSync(process.execPath, ["--experimental-loader", loader, "--input-type=module", "--eval",
     `import { minifyStaged } from ${JSON.stringify(moduleURL)}; console.log(JSON.stringify(await minifyStaged(${JSON.stringify(dir)}, { jobs: 1 })));`],

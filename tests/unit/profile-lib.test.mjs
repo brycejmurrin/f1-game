@@ -6,7 +6,6 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import * as espree from "espree";
 import { aggregate, diff, verdict, formatDiff, formatTable, median, intervalStats } from "../../tools/perf/lib.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const run = (p50, p95 = p50 * 2) => ({ spans: { physics: { p50, p95, p99: p95, max: p95, n: 100 } } });
 
@@ -276,7 +275,7 @@ function profileCliFixture() {
     invoke(args, env = {}) {
       rmSync(marker, { force: true });
       const r = spawnSync(process.execPath, [cli, ...args], { cwd: dir,
-        env: { ...cleanEnv(), PROFILE_MARKER: marker, ...env }, encoding: "utf8", timeout: 3000 });
+        env: { ...process.env, PROFILE_MARKER: marker, ...env }, encoding: "utf8", timeout: 3000 });
       let acquisitions = [];
       try { acquisitions = readFileSync(marker, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse); }
       catch (e) { if (e.code !== "ENOENT") throw e; }

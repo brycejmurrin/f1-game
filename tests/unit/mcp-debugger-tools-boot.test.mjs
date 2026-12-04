@@ -9,7 +9,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const JS_SH = path.join(ROOT, "tools/mcp/js-debugger-mcp.sh");
@@ -28,7 +27,7 @@ async function stdioSession(command, args, { cwd = ROOT, env = {}, timeoutMs = 2
   const child = spawn(command, args, {
     cwd,
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0", ...env },
+    env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0", ...env },
   });
   const stderr = [];
   child.stderr.on("data", (d) => stderr.push(d));
@@ -176,7 +175,7 @@ test("relative tools/mcp path from a parent-of-repo cwd fails the way Cloud does
   const r = spawnSync("bash", ["tools/mcp/js-debugger-mcp.sh", "serve"], {
     cwd: parent,
     encoding: "utf8",
-    env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
+    env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
   });
   assert.notEqual(r.status, 0);
   const err = r.stderr || r.stdout || "";

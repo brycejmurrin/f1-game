@@ -14,7 +14,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectPrunable, parseRefs, parseHeads, archiveRefs, migrateTagRefs, landedRefs, archiveFallback, DEPLOY } from "../../tools/ci/prune-branches.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NOW = 1_800_000_000, DAY = 86400;
@@ -150,7 +149,7 @@ test("apply checks each audited tip and accepts merge evidence only for the requ
   const work = path.join(dir, "work");
   fs.mkdirSync(work);
   const git = (...args) => execFileSync("git", args, { cwd: work, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
-    env: { ...cleanEnv(), GIT_AUTHOR_NAME: "fixture", GIT_COMMITTER_NAME: "fixture", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_EMAIL: "t@example.org" } }).trim();
+    env: { ...process.env, GIT_AUTHOR_NAME: "fixture", GIT_COMMITTER_NAME: "fixture", GIT_AUTHOR_EMAIL: "t@example.org", GIT_COMMITTER_EMAIL: "t@example.org" } }).trim();
   git("init", "--bare", remote);
   git("init", "-b", "deploy");
   git("remote", "add", "origin", remote);

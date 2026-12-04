@@ -8,7 +8,6 @@ import { pathToFileURL } from "node:url";
 import { diagnose } from "../../tools/check/doctor.mjs";
 import { browserCachePath, resolveChromium } from "../../tools/lib/chromium-path.mjs";
 import { pickChromium } from "../../tools/lib/harness.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const scratch = path.join(ROOT, "scratch");
@@ -185,7 +184,7 @@ test("guard blocks edits enclosing generated spans and new generated-script inse
   const dir = fixture(t);
   const fakeBin = path.join(dir, "bin");
   put(dir, "bin/git", '#!/bin/sh\ncase "$*" in *--show-toplevel*) printf "%s\\n" "$APEX_TEST_ROOT" ;; esac\n', true);
-  const env = { ...cleanEnv(), PATH: fakeBin + path.delimiter + process.env.PATH, APEX_TEST_ROOT: dir };
+  const env = { ...process.env, PATH: fakeBin + path.delimiter + process.env.PATH, APEX_TEST_ROOT: dir };
   const hook = path.join(ROOT, ".claude/hooks/protect-files.sh");
   const guard = (tool_name, tool_input) => run("bash", [hook], { input: JSON.stringify({ tool_name, tool_input }), env });
   const shell = "before\n<!-- @gen-shell:test -->\nGENERATED\n<!-- @gen-shell:end -->\nafter\n";
@@ -241,7 +240,7 @@ test("browser cache selection falls back from nonwritable preferred and shared d
 test("doctor reports unusable configured browser cache and the selected fallback", (t) => {
   const dir = fixture(t);
   skillTree(dir);
-  const result = diagnose({ root: dir, env: { ...cleanEnv(), HOME: dir, PLAYWRIGHT_BROWSERS_PATH: "/dev/null/not-a-directory" } });
+  const result = diagnose({ root: dir, env: { ...process.env, HOME: dir, PLAYWRIGHT_BROWSERS_PATH: "/dev/null/not-a-directory" } });
   const cache = result.checks.find((c) => c.id === "runtime.browser-cache");
   assert.equal(cache.status, "warn");
   assert.equal(cache.details.configuredWritable, false);
@@ -253,7 +252,7 @@ test("doctor reports unusable configured browser cache and the selected fallback
 test("daemon health requires service/root identity, missing tmux is actionable, failed stop retains state", (t) => {
   const dir = fixture(t);
   const code = `import importlib.util, json, os, subprocess\nfrom pathlib import Path\nfrom argparse import Namespace\nspec=importlib.util.spec_from_file_location("probe", ${JSON.stringify(path.join(ROOT, "tools/mcp/probe-mcp.py"))})\np=importlib.util.module_from_spec(spec); spec.loader.exec_module(p)\np.CHROME_DAEMON_STATE=Path(os.environ["APEX_TEST_ROOT"])/"state"\np.CHROME_DAEMON_STATE.write_text("1234")\nclass Response:\n status=200\n def __enter__(self): return self\n def __exit__(self,*a): pass\n def read(self,*a): return json.dumps(health).encode()\nhealth={"ok":True}\np.urllib.request.urlopen=lambda *a,**kw: Response()\nassert p.daemon_port() is None\nhealth={"ok":True,"service":"apex-probe-chrome","rootId":"other-root"}\nassert p.daemon_port() is None\nhealth["rootId"]=p.CHROME_DAEMON_ID\nassert p.daemon_port()==1234\np.daemon_port=lambda:None\np.shutil.which=lambda name:None\nassert p.cmd_chrome_start(Namespace(port=1234))==1\nassert p.cmd_chrome_stop(Namespace())==1\nassert p.CHROME_DAEMON_STATE.exists()\np.daemon_port=lambda:1234\np._tmux=lambda *a:subprocess.CompletedProcess(a,1,"","denied")\nimport time\ntime.sleep=lambda n:None\nassert p.cmd_chrome_stop(Namespace())==1\nassert p.CHROME_DAEMON_STATE.exists()\np.daemon_port=lambda:None\nassert p.cmd_chrome_stop(Namespace())==1\nassert p.CHROME_DAEMON_STATE.exists()\np._tmux=lambda *a:subprocess.CompletedProcess(a,1,"","can\'t find session: absent")\nassert p.cmd_chrome_stop(Namespace())==0\nassert not p.CHROME_DAEMON_STATE.exists()\nprint("daemon safety passed")\n`;
-  const result = run("python3", ["-c", code], { env: { ...cleanEnv(), APEX_TEST_ROOT: dir, PYTHONDONTWRITEBYTECODE: "1" } });
+  const result = run("python3", ["-c", code], { env: { ...process.env, APEX_TEST_ROOT: dir, PYTHONDONTWRITEBYTECODE: "1" } });
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout, "stopped (if it was running)\ndaemon safety passed\n");
   assert.match(result.stderr, /tmux is required/);

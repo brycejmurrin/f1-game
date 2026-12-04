@@ -8,7 +8,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, LOCK } from "../helpers/apex-tools-mcp.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // A private test-bg registry per test (TS1): these tests used to overwrite the REAL
 // artifacts/logs/test-bg.json and restore it afterwards, which loses a live run's
@@ -281,7 +280,7 @@ test("committed catalog JSON matches tools/list and never binds 0.0.0.0", () => 
 test("serve-http /healthz and /mcp stay on loopback", async () => {
   const { spawn } = await import("node:child_process");
   const child = spawn(process.execPath, [MCP, "serve-http"], {
-    env: { ...cleanEnv(), APEX_MCP_HTTP_PORT: "0", APEX_MCP_MOCK: "1" },
+    env: { ...process.env, APEX_MCP_HTTP_PORT: "0", APEX_MCP_MOCK: "1" },
     cwd: ROOT,
     stdio: ["ignore", "pipe", "pipe"],
   });

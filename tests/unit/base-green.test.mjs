@@ -13,7 +13,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(ROOT, "tools/ci/base-green.sh");
@@ -28,7 +27,7 @@ function run(body, sha = SHA, extraEnv = {}) {
     fs.chmodSync(gh, 0o755);
     const r = spawnSync("bash", [SCRIPT, sha], {
       cwd: ROOT, encoding: "utf8",
-      env: { ...cleanEnv(), PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GH_TOKEN: "x", ...extraEnv },
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GH_TOKEN: "x", ...extraEnv },
     });
     return { out: r.stdout.trim(), err: r.stderr, status: r.status };
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

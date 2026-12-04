@@ -23,7 +23,6 @@ import {
 } from "../../tools/ci/guards-verdict.mjs";
 import { parseFailures, report as guardsReport } from "../../tools/ci/guards-report.mjs";
 import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
-import { cleanEnv as runnerFreeEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELPER = path.join(ROOT, "tools/ci/guards-verdict.mjs");
@@ -36,7 +35,7 @@ const ID = {
 };
 
 function cleanEnv(extra = {}) {
-  const env = { ...runnerFreeEnv(), ...ID, ...extra };
+  const env = { ...process.env, ...ID, ...extra };
   for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], {
     cwd: ROOT,
     encoding: "utf8",
@@ -82,7 +81,7 @@ function spawnTests(files, cwd) {
   return spawnSync(process.execPath, ["--test", ...files], {
     cwd,
     encoding: "utf8",
-    env: Object.fromEntries(Object.entries(runnerFreeEnv()).filter(([key]) => key !== "NODE_TEST_CONTEXT")),
+    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "NODE_TEST_CONTEXT")),
   });
 }
 

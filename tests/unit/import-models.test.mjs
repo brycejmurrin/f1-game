@@ -17,7 +17,6 @@ import zlib from "node:zlib";
 import cp from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -79,7 +78,7 @@ test("import-models bakes gltf+bin+atlas into AX26 with sampled colours", async 
     buildFixture(src);
     const r = cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "import-models.mjs"), src, "--mat", "CONCRETE", "--height", "12", "--prefix", "q_"],
-      { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+      { env: { ...process.env, APEX_PACK_DIR: out }, encoding: "utf8" });
     assert.equal(r.status, 0, `importer failed:\n${r.stdout}${r.stderr}`);
 
     const man = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));
@@ -181,7 +180,7 @@ test("import-models samples indexed (colour-type 3) Kenney-style colormaps", asy
 
     const r = cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "import-models.mjs"), src, "--mat", "CONCRETE", "--height", "1", "--prefix", "k_"],
-      { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+      { env: { ...process.env, APEX_PACK_DIR: out }, encoding: "utf8" });
     assert.equal(r.status, 0, `importer failed:\n${r.stdout}${r.stderr}`);
     const man = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));
     const geo = await readAX26(path.join(out, man.models.k_barrier.file));
@@ -215,7 +214,7 @@ test("the importer CLI exits 2 when every model file fails, and 0 with the good 
     fs.writeFileSync(path.join(mixed, "empty.gltf"), empty);
     const run = (src) => cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "import-models.mjs"), src, "--mat", "CONCRETE", "--height", "12", "--prefix", "x_"],
-      { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+      { env: { ...process.env, APEX_PACK_DIR: out }, encoding: "utf8" });
     const allBad = run(bad);
     assert.equal(allBad.status, 2, `every file skipped must fail the run:\n${allBad.stdout}${allBad.stderr}`);
     assert.match(allBad.stdout, /imported 0\/1/);
@@ -236,7 +235,7 @@ test("--scale keeps a kit's relative sizes: a uniform metres-per-unit factor whe
     buildFixture(src);
     const run = (args) => cp.spawnSync(process.execPath,
       [path.join(ROOT, "tools", "gen", "import-models.mjs"), src, "--mat", "CONCRETE", ...args, "--prefix", "s_"],
-      { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8" });
+      { env: { ...process.env, APEX_PACK_DIR: out }, encoding: "utf8" });
     const height = async (r) => {
       assert.equal(r.status, 0, r.stderr);
       const man = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));
@@ -302,7 +301,7 @@ process.on("exit", () => fs.writeFileSync(${JSON.stringify(counterFile)}, JSON.s
     const r = cp.spawnSync(process.execPath, ["--require", preload,
       path.join(ROOT, "tools", "gen", "import-models.mjs"), src, "--mat", "BRICK", "--scale", "1",
       "--source", "fixture:palette", "--author", "Fixture Author"],
-      { env: { ...cleanEnv(), APEX_PACK_DIR: out }, encoding: "utf8", timeout: 10000 });
+      { env: { ...process.env, APEX_PACK_DIR: out }, encoding: "utf8", timeout: 10000 });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     const counts = JSON.parse(fs.readFileSync(counterFile, "utf8"));
     assert.deepEqual(counts, { reads: { [path.join(src, "textures", "palette.png")]: 2,
@@ -361,7 +360,7 @@ test("batch importer preserves flat and authored normals across reflected nonuni
       meshes:[{primitives:[{attributes:{POSITION:0},indices:2},{attributes:{POSITION:0,NORMAL:1},indices:3}]}] };
     fs.writeFileSync(path.join(src, "normals.gltf"), JSON.stringify(gltf));
     const r = cp.spawnSync(process.execPath, [path.join(ROOT,"tools/gen/import-models.mjs"),src,"--scale","1"],
-      {env:{...cleanEnv(),APEX_PACK_DIR:out},encoding:"utf8"});
+      {env:{...process.env,APEX_PACK_DIR:out},encoding:"utf8"});
     assert.equal(r.status,0,r.stderr);
     const mesh = await readAX26(path.join(out,"models/normals.bin"));
     assert.equal(mesh.pos.length,27,"six flat corners followed by three compact authored vertices");
@@ -378,7 +377,7 @@ test("batch importer preserves flat and authored normals across reflected nonuni
     gltf.nodes[0].scale = [0,3,0.5];
     fs.writeFileSync(path.join(src,"singular.gltf"),JSON.stringify(gltf));
     const flattened = cp.spawnSync(process.execPath,[path.join(ROOT,"tools/gen/import-models.mjs"),src,"--scale","1"],
-      {env:{...cleanEnv(),APEX_PACK_DIR:out},encoding:"utf8"});
+      {env:{...process.env,APEX_PACK_DIR:out},encoding:"utf8"});
     assert.equal(flattened.status,0,flattened.stderr);
     const manifest=JSON.parse(fs.readFileSync(path.join(out,"manifest.json"),"utf8"));
     assert.ok(manifest.models.singular,"zero scale still admits nondegenerate flattened faces");

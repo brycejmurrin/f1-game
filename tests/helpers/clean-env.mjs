@@ -10,7 +10,7 @@
 // green on its own PR (change-driver-tools W6). With the context gone, a test answers the same in a
 // container, on a PR and on the train.
 //
-// tests/unit/clean-env.test.mjs fails a tests/unit or tests/helpers file that hands a child raw
+// A guard test (the follow-up slice of #8572, once every file is migrated) fails a tests/unit or tests/helpers file that hands a child raw
 // process.env (`...process.env`, `env: process.env`, `Object.assign({}, process.env`,
 // `Object.entries(process.env)`); a line that must copy it for another reason (save and restore around an
 // in-process call) carries `raw-env-ok: <why>`.

@@ -15,7 +15,6 @@ import { ciWorkflow, pagesWorkflow, selectJob, shipFilter } from "../helpers/ci-
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("docs-only pushes do not start CI (Actions minutes, 2026-09-02)", () => {
   // A commit that touches only docs / markdown / agent config ships nothing;
@@ -179,7 +178,7 @@ test("base-verdict.sh: the newest deploy-branch run strictly below this head, na
     const summary = path.join(dir, `summary-${Math.random().toString(36).slice(2)}.md`);
     const r = cp.spawnSync("bash", [script, C], {
       cwd: dir, encoding: "utf8",
-      env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", DEPLOY_BRANCH: "deploy",
         GITHUB_STEP_SUMMARY: summary, FAKE_RUNS: JSON.stringify(runs), FAKE_JOBS: JSON.stringify(jobs), ...env },
     });
     return { status: r.status, out: r.stdout.trim(), summary: fs.existsSync(summary) ? fs.readFileSync(summary, "utf8") : "" };
@@ -241,7 +240,7 @@ test("pages-live-sha.sh: the live apex-sha or nothing, and never a failure", () 
   fs.chmodSync(path.join(bin, "curl"), 0o755);
   const script = new URL("../../tools/ci/pages-live-sha.sh", import.meta.url).pathname;
   const live = (fake) => cp.spawnSync("bash", [script, "https://example.test/site/"], {
-    cwd: dir, encoding: "utf8", env: { ...cleanEnv(), PATH: `${bin}:${process.env.PATH}`, FAKE_LIVE_SHA: fake },
+    cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LIVE_SHA: fake },
   });
   const sha = "0123456789abcdef0123456789abcdef01234567";
   assert.equal(live(sha).stdout.trim(), sha);

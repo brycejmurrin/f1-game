@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import { parseArgs, check, waitFor, capForeground, UsageError, FOREGROUND_CAP_SEC, DEFAULT_TIMEOUT_MIN, resolveCondPaths, mergedOnDeploy } from "../../tools/ci/wait-for.mjs";
 import { readStatus, waitStatus, stamp } from "../../tools/lib/deploy-status.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const tmp = () => mkTmpDir("wf-");
@@ -61,7 +60,7 @@ test("the default --timeout is foreground-safe: a bare call is not refused (W25 
   const a = parseArgs(["--pid-gone", "1"]);
   assert.ok(a.timeoutMin * 60 <= FOREGROUND_CAP_SEC, `default ${a.timeoutMin} min exceeds the cap`);
   assert.equal(capForeground(a.timeoutMin, false).error, undefined);
-  const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--file-nonempty", "package.json"], { encoding: "utf8", env: { ...cleanEnv(), APEX_WAIT_BACKGROUND: "" } });
+  const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--file-nonempty", "package.json"], { encoding: "utf8", env: { ...process.env, APEX_WAIT_BACKGROUND: "" } });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), "= wait held");
 });
@@ -191,7 +190,7 @@ test("capForeground: a foreground --timeout over 590 s is REFUSED (exit 2), neve
   assert.deepEqual(capForeground(45, true), { timeoutMin: 45, note: "" }, "--background lifts the cap");
   assert.equal(parseArgs(["--pid-gone", "1", "--background"]).background, true);
   assert.equal(parseArgs(["--pid-gone", "1"]).background, false);
-  const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--file-nonempty", "package.json", "--timeout", "30"], { encoding: "utf8", env: { ...cleanEnv(), APEX_WAIT_BACKGROUND: "" } });
+  const r = spawnSync(process.execPath, ["tools/ci/wait-for.mjs", "--file-nonempty", "package.json", "--timeout", "30"], { encoding: "utf8", env: { ...process.env, APEX_WAIT_BACKGROUND: "" } });
   assert.deepEqual([r.status, r.stderr.includes("use --background / run_in_background")], [2, true], "a satisfied condition still exits non-zero: the flag, not the wait, is wrong");
 });
 

@@ -31,7 +31,6 @@ import { spawnSync, execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -654,14 +653,14 @@ test("the selected-gate settings match select-budget's recommendation", () => {
 // and untracked files never appear in `git diff <ref>`.
 function selectFor(edits, budgetMin) {
   const dir = fs.mkdtempSync(path.join(ROOT, "scratch", "select-ref-"));
-  const env = { ...cleanEnv(), GIT_INDEX_FILE: path.join(dir, "index"),
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(dir, "index"),
     GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   const git = (args, input) => execFileSync("git", args, { cwd: ROOT, env, encoding: "utf8", input }).trim();
   try {
     // Start from the caller's actual index: an empty private index forgets
     // staged additions that select() will still see in the real-tree diff.
     const realIndex = path.resolve(ROOT, execFileSync("git", ["rev-parse", "--git-path", "index"],
-      { cwd: ROOT, env: cleanEnv(), encoding: "utf8" }).trim());
+      { cwd: ROOT, env: process.env, encoding: "utf8" }).trim());
     fs.copyFileSync(realIndex, env.GIT_INDEX_FILE);
     // Preserve Git's racily-clean stat boundary, as workTreeId does.
     const st = fs.statSync(realIndex);
@@ -2017,7 +2016,7 @@ test("the CI select step leaves the tree it diffs untouched (a chmod there made 
     let ran = false;
     try {
       execFileSync("bash", ["tools/ci/ci-select-specs-step.sh"], { cwd: dir, encoding: "utf8", stdio: "pipe",
-        env: { ...cleanEnv(), EVENT: "push", PUSH_BEFORE: before, PR_BASE: "", CALLED: "false", GITHUB_OUTPUT: path.join(dir, "out.txt") } });
+        env: { ...process.env, EVENT: "push", PUSH_BEFORE: before, PR_BASE: "", CALLED: "false", GITHUB_OUTPUT: path.join(dir, "out.txt") } });
     } catch (e) {
       ran = /selector failed/.test(String(e.stdout) + String(e.stderr));
     }
@@ -2045,7 +2044,7 @@ test("ready PR selection certifies both parents of the checked-out merge", () =>
     const argsPath = path.join(dir, "args.json");
     const run = (prHead) => spawnSync("bash", ["tools/ci/ci-select-specs-step.sh"], {
       cwd: dir, encoding: "utf8",
-      env: { ...cleanEnv(), EVENT: "pull_request", CALLED: "false", READY_PR: "true", PR_HEAD: prHead, PR_BASE: base },
+      env: { ...process.env, EVENT: "pull_request", CALLED: "false", READY_PR: "true", PR_HEAD: prHead, PR_BASE: base },
     });
     assert.equal(run(head).status, 1);
     assert.equal(fs.existsSync(argsPath), false, "a plain branch never reaches the selector");
@@ -2386,7 +2385,7 @@ const PW_CLI = path.join(ROOT, "node_modules/@playwright/test/cli.js");
 const pwListSpawns = new Map();
 const pwListFullBySpec = new Map();
 const pwListSpawn = (args) => new Promise((resolve, reject) => {
-  const env = { ...cleanEnv() };
+  const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
   const kid = spawn(process.execPath, [PW_CLI, "test", ...args, "--list", "--reporter=json"], { cwd: ROOT, env });
   let out = "", err = "";

@@ -7,7 +7,6 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MEASURE = path.join(ROOT, "tools/mcp/cdmcp-measure.py");
@@ -133,7 +132,7 @@ test("cdmcp-lamps-tune --help exits 0 and lists slider assertions", () => {
 });
 
 test("cdmcp-measure and cdmcp-lamps honour APEX_PORT in --help defaults", () => {
-  const env = { ...cleanEnv(), APEX_PORT: "3462" };
+  const env = { ...process.env, APEX_PORT: "3462" };
   const m = spawnSync("python3", [MEASURE, "--help"], { encoding: "utf8", env });
   assert.equal(m.status, 0, m.stderr);
   assert.match(m.stdout, /3462/);
