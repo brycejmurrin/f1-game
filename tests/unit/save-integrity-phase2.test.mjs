@@ -107,7 +107,7 @@ test("row 3: LOAD GARAGE FILE refused on the 3rd of 4 keys keeps every key's pri
 
 // ── row 11: the career file stack (as save-file-golden.test.mjs boots it) ──
 const CAREER_LOAD = ["js/core/mat4.js", "js/data/teams.js", "js/career/save-migrate.js", "js/core/store.js",
-  "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
+  "js/career/career-backup-merge.js", "js/career/career-backup.js", "js/ui/settings-export.js", "js/ui/settings-export-body.js"];
 async function careerVm() {
   const disk = makeDisk();
   const sb = {

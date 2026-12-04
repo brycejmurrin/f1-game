@@ -503,3 +503,20 @@ test("every optional argument of every dry-run-able tool changes the plan (or is
   const stale = Object.keys(ARG_EXEMPT).filter((id) => used.get(id) === true || !used.has(id));
   assert.deepEqual(stale, [], "these exemptions are no longer needed (the argument now has an effect) or name no argument: remove them");
 });
+
+test("capture_shot admits typed render settings and rejects an invalid timeout", () => {
+  const args = { kind: "capture_shot", track: "bahrain", view: "orbit", frac: 0.25,
+    backend: "webgl2", gpu: "swiftshader", width: 640, height: 360, timeoutS: 90, dryRun: true };
+  const [valid, invalid] = callTools([
+    ["apex_job_start", args],
+    ["apex_job_start", { ...args, timeoutS: 601 }],
+  ]).map(result => result.body);
+  assert.equal(valid.ok, true);
+  assert.equal(valid.browser, true);
+  assert.match(valid.argv[1], /\/capture-job\.mjs$/);
+  assert.deepEqual(valid.argv.slice(2, 6), ["90", "bahrain", "0.25", "orbit"]);
+  assert.match(valid.argv[6], /\/artifacts\/shot-jobs\/bahrain-[a-f0-9-]+\.png$/);
+  assert.deepEqual(valid.argv.slice(7), ["--backend", "webgl2", "--gpu", "swiftshader",
+    "--width", "640", "--height", "360", "--dpr", "1", "--tod", "day", "--clear"]);
+  assert.equal(invalid.error, "bad_args");
+});

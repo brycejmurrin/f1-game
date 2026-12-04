@@ -49,16 +49,23 @@ const AiCorridor = (function () {
     const blockerSpeed = snap(blocker, "_snapSpeed", blocker.speed);
     const passT = Math.min(8, ((ctx.blockerGap || 0) + 6.3) / Math.max((ctx.freeSpeed || car.speed) - (ctx.blockerVmax || blockerSpeed), (ctx.vTop || 72) / 72));
     const ownAccel = acceleration(car.corridorAccel);
+    // FAR-CAR EARLY-OUT (#7931 m8), before the `%` wrap and the snapAccel lookup. Both accelerations are clamped to
+    // [-40, 20], so |accel| <= 60: then |gap| - travel and |s2| - travel2 both exceed 5.2 m (crossPossible false)
+    // once |gap| > |closing|·(seconds + .5) + 30·seconds·(seconds + 1) + 7.5 + 5.2, +1 m for rounding; past `reach`
+    // too, aheadOk is false. Such a car changes nothing below, so skipping it is bit-identical; NaN never skips.
+    const farBase = 30 * seconds * (seconds + 1) + 13.7, farSec = seconds + .5, lapOk = total < Infinity;   // an infinite lap wraps gap to NaN
     // Indexed walk: for…of allocates an iterator per candidate call (2 sides ×
     // every AI that considers a pass). Far-gap reject is a necessary condition
     // for crosses() to stay false — bit-identical when it fires (D·DP7).
     for (let oi = 0; oi < cars.length; oi++) {
       const other = cars[oi];
       if (other === car || other.retired || other.finished) continue;
-      const oProg = snap(other, "_snapProg", other.prog), oX = snap(other, "_snapX", other.x), oSpeed = snap(other, "_snapSpeed", other.speed);
-      const raw = oProg - car.prog;
+      const oProg = snap(other, "_snapProg", other.prog), oSpeed = snap(other, "_snapSpeed", other.speed);
+      const raw = oProg - car.prog, closing = oSpeed - car.speed;
+      const absRaw = raw < 0 ? -raw : raw, far = Math.max((closing < 0 ? -closing : closing) * farSec + farBase, reach);
+      if (lapOk && absRaw > far && absRaw < total - far) continue;
+      const oX = snap(other, "_snapX", other.x);
       const gap = ((raw + total / 2) % total + total) % total - total / 2;
-      const closing = oSpeed - car.speed;
       // Observed motion only: no privileged knowledge of another driver's input.
       const accel = (snapAccel.get(other) ?? acceleration(other.corridorAccel)) - ownAccel;
       const absGap = gap < 0 ? -gap : gap;

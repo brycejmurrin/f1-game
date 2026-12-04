@@ -612,13 +612,22 @@ test("sw.js seeds every DEFERRED file into its optional precache set", () => {
 // it loads as `<path>?v=<build>`, and the SW's fetch handler matches without
 // ignoreSearch, so a bare seed is a key nothing ever asks for — the build-895
 // shape, recorded in sw.js's own install comment.
-test("sw.js stamps every injected asset it seeds", () => {
+// sw.js's STAMPED_LAZY block (its text and the parsed list) and the SW's predicate over it, rebuilt here and RUN
+// rather than pattern-matching the source: the question is which paths actually get the ?v= suffix. The block is
+// JSON (double quotes, no trailing comma), sliced together with the predicate line that follows it.
+function swStamp() {
   const sw = readFileSync(join(ROOT, "sw.js"), "utf8");
-  const m = sw.match(/const stamped = urls\.optional\.map\(\(u\) =>\s*(\/.+\/)\.test\(u\)/);
-  assert.ok(m, "sw.js must map its optional seeds through a build stamp");
-  // Rebuild the SW's own predicate and RUN it, rather than pattern-matching the
-  // source text: the question is which paths actually get the ?v= suffix.
-  const stamps = new RegExp(m[1].slice(1, -1));
+  const m = sw.match(/\nconst STAMPED_LAZY = (\[\n[^\]]*\n\]);\nconst isStampedLazy = \(u\) => STAMPED_LAZY\.some\(\(p\) => \(p\.endsWith\("\/"\) \? u\.startsWith\(p\) : u === p\)\);\n[\s\S]*const stamped = urls\.optional\.map\(\(u\) =>\s*isStampedLazy\(u\) \? stampKey\(u\) : u\)/);
+  assert.ok(m, "sw.js must map its optional seeds through the STAMPED_LAZY build stamp");
+  const list = JSON.parse(m[1]);
+  const covers = (p, u) => (p.endsWith("/") ? u.startsWith(p) : u === p);
+  const optional = sw.match(/@gen-shell:sw-optional([\s\S]*?)\/@gen-shell:sw-optional/);
+  const seeded = [...stripComments(optional[1]).matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  return { text: m[1], list, covers, stamps: (u) => list.some((p) => covers(p, u)), seeded };
+}
+
+test("sw.js stamps every injected asset it seeds", () => {
+  const { stamps } = swStamp();
   const injected = [...deferredFiles(), ...(MANIFEST.LAZY_RACE || []),
     ...(MANIFEST.LAZY_RACE_SESSION || []),
     ...(MANIFEST.LAZY_TRACK_BUILD || []), ...(MANIFEST.LAZY_GARAGE_EXTERIOR || []),
@@ -627,9 +636,35 @@ test("sw.js stamps every injected asset it seeds", () => {
     ...(MANIFEST.LAZY_NET || []), ...(MANIFEST.LAZY_WORKER || []), ...(MANIFEST.LAZY_EDITOR || []),
     ...(MANIFEST.LAZY_XR || []), ...(MANIFEST.LAZY_CAM_EDITOR || []),
     ...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || []), ...(MANIFEST.LAZY_UI_PRESETS || []), ...(MANIFEST.LAZY_SAVES_DATA || []), ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_GFX_HI || []), ...(MANIFEST.LAZY_PACK_DECODE || []), ...(MANIFEST.LAZY_DECAL_CACHE || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []), ...(MANIFEST.LAZY_DEBRIS || [])];
-  const unstamped = injected.filter((f) => !stamps.test(f));
+  const unstamped = injected.filter((f) => !stamps(f));
   assert.deepEqual(unstamped, [],
     `these are injected as ?v=<build> but seeded bare, so the cache key is one nothing requests: ${unstamped}`);
+});
+
+// The list was ONE 1,433-character regex line: every PR that carved a lazy module appended to it, so any two of
+// them conflicted (#8501). One sorted entry per line lets git merge two additions; this keeps it that way.
+test("sw.js STAMPED_LAZY is one sorted, unique entry per line with no stale or redundant entry", () => {
+  const { text, list, covers, stamps, seeded } = swStamp();
+  const canonical = [...new Set(list)].sort();   // plain code-unit order
+  assert.deepEqual(list, canonical, "STAMPED_LAZY must stay sorted and unique: insert the new path in place");
+  assert.equal(text, JSON.stringify(canonical, null, 2), "one double-quoted entry per line, two-space indent, no trailing comma, nothing else in the block");
+  const shape = /^js\/[\w./-]*(?:\/|\.js)$/;
+  assert.deepEqual(list.filter((p) => !shape.test(p)), [], 'an entry is a js/ directory ("…/") or one .js file');
+  assert.deepEqual(list.filter((p) => !seeded.some((u) => covers(p, u))), [], "these stamp no file in the sw-optional seed: remove them");
+  assert.deepEqual(list.filter((p) => list.some((d) => d !== p && d.endsWith("/") && covers(d, p))), [], "already covered by a directory entry");
+  // Exact files and whole directories only: no prefix, suffix or case slack (the old regex's ^…$ anchors).
+  const mustStayBare = ["js/core/log.js", "index.html", "controller.html", "locales/manifest.json", "js/audio", "xjs/audio/a.js",
+    "js/ui/results-sheet.jsx", "js/ui/results-sheet.js?v=1", ["js/ui/sub", "results-sheet.js"].join("/"), "./js/ui/results-sheet.js", "js/ui/", "JS/AUDIO/a.js", ""];
+  assert.deepEqual(mustStayBare.filter(stamps), [], "stamped, but nothing requests these with ?v=");
+  // Made-up names under real directory entries are joined at run time: a literal path to a file that does not
+  // exist fails docs-integrity ("source comments reference only files that exist").
+  const under = (dir, name) => `${dir}${name}`;
+  const mustStamp = ["js/ui/results-sheet.js", under("js/audio/", "anything.js"), under("js/render/three/", "a/b.js"), under("js/track/scenery/", "x.js")];
+  assert.deepEqual(mustStamp.filter((u) => !stamps(u)), []);
+  // Every js/ seed is ScriptLoader-injected; the learn pages, controller.html and the locale manifest stay bare.
+  const bare = seeded.filter((u) => !stamps(u));
+  assert.deepEqual(bare.filter((u) => u.slice(0, 3) === "js/"), [], "every js/ seed needs its stamp");
+  assert.notEqual(bare.length, 0, "the seed's non-injected files must stay bare");
 });
 
 test("LAZY_AGENT files have no <script> tag", () => {

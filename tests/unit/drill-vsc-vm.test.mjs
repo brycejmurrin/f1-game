@@ -82,6 +82,19 @@ test("score() and the medal tiers are pure", () => {
   assert.deepEqual(refs.tiers, { bronze: 1, silver: 2, gold: 3 });
 });
 
+test("callOf: a tie names no faster side and either pick is right; otherwise only the faster pick (#8330 row 9)", () => {
+  const C = d.V.callOf;
+  for (const pick of ["box", "stay"]) {
+    const t = C(pick, 100, 100);
+    assert.deepEqual({ ...t }, { best: null, tie: true, lost: 0, right: true }, pick);
+  }
+  assert.deepEqual({ ...C("stay", 100, 100.5) }, { best: "box", tie: false, lost: 0.5, right: false });
+  assert.deepEqual({ ...C("box", 100, 100.5) }, { best: "box", tie: false, lost: 0, right: true });
+  assert.equal(C("stay", 101, 100).best, "stay");
+  const s = d.V.score([{ id: "x", pick: "stay", best: null, box: 10, stay: 10, lost: 0, right: true }]);
+  assert.equal(s.metrics[0][1], "STAY ✓ · tie");
+});
+
 test("a quit while a branch is half run still releases the hold, the freeze and the drill's settings", () => {
   const { G, g } = d;
   assert.ok(d.retry(), "RETRY");

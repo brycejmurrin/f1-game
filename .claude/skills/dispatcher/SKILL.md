@@ -16,6 +16,8 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   the brief template, the standing roles it may launch without an issue (the Gardener, skill `gardener`), what to
   send while workers run, standing routines, launch precedence, the status page and the PR sentinel). The base prompt every worker shares is
   `tools/ci/worker-prompt.md` (also the "Apex worker" scheduled task's saved prompt, for a hand fire).
+- How many: `node tools/ci/status-board.mjs` prints `admit N` (launch admission, orchestrator-brief §Launch
+  precedence row 3, which says how to answer Bryce's "launch N").
 - The launch rule: a `ready` issue without `claimed`, `blocked`, `needs-decision` or `epic`, not a `batched` member
   (its `batch` issue is the ONE launch), and with no open PR that closes it. `node tools/ci/ready-sweep.mjs` (GETs
   only) lists those units, their stale cites and the "ready over cap" row; `node tools/ci/pr-board.mjs --json` lists

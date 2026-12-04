@@ -342,8 +342,9 @@ jobs:
       guards_mode: ${{ steps.record.outputs.guards_mode }}
     env:
       # #1712: nightly schedule is the NO_MEMO auditor (always runs); other events
-      # may skip on an inputs-hash verdict-cache hit.
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      # may skip on an inputs-hash verdict-cache hit. The deploy gate (pages.yml's
+      # call, concurrency_key pages-<run_id>) never trusts a cached verdict either.
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
       # DRAFT PAIRS (#6557 P9, 2026-11-25): a draft PR runs the four guard shards in TWO jobs, not four. Tooling A
       # runs shards 1/4 and 2/4 plus tooling B's tail (ratchets, tolerances, test:audit, coverage, behind-ship);
       # tooling C runs 3/4 and 4/4; B and D skip. The same files and the same steps run on the same tree: a draft
@@ -514,8 +515,8 @@ jobs:
       actions: read
       checks: read     # the reuse step reads the draft run's guards record (an annotation)
     env:
-      # #1712: same NO_MEMO auditor as guards-a (nightly schedule always runs).
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      # #1712: same NO_MEMO auditor as guards-a (nightly schedule and the pages.yml deploy gate always run).
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -635,8 +636,9 @@ jobs:
       checks: read     # the reuse step reads the draft run's guards record (an annotation)
     env:
       # #1712: nightly schedule is the NO_MEMO auditor (always runs); other events
-      # may skip on an inputs-hash verdict-cache hit.
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      # may skip on an inputs-hash verdict-cache hit. The deploy gate (pages.yml's
+      # call, concurrency_key pages-<run_id>) never trusts a cached verdict either.
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
       # DRAFT PAIRS (guards-a): on a draft this job also runs shard 4/4, and tooling D skips.
       DRAFT_PAIR: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && github.event.pull_request.draft && '1' || '' }}
     steps:
@@ -744,7 +746,7 @@ jobs:
       actions: read
       checks: read     # the reuse step reads the draft run's guards record (an annotation)
     env:
-      NO_MEMO: ${{ github.event_name == 'schedule' && '1' || '' }}
+      NO_MEMO: ${{ (github.event_name == 'schedule' || startsWith(inputs.concurrency_key, 'pages-')) && '1' || '' }}
     steps:
       # Same steps as guards-c (blob-less checkout, draft reuse, #1712 verdict cache, --bail); the fourth
       # shard since 2026-10-24 (BUILD-HUNT B2: E[slowest shard] 7.22 -> 5.57 min under measured runner noise).
@@ -964,6 +966,12 @@ jobs:
         #   vm-a1 ~200 s, vm-a2 ~220 s, vm-b1 ~320 s, vm-b2 ~320 s, slow ~200 s,
         #   page ~520 s — vm-page is the floor now (one TAP test, no per-spec
         #   breakdown in the log); runner-minutes per push unchanged.
+        # RE-CUT 2026-12-04 (CI review 2026-12-03b item 8). On the trains of
+        # 2026-12-03 15:34-23:40Z (runs 47187708591..47229032694) vm-b2 ran
+        # p50 19.5 / max 20.0 of its 25 min and vm-b1 at most 13.2: b2's pool
+        # was ~3,200 test-s at ~2.85 files in flight, b1's ~1,300 behind a
+        # ~265 s serial isolated phase. pit-wall-trace-vm, ai-field-spread-vm
+        # and physics-feel-vm moved to b1, projecting both at ~16 min (~65%).
         # Matrix rows come from select's plan step / pick-unit-slices. On a
         # deploy push and the train every NODE_SLICE name is present (needed
         # true|false) for the Pages reuse check; a pull request lists
@@ -1973,11 +1981,24 @@ jobs:
     # draft PR or a bare topic-branch push — see the filter's header.
     if: ${{ needs.select.outputs.browser_exempt != 'true' && (needs.select.outputs.renderer == 'true' && (inputs.concurrency_key != '' || github.event_name == 'schedule' || inputs.renderer_macos == true || (github.event_name == 'pull_request' && !github.event.pull_request.draft))) }}
     runs-on: macos-latest
-    # 30 is a GUESS, and the header says what to do about that: the six specs
-    # declare 240-480 s budgets measured under SwiftShader, where a boot is
-    # 11-33 s; the census measured a ~4 s boot on this image's Metal adapter.
-    # Re-time on the first green run and replace this number and the header's.
-    timeout-minutes: 30
+    # TWO SHARDS (CI review 2026-12-03b item 8). As one serial job test:gfx ran
+    # p90 25.5 of its 30 min cap, was killed at the cap once (job 143245435865)
+    # and was the last job on 44% of trains. Each row runs one file piece of
+    # test:gfx (tools/ci/gfx-shard.mjs), packed longest-first by the per-spec
+    # medians of 8 green Metal jobs (144627023161..144693013744, 2026-12-03):
+    # 624 s / 613 s of tests against 1,237 s serial, plus ~70 s of setup,
+    # census and upload each. Playwright's own --shard=1/2 would have been
+    # ~800 / ~440 s. A second shard costs that setup once
+    # more on a second of the FIVE macOS slots for half the wall; a longer cap
+    # would keep the 25 min wall, and moving one spec off Metal saves at most
+    # ~1.5 min. Measured numbers: the PR that split it (cifix-metal-vmb2).
+    # 22 min is the cap: a shard's p90 test sum is ~12 min with setup (55%),
+    # and the slowest runner seen (1,582 s serial) would be ~15 min (68%).
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2025,16 +2046,20 @@ jobs:
       # penalty (docs/TESTING.md), and the budget is the image's to measure.
       # --timeout=600000 is a CEILING for the first runs, not a tolerance: the
       # specs keep their own budgets, and the job cap is the real backstop.
-      - name: Renderer specs (test:gfx)
+      - name: Renderer specs (test:gfx, piece ${{ matrix.shard }}/2)
         # ONE worker on the Metal box. Two Chromium instances on one shared GPU
         # wedged Playwright's "Create context" twice in four runs (3500, 3509),
         # both times while the other worker was inside M9's env probe, and each
         # sat 27 min on the 30 min per-test budget until a hand cancel. One
-        # worker costs ~8 min of wall time; a wedge costs the run.
+        # worker costs ~8 min of wall time; a wedge costs the run. The pieces
+        # are separate runners, so each still has the GPU to itself.
+        # tools/ci/gfx-shard.mjs packs test:gfx's own files (tests/groups.json)
+        # by measured Metal seconds and hands this row's piece to
+        # run-playwright.mjs; the two pieces are a partition of the group.
         env:
           APEX_WORKERS: 1
           APEX_FAIL_ON_FLAKY: 1
-        run: npm run test:gfx -- --config=playwright.gpu.config.js --timeout=600000
+        run: node tools/ci/gfx-shard.mjs test:gfx ${{ matrix.shard }}/2 -- --config=playwright.gpu.config.js --timeout=600000
       # ALWAYS, not failure(): a spec that fails its first attempt and passes
       # the retry leaves the job green and its report — the attached frames
       # image-grade "shadows" compares, the retry's diag — unretrievable. Run
@@ -2044,7 +2069,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-artifacts-renderer-macos
+          name: playwright-artifacts-renderer-macos-${{ matrix.shard }}
           path: |
             census-macos.json
             artifacts/test-results-*/

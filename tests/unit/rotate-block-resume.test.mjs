@@ -1,0 +1,106 @@
+/* rotate-block-resume.test.mjs — RACE IN PORTRAIT must resume a race the
+ * portrait blocker alone paused (#8337 row 1).
+ *
+ * Portrait mid-race: syncRotateBlocker pauses with why=rotate-block and hides
+ * #pausemenu. Tapping #rotate-race cleared the blocker while `paused` stayed
+ * true, so the card un-hid, TopModal opened it and UiLayers.anyOpen() dropped
+ * on-screen gas: the player landed on PAUSED instead of driving. A player who
+ * paused first, then rotated, must still get the card back.
+ *
+ * The real syncRotateBlocker and racePortrait run in a VM; setPaused is a stub
+ * with the two effects these rely on (paused, the card, the flag reset on
+ * resume). The browser path (393x852, gas after the tap) is CI's spec.
+ *
+ * Run: node --test tests/unit/rotate-block-resume.test.mjs
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+function rig({ pausedFirst }) {
+  const classes = new Set();
+  const body = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) }, hasAttribute: () => false };
+  const box = { setAttribute() {} }, pausemenu = { hidden: true, contains: () => false }, garage = { hidden: true };
+  const calls = [];
+  let ctx;
+  ctx = vm.createContext({
+    document: { body, activeElement: null },
+    $: (id) => (id === "carsetup" ? garage : box),
+    // css/responsive.css: the blocker shows in portrait unless body.rotate-ok
+    getComputedStyle: () => ({ display: classes.has("rotate-ok") || !ctx.rotateBlockMql.matches ? "none" : "flex" }),
+    requestAnimationFrame: () => 0,
+    rotateBlockMql: { matches: true }, state: "race", netPlay: { active: () => false },
+    paused: pausedFirst, rotatePauseOnly: false, photoMode: false, garageReturn: "select",
+    els: { pausemenu, pmsettings: { hidden: true } }, calls,
+  });
+  vm.runInContext(`${symbolSource("function syncRotateBlocker(")}
+${symbolSource("function racePortrait(").split("\n")[0]}   // a one-line declaration
+function setPaused(p, why) { calls.push([p, why]); if (!paused || !p) rotatePauseOnly = !!p && why === "rotate-block"; paused = p; els.pausemenu.hidden = !p; syncRotateBlocker(false); }
+function setPortraitOk(on) { if (on) document.body.classList.add("rotate-ok"); syncRotateBlocker(true); }`, ctx, { filename: absSrc(GAME_REL) });
+  if (pausedFirst) pausemenu.hidden = false;   // the player's own card is up
+  return { ctx, pausemenu, calls };
+}
+
+test("RACE IN PORTRAIT resumes a race the blocker alone paused", () => {
+  const { ctx, pausemenu, calls } = rig({ pausedFirst: false });
+  ctx.syncRotateBlocker(true);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [[true, "rotate-block"]]);
+  assert.equal(ctx.paused, true);
+  assert.equal(pausemenu.hidden, true, "the card stays under the blocker");
+  ctx.racePortrait();
+  assert.equal(ctx.paused, false, "dismissing the blocker resumes the race");
+  assert.equal(pausemenu.hidden, true, "no pause card (TopModal) over the race, so gas is not dropped");
+  assert.deepEqual([...calls.at(-1)], [false, "rotate-ok"]);
+});
+
+test("a player who paused before rotating gets the card back", () => {
+  const { ctx, pausemenu, calls } = rig({ pausedFirst: true });
+  ctx.syncRotateBlocker(true);
+  assert.equal(pausemenu.hidden, true, "the blocker hides the card");
+  ctx.racePortrait();
+  assert.equal(ctx.paused, true, "their pause holds");
+  assert.equal(pausemenu.hidden, false, "the card returns once the blocker leaves");
+  assert.equal(calls.length, 0, "no setPaused call either way");
+});
+
+test("a resume clears the blocker's claim, so a later player pause keeps its card", () => {
+  const { ctx, pausemenu } = rig({ pausedFirst: false });
+  ctx.syncRotateBlocker(true);
+  ctx.rotateBlockMql.matches = false;   // rotate to landscape: the card returns over the paused race
+  ctx.syncRotateBlocker(true);
+  assert.equal(pausemenu.hidden, false);
+  ctx.setPaused(false);   // RESUME on that card
+  assert.equal(ctx.rotatePauseOnly, false);
+  ctx.setPaused(true);   // the player's own pause button
+  ctx.rotateBlockMql.matches = true; ctx.syncRotateBlocker(true);   // then back to portrait
+  assert.equal(pausemenu.hidden, true);
+  ctx.racePortrait();
+  assert.equal(ctx.paused, true);
+  assert.equal(pausemenu.hidden, false);
+});
+
+test("a card the player saw is their pause: back in portrait it stays up", () => {
+  const { ctx, pausemenu } = rig({ pausedFirst: false });
+  ctx.syncRotateBlocker(true);
+  ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(true);   // landscape: the card shows
+  assert.equal(pausemenu.hidden, false);
+  ctx.rotateBlockMql.matches = true; ctx.syncRotateBlocker(true);   // portrait again
+  ctx.racePortrait();
+  assert.equal(ctx.paused, true);
+  assert.equal(pausemenu.hidden, false);
+});
+
+test("a quit that zeroes paused directly leaves no stale claim for the next race's pause", () => {
+  const { ctx, pausemenu } = rig({ pausedFirst: false });
+  ctx.syncRotateBlocker(true);
+  assert.equal(ctx.rotatePauseOnly, true);
+  ctx.paused = false;   // quitToMenu / race start write `paused = false` without setPaused
+  ctx.rotateBlockMql.matches = false; ctx.syncRotateBlocker(false);
+  ctx.setPaused(true);   // next race: the player's own pause
+  ctx.rotateBlockMql.matches = true; ctx.syncRotateBlocker(true);
+  ctx.racePortrait();
+  assert.equal(ctx.paused, true);
+  assert.equal(pausemenu.hidden, false);
+});

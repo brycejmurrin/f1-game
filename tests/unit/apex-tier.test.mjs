@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeRng } from "../helpers/seeded-fuzz.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -235,4 +236,92 @@ test("with aerialPersp the lit shader adds a view-dependent sky haze path", asyn
   assert.ok(on.wgsl.length > off.wgsl.length, "on: the aerial haze path adds shader text");
   assert.ok((on.wgsl.match(/pow\s*\(\s*max/g) || []).length > (off.wgsl.match(/pow\s*\(\s*max/g) || []).length,
     "on: view-dependent sky gradient in the fog stack");
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// rainHi (#7919 A5a): heavier rain streaks in js/fx/particles.js. Listed, never below APEX or on a phone, the drop
+// count and the pool cap pinned, and the off path draws today's streaks byte for byte.
+// ---------------------------------------------------------------------------------------------------------------
+test("rainHi is an APEX key with a Graphics details row; off below APEX and on every phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.equal(Q.feature("rainHi"), true);
+  assert.equal(Q.presetRule("rainHi"), "apex");
+  assert.equal(Q.presetDefault("rainHi", "apex"), true);
+  assert.equal(Q.FEATURES.rainHi, undefined, "not a detail-level feature");
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["rainHi"]), "1 effect reduced to hold frame rate: Heavier rain.", "the Graphics details row names it");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(quality({ gfxPreset: preset }).Q.feature("rainHi"), false, preset);
+    assert.equal(Q.presetDefault("rainHi", preset), false, preset);
+  }
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { rainHi: true } }, { isMobile: true }, { "apex26.gfxx.rainHi": "1" }).Q;
+  assert.equal(phone.feature("rainHi"), false);
+  assert.equal(phone.supportsOption("rainHi"), false);
+  assert.equal(phone.presetRule("rainHi"), null);
+});
+
+const PARTICLES = read("js/fx/particles.js");
+// Today's rainFill, rebuilt from the source by deleting the rainHi factors (fails loudly if they move).
+function todayForm(src) {
+  const swaps = [
+    ["    const hiW = 1 + 0.6 * _rainHi, hiK = 1 + 0.3 * _rainHi;\n", ""],
+    [" * (LT.rainOpacity ?? 1) * hiK;", " * (LT.rainOpacity ?? 1);"],
+    ["0.5 * RAIN_EXPO * hiK * _rlen[i]", "0.5 * RAIN_EXPO * _rlen[i]"],
+    ["const halfW = (0.014 + dist * 0.0022) * hiW;", "const halfW = 0.014 + dist * 0.0022;"],
+  ];
+  for (const [now, was] of swaps) { assert.equal(src.split(now).length, 2, "one site: " + now.trim()); src = src.replace(now, was); }
+  return src;
+}
+function streaks(src, { feature, mobileTier = false, apexTier = true } = {}) {
+  const rng = makeRng(0x7919);
+  const seededMath = Object.assign(Object.create(Math), { random: () => rng.unit() });
+  const ctx = vm.createContext({
+    Float32Array, Uint8Array, Array, Math: seededMath, Object,
+    LightTune: { LT: { rainCount: 200, drizzleCount: 0.3, rainStreak: 1, rainWind: 0.18, windDir: 30, rainSpeed: 1, rainOpacity: 1 } },
+    PerfGov: { autoShed: () => 0 },
+    Log: { info() {}, warn() {}, error() {}, debug() {} },
+    ...(feature ? { GfxQuality: { feature: (n) => feature(n) } } : {}),
+  });
+  const P = vm.runInContext(src + ";Particles", ctx, { filename: absSrc("js/fx/particles.js") });
+  const frames = [];
+  P.init({ mobileTier, apexTier, drawParticles: (data, floats, additive) => { if (!additive) frames.push(Float32Array.from(data.subarray(0, floats))); } });
+  P.rainSeed(false); P.rainShow(true);
+  for (let f = 0; f < 6; f++) { P.rainUpdate(1 / 60, [100 + f * 0.9, 5 + f * 0.05, -30 - f * 0.4], 1); P.draw(); }
+  return { frames, P };
+}
+const bytes = (a) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+
+test("rainHi off draws today's streaks byte for byte (no GfxQuality, feature false, a throwing feature)", () => {
+  const base = streaks(todayForm(PARTICLES)).frames;
+  assert.ok(base.length > 0 && base.at(-1).length > 600, "the field drew streaks");
+  for (const [label, feature] of [["absent", null], ["false", () => false], ["throws", () => { throw new Error("no store"); }]]) {
+    const run = streaks(PARTICLES, feature ? { feature } : {});
+    assert.equal(run.frames.length, base.length, label);
+    run.frames.forEach((f, i) => assert.ok(bytes(f).equals(bytes(base[i])), `${label}: frame ${i} is byte-identical`));
+  }
+  const blocked = streaks(PARTICLES, { feature: (n) => n === "rainHi", apexTier: false }).frames;
+  blocked.forEach((f, i) => assert.ok(bytes(f).equals(bytes(base[i])), `GLX / WGX / a non-desktop TLX (no apexTier) frame ${i}: rainHi never applies`));
+  const phoneOff = streaks(PARTICLES, { mobileTier: true }).frames;
+  const phone = streaks(PARTICLES, { feature: (n) => n === "rainHi", mobileTier: true }).frames;
+  assert.ok(phone.length > 0 && phone.length === phoneOff.length);
+  phone.forEach((f, i) => assert.ok(bytes(f).equals(bytes(phoneOff[i])), `mobile tier frame ${i}: rainHi never applies`));
+});
+
+test("rainHi on: heavier streaks, the same drop count, the pool cap pinned", () => {
+  const off = streaks(PARTICLES, { feature: () => false });
+  const on = streaks(PARTICLES, { feature: (n) => n === "rainHi" });
+  assert.equal(on.P.capacity(), off.P.capacity(), "MAX unchanged");
+  assert.equal(on.P.capacity(), 256);
+  const a = off.frames.at(-1), b = on.frames.at(-1);
+  assert.equal(b.length, a.length, "same number of streak quads");
+  // Per vertex: [cornerX, cornerY, x, y, z, r, g, b, size, alpha]; quad extent and alpha are each heavier.
+  let wider = 0, brighter = 0;
+  for (let q = 0; q < a.length; q += 60) {
+    const span = (arr) => Math.hypot(arr[q + 2] - arr[q + 12], arr[q + 3] - arr[q + 13], arr[q + 4] - arr[q + 14]);
+    if (span(b) > span(a) * 1.2) wider++;
+    if (b[q + 9] > a[q + 9] * 1.2) brighter++;
+  }
+  const quads = a.length / 60;
+  assert.ok(wider > quads * 0.9 && brighter === quads, `${wider} wider, ${brighter} brighter of ${quads}`);
 });

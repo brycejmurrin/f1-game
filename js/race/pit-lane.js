@@ -283,6 +283,7 @@ var PitLane = (function () {
     const MOVE_M = 36;
     const SERVED_S = 1.2;       // "GO GO GO" lasts this long after the release
     const MERGE_S = 3;          // a car this close behind on the exit is CLOSING
+    const BOX_SHORT_M = 1.5;    // #8345 F1
     // THE FIRST STOP, TAUGHT. Three lines — the road, the line, the gate — each
     // once per session, and none at all once a stop has been completed
     // (apex26.pitTaught). The road, the crest and the gate are in the world
@@ -934,8 +935,9 @@ var PitLane = (function () {
       const zz = z(), L = zoneFor.total;   // zoneFor IS G.track here: enabled() above saw z() non-null (one façade read, PERF-HUNT-2 S7)
       if (st === "out" && c.pitOutT > 0) c.pitOutT = Math.max(0, c.pitOutT - dt);   // the GO chip's clock
       // Every plan is re-cut once per lap (replan): the player's reference, and
-      // an AI's own — not a real race's scripted stops, which are the record.
-      if (c.pitPlan && c.lap !== c._planLap && (c.human ? c.local : !c.pitPlan.scripted)) { c._planLap = c.lap; if ((c.lap || 0) > 1) replan(c); }
+      // an AI's own — not a real race's scripted stops, which are the record. The player's waits for
+      // its stop to end (#8345 F3).
+      if (c.pitPlan && c.lap !== c._planLap && (c.human ? c.local && st === "none" : !c.pitPlan.scripted)) { c._planLap = c.lap; if ((c.lap || 0) > 1) replan(c); }
       if (!inWindowOf(c)) {
         // A serviced car keeps "out" down the EXIT ROAD past the exit line, so
         // laneX guides it off the lane where the ribbon blends back (the
@@ -1041,7 +1043,8 @@ var PitLane = (function () {
       // far: a car halted two garages down is not at its crew — and only once
       // slow enough to have actually STOPPED there. Blowing through the box at
       // the limit misses the stop, exactly as it would in the real thing.
-      if (at >= boxAt - BOX_TOL && at <= boxAt + BOX_TOL * 2 && Math.abs(c.speed) < G.vTop() * BOX_SPEED_FRAC) {
+      // BOX_SHORT_M (#8345 F1): a car braked to a halt just short of the window counts.
+      if (at >= boxAt - BOX_TOL - BOX_SHORT_M && at <= boxAt + BOX_TOL * 2 && Math.abs(c.speed) < G.vTop() * BOX_SPEED_FRAC) {
         // AND IN THE LANE. Sampled only here, after the two cheap tests, so the
         // spline read costs one car for one tick per stop. A car stopped on the
         // racing line has not reached its box — the crew is not standing there

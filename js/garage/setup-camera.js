@@ -147,6 +147,20 @@ function hullKeyOf(teamId, partsKey, seat, liv) {
     + SP_HULL_GEOM_FIELDS.map((f) => (typeof liv[f] === "string" ? liv[f] : liv[f] ? 1 : 0)).join(",");
 }
 
+// #8462 (Bryce's A, relayed 2026-12-04): the turntable radius is never under SP_DIST_DEF 8.35, so its front arc left
+// the bay through the door plane. Through the 5.4 m opening that looked in; BESIDE it the camera stood in the pit lane
+// facing the building's unlit front, a flat luma-12 frame (the garage's first pose, az 33 deg, was one: the
+// garage-first-frame red). Pull an eye past Z_DOOR - SP_DOOR_IN back along its own ray to that plane: the aim is
+// unchanged, only the distance shortens, and it is continuous as the orbit turns. Returns the distance scale (1 =
+// untouched). Pure: tests/unit/garage-panel-side.test.mjs.
+const SP_DOOR_IN = 0.35;
+function keepInsideDoor(eye, ox, oy, oz, zDoor) {
+  const zMax = zDoor - SP_DOOR_IN;
+  if (!(eye[2] > zMax) || !(oz < zMax)) return 1;
+  const k = (zMax - oz) / (eye[2] - oz);
+  eye[0] = ox + (eye[0] - ox) * k; eye[1] = oy + (eye[1] - oy) * k; eye[2] = zMax;
+  return k;
+}
 /** @param {*} G the js/game.js ctx façade.
  *  @param {*} deps car-drawing helpers that stay in game.js (the garage and the
  *  race share them) — the same seam js/car/car-draw.js and
@@ -554,8 +568,8 @@ const SP_FIT_HALF_W = 3.10;
 // zoom ceiling SP_DIST_MAX: a player who zooms out that far asked for the wide
 // shot, whereas the auto fit reaching it means the fit diverged. js/garage/scene.js
 // notes a camera at 15 m "is outside the bay on at least one axis nearly
-// always"; 11 keeps the swing inside the door/back walls (Z +/-6.4) at the
-// default elevation with real headroom over the 8.5 m default framing.
+// always". Any turntable radius past 6.4 m crosses the door plane (Z_DOOR) on the
+// front arc; keepInsideDoor below holds the eye inside it.
 const SP_FIT_DIST_MAX = 11;
 // The garage environment — bay shell, truss, LED fixtures, pit equipment, team
 // dress, floor and light rig — lives in js/garage/scene.js. It owns the
@@ -1273,6 +1287,10 @@ function renderSetupPreview(dt, holdDriveOut = false) {
   eye[1] = setupPreviewOrbit[1] + setupPreviewPan[1] + spDist * spSe;
   eye[2] = setupPreviewOrbit[2] + setupPreviewPan[2] + Math.cos(setupPreviewAz) * spDist * spCe;
   const lens = setupPreviewLens;
+  // The AUTO turntable only: presets, the player's zoom, lenses, Home and arrivals keep their framing (#8462).
+  if (setupPreviewSpin && !home.active && !lens)
+    _spEffDist *= keepInsideDoor(eye, setupPreviewOrbit[0] + setupPreviewPan[0], setupPreviewOrbit[1] + setupPreviewPan[1],
+      setupPreviewOrbit[2] + setupPreviewPan[2], GaragePrims.Z_DOOR);
   _spStockFov = lens && lens.fov || homeFov;
   const photoLens = typeof PhotoStudio !== "undefined" ? PhotoStudio.lens?.() : null;
   const photoFov = photoLens?.mm ? PhotoStudio.focalFov(photoLens.mm, gfx.aspect) : null;
@@ -1669,6 +1687,6 @@ return {
 };
 }
 
-return { create, panelCover, presentOpts, glareScale, hullKeyOf };
+return { create, panelCover, presentOpts, glareScale, hullKeyOf, keepInsideDoor };
 })();
 Object.freeze(SetupCamera);
