@@ -136,6 +136,7 @@ var SessionRecords = {
 var StartLights = {
   _stub: true,
   create: () => ({ update: function () {}, lampsFor: () => [], countCredit: () => 0 }),
+  tape: { arm() {}, count: (t, dt) => t + dt, lamp() {}, due: () => null, green() {} },   // the solo start tape: unforced
 };
 
 var MarshalPanels = {
