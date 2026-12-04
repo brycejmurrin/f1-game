@@ -115,6 +115,7 @@ test("Appearance prepares a Photo Studio subject and keeps its captured preview 
   await boot(page);
   await clickLive(page, "mb-settings");
   await clickLive(page, "pm-open-appearance");
+  await clickLive(page, "appearance-show-screen-layouts");
   await page.getByLabel("Screen to arrange").selectOption("photo-studio");
   await page.getByLabel("Choose page state first").check();
   await page.locator(".arrange-route").tap();
@@ -526,6 +527,7 @@ test("Photo Studio sizes the actual movement and look sticks independently", asy
     await expect(page.locator("#pm-settings")).toBeVisible();
     await clickLive(page, "pm-settings");
     await clickLive(page, "pm-open-appearance");
+    await clickLive(page, "appearance-show-screen-layouts");
     await page.getByLabel("Screen to arrange").selectOption("photo-controls");
     await page.locator(".arrange-route").tap();
     await expect(page.locator('#screen-arranger[data-editing-screen="photo-controls"]')).toBeVisible();

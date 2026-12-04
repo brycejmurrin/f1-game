@@ -1024,6 +1024,7 @@ test.describe("Race Arrange workspace", () => {
     await page.evaluate(() => window.__apex.headless(true));
     await page.locator("#mb-settings").tap();
     await page.locator("#pm-open-appearance").tap();
+    await page.locator("#appearance-show-screen-layouts").tap();
     await page.locator("#appearance-arrange-screen").selectOption("hud");
     const launcher = page.locator("#appearance-arrange button.arrange-route");
     expect(await page.evaluate(() => typeof HudArrange)).toBe("undefined");

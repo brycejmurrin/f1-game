@@ -107,6 +107,7 @@ for (const touch of [false, true]) {
       await activate(page.locator("#mb-settings"));
       await activate(page.locator("#pm-open-appearance"));
       await activate(page.getByRole("group", { name: "Preview screen" }).getByRole("button", { name: "PAUSE", exact: true }));
+      await activate(page.locator("#appearance-show-screen-layouts"));
       const go = page.getByRole("button", { name: "Arrange Pause", exact: true });
       const editor = page.locator('#screen-arranger[data-editing-screen="pausemenu"]');
       const card = page.locator("#pausemenu");
@@ -137,6 +138,7 @@ for (const touch of [false, true]) {
       const arrange = async id => {
         await activate(page.locator("#mb-settings"));
         await activate(page.locator("#pm-open-appearance"));
+        await activate(page.locator("#appearance-show-screen-layouts"));
         await page.getByLabel("Screen to arrange").selectOption(id);
         await activate(page.locator(".arrange-route"));
       };
@@ -254,6 +256,7 @@ test.describe("Choose a page state before arranging", () => {
     await expect(page.locator("html")).toHaveAttribute("data-booted", /.*/, { timeout: BOOT });
     await page.locator("#mb-settings").tap();
     await page.locator("#pm-open-appearance").tap();
+    await page.locator("#appearance-show-screen-layouts").tap();
     await page.getByLabel("Screen to arrange").selectOption(screen);
     await page.getByLabel("Choose page state first").check();
     await page.locator(".arrange-route").tap();
@@ -332,6 +335,7 @@ test("Race Settings previews and saves a single button's width, height and text 
     await expect(page.locator("html")).toHaveAttribute("data-booted", /.*/, { timeout: BOOT });
     await page.locator("#mb-settings").click();
     await page.locator("#pm-open-appearance").click();
+    await page.locator("#appearance-show-screen-layouts").click();
     await page.getByLabel("Screen to arrange").selectOption("race-settings");
     await page.locator(".arrange-route").click();
     await page.locator("#sel-go").click();
@@ -400,6 +404,7 @@ test("Garage animation tuner edits its window on first visit at the measured pho
     await page.locator("#mb-settings").tap();
     const launch = async () => {
       await page.locator("#pm-open-appearance").tap();
+      await page.locator("#appearance-show-screen-layouts").tap();
       await page.getByLabel("Screen to arrange").selectOption("garrival");
       await page.locator(".arrange-route").tap();
     };
@@ -446,6 +451,7 @@ test("Appearance saves a Learn lesson button layout and restores it on a fresh o
   await boot();
   await page.locator("#mb-settings").click();
   await page.locator("#pm-open-appearance").click();
+  await page.locator("#appearance-show-screen-layouts").click();
   await page.getByLabel("Screen to arrange").selectOption("learn");
   await page.getByRole("button", { name: "Arrange Learn", exact: true }).click();
 

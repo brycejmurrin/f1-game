@@ -686,7 +686,8 @@ test("garage categories separate performance from finishing and setup", async ({
   await expect(rows.nth(1)).toHaveAttribute("data-tier", "Finishing and setup categories");
   // A tablist owns only tabs: the tier rows are layout, so every tab keeps its tablist parent.
   await expect(rows.nth(0)).toHaveAttribute("role", "none");
-  await expect(page.getByRole("tablist", { name: "Garage categories" }).getByRole("tab")).toHaveCount(15);
+  // At this compact landscape the #cs-category chooser stands in for the tab strip, so read the hidden tablist.
+  await expect(page.getByRole("tablist", { name: "Garage categories", includeHidden: true }).getByRole("tab", { includeHidden: true })).toHaveCount(15);
   await expect(rows.nth(0)).toContainText("ENGINE");
   for (const label of ["FLOOR", "COCKPIT", "WHEELS", "SETUP", "LIVERY"])
     await expect(rows.nth(1)).toContainText(label);
@@ -949,6 +950,7 @@ test("settings offers concise throttle help and separate backup actions", async 
   await expect(page.locator("#pmsettings").getByRole("button", { name: "Arrange this screen", exact: true })).toHaveCount(0);
   await page.click("#pm-settings-close");
   await page.click("#pm-open-appearance");
+  await page.click("#appearance-show-screen-layouts");
   await page.getByLabel("Screen to arrange").selectOption("pm-panel-files");
   const arrange = page.locator(".arrange-route");
   await arrange.click();

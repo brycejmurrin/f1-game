@@ -59,6 +59,7 @@ async function openTrace(page, v, drivers, arrange = false) {
     await page.locator("#dh-close-btn").click();
     await page.locator("#mb-settings").click();
     await page.locator("#pm-open-appearance").click();
+    await page.locator("#appearance-show-screen-layouts").click();
     await page.getByLabel("Screen to arrange").selectOption("telemetry-detail");
     await page.locator(".arrange-route").click();
   } else {
