@@ -354,11 +354,16 @@ export function landRunsInFlight(pages, { selfRun = "", heads = [] } = {}) {
 const FIXER_LABEL = "deploy:red"; // merge-gate FIXER_LABEL (imported lazily there, so not imported here)
 // `tipRed` (#6686 finding 4): post exempts only the red-tip fixer (its base row passed as the fixer), so a `deploy:red`
 // label counts here only while the deploy tip is red; a stale label on a green tip boards like any car.
-export function soloLane(landing, { gate = () => "", runs = new Map(), trainOpen = false, tipRed = true } = {}) {
+// DEFERRED CARS (research-ci row 4, #8583): a gate that waits `ci=TRAIN` (D-061) passes only as a train car, so no land
+// run can arm it alone. Counted as an ORPHAN whatever runs are in flight (the run that KICKed this build is one of
+// them); before this a lone deferred car never made `enough` at a cap of 2 or more and waited for a second car.
+export const trainOnlyGate = (why) => /^= merge-gate waiting — /.test(String(why || "")) && ` ${why} `.includes(" ci=TRAIN ");
+export function soloLane(landing, { gate = () => "", runs = new Map(), trainOpen = false, tipRed = true, trainOnly = () => false } = {}) {
   const solo = new Map(), orphans = new Set();
   for (const p of landing || []) {
     const n = p?.number;
     if (p?.auto_merge) { solo.set(n, "armed: auto-merge is on (it lands alone)"); continue; }
+    if (gate(p) === "pending" && trainOnly(p)) { orphans.add(n); continue; }
     if (gate(p) !== "success") continue;
     if (runs.has(n) && trainOpen && !(tipRed && labelNames(p.labels).includes(FIXER_LABEL))) continue;
     if (runs.has(n)) solo.set(n, `its own gate passed and land run ${runs.get(n)} is still in flight (it may arm alone)`);
@@ -1036,7 +1041,6 @@ const gateStatus = (sha, request) => {
   const g = r.error ? null : (r.json || []).find((s) => s.context === "gate");
   return { state: g?.state || "", at: Date.parse(g?.created_at || ""), why: String(g?.description || "") };
 };
-const gateState = (sha, request) => gateStatus(sha, request).state;
 
 /** T1's inputs for an open train whose `gate` is a success: read the tip's commit time and the retry dispatches only
  *  when the age rule alone does not already close it. */
@@ -1122,7 +1126,8 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   // unreadable tip keeps the exemption (as before).
   const tipRed = landing.some((p) => labelNames(p.labels).includes(FIXER_LABEL)) ? (() => { const t = readDeployTip(DEPLOY, request); return Boolean(t.error) || t.state === "code-red"; })() : false;
   const trainOpen = open.rows.some(trainInFlight);
-  const { solo, orphans } = soloLane(landing, { gate: (p) => gateState(p.head.sha, request), runs: landRunsInFlight(pages, { selfRun: process.env.GITHUB_RUN_ID || "", heads: landing }), trainOpen, tipRed });
+  const gs = new Map(), gsOf = (p) => { if (!gs.has(p.head.sha)) gs.set(p.head.sha, gateStatus(p.head.sha, request)); return gs.get(p.head.sha); };
+  const { solo, orphans } = soloLane(landing, { gate: (p) => gsOf(p).state, trainOnly: (p) => trainOnlyGate(gsOf(p).why), runs: landRunsInFlight(pages, { selfRun: process.env.GITHUB_RUN_ID || "", heads: landing }), trainOpen, tipRed });
   // STARVATION BOUND: the bodies of the trains closed in HISTORY_H and of any open one.
   const trainRows = [...open.rows, ...closed.rows].filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
   const starved = starvedPrs(trainRows.map((p) => p.body));

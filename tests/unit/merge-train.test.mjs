@@ -11,7 +11,7 @@ import {
   carCandidates, carVerdict, openTrainCarIds, boardedTrainOf, resolveLandable,
   trainHistory, foldCars, verifyTrain, trainRow, trainDisposition, carMessage, redOnRedTip, main,
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
-  readScreen, screenAccept, screenFold, screenMain, soloLane, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
+  readScreen, screenAccept, screenFold, screenMain, soloLane, trainOnlyGate, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase,
@@ -614,6 +614,22 @@ test("trains as default (2026-11-25): with a train open, a mid-arm green PR stay
   assert.deepEqual([...orphans], [], "a mid-arm PR is a car, not an orphan (the 1-car train rule is unchanged)");
   assert.deepEqual(carCandidates(landing, { solo }).cars.map((c) => c.pr), [52]);
   assert.deepEqual([...soloLane(landing, { gate: () => "success", runs }).solo.keys()], [52, 54, 55], "no train open: today's lane");
+});
+
+test("research-ci row 4 (#8583): a lone ci=TRAIN car is an orphan, so it rides a 1-car train (fails before: not success, never counted)", () => {
+  const why = (ci) => `= merge-gate waiting — open=ok hold=ok plan=ok ci=${ci} config=ok raise=ok gen=ok ratchets=ok retest=WAIT pr=#61`;
+  assert.equal(trainOnlyGate(why("TRAIN")), true);
+  for (const w of [why("WAIT"), "= merge-gate waiting — no train open; this PR boards the next train (arms alone in 60 min)", "= merge-gate refused — ci=TRAIN", ""]) {
+    assert.equal(trainOnlyGate(w), false, w);
+  }
+  const landing = [pull(61), pull(62), pull(63)];
+  const desc = { 61: why("TRAIN"), 62: why("WAIT"), 63: why("TRAIN") };
+  const gate = (p) => "pending", trainOnly = (p) => trainOnlyGate(desc[p.number]);
+  // #61's own land run is the one that kicked this build: a deferred car cannot arm alone, so it is an orphan anyway.
+  const { solo, orphans } = soloLane(landing, { gate, trainOnly, runs: new Map([[61, 900]]), trainOpen: false });
+  assert.deepEqual([...orphans], [61, 63]);
+  assert.deepEqual([...solo], [], "a deferred car never reads 'it may arm alone'");
+  assert.deepEqual([...soloLane(landing, { gate, runs: new Map([[61, 900]]) }).orphans], [], "before: no trainOnly predicate, no orphan");
 });
 
 test("#6528: landRunsInFlight names a PR's queued/running land runs, never a deploy-branch run or the builder's own", () => {
