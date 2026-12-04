@@ -16,6 +16,8 @@
  *
  * Merge path (#7046, #6913 phase 1; #7517 phase 0): land→merge by route, merges/h, red-tip minutes, land.yml runs
  * and `Land retry` dispatches per merge, train red rate, and the land chain per hour. --no-merge-path skips the read.
+ * Cost rows (#7739 R1, #7905 m1): runner minutes per merged PR (ci + pages + land, and ci.yml by route), car green →
+ * first board, latent-red age (the merge of the commit a `deploy:red` fixer names → the red it fixed).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -405,11 +407,14 @@ export function reduceMergePath(input) {
   const inWin = (t) => t != null && t >= fromMs && t <= toMs;
   const prs = input.prs || [];
 
-  // Routes. A car is a PR named in the manifest of a MERGED train; its merge is the train's.
+  // Routes. A car is a PR named in the manifest of a MERGED train; its merge is the train's. A fixer (D-039) is a
+  // direct PR that carried `deploy:red` (fetchMergePath sets `fixer`); #7739 R1 splits it from the solo route.
   const trains = prs.filter((p) => isTrainRef(p.head_ref));
   const carTrain = new Map();
   for (const t of trains) if (t.merged_at) for (const c of t.cars || []) carTrain.set(Number(c), t);
-  const direct = [], car = [], train = [];
+  const direct = [], fixer = [], car = [], train = [];
+  const routeOfRef = new Map(); // head_ref → route, for the runner-minute attribution (#7739 R1)
+  const mergedPrs = []; // { p, route, mergedAt } of the PRs merged in the window
   const mergeTimes = []; // merge commits on the deploy branch: direct PRs and train PRs
   const mergeEvents = []; // every PR GitHub marks merged: direct, car (at its train's merge) and train PRs
   let prsMerged = 0;
@@ -427,7 +432,10 @@ export function reduceMergePath(input) {
     prsMerged++;
     mergeEvents.push(mergedAt);
     if (!t) mergeTimes.push(mergedAt);
-    (t ? car : direct).push(minutes(ms(p.land_at), mergedAt));
+    const route = t ? "car" : p.fixer ? "fixer" : "direct";
+    ({ car, fixer, direct })[route].push(minutes(ms(p.land_at), mergedAt));
+    if (p.head_ref) routeOfRef.set(p.head_ref, route);
+    mergedPrs.push({ p, route, mergedAt });
   }
   // A "merge" in the per-merge rows is a merged PR of any route, as #6913 counted (2833 runs / 343 PRs ≈ 8.3).
   const merges = mergeEvents.length;
@@ -493,7 +501,7 @@ export function reduceMergePath(input) {
 
   return {
     window: { from: input.window.from, to: input.window.to, hours: oneDecimal(hours) },
-    land_to_merge: { direct: minStats(direct), car: minStats(car), train: minStats(train) },
+    land_to_merge: { direct: minStats(direct), car: minStats(car), train: minStats(train), fixer: minStats(fixer) },
     prs_merged: prsMerged,
     merges,
     merge_commits: mergeTimes.length,
@@ -520,7 +528,167 @@ export function reduceMergePath(input) {
       red_prs: redTrains.map((t) => t.number).sort((a, b) => a - b),
     },
     hourly,
+    car_green_to_board: carGreenToBoard(prs, trains, carTrain, input.ciRuns, inWin),
+    latent_red: latentReds({ prs, carTrain, fixers: mergedPrs.filter((m) => m.route === "fixer"), pagesRuns: input.pagesRuns, toMs }),
+    runner_min: runnerMinutes(input, { inWin, ranRuns, routeOfRef, mergedPrs, prsMerged, trainsMerged: train.length }),
   };
+}
+
+// ---- cost rows (#7739 R1, #7905 m1) ----------------------------------------------------------------------------
+
+/** A run's runner minutes: `run_min` when the reader already summed it, else the sum of its jobs' run time (skipped
+ *  and unstarted jobs add nothing); null when neither is known. Pure. */
+export function runMinutes(run) {
+  if (Number.isFinite(run?.run_min)) return run.run_min;
+  if (!Array.isArray(run?.jobs)) return null;
+  let sum = 0, any = false;
+  for (const j of run.jobs) {
+    if (j.conclusion === "skipped") continue;
+    const a = ms(j.started_at), b = ms(j.completed_at);
+    if (a == null || b == null || b < a) continue;
+    sum += b - a;
+    any = true;
+  }
+  return any ? Math.round(sum / 6000) / 10 : null;
+}
+
+/** Sum a workflow's runs, estimating each unread one at the mean of the read runs of its class (#7739 estimated
+ *  land.yml the same way). Pure. */
+function sumRuns(runs, classOf = () => "all") {
+  const known = new Map();
+  for (const r of runs) {
+    const m = runMinutes(r);
+    if (m == null) continue;
+    const k = known.get(classOf(r)) || known.set(classOf(r), { n: 0, sum: 0 }).get(classOf(r));
+    k.n++; k.sum += m;
+  }
+  const all = [...known.values()].reduce((a, k) => ({ n: a.n + k.n, sum: a.sum + k.sum }), { n: 0, sum: 0 });
+  let estimated = 0;
+  const each = runs.map((r) => {
+    const m = runMinutes(r);
+    if (m != null) return m;
+    const k = known.get(classOf(r)) || all;
+    if (!k.n) return 0;
+    estimated++;
+    return k.sum / k.n;
+  });
+  return { each, runs: runs.length, estimated, min: oneDecimal(each.reduce((s, m) => s + m, 0)) };
+}
+
+/**
+ * Runner minutes (sum of job run time) per merged PR, by workflow and by route (#7739 R1). ci.yml runs come from
+ * `input.ciRuns` (`{head_branch, created_at, conclusion, run_min | jobs}`), pages.yml from `input.pagesRuns`, land.yml
+ * from the runs that ran; each counts when it was CREATED in the window. A ci.yml run is charged to the route of the
+ * merged PR whose head it ran on (train refs to `train`); a run on a head that did not merge in the window is `other`.
+ * Per merged PR divides the TOTAL (ci + pages + land) by the PRs merged, as #7739 did (34,100 / 100 ≈ 341). Pure.
+ */
+function runnerMinutes(input, { inWin, ranRuns, routeOfRef, mergedPrs, prsMerged, trainsMerged }) {
+  if (input.runnerError) return { error: input.runnerError };
+  if (!Array.isArray(input.ciRuns)) return { error: "runner minutes: no ci.yml runs read" };
+  const ciRuns = input.ciRuns.filter((r) => inWin(ms(r.created_at)));
+  const routeOf = (r) => (isTrainRef(r.head_branch) ? "train" : routeOfRef.get(r.head_branch) || "other");
+  const ci = sumRuns(ciRuns, (r) => (routeOf(r) === "train" ? "train" : "pr"));
+  const pages = sumRuns((input.pagesRuns || []).filter((r) => inWin(ms(r.created_at))));
+  const land = sumRuns(ranRuns);
+  const total = oneDecimal(ci.min + pages.min + land.min);
+  const byRoute = {};
+  for (const k of ["direct", "fixer", "car", "train", "other"]) byRoute[k] = { runs: 0, min: 0 };
+  ciRuns.forEach((r, i) => { const b = byRoute[routeOf(r)]; b.runs++; b.min += ci.each[i]; });
+  const count = (route) => mergedPrs.filter((m) => m.route === route).length;
+  for (const [k, b] of Object.entries(byRoute)) {
+    b.min = oneDecimal(b.min);
+    if (k === "train") {
+      b.per_run = b.runs ? oneDecimal(b.min / b.runs) : null;
+      b.per_car = count("car") ? oneDecimal(b.min / count("car")) : null;
+      b.trains_merged = trainsMerged;
+    } else if (k !== "other") {
+      b.prs = count(k);
+      b.per_pr = b.prs ? oneDecimal(b.min / b.prs) : null;
+    }
+  }
+  const wf = (s) => ({ runs: s.runs, estimated: s.estimated, min: s.min });
+  return {
+    total,
+    per_merged_pr: prsMerged ? oneDecimal(total / prsMerged) : null,
+    by_workflow: { ci: wf(ci), pages: wf(pages), land: wf(land) },
+    ci_by_route: byRoute,
+  };
+}
+
+/**
+ * Car green → first boarding (#7739 B2): for each car of a train merged in the window, max(its last `land` label,
+ * its last green ci.yml run before boarding) → the creation of the FIRST train that listed it (merged or not).
+ * The green time is `green_at` when the input pins it, else the newest successful `ciRuns` run on the car's head
+ * that finished by then. A car with no green read is counted in `no_green` and measured from its land label. Pure.
+ */
+function carGreenToBoard(prs, trains, carTrain, ciRuns, inWin) {
+  const firstBoard = new Map();
+  for (const t of trains) {
+    const at = ms(t.created_at);
+    if (at == null) continue;
+    for (const c of t.cars || []) if (!firstBoard.has(Number(c)) || at < firstBoard.get(Number(c))) firstBoard.set(Number(c), at);
+  }
+  const greens = new Map();
+  for (const r of ciRuns || []) {
+    if (r.conclusion !== "success" || ms(r.updated_at) == null) continue;
+    (greens.get(r.head_branch) || greens.set(r.head_branch, []).get(r.head_branch)).push(ms(r.updated_at));
+  }
+  const out = [];
+  let noGreen = 0;
+  for (const p of prs) {
+    const t = carTrain.get(p.number);
+    if (!t || isTrainRef(p.head_ref) || !inWin(ms(t.merged_at))) continue;
+    const board = firstBoard.get(p.number);
+    if (board == null) continue;
+    let green = ms(p.green_at);
+    if (green == null) {
+      const before = (greens.get(p.head_ref) || []).filter((g) => g <= board);
+      green = before.length ? Math.max(...before) : null;
+    }
+    if (green == null) noGreen++;
+    const land = ms(p.land_at);
+    const start = Math.max(land ?? -Infinity, green ?? -Infinity);
+    if (Number.isFinite(start)) out.push(minutes(start, board));
+  }
+  return { ...minStats(out), no_green: noGreen };
+}
+
+/** A fixer's named commits: `#N` PR numbers and 7–40 hex shas (with a letter, so a bare number is not a sha). */
+export function namedRefs(text) {
+  const s = String(text || "");
+  const prs = [...s.matchAll(/(?<![\w/])#(\d{2,6})\b/g)].map((m) => Number(m[1]));
+  const shas = [...s.matchAll(/\b[0-9a-f]{7,40}\b/g)].map((m) => m[0]).filter((h) => /[a-f]/.test(h) && /\d/.test(h));
+  return { prs: [...new Set(prs)], shas: [...new Set(shas)] };
+}
+
+/**
+ * Latent-red age (#7739 R1, B1b): for each fixer merged in the window, the red interval it ended (the newest one that
+ * opened before its merge) and the merge time of the commit it NAMES (`names`: `#N` or a sha, from its title and body)
+ * → the red's start. Several names: the earliest merge before the red. A PR that merged as a car takes its train's
+ * merge. A fixer that names no merged commit is counted in `unnamed`. Pure.
+ */
+function latentReds({ prs, carTrain, fixers, pagesRuns, toMs }) {
+  const byNumber = new Map(prs.map((p) => [p.number, p]));
+  const mergeOf = (p) => (p ? ms(carTrain.get(p.number)?.merged_at ?? p.merged_at) : null);
+  const reds = redTipIntervals(pagesRuns, 0, toMs);
+  const rows = [];
+  let unnamed = 0;
+  for (const { p, mergedAt } of fixers) {
+    const red = reds.filter((r) => ms(r.from) <= mergedAt).at(-1);
+    if (!red) continue;
+    const redAt = ms(red.from);
+    const n = namedRefs(Array.isArray(p.names) ? p.names.join(" ") : p.names);
+    const cands = [];
+    for (const num of n.prs) if (num !== p.number && mergeOf(byNumber.get(num)) != null) cands.push({ culprit: `#${num}`, at: mergeOf(byNumber.get(num)) });
+    for (const sha of n.shas) {
+      const q = prs.find((x) => x.merge_commit_sha && x.merge_commit_sha.startsWith(sha) && x.merged_at);
+      if (q) cands.push({ culprit: sha.slice(0, 8), at: mergeOf(q) });
+    }
+    const best = cands.filter((c) => c.at <= redAt).sort((a, b) => a.at - b.at)[0];
+    if (!best) { unnamed++; continue; }
+    rows.push({ fixer: p.number, culprit: best.culprit, culprit_merged_at: new Date(best.at).toISOString().slice(0, 16) + "Z", red_at: red.from, red_sha: red.sha, age_min: minutes(best.at, redAt) });
+  }
+  return { ...minStats(rows.map((r) => r.age_min)), unnamed, rows };
 }
 
 function getRatchet(dash, r) {
@@ -555,6 +723,27 @@ function minLabel(sec) {
 
 const mins = (v) => (v == null ? "n/a" : `${v} min`);
 
+/** The #7739 R1 cost rows of the merge-path section: fixer route, car green → first board, latent-red age, runner
+ *  minutes per merged PR. Pure. */
+export function costLines(mp) {
+  const out = [];
+  const f = mp.land_to_merge?.fixer;
+  if (f?.n) out.push(`- Fixer PRs (\`deploy:red\`, D-039; not in Direct PR above): ${f.n}, land → merge p50 ${mins(f.p50_min)}, max ${mins(f.max_min)}.`);
+  const g = mp.car_green_to_board;
+  if (g) out.push(`- Car green → first board (max(land, last green ci.yml) → the first train that listed it): n ${g.n}, p50 ${mins(g.p50_min)}, p90 ${mins(g.p90_min)}, max ${mins(g.max_min)}${g.no_green ? `; ${g.no_green} with no green read (from land)` : ""}.`);
+  const lr = mp.latent_red;
+  if (lr) out.push(`- Latent red (merge of the commit a fixer names → the red it fixed): ${lr.n ? `n ${lr.n}, p50 ${mins(lr.p50_min)}, max ${mins(lr.max_min)}: ${lr.rows.map((r) => `#${r.fixer} names ${r.culprit} (${r.culprit_merged_at}) → red ${r.red_at} ${r.red_sha}, ${mins(r.age_min)}`).join("; ")}` : "none measured"}${lr.unnamed ? `; ${lr.unnamed} fixer(s) named no merged commit` : ""}.`);
+  const r = mp.runner_min;
+  if (r?.error) out.push(`- Runner minutes: not measured: ${r.error}.`);
+  else if (r) {
+    const w = r.by_workflow, c = r.ci_by_route;
+    const est = (x) => (x.estimated ? `, ${x.estimated} estimated` : "");
+    out.push(`- Runner minutes (sum of job run time, runs created in the window): ${r.total} min, **${r.per_merged_pr ?? "n/a"} per merged PR** (ci.yml ${w.ci.min} in ${w.ci.runs} runs${est(w.ci)}; pages.yml ${w.pages.min} in ${w.pages.runs}${est(w.pages)}; land.yml ${w.land.min} in ${w.land.runs}${est(w.land)}).`);
+    out.push(`- ci.yml by route: direct ${c.direct.min} (${c.direct.per_pr ?? "n/a"} per PR), fixer ${c.fixer.min}, car ${c.car.min} (${c.car.per_pr ?? "n/a"} per car), train ${c.train.min} in ${c.train.runs} runs (${c.train.per_run ?? "n/a"} per run, ${c.train.per_car ?? "n/a"} per car), other ${c.other.min} (heads not merged in the window).`);
+  }
+  return out;
+}
+
 /** The merge-path section of the markdown twin. Pure. */
 export function formatMergePath(mp) {
   const lines = ["## Merge path", ""];
@@ -572,6 +761,7 @@ export function formatMergePath(mp) {
   lines.push(`- Red tip (newest pages.yml run code-red; publish-platform failures and cancelled runs excluded, as the \`base\` row): ${mins(mp.red_tip.minutes)}, ${mp.red_tip.pct}% of the window, ${mp.red_tip.intervals.length} interval(s)${mp.red_tip.intervals.length ? ": " + mp.red_tip.intervals.map((r) => `${r.from}→${r.to} ${r.sha}`).join(", ") : ""}.`);
   lines.push(`- land.yml: ${land.started} started, ${land.skipped} skipped, ${land.ran} ran (${land.runs_per_merge} per merge), ${land.cancelled} cancelled, ${land.retry_dispatches} \`Land retry\` dispatches (${land.retries_per_merge} per merge).`);
   lines.push(`- Trains closed: ${t.closed}: ${t.merged} merged, ${t.red} red and halved (${t.red_pct ?? "n/a"}%), ${t.stale} stale, ${t.unknown} unknown${t.red_prs.length ? ` (red: ${t.red_prs.map((n) => `#${n}`).join(", ")})` : ""}.`);
+  lines.push(...costLines(mp));
   lines.push("");
   const hours = Object.entries(mp.hourly);
   if (hours.length) {
@@ -766,6 +956,8 @@ export async function attachJobs(token, runs) {
  *  1 per land run read here, plus the ci.yml jobs above, so the cap keeps the whole job under that. */
 export const MERGE_PATH_HOURS = 72;
 export const LAND_JOB_RUNS = 200;
+/** How many of the window's newest ci.yml runs get their jobs read for runner minutes (#7739 R1); ≈4 requests each. */
+export const RUNNER_JOB_RUNS = 80;
 
 async function pagedRuns(token, workflow, params, maxPages) {
   const out = [];
@@ -790,7 +982,7 @@ async function lastLandAt(token, number) {
 }
 
 /** Read the merge-path input for the last `hours`. Network; the reducer is reduceMergePath. */
-export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobRuns = LAND_JOB_RUNS, now = Date.now() } = {}) {
+export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobRuns = LAND_JOB_RUNS, runnerJobRuns = RUNNER_JOB_RUNS, now = Date.now() } = {}) {
   const fromMs = now - hours * 3_600_000;
   const window = { from: new Date(fromMs).toISOString(), to: new Date(now).toISOString() };
   const prs = [];
@@ -801,6 +993,12 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
       if (ms(p.closed_at) < fromMs) continue;
       const train = isTrainRef(p.head?.ref);
       const slim = { number: p.number, head_ref: p.head?.ref || "", created_at: p.created_at, merged_at: p.merged_at, closed_at: p.closed_at, land_at: null };
+      if (p.merge_commit_sha && p.merged_at) slim.merge_commit_sha = p.merge_commit_sha;
+      // A fixer (D-039: merge-gate FIXER_LABEL) and the commits it names, for the latent-red row (#7739 R1).
+      if (!train && (p.labels || []).some((l) => (typeof l === "string" ? l : l?.name) === "deploy:red")) {
+        slim.fixer = true;
+        slim.names = `${p.title || ""}\n${p.body || ""}`.slice(0, 20_000);
+      }
       if (train) {
         slim.cars = (trainManifest(p.body)?.cars || []).map((c) => c.pr);
         slim.outcome = trainResult(p.body)?.outcome || null;
@@ -827,12 +1025,35 @@ export async function fetchMergePath(token, { hours = MERGE_PATH_HOURS, landJobR
   const pagesRuns = (await pagedRuns(token, "pages.yml", { branch: DEPLOY_BRANCH, status: "completed", created: pagesFrom }, 5)).map((r) => ({
     id: r.id, head_sha: r.head_sha, created_at: r.created_at, updated_at: r.updated_at, conclusion: r.conclusion,
   }));
+  // Every pages.yml run in the window is read once: its jobs give its runner minutes (#7739 R1); a failed run keeps
+  // its steps for tipState. Runs from the day before stay jobless unless they failed.
   for (const run of pagesRuns) {
-    if (!["failure", "timed_out", "startup_failure"].includes(run.conclusion)) continue;
+    const failed = ["failure", "timed_out", "startup_failure"].includes(run.conclusion);
+    const inWindow = ms(run.created_at) >= fromMs;
+    if (!failed && !inWindow) continue;
     const data = await ghJson(`${API}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`, token);
-    run.jobs = (data.jobs || []).map((j) => ({ name: j.name, conclusion: j.conclusion, steps: (j.steps || []).map((s) => ({ name: s.name, conclusion: s.conclusion })) }));
+    const jobs = data.jobs || [];
+    if (inWindow) run.run_min = runMinutes({ jobs }) ?? 0;
+    if (failed) run.jobs = jobs.map((j) => ({ name: j.name, conclusion: j.conclusion, steps: (j.steps || []).map((s) => ({ name: s.name, conclusion: s.conclusion })) }));
   }
-  return { window, prs, landRuns, pagesRuns };
+  for (const run of reading) run.run_min = runMinutes(run);
+
+  // ci.yml runs (#7739 R1): a day before the window too, so a car's last green before boarding is known. Only the
+  // newest `runnerJobRuns` in the window get their jobs read (the token's 1000 requests an hour); the rest are
+  // estimated at the mean of their class (runnerMinutes). A failed read names itself and leaves the other rows.
+  let ciRuns = null, runnerError = null;
+  try {
+    ciRuns = (await pagedRuns(token, "ci.yml", { created: pagesFrom }, 10)).map((r) => ({
+      id: r.id, head_branch: r.head_branch || "", event: r.event, conclusion: r.conclusion, created_at: r.created_at, updated_at: r.updated_at,
+    }));
+    const read = ciRuns.filter((r) => r.conclusion && ms(r.created_at) >= fromMs)
+      .sort((a, b) => ms(b.created_at) - ms(a.created_at)).slice(0, runnerJobRuns);
+    await attachJobs(token, read);
+    for (const run of read) { run.run_min = runMinutes(run); delete run.jobs; }
+  } catch (e) {
+    runnerError = `ci.yml runs not read: ${String(e?.message || e).slice(0, 200)}`;
+  }
+  return { window, prs, landRuns, pagesRuns, ciRuns, ...(runnerError ? { runnerError } : {}) };
 }
 
 export async function fetchDashboard({ runs = 60, token, generated, mergePath = true } = {}) {

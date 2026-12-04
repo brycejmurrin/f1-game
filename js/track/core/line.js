@@ -545,15 +545,68 @@ const TrackLine = (function () {
   // being on the line). The AI's brake target reads it when the car is ON the
   // line (game.js) — off it, fighting, it gets the road's own curvature, so
   // being off-line costs what it costs a real car.
+  //
+  // LINKED ESSES (#8470) are the exception. Where a corner's window overlaps an
+  // OPPOSITE-sign neighbour's (Maggotts–Becketts, the Esses at Suzuka) the
+  // single-corner arc above does not exist: the relaxed line runs apex to apex
+  // across the pair and its radius is set by the PAIR, not by either corner.
+  // There the per-corner arc and its 0.85 floor capped Silverstone's T11 at
+  // ~68 m while the baked line itself ran ~130 m and real cars ~110 m
+  // (TUMFTM min-curvature line, #8154), so the AI took 163 km/h where a pole
+  // lap takes 230. Through a linked corner the target is therefore the
+  // LINE's own curvature (lineCurvature, ±ESS_HALF_M mean, the geometry the
+  // car drives when it is on the line), never tighter than the road, and
+  // never below ESS_FLOOR of it. Off the line the AI still reads the road
+  // (game.js), so this changes only what a car on the baked line brakes for.
+  const ESS_HALF_M = 25;    // m half-window of the line-curvature mean (the #8154 survey's window)
+  const ESS_FLOOR = 0.4;    // the line may open a linked corner to 2.5× the road radius, no more
+  // Only FAST esses: both corners of the pair at least this radius (lineCorners k, the
+  // ±12 m curv peak). A slow chicane (Vale 20/25 m, Spa's Bus Stop 17/15, Suzuka's Casio
+  // 20/23, Monza's Rettifilo 16/15) is braking- and kerb-limited, and the line cutting it
+  // read 1.28–1.43× Vale's real minimum (measured, #8470); the esses it is for sit at
+  // 32 m and up (Ascari 32/82, Suzuka's Esses 43–70, Maggotts 124/55/71/61).
+  const ESS_MIN_R = 30;
+  function linkedCorners(cs, L) {
+    const sorted = cs.slice().sort((a, b) => a.sApex - b.sApex), out = new Set(), m = sorted.length;
+    if (m < 2) return out;
+    const kLim = 1 / ESS_MIN_R;
+    for (let ci = 0; ci < m; ci++) {
+      const a = sorted[ci], b = sorted[(ci + 1) % m];
+      if (Math.sign(a.k) === Math.sign(b.k) || Math.abs(a.k) > kLim || Math.abs(b.k) > kLim) continue;
+      // b's entry lies inside a's window (wrap-aware): the line shares a knot between them
+      if (wrapS(L, b.s0 - a.s0) < wrapS(L, a.s1 - a.s0)) { out.add(a); out.add(b); }
+    }
+    return out;
+  }
   const PATH_FLOOR = 0.85;
   function bakePathK(track, ds) {
     const n = track.n, curv = track.curv;
     const pk = new Float32Array(n);
     pk.set(curv);
     const wrapI = (i) => ((i % n) + n) % n;
+    const linked = track.line ? linkedCorners(track.lineCorners || [], track.total) : new Set();
+    let kSm = null;
+    if (linked.size) {
+      const kl = lineCurvature(track), h = Math.max(1, Math.round(ESS_HALF_M / ds));
+      kSm = new Float32Array(n);
+      let acc = 0;
+      for (let q = -h; q <= h; q++) acc += kl[wrapI(q)];
+      for (let i = 0; i < n; i++) { kSm[i] = acc / (2 * h + 1); acc += kl[wrapI(i + h + 1)] - kl[wrapI(i - h)]; }
+    }
     for (const c of track.lineCorners || []) {
       const i0 = Math.floor(c.s0 / (track.total) * n), i1 = Math.floor(c.s1 / track.total * n);
       const len = ((i1 - i0) % n + n) % n;
+      if (linked.has(c)) {
+        for (let q = 0; q <= len; q++) {
+          const i = wrapI(i0 + q), k = curv[i], ak = Math.abs(k);
+          if (ak < 1e-6) continue;
+          const eased = Math.min(ak, Math.max(Math.abs(kSm[i]), ESS_FLOOR * ak));
+          // overlapping windows: the tighter of two corners' readings stands
+          if (Math.abs(pk[i]) !== ak && Math.abs(pk[i]) > eased) continue;
+          pk[i] = k >= 0 ? eased : -eased;
+        }
+        continue;
+      }
       // the corner's angle: |k| integrated over its window
       let theta = 0; for (let q = 0; q <= len; q++) theta += Math.abs(curv[wrapI(i0 + q)]) * ds;
       const R = 1 / Math.max(Math.abs(c.k), 1e-4);
@@ -673,6 +726,6 @@ const TrackLine = (function () {
     return _out;
   }
 
-  return { bake, at, attackAt, pathK, lineCurvature, K_ON, MARGIN, PATH_FLOOR, SLOPE_MAX };
+  return { bake, at, attackAt, pathK, lineCurvature, K_ON, MARGIN, PATH_FLOOR, ESS_FLOOR, ESS_MIN_R, SLOPE_MAX };
 })();
 Object.freeze(TrackLine);

@@ -64,6 +64,7 @@
  *   node tools/ci/pr-board.mjs --pr 1234    # one PR (a list: --pr 7949,7958 --brief, #8055 S2)
  *   node tools/ci/pr-board.mjs --merged-since 3h [--json]   # PRs merged into the deploy branch since T (ISO or 30m/3h/2d)
  *   node tools/ci/pr-board.mjs --alarm      # only the stall alarm: READY > 12 h, green, no hold, no push
+ *   node tools/ci/pr-board.mjs --taps [--json]   # ready + land PRs refused ONLY on config / raise: the taps due (#7739 R6)
  *   node tools/ci/pr-board.mjs --brief --sessions <saved list_sessions mine:true page> [--sessions <next page> …]
  *
  * OWNER-GONE (#8019 C1): with --sessions, one `OWNER-GONE #n <owner> (<why>) → WATCH #n` line per open PR whose
@@ -579,6 +580,38 @@ export function foreignLapsed(rows) {
 /** One line per foreignLapsed row: `FOREIGN-LAPSED #n <owner> (<why>) → <route>`. Pure. */
 export const foreignLapsedLines = (rows) => rows.map((f) => `FOREIGN-LAPSED #${f.number} ${f.owner} (${f.why}) → ${f.route}`);
 
+/** The gate rows a tap clears (#7739 R6, #7905 m2): the label each needs. merge-gate CONFIG_LABEL / RAISE_LABEL. */
+export const TAP_ROWS = Object.freeze({ config: "config-ok", raise: "ratchet-raise" });
+
+/**
+ * TAPS (#7739 R6): the open ready + `land` PRs whose merge gate refused them on `config` and/or `raise` ONLY, so one
+ * tap each (or two) lands them; the orchestrator asks for them in one batch. A row is out when its gate refused any
+ * other row, its own ci.yml is red or a job failed, or it is a draft or carries `hold`. The `gate` description is cut
+ * at 140 chars: a refusal whose line lost its last row (`retest=`) cannot prove "only", so it goes to `cut`, never to
+ * `due`. Pure. @returns {{ due: {number:number, title:string, needs:string[], rows:string[], at:string|null}[], cut: {number:number, rows:string[]}[] }}
+ */
+export function taps(rows) {
+  const due = [], cut = [];
+  for (const r of rows || []) {
+    if (r.draft || !r.land || r.hold || r.readError) continue;
+    const m = r.merge;
+    if (m?.state !== "refused" || !m.rows?.length) continue;
+    if (!m.rows.every((x) => x in TAP_ROWS)) continue;
+    if (["failure", "retried", "cancelled", "timed_out"].includes(r.ci) || (r.failing || []).length) continue;
+    if (!/\bretest=/.test(m.description || "")) { cut.push({ number: r.number, rows: m.rows }); continue; }
+    due.push({ number: r.number, title: r.title || "", needs: m.rows.map((x) => TAP_ROWS[x]), rows: m.rows, at: m.at || null });
+  }
+  return { due, cut };
+}
+
+/** `TAP #n <labels> — <title> (refused <age>)` per due PR, `TAP? #n` per cut line, then `= taps: <n> due`. Pure. */
+export function tapLines(t, { now = Date.now() } = {}) {
+  const lines = t.due.map((d) => `TAP #${d.number} ${d.needs.join(" + ")} — ${clip(d.title, 60)}${d.at ? ` (refused ${ageLabel(d.at, now)})` : ""}`);
+  for (const c of t.cut) lines.push(`TAP? #${c.number} ${c.rows.map((x) => `${x}=FAIL`).join(" ")} (gate line cut before retest=: read it with --pr ${c.number})`);
+  lines.push(`= taps: ${t.due.length} due${t.cut.length ? `, ${t.cut.length} unsure` : ""}`);
+  return lines;
+}
+
 /** Minutes the orchestrator has to answer a `needs-orchestrator` request: one LIGHT cycle (skill `dispatcher`
  *  other-hosts.md §Cross-host requests and ownership, #8075 row 9). */
 export const ACK_DEADLINE_MIN = 30;
@@ -623,6 +656,7 @@ function parseArgs(argv) {
     if (a === "--json") out.json = true;
     else if (a === "--alarm") out.alarm = true;
     else if (a === "--brief") out.brief = true;
+    else if (a === "--taps") out.taps = true;
     else if (a === "--sessions") {
       if (!argv[i + 1]) return { error: "--sessions needs a saved list_sessions page" };
       out.sessions.push(argv[++i]);
@@ -638,6 +672,7 @@ function parseArgs(argv) {
   }
   if (out.mergedSince && (out.only != null || out.alarm || out.brief)) return { error: "--merged-since is its own list; it takes --json only" };
   if (out.brief && (out.json || out.alarm)) return { error: "--brief is its own output; drop --json / --alarm" };
+  if (out.taps && (out.brief || out.alarm || out.mergedSince)) return { error: "--taps is its own list; it takes --json and --pr only" };
   return out;
 }
 
@@ -667,6 +702,8 @@ the legacy fleet-status report on pre-2026-10-27 PRs, the lane:<host> label (LAN
 and the Hand-off block's owner (OWNER), its lease (LEASE: live|parked|lapsed|open|landing|released, from \`owner: <id> until <ISO>\`),
 the distinct adopting sessions (ADOPTED; \`churn\` at ${CHURN_ADOPTIONS}+), and a SUGGESTION (LAND READY SYNC FIX FOREIGN-ARM RETRIGGER WAIT NONE); STATE shows +land, SUGGEST (HOLD) for the hold label.
 Each SYNC/FIX row also prints needs-sync.mjs's verdict (= sync needed: conflict|union-conflict|stale-red|retest-refused|gate-refused|tip-crossed|tip-red|no; git fetch, no writes; no local merge, so tip-crossed needs needs-sync.mjs itself).
+--taps lists the ready + land PRs whose merge gate refused ONLY config and/or raise (#7739 R6): one \`TAP #n config-ok + ratchet-raise — <title>\`
+line each, \`TAP? #n\` when the 140-char gate line was cut before retest=, then \`= taps: <n> due\`; a red ci.yml or failed job keeps a PR off it.
 --alarm prints only the stall alarm: PRs ready > ${ALARM_HOURS} h, green, no hold label, no push
 (\`= alarm none|<n> stalled\`; exit 1 when any). Requests go through tools/lib/pr-snapshot.mjs (ETag cache).
 Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read failed, 4 printed but a row is degraded
@@ -705,6 +742,12 @@ Exit 0 printed, 1 --alarm hit, 2 bad args, 3 token or the open-PR list read fail
     if (args.json) console.log(JSON.stringify({ stalled: stalled(v.rows), requests: v.requests }, null, 2));
     else console.log(lines.join("\n"));
     process.exit(stalled(v.rows).length ? 1 : okExit);
+  }
+  if (args.taps) {
+    snapshot.save();
+    const t = taps(v.rows);
+    console.log(args.json ? JSON.stringify(t, null, 2) : tapLines(t).join("\n"));
+    process.exit(okExit);
   }
   // needs-sync.mjs runs FIRST for every row the board would send to SYNC or FIX
   // (a red may be stale, a "dirty" may be generated-file-only): one verdict line each.

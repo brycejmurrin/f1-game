@@ -3947,6 +3947,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/garage/scene-moods.js",
+      "global": "GarageSceneMoods",
+      "roster": "LAZY_RACE"
+    },
+    {
       "path": "js/garage/scene-prims.js",
       "global": "GaragePrims",
       "roster": "tag"
@@ -5024,6 +5029,11 @@
     {
       "path": "js/render/three/tlx-mirror.js",
       "global": "TLXMirror",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tlx-post-discard.js",
+      "global": "TLXShaders",
       "roster": "DEFERRED:three"
     },
     {
