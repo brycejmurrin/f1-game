@@ -2156,6 +2156,33 @@ test("Arrange HUD offers independent readout colors through its saved appearance
   assert.equal(restored.value("limits-hot-stripe"), "#abcdef");
 });
 
+test("panel layouts preview independently, reset to Auto and preserve legacy Relative detail", () => {
+  const body = { dataset: {} };
+  const before = { hudElements: { speed: "off", relDetail: "full", panelLayouts: { damage: "stacked", limits: "unknown" } } };
+  const { H, written } = load(before, { editor: true, doc: { body } });
+  const layouts = H.colors.panels;
+  assert.equal(layouts.value("rel"), "full");
+  assert.equal(layouts.value("limits"), "auto");
+  assert.equal(body.dataset.hudPanelLayout, "damage-stacked rel-full");
+  layouts.preview({ damage: "auto", rel: "near" });
+  assert.equal(body.dataset.hudPanelLayout, "rel-near");
+  assert.equal(body.dataset.hudRelLayout, "near");
+  assert.equal(written.hudElements, before.hudElements);
+  layouts.preview({});
+  assert.equal(body.dataset.hudPanelLayout, "damage-stacked rel-full");
+  layouts.save({ damage: "diagram", rel: "near", strat: "next" });
+
+  assert.equal(written.hudElements.relDetail, undefined);
+  assert.equal(written.hudElements.speed, "off");
+  assert.deepEqual({ ...written.hudElements.panelLayouts }, { damage: "diagram", rel: "near", strat: "next" });
+  const restored = load(written, { editor: true }).H.colors.panels;
+  assert.equal(restored.value("strat"), "next");
+  assert.equal(restored.value("rel"), "near");
+  restored.save({ rel: "auto" });
+  assert.equal(restored.value("rel"), "auto");
+  assert.equal(restored.value("damage"), "diagram");
+});
+
 test("HUD panel dimensions and type round-trip independently in their profile and camera", () => {
   const { H, written, els } = load();
   const id = "rel";

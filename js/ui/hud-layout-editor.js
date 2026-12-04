@@ -97,6 +97,62 @@ const HudLayoutEditor = (() => {
     return hiddenReason;
   }
 
+  function createPanelLayouts(store, doc) {
+    const options = {
+      gaps: { inline: "Side by side" }, sectors: { inline: "Across one row" },
+      limits: { stacked: "Label above strikes" }, announce: { compact: "Hide sender line" },
+      tyre: { wear: "Wear only", plan: "Include pit plan" },
+      damage: { stacked: "Diagram above text", diagram: "Diagram only" },
+      rel: { near: "Nearest cars", full: "Full list" }, strat: { next: "Next stop only" },
+    };
+    const key = "hudElements";
+    let draft = {}, paintedRelative;
+    function read(raw = store?.get(key, null)) {
+      const modes = {};
+      for (const [id, choices] of Object.entries(options)) {
+        const mode = raw?.panelLayouts?.[id];
+        if (typeof mode === "string" && Object.hasOwn(choices, mode)) modes[id] = mode;
+      }
+      if (!modes.rel && raw?.relDetail === "full") modes.rel = "full";
+      return modes;
+    }
+    function paint() {
+      const body = doc?.body;
+      if (!body?.dataset) return;
+      const modes = { ...read(), ...draft };
+      const tokens = Object.entries(modes).filter(([, mode]) => mode !== "auto").map(([id, mode]) => id + "-" + mode);
+      if (tokens.length) body.dataset.hudPanelLayout = tokens.join(" ");
+      else delete body.dataset.hudPanelLayout;
+      if (modes.rel) body.dataset.hudRelLayout = modes.rel;
+      else delete body.dataset.hudRelLayout;
+      if (typeof GameHud !== "undefined" && GameHud.invalidateFit) GameHud.invalidateFit();
+      if (modes.rel !== paintedRelative && !body.hasAttribute?.("data-hud-expanded-preview")) {
+        paintedRelative = modes.rel;
+        if (typeof HudRelative !== "undefined") HudRelative.refit?.(true);
+      }
+    }
+    const choices = id => Object.entries(Object.hasOwn(options, id) ? options[id] : {});
+    function save(changes) {
+      if (!store) return;
+      const next = { ...(store.get(key, null) ?? HudElements.defaults()) };
+      const modes = read(next);
+      for (const [id, mode] of Object.entries(changes)) {
+        if (mode === "auto") delete modes[id];
+        else if (choices(id).some(([value]) => value === mode)) modes[id] = mode;
+      }
+      delete next.relDetail;
+      delete next.panelLayouts;
+      if (modes.rel === "full") { next.relDetail = "full"; delete modes.rel; }
+      if (Object.keys(modes).length) next.panelLayouts = modes;
+      store.set(key, next);
+      paint();
+    }
+    store?.subscribe?.(change => { if (change.clear || change.key === key || change.keys?.includes(key)) paint(); });
+    paint();
+    return { choices, value: id => draft[id] ?? read()[id] ?? "auto", save,
+      preview: modes => { draft = modes; paint(); } };
+  }
+
   function createColors(ELEMENTS, store, doc) {
     const parts = [];
     const mapLines = {
@@ -296,7 +352,7 @@ const HudLayoutEditor = (() => {
       if (accept && changed && store) store.set("hudColors", Object.keys(activeColors).length ? activeColors : null);
       paint();
     }
-    return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id],
+    return { options, read: () => ({ ...activeColors }), save, value: id => activeColors[id], panels: createPanelLayouts(store, doc),
       get mapRevision() { return mapRevision; },
       snapshot: () => ({ ...edits }), preview: patch => { edits = { ...patch }; paint(); }, finish };
   }
