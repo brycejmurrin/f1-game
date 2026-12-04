@@ -67,8 +67,11 @@ test.describe("jump start (false start)", () => {
       tyres: "hypersoft", ers: "overcharge", gearbox: "seamless_shift", fuel: "custom_formula",
       exhaust: "hyper_scav", floor: "venturi", cockpit: "open_cell", wheels: "mag_forged",
     };
+    // WILLIAMS, as the VM twin (tests/unit/jump-start-vm.test.mjs): parts read over the works build
+    // (Parts.playerMods, #6565), and only the softest works build leaves this kit enough of an upgrade
+    // to launch inside the window. On McLaren it reaches 1.49 m/s at 0.2 s against a 2.42 m/s gate.
     await toMenu(page);
-    await pinFreePlay(page, { parts: fast, race: ["monza", "day", "dry"] });
+    await pinFreePlay(page, { team: "williams", parts: fast, race: ["monza", "day", "dry"] });
     await page.waitForFunction(() => window.__apex.info().state === "count", null, { polling: 100, timeout: 30_000 });
     const out = await page.evaluate(() => {
       const a = window.__apex;
@@ -104,11 +107,11 @@ test.describe("jump start (false start)", () => {
     };
     for (const [name, setup] of [["stock", {}], ["fast", fast]]) {
       await toMenu(page);
-      await pinFreePlay(page, { parts: setup, race: ["monza", "day", "dry"] });
+      await pinFreePlay(page, { team: "williams", parts: setup, race: ["monza", "day", "dry"] });   // the twin's seat (see above)
       await page.waitForFunction(() => window.__apex.info().state === "count",
         null, { polling: 100, timeout: 30_000 });
       const out = await page.evaluate((requested) => {
-        const a = window.__apex, team = Teams.LIST.find((t) => t.id === "mclaren");
+        const a = window.__apex, team = Teams.LIST.find((t) => t.id === "williams");
         const resolved = Parts.resolveSetup(requested, team);
         a.clearInput();
         const grid = { state: a.info().state, speed: a.physState().speed };
