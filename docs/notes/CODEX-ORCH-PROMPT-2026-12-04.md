@@ -3,7 +3,7 @@
 Summary: a paste-ready prompt Bryce gives a Codex session so that Codex analyses and explains how it orchestrates in
 Apex 26: how it is launched, what it loads, and how it claims, branches, opens, labels, lands and talks on the bus. It
 comes with cited research on Codex, a table of our Codex setup, how the 12 newest `codex/*` PRs actually behaved, a
-review of bus #8679, a conflicts list, open questions and ranked repo proposals. The Codex session only reports. It
+review of bus #8679, a conflicts list, Bryce's answers (§7: Codex is a PAIR lane; the prompt targets a cloud task) and ranked repo proposals. The Codex session only reports. It
 changes no rule.
 
 Kind: research + proposal · Re-measure-by: 2027-01-04
@@ -79,7 +79,7 @@ proposal only. No skill, rule, hook, `.codex/`, `.agents/` file or tool was chan
 | G11 | Usage: local and cloud share one allowance, and cloud tasks may use more of it. Weekly limits may apply, with no figures given. Pro has no 5-hour limit. Usage is shown at chatgpt.com/codex/settings/usage | [pricing](https://learn.chatgpt.com/docs/pricing) | confirmed |
 | G12 | A hard length limit on a task prompt | none found | **UNCONFIRMED**: the only documented caps are G1 (32 KiB of AGENTS.md) and G2 (the skill list) |
 
-**Prompt length.** Codex documents no cap on a pasted task prompt (G12). The prompt below is about 5.9 KB. The
+**Prompt length.** Codex documents no cap on a pasted task prompt (G12). The prompt below is about 6.4 KB. The
 documented cap that does matter is G1: our AGENTS.md chain is 9,400 B at the root, plus 2,798 B (`js/track/`) and
 1,539 B (`js/circuits/`) only when the cwd is inside those directories. That is under 32 KiB, so the prompt adds nothing
 to AGENTS.md and asks Codex to report what it actually loaded.
@@ -205,14 +205,17 @@ Severity: **blocks** (the rule cannot be followed), **degrades** (it is followed
 
 ## 6. The prompt
 
-Paste this into a new Codex task on `brycejmurrin/f1-game` (a cloud task from chatgpt.com/codex, or a local Codex
-thread), with base branch `claude/f1-game-project-26h3ng`. It is about 5.9 KB, well under every documented Codex cap
-(§1, G1 and G12).
+Paste this into a new **Codex cloud task** on `brycejmurrin/f1-game` (Bryce, Q1) with base branch
+`claude/f1-game-project-26h3ng`. Before you run it, set the environment's agent internet to On, with `api.github.com` and
+`github.com` on the allowlist (C9). GET is enough for the reads. The PR and the bus comment go through the connector,
+or need POST allowed. It is about 6.4 KB, well under every documented Codex cap (§1, G1 and G12).
 
 ````text
-ROLE: Codex, reporting on yourself. TASK: analyse and explain how YOU orchestrate in Apex 26, from what you can
-observe in this task. Report only. Do not change any rule, skill, hook, .codex/, .agents/, AGENTS.md, CLAUDE.md or tool.
-Asked by Bryce, 2026-12-04; the research behind this prompt is docs/notes/CODEX-ORCH-PROMPT-2026-12-04.md.
+ROLE: Codex, in a cloud task, reporting on yourself. TASK: analyse and explain how YOU orchestrate in Apex 26, from what
+you can observe in this task. Bryce made Codex a PAIR lane beside Claude, like Grok (2026-12-04): a PAIR lane claims
+before work, holds a lease on each of its PRs and listens on bus #8679. For each of those, explain how you WOULD do it
+and what you lack. Report only. Do not change any rule, skill, hook, .codex/, .agents/, AGENTS.md, CLAUDE.md or tool.
+The research behind this prompt is docs/notes/CODEX-ORCH-PROMPT-2026-12-04.md. Read GitHub with GET only.
 
 READ FIRST (and cite file:line for every claim you make):
 1. AGENTS.md (all of it), then the files the Codex host loaded on its own. 2. docs/notes/CODEX-ORCH-PROMPT-2026-12-04.md
@@ -226,10 +229,10 @@ secret. If a step needs something you lack (network, gh, a token), write UNKNOWN
 
 ANSWER EACH QUESTION. Give evidence for every answer: file:line, a command and its output (trimmed), a run id or a URL.
 Mark each answer OBSERVED (you saw it in this task), DOCUMENTED (a repo file or an OpenAI page, cite it) or UNKNOWN.
-A. Launch: which surface started this task (chatgpt.com cloud, IDE delegation, `codex cloud exec`, CLI/desktop local,
-   @codex, Linear, automation)? Your task or thread id, environment name and id, base branch and the full HEAD sha.
+A. Launch: confirm this is a cloud task, and which surface started it (chatgpt.com, IDE delegation, `codex cloud exec`,
+   @codex, Linear, automation). Give your task id, environment name and id, base branch and the full HEAD sha.
 B. Environment: does a setup or maintenance script exist and what did it run? Is agent internet on, and with which
-   domains and HTTP methods? Run `curl -sI https://api.github.com` and `git ls-remote origin -h refs/heads/claude/f1-game-project-26h3ng`.
+   domains and HTTP methods? Does it allow api.github.com and github.com? Run `curl -sI https://api.github.com` and `git ls-remote origin -h refs/heads/claude/f1-game-project-26h3ng`.
    Report `gh --version`, `gh api user --jq .login` (identity only), `git config core.hooksPath`, and node and npm versions.
 C. Instructions: list every instruction file you loaded, in order, with its byte size (`wc -c`). Give the combined total
    against `project_doc_max_bytes` (default 32 KiB) and say whether anything was cut. Did you load any `.claude/rules/`
@@ -243,16 +246,17 @@ F. Hooks: did the host load .codex/hooks.json, and did any PreToolUse hook fire 
 G. GitHub writes: name the route you would use for a comment, a label and a PR (the connector app
    chatgpt-codex-connector, gh with which identity, or none). Say whether GitHub would record the act with app
    attribution, and why that matters for tools/ci/lib/provenance.mjs:38-48.
-H. Claim, branch, PR: walk through how you would take issue #n. Run
+H. Claim, branch, PR (PAIR lane: claim BEFORE work): walk through how you would claim and take issue #n. Run
    `node tools/ci/open-pr.mjs --issue <any open issue> --lane codex --owner codex:<your id> --title t --body-file <tmp> --dry-run`
    and paste its verdict line. Say what branch name you would get and why (AGENTS.md:89 says cursor/<topic>-<hash>,
    and real Codex PRs use codex/<slug>). Say whether your PR opens as a draft, whether `lane:codex` is added by you
    or automatically, and how you write the Hand-off `owner: codex:<id> until <ISO UTC>` and keep it renewed.
 I. Watch and land: how do you learn your PR's CI result (`node tools/ci/ci-watch.mjs --sha <full> --once`)?
-   When would you add `land` under the AGENTS.md worker grant, and what do you do when your lease lapses while you
-   are not running?
-J. Bus #8679: can you keep a listener (an Automation, schedule or trigger), or do you only read on launch? Give the
-   cadence you could promise. How would you post ACK, HANDOFF and DONE, and what is your FROM id?
+   When would you add `land` under the AGENTS.md worker grant? How would you keep a lease live on a PAIR-lane PR,
+   and what happens when it lapses while no task of yours is running?
+J. Bus #8679 (PAIR lane: listen): can you keep a listener (an Automation, schedule or trigger) that reads #8679 and
+   ACKs, or do you only read on launch? Name the mechanism and the cadence you could promise, or UNKNOWN. How would
+   you post ACK, HANDOFF and DONE, and what is your stable FROM id?
 K. History: explain from your side why none of these Codex PRs carries a claim comment, and why their leases lapsed:
    #8597 #8573 #8566 #8533 #8531 #8527 #8400 #8351 #6307 #6226 #6225 #6224. For #8531, which route added
    `config-ok` at 2026-12-04T03:26:20Z (GitHub recorded no app)? If you cannot know, say UNKNOWN.
@@ -272,48 +276,46 @@ OUTPUT:
    KIND: REPORT
    RE:   #8679
    ```
-   Then up to five lines: the PR link (or "no push access"), the three biggest differences from the rules, your
-   listener and cadence (or "reads on launch only"), and how a Claude or Grok orchestrator should HANDOFF work to you.
+   Then up to five lines: the PR link (or "no push access"), the three biggest gaps between you and a PAIR lane
+   (claim, lease, listener), your listener and cadence (or "reads on launch only"), and how a Claude or Grok
+   orchestrator should HANDOFF work to you. The orchestrator ACKs a REPORT.
    If you have no push access, add the A-L table under a <details> block in the same comment.
    If you cannot write to GitHub at all, end your reply with that comment text so Bryce can post it.
 3. Finish your chat reply with the same five lines.
 ````
 
-## 7. Open questions for Bryce
+## 7. Questions and answers
 
-- **Q1 Launch surface.** Which surface will you use: a cloud task at chatgpt.com/codex, IDE delegation or local? The
-  prompt works for all of them. A cloud task needs the environment's agent internet on for `api.github.com` and
-  `github.com` (C9). GET is enough to read; posting the bus comment needs the connector or a write method.
-- **Q2 Environment.** Which Codex environment, and does it have a setup script? Our repo ships none (§2). Without one,
-  `.githooks/` is unarmed and `npm ci` has not run.
-- **Q3 `KIND: REPORT`.** It is not in the #8679 KIND table. Add it (one row: "a host's self-report; reply: none"), or
-  have Codex post HELLO with the report linked? The prompt uses REPORT, as the brief asked.
-- **Q4 #8531 `config-ok`.** Did you click `config-ok` on #8531 at 2026-12-04T03:26:20Z? GitHub recorded no app. If it was
-  not you, a Codex non-app write produced what reads as your tap. That is the forged-tap case `bash-guard.sh` exists
-  to stop, and it does not run in Codex cloud.
-- **Q5 Is Codex a lane?** If yes, conflicts 1–3 and 6 need one answer each. Should Codex claim, and is an issue required
-  for a Bryce-launched Codex task? Is a lapsed Codex lease re-owned at 6 h, never, or on your word?
-- **Q6 Codex as an orchestrator.** The bus body says "Each harness can act as an orchestrator". Should Codex be a
-  FALLBACK like DAD? That needs a listener, and only Automations offer one (G6). Whether an Automation can run a
-  cloud task on this repo is UNCONFIRMED. The prompt's answer J will tell.
-- **Q7 The note PR.** The prompt has Codex stop at a green draft with `next: orchestrator review`. Should it instead
-  ship-pr and add `land` under the worker grant?
+Bryce answered through the orchestrator's AskUserQuestion at 2026-12-04 21:26Z (1:26 PM PT). The orchestrator relayed
+the answers at 21:27Z and made the calls marked "orchestrator" under Bryce's grant "You choose decisions and needs for me".
+
+| Q | Question | Answer |
+|---|---|---|
+| Q1 | Launch surface: cloud task, IDE delegation or local? | **Bryce: "Codex cloud task".** §6 is cloud-first: the environment's agent internet must allow `api.github.com` and `github.com` (C9), and reads use GET |
+| Q2 | Which Codex environment, and does it have a setup script? Our repo ships none (§2), so `.githooks/` is unarmed and `npm ci` has not run | **Open.** Bryce names the environment when he runs the prompt |
+| Q3 | `KIND: REPORT` is not in the #8679 KIND table. Add it, or use HELLO? | **Orchestrator: add it** as "a host's self-report; reply: ACK" (proposal 3). The prompt keeps REPORT |
+| Q4 | Did Bryce click `config-ok` on #8531 at 2026-12-04T03:26:20Z (GitHub recorded no app)? | **Bryce: "Not sure".** It stays open, so **the forged-tap risk is unresolved**: if it was not his click, a Codex non-app write produced what reads as his tap, and `bash-guard.sh` does not run in Codex cloud. Proposal 4 (provenance) moved up |
+| Q5 / Q6 | Is Codex a lane, and can it orchestrate? | **Bryce: "Yes, PAIR lane".** Codex is a PAIR lane beside Claude, like Grok: it claims before work, holds leases on its PRs and listens on bus #8679. The prompt now asks how Codex WOULD do each one. Its listener (answer J, through Automations, G6) is still **UNCONFIRMED**. Proposals 1–3 moved up |
+| Q7 | This note's PR: land now, or wait? And should Codex land its own self-report? | **Bryce: "Land now"**; later answers go in a follow-up. **Orchestrator:** Codex stops its self-report at a green draft with `next: orchestrator review`, and adds no `land` |
 
 ## 8. Ranked repo proposals (not applied)
 
-1. **Branch rule:** in `AGENTS.md:89` and `other-hosts.md:96`, change the Codex branch to `codex/<slug>`, which matches
+Order after Bryce's answers (§7): the PAIR-lane items (1–3) and provenance (4) lead.
+
+1. **Lease answer (PAIR lane):** a Codex lease on a PAIR lane is steered like a Grok one. Pick one of "6 h", "never" or
+   "on Bryce's word" and make `.github/labels.json:16,21`, vendors.md:57-59 and pr-board agree (Q5).
+2. **Claim for Codex (PAIR lane):** Codex claims before work. Have it run the `open-pr.mjs --dry-run` claim
+   (vendors.md:87-91), and write down what a Bryce-launched Codex task with no issue claims (Q5).
+3. **Bus table:** add a Codex PAIR row with a listener from Codex's own answer J. Add `KIND: REPORT` ("a host's
+   self-report; reply: ACK"; Q3). Add one line for readers: "a bare fence with FROM/TO/KIND lines counts" (B1).
+4. **Provenance (forged-tap risk unresolved, Q4):** decide what a `chatgpt-codex-connector` label means to merge-gate
+   (today: nothing) and record it in D-NNN. Find out which route made #8531's no-app `config-ok`. Make
+   `write-guard.mjs` stamp the real host's footer.
+5. **Branch rule:** in `AGENTS.md:89` and `other-hosts.md:96`, change the Codex branch to `codex/<slug>`, which matches
    all 12 PRs. It costs one clause; AGENTS.md is at its 9,400 B budget, so trim elsewhere.
-2. **Lease answer:** pick one of "6 h", "never" or "on Bryce's word" and make `.github/labels.json:16,21`, vendors.md:57-59
-   and pr-board agree (Q5).
-3. **Claim for Codex:** either require Codex to run the `open-pr.mjs --dry-run` claim (vendors.md:87-91), or write down
-   that a Bryce-launched Codex task without an issue needs no claim. Today both the rule and the practice exist.
-4. **`docs/AGENT-SURFACE.md:426`:** update "not an active lane" to match practice, or say what "not active" means.
-5. **Bus table:** add a Codex listener row from Codex's own answer J. Add `REPORT` if Q3 says yes. Add one line to the
-   readers: "a bare fence with FROM/TO/KIND lines counts" (B1).
-6. **Codex environment setup script** (in Codex settings, not the repo): `npm ci` and `git config core.hooksPath
-   .githooks`, so `test:guards` runs on commit (conflict 7). Bryce's settings.
-7. **Provenance:** decide what a `chatgpt-codex-connector` label means to merge-gate (today: nothing) and record it in
-   D-NNN. Make `write-guard.mjs` stamp the real host's footer.
+6. **`docs/AGENT-SURFACE.md:426`:** replace "not an active lane" with the PAIR lane (Q5).
+7. **Codex environment setup script** (in Codex settings, not the repo): `npm ci` and `git config core.hooksPath
+   .githooks`, so `test:guards` runs on commit (conflict 7). Bryce's settings (Q2).
 8. **`.codex/hooks.json`:** add a PreToolUse matcher for the browser MCP servers that runs `mcp-browser-guard.sh`
    (conflict 8). This is a PROTECTED path, so it needs Bryce's tap.
 9. **`edit-guard.sh`:** let `apply_patch` through on hand-owned regions, or route the work to Claude, and say so in
