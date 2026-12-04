@@ -243,6 +243,6 @@ test("CLI: UNOWNED-UNWATCHED sets exit 1 and --watching clears it", () => {
   const args = ["tools/ci/child-health.mjs", "--sessions", path.join(dir, "kids3.txt"), "--prs", path.join(dir, "prs3.json")];
   const r = spawnSync(process.execPath, args, { encoding: "utf8" });
   assert.equal(r.status, 1, r.stderr);
-  assert.match(r.stdout.trim().split("\n").pop(), /^UNOWNED-UNWATCHED #8431 owner landing claude:session_aliveCCCC \(owner landing\) → launch a PR sentinel/);
+  assert.equal(r.stdout.trim().split("\n").pop(), "UNOWNED-UNWATCHED #8431 owner landing claude:session_aliveCCCC (owner landing) → launch a PR sentinel (none live), SCOPE #8431");
   assert.equal(spawnSync(process.execPath, [...args, "--watching", "8431"], { encoding: "utf8" }).status, 0);
 });
