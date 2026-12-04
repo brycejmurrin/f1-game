@@ -259,7 +259,7 @@ export function swOptionalFiles() {
     ...MANIFEST.LAZY_WORKER, ...MANIFEST.LAZY_EDITOR, ...(MANIFEST.LAZY_XR || []),
     ...(MANIFEST.LAZY_CAM_EDITOR || []), ...(MANIFEST.LAZY_CAREER_UI || []), ...(MANIFEST.LAZY_CAREER || []),
     ...(MANIFEST.LAZY_UI_PRESETS || []), ...(MANIFEST.LAZY_SAVES_DATA || []),
-    ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []),
+    ...(MANIFEST.LAZY_RESULTS_SHEET || []), ...(MANIFEST.LAZY_PERF || []), ...(MANIFEST.LAZY_REAL_RACE || []), ...(MANIFEST.LAZY_LEARN || []), ...(MANIFEST.LAZY_DRILL_FORK || []), ...(MANIFEST.LAZY_DEBRIS || []),
     ...(MANIFEST.LAZY_GFX_HI || []), ...(MANIFEST.LAZY_PACK_DECODE || []), ...(MANIFEST.LAZY_DECAL_CACHE || []),
   ];
 }
@@ -302,6 +302,7 @@ function swOptionalBlock() {
     ["LAZY_REAL_RACE — the Data Hub real-race engine (JUMP IN / WATCH / HIGHLIGHTS)", MANIFEST.LAZY_REAL_RACE || []],
     ["LEARN — the Learn modal and bare lesson assets", [...MANIFEST.LAZY_LEARN, ...MANIFEST.SW_LEARN]],
     ["LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill", MANIFEST.LAZY_DRILL_FORK || []],
+    ["LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)", MANIFEST.LAZY_DEBRIS || []],
     ["LOCALES — manifest only until a non-English language ships", MANIFEST.SW_LOCALES || []],
   ];
   const out = [];

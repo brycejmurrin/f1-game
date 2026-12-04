@@ -42,6 +42,49 @@ const parse = (...a) => lazyRequire("espree").parse(...a);
 const analyze = (...a) => lazyRequire("eslint-scope").analyze(...a);
 const execFileAsync = promisify(execFile);
 
+// -z accepts NUL-separated input on older Git versions too. The response
+// headers are newline-terminated and each blob is framed by its byte length.
+async function readGitBlobs(root, revision, files, timeout) {
+  const maxBytes = 32 * 1024 * 1024;
+  const child = spawn("git", ["cat-file", "--batch", "-z"], { cwd: root, stdio: ["pipe", "pipe", "ignore"] });
+  const bytes = await new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0, failure;
+    const fail = message => {
+      failure ??= Error(message);
+      child.kill("SIGKILL");
+    };
+    const timer = setTimeout(() => fail("Timed out prefetching Git diagnostic baselines"), timeout);
+    child.stdout.on("data", chunk => {
+      size += chunk.length;
+      if (size > maxBytes) fail("Git diagnostic baselines exceed 32 MiB");
+      else chunks.push(chunk);
+    });
+    child.stdin.on("error", () => fail("Could not write the Git diagnostic baseline request"));
+    child.on("error", error => { failure ??= error; });
+    child.once("close", code => {
+      clearTimeout(timer);
+      if (failure || code !== 0) reject(failure ?? Error(`Git diagnostic baseline prefetch exited with code ${code}`));
+      else resolve(Buffer.concat(chunks, size));
+    });
+    child.stdin.end(files.map(file => `${revision}:${file}\0`).join(""));
+  });
+  const contents = new Map();
+  let offset = 0;
+  for (const file of files) {
+    const newline = bytes.indexOf(10, offset);
+    const header = newline < 0 ? "" : bytes.toString("ascii", offset, newline);
+    const match = /^[0-9a-f]{40,64} blob (\d+)$/.exec(header);
+    if (!match) throw Error(`Could not prefetch Git diagnostic baseline for ${file}`);
+    const end = newline + 1 + Number(match[1]);
+    if (bytes[end] !== 10) throw Error(`Incomplete Git diagnostic baseline for ${file}`);
+    contents.set(file, bytes.toString("utf8", newline + 1, end));
+    offset = end + 1;
+  }
+  if (offset !== bytes.length) throw Error("Unexpected extra Git diagnostic baseline output");
+  return contents;
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 // Cursor Cloud's exec-daemon cwd is `/agent` while the checkout lives at
@@ -630,7 +673,7 @@ export class Lsp {
   }
   async prepare() {
     clearTimeout(this.idle);
-    if (this.configChanged()) this.stop();
+    if (this.configChanged()) this.stopCompiler();
     await this.start(); this.scan();
   }
 
@@ -924,8 +967,8 @@ export class Lsp {
       ...(all ? internal.flatMap(internalRows) : internal.length ? ["  … all: true lists internal declarations"] : [])];
   }
   // A module's members (an IIFE's inner declarations, or an object literal's keys), exported first.
-  async outline({ file, symbol, all = false, offset = 0, limit = MAX_ROWS, concise = false }) {
-    await this.prepare();
+  async outline({ file, symbol, all = false, offset = 0, limit = MAX_ROWS, concise = false }, prepare = () => this.prepare()) {
+    await prepare();
     const paginate = (heading, rows) => {
       if (offset > 0 && offset >= rows.length) return `${heading}\noffset ${offset} is past the last of ${rows.length} rows`;
       const next = offset + limit;
@@ -1181,24 +1224,68 @@ export class Lsp {
       return await this.hasClosedDiagnosticFileList(active[0], absolute, tracked, ignored[0]) && git(statusArgs) === status;
     } catch { return false; }
   }
+  async diagnosticOverlay(file, revision, git) {
+    let changedOthers, added = new Set();
+    try {
+      const gitPaths = args => git(args).split("\0").filter(Boolean);
+      // --no-renames includes both ends. Added sources were empty at HEAD;
+      // deleted sources cannot be overlaid into the current compiler project.
+      const changed = [...gitPaths(["diff", "--name-only", "--no-renames", "-z", revision, "--"]),
+        ...gitPaths(["ls-files", "--others", "--exclude-standard", "-z"])];
+      const configs = configFiles(this.root, this.src);
+      const externalConfig = [...configs].some(absolute => {
+        const rel = path.relative(this.root, absolute);
+        return rel.startsWith("..") || path.isAbsolute(rel) || rel.split(path.sep).includes("node_modules");
+      });
+      changedOthers = [...new Set(changed.filter(other => other !== file && /\.[cm]?js$/.test(other) && other.startsWith(`${this.src}/`)))];
+      if (changedOthers.length) {
+        const atHead = new Set(gitPaths(["ls-tree", "-r", "--name-only", "-z", revision, "--", this.src]));
+        changedOthers = changedOthers.filter(other => atHead.has(other) || fs.existsSync(path.join(this.root, other)));
+        added = new Set(changedOthers.filter(other => !atHead.has(other)));
+      }
+      const overlayable = changedOthers.length <= 40 && changedOthers.every(other => fs.existsSync(path.join(this.root, other)));
+      if (externalConfig || !overlayable || changed.some(other => other !== file && (
+        (/\.ts$/.test(other) && (other.startsWith(`${this.src}/`) || other.startsWith("types/"))) ||
+        configs.has(path.resolve(this.root, other))
+      ))) return null;
+    } catch { return null; }
+    const presentAtHead = changedOthers.filter(other => !added.has(other));
+    const blobs = presentAtHead.length ? await this.readDiagnosticBlobs(revision, presentAtHead) : new Map();
+    return new Map(changedOthers.map(other => {
+      if (!added.has(other) && !blobs.has(other)) throw Error(`Missing Git diagnostic baseline for ${other}`);
+      return [other, added.has(other) ? "" : blobs.get(other)];
+    }));
+  }
+  readDiagnosticBlobs(revision, files) { return readGitBlobs(this.root, revision, files, this.timeout); }
   // ── Diagnostics an edit introduced: per-file // @ts-check, high-signal codes, minus HEAD's ──
   async diagnose(file, all = false) {
     const f = this.inRoot(file);
     if (!/\.(c|m)?js$/.test(f)) throw Error(`lsp_diagnostics checks JavaScript (.js/.mjs/.cjs); ${f} is not one`);
     const git = args => execFileSync("git", args, { cwd: this.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    let head = null;
-    try { head = git(["show", `HEAD:${f}`]); } catch { }
-    if (!all && await this.unchangedDiagnosticBaseline(f, head, git))
+    const headRevision = () => git(["rev-parse", "--verify", "HEAD"]).trim();
+    let head = null, revision;
+    try { revision = headRevision(); head = git(["show", `${revision}:${f}`]); } catch { }
+    if (!all && await this.unchangedDiagnosticBaseline(f, head, git) && headRevision() === revision)
       return `0 new since HEAD in ${f} (project inputs unchanged; pre-existing diagnostics were not enumerated; all: true lists them)`;
+    const overlay = head === null || all ? null : await this.diagnosticOverlay(f, revision, git);
     await this.prepare();
     const diagnosticProc = this.proc, generation = this.generation;
+    const ownsCompiler = () => this.proc === diagnosticProc && this.generation === generation;
+    const touched = new Set();
     let failed = false;
     this.stubHidden = 0;
     const ambient = fs.existsSync(path.join(this.root, "types")) ? fs.readdirSync(path.join(this.root, "types")).filter(x => x.endsWith(".d.ts")).map(x => fs.readFileSync(path.join(this.root, "types", x), "utf8")).join("\n") : "";
+    const change = (file, text) => {
+      if (!ownsCompiler()) throw Error("TypeScript worker changed during diagnostics");
+      // Even a failed send may have changed the worker. Track before opening.
+      touched.add(file);
+      const v = this.ensureOpen(file) + 1;
+      this.open.set(file, v);
+      this.notify("textDocument/didChange", { textDocument: { uri: this.uriOf(file), version: v }, contentChanges: [{ text }] });
+    };
     const check = async (text, overrides = null) => {
-      const v = this.ensureOpen(f) + 1, lines = text.split("\n");
-      this.open.set(f, v);
-      this.notify("textDocument/didChange", { textDocument: { uri: this.uriOf(f), version: v }, contentChanges: [{ text: "// @ts-check\n" + text }] });
+      const lines = text.split("\n");
+      change(f, "// @ts-check\n" + text);
       const r = await this.request("textDocument/diagnostic", { textDocument: { uri: this.uriOf(f) } });
       const ts = (r?.items || []).filter(d => {
         if (d.code < 2000) return true;   // syntax
@@ -1219,71 +1306,31 @@ export class Lsp {
       const hiddenNow = this.stubHidden;   // the HEAD check below counts its own; report the working tree's
       const fmt = d => `${f}:${d.line0 + 1}:${d.col0 + 1}  ${d.code} ${d.msg}`;
       if (head === null || all) return `${now.length} high-signal diagnostic${now.length === 1 ? "" : "s"} in ${f} (${head === null ? "not tracked at HEAD" : "all"}${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
-      let dependenciesChanged = true, changedOthers = [], added = new Set();
-      try {
-        // --no-renames reports both ends as ordinary paths, including a
-        // dependency moved out of src/. Unlike status -z, no second record
-        // has a different prefix format. Include untracked dependencies too.
-        const gitPaths = args => git(args).split("\0");
-        const changed = [...gitPaths(["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"]), ...gitPaths(["ls-files", "--others", "--exclude-standard", "-z"])];
-        const configs = configFiles(this.root, this.src);
-        const externalConfig = [...configs].some(file => {
-          const rel = path.relative(this.root, file);
-          return rel.startsWith("..") || path.isAbsolute(rel) || rel.split(path.sep).includes("node_modules");
-        });
-        // A package config has no corresponding blob in this repository's HEAD, and a changed
-        // declaration file or config changes every file's baseline: no trustworthy subtraction.
-        // Other edited JavaScript sources still allow one: the per-file overlay says which
-        // diagnostics this file's own edits added, and names the other files.
-        changedOthers = changed.filter(other => other && other !== f && /\.(?:[cm]?js)$/.test(other) && other.startsWith(`${this.src}/`));
-        // A MODIFIED source is put back to its HEAD text in the overlay, and an ADDED one (untracked or staged, absent at
-        // HEAD) to an empty text, which declares nothing, as at HEAD. A deleted or moved one cannot be put back: tsc no
-        // longer has it open. B4, 2026-11-20: one untracked js/ file switched the subtraction off for every file.
-        if (changedOthers.length) {
-          const atHead = new Set(gitPaths(["ls-tree", "-r", "--name-only", "-z", "HEAD", "--", this.src]));
-          changedOthers = changedOthers.filter(other => atHead.has(other) || fs.existsSync(path.join(this.root, other)));
-          added = new Set(changedOthers.filter(other => !atHead.has(other)));
-        }
-        const overlayable = changedOthers.length <= 40 && changedOthers.every(other => fs.existsSync(path.join(this.root, other)));
-        const baselineChanged = externalConfig || (changedOthers.length && !overlayable) || changed.some(other => other !== f && (
-          (/\.ts$/.test(other) && (other.startsWith(`${this.src}/`) || other.startsWith("types/"))) ||
-          configs.has(path.resolve(this.root, other))
-        ));
-        dependenciesChanged = baselineChanged ? true : changedOthers.length ? "sources" : false;
-      } catch { /* no trustworthy baseline */ }
-      if (dependenciesChanged === true) return `${now.length} high-signal diagnostics in ${f} (HEAD subtraction skipped: configuration, package config or declaration dependencies differ from HEAD${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
-      // Edited sibling sources: put each back to its HEAD text for the baseline, so a dependency's edit
-      // (a new required parameter) still shows as new here, and this file's own edits are not hidden.
-      const restored = [], headTexts = new Map([[f, head]]);
-      if (dependenciesChanged === "sources") for (const other of changedOthers) {
-        const old = added.has(other) ? "" : execFileSync("git", ["show", `HEAD:${other}`], { cwd: this.root, stdio: ["ignore", "pipe", "ignore"] }).toString();
-        headTexts.set(other, old);
-        const v = this.ensureOpen(other) + 1;
-        this.open.set(other, v); restored.push(other);
-        this.notify("textDocument/didChange", { textDocument: { uri: this.uriOf(other), version: v }, contentChanges: [{ text: old }] });
-      }
-      let before;
+      if (overlay === null) return `${now.length} high-signal diagnostics in ${f} (HEAD subtraction skipped: configuration, package config or declaration dependencies differ from HEAD${this.stubNote(hiddenNow)}; per-file @ts-check)\n${now.map(fmt).join("\n")}`.trim();
+      for (const [other, old] of overlay) change(other, old);
       // An identical document in an unchanged source/config environment has the same diagnostics.
-      try { before = dependenciesChanged === false && current === head ? now : await check(head, headTexts); }
-      finally {
-        for (const other of restored) {
-          const v = this.open.get(other) + 1;
-          this.open.set(other, v);
-          this.notify("textDocument/didChange", { textDocument: { uri: this.uriOf(other), version: v }, contentChanges: [{ text: fs.readFileSync(path.join(this.root, other), "utf8") }] });
-        }
-      }
+      const before = !overlay.size && current === head ? now : await check(head, new Map([[f, head], ...overlay]));
       const key = d => `${d.code}|${d.msg}|${d.src}`, pool = new Map();
       for (const d of before) pool.set(key(d), (pool.get(key(d)) || 0) + 1);
       const fresh = now.filter(d => { const n = pool.get(key(d)) || 0; if (n) { pool.set(key(d), n - 1); return false; } return true; });
-      const others = restored.length ? `; baseline with ${restored.length} other edited file${restored.length === 1 ? "" : "s"} at HEAD (${restored.slice(0, 4).join(", ")}${restored.length > 4 ? ", …" : ""})` : "";
+      const others = overlay.size ? `; baseline with ${overlay.size} other edited file${overlay.size === 1 ? "" : "s"} at HEAD (${[...overlay.keys()].slice(0, 4).join(", ")}${overlay.size > 4 ? ", …" : ""})` : "";
       return `${fresh.length} new since HEAD in ${f} (${now.length - fresh.length} pre-existing hidden${others}${this.stubNote(hiddenNow)}; all: true lists them; per-file @ts-check, codes ${[...DIAG_CODES].join("/")} + syntax + missing module/instance members)\n${fresh.map(fmt).join("\n")}`.trim();
     } catch (error) { failed = true; throw error; }
     finally {
-      // Never close an old overlay in a replacement server or mask its failure.
-      if (this.proc === diagnosticProc && this.generation === generation) {
-        try { this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(f) } }); }
-        catch (error) { if (!failed) throw error; }
-        finally { this.open.delete(f); this.syms.delete(f); }
+      // Closing the overlays reverts TypeScript to disk, including files
+      // edited or deleted while diagnostics ran. Never touch a replacement.
+      let cleanupError;
+      for (const file of touched) {
+        if (!ownsCompiler()) break;
+        try { this.notify("textDocument/didClose", { textDocument: { uri: this.uriOf(file) } }); }
+        catch (error) { cleanupError ??= error; }
+        finally { this.open.delete(file); this.syms.delete(file); }
+      }
+      if (cleanupError) {
+        if (ownsCompiler()) {
+          try { this.stopCompiler(); } catch { /* preserve the original failure */ }
+        }
+        if (!failed) throw cleanupError;
       }
     }
   }
@@ -1341,7 +1388,7 @@ export class Lsp {
   // Counted from the END of a call, so a slow first query (project load) is never cut off.
   armIdle() {
     clearTimeout(this.idle);
-    if (this.idleMs > 0 && this.proc) { this.idle = setTimeout(() => this.stop(), this.idleMs); this.idle.unref(); }
+    if (this.idleMs > 0 && this.proc) { this.idle = setTimeout(() => this.stopCompiler(), this.idleMs); this.idle.unref(); }
   }
   // The configured project (jsconfig: src/ and types/). A tools/ or tests/ file opens into an INFERRED project whose
   // answers depend on which other files this process opened first (#6491): never let one leak into an answer.
@@ -1459,8 +1506,8 @@ export class Lsp {
     }
     return { cands, parts, uses, head: head && at(head) };
   }
-  async at(args, method, extra = {}) {
-    await this.prepare();
+  async at(args, method, extra = {}, prepare = () => this.prepare()) {
+    await prepare();
     const c = await this.candidates(args);
     if (args.file && ["textDocument/definition", "textDocument/hover"].includes(method)) {
       const query = c.cands[0], targets = this.commonJsTargets(query);
@@ -1510,7 +1557,7 @@ export class Lsp {
       if (!qualifiedHead && member && /[.'"]\s*$/.test(before)) qualifiedHead = this.untypedReceiverAt(first.p);
       if (qualifiedHead && member) {
         try {
-          const q = await this.at({ symbol: `${qualifiedHead}.${member}`, _qualified: true }, method, extra);
+          const q = await this.at({ symbol: `${qualifiedHead}.${member}`, _qualified: true }, method, extra, prepare);
           if (answered(q.result)) return { ...q, note: [`answered as ${qualifiedHead}.${member} (the checker cannot type ${qualifiedHead} at ${first.p.file}:${first.p.line0 + 1})`, q.note].filter(Boolean).join("; ") };
         } catch { /* keep the honest empty answer below */ }
       }
@@ -2256,7 +2303,8 @@ export class Lsp {
     const byFile = Object.entries(per).sort((a, b) => b[1] - a[1]);
     return { total: list.length, list, byFile, tags: list.map(l => this.tag(this.rel(l.uri), l.range.start.line, l.range.start.character)), files: new Set(list.map(l => l.uri)).size, rows, offset, truncated: list.length > offset + limit };
   }
-  stop() { clearTimeout(this.idle); this.kill(); this.reset(); }
+  stopCompiler() { clearTimeout(this.idle); try { this.kill(); } finally { this.reset(); } }
+  stop() { this.scriptEdges?.stop(); this.stopCompiler(); }
 }
 
 const str = (description, maxLength = 400) => ({ type: "string", minLength: 1, maxLength, description });
@@ -2272,6 +2320,10 @@ const def = (name, description, properties, required = []) => ({ name, descripti
 const page = { offset: int("Skip this many rows (paging; the footer names the next offset)", 0, 100000), limit: int(`Rows to print (default ${MAX_ROWS})`, 1, 2000) };
 const format = { format: { type: "string", enum: ["detailed", "concise"], description: "detailed (default): rows carry the source line; concise: location, tag and enclosing function only" } };
 const scoped = { path: str("Optional repo-relative file or directory scope (slash-normalized; applied after semantic and alias resolution)") };
+const BATCH_TOOLS = ["lsp_definition", "lsp_references", "lsp_callers", "lsp_outline", "lsp_symbols", "lsp_hover"];
+const BATCH_MAX_ITEMS = 6;
+const BATCH_MAX_ROWS = 20;
+const BATCH_ITEM_BYTES = 2048;
 export const TOOLS = [
   def("lsp_definition", "Where is it defined? Use instead of grep for a global, a module member (Head.member), G.<member> or a local. Rows `file:line:col  [def|export|alias] source`, the real declaration first; same-named top-level functions are all listed. body: true appends the declaration's source (capped at maxLines), saving a Read.",
     { ...where, ...scoped, ...format, body: { type: "boolean", description: "Append the source of the first [def] (function body, object, const), up to maxLines" }, maxLines: int(`Body line cap (default ${BODY_LINES})`, 1, 400) }),
@@ -2292,6 +2344,12 @@ export const TOOLS = [
       direction: { type: "string", enum: ["dependencies", "dependents"], description: "Incoming (default) or outgoing dependency edges" },
       kind: { type: "string", enum: EDGE_KINDS, description: "Optional evidence filter before paging" },
       offset: page.offset, limit: int(`Evidence rows (default ${EDGE_PAGE_SIZE})`, 1, EDGE_PAGE_LIMIT) }, ["file"]),
+  def("lsp_query_batch", `Run up to ${BATCH_MAX_ITEMS} read-only navigation queries together. Allowed: ${BATCH_TOOLS.join(", ")}. Items run in order, share one workspace refresh, and report individual errors. Each item is capped at ${BATCH_MAX_ROWS} rows and ${BATCH_ITEM_BYTES} JSON bytes.`,
+    { queries: { type: "array", minItems: 1, maxItems: BATCH_MAX_ITEMS, items: { type: "object", properties: {
+      id: str("Unique result ID", 48), tool: str("One named read-only navigation tool", 40),
+      args: { type: "object", description: "Arguments to that tool" },
+    }, required: ["id", "tool"], additionalProperties: false } },
+    budgetMs: int("Time allotted to start items (default 10000 ms). An in-progress item finishes normally.", 1, 30000) }, ["queries"]),
 ];
 
 /** symbol + file → file + line + column of that symbol in that file: its declaration first, else its first use
@@ -2339,7 +2397,52 @@ export function fileScopedSymbol(lsp, a) {
   throw Error(`${a.symbol} does not appear in ${a.file}${a.line != null ? ` at line ${a.line}` : ""}; pass symbol alone or file+line`);
 }
 
-export async function callTool(lsp, name, a = {}) {
+function boundedBatchItem(item) {
+  if (Buffer.byteLength(JSON.stringify(item)) <= BATCH_ITEM_BYTES) return item;
+  const note = "\n… Batch output clipped. Run this item separately for more.";
+  let end = Math.min(item.text.length, BATCH_ITEM_BYTES);
+  for (;;) {
+    const text = item.text.slice(0, end).replace(/[\uD800-\uDBFF]$/u, "") + note;
+    const clipped = { ...item, text, truncated: true };
+    if (Buffer.byteLength(JSON.stringify(clipped)) <= BATCH_ITEM_BYTES) return clipped;
+    end = Math.floor(end / 2);
+  }
+}
+
+async function queryBatch(lsp, { queries, budgetMs = 10000 }) {
+  const ids = new Set(), items = [], deadline = performance.now() + budgetMs;
+  let prepared = false, generation;
+  const prepare = async () => {
+    if (prepared && generation === lsp.generation) return;
+    prepared = false;
+    await lsp.prepare();
+    generation = lsp.generation;
+    prepared = true;
+  };
+  for (const [index, request] of queries.entries()) {
+    const { id, tool, args } = request ?? {};
+    const validId = typeof id === "string" && /^[\w.-]{1,48}$/.test(id);
+    const base = { index, id: validId ? id : null, tool: BATCH_TOOLS.includes(tool) ? tool : null };
+    try {
+      if (!request || typeof request !== "object" || Array.isArray(request) ||
+          Object.keys(request).some(key => !["id", "tool", "args"].includes(key))) throw Error("A batch item needs id, tool and optional args");
+      if (!validId || ids.has(id)) throw Error("Each batch item needs a unique ID with 1–48 letters, digits, underscores, periods or dashes");
+      ids.add(id);
+      if (!base.tool) throw Error(`Tool must be one of: ${BATCH_TOOLS.join(", ")}`);
+      if (args?.files === true) throw Error("Use a standalone query for per-file counts");
+      if (args?.limit > BATCH_MAX_ROWS) throw Error(`Batch item limit must be at most ${BATCH_MAX_ROWS}`);
+      if (performance.now() >= deadline) throw Error("Batch start budget expired before this item");
+      const result = await callTool(lsp, tool, args, { prepare, batch: true });
+      items.push(boundedBatchItem({ ...base, isError: result.isError, text: result.content[0].text }));
+    } catch (error) {
+      items.push(boundedBatchItem({ ...base, isError: true, text: error.message }));
+    }
+  }
+  const result = { items };
+  return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
+}
+
+export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(), batch = false } = {}) {
   try {
     const tool = TOOLS.find(t => t.name === name);
     if (!tool) throw Error(`Unknown tool: ${name}`);
@@ -2351,8 +2454,11 @@ export async function callTool(lsp, name, a = {}) {
       if (schema.type === "string" && (typeof value !== "string" || value.length < schema.minLength || value.length > schema.maxLength)) throw Error(`${k} must be a string of ${schema.minLength || 1}–${schema.maxLength || 400} characters`);
       if (schema.type === "integer" && (!Number.isInteger(value) || value < schema.minimum || value > schema.maximum)) throw Error(`${k} must be an integer from ${schema.minimum} to ${schema.maximum}`);
       if (schema.type === "boolean" && typeof value !== "boolean") throw Error(`${k} must be a boolean`);
+      if (schema.type === "array" && (!Array.isArray(value) || value.length < schema.minItems || value.length > schema.maxItems))
+        throw Error(`${k} must contain ${schema.minItems}–${schema.maxItems} items`);
       if (schema.enum && !schema.enum.includes(value)) throw Error(`${k} must be one of: ${schema.enum.join(", ")}`);
     }
+    if (name === "lsp_query_batch") return await queryBatch(lsp, a);
     if (name === "lsp_script_edges") {
       const file = scopePath(a.file);
       const edges = lsp.scriptEdges ??= new ScriptEdges(lsp.root);
@@ -2371,13 +2477,13 @@ export async function callTool(lsp, name, a = {}) {
     const scope = scopePath(a.path);
     // B8: a mistyped path (`js/phyics`) filtered every row away and answered "0 references", which reads as dead code.
     if (scope && !fs.existsSync(path.join(lsp.root, scope))) throw Error(`path matches nothing: no file or directory ${scope} in the workspace`);
-    const offset = a.offset || 0, limit = a.limit || MAX_ROWS;
+    const offset = a.offset || 0, limit = a.limit || (batch ? BATCH_MAX_ROWS : MAX_ROWS);
     const more = (total, shown) => offset > 0 && offset >= total ? `\noffset ${offset} is past the last of ${total} rows`
       : total > offset + shown ? `\n… ${total - offset - shown} more (offset: ${offset + shown}${a.files === undefined && name === "lsp_references" ? ", or files: true for per-file counts" : ""})` : "";
     let text;
     if (name === "lsp_symbols") {
-      await lsp.prepare();
-      const res = await lsp.symbols(a.query), lim = a.limit || 30;
+      await prepare();
+      const res = await lsp.symbols(a.query), lim = a.limit || (batch ? BATCH_MAX_ROWS : 30);
       // `const clamp = M4.clamp` is a symbol too: list declarations, then collapse aliases to a count.
       const rows = res.map(s => {
         const f = lsp.rel(s.location.uri), { line, character } = s.location.range.start;
@@ -2396,9 +2502,9 @@ export async function callTool(lsp, name, a = {}) {
     } else if (name === "lsp_diagnostics") {
       text = await lsp.diagnose(a.file, a.all);
     } else if (name === "lsp_outline") {
-      text = await lsp.outline({ file: a.file, symbol: a.symbol, all: a.all, offset, limit, concise: a.format === "concise" });
+      text = await lsp.outline({ file: a.file, symbol: a.symbol, all: a.all, offset, limit, concise: a.format === "concise" }, prepare);
     } else if (name === "lsp_hover") {
-      let { p, result, note } = await lsp.at(a, "textDocument/hover");
+      let { p, result, note } = await lsp.at(a, "textDocument/hover", {}, prepare);
       const bodyOf = r => { const c = r?.contents; return typeof c === "string" ? c : Array.isArray(c) ? c.map(x => x.value || x).join("\n") : c?.value; };
       const docless = b => !b || !b.replace(/```[\s\S]*?```/g, "").trim();
       let body = bodyOf(result), declAt = p && lsp.tag(p.file, p.line0, p.col0) === "def" ? { file: p.file, line0: p.line0 } : null;
@@ -2429,7 +2535,7 @@ export async function callTool(lsp, name, a = {}) {
       const isDef = name === "lsp_definition", callers = name === "lsp_callers";
       const method = isDef ? "textDocument/definition" : "textDocument/references";
       const extra = isDef ? {} : { context: { includeDeclaration: callers ? false : a.includeDeclaration !== false } };
-      const at = await lsp.at(a, method, extra), { p } = at;
+      const at = await lsp.at(a, method, extra, prepare), { p } = at;
       const pos = l => `${l.file}:${l.line0 + 1}:${l.col0 + 1}`;
       // Several unrelated top-level symbols share the name (wrapS lives in many files):
       // list every declaration for a definition; references follow the first and say so.
@@ -2450,7 +2556,7 @@ export async function callTool(lsp, name, a = {}) {
         }).find(Boolean);
         // MERGE, never replace: the declaration's own same-file uses (wrapS in
         // game.js) are not uses of the exported member. Rows dedupe below.
-        if (exported) result = [...result, ...((await lsp.at({ symbol: exported }, method, extra).catch(() => null))?.result || [])];
+        if (exported) result = [...result, ...((await lsp.at({ symbol: exported }, method, extra, prepare).catch(() => null))?.result || [])];
       }
       if (Array.isArray(result) && (isDef || (!callers && a.includeDeclaration !== false)) && !at.note) await lsp.followExports(result);
       const notes = [at.note,
@@ -2611,7 +2717,7 @@ export async function callTool(lsp, name, a = {}) {
     return { content: [{ type: "text", text }], isError: false };
   } catch (e) {
     return { content: [{ type: "text", text: String(e.message || e).slice(0, 2000) }], isError: true };
-  } finally { lsp.armIdle?.(); }
+  } finally { if (!batch && name !== "lsp_script_edges") lsp.armIdle?.(); }
 }
 
 const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
@@ -2652,6 +2758,7 @@ export async function serve() {
   const lsp = new Lsp();
   for (const s of ["SIGINT", "SIGTERM"]) process.once(s, () => { lsp.stop(); process.exit(0); });
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const edgeCalls = new Set();
   let chain = Promise.resolve();   // one LSP conversation: queries run in order
   for await (const line of input) {
     if (!line.trim()) continue;
@@ -2659,11 +2766,17 @@ export async function serve() {
     try { msg = JSON.parse(line); } catch { process.stdout.write(JSON.stringify(rpcError(null, -32700, "Invalid JSON")) + "\n"); continue; }
     const write = r => { if (r) process.stdout.write(JSON.stringify(staleNote(r)) + "\n"); };
     const fail = e => process.stderr.write(`apex-lsp: ${e.message}\n`);
-    // Only tools/call talks to tsc; ping, initialize and tools/list never wait behind a slow query (B3).
+    // Metadata and disk-only edges never see the compiler's open documents.
     if (msg?.method !== "tools/call") { handleRpc(lsp, msg).then(write).catch(fail); continue; }
+    if (msg.params?.name === "lsp_script_edges") {
+      const call = handleRpc(lsp, msg).then(write).catch(fail);
+      edgeCalls.add(call);
+      void call.then(() => edgeCalls.delete(call));
+      continue;
+    }
     chain = chain.then(() => handleRpc(lsp, msg)).then(write).catch(fail);
   }
-  await chain; lsp.stop();
+  await Promise.all([chain, ...edgeCalls]); lsp.stop();
 }
 
 const CLI = { def: "lsp_definition", refs: "lsp_references", callers: "lsp_callers", outline: "lsp_outline", sym: "lsp_symbols", hover: "lsp_hover", diag: "lsp_diagnostics", edges: "lsp_script_edges" };

@@ -33,7 +33,7 @@ import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
-import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
+import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
 import { createUITools, UI_INSPECT_SCHEMA, UI_DIFF_SCHEMA, UI_MISSION_SCHEMA } from "./ui-tools.mjs";
 import { DISCOVERY_SCHEMA, CAR_FILTER_SCHEMA, discoverCatalog } from "./catalog-discovery.mjs";
 import { GARAGE_PLAN_SCHEMA, createGaragePlanHandler } from "./garage-plan.mjs";
@@ -1060,15 +1060,16 @@ const CATALOG = [
     name: "apex_job_status",
     week: 7,
     kind: "tree",
-    description: "Tree — background job verdict, progress and logs. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
+    description: "Tree — background job verdict, progress and logs. Use detail:summary with jobId or up to 16 jobIds for metadata snapshots. The host can background a wait at ~120 s; use wait ≤100 s. Completed captures and HUD jobs expose verified evidence as resource links or byte pages. Capture status includes a bounded preview by default; image:true requests the full PNG, image:false is link only. Without jobId, page through retained history (newest first) and filter by state or kind. Skill: check-changes.",
     inputSchema: { type: "object", additionalProperties: false, properties: { jobId: { type: "string" },
+      jobIds: { type: "array", minItems: 1, maxItems: JOB_STATUS_BATCH_MAX, uniqueItems: true, items: { type: "string", maxLength: 80 }, description: "Ordered summary snapshots. Requires detail:summary. Omit jobId, wait, filters, paging, image and evidence." },
       state: { type: "string", enum: ["running", "done", "failed", "cancelled"], description: "No jobId: list only jobs in this state." },
       kind: { type: "string", enum: JOB_KINDS, description: "No jobId: list only jobs of this kind. Can be combined with state." },
       offset: { type: "integer", minimum: 0, maximum: 100000, description: "No jobId: skip this many matches (default 0). Use nextOffset for the next page. Incompatible with cursor." },
       cursor: { type: "string", minLength: 1, maxLength: 256, description: "No jobId: resume after the last row of a page even if newer jobs arrived. Use nextCursor with the same filters. Incompatible with offset." },
       limit: { type: "integer", minimum: 1, maximum: 200, description: "No jobId: matches per page (default 20)." },
       evidence: JOB_EVIDENCE_INPUT_SCHEMA,
-      detail: { type: "string", enum: ["diagnosis", "retry"], description: "With jobId: failure diagnosis or a capture-set retry plan." },
+      detail: { type: "string", enum: ["summary", "diagnosis", "retry"], description: "Summary returns metadata only. Diagnosis and retry take one jobId." },
       image: { type: "boolean", description: "Completed capture only. True includes the full PNG up to 6 MiB; false omits the image. Default includes a PNG or preview up to 512 KiB." },
       wait: { type: "integer", minimum: 1, maximum: 300, description: "With jobId: hold the call up to N seconds until the job is no longer running (no polling loop); the reply says waitedS / stillRunning. The host backgrounds a call after ~120 s: pass ≤ 100." },
       dryRun: { type: "boolean" }, target: { type: "string", enum: ["local", "deploy"] }, url: { type: "string" } } },
@@ -2979,7 +2980,8 @@ const OUTPUT_SCHEMAS = {
   apex_bump_cache_check: cliOut({ consistent: S("boolean"), mode: S("string"), tagCount: S("number"), assetMismatches: S("array"),
     shellBuild: S("number"), versionJson: S("number") }),
   apex_viewer: cliOut({ ok: S("boolean"), out: S("string"), bytes: S("number"), cars: S("array"), circuits: S("array"), error: S("string") }),
-  apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"),
+  apex_job_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), jobs: S("array"), jobId: S("string"), kind: S("string"),
+    state: S("string"), elapsedMs: S("number"), cleanupPending: S("boolean"), cleanupNeedsDetail: S("boolean"), statusNeedsDetail: S("boolean"),
     total: S("integer"), offset: S("integer"), limit: S("integer"), count: S("integer"),
     nextOffset: S(["integer", "null"]), nextCursor: S(["string", "null"]), evidence: S("object"), diagnosis: S("object"), retryPlan: S("object"),
     error: S("string"), message: S("string"), fix: S("string") } },
@@ -3057,7 +3059,10 @@ function denseSchema(t) {
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
   const schema = denseSchema(t);
-  if (t.name === "apex_job_status") schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
+  if (t.name === "apex_job_status") {
+    schema.properties.evidence = compactSchema(JOB_EVIDENCE_INPUT_SCHEMA, 0, true);
+    schema.properties.jobIds = compactSchema(t.inputSchema.properties.jobIds);
+  }
   if (t.name === "apex_evidence_pack") schema.properties.sources.items = compactSchema(EVIDENCE_PACK_SCHEMA.properties.sources.items, 0, true);
   if (t.name === "apex_evidence_compare") {
     for (const field of ["before", "after"]) schema.properties[field] = compactSchema(EVIDENCE_COMPARE_SCHEMA.properties[field], 0, true);

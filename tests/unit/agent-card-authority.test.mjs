@@ -12,9 +12,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const AGENTS = path.join(ROOT, ".claude/agents");
 const cards = () => fs.readdirSync(AGENTS).filter((f) => f.endsWith(".md") && f !== "README.md").sort();
 const front = (f) => /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(AGENTS, f), "utf8"))?.[1] || "";

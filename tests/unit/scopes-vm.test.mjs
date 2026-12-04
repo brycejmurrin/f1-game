@@ -194,9 +194,13 @@ test("after a raced episode with a wall hit and a debris burst, two episode exit
   const fresh = await createGame({ track: "monza" });
   games.push(fresh);
   const want = plain(fresh.sandbox.Scopes.snapshot("race"));
-  const g = await createGame({ track: "monza" });
+  // Real Rapier with DEBRIS on: the pools (LAZY_DEBRIS, #8255) exist only once that load lands, so a burst queues.
+  const g = await createGame({ track: "monza", rapier: true });
   games.push(g);
   const a = g.apex, G = g.G;
+  a.debris(true);
+  // Await the load itself: the wasm compiles off-thread, so a settle() turn budget races it (3..6000+ turns).
+  assert.equal(await g.sandbox.DebrisWorld.ready(), true, "Rapier and the debris pools landed");
   a.setInput({ throttle: true, steer: 0 });
   g.step(600);
   a.clearInput();

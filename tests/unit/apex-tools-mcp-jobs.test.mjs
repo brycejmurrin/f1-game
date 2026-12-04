@@ -503,6 +503,115 @@ test("job history validates bounded list options through the MCP tool", () => {
   assert.deepEqual([list.body.ok, list.body.count, list.body.nextOffset, list.body.nextCursor], [true, 0, null, null]);
 });
 
+test("batch and single job summaries read durable metadata without parsing job logs or evidence", async (t) => {
+  const { createExtras, JOB_STATUS_BATCH_MAX } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = mkTmpDir("apex-jobs-summary-");
+  const dir = "artifacts/logs/apex-jobs";
+  fs.mkdirSync(path.join(fake, dir), { recursive: true });
+  let parsed = 0;
+  const { ctx } = extrasCtx({ ROOT: fake, splitOut: (text) => {
+    parsed++;
+    return { out: JSON.parse(text) };
+  } });
+  const { handlers } = createExtras(ctx);
+  const body = (r) => JSON.parse(r.content[0].text);
+  const status = (args) => handlers.apex_job_status({ detail: "summary", ...args });
+  const started = Date.now() - 1000;
+  const write = (kind, n, state, exit, out) => {
+    const jobId = jid(kind, n);
+    const base = `${dir}/${jobId}`;
+    fs.writeFileSync(path.join(fake, `${base}.json`), JSON.stringify({ id: jobId, kind, state, exit, started,
+      ended: state === "running" ? null : started + 100, exitReceipt: true, pid: null,
+      argv: ["test-argv-does-not-leak"], log: `${base}.log`, stderr: `${base}.err` }));
+    fs.writeFileSync(path.join(fake, `${base}.log`), JSON.stringify(out));
+    return jobId;
+  };
+  const done = write("capture_shot", 701, "done", 0, { ok: true, artifact: "artifacts/shot-jobs/ready.png" });
+  const timeout = write("capture_shot", 702, "failed", 124, { ok: false, cleanupComplete: false });
+  const partial = write("capture_set", 703, "failed", 1, { ok: false, cleanupComplete: false });
+  const pending = write("float_all", 704, "running", null, {});
+  const completed = write("float_all", 705, "running", null, {});
+  const unknown = jid("float_all", 706);
+  const refreshed = write("verify_all", 707, "running", null, {});
+  const oversized = write("verify_all", 708, "done", 0, {});
+  const legacy = write("float_all", 709, "running", null, { ok: true, detail: "x".repeat(96 * 1024) });
+  const graph = write("graph_parity_all", 710, "running", null, {
+    kind: "graph_parity", schemaVersion: 1, ok: true, verdict: "different",
+    summary: { failed: 0, total: 1, equal: 0, different: 1 }, tracks: [{ verdict: "different" }],
+  });
+  const graphPath = path.join(fake, dir, `${graph}.json`);
+  const originalGraph = JSON.stringify({ ...JSON.parse(fs.readFileSync(graphPath, "utf8")), argv: ["--json"] });
+  fs.writeFileSync(graphPath, originalGraph);
+  fs.writeFileSync(path.join(fake, dir, `${graph}.exit`), "1");
+  const legacyPath = path.join(fake, dir, `${legacy}.json`);
+  const legacyLog = path.join(fake, dir, `${legacy}.log`);
+  const original = JSON.stringify({ ...JSON.parse(fs.readFileSync(legacyPath, "utf8")), exitReceipt: false });
+  fs.writeFileSync(legacyPath, original);
+  let legacyReads = 0;
+  const readFile = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (file, ...args) => {
+    if (file === legacyLog) legacyReads++;
+    return readFile(file, ...args);
+  });
+  fs.appendFileSync(path.join(fake, dir, `${oversized}.json`), " ".repeat(64 * 1024));
+  fs.writeFileSync(path.join(fake, dir, `${refreshed}.exit`), "0");
+  fs.writeFileSync(path.join(fake, dir, `${pending}.cancelled`), JSON.stringify({ state: "cancelled", ended: started + 50 }));
+  const marker = path.join(fake, dir, `${completed}.cancelled`);
+  fs.writeFileSync(marker, JSON.stringify({ state: "cancelled", ended: started + 60, cleanup: { complete: false, pids: [] } }));
+
+  const jobIds = [unknown, done, partial, pending, "invalid", completed, timeout, refreshed, oversized, legacy, graph];
+  const batch = status({ jobIds });
+  const { ok, jobs } = body(batch);
+  assert.equal(ok, true);
+  assert.deepEqual(jobs.map((job) => job.jobId), jobIds);
+  assert.deepEqual(jobs.map((job) => [job.ok, job.state ?? job.error, job.cleanupPending ?? null, job.cleanupNeedsDetail ?? null]), [
+    [false, "unknown_job", null, null], [true, "done", false, null], [false, "failed", false, true],
+    [true, "cancelled", true, null], [false, "bad_args", null, null], [true, "cancelled", false, null],
+    [false, "failed", false, true], [true, "done", false, null], [false, "unknown_job", null, null],
+    [true, "unknown", false, null], [true, "unknown", false, null],
+  ]);
+  assert.deepEqual(jobs.slice(-2).map(job => [job.statusNeedsDetail, job.recordedState]),
+    [[true, "running"], [true, "running"]]);
+  assert.deepEqual(body(status({ jobId: done })), { ok: true, jobId: done, kind: "capture_shot", state: "done",
+    exit: 0, elapsedMs: 100, durable: true, cleanupPending: false });
+  assert.equal(body(await status({ jobId: done, wait: 1 })).waitedS, 0);
+  const legacyWait = body(await status({ jobId: legacy, wait: 1 }));
+  assert.deepEqual([legacyWait.state, legacyWait.waitedS, legacyWait.stillRunning], ["unknown", 0, undefined]);
+  assert.equal(batch.content.length, 1);
+  assert.equal(parsed, 0);
+  assert.equal(legacyReads, 0);
+  assert.equal(fs.readFileSync(legacyPath, "utf8"), original);
+  assert.equal(fs.readFileSync(graphPath, "utf8"), originalGraph);
+  assert.equal(fs.existsSync(path.join(fake, dir, ".admission")), false);
+  assert.equal(JSON.parse(fs.readFileSync(marker, "utf8")).cleanup.complete, true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(fake, dir, `${refreshed}.json`), "utf8")).state, "done");
+
+  assert.equal(body(handlers.apex_job_status({ jobId: timeout, image: false })).out.cleanupComplete, false);
+  assert.equal(parsed, 1);
+  assert.equal(body(handlers.apex_job_status({ jobId: legacy })).state, "done");
+  assert.ok(legacyReads > 0);
+  assert.equal(JSON.parse(fs.readFileSync(legacyPath, "utf8")).state, "done");
+  assert.equal(body(status({ jobId: legacy })).statusNeedsDetail, undefined);
+  assert.equal(body(handlers.apex_job_status({ jobId: graph })).state, "done");
+  assert.equal(body(status({ jobId: graph })).statusNeedsDetail, undefined);
+
+  await t.test("rejects ambiguous or unbounded requests before job lookup", async () => {
+    const jobId = jid("float_all", 710);
+    const batch = { jobIds: [jobId], detail: "summary" };
+    const invalid = [
+      { jobIds: [jobId] }, { ...batch, jobIds: [] }, { ...batch, jobIds: "wrong type" },
+      { ...batch, jobIds: [jobId, jobId] },
+      { ...batch, jobIds: Array.from({ length: JOB_STATUS_BATCH_MAX + 1 }, (_, index) => jid("float_all", 716 + index)) },
+      { ...batch, jobId }, { ...batch, image: false }, { ...batch, wait: 1 }, { ...batch, detail: "diagnosis" },
+      { ...batch, state: "done" }, { ...batch, kind: "float_all" }, { ...batch, limit: 2 }, { ...batch, offset: 0 },
+      { ...batch, cursor: "next" }, { ...batch, evidence: { role: "capture" } },
+      { detail: "summary" }, { jobId, detail: "summary", image: false }, { jobId, detail: "summary", state: "done" },
+      { jobId, detail: "summary", evidence: { role: "capture" } },
+    ];
+    for (const args of invalid) assert.equal(body(await handlers.apex_job_status(args)).error, "bad_args", JSON.stringify(args));
+  });
+});
+
 test("aborting a job-status wait leaves the durable job running", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { splitOut } = await import("../../tools/mcp/apex-tools-mcp.mjs");
@@ -796,7 +905,7 @@ test("capture sets publish the typed cells and return a browser-free ordered pla
     ["apex_capture_set", { cells: Array(9).fill(mixedCaptureCells[0]), dryRun: true }],
   ]);
   assert.equal(body.browser, false);
-  assert.equal(body.plan.browserBoots, 4);
+  assert.equal(body.plan.browserBoots, 3);
   assert.deepEqual(body.plan.viewport, { width: 1280, height: 720 });
   assert.deepEqual(body.plan.cells.map((cell) => cell.id), ["title", "settings", "bay", "helmet"]);
   for (const error of [duplicate, crossed, bare, oversized]) assert.equal(error.error, "bad_args");

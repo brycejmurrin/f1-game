@@ -6,12 +6,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { BASELINES, RUN_OUTPUTS, MANIFEST, isFresh, stageable, mergeStaged } from "../../tools/ci/bless-artifacts.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "tools/ci/bless-artifacts.mjs");
 const [PERF, PHYS] = BASELINES;
 const doc = (reason, at = "2026-12-01T00:00:00Z") => JSON.stringify({ a: 1, _blessed: { reason, at } }, null, 2) + "\n";

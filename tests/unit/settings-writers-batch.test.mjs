@@ -13,12 +13,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { PROFILES, bootSettingsVm, runSettingsSteps } from "../helpers/settings-apply-vm.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BASELINE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/settings-apply-baseline.json"), "utf8"));
 
 /** The real GameStore.store over an in-memory localStorage, seeded with `seed`. */

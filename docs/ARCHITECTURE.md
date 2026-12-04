@@ -343,6 +343,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `def.js` | `TrackDef` | tag | TrackDef: the def FACTORY. |
 | `hidden-faces.js` | `TrackHiddenFaces` | LAZY_TRACK_BUILD | build-time strip of prop triangles no camera can see (enclosed in an opaque box, buried under terrain, down-facing on the ground), then compaction of the… |
 | `terrain-query.js` | `TrackTerrainQuery` | LAZY_TRACK_BUILD | terrain height queries over a built track: terrainY, the 8 m cell grid behind it, and the tallest-prop measures (propTop / instTop) the shadow anchor reads. |
+| `build-run.js` | `TrackBuildRun` | LAZY_TRACK_BUILD | the paced-build lifecycle: run Tracks.buildSteps straight through (build) or a few ms per frame (buildPaced), the generation counter by which a newer build… |
 
 **`js/track/scenery/`**
 
@@ -375,7 +376,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `circuit-meta.js` | `TrackDefs` | tag | GENERATED circuit meta (tools/gen/gen-circuit-meta.mjs): picker TrackDefs for the title/menu wall; full defs hydrate via LAZY_CIRCUIT. |
 | `circuit-elevations.js` | `—` | tag | surveyed circuit elevation profiles (metres relative to the start/finish line, 64 samples by arc-fraction around the lap). |
-| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js). |
+| `tracks.js` | `Tracks` | tag | track engine shell: LIST / build() / centerline / pit helpers (terrainY forwards to core/terrain-query.js, the paced-build lifecycle to core/build-run.js). |
 | `build-client.js` | `TrackBuildClient` | tag | the page side of the track build Worker (js/track/build-worker.js). |
 
 **`js/race/`**
@@ -580,6 +581,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `collide.js` | `Collide` | tag | Collide — car-to-car contact in the Frenet (prog, x) plane: the arc-bucket broadphase, the mass-weighted relaxation passes, the hard separation pass, the… |
 | `wall-end-face.js` | `WallEndFace` | tag | WALL END FACE: the one case the lateral wall clamp gets wrong. |
 | `wall-clamp.js` | `WallClamp` | tag | WALL CLAMP: per-side barrier / pit-wall / gantry limits, human slide-along + scrub, lane-side pit clamp, and the conditional road→world writeback when xPinned. |
+| `debris-pools.js` | `DebrisPools` | LAZY_DEBRIS | DebrisPools: the Rapier debris side-world's pools (impact shards, A2 marbles, A3 cones, B2 barrier panels), their spawn / cull / wake helpers, the… |
 
 **`js/lighting/`**
 
@@ -852,6 +854,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `dive.js` | `DiveDrill` | LAZY_LEARN | DIVE TEST: the Suspension & Anti-Dive lesson on track (#6559 step 9, #6555 §2; Bryce's decision D2, #6559). |
 | `sim-drill.js` | `SimDrill` | LAZY_LEARN | SimDrill: the runtime the strategy drills share (#6559 kind "sim", steps 16-17; design #6554 §0). |
 | `vsc.js` | `VscDrill` | LAZY_LEARN | VSC: BOX OR STAY, the VSC Pit Strategy drill (#6559 step 17, design #6554 §1). |
+| `stint.js` | `StintDrill` | LAZY_LEARN | STINT: TWO CURVES, the Fuel & Tyre Degradation drill (#6559 step 16, design #6554 §3). |
 <!-- /@gen-arch:modules -->
 
 ---

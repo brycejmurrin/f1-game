@@ -835,3 +835,34 @@ test("RW8: lossAt prices the brake-down at the limiter's BRAKE*0.5 rate", async 
     assert.equal(+before.toFixed(2), 23.01);
   });
 });
+
+// #8342 r4: past the box's centre the latch still takes a slow car up to boxAt + 2*BOX_TOL, so
+// approachV must keep an envelope there — at Infinity an AI drove through at the limit and skipped the stop.
+test("#8342 r4: an AI in the lane just past its box centre crawls and is served; too fast or past the latch, it goes round", async () => {
+  const a = await fresh();
+  const G = g.G, tol = G.pits.boxTol, L = G.track.total;
+  a.jump(0.985, 30, 0);
+  const p0 = a.pit();
+  const at = (past, speed) => {
+    const f = ((0.985 + (p0.boxM - p0.atM + past) / L) % 1 + 1) % 1;
+    a.jump(f, speed, 0);
+    const lx = a.pit().laneX;
+    a.jump(f, speed, lx); a.aim(0);
+    a.pit({ arm: true });
+    G.player.pitState = "lane";
+    return G.player;
+  };
+  let c = at(tol * 0.6, 2.5);
+  const v = G.pits.approachV(c);
+  assert.ok(Number.isFinite(v) && v <= 3.01, `past the centre, inside the latch, slow: a crawl envelope (got ${v})`);
+  // ...and that crawl is served: the latch takes it.
+  for (let i = 0; i < 60 && a.pit().state !== "box"; i++) { a.aim(0); a.setInput({ steer: 0, throttle: false }); a.step(1 / 60, 1); }
+  a.clearInput();
+  assert.equal(a.pit().state, "box", "the crawl past the centre latches the stop");
+  c = await fresh().then(() => at(tol * 0.6, 22));
+  assert.equal(G.pits.approachV(c), Infinity, "at the limit past the centre: cannot stop inside the latch, misses");
+  c = at(tol * 2 + 3, 2.5);
+  assert.equal(G.pits.approachV(c), Infinity, "past the whole latch: come round again");
+  c = at(-tol * 3, 2.5);
+  assert.ok(Number.isFinite(G.pits.approachV(c)), "short of the box: the ordinary envelope");
+});

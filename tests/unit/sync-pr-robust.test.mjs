@@ -8,7 +8,7 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { runProbe } from "../../tools/ci/preflip-probe.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
-import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS } from "../../tools/ci/sync-pr.mjs";
+import { staleSyncBranch, remoteMoved, publishSync, loadWaitMinutes, waitForLoad, syncRefusal, KNOWN_FLAGS, preCureTipPaths, PRE_CURE_SUBJECT } from "../../tools/ci/sync-pr.mjs";
 import { capForeground, FOREGROUND_CAP_SEC, parseArgs } from "../../tools/ci/wait-for.mjs";
 import { parseToolingFastArgv } from "../../tools/ci/tooling-fast.mjs";
 import { gitRun, gitMust } from "../../tools/lib/git-run.mjs";
@@ -244,4 +244,37 @@ test("syncRefusal (#5425): tip-red refuses even with --force-clean-behind; only 
   for (const verdict of ["conflict", "union-conflict", "stale-red", "retest-refused"]) assert.equal(syncRefusal({ ok: true, verdict }), null, verdict);
   assert.equal(syncRefusal({ ok: false, error: "fetch failed" }), null, "undecided: continue as before");
   assert.equal(KNOWN_FLAGS.filter((f) => f === "--onto-red-tip").length, 1);
+});
+
+test("preCureTipPaths takes the tip's deletion of a path it just made BUILT, so the merge no longer conflicts (#8583, js/roster.js)", () => {
+  const root = mkTmpDir("sync-pr-precure-");
+  try {
+    const g = (...a) => gitMust(gitRun(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root }), a.join(" "));
+    const read = (a) => gitRun(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: root });
+    const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), t); };
+    const lists = (built) => `export const GENERATED_PATHS = Object.freeze([]);\nexport const BUILT_PATHS = Object.freeze([\n${built.map((b) => `  "${b}",`).join("\n")}\n]);\n`;
+    const roster = ["js", "roster.js"].join("/"), lib = ["tools", "lib", "generated-paths.mjs"].join("/");
+    g("init", "-q", "-b", "tip");
+    put(roster, "v1\n"); put(lib, lists([])); put("a.txt", "a\n"); g("add", "-A"); g("commit", "-qm", "base");
+    g("checkout", "-qb", "work");
+    put(roster, "v1 + mine\n"); put("mine.txt", "m\n"); g("add", "-A"); g("commit", "-qm", "branch regenerates its committed copy");
+    g("checkout", "-q", "tip");
+    g("rm", "-q", roster); put(lib, lists([roster])); g("add", "-A"); g("commit", "-qm", "roster is built, not committed");
+    g("checkout", "-q", "work");
+    const local = { BUILT_PATHS: [], GENERATED_PATHS: [] };   // the branch's own copy predates the move
+    const r = preCureTipPaths("tip", read, local);
+    assert.deepEqual(r.remove, [roster]);
+    assert.deepEqual(r.takeTip, []);
+    assert.equal(g("log", "-1", "--format=%s").trim(), PRE_CURE_SUBJECT);
+    assert.equal(fs.existsSync(path.join(root, roster)), false, "the tip's deletion, on disk too (ensure-built rebuilds it)");
+    g("merge", "-q", "--no-edit", "tip");   // throws on a conflict
+    assert.equal(fs.readFileSync(path.join(root, "mine.txt"), "utf8"), "m\n", "the branch's own work survives");
+    assert.equal(preCureTipPaths("tip", read, local), null, "caught up: nothing to take");
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("preCureTipPaths leaves a conflict it does not own to the merge's cures and refusals", () => {
+  const map = { "merge-tree": { code: 1, out: "abc123\njs/car/parts.js", err: "" }, "show": { code: 0, out: 'export const BUILT_PATHS = Object.freeze(["js/roster.js"]);', err: "" } };
+  assert.equal(preCureTipPaths("tip", git(map), {}), null, "an authored conflict is not a tip cure");
+  assert.equal(preCureTipPaths("tip", git({ "merge-tree": { code: 0, out: "abc123", err: "" } }), {}), null, "a clean merge takes nothing");
 });

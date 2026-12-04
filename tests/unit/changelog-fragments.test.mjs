@@ -11,13 +11,12 @@ import assert from "node:assert/strict";
 import cp from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { parseFragment, fold, foldBuild } from "../../tools/gen/gen-changelog.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, commitAll } from "../helpers/git-fixture-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const BASE_BRANCH = "claude/f1-game-project-26h3ng";
 
 const HIST = "# Changelog\n\nintro\n\n## 1695\n\n### Fixed\n- old fix.\n\n### New\n- old new.\n\n## 1690\n\n### Fixed\n- older.\n";

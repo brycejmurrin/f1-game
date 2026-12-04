@@ -54,6 +54,7 @@
     "DataSessionSelect",
     "DataStandings",
     "DataTabUtils",
+    "DebrisPools",
     "DataTelemetry",
     "DataTelemetryContext",
     "DataTelemetryModel",

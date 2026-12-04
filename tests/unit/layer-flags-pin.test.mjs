@@ -4,14 +4,9 @@
 // it moved (deploy tip c52287ae). modal.js behaviour on the flag: uilayers-modal-order and menu-a11y-audit.
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { read } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 
 function bootLayers() {
   const context = {

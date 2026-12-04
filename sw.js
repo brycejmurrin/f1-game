@@ -118,6 +118,7 @@ const STAMPED_LAZY = [
   "js/perf/phone-recorder.js",
   "js/perf/soak-run.js",
   "js/perf/thermal-drift.js",
+  "js/physics/debris-pools.js",
   "js/race/",
   "js/render/glx/",
   "js/render/shared/gfx-hi.js",
@@ -130,6 +131,7 @@ const STAMPED_LAZY = [
   "js/share/share-card-layout.js",
   "js/share/share-card.js",
   "js/track/build-worker.js",
+  "js/track/core/build-run.js",
   "js/track/core/hidden-faces.js",
   "js/track/core/terrain-query.js",
   "js/track/scenery/",
@@ -849,6 +851,7 @@ async function precacheAssetLists() {
     "js/track/scenery/circuit-kit.js",
     "js/track/core/hidden-faces.js",
     "js/track/core/terrain-query.js",
+    "js/track/core/build-run.js",
     "js/track/scenery/landforms.js",
     "js/track/scenery/nature.js",
     "js/track/scenery/stands.js",
@@ -1159,6 +1162,7 @@ async function precacheAssetLists() {
     "js/learn-drills/dive.js",
     "js/learn-drills/sim-drill.js",
     "js/learn-drills/vsc.js",
+    "js/learn-drills/stint.js",
     "learn/appearance.js",
     "learn/replay.js",
     "learn/replay.css",
@@ -1202,6 +1206,8 @@ async function precacheAssetLists() {
     "learn/telemetry/lab.js",
     // LAZY_DRILL_FORK — the strategy drills' what-if service behind a kind:sim drill
     "js/race/drill-fork.js",
+    // LAZY_DEBRIS — the debris side-world's pools, ensured beside the Rapier import (DEBRIS on)
+    "js/physics/debris-pools.js",
     // LOCALES — manifest only until a non-English language ships
     "locales/manifest.json",
     // /@gen-shell:sw-optional

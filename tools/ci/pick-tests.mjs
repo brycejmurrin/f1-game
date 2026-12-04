@@ -167,7 +167,7 @@ export const SPECIFIC_RULES = [
   // centreline, and debris-hazard-hint.test.mjs is the circuit-rebuilding sweep
   // that checks that projection.
   [/^js\/physics\/incident-sim\.js/, ["collisions", "sweeps"], "the Rapier takeover is a CONTACT model"],
-  [/^js\/physics\/debris-world\.js/, ["physics-core", "sweeps"], "debris.spec.js rides in test:physics-core"],
+  [/^js\/physics\/debris-(?:world|pools)\.js/, ["physics-core", "sweeps"], "debris.spec.js rides in test:physics-core"],
   [/^js\/physics\/tyre-model\.js/, ["physics-core"], "the wear model feeds the grip seam — pit-lane.spec.js and the characterization ride in test:physics-core"],
   [/^js\/physics\/wheel-state\.js/, ["physics-core"], "opt-in torque-balanced κ — characterization OFF must stay baseline; ON is documented"],
   [/^js\/physics\/player-forces\.js/, ["physics-core"], "human combined-slip / Fy / yaw; wheel-state hook when enabled"],
@@ -403,7 +403,7 @@ export function blanketOnly(manifest = createRequire(import.meta.url)("../manife
     ...(manifest.LAZY_CAREER_UI || []), ...(manifest.LAZY_CAREER || []), ...(manifest.LAZY_UI_PRESETS || []), ...(manifest.LAZY_SAVES_DATA || []), ...(manifest.LAZY_RESULTS_SHEET || []), ...(manifest.LAZY_GFX_HI || []), ...(manifest.LAZY_PACK_DECODE || []), ...(manifest.LAZY_DECAL_CACHE || []),
     ...(manifest.LAZY_PERF || []),
     ...(manifest.LAZY_REAL_RACE || []),
-    ...(manifest.LAZY_LEARN || []), ...(manifest.LAZY_DRILL_FORK || []),
+    ...(manifest.LAZY_LEARN || []), ...(manifest.LAZY_DRILL_FORK || []), ...(manifest.LAZY_DEBRIS || []),
   ];
   return files.filter((f) => !specific.some(([re]) => re.test(f)));
 }

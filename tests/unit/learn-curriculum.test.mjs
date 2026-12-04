@@ -338,7 +338,7 @@ test("Button Trainer's arrow challenge is reachable and its saved-BRAKE preset r
 // (the test fails while a drilled lesson keeps one). TRAINERS are lessons that are already a hands-on trainer outside
 // DrillRegistry (the Button Trainer lab, the Vegas thumb trainer and its on-track drill, js/learn-drills/thumb-drill.js).
 const PENDING = Object.freeze([
-  "pit-duel", "stint",
+  "pit-duel",
 ]);
 const PENDING_SEED = 13;
 const TRAINERS = Object.freeze(["buttons", "thumbs", "thumbs-drive"]);
@@ -371,7 +371,7 @@ test("lesson coverage: every curriculum lesson has a registered drill, a PENDING
 
 test("lesson coverage fails on an undrilled lesson with no row (positive control)", () => {
   const { ids, drilled } = coverage();
-  const pending = PENDING.filter(id => id !== "stint");
+  const pending = PENDING.filter(id => id !== "pit-duel");
   const missing = ids.filter(id => !drilled.has(id) && !pending.includes(id) && !TRAINERS.includes(id));
-  assert.deepEqual(missing, ["stint"]);
+  assert.deepEqual(missing, ["pit-duel"]);
 });
