@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { readLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 
 const gateway = fileURLToPath(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
 const { withoutDefaultHints } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
@@ -629,4 +630,55 @@ test('a cancelled browser_close keeps the lease; the next close releases it (#85
   assert.ok(fs.existsSync(h.lock), 'a cancelled close releases nothing');
   await h.call('close2', 'browser_close', {});
   assert.ok(!fs.existsSync(h.lock), 'the next successful close releases');
+});
+
+const chromeFixture = browserFixture.replace("['browser_navigate','browser_close']", "['list_pages']");
+function chromeHarness(t) {
+  const h = harness(t, chromeFixture, 'chrome-devtools', [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_CDT_BROWSER_URL: '' });
+  return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
+}
+
+test('chrome-devtools reserves the browser lease and release_browser unlinks it (#8550)', async t => {
+  const h = chromeHarness(t);
+  const listed = (await h.request('list', 'tools/list')).result;
+  assert.ok(listed.tools.some(tool => tool.name === 'release_browser'), 'the gateway advertises release_browser');
+  assert.equal(fs.existsSync(h.lock), false, 'listing tools does not take the lease');
+  await h.call('pages', 'list_pages', {});
+  assert.equal(readLock(h.lock).held, true, 'a chrome-devtools call reserves the lock');
+  assert.equal(readLock(h.lock).tool, 'chrome-devtools');
+  const released = await h.call('release', 'release_browser', {});
+  assert.equal(released.error, undefined);
+  assert.equal(released.result.isError, undefined);
+  assert.equal(released.result.structuredContent.lock.held, false);
+  assert.equal(readLock(h.lock).held, false, 'apex_status lock.held is false after release_browser');
+  assert.equal(fs.existsSync(h.lock), false);
+  const again = await h.call('release2', 'release_browser', {});
+  assert.equal(again.result.structuredContent.lock.held, false, 'a second release stays clear');
+});
+
+test('an old corrupt lock is reaped when a browser call reserves (#8561)', async t => {
+  const h = browserHarness(t);
+  fs.mkdirSync(path.dirname(h.lock), { recursive: true });
+  fs.writeFileSync(h.lock, 'garbage');
+  const seconds = (Date.now() - CORRUPT_LOCK_STALE_MS - 5000) / 1000;
+  fs.utimesSync(h.lock, seconds, seconds);
+  await h.request('list', 'tools/list');
+  const reply = await h.call('nav', 'browser_navigate', {});
+  assert.equal(reply.result?.isError, undefined);
+  const info = readLock(h.lock);
+  assert.equal(info.held, true, 'the call replaced the corrupt lock with its own lease');
+  assert.equal(info.tool, 'playwright-official');
+  assert.notEqual(fs.readFileSync(h.lock, 'utf8').trim(), 'garbage');
+});
+
+test('a fresh corrupt lock is refused and the refusal names its path (#8561)', async t => {
+  const h = browserHarness(t);
+  fs.mkdirSync(path.dirname(h.lock), { recursive: true });
+  fs.writeFileSync(h.lock, 'garbage');
+  await h.request('list', 'tools/list');
+  const reply = await h.call('nav', 'browser_navigate', {});
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.result.isError, true);
+  assert.ok(reply.result.content[0].text.includes(h.lock), reply.result.content[0].text);
+  assert.equal(fs.readFileSync(h.lock, 'utf8'), 'garbage', 'a fresh corrupt lock is not reaped');
 });
