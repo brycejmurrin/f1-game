@@ -53,6 +53,27 @@ async function evidence(page, info, name) {
   } finally { await cdp.detach(); }
 }
 
+test("a cold title Photo Studio opens on the home garage without waiting for home-ready", async ({ page, pageErrors }) => {
+  test.setTimeout(120000);
+  await boot(page);
+  await page.evaluate(() => {
+    AppearanceStudio.setScene("garage", "still");
+    AppearanceStudio.setHomeCamera("hero");
+  });
+  // The other garage specs wait for #overlay[data-home-ready] first. This one
+  // clicks while that flag may still be unset; the door holds until Home draws.
+  // Opening then clears the flag, and the software-GL runner (three forced onto
+  // WebGL) may not present another garage frame inside the boot budget, so the
+  // pin is the open: the studio is up on the home garage.
+  await clickLive(page, "mb-photo");
+  await page.waitForFunction(() => {
+    const studio = document.getElementById("photo-studio");
+    const state = window.PhotoStudio && PhotoStudio.state();
+    return !!(studio && !studio.hidden && state && state.open && state.source === "home");
+  }, null, { polling: 100, timeout: BOOT_MS });
+  expect(pageErrors).toEqual([]);
+});
+
 test("Title circuit photo provides a car to place without starting a race", async ({ page, pageErrors }, info) => {
   // Three scene switches, capture and native pixel readbacks measured 113 s
   // on idle SwiftShader. This full lifecycle needs ~1.8x that, not a boot budget.
