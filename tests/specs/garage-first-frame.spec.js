@@ -3,6 +3,9 @@
 // Bryce: canvas stayed black until a garage panel tap — first present only
 // started (or became visible) on that input. Covers reduce-motion on and off
 // (Home vt race + TLX noEnv HDR path). Each test starts a fresh TLX page.
+// #7926 m10: the quarantine rows for this file are retired after #8530.
+// TLX no longer drops the first soft read, so this spec is the cold pass
+// that the presented bay is still detailed (a flat clear fails frameContent).
 import { test, expect } from "@playwright/test";
 import { BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 import { screenshotPresentedCanvas } from "../helpers/presented-canvas.js";
