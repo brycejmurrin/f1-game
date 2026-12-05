@@ -97,7 +97,7 @@ TASK: <the one unit; what a player or an agent sees when it is done>
 EVIDENCE: <the repro or measurement and its command; JS symbols as apex-lsp calls>
 STATE: deploy tip <sha> at <time>; open PRs on the same paths (shared, not a blocker: D-033): <list>; decisions already made: <comment URLs>
 DONE WHEN: <the check that proves it, e.g. a named unit test or `verify-track <id>`>
-BRANCH: Claude `claude/<topic>`; Cursor and Codex `cursor/<topic>-<hash>`; draft PR with `Closes #<n>` and `lane:<host>`
+BRANCH: Claude `claude/<topic>`; Cursor `cursor/<topic>-<hash>`; Codex `codex/<slug>`; draft PR with `Closes #<n>` and `lane:<host>`
 MODEL: Cursor launch: routine = `composer-2.5`, hard = `grok-4.7`, never `default` or Auto.
 REPORT: only through the PR: Plan ticks, the Hand-off block (`owner:`, `next:`), `needs-decision` plus ONE comment
   (a Cursor worker writes both into `next:`).
