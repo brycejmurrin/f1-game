@@ -2667,6 +2667,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/camera/flyby-shots-data.js",
+      "global": "FlybyShotsData",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/camera/flyby-sight.js",
       "global": "FlybySight",
       "roster": "tag"

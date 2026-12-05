@@ -79,6 +79,7 @@
     "FlybyEditor",
     "FlybyPanel",
     "FlybySeq",
+    "FlybyShotsData",
     "FrameLights",
     "Frustum",
     "GameAudioMix",

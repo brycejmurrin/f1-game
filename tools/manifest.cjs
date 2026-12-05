@@ -1572,6 +1572,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/build-props.js",
+  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
@@ -1593,6 +1594,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/scenery/circuit-kit.js", "js/track/scenery/build-props.js"],
   ["js/track/core/hidden-faces.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/build-props.js"],
+  ["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"],
 ];
 
 // MULTIPLAYER (js/net/*). 241 KB of WebRTC — nostr/rendezvous signalling, SDP,

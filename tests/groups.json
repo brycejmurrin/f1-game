@@ -543,6 +543,8 @@
     "// belongs in the edit loop because tools/gen/bake-flyby.mjs is a FULL REPLACE.",
     "tests/unit/flyby-panel.test.mjs",
     "tests/unit/flyby-pose-inverse.test.mjs",
+    "// sha256 of JSON.stringify(FlybySeq.DEFAULT), pinned before the table left flyby-seq.js (#7927 m4a).",
+    "tests/unit/flyby-shots-data.test.mjs",
     "tests/unit/flyby-shots.test.mjs",
     "tests/unit/flying-start.test.mjs",
     "tests/unit/focusable-selector-pin.test.mjs",
