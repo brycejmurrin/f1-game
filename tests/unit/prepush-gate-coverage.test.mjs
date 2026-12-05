@@ -62,6 +62,7 @@ const SWEEPS_ONLY = new Map([
   ["kerb-berm-surface.test.mjs", "test:sweeps — per-circuit geometry (designer kerb styles + berms on banked corners)"],
   ["kerb-stripes.test.mjs", "test:sweeps — per-circuit geometry (kerb stripe edges, the line-following rubber band)"],
   ["debris-hazard-hint.test.mjs", "test:sweeps — per-circuit geometry"],
+  ["drape-normal-unit.test.mjs", "test:sweeps — per-circuit geometry (drape cell normals over every shipped circuit, #7927 m6)"],
   ["driving-line-opts.test.mjs", "test:sweeps — per-circuit geometry"],
   ["driving-line.test.mjs", "test:sweeps — per-circuit geometry"],
   ["grid-boxes.test.mjs", "test:sweeps — per-circuit geometry"],

@@ -80,6 +80,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/browser-workers.mjs** | GL-aware Playwright / capture worker defaults (llvmpipe vs SwiftShader). | — |
 | **lib/bryce-phone.mjs** | Shared iPhone 15 screen and viewport sizes, native resolution, DPR, safe-area insets and saved settings. | — |
 | **lib/census-entry.mjs** | gpu-game-check's --entry api\|menu\|menu-full and --cam A>B parsing, its menu-prep wait and its race gate. | — |
+| **lib/census-hooks.mjs** | Shared TLX census boot and the page pipeline hook the perf censuses evaluate. | renderer-debug |
 | **lib/centreline-kinks.cjs** | Centreline kink scan: nodes whose chord-to-chord turn radius is below the road half-width (#2209). | — |
 | **lib/changed-files.mjs** | `git diff` path lists naming BOTH ends of a rename, so a file moved out of a watched directory still routes its rules. | — |
 | **lib/chromium-path.mjs** | Derives the Chromium executable from playwright-core's browsers.json revision + the browsers root; run it to print. | playwright-probe |

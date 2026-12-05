@@ -306,7 +306,7 @@ test.describe.parallel("Career — contracts", () => {
     await expect(page.locator("#results")).toBeVisible({ timeout: 5000 });
     await page.locator("#res-next").click();
     await expect(page.locator("#career")).toBeVisible();
-    await expect(page.locator("#cr-go")).toHaveText("END OF SEASON");
+    await expect(page.locator("#cr-go")).toHaveText("REVIEW SEASON");
     await page.locator("#cr-go").click();
     await expect(page.locator("#career-offers")).toBeVisible();
   }
@@ -332,9 +332,9 @@ test.describe.parallel("Career — contracts", () => {
   test("the sheet reports the year that just finished", async ({ page }) => {
     await boot(page);
     await toOffers(page);
-    await expect(page.locator("#co-title")).toHaveText("SEASON 2026");
+    await expect(page.locator("#co-title")).toHaveText("2026 SEASON REVIEW");
     await expect(page.locator("#co-body")).toContainText("World champion");
-    await expect(page.locator("#co-body")).toContainText("ON THE TABLE");
+    await expect(page.locator("#co-body")).toContainText("CHOOSE YOUR 2027 CONTRACT");
   });
 
   test("accepting a move changes the team and re-seeds the garage", async ({ page }) => {
@@ -393,7 +393,7 @@ test.describe.parallel("Career — contracts", () => {
     // would be live again with no contract signed.
     await page.locator("#co-back").click();
     await expect(page.locator("#career-offers")).toBeHidden();
-    await expect(page.locator("#cr-go")).toHaveText("SIGN A CONTRACT");
+    await expect(page.locator("#cr-go")).toHaveText("REVIEW CONTRACT OFFERS");
     expect(await page.evaluate(() => window.__apex.career().offers.length)).toBeGreaterThan(0);
     await page.locator("#cr-go").click();
     await expect(page.locator("#career-offers")).toBeVisible();

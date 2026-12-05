@@ -73,6 +73,7 @@ function create(G) {
   }
 
   let picking = false;
+  let pickerMode = "driver";
   let armedDelete = "";
   let armedImport = "";   // `${flavour}:${i}` or `${flavour}:${i}:other` for cross-mode confirm
   let pendingImport = null; // { envelope, focusFlavour, revisions }
@@ -260,21 +261,25 @@ function create(G) {
     open.setAttribute("aria-label", `${parts.map((c) => c.textContent).join("")}, ${modeName}`);
     open.onclick = () => {
       if (writerRefused()) return;
+      const previous = Career.slot();
+      const selected = Career.selectSlot(s.flavour, s.i);
+      if (!selected.ok) {
+        const message = selected.reason === "newer-version" ? "UPDATE REQUIRED"
+          : selected.reason === "damaged" ? "DAMAGED SAVE"
+          : selected.reason === "conflict" ? "CAREER CHANGED IN ANOTHER TAB — SLOT KEPT"
+          : selected.reason === "QuotaExceededError" ? "STORAGE FULL — CURRENT CAREER SLOT KEPT"
+          : "COULD NOT SAVE THE CURRENT CAREER — SLOT KEPT";
+        announce(message);
+        return;
+      }
       if (G.soundOn) GameAudio.uiSelect();
-      // A newer-build slot cannot replace the live career. Keep the picker
-      // intact, including when another tab updated this card after rendering.
-      if (s.used && !Career.useSlot(s.flavour, s.i)) { announce(s.damaged ? "DAMAGED SAVE" : "UPDATE REQUIRED"); return; }
       ++backupReadGeneration;
       armedDelete = "";
       armedImport = "";
       pendingImport = null;
       picking = false;
-      if (s.used) { G.openCareer(); return; }
-      // Opening an EMPTY slot repoints the live pointer at it; backing out
-      // must restore it, or load() re-homes the player to the FIRST used slot
-      // rather than the one they were in.
-      draftFrom = Career.slot();
-      Career.useSlot(s.flavour, s.i);
+      if (selected.career) { G.openCareer(); return; }
+      draftFrom = previous;
       draft = freshDraft();
       draft.flavour = s.flavour;
       draft.slot = s.i;
@@ -439,8 +444,8 @@ function create(G) {
         + "team-mate, pay their wages, and build the car both of you race."
       : "Sign for a team that will have you, hit what they ask of you, and earn a "
         + "better seat. You are paid; the car is somebody else's."));
-    appendImport(pane, flavour, null);
     for (const s of Career.slots(flavour)) pane.appendChild(slotCard(s));
+    appendImport(pane, flavour, null);
 
     const guide = el("button", "cr-card cr-record");
     guide.id = my ? "cr-guide-myteam" : "cr-guide-driver";
@@ -464,23 +469,47 @@ function create(G) {
     delete $("cr-sub").dataset.team;
     $("cr-meters").textContent = "";
 
-    if (used && typeof CareerBackup !== "undefined") {
-      left.appendChild(exportAllButton());
-      left.appendChild(el("div", "cr-note", "Includes all six Driver career and My Team slots. Restore this backup by mode below."));
+    const nav = el("div", "chip-row");
+    nav.id = "cr-mode-switch";
+    nav.setAttribute("role", "group");
+    nav.setAttribute("aria-label", I18n.t("career.modes.title", null, "CAREER MODES"));
+    for (const [mode, label] of [["driver", "DRIVER CAREER"], ["myteam", "MY TEAM"]]) {
+      const button = el("button", "sel-chip" + (mode === pickerMode ? " active" : ""), label);
+      button.type = "button";
+      button.dataset.mode = mode;
+      button.setAttribute("aria-pressed", String(mode === pickerMode));
+      button.setAttribute("aria-controls", mode === "driver" ? "cr-left" : "cr-right");
+      button.onclick = () => {
+        if (mode !== pickerMode) {
+          pickerMode = mode;
+          build();
+          $("cr-mode-switch").querySelector('[data-mode="' + mode + '"]').focus({ preventScroll: true });
+        }
+        if ($("cr-inner").dataset.shape === "tall") $("cr-body").scrollTop = 0;
+        else $(mode === "driver" ? "cr-left" : "cr-right").scrollIntoView({ block: "start" });
+      };
+      nav.appendChild(button);
     }
+    $("cr-header").appendChild(nav);
+    $("cr-inner").dataset.pickerMode = pickerMode;
+    const backup = pickerMode === "myteam" ? right : left;
     modeColumn(left, "driver");
     modeColumn(right, "myteam");
 
+    if (used && typeof CareerBackup !== "undefined") {
+      backup.appendChild(exportAllButton());
+      backup.appendChild(el("div", "cr-note", "Includes all six Driver Career and My Team slots."));
+    }
     // CAREER FILE: inject from SettingsExport so shellNodes does not grow.
     // buildSlotPanes clears both panes every open, so a fresh row each time.
     if (typeof SettingsExport !== "undefined" && SettingsExport.careerRow) {
       const row = SettingsExport.careerRow();
       if (row) {
-        left.appendChild(head("BACKUP"));
-        left.appendChild(el("div", "cr-note",
+        backup.appendChild(head("BACKUP"));
+        backup.appendChild(el("div", "cr-note",
           "Save or restore every career slot as one JSON file. Settings and "
           + "garage builds are not included — use SETTINGS › BACKUP & RESTORE and GARAGE › TEAM for those."));
-        left.appendChild(row);
+        backup.appendChild(row);
       }
     }
 
@@ -899,6 +928,8 @@ function create(G) {
       const obj = Career.objective();
       left.appendChild(head("THIS ROUND"));
       const objCard = el("div", "cr-card cr-objective");
+      objCard.id = "cr-objective-choices";
+      objCard.tabIndex = -1;
       planningObjective = objCard;
       // THE BRIEF IS A CHOICE. Three, drawn from the seed, one of them the kind
       // a single dealt brief would be — so this is a decision (take the points brief in a
@@ -1121,7 +1152,10 @@ function create(G) {
 
     if (st.hire) {
       const h = st.hire;
-      right.appendChild(head(h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT"));
+      const hireHeading = head(h.kind === "left" ? "YOUR DRIVER HAS GONE" : "YOUR DRIVER IS OUT OF CONTRACT");
+      hireHeading.id = "cr-hire-heading";
+      hireHeading.tabIndex = -1;
+      right.appendChild(hireHeading);
       right.appendChild(el("div", "cr-note", h.kind === "left"
         ? h.name + " had a season good enough that somebody else came for them. "
           + "The seat is empty — the market is below."
@@ -1234,19 +1268,12 @@ function create(G) {
       right.appendChild(ladder);
     }
 
-    $("cr-go").textContent = st.hire ? I18n.t("career.go.hire", null, "SIGN A DRIVER")
-      : st.offers ? I18n.t("career.go.offers", null, "SIGN A CONTRACT")
-      : Career.seasonDone() ? I18n.t("career.go.endSeason", null, "END OF SEASON") : I18n.t("career.go.race", null, "GO RACING");
+    $("cr-go").textContent = st.hire ? I18n.t("career.go.reviewDrivers", null, "REVIEW DRIVERS")
+      : st.offers ? I18n.t("career.go.reviewOffers", null, "REVIEW CONTRACT OFFERS")
+      : Career.seasonDone() ? I18n.t("career.go.reviewSeason", null, "REVIEW SEASON") : I18n.t("career.go.race", null, "GO RACING");
     $("cr-go").hidden = false;
-    // An empty second seat blocks the weekend outright — there is nothing for GO
-    // RACING to do until the car has a driver in it.
-    //
-    // ORDER MATTERS, silently: above the `disabled = false` that restores the
-    // button after the picker hides it, this rule would be overwritten on the
-    // very next line and the seat would never block anything. Set the reset
-    // first and let the rule have the last word.
     if (typeof CareerPlanningUI !== "undefined") CareerPlanningUI.append({ left, objective: planningObjective, factory: planningFactory, rebuild: build, el, row });
-    $("cr-go").disabled = !!st.hire || Career.conflicted();
+    $("cr-go").disabled = Career.conflicted();
     $("cr-garage").hidden = false;
     if (typeof CareerExperience !== "undefined") CareerExperience.mount(G, c, st, team);
   }
@@ -1298,27 +1325,41 @@ function create(G) {
     const c = Career.data();
     const body = $("co-body");
     body.textContent = "";
-    previewing = -1; $("co-back").textContent = I18n.t("career.offers.later", null, "DECIDE LATER");
+    previewing = -1;
+    const hasOffers = !!c.offers?.length;
+    $("co-back").textContent = hasOffers ? I18n.t("career.offers.later", null, "DECIDE LATER") : I18n.t("career.review.done", null, "DONE");
     const past = c.history[c.history.length - 1];
-    $("co-title").textContent = past ? I18n.t("career.season.year", {year: past.year}, "SEASON {year}") : I18n.t("career.go.endSeason", null, "END OF SEASON");
+    $("co-title").textContent = past ? I18n.t("career.season.review", {year: past.year}, "{year} SEASON REVIEW") : I18n.t("career.go.reviewSeason", null, "REVIEW SEASON");
 
-    // THE DECISION FIRST, the season recap under it. This screen exists to pick
-    // a seat. Recap first, on a landscape phone (852x393 with the notch insets;
-    // #co-body shows 277px of 519px) ON THE TABLE lands at y=315 and the first
-    // offer at y=391 — both below the fold, while the only pinned control reads
-    // DECIDE LATER: three recap cards, a deferral, and no sign a choice exists.
-    // THE YEAR / YOUR CONTRACT / THE DRIVER MARKET are context FOR the choice,
-    // so they still belong on this screen — underneath it.
-    // No offers (MY TEAM, or a driver mid-contract — rollover() leaves the list
-    // empty for both) means no seat to pick: the sheet is a recap, not a table
-    // with nothing on it under "Pick a seat for …".
-    const hasOffers = !!(c.offers && c.offers.length);
+    if (past) body.appendChild(el("p", "cr-note", "Drivers P" + past.pos + " · Constructors P" + past.cPos));
+
     if (hasOffers) {
-      body.appendChild(head("ON THE TABLE"));
+      body.appendChild(head("CHOOSE YOUR " + c.year + " CONTRACT"));
       body.appendChild(el("div", "cr-note",
         "Pick a seat for " + c.year + ". Moving team means starting the car over from " +
         "that team's works build — you do not take your parts with you."));
     }
+
+    (c.offers || []).forEach((o, i) => {
+      const t = teamById(o.teamId);
+      const staying = o.teamId === c.team;
+      const b = el("button", "co-offer" + (staying ? " staying" : ""));
+      const sw = el("span", "co-offer-sw");
+      sw.style.background = G.cssCol(t ? t.color : [0.5, 0.5, 0.5]);
+      sw.style.borderColor = G.cssCol(t ? (t.color2 || t.color) : [0.5, 0.5, 0.5]);
+      b.append(sw,
+        el("span", "co-offer-team", t ? t.name : o.teamId),
+        el("span", "co-offer-tag", staying ? "REVIEW RENEWAL" : "REVIEW MOVE"),
+        el("span", "co-offer-terms",
+          o.years + (o.years === 1 ? " season" : " seasons") + " · " +
+          o.salary + " cr / round"),
+        el("span", "co-offer-terms", Career.goalLabel(o.goal)));
+      b.onclick = () => {
+        if (G.soundOn) GameAudio.uiSelect();
+        showOfferPreview(i);
+      };
+      body.appendChild(b);
+    });
 
     const stEra = Career.state() && Career.state().era;
     if (stEra && stEra.cats.length) {
@@ -1343,28 +1384,6 @@ function create(G) {
         buildOffers();
       }));
     }
-
-    (c.offers || []).forEach((o, i) => {
-      const t = teamById(o.teamId);
-      const staying = o.teamId === c.team;
-      const b = el("button", "co-offer" + (staying ? " staying" : ""));
-      const sw = el("span", "co-offer-sw");
-      sw.style.background = G.cssCol(t ? t.color : [0.5, 0.5, 0.5]);
-      sw.style.borderColor = G.cssCol(t ? (t.color2 || t.color) : [0.5, 0.5, 0.5]);
-      b.append(sw,
-        el("span", "co-offer-team", t ? t.name : o.teamId),
-        el("span", "co-offer-tag", staying ? "STAY" : "MOVE"),
-        el("span", "co-offer-terms",
-          o.years + (o.years === 1 ? " season" : " seasons") + " · " +
-          o.salary + " cr / round"),
-        el("span", "co-offer-terms", Career.goalLabel(o.goal)));
-      b.onclick = () => {
-        if (G.soundOn) GameAudio.uiSelect();
-        showOfferPreview(i);
-      };
-      body.appendChild(b);
-    });
-
 
     if (past) {
       body.appendChild(head("THE YEAR"));
@@ -1541,6 +1560,8 @@ function create(G) {
   function build() {
     if (typeof CareerExperience !== "undefined") CareerExperience.clear(G);
     keep(() => {
+      $("cr-mode-switch")?.remove();
+      delete $("cr-inner").dataset.pickerMode;
       if (picking) { draft = null; buildSlotPanes(); }
       else if (Career.active()) { draft = null; buildHubPanes(); }
       else if (draft) buildSetupPanes();
@@ -1575,6 +1596,7 @@ function create(G) {
     ++backupReadGeneration;
     picking = true;
     slotsOrigin = origin === "hub" ? "hub" : "title";
+    pickerMode = Career.slot().flavour;
     armedDelete = "";
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
@@ -1652,7 +1674,7 @@ function create(G) {
   $("cr-garage").onclick = () => { if (writerRefused()) return; close(); G.openGarage("career"); };
   $("cr-go").onclick = () => {
     if (writerRefused()) return;
-    if (Career.hirePending()) { build(); return; }   // the boot stub calls onclick() past `disabled`
+    if (Career.hirePending()) { $("cr-hire-heading")?.focus(); return; }
     if (G.soundOn) GameAudio.uiSelect();
     // The picker comes first: a career is normally LOADED while it is open (you
     // are choosing another one), so the "no career yet" branch below would never
@@ -1698,7 +1720,7 @@ function create(G) {
     // It bites every MY TEAM season (makeOffers returns [] for myteam) and any
     // driver season entered on a multi-year deal; a driver who must accept an
     // offer is rescued by acceptOffer's openCareer().
-    if (Career.seasonDone()) { if (!Career.rollover()) { build(); return; } G.trackIdx = Career.trackIndex(); build(); openOffers(); return; }
+    if (Career.seasonDone()) { if (!Career.rollover()) { saveRefused(); build(); return; } G.trackIdx = Career.trackIndex(); build(); openOffers(); return; }
     G.openRaceSettings("career");
   };
   $("co-back").onclick = () => {

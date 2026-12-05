@@ -11,12 +11,7 @@ var ErsLayer = (function () {
   const SUSTAIN_HZ = 440, CUE_HZ = 660, CUE_PEAK = 0.018;
   const EMPTY = 1e-4, DEPLOY_GATE = 0.12, HARVEST_GATE = 0.04, CUE_REARM = 0.12;
 
-  function clamp01(x) {
-    x = +x;
-    if (!(x > 0)) return 0;
-    if (x > 1) return 1;
-    return x;
-  }
+  function clamp01(x) { return GameAudioSignal.clamp01(x); }
 
   function socK(energy) { return 0.22 + 0.78 * clamp01(energy); }
 
@@ -66,14 +61,9 @@ var ErsLayer = (function () {
   }
 
   function aim(param, target, t, tau, rel) {
-    if (!param || typeof param.setTargetAtTime !== "function") return;
-    const prev = param._ersAim;
-    const close = rel
-      ? prev !== undefined && Math.abs(prev - target) <= Math.abs(target) * rel
-      : prev !== undefined && Math.abs(prev - target) < 1e-4;
-    if (prev === target || close) return;
-    param.setTargetAtTime(target, t, tau);
-    param._ersAim = target;
+    GameAudioSignal.aim(param, target, t, tau, rel
+      ? { key: "_ersAim", rel: rel }
+      : { key: "_ersAim", abs: 1e-4 });
   }
   // Ten mute-ramp time constants retain the audible tail. Oscillators keep
   // running; the first live update aims their current pitch before the gain.

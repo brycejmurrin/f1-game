@@ -242,3 +242,55 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
   tab.jumpIn(script, "D2");
   assert.deepEqual(launched, ["D2"], "#8160: a refused pit duel must not change the next JUMP IN seat");
 });
+
+test("Retry and Watch keeps the original seat through a failure and a partial response", async () => {
+  const script = { ...gapScript(), v: 6, sessionKey: 2466 };
+  const launched = [];
+  let missing = new Set([1, 2, 3]);
+  const store = new Map();
+  const { D } = load({
+    localStorage: {
+      getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key), key: () => null, length: 0,
+    },
+    Tracks: { LIST: [{ id: "monza", name: "MONZA" }] },
+    RealRace: { replay() {}, launch: (_script, options) => { launched.push(options); return true; } },
+    F1API: {
+      locationData: async (_key, num) => {
+        if (missing.has(num)) throw new Error("feed unavailable");
+        return rows(num, true);
+      },
+      cancelAll() {},
+    },
+  });
+  D.remember(script);
+  const ui = dom();
+  const tab = D.create({
+    el: ui.el, clear: ui.clear, emptyMsg: (text) => ui.el("div", null, text), spinner: () => ui.el("div"),
+    sel: { meta: { sessionKey: script.sessionKey, name: "Race", type: "Race" } },
+    ensureSession: () => Promise.resolve(), buildPicker: () => ui.el("div"),
+    teamChip: (code) => ui.el("span", null, code), fmtDateTime: String,
+    isOpen: () => true, close() {},
+  });
+  const tree = await tab.loadRealRace();
+  await new Promise((resolve) => setImmediate(resolve));
+  const button = (label) => ui.walk(tree).find((node) => node.tag === "button" && node.textContent === label);
+  tab.setSeat("PIT");
+  button("HIGHLIGHTS").fire("click");
+  await tab.positionsSettled();
+  assert.equal(launched.length, 0);
+
+  tab.setSeat("RED");
+  missing = new Set([2]);
+  button("RETRY AND WATCH").fire("click");
+  await tab.positionsSettled();
+  assert.equal(launched.length, 0, "a partial response gives the player an explicit choice");
+  assert.equal(button("WATCH WITH PARTIAL POSITIONS").hidden, false);
+
+  missing.clear();
+  button("RETRY AND WATCH").fire("click");
+  await tab.positionsSettled();
+  assert.equal(launched.length, 1);
+  assert.equal(launched[0].seat, "PIT");
+  assert.equal(launched[0].reel, true);
+});

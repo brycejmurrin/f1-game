@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { startStaticServer, launchChromium, shutdown, WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV, WEBGPU_CENSUS_ARM, adapterMismatch } from "../lib/harness.mjs";
 import { gpuMemInitSource, gpuMemSnapshot } from "./gpu-mem-webgpu.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
+import { tlxCensusInit } from "../lib/census-hooks.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
@@ -54,32 +55,6 @@ const MOBILE = argv.includes("--mobile");
 const WEBGPU = argv.includes("--webgpu");
 const JSON_OUT = flag("--json", null);
 const WAIT_MS = Math.max(60000, +process.env.APEX_PROFILE_WAIT_MS || 60000);
-
-/** Page-side init script: force TLX onto three's WebGL2 path and (unless --real-link) stub program links. */
-function initScript({ stub, mobile, webgpu }) {
-  try {
-    if (mobile) localStorage.setItem("apex26.forceMobileTier", "1");
-    localStorage.setItem("apex26.gfxBackend", "three");
-    localStorage.setItem("apex26.tlxForceGL", webgpu ? "0" : "1");
-    localStorage.setItem("apex26.gfxBootStepMs", "45000");
-    sessionStorage.setItem("apex26.wgxCapture", "0");
-  } catch (_) { /* blocked storage: the defaults still run TLX */ }
-  window.__TEST_MODE = true;
-  if (!stub || webgpu) return;
-  for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) {
-    if (!C) continue;
-    const P = C.prototype;
-    P.linkProgram = function () {};
-    P.compileShader = function () {};
-    P.validateProgram = function () {};
-    const gp = P.getProgramParameter, gs = P.getShaderParameter;
-    P.getProgramParameter = function (p, k) { return k === this.LINK_STATUS || k === this.VALIDATE_STATUS || k === this.COMPLETION_STATUS_KHR ? true : gp.call(this, p, k); };
-    P.getShaderParameter = function (s, k) { return k === this.COMPILE_STATUS ? true : gs.call(this, s, k); };
-    P.getProgramInfoLog = function () { return ""; };
-    P.getShaderInfoLog = function () { return ""; };
-  }
-}
-
 
 function installWrap() {
   const P = WebGL2RenderingContext.prototype;
@@ -162,7 +137,7 @@ async function main() {
     browser = await launchChromium(WEBGPU ? { args: [...WEBGPU_LAVAPE_CHROMIUM_ARGS, "--headless=new", "--disable-background-timer-throttling"], env: { ...process.env, ...WEBGPU_LAVAPE_ENV } }
       : { args: ["--use-angle=swiftshader", "--disable-background-timer-throttling"] });
     const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
-    await ctx.addInitScript(initScript, { stub: !REAL_LINK, mobile: MOBILE, webgpu: WEBGPU });
+    await ctx.addInitScript(tlxCensusInit, { stub: !REAL_LINK, mobile: MOBILE, webgpu: WEBGPU });
     if (WEBGPU) await ctx.addInitScript(gpuMemInitSource({ armed: false })); else await ctx.addInitScript(installWrap);
     const page = await ctx.newPage();
     const errors = []; let pageErrorCount = 0;

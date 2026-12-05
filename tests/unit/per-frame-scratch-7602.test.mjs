@@ -75,7 +75,7 @@ function rig() {
   const st = { duel: "off", dmg: true, seed: 7, quali: true, net: false };
   const sb = {
     JSON: { stringify: (v) => { sb.calls++; return JSON.stringify(v); } }, calls: 0,
-    WeakMap, season: null, wxArc: { changeable: true, plan: null }, raceSettings: { netRoom: false },
+    WeakMap, season: null, daily: { current: () => null }, wxArc: { changeable: true, plan: null }, raceSettings: { netRoom: false },
     duelSetting: () => st.duel, DamageHandling: { isEnabled: () => st.dmg }, simSeed: () => st.seed,
     netPlay: { active: () => st.net }, SeasonCal: { quali: () => st.quali }, _seasonEntryIds: new WeakMap(),
   };

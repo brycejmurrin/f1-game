@@ -1074,7 +1074,11 @@ body.in-race:not(.hud-hidden) > #btn-cam {
 #hud-arrange-name, #dock-edit-bar [data-k="size"] {
   align-self: center; text-align: center; font-variant-numeric: tabular-nums;
 }
-#dock-edit-status, #hud-arrange-hint { padding-inline: .3em; color: var(--dim); }
+#dock-edit-status, #hud-arrange-hint,
+:is(#hud-arrange-bar, #dock-edit-bar) > .arrange-scope { padding-inline: .3em; color: var(--dim); }
+:is(#hud-arrange-bar, #dock-edit-bar) > .arrange-scope {
+  font-size: var(--fs-micro); line-height: 1.25; overflow-wrap: anywhere;
+}
 body[data-dock-edit] [data-dock-selected], body[data-hud-arrange] [data-hl-arr][data-hl-arr-selected] {
   box-shadow: inset 0 0 0 2px var(--hud-ink-light), inset 0 0 0 4px var(--hud-ink-dark);
 }
@@ -1279,7 +1283,7 @@ body[data-retired-wait] .dock-grp, body[data-retired-wait] .touchbtn { display: 
   padding: var(--gap) calc(var(--gap) * 2); border-radius: 12px; background: var(--panel); color: var(--text);
   border: 1px solid color-mix(in oklab, var(--text) 18%, transparent); text-align: center;
 }
-#retired-card[hidden] { display: none; }
+#retired-card[hidden], body:not([data-hud-arrange]):has(> #pausemenu:not([hidden])) #retired-card { display: none; }
 #retired-card b { font-size: 1.35rem; letter-spacing: .12em; }
 #retired-card span { font-size: .85rem; opacity: .8; }
 #retired-card button { min-height: 44px; min-width: 44px; padding: 0 calc(var(--gap) * 1.5); font: inherit; font-weight: 700;

@@ -511,7 +511,8 @@ test("Wheel Layout keeps keyboard focus inside and Escape returns to the wheel",
 
 test("the companion fallback opens Appearance and consumes its return parameter", async ({ page }) => {
   await page.goto("/?settings=appearance&testreturn=1");
-  await expect(page.getByLabel("Screen to arrange", { exact:true })).toBeVisible({ timeout: BOOT_MS });
+  // Appearance opens on its Themes section; the Screen layouts tab is the studio's always-visible proof.
+  await expect(page.locator("#appearance-show-screen-layouts")).toBeVisible({ timeout: BOOT_MS });
   const url = new URL(page.url());
   expect(url.searchParams.has("settings")).toBe(false);
   expect(url.searchParams.get("testreturn")).toBe("1");

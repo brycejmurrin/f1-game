@@ -2612,7 +2612,7 @@ async function startRaceBody() {
   wxArc.startChangeable(0);
   recomputePlayerMods();
   rlap("finish");
-  if (isTimeTrial()) { records.begin(); Ghost.startLap(); /* InputGhost armed in records.begin */ }
+  if (isTimeTrial()) { records.begin(true); Ghost.startLap(); /* InputGhost armed in records.begin */ }
   // THE ENVELOPE THIS RACE WILL BE DRIVEN IN, logged once at the green light: the ring is attached to every
   // failing spec, so a pace/parts/weather failure explains itself. Below recomputePlayerMods() so the mods/aeroLoad
   // it reports are this session's (race()/tt() reach here with no garage pass).
@@ -2737,8 +2737,10 @@ const _seasonEntryIds = new WeakMap();
 let _nextSeasonEntryId = 0, _esJson = ""; const _esA = [], _esB = [], _esDiff = (v, i) => v !== _esB[i] || (typeof v === "object" && v !== null);
 function entrySettings() {
   if (season && !_seasonEntryIds.has(season)) _seasonEntryIds.set(season, ++_nextSeasonEntryId);
+  const standard = daily.current()?.class === "standard" ? SessionPhys.DAILY_STANDARD : null;
   const a = _esA, pl = wxArc.plan; a.length = 0; a.push(trackIdx, flow, session, raceWeather, raceTimeOfDay, raceLaps,
-    teamIdx, driverIdx, difficulty, raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
+    standard ? SessionPhys.standardTeamIndex() : teamIdx, standard?.driverIdx ?? driverIdx, standard?.difficulty ?? difficulty,
+    raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
     wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
     season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
@@ -2768,6 +2770,7 @@ function startRace() {
   // quitToMenu dropped the landscape lock while the page stayed fullscreen (no fullscreenchange to re-apply it).
   if (steerMode === "tilt" && !enableTilt.asked && !Input.gyroSeen) enableTilt();
   if (document.fullscreenElement) Input.lockLandscape();
+  if (daily.current()?.class === "standard") records.prepareDaily();
   const key = entrySettings(), idx = trackIdx;
   kickRaceBundles(true);
   const mp = _menuGate.prep, join = !!(mp && mp.building && mp.want === idx && mp.bkey === buildKey(idx));
@@ -2973,7 +2976,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
     qualiNet.markDone(); $("q-back").textContent = "MENU";
-    qualiSheet.open(quali.rows());
+    qualiSheet.open(quali.rows(), qualifyingStartPosition());
     qualiNet.refreshQualiGate();
     return;
   }
@@ -3603,7 +3606,7 @@ qualiNet = QualiNet.create({
   openQuali,
   applyPeerQuali(mine) {
     quali.simulate(qualiNet.driven(mine));
-    if (!$("quali").hidden) qualiSheet.build(quali.rows());
+    if (!$("quali").hidden) qualiSheet.build(quali.rows(), $("quali").classList.contains("q-done") ? qualifyingStartPosition() : null);
   },
 });
 // RACE SETTINGS sheet (js/race/race-settings.js).
@@ -9107,6 +9110,12 @@ function closeQualiToGrid() {
   session = "race";
   startRaceFromSheet();           // gridUp() reads quali.order()
 }
+function qualifyingStartPosition() {
+  // The qualifying screen precedes the race, which can still use the saved duel setting.
+  if (!gridFromQuali() || (duelSetting() && !isChampionship())) return 0;
+  const order = quali.order(cars);
+  return order ? gridOrderFor(order).indexOf(player) + 1 : 0;
+}
 $("q-drive").onclick = () => {
   if (soundOn) GameAudio.uiSelect();
   qualiSheet.close();
@@ -9129,10 +9138,10 @@ $("q-sim").onclick = () => {
   reportModelQuali();
   $("quali").classList.add("q-done");
   qualiNet.markDone(); $("q-back").textContent = "MENU";
-  qualiSheet.build(quali.rows());
+  qualiSheet.build(quali.rows(), qualifyingStartPosition());
   qualiNet.refreshQualiGate();
   // .q-done hides SIMULATE itself, which held focus; the next step is the grid.
-  if (!$("q-go").disabled) $("q-go").focus();
+  ($("q-go").disabled ? $("q-back") : $("q-go")).focus?.();
 };
 $("q-go").onclick = () => {
   // Guarded as well as disabled: the button is the only way out of this sheet,
@@ -9206,7 +9215,7 @@ function openGarage(from) {
   else if (soundOn) GameAudio.uiSelect();
   garageReturn = from; globalThis.TLXShaders?.memScope?.push("garage");
   $("cs-done").textContent = from === "select" ? "RACE SETUP" :
-    from === "pit" ? (isTimeTrial() ? "RETURN TO TIME TRIAL" : "RETURN TO RACE") : from === "career" ? "RETURN TO CAREER" :
+    from === "pit" ? (isTimeTrial() ? "RETURN TO TIME TRIAL" : "RETURN TO RACE") + ` · +${pits.workS}s FOR CHANGES` : from === "career" ? "RETURN TO CAREER" :
     from === "vsfriend" ? "RETURN TO LOBBY" : "CLOSE GARAGE";
   // Fresh camera every visit: a garage that reopened on the last angle someone
   // dragged to — nose-down, zoomed into a wheel — reads as broken rather than

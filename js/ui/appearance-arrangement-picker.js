@@ -4,7 +4,6 @@ window.AppearanceArrangementPicker = (function () {
   const navigation = window.ScreenRegions[Symbol.for("apex.arrangementRoute")];
   // Appearance keeps its illustrative preview. This button uses the same
   // launchers a player would press, so their Career slot or race stays theirs.
-  const previewTargets = { garage: "carsetup", race: "race-settings", pause: "pausemenu" };
   const launchers = { career: "mb-career", carsetup: "mb-garage", select: "mb-race", datahub: "mb-data", learn: "mb-learn", "telemetry-detail": "mb-data",
     results: "mb-race", "share-card-preview": "mb-race", "race-settings": "mb-race", "track-detail": "mb-race", "duel-picker": "mb-race", customize: "mb-garage", "career-offers": "mb-career", "career-history": "mb-career", "career-guide": "mb-career", standings: "mb-standings", quali: "mb-race", teampicker: "mb-garage", "season-setup": "mb-season",
     trackdesigner: "mb-designer", "td-label-ask": "mb-designer", "photo-studio": "mb-photo", watch: "mb-watch", vsfriend: "mb-vs", howtoplay: "mb-help" };
@@ -41,9 +40,9 @@ window.AppearanceArrangementPicker = (function () {
     (door === "mb-race" && (target === "campicker" || target === "photo-controls" || !!visualDoors[target]));
   function attachPicker(host) {
     const screens = window.ScreenRegions;
-    const preview = host.querySelector('[data-as="preview"]');
     const studio = host.closest("#appearance-studio");
-    if (!preview || !studio || studio.querySelector("#appearance-arrange")) return;
+    const section = studio?.querySelector("#appearance-screen-layouts");
+    if (!section || studio.querySelector("#appearance-arrange")) return;
     const group = document.createElement("section");
     group.id = "appearance-arrange";
     const note = document.createElement("p");
@@ -54,14 +53,18 @@ window.AppearanceArrangementPicker = (function () {
     const label = document.createElement("label");
     label.htmlFor = target.id;
     label.textContent = "Screen to arrange";
-    target.add(new Option("Home", "home"));
-    target.add(new Option("Race HUD", "hud"));
-    target.add(new Option("Touch controls", "touch-controls"));
-    for (const [id, def] of Object.entries(screens)) {
-      target.add(new Option(def.label, id));
+    const profileTarget = studio.querySelector("#appearance-profile-target");
+    for (const [id, text] of [["home", "Home"], ["hud", "Race HUD"], ["touch-controls", "Touch controls"],
+      ...Object.entries(screens).map(([id, def]) => [id, def.label]), ["popups", "Shared popup style"], ["wheel", "Phone wheel"]]) {
+      target.add(new Option(text, id));
+      if (id !== "home" && profileTarget) {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = text;
+        profileTarget.appendChild(option);
+      }
     }
-    target.add(new Option("Shared popup style", "popups"));
-    target.add(new Option("Phone wheel", "wheel"));
+    target.value = "home";
     const go = document.createElement("button");
     go.type = "button";
     go.className = "arrange-route";
@@ -75,8 +78,11 @@ window.AppearanceArrangementPicker = (function () {
     mode.add(new Option("Grand Prix", "race"));
     mode.add(new Option("Practice", "practice"));
     modeLabel.append("Selector mode ", mode);
-    group.append(label, target, go, modeLabel, prepareLabel, note);
-    studio.insertBefore(group, studio.firstChild);
+    const editHome = section.querySelector("#pm-tl-edit");
+    group.append(label, target, go);
+    if (editHome) group.appendChild(editHome);
+    group.append(modeLabel, prepareLabel, note);
+    section.insertBefore(group, section.firstChild);
     const atHome = () => document.getElementById("overlay")?.hidden === false && !window.UiLayers?.inRace();
     const needsCircuit = id => atHome() && (id === "campicker" || id === "photo-controls" || visualDoors[id]?.()?.disabled);
     function describe() {
@@ -84,7 +90,10 @@ window.AppearanceArrangementPicker = (function () {
       const label = target.selectedOptions[0].text;
       prepareLabel.hidden = !preparation[id];
       modeLabel.hidden = id !== "select";
-      host.dispatchEvent(new CustomEvent("apex:arrangement-target", {detail: {id, label}}));
+      if (editHome) {
+        editHome.hidden = id !== "home";
+        go.hidden = !editHome.hidden;
+      }
       go.textContent = id === "popups" ? "Edit shared popup style" : "Arrange " + label;
       go.disabled = (id === "home" || id === "home-style") && !atHome();
       if (id === "touch-controls") {
@@ -142,7 +151,7 @@ window.AppearanceArrangementPicker = (function () {
         id === "track-detail" ? "In the circuit selector choose Circuit detail." :
         id === "season-setup" ? "In the circuit selector, choose Customise Season or Start New Season after the final round." :
         id === "td-label-ask" ? "Import a copy of a saved circuit with a different name, then choose Save to open Same circuit." :
-        id === "watch" ? "In Data Hub choose Watch & Drive, select a completed race, then choose Highlights or Full Race." :
+        id === "watch" ? "In Data Hub choose Watch & Drive, select a completed race, then choose Highlights or Watch from Lap 1." :
         id === "share-card-preview" ? "After a race, open a share card from Results to arrange the preview." :
         id === "results" ? "Finish a race to edit its actual Results screen." :
         id === "spotifypanel" ? "Choose Open Player in Music & Sound with Spotify connected." :
@@ -151,7 +160,8 @@ window.AppearanceArrangementPicker = (function () {
         id === "pausemenu" ? "Edit the Pause menu. Apply or Cancel returns to Appearance." :
         id === "popups" ? "Shared appearance for popup sheets. Choose Results to arrange its individual regions." :
         id === "home-style" ? "Edit the title menu’s text and button dimensions." :
-        id === "home" || id === "hud" || id === "pmsettings" ? "" :
+        id === "home" ? "Move and size Home. Apply or Cancel returns here. Portrait and landscape save separately." :
+        id === "hud" || id === "pmsettings" ? "" :
         "The editor opens when " + label + " is on screen.";
     }
     function updateDescription() {
@@ -163,16 +173,10 @@ window.AppearanceArrangementPicker = (function () {
       }
     }
     prepareChoice.addEventListener("change", updateDescription);
-    let lastPreview;
-    function refresh() {
-      const key = preview.dataset.screen || "home";
-      if (key === lastPreview) return;
-      lastPreview = key;
-      target.value = previewTargets[key] || key;
-      if (!target.value) target.value = "home";
+    target.addEventListener("change", () => {
+      prepareChoice.checked = false;
       updateDescription();
-    }
-    target.addEventListener("change", updateDescription);
+    });
     if (typeof SettingsNav !== "undefined") SettingsNav.onEnter(page => { if (page === "appearance") updateDescription(); });
     go.addEventListener("click", async () => {
       navigation.pending = null;
@@ -191,6 +195,10 @@ window.AppearanceArrangementPicker = (function () {
         if (!go.disabled) DockLayout.openArrange(id === "hud" ? "hud" : "buttons", go);
         return;
       }
+      if (id === "home") {
+        if (!go.disabled) TitleLayout.enter(go);
+        return;
+      }
       const settings = document.getElementById("pmsettings");
       if (separatePages[id]) {
         const url = new URL(separatePages[id], location.href);
@@ -202,7 +210,7 @@ window.AppearanceArrangementPicker = (function () {
       }
       const fromHome = atHome();
       const chooseCircuit = needsCircuit(id);
-      if (id !== "home" && !window.ScreenArranger) {
+      if (!window.ScreenArranger) {
         go.disabled = true;
         try {
           await ScriptLoader.create().load(["js/ui/screen-arranger.js"], [], { strict: true });
@@ -296,7 +304,6 @@ window.AppearanceArrangementPicker = (function () {
       const back = document.getElementById("pm-settings-close");
       for (let step = 0; step < 12 && !settings.hidden; step++) back.click();
       if (!settings.hidden) return;
-      if (id === "home") { TitleLayout.enter(document.getElementById("mb-settings")); return; }
       navigation.pending = id;
       // TopModal closes the native Settings dialog in a microtask. A lazy
       // title launcher captures its current owner and abandons navigation if
@@ -314,11 +321,10 @@ window.AppearanceArrangementPicker = (function () {
         navigation.reveal(id);
       });
     });
-    refresh();
-    new MutationObserver(refresh).observe(preview, { attributes: true, attributeFilter: ["data-screen"] });
+    updateDescription();
   }
 
-  const existing = document.querySelector('[data-as="preview-side"]');
+  const existing = document.querySelector("#appearance-screen-layouts");
   if (existing) attachPicker(existing);
   return Object.freeze({ attach: attachPicker });
 })();
