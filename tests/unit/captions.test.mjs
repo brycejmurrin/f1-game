@@ -7,6 +7,7 @@ import path from "node:path";
 import vm from "node:vm";
 
 import { ROOT } from "../helpers/root.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/captions.js"), "utf8");
 
 function memStore(init = {}) {
@@ -55,6 +56,7 @@ function loadCaptions(store, extra = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  seedDom(ctx);   // mode / size / position tokens go through Dom.oneOf at eval
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx);
   return Object.assign({ __strip: strip }, ctx.Captions);   // Captions is frozen
 }

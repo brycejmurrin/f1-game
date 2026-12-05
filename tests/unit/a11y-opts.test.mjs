@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const FILE = "js/ui/a11y-opts.js";
@@ -103,6 +104,7 @@ function load({ stored = {}, osReduce = false, readyState = "complete", withInpu
   });
   if (withInput) sb.Input = { setHoldMode: (m) => holds.push(JSON.parse(JSON.stringify(m))) };
   const ctx = vm.createContext(sb);
+  seedDom(ctx);   // focus / cues / hold tokens go through Dom.oneOf at eval
   if (withInput) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/input/bindings.js"), "utf8"), ctx, { filename: absSrc("js/input/bindings.js") });
   vm.runInContext(TITLE, ctx, { filename: absSrc("js/ui/title-fx.js") });
   vm.runInContext(SRC, ctx, { filename: absSrc(FILE) });

@@ -12,6 +12,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/appearance-opts.js"), "utf8").replace(/^const\b/gm, "var");
@@ -229,6 +230,7 @@ function load({
     _fire() { for (const fn of mqListeners) fn(); },
   });
   const ctx = vm.createContext(sb);
+  seedDom(ctx);   // theme / accent / text tokens go through Dom.oneOf at eval
   vm.runInContext(SRC, ctx, { filename: absSrc("js/ui/appearance-opts.js") });
   return {
     M: vm.runInContext("AppearanceOpts", ctx),
