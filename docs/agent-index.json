@@ -4929,6 +4929,16 @@
       "roster": "DEFERRED:webgl2"
     },
     {
+      "path": "js/render/glx/gpu-timer.js",
+      "global": "GLXGpuTimer",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
+      "path": "js/render/glx/materials.js",
+      "global": "GLXMaterials",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
       "path": "js/render/glx/post.js",
       "global": "GLXPost",
       "roster": "DEFERRED:webgl2"

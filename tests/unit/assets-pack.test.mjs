@@ -2692,6 +2692,7 @@ test("GLTF missing normals preserve hard edges, colours and mirrored winding", (
 
 test("GLX material ownership preserves reused textures and releases aliases once", () => {
   const source = fs.readFileSync(path.join(ROOT, "js/render/glx/glx.js"), "utf8");
+  const mats = fs.readFileSync(path.join(ROOT, "js/render/glx/materials.js"), "utf8");
   const deleted = [], forgotten = [], alive = new Set();
   const ctx = vm.createContext({
     Assets: { matScale: (v) => (+v > 0 ? +v : 0) },   // the real rule is pinned in render-shared-rules.test.mjs (#6822)
@@ -2700,7 +2701,7 @@ test("GLX material ownership preserves reused textures and releases aliases once
     gl: { deleteTexture(t) { assert.ok(alive.delete(t), "texture cannot be deleted twice"); deleted.push(t); } },
   });
   ctx.ctxGone = () => false;
-  const bind = vm.runInContext(fnSource(source, "function freeTexture(t)") + "\n" + fnSource(source, "function setMaterialMaps(maps)") + ";setMaterialMaps", ctx, { filename: absSrc("js/render/glx/glx.js") });
+  const bind = vm.runInContext(fnSource(source, "function freeTexture(t)") + "\n" + fnSource(mats, "function setMaterialMaps(maps)") + ";setMaterialMaps", ctx, { filename: absSrc("js/render/glx/materials.js") });
   for (let cycle = 0; cycle < 3; cycle++) {
     const a = { cycle, kind: "a" }, n = { cycle, kind: "n" };
     alive.add(a); alive.add(n);

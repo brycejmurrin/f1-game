@@ -24,7 +24,9 @@ const FILES = ["glx.js", "post.js", "shadow.js", "chunked.js"];
 const MARKER = "glx-default-fb: reset only";
 // Tripwire: every default-FB unbind in the four files. Bump only when a new
 // class-(C) reset is added WITH the marker (or a site is removed).
-const RESET_ONLY_COUNT = 11;
+// 11 → 9: sun, car and lamp depth maps share makeDepthTarget's one reset
+// (js/render/glx/shadow.js). The runtime still unbinds after each map.
+const RESET_ONLY_COUNT = 9;
 
 function scanNullBinds() {
   const hits = [];
