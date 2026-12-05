@@ -11,7 +11,8 @@
               along, bowlSeatWall,
               modelGroup, waterField, groundPatch, peak, bush, terrainYAt, hedge, grandstandEx, tower,
               pine, forestEdge,
-              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier, sponsorHoarding } = api;
+              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier, sponsorHoarding,
+              groundAt } = api;
 
       const sand      = [0.81, 0.75, 0.58];
       const sandDk    = [0.71, 0.65, 0.48];
@@ -85,7 +86,7 @@
         for (let i = 0; i <= 9 && !seen; i++) {
           const ang = i / 9 * 6.2832, rr = i === 9 ? 0 : w * 0.42;
           // Use the rendered terrain footprint: the outer ribbon ends within some rings.
-          const g = terrainYAt(x + Math.cos(ang) * rr, z + Math.sin(ang) * rr);
+          const g = terrainYAt(x + Math.cos(ang) * rr, z + Math.sin(ang) * rr);   // raw on purpose / a probe, not a foot (#7874)
           if (g == null) continue;          // off the ribbon: no ground to judge by
           judged++;
           seen = g - top <= 0.02;
@@ -424,13 +425,13 @@
             stage._mat = MAT.FABRIC;
             // addPrism anchors at the BASE: at a.u 1.4 each tent hung 1.4 m
             // clear (ground-audit). Stand it on the ground under its own foot.
-            const gy = terrainYAt(p[0], p[2]);
+            const gy = groundAt(p[0], p[2]);
             addPrism(stage, gy != null ? [p[0], gy - 0.1, p[2]] : vadd(p, a.u, -0.1),
                      [4.4, 2.8, 4.8], i % 2 ? [0.94, 0.91, 0.82] : orange, b);
           }
           for (const off of [-13, 13]) {
             stage._mat = MAT.METAL;
-            const pf = vadd(a.c, a.t, off), pg = terrainYAt(pf[0], pf[2]);
+            const pf = vadd(a.c, a.t, off), pg = groundAt(pf[0], pf[2]);
             const pb = pg != null ? [pf[0], pg - 0.3, pf[2]] : vadd(pf, a.u, -0.3);
             addCyl(stage, pb, 0.09, 6.8, [0.34, 0.34, 0.36], 5, b);
             stage._mat = MAT.FABRIC;
@@ -543,7 +544,7 @@
         let hi = a0.c[1];
         for (const alongT of [-4, 0, 4]) {
           const q = vadd(a0.c, a0.t, alongT);
-          const g = terrainYAt(q[0], q[2]);
+          const g = terrainYAt(q[0], q[2]);   // raw on purpose: 122 m out, past the ribbon; a miss keeps the anchor (3 misses, #7874)
           if (g != null) hi = Math.max(hi, g);
         }
         const lift = hi - a0.c[1] > 0.03 ? hi - a0.c[1] + 0.02 : 0;
