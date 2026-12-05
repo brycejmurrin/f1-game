@@ -72,8 +72,15 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
   if (pools === "eager") ctx.LazyBundles = { live: () => ({ ensureBundle: (id) => { asks.push({ id, imports }); return Promise.resolve(true); } }) };
   // Mock only the external import and costly WASM construction. All readiness,
   // activation and first-step decisions execute the real module.
-  // __marbles exposes the private pool so a test can seat a settled body without Rapier.
-  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", "return { __marbles: () => _P.__marbles(), __panels: () => _P.__panels(), create, active,")
+  // Tests can seat a settled marble or a fault-injecting mirror without Rapier.
+  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", `return {
+    __marbles: () => _P.__marbles(), __panels: () => _P.__panels(),
+    __seatMirror(body) {
+      _mirrors[0] = body;
+      _mirrorPoseReset(_mirrors.length);
+      return { dynamicCars: _dynCars, poseCached: _mpOk };
+    },
+    create, active,`)
     .replace(extractFn(SRC, "buildWorld"), `function buildWorld(track, cars) {
       __build(); world = { timestep: FIXED_DT, step() { __solve(); } }; _worldTrack = track;
       _mirrors = cars.map(() => ({ setNextKinematicTranslation() {}, setNextKinematicRotation() {} }));
@@ -84,7 +91,7 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
   vm.runInContext(src, ctx);
   const M = vm.runInContext("DebrisWorld", ctx);
   M.create(G);
-  return { M, G, ctx, solves: () => solves, finish: () => finish({ default: { init: () => Promise.resolve() } }), fail: (e) => fail(e), arm,
+  return { M, G, ctx, solves: () => solves, finish: (rapier = {}) => finish({ default: { init: () => Promise.resolve(), ...rapier } }), fail: (e) => fail(e), arm,
     imports: () => imports, builds: () => builds, urls, timers, asks, land: (ok) => land(ok),
     fire: () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } } };
 }
@@ -279,6 +286,37 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
       assert.ok(car.px > (human ? 2000 : 3000), "launch advances from the current car position");
     }
   } finally { incident.reset(); debris.setEnabled(false); }
+});
+
+test("a failed mirror demotion keeps the dynamic index until a successful retry", async () => {
+  const kinematic = Symbol("KinematicPositionBased");
+  const calls = [];
+  const mirror = { setBodyType(type, wakeUp) {
+    calls.push([type, wakeUp]);
+    if (calls.length === 1) throw new Error("body type transition failed");
+  } };
+  const d = lateRapier();
+  const ready = d.M.ready();
+  d.finish({ RigidBodyType: { KinematicPositionBased: kinematic } });
+  assert.equal(await ready, true);
+  assert.equal(d.M.prime(), true);
+  const { dynamicCars, poseCached } = d.M.__seatMirror(mirror);
+  dynamicCars.add(0);
+  poseCached[0] = 1;
+
+  assert.equal(d.M.demoteCarKinematic(0), false);
+  assert.equal(dynamicCars.has(0), true, "mirror sync must keep skipping the dynamic body");
+  assert.equal(poseCached[0], 1);
+
+  assert.equal(d.M.demoteCarKinematic(0), true);
+  assert.equal(dynamicCars.has(0), false);
+  assert.equal(poseCached[0], 0, "successful demotion schedules a fresh kinematic pose");
+  assert.deepEqual(calls, [[kinematic, true], [kinematic, true]]);
+
+  dynamicCars.add(0);
+  d.M.__seatMirror(null);
+  assert.equal(d.M.demoteCarKinematic(0), false);
+  assert.equal(dynamicCars.has(0), false, "a missing body still clears its stale index");
 });
 
 test("settled marble grip applies only on the car's road deck", () => {

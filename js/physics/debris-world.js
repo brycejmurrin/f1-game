@@ -267,13 +267,13 @@ function promoteCarDynamic(i, lin, ang) {
 }
 
 function demoteCarKinematic(i) {
-  _dynCars.delete(i);
-  if (!world || !RAPIER || i < 0 || i >= _mirrors.length) return false;
-  const b = _mirrors[i];
-  if (!b) return false;
-  if (i < _mpOk.length) _mpOk[i] = 0;   // re-pose on the next solve, whatever the dynamic phase left
-  try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch { return false; }
-  return true;
+  const b = world && RAPIER && i >= 0 && i < _mirrors.length && _mirrors[i];
+  if (b) {
+    try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch { return false; }
+    if (i < _mpOk.length) _mpOk[i] = 0;   // re-pose on the next solve
+  }
+  _dynCars.delete(i);   // a failed transition keeps its entry so mirror sync skips it
+  return !!b;
 }
 
 // Read mirror i's 6-DoF pose + velocities (only while it is dynamic/owned).
