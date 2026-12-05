@@ -289,13 +289,18 @@ test("CALIBRATE STICK refuses a stub pad steady at 0.4 and saves a steady 0.05",
   assert.equal(heldFine.Input.padRest(), 0.05, "a steady 0.05 across the window is saved");
 });
 
-test("CALIBRATE STICK saves a steady 0.27 because the rest bound is 0.3", () => {
-  const once = stubPad(0.27);
-  assert.equal(once.Input.calibratePad(), true);
-  assert.equal(once.Input.padRest(), 0.27);
-  const held = sampleOverWindow(0.27);
-  assert.equal(held.Input.calibratePad(), true);
-  assert.equal(held.Input.padRest(), 0.27);
+test("CALIBRATE STICK saves a steady 0.27 and the bound 0.3, and refuses 0.31", () => {
+  for (const v of [0.27, 0.3]) {
+    const once = stubPad(v);
+    assert.equal(once.Input.calibratePad(), true, `one read at ${v}`);
+    assert.equal(once.Input.padRest(), v);
+    const held = sampleOverWindow(v);
+    assert.equal(held.Input.calibratePad(), true, `window at ${v}`);
+    assert.equal(held.Input.padRest(), v);
+  }
+  const over = stubPad(0.31);
+  assert.equal(over.Input.calibratePad(), false);
+  assert.equal(over.Input.padRest(), 0, "0.31 is past the 0.3 rest bound");
 });
 
 test("a 3-5 sample run whose spread is 0.03 or more is refused", () => {
@@ -304,15 +309,22 @@ test("a 3-5 sample run whose spread is 0.03 or more is refused", () => {
   const moved = sampleOverWindow([0.05, 0.05, 0.09, 0.05, 0.05]);
   assert.equal(moved.Input.calibratePad(), false);
   assert.equal(moved.Input.padRest(), 0, "the twitch is not baked as the centre");
+  // 0.08 - 0.05 is exactly 0.03, so a `>` check would save this and a `>=` check refuses it.
+  const edge = sampleOverWindow([0.05, 0.05, 0.08, 0.05, 0.05]);
+  assert.equal(edge.Input.calibratePad(), false);
+  assert.equal(edge.Input.padRest(), 0, "a spread of exactly 0.03 is refused");
+  const quiet = sampleOverWindow([0.05, 0.05, 0.07, 0.05, 0.05]);
+  assert.equal(quiet.Input.calibratePad(), true);
+  assert.equal(quiet.Input.padRest(), 0.05, "a spread under 0.03 is saved");
   const r = boot();
   let n = 0;
-  const seq = [0.05, 0.05, 0.09, 0.05, 0.05];
+  const seq = [0.05, 0.05, 0.08, 0.05];
   const axes = [0, 0, 0, 0];
   Object.defineProperty(axes, "0", { get() { return seq[Math.min(n++, seq.length - 1)]; }, configurable: true });
   const pad = rawPad({ id: "Stub pad", index: 0, axes });
   r.sb.navigator.getGamepads = () => [pad];
   r.fire("gamepadconnected", { gamepad: pad });
   assert.equal(r.Input.calibratePad(), false);
-  assert.ok(n >= 3 && n <= 5, `one call with no trail reads the axis 3-5 times, got ${n}`);
-  assert.equal(r.Input.padRest(), 0);
+  assert.equal(n, 4, `one call with no trail reads the axis four times, got ${n}`);
+  assert.equal(r.Input.padRest(), 0, "the four reads span exactly 0.03, so they are refused");
 });
