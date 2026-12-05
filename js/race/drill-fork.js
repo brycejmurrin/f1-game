@@ -138,7 +138,7 @@ var DrillFork = (function () {
       restore(job.F.world);
       if (job.seed != null) G.simSeed(job.seed);   // noise(): a neighbouring stream from the same world
       job.driver = job.drive ? job.drive() : null;   // a FRESH policy per branch: a policy keeps state
-      if (set) for (const i of set) { const c = G.cars[i]; c.retired = true; c.parkedOnRoad = false; c.speed = 0; }
+      if (set) for (const i of set) { const c = G.cars[i]; CarFields.retire(c, c.dnf); c.parkedOnRoad = false; c.speed = 0; }
       const cars = G.cars;
       job.run = { t0: G.raceT, lap0: cars.map((c) => c.lap || 0), lapAt: cars.map(() => [G.raceT]), done: new Set(),
         stops: cars.map(() => 0), pit: cars.map((c) => c.pitState || "none"),

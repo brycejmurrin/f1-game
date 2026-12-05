@@ -1,0 +1,1 @@
+Fixed: A watched car with no timing trace, and a car a strategy drill parks for a branch, now retire through the same path as every other retirement, so they do not keep a pending retirement plan (#7930).
