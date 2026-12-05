@@ -6,6 +6,7 @@
 // blit the cached swatch (LiveryTex.swatchStats; B·H32 2026-10-21 made adoption the normal path),
 // and the car, atlas and atlas-texture work stays inside a fixed ceiling, so a regression that rebuilds the
 // car or the atlas twice, or repaints every card again, fails by name.
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 
 const PICKS = 4;
@@ -33,7 +34,7 @@ test.describe("garage livery pick cost", () => {
     await page.locator("#select").waitFor({ state: "visible" });
     await page.locator("#sel-car").click();
     await page.locator("#carsetup").waitFor({ state: "visible", timeout: 90_000 });
-    await page.locator('#cs-tabs [data-cs-cat="livery"]').click();
+    await pickGarageCategory(page, "livery");
     await page.waitForFunction((n) => document.querySelectorAll(".cs-liv-swatch:not(.cs-liv-plus)").length > n + 1,
       PICKS, { polling: 100, timeout: 30_000 });
     await page.waitForFunction(() => typeof CarDraw !== "undefined" && CarDraw.instance && CarDraw.instance(), null, { polling: 100 });   // eslint-disable-line no-undef

@@ -83,8 +83,12 @@ export async function openGarageTab(p, tab) {
   await p.waitForSelector(`#cs-tab-${tab}`, { state: "attached", timeout: 15000 });
   // Catalog routes activate an exact native control, as the existing garage
   // recipes did. Pointer actionability is measured separately by the inspector.
-  await p.evaluate(id => document.getElementById(id).click(), `cs-tab-${tab}`);
-  await p.waitForSelector(`#cs-tab-${tab}[aria-selected="true"]`, { timeout: 15000 });
+  // A short landscape or narrow portrait sheet hides #cs-tabs behind the #cs-category
+  // chooser (css/carsetup.css), so pick through whichever control the layout shows.
+  const chooser = p.locator("#cs-category");
+  if (await chooser.count() && await chooser.isVisible()) await chooser.selectOption(tab);
+  else await p.evaluate(id => document.getElementById(id).click(), `cs-tab-${tab}`);
+  await p.waitForSelector(`#cs-tab-${tab}[aria-selected="true"]`, { state: "attached", timeout: 15000 });
   await p.waitForSelector(`#cs-options[aria-labelledby="cs-tab-${tab}"] > *`, { state: "attached", timeout: 15000 });
 }
 

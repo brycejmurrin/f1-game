@@ -18,10 +18,14 @@ interface RaceControlPort {
   readonly writeCaution: (enabled: boolean) => void;
   readonly networkActive: () => boolean;
   readonly ownsRaceControl: () => boolean;
-  /** Borrowed payload for synchronous publication; existing transport owns copying. */
+  /** Borrowed payload for synchronous publication; existing transport owns copying.
+   *  stormSince/wxHeld/capHoldT (and the clock's stormAtStart, stormLastT, capHoldLevel)
+   *  ride the same snapshot so a race-control hand-off keeps the storm window (#8342 row 1). */
   readonly reportCaution: (data: {
     level: number; sector: number; frac: number; cause: string;
     total: number; sectors: number[]; sinceT: number; phase: string;
+    stormSince: number | null; stormAtStart: boolean; stormLastT: number;
+    wxHeld: number; capHoldT: number; capHoldLevel: number;
   }) => void;
   /** Same boolean contract as GameCtx.announce — false means absent/rejected (retry). */
   readonly announce: (text: string, seconds: number, kind: string) => boolean;

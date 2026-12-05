@@ -9,7 +9,7 @@ import { test, expect, clickLive } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay, presentAndPause } from "../helpers/shared-page.js";
 import { LANDSCAPE, W844 } from "../helpers/iphone15.mjs";
-import { reveal } from "../helpers/garage-ui.js";
+import { reveal, pickGarageCategory } from "../helpers/garage-ui.js";
 
 test.use({ viewport: LANDSCAPE, hasTouch: true });
 
@@ -25,7 +25,7 @@ async function openCreator(page, manualPreview = false) {
   await page.locator("#select").waitFor({ state: "visible" });
   await clickLive(page, "sel-car");
   await page.locator("#carsetup").waitFor({ state: "visible" });
-  await page.locator('#cs-tabs [data-cs-cat="livery"]').evaluate(b => b.click());
+  await pickGarageCategory(page, "livery");
   await page.locator(".cs-liv-create").evaluate(b => b.click());
   await expect(page.locator(".cs-liv-editor")).toBeVisible();
   if (manualPreview) await page.evaluate(() => __apex.headless(true));
@@ -154,7 +154,7 @@ test("an edited design survives one stray Escape or CANCEL: the editor arms, the
   // Unedited, CANCEL is one press (nothing to lose).
   await cancel.tap();
   await expect(editor).toBeHidden();
-  await expect(page.locator("#cs-tabs")).toBeVisible();
+  await expect(page.locator("#cs-category")).toBeVisible();
   await page.locator(".cs-liv-create").evaluate(b => b.click());
   await expect(editor).toBeVisible();
   await page.locator(".cs-liv-ed-name").fill("Escape Test");

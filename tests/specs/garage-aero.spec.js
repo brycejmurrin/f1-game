@@ -21,6 +21,7 @@
 // "#carsetup already showing" after a wait timeout as success: soft-present
 // ReadPixels stalls can make waitForFunction miss a bay that is already up
 // (Selected specs 2026-09-09).
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { toMenu } from "../helpers/shared-page.js";
 
@@ -246,14 +247,14 @@ test("garage camera stays clickable and its drawer stays bounded on phones", asy
       window.SheetShape.reclassify();
     }, viewport);
     await expect.poll(() => page.locator("#cs-options").evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
-    await expect.poll(() => page.locator("#cs-tabs").evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    await expect.poll(() => page.locator("#cs-category").evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     const layout = await page.evaluate(() => {
       const r = (id) => document.getElementById(id).getBoundingClientRect();
       const sheet = r("cs-inner"), bar = r("cs-stack");
       return { overlap: Math.max(0, Math.min(sheet.right, bar.right) - Math.max(sheet.left, bar.left)) * Math.max(0, Math.min(sheet.bottom, bar.bottom) - Math.max(sheet.top, bar.top)) };
     });
     expect(layout.overlap).toBeLessThanOrEqual(1);
-    await page.locator("#cs-tab-engine").click();
+    await pickGarageCategory(page, "engine");
     await expect(page.locator("#cs-tab-engine")).toHaveAttribute("aria-selected", "true");
     await page.locator("#cs-cam").click();
     await expect(page.locator("#cs-cam-panel")).toBeVisible();
@@ -275,10 +276,10 @@ test("garage camera stays clickable and its drawer stays bounded on phones", asy
     await page.locator("#cs-cam").click();
     await expect(page.locator("#cs-cam-panel")).toBeHidden();
     if (viewport.width === 568) {
-      await page.locator("#cs-tab-livery").click();
+      await pickGarageCategory(page, "livery");
       await page.locator(".cs-liv-create").click();
       await expect(page.locator(".cs-liv-editor")).toBeVisible();
-      await expect(page.locator("#cs-tabs")).toBeHidden();
+      await expect(page.locator("#cs-category")).toBeHidden();
       const editor = await page.evaluate(() => {
         const host = document.getElementById("cs-body");
         const body = host.getBoundingClientRect(), style = getComputedStyle(host);

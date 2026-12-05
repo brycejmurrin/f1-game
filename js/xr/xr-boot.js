@@ -266,22 +266,27 @@ const XrBoot = (function () {
   // button that could only fail) for every one of them. Ask whether an
   // immersive-vr session can start at all. true / false, or null when that cannot
   // be known (no isSessionSupported, a throw, a hang past the cap).
-  // Asking bars Chrome's bfcache (#5417): ask once, store it (the one apex26.xrCaps writer).
+  // Asking bars Chrome's bfcache (#5417): one probe, one cache. A stored
+  // apex26.xrCaps answer returns with zero live calls. An empty cache asks once
+  // (callers in flight share that ask). A hang, a throw, or a missing
+  // isSessionSupported returns null and stores nothing. storeVrCaps is the only
+  // writer. ApexXR.detect and XrSession.probe call probeCaps; Settings passes force.
   const PROBE_CAP_MS = 1500, LS_XR_CAPS = "apex26.xrCaps";
+  let _probeFlight = null;
   function cachedVr() {
     let v = null;
     try { v = localStorage.getItem(LS_XR_CAPS); } catch (_) { /* blocked */ }
     return v === "1" || (v === "0" ? false : null);
   }
   function storeVrCaps(vr) { try { localStorage.setItem(LS_XR_CAPS, vr ? "1" : "0"); } catch (_) { /* blocked */ } }
-  function probeVr() {
+  function probeLive(timeout) {
     return (async () => {
       try {
         const xr = typeof navigator !== "undefined" && navigator.xr;
         if (!xr) return false;
         if (typeof xr.isSessionSupported !== "function") return null;
         let timer = null;
-        const cap = new Promise((resolve) => { if (typeof setTimeout === "function") timer = setTimeout(() => resolve(null), PROBE_CAP_MS); });
+        const cap = new Promise((resolve) => { if (typeof setTimeout === "function") timer = setTimeout(() => resolve(null), timeout); });
         try {
           const v = await Promise.race([xr.isSessionSupported("immersive-vr"), cap]);
           if (v !== null) storeVrCaps(!!v);
@@ -290,6 +295,21 @@ const XrBoot = (function () {
       } catch (_) { return null; }
     })();
   }
+  function probeCaps(opts) {
+    const force = !!(opts && opts.force);
+    const timeout = opts && typeof opts.timeout === "number" ? opts.timeout : PROBE_CAP_MS;
+    if (!force) {
+      const cached = cachedVr();
+      if (cached !== null) return Promise.resolve(cached);
+      if (_probeFlight) return _probeFlight;
+    }
+    const run = probeLive(timeout);
+    if (!force) {
+      _probeFlight = run;
+      run.then(() => { if (_probeFlight === run) _probeFlight = null; }, () => { if (_probeFlight === run) _probeFlight = null; });
+    }
+    return run;
+  }
 
   async function wantXrBundle() {
     try { if (localStorage.getItem("apex26.xr") === "1") return true; } catch (_) { /* blocked */ }
@@ -297,11 +317,11 @@ const XrBoot = (function () {
     if (typeof navigator === "undefined" || !navigator.xr) return false;
     if (cachedVr() !== null) return cachedVr();
     // Only a definite "no headset" skips the fetch; an unknown answer keeps the old one.
-    return (await probeVr()) !== false;
+    return (await probeCaps()) !== false;
   }
 
   function recheck() {   // Settings › display: a headset added or removed since the stored answer
-    return probeVr().then((vr) => {
+    return probeCaps({ force: true }).then((vr) => {
       if (vr) return ensureXr().then((ok) => { if (ok) finish(); return !!ok; });
       if (vr === false && typeof ApexXR !== "undefined") ApexXR.detect();   // adopts the stored "0"
       return false;
@@ -412,7 +432,7 @@ const XrBoot = (function () {
   }
 
   return {
-    bind, mountUi, recheck, storeVrCaps, ensureXr, comfort, camComfort, loopByXr, isBound, canAttach,
+    bind, mountUi, recheck, storeVrCaps, cachedVr, probeCaps, ensureXr, comfort, camComfort, loopByXr, isBound, canAttach,
     ensureXrBackend, restorePinnedBackend, applyEyes, present, afterTick, chainWindowRaf,
     diag, setFoveation, saveAndForceCockpit, restoreSavedCam,
     // Test / UI helpers

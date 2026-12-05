@@ -211,9 +211,89 @@ sync_deploy_tip() {
   fi
 }
 
+# True when something already accepts TCP on host:port. A listener is enough:
+# the port is served, so this must not start a second http.server.
+static_port_open() {
+  python3 -c 'import socket, sys
+s = socket.socket()
+s.settimeout(0.25)
+try:
+    s.connect((sys.argv[1], int(sys.argv[2])))
+except OSError:
+    raise SystemExit(1)
+finally:
+    s.close()' "$1" "$2"
+}
+
+# AGENTS.md loop step 0. Starts `python3 -m http.server -b 127.0.0.1 3456`
+# only when that port is unserved. A process started during the environment
+# build does not survive into a session (the snapshot drops it); a session
+# runs `--ensure-static-server`. Skips a tree with no index.html so the
+# install fixture never binds the host port.
+ensure_static_server() {
+  local host="127.0.0.1"
+  local port="${APEX_STATIC_PORT:-3456}"
+  if [[ ! "$port" =~ ^[0-9]{1,5}$ ]]; then
+    echo "WARN: bad APEX_STATIC_PORT '${port}'" >&2
+    return 1
+  fi
+  port=$((10#$port))
+  if (( port < 1 || port > 65535 )); then
+    echo "WARN: bad APEX_STATIC_PORT '${port}'" >&2
+    return 1
+  fi
+  if [[ ! -f "$ROOT/index.html" ]]; then
+    echo "static server skipped: ${ROOT}/index.html missing"
+    return 0
+  fi
+  if static_port_open "$host" "$port"; then
+    echo "static server already listening on ${host}:${port}"
+    return 0
+  fi
+  local logdir="$ROOT/artifacts/logs"
+  mkdir -p "$logdir"
+  local log="$logdir/static-server-${port}.log"
+  local pidfile="$logdir/static-server-${port}.pid"
+  rm -f "$pidfile"
+  # Double-fork and exec. A background job of this script dies with it
+  # (measured: setsid/nohup still left the port closed once bash exited).
+  python3 - "$host" "$port" "$log" "$pidfile" <<'PY'
+import os, sys
+host, port, log, pidfile = sys.argv[1:5]
+if os.fork() > 0:
+    os._exit(0)
+os.setsid()
+if os.fork() > 0:
+    os._exit(0)
+fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+os.dup2(fd, 1)
+os.dup2(fd, 2)
+os.close(fd)
+dn = os.open("/dev/null", os.O_RDONLY)
+os.dup2(dn, 0)
+os.close(dn)
+with open(pidfile, "w") as f:
+    f.write(str(os.getpid()))
+os.execvp("python3", ["python3", "-m", "http.server", "-b", host, port])
+PY
+  local pid="" i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if [[ -f "$pidfile" ]]; then
+      pid="$(tr -cd '0-9' < "$pidfile")"
+      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && static_port_open "$host" "$port"; then
+        echo "static server started on ${host}:${port} pid ${pid}"
+        return 0
+      fi
+    fi
+    sleep 0.1
+  done
+  echo "WARN: static server did not bind ${host}:${port} (see ${log})" >&2
+  return 1
+}
+
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   cat <<'EOF'
-usage: bash tools/env/cloud-agent-install.sh [--help|--check-npm-prefix|--check-gh-identity|--check-deploy-tip]
+usage: bash tools/env/cloud-agent-install.sh [--help|--check-npm-prefix|--check-gh-identity|--check-deploy-tip|--ensure-static-server]
 
 Cursor Cloud dashboard install: best-effort mesa/vulkan/xvfb, then
 install-browsers.sh, then the chrome-devtools MCP clone.
@@ -227,6 +307,10 @@ Idempotent. Exit 0 when the snapshot already has usable deps.
   --check-deploy-tip  fetch origin claude/f1-game-project-26h3ng and
                       fast-forward a deploy-branch or detached older deploy
                       checkout, then exit. Never resets a topic branch.
+  --ensure-static-server
+                      start python3 -m http.server -b 127.0.0.1 3456 when
+                      that port is not already listening, then exit.
+                      Idempotent: a port that is already served is left alone.
 EOF
   exit 0
 fi
@@ -244,6 +328,11 @@ fi
 if [[ "${1:-}" == "--check-deploy-tip" ]]; then
   sync_deploy_tip
   exit 0
+fi
+
+if [[ "${1:-}" == "--ensure-static-server" ]]; then
+  ensure_static_server
+  exit $?
 fi
 
 # Fetch the deploy tip before anything else. A topic branch is not moved.
@@ -327,6 +416,7 @@ if ! bash "$ROOT/tools/env/install-browsers.sh"; then
         && npm ls --depth=0 --include=dev --offline >/dev/null 2>&1; then
       ensure_mcp_clones
       start_configured_chat_mcp
+      ensure_static_server || echo "WARN: static server was not started" >&2
       echo "OK: cloud-agent install complete (npm ready, browsers deferred)"
       exit 0
     fi
@@ -343,4 +433,5 @@ ensure_mcp_clones
 bash "$ROOT/tools/env/ensure-mcp-ready.sh" || true
 
 start_configured_chat_mcp
+ensure_static_server || echo "WARN: static server was not started" >&2
 echo "OK: cloud-agent install complete"

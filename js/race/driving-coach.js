@@ -410,7 +410,9 @@ const DrivingCoachBody = (function () {
     // "count" too: the START drill's own instructions say to set it on the grid,
     // before the lights, and the pause menu opens during the countdown.
     const onTrack = () => G.state === "race" || G.state === "count";
-    function canPractice() { return !!(G.practice && !G.daily.isActive() && !G.netPlay.active() && G.player && onTrack()); }
+    const watching = () => !!G.realRace?.isWatch?.();
+    const driving = () => G.player && onTrack() && !watching() && !puppet();
+    function canPractice() { return !!(G.practice && !G.daily.isActive() && !G.netPlay.active() && driving()); }
     // mark() (a checkpoint the player places), rewind() (the rolling buffer)
     // and retry() all move the SAME state, and so will every other consumer:
     // what "the sim state" is lives in ONE registry, js/core/sim-state.js
@@ -458,8 +460,8 @@ const DrivingCoachBody = (function () {
       return true;
     }
     function retry() {
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Checkpoint retry invalidates a measured attempt");
       if (!checkpoint || !canPractice()) return false;
+      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Checkpoint retry invalidates a measured attempt");
       restoreWorld(checkpoint.world);
       drillMode = checkpoint.mode;
       if (!insights.startDrill(drillMode)) return true;
@@ -477,8 +479,8 @@ const DrivingCoachBody = (function () {
     // See restoreWorld() for the two things that are RESET rather than
     // restored (the Rapier debris field and any live incident).
     function rewind() {
-      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Rewind invalidates a measured attempt");
       if (!canPractice() || !rewindBuf.length) return false;
+      if (typeof SetupTrials !== "undefined") SetupTrials.invalidate("Rewind invalidates a measured attempt");
       const e = rewindBuf.shift();
       rewindBuf = [];                 // everything after it is a future that no longer happened
       rewindAcc = 0;
@@ -569,9 +571,9 @@ const DrivingCoachBody = (function () {
       const download = $("pm-driving-trace"); if (download) download.disabled = ring.length === 0 && insights.journal().length === 0;
       const markBtn = $("pm-practice-set"), retryBtn = $("pm-practice-retry");
       if (markBtn) markBtn.disabled = !canPractice();
-      if (retryBtn) retryBtn.disabled = !canPractice() || !checkpoint;
+      if (retryBtn) { retryBtn.disabled = !canPractice() || !checkpoint; retryBtn.textContent = "RESTORE STARTING POINT"; }
       const rewindBtn = $("pm-practice-rewind");
-      if (rewindBtn) rewindBtn.disabled = !canPractice() || !rewindBuf.length;
+      if (rewindBtn) { rewindBtn.disabled = !canPractice() || !rewindBuf.length; rewindBtn.textContent = "REWIND ~10s"; }
       // ARM is the only control that shows OUTSIDE practice, and it hides again
       // the moment the session is armed — it is one-way, so a live button that
       // did nothing would be a lie.
@@ -579,12 +581,19 @@ const DrivingCoachBody = (function () {
       if (armBtn) armBtn.hidden = !canArm();
       SettingRow.paint($("pm-drill"), drillMode);
       SettingRow.disable($("pm-drill"), !canPractice());
+      const practiceHelp = $("pm-practice-help");
+      const armConsequence = "Arming practice makes the rest of this session unscored and unlocks checkpoints and rewind. This change is permanent for the session.";
+      if (practiceHelp) practiceHelp.textContent = canArm() ? armConsequence : canPractice() ? "Choose a goal and save your starting point before resuming." : "";
       const practiceState = $("pm-practice-state");
       if (practiceState) practiceState.textContent = !canPractice()
         ? (canArm()
-          ? "This session is scored, so checkpoints and rewind are off. ARM PRACTICE makes it unscored and turns them on — it cannot be undone for this session."
-          : "Checkpoints are available in a Time Trial, or in a race or qualifying session you have armed for practice. Daily challenges and multiplayer are scored against others, so they cannot be armed.")
-        : practice ? "Practice active: laps and ghosts will not be saved. TRY AGAIN, or the RECOVER key while driving, restores the saved grid, race clock and practice goal. REWIND 10s steps the grid and race clock back without a checkpoint. Restart the session to set records again."
+          ? armConsequence
+          : watching() ? "Practice tools require a driving session."
+          : G.daily.isActive() ? "Daily challenges score valid laps. Checkpoints and rewind are unavailable."
+          : G.netPlay.active() ? "The race continues online. Checkpoints and rewind are unavailable."
+          : championship(G.flow) ? "Championship rounds count toward the standings. Use a solo Grand Prix to practise with rivals."
+          : "Practice tools are available while driving or on the starting grid.")
+        : practice ? "Practice active. Laps and ghosts will not be saved. Restore Starting Point restores the saved grid, race clock and practice goal. Rewind steps the grid and race clock back. Restart to set records again."
           : "Saving a starting point, or rewinding, makes this session unscored: laps and ghosts will not be saved. Restart the session to set records again.";
       const drillInfo = $("pm-drill-status"), summary = insights.summary();
       if (drillInfo) {
@@ -664,11 +673,10 @@ const DrivingCoachBody = (function () {
         }
         if (!planned) emptyRow(decisions, "No rival is lining up a pass right now.");
       }
-      const watching = typeof RealRace !== "undefined" && !!RealRace.status().watch;
       const panel = $("pm-pit-panel");
       const pitHelp = $("pm-pit-help"), note = $("pm-pit-estimate");
-      if (panel) panel.hidden = watching;
-      if (watching) {
+      if (panel) panel.hidden = watching();
+      if (watching()) {
         SettingRow.disable($("pm-pit-choice"), true);
         if (pitHelp) pitHelp.textContent = "Pit strategy is unavailable while watching a replay.";
         if (note) note.textContent = "Pit strategy is unavailable while watching a replay.";
@@ -677,20 +685,27 @@ const DrivingCoachBody = (function () {
       const names = new Map(G.pits.ownedTyres().map(o => [o.id, o.label]));
       const compoundName = id => names.get(id) || id.replace(/_/g, " ");
       const selected = G.player && G.player.pitNext;
+      const wear = G.tyres.on(), inBox = G.player?.pitState === "box";
       // AUTO NAMES ITS PICK: the set pickFor would fit right now (the plan's
       // letter, never one that breaks the two-compound rule), so AUTO is a
       // choice the player can read rather than a surprise in the box.
-      const auto = G.player && !selected && G.tyres.on() ? G.pits.pickFor(G.player) : null;
+      const auto = G.player && !selected && wear && !inBox ? G.pits.pickFor(G.player) : null;
       const autoLabel = auto ? "AUTO · " + auto.code : "AUTO";
-      if (pitHelp) pitHelp.textContent = (selected ? "Next stop: " + compoundName(selected.id) + " (" + selected.code + "). "
-        : auto ? "AUTO will fit " + compoundName(auto.id) + " (" + auto.code + ") at your next stop. " : "AUTO lets the game choose your next tyres. ")
-        + "Drive into the pit entry to stop. Choosing tyres does not call you into the pits. Requires tyre wear to be enabled.";
+      const pick = selected || auto;
+      if (pitHelp) pitHelp.textContent = inBox && wear && !G.player?.pitFitted ? "Tyres are being fitted"
+        : inBox && !G.netPlay.active() && G.pits.canWork?.(G.player)
+          ? "Work on car after resuming · +" + G.pits.workS + "s for changes"
+        : !wear ? "Tyre wear is off"
+        : inBox ? "Next tyres fitted · exit when released"
+        : G.state !== "race" ? "Choose your next tyres once the race starts"
+        : (pick ? "Next tyres: " + compoundName(pick.id) + " (" + pick.code + ")" : "Next tyres: Auto")
+          + (G.player?.pitState && G.player.pitState !== "none" ? " · follow the pit lane" : " · drive into pit entry");
       SettingRow.paint($("pm-pit-choice"), G.player && G.player.pitNext ? G.player.pitNext.id : "auto",
         [["auto", autoLabel], ...G.pits.choices(G.player).map(r => [r.id, r.code + " · " + compoundName(r.id)])]);
       SettingRow.disable($("pm-pit-choice"), !(G.player && G.tyres.on() && G.state === "race") || G.player.pitState === "box");
       if (note) {
         const e = G.player && G.tyres.on() && G.pits.estimate(G.player);
-        note.textContent = e ? "Estimated pit loss: " + e.lossS.toFixed(1) + "s" + (e.gapS == null ? "" : " · gap behind: " + e.gapS.toFixed(1) + "s") : "Pit strategy is available with tyre wear enabled.";
+        note.textContent = e ? "Estimated pit loss: " + e.lossS.toFixed(1) + "s" + (e.gapS == null ? "" : " · gap behind: " + e.gapS.toFixed(1) + "s") : "";
       }
     }
     function beginSetupTrial() {
@@ -711,7 +726,7 @@ const DrivingCoachBody = (function () {
     // and netplay laps are already mirrored to peers.
     function armPractice() {
       if (scoredElsewhere(G) || championship(G.flow)) return false;
-      if (!onTrack() || !G.player) return false;
+      if (!driving()) return false;
       if (G.practice) return true;
       // practiceActive() too: game.js times laps by it (#8345 F2).
       G.practice = true; practice = true; G.records.invalidate();
@@ -721,7 +736,7 @@ const DrivingCoachBody = (function () {
     // Not in a championship: practice promises "THIS SESSION IS NOT SCORED" and
     // unlocks rewind, but a season or career round is always scored — a rewound
     // P1 took full points and prize money. Practice those in a one-off race.
-    function canArm() { return !!(!scoredElsewhere(G) && !championship(G.flow) && onTrack() && G.player && !G.practice); }
+    function canArm() { return !!(!scoredElsewhere(G) && !championship(G.flow) && driving() && !G.practice); }
     return { update, status, feedback, advice, beginSetupTrial, mark, retry, rewind, releasePracticeWorlds, reset, toggle, paint, armPractice, canArm,
       practiceGoal: () => drillMode, setPracticeGoal,
       canPractice, rewindReady: () => canPractice() && rewindBuf.length > 0,

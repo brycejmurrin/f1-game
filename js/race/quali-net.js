@@ -128,15 +128,17 @@ const QualiNet = (function () {
     function refreshQualiGate() {
       const b = $("q-go");
       if (!b) return;
+      const slot = b.dataset?.startPosition;
+      const withPosition = (label) => slot ? label + " · START P" + slot : label;
       const w = waiting();
       if (gateSince != null) armGateTimer();
-      if (!w && canForce()) { b.disabled = false; b.textContent = "START ANYWAY"; return; }
+      if (!w && canForce()) { b.disabled = false; b.textContent = withPosition("START ANYWAY"); return; }
       b.disabled = w;
       if (!w) {
         const stillSilent = rivalDriverIds().some((id) => !(qualiPeers.get(id) > 0));
-        b.textContent = (qualiNetDone && qualiHadRivals && !rivalDriverIds().length)
+        b.textContent = withPosition((qualiNetDone && qualiHadRivals && !rivalDriverIds().length)
           ? "RIVAL LEFT — TO THE GRID"
-          : (gateTimedOut && stillSilent ? "NO LAP FROM THEM — TO THE GRID" : "TO THE GRID");
+          : (gateTimedOut && stillSilent ? "NO LAP FROM THEM — TO THE GRID" : "TO THE GRID"));
         return;
       }
       const rivals = rivalDriverIds();

@@ -8,7 +8,8 @@
 // This spec boots the game the way his phone does — his window
 // (Home Screen app 852x393 with env() insets 59/20/59, the Safari tab 852x368 measured on the device, and the 844x390
 // cell older reports used), his live settings export — and judges the PAINTED result on title, select, garage,
-// settings, the race HUD, pause and results, at UI SIZE 50 (the phone floor since #5452), 70 (his stored value) and
+// settings, the race HUD, pause and results (the garage opens through tools/ui/menu-screens.mjs openGarageTab, which
+// uses the #cs-category chooser where his short landscape window hides #cs-tabs, #8590), at UI SIZE 50 (the phone floor since #5452), 70 (his stored value) and
 // 109 (the touch default):
 //
 //   text paints >= 12 px · tap targets paint >= 44 px and own their centre · nothing crosses the safe box · no page scroll
