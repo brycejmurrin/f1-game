@@ -53,9 +53,10 @@ function boot() {
     createBufferSource() { created++; return node("src", live); },
   };
   const dest = node("bus", live);
-  const sb = { Math, console, Object, Array, Number, isFinite };
+  const sb = { Math, console, Object, Array, Number, isFinite, WeakMap };
   sb.window = sb;
   const vctx = vm.createContext(sb);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8"), vctx, { filename: absSrc("js/audio/signal.js") });
   vm.runInContext(SRC, vctx, { filename: absSrc("js/audio/ers-layer.js") });
   const ErsLayer = vm.runInContext("ErsLayer", vctx);
   return { ErsLayer, ctx, dest, live, created: () => created, resetCreated: () => { created = 0; } };

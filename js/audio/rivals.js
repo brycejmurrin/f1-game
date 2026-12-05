@@ -92,13 +92,7 @@ var RivalAudio = (() => {
   // broadband noise is ~3-5 %.
   const EPS_CUT = { abs: 0, rel: 0.01 };
   function aimParam(param, target, t, tau, eps) {
-    if (!param || typeof param.setTargetAtTime !== "function") return;
-    const prev = param._apexPassTgt;
-    if (prev === target || (prev !== undefined && Math.abs(prev - target) < 1e-4)) return;
-    if (eps && prev !== undefined && target !== 0 &&
-        Math.abs(prev - target) < Math.max(eps.abs, eps.rel * Math.abs(target))) return;
-    param.setTargetAtTime(target, t, tau);
-    param._apexPassTgt = target;
+    GameAudioSignal.aim(param, target, t, tau, { key: "_apexPassTgt", abs: 1e-4, eps: eps });
   }
   const slots = Array.from({ length: SLOTS },
     () => ({ lat: 0, arc: 0, wx: null, wz: null, rev: 0, approach: 0, relativeSpeed: 0, dist: 0, voice: "", slot: 0, car: null, net: false, key: -1 }));
