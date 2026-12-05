@@ -407,6 +407,25 @@ test("a row no preset writes (HAPTICS, pad DEAD ZONE, WEIGHT, …) keeps the pre
   assert.equal(disk.preset, "pro", "HAPTICS then DEAD ZONE: still PRO");
 });
 
+test("steering edits update the readout without rewriting the slider's value", () => {
+  const { $, disk, G, move } = bootTuning();
+  const lock = $("pm-lock"), line = $("pm-line");
+
+  lock.value = "10";
+  move("pm-lock", lock.value);
+  assert.equal(disk.steerLock, 10);
+  assert.equal(G.STEER_MAX_SLIP, 0.435);
+  assert.equal($("pm-lock-v").textContent, 10);
+  assert.equal(lock.value, "10");
+
+  line.value = "-5";
+  move("pm-line", line.value);
+  assert.equal(disk.raceLine, -5);
+  assert.equal(G.raceLineAssist, -1);
+  assert.equal($("pm-line-v").textContent, "PUSH 5");
+  assert.equal(line.value, "-5");
+});
+
 test("a preset-owned row still clears the chip", () => {
   const { $, disk, move } = bootTuning();
   for (const [id, key] of [["pm-rate", "steerRate"], ["pm-adaptbtn", "adaptiveButtons"], ["pm-help", "drivingHelp"]]) {
