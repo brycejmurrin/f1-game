@@ -801,7 +801,10 @@ const TrackModels = (function () {
   //  * A cell any corner of which lies closer to ANOTHER part of the lap than
   //    to its own centreline is dropped (two straights' 90 m bands met in the
   //    infield and lay one over the other).
-  //  * The normal is quantised (0.02 in x/z) and tops and bottoms snap to a
+  //  * The normal is quantised (0.02 in x/z). A cell steeper than 45°
+  //    (ux²+uz² > 0.5) is then scaled to unit length: the y floor at sqrt(0.5)
+  //    would leave |u| > 1. A shallower cell keeps that quantised vector bit
+  //    for bit (its y is already the unit y). Tops and bottoms snap to a
   //    0.24 m lattice at a per-class residue (`opts.res` in 0.03 steps, +0.12
   //    on alternate cells along the run unless `opts.line`), so no two
   //    overlapping faces share a plane: >= 3 cm apart by construction.
@@ -818,6 +821,22 @@ const TrackModels = (function () {
   // `span` (default sz[2]) is the run the stations are laid over: bands of one
   // corner share it so their cells abut station for station. `extra` merges
   // into each station's drape opts.
+  // Quantised horizontal pair → the cell normal the lattice shares. y is the
+  // unit-sphere value, floored at sqrt(0.5) so a pair past 45° (or past unit
+  // length after the 0.02 snap) stays finite. That floor makes |u| > 1, so
+  // those cells are divided back to unit length. At or under 45° the y is
+  // already the unit y; dividing would not be bit-identical, so they are left.
+  /** @type {((cell: { ux: number, uz: number, x: number, y: number, z: number, k: number, side: number, i: number, j: number, cx: number, cz: number }) => void) | null} */
+  let drapeCellTap = null;
+  function setDrapeCellTap(fn) { drapeCellTap = typeof fn === "function" ? fn : null; }
+  function drapeQuantNormal(ux, uz) {
+    const u = [ux, __M.sqrt(__M.max(0.5, 1 - ux * ux - uz * uz)), uz];
+    if (ux * ux + uz * uz > 0.5) {
+      const m = __M.hypot(u[0], u[1], u[2]) || 1;
+      u[0] /= m; u[1] /= m; u[2] /= m;
+    }
+    return u;
+  }
   function drapeKit(api) {
     const { n, px, pz, K, along, anchor, terrainYAt, addBox, out, vadd } = api;
     let grid = null;
@@ -899,7 +918,8 @@ const TrackModels = (function () {
           const un = nrm(cr([th[0], gl, th[1]], [rh[0], ga, rh[1]]));
           if (un[1] < 0) { un[0] = -un[0]; un[2] = -un[2]; }
           const ux = __M.round(un[0] * 50) / 50, uz = __M.round(un[2] * 50) / 50;
-          const u = [ux, __M.sqrt(__M.max(0.5, 1 - ux * ux - uz * uz)), uz];
+          const u = drapeQuantNormal(ux, uz);
+          if (drapeCellTap) drapeCellTap({ ux, uz, x: u[0], y: u[1], z: u[2], k, side, i, j, cx, cz });
           const rd = rh[0] * u[0] + rh[1] * u[2];
           const r = nrm([rh[0] - rd * u[0], -rd * u[1], rh[1] - rd * u[2]]);
           const t0 = cr(r, u), t = [t0[0] * hand, t0[1] * hand, t0[2] * hand];
@@ -979,6 +999,6 @@ const TrackModels = (function () {
       rec.box([-d * 0.10, yb + h / 2, sg * 0.055], [0.06, h, 0.02], col);  // flanges
   }
 
-  return { create, validateGeometry, scratch, sealGeometry, lightRecords, lightPrimitive, lightMesh, drapeKit, propsHi, HI_NEAR, wBeam, cPost };
+  return { create, validateGeometry, scratch, sealGeometry, lightRecords, lightPrimitive, lightMesh, drapeKit, drapeQuantNormal, setDrapeCellTap, propsHi, HI_NEAR, wBeam, cPost };
 })();
 Object.freeze(TrackModels);
