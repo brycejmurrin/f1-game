@@ -352,6 +352,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `data.js` | `TrackSceneryData` | tag | the GENERIC scenery data tables for js/track/tracks.js buildProps(): named colour packs, theme fallbacks, crowd/window tints, sign segments and stand liveries. |
 | `graph.js` | `TrackGraph` | LAZY_TRACK_BUILD | TrackGraph: the scenery MODEL LIBRARY + NODE GRAPH. |
+| `geo-buffers.js` | `TrackGeoBuffers` | LAZY_TRACK_BUILD | geometry buffers and the one typed ribbon the build worker and the main thread share. |
 | `models.js` | `TrackModels` | LAZY_TRACK_BUILD | atomic and intentional scenery model helpers. |
 | `themes.js` | `SceneryThemes` | LAZY_TRACK_BUILD | deterministic scenery theme registry. |
 | `landmark-kit.js` | `LandmarkKit` | LAZY_TRACK_BUILD | bounded architectural forms for staged scenery geometry. |

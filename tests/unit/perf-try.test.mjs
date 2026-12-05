@@ -257,6 +257,7 @@ test("props fuse uses sealed typed accumulators", () => {
   // The model helper in a VM: scratch() hands out growable typed accumulators
   // and sealGeometry() trims them to exact-length TypedArrays.
   const ctx = vm.createContext({ Math, Number, Array, Float64Array, Float32Array, Uint32Array, Object, JSON });
+  vm.runInContext(read("js/track/scenery/geo-buffers.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/track/scenery/geo-buffers.js") });
   vm.runInContext(read("js/track/scenery/models.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/track/scenery/models.js") });
   const TM = vm.runInContext("TrackModels", ctx);
   const geo = TM.scratch(4);
