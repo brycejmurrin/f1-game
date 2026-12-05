@@ -248,7 +248,8 @@ function promoteCarDynamic(i, lin, ang) {
   const b = _mirrors[i], c = G.cars && G.cars[i];
   // A live dynamic mirror stays owned. A stranded entry (demotion rejected) must
   // not refuse the next promotion in this same world.
-  if (!b || !c || !G.track || (_dynCars.has(i) && !_dynCars.stuck.has(i))) return false;
+  const held = _dynCars.has(i);
+  if (!b || !c || !G.track || (held && !_dynCars.stuck.has(i))) return false;
   try {
     // Idle skips leave mirrors at an old pose (or their initial origin). Seed
     // the CURRENT transform, not a next-kinematic target, before going dynamic.
@@ -260,7 +261,7 @@ function promoteCarDynamic(i, lin, ang) {
     b.setRotation(_q, true);
     // Already dynamic when the entry is stranded: asking Rapier again can throw
     // and the catch would drop the index while the body stays dynamic.
-    if (!_dynCars.has(i)) b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+    if (!held) b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     if (i < _mpOk.length) _mpOk[i] = 0;
     if (lin) b.setLinvel({ x: lin.x || 0, y: lin.y || 0, z: lin.z || 0 }, true);
     if (ang) b.setAngvel({ x: ang.x || 0, y: ang.y || 0, z: ang.z || 0 }, true);
@@ -268,9 +269,16 @@ function promoteCarDynamic(i, lin, ang) {
     _dynCars.add(i);
     return true;
   } catch {
-    try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); } catch { /* best-effort revert; the caller already returns false */ }
-    _dynCars.delete(i);
-    _dynCars.stuck.delete(i);
+    let reverted = false;
+    try { b.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); reverted = true; }
+    catch { /* best-effort revert; the caller already returns false */ }
+    // A stranded body that stayed dynamic keeps its index, so mirror sync
+    // still skips it. A revert that landed is a real demotion.
+    if (!held || reverted) {
+      _dynCars.delete(i);
+      _dynCars.stuck.delete(i);
+      if (reverted && i < _mpOk.length) _mpOk[i] = 0;
+    }
     return false;
   }
 }

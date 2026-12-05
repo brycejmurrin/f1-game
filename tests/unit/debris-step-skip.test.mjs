@@ -380,6 +380,20 @@ test("IncidentSim handback recovers a transient demotion and the next promotion 
   assert.equal(incident.owns(car), true, "a stranded index does not reject the next promotion");
   assert.equal(dynamicCars.has(0), true);
   assert.equal(incident.status().rejected.failedPromotion, 0);
+
+  // A stuck re-promote whose velocity write throws, and whose kinematic revert
+  // also throws, must keep the index. Dropping it would let mirror sync
+  // pose-drive a body that stayed dynamic.
+  kinematicFails = 100;
+  poseCached[0] = 1;
+  assert.equal(incident.release(car), true);
+  assert.equal(dynamicCars.has(0), true);
+  mirror.setLinvel = () => { throw new Error("linvel rejected"); };
+  launch();
+  assert.equal(incident.owns(car), false, "the thrown re-promote is not a takeover");
+  assert.equal(dynamicCars.has(0), true, "a failed revert keeps the dynamic index");
+  assert.equal(dynamicCars.stuck.has(0), true, "the stranded mark stays for the next promote");
+  assert.doesNotThrow(() => d.M.step(1 / 60));
 });
 
 test("settled marble grip applies only on the car's road deck", () => {
