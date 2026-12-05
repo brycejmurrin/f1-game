@@ -130,7 +130,7 @@ const VscDrill = (function () {
         const want = t < VSC_S ? 2 : 0;
         if (want !== level) { G.holdCaution(want, "DRILL"); level = want; }
         t += dt;
-        return SimDrill.PARK;
+        return SimDrill.PARK;   // no pedal: a held brake at a standstill is reverse (#8338 m7)
       } };
     };
     return [
