@@ -2,7 +2,7 @@
 // Split from key-binds.test.mjs (T3-16); the VM rig is tests/helpers/key-binds-rig.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fakePad, plain, bootUi, slotOf, rawPad, setBtn, delayedCalibration, withProfileStore, releaseWheelPedal } from "../helpers/key-binds-rig.mjs";
+import { boot, fakePad, plain, bootUi, slotOf, rawPad, setBtn, delayedCalibration, withProfileStore, releaseWheelPedal } from "../helpers/key-binds-rig.mjs";
 
 for (const reason of ["reset", "back", "close", "blur", "disconnect", "connect", "binding", "wheel"]) {
   test(`pending stick calibration is cancelled by ${reason}, and a fresh attempt works`, () => {
@@ -247,4 +247,72 @@ test('Start inside the 600 ms step gap does not pause; after the hold it does (#
   h.$('pm-pad-wheel').onclick();                   // cancel: the hold ends with the wizard
   at(300); start(true); at(320); start(false);
   assert.equal(pauses(), 1, 'anti-vacuity: with no wizard, Start pauses');
+});
+
+// #7924 m13 / #7091 row 5 (decided B). Bound is 0.3 (top of the 0.25–0.3 band):
+// a steady 0.27 is saved; 0.4 is refused. The frame loop's trail is 3–5 samples
+// inside ~300 ms; a one-call site with no trail reads the axis four times.
+function stubPad(axis) {
+  const r = boot();
+  const pad = rawPad({ id: "Stub pad", index: 0, axes: [axis, 0, 0, 0] });
+  r.sb.navigator.getGamepads = () => [pad];
+  r.fire("gamepadconnected", { gamepad: pad });
+  return { ...r, pad };
+}
+function sampleOverWindow(axisOrAxes) {
+  const values = Array.isArray(axisOrAxes) ? axisOrAxes : Array.from({ length: 5 }, () => axisOrAxes);
+  const r = stubPad(values[0]);
+  let t = 1000;
+  r.sb.performance.now = () => t;
+  r.Input.armPadCalibration();
+  const gap = 75;
+  for (let i = 0; i < values.length; i++) {
+    r.pad.axes[0] = values[i];
+    r.Input.poll();
+    if (i !== values.length - 1) t += gap;
+  }
+  return r;
+}
+
+test("CALIBRATE STICK refuses a stub pad steady at 0.4 and saves a steady 0.05", () => {
+  const wide = stubPad(0.4);
+  assert.equal(wide.Input.calibratePad(), false);
+  assert.equal(wide.Input.padRest(), 0, "0.4 is past the 0.3 rest bound");
+  const held = sampleOverWindow(0.4);
+  assert.equal(held.Input.calibratePad(), false);
+  assert.equal(held.Input.padRest(), 0, "a 300 ms run at 0.4 is still refused");
+  const fine = stubPad(0.05);
+  assert.equal(fine.Input.calibratePad(), true);
+  assert.equal(fine.Input.padRest(), 0.05);
+  const heldFine = sampleOverWindow(0.05);
+  assert.equal(heldFine.Input.calibratePad(), true);
+  assert.equal(heldFine.Input.padRest(), 0.05, "a steady 0.05 across the window is saved");
+});
+
+test("CALIBRATE STICK saves a steady 0.27 because the rest bound is 0.3", () => {
+  const once = stubPad(0.27);
+  assert.equal(once.Input.calibratePad(), true);
+  assert.equal(once.Input.padRest(), 0.27);
+  const held = sampleOverWindow(0.27);
+  assert.equal(held.Input.calibratePad(), true);
+  assert.equal(held.Input.padRest(), 0.27);
+});
+
+test("a 3-5 sample run whose spread is 0.03 or more is refused", () => {
+  // Last reading is a legal 0.05. A single-sample calibrate would save it.
+  // 0.09 sits inside the window, so the spread (0.04) refuses the whole run.
+  const moved = sampleOverWindow([0.05, 0.05, 0.09, 0.05, 0.05]);
+  assert.equal(moved.Input.calibratePad(), false);
+  assert.equal(moved.Input.padRest(), 0, "the twitch is not baked as the centre");
+  const r = boot();
+  let n = 0;
+  const seq = [0.05, 0.05, 0.09, 0.05, 0.05];
+  const axes = [0, 0, 0, 0];
+  Object.defineProperty(axes, "0", { get() { return seq[Math.min(n++, seq.length - 1)]; }, configurable: true });
+  const pad = rawPad({ id: "Stub pad", index: 0, axes });
+  r.sb.navigator.getGamepads = () => [pad];
+  r.fire("gamepadconnected", { gamepad: pad });
+  assert.equal(r.Input.calibratePad(), false);
+  assert.ok(n >= 3 && n <= 5, `one call with no trail reads the axis 3-5 times, got ${n}`);
+  assert.equal(r.Input.padRest(), 0);
 });
