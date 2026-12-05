@@ -85,7 +85,7 @@
 }
 .cr-meter { display: flex; flex-direction: column; gap: 1px; text-align: right; }
 .cr-meter-lbl { font-size: var(--fs-micro); letter-spacing: var(--ls-5); color: var(--dim); }
-.cr-meter-val { font-family: var(--font-hud); font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cr-meter-val { font-family: var(--font-hud); font-size: var(--fs-2); font-weight: 800; font-variant-numeric: tabular-nums; }
 
 /* ---------- body ---------- */
 /* THE STACKED LAYOUT, and it must be gated on `:not([data-pair="on"])` — see the
@@ -402,7 +402,7 @@
   display: block; width: 100%; max-width: 100%; height: auto;
 }
 .cr-nr-round { font-size: var(--fs-micro); letter-spacing: var(--ls-5); color: var(--red-ink); font-weight: 800; }
-.cr-nr-name { font-size: 18px; font-weight: 800; font-style: italic; }
+.cr-nr-name { font-size: var(--fs-5); font-weight: 800; font-style: italic; }
 .cr-nr-country { font-size: var(--fs-micro); color: var(--dim); letter-spacing: var(--ls-4); }
 
 /* ---------- new-career setup ---------- */
@@ -423,7 +423,7 @@
 .cr-flavour.active .cr-flavour-blurb,
 .cr-teamtile.active .cr-teamtile-meta,
 .cr-seat.active .cr-seat-who { color: color-mix(in oklab, var(--text) 82%, transparent); }
-.cr-flavour-name { font-size: 14px; font-weight: 800; font-style: italic; letter-spacing: var(--ls-3); }
+.cr-flavour-name { font-size: var(--fs-micro); font-weight: 800; font-style: italic; letter-spacing: var(--ls-3); }
 .cr-flavour-blurb { font-size: var(--fs-micro); line-height: 1.4; color: var(--dim); }
 
 .cr-teamgrid { display: grid; gap: 6px; grid-template-columns: 1fr; }
