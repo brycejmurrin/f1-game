@@ -9,13 +9,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { parse as parseYAML } from "yaml";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import {
   JOB_INPUTS, JOB_NAMES, inputsHash, expandInputPaths, coverageReport,
   guardsExpectedPaths, sweepsPartsExpectedPaths,
 } from "../../tools/ci/inputs-hash.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CI_YML = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 
 test("JOB_INPUTS names the tree-only jobs the plan lists", () => {
