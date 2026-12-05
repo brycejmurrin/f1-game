@@ -31,14 +31,8 @@ const A11yOpts = (function () {
   const store = GameStore.store;
   const root = () => (typeof document !== "undefined" ? document.documentElement : null);
 
-  function oneOf(v, allowed, fallback) {
-    const s = String(v == null ? "" : v);
-    for (const [id] of allowed) if (id === s) return s;
-    return fallback;
-  }
-
-  let focusRing = oneOf(store.get(K_FOCUS, "high"), FOCUS, "high");
-  let cbCues = oneOf(store.get(K_CB, "auto"), CB, "auto");
+  let focusRing = Dom.oneOf(store.get(K_FOCUS, "high"), FOCUS, "high");
+  let cbCues = Dom.oneOf(store.get(K_CB, "auto"), CB, "auto");
   let holdMode = (typeof InputBindings !== "undefined" && InputBindings.parseHoldMode)
     ? InputBindings.parseHoldMode(store.get(K_HOLD, null))
     : { throttle: "hold", lookBack: "hold" };
@@ -62,7 +56,7 @@ const A11yOpts = (function () {
   function apply() { applyFocus(); applyCb(); applyHoldMode(); }
 
   function setHoldAction(id, v) {
-    const mode = oneOf(v, HOLD, "hold");
+    const mode = Dom.oneOf(v, HOLD, "hold");
     if (id !== "throttle" && id !== "lookBack") return holdMode;
     holdMode = Object.assign({}, holdMode, { [id]: mode });
     store.set(K_HOLD, holdMode);
@@ -73,14 +67,14 @@ const A11yOpts = (function () {
   }
 
   function setFocus(v) {
-    focusRing = oneOf(v, FOCUS, "high");
+    focusRing = Dom.oneOf(v, FOCUS, "high");
     store.set(K_FOCUS, focusRing);
     applyFocus();
     if (typeof SettingRow !== "undefined" && SettingRow.paint) SettingRow.paint("pm-focus", focusRing);
     return focusRing;
   }
   function setCb(v) {
-    cbCues = oneOf(v, CB, "auto");
+    cbCues = Dom.oneOf(v, CB, "auto");
     store.set(K_CB, cbCues);
     applyCb();
     if (typeof SettingRow !== "undefined" && SettingRow.paint) SettingRow.paint("pm-cbcues", cbCues);

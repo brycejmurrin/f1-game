@@ -330,13 +330,19 @@ test.describe("Time Trial — daily picker flow", () => {
       await expect(page.locator("#select")).toBeVisible();
       expect(await page.evaluate(() => window.__apex.info().state)).toBe("menu");
       await expect(page.locator(selector)).toHaveAttribute("aria-pressed", "true");
+      if (name === "Daily Standard") {
+        await expect(page.locator("#sel-car")).toBeDisabled();
+        await expect(page.locator("#sel-car-current")).toHaveText(/mclaren/i);
+      } else {
+        await expect(page.locator("#sel-car")).toBeEnabled();
+      }
 
       await page.locator("#sel-go").click();
       await expect(page.locator("#race-settings")).toBeVisible();
       expect(await page.evaluate(() => window.__apex.info().state)).toBe("menu");
       await expect(page.locator("#rs-weather-sel")).toBeDisabled();
       await expect(page.locator("#rs-time-sel")).toBeDisabled();
-      await expect(page.locator("#rs-go")).toHaveText("START TIME TRIAL");
+      await expect(page.locator("#rs-go")).toHaveText("START " + name.toUpperCase());
     });
   }
 });
@@ -714,7 +720,8 @@ for (const device of [
       await expect(select).toHaveValue(value);
       const compound=await select.locator('option:checked').innerText();
       await expect(page.locator("#pm-pit-help")).toContainText(compound.split(" · ")[1]);
-      await expect(page.locator("#pm-pit-help")).toContainText("Choosing tyres does not call you into the pits");
+      // #8590's compact copy: picking tyres does not call the player in, they drive into pit entry.
+      await expect(page.locator("#pm-pit-help")).toContainText("drive into pit entry");
       await expect(page.locator("#pm-pit-estimate")).toContainText("Estimated pit loss:");
       await press("#pm-settings-close");
       await sessionPage("pm-practice");

@@ -990,7 +990,10 @@ const Input = (function () {
      reads zero at centre, and the alternative — one big dead zone for everyone
      — makes every good pad worse to spare one bad one. */
   const padIdOf = (p) => String((p && p.id) || "").slice(0, 120);
-  const restOk = (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 0.5;
+  const PAD_REST_BOUND = 0.3; // #7091 row 5: was 0.5. Steady 0.27 saves; 0.4 refuses.
+  const calTrail = [];
+  let calArmed = false;
+  const restOk = (v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= PAD_REST_BOUND;
   function restFor(p, claim = true) {
     if (!p) return 0;
     const id = padIdOf(p);
@@ -1005,15 +1008,55 @@ const Input = (function () {
     const pads = readPads(), pad = pickPad(pads, null, wheelFirst());
     return pad ? padKey(pad, Array.prototype.indexOf.call(pads, pad)) : null;
   }
+  function steerRestSample(pad) {
+    const raw = pad && pad.axes ? pad.axes[padAxisMap.steer] : undefined;
+    return Number.isFinite(raw) ? raw * padAxisMap.steerInvert : null;
+  }
+  // Click arms a 300 ms trail (poll keeps running through the let-go wait).
+  // No trail: four reads on this call, so the boolean stays synchronous.
+  function armPadCalibration() { calArmed = true; calTrail.length = 0; }
+  function noteCalTrail(pad) {
+    if (!calArmed) return;
+    const v = steerRestSample(pad);
+    if (v == null) return;
+    const t = nowMs(), id = padIdOf(pad);
+    for (let i = calTrail.length - 1; i >= 0; i--) if (calTrail[i].id === id) {
+      if (t - calTrail[i].t < 75) return;
+      break;
+    }
+    calTrail.push({ t, id, v });
+    const cut = t - 300;
+    while (calTrail.length && calTrail[0].t < cut) calTrail.shift();
+    if (calTrail.length > 32) calTrail.splice(0, calTrail.length - 32);
+  }
   function calibratePad(expectedOwner) {
     const pads = readPads(), pad = pickPad(pads, null, wheelFirst());
     if (!pad || !pad.axes || (expectedOwner !== undefined && expectedOwner !== padKey(pad, Array.prototype.indexOf.call(pads, pad)))) return false;
-    const raw = pad.axes[padAxisMap.steer];
-    if (!Number.isFinite(raw)) return false;
-    const v = raw * padAxisMap.steerInvert;
-    // A stick genuinely held over cannot be a rest position; refuse rather than
-    // bake a permanent offset that steers the car on its own.
-    if (Math.abs(v) > 0.5) return false;
+    const rows = calArmed ? [] : null;
+    if (rows) {
+      const now = nowMs(), id = padIdOf(pad);
+      for (let i = 0; i < calTrail.length; i++) {
+        const s = calTrail[i];
+        if (s.id === id && s.t >= now - 300 && s.t <= now) rows.push(s);
+      }
+      if (rows.length > 4) rows.splice(0, rows.length - 4);
+    }
+    calArmed = false;
+    const samples = [];
+    const matured = rows && rows.length >= 3 && rows[rows.length - 1].t - rows[0].t >= 200;
+    if (matured) for (let i = 0; i < rows.length; i++) samples.push(rows[i].v);
+    for (let i = 0, n = matured ? 1 : 4; i < n; i++) {
+      const v = steerRestSample(pad);
+      if (v == null) return false;
+      samples.push(v);
+    }
+    let lo = samples[0], hi = lo;
+    for (let i = 1; i < samples.length; i++) {
+      if (samples[i] < lo) lo = samples[i];
+      if (samples[i] > hi) hi = samples[i];
+    }
+    const v = samples[samples.length - 1];
+    if (!(samples.length >= 3 && samples.length <= 5) || hi - lo >= 0.03 || Math.abs(v) > PAD_REST_BOUND) return false;
     padRestLegacy = null;
     padRestMap.delete(padIdOf(pad));   // re-insert at the newest slot, or the cap evicts a just-recalibrated pad
     if (v) { padRestMap.set(padIdOf(pad), v); if (padRestMap.size > 16) padRestMap.delete(padRestMap.keys().next().value); }
@@ -1034,7 +1077,7 @@ const Input = (function () {
   }
   // The persisted half, handed back at boot: a number (the old single offset) or
   // a {[padId]: offset} map. Anything but a finite number inside calibratePad's
-  // own ±0.5 refusal bound is not a rest position, so it is ignored (0).
+  // own ±0.3 refusal bound is not a rest position, so it is ignored (0).
   function setPadRest(v) {
     padRestMap.clear(); padRestLegacy = null; padRestOffset = 0;
     if (restOk(v)) { if (v) padRestLegacy = v; }
@@ -1087,8 +1130,8 @@ const Input = (function () {
      and clamping left a stick calibrated at rest 0.15 topping out at 0.85
      toward the drift side (66 % road-wheel lock after STEER_EXPO), while the
      other side still reached 1. Dividing each half by the travel it actually
-     has puts both full deflections at exactly ±1. |rest| <= 0.5
-     (calibratePad / setPadRest refuse more), so neither divisor is below 0.5. */
+     has puts both full deflections at exactly ±1. |rest| <= 0.3
+     (calibratePad / setPadRest refuse more), so neither divisor is below 0.7. */
   function effectivePadDeadzone(wheel) {
     return padDeadzone ?? (wheel ? 0 : PAD_DZ_DEFAULT);
   }
@@ -1927,6 +1970,7 @@ const Input = (function () {
     if (profiles) profiles.activate(pad);
     selectPedalState(key);
     padRestOffset = restFor(pad);
+    noteCalTrail(pad);
     padIsWheel = !padStd(pad) && !padAxesAreDefault();
     // The indices below are the W3C "standard" layout and nothing here remaps.
     // A pad the browser could not map reports mapping "" and shuffles them —
@@ -3046,7 +3090,7 @@ const Input = (function () {
     setPadLabelMode, padLabelMode: padLabelModeOf,
     controllerProfile: () => deviceProfiles ? deviceProfiles.current() : null,
     resetControllerProfile,
-    setPadAxisMap, getPadAxisMap, padAxesAreDefault, beginAxisCapture, calibratePad, padCalibrationOwner, parkedPadPreview, padRest, setPadRest, padRestStore,
+    setPadAxisMap, getPadAxisMap, padAxesAreDefault, beginAxisCapture, armPadCalibration, calibratePad, padCalibrationOwner, parkedPadPreview, padRest, setPadRest, padRestStore,
     getPadDeadzone,
     touchControlsNeeded, controlDevice, touchDrivingControls,
     physicalPadAvailable: () => physicalPadAvailable,

@@ -11,6 +11,8 @@
 - Chrome DevTools MCP — live 3D / __apex debugging
 - pageId and frame hooks
 - Census tools
+- HTML5 drag-and-drop
+- Cold playwright-official navigate
 - Private chat attachment (recovering the private chat MCP tunnel or gateway)
 
 ## Chrome DevTools MCP — live 3D / __apex debugging
@@ -101,6 +103,7 @@ See `docs/research/CHROME-DEVTOOLS-MCP.md` § Background measure.
   - `lighthouse_audit` (`mode:"snapshot"`) — a11y/best-practices on the current
     screen (excludes performance; use traces for that).
   - `click` / `press_key` / `wait_for` on snapshot **uids** (`1_12`, not `1`).
+    `drag` does not drive HTML5 drag-and-drop (§HTML5 drag-and-drop).
 
 ### Heap leak across N races (browser-only; tool names are `mcp__chrome-devtools__<name>`, `chrome_*` in prose)
 
@@ -217,6 +220,27 @@ track and backend (`__apex.diag().env.backend`) with every number, cite MB
 deltas in the PR, and request `gpu-census.yml` on `macos-latest` for a real
 GPU (push an edit of `.github/gpu-census-request.json`; a worker cannot dispatch it:
 skill `renderer-debug` `references/phone-reports.md` §Requesting the census) — SwiftShader here is not player evidence.
+
+## HTML5 drag-and-drop
+
+chrome-devtools `drag` (`from_uid`, `to_uid`) returns success and delivers pointer
+and mouse events only (`pointerdown`, `mousedown`, then `mouseup` on the target).
+On the pinned server `chrome-devtools-mcp@1.11.0`
+(`tools/mcp/chrome-devtools-mcp.sh`) it fires no HTML5 `dragstart`, `dragenter`,
+or `drop`. HTML5 drag-and-drop needs Playwright `browser_drag`, or `DragEvent`s
+dispatched through `evaluate_script`.
+
+The game has no HTML5 drag-and-drop. `js/` has no `dragstart`, `ondrop`, or
+`drop` listeners (`git grep -nE 'dragstart|ondrop|addEventListener\(.drop' js/`
+is empty), so no game screen depends on `drag`.
+
+## Cold playwright-official navigate
+
+A first cold `browser_navigate` through playwright-official can throw
+`TypeError: Cannot read properties of undefined (reading 'url')`. Retry that
+call once. The same URL then navigates, and later navigations in the session do
+not throw it. Recorded on one cold npx start (#8553) against the pin
+`@playwright/mcp@0.0.79` (`tools/mcp/playwright-mcp.sh`).
 
 ## Private chat attachment (recovering the private chat MCP tunnel or gateway)
 

@@ -24,8 +24,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
@@ -51,26 +51,7 @@ function realCalendar() {
   return vm.runInContext(m[0] + "; REAL_2026", vm.createContext({ Object }));
 }
 
-function load(extra = {}) {
-  const sb = { Math, Array, Object, Number, String, Boolean, Date, isFinite, isNaN, console, Promise, JSON, Set, Map, RegExp, ...extra };
-  if (sb.F1API && !sb.F1API.placeLabel) sb.F1API.placeLabel = (c, n, sep) => [c, n].filter(Boolean).join(sep || ", ");   // F1API owns the label (#7932 10a)
-  sb.window = sb;
-  const ctx = vm.createContext(sb);
-  seedLog(ctx);
-  ensureM4(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8"), ctx, { filename: absSrc("js/data/teams.js") });
-  evalRealRace(ctx);
-  const Teams = vm.runInContext("Teams", ctx);
-  // js/data/hub.js's team matcher, reduced to what the fixture's names need.
-  const KEYS = [["racing bulls", "RB"], ["red bull", "RBR"], ["mercedes", "MER"], ["ferrari", "FER"], ["mclaren", "MCL"], ["alpine", "ALP"],
-    ["haas", "HAA"], ["williams", "WIL"], ["audi", "AUD"], ["aston", "AMR"], ["cadillac", "CAD"]];
-  const findTeam = (name) => {
-    const n = String(name || "").toLowerCase();
-    const k = KEYS.find((p) => n.indexOf(p[0]) !== -1);
-    return k ? Teams.LIST.find((t) => t.short === k[1]) || null : null;
-  };
-  return { D: vm.runInContext("DataRealRace", ctx), ctx, Teams, findTeam };
-}
+const load = (extra = {}) => bootDataRealRace(extra, { placeLabel: true, teams: true });
 
 function rawBaku() {
   const raw = host(FIXTURE);
@@ -339,19 +320,7 @@ test("the script cache keeps only the newest CACHE_MAX sessions, LRU by use", ()
 
 // A DOM stand-in with the surface the tab touches (the data-results.test.mjs shape).
 function makeDom() {
-  function el(tag, cls, text) {
-    const node = {
-      tag, cls: cls || null, text: text == null ? null : String(text), children: [], dataset: {}, type: null, value: "", listeners: {},
-      appendChild(c) { node.children.push(c); c.parent = node; return c; },
-      insertBefore(c, ref) { const i = node.children.indexOf(ref); node.children.splice(i < 0 ? node.children.length : i, 0, c); c.parent = node; return c; },
-      get nextSibling() { const p = node.parent; if (!p) return null; const i = p.children.indexOf(node); return i >= 0 ? p.children[i + 1] || null : null; },
-      addEventListener(ev, fn) { (node.listeners[ev] = node.listeners[ev] || []).push(fn); },
-      setAttribute(k, v) { node[k] = v; },
-      fire(ev, extra = {}) { const event = { target: node, currentTarget: node, preventDefault() {}, stopPropagation() {}, ...extra }; (node.listeners[ev] || []).forEach((fn) => fn(event)); },
-    };
-    return node;
-  }
-  return { el, clear: (n) => { n.children.length = 0; } };
+  return makeDataTabDom("script");
 }
 
 function pendingWatchHarness() {

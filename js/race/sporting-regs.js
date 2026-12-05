@@ -286,8 +286,9 @@ const SportingRegs = (function () {
   /** One watcher per race, for the local player. tick() returns an event or
    *  null: {type:"warn", code} once the blue has been held past BLUE_WARN_S,
    *  {type:"penalty", sec, code} once past BLUE_HOLD_S. Hold time is per
-   *  lapping car (a new lapper restarts the clock, #2163); the penalty latches
-   *  for the whole unbroken blue spell, so a train of lappers charges one.
+   *  lapping car (a new lapper restarts the clock, #2163). The penalty latches
+   *  on that car until it is ahead on prog (#8342 row 2): a tick with no
+   *  lapper does not clear it. A different car starts a new episode.
    *  `ctx`: {total, vRef, caution, owed, race}. Exemptions: blueSuppressed
    *  (any caution, a local yellow included, or a give-back owed; #6630),
    *  pit lane / finished / retired (on either car), quali/TT (`race` false),
@@ -295,6 +296,7 @@ const SportingRegs = (function () {
   function createBlueFlagWatch(troubled) {
     const bad = typeof troubled === "function" ? troubled : () => false;
     let hold = 0, warned = false, pen = false, code = null, who = null;
+    const stillBehind = (p, car, total) => !!car && total > 0 && (car.prog || 0) - (p.prog || 0) > total * 0.5;
     function reset() { hold = 0; warned = false; pen = false; code = null; who = null; }
     function tick(p, field, ctx, dt) {
       if (!p || !ctx || !ctx.race || p.finished || p.retired || inPit(p)
@@ -303,8 +305,15 @@ const SportingRegs = (function () {
         return null;
       }
       const lapper = blueFlagCar(p, field, ctx, who, BLUE_KEEP_S);
-      if (!lapper) { reset(); return null; }
-      if (who !== lapper) { hold = 0; warned = false; who = lapper; }
+      if (!lapper) {
+        // Outside the keep band is not the end of the spell (#8342 row 2): `pen`
+        // stays on `who` until that car is ahead on prog. A different car below
+        // starts a new episode.
+        if (pen && stillBehind(p, who, ctx.total)) return null;
+        reset();
+        return null;
+      }
+      if (who !== lapper) { hold = 0; warned = false; who = lapper; pen = false; }
       code = lapper.code || null;
       hold += dt > 0 ? dt : 0;
       if (!warned && hold >= BLUE_WARN_S) {

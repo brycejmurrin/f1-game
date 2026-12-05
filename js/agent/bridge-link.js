@@ -234,6 +234,6 @@ const BridgeLink = (function () {
     }, true);
   } catch (_) { /* no document (unit VM) */ }
 
-  return { TOKEN_KEY, DEFAULT_ISSUE, parseIssue, linkedSearch, unlinkedSearch, phaseOf, view, link, unlink, forget, open, close };
+  return { TOKEN_KEY, DEFAULT_ISSUE, parseIssue, linkedSearch, unlinkedSearch, issueInSearch, phaseOf, view, link, unlink, forget, open, close };
 })();
 Object.freeze(BridgeLink);

@@ -78,6 +78,8 @@ const TrackDesigner = (function () {
   const COACH_KEY = "designerCoached";
 
   let G = null, custom = null, root = null, built = false, openFlag = false, returnFocus = null;
+  /** @type {((starting: boolean) => HTMLElement | void) | null} */
+  let onClose = null;
   let /** @type {ReturnType<typeof DesignerCanvas.create> | null} */ cv = null, canvas = null;
   const ui = {};                       // named nodes, built once
   let lineage = 0;   // which loaded design a history entry belongs to (restore)
@@ -103,7 +105,7 @@ const TrackDesigner = (function () {
   const tick = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiTick) GameAudio.uiTick(); };
   const selectSnd = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiSelect) GameAudio.uiSelect(); };
   const copy = (d) => JSON.parse(JSON.stringify(d));
-  const lattice = (pts) => pts.map((p) => [Math.round(p[0] * 4) / 4, Math.round(p[1] * 4) / 4]);
+  const lattice = (pts) => pts.map((p) => [CustomTracks.q(p[0]), CustomTracks.q(p[1])]);
   const fmtKm = (m) => (m / 1000).toFixed(2) + " km";
   const fmtLap = (s) => { if (!(s > 0)) return "—"; const ds = Math.round(s * 10), m = Math.floor(ds / 600), r = (ds - m * 600) / 10; return m + ":" + (r < 10 ? "0" : "") + r.toFixed(1); };   // round first: never "1:60.0"
   function blank() {
@@ -772,7 +774,7 @@ const TrackDesigner = (function () {
     const idx = custom.select(id);
     if (idx < 0) { message("That circuit is not in the list any more", true); return false; }
     G.trackIdx = idx;
-    close();
+    close(true);
     // Two literal lookups, not one computed id: the shell-id guard reads them.
     const door = mode === "tt" ? document.getElementById("mb-tt") : document.getElementById("mb-race");
     if (door) door.click();
@@ -833,11 +835,29 @@ const TrackDesigner = (function () {
     tabs.setAttribute("aria-label", "Track Designer workspace");
     ui.tabDesign = tabBtn("DESIGN", "design"); ui.tabLib = tabBtn("MY CIRCUITS", "library"); ui.tabHow = tabBtn("HOW TO", "howto");
     tabs.append(ui.tabDesign, ui.tabLib, ui.tabHow);
+    const compact = el("label", "td-workspace-picker");
+    const select = /** @type {HTMLSelectElement} */ (el("select", "td-input"));
+    ui.workspaceSelect = select;
+    select.dataset.arrows = "own";
+    for (const tab of [ui.tabDesign, ui.tabLib, ui.tabHow]) {
+      const option = /** @type {HTMLOptionElement} */ (el("option", "", tab.textContent));
+      option.value = tab.dataset.pane;
+      select.appendChild(option);
+    }
+    select.addEventListener("change", () => showPane(select.value));
+    select.addEventListener("keydown", (ev) => {
+      if (ev.isTrusted !== false || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+      const count = select.options.length;
+      select.selectedIndex = (select.selectedIndex + (ev.key === "ArrowLeft" ? -1 : 1) + count) % count;
+      ev.preventDefault();
+      showPane(select.value);
+    });
+    compact.append(el("span", "td-label", "Workspace"), select);
     ui.paneDesign = el("section", "td-pane"); ui.paneDesign.id = "td-pane-design"; ui.paneDesign.setAttribute("role", "tabpanel"); ui.paneDesign.dataset.pane = "design";
     ui.paneLib = el("section", "td-pane"); ui.paneLib.id = "td-pane-library"; ui.paneLib.setAttribute("role", "tabpanel"); ui.paneLib.dataset.pane = "library"; ui.paneLib.hidden = true;
     ui.paneHow = el("section", "td-pane"); ui.paneHow.id = "td-pane-howto"; ui.paneHow.setAttribute("role", "tabpanel"); ui.paneHow.dataset.pane = "howto"; ui.paneHow.hidden = true;
     ui.paneHow.setAttribute("aria-label", "How to build a circuit");
-    rail.append(tabs, ui.paneDesign, ui.paneLib, ui.paneHow);
+    rail.append(tabs, compact, ui.paneDesign, ui.paneLib, ui.paneHow);
     buildDesignPane(ui.paneDesign);
     const libraryFiles = el("div", "td-chips"); libraryFiles.dataset.role = "library-files";
     ui.recoverDraft = btn("RECOVER PREVIOUS DRAFT", "sel-chip", recoverDraft);
@@ -983,11 +1003,15 @@ const TrackDesigner = (function () {
     });
     return b;
   }
+  function workspaceControl(tab) {
+    return ui.workspaceSelect?.getClientRects?.().length ? ui.workspaceSelect : tab;
+  }
   function showPane(pane) {
     if (workspace) workspace.remember();
     if (pane !== "library" && pane !== "howto") pane = "design";
     if (pane !== "library") confirmDel = null;
     if (root) root.dataset.pane = pane;
+    ui.workspaceSelect.value = pane;
     for (const [b, p, id] of [[ui.tabDesign, ui.paneDesign, "design"], [ui.tabLib, ui.paneLib, "library"], [ui.tabHow, ui.paneHow, "howto"]]) {
       const on = id === pane;
       p.hidden = !on;
@@ -1009,7 +1033,11 @@ const TrackDesigner = (function () {
       details.appendChild(el("summary", "td-label", task.title));
       const steps = el("ol");
       for (const text of task.steps) steps.appendChild(el("li", "td-hint", text));
-      details.append(steps, el("p", "td-hint", task.note), btn("OPEN " + task.mode.toUpperCase(), "sel-chip", () => { setMode(task.mode); showPane("design"); if (ui.tabDesign) ui.tabDesign.focus(); }));
+      details.append(steps, el("p", "td-hint", task.note), btn("OPEN " + task.mode.toUpperCase(), "sel-chip", () => {
+        setMode(task.mode);
+        showPane("design");
+        workspaceControl(ui.tabDesign).focus();
+      }));
       pane.appendChild(details);
     }
     const list = (label, rows) => {
@@ -1244,7 +1272,7 @@ const TrackDesigner = (function () {
     ui.heightDelta.min = "0.25"; ui.heightDelta.max = String(CustomTracks.LIMITS.rise * 2); ui.heightDelta.step = "0.25";
     ui.heightDelta.setAttribute("aria-label", "Elevation change in metres");
     const readDelta = () => {
-      if (ui.heightDelta.value.trim() && Number.isFinite(+ui.heightDelta.value)) heightStep = Math.max(0.25, Math.min(CustomTracks.LIMITS.rise * 2, Math.round(+ui.heightDelta.value * 4) / 4));
+      if (ui.heightDelta.value.trim() && Number.isFinite(+ui.heightDelta.value)) heightStep = Math.max(0.25, Math.min(CustomTracks.LIMITS.rise * 2, CustomTracks.q(+ui.heightDelta.value)));
       ui.heightDelta.value = String(heightStep); refreshControls();
     };
     ui.heightDelta.addEventListener("change", readDelta);
@@ -1353,7 +1381,7 @@ const TrackDesigner = (function () {
     libraryImportPlan = null;
     if (ui.libraryReview) { ui.libraryReview.hidden = true; ui.libraryReview.removeAttribute("aria-busy"); }
     if (ui.libraryApply) ui.libraryApply.disabled = true;
-    if (tell) { message("Import canceled. Nothing imported."); if (ui.tabLib) ui.tabLib.focus(); }
+    if (tell) { message("Import canceled. Nothing imported."); workspaceControl(ui.tabLib)?.focus(); }
   }
   function commitLibraryImport() {
     if (!libraryImportPlan) return false;
@@ -1362,7 +1390,7 @@ const TrackDesigner = (function () {
     if (!r.ok) { libraryImportError(r); return false; }
     renderLibrary(); showPane("library");
     message("Imported " + r.added + " circuits · " + r.skipped + " duplicates kept unchanged" + (r.durable ? "" : " · storage unavailable: export a backup before reloading"), !r.durable);
-    if (ui.tabLib) ui.tabLib.focus();
+    workspaceControl(ui.tabLib)?.focus();
     return true;
   }
   async function loadCollection(data, generation) {
@@ -1634,7 +1662,7 @@ const TrackDesigner = (function () {
       const card = ui.lib.children[same < 0 ? Math.min(at, items.length - 1) : same];
       // A removed row lands on EDIT, so repeating Enter cannot delete its neighbour.
       const target = card && card.querySelectorAll("button")[same < 0 ? 0 : action];
-      (target || ui.tabLib).focus();
+      (target || workspaceControl(ui.tabLib)).focus();
     }
   }
 
@@ -1679,7 +1707,10 @@ const TrackDesigner = (function () {
     if (!built && !init()) return false;
     // A share link opened while the screen is up (hashchange) must not make
     // close() hand focus back into the hidden dialog.
-    if (!openFlag) returnFocus = document.activeElement;
+    if (!openFlag) {
+      returnFocus = document.activeElement;
+      onClose = opts?.onClose || null;
+    }
     if (cv) cv.reset();
     // A fresh page has the player's unsaved draft only on disk: bring it in
     // first, so a share link's design replaces it through stash(), not over it.
@@ -1715,7 +1746,7 @@ const TrackDesigner = (function () {
     if (opts && opts.resume) resume(opts.resume);
     return true;
   }
-  function close() {
+  function close(starting = false) {
     if (!root || !openFlag) return;
     invalidateShares();
     ++replacementGeneration;   // pending single-circuit reads/decodes no longer own this visit
@@ -1745,8 +1776,12 @@ const TrackDesigner = (function () {
     randomisedOnOpen = false;
     root.hidden = true; openFlag = false;
     Log.info("track", "designer close");
-    if (returnFocus && returnFocus.isConnected && returnFocus.focus) returnFocus.focus();
-    returnFocus = null;
+    const back = onClose, opener = returnFocus;
+    onClose = null; returnFocus = null;
+    const focus = back?.(starting === true) || opener;
+    // The native dialog releases the underlying picker on its hidden mutation.
+    if (back && starting !== true) queueMicrotask(() => { if (!openFlag && focus?.isConnected) focus.focus?.(); });
+    else if (focus?.isConnected) focus.focus?.();
   }
   const isOpen = () => openFlag;
   /** For tests and the agent: a plain snapshot of what the screen shows. */
@@ -2139,7 +2174,7 @@ const TrackDesigner = (function () {
   }
   /** Per-node height lattice (same as ElevPresets.clampH / the strip). */
   function elevH(h) {
-    return typeof ElevPresets !== "undefined" ? ElevPresets.clampH(h) : Math.round((+h || 0) * 4) / 4;
+    return typeof ElevPresets !== "undefined" ? ElevPresets.clampH(h) : CustomTracks.q(+h || 0);
   }
   /** Replace the whole heights[] array (group elev from the strip). Keeps sel/span. */
   function setHeights(list, anchor) {
@@ -2597,7 +2632,7 @@ const TrackDesigner = (function () {
     const s = builtS(at), back = { id: r.id, sel: at, span, s };
     if (custom.armReturn) custom.armReturn(back);
     G.trackIdx = idx; G.seasonMode = false; G.timeTrial = true;   // openTimeTrial's flow + session
-    close();
+    close(true);
     Log.info("track", "designer test drive on " + r.id + " from point " + (at + 1) + " (s " + Math.round(s) + " m)");
     try { await startViaIntro(); } catch (e) { Log.warn("track", "test drive start failed: " + (e && e.message || e)); }
     // afterStart usually placed during "count"; if the lights already rolled to

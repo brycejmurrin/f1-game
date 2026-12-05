@@ -1651,7 +1651,7 @@ const AgentView = (function () {
         return fail("BadArgumentError", "policyHz must be greater than 0",
                     "omit it for 10 Hz, or pass e.g. policyHz: 20");
       }
-      if (G.state !== "race" && G.state !== "count") {
+      if (!AgentRace.raceOrCount(G)) {
         return fail("RaceOverError", "rollout() needs a running race (state is " + G.state + ")",
                     'start one with __apex.race("<id>") then go()');
       }
@@ -1719,7 +1719,7 @@ const AgentView = (function () {
       let ran = 0, stoppedEarly = null;
 
       for (let i = 0; i < ticks; i++) {
-        if (G.state !== "race" && G.state !== "count") {   // count = a red-flag restart, still this race
+        if (!AgentRace.raceOrCount(G)) {   // count = a red-flag restart, still this race
           stoppedEarly = { atS: r2(G.raceT - startT), reason: "state:" + G.state };
           break;
         }

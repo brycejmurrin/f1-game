@@ -16,7 +16,8 @@
 const SimDrill = (function () {
   "use strict";
 
-  const PARK = Object.freeze({ steer: 0, throttle: false, brake: true });
+  // No pedal. Brake held at a standstill is reverse, so the parked car backed onto the road (#8338 m7).
+  const PARK = Object.freeze({ steer: 0, throttle: false, brake: false });
   const PARK_X = 20;        // m: the player's car waits off the road, clear of the drill car's line
   const SLICE_MS = 8;       // sim wall time per frame: the phone stays responsive while a branch runs
   let syncMode = false;
@@ -35,6 +36,9 @@ const SimDrill = (function () {
     const L = G.track.total, p = G.player;
     p.x = p.xVis = p.rPrevX = PARK_X;
     p.speed = 0;
+    // The bicycle reads px/pz, not x. Left at the grid pose, the first branch tick
+    // projects the car back onto the road (x 20 → 2.8) and into the field (#8338 m7).
+    RealRace.seatOnRoad(G.track, p);
     const entry = (you.s + G.pits.toEntry(you)) % L, s = (((entry - o.beforePitM) % L) + L) % L;
     you.s = you._prevS = you.rPrevS = s;
     you.prog = (o.lap - 1) * L + s;

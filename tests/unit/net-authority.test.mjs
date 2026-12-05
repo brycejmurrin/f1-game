@@ -2148,7 +2148,9 @@ test("a 20-car field's strategy wire: scalars on the 1 Hz refresh, one JSON.stri
       net.tick(now);
     }
   } finally { JSON.stringify = realStringify; }
-  const strat = peers[0].sent.slice(before).filter((e) => e.t === NetPlay.EV.STRATEGY);
+  const sent = peers[0].sent.slice(before);
+  const strat = sent.filter((e) => e.t === NetPlay.EV.STRATEGY);
+  const digests = sent.filter((e) => e.t === NetPlay.EV.DIGEST);
   broadcasts = strat.length;
   const perWire = new Map();
   for (const e of strat) perWire.set(e.d.wire, (perWire.get(e.d.wire) || 0) + 1);
@@ -2156,10 +2158,12 @@ test("a 20-car field's strategy wire: scalars on the 1 Hz refresh, one JSON.stri
   for (const [wire, n] of perWire) assert.ok(n >= 58 && n <= 62, `car ${wire} still refreshes once a second (${n} in 60 s)`);
   const bytes = strat.reduce((n, e) => n + realStringify({ t: e.t, d: e.d }).length, 0);
   const full = strat.reduce((n, e) => n + realStringify({ t: e.t, d: { ...NetPlay.strategyState(G.cars[e.d.wire] || G.cars[0], e.d.wire, "monza"), epoch: e.d.epoch } }).length, 0);
-  t.diagnostic(`strategy B/s per receiver: ${Math.round(bytes / 60)} (full every refresh: ${Math.round(full / 60)}); ${broadcasts} broadcasts, ${stringifies} stringify calls, ${peers.length} receivers`);
+  t.diagnostic(`strategy B/s per receiver: ${Math.round(bytes / 60)} (full every refresh: ${Math.round(full / 60)}); ${broadcasts} broadcasts, ${digests.length} digests, ${stringifies} stringify calls, ${peers.length} receivers`);
   assert.ok(bytes < full * 0.6, `scalar refresh: ${Math.round(bytes / 60)} B/s vs ${Math.round(full / 60)} B/s full, per receiver`);
   // The receivers' escaped epochs were cached at the handshake; each strategy consumes only one stringify.
-  assert.equal(stringifies, broadcasts, `JSON.stringify calls ${stringifies} for ${broadcasts} broadcasts to ${peers.length} receivers`);
+  // The race-state digest is its own broadcast, also once per frame, at 1 Hz across this 60 s.
+  assert.equal(digests.length, 60, "the race-state digest is 1 Hz for the 60 s");
+  assert.equal(stringifies, broadcasts + digests.length, `JSON.stringify calls ${stringifies} for ${broadcasts} strategy broadcasts and ${digests.length} digests to ${peers.length} receivers`);
   const sample = strat.at(-1);
   const wireJson = peers[0].sentJson.at(-1);
   assert.equal(typeof wireJson, "string", "the broadcast hands each session the pre-serialised payload");

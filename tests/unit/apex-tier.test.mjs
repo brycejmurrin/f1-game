@@ -380,3 +380,71 @@ test("lampGlareHi off builds today's glow shader under today's key; on adds the 
   assert.equal(on.key, "tlx-fx-glow+star", "a different program never shares a cache key");
   assert.equal(exps(on.wgsl), 4, "two thin diagonal rays (an X), no third streak term");
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// cloudShadowHi (#7919 m3): TLX ground shade samples the sky's cloud field. Listed, never below APEX or on a
+// phone. Without the flag the lit graph and its cache key are today's (identical program text, so EXTREME
+// pixels match). Nothing here is a GPU pixel check.
+// ---------------------------------------------------------------------------------------------------------------
+test("cloudShadowHi is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1 });
+  assert.equal(Q.feature("cloudShadowHi"), true);
+  assert.equal(Q.presetRule("cloudShadowHi"), "apex");
+  assert.equal(Q.presetDefault("cloudShadowHi", "apex"), true);
+  assert.equal(Q.FEATURES.cloudShadowHi, undefined, "not a detail-level feature");
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["cloudShadowHi"]), "1 effect reduced to hold frame rate: Sky-matched cloud shadows.");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(quality({ gfxPreset: preset }).Q.feature("cloudShadowHi"), false, preset);
+    assert.equal(Q.presetDefault("cloudShadowHi", preset), false, preset);
+  }
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { cloudShadowHi: true } }, { isMobile: true }, { "apex26.gfxx.cloudShadowHi": "1" }).Q;
+  assert.equal(phone.feature("cloudShadowHi"), false);
+  assert.equal(phone.supportsOption("cloudShadowHi"), false);
+  assert.equal(phone.presetRule("cloudShadowHi"), null);
+  assert.match(read("js/render/three/tsl-lit.js"), /GfxQuality\.feature\("cloudShadowHi"\)/);
+});
+
+async function litCloudWgsl(t, mode) {
+  const prev = globalThis.GfxQuality;
+  if (mode === "on") globalThis.GfxQuality = { feature: (n) => n === "cloudShadowHi" };
+  else if (mode === "off") globalThis.GfxQuality = { feature: () => false };
+  else delete globalThis.GfxQuality;
+  const fg = makeFakeGL(64, 64);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  const T = globalThis.TLXShaders;
+  const lit = T.lit(THREE, THREE.TSL, { chunks: T.chunks(THREE, THREE.TSL), shadow: null, ssrTag: false, maxLights: 16, sharedUniforms: true });
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3]])
+    g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  const m = lit.makeMaterial({});
+  if (prev === undefined) delete globalThis.GfxQuality; else globalThis.GfxQuality = prev;
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const builder = new THREE.WGSLNodeBuilder(new THREE.Mesh(g, m), renderer);
+  builder.camera = new THREE.PerspectiveCamera();
+  builder.scene = new THREE.Scene();
+  builder.build();
+  t.after(() => { g.dispose(); renderer.dispose(); });
+  return { wgsl: builder.fragmentShader, key: m.customProgramCacheKey() };
+}
+
+test("cloudShadowHi off builds today's lit shader under today's key; on samples the sky field under its own key", async (t) => {
+  // The first WGSLNodeBuilder in a process parks the camera uniforms at the end of renderStruct; every later
+  // build parks them at the front, with no GfxQuality in either build. Compare the off path to a second
+  // absent build (full text) and to the first (the executable section). That is the byte-identical proof.
+  const absent = await litCloudWgsl(t, "absent"), again = await litCloudWgsl(t, "absent");
+  const off = await litCloudWgsl(t, "off"), on = await litCloudWgsl(t, "on");
+  const code = (w) => normWgsl(w).slice(normWgsl(w).indexOf("// codes"));
+  assert.equal(normWgsl(off.wgsl), normWgsl(again.wgsl), "feature false matches a factory that never heard of the key");
+  assert.equal(code(off.wgsl), code(absent.wgsl), "the executable section matches the first build too");
+  assert.equal(off.key, "tlx-lit");
+  assert.match(off.wgsl, /vec2(?:<f32>)?\( 0\.0052 \)/, "today's deck scale is still the off path");
+  assert.equal(on.key, "tlx-lit+cloud", "a different program never shares a cache key");
+  assert.match(on.wgsl, /127\.1/, "the sky hash family");
+  assert.match(on.wgsl, /0\.0028/, "the sky's drift1");
+  assert.doesNotMatch(on.wgsl, /0\.0052/, "the old deck scale is not in the on program");
+  assert.notEqual(code(on.wgsl), code(off.wgsl));
+});

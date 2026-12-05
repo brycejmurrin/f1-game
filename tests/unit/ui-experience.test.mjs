@@ -28,6 +28,8 @@ test('Home solo practice stays in sync with the coach and does not offer goals r
   for (const id of ['start', 'slipstream', 'overtake', 'defend', 'backmarkers', 'groove']) assert.ok(!offered.includes(id), id);
   button.onclick(); assert.equal(goal.value, 'lap'); assert.equal(opens, 1);
   assert.equal(local.api.isPracticePick(), true);
+  Object.assign(G, { timeTrial: true, player: { lap: 1 }, track: { def: { name: 'Monza' } } });
+  assert.match(local.api.raceBrief(G).detail, /^PRACTICE · LAP 1 · VALID LAPS SAVED$/);
   goal.value = 'corner'; goal.onchange(); assert.equal(selected, 'corner');
   coach.setPracticeGoal('sector'); button.onclick(); assert.equal(goal.value, 'sector');
   coach.setPracticeGoal('overtake'); button.onclick(); assert.equal(goal.value, 'free'); assert.equal(selected, 'free');
@@ -42,6 +44,13 @@ test('pause context reads live classification and distinguishes online practice'
   assert.equal(b.title, 'Monza'); assert.match(b.detail,/P2/); assert.match(b.detail,/LAP 2 \/ 12/); assert.match(b.detail,/PRACTICE/); assert.match(b.detail,/RACE CONTINUES/);
   G.timeTrial = true; G.session = 'tt'; G.netPlay.active=()=>false;
   assert.doesNotMatch(ctx.api.raceBrief(G).detail,/P2|\/ 12|ONLINE/);
+  assert.equal(ctx.api.raceBrief(G).detail, 'TIME TRIAL · LAP 2 · VALID LAPS SAVED');
+  G.coach = { practiceActive: () => true };
+  assert.equal(ctx.api.raceBrief(G).detail, 'TIME TRIAL · LAP 2 · PRACTICE ACTIVE · UNSCORED');
+  for (const category of ['standard', 'open']) {
+    G.daily = { current: () => ({ class: category }) };
+    assert.equal(ctx.api.raceBrief(G).detail, 'DAILY ' + category.toUpperCase() + ' · LAP 2 / 12 · VALID LAPS SAVED');
+  }
   // No race: the line under (or, on a short landscape phone, in place of) the PAUSED heading must not repeat it.
   const idle = ctx.api.raceBrief({ player: null, track: null });
   assert.equal(idle.title, 'NO RACE'); assert.doesNotMatch(idle.title + ' ' + idle.detail, /PAUSED/i);

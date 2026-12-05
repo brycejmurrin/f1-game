@@ -15,7 +15,7 @@
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
-import { reveal } from "../helpers/garage-ui.js";
+import { reveal, pickGarageCategory } from "../helpers/garage-ui.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -212,7 +212,7 @@ test.describe("Liveries — creator", () => {
   test("the paint editor outweighs the garage chrome above it", async ({ page }) => {
     await load(page);
     await openSetup(page);
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
 
     const h = (sel) => page.evaluate((s) => {
       const e = document.querySelector(s);
@@ -225,8 +225,8 @@ test.describe("Liveries — creator", () => {
     await (await reveal(page, ".cs-liv-create")).click();
     await expect(page.locator(".cs-liv-editor")).toBeVisible();
 
-    const [opts, tabs, head] = [await h("#cs-options"), await h("#cs-tabs"), await h("#cs-header")];
-    expect(tabs, "the category strip is inert mid-edit and must yield its height").toBe(0);
+    const [opts, tabs, head] = [await h("#cs-options"), await h("#cs-category"), await h("#cs-header")];
+    expect(tabs, "the category chooser is inert mid-edit and must yield its height").toBe(0);
     expect(opts, "opening the editor must GROW its pane, not shrink it").toBeGreaterThan(before);
     expect(opts, `the editor (${opts}px) must outweigh the chrome above it (head ${head} + tabs ${tabs})`)
       .toBeGreaterThan(head + tabs);
@@ -235,7 +235,7 @@ test.describe("Liveries — creator", () => {
   test("FIN SHAPE none greys out the four fin rows, and a fin brings them back", async ({ page }) => {
     await load(page);
     await openSetup(page);
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     await (await reveal(page, ".cs-liv-create")).click();
 
     const badgeRow = page.locator('.cs-liv-ed-row:has([data-cs-pill^="finBadge:"])');
@@ -287,7 +287,7 @@ test.describe("Liveries — creator", () => {
   test("a plain fin greys TAIL GRAPHIC, and the CLEAN sponsor pack greys the wordmark pills", async ({ page }) => {
     await load(page);
     await openSetup(page);
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     await (await reveal(page, ".cs-liv-create")).click();
 
     const artRow = page.locator('.cs-liv-ed-row:has(.cs-liv-ed-lbl:text-is("TAIL GRAPHIC"))');
@@ -322,7 +322,7 @@ test.describe("Liveries — creator", () => {
   test("WING FLAPS carbon greys the WINGS and REAR WING colours, and the stars motif is offered", async ({ page }) => {
     await load(page);
     await openSetup(page);
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     await (await reveal(page, ".cs-liv-create")).click();
 
     const wings = page.locator('.cs-liv-ed-row:has(.cs-liv-ed-lbl:text-is("WINGS"))');
@@ -352,7 +352,7 @@ test.describe("Liveries — creator", () => {
   test("a new paint job opens on the team's own silhouette, not the plain car", async ({ page }) => {
     await load(page);
     await openSetup(page);
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     await (await reveal(page, ".cs-liv-create")).click();
     // NEW used to default every pill to the plain 2020s shape — a standard
     // shark fin on a standard spine — which no 2026 team runs, so a fresh
@@ -395,7 +395,7 @@ test.describe("Liveries — creator", () => {
     await pinEmptyCustoms(page);
     await openSetup(page);
 
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     await (await reveal(page, ".cs-liv-create")).click();
 
     // Against Car3D.FINISH_SURFACE, not a literal. This asserted 3 and the row
@@ -438,7 +438,7 @@ test.describe("Liveries — creator", () => {
     await pinEmptyCustoms(page);
     await openSetup(page);
 
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     await (await reveal(page, ".cs-liv-create")).click();
     await page.locator(".cs-liv-ed-name").fill("Plain Test");
     await (await reveal(page, ".cs-liv-ed-save")).click();
@@ -452,7 +452,7 @@ test.describe("Liveries — creator", () => {
   test("stock satin and chrome schemes are badged in the picker", async ({ page }) => {
     await load(page);
     await openSetup(page);
-    await (await reveal(page, '#cs-tabs [data-cs-cat="livery"]')).click();
+    await pickGarageCategory(page, "livery");
     const badges = await page.locator("#cs-options .cs-opt-tag").allTextContents();
     expect(badges).toContain("SATIN");
     expect(badges).toContain("CHROME");

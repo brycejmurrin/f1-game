@@ -87,6 +87,7 @@ test("PEER_HANDLERS maps each gameplay event to its one named handler", () => {
   assert.deepEqual(table, {
     MODEL: "onPeerModel", STRATEGY: "onPeerStrategy", BYE: "onPeerBye", START: "onPeerStart",
     ARMED: "onPeerArmed", LAP: "onPeerLap", RESULT: "onPeerResult", LEFT: "onPeerLeft", CAUTION: "onPeerCaution",
+    DIGEST: "onPeerDigest",
   });
   for (const ev of Object.keys(table)) assert.ok(ev in EV, ev + " is an EV name");
   // The dispatch is the table, not a name chain: no `name === EV.X` block remains

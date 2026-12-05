@@ -288,9 +288,10 @@ test("the shipped Settings index groups every door under a task heading", () => 
     else current.push(el.id);
   }
   assert.deepEqual(groups, {
-    "Controls and driving": ["pm-open-controls", "pm-open-driving"],
-    "Display and sound": ["pm-open-display", "pm-open-appearance", "pm-open-a11y", "pm-audio", "pm-open-graphics", "pm-open-visual"],
-    "Player and data": ["pm-open-progress", "pm-open-files", "pm-open-credits"]
+    "Driving and controls": ["pm-open-controls", "pm-open-driving"],
+    Interface: ["pm-open-display", "pm-open-appearance", "pm-open-screen-layouts", "pm-open-a11y"],
+    "Graphics and sound": ["pm-audio", "pm-open-graphics", "pm-open-visual"],
+    "Progress and data": ["pm-open-progress", "pm-open-files", "pm-open-credits"]
   });
 });
 

@@ -43,6 +43,8 @@ const CustomTracks = (function () {
   // 0.25 m, lap fractions on 1/65535, widths and ease on 0.1 / 0.001, angles and
   // rises on 0.25, lengths on 1 m — so a design's content id is the same on
   // both ends of a code, and the TT board and ghosts that key on it line up.
+  // Exported beside LIMITS: the designer, fixes, elevation presets and the
+  // profile strip call this one function.
   const q = (v) => Math.round(v * 4) / 4;
   const num = (v, lo, hi, dflt) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt);
   // A fraction that rounds up to 1.0 wraps to 0 (the loop is closed), so a
@@ -169,8 +171,10 @@ const CustomTracks = (function () {
   function idOf(it) { return "custom-" + ("00000000" + Hash32.fnv1a(canonical(it)).toString(16)).slice(-8); }
 
   /** Control-polygon perimeter (m, the closing chord included). O(points): no
-   *  centreline is built, so it is safe to ask of hostile input. */
+   *  centreline is built, so it is safe to ask of hostile input. TrackShape is
+   *  lazy, and sync() at eval measures stored designs before that bundle loads. */
   function polyLength(pts) {
+    if (typeof TrackShape !== "undefined") return TrackShape.polyLen(pts, true);
     let C = 0;
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; C += Math.hypot(b[0] - a[0], b[1] - a[1]); }
     return C;
@@ -728,6 +732,6 @@ const CustomTracks = (function () {
 
   sync();   // at EVAL: before game.js resolves the stored trackId
 
-  return { COLLECTION_FORMAT, exportCollection, importCollection, preflightCollection, commitCollectionPreflight, cancelCollectionPreflight, LIMITS, KERB_STYLES, stale, badge, judgeStored, tellStale, sanitize, heldCount, sanitizeName, sanitizeCountry, sanitizeHeights, canonical, toRaw, arcToIndexFrac, sync, list, get, upsert, remove, select, draft, setDraft, draftPrev, setDraftPrev, ensureEditor, consumeTrackHash, create, armReturn, afterStart };
+  return { COLLECTION_FORMAT, exportCollection, importCollection, preflightCollection, commitCollectionPreflight, cancelCollectionPreflight, LIMITS, q, KERB_STYLES, stale, badge, judgeStored, tellStale, sanitize, heldCount, sanitizeName, sanitizeCountry, sanitizeHeights, canonical, toRaw, arcToIndexFrac, sync, list, get, upsert, remove, select, draft, setDraft, draftPrev, setDraftPrev, ensureEditor, consumeTrackHash, create, armReturn, afterStart };
 })();
 Object.freeze(CustomTracks);

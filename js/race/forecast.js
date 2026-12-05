@@ -14,16 +14,15 @@
  * race, where the error is keyed off the HOST's plan alone (from/to/dur ride the lobby's wxArc), so both peers
  * hear the same forecast. Nothing here reads Math.random or a wall clock.
  *
- * THE ROAD MODEL is WeatherArc's own closed-form lag (js/race/weather-arc.js wetAt: τ 8 s wetting / 36 s drying),
- * mirrored here because that module exports no per-arc wetness accessor; tests/unit/forecast.test.mjs runs the
- * real weather-arc.js beside this one and fails on drift. A WeatherArc arc's own `wetIn` (the second the road
+ * THE ROAD MODEL is WeatherArc.wetAt (τ WeatherArc.TAU_WET wetting / TAU_DRY drying). A missing w0 is
+ * filled from the start weather and a missing dur is 60 s (at least 1) here, then that ramp runs.
+ * tests/unit/forecast.test.mjs pins both functions. A WeatherArc arc's own `wetIn` (the second the road
  * turns inter-wet) is used for the rain onset when present. Event thresholds are TyreModel.treadFor's
  * (0.25 inter, 0.72 full wet) — read-only, with the same numbers inline for a VM with no tyre model.
  */
 const Forecast = (function () {
   "use strict";
 
-  const TAU_WET = 8, TAU_DRY = 36;            // s — js/race/weather-arc.js TAU_WET / TAU_DRY (guarded by the test)
   const ERR_FRAC = 0.10, ERR_MIN = 20;       // the stated time's error bound: ±10 % of the lead, min ±20 s…
   const ERR_CAP = 0.5;                        // …but never more than half the lead (a call never points into the past)
   const CONF_FLOOR = 0.35, CONF_SPAN = 0.6, CONF_TAU = 300;   // confidence 0.95 at arrival → 0.35 far out
@@ -39,15 +38,12 @@ const Forecast = (function () {
   const treadFallback = (w) => w >= 0.72 ? 2 : w >= 0.25 ? 1 : 0;
   const treadOf = (w) => hasTM() ? TyreModel.treadFor(null, w) : treadFallback(w);
 
-  /** Road wetness `e` s into arc `a` — weather-arc.js wetAt, verbatim maths. */
+  /** Road wetness `e` s into arc `a`. Missing w0 and dur are filled here; the ramp is WeatherArc.wetAt. */
   function wetAt(a, e) {
     const w0 = typeof a.w0 === "number" ? a.w0 : wetOf(a.from);
     if (!(e > 0)) return w0;
-    const w1 = wetOf(a.to), dur = Math.max(1, a.dur || 60), s = (w1 - w0) / dur, tau = s >= 0 ? TAU_WET : TAU_DRY;
-    const ramp = (u) => w0 + s * u - s * tau * (1 - Math.exp(-u / tau));
-    if (e <= dur) return ramp(e);
-    const wE = ramp(dur);
-    return w1 + (wE - w1) * Math.exp(-(e - dur) / (w1 >= wE ? TAU_WET : TAU_DRY));
+    const dur = Math.max(1, a.dur || 60);
+    return WeatherArc.wetAt({ w0, to: a.to, dur }, e);
   }
 
   // What each tread crossing is CALLED. Wetting crosses 0→1 (rain starts) and 1→2 (heavy); drying 2→1 (easing,
@@ -69,7 +65,7 @@ const Forecast = (function () {
     const hit = _tl.get(a);
     if (hit && hit.sig === sig) return hit.out;
     const w1 = wetOf(a.to), t0 = treadOf(w0), t1 = treadOf(w1), out = [];
-    const hi = Math.max(1, a.dur || 60) + 20 * TAU_DRY;
+    const hi = Math.max(1, a.dur || 60) + 20 * WeatherArc.TAU_DRY;
     // First second at which pred(tread) holds; pred is monotone along the arc.
     const first = (pred) => {
       let lo = 0, h = hi;
@@ -178,6 +174,10 @@ const Forecast = (function () {
   function publish(f) { latest = f || null; }
   function current() { return latest; }
 
-  return { compute, timeline, wetAt, errBound, confidenceFor, publish, current, TAU_WET, TAU_DRY, treadFallback };
+  return {
+    compute, timeline, wetAt, errBound, confidenceFor, publish, current, treadFallback,
+    get TAU_WET() { return WeatherArc.TAU_WET; },
+    get TAU_DRY() { return WeatherArc.TAU_DRY; },
+  };
 })();
 Object.freeze(Forecast);

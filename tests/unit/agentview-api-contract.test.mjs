@@ -66,7 +66,7 @@ test("car visibility and raster follow elevated and banked road surfaces", () =>
       banking(t, s, x) { return { dy: x * 2 }; },
       curvature() { return 0; },
     };
-    const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js",
+    const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js",
       "js/agent/agentview.js"], { Tracks, CamModes: { CAM_MODES: [{ id: "chase" }] } });
     const M4 = get("M4");
     const eye = onboard ? [1, elevation + 2.55, -0.2] : [1, elevation + 6, -12];
@@ -112,6 +112,7 @@ test("agentview-raster.js exposes create() and the three rasters", () => {
 
 test("AgentView.create() still returns the whole documented surface", () => {
   const get = evalGlobals([
+    "js/agent/agent-race.js",
     "js/agent/agentview-raster.js",
     "js/agent/agentview-corners.js",
     "js/agent/agentview.js",
@@ -171,7 +172,7 @@ test("span lengthM: wrap, plain and full-lap spans match along()'s walk", () => 
     banking: () => null, terrainY: () => 0,
   };
   const get = evalGlobals(
-    ["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+    ["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks: TracksStub });
   const view = get("AgentView").create({
     wrapS: (s) => ((s % TOTAL) + TOTAL) % TOTAL,
@@ -289,7 +290,7 @@ test("episode metadata makes prior-episode delta requests return full worlds", (
   const Tracks = { sample(t, s, out) { out.p[0] = 0; out.p[1] = 0; out.p[2] = s;
     out.t[0] = 0; out.t[1] = 0; out.t[2] = 1; out.hw = 6; },
     curvature: () => 0, wallAt: () => 6 };
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"], { Tracks });
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"], { Tracks });
   const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
   const view = get("AgentView").create({ wrapS: s => s, gripMult: () => 1,
     LONG_GRIP: 34, update() {}, els: {}, camVantage() {},
@@ -318,7 +319,7 @@ test("map plan() paints a continuous road on a tight hairpin at many columns", (
     banking() { return { dy: 0 }; },
     curvature() { return 1 / R; },
   };
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js",
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js",
     "js/agent/agentview.js"], { Tracks, CamModes: { CAM_MODES: [{ id: "chase" }] } });
   const player = { px: R, pz: 0, s: 0, x: 0, head: 0, speed: 0, isPlayer: true };
   const G = { wrapS: s => ((s % total) + total) % total,
@@ -349,7 +350,7 @@ test("map plan() paints a continuous road on a tight hairpin at many columns", (
 test("#7490 row 26: unchanged NaN grip fields do not force a delta ego blob", () => {
   const Tracks = { sample(t, s, out) { out.p = [0, 0, s]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
     curvature: () => 0, wallAt: () => 6, terrainY: () => 0, banking: () => null, project: () => ({ s: 0, lat: 0 }) };
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
   const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
   const view = get("AgentView").create({
@@ -396,7 +397,7 @@ test("#7490 row 30: query() filters on model s before Tracks.project", () => {
     project() { projects++; return { s: 400, lat: 0 }; },
   };
   const list = Array.from({ length: 12 }, (_, i) => ({ kind: "tree", x: i * 10, z: 0, w: 1, h: 1, d: 1 }));
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
   const player = { px: 0, pz: 0, s: 5, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
   const view = get("AgentView").create({
@@ -417,7 +418,7 @@ test("#7490 row 32: one-corner track section length is not zero", () => {
     const ss = ((s % TOTAL) + TOTAL) % TOTAL;
     out.p = [0, 0, ss]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6;
   }, curvature: () => 0.05, wallAt: () => 6, terrainY: () => 0, banking: () => null, project: () => ({ s: 0, lat: 0 }) };
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
   const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, isPlayer: true };
   const track = { total: TOTAL, n: 80, def: { id: "one", name: "One", turns: [0.25] }, kerbL: [], kerbR: [],
@@ -439,7 +440,7 @@ test("#7490 row 29: plan() samples the current G.track after a switch", () => {
     sample(t, s, out) { sampled = t; out.p = [0, 0, s]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
     curvature: () => 0, wallAt: () => 6, banking: () => ({ dy: 0 }),
   };
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks, CamModes: { CAM_MODES: [{ id: "chase" }] } });
   const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, isPlayer: true };
   const trackA = { total: TOTAL, n: 25, def: { id: "a" }, props: { list: [], count: 0, spans: [], spanCount: 0, dropped: 0 } };
@@ -456,7 +457,7 @@ test("#7490 row 29: plan() samples the current G.track after a switch", () => {
 test("#7490 row 33: survey({reachM:\"abc\"}) refuses bad reachM", () => {
   const Tracks = { sample(t, s, out) { out.p = [0, 0, s]; out.t = [0, 0, 1]; out.r = [1, 0, 0]; out.hw = 6; },
     curvature: () => 0, wallAt: () => 6, terrainY: () => 12, banking: () => null, project: () => ({ s: 0, lat: 0 }) };
-  const get = evalGlobals(["js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
+  const get = evalGlobals(["js/agent/agent-race.js", "js/agent/agentview-raster.js", "js/agent/agentview-corners.js", "js/agent/agentview.js"],
     { Tracks, CamModes: { CAM_MODES: [] }, Parts: { freeBudget: () => 1000 } });
   const player = { px: 0, pz: 0, s: 0, x: 0, head: 0, speed: 0, prog: 0, lap: 0, isPlayer: true };
   const view = get("AgentView").create({

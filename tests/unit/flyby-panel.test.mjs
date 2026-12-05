@@ -219,15 +219,15 @@ test("a good blob validates", () => {
   assert.deepEqual(bakeValidate(FP.normaliseDurs(goodList())), []);
   // And the shipped DEFAULT itself — the sequence this tool would replace —
   // must pass its own validator, or the bake refuses a round trip of no change.
-  const src = read("js/camera/flyby-seq.js");
+  const src = read("js/camera/flyby-shots-data.js");
   const m = src.match(/^ {2}const DEFAULT = \[[\s\S]*?^ {2}\];/m);
-  assert.ok(m, "flyby-seq.js's DEFAULT array is where bake-flyby.mjs's anchored regex expects it");
+  assert.ok(m, "flyby-shots-data.js's DEFAULT array is where bake-flyby.mjs's anchored regex expects it");
   const shipped = vm.runInNewContext("(" + m[0].replace(/^ {2}const DEFAULT = /, "").replace(/;$/, "") + ")");
   assert.deepEqual(bakeValidate(shipped), [], "the shipped sequence passes the rules the editor enforces");
 });
 
 test("the panel's pose-number rules accept the shipped DEFAULT, fields it leaves out included", () => {
-  const src = read("js/camera/flyby-seq.js");
+  const src = read("js/camera/flyby-shots-data.js");
   const m = src.match(/^ {2}const DEFAULT = \[[\s\S]*?^ {2}\];/m);
   const shipped = vm.runInNewContext("(" + m[0].replace(/^ {2}const DEFAULT = /, "").replace(/;$/, "") + ")");
   assert.deepEqual([...FP.shotErrors(shipped)], [], "a `centre` pose with no `y` is solve()'s default, not an error");
@@ -367,13 +367,13 @@ test("durations that do not sum to 1 are refused", () => {
 /* ── the write ────────────────────────────────────────────────────────────── */
 
 test("the bake replaces the DEFAULT literal and nothing else", () => {
-  const src = read("js/camera/flyby-seq.js");
+  const src = read("js/camera/flyby-shots-data.js");
   const list = FP.normaliseDurs(goodList());
   const out = bake(src, list);
   assert.notEqual(out, src);
   assert.ok(out.includes(render(list)), "the new literal is written verbatim");
-  assert.ok(out.includes("const FlybySeq = (function () {"), "the module survives");
-  assert.ok(out.includes("Object.freeze(FlybySeq);"), "…including its tail");
+  assert.ok(out.includes("const FlybyShotsData = (function () {"), "the module survives");
+  assert.ok(out.includes("Object.freeze(FlybyShotsData);"), "…including its tail");
   // The header comment documents the pose shape with the same words; an
   // unanchored regex would have eaten the documentation instead of the data.
   assert.ok(out.includes('{ at: "start"|"pole"|"grid"|"corner", n, off, x, y }'),
@@ -384,7 +384,7 @@ test("the bake replaces the DEFAULT literal and nothing else", () => {
 test("a bake keeps DEFAULT's rationale comments", () => {
   // Rebaking the shipped list as data used to delete every comment inside
   // DEFAULT — the "why" of each shot. Same list in, every comment line out.
-  const src = read("js/camera/flyby-seq.js");
+  const src = read("js/camera/flyby-shots-data.js");
   const lit = DEFAULT_RE.exec(src)[0];
   const list = parseLiteral(lit.replace(/^ {2}const DEFAULT = /, "").replace(/;\s*$/, ""));
   assert.ok(list.length > 3, "parsed the shipped DEFAULT");

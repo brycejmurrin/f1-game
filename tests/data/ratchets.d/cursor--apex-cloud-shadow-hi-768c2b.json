@@ -1,0 +1,12 @@
+{
+  "files": {
+    "js/render/three/tsl-lit.js": {
+      "lines": 20
+    }
+  },
+  "tree": {
+    "assertPins": 4,
+    "assertPinsAll": 5,
+    "eagerCodeBytes": 16
+  }
+}

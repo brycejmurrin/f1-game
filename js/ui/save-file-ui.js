@@ -9,7 +9,7 @@
 const SaveFileUI = (function () {
 "use strict";
 
-const LABEL = "LOAD FILE";
+const LABEL = "CHOOSE BACKUP FILE";
 
 // CareerBackup is lazy (LAZY_CAREER_UI, #4748): the CAREER FILE buttons and LOAD FILE's career section await
 // it so futureCareerSlot / poisonedCareerMoney never run without their gate.
@@ -18,31 +18,76 @@ function careerReady() {
   return typeof CareerUI !== "undefined" && CareerUI.ensureBackup ? CareerUI.ensureBackup() : Promise.resolve(false);
 }
 
+// All format-specific and universal loaders share one apply gate and picker.
+function restoreRunner(reloading, invalidatePick) {
+  let applying = false;
+  function run(button, apply, done) {
+    if (applying || reloading()) return;
+    applying = true;
+    invalidatePick();
+    button.disabled = true;
+    const finish = (result) => {
+      applying = false;
+      button.disabled = false;
+      done(result);
+    };
+    const fail = (error) => {
+      Log.warn("ui", "file load threw", error && error.message);
+      finish({ ok: false, reason: "Restore could not finish" });
+    };
+    let result;
+    try { result = apply(); } catch (e) { fail(e); return; }
+    if (result && typeof result.then === "function") result.then(finish, fail);
+    else finish(result);
+  }
+  return { run, get applying() { return applying; } };
+}
+
 /** The LOAD FILE button and its preview box, wired to the SAVES & DATA body's helpers `ui`. */
 function button(ui, cancel) {
   const label = LABEL, b = document.createElement("button"), box = document.createElement("div");
   b.id = "pm-file-load"; b.type = "button"; b.textContent = label;
   b.title = "Read any Apex 26 save file: settings, garage, career or a full backup. Review it before applying.";
-  box.id = "pm-file-preview"; box.className = "adv-help"; box.hidden = true;
+  box.id = "pm-file-preview"; box.setAttribute("data-help", "keep"); box.hidden = true;
   const { flash, receipt } = ui;
   const done = (r) => {
-    if (!r || !r.ok) { flash(b, label, String((r && r.reason) || "REFUSED").toUpperCase(), 2600); return; }
-    const parts = Object.entries(r.sections).map(([name, x]) => name + " (" + (x.applied || 0) + " applied" + (x.skipped ? ", " + x.skipped + " skipped" : "") + ")");
-    const why = r.rows.length ? " Skipped: " + r.rows.map((x) => (x.key || x.section) + " (" + x.reason + ")").join(", ") + "." : "";
-    receipt("Restore result: " + (parts.join(". ") || "No changes") + "." + why, r.applied > 0 && !r.failed);
-    if (r.failed) { flash(b, label, `STORAGE FULL — ${r.failed} NOT SAVED`, 3200); return; }
-    if (!r.applied) { flash(b, label, `NO CHANGES${r.skipped ? ` — ${r.skipped} SKIPPED` : ""}`, 2200); return; }
-    b.textContent = `${label} — ${r.applied} APPLIED${r.skipped ? `, ${r.skipped} SKIPPED` : ""}, RELOADING…`;
+    const labels = { settings: "Settings", preferences: "Settings", leaderboards: "Time trials",
+      progress: "Progress", garage: "Garage", career: "Career" };
+    const reasons = { conflict: "The destination changed. Review the backup again.",
+      "undo-unavailable": "A restore point could not be saved for the previous career." };
+    const outcome = (name, result) => {
+      const prefix = labels[name] || name;
+      if (!result?.ok && result?.reason) return prefix + (result.slot ? " (" + result.slot + ")" : "")
+        + " refused. " + (reasons[result.reason] || result.reason + ".");
+      const counts = ["applied", "skipped", "rejected", "failed"].filter(key => result?.[key])
+        .map(key => result[key] + " " + (key === "failed" ? "could not be saved" : key));
+      return counts.length ? prefix + " (" + counts.join(", ") + ")." : "";
+    };
+    const parts = Object.entries(r?.sections || {}).flatMap(([name, result]) =>
+      result?.sections ? Object.entries(result.sections).map(([key, value]) => outcome(key, value)) : [outcome(name, result)]);
+    const skipped = (r?.rows || []).map(row => "Skipped " + (row.key || labels[row.section] || row.section || "file") + " (" + row.reason + ").");
+    const summary = parts.concat(skipped).filter(Boolean).join(" ");
+    const partial = !!(r?.applied && r?.failed);
+    ui.reloadOffer(partial);
+    receipt("Restore result: " + (summary || r?.reason || "No changes.") +
+      (partial ? " Reload to use saved changes." : ""), !!r?.applied);
+    if (!r?.ok || r.failed) { flash(b, label, "SEE RESTORE RESULT", 3200); return; }
+    if (!r.applied) { flash(b, label, "NO CHANGES", 2200); return; }
+    b.textContent = "RELOADING SAVED CHANGES…";
     ui.reloading = true; b.disabled = true;
     setTimeout(() => { try { location.reload(); } catch (_) { /* file:// */ } }, 600);
   };
-  const threw = (e) => { Log.warn("ui", "file load threw", e && e.message); return null; };
-  const review = (rd, pv) => {
+  const review = (rd, pv, filename) => {
     box.textContent = "";
+    const title = document.createElement("p");
+    title.textContent = filename ? "Selected backup: " + filename : "Selected backup";
+    box.append(title);
+    const effects = { settings: "Updates preferences", progress: "Combines progress and best laps; may replace season setup",
+      garage: "Replaces the included garage builds", career: "May replace the included career slots" };
     const ticks = pv.sections.map((sec) => {
       const row = document.createElement("label"), tick = document.createElement("input");
       tick.type = "checkbox"; tick.checked = true; tick.name = sec.name; tick.id = "pm-file-" + sec.name;
-      row.append(tick, " " + sec.label + ": " + sec.text);
+      row.append(tick, " " + sec.label + ": " + effects[sec.name] + " (" + sec.text + ")");
       box.append(row);
       return tick;
     });
@@ -58,45 +103,47 @@ function button(ui, cancel) {
     b.textContent = "APPLY FILE"; cancel.hidden = false;
     ui.review = { button: b, label, cancel, box, apply: () => {
       const only = ticks.filter((t) => t.checked).map((t) => t.name);
-      if (!only.length) { flash(b, label, "NOTHING SELECTED", 2200); return; }
+      if (!only.length) { receipt("Select at least one section to restore."); ticks[0]?.focus(); return; }
+      ui.clearReview();
       const run = () => SaveFile.apply(rd, { G: ui.G, only, revisions });
-      let r;
-      try { r = only.includes("career") ? careerReady().then(run) : run(); } catch (e) { r = threw(e); }
-      if (r && typeof r.then === "function") r.then(done, (e) => done(threw(e)));
-      else done(r);
+      ui.runRestore(b, () => only.includes("career") ? careerReady().then(run) : run(), done);
     } };
-    b.focus();
+    ticks[0]?.focus();
   };
   b.onclick = () => {
-    if (ui.reloading) return;
+    if (ui.reloading || ui.applying) return;
     const open = ui.review;
-    if (open && open.button === b) { ui.clearReview(); open.apply(); return; }
+    if (open && open.button === b) { open.apply(); return; }
     ui.clearReview(); ui.disarm(); ui.unflash(b);
-    ui.pick((obj, why) => {
+    ui.pick((obj, why, filename) => {
       if (!obj) { flash(b, label, why === "big" ? "FILE TOO LARGE" : "NOT A JSON FILE", 2200); return; }
       const rd = SaveFile.read(obj);
       if (!rd.ok) { flash(b, label, String(rd.reason).replace(/-/g, " ").toUpperCase(), 2600); return; }
       const pv = SaveFile.preview(rd);
       if (pv.door) { flash(b, label, pv.door === "recovery" ? "USE RECOVER SLOT IN CAREER MODES" : "USE RESTORE SAVES IN CAREER MODES", 3200); return; }
       if (!pv.sections.length) { flash(b, label, "NOTHING TO LOAD" + (pv.skipped.length ? ` — ${pv.skipped.length} SKIPPED` : ""), 2600); return; }
-      review(rd, pv);
+      review(rd, pv, filename);
     }, SaveFile.MAX_BYTES);
     ui.tick();
   };
-  return [b, box];
+  return [box, b];
 }
 
 // ONE SAVE FILE (#6602 P6, phase 8; #7933 m5): the apex26-save v1 envelope, a checkbox per section (all ticked).
 // SaveFile.write builds it from the collectors' own files; an unticked section is never collected. The body's
 // download() writes it (NativeDownload on the phone, an anchor elsewhere).
-const SAVE_LABEL = "SAVE FILE";
+const SAVE_LABEL = "DOWNLOAD BACKUP";
 const SAVE_SECTIONS = Object.freeze([["settings", "Settings"], ["progress", "Progress and time-trial boards"],
   ["garage", "Garage"], ["career", "Career saves"]]);
 function saveButton(ui) {
   const label = SAVE_LABEL, b = document.createElement("button"), box = document.createElement("div");
   b.id = "pm-file-save"; b.type = "button"; b.textContent = label;
   b.title = "One file with every part you tick: settings, progress, garage and career saves.";
-  box.id = "pm-file-save-parts"; box.className = "adv-help";
+  box.id = "pm-file-save-parts";
+  box.setAttribute("role", "group"); box.setAttribute("aria-labelledby", "pm-settings-file");
+  const legend = document.createElement("p");
+  legend.id = "pm-settings-file"; legend.textContent = "Include in backup";
+  box.append(legend);
   const ticks = SAVE_SECTIONS.map(([name, text]) => {
     const row = document.createElement("label"), tick = document.createElement("input");
     tick.type = "checkbox"; tick.checked = true; tick.name = name; tick.id = "pm-file-save-" + name;
@@ -106,7 +153,7 @@ function saveButton(ui) {
   });
   const { flash } = ui;
   b.onclick = async () => {
-    if (b.disabled) return;
+    if (b.disabled || ui.applying || ui.reloading) return;
     ui.disarm(); ui.unflash(b);
     const only = ticks.filter((t) => t.checked).map((t) => t.name);
     if (!only.length) { flash(b, label, "NOTHING SELECTED", 2200); return; }
@@ -134,8 +181,8 @@ function saveButton(ui) {
       b.disabled = false;
     }
   };
-  return [b, box];
+  return [box, b];
 }
 
-return Object.freeze({ button, saveButton, careerReady, LABEL, SAVE_LABEL });
+return Object.freeze({ button, saveButton, careerReady, restoreRunner, LABEL, SAVE_LABEL });
 })();

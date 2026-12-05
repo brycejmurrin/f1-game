@@ -764,6 +764,8 @@ test("tile -> SETTINGS -> weather/time chips -> RACE! builds the world once; onl
     assert.ok(!T.LIST[G.trackIdx].night, "spa is a day circuit: fresh dusk uses a different world than day");
     doc.getElementById("select").hidden = false;
     doc.getElementById("select").appendChild(G.els.selTracks); // mount the picker strip on the inert VM DOM
+    G.els.selTracks.querySelectorAll = selector => selector === ".track-row"
+      ? G.els.selTracks.children.filter(row => row.dataset.trackIdx !== undefined) : [];
     G.buildSelect();                                          // prepare the selected tile
     assert.ok(await until(() => starts.length === 1, 600), "the tile starts a build");
     await frames(8);
@@ -838,4 +840,39 @@ test("a sprint's STRATEGY and FORECAST preview the sprint distance; the GP after
     assert.deepEqual([...new Set(asked)], [5], "…and forecasts it");
     G.pits.planFor = planFor;
   } finally { g2.close(); }
+});
+
+test("Daily Standard paints the fixed car during setup before the bundle prepares the selection", () => {
+  const G = g.G;
+  const prevTeam = G.teamIdx;
+  const tracks = G.$("sel-tracks");
+  const shelf = g.sandbox.document.createElement("div");
+  shelf.appendChild(tracks);
+  try {
+    const personal = g.sandbox.Teams.LIST.findIndex(t => t.id === "ferrari");
+    G.teamIdx = personal;
+    const plan = G.daily.select("2026-12-04");
+    G.teamIdx = personal; // simulate the unprepared selection while the session stub is live
+    G.buildSelect({ inPlace: true });
+    assert.equal(G.$("sel-car").disabled, true);
+    assert.match(G.$("sel-car-current").textContent, /mclaren/i);
+    G.openRaceSettings("select");
+    assert.equal(G.$("rs-go").textContent, "START DAILY STANDARD");
+    assert.match(G.$("rs-summary").textContent, /2026-12-04.*mclaren.*works car.*4 LAPS/i);
+    G.daily.stop();
+    G.teamIdx = personal;
+    const openPlan = G.daily.select("2026-12-04", "open");
+    G.buildSelect({ inPlace: true });
+    assert.equal(G.$("sel-car").disabled, false);
+    assert.match(G.$("sel-car-current").textContent, /ferrari/i);
+    G.openRaceSettings("select");
+    assert.equal(G.$("rs-go").textContent, "START DAILY OPEN");
+    assert.match(G.$("rs-summary").textContent, /ferrari/i);
+    assert.deepEqual([openPlan.trackId, openPlan.weather, openPlan.tod], [plan.trackId, plan.weather, plan.tod]);
+  } finally {
+    tracks.parentNode = tracks.parentElement = null;
+    G.daily.stop();
+    G.teamIdx = prevTeam;
+    G.timeTrial = false;
+  }
 });
