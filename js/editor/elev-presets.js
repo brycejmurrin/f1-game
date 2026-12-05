@@ -5,8 +5,7 @@
    Pure; no DOM. LAZY_EDITOR (before profile.js / designer.js). */
 const ElevPresets = (function () {
   "use strict";
-  const UNIT = 4; // 0.25 m lattice
-  const q = (v) => Math.round(v * UNIT) / UNIT;
+  const q = CustomTracks.q; // 0.25 m lattice, the registry's one quantiser
   const lim = () => (typeof CustomTracks !== "undefined" && CustomTracks.LIMITS) || { rise: 60 };
   /** Steepest node-to-node grade a preset may emit (validator red is 15 %; the spline adds margin). */
   const GRADE_MAX = 0.12;
