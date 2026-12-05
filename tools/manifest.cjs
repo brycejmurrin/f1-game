@@ -610,6 +610,7 @@ const TRACK_VM = [
   "js/track/scenery/data.js",
   "js/track/core/space.js",
   "js/track/core/surface.js",
+  "js/track/scenery/geo-buffers.js", // TrackGeoBuffers: buffers + typedRibbon, immediately before models.js (#7927 m3a)
   "js/track/scenery/models.js",
   "js/track/scenery/graph.js",
   "js/track/scenery/themes.js",
@@ -1552,6 +1553,7 @@ const LAZY_DECAL_CACHE_EDGES = [];
 const LAZY_TRACK_BUILD = [
   "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
   "js/track/scenery/graph.js", // TrackGraph: read at call time by build-props / nature / city; evals against Math and Number only, so no EDGES pair
+  "js/track/scenery/geo-buffers.js", // TrackGeoBuffers: call time only (TrackModels forwards; typedRibbon). Immediately before models.js (#7927 m3a)
   "js/track/scenery/models.js",
   "js/track/scenery/themes.js",
   "js/track/scenery/landmark-kit.js",

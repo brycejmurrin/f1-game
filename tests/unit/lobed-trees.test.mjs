@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function makeFixture(options = {}) {
@@ -16,6 +17,7 @@ function makeFixture(options = {}) {
     ['js/track/scenery/nature.js', 'SceneryNature'], ['js/track/scenery/models.js', 'TrackModels'],
     ['js/track/scenery/circuit-kit.js', 'CircuitKit'],
   ]) vm.runInContext(fs.readFileSync(path.join(ROOT, file), 'utf8') + '\nthis.' + name + '=' + name, sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/scenery/geo-buffers.js"), "utf8") + "\nthis.TrackGeoBuffers=TrackGeoBuffers", sandbox, { filename: absSrc("js/track/scenery/geo-buffers.js") });
   const geom = sandbox.TrackGeom;
   const graph = sandbox.TrackGraph.create({ raw: geom });
   const out = { pos: [], nrm: [], col: [], mat: [], idx: [] };

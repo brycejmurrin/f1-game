@@ -16,6 +16,7 @@ const src = (f) => readFileSync(join(ROOT, f), "utf8");
 const TRACK_BUILD = [
   "js/render/shared/mesh-detail.js",
   "js/track/scenery/graph.js",
+  "js/track/scenery/geo-buffers.js",
   "js/track/scenery/models.js",
   "js/track/scenery/themes.js",
   "js/track/scenery/landmark-kit.js",

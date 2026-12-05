@@ -850,6 +850,7 @@ async function precacheAssetLists() {
     // LAZY_TRACK_BUILD — scenery toolkit behind ensureScenery / first Tracks.build
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",
+    "js/track/scenery/geo-buffers.js",
     "js/track/scenery/models.js",
     "js/track/scenery/themes.js",
     "js/track/scenery/landmark-kit.js",
