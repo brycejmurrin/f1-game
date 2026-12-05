@@ -385,16 +385,47 @@ test("FEEL › SIM on a fresh install does not light a preset its unset keys do 
 const PRESET_STORE = table("PRESET_STORE");
 const presetOwned = (key) => Object.prototype.hasOwnProperty.call(PRESET_STORE, key);
 // Every wireTune row, read from the source so a row added later is covered too.
-const WIRED = [...SRC.matchAll(/wireTune\("([^"]+)", "([^"]+)", ([^,]+),/g)]
+// Literal calls are `wireTune("id", "key", lo,`. The shared steering table
+// (`for (const [id, key, push, label] of [ ... ])`) calls wireTune with variables,
+// so a literal-only scan misses those rows. WEIGHT now lives in that table.
+function sharedTuneTable(src) {
+  const marker = "for (const [id, key, push, label] of [";
+  const at = src.indexOf(marker);
+  assert.notEqual(at, -1, "the shared wireTune table is gone from js/input/steer-tuning.js");
+  const open = at + marker.length - 1;
+  let depth = 0, end = open;
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === "[") depth++;
+    else if (src[i] === "]") {
+      depth--;
+      if (!depth) { end = i; break; }
+    }
+  }
+  return [...src.slice(open, end + 1).matchAll(/\[\s*"([^"]+)",\s*"([^"]+)"/g)]
+    .map((m) => ({ id: m[1], key: m[2], lo: "SLIDER_MIN" }));
+}
+const LITERAL_WIRED = [...SRC.matchAll(/wireTune\("([^"]+)", "([^"]+)", ([^,]+),/g)]
   .map((m) => ({ id: m[1], key: m[2], lo: m[3].trim() }));
+const TABLE_WIRED = sharedTuneTable(SRC);
+const WIRED = LITERAL_WIRED.concat(TABLE_WIRED);
+// Ten table rows plus the literal racing-line row: the eleven controls this slice shares.
+const SHARED_STEER = ["pm-rate", "pm-expo", "pm-smooth", "pm-lock", "pm-speedsteer", "pm-weight", "pm-adaptbtn", "pm-brakecue", "pm-gripsteer", "pm-help", "pm-line"];
 
 test("a row no preset writes (HAPTICS, pad DEAD ZONE, WEIGHT, …) keeps the preset chip", () => {
   assert.ok(WIRED.length >= 10, "found the wireTune rows (" + WIRED.length + ")");
+  assert.deepEqual(TABLE_WIRED.map((r) => r.id), SHARED_STEER.filter((id) => id !== "pm-line"),
+    "the shared table rows are part of the wireTune enumeration");
+  assert.ok(LITERAL_WIRED.some((r) => r.id === "pm-line" && r.key === "raceLine"), "pm-line stays a literal wireTune row");
+  const literalIds = new Set(LITERAL_WIRED.map((r) => r.id));
+  for (const r of TABLE_WIRED) assert.equal(literalIds.has(r.id), false, r.id + " is both a table row and a literal wireTune call");
   const { $, disk, move } = bootTuning();
-  for (const r of WIRED.concat([{ id: "pm-weight", key: "carWeight", lo: "1" }])) {
+  for (const r of WIRED) {
     $("pm-preset-pro").onclick();
     assert.equal(disk.preset, "pro");
-    move(r.id, r.lo === "0" ? 12 : 3);
+    // 3 is off PRO for every owned key except steerSmooth, whose PRO notch is 3.
+    // A move that still equals PRO is reconciled back onto the chip.
+    const notch = r.lo === "0" ? 12 : (PRESETS.pro[r.key] === 3 ? 4 : 3);
+    move(r.id, notch);
     const owned = presetOwned(r.key);
     assert.equal(disk.preset, owned ? "custom" : "pro",
       `${r.id} (${r.key}) is ${owned ? "" : "not "}preset-owned, so moving it must ${owned ? "" : "not "}clear PRO`);
@@ -405,6 +436,25 @@ test("a row no preset writes (HAPTICS, pad DEAD ZONE, WEIGHT, …) keeps the pre
   move("pm-paddz", 12);
   assert.equal(disk.padDeadzone, 12);
   assert.equal(disk.preset, "pro", "HAPTICS then DEAD ZONE: still PRO");
+});
+
+test("steering edits update the readout without rewriting the slider's value", () => {
+  const { $, disk, G, move } = bootTuning();
+  const lock = $("pm-lock"), line = $("pm-line");
+
+  lock.value = "10";
+  move("pm-lock", lock.value);
+  assert.equal(disk.steerLock, 10);
+  assert.equal(G.STEER_MAX_SLIP, 0.435);
+  assert.equal($("pm-lock-v").textContent, 10);
+  assert.equal(lock.value, "10");
+
+  line.value = "-5";
+  move("pm-line", line.value);
+  assert.equal(disk.raceLine, -5);
+  assert.equal(G.raceLineAssist, -1);
+  assert.equal($("pm-line-v").textContent, "PUSH 5");
+  assert.equal(line.value, "-5");
 });
 
 test("a preset-owned row still clears the chip", () => {
