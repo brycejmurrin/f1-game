@@ -468,6 +468,40 @@ test("distant rain follows the moving cell in world space and clears after the s
   assert.equal(uploads.at(-1).floats, 8 * 60, "local rain alone after the curtain expires");
 });
 
+test("an unchanged rain curtain skips the re-upload; the 30 Hz rain latch still expands", () => {
+  const uploads = [];
+  const track = { total: 2000 };
+  const weather = { arc: { t: 0, cell: { c0: 0.95, h: 0.15, total: 2000, life: 30, v: 10 } }, rainfallAt: () => 1 };
+  const P = make(uploads, null, { tracks: { sample(tr, s, out) {
+    out.p[0] = (s % tr.total + tr.total) % tr.total;
+    out.p[1] = 5; out.p[2] = 0;
+  } } });
+  const eye = [0, 0, 1000], fog = [1, 1, 1];
+  const curtain = () => P.rainCurtain(track, weather, eye, fog);
+  P.resetStats();
+  curtain(); P.draw();
+  assert.equal(uploads[0].dirty, true, "the first curtain uploads");
+  curtain(); P.draw();
+  assert.equal(uploads[1].dirty, false, "an unchanged curtain reuses the upload");
+  assert.equal(P.stats().expands, 1);
+  assert.equal(P.stats().skips, 1);
+  weather.arc.t = 10;
+  curtain(); P.draw();
+  assert.equal(uploads[2].dirty, true, "a moved curtain uploads");
+  // Parked rain under the same curtain: the 30 Hz latch, not the curtain, decides.
+  const parked = [100, 5, -30];
+  P.rainSeed(false); P.rainShow(true);
+  weather.arc.t = 0;
+  P.rainUpdate(0.016, parked, true); curtain(); P.draw();
+  P.resetStats(); uploads.length = 0;
+  P.rainUpdate(0.001, parked, true); curtain(); P.draw();
+  assert.equal(P.stats().expands, 0, "under 30 Hz an unchanged curtain stays clean");
+  assert.equal(uploads[0].dirty, false);
+  P.rainUpdate(1 / 30, parked, true); curtain(); P.draw();
+  assert.equal(P.stats().expands, 1, "the 30 Hz rain latch still expands");
+  assert.equal(uploads.at(-1).dirty, true);
+});
+
 test("gravel stones rebound, expire, and give way to reduced effects and primary particles", () => {
   const tint = [0.55, 0.41, 0.29];
   const emit = (pool, count) => pool.gravel(0, 10, 0, 0, -10, tint, count);

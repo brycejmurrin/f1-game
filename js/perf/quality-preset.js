@@ -20,6 +20,9 @@ const GfxQuality = (function () {
 // never offer ULTRA — the row shows it disabled with a note, set()/init clamp
 // it to HIGH (same tier floor, memory-safe boot), and a weak phone (no WebGPU /
 // low deviceMemory; iPhone 13 idle ~25 fps on MEDIUM) defaults to LOW.
+// DPR is a different cap. A phone still boots at 1.5 (tlx.js dprCapFor, glx.js
+// resize). Since #5222, GRAPHICS HIGH lifts that to 2 and RESOLUTION MAX may
+// raise it to the device DPR, at most 3. Not "1.5 with no exception".
 const PRESETS = [
   { id: "low",    label: "LOW",    tier: 4, mobileHigh: false },
   { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: false },

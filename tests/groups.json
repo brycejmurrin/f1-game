@@ -1249,6 +1249,7 @@
     "tests/unit/retro-shift-lights.test.mjs",
     "tests/unit/reuse-draft-selected.test.mjs",
     "tests/unit/ribbon-cpu-release.test.mjs",
+    "tests/unit/rival-pose-cull.test.mjs",
     "// The WebGPU road-marking frame. Three circuits (~3 s); the full 40-circuit",
     "// sweep is `node tools/gfx/road-lut-census.mjs --all` (~34 s), run before a deploy",
     "tests/unit/road-lut-frame.test.mjs",
