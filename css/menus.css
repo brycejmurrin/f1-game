@@ -423,22 +423,10 @@ html[data-home-live] :where(body[data-shape="tall"]) #menu-buttons {
    a LATER rule that used to win — measured: #sel-inner's height cap started
    overriding a rule it had always lost to, and the desktop select golden moved.
    Wrapped in :where(), these rules keep exactly the specificity they had. */
-/* SCROLL THE ZOOMED CHILD, NOT #overlay. Measured MCP: at UI SIZE 150% both
-   landscape (852×393) and portrait (390×844) paint SETTINGS / HOW TO PLAY past
-   vh while body density is already compact. #overlay's own overflow-y:auto is
-   a dead letter here — zoom sits on `#overlay > *`, so the parent's
-   scrollHeight stays equal to clientHeight (844/844 on the portrait phone)
-   while the buttons' border-boxes reach bot 1262. Cap+scroll on #menu-buttons
-   itself (the zoomed node) is what actually moves the doors into reach.
-
-   align-content MUST be `safe center`, not plain `center` — the same trap
-   #overlay documents above. Plain center with overflow:auto parks CAREER
-   above the scrollport (measured T=-30 at landscape 150%) where scrollIntoView
-   cannot recover it; `safe` falls back to start the moment the stack is taller
-   than the cap.
-
-   Type / padding / title-size polish stays out of this change — that lane is
-   separate. This block is reachability only. */
+/* SCROLL THE ZOOMED CHILD, NOT #overlay: zoom sits on `#overlay > *`, so #overlay's overflow-y:auto is a
+   dead letter (its scrollHeight equals clientHeight while the doors reach 1262 at UI SIZE 150%, 390x844).
+   Cap+scroll #menu-buttons itself. align-content MUST be `safe center`: plain center with overflow:auto parks
+   CAREER above the scrollport (T=-30, landscape 150%) where scrollIntoView cannot recover it. */
 :where(body[data-density="compact"]) #overlay { gap: var(--gap); }
 :where(body[data-density="compact"]) #menu-buttons {
   /* Parent #overlay already pads with --safe-*; min(100%, …) caps to that box
@@ -870,5 +858,12 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
   :where(body[data-density="compact"]) :is(.mb-sub, #menu-buttons .minibtn) {
     font-size: calc(var(--fs-micro) * var(--ui-compact-text));
   }
+}
+
+/* #8337: a touch cluster no row tier fits at 44 px holds the floor and scrolls (title-layout.js floorTier);
+   !important over PHONE LANDSCAPE HOME (menu-destinations.css, a later layer). */
+#menu-buttons[data-home-floor="scroll"] {
+  max-height: 100% !important; align-self: stretch !important; align-content: start !important; overflow: hidden auto;
+  overscroll-behavior-y: contain;
 }
 }
