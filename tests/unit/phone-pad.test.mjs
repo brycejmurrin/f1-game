@@ -1012,6 +1012,33 @@ test("public QR clears a previous private document override, while invalid relay
   assert.throws(() => PhonePad.padUrl("ABC234", "https://game.test/", "http://remote.test"), /Invalid private pairing/);
 });
 
+test("the phone can cancel a pending connection and keep its code for retry", async () => {
+  const dom = { status: fakeEl(), codeIn: fakeEl(), connect: fakeEl(), stopConnect: fakeEl() };
+  dom.stopConnect.hidden = true;
+  dom.codeIn.value = "ABC234";
+  let finishPrefetch, transports = 0;
+  const prefetch = new Promise((resolve) => { finishPrefetch = resolve; });
+  const ctl = PhonePad.pad(dom, { deps: {
+    privateRelay: () => false, normalise: (code) => code, valid: () => true,
+    prefetchIce: () => prefetch, rtc: () => { transports++; return null; },
+  } });
+  dom.codeIn.value = "ABC234";
+  const pending = ctl.connect(dom.codeIn.value);
+  assert.equal(dom.stopConnect.hidden, false);
+  assert.equal(dom.stopConnect.textContent, "CANCEL PAIRING");
+  assert.equal(dom.connect.hidden, true);
+  dom.stopConnect.dispatch("click");
+  finishPrefetch();
+  assert.equal((await pending).error, "cancelled");
+  assert.equal(transports, 0);
+  assert.equal(dom.stopConnect.hidden, true);
+  assert.equal(dom.connect.hidden, false);
+  assert.equal(dom.codeIn.value, "ABC234");
+  assert.match(dom.status.textContent, /Pairing cancelled/);
+  assert.equal((await ctl.connect(dom.codeIn.value)).error, "no_transport");
+  assert.equal(transports, 1, "a fresh attempt can use the same code");
+});
+
 test("pad(): the page's pedals, paddles and LCD are wired through to the wire and back", async () => {
   const desk = bootInput();
   const [padEnd, hostEnd] = NetTransport.loopback({ latencyMs: 2, rnd: NetTransport.seededRnd(3) });
@@ -2199,7 +2226,7 @@ test("the phone names which end died and re-dials the same code after its own wi
   // Dropped while the page is hidden: it waits until the player is back in front of it.
   h.doc.visibilityState = "hidden";
   wires[1].fail("disconnected"); await settle();
-  assert.match(h.dom.status.textContent, /^Link lost — this phone slept, took a call or lost signal\. Reconnecting…$/);
+  assert.match(h.dom.status.textContent, /^Phone connection lost\. Reconnecting…$/);
   assert.equal(swaps.length, 2, "no dial while hidden"); assert.equal(h.ctl.state().linked, false);
   h.doc.visibilityState = "visible"; h.fire("visibilitychange"); await settle();
   assert.equal(swaps.length, 3); assert.equal(h.ctl.state().linked, true);
@@ -3356,7 +3383,7 @@ test("the phone's surface follows the game's screen from the first frame it is a
     for (let i = 0; i < 6; i++) frame();
     assert.ok(dom.body.classes.has("awaiting"), "open but not admitted: the page waits");
     assert.ok(!dom.body.classes.has("linked"), "and shows no wheel or pad the game would ignore");
-    assert.equal(dom.status.textContent, "Connected — waiting for the game… If it asks, tap ALLOW on its screen.", "it says what to do on the game's screen");
+    assert.equal(dom.status.textContent, "Waiting for the game. If it asks, tap ALLOW on its screen.", "it says what to do on the game's screen");
     allow(true); await settle();
     frame(); frame();
     assert.ok(dom.body.classes.has("linked") && !dom.body.classes.has("awaiting"), "admitted: the controls appear");

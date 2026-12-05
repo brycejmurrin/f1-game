@@ -373,10 +373,45 @@ function swapCsPane(from, id) {
   });
   return true;
 }
+function syncCsCategoryChooser(tabs) {
+  const body = $("cs-body");
+  if (!body) return;
+  let chooser = body.querySelector("#cs-category");
+  if (!chooser) {
+    chooser = document.createElement("select");
+    chooser.id = "cs-category";
+    chooser.setAttribute("aria-label", "Garage category");
+    chooser.setAttribute("aria-controls", "cs-options");
+    chooser.addEventListener("change", () => activateCsCat(chooser.value, false));
+    chooser.addEventListener("keydown", (e) => {
+      const options = Array.from(chooser.children), at = options.findIndex((op) => op.value === chooser.value);
+      let next;
+      if (e.key === "ArrowLeft") next = options[(at + options.length - 1) % options.length];
+      else if (e.key === "ArrowRight") next = options[(at + 1) % options.length];
+      else if (e.key === "Home") next = options[0];
+      else if (e.key === "End") next = options.at(-1);
+      if (!next) return;
+      e.preventDefault(); e.stopPropagation();
+      activateCsCat(next.value, false);
+    });
+    body.insertBefore(chooser, tabs);
+  }
+  chooser.replaceChildren();
+  for (const tab of tabs.querySelectorAll('[role="tab"]')) {
+    const opt = document.createElement("option");
+    opt.value = tab.dataset.csCat;
+    opt.textContent = tab.querySelector(".cs-tab-lbl").textContent;
+    chooser.appendChild(opt);
+  }
+  chooser.value = csActiveCat;
+}
+
 function activateCsCat(id, focus) {
   if (csActiveCat !== id) {
     const from = csActiveCat;
     csActiveCat = id;
+    const chooser = $("cs-body")?.querySelector("#cs-category");
+    if (chooser) chooser.value = id;
     // a pending tune's refresh closure must not outlive its pane (#6864)
     if (from === "tune") tuneExperiments.flush();
     // Browse section previews this category, then restores the original tab.
@@ -740,7 +775,7 @@ function buildSetup() {
   };
 
   const tabs = $("cs-tabs");
-  tabs.textContent = "";
+  tabs.replaceChildren();
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", "Garage categories");
   // The two tiers are layout only: a tablist owns tabs and nothing else, so a
@@ -771,6 +806,7 @@ function buildSetup() {
     const custom = getLiveryId(team.id) !== "default";
     appendTab("livery", pseudoTab("livery", "LIVERY", custom ? "CUSTOM" : "DEFAULT", custom));
   }
+  syncCsCategoryChooser(tabs);
   // Keep the active chip in the stacked strip's scrollport after a rebuild
   // (portrait / short landscape hide most of the 15 categories off-screen).
   {
@@ -1820,6 +1856,8 @@ function openSetup() {
 // next garage visit re-opened the editor on it. Watching the screen's own
 // `hidden` attribute (the js/ui/sheet-shape.js idiom) needs no new hook in game.js
 // and catches every exit, including the ones that never call this module.
+// The Photo Studio door marks its temporary cover until it restores the Garage
+// or tears down without returning, in which case the hidden Garage is an exit.
 function discardLivDraft() {
   if (!csLivCreating) return;
   csLivCreating = false; csLivDraft = null; csLivEditId = null; csLivDirty = null;
@@ -1831,8 +1869,17 @@ function discardLivDraft() {
 }
 if (typeof MutationObserver === "function") {
   const cs = $("carsetup");
-  if (cs) new MutationObserver(() => { if (cs.hidden) { ++csVisitGeneration; cs.removeAttribute("aria-busy"); clearSurfaceControls(); if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.end(); discardLivDraft(); resetLivSearch(); tuneExperiments.close(); } })
-    .observe(cs, { attributes: true, attributeFilter: ["hidden"] });
+  if (cs) new MutationObserver(() => {
+    if (!cs.hidden) return;
+    if (cs.hasAttribute("data-photo-cover")) { flushLivPreview(); return; }
+    ++csVisitGeneration;
+    cs.removeAttribute("aria-busy");
+    clearSurfaceControls();
+    if (typeof GarageSurfaceInspection !== "undefined") GarageSurfaceInspection.end();
+    discardLivDraft();
+    resetLivSearch();
+    tuneExperiments.close();
+  }).observe(cs, { attributes: true, attributeFilter: ["hidden", "data-photo-cover"] });
 }
 // ESCAPE IS ONE LEVEL. With the paint editor open, Escape pressed the garage's
 // door (data-esc-close="cs-back"): the GARAGE closed and discardLivDraft() threw

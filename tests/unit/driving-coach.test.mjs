@@ -629,6 +629,7 @@ test('cooling goal uses the existing selected practice control and displays its 
 test('WATCH pause hides pit strategy and cannot choose tyres; driving restores it', () => {
   const { coach, G, ctx, nodes } = fixture();
   let watching = true, picked = 0, selections = 0;
+  G.realRace = { isWatch: () => watching };
   ctx.RealRace = { status: () => ({ watch: watching }) };
   ctx.SettingRow.disable = (row, disabled) => { if (row) row.disabled = disabled; };
   ctx.SettingRow.wire = (row, options) => { if (row) row.write = options.write; };
@@ -639,6 +640,12 @@ test('WATCH pause hides pit strategy and cannot choose tyres; driving restores i
   const panelCoach = vm.runInContext('DrivingCoach', ctx).create(G);
   panelCoach.paint();
   nodes.get('pm-pit-choice').write('soft');
+  G.timeTrial = false;
+  G.practice = false;
+  assert.equal(panelCoach.canArm(), false, 'a followed replay car cannot arm practice');
+  assert.equal(panelCoach.armPractice(), false);
+  G.practice = true;
+  assert.equal(panelCoach.mark(), false, 'a followed replay car cannot save a checkpoint');
   assert.equal(selections, 0, 'even a retained strategy handler cannot edit replay tyres');
   assert.equal(nodes.get('pm-pit-panel').hidden, true);
   assert.equal(nodes.get('pm-pit-choice').disabled, true);
@@ -647,7 +654,14 @@ test('WATCH pause hides pit strategy and cannot choose tyres; driving restores i
   watching = false; panelCoach.paint();
   assert.equal(nodes.get('pm-pit-panel').hidden, false);
   assert.equal(nodes.get('pm-pit-choice').disabled, false);
+  assert.match(nodes.get('pm-pit-help').textContent, /^Next tyres: soft \(C4\) · drive into pit entry$/);
   assert.equal(picked, 1);
+  G.player.pitState = 'box';
+  panelCoach.paint();
+  assert.equal(nodes.get('pm-pit-help').textContent, 'Tyres are being fitted');
+  G.tyres.on = () => false;
+  panelCoach.paint();
+  assert.equal(nodes.get('pm-pit-help').textContent, 'Tyre wear is off');
 });
 
 test('setup trial hook arms real unscored launch, samples equivalence and settles once through the comparison owner', () => {

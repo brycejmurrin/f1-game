@@ -952,7 +952,7 @@ test("DONE paints a busy state before restoring the scene (Escape door stays liv
   assert.equal(b.api.state().busy, true);
   assert.equal(b.dom.byId("ps-close").disabled, false, "DONE stays the Escape door while CLOSING… paints");
   assert.equal(b.dom.byId("ps-close").textContent, "CLOSING…");
-  assert.equal(b.dom.byId("ps-panel").getAttribute("aria-busy"), "true");
+  assert.equal(b.dom.byId("ps-body").getAttribute("aria-busy"), "true");
   assert.equal(b.dom.byId("photo-studio").hidden, false, "studio stays up so CLOSING… can paint");
   assert.ok(b.dom.document.body.classList.contains("photo-studio-open"));
   assert.deepEqual(events, []);
@@ -1078,10 +1078,12 @@ test("portrait orientation: no-arg read, slot choice, CLEAR and a failed write (
   const full = boot({ storageFull: true }); full.storage.set("apex26.photoBackground", L);
   assert.equal(full.PS.setBackground(P, "portrait"), false);
   assert.equal(full.storage.get("apex26.photoBackground"), L);
-  // CLEAR BACKGROUND in the Studio names and clears the current slot
+  // CLEAR PORTRAIT BACKGROUND leaves Landscape available as a fallback
   const c = boot(); c.win.innerWidth = 393; c.win.innerHeight = 852; c.storage.set("apex26.photoBackground", L); c.storage.set("apex26.photoBackgroundPortrait", P);
-  c.api.open({ source: "garage" }); c.dom.byId("ps-background").parentNode.children[1].click();
-  assert.equal(c.dom.byId("ps-message").textContent, "Portrait menu background cleared.");
+  c.api.open({ source: "garage" }); c.dom.byId("ps-clear-portrait").click();
+  assert.match(c.dom.byId("ps-message").textContent, /^Portrait menu background cleared\..*Landscape/);
+  assert.equal(c.dom.byId("ps-clear-portrait").hidden, true);
+  assert.equal(c.dom.byId("ps-clear-landscape").hidden, false);
   assert.equal(c.storage.has("apex26.photoBackgroundPortrait"), false); assert.equal(c.storage.get("apex26.photoBackground"), L);
 });
 
@@ -1094,7 +1096,7 @@ test("a captured or saved photo selects its own Home scene after the image is st
     assert.equal(!!b.PS.background(), !full);
     b.scene.value = "garage";
     await b.api.savePhoto();
-    const bg = b.dom.byId("ps-library").children[0].children.find(el => el.textContent === "MENU BACKGROUND");
+    const bg = b.dom.byId("ps-library").children[0].children.find(el => el.textContent.endsWith("MENU BACKGROUND"));
     bg.click();
     assert.equal(b.scene.value, full ? "garage" : "photo");
   }
@@ -1416,13 +1418,50 @@ test("leaks #1: closing the studio releases the composed canvas and its preview 
   await b.api.exportPhoto(); assert.deepEqual(b.downloads, [], "nothing left to export after close");
 });
 
+test("capture opens review, and Back to Camera restores the camera pane and its scroll", async () => {
+  const b = boot(), body = b.dom.byId("ps-body");
+  b.api.open({ source: "garage" });
+  body.scrollTop = 82;
+  b.dom.byId("ps-collapse").click();
+  assert.equal(b.api.state().collapsed, true);
+  assert.equal(await b.api.capture(), true);
+  assert.equal(b.api.state().collapsed, false);
+  assert.equal(body.scrollTop, 0);
+  assert.equal(b.dom.byId("ps-group-photo").hidden, false);
+  assert.equal(b.dom.byId("ps-capture").hidden, true);
+  assert.equal(b.dom.document.activeElement, b.dom.byId("ps-review-title"));
+  assert.equal(b.dom.byId("ps-background-slot").textContent, "Applies to Landscape menus.");
+  assert.equal(b.storage.size, 0);
+  assert.equal(b.downloads.length, 0);
+  const aspect = b.dom.byId("ps-aspect");
+  aspect.value = "portrait"; aspect.dispatchEvent({ type: "change" });
+  assert.equal(b.dom.byId("ps-background-slot").textContent, "Applies to Portrait menus.");
+  b.dom.byId("ps-background").click();
+  assert.equal(!!b.PS.background("portrait"), true);
+  assert.equal(b.PS.background("landscape"), "");
+  b.dom.byId("ps-back-camera").click();
+  assert.equal(b.api.state().collapsed, true);
+  assert.equal(b.api.state().captured, true);
+  assert.equal(b.dom.byId("ps-group-photo").hidden, true);
+  assert.equal(b.dom.document.activeElement, b.dom.byId("ps-capture"));
+  b.dom.byId("ps-collapse").click();
+  assert.equal(body.scrollTop, 82);
+  b.dom.byId("ps-review").click();
+  assert.equal(b.dom.byId("ps-group-photo").hidden, false);
+  assert.equal(b.api.state().aspect, "portrait");
+});
+
 test("deferred capture keeps its requested composition; recrop retains the uncropped frame", async () => {
   let resolve; const b = boot({ readback: new Promise((r) => { resolve = r; }) });
   b.api.open({ metadata: { title: "Requested moment" } });
   const pending = b.api.capture();
   for (const [id, value] of [["ps-aspect", "portrait"], ["ps-postcard", "on"]]) {
-    const el = b.dom.byId(id); el.value = value; el.dispatchEvent({ type: "change", target: el });
+    const el = b.dom.byId(id);
+    assert.equal(el.disabled, true);
+    el.value = value; el.dispatchEvent({ type: "change", target: el });
   }
+  assert.equal(b.dom.byId("ps-aspect").value, "wide");
+  assert.equal(b.dom.byId("ps-postcard").value, "off");
   resolve({ width: 160, height: 90, data: new Uint8ClampedArray(160 * 90 * 4) });
   assert.equal(await pending, true);
   assert.match(b.dom.byId("ps-message").textContent, /160 × 90/);
@@ -1762,7 +1801,7 @@ test("race and replay photo modes keep TIME & WEATHER and never show the garage 
     const b = boot({ looks: team.specs, borrowCar: () => () => {} });
     b.api.open({ source });
     assert.equal(b.dom.byId("ps-tod-row").parentElement.hidden, false, source + " keeps TIME & WEATHER");
-    const looks = b.dom.byId("ps-body").children.find((el) => el.getAttribute && el.getAttribute("aria-label") === "GARAGE & LIGHTING");
+    const looks = b.dom.byId("ps-group-garage");
     assert.equal(looks.hidden, true, source + " hides GARAGE & LIGHTING");
     assert.equal(looks.children.some((el) => el.tagName === "DIV"), false, source + " builds no garage rows");
     b.api.close(true);

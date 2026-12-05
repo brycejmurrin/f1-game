@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
+import { seedLog } from "../helpers/seed-log.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -72,10 +74,45 @@ test("the track designer's estimate rounds before it splits", () => {
   assert.equal(fmtLap(0), "—");
 });
 
-test("the results sheet's PB delta takes its sign from the rounded value", () => {
-  const src = read("js/ui/results-sheet.js");
-  assert.match(src, /const shown = \+delta\.toFixed\(3\);/, "round first");
-  assert.match(src, /\$\{shown >= 0 \? "\+" : ""\}\$\{shown\.toFixed\(3\)\}s/, "then sign and print the rounded value");
+test("the results sheet rounds the PB delta before choosing a tie, sign or colour", () => {
+  const dom = makeDom();
+  const ctx = vm.createContext({
+    document: dom.document,
+    Ghost: { hasGhost: () => false, snapshot: () => null },
+    GhostShare: { hasGuest: () => false },
+  });
+  seedLog(ctx);
+  // results-sheet.js reads the lazy ResultsCoach at eval time (#7923 m9b carved it out).
+  vm.runInContext(read("js/ui/results-coach.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/results-coach.js") });
+  vm.runInContext(read("js/ui/results-sheet.js"), ctx, { filename: absSrc("js/ui/results-sheet.js") });
+  const { create } = vm.runInContext("GameResultsSheet", ctx);
+  let best = 80;
+  const els = {
+    resultsTitle: dom.byId("results-title"),
+    resNext: dom.byId("res-next"),
+  };
+  const api = create({
+    els,
+    track: { def: { id: "monza", name: "Monza" } },
+    fmtTime: (t) => t.toFixed(3),
+    records: { acceptedBest: () => best, acceptedPriorBest: () => 80, board: () => [] },
+  });
+  const samples = [
+    [79.9996, "TIED", ""],
+    [80.0004, "TIED", ""],
+    [79.9994, "-0.001s", "var(--faster)"],
+    [80.0006, "+0.001s", "var(--slower-ink)"],
+  ];
+  for (const [time, text, color] of samples) {
+    best = time;
+    els.resultsTable = dom.document.createElement("div");
+    api.buildTTResults();
+    const row = els.resultsTable.children.find((item) => item.children[0]?.textContent === "VS PRIOR PB");
+    assert.ok(row, `PB comparison row at ${time}`);
+    const marker = row.children[1];
+    assert.equal(marker.textContent, text, `PB comparison at ${time}`);
+    assert.equal(marker.style.color || "", color, `PB comparison colour at ${time}`);
+  }
 });
 
 // #5897: the Daily history printed raw seconds ("83.163s") where every other lap reads m:ss.mmm.

@@ -867,6 +867,35 @@ async function connectedHost(extra = {}) {
   return { h, scanners, made };
 }
 
+test("an incoming invite action survives returning from Invite Another", async () => {
+  let hash = null;
+  const { h, made } = await connectedHost({
+    handshake: {
+      inviteFromUrl: () => hash,
+      consumeInviteUrl: () => { hash = null; return true; },
+    },
+  });
+  h.elements.get("vsfriend").hidden = false;
+  h.elements.set("vs-invite-in", { value: "" });
+  try {
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    await h.lobby.inviteAnother();
+    hash = "friend";
+    h.emitWindow("hashchange");
+    const incoming = h.elements.get("vs-open-incoming");
+    assert.equal(incoming.hidden, false);
+    h.click("vs-close");
+    assert.equal(h.elements.get("vs-room").hidden, false);
+    assert.equal(h.lobby.roomState().peers.length, 1);
+    assert.equal(incoming.hidden, false);
+
+    h.click("vs-open-incoming");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(incoming.hidden, true);
+    assert.equal(h.elements.get("vs-invite-in").value, "friend");
+  } finally { h.lobby.cancel(); }
+});
+
 test("a host relays only validated guest qualifying laps to the other guest", async () => {
   const { h, made } = await connectedHost();
   try {

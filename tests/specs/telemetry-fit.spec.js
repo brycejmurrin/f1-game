@@ -59,6 +59,7 @@ async function openTrace(page, v, drivers, arrange = false) {
     await page.locator("#dh-close-btn").click();
     await page.locator("#mb-settings").click();
     await page.locator("#pm-open-appearance").click();
+    await page.locator("#appearance-show-screen-layouts").click();
     await page.getByLabel("Screen to arrange").selectOption("telemetry-detail");
     await page.locator(".arrange-route").click();
   } else {
@@ -310,7 +311,7 @@ test("arranging the wide telemetry trace resizes the rendered column and Apply k
   await expect(editor).toBeVisible();
   const initial = await width();
   await editor.getByLabel("Region", { exact: true }).selectOption("charts");
-  await editor.getByRole("button", { name: "Controls", exact: true }).click();
+  await editor.getByRole("button", { name: "Tools", exact: true }).click();
   await editor.getByRole("button", { name: "Width −", exact: true }).click();
   await expect(column).toHaveCSS("flex-grow", "0");
   const adjusted = await width();

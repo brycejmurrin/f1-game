@@ -305,12 +305,16 @@ const TitleMenu = (function () {
 
       const cont = $("mb-continue"), contSub = $("mb-continue-sub");
       if (cont && contSub) {
-        // Priority: open career → daily streak / unfinished yesterday → lastSession.
+        // Priority: selected career → unfinished current-day streak → last free play.
         const hint = (typeof ShareCode !== "undefined" && ShareCode.continueHint)
           ? ShareCode.continueHint(G) : (c ? { kind: "career" } : null);
         setHidden(cont, !hint);
         cont._apexContinue = hint || null;
         if (hint) {
+          const label = hint.title || (hint.kind === "career" && c
+            ? c.flavour === "myteam" ? "CONTINUE MY TEAM" : "CONTINUE CAREER" : "CONTINUE");
+          const labelNode = contSub.previousSibling;
+          if (labelNode?.nodeType === 3 && labelNode.nodeValue !== label + " ") labelNode.nodeValue = label + " ";
           if (hint.kind === "career" && c && !hint.sub) {
             // ShareCode absent: the same stamped-calendar line continueHint builds
             const next = cal[Math.min(c.season.round, cal.length - 1)];
@@ -319,7 +323,8 @@ const TitleMenu = (function () {
           } else {
             setText(contSub, hint.sub || "");
           }
-          setAttr(cont, "aria-label", "Continue — " + contSub.textContent);   // starts with the visible "CONTINUE"
+          const detail = hint.detail || contSub.textContent;
+          setAttr(cont, "aria-label", detail ? label + " — " + detail : label);
         }
       }
 

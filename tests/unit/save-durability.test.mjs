@@ -194,6 +194,50 @@ test("confirmed restore saves a replacement checkpoint and the selected progress
   assert.equal(h.store.get("career.driver.0").season.round, 1);
   assert.ok((await p.list("driver", 0)).items.some((x) => x.summary.round === 5 && x.reason === "before-restore")); await h.store.mirrorFlush();
 });
+test("restore reports a durable career separately from a quota-refused setup sheet", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  const sheet = "careerSetup.driver.0.haas";
+  h.store.write("career.driver.0", save(1));
+  h.store.write(sheet, { wingF: 2 });
+  assert.equal((await p.capture("driver", 0, save(1), { reason: "round" })).durable, true);
+  const id = (await p.list("driver", 0)).items[0].id;
+  h.store.write("career.driver.0", save(5));
+  h.store.write(sheet, { wingF: 9 });
+  const write = h.store.write.bind(h.store);
+  h.store.write = (key, value) => key === sheet ? { ok: true, durable: false, reason: "QuotaExceededError" } : write(key, value);
+  const result = await p.restore(await p.preview("driver", 0, id));
+  assert.equal(result.reason, "sheets-partial");
+  assert.equal(result.primaryDurable, true);
+  assert.equal(result.reloadRequired, true);
+  assert.deepEqual(Array.from(result.sheetsFailed), [sheet]);
+  assert.equal(JSON.parse(h.disk.get("apex26.career.driver.0")).season.round, 1);
+  assert.equal(JSON.parse(h.disk.get("apex26." + sheet)).wingF, 9);
+  assert.ok((await p.list("driver", 0)).items.some(row => row.reason === "before-restore"));
+  await h.store.mirrorFlush();
+});
+test("restore leaves the previous durable slot and every setup sheet intact if the slot write runs out of storage", async () => {
+  const h = boot(); await h.store.mirror.ready; const p = points(h);
+  const slot = "career.driver.0", sheet = "careerSetup.driver.0.haas", extra = "careerSetup.driver.0.ferrari";
+  h.store.write(slot, save(1));
+  h.store.write(sheet, { wingF: 2 });
+  await p.capture("driver", 0, save(1), { reason: "round" });
+  const id = (await p.list("driver", 0)).items[0].id;
+  h.store.write(slot, save(5));
+  h.store.write(sheet, { wingF: 9 });
+  h.store.write(extra, { wingF: 7 });
+  const set = h.storage.setItem.bind(h.storage);
+  h.storage.setItem = (key, value) => {
+    if (key === "apex26." + slot) throw Object.assign(new Error("full"), { name: "QuotaExceededError" });
+    return set(key, value);
+  };
+  const result = await p.restore(await p.preview("driver", 0, id));
+  assert.equal(result.ok, false);
+  assert.equal(result.reloadRequired, false);
+  assert.equal(h.store.get(slot).season.round, 5);
+  assert.equal(JSON.parse(h.disk.get("apex26." + sheet)).wingF, 9);
+  assert.equal(JSON.parse(h.disk.get("apex26." + extra)).wingF, 7);
+  await h.store.mirrorFlush();
+});
 test("#7310 R12 restore point clean tolerates missing SaveMigrate", async () => {
   const h = boot(); await h.store.mirror.ready;
   const p = points(h);
@@ -316,6 +360,31 @@ test("cancelling a career restore keeps both rows and returns focus without appl
   assert.equal(lists, 1);
   await rows[0].onclick();
   assert.equal(list.children[0].children[1].textContent, "RESTORE THIS POINT");
+});
+test("a durable career with unsaved setup sheets offers reload and identifies the slot", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const dom = makeDom(); h.c.document = dom.document;
+  vm.runInContext(src("js/ui/save-health.js") + ";globalThis.Health=SaveHealth", h.c, { filename: absSrc("js/ui/save-health.js") });
+  const summary = { year: 2026, round: 1 };
+  let complete;
+  const api = {
+    async list() { return { ok: true, items: [{ id: "point", at: 1, reason: "round", summary }] }; },
+    async preview() { return { ok: true, point: summary }; },
+    restore() { return new Promise(resolve => { complete = resolve; }); }
+  };
+  const health = h.c.Health.mount(dom.byId("health-partial"), { store: h.store, restorePoints: api });
+  const [, slot, show, list] = health.root.children[1].children.at(-1).children;
+  slot.value = "driver.1"; await show.onclick(); await list.children[0].onclick();
+  const pending = list.children[0].children[1].onclick();
+  assert.equal(slot.disabled, true);
+  assert.equal(show.disabled, true);
+  complete({ ok: false, durable: false, reason: "sheets-partial", primaryDurable: true,
+    sheetsFailed: ["careerSetup.driver.1.haas"] });
+  await pending;
+  assert.equal(slot.disabled, false);
+  assert.equal(show.disabled, false);
+  assert.match(list.children[0].children[0].textContent, /Driver slot 2 was saved.*haas/);
+  assert.equal(dom.document.activeElement.textContent, "RELOAD SAVED CAREER");
 });
 test("storage health tolerates denied storage getters and keeps report and cleanup controls usable", async () => {
   const h = boot(); await h.store.mirror.ready;

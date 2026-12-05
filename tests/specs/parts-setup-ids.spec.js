@@ -7,6 +7,7 @@
 // leave a picker, MY TEAM or the garage itself up, and the route tests assert
 // which screens are hidden, so the walk back is what makes those assertions
 // mean what they did on a fresh page..
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { toMenu, forgetStored, pinFreePlay, freeBuildOff } from "../helpers/shared-page.js";
 
@@ -55,7 +56,7 @@ test.describe("Car setup — stable DOM identifiers", () => {
   test("active category options expose data-cs-opt matching option ids", async ({ page }) => {
     await openSetup(page);
 
-    await page.locator('#cs-tabs [data-cs-cat="gearbox"]').click();
+    await pickGarageCategory(page, "gearbox");
     const optIds = await page.evaluate(() => {
       const cat = Parts.CATALOG.find((c) => c.id === "gearbox");
       const team = Teams.LIST[parseInt(localStorage.getItem("apex26.team") ?? "2")];
@@ -69,7 +70,7 @@ test.describe("Car setup — stable DOM identifiers", () => {
   test("selecting by data-cs-opt activates that option", async ({ page }) => {
     await openSetup(page);
 
-    await page.locator('#cs-tabs [data-cs-cat="fuel"]').click();
+    await pickGarageCategory(page, "fuel");
     await page.locator('#cs-options [data-cs-opt="high_octane"]').click();
     await expect(page.locator('#cs-options [data-cs-opt="high_octane"]')).toHaveClass(/active/);
   });
@@ -146,7 +147,7 @@ test.describe("Garage — TEAM tab owns team, driver and MY TEAM", () => {
     await toMenu(page);
     await page.locator("#mb-garage").click();
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+    await pickGarageCategory(page, "team");
   }
 
   test("TEAM leads the tab column and LIVERY still ends it", async ({ page }) => {
@@ -231,7 +232,7 @@ test.describe("Garage — TEAM tab owns team, driver and MY TEAM", () => {
     // you race and nothing else, and YOUR CAR is the way in.
     await page.locator("#sel-car").click();
     await expect(page.locator("#carsetup")).toBeVisible();
-    await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+    await pickGarageCategory(page, "team");
     await expect(page.locator("#cs-driver .sel-chip.active")).toContainText(surname);
   });
 });
