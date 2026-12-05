@@ -39,7 +39,10 @@ async function hostLobby(game) {
     console, window: { addEventListener() {} }, document, URL, performance, setTimeout, clearTimeout, setInterval, clearInterval,
     history: { state: { route: "menu" }, replaceState() {} }, location: { href: "https://x.test/", hash: "" },
     navigator: { clipboard: {} },
-    NetTransport: { prefetchIce: () => null, supported: () => true },
+    NetTransport: {
+      prefetchIce: () => null, supported: () => true,
+      STATUS: Object.freeze({ CONNECTING: "connecting", OPEN: "open", CLOSING: "closing", CLOSED: "closed" }),
+    },
     NetHandshake: { inviteFromUrl: () => null, inviteUrl: (c) => c, consumeInviteUrl: () => false, createInvite: async () => ({ ok: true, code: "i" }) },
     NetQr: { draw: () => false }, NetScan: { supported: () => true, create: () => ({ stop() {}, start() {} }) },
     NetRendezvous: { usingPrivateRelay: () => false },
