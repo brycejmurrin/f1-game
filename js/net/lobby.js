@@ -462,7 +462,7 @@ const NetLobby = (function () {
           }
         }
         if (transport !== watched && !transports.has(watchedId)) { stopPoll(); return; }
-        if (watched.status === "open") {
+        if (watched.status === NetTransport.STATUS.OPEN) {
           stopPoll();
           onConnected(watchedId, watched);
           return;
@@ -472,7 +472,7 @@ const NetLobby = (function () {
         if (st) say("Connecting… " + secs + "s (" + (st.ice || "?") + "/" + (st.connection || "?") + ")" + relayNote, false, true);
 
         // "closed" too: the close handler above says nothing for a pending transport.
-        const dead = watched.status === "closed" || (st && (st.ice === "failed" || st.connection === "failed"));
+        const dead = watched.status === NetTransport.STATUS.CLOSED || (st && (st.ice === "failed" || st.connection === "failed"));
         if (dead || Date.now() - started > CONNECT_TIMEOUT_MS) {
           stopPoll();
           Log.warn("net", "connect fail " + secs + "s");
@@ -1914,7 +1914,7 @@ const NetLobby = (function () {
             // A NEWER offer while the first answer is unconnected. Connected (or
             // connecting on DTLS) means the first was the live one: keep it.
             const st = pending.stats ? pending.stats() : null;
-            if (transports.has(pid) || pending.status === "open" || (st && st.connection === "connected")) return null;
+            if (transports.has(pid) || pending.status === NetTransport.STATUS.OPEN || (st && st.connection === "connected")) return null;
             // An answered pc cannot take a second offer: a fresh one answers it.
             if (!newTransport("guest")) return null;
             pending = transport;

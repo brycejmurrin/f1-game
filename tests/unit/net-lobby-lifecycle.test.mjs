@@ -137,6 +137,9 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
     NetTransport: {
       prefetchIce: prefetchIce || (() => null),
       supported: () => true,
+      // The real table (js/net/transport.js). The harness does not load that
+      // module; lobby.js compares transport status against these names.
+      STATUS: Object.freeze({ CONNECTING: "connecting", OPEN: "open", CLOSING: "closing", CLOSED: "closed" }),
     },
     NetHandshake: Object.assign({
       createInvite: async () => ({ ok: true, code: "invite" }),
