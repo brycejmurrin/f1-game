@@ -308,7 +308,7 @@ const NetSession = (function () {
         if (firstPumpAt != null) firstPumpAt += gap;
       }
       lastNow = now;
-      if (firstPumpAt == null && transport.status !== "connecting") firstPumpAt = now;
+      if (firstPumpAt == null && transport.status !== NetTransport.STATUS.CONNECTING) firstPumpAt = now;
       if (transport.pump) transport.pump(now);
 
       const pingGap = synced() ? cfg.pingEveryMs : cfg.syncPingEveryMs;
