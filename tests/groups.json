@@ -2915,6 +2915,7 @@
         "tests/unit/net-session.test.mjs",
         "tests/unit/net-snapshot.test.mjs",
         "tests/unit/net-start-arming.test.mjs",
+        "tests/unit/net-status-consts.test.mjs",
         "tests/unit/net-stub-surface.test.mjs",
         "tests/unit/net-transport-seams.test.mjs",
         "tests/unit/net-transport.test.mjs",
