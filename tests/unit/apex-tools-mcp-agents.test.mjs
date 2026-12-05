@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli } from "../helpers/apex-tools-mcp.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
@@ -28,15 +29,19 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
   const result = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_claude_agents", arguments: { verb: "list" } } }])[0].result;
   assert.equal(result.structuredContent.dryRun, true, "mock mode answers without the CLI");
   assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
-  // 2026-11-03: followup / remember / transcript left; a caller gets the reason, never a send.
-  for (const verb of ["followup", "remember", "transcript"]) {
+  // The published verb enum is the supported set. A caller never reaches the handler
+  // with a retired or unknown verb, and the argument text is not echoed.
+  const verbs = ["capabilities", "auth", "list", "local-list", "local-logs"];
+  assert.deepEqual(tool.inputSchema.properties.verb.enum, verbs);
+  const validate = new Ajv({ strict: false }).compile(tool.inputSchema);
+  assert.equal(validate({ verb: "status" }), false);
+  assert.equal(validate({ verb: "list" }), true);
+  for (const verb of ["status", "launch", "followup", "remember", "transcript"]) {
     const gone = JSON.parse(callCli("apex_claude_agents", { verb, id: "cse_contract123", options: { text: "never send" } }).stdout);
-    assert.equal(gone.error, "unsupported_verb", verb);
-    assert.match(gone.message, /2026-11-03/, verb);
+    assert.equal(gone.error, "bad_args", verb);
+    assert.match(gone.message, /verb must be one of capabilities, auth, list, local-list, local-logs/, verb);
     assert.ok(!JSON.stringify(gone).includes("never send"), verb);
   }
-  const refused = JSON.parse(callCli("apex_claude_agents", { verb: "launch" }).stdout);
-  assert.equal(refused.error, "unsupported_verb");
 });
 
 test("apex_cursor_agents publishes four properties and stays inside the tools/list byte budget", () => {

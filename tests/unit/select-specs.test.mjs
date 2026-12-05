@@ -20,6 +20,7 @@ import { cssSpecs, CSS_LAYOUT_SPECS, CSS_SMOKE_ONLY, specsOf, fit, maxDeclaredTi
   SELECTED_GATE, FIXED_GATE_SPECS, MANUAL_OPT_IN_SPECS, dropBootFallback, BOOT_FALLBACK_REASONS,
   scopeCarryForward, SOURCE_AFFECTED, specsAffectedBySource, specsRacing, circuitsOf, select } from "../../tools/ci/select-specs.mjs";
 import { specsAffectedByImpact } from "../../tools/lib/impact-map.mjs";
+import { ADAPTED, ADAPTED_RUNNER, TWINNED } from "../../tools/ci/twinned-specs.mjs";
 import { pick } from "../../tools/ci/pick-tests.mjs";
 import { failedSpecsFrom, unattributedFailuresFrom } from "../../tools/ci/junit-failed.mjs";
 import { recall } from "../../tools/ci/select-recall.mjs";
@@ -425,6 +426,31 @@ test("a spec that reserves more than the selected-gate timeout runs in the OVER-
   assert.deepEqual(imola.overBudgetSpecs, []);
   assert.ok(imola.coveredByVmTwin.some((s) => s.file === "tests/specs/imola-foundation.spec.js"),
     "ADAPTED imola-foundation must route through coveredByVmTwin, not overBudget");
+});
+
+test("a spec-hosted VM block is labelled and never listed as its own twin", () => {
+  // #8563 m4: twinOf(adapted) is the spec, so coveredByVmTwin used to report twin === file.
+  // Joined so this file adds no quoted game.js literal (tree.rawGameReads only moves down).
+  const game = ["js/game", ".js"].join("");
+  const plan = select(undefined, DEFAULT_BUDGET_MIN, { files: [game] });
+  const rows = plan.coveredByVmTwin;
+  assert.ok(rows.length > 0, "js/game.js routes VM-covered specs");
+  const self = rows.filter((row) => row.twin === row.file);
+  assert.deepEqual(self.map((row) => row.file), [], "no coveredByVmTwin row may name the spec as its twin");
+  const hosted = rows.filter((row) => row.file in ADAPTED);
+  assert.ok(hosted.length > 0, "js/game.js must surface at least one spec-hosted VM block");
+  for (const row of hosted) {
+    assert.equal(row.specHosted, true, row.file);
+    assert.equal(row.runner, ADAPTED_RUNNER, row.file);
+    assert.equal(row.twin, undefined, row.file);
+    assert.ok(row.tests > 0, row.file);
+    assert.ok(!plan.selected.some((s) => s.file === row.file), `${row.file} stays out of the browser plan`);
+  }
+  for (const row of rows) {
+    if (row.file in ADAPTED) continue;
+    assert.equal(row.twin, TWINNED[row.file], `${row.file} keeps its hand twin`);
+    assert.equal(row.specHosted, undefined, row.file);
+  }
 });
 
 test("fixed blocking specs can never run under the selected gate's timeout", () => {

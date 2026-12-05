@@ -49,11 +49,17 @@ test("an ADAPTED spec is its own twin: skipped on the gate, dropped locally, run
     assert.ok(!/from "@playwright\/test"/.test(fs.readFileSync(path.join(ROOT, spec), "utf8")),
       `${spec} imports from @playwright/test and cannot see the APEX_VM_PAGE switch`);
   }
-  // The selected gate skips them and names the spec itself as the twin.
+  // The selected gate skips them. The VM block lives in the spec, so the row
+  // is labelled spec-hosted and names the runner — never the spec as its own twin.
   const r = fit(specs, 15);
   assert.deepEqual(r.selected, []);
   assert.deepEqual(r.coveredByVmTwin.map((x) => x.file).sort(), specs.sort());
-  for (const row of r.coveredByVmTwin) assert.equal(row.twin, row.file);
+  for (const row of r.coveredByVmTwin) {
+    assert.equal(row.specHosted, true, row.file);
+    assert.equal(row.runner, ADAPTED_RUNNER, row.file);
+    assert.notEqual(row.twin, row.file, row.file);
+    assert.ok(row.tests > 0, row.file);
+  }
   // The local runner drops them, flags them adapted (run-playwright sets APEX_VM_PAGE=1 on that flag).
   const [one] = specs;
   assert.deepEqual(partitionArgs([one], {}).dropped, [{ spec: one, twin: one, adapted: true }]);
