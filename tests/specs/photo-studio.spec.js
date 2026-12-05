@@ -62,14 +62,15 @@ test("a cold title Photo Studio opens on the home garage without waiting for hom
   });
   // The other garage specs wait for #overlay[data-home-ready] first. This one
   // clicks while that flag may still be unset; the door holds until Home draws.
-  // Opening then clears the flag, and the software-GL runner (three forced onto
-  // WebGL) may not present another garage frame inside the boot budget, so the
-  // pin is the open: the studio is up on the home garage.
+  // PhotoStudio is a lexical global (the same read as the circuit spec). It is
+  // not a property of window, so window.PhotoStudio stays empty while the studio
+  // is open. The title also builds the default circuit in the background; that
+  // Bahrain log is not this door's subject.
   await clickLive(page, "mb-photo");
   await page.waitForFunction(() => {
     const studio = document.getElementById("photo-studio");
-    const state = window.PhotoStudio && PhotoStudio.state();
-    return !!(studio && !studio.hidden && state && state.open && state.source === "home");
+    const state = PhotoStudio.state();
+    return !!(studio && !studio.hidden && state.open && state.source === "home");
   }, null, { polling: 100, timeout: BOOT_MS });
   expect(pageErrors).toEqual([]);
 });
