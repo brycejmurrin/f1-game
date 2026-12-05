@@ -144,9 +144,15 @@ bit-identical), re-measured here on the TLX WebGPU page instead of the Node VM. 
 
 ## 6. A default that is sharp when the phone can afford it (for #5227; `js/ui/scale.js` is held by #5205)
 
-Today: the phone cap is 1.5 with no exception (`js/render/shared/glx-facade.js`: `mobileTier: isMobile`; the
-`tlx.js` comment that GRAPHICS HIGH restores full DPR is stale), and RESOLUTION is pinned MED, so the governor
-cannot touch pixels. Proposed, as one change once Bryce's benchmark under `?lab=dpr2` shows scale 1.0 holding 60:
+Today, after #5222: the phone DPR cap is 1.5 by default, and that default has exceptions.
+`js/render/shared/glx-facade.js` still sets `mobileTier: isMobile`. `js/render/three/tlx.js` `dprCapFor` and
+`js/render/glx/glx.js` `resize` start a phone at 1.5. GRAPHICS HIGH lifts the cap to 2 when the floor tier is 0
+(`js/perf/governor.js` `_syncPresetDpr` → `setDprPreset(2)`). It does not restore the device's full DPR.
+RESOLUTION MAX is opt-in and may raise the cap to the device DPR, at most 3 (`js/ui/scale.js` RES_MODES `max`).
+A crash-floor `capDpr` can still lower it. RESOLUTION is not pinned to MED: phone AUTO ceilings at 0.75
+(`PHONE_AUTO_CEIL`) and an iPhone's default mode is HIGH (`defaultResMode`). The list below is the 2026-11-10
+proposal, from when the note said the cap was 1.5 with no exception. Proposed, as one change once Bryce's
+benchmark under `?lab=dpr2` shows scale 1.0 holding 60:
 
 - phone DPR cap 2, RESOLUTION default AUTO. The governor's existing order is resolution first (0.1 steps down to
   0.5), then the feature ladder. Range on an 852×393 panel: 1704×786 at best, 852×393 at worst.
