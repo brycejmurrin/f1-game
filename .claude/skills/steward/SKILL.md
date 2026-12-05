@@ -100,8 +100,8 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
   `check_run` events, act on a run's completion. A `workflow_dispatch` run you wait on does NOT wake a PR
   subscription: arm one `send_later` of ≤ 50 minutes per run. Before ending a turn waiting on a dependency,
   record its merge wake in your Hand-off. See [dependency wakes and subscription fallbacks](references/host-watch.md).
-- **Wake on a green draft run:** go straight on, no nudge: agent `pr-reviewer` (§Land 1), then `ship-pr` (§Land 2),
-  then ready + `land` (§Land 3). On the awaited PR's merge: sync once (§Red 5) and carry on.
+- **Wake on a green draft run:** go straight on, no nudge: `ship-pr` (§Land 2),
+  then ready + `land` (§Land 3), with §Land 1 already done. On the awaited PR's merge: sync once (§Red 5) and carry on.
 
 ## Red
 
@@ -139,7 +139,7 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
    gate's plan row): tick it with its evidence, or move what is left of it into the `land:` item. An item that needs Bryce's device is his: never strike it; ask (§Lane 6). A CONFLICTING/DIRTY PR syncs first (§Red 5): a ready flip
    on a dirty PR starts no CI. Flip only after the draft CI run on this head has FINISHED (D-046): the ready run
    shares the `ci-pr-<n>` group and cancels a draft run still in flight.
-   **Review** (a diff touching `js/`, `css/`, `index.html` or `sw.js`): once that draft run has finished, run agent
+   **Review** (a diff touching `js/`, `css/`, `index.html` or `sw.js`): after the first push (during draft CI), run agent
    `pr-reviewer` on the PR and tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in
    ONE push, whose draft run then gates the flip as above. Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377; blocking is re-decided after 2 weeks).
    Bryce's own `land` skips it: when the PR timeline has a `labeled land` event whose actor is `brycejmurrin` with no
