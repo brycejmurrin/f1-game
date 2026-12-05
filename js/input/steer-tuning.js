@@ -500,11 +500,14 @@ function lineBand() {
 }
 
 // Slider + its readout, the pair every row in this panel repeats.
+function tuneReadout(id) { return $(id + "-v"); }
 function paintRow(id, v, label) {
-  const el = $(id), out = $(id + "-v");
+  const el = $(id), out = tuneReadout(id);
   if (el) el.value = v;
   if (out) out.textContent = label === undefined ? String(v) : label;
 }
+// During input, these sliders already own their thumb position.
+function paintTuneReadout(id, v, label = v) { tuneReadout(id).textContent = label; }
 function paintPace(v) {
   const input = $("pm-pace"), label = paceLabel(v);
   input.value = v;
@@ -605,8 +608,8 @@ function applySteerTuning() {
   // feeds them straight into G.WHEELBASE/G.STEER_MAX_SLIP/G.PACE. A store value
   // outside a knob's range (an edited apex26.steerRate, a downgrade from a build
   // with a wider range) would EXTRAPOLATE rather than clamp — a steerRate of 50
-  // computes a negative wheelbase, not an error. The ten oninput handlers below
-  // are DOM-clamped by the range input's own min/max and never take this path;
+  // computes a negative wheelbase, not an error. Live slider handlers
+  // clamp their own range values and never take this path;
   // this is the one that runs on every boot, reading whatever localStorage holds.
   const rate    = clamp(numStore.get("steerRate",  2), SLIDER_MIN, SLIDER_MAX);
   const expo    = clamp(numStore.get("steerExpo",  6), SLIDER_MIN, SLIDER_MAX);
@@ -760,54 +763,28 @@ function applySteerTuning() {
   refreshPresetButtons();
   refreshMacros();
 }
-$("pm-rate").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerRate", v);
-  G.WHEELBASE = wheelbaseFromSlider(v); $("pm-rate-v").textContent = v; clearPreset();
-};
-$("pm-expo").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerExpo", v);
-  // LINEARITY reaches the DIGITAL ramp too — it ramps in shaped (road-wheel)
-  // space and reads G.STEER_EXPO live (digitalStep in js/input/input.js).
-  G.STEER_EXPO = expoFromSlider(v);
-  $("pm-expo-v").textContent = v; clearPreset();
-};
-$("pm-smooth").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerSmooth", v);
-  Input.setTiltSmoothing(cutoffFromSmooth(v)); $("pm-smooth-v").textContent = v; clearPreset();
-};
-$("pm-lock").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerLock", v);
-  G.STEER_MAX_SLIP = lockFromSlider(v); $("pm-lock-v").textContent = v; clearPreset();
-};
-$("pm-speedsteer").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("steerSpeed", v);
-  G.STEER_SPEED_REF = speedRefFromSlider(v);
-  $("pm-speedsteer-v").textContent = v; clearPreset();
-};
-if ($("pm-weight")) $("pm-weight").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("carWeight", v);
-  G.YAW_INERTIA = weightFromSlider(v);
-  G.YAW_DAMP = yawDampFromSlider(v);
-  $("pm-weight-v").textContent = v; clearPresetFor("carWeight");   // not preset-owned: a no-op, kept so the rule reads the same everywhere
-};
-if ($("pm-adaptbtn")) $("pm-adaptbtn").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("adaptiveButtons", v);
-  Input.setAdaptiveButtons(adaptMixFromSlider(v));
-  $("pm-adaptbtn-v").textContent = adaptLabel(v);
-  clearPreset();   // preset-owned (PRESET_STORE) — the chip must stop claiming PRO
-};
-if ($("pm-brakecue")) $("pm-brakecue").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("brakeCue", v);
-  if ((typeof BrakeCue !== "undefined")) BrakeCue.setLevel(v);
-  $("pm-brakecue-v").textContent = ((typeof BrakeCue !== "undefined") && BrakeCue.labelOf) ? BrakeCue.labelOf(v) : (v <= 1 ? "OFF" : "CUE " + v);
-  clearPreset();   // preset-owned (PRESET_STORE), same as every sibling slider
-};
-if ($("pm-gripsteer")) $("pm-gripsteer").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("gripSteer", v);
-  if ((typeof GripSteer !== "undefined") && GripSteer.setLevel) GripSteer.setLevel(v);
-  $("pm-gripsteer-v").textContent = ((typeof GripSteer !== "undefined") && GripSteer.labelOf) ? GripSteer.labelOf(v) : (v <= 1 ? "OFF" : "GRIP " + v);
-  clearPreset();
-};
+for (const [id, key, push, label] of [
+  ["pm-rate", "steerRate", (v) => { G.WHEELBASE = wheelbaseFromSlider(v); }],
+  // The digital ramp reads the same shaped-space LINEARITY gain live.
+  ["pm-expo", "steerExpo", (v) => { G.STEER_EXPO = expoFromSlider(v); }],
+  ["pm-smooth", "steerSmooth", (v) => Input.setTiltSmoothing(cutoffFromSmooth(v))],
+  ["pm-lock", "steerLock", (v) => { G.STEER_MAX_SLIP = lockFromSlider(v); }],
+  ["pm-speedsteer", "steerSpeed", (v) => { G.STEER_SPEED_REF = speedRefFromSlider(v); }],
+  ["pm-weight", "carWeight", (v) => {
+    G.YAW_INERTIA = weightFromSlider(v);
+    G.YAW_DAMP = yawDampFromSlider(v);
+  }],
+  ["pm-adaptbtn", "adaptiveButtons", (v) => Input.setAdaptiveButtons(adaptMixFromSlider(v)), adaptLabel],
+  ["pm-brakecue", "brakeCue", (v) => {
+    if (typeof BrakeCue !== "undefined") BrakeCue.setLevel(v);
+  }, (v) => (typeof BrakeCue !== "undefined" && BrakeCue.labelOf) ? BrakeCue.labelOf(v) : (v <= 1 ? "OFF" : "CUE " + v)],
+  ["pm-gripsteer", "gripSteer", (v) => {
+    if (typeof GripSteer !== "undefined" && GripSteer.setLevel) GripSteer.setLevel(v);
+  }, (v) => (typeof GripSteer !== "undefined" && GripSteer.labelOf) ? GripSteer.labelOf(v) : (v <= 1 ? "OFF" : "GRIP " + v)],
+  ["pm-help", "drivingHelp", (v) => { G.ROAD_FOLLOW = helpFromSlider(v); }],
+]) {
+  wireTune(id, key, SLIDER_MIN, SLIDER_MAX, push, label, paintTuneReadout);
+}
 // The AUDIO DRIVING CUES row is injected by js/audio/driving-cues.js, which under
 // LAZY_AUDIO runs after this boot wiring: the row stores, sets its level and paints
 // itself (its own oninput); this delegated listener only drops the preset chip.
@@ -815,18 +792,11 @@ if ($("pm-gripsteer")) $("pm-gripsteer").oninput = (e) => {
 $("advanced-inner").addEventListener("input", (e) => {
   if (e.target && e.target.id === "pm-audiocues") clearPresetFor("audioCues");
 });
-$("pm-help").oninput = (e) => {
-  const v = clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX); store.set("drivingHelp", v);
-  G.ROAD_FOLLOW = helpFromSlider(v); $("pm-help-v").textContent = v; clearPreset();
-};
 $("pm-pace").oninput = (e) => {
   const v = clamp(+e.target.value, PACE_MIN, PACE_MAX); store.set("pace", v);
   G.PACE = paceFromSlider(v); paintPace(v);
 };
-$("pm-line").oninput = (e) => {
-  const v = clamp(+e.target.value, LINE_MIN, LINE_MAX); store.set("raceLine", v);
-  G.raceLineAssist = v / 5; $("pm-line-v").textContent = lineLabel(v); clearPreset();
-};
+wireTune("pm-line", "raceLine", LINE_MIN, LINE_MAX, (v) => { G.raceLineAssist = v / 5; }, lineLabel, paintTuneReadout);
 // ROOKIE also turns the throttle over to the car; that key lives in game.js,
 // so set it here and let its setting row read it back.
 if ($("pm-preset-rookie")) $("pm-preset-rookie").onclick = () => {
@@ -854,14 +824,14 @@ $("pm-preset-pro").onclick = handBackPreset("pro");
    moving HAPTICS or the pad DEAD ZONE keeps the chip on PRO; it used to call
    clearPreset() unconditionally and read CUSTOM for settings no preset writes
    (tests/unit/steer-presets.test.mjs pins both directions). */
-function wireTune(id, key, lo, hi, push, label) {
+function wireTune(id, key, lo, hi, push, label, paint = paintRow) {
   const el = $(id);
   if (!el) return;
   el.oninput = (e) => {
     const v = clamp(+e.target.value, lo, hi);
     store.set(key, v);
     push(v);
-    paintRow(id, v, label ? label(v) : undefined);
+    paint(id, v, label ? label(v) : undefined);
     clearPresetFor(key);
   };
 }
