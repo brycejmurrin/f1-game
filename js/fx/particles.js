@@ -510,7 +510,9 @@ const Particles = (function () {
     if (alphaDirty) _statAlphaExpand++;
     _statAddExpand++;
     let pa = alphaDirty ? 0 : _lastPa, pb = 0;
-    if (curtainFloats) {
+    // A flare forces this expand with the alpha batch unchanged (#7885). Writing
+    // the prefix then would shrink the count to the curtain and drop the rain.
+    if (curtainFloats && alphaDirty) {
       const need = (MAX + _rainN + CURTAIN_SAMPLES) * FLOATS_PER;
       if (_vertA.length < need) _vertA = new Float32Array(need);
       _vertA.set(_curtain);
