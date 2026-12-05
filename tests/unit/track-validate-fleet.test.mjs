@@ -205,6 +205,23 @@ test("judge: the crossing list is capped (bug-hunt 6.2)", () => {
   assert.ok(j.stats.crossings <= 64);
 });
 
+// #8338 row 4 — the validator's storage caps are the registry's, including the
+// map half the bounds rule uses. Judge-only keys (lap, amber point count) stay here.
+test("storage caps and the map half match CustomTracks.LIMITS (#8338 row 4)", () => {
+  const { V, C } = bootEditor();
+  for (const k of ["ptsMin", "ptsMax", "spacing", "hwMin", "hwMax"]) assert.equal(V.LIMITS[k], C.LIMITS[k], k);
+  assert.equal(V.LIMITS.ptsAmber, 180, "the amber point count is the validator's own");
+  assert.equal(C.LIMITS.ptsAmber, undefined);
+  assert.equal(V.LIMITS.lenMin, 2500);
+  assert.equal(C.LIMITS.lenMin, undefined);
+  const edge = ellipse(); edge[4] = [C.LIMITS.coord, 0];
+  const on = V.check(design({ pts: edge }));
+  assert.ok(!on.issues.some((i) => i.code === "bounds"), "the registry coord is still on the map: " + JSON.stringify(on.issues));
+  const past = ellipse(); past[4] = [C.LIMITS.coord + 1, 0];
+  const off = V.check(design({ pts: past }));
+  assert.ok(off.issues.some((i) => i.code === "bounds" && i.level === "red"), JSON.stringify(off.issues));
+});
+
 test("check: every point stacked on one spot is a RED build error in < 1 s, banked or not (R3-NUMERICS-3)", () => {
   const { V, Tracks, ctx } = bootEditor();
   // A zero-length loop: total = 0 → ds = 0, and bankingProfile's smoothing

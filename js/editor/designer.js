@@ -105,7 +105,7 @@ const TrackDesigner = (function () {
   const tick = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiTick) GameAudio.uiTick(); };
   const selectSnd = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiSelect) GameAudio.uiSelect(); };
   const copy = (d) => JSON.parse(JSON.stringify(d));
-  const lattice = (pts) => pts.map((p) => [Math.round(p[0] * 4) / 4, Math.round(p[1] * 4) / 4]);
+  const lattice = (pts) => pts.map((p) => [CustomTracks.q(p[0]), CustomTracks.q(p[1])]);
   const fmtKm = (m) => (m / 1000).toFixed(2) + " km";
   const fmtLap = (s) => { if (!(s > 0)) return "—"; const ds = Math.round(s * 10), m = Math.floor(ds / 600), r = (ds - m * 600) / 10; return m + ":" + (r < 10 ? "0" : "") + r.toFixed(1); };   // round first: never "1:60.0"
   function blank() {
@@ -1272,7 +1272,7 @@ const TrackDesigner = (function () {
     ui.heightDelta.min = "0.25"; ui.heightDelta.max = String(CustomTracks.LIMITS.rise * 2); ui.heightDelta.step = "0.25";
     ui.heightDelta.setAttribute("aria-label", "Elevation change in metres");
     const readDelta = () => {
-      if (ui.heightDelta.value.trim() && Number.isFinite(+ui.heightDelta.value)) heightStep = Math.max(0.25, Math.min(CustomTracks.LIMITS.rise * 2, Math.round(+ui.heightDelta.value * 4) / 4));
+      if (ui.heightDelta.value.trim() && Number.isFinite(+ui.heightDelta.value)) heightStep = Math.max(0.25, Math.min(CustomTracks.LIMITS.rise * 2, CustomTracks.q(+ui.heightDelta.value)));
       ui.heightDelta.value = String(heightStep); refreshControls();
     };
     ui.heightDelta.addEventListener("change", readDelta);
@@ -2174,7 +2174,7 @@ const TrackDesigner = (function () {
   }
   /** Per-node height lattice (same as ElevPresets.clampH / the strip). */
   function elevH(h) {
-    return typeof ElevPresets !== "undefined" ? ElevPresets.clampH(h) : Math.round((+h || 0) * 4) / 4;
+    return typeof ElevPresets !== "undefined" ? ElevPresets.clampH(h) : CustomTracks.q(+h || 0);
   }
   /** Replace the whole heights[] array (group elev from the strip). Keeps sel/span. */
   function setHeights(list, anchor) {
