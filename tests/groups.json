@@ -237,6 +237,7 @@
     "tests/unit/carve-a-modules.test.mjs",
     "tests/unit/catalog-discovery.test.mjs",
     "tests/unit/cdmcp-measure.test.mjs",
+    "tests/unit/census-hooks.test.mjs",
     "// gpu-census.yml's real-GPU Verdict as functions (tools/gfx/census-verdict.mjs)",
     "// plus its plan gate (nightly skip, push request) executed on a scratch repo; < 1 s.",
     "// #4783 rows 4 and 6: the uniform-write and shadow-discard gates of the real-GPU verdict; < 1 s.",
