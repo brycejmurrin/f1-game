@@ -117,9 +117,16 @@ test("solo quali: after SIMULATE the sheet has a MENU exit (one press) and Escap
   await flush();
   const q = doc.getElementById("quali"), back = doc.getElementById("q-back");
   assert.equal(q.getAttribute("data-net"), null, "a solo sheet is not a friend sheet");
+  const title = doc.getElementById("q-title"), go = doc.getElementById("q-go");
+  assert.equal(title.textContent, "ESTIMATED QUALIFYING ORDER");
+  g.G.raceGrid = "rev10";
   doc.getElementById("q-sim").onclick();
   assert.ok(q.classList.contains("q-done"));
+  assert.match(title.textContent, /SIMULATED · P\d+$/);
   assert.equal(back.textContent, "MENU", "the door out is named");
+  const qualifyingPosition = +title.textContent.match(/P(\d+)$/)[1];
+  const startingPosition = qualifyingPosition <= 10 ? 11 - qualifyingPosition : qualifyingPosition;
+  assert.equal(go.textContent, "TO THE GRID · START P" + startingPosition);
   back.onclick();   // Escape presses this same button (data-esc-close)
   await flush(10);
   assert.equal(g.sandbox.__apex.info().state, "menu");

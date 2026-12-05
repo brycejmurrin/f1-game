@@ -18,6 +18,7 @@
 // geo sample: menuPrep idle, Tracks.building clear, modelsReady, and 1.5 s of post-GC geoLive stability. Total geoLive
 // is bimodal from bay rebuilds (~+15 mesh) even after GC, so the leak assert uses sticky kinds (chunk+carSh+tex) —
 // late Bahrain steps chunk; bay mesh churn is excluded. Flap/GPU texture asserts stay strict.
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
 
 const WARM = 3, EDITS = 6;
@@ -116,7 +117,7 @@ test.describe("Garage livery churn", () => {
     await awaitMenuTrackBuilt(page);
     await page.locator("#sel-car").click();
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="livery"]').click();
+    await pickGarageCategory(page, "livery");
     await page.locator(".cs-liv-create").click();
     await expect(page.locator('input[data-liv-field="c2"]')).toHaveCount(1);
     // GPU textures three actually allocates (not render targets): the backend's own create/destroy.

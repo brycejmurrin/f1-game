@@ -290,8 +290,47 @@ var GameAudioSignal = (function () {
       return !!(glx && (glx.isMobile || glx.mobileTier));
     } catch (e) { return false; }
   }
+  // The crowd/ERS 0..1 clamp (unary plus; NaN and anything not > 0 become 0).
+  // engine.js keeps its own: M4.clamp, and Number.isFinite so a NaN is 0.
+  function clamp01(x) {
+    x = +x;
+    if (!(x > 0)) return 0;
+    if (x > 1) return 1;
+    return x;
+  }
+  // One setTargetAtTime aim. The copies drifted, so each caller passes its
+  // cache key and which epsilon actually applies:
+  //   abs       skip when |Δ| < abs (crowd, rivals' first gate, ers with no rel, aimGain)
+  //   rel       skip when |Δ| <= |target| * rel (ers with rel, engine aimParam)
+  //   eps       rivals' second gate: |Δ| < max(eps.abs, eps.rel * |target|), and a
+  //             target of exactly 0 always passes this gate
+  //   relFloor  aimGainRel: target !== 0 and |Δ| <= max(1e-4, |target| * relFloor)
+  //   gain      cache on the node, write node.gain; a missing node returns
+  //   bare      no guard (engine aimParam still throws on a missing param)
+  function aim(param, target, t, tau, opts) {
+    const o = opts || {};
+    if (o.gain) {
+      if (!param) return;
+    } else if (!o.bare) {
+      if (!param || typeof param.setTargetAtTime !== "function") return;
+    }
+    const prev = param[o.key];
+    if (prev === target || (prev !== undefined && aimClose(prev, target, o))) return;
+    const dest = o.gain ? param.gain : param;
+    dest.setTargetAtTime(target, t, tau);
+    param[o.key] = target;
+  }
+  function aimClose(prev, target, o) {
+    const d = Math.abs(prev - target);
+    if (o.abs != null && d < o.abs) return true;
+    if (o.rel != null && d <= Math.abs(target) * o.rel) return true;
+    const eps = o.eps;
+    if (eps && target !== 0 && d < Math.max(eps.abs, eps.rel * Math.abs(target))) return true;
+    if (o.relFloor != null && target !== 0 && d <= Math.max(1e-4, Math.abs(target) * o.relFloor)) return true;
+    return false;
+  }
   return {
-    create, detectPeriod, findStableLoop, lowTier, noiseBuffer,
+    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim,
     blipFireTotal() { return blipFireTotal; },
     lastHost() { return lastHostRef; },
   };

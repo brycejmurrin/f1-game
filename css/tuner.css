@@ -632,7 +632,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
 /* The title is the one thing worth reading here, so it gets the size. It also
    has to truncate — uploaded file names are arbitrarily long. */
 .as-now-title {
-  font-size: 15px; font-weight: 700; color: var(--text); line-height: 1.25;
+  font-size: var(--fs-2); font-weight: 700; color: var(--text); line-height: 1.25;
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .as-now-sub { font-size: var(--fs-micro); color: var(--dim); }
@@ -649,13 +649,13 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   min-width: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
   min-height: max(var(--tap), var(--tap-paint), calc(44px / var(--ui-scale)));
   display: flex; align-items: center; justify-content: center;
-  padding: 0; font-size: 15px; line-height: 1; border-radius: var(--r-sm);
+  padding: 0; font-size: var(--fs-2); line-height: 1; border-radius: var(--r-sm);
   border: 1px solid var(--plate-line); background: var(--plate);
   color: var(--text); cursor: pointer;
 }
 /* Play/pause is the primary action of the three: same square, filled. */
 .as-tbtn-main {
-  font-size: 16px; background: rgba(255,255,255,0.15);
+  font-size: var(--fs-3); background: rgba(255,255,255,0.15);
   border-color: rgba(255,255,255,0.28);
 }
 /* Gated per the tokens.css policy: a tap sticks :hover on iOS. */
@@ -795,7 +795,7 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   min-height: max(84px, calc(44px / var(--ui-scale)));
 }
 #flyby-inner[data-density="compact"] #fb-head { margin-bottom: calc(var(--gap) / 6); }
-#flyby-inner[data-density="compact"] #fb-head h2 { font-size: 16px; }
+#flyby-inner[data-density="compact"] #fb-head h2 { font-size: var(--fs-3); }
 #flyby-inner[data-density="compact"] #fb-profile { font-size: var(--fs-micro); }
 #flyby-inner[data-density="compact"] #fb-status {
   font-size: var(--fs-micro); min-height: 0; margin: 0 0 calc(var(--gap) / 6);
@@ -891,7 +891,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
 #flyby-inner[data-density="compact"][data-rail="on"] #fb-head {
   flex-direction: column; align-items: stretch; gap: calc(var(--gap) / 3);
 }
-#flyby-inner[data-density="compact"][data-rail="on"] #fb-head h2 { font-size: 15px; }
+#flyby-inner[data-density="compact"][data-rail="on"] #fb-head h2 { font-size: var(--fs-2); }
 
 /* ---------- SHORT PANEL: compact tuner head ----------
    The tuner is docked full-height, so when the panel is short the head is what
@@ -936,7 +936,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #lt-head,
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #ct-head { margin-bottom: 2px; }
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #lt-head h2,
-  :is(#lighting-inner, #camtune-inner)[data-density="compact"] #ct-head h2 { font-size: 16px; }
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"] #ct-head h2 { font-size: var(--fs-3); }
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #lt-profile,
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] #ct-profile { font-size: var(--fs-micro); }
   :is(#lighting-inner, #camtune-inner)[data-density="compact"] .lt-preview-row { gap: 3px; margin: 2px 0; }
@@ -1153,7 +1153,7 @@ body:not(.photo-mode):has(> #flyby:not([hidden]) > #flyby-inner[data-density="co
   /* Title on its own line: at 210px it was wrapping around the FREE CAMERA
      button and costing the rail a whole extra line. */
   :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] #lt-head { flex-direction: column; align-items: stretch; gap: 4px; }
-  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] #lt-head h2 { font-size: 15px; }
+  :is(#lighting-inner, #camtune-inner)[data-density="compact"][data-rail="on"] #lt-head h2 { font-size: var(--fs-2); }
   /* Preview choices pack from their own readable width. At the usual 210px
      rail five choices become 3 + 2; a future added choice or narrower local
      panel rebalances without changing a column count. */

@@ -21,7 +21,7 @@ const DesignerProfile = (function () {
   const clampH = (h) => {
     if (typeof ElevPresets !== "undefined" && ElevPresets.clampH) return ElevPresets.clampH(h);
     const cap = lim().rise, v = Number.isFinite(+h) ? +h : 0;
-    return Math.round(Math.min(cap, Math.max(-cap, v)) * 4) / 4 || 0;
+    return CustomTracks.q(Math.min(cap, Math.max(-cap, v))) || 0;
   };
   const fmtRise = (r) => (r < 0 ? "−" : "+") + String(Math.abs(r));
   const fmtKm = (m) => (m / 1000).toFixed(2) + " km";

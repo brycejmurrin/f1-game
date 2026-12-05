@@ -1216,6 +1216,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
+  "js/physics/ai-pitwall.js",  // AiPitWall (#7930 m6): rivalsOf, wetLapsToStop, replan, think. Pure, no G. Lazy: the eager shell is at its budget; neighbour of ai-strategy.js
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
@@ -1247,6 +1248,7 @@ const LAZY_RACE_SESSION_EDGES = [
   ["js/ui/podium-beat.js", "js/race/podium-beat.js"], // RacePodium.create mounts PodiumBeat
   ["js/race/pit-geom.js", "js/race/pit-lane.js"],
   ["js/race/pit-geom.js", "js/race/pit-strategy.js"], // PitStrategy destructures PitGeom.STRAIGHT_V at eval
+  ["js/physics/ai-pitwall.js", "js/race/pit-strategy.js"], // PitStrategy.think/replan call AiPitWall at call time (#7930 m6)
   ["js/race/radio-lines.js", "js/race/race-radio.js"],
   ["js/race/race-facts.js", "js/race/race-radio.js"],
   ["js/race/spotter.js", "js/race/race-radio.js"],
@@ -1572,6 +1574,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/build-props.js",
+  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
@@ -1593,6 +1596,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/scenery/circuit-kit.js", "js/track/scenery/build-props.js"],
   ["js/track/core/hidden-faces.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/build-props.js"],
+  ["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"],
 ];
 
 // MULTIPLAYER (js/net/*). 241 KB of WebRTC — nostr/rendezvous signalling, SDP,

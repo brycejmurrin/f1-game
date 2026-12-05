@@ -59,6 +59,24 @@ then re-run it and give them the `new` URL. Deleting `state.json` alone rotates 
 `node tools/mcp/browser-http-up.mjs --stop`. The server otherwise keeps headless Chromium alive, detached, and the
 next browser tool breaks one browser at a time (AGENTS.md rule 5).
 
+## Grok Bot box Chrome: use llvmpipe, not SwiftShader
+
+On the shared Grok Bot box, default `box-chrome` uses SwiftShader WebGL. Under Apex race load the
+Chrome GPU process stalls about 60 s after To the Grid, then crashes (exit 512). After a few crashes
+Chrome blocklists WebGL and the game shows "Graphics reset" or "Graphics unavailable". That is a box
+limit, not a build regression: do not file it as one.
+
+```bash
+echo llvmpipe > /tmp/sand-box-browser-no-swiftshader
+```
+
+The flag file is wiped on a box refresh. Then fully restart Chrome (every process must exit) and run
+`box-chrome about:blank`. The launcher adds `--use-gl=angle --use-angle=gl --ignore-gpu-blocklist`.
+`chrome://gpu` should show `ANGLE (Mesa, llvmpipe ...)` with WebGL not Disabled.
+
+Verified on build 33160 (`4f74e33`), 4 Dec 2026: grid in about 20 s, about 6 fps on tier 4, no GPU
+crash.
+
 ## Do not
 
 - Add this server to `.mcp.json`. Keep the checkout's configured catalog; phone-browser stays a separate bridge.

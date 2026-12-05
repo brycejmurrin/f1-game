@@ -22,11 +22,14 @@ const TrackFixes = (function () {
   const ORDER = Object.freeze(["start", "length", "bounds", "spacing", "points", "kink", "radius", "fold", "crossing", "clearance"]);
   const REPEAT = { crossing: 4, clearance: 3, fold: 4 };            // several crossings in one round; one try for the rest
 
-  const q = (v) => Math.round(v * 4) / 4;
+  const q = CustomTracks.q;
   const wrap01 = (v) => ((v % 1) + 1) % 1;
   const lattice = (pts) => pts.map((p) => [q(p[0]), q(p[1])]);
   const km = (m) => (m / 1000).toFixed(2) + " km";
-  const LIM = () => (typeof TrackValidate !== "undefined" && TrackValidate.LIMITS) || { lenMin: 2500, lenMax: 7000, lenAmber: 3500, rMin: 9, kinkMin: 7, bridgeSep: 7, ptsMin: 8 };
+  const LIM = () => (typeof TrackValidate !== "undefined" && TrackValidate.LIMITS) || {
+    lenMin: 2500, lenMax: 7000, lenAmber: 3500, rMin: 9, kinkMin: 7, bridgeSep: 7,
+    ptsMin: CustomTracks.LIMITS.ptsMin,
+  };
   const zonesCap = () => (typeof CustomTracks !== "undefined" && CustomTracks.LIMITS && CustomTracks.LIMITS.zones) || 24;
   const warn = (msg) => { if (typeof Log !== "undefined" && Log.warn) Log.warn("track", msg); };
 

@@ -502,6 +502,7 @@ function create(G) {
     say("Let go of the stick…");
     const generation = stickGeneration;
     const owner = Input.padCalibrationOwner ? Input.padCalibrationOwner() : undefined;
+    if (Input.armPadCalibration) Input.armPadCalibration();
     const device = calibrationDevice();
     const request = calibration = { id: device && device.id, index: device && device.index, timer: 0, generation, owner };
     request.timer = stickTimer = setTimeout(() => {
