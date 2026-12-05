@@ -1886,6 +1886,7 @@
     "tests/unit/xr-backend-pin.test.mjs",
     "tests/unit/xr-boot-window-raf.test.mjs",
     "tests/unit/xr-cull-union.test.mjs",
+    "tests/unit/xr-probe-policy.test.mjs",
     "tests/unit/xr-visibility-pause.test.mjs",
     "// Speed-scaled yaw damp (local SPEED_YAW_* in player-forces): step-steer",
     "// overshoot ≤12% at 61.1 m/s / ≤14% at 83.3 m/s; ≤50 m/s and lift-off",
