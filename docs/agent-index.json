@@ -4502,6 +4502,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/physics/ai-pitwall.js",
+      "global": "AiPitWall",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/physics/ai-start.js",
       "global": "AiStart",
       "roster": "tag"
