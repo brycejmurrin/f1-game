@@ -32,6 +32,18 @@ const WeatherArc = (function () {
   const wetOf = (w) => hasTM() ? TyreModel.wetness(asRain(w), null)
     : asRain(w) === "rain" ? 1 : w === "wet" ? 0.5 : 0;
 
+  /** Road wetness `e` s into arc `a`: the exact solution of dw/dt = (target-w)/τ
+   *  for the linear ramp (w(0) = w0), then for the constant target past `dur`.
+   *  The one ramp. Forecast.wetAt fills a missing w0 or dur, then calls this. */
+  function wetAt(a, e) {
+    if (!(e > 0)) return a.w0;
+    const w1 = wetOf(a.to), dur = a.dur, s = (w1 - a.w0) / dur, tau = s >= 0 ? TAU_WET : TAU_DRY;
+    const ramp = (u) => a.w0 + s * u - s * tau * (1 - Math.exp(-u / tau));
+    if (e <= dur) return ramp(e);
+    const wE = ramp(dur);
+    return w1 + (wE - w1) * Math.exp(-(e - dur) / (w1 >= wE ? TAU_WET : TAU_DRY));
+  }
+
   const P = { tauW: TAU_WET, tauD: TAU_DRY };   // one pooled param object, not one per call (#7640)
   function segAt(a, i, n, t) {
     P.rs = a.w0s ? a.w0s[i] : a.w0; P.w1 = wetOf(a.to); P.dur = a.dur; P.wOut = a.w0; P.cell = a.cell || null;
@@ -375,16 +387,6 @@ const WeatherArc = (function () {
     let ownT = 0;
     const now = () => (typeof G.raceT === "number" && Number.isFinite(G.raceT)) ? G.raceT : ownT;
 
-    /** Road wetness `e` s into arc `a`: the exact solution of dw/dt = (target-w)/τ
-     *  for the linear ramp (w(0) = w0), then for the constant target past `dur`. */
-    function wetAt(a, e) {
-      if (!(e > 0)) return a.w0;
-      const w1 = wetOf(a.to), dur = a.dur, s = (w1 - a.w0) / dur, tau = s >= 0 ? TAU_WET : TAU_DRY;
-      const ramp = (u) => a.w0 + s * u - s * tau * (1 - Math.exp(-u / tau));
-      if (e <= dur) return ramp(e);
-      const wE = ramp(dur);
-      return w1 + (wE - w1) * Math.exp(-(e - dur) / (w1 >= wE ? TAU_WET : TAU_DRY));
-    }
     /** Seconds into `a` at which the road turns inter-wet (0.25): 0 if it
      *  already is, null if this arc never gets there — what the engineer's
      *  "rain in N laps" counts to. Monotone within one arc, so bisection. */
@@ -676,6 +678,6 @@ const WeatherArc = (function () {
       get plan() { return plan; }, set plan(v) { plan = v; },
     };
   }
-  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS, treadFallback };
+  return { create, arcSeq, showerStopPays, grooveX, dryLine, LADDER, IDS, TARGETS, WET_SEGS, treadFallback, wetAt, TAU_WET, TAU_DRY };
 })();
 Object.freeze(WeatherArc);

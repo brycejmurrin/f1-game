@@ -96,6 +96,35 @@ test("drift guard: Forecast's road model is WeatherArc's — the real weather-ar
   assert.match(read("js/race/weather-arc.js"), new RegExp(`TAU_WET = ${F.TAU_WET}, TAU_DRY = ${F.TAU_DRY}`));
 });
 
+// Recorded on deploy tip 2b49106c before Forecast.wetAt called WeatherArc.wetAt.
+// Forecast fills a missing w0 / dur; both functions then return these numbers.
+test("one wetness ramp: the pin is unchanged for e <= 0, a missing w0, a missing dur, wetting and drying", () => {
+  const pin = [
+    { name: "e <= 0", arc: { from: "dry", to: "rain", w0: 0, dur: 120 }, e: 0, out: 0 },
+    { name: "e < 0", arc: { from: "wet", to: "rain", w0: 0.5, dur: 80 }, e: -4, out: 0.5 },
+    { name: "missing w0", arc: { from: "wet", to: "rain", dur: 100 }, e: 40, out: 0.6602695178799634 },
+    { name: "missing w0 at e <= 0", arc: { from: "rain", to: "dry", dur: 90 }, e: 0, out: 1 },
+    { name: "missing dur", arc: { from: "dry", to: "rain", w0: 0 }, e: 30, out: 0.36980236611413453 },
+    { name: "wetting", arc: { from: "dry", to: "rain", w0: 0, dur: 120 }, e: 40, out: 0.26711586313327235 },
+    { name: "wetting past dur", arc: { from: "dry", to: "wet", w0: 0, dur: 60 }, e: 90, out: 0.498433017429443 },
+    { name: "drying", arc: { from: "rain", to: "dry", w0: 1, dur: 180 }, e: 50, out: 0.872351780466763 },
+    { name: "drying past dur", arc: { from: "rain", to: "dry", w0: 1, dur: 180 }, e: 240, out: 0.0375205938072444 },
+  ];
+  const W = ctx.WeatherArc;
+  assert.equal(typeof W.wetAt, "function");
+  assert.equal(W.TAU_WET, 8);
+  assert.equal(W.TAU_DRY, 36);
+  assert.equal(F.TAU_WET, W.TAU_WET);
+  assert.equal(F.TAU_DRY, W.TAU_DRY);
+  for (const row of pin) {
+    const got = F.wetAt(row.arc, row.e);
+    assert.equal(got, row.out, row.name);
+    const w0 = typeof row.arc.w0 === "number" ? row.arc.w0 : F.wetAt(row.arc, 0);
+    const dur = Math.max(1, row.arc.dur || 60);
+    assert.equal(W.wetAt({ w0, to: row.arc.to, dur }, row.e), got, row.name + " ramp");
+  }
+});
+
 // ── 2. uncertainty ──────────────────────────────────────────────────────────
 
 test("the stated time is inside a bound that grows with lead, never exact far out, and converges monotonically", () => {
