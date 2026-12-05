@@ -2667,6 +2667,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/camera/flyby-shots-data.js",
+      "global": "FlybyShotsData",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/camera/flyby-sight.js",
       "global": "FlybySight",
       "roster": "tag"
@@ -4505,6 +4510,11 @@
       "path": "js/physics/ai-pace.js",
       "global": "AiPace",
       "roster": "tag"
+    },
+    {
+      "path": "js/physics/ai-pitwall.js",
+      "global": "AiPitWall",
+      "roster": "LAZY_RACE_SESSION"
     },
     {
       "path": "js/physics/ai-start.js",

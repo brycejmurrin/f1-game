@@ -139,7 +139,7 @@
             const hf = hash(i * 7 + extra);
             const rr = ring + (hash(i * 5 + extra) - 0.5) * extra * 0.5;
             const x = cx + Math.cos(a) * rr, z = cz + Math.sin(a) * rr;
-            const gy = (typeof terrainYAt === "function" && terrainYAt(x, z));
+            const gy = (typeof terrainYAt === "function" && terrainYAt(x, z));   // raw on purpose: past the ribbon; a miss keeps pyMin (38 misses, #7874)
             const baseY = (gy != null && Number.isFinite(gy)) ? gy - 0.5 : pyMin;
             mountain(x, z, baseY,
                      wMin + hf * wMin * 0.9, hMin + hf * hMin * 0.5,
@@ -489,6 +489,7 @@
         const a = anchor(k, -1, gap + w * 0.62);
         // Seat on local terrain, not lap pyMin — pyMin buried dune skirts
         // several metres under the ribbon (ground-audit worst ~2.3–5.7 m).
+        // Raw on purpose (#7874): 5 of these sit past the ribbon and keep the anchor.
         const gy = (typeof terrainYAt === "function" && terrainYAt(a.c[0], a.c[2]));
         const baseY = (gy != null && Number.isFinite(gy)) ? gy - 0.15 : a.c[1];
         mountain(a.c[0], a.c[2], baseY, w, h,
@@ -518,7 +519,7 @@
           const w   = 40 + hash(k * 9 + side) * 18;
           const h   =  2.5 + hash(k * 11 + side) * 2.5;
           const a = anchor(k, side, gap + w * 0.62);
-          const gy = (typeof terrainYAt === "function" && terrainYAt(a.c[0], a.c[2]));
+          const gy = (typeof terrainYAt === "function" && terrainYAt(a.c[0], a.c[2]));   // raw on purpose: 6 sit past the ribbon and keep the anchor (#7874)
           const baseY = (gy != null && Number.isFinite(gy)) ? gy - 0.15 : a.c[1];
           mountain(a.c[0], a.c[2], baseY, w, h,
             { seg: 6, seed: k * 5 + side * 3 + 40, rough: 0.38, snowline: 1.6,
@@ -546,6 +547,7 @@
           const th = deg * Math.PI / 180, ux = -Math.sin(th), uz = Math.cos(th);
           const x = lb.cx + ux * dist, z = lb.cz + uz * dist;
           // Beyond the terrain ribbon these landmarks stand on the rendered floor.
+          // Raw on purpose (#7874): both sit past the ribbon, so the floor is the height (2 misses).
           const y = (terrainYAt(x, z) ?? api.track.surface.floorY) - 0.3;
           const t = [-uz, 0, ux];                 // across the sightline
           return { c: [x, y, z], t, u: [0, 1, 0], r: [-ux, 0, -uz] };

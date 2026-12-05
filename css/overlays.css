@@ -957,7 +957,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 /* Private relay tokens are copied/shared; allow their longer secret to wrap. */
 #pm-phonepad-code[data-private="true"],
 #vsfriend .vs-bigcode[data-private="true"] {
-  font-size: 20px;
+  font-size: var(--fs-6);
   letter-spacing: 0.08em;
   text-indent: 0;
   overflow-wrap: anywhere;
@@ -970,7 +970,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   text-indent: 0.16em;
   text-transform: uppercase;
 }
-#vsfriend .vs-codebox[maxlength="64"] { font-size: 14px; letter-spacing: 0.02em; text-indent: 0; }
+#vsfriend .vs-codebox[maxlength="64"] { font-size: var(--fs-micro); letter-spacing: 0.02em; text-indent: 0; }
 #vsfriend #vs-code-entry { margin-top: calc(var(--gap) * 0.5); }
 
 /* Compact multiplayer is an information-dense workflow, not a splash screen.
@@ -1262,7 +1262,7 @@ body:has(> :is(#select, #career, #carsetup):not([hidden])) :is(#update-chip, #in
   /* The chips scale with the rest of the cluster. Landscape sizes them for a
      phone (11px), and desktop now shares that grid — at arm's length on a 27"
      monitor an 11px countdown is the one readout you cannot actually read. */
-  #hud-ot, #hud-aero { font-size: 15px; padding: 6px 12px; }
+  #hud-ot, #hud-aero { font-size: var(--fs-2); padding: 6px 12px; }
   /* 10px off the bottom is a phone's budget, spent because a phone has no
      height to spare. A monitor does, and at this size the cluster hugging the
      edge reads as something that fell off the screen. */

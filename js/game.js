@@ -1161,6 +1161,30 @@ const _cockMat = new Float32Array(16), _cockU = [0, 1, 0];   // stabilized cockp
 const _cockP = [0, 0, 0];   // camera-anchored rig origin (see the cockpit branch)
 const tmpR = [0, 0, 0], tmpF = [0, 0, 0], tmpU = [0, 1, 0], tmpP = [0, 0, 0];
 const _groundR = [0, 0, 0], _groundF = [0, 0, 0], _groundU = [0, 1, 0];
+// Body pitch/roll/heave onto tmpMat. Draw-only. The haze anchor is posed before
+// the side-frustum continue (#4751); every other car is posed after it (#7885 m7).
+function poseBody(_baPitch, roll, heave, car) {
+  // Pitch: POSITIVE = NOSE DOWN (c.baPitch; vantage.js reads it). Nose-UP until 2026-10-02.
+    if (_baPitch) {
+      const cp = Math.cos(_baPitch), sp = Math.sin(_baPitch);
+      for (let i = 0; i < 3; i++) {
+        const f = tmpF[i], u = tmpU[i];
+        tmpF[i] = f * cp - u * sp;
+        tmpU[i] = u * cp + f * sp;
+      }
+    }
+    if (roll) {
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      for (let i = 0; i < 3; i++) {
+        const r = tmpR[i], u = tmpU[i];
+        tmpR[i] = r * cr + u * sr;
+        tmpU[i] = u * cr - r * sr;
+      }
+    }
+    basisMat(tmpR, tmpU, tmpF, tmpP, tmpMat);
+    if (heave) tmpMat[13] += heave;   // body only; _groundMat keeps the tyres planted
+    if (car.pitState === "box") { const a = pits.stopAnim(car); if (a.lift) tmpMat[13] += a.lift; }
+}
 // Pre-allocated scratch matrices — zero-GC hot-path matrix math.
 const MAT_IDENT = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
 // The in-race car model matrix is a REFLECTION (det −1, see basisMat/tmpU). The
@@ -7991,8 +8015,8 @@ function render(dt) {
       bankC = Tracks.banking(track, cS, renderX, _bankScratch);
       tmpP[1] = smp2.p[1] + (bankC ? bankC.dy : 0);   // road SURFACE height: legit
     }
-    // Wheels and shadows ride the track plane at every heading. Cosmetic pitch
-    // and roll are applied afterwards to a separate copy of the chassis axes.
+    // Wheels and shadows ride the track plane. A culled rival skips poseBody on
+    // this copy; the haze anchor is posed before the side-frustum continue.
     const yv = yawVisInterp(c);
     M4.roadFrameAxes(smp2.r, smp2.t, yv, bankC ? bankC.roll : 0, _groundR, _groundU, _groundF);
     for (let i = 0; i < 3; i++) {
@@ -8009,37 +8033,11 @@ function render(dt) {
     const _vF = Math.min(1, Math.abs(c.speed || 0) / vTop());
     const _ba = bodyAttitude.update(c, tmpP[1], dt, (c.speed || 0) * smp2.t[1], aeroDfMult(c) * _vF * _vF, _vF);
     const _baPitch = _ba.pitch, _baRoll = _ba.roll, _baHeave = _ba.heave;
-    // Pitch: rotate forward+up around the right axis, POSITIVE = NOSE DOWN — the c.baPitch
-    // sign (braking > 0; vantage.js reads it so). It rotated nose-UP until 2026-10-02, so
-    // brake-dive lifted the nose; now the nose dips on the brakes and lifts on power.
-    if (_baPitch) {
-      const cp = Math.cos(_baPitch), sp = Math.sin(_baPitch);
-      for (let i = 0; i < 3; i++) {
-        const f = tmpF[i], u = tmpU[i];
-        tmpF[i] = f * cp - u * sp;
-        tmpU[i] = u * cp + f * sp;
-      }
-    }
-    if (_baRoll) {
-      const cr = Math.cos(_baRoll), sr = Math.sin(_baRoll);
-      for (let i = 0; i < 3; i++) {
-        const r = tmpR[i], u = tmpU[i];
-        tmpR[i] = r * cr + u * sr;
-        tmpU[i] = u * cr - r * sr;
-      }
-    }
-    basisMat(tmpR, tmpU, tmpF, tmpP, tmpMat);
-    // C2 visual suspension heave: bob the BODY up/down in world-Y only (kerb/crest
-    // absorption). tmpMat carries the body mesh; _groundMat (wheels/contact/shadow)
-    // was built from the un-offset tmpP, so the tyres stay planted on the road.
-    if (_baHeave) tmpMat[13] += _baHeave;
-    // On the jacks (PitLane.stopAnim): the body rises with the wheels, which
-    // drawPlayerWheels lifts by the same number off _groundMat.
-    if (c.pitState === "box") { const a = pits.stopAnim(c); if (a.lift) tmpMat[13] += a.lift; }
     if (!FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c);   // blob now; sun / lamp caster next frame
     carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
-    if (c === hazeAnchor) haze.mark(c, tmpMat);   // EXHAUST HEAT HAZE: the anchor's wake (the player, or from an onboard eye the car ahead on power — js/fx/car-fx.js)
     const _lodD2 = FieldLod.d2(tmpP, camEye, c.isPlayer), _lod = FieldLod.tier(_lodD2, fovY, c);   // rival LOD by projected size: camera distance x lens, with hysteresis (js/car/field-lod.js)
+    if (c === hazeAnchor) poseBody(_baPitch, _baRoll, _baHeave, c);
+    if (c === hazeAnchor) haze.mark(c, tmpMat);   // world state: an off-screen anchor still refreshes the plume (#4751)
     // Side frustum: 8 m sphere, same planes as propBatches. Player never culled.
     if (!c.isPlayer && _carCullPlanes) {
       const x = tmpP[0], y = tmpP[1], z = tmpP[2], r = 8;
@@ -8051,6 +8049,7 @@ function render(dt) {
       if (_out) continue;
     }
     if (FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c, FieldLod.castsShadow(_lodD2, fovY));   // visible cars only; rivals cast into the maps within 50 m (lens-adjusted, like the detail tier)
+    if (c !== hazeAnchor) poseBody(_baPitch, _baRoll, _baHeave, c);   // a rival rejected above never reaches this
     // Cockpit view: the interior is a VIEWMODEL — anchored to the CAMERA, not to
     // the car's rendered position. Orientation is the same yawVis as the body
     // (heading vs road tangent) so the nose rotates when the car does. The seat
