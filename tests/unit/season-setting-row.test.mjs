@@ -1,0 +1,125 @@
+/* season-setting-row.test.mjs — SEASON SETUP's six weekend-rule choices are
+ * SettingRows (LABEL ‹ VALUE ›), with today's labels, option text and order.
+ *
+ * The presets, the calendar's move/remove controls and the CALENDAR / WEEKEND
+ * RULES switch stay chips: seeing those options side by side is the task.
+ * This file builds the screen in a VM and reads the rows. It does not paint.
+ *
+ * Run: node --test tests/unit/season-setting-row.test.mjs
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import { i18nStub } from "../helpers/i18n-stub.mjs";
+import { makeDom } from "../helpers/mini-dom.mjs";
+import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
+const read = (name) => fs.readFileSync(`${ROOT}/${name}`, "utf8");
+const src = (p) => read(p).replace(/^const\b/gm, "var");
+
+const ROWS = [
+  ["ss-quali", "QUALIFYING", "true", "ON", [["true", "ON"], ["false", "OFF"]]],
+  ["ss-sprint", "SPRINT RACE", "true", "ON", [["false", "OFF"], ["true", "ON"], ["rounds", "SPRINT ROUNDS"]]],
+  ["ss-laps", "RACE DISTANCE", "57", "57 LAPS", [
+    ["3", "3 LAPS"], ["5", "5 LAPS"], ["10", "10 LAPS"], ["25", "25 LAPS"], ["57", "57 LAPS"],
+  ]],
+  ["ss-points", "POINTS", "modern", "25-18-15… (2010–)", [
+    ["modern", "25-18-15… (2010–)"], ["classic", "10-6-4… (1991–2002)"],
+  ]],
+  ["ss-fl", "FASTEST LAP POINT", "false", "OFF", [["false", "OFF"], ["true", "+1 (2019–2024 RULE)"]]],
+  ["ss-drop", "DROPPED SCORES", "0", "ALL COUNT", [
+    ["0", "ALL COUNT"], ["2", "DROP WORST 2"], ["3", "DROP WORST 3"],
+  ]],
+];
+
+function load() {
+  const dom = makeDom({ tagFor: (id) => (/^(ss-back|ss-apply|mb-season)$/.test(id) ? "button" : "div") });
+  const G = {
+    $: (id) => dom.byId(id), els: {}, soundOn: false, season: null,
+    store: { get: (k, d) => d, set() {} }, buildSelect() {}, refreshCareerButton() {},
+    armConfirm: (btn, txt, act) => { act(); return true; },
+  };
+  const sb = {
+    I18n: i18nStub(),
+    Math, console, Object, Array, Number, String, JSON, Map, Set, Date, parseFloat, parseInt, isFinite,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: dom.document,
+    addEventListener() {}, removeEventListener() {},
+    setTimeout: () => 0, clearTimeout() {},
+    GameAudio: { uiTick() {}, uiSelect() {} },
+    ScrollFade: { refresh() {} },
+    SeasonCal: {
+      config: () => ({
+        trackIds: ["a", "b"], quali: true, sprint: true, laps: 57,
+        points: "modern", flPoint: false, drop: 0, sprintIds: [],
+      }),
+      PRESETS: [{ id: "full", label: "FULL" }], presetIds: () => ["a"], shuffled: (x) => x,
+      LAP_OPTS: [3, 5, 10, 25, 57], SPRINT_POINTS: [8, 7, 6, 5, 4, 3, 2, 1], DROP_OPTS: [0, 2, 3],
+      canRace: () => true, matchesConfig: () => false, hasProgress: () => false,
+      rounds: () => 2, trackIndex: () => 0,
+      applyConfig: (draft) => ({ ok: true, durable: true, season: { config: draft } }),
+    },
+    Tracks: { LIST: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C", country: "X" }] },
+  };
+  sb.window = sb;
+  vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
+  vm.runInNewContext(src("js/ui/setting-row.js"), sb, { filename: absSrc("js/ui/setting-row.js") });
+  vm.runInNewContext(src("js/career/season-ui.js"), sb, { filename: absSrc("js/career/season-ui.js") });
+  return { ui: sb.SeasonUI.create(G), $: G.$, G };
+}
+
+function rulesOf($) {
+  return $("ss-pool").children.find((n) => n.dataset.seasonSection === "rules");
+}
+
+function optionsOf(sel) {
+  return sel.querySelectorAll("option").map((o) => [o.value, o.textContent]);
+}
+
+test("season setup: the six weekend rules are SettingRows, in today's order", () => {
+  const { ui, $ } = load();
+  ui.open();
+  const rules = rulesOf($);
+  const rows = rules.children.filter((n) => n.classList.contains("set-row"));
+  assert.deepEqual(rows.map((r) => r.id), ROWS.map((r) => r[0]));
+  assert.equal(rules.querySelectorAll(".sel-chip").length, 0, "the rule pane has no chips");
+  assert.equal(rules.querySelectorAll(".chip-row").length, 0, "the rule pane has no hand-built chip row");
+  assert.ok($("ss-presets").classList.contains("chip-row"), "presets stay chips");
+  assert.ok($("ss-presets").querySelector(".sel-chip"), "a preset is still a chip");
+
+  for (const [id, label, value, selected, options] of ROWS) {
+    const row = $(id);
+    assert.equal(row.className, "set-row", id);
+    assert.equal(row.getAttribute("role"), "group", id);
+    assert.equal(row.getAttribute("aria-labelledby"), id + "-label", id);
+    assert.equal(row.querySelector(".tune-label").textContent, label, id);
+    assert.equal(row.querySelector(".tune-label").id, id + "-label", id);
+    const sel = $(id + "-sel");
+    assert.equal(sel.tagName, "SELECT", id);
+    assert.ok(row.contains(sel), id);
+    assert.equal($(id + "-prev").getAttribute("data-step"), "-1", id);
+    assert.equal($(id + "-next").getAttribute("data-step"), "1", id);
+    assert.equal(sel.value, value, id);
+    assert.deepEqual(optionsOf(sel), options, id);
+    assert.equal(optionsOf(sel).find((o) => o[0] === sel.value)[1], selected, id);
+  }
+});
+
+test("season setup: stepping a row writes the typed value, not the select's string", () => {
+  const { ui, $, G } = load();
+  ui.open();
+  $("ss-quali-sel").click();
+  assert.match($("ss-summary").textContent, /Qualifying off/);
+  $("ss-sprint-sel").click();
+  assert.match($("ss-note").textContent, /sprint weekends/);
+  assert.ok($("ss-cal").querySelector("button[aria-pressed]"), "SPRINT ROUNDS adds a per-round chip");
+  $("ss-laps-sel").click();
+  $("ss-apply").onclick();
+  assert.equal(G.season.config.quali, false);
+  assert.equal(G.season.config.sprint, "rounds");
+  assert.equal(G.season.config.laps, 3);
+  assert.equal(typeof G.season.config.laps, "number");
+});

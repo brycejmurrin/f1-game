@@ -1,0 +1,1 @@
+Fixed: Season Setup's six weekend-rule choices (qualifying, sprint, race distance, points, fastest-lap point, dropped scores) are the same LABEL ‹ VALUE › rows as Settings, in the same order, with the same option text. Presets, the calendar controls and the section switch stay chips.
