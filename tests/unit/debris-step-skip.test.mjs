@@ -319,6 +319,69 @@ test("a failed mirror demotion keeps the dynamic index until a successful retry"
   assert.equal(dynamicCars.has(0), false, "a missing body still clears its stale index");
 });
 
+test("IncidentSim handback recovers a transient demotion and the next promotion is not stranded", async () => {
+  const kinematic = Symbol("KinematicPositionBased");
+  const dynamic = Symbol("Dynamic");
+  const calls = [];
+  let kinematicFails = 0;
+  const mirror = {
+    setBodyType(type) {
+      calls.push(type);
+      if (type === kinematic && kinematicFails > 0) { kinematicFails--; throw new Error("body type transition failed"); }
+    },
+    setTranslation() {}, setRotation() {}, setLinvel() {}, setAngvel() {},
+  };
+  const d = lateRapier();
+  const ready = d.M.ready();
+  d.finish({ RigidBodyType: { KinematicPositionBased: kinematic, Dynamic: dynamic } });
+  assert.equal(await ready, true);
+  assert.equal(d.M.prime(), true);
+  const { dynamicCars, poseCached } = d.M.__seatMirror(mirror);
+  const car = d.G.cars[0];
+  Object.assign(car, { px: 0, pz: 0, head: 0.4, speed: 40, vLat: 0, yawRateCur: 0, human: true, isPlayer: true, prog: 0 });
+  Object.assign(d.G, {
+    player: car, pace: { k: 1 }, PACE: 1, vTop: () => 72, smp: {},
+    trackFrom: (px, pz) => ({ s: px, x: -pz }),
+    worldFromTrack: (s, x) => ({ x: s, z: -x }),
+  });
+  d.G.track.total = 5000;
+  for (const file of ["js/race/race-control.js", "js/physics/incident-sim.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), d.ctx, { filename: absSrc(file) });
+  const incident = vm.runInContext("IncidentSim", d.ctx);
+  incident.create(d.G);
+  const launch = () => { incident.forceLaunch(); incident.preStep(1 / 60); };
+
+  kinematicFails = 1;
+  launch();
+  assert.equal(incident.owns(car), true, "the first promotion lands");
+  assert.equal(dynamicCars.has(0), true);
+  poseCached[0] = 1;
+  const beforeHandback = calls.length;
+  assert.equal(incident.release(car), true);
+  assert.equal(incident.owns(car), false);
+  assert.equal(dynamicCars.has(0), false, "the same-world retry clears the stranded index");
+  assert.equal(poseCached[0], 0, "the successful retry re-poses the kinematic mirror");
+  assert.deepEqual(calls.slice(beforeHandback), [kinematic, kinematic], "handback retries the rejected demotion once");
+  launch();
+  assert.equal(incident.owns(car), true, "the next promotion is not rejected after the retry");
+  assert.equal(dynamicCars.has(0), true);
+  assert.equal(incident.status().rejected.failedPromotion, 0);
+
+  // Both handback attempts reject: the index stays, mirror sync still skips, and
+  // the next promotion in this same world is accepted anyway.
+  kinematicFails = 100;
+  poseCached[0] = 1;
+  assert.equal(incident.release(car), true);
+  assert.equal(incident.owns(car), false);
+  assert.equal(dynamicCars.has(0), true, "a failed demotion keeps the index so mirror sync skips the body");
+  assert.equal(poseCached[0], 1, "a failed demotion does not re-pose the kinematic mirror");
+  assert.doesNotThrow(() => d.M.step(1 / 60));
+  launch();
+  assert.equal(incident.owns(car), true, "a stranded index does not reject the next promotion");
+  assert.equal(dynamicCars.has(0), true);
+  assert.equal(incident.status().rejected.failedPromotion, 0);
+});
+
 test("settled marble grip applies only on the car's road deck", () => {
   const constants = ["MARBLE_GRIP_R", "MARBLE_GRIP_PER", "MARBLE_GRIP_MIN", "HAZARD_Y_TOL"]
     .map(name => POOLS.match(new RegExp(`const ${name} = [^;]+;`))[0]).join("\n");
