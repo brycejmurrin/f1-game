@@ -68,27 +68,22 @@ const AppearanceOpts = (function () {
   const root = () => (typeof document !== "undefined" ? document.documentElement : null);
   const byId = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
 
-  function oneOf(v, allowed, fallback) {
-    const s = String(v == null ? "" : v);
-    for (const [id] of allowed) if (id === s) return s;
-    return fallback;
-  }
   function normHex(v, fallback) {
     const m = String(v || "").trim().match(/^#?([0-9a-fA-F]{6})$/);
     return m ? ("#" + m[1].toLowerCase()) : fallback;
   }
 
-  let theme = oneOf(store.get(K_THEME, "dark"), THEMES, "dark");
-  let menuAccent = oneOf(store.get(K_MENU, "ember"), ACCENTS, "ember");
-  let hudAccent = oneOf(store.get(K_HUD, "team"), ACCENTS, "team");
+  let theme = Dom.oneOf(store.get(K_THEME, "dark"), THEMES, "dark");
+  let menuAccent = Dom.oneOf(store.get(K_MENU, "ember"), ACCENTS, "ember");
+  let hudAccent = Dom.oneOf(store.get(K_HUD, "team"), ACCENTS, "team");
   let menuHex = normHex(store.get(K_MENU_HEX, PRESET_HEX.brand), PRESET_HEX.brand);
   let hudHex = normHex(store.get(K_HUD_HEX, PRESET_HEX.brand), PRESET_HEX.brand);
-  let textSize = oneOf(store.get(K_TEXT, "normal"), TEXT_SIZES, "normal");
-  let contrast = oneOf(store.get(K_CONTRAST, "off"), CONTRASTS, "off");
-  let cvdMode = oneOf(store.get(K_CVD, "off"), CVD_MODES, "off");
-  let appIcon = oneOf(store.get(K_ICON, "default"), ICON_SETS, "default");
-  let units = oneOf(store.get(K_UNITS, "kmh"), UNITS, "kmh");
-  let help = oneOf(store.get(K_HELP, "on"), HELPS, "on");
+  let textSize = Dom.oneOf(store.get(K_TEXT, "normal"), TEXT_SIZES, "normal");
+  let contrast = Dom.oneOf(store.get(K_CONTRAST, "off"), CONTRASTS, "off");
+  let cvdMode = Dom.oneOf(store.get(K_CVD, "off"), CVD_MODES, "off");
+  let appIcon = Dom.oneOf(store.get(K_ICON, "default"), ICON_SETS, "default");
+  let units = Dom.oneOf(store.get(K_UNITS, "kmh"), UNITS, "kmh");
+  let help = Dom.oneOf(store.get(K_HELP, "on"), HELPS, "on");
 
   /** A km/h reading in the player's unit, rounded for display. */
   function speed(kph) {
@@ -342,21 +337,21 @@ const AppearanceOpts = (function () {
     }
   }
   function setTheme(v) {
-    theme = oneOf(v, THEMES, "dark");
+    theme = Dom.oneOf(v, THEMES, "dark");
     store.set(K_THEME, theme);
     applyAll();
     paintRow("pm-uitheme", theme);
     return theme;
   }
   function setMenuAccent(v) {
-    menuAccent = oneOf(v, ACCENTS, "ember");
+    menuAccent = Dom.oneOf(v, ACCENTS, "ember");
     store.set(K_MENU, menuAccent);
     applyAll();
     paintRow("pm-menuaccent", menuAccent);
     return menuAccent;
   }
   function setHudAccent(v) {
-    hudAccent = oneOf(v, ACCENTS, "team");
+    hudAccent = Dom.oneOf(v, ACCENTS, "team");
     store.set(K_HUD, hudAccent);
     applyAll();
     paintRow("pm-hudaccent", hudAccent);
@@ -386,14 +381,14 @@ const AppearanceOpts = (function () {
   }
 
   function setTextSize(v) {
-    textSize = oneOf(v, TEXT_SIZES, "normal");
+    textSize = Dom.oneOf(v, TEXT_SIZES, "normal");
     store.set(K_TEXT, textSize);
     applyAll();
     paintRow("pm-textsize", textSize);
     return textSize;
   }
   function setContrast(v) {
-    contrast = oneOf(v, CONTRASTS, "off");
+    contrast = Dom.oneOf(v, CONTRASTS, "off");
     store.set(K_CONTRAST, contrast);
     applyAll();
     paintRow("pm-contrast", contrast);
@@ -408,14 +403,14 @@ const AppearanceOpts = (function () {
     set('link[rel="apple-touch-icon"]', base ? base + "apple-touch-180.png" : "icons/icon-180.png");
   }
   function setAppIcon(v) {
-    appIcon = oneOf(v, ICON_SETS, "default");
+    appIcon = Dom.oneOf(v, ICON_SETS, "default");
     store.set(K_ICON, appIcon);
     applyIcon();
     paintRow("pm-appicon", appIcon);
     return appIcon;
   }
   function setCvdMode(v) {
-    cvdMode = oneOf(v, CVD_MODES, "off");
+    cvdMode = Dom.oneOf(v, CVD_MODES, "off");
     store.set(K_CVD, cvdMode);
     if (typeof A11yOpts != "undefined") A11yOpts.applyCb();
     applyAll();
@@ -423,7 +418,7 @@ const AppearanceOpts = (function () {
     return cvdMode;
   }
   function setUnits(v) {
-    units = oneOf(v, UNITS, "kmh");
+    units = Dom.oneOf(v, UNITS, "kmh");
     store.set(K_UNITS, units);
     applyAll();
     paintRow("pm-units", units);
@@ -431,7 +426,7 @@ const AppearanceOpts = (function () {
   }
 
   function setHelp(v) {
-    help = oneOf(v, HELPS, "on");
+    help = Dom.oneOf(v, HELPS, "on");
     store.set(K_HELP, help);
     applyAll();
     paintRow("pm-helptext", help);
@@ -464,18 +459,18 @@ const AppearanceOpts = (function () {
   // Persistence is owned by the caller; repainting must not write a second batch.
   function restore(values) {
     const v = values || {};
-    theme = oneOf(v.uiTheme, THEMES, "dark");
-    menuAccent = oneOf(v.menuAccent, ACCENTS, "ember");
-    hudAccent = oneOf(v.hudAccent, ACCENTS, "team");
+    theme = Dom.oneOf(v.uiTheme, THEMES, "dark");
+    menuAccent = Dom.oneOf(v.menuAccent, ACCENTS, "ember");
+    hudAccent = Dom.oneOf(v.hudAccent, ACCENTS, "team");
     menuHex = normHex(v.menuAccentHex, PRESET_HEX.brand);
     hudHex = normHex(v.hudAccentHex, PRESET_HEX.brand);
-    textSize = oneOf(v.textSize, TEXT_SIZES, "normal");
-    contrast = oneOf(v.uiContrast, CONTRASTS, "off");
-    cvdMode = oneOf(v.cvdMode, CVD_MODES, "off");
+    textSize = Dom.oneOf(v.textSize, TEXT_SIZES, "normal");
+    contrast = Dom.oneOf(v.uiContrast, CONTRASTS, "off");
+    cvdMode = Dom.oneOf(v.cvdMode, CVD_MODES, "off");
     // Studio snapshots do not carry appIcon: keep the chosen icon (#5059).
-    if ("appIcon" in v) appIcon = oneOf(v.appIcon, ICON_SETS, "default");
-    units = oneOf(v.speedUnits, UNITS, "kmh");
-    help = oneOf(v.menuHelp, HELPS, "on");
+    if ("appIcon" in v) appIcon = Dom.oneOf(v.appIcon, ICON_SETS, "default");
+    units = Dom.oneOf(v.speedUnits, UNITS, "kmh");
+    help = Dom.oneOf(v.menuHelp, HELPS, "on");
     if (typeof A11yOpts != "undefined") A11yOpts.applyCb();
     applyAll();
     for (const [id, value] of [["pm-uitheme", theme], ["pm-menuaccent", menuAccent], ["pm-hudaccent", hudAccent],

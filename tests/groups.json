@@ -468,6 +468,7 @@
     "// Every DOM id literal in js/** exists (index.html, its own page, or a derived runtime creator), and shell-ids RUNTIME_IDS cannot go stale. ~1.5 s.",
     "tests/unit/dom-id-literals.test.mjs",
     "tests/unit/dom-is-desktop.test.mjs",
+    "tests/unit/dom-one-of.test.mjs",
     "tests/unit/dom-ownership.test.mjs",
     "tests/unit/drill-grip.test.mjs",
     "tests/unit/drill-host-hardening.test.mjs",

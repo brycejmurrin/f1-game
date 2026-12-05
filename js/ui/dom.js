@@ -1,6 +1,6 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
    (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). Pure functions over `document` — no game state,
-   no G. Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
+   no G. oneOf is the shared [[id, label]] guard (#7923 m15). Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
    career-ui and season-ui destructure it at eval. */
 const Dom = (function () {
   "use strict";
@@ -140,6 +140,16 @@ const Dom = (function () {
   const FOCUSABLE = "button:not([disabled]),a[href],input:not([disabled])," +
     "select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex='-1'])";
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE };
+  // One id from a [[id, label], …] list, else `fallback`. null and undefined
+  // become "" and miss unless that id is listed; anything else is matched with
+  // String() on the id, never the label. The one home of the guard a11y-opts,
+  // appearance-opts and captions each copied (#7923 m15).
+  function oneOf(v, allowed, fallback) {
+    const s = String(v == null ? "" : v);
+    for (const [id] of allowed) if (id === s) return s;
+    return fallback;
+  }
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf };
 })();
 Object.freeze(Dom);

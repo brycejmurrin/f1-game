@@ -31,12 +31,6 @@ const Captions = (function () {
   const root = () => (typeof document !== "undefined" ? document.documentElement : null);
   const byId = (id) => (typeof document !== "undefined" ? document.getElementById(id) : null);
 
-  function oneOf(v, allowed, fallback) {
-    const s = String(v == null ? "" : v);
-    for (const [id] of allowed) if (id === s) return s;
-    return fallback;
-  }
-
   let mode = "on";
   let size = "medium";
   let pos = "auto";
@@ -47,12 +41,12 @@ const Captions = (function () {
   function readStore() {
     const s = store();
     if (!s || typeof s.get !== "function") return;
-    mode = oneOf(s.get(K_MODE, "on"), MODES, "on");
-    size = oneOf(s.get(K_SIZE, "medium"), SIZES, "medium");
-    pos = oneOf(s.get(K_POS, "auto"), POSITIONS, "auto");
+    mode = Dom.oneOf(s.get(K_MODE, "on"), MODES, "on");
+    size = Dom.oneOf(s.get(K_SIZE, "medium"), SIZES, "medium");
+    pos = Dom.oneOf(s.get(K_POS, "auto"), POSITIONS, "auto");
     const b = +s.get(K_BG, 82);
     bg = Number.isFinite(b) ? Math.max(40, Math.min(100, Math.round(b))) : 82;
-    speakerInk = oneOf(s.get(K_SPEAKER_INK, "on"), SPEAKER_INK, "on");
+    speakerInk = Dom.oneOf(s.get(K_SPEAKER_INK, "on"), SPEAKER_INK, "on");
   }
   readStore();
 
@@ -194,21 +188,21 @@ const Captions = (function () {
   }
 
   function setMode(v) {
-    mode = oneOf(v, MODES, "on");
+    mode = Dom.oneOf(v, MODES, "on");
     const s = store();
     if (s) s.set(K_MODE, mode);
     applyDom();
     return mode;
   }
   function setSize(v) {
-    size = oneOf(v, SIZES, "medium");
+    size = Dom.oneOf(v, SIZES, "medium");
     const s = store();
     if (s) s.set(K_SIZE, size);
     applyDom();
     return size;
   }
   function setPos(v) {
-    pos = oneOf(v, POSITIONS, "auto");
+    pos = Dom.oneOf(v, POSITIONS, "auto");
     const s = store();
     if (s) s.set(K_POS, pos);
     applyDom();
@@ -223,7 +217,7 @@ const Captions = (function () {
     return bg;
   }
   function setSpeakerInk(v) {
-    speakerInk = oneOf(v, SPEAKER_INK, "on");
+    speakerInk = Dom.oneOf(v, SPEAKER_INK, "on");
     const s = store();
     if (s) s.set(K_SPEAKER_INK, speakerInk);
     applyDom();
