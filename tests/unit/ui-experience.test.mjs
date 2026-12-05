@@ -391,6 +391,8 @@ test('photoSubject lays a scene over the stored one for the visit only, resolves
   assert.deepEqual(writes.filter(([k]) => k === 'homeScene'), [], 'the Home scene setting is never written');
   let opened, reopens=0;
   local.Teams={LIST:[{name:'McLaren'}]}; G.teamIdx=0;
+  // photoSubject(null) clears the ready flag. This open is the drawn garage, not the cold hold.
+  overlay.dataset.homeReady = '1';
   local.api.openPhoto(G, { source:'home', photoStudio:{ open(o) { opened=o; return true; }, close() {} },
     photoSubject:ui.photoSubject, reopen:()=>{ reopens++; return true; } });
   // A newer pick supersedes a pending one.
@@ -710,4 +712,93 @@ test('Photo launch restores caller visibility on synchronous and asynchronous er
     assert.equal(result, false);
     assert.equal(G.paused, true); assert.equal(nodes.pmsettings.hidden, false); assert.equal(nodes.pausemenu.hidden, true);
   }
+});
+
+test('a cold Home garage Photo waits for homeReady, then opens; 20s, navigation and a newer door cancel it', async () => {
+  const dom = makeDom();
+  const overlay = dom.byId('overlay');
+  const settings = dom.byId('pmsettings');
+  const garage = dom.byId('carsetup'); garage.hidden = true;
+  const pause = dom.byId('pausemenu');
+  let now = 0, top = null, page = 'home', waiting = 0, opened = null;
+  const queue = [];
+  const sandbox = {
+    document: dom.document, Teams: { LIST: [{ name: 'McLaren' }] },
+    UiLayers: { top: () => top }, SettingsNav: { current: () => page },
+    setTimeout(fn) { queue.push(fn); return queue.length; },
+    Date: { now: () => now },
+    Promise, Log: { warn() {} },
+  };
+  sandbox.window = sandbox;
+  const local = vm.createContext(sandbox);
+  vm.runInContext(code + ';globalThis.api=UiExperience;', local, { filename: absSrc('js/ui/experience.js') });
+  const G = { $: dom.byId, state: 'menu', teamIdx: 0, paused: false };
+  const deps = () => ({
+    source: 'home', trackHome: false, photoStudio: { open(o) { opened = o; return true; }, close() {} },
+    onWaiting() { waiting++; },
+  });
+  const flush = () => { const fn = queue.shift(); assert.ok(fn, 'a garage hold is polling'); fn(); };
+  // Already drawn: open now, no poll and no waiting note.
+  overlay.dataset.homeReady = '1';
+  assert.equal(local.api.openPhoto(G, deps()), true);
+  assert.equal(opened.source, 'home');
+  assert.equal(queue.length, 0);
+  assert.equal(waiting, 0);
+  assert.equal(settings.hidden, true, 'a ready garage still covers the caller');
+  settings.hidden = false; opened = null;
+  // Not drawn yet: hold, leave the caller up, then open on the drawn frame.
+  delete overlay.dataset.homeReady;
+  const pending = local.api.openPhoto(G, deps());
+  assert.ok(pending && typeof pending.then === 'function');
+  await Promise.resolve();
+  assert.equal(settings.hidden, false, 'the menu stays usable while Home draws');
+  assert.equal(opened, null);
+  overlay.dataset.homeReady = '1';
+  flush();
+  assert.equal(await pending, true);
+  assert.equal(opened.source, 'home');
+  assert.equal(waiting, 0);
+  settings.hidden = false; opened = null; delete overlay.dataset.homeReady;
+  // 20 s with no frame: the track door's note, and the studio stays shut.
+  const timed = local.api.openPhoto(G, deps());
+  await Promise.resolve();
+  now = 20001;
+  flush();
+  assert.equal(await timed, false);
+  assert.equal(waiting, 1);
+  assert.equal(opened, null);
+  assert.equal(settings.hidden, false);
+  waiting = 0; now = 0;
+  // Leaving the menu, covering Home, or moving layer/page cancels with no note.
+  for (const cancel of [
+    () => { G.state = 'race'; },
+    () => { overlay.hidden = true; },
+    () => { top = 'sheet'; },
+    () => { page = 'controls'; },
+  ]) {
+    const held = local.api.openPhoto(G, deps());
+    await Promise.resolve();
+    cancel();
+    flush();
+    assert.equal(await held, false);
+    assert.equal(waiting, 0);
+    assert.equal(opened, null);
+    G.state = 'menu'; overlay.hidden = false; top = null; page = 'home';
+  }
+  // A newer door supersedes the first hold; only the newer one opens.
+  const first = local.api.openPhoto(G, deps());
+  await Promise.resolve();
+  const second = local.api.openPhoto(G, deps());
+  await Promise.resolve();
+  flush();
+  assert.equal(await first, false);
+  overlay.dataset.homeReady = '1';
+  flush();
+  assert.equal(await second, true);
+  assert.equal(waiting, 0);
+  // The in-garage PHOTO chip is already on a drawn car: it does not hold.
+  settings.hidden = false; opened = null; delete overlay.dataset.homeReady;
+  assert.equal(local.api.openPhoto(G, { ...deps(), source: 'garage' }), true);
+  assert.equal(queue.length, 0);
+  assert.equal(opened.source, 'garage');
 });

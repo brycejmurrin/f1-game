@@ -148,11 +148,43 @@ const UiExperience = (function () {
     });
   }
 
+  // Title garage: the SUBJECT switch already waits until Home has drawn.
+  // The first open used to skip that and show an empty frame. Same 20 s,
+  // and the same cancel rules (leave the menu, cover Home, change layer or
+  // page, or a newer door). A timeout shows the track door's waiting note.
+  const PHOTO_HOLD_MS = 20000;
+  function awaitHomeGarage(G, deps, overlay) {
+    const request = photoRequest;
+    const page = typeof SettingsNav !== "undefined" ? SettingsNav.current() : null;
+    const t0 = Date.now();
+    return new Promise((resolve) => {
+      let top = null, ticks = 0;
+      const tick = () => {
+        if (request !== photoRequest || G.state !== "menu" || overlay.hidden
+            || (typeof UiLayers !== "undefined" && UiLayers.top() !== top)
+            || (typeof SettingsNav !== "undefined" && SettingsNav.current() !== page)) { resolve(false); return; }
+        if (overlay.dataset.homeReady === "1") { resolve(true); return; }
+        // 200 samples is the 20 s budget when the clock is frozen (a unit Date).
+        if (Date.now() - t0 > PHOTO_HOLD_MS || ++ticks > 200 || typeof setTimeout !== "function") {
+          if (deps.onWaiting) deps.onWaiting();
+          resolve(false); return;
+        }
+        setTimeout(tick, 100);
+      };
+      Promise.resolve().then(() => { top = typeof UiLayers !== "undefined" ? UiLayers.top() : null; tick(); });
+    });
+  }
+
   function openReadyPhoto(G, deps, trigger) {
     let source = deps.source;
     if (source === "home" && deps.trackHome) {
       if (deps.trackReady === false) { if (deps.onWaiting) deps.onWaiting(); return false; }
       source = "home-track";
+    } else if (source === "home") {
+      const overlay = typeof G.$ === "function" ? G.$("overlay") : null;
+      if (overlay && overlay.dataset && overlay.dataset.homeReady !== "1") {
+        return awaitHomeGarage(G, deps, overlay).then((ok) => ok ? openReadyPhoto(G, deps, trigger) : false);
+      }
     }
     const wasPaused = G.paused;
     const pauseMenu = G.$("pausemenu"), wasPauseHidden = pauseMenu?.hidden;
