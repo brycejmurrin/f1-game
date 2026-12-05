@@ -20,6 +20,7 @@ exitIfHelp(process.argv[1]?.endsWith("/first-race-census.mjs") ? process.argv.sl
 import { startStaticServer, launchChromium, WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
 import { gotoGame } from "../shot/probe-page.mjs";
 import { raceGate } from "../lib/census-entry.mjs";
+import { hookPipelines } from "../lib/census-hooks.mjs";
 import { driver } from "../gfx/live-frame-census.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -44,36 +45,6 @@ export function parseArgs(argv) {
     else throw new Error("unknown flag: " + a);
   }
   return o;
-}
-
-// Page side, after boot: name every pipeline three's backend builds, stamped with the game state it landed in.
-export function hookPipelines() {
-  const T = typeof GLX !== "undefined" ? GLX.__tlx : null, be = T && T.renderer && T.renderer.backend;
-  if (!be || typeof be.createRenderPipeline !== "function") return "no three backend";
-  const P = { pipes: [], lightsAt: null, backend: be, wrapper: null };
-  const o = be.createRenderPipeline;
-  P.wrapper = be.createRenderPipeline = function (ro, promises) {
-    const a = performance.now();
-    try { return o.apply(this, arguments); } finally {
-      try {
-        let st = null; try { st = window.__apex.info().state; } catch (_) { /* booting */ }
-        if (st === "race" && P.lightsAt == null) P.lightsAt = a;
-        const m = ro.material || {}, ob = ro.object || {}, g = ro.geometry || {}, c = ro.context || {};
-        let key = null; try { key = T.matKeyOf ? T.matKeyOf(m) : null; } catch (_) { /* older TLX */ }
-        const det = ob.matrixWorld && ob.matrixWorld.determinant ? ob.matrixWorld.determinant() : 1;
-        const rt = c.renderTarget ? (c.renderTarget.texture && c.renderTarget.texture.name || c.renderTarget.name || "rt") + ":" + c.width + "x" + c.height : "canvas";
-        if (P.pipes.length < 600) P.pipes.push({ at: Math.round(a), ms: +(performance.now() - a).toFixed(1), async: !!promises, state: st, key,
-          mat: (m.type || "") + ":" + (m.name || ""), transparent: !!m.transparent, side: m.side,
-          obj: (ob.type || "") + ":" + (ob.name || "") + (ob.isInstancedMesh ? ":inst" : ""), sx: det < 0 ? -1 : 1,
-          attrs: Object.keys(g.attributes || {}).sort().join(","), indexed: !!g.index, rt });
-      } catch (_) { /* naming is best-effort; the build itself already returned */ }
-    }
-  };
-  window.__frc = P;
-  // Lights-out by the clock too: a race whose first frame builds nothing still marks it.
-  (function poll() { try { if (P.lightsAt == null && window.__apex.info().state === "race") P.lightsAt = performance.now(); } catch (_) { /* booting */ }
-    if (P.lightsAt == null) requestAnimationFrame(poll); })();
-  return "ok " + (be.isWebGPUBackend ? "webgpu" : be.isWebGLBackend ? "webgl2" : "unknown");
 }
 
 // Page side: per-stage ms of the last count frames and the first race frames (#3673 goal 3: the device's first race frame
@@ -111,7 +82,7 @@ export function installScript(cpu) {
     if (P) sessionStorage.setItem(KEY, JSON.stringify([...window.__frcPrev, { url: location.href, hook: window.__frcHook || null, pipes: P.pipes, lightsAt: P.lightsAt }])); } catch (_) { /* quota: best-effort */ } });
   let pipesOk = false, framesOk = false, tries = 0;
   (function tryHook() {   // every 50 ms until both hook, for at most ~4 min (the boot's own ceiling is 180 s)
-    try { if (!pipesOk) { const r = hookPipelines(); if (r.startsWith("ok")) { pipesOk = true; window.__frcHook = r; } } } catch (_) { /* booting */ }
+    try { if (!pipesOk) { const r = hookPipelines("frc"); if (r.startsWith("ok")) { pipesOk = true; window.__frcHook = r; } } } catch (_) { /* booting */ }
     try { if (!framesOk) { const r = hookFrames(${cpu ? "true" : "false"}); framesOk = r === "ok" || !!window.__frcFrames; } } catch (_) { /* booting */ }
     if ((!pipesOk || !framesOk) && ++tries < 4800) setTimeout(tryHook, 50);
   })();
