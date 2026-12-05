@@ -1229,7 +1229,7 @@ body[data-density="compact"][data-width="wide"] {
   .dh-split-R .dh-wx-cell { padding: calc(var(--gap) * 0.5) 8px; }
   .dh-split-R .dh-wx-value { font-size: var(--fs-4); }
   #dh-lr-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: calc(var(--gap) * 0.5); }
-  /* Both rungs keep their literal; the floor (#6512) only wins under UI SIZE 80 %. */
+  /* Both .dh-lr-name rungs keep their literal; the floor (#6512) only wins under UI SIZE 80 %. */
   .dh-lr-name { font-size: max(15px, var(--fs-floor)); }
   .dh-dash { gap: calc(var(--gap) * 0.5); padding: 8px 10px; }
   .dh-gval { font-size: var(--fs-4); }

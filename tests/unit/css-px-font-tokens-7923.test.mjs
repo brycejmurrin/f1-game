@@ -44,7 +44,7 @@ const MOVED = [
   { file: "css/career.css", needle: ".cr-nr-name { font-size: var(--fs-5);", token: "--fs-5", px: 18 },
   { file: "css/career.css", needle: ".cr-flavour-name { font-size: var(--fs-micro);", token: "--fs-micro", px: 14 },
   { file: "css/carsetup.css", needle: "font-size: var(--fs-5); font-weight: 700; color: rgba(255,255,255,0.6);", token: "--fs-5", px: 18 },
-  { file: "css/carsetup.css", needle: "font-size: var(--fs-micro); font-weight: 700;", token: "--fs-micro", px: 14 },
+  { file: "css/carsetup.css", needle: ".cs-liv-edit {\n  flex: 0 0 auto; align-self: center;\n  width: var(--chip-h); height: var(--chip-h); min-width: var(--chip-h); min-height: var(--chip-h);\n  border-radius: var(--r-md);\n  display: flex; align-items: center; justify-content: center;\n  font-size: var(--fs-micro); font-weight: 700;", token: "--fs-micro", px: 14 },
   { file: "css/data.css", needle: "font-size: var(--fs-4); font-weight: 800; font-style: italic; color: var(--text);", token: "--fs-4", px: 17 },
   { file: "css/data.css", needle: ".dh-gval { font-family: var(--font-hud); font-size: var(--fs-6);", token: "--fs-6", px: 20 },
   { file: "css/data.css", needle: ".dh-gval { font-size: var(--fs-4); }", token: "--fs-4", px: 17 },
