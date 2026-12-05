@@ -12,44 +12,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import { fileURLToPath } from "node:url";
-import { seedLog } from "../helpers/seed-log.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
-import { evalRealRace } from "../helpers/eval-real-race.mjs";
-import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const settle = async (n = 30) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
-
-function load(extra = {}) {
-  const store = new Map();
-  const sb = { Math, Array, Object, Number, String, Boolean, Date, isFinite, isNaN, console, Promise, JSON, Set, Map, RegExp, Float32Array,
-    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k), key: () => null, length: 0 },
-    Tracks: { LIST: [{ id: "monza", name: "MONZA" }] }, ...extra };
-  sb.window = sb;
-  const ctx = vm.createContext(sb);
-  seedLog(ctx);
-  ensureM4(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8"), ctx, { filename: absSrc("js/data/teams.js") });
-  evalRealRace(ctx);
-  return { D: vm.runInContext("DataRealRace", ctx) };
-}
+const load = (extra = {}) => bootDataRealRace(extra, { float32: true, monza: true });
 
 function dom() {
-  function el(tag, cls, text) {
-    const node = {
-      tag, cls: cls || null, text: text == null ? null : String(text), children: [], type: null, value: "", hidden: false, disabled: false, listeners: {},
-      appendChild(c) { node.children.push(c); c.parent = node; return c; },
-      append(...cs) { cs.forEach((c) => node.appendChild(c)); },
-      setAttribute(k, v) { node[k] = v; },
-      addEventListener(ev, fn) { (node.listeners[ev] = node.listeners[ev] || []).push(fn); },
-    };
-    Object.defineProperty(node, "textContent", { get() { return node.text; }, set(v) { node.text = v == null ? null : String(v); } });
-    return node;
-  }
-  const walk = (n) => [n, ...n.children.flatMap(walk)];
-  return { el, clear: (n) => { n.children.length = 0; }, walk };
+  return makeDataTabDom("tab");
 }
 
 /** F1API.request over a cache that keeps what it served, like api-transport's seven-day TTL. */

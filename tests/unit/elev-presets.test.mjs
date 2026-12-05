@@ -10,7 +10,12 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 function load() {
-  const ctx = { console, Math, Object, Array, Float64Array, Number, String };
+  const ctx = {
+    console, Math, Object, Array, Float64Array, Number, String,
+    // The module calls the registry's lattice. This boot has no custom-tracks.js;
+    // the real export is pinned in track-codec.test.mjs.
+    CustomTracks: { LIMITS: { rise: 60 }, q: (v) => Math.round(v * 4) / 4 },
+  };
   vm.createContext(ctx);
   vm.runInContext(readFileSync(join(root, "js/editor/elev-presets.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/editor/elev-presets.js") });
   return ctx.ElevPresets;
