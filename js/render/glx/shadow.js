@@ -96,14 +96,11 @@ const GLXShadow = (function () {
       return true;
     }
 
-    function setup() {
-      depthProg = link(DEPTH_VS, DEPTH_FS);
-      if (!depthProg) return false;
-      S.depthU = locs(depthProg, ["uModel", "uInstanced", "uLightVP"]);
-
-      S.mapTex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, S.mapTex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0,
+    // Depth-compare shadow map + FBO. Sun, car and lamp share this; only the size differs.
+    function makeDepthTarget(size) {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0,
         gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -111,12 +108,41 @@ const GLXShadow = (function () {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-
-      shadowMapFBO = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowMapFBO);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, S.mapTex, 0);
-      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+      const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */
+      return { tex, fbo, complete };
+    }
+    // PCSS blocker map: R32F colour target (NEAREST). The lit pass reads it that way.
+    function makeBlockerTarget() {
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      // R32F (renderable under EXT_color_buffer_float, like the R16F it
+      // replaces; NEAREST-only, which is how the lit pass reads it).
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 512, 512, 0, gl.RED, gl.FLOAT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */
+      return { tex, fbo, complete };
+    }
+
+    function setup() {
+      depthProg = link(DEPTH_VS, DEPTH_FS);
+      if (!depthProg) return false;
+      S.depthU = locs(depthProg, ["uModel", "uInstanced", "uLightVP"]);
+
+      const sun = makeDepthTarget(SHADOW_SIZE);
+      S.mapTex = sun.tex;
+      shadowMapFBO = sun.fbo;
+      const ok = sun.complete;
 
       // ── Dynamic CAR shadow map: cars are NOT in the cached static map above (it
       // only re-renders on a snap-cell change, so a moving car would leave a stale
@@ -128,40 +154,18 @@ const GLXShadow = (function () {
       // guards on gfx.carShadowBegin).
       S.carEnabled = false;
       if (ok && !core.IS_MOBILE) {   // true desktop only - a per-frame pass is the HIGH-tier lag, not a memory cap
-        S.carTex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, S.carTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, CAR_SHADOW_SIZE, CAR_SHADOW_SIZE, 0,
-          gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-        carShadowFBO = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, carShadowFBO);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, S.carTex, 0);
-        S.carEnabled = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */
+        const car = makeDepthTarget(CAR_SHADOW_SIZE);
+        S.carTex = car.tex;
+        carShadowFBO = car.fbo;
+        S.carEnabled = car.complete;
       }
 
       S.lampEnabled = false;
       if (ok && !core.IS_MOBILE) {   // true desktop only - a per-frame pass is the HIGH-tier lag, not a memory cap
-        S.lampTex = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, S.lampTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, LAMP_SHADOW_SIZE, LAMP_SHADOW_SIZE, 0,
-          gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
-        lampShadowFBO = gl.createFramebuffer();
-        gl.bindFramebuffer(gl.FRAMEBUFFER, lampShadowFBO);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, S.lampTex, 0);
-        S.lampEnabled = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */
+        const lamp = makeDepthTarget(LAMP_SHADOW_SIZE);
+        S.lampTex = lamp.tex;
+        lampShadowFBO = lamp.fbo;
+        S.lampEnabled = lamp.complete;
       }
 
       S.pcssEnabled = false;
@@ -176,20 +180,10 @@ const GLXShadow = (function () {
         blockerProg = link(POST_VS, BLOCKER_FS);
         if (blockerProg) {
           blockerU = locs(blockerProg, ["uDepthTex"]);
-          S.blockerTex = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, S.blockerTex);
-          // R32F (renderable under EXT_color_buffer_float, like the R16F it
-          // replaces; NEAREST-only, which is how the lit pass reads it).
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 512, 512, 0, gl.RED, gl.FLOAT, null);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          blockerFBO = gl.createFramebuffer();
-          gl.bindFramebuffer(gl.FRAMEBUFFER, blockerFBO);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, S.blockerTex, 0);
-          S.pcssEnabled = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */
+          const blocker = makeBlockerTarget();
+          S.blockerTex = blocker.tex;
+          blockerFBO = blocker.fbo;
+          S.pcssEnabled = blocker.complete;
           if (S.pcssEnabled) {
             blockerSampler = gl.createSampler();
             gl.samplerParameteri(blockerSampler, gl.TEXTURE_COMPARE_MODE, gl.NONE);

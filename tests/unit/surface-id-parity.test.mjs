@@ -386,7 +386,7 @@ test("no material pack means no baked mix on WGX, as on GLX", () => {
   // GLX uploads uMatTexMix = matAlbedoTex ? mix : 0. WGX packed the knob
   // regardless, and the 1x1 placeholder's alpha 255 read as roughness 1.0, so
   // a failed or pending pack pushed every world surface toward matte.
-  assert.match(code("js/render/glx/glx.js"), /"matTexMix", matAlbedoTex \? mix : 0\)/, "GLX reference moved — re-point this pin");
+  assert.match(code("js/render/glx/materials.js"), /"matTexMix", matAlbedoTex \? mix : 0\)/, "GLX reference moved — re-point this pin");
   const d135 = code("js/render/webgpu/wgx.js").match(/d\[135\] = ([^;]+);/);
   assert.ok(d135, "WGX: the params8.w (matTexMix) write moved — re-point this pin");
   assert.match(d135[1], /^_matAlbedoOn \?[\s\S]*: 0$/,
