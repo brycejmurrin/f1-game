@@ -7,10 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-strategy.js"), "utf8");
 
 function load(extra = {}) {
