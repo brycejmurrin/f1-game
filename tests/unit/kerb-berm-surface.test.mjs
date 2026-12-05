@@ -7,10 +7,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { bootEditor, design, ellipse } from "../helpers/editor-vm.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const { buildContext } = require(path.join(ROOT, "tools/track/verify-track.cjs"));
 
