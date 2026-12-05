@@ -9,29 +9,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import { fileURLToPath } from "node:url";
-import { seedLog } from "../helpers/seed-log.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
-import { evalRealRace } from "../helpers/eval-real-race.mjs";
-import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const host = (v) => JSON.parse(JSON.stringify(v));
-
-function load(extra = {}) {
-  const sb = { Math, Array, Object, Number, String, Boolean, Date, isFinite, isNaN, console, Promise, JSON, Set, Map, RegExp, Float32Array, ...extra };
-  if (sb.F1API && !sb.F1API.placeLabel) sb.F1API.placeLabel = (c, n, sep) => [c, n].filter(Boolean).join(sep || ", ");   // F1API owns the label (#7932 10a)
-  sb.window = sb;
-  const ctx = vm.createContext(sb);
-  seedLog(ctx);
-  ensureM4(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8"), ctx, { filename: absSrc("js/data/teams.js") });
-  evalRealRace(ctx);
-  return { D: vm.runInContext("DataRealRace", ctx) };
-}
+const load = (extra = {}) => bootDataRealRace(extra, { float32: true, placeLabel: true });
 
 function idb(records) {
   return { open() {
@@ -121,22 +102,7 @@ test("explicit refresh replaces a stale interior gap and keeps pit and red-flag 
 });
 
 function dom() {
-  function el(tag, cls, text) {
-    const node = {
-      tag, cls: cls || null, text: text == null ? null : String(text), children: [], dataset: {}, type: null, value: "", hidden: false, disabled: false, listeners: {},
-      appendChild(c) { node.children.push(c); c.parent = node; return c; },
-      setAttribute(k, v) { node[k] = v; },
-      addEventListener(ev, fn) { (node.listeners[ev] = node.listeners[ev] || []).push(fn); },
-      fire(ev) { (node.listeners[ev] || []).forEach((fn) => fn({ target: node, currentTarget: node })); },
-    };
-    Object.defineProperty(node, "textContent", {
-      get() { return node.text; },
-      set(v) { node.text = v == null ? null : String(v); },
-    });
-    return node;
-  }
-  const walk = (n) => [n, ...n.children.flatMap(walk)];
-  return { el, clear: (n) => { n.children.length = 0; }, walk };
+  return makeDataTabDom("tab");
 }
 
 test("the positions control offers refresh while WATCH stays available", async () => {
