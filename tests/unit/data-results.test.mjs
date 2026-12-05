@@ -20,6 +20,7 @@ import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
+import { makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 
@@ -80,21 +81,7 @@ function loadModule(api) {
 // jsdom: the assertions are about which text lands in which cell, and a plain
 // tree makes that a direct read instead of a query-selector hunt.
 function makeDom() {
-  function el(tag, cls, text) {
-    const node = {
-      tag, cls: cls || null, id: null,
-      text: text === undefined || text === null ? null : String(text),
-      children: [],
-      classList: { add(c) { node.cls = node.cls ? node.cls + " " + c : c; } },
-      appendChild(c) { node.children.push(c); return c; },
-      listeners: {},
-      addEventListener(ev, fn) { (node.listeners[ev] = node.listeners[ev] || []).push(fn); },
-      setAttribute(k, v) { node[k] = v; },
-      fire(ev) { (node.listeners[ev] || []).forEach((fn) => fn()); }
-    };
-    return node;
-  }
-  return { el, clear: (n) => { n.children.length = 0; } };
+  return makeDataTabDom("results");
 }
 
 function find(node, pred, out = []) {
