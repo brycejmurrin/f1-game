@@ -6669,7 +6669,7 @@ test("TLX ignores old epochs, inspector/lost-device completions and disjoint res
 });
 
 function glxTimerFixture() {
-  const src = read("js/render/glx/glx.js");
+  const src = read("js/render/glx/gpu-timer.js");
   let now = 100, disjoint = false, lost = false, available = true;
   const ext = { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 };
   const gl = { QUERY_RESULT_AVAILABLE: 3, QUERY_RESULT: 4, createQuery: () => ({}), beginQuery() {}, endQuery() {}, deleteQuery() {},

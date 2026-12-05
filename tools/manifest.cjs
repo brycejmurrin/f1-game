@@ -569,6 +569,8 @@ const CARVIEW = [
   "js/render/glx/chunked.js",
   "js/render/glx/soft.js",   // GLXSoft: headless soft-present overlay (before glx.js)
   "js/perf/gfx-escalation.js",
+  "js/render/glx/materials.js",   // GLXMaterials: baked material arrays (before glx.js)
+  "js/render/glx/gpu-timer.js",   // GLXGpuTimer: disjoint timer query (before glx.js)
   "js/render/glx/glx.js",
   "js/data/teams.js",
   "js/car/parts.js",
@@ -997,6 +999,8 @@ const DEFERRED = {
     "js/render/glx/shadow.js",
     "js/render/glx/chunked.js",
     "js/render/glx/soft.js",   // GLXSoft: headless soft-present overlay (before glx.js)
+    "js/render/glx/materials.js",   // GLXMaterials: baked material arrays (before glx.js)
+    "js/render/glx/gpu-timer.js",   // GLXGpuTimer: disjoint timer query (before glx.js)
     "js/render/glx/glx.js",
   ],
   webgpu: [
@@ -1730,7 +1734,7 @@ const DEFERRED_EDGES = [
     ["js/render/glx/shaders/glsl-chunks.js", `js/render/glx/shaders/${name}.js`]),
   ...["glsl-lit", "glsl-sky", "glsl-fx", "glsl-post"].map((name) =>
     [`js/render/glx/shaders/${name}.js`, "js/render/glx/glx.js"]),
-  ...["post", "shadow", "chunked", "soft"].map((name) =>
+  ...["post", "shadow", "chunked", "soft", "materials", "gpu-timer"].map((name) =>
     [`js/render/glx/${name}.js`, "js/render/glx/glx.js"]),
   ["js/render/webgpu/wgsl-chunks.js", "js/render/webgpu/wgsl-post.js"], // string concat at eval
   ["js/render/webgpu/wgsl-chunks.js", "js/render/webgpu/wgsl-fx.js"],

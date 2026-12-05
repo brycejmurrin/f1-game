@@ -1862,6 +1862,7 @@
         "tests/unit/season-cal.test.mjs",
         "tests/unit/season-calendar-default.test.mjs",
         "tests/unit/season-fields.test.mjs",
+        "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
@@ -4925,6 +4926,16 @@
     {
       "path": "js/render/glx/glx.js",
       "global": "GLXBackend",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
+      "path": "js/render/glx/gpu-timer.js",
+      "global": "GLXGpuTimer",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
+      "path": "js/render/glx/materials.js",
+      "global": "GLXMaterials",
       "roster": "DEFERRED:webgl2"
     },
     {
