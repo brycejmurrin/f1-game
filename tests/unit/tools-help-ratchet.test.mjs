@@ -67,7 +67,7 @@ test("a fixed offender leaves the list (the ratchet only shrinks)", () => {
 // target: a file git status cannot see (gitignored) or the one the tool rewrites; bytes must not change.
 const WRITERS = [
   ["tools/gen/bake-elevation.mjs", "js/track/circuit-elevations.js", ["not_a_circuit"]],
-  ["tools/gen/bake-flyby.mjs", "js/camera/flyby-seq.js", ["--bogus"]],
+  ["tools/gen/bake-flyby.mjs", "js/camera/flyby-shots-data.js", ["--bogus"]],
   ["tools/gen/voice-corpus.mjs", null, ["--bogus"]], // its tracked corpus is held by the git-status check
   ["tools/gen/trees/install-trees.mjs", "assets/pack/manifest.json", ["stray"]],
   ["tools/ci/spec-timings.mjs", "tests/data/spec-timings.json", ["--bogus"]],

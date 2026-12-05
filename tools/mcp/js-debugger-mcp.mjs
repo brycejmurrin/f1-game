@@ -156,6 +156,29 @@ function check(spec, value, key) {
   if (spec.type === "integer" && (value < spec.minimum || value > spec.maximum)) throw Error(`Out of range: ${key}`);
   if (spec.type === "string" && (value.length < (spec.minLength || 0) || value.length > spec.maxLength)) throw Error(`Invalid length: ${key}`);
 }
+// #8554 Node-target gaps, handled at the tool layer. Node dispatches no inspector command while a
+// Runtime.evaluate it is serving (a debugger_run) still executes, so cancel and pause time out behind
+// it; a loop the program started itself (timer, I/O) is interrupted at once. A new pause that follows
+// this call's own pause request is attributed to it, not to an unknown client.
+const NODE_BUSY = "Node target: Node dispatches no inspector command while a debugger_run expression is still executing, so it cannot be cancelled or paused until it returns; a loop the program started itself (timer, I/O) can be. Start long work with setTimeout(...) inside debugger_run, or wait for the operation.";
+async function control(session, a) {
+  const before = session.pause?.token;
+  let st;
+  try { st = await session.control(a.action, a.pauseToken, a.waitMs ?? 1500); }
+  catch (e) {
+    if (session.target?.type === "node" && ["cancel", "pause"].includes(a.action) && /timed out/.test(e.message)) throw Error(`${e.message}. ${NODE_BUSY}`);
+    throw e;
+  }
+  const p = session.pause;
+  if (a.action === "pause" && p && p.token !== before && p.reason === "other" && !p.hitBreakpoints?.length) p.cause = "pause request (this debugger_control call; inferred: a debugger statement reads the same)";
+  return st;
+}
+// Window-only tools refuse a Node or worker target up front instead of failing inside its JavaScript
+// (pages, iframes and webviews have a window).
+function pageOnly(session, what) {
+  const type = session.target?.type;
+  if (["node", "worker", "service_worker", "shared_worker"].includes(type)) throw Error(`${what} needs a page target; the attached target is type ${type}`);
+}
 export async function callTool(session, name, args = {}) {
   try {
     const tool = TOOLS.find(t => t.name === name);
@@ -172,16 +195,16 @@ export async function callTool(session, name, args = {}) {
       debugger_wait: () => session.waitForOperation(a),
       debugger_incident: () => session.incident(a), debugger_scripts: () => session.scriptsList(a.filter, { regex: a.regex, includeAnonymous: a.includeAnonymous, limit: a.limit }),
       debugger_logpoint: () => session.setLogpoint(a), debugger_logpoint_read: () => session.readLogpoints({ id: a.id, clear: a.clear, limit: a.limit, recoveryDigest: digest }),
-      debugger_exception_log: () => session.exceptionLogControl(a), debugger_listeners: () => session.listeners(a), debugger_instances: () => session.instances(a),
+      debugger_exception_log: () => session.exceptionLogControl(a), debugger_listeners: () => (pageOnly(session, "debugger_listeners (window/document)"), session.listeners(a)), debugger_instances: () => session.instances(a),
       debugger_source: () => session.source(a.scriptId, a.startLine ?? 1, a.count ?? 40, { url: a.url, endLine: a.endLine }),
       debugger_breakpoint: () => session.setBreakpoint(a.url, a.line, a.column, a.condition),
-      debugger_remove_breakpoint: () => session.removeBreakpoint(a.id), debugger_control: () => session.control(a.action, a.pauseToken, a.waitMs ?? 1500),
+      debugger_remove_breakpoint: () => session.removeBreakpoint(a.id), debugger_control: () => control(session, a),
       debugger_break: () => session.breakAndInspect(a), debugger_collect: () => a.async ? session.startCollection(a) : session.collect(a),
       debugger_collect_status: () => session.collectionStatus(a), debugger_collect_cancel: () => session.cancelCollection(a.collectionId),
       debugger_node_test: () => nodeTest(a),
       debugger_exceptions: () => session.exceptions(a.state), debugger_evaluate: () => session.evaluate(a.pauseToken, a.frame ?? 0, a.expression, a.allowSideEffects),
       debugger_properties: () => session.properties(a.pauseToken, a.objectId, a.offset ?? 0, a.limit ?? 30, { snapshot: a.snapshot, snapshotId: a.snapshotId }), debugger_run: () => session.runTool(a.expression, a.awaitPromise, a.timeoutMs),
-      debugger_profile: () => session.profileControl(a),
+      debugger_profile: () => (a.action === "hitch" && pageOnly(session, "hitch (requestAnimationFrame)"), session.profileControl(a)),
     };
     // detach never waits behind a stuck command: it is the recovery path (T13).
     // debugger_node_test owns its own processes and sockets, so it runs beside the attached session.

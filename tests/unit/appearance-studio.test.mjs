@@ -111,7 +111,7 @@ function loadWithControls(moving = false) {
   return { studio: context.AppearanceStudio, appearance: context.AppearanceOpts, dom, values, title: context.TitleLayout };
 }
 
-test("Menu customization exposes the existing editor and retains persistence, focus and Home-only ownership", async () => {
+test("Screen layouts exposes the existing Home editor and retains persistence, focus and Home-only ownership", async () => {
   const { studio, title, dom, values } = loadWithControls(true);
   const panel = dom.byId("pm-panel-appearance"); panel.prepend = node => panel.insertBefore(node, panel.firstChild);
   for (const id of ["pmsettings", "tl-editor", "tl-done", "menu-buttons", "menu-brand"]) {
@@ -120,13 +120,13 @@ test("Menu customization exposes the existing editor and retains persistence, fo
   dom.byId("tl-editor").appendChild(dom.byId("tl-done"));
   const edit = dom.byId("pm-tl-edit"), fold = dom.byId("pm-titlescreen");
   studio.initUI();
-  const menu = dom.byId("ap-menu-customization"), controls = menu.parentNode;
-  assert.equal(edit.textContent, "EDIT MAIN MENU");
-  assert.ok(edit.parentNode === menu, "reuse the original launcher, including its focus and disabled-state owner");
+  const menu = dom.byId("ap-menu-customization"), layouts = dom.byId("appearance-screen-layouts");
+  assert.equal(edit.textContent, "Edit Home layout");
+  assert.ok(edit.parentNode === layouts, "reuse the original launcher, including its focus and disabled-state owner");
   assert.ok(fold.parentNode === menu, "menu controls are outside the Advanced fold");
-  const profile = controls.children.find(child => child.children.some(node => node.textContent === "APPEARANCE PROFILE"));
-  const order = Array.from(controls.children); const menuAt = order.indexOf(menu), profileAt = order.indexOf(profile);
-  assert.ok(menuAt >= 0 && menuAt < profileAt, "menu tools precede profile management");
+  assert.equal(dom.byId("appearance-profiles").hidden, true, "profile management starts in its own section");
+  dom.byId("appearance-show-screen-layouts").click();
+  assert.equal(layouts.hidden, false);
   assert.equal(dom.document.querySelectorAll("#pm-tl-edit").length, 1);
   edit.click();
   assert.equal(title.editing, true);
@@ -296,18 +296,18 @@ test("Undo restores the last visual batch; current-screen preset preserves other
   studio.reset("screen"); assert.equal(values.homeScene, "static"); assert.equal(values.uiTheme, "light");
 });
 
-test("THIS SCREEN covers what each preview shows: pause layout keys and the HUD style (#4920)", () => {
+test("Screen profile scope covers pause layout keys and HUD style (#4920)", () => {
   assert.equal(studioForScope().includes("hudProfile"), true, "FOCUS / BROADCAST set the HUD style the HUD preview heading shows");
   const { studio, values } = load({ pauseLayout: "sidebar", pauseSide: "left", pauseDim: "off", hudProfile: "standard", uiTheme: "light" });
   studio.applyPreset("focus", "screen");           // previewPage is "home": the HUD keys stay
   assert.equal(values.hudProfile, "standard");
-  // The preview page is UI state; boot the Studio with PAUSE / HUD already picked.
+  // Boot the Studio with the explicit profile target already picked.
   const on = (page, initial) => {
     const v = structuredClone(initial), store = { get: (k, d) => k in v ? v[k] : d, set: (k, x) => { v[k] = x; return true; } };
     const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
       AppearanceOpts: { restore() {} }, ScreenLooks: { normalize: (_id, x) => ({ ...x }), apply() {}, refresh() {} }, window: { matchMedia: () => ({ matches: false }) } });
     ensureM4(ctx);
-    vm.runInContext(bodySource.replace('previewPage = "home"', 'previewPage = "' + page + '"'), ctx, { filename: absSrc("js/ui/appearance-studio-ui.js") });
+    vm.runInContext(bodySource.replace('profileTarget = "home"', 'profileTarget = "' + page + '"'), ctx, { filename: absSrc("js/ui/appearance-studio-ui.js") });
     ensureM4(ctx);
     vm.runInContext(source, ctx, { filename: absSrc("js/ui/appearance-studio.js") });
     return { s: ctx.AppearanceStudio, v };
@@ -684,7 +684,7 @@ test("profile application obeys selected screen scope and undo restores the affe
   const before = plain(studio.snapshot());
   const descendants = el => [el, ...el.children.flatMap(descendants)];
   const buttons = descendants(panel).filter(el => el.tagName === "BUTTON");
-  buttons.find(el => el.textContent === "THIS SCREEN").click();
+  buttons.find(el => el.textContent === "This screen").click();
   buttons.find(el => el.textContent === "APPLY PROFILE").click();
   assert.equal(values.homeScene, "garage");
   assert.equal(values.uiTheme, "dark"); assert.equal(values.motion, "off");
@@ -723,7 +723,7 @@ test("saved photo picker previews only on selection and persists only on explici
   h.choose.click(); assert.deepEqual(saved, [rows[2].background]); assert.equal(h.studio.scene().mode, "photo");
   assert.equal(h.note.textContent, "Photo 2 chosen as your menu background.");
   assert.ok(h.panel.querySelectorAll("button").some(button => button.textContent === "PHOTO STUDIO & MY BACKGROUND"), "import door retained");
-  assert.ok(h.panel.querySelectorAll("button").some(button => button.textContent === "RESET SCOPE"), "reset retained");
+  assert.ok(h.panel.querySelectorAll("button").some(button => button.id === "appearance-profile-reset"), "reset retained");
 });
 
 test("the picker files a portrait-aspect photo in the portrait slot whatever the orientation (#7157)", async () => {
@@ -886,7 +886,7 @@ test("combined profiles restore placement, touch docks and cockpit while earlier
   for (const key of Object.keys(mine)) assert.equal(values[key], null);
 });
 
-test("the real picker scopes profile apply and reset to Results, shared popup style or one Settings page", () => {
+test("the real screen picker, theme preview and profile target are independent", () => {
   const dom = makeDom(), doc = dom.document, panel = dom.byId("pm-panel-appearance");
   panel.prepend = node => panel.insertBefore(node, panel.firstChild);
   const screen = width => ({ portrait: { panel: { width } } });
@@ -919,10 +919,13 @@ test("the real picker scopes profile apply and reset to Results, shared popup st
     vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), pickerContext, { filename: absSrc(file) });
   }
   const picker = panel.querySelector("#appearance-arrange-screen");
-  assert.equal(panel.querySelector("#appearance-studio").firstChild.id, "appearance-arrange");
+  const profileTarget = panel.querySelector("#appearance-profile-target");
+  const reset = panel.querySelector("#appearance-profile-reset");
+  assert.equal(panel.querySelector("#appearance-screen-layouts").firstChild.id, "appearance-arrange");
   assert.equal(picker.parentElement.querySelector("label").htmlFor, picker.id);
   const button = text => panel.querySelectorAll("button").find(el => el.textContent === text);
   const pick = id => { picker.value = id; dom.dispatch(picker, { type: "change" }); };
+  const scopeTo = id => { profileTarget.value = id; dom.dispatch(profileTarget, { type: "change" }); };
   const hint = panel.querySelector("#appearance-arrange-help");
   pick("telemetry-detail");
   assert.equal(hint.textContent, "Open a lap in Data Hub. Choose Charts & Track or Track View, then Start arranging.");
@@ -949,27 +952,34 @@ test("the real picker scopes profile apply and reset to Results, shared popup st
   assert.deepEqual(launches, [["buttons", touchDoor], ["hud", hudDoor]]);
   racing = false;
   pick("touch-controls");
-  button("THIS SCREEN").click();
+  button("This screen").click();
+  scopeTo("touch-controls");
+  button("TRACK SELECTOR").click();
+  assert.equal(picker.value, "touch-controls", "the preview never changes the layout target");
+  assert.equal(profileTarget.value, "touch-controls", "the preview never changes the profile target");
   const tiles = panel.querySelectorAll("button").filter(el => el.dataset.preset);
-  assert.ok(tiles.length && tiles.every(el => el.disabled));
+  assert.ok(tiles.length && tiles.every(el => !el.disabled), "theme presets always apply globally");
   assert.equal(studio.applyPreset("paddock", "screen"), false);
-  pick("hud");
-  button("RESET SCOPE").click();
+  scopeTo("hud");
+  assert.equal(reset.textContent, "Reset Race HUD");
+  reset.click();
   for (const [key, value] of Object.entries(touch)) assert.deepEqual(plain(values[key]), value);
-  pick("touch-controls");
-  button("RESET SCOPE").click();
+  scopeTo("touch-controls");
+  reset.click();
   for (const key of Object.keys(touch)) assert.equal(values[key], null);
   button("APPLY PROFILE").click();
   for (const [key, value] of Object.entries(touch)) assert.deepEqual(plain(values[key]), value);
-  pick("results");
+  scopeTo("results");
   button("APPLY PROFILE").click();
   assert.deepEqual(plain(values.screenPlacement.screens), { ...layouts(70).screens, results: screen(60) });
   assert.equal(values.lookPopups.dim, "glass");
-  button("RESET SCOPE").click();
+  reset.click();
   const others = { "home-style": screen(72), "pm-panel-graphics": screen(74) };
   assert.deepEqual(plain(values.screenPlacement.screens), others);
   assert.equal(values.lookPopups.dim, "glass");
   pick("popups");
+  assert.equal(profileTarget.value, "results", "choosing a layout target leaves the profile target alone");
+  scopeTo("popups");
   const advanced = doc.createElement("details"), popupFold = doc.createElement("details"), summary = doc.createElement("summary");
   popupFold.id = "pm-look-popups"; popupFold.appendChild(summary); advanced.appendChild(popupFold); panel.appendChild(advanced);
   button("Edit shared popup style").click();
@@ -977,19 +987,21 @@ test("the real picker scopes profile apply and reset to Results, shared popup st
   assert.equal(doc.activeElement, summary);
   button("APPLY PROFILE").click();
   assert.equal(values.lookPopups.dim, "solid");
-  button("RESET SCOPE").click();
+  reset.click();
   assert.equal(values.lookPopups, null);
   assert.deepEqual(plain(values.screenPlacement.screens), others);
-  pick("pm-panel-graphics");
+  scopeTo("pm-panel-graphics");
   button("APPLY PROFILE").click();
   assert.deepEqual(plain(values.screenPlacement.screens), { ...others, "pm-panel-graphics": screen(64) });
-  button("RESET SCOPE").click();
+  reset.click();
   assert.deepEqual(plain(values.screenPlacement.screens), { "home-style": screen(72) });
   assert.equal(values.homeScene, "night");
-  pick("wheel");
-  for (const text of ["APPLY PROFILE", "RESET SCOPE"]) assert.equal(button(text).disabled, true, text);
-  button("GLOBAL").click();
-  for (const text of ["APPLY PROFILE", "RESET SCOPE"]) assert.equal(button(text).disabled, false, text);
+  scopeTo("wheel");
+  assert.equal(button("APPLY PROFILE").disabled, true);
+  assert.equal(reset.disabled, true);
+  button("All screens").click();
+  assert.equal(button("APPLY PROFILE").disabled, false);
+  assert.equal(reset.disabled, false);
 });
 
 test("Home scene subscribers work before first Appearance visit and can unsubscribe after the transfer", () => {

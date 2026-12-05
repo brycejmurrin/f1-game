@@ -77,6 +77,7 @@ const STAMPED_LAZY = [
   "js/camera/feel-fx.js",
   "js/camera/flyby-editor.js",
   "js/camera/flyby-seq.js",
+  "js/camera/flyby-shots-data.js",
   "js/camera/trackside.js",
   "js/camera/tuner-panel.js",
   "js/car/car-hero.js",
@@ -118,6 +119,7 @@ const STAMPED_LAZY = [
   "js/perf/phone-recorder.js",
   "js/perf/soak-run.js",
   "js/perf/thermal-drift.js",
+  "js/physics/ai-pitwall.js",
   "js/physics/debris-pools.js",
   "js/race/",
   "js/render/glx/",
@@ -818,6 +820,7 @@ async function precacheAssetLists() {
     "js/race/session-records.js",
     "js/race/pit-geom.js",
     "js/race/session-kind.js",
+    "js/physics/ai-pitwall.js",
     "js/race/pit-strategy.js",
     "js/race/pit-lane.js",
     "js/race/engineer.js",
@@ -869,6 +872,7 @@ async function precacheAssetLists() {
     "js/track/scenery/region.js",
     "js/track/scenery/detail.js",
     "js/track/scenery/build-props.js",
+    "js/camera/flyby-shots-data.js",
     "js/camera/flyby-seq.js",
     // LAZY_GARAGE_EXTERIOR — optional selected-circuit pit slice
     "js/garage/exterior-geometry.js",
@@ -1250,7 +1254,7 @@ async function precacheAssetLists() {
   // suspenders if a tag is re-added. Do NOT add them to optional: that is
   // still an install-time put. Fetch-miss still cache.put on first use.
   // @gen-shell:sw-lazy-agent
-  const LAZY_AGENT = ["js/render/shared/puddles.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/apex-bridge.js","js/ui/survey-hud.js","js/agent/bridge-link.js"];
+  const LAZY_AGENT = ["js/render/shared/puddles.js","js/agent/agent-race.js","js/agent/agentview-raster.js","js/agent/agentview-corners.js","js/agent/agentview.js","js/net/transport-loopback.js","js/agent/apex-net.js","js/agent/apex-cam.js","js/agent/apex-track.js","js/agent/apex-lobby.js","js/agent/apex-play.js","js/agent/apex-drill.js","js/agent/apex-gpu-capture.js","js/agent/apex-lifecycle.js","js/perf/three-inspector.js","js/agent/apex.js","js/agent/bridge-link.js","js/agent/apex-bridge.js","js/ui/survey-hud.js"];
   // /@gen-shell:sw-lazy-agent
   for (const u of [...essential]) {
     if (LAZY_AGENT.some((p) => u.includes(p))) essential.delete(u);

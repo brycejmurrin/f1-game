@@ -6,16 +6,17 @@ var SessionRecords = (function () {
     let key = null, revision = -1, spoiled = false, dailyRestore = null, assistRestore = null;
     let comparedGuest = null, comparedKey = null;
     const classSession = new Map();
-    function classFor(k) { return classSession.get(k) || { best: Infinity, newRecord: false }; }
+    function classFor(k) { return classSession.get(k) || { best: Infinity, newRecord: false, priorBest: Infinity }; }
     function acceptedBest() { return classFor(key).best; }
     function acceptedNewRecord() { return classFor(key).newRecord; }
+    function acceptedPriorBest() { return classFor(key).priorBest; }
     // Keep the daily rules fixed so earlier daily records stay comparable.
     const STANDARD = { PACE: 0.84, DRIFT: 0, FRONT_GRIP: 0.94, PLAYER_GRIP: 1.15, ROAD_FOLLOW: 0,
       STEER_EXPO: 2.4, STEER_MAX_SLIP: 0.29, STEER_SPEED_REF: 41.7, WHEELBASE: 3.6, YAW_DAMP: 1, YAW_INERTIA: 0.58, raceLineAssist: 0 };
     function prepareDaily() {
       if (!dailyRestore) dailyRestore = Object.fromEntries([...PHYS, "teamIdx", "driverIdx", "difficulty"].map(k => [k, G[k]]));
       for (const [k, v] of Object.entries(STANDARD)) G[k] = v;
-      G.teamIdx = Math.max(0, Teams.LIST.findIndex(t => t.id === "mclaren")); G.driverIdx = 0; G.difficulty = "normal";
+      G.teamIdx = SessionPhys.standardTeamIndex(); G.driverIdx = SessionPhys.DAILY_STANDARD.driverIdx; G.difficulty = SessionPhys.DAILY_STANDARD.difficulty;
       // GRIP STEER and WheelState are OFF in a standard daily too (#5024); session-only, never persisted.
       if (!assistRestore) assistRestore = { grip: typeof GripSteer !== "undefined" ? GripSteer.level() : 1, wheel: typeof WheelState !== "undefined" && WheelState.enabled() };
       if (typeof GripSteer !== "undefined") GripSteer.setLevel(1);
@@ -49,6 +50,7 @@ var SessionRecords = (function () {
       const cfg = config();
       return G.session === "tt" ? ["off", "light", "real"].map(tyreWear => Ghost.contextKey({ ...cfg, tyreWear })) : [current()];
     }
+    function matchesContext(context) { return comparableKeys().includes(context); }
     function selectGhost(module, id, keys) {
       let selected = keys[0], best = Infinity;
       for (const candidate of keys) {
@@ -68,7 +70,11 @@ var SessionRecords = (function () {
         dt: PhysicsConsts.FIXED_DT,
       };
     }
-    function begin() {
+    function begin(newSession = false) {
+      if (newSession) {
+        classSession.clear();
+        comparedGuest = comparedKey = null;
+      }
       key = current(); revision = G.store.rev; spoiled = false;
       const keys = comparableKeys();
       Ghost.setTrack(G.track.def.id, selectGhost(Ghost, G.track.def.id, keys));
@@ -108,7 +114,8 @@ var SessionRecords = (function () {
     }
     function accept() {
       const daily = G.daily.current();
-      if (daily && daily.class === "standard" && (PHYS.some(k => G[k] !== STANDARD[k]) || Object.keys(SessionPhys.assists()).length)) {
+      if (daily && daily.class === "standard" && (G.player?.team?.id !== SessionPhys.DAILY_STANDARD.teamId ||
+          PHYS.some(k => G[k] !== STANDARD[k]) || Object.keys(SessionPhys.assists()).length)) {
         spoiled = true;
         G.announce("STANDARD DAILY SETTINGS CHANGED — RESTART DAILY", 3, "info");
         return false;
@@ -123,6 +130,7 @@ var SessionRecords = (function () {
       if (!accept()) return false;
       laps.push(lapTime);
       const c = G.player;
+      const priorBest = G.ttRecord;
       GameStore.ttBoardAdd(G.track.def.id, { t: lapTime, teamId: c.team.id, code: c.code, name: c.name, ts: Date.now(), context: key });
       // #5588 B: a ghost is only replaced by a FASTER lap, so it keeps the better of the held and the new medal.
       const fresh = Quali.medalFor(lapTime, pole), held = Ghost.medal(), R = Quali.MEDAL_RANK, prev = Ghost.bestTime();
@@ -144,19 +152,17 @@ var SessionRecords = (function () {
       // because they are one lap.
       const won = up && medal && medal !== held ? medal.toUpperCase() + " MEDAL" : "";
       if (G.daily.isActive()) G.daily.record(lapTime, key);
-      const record = lapTime < G.ttRecord;
+      const record = lapTime < priorBest;
       if (record) G.ttRecord = lapTime;
       G.ttNewRecord = record;
-      let st = classSession.get(key);
-      if (!st) { st = { best: Infinity, newRecord: false }; classSession.set(key, st); }
-      if (!isFinite(st.best) || lapTime < st.best) { st.best = lapTime; st.newRecord = record; }
+      if (lapTime < acceptedBest()) classSession.set(key, { best: lapTime, newRecord: record, priorBest });
       const line = record ? (won ? won + " — NEW RECORD " : "NEW RECORD ") + G.fmtTime(lapTime) : won;
       if (line) G.announce(line, record && won ? 2.6 : 2, "info");
       return true;
     }
     function board(id) { return id === Ghost.track() ? comparableBoard(id) : GameStore.ttBoard(id); }
     return { begin, current, config, sample, sampleInput, accept, board, invalidate, finish, prepareDaily, restoreDaily, key: () => key,
-      acceptedBest, acceptedNewRecord };
+      acceptedBest, acceptedNewRecord, acceptedPriorBest, matchesContext };
   }
   // PHYS stays on SessionPhys (boot) and is module-local here via SessionPhys.PHYS.
   return { create };

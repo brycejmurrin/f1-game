@@ -149,7 +149,7 @@ const TitleLayout = (function () {
   const bumpFit = () => { gen++; scheduleFit(); };
   function fitClear(el) { for (const k of FIT_TOKENS) el.style.removeProperty(k); }
   // THE TOUCH PAINT FLOOR (#5213; css/menu-destinations.css): under a finger a door is never under
-  // 44 px, so a cluster too tall RE-FLOWS (8 rows, 7, 6) before it shrinks; the fit wins last.
+  // 44 px, so a cluster too tall RE-FLOWS (8 rows, 7, 6) before it shrinks, then SCROLLS under 360 px (#8337).
   const touchHome = () => { try { return phoneWide() && win().matchMedia("(pointer: coarse)").matches; } catch (_) { return false; } };
   const floored = () => { const e = doc && doc.getElementById("menu-buttons"); return !!e && touchHome() && e.getAttribute("data-home-floor") !== "off"; };
   /** BUTTONS SIZE's low end: 100 while the floor holds. */
@@ -158,14 +158,15 @@ const TitleLayout = (function () {
     el.removeAttribute("data-home-rows"); el.removeAttribute("data-home-floor");
     if (!touchHome()) return;
     const tier = (t) => { if (t) el.setAttribute("data-home-rows", t); else el.removeAttribute("data-home-rows"); };
-    let slack = 1;   // availW/H over the need, from the last fits() measure (>= 1 when it fit)
-    const fits = (tf) => {
+    let slack = 1, needAt = 0;   // availW/H over the need, and its height, from the last fits()
+    const fits = (tf, widthOnly) => {
       el.style.setProperty("--tf", tf.toFixed(3));
       const r = el.getBoundingClientRect();
       const needH = r.height * Math.max(1, el.scrollHeight / (el.clientHeight || 1));
       const needW = r.width * Math.max(1, el.scrollWidth / (el.clientWidth || 1));
       slack = Math.min(availH / (needH || 1), availW / (needW || 1));
-      if (needH > availH || needW > availW) return false;
+      needAt = needH;
+      if ((!widthOnly && needH > availH) || needW > availW) return false;
       // A clipped label span rejects the tier, the .mb-sub ellipsis excepted (#5378: Safari 852×283).
       for (const b of el.querySelectorAll(".bigbtn")) {
         if (b.hidden || b.closest("[hidden]")) continue;
@@ -201,9 +202,15 @@ const TitleLayout = (function () {
       if (hi > lo) for (let i = 0; i < (lo > floor ? 0 : 5); i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
       if (lo > best) { best = lo; bestT = t; }
     }
-    tier(bestT);
-    if (best) el.style.setProperty("--tf", best.toFixed(3));
-    else { el.style.removeProperty("--tf"); el.setAttribute("data-home-floor", "off"); }
+    if (best) { tier(bestT); el.style.setProperty("--tf", best.toFixed(3)); return; }
+    // Under 360 px (852x283, 734x343) hold the floor and scroll. Taller phones shrink (#5150).
+    const viewH = win().innerHeight || 0;
+    if (!(viewH > 0 && viewH < 360)) { tier(""); el.style.removeProperty("--tf"); el.setAttribute("data-home-floor", "off"); return; }
+    let scrollT = null, scrollH = Infinity;
+    for (const t of tiers) { tier(t); if (fits(floor, true) && needAt < scrollH) { scrollH = needAt; scrollT = t; } }
+    tier(scrollT === null ? "" : scrollT);
+    if (floor < 1) el.style.setProperty("--tf", floor.toFixed(3)); else el.style.removeProperty("--tf");
+    el.setAttribute("data-home-floor", "scroll");
   }
   /** `r` grown to the visible doors' drawn boxes (a transform's overhang included). */
   function painted(el, r) {
@@ -236,7 +243,8 @@ const TitleLayout = (function () {
       fitClear(el);
       if (el.id === "menu-buttons") floorTier(el, availW, availH);
       let tf = parseFloat(el.style.getPropertyValue("--tf")) || 1, r = el.getBoundingClientRect();
-      for (let pass = 0; pass < FIT_PASSES && r.height > 0 && tf > FIT_MIN; pass++) {
+      const scrolls = el.getAttribute("data-home-floor") === "scroll";   // held at the floor: never shrinks
+      for (let pass = 0; pass < FIT_PASSES && !scrolls && r.height > 0 && tf > FIT_MIN; pass++) {
         // A scroller's rect is its clipped box; scrollHeight / clientHeight (both
         // in the piece's own zoomed units) says how much content hides behind it.
         const needH = r.height * Math.max(1, el.scrollHeight / (el.clientHeight || 1));
@@ -258,7 +266,9 @@ const TitleLayout = (function () {
       // currentCSSZoom is exact; rect / offsetHeight divides by a ROUNDED integer, and through the ~427 px pull-back
       // of a far stored X that missed the safe edge by 1 px (#5622: brand at 58.1 with a 59 inset, 852x393).
       const z = el.currentCSSZoom > 0 ? el.currentCSSZoom : (el.offsetHeight > 0 ? r.height / el.offsetHeight : 1);
-      r = painted(el, r);
+      // A scroller's doors pass its box on purpose: only the sideways overhang counts.
+      const p = painted(el, r);
+      r = scrolls ? { left: p.left, right: p.right, top: r.top, bottom: r.bottom } : p;
       let dx = 0, dy = 0;
       if (r.right > box.r) dx = box.r - r.right;
       if (r.left + dx < box.l) dx = box.l - r.left;
@@ -497,7 +507,8 @@ const TitleLayout = (function () {
     const copy = tap("pm-tl-copy", "", () => copyTo(shape() === "tall" ? "wide" : "tall"));
     body.appendChild(el("div", { className: "balanced-row" }, [
       copy, tap("pm-tl-reset-shape", "RESET THIS SHAPE", () => resetShape()), tap("pm-tl-reset", "RESET ALL", reset)]));
-    const edit = el("button", { id: "pm-tl-edit", type: "button", textContent: "EDIT ON TITLE SCREEN…" });
+    const edit = el("button", { type: "button", textContent: "EDIT ON TITLE SCREEN…" });
+    edit.id = "pm-tl-edit";
     edit.addEventListener("click", () => enter(edit));
     body.appendChild(edit);
     body.appendChild(el("p", { className: "adv-help", textContent:
@@ -577,10 +588,12 @@ const TitleLayout = (function () {
     const moves = [direction("Left", "x", -1), direction("Right", "x", 1), direction("Up", "y", -1), direction("Down", "y", 1)];
     const panel = mk("div", "tl-adjustments");
     const readout = mk("output", "tl-values");
-    const adjust = btn("tl-adjust", "Controls", "Controls for selected region", () => {
+    const adjust = btn("tl-adjust", "Tools", "Tools for selected region", () => {
       panel.hidden = !panel.hidden;
+      adjust.textContent = panel.hidden ? "Tools" : "Close tools";
       adjust.setAttribute("aria-expanded", String(!panel.hidden));
     });
+    adjust.removeAttribute("aria-label");
     adjust.setAttribute("aria-controls", panel.id);
     const dock = btn("tl-dock", "Move bar", "Move toolbar to opposite edge", () => {
       layer.toggleAttribute("data-top", !layer.hasAttribute("data-top"));
@@ -651,6 +664,7 @@ const TitleLayout = (function () {
     page(false);
     root.setAttribute("data-tl-edit", "");
     E.panel.hidden = true;
+    E.adjust.textContent = "Tools";
     E.adjust.setAttribute("aria-expanded", "false");
     E.layer.removeAttribute("data-top");
     E.layer.hidden = false;

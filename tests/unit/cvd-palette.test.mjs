@@ -13,6 +13,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -238,6 +239,7 @@ test("set persists through AppearanceOpts and paints the tokens", () => {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  seedDom(ctx);   // appearance-opts reads cvdMode through Dom.oneOf at eval
   vm.runInContext(read("js/ui/cvd-palette.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/cvd-palette.js") });
   vm.runInContext(app.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/ui/appearance-opts.js") });
   const A = vm.runInContext("AppearanceOpts", ctx);

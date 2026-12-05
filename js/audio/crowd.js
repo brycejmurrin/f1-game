@@ -27,23 +27,12 @@ var CrowdAudio = (function () {
   const STAND_REF = 28;
   const EMPTY = 1e-4;
 
-  function clamp01(x) {
-    x = +x;
-    if (!(x > 0)) return 0;
-    if (x > 1) return 1;
-    return x;
-  }
-
   function lowPower() {
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
   }
 
   function aim(param, target, t, tau) {
-    if (!param || typeof param.setTargetAtTime !== "function") return;
-    const prev = param._apexCrowdTgt;
-    if (prev === target || (prev !== undefined && Math.abs(prev - target) < 1e-4)) return;
-    param.setTargetAtTime(target, t, tau);
-    param._apexCrowdTgt = target;
+    GameAudioSignal.aim(param, target, t, tau, { key: "_apexCrowdTgt", abs: 1e-4 });
   }
 
 

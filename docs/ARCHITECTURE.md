@@ -418,7 +418,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `session-records.js` | `SessionRecords` | LAZY_RACE_SESSION | Comparable time-trial classes and lap configuration continuity. |
 | `pit-geom.js` | `PitGeom` | LAZY_RACE_SESSION | PIT GEOMETRY (PitGeom): the lane window, box row and widths the state machine reads, including the surface curvature channel entryRunM. |
 | `session-kind.js` | `SessionKind` | LAZY_RACE_SESSION | SESSION KIND (#7930 member 2, #7506 phase 2, decision D1 A): one pure answer to "what kind of session is this, and which session-level rules apply", derived… |
-| `pit-strategy.js` | `PitStrategy` | LAZY_RACE_SESSION | PIT STRATEGY (#7883 R10): split from js/race/pit-lane.js, behaviour unchanged. |
+| `pit-strategy.js` | `PitStrategy` | LAZY_RACE_SESSION | PIT STRATEGY (#7883 R10): the race state the stint planner reads and the weather call. rivalsOf, wetLapsToStop, replan and think are AiPitWall (#7930 m6);… |
 | `pit-lane.js` | `PitLane` | LAZY_RACE_SESSION | PIT LANE: the other half of the sentence js/physics/tyre-model.js opened. |
 | `engineer.js` | `RaceEngineer` | LAZY_RACE_SESSION | RACE ENGINEER: the voice that makes the tyre model legible. |
 | `radio-lines.js` | `RadioLines` | LAZY_RACE_SESSION | RADIO LINES: the phrasebook the race engineer and the TV commentator speak from (js/race/race-radio.js decides WHEN; this decides the WORDS). |
@@ -582,6 +582,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `collide.js` | `Collide` | tag | Collide — car-to-car contact in the Frenet (prog, x) plane: the arc-bucket broadphase, the mass-weighted relaxation passes, the hard separation pass, the… |
 | `wall-end-face.js` | `WallEndFace` | tag | WALL END FACE: the one case the lateral wall clamp gets wrong. |
 | `wall-clamp.js` | `WallClamp` | tag | WALL CLAMP: per-side barrier / pit-wall / gantry limits, human slide-along + scrub, lane-side pit clamp, and the conditional road→world writeback when xPinned. |
+| `ai-pitwall.js` | `AiPitWall` | LAZY_RACE_SESSION | AI PIT WALL (#7930 m6): rivalsOf, wetLapsToStop, replan and think, each on one plain world record. persona is "player" or "ai". |
 | `debris-pools.js` | `DebrisPools` | LAZY_DEBRIS | DebrisPools: the Rapier debris side-world's pools (impact shards, A2 marbles, A3 cones, B2 barrier panels), their spawn / cull / wake helpers, the… |
 
 **`js/lighting/`**
@@ -678,6 +679,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `trackside.js` | `TracksideCams` | LAZY_RACE_SESSION | TRACKSIDE fixed cameras: one eye per measured corner, outside the fence, auto-switching as the subject car passes. |
 | `cam-avoid.js` | `CamAvoid` | LAZY_RACE_SESSION | broadcast-camera wall / building avoidance for open circuits. |
 | `feel-fx.js` | `CamFx` | LAZY_RACE_SESSION | CamFx: the chase-cam ACCELERATION SURGE and the render-only IMPACT HOLD + FLASH (#7095, #6543 I1 + I3, D-053). |
+| `flyby-shots-data.js` | `FlybyShotsData` | LAZY_TRACK_BUILD | FLYBY SHOT TABLE: the shipped pre-race flyby sequence. |
 | `flyby-seq.js` | `FlybySeq` | LAZY_TRACK_BUILD | FLYBY SHOT SEQUENCER: the pre-race loading screen's camera. |
 | `tuner-panel.js` | `CamTunerEditor` | LAZY_CAM_EDITOR | the CAMERA TUNER pause-menu panel: a chip per player camera mode plus a slider per knob from CamTune.defs(), comfort knobs, a global baseline scope, presets,… |
 | `flyby-editor.js` | `FlybyEditor` | LAZY_CAM_EDITOR | FLYBY SHOT EDITOR DOM panel (LAZY_CAM_EDITOR). |
@@ -771,6 +773,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 
 | File | Global | Loaded | Purpose (header, first sentence) |
 |---|---|---|---|
+| `agent-race.js` | `AgentRace` | LAZY_AGENT | AgentRace: shared race/count predicates for the agent surface (#7932 m10, #8333 rows 4 and 10). |
 | `agentview-raster.js` | `AgentRaster` | LAZY_AGENT | AgentRaster: the text rasterisers behind the agent view's ONE optional composition aid, render({what}). frame() renders the camera view as a depth-sor… |
 | `agentview-corners.js` | `AgentCorners` | LAZY_AGENT | AgentCorners: the corner table of the agent view (buildCorners, roadShapeAt, peakFracs, corners, nextCorner, upcomingCorners). |
 | `agentview.js` | `AgentView` | LAZY_AGENT | AgentView: the agent-facing JSON view of the running game. __apex is a dev console: ~180 flat hooks, each answering one narrow question, most of them … |
@@ -783,8 +786,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `apex-gpu-capture.js` | `ApexGpuCapture` | LAZY_AGENT | ApexGpuCapture (#2964): dev-only __apex.gpuCapture toggle that injects vendored Spector.js (captureCanvas) or webgl-lint into the page for GLX / TLX WebGL… |
 | `apex-lifecycle.js` | `ApexLifecycle` | LAZY_AGENT | ApexLifecycle: __apex.lifecycle(), the page/render lifecycle hook (#2572). |
 | `apex.js` | `ApexApi` | LAZY_AGENT | the window.__apex dev/test API for js/game.js (~220 methods: staging, cameras, track geometry, telemetry, session control, lighting, input override, h… |
-| `apex-bridge.js` | `ApexBridge` | LAZY_AGENT | ApexBridge: drive the live game on a real phone from a Claude session, through one GitHub issue. |
 | `bridge-link.js` | `BridgeLink` | LAZY_AGENT | BridgeLink: start the phone bridge (js/agent/apex-bridge.js) from INSIDE the running app (#5259). |
+| `apex-bridge.js` | `ApexBridge` | LAZY_AGENT | ApexBridge: drive the live game on a real phone from a Claude session, through one GitHub issue. |
 
 **`js/net/`**
 

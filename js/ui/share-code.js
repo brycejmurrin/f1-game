@@ -101,7 +101,7 @@ const ShareCode = (function () {
     }
     if (kind === "daily") {
       if (!payload || typeof payload.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(payload.day)) return null;
-      if (!knownTrack(payload.track)) return null;
+      if (!knownTrack(payload.track) || payload.evening) return null;   // an Evening Run has no daily code (#8619)
       const body = { v: 1, kind: "daily", day: payload.day, track: payload.track };
       if (typeof payload.trackName === "string") body.trackName = payload.trackName.slice(0, 64);
       if (typeof payload.weather === "string") body.weather = payload.weather.slice(0, 32);
@@ -480,11 +480,21 @@ const ShareCode = (function () {
         // The save's stamped calendar, as the career hub reads it — not this build's (#2160).
         const cal = Career.calendar ? Career.calendar()
           : (typeof Tracks !== "undefined" && Tracks.SEASON) || [];
-        const next = cal.length ? cal[Math.min(c.season.round, cal.length - 1)] : null;
+        const next = cal[c.season.round];
+        const myTeam = c.flavour === "myteam";
+        const team = myTeam ? c.myTeamIdentity?.customTeam?.name
+          : typeof Teams !== "undefined" ? Teams.LIST.find((t) => t.id === c.team)?.name : null;
+        const round = c.season.round + 1;
+        const hire = Career.hirePending?.();
+        const step = hire ? "SIGN A TEAMMATE"
+          : c.offers?.length ? "REVIEW CONTRACT OFFERS"
+          : !next ? "REVIEW " + c.year + " SEASON" : "R" + round + " · " + next.name;
         return {
           kind: "career",
-          sub: c.year + " · ROUND " + Math.min(c.season.round + 1, cal.length)
-            + (next ? " · " + next.name : ""),
+          title: myTeam ? "CONTINUE MY TEAM" : "CONTINUE CAREER",
+          sub: (step + (team ? " · " + team : "")).toUpperCase(),
+          detail: (team ? team + ", " : "") + (next && !c.offers?.length && !hire
+            ? "round " + round + " of " + cal.length + ", " + next.name : step.toLowerCase()),
         };
       }
     }

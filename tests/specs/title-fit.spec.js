@@ -71,13 +71,13 @@ for (const geo of GEOS) {
         const boot = await measure(page);
         expect(boot.frames, "the fit settled").toBeGreaterThan(0);
         // THE ROWS (#5199): one composition on every landscape phone, whatever the profile.
-        // CONTINUE is shown so the retention pair is whole (a fresh profile has no last session).
+        // CONTINUE is shown so the retention row is whole (a fresh profile has no last session).
         if (!prof.sweep) {
           await page.evaluate(() => { document.getElementById("mb-continue").hidden = false; });
           const withContinue = await measure(page);
           const rows = {};
           for (const d of withContinue.m.doors) (rows[Math.round(d.t)] ||= []).push(d.id);
-          expect(Object.values(rows).slice(0, 2), "Career has the top row, with Continue and Daily below").toEqual([["mb-career"], ["mb-continue", "mb-daily"]]);
+          expect(Object.values(rows).slice(0, 2), "Career has the top row, with Continue, Daily and Evening Run below").toEqual([["mb-career"], ["mb-continue", "mb-daily", "mb-evening"]]);
           // offsetWidth excludes the Racing skin's skewed corners, and measures the full clickable tile.
           const widths = await page.evaluate(() => ["mb-career", "menu-retention"].map(id => document.getElementById(id).offsetWidth));
           expect(Math.abs(widths[0] - widths[1]), "Career spans the entire retention row").toBeLessThanOrEqual(1);
@@ -511,7 +511,8 @@ test("Wheel Layout keeps keyboard focus inside and Escape returns to the wheel",
 
 test("the companion fallback opens Appearance and consumes its return parameter", async ({ page }) => {
   await page.goto("/?settings=appearance&testreturn=1");
-  await expect(page.getByLabel("Screen to arrange", { exact:true })).toBeVisible({ timeout: BOOT_MS });
+  // Appearance opens on its Themes section; the Screen layouts tab is the studio's always-visible proof.
+  await expect(page.locator("#appearance-show-screen-layouts")).toBeVisible({ timeout: BOOT_MS });
   const url = new URL(page.url());
   expect(url.searchParams.has("settings")).toBe(false);
   expect(url.searchParams.get("testreturn")).toBe("1");

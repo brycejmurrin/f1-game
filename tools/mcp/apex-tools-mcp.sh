@@ -13,11 +13,27 @@ cd "$ROOT"
 . "$ROOT/tools/mcp/mcp-preflight.sh"
 mcp_preflight
 # Not `exec`: when the node entry fails to load (missing dependency, syntax
-# error) node has already printed the loader error on stderr; name the cause
-# and the fix there too instead of leaving a bare CONNECTION_CLOSED.
+# error) name the cause and the fix on stderr instead of leaving a bare
+# CONNECTION_CLOSED. Only an uncaught error gets the hint: node ends that
+# report with its `Node.js vX` footer, which a refused `call` (a clean non-zero
+# exit with a JSON result) never prints (#8565 row 2).
+# Node runs as a background child so the wrapper can forward TERM/INT/HUP to it;
+# a signal to the bash pid alone used to orphan node (#8565 row 1). `<&0` keeps
+# the JSON-RPC stdin (a non-interactive `&` would read /dev/null).
+node "$ROOT/tools/mcp/apex-tools-mcp.mjs" "$@" <&0 2> >(awk '
+  { print; fflush() }
+  /^Node\.js v[0-9]/ { print "apex-tools-mcp: node entry crashed (error above; ERR_MODULE_NOT_FOUND means run: npm install)"; fflush() }
+' >&2) &
+child=$!
+for sig in TERM INT HUP; do
+  # shellcheck disable=SC2064  # bind $sig now
+  trap "kill -$sig $child 2>/dev/null || true" "$sig"
+done
 rc=0
-node "$ROOT/tools/mcp/apex-tools-mcp.mjs" "$@" || rc=$?
-if (( rc != 0 )); then
-  echo "apex-tools-mcp: node entry exited $rc (loader error above; ERR_MODULE_NOT_FOUND means run: npm install)" >&2
-fi
+wait "$child" || rc=$?
+# A trapped signal interrupts `wait` (rc > 128) before node has exited: wait again.
+while (( rc > 128 )) && kill -0 "$child" 2>/dev/null; do
+  rc=0
+  wait "$child" || rc=$?
+done
 exit "$rc"

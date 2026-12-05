@@ -384,7 +384,6 @@ test("title menu: the doors the script re-names start with their visible label",
   const js = read("js/ui/title-menu.js");
   assert.match(js, /"Career modes — " \+ sub\.textContent/);
   assert.match(js, /"Daily time trial — " \+ dailySub\.textContent/, "the visible label is DAILY TIME TRIAL, not 'Daily challenge'");
-  assert.match(js, /"Continue — " \+ contSub\.textContent/, "the visible label is CONTINUE");
   assert.doesNotMatch(js, /Daily challenge — |Continue career — /);
   // the shell's own label is what the script writes, so there is no first-paint flip
   assert.match(read("index.html"), /<span class="mb-label"[^>]*>CAREER MODES<\/span>/);
@@ -460,7 +459,8 @@ test("title refresh counts saves without cloning them and skips unchanged door t
   const career = el("mb-career"); career.label = el("mb-label");
   el("mb-career-sub");
   const cont = el("mb-continue"); cont._hidden = true;
-  el("mb-continue-sub");
+  const continueSub = el("mb-continue-sub");
+  continueSub.previousSibling = { nodeType: 3, nodeValue: "CONTINUE " };
   el("mb-daily");
   el("mb-daily-sub");
   let slotsCalls = 0, loadCalls = 0, rawReads = 0;
@@ -505,6 +505,8 @@ test("title refresh counts saves without cloning them and skips unchanged door t
   assert.equal(nodes["mb-career"].getAttribute("aria-label"), "Career modes — YOU · FERRARI · 2026 R3  ·  2 SAVED");
   assert.equal(nodes["mb-continue-sub"].textContent, "2026 · ROUND 3 · MONZA");
   assert.equal(nodes["mb-continue"].hidden, false);
+  assert.equal(continueSub.previousSibling.nodeValue, "CONTINUE CAREER ");
+  assert.equal(cont.getAttribute("aria-label"), "CONTINUE CAREER — 2026 · ROUND 3 · MONZA");
   assert.equal(nodes["mb-daily-sub"].textContent, "Monza · DRY · STREAK 3");
   const painted = writes.length;
   assert.ok(painted > 0);

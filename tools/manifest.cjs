@@ -1050,6 +1050,7 @@ const LAZY_AGENT = [
   // Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror
   // (tests/unit/puddles.test.mjs). No runtime reader, so off the boot wall (#5900); M4 is FULL.
   "js/render/shared/puddles.js",
+  "js/agent/agent-race.js", // AgentRace.raceOrCount(G): race or countdown state (#7932 m10)
   "js/agent/agentview-raster.js",
   "js/agent/agentview-corners.js",
   "js/agent/agentview.js",
@@ -1064,11 +1065,15 @@ const LAZY_AGENT = [
   "js/agent/apex-lifecycle.js",
   "js/perf/three-inspector.js", // ThreeInspector: opt-in (?inspector=1) dev panel; apex.js boots it at eval (#4978 row 4)
   "js/agent/apex.js",
+  "js/agent/bridge-link.js", // BridgeLink: SETTINGS > CLAUDE LINK panel; links the bridge in place from an installed Home Screen app (#5259); before apex-bridge (issueInSearch)
   "js/agent/apex-bridge.js", // ApexBridge: apex-cmd comments on one GitHub issue (?bridge=<n> + device token), reads __apex at call time
   "js/ui/survey-hud.js", // SurveyHud: APEX_SURVEY_HUD=1 cockpit HUD fixture; game.js boots it after bootAgentSurface, so a non-dev origin never parses it (#8346)
-  "js/agent/bridge-link.js", // BridgeLink: SETTINGS > CLAUDE LINK panel; links the bridge in place from an installed Home Screen app (#5259)
 ];
 const LAZY_EDGES = [
+  ["js/agent/agent-race.js", "js/agent/agentview.js"],
+  ["js/agent/agent-race.js", "js/agent/apex.js"],
+  ["js/agent/agent-race.js", "js/agent/apex-cam.js"],
+  ["js/agent/bridge-link.js", "js/agent/apex-bridge.js"],
   ["js/agent/agentview-raster.js", "js/agent/agentview.js"],
   ["js/agent/apex-net.js", "js/agent/apex.js"],   // ApexApi spreads ApexNet.hooks(...) when game.js calls ApexApi.create
   ["js/agent/apex-cam.js", "js/agent/apex.js"],
@@ -1211,6 +1216,7 @@ const LAZY_RACE_SESSION = [
   "js/race/session-records.js",
   "js/race/pit-geom.js",
   "js/race/session-kind.js",   // SessionKind: pure session record (#7930); pit-lane and cooldown-lap read it at call time
+  "js/physics/ai-pitwall.js",  // AiPitWall (#7930 m6): rivalsOf, wetLapsToStop, replan, think. Pure, no G. Lazy: the eager shell is at its budget; neighbour of ai-strategy.js
   "js/race/pit-strategy.js",   // PitStrategy (#7883 R10): the plan/re-cut/box-call half; PitLane.create(G) creates it
   "js/race/pit-lane.js",
   "js/race/engineer.js",
@@ -1242,6 +1248,7 @@ const LAZY_RACE_SESSION_EDGES = [
   ["js/ui/podium-beat.js", "js/race/podium-beat.js"], // RacePodium.create mounts PodiumBeat
   ["js/race/pit-geom.js", "js/race/pit-lane.js"],
   ["js/race/pit-geom.js", "js/race/pit-strategy.js"], // PitStrategy destructures PitGeom.STRAIGHT_V at eval
+  ["js/physics/ai-pitwall.js", "js/race/pit-strategy.js"], // PitStrategy.think/replan call AiPitWall at call time (#7930 m6)
   ["js/race/radio-lines.js", "js/race/race-radio.js"],
   ["js/race/race-facts.js", "js/race/race-radio.js"],
   ["js/race/spotter.js", "js/race/race-radio.js"],
@@ -1567,6 +1574,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
   "js/track/scenery/build-props.js",
+  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
@@ -1588,6 +1596,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/scenery/circuit-kit.js", "js/track/scenery/build-props.js"],
   ["js/track/core/hidden-faces.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/build-props.js"],
+  ["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"],
 ];
 
 // MULTIPLAYER (js/net/*). 241 KB of WebRTC — nostr/rendezvous signalling, SDP,

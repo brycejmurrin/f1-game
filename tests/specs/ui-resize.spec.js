@@ -603,7 +603,15 @@ const readSettingsCell = (page) => page.evaluate(() => {
   const pcs = getComputedStyle(panel);
   const studio = document.getElementById("appearance-studio");
   const preview = studio.querySelector('[data-as="preview-side"]');
+  // Gap 4 as re-stated for the sectioned studio (#8590, option A): the arrangement picker is the first block of
+  // Screen layouts; the preview tops the controls in Themes. Tap the section, read, and return to Themes.
+  document.getElementById("appearance-show-screen-layouts").click();
+  const layouts = document.getElementById("appearance-screen-layouts");
   const picker = studio.querySelector("#appearance-arrange").getBoundingClientRect();
+  const pickerFirstInLayouts = picker.height > 0 && [...layouts.children]
+    .filter((el) => el.id !== "appearance-arrange" && el.getBoundingClientRect().height > 0)
+    .every((el) => picker.bottom <= el.getBoundingClientRect().top + 1);
+  document.getElementById("appearance-show-themes").click();
   const controls = studio.querySelector('[data-as="controls"]');
   const pr = preview.getBoundingClientRect(), cr = controls.getBoundingClientRect();
   const list = studio.querySelector('[data-as="preset-list"]');
@@ -623,7 +631,7 @@ const readSettingsCell = (page) => page.evaluate(() => {
     textSize: document.documentElement.dataset.textSize || "normal",
     page: { display: pcs.display, columns: pcs.gridTemplateColumns },
     studio: { columns: getComputedStyle(studio).gridTemplateColumns.split(" ").length,
-      pickerAbovePreview: picker.height > 0 && picker.bottom <= pr.top + 1,
+      pickerFirstInLayouts,
       previewAboveControls: pr.height > 0 && cr.height > 0 && pr.bottom <= cr.top + 1 && Math.abs(pr.left - cr.left) < 2 },
     presets: { columns: getComputedStyle(list).gridTemplateColumns.split(" ").length, tap, count: tiles.length,
       minW: Math.min(...tiles.map((b) => b.clientWidth)), fsPainted: fsOwn * probe.zoom,
@@ -683,9 +691,10 @@ for (const v of CONTRACT_WINDOWS) {
         if (m.probe.density !== "compact" || m.probe.shape !== "wide") bad.push(`${cell}: settings sheet ${m.probe.density} / ${m.probe.shape}, not compact / wide`);
         // Gap 3: a phone page is ONE reading column — never the 2-column grid of half-width plates.
         if (m.page.display === "grid") bad.push(`${cell}: the APPEARANCE page is a grid (${m.page.columns})`);
-        // Gap 4: one-column studio, arrangement picker then preview then controls; tiles at least three taps wide with whole names at the micro floor.
+        // Gap 4: one-column studio; the arrangement picker first in Screen layouts, the preview then controls in Themes
+        // (re-stated for the sectioned studio, #8590 option A); tiles at least three taps wide with whole names at the micro floor.
         if (m.studio.columns !== 1) bad.push(`${cell}: the studio has ${m.studio.columns} columns`);
-        if (!m.studio.pickerAbovePreview) bad.push(`${cell}: the arrangement picker is not above the preview`);
+        if (!m.studio.pickerFirstInLayouts) bad.push(`${cell}: the arrangement picker is not the first block of Screen layouts`);
         if (!m.studio.previewAboveControls) bad.push(`${cell}: the preview is not on top of the controls`);
         if (m.presets.columns < 3) bad.push(`${cell}: preset gallery ${m.presets.columns}-up`);
         if (m.presets.minW < m.presets.tap * 3 - 1) bad.push(`${cell}: a preset tile under three taps wide ${JSON.stringify(m.presets)}`);
@@ -895,6 +904,44 @@ for (const win of PHONE_WINDOWS) test.describe("UI contract pause cells — " + 
       }
     }
     test.info().annotations.push({ type: "pause-cells", description: rows.join("\n") });
+  });
+});
+
+// THE TITLE DOORS NEVER PAINT UNDER 44 PX ON A TOUCH PHONE (#8337 row 2, Bryce's pick A 2026-12-04): Safari's
+// 852x283 tab fit no row tier at the touch floor, so the fit shrank the doors to 25.5-33.8 px (RACE 28.3). The
+// floor now holds and the door column scrolls (data-home-floor="scroll"); A and D still fit with no scroller
+// (46.8 px doors). Every window: each door paints >= 44 px and scrolls fully into the column's box.
+for (const win of PHONE_WINDOWS) test.describe("UI contract home door floor — " + win.name, () => {
+  test.use({ ...uiTestOptions({ touch: true, viewport: win.viewport, deviceScaleFactor: 1 }) });
+  test("every title door paints at least 44 px and is reachable", async ({ page }) => {
+    await page.goto("/?inspector=0");
+    await waitReady(page);
+    await page.addStyleTag({ content: `:root{--sal:${win.insets.l}px;--sar:${win.insets.r}px;--sat:0px;--sab:${win.insets.b}px;}` });
+    await page.evaluate(() => TitleLayout.fit());
+    await twoFrames(page);
+    const home = await page.evaluate(async () => {
+      const mb = document.getElementById("menu-buttons"), ov = document.getElementById("overlay");
+      const doors = [...mb.querySelectorAll(".bigbtn")].filter((b) => !b.hidden && b.getClientRects().length);
+      const rows = [];
+      for (const b of doors) {
+        b.scrollIntoView({ block: "nearest" });
+        await new Promise((r) => requestAnimationFrame(r));
+        const r = b.getBoundingClientRect(), m = mb.getBoundingClientRect();
+        rows.push({ id: b.id, h: +r.height.toFixed(1), inside: r.top >= m.top - 1 && r.bottom <= m.bottom + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 });
+      }
+      mb.scrollTop = 0;
+      return { floor: mb.getAttribute("data-home-floor"), tf: mb.style.getPropertyValue("--tf"), rows,
+        overlayScroll: ov.scrollHeight - ov.clientHeight, sideScroll: mb.scrollWidth - mb.clientWidth };
+    });
+    const tag = win.name + " home: ", dump = " " + JSON.stringify(home);
+    expect(home.rows.length, tag + "the doors are measured" + dump).toBeGreaterThan(5);
+    expect(home.rows.find((d) => d.id === "mb-race")?.h, tag + "RACE paints at least 44 px" + dump).toBeGreaterThanOrEqual(44);
+    expect(home.rows.filter((d) => d.h < 44).map((d) => d.id), tag + "no door paints under 44 px" + dump).toEqual([]);
+    expect(home.rows.filter((d) => !d.inside).map((d) => d.id), tag + "every door scrolls fully into view" + dump).toEqual([]);
+    expect(home.overlayScroll, tag + "the overlay itself never scrolls (only the door column may)" + dump).toBeLessThanOrEqual(1);
+    expect(home.sideScroll, tag + "the column never scrolls sideways" + dump).toBeLessThanOrEqual(1);
+    if (win.viewport.height < 300) expect(home.floor, tag + "the short tab holds the floor and scrolls" + dump).toBe("scroll");
+    else expect(home.floor, tag + "a window that fits keeps its fit, no scroller" + dump).not.toBe("scroll");
   });
 });
 

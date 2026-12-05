@@ -59,7 +59,6 @@ const PauseOpts = (function () {
   // .armed fill and the aria-label name the action.
   const GUARDED = { "pm-quit": 1, "pm-restart": 1 };
   const ARMED_LABEL = "TAP AGAIN";
-  const ARIA = { "pm-quit": "Confirm: quit to menu", "pm-restart": "Confirm: restart race" };
 
   const store = GameStore.store;
   const root = typeof document !== "undefined" ? document.documentElement : null;
@@ -234,10 +233,11 @@ const PauseOpts = (function () {
       wallAt: wallNow(),
     };
     btn.textContent = ARMED_LABEL;
-    btn.setAttribute("aria-label", ARIA[btn.id]);
+    const confirmLabel = "Confirm: " + armed.text.toLowerCase();
+    btn.setAttribute("aria-label", confirmLabel);
     if (btn.classList) btn.classList.add("armed");
     // A label swap on the focused button is not reliably re-read (#7497 row 11).
-    if (typeof LiveRegion !== "undefined") LiveRegion.say(ARIA[btn.id] + ". Press again.", "save");
+    if (typeof LiveRegion !== "undefined") LiveRegion.say(confirmLabel + ". Press again.", "save");
     armTimer = setTimeout(expireArmTimer, ARM_MAX_MS);
   }
   const armAge = (t) => {

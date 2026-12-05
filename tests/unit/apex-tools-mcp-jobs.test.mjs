@@ -1438,6 +1438,53 @@ test("a running job has no inferred failure or verified renderer", () => {
   assert.equal(detail.observed, undefined);
 });
 
+// #8563 row 3: a failed running-state manifest publish removed the manifest but left the empty .log/.err behind.
+test("a failed running-manifest publish removes the job's log and stderr and releases the lock", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-publish-fail-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const dir = path.join(fake, "artifacts/logs/apex-jobs");
+  const child = Object.assign(new EventEmitter(), { pid: 2147483647, unref() {}, stdin: { on() {}, end() {} } });
+  // Inject the publish failure: a directory where the manifest goes makes its atomic rename fail.
+  const spawnJob = () => {
+    const manifest = fs.readdirSync(dir).find((f) => f.endsWith(".json") && fs.statSync(path.join(dir, f)).isFile());
+    fs.rmSync(path.join(dir, manifest)); fs.mkdirSync(path.join(dir, manifest, "blocker"), { recursive: true });
+    return child;
+  };
+  // float_all holds no browser lock; survey_track does, and the failed start must release it exactly once.
+  for (const [args, locks] of [[{ kind: "float_all" }, 0], [{ kind: "survey_track", track: "monza" }, 1]]) {
+    const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob });
+    const { handlers } = createExtras(ctx);
+    const r = JSON.parse(handlers.apex_job_start(args).content[0].text);
+    assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
+    const left = fs.readdirSync(dir).filter((f) => /\.(log|err)$/.test(f));
+    assert.deepEqual(left, [], `${args.kind}: no orphan .log/.err under artifacts/logs/apex-jobs/`);
+    assert.equal(released.n, locks, `${args.kind}: browser lock released ${locks} time(s)`);
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  }
+});
+
+// #8563 row 3: a capture lease transfer that throws must reach the same cleanup (the catch once called the
+// shadowed local `log`, a path string, and the TypeError escaped before cleanupPrelaunch ran).
+test("a capture_shot whose lease transfer throws removes its log and stderr and releases the lock once", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { lockPayload, writeLock } = await import("../../tools/mcp/job-admission.mjs");
+  const fake = fs.mkdtempSync(path.join(ROOT, "artifacts", "apex-jobs-lease-fail-test-"));
+  t.after(() => fs.rmSync(fake, { recursive: true, force: true }));
+  const dir = path.join(fake, "artifacts/logs/apex-jobs");
+  const lock = path.join(fake, "capture.lock");
+  const child = Object.assign(new EventEmitter(), { pid: process.pid, unref() {}, stdin: { on() {}, end() {} } });
+  const logged = [];
+  const { ctx, released } = extrasCtx({ ROOT: fake, spawnJob: () => child, captureLockPath: () => lock,
+    acquireLock: (tool) => writeLock(lock, lockPayload(tool)), log: (line) => logged.push(line),
+    bindCaptureLease: () => { throw new Error("lease rename failed"); } });
+  const r = JSON.parse(createExtras(ctx).handlers.apex_job_start({ kind: "capture_shot", track: "monza" }).content[0].text);
+  assert.equal(r.error, "job_spawn_failed", JSON.stringify(r));
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => /\.(log|err|json)$/.test(f)), [], "no orphan job files");
+  assert.equal(released.n, 1, "browser lock released once");
+  assert.ok(logged.some((l) => l.includes("capture lease publication failed: lease rename failed")), logged.join("\n"));
+});
+
 test("capture request receipts recover one reserved launch across independent owners", async (t) => {
   const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
   const { captureRequestFiles, processBirth, takeJobAdmission } = await import("../../tools/mcp/job-admission.mjs");

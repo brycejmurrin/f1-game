@@ -176,3 +176,35 @@ test("status().events is per race: start() clears the previous race's event log"
   assert.equal(host.status().events, 0, "a new race starts with an empty event log");
   host.stop("local"); guest.stop("local");
 });
+
+// #7928 m5 / #7509 Ph9, D4 A: the host's 1 Hz race-state digest. A guest logs a
+// mismatch and status() carries the count and the wire id. Positions differ by
+// design between the two machines and must not count.
+test("a forced digest mismatch shows in NetPlay.status(), and a clean field does not", () => {
+  const hostG = stubG(3, 0), guestG = stubG(3, 1);
+  const host = NetPlay.create(hostG), guest = NetPlay.create(guestG);
+  const [ha, ga] = NetTransport.loopback({ latencyMs: 0 });
+  const hs = NetSession.create({ transport: ha, role: "host" });
+  const gs = NetSession.create({ transport: ga, role: "guest" });
+  assert.equal(host.start({
+    role: "host", session: hs,
+    sessions: [{ id: "driver-a", session: hs, kind: "driver" }],
+    peers: [{ id: "driver-a", kind: "driver" }],
+  }).ok, true);
+  assert.equal(guest.start({ role: "guest", session: gs }).ok, true);
+  Log.clear();
+  for (const c of guestG.cars) { c.s += 800; c.x = 4; c.speed = 90; }
+  host.tick(1000); guest.tick(1000);
+  assert.equal(guest.status().digestMismatch, 0, "position is not part of the digest");
+  assert.deepEqual(guest.status().digestMismatchWires, []);
+  assert.equal(host.status().digestMismatch, 0, "the host does not grade its own digest");
+  guestG.cars[2].lap = 9;
+  host.tick(2000); guest.tick(2000);
+  assert.equal(guest.status().digestMismatch, 1);
+  assert.deepEqual(guest.status().digestMismatchWires, [2]);
+  const logged = Log.records({ ns: "net", level: "warn" }).map((r) => r.msg);
+  assert.ok(logged.some((m) => m.includes("wire 2")), "the guest logs the differing wire id: " + logged.join(" | "));
+  host.tick(2999); guestG.cars[2].lap = 9; guest.tick(2999);
+  assert.equal(guest.status().digestMismatch, 1, "a second frame inside the same second is not another digest");
+  host.stop("local"); guest.stop("local");
+});

@@ -26,6 +26,7 @@
 // (lobbyReset)..
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { lobbyReset, toMenu, pinFreePlay } from "../helpers/shared-page.js";
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 const EV = { HELLO: "hello", READY: "ready", SETTINGS: "settings" };
@@ -158,7 +159,7 @@ test.describe("seat exclusivity — the garage cannot hand out a taken seat", ()
   async function garageFromRoom(page) {
     await page.click("#vs-edit-car");
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+    await pickGarageCategory(page, "team");
   }
 
   test("a held seat's chip is disabled and says TAKEN", async ({ page }) => {
@@ -222,7 +223,7 @@ test.describe("seat exclusivity — solo is untouched", () => {
     await seatedAs(page, RBR, 0, { click: true });
     await page.locator("#mb-garage").click();
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+    await pickGarageCategory(page, "team");
 
     const chips = page.locator("#cs-driver .sel-chip");
     await expect(chips.first()).toBeEnabled();
@@ -235,7 +236,7 @@ test.describe("seat exclusivity — solo is untouched", () => {
     await seatedAs(page, 1, 1, { click: true });
     await page.locator("#mb-garage").click();
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+    await pickGarageCategory(page, "team");
     await page.locator("#cs-team-card").click();
     await page.evaluate((i) => {
       const tiles = [...document.querySelectorAll("#sel-teams .team-tile")];

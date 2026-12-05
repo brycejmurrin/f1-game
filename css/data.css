@@ -705,7 +705,7 @@ body[data-width="wide"] .dh-standings { flex-direction: row; align-items: flex-s
 
 /* live */
 .dh-livecard, .dh-card.dh-livecard { display: flex; flex-direction: column; gap: calc(var(--gap) / 3); }
-.dh-live-title { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--gap) * 0.5); font-size: 17px; font-weight: 800; font-style: italic; color: var(--text); }
+.dh-live-title { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--gap) * 0.5); font-size: var(--fs-4); font-weight: 800; font-style: italic; color: var(--text); }
 .dh-live-type { font-size: var(--fs-2); color: var(--red); letter-spacing: var(--ls-4); }
 .dh-live-state {
   padding: calc(var(--gap) / 6) calc(var(--gap) * 0.5);
@@ -878,7 +878,7 @@ body[data-width="narrow"] .dh-thint { display: none; }
 }
 .dh-gcell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .dh-glabel { font-size: var(--fs-micro); letter-spacing: var(--ls-4); color: var(--dim); white-space: nowrap; }
-.dh-gval { font-family: var(--font-hud); font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1; }
+.dh-gval { font-family: var(--font-hud); font-size: var(--fs-6); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1; }
 .dh-gspeed .dh-gval { color: #39d0ff; }
 .dh-gbar { height: 8px; border-radius: var(--r-sm); background: rgba(255, 255, 255, 0.09); overflow: hidden; margin-top: auto; }
 .dh-gfill { height: 100%; width: 100%; border-radius: var(--r-sm); transform: scaleX(0); transform-origin: left center; }
@@ -1229,10 +1229,10 @@ body[data-density="compact"][data-width="wide"] {
   .dh-split-R .dh-wx-cell { padding: calc(var(--gap) * 0.5) 8px; }
   .dh-split-R .dh-wx-value { font-size: var(--fs-4); }
   #dh-lr-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: calc(var(--gap) * 0.5); }
-  /* Both rungs keep their literal; the floor (#6512) only wins under UI SIZE 80 %. */
+  /* Both .dh-lr-name rungs keep their literal; the floor (#6512) only wins under UI SIZE 80 %. */
   .dh-lr-name { font-size: max(15px, var(--fs-floor)); }
   .dh-dash { gap: calc(var(--gap) * 0.5); padding: 8px 10px; }
-  .dh-gval { font-size: 17px; }
+  .dh-gval { font-size: var(--fs-4); }
 }
 
 /* ── Telemetry player popup ───────────────────────────── */
@@ -1373,7 +1373,7 @@ body[data-width="wide"][data-density="compact"] {
   .dh-telem-side { width: 200px; padding: 10px var(--gap); gap: 8px; }
   .dh-telem-side .dh-canvas.dh-map { max-width: 176px; }
   .dh-telem-side .dh-dash { gap: 5px; padding: 8px 10px; }
-  .dh-telem-side .dh-gval { font-size: 15px; }
+  .dh-telem-side .dh-gval { font-size: var(--fs-2); }
   .dh-telem-side .dh-glabel { font-size: var(--fs-micro); }
   /* Short landscape phone: the body is the one scroller (a column that scrolled
      on its own hid the map legend behind the card edge), the chart takes the

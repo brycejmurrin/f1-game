@@ -166,9 +166,36 @@ const NetSnapshot = (function () {
     return NetInterp.create(opts, { TAU, MAX_AHEAD_MS, MAX_INTERP_GAP_MS, dropped });
   }
 
+  // Race-state digest (#7509 Ph8, D4 A). A simulating host and a posing guest
+  // disagree on position by design, so s / x / speed / heading are not in it.
+  // One row per wire id (lap, finished, retired) plus the caution level: equal
+  // inputs compare equal, and any one of those fields changing does not.
+  // `cars` entries carry `id` (the wire id); anything that is not 0..255 is omitted.
+  function stateDigest(cars, caution) {
+    const levelN = Number(caution);
+    const level = Number.isFinite(levelN) ? clamp(Math.floor(levelN), 0, 4) : 0;
+    const byId = new Map();
+    const src = cars || [];
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (!c || !wireId(c.id)) continue;
+      const lapN = Number(c.lap);
+      byId.set(c.id, Object.freeze({
+        id: c.id,
+        lap: clamp(i32(Number.isFinite(lapN) ? lapN : 0), 0, 255),
+        fin: c.finished ? 1 : 0,
+        ret: c.retired ? 1 : 0,
+      }));
+    }
+    const rows = [];
+    for (const row of byId.values()) rows.push(row);
+    rows.sort((a, b) => a.id - b.id);
+    return Object.freeze({ caution: level, rows: Object.freeze(rows) });
+  }
+
   return {
     TYPE_SNAPSHOT, TYPE_AGED, CAR_BYTES, AGED_BYTES, MAX_AHEAD_MS, MAX_INTERP_GAP_MS, encodeAged,
-    encodeSnapshot, decodeSnapshot,
+    encodeSnapshot, decodeSnapshot, stateDigest,
     // Shared with session.js, which decodes off the same channel.
     toView,
     createInterp,

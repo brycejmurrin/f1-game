@@ -1185,13 +1185,15 @@ function badArgs(message, fix) {
   });
 }
 
+/** An OUTPUT path (file or directory) strictly inside artifacts/ or scratch/: the bare root is refused, since a
+ *  job given it writes its cells straight into the shared root (#8563 row 2; same rule as underScratchOrArtifacts). */
 export function assertSafeOut(raw) {
   const s = String(raw || "");
   if (!s) badArgs("empty output path", "Pass a path under artifacts/ or scratch/.");
   const resolved = path.resolve(ROOT, s);
   const ok = [ARTIFACTS_DIR, SCRATCH_DIR].some((base) => {
     const rel = path.relative(base, resolved);
-    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
   });
   if (!ok) {
     throw Object.assign(new Error("path_escaped"), {
@@ -1223,7 +1225,7 @@ export function assertSafeOut(raw) {
     let realBase;
     try { realBase = fs.realpathSync(base); } catch { realBase = base; }
     const rel = path.relative(realBase, real);
-    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+    return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
   });
   if (!realInside) throw Object.assign(new Error("path_escaped"), {
     refuse: refuse("path_escaped", `output symlink escapes artifacts/ or scratch/ (got ${s})`, "Use an output directory inside the permitted roots."),

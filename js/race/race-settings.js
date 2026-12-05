@@ -277,6 +277,7 @@ const RaceSettings = (function () {
       wireRaceSettings();
       const tt = isTimeTrial();
       const daily = tt && G.daily ? G.daily.current() : null;
+      const dailyLabel = daily && (daily.class === "open" ? "DAILY OPEN" : "DAILY STANDARD");
       const trackIdx = G.trackIdx;
       let raceLaps = G.raceLaps;
       const full = (Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps) || 57;
@@ -285,7 +286,8 @@ const RaceSettings = (function () {
       $("rs-go").textContent = netRoom ? "CONFIRM FOR LOBBY"
         : qualifies ? "START " + qName
         : practice ? "START PRACTICE"
-        : isTimeTrial() ? "START TIME TRIAL"
+        : daily ? "START " + dailyLabel
+        : tt ? "START TIME TRIAL"
         : "START RACE";
       const lapOpts = tt ? [3, 4, 5, 8] : [3, 5, 10, 25].filter((n) => n < full).concat(full);
       // Off the ladder snaps to FULL (a room host's FULL stays FULL on the next
@@ -353,16 +355,18 @@ const RaceSettings = (function () {
       // names the weekend (CTA already says START QUALIFYING above).
       const rsTitle = $("dlg-racesettings");
       if (rsTitle) {
-        rsTitle.textContent = sheetTitle({
+        rsTitle.textContent = dailyLabel || sheetTitle({
           netRoom, practice, timeTrial: tt, matched, qualifies,
         });
       }
       const summary = $("rs-summary");
       if (summary) {
         const track = Tracks.LIST[trackIdx];
-        const team = typeof Teams !== "undefined" && Teams.LIST[G.teamIdx];
-        summary.textContent = [track && track.name, team && team.name,
-          G.raceLaps + " LAPS", String(G.raceWeather).toUpperCase()].filter(Boolean).join(" · ");
+        const fixed = daily && daily.class === "standard";
+        const team = typeof Teams !== "undefined" && Teams.LIST[fixed ? SessionPhys.standardTeamIndex() : G.teamIdx];
+        const car = team && (fixed ? team.name + " works car" : team.name);
+        summary.textContent = [daily && daily.day, track && track.name, car,
+          G.raceLaps + " LAPS", String(G.raceWeather).toUpperCase(), daily && daily.tod.toUpperCase()].filter(Boolean).join(" · ");
       }
     }
 
@@ -747,11 +751,11 @@ const RaceSettings = (function () {
     function stageDraft() {
       if (!netRoom) {
         const daily = isTimeTrial() && G.daily ? G.daily.current() : null;
-        const key = [G.flow, G.session, G.trackIdx, daily && daily.day,
+        const key = [G.flow, G.session, G.trackIdx, daily && (daily.evening ? daily.day + "e" : daily.day),
           G.season && G.season.round].join(":");
         if (key !== draftKey) {
           draftKey = key;
-          G.raceLaps = isTimeTrial() ? TT_LAPS : SeasonCal.formatLaps(GAME_LAPS);
+          G.raceLaps = isTimeTrial() ? (daily && daily.laps) || TT_LAPS : SeasonCal.formatLaps(GAME_LAPS);   // an Evening Run is shorter (#8619)
           // A TT challenge link's guest carries its lap's conditions (#6884 A3, js/ui/deep-link.js).
           const t = isTimeTrial() && typeof GhostShare !== "undefined" && Tracks.LIST[G.trackIdx], c = daily || t && GhostShare.takeCond(t.id);
           G.raceWeather = c ? c.weather : "dry";
@@ -810,7 +814,7 @@ const RaceSettings = (function () {
         }
         openRaceSettings("select");
       };
-      $("sel-car").onclick = () => openGarage("select");
+      $("sel-car").onclick = () => { if (G.daily?.current()?.class !== "standard") openGarage("select"); };
       $("rs-cancel").onclick = () => {
         $("race-settings").hidden = true;
         if (searchReturn) { const back = searchReturn; searchReturn = null; $("pmsettings").hidden = false; back(); return; }

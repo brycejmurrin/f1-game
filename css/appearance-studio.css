@@ -20,7 +20,15 @@
    painted at 9.6–13.6 px (measured 852x393 / 852x283 / 844x390). Media
    queries are zoom-blind and aspect is not width, so the only switch left
    is the sheet's own width: two columns from 52rem (832 own px), below. */
-#appearance-studio { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: start; }
+#appearance-studio, #appearance-themes, #appearance-screen-layouts {
+  display: grid;
+  gap: var(--gap);
+  align-items: start;
+}
+#appearance-themes { grid-template-columns: minmax(0, 1fr); }
+#appearance-studio > [data-settings-section][hidden],
+#appearance-studio [data-as="profile-row"][hidden],
+#appearance-arrange > [hidden] { display: none; }
 #appearance-arrange {
   grid-column: 1 / -1;
   order: -2;
@@ -72,7 +80,6 @@
 #appearance-studio button:focus-visible, #appearance-studio input:focus-visible, #appearance-studio select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 #appearance-studio button:disabled { opacity: .45; cursor: default; }
 #appearance-studio #pm-tl-edit {
-  width: 100%;
   min-height: var(--tap-paint);
   border-color: var(--red);
   font-weight: 700;
@@ -188,13 +195,16 @@
 #appearance-studio [data-as="profile-row"] > button {
   flex: 1 1 auto;
   min-width: min(100%, 6.5rem);
+}
+#appearance-studio [data-as="profile-row"] > button:not([aria-pressed="true"]) {
   background: var(--plate-strong);
   color: var(--text);
   border-color: var(--plate-line);
 }
 #appearance-studio [data-as="note"], #appearance-studio [data-as="status"] { font-size: var(--fs-micro); line-height: 1.5; margin: var(--gap) 0 0; }
 #appearance-studio [data-as="note"] { color: var(--dim); }
-#appearance-studio [data-as="status"] { color: var(--text); min-height: 1.5em; }
+#appearance-studio [data-as="status"] { color: var(--text); }
+#appearance-studio [data-as="status"]:empty { display: none; }
 #appearance-studio [data-as="preview-side"] { position: static; order: -1; min-width: 0; padding: calc(var(--pad) * .5); background: var(--surf-1); border: 1px solid var(--plate-line); border-radius: var(--r-md); }
 #appearance-studio [data-as="preview-toolbar"] { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap); margin-bottom: var(--gap); }
 #appearance-studio [data-as="preview-wrap"] { display: flex; justify-content: center; background: var(--carbon); border: 1px solid var(--plate-line); border-radius: var(--r-md); overflow: hidden; }
@@ -226,7 +236,7 @@
    preset tiles at the painted tap floor. Zoom-corrected by construction —
    UI SIZE 150% on a 1020 sheet is 680 own and stays one column. */
 @container sheet (min-width: 52rem) {
-  #appearance-studio { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr); }
+  #appearance-themes { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr); }
   #appearance-studio [data-as="preview-side"] { order: 0; position: sticky; top: 0; padding: var(--pad); }
   #appearance-studio [data-as="preview-toolbar"] > [data-as="segment"] { flex: 1 1 auto; }
   #appearance-studio [data-as="preset-list"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -258,7 +268,7 @@
 }
 #learn-studio,
 #appearance-studio { width: 100%; min-width: 0; }
-#pmsettings-inner[data-shape="tall"] #appearance-studio {
+#pmsettings-inner[data-shape="tall"] #appearance-themes {
   grid-template-columns: minmax(0, 1fr);
 }
 #pmsettings-inner[data-shape="tall"] #appearance-studio [data-as="controls"] { order: -1; }

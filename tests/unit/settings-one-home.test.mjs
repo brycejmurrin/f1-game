@@ -11,6 +11,7 @@ import test from "node:test";
 const read = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const SHELL = read("index.html");
 const TABS = read("js/ui/settings-tabs.js");
+const LAZY_CONTROLS = { appearance: read("js/ui/appearance-arrangement-picker.js") };
 
 test("TILT SENSITIVITY has one control: ADVANCED jumps to FEEL instead of a second tiltDeg slider", () => {
   assert.doesNotMatch(SHELL, /id="pm-tiltdeg"/, "ADVANCED › TILT RANGE was a second slider on tiltDeg");
@@ -23,7 +24,8 @@ test("every settings jump names a real route and an existing control", () => {
   assert.ok(jumps.length > 0, "no jumps found: the scan is vacuous");
   for (const [, page, target] of jumps) {
     assert.match(TABS, new RegExp(`\\b${page}: Object\\.freeze\\(`), `jump to unknown settings page "${page}"`);
-    assert.match(SHELL, new RegExp(`id="${target}"`), `jump target #${target} does not exist`);
+    const controls = SHELL + "\n" + (LAZY_CONTROLS[page] ?? "");
+    assert.match(controls, new RegExp(`[\\s.]id\\s*=\\s*"${target}"`), `jump target #${target} does not exist`);
   }
   assert.match(TABS, /closest\("\[data-settings-jump\]"\)/, "settings-tabs.js no longer wires the jump");
 });

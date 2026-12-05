@@ -61,7 +61,7 @@ const Particles = (function () {
   // #5387 primeRace: idle groups draw one empty particle so TLX wraps its buffer.
   let _prime = false;
   const CURTAIN_SAMPLES = 9;
-  let _curtain = null, _curtainFloats = 0, _hadCurtain = false;
+  let _curtain = null, _curtainFloats = 0, _curtainPrev = null, _curtainPrevN = 0;
   const _curtainSample = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 0 };
 
   function init(gfx) {
@@ -101,7 +101,7 @@ const Particles = (function () {
     _n = 0;
     _dirty = true; _flareDirty = false; _lastPa = _lastPb = 0;
     _prime = false;
-    _curtainFloats = 0; _hadCurtain = false;
+    _curtainFloats = 0; _curtainPrevN = 0;
   }
 
   // Drop the live pool and one-frame flares. Does NOT hide or unseed rain
@@ -110,7 +110,7 @@ const Particles = (function () {
   // so a re-issue cannot resurrect the previous frame's geometry after quit.
   function clear() {
     _sprK = 0; _sprThr = Infinity; _n = 0; _flN = 0;
-    _curtainFloats = 0; _hadCurtain = false;
+    _curtainFloats = 0; _curtainPrevN = 0;
     _dirty = true; _flareDirty = false; _lastPa = _lastPb = 0;
     _rainFed = false; _lastRainLive = false; _rainAcc = 0;
     _prime = false;   // startRace clear must not leave a pending idle prime
@@ -454,6 +454,13 @@ const Particles = (function () {
     if (!_lastPa) { _vertA.fill(0, 0, 60); _gfx.drawParticles(_vertA, 60, false, true); }
     if (!_lastPb) { _vertB.fill(0, 0, 60); _gfx.drawParticles(_vertB, 60, true, true); }
   }
+  // True when this frame's curtain prefix differs from the one last uploaded.
+  function curtainChanged(n) {
+    if (n !== _curtainPrevN) return true;
+    const prev = _curtainPrev;
+    for (let i = 0; i < n; i++) if (_curtain[i] !== prev[i]) return true;
+    return false;
+  }
   function _draw(nearPlane) {
     // The shower draws only on a frame its owner advanced it (rainUpdate, which
     // game.js calls only while the road is wet): a field nobody updates is a
@@ -466,8 +473,17 @@ const Particles = (function () {
     if (!_gfx || !_gfx.drawParticles) { _flN = 0; return; }
     const curtainFloats = _curtainFloats;
     _curtainFloats = 0;
-    if (curtainFloats || _hadCurtain) _dirty = true;
-    _hadCurtain = curtainFloats > 0;
+    // Dirty only when the curtain's floats change (#7885 m6). An unchanged
+    // shower, including the frames between the rain field's 30 Hz latch,
+    // keeps the clean-reuse path below.
+    if (curtainChanged(curtainFloats)) {
+      _dirty = true;
+      if (curtainFloats > 0 && (!_curtainPrev || _curtainPrev.length < curtainFloats)) {
+        _curtainPrev = new Float32Array(_curtain.length);
+      }
+      if (curtainFloats > 0) _curtainPrev.set(_curtain.subarray(0, curtainFloats));
+      _curtainPrevN = curtainFloats;
+    }
     if (!_n && !_flN && !hasRain && !curtainFloats) {
       _lastPa = _lastPb = 0;
       return;
@@ -494,7 +510,9 @@ const Particles = (function () {
     if (alphaDirty) _statAlphaExpand++;
     _statAddExpand++;
     let pa = alphaDirty ? 0 : _lastPa, pb = 0;
-    if (curtainFloats) {
+    // A flare forces this expand with the alpha batch unchanged (#7885). Writing
+    // the prefix then would shrink the count to the curtain and drop the rain.
+    if (curtainFloats && alphaDirty) {
       const need = (MAX + _rainN + CURTAIN_SAMPLES) * FLOATS_PER;
       if (_vertA.length < need) _vertA = new Float32Array(need);
       _vertA.set(_curtain);

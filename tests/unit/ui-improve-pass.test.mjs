@@ -638,45 +638,33 @@ test("circuit catalogue has a searchable filter toolbar", () => {
   assert.equal(decl(css("css/menus.css"), "#sel-track-search", "min-height"), "var(--chip-h)");
 });
 
-test("circuit search: a divider survives only while ITS run of tiles does", () => {
-  // Tracks.LIST interleaves the groups (Zandvoort, Imola, Istanbul and Portimao
-  // are classics among the season circuits), so one group owns several
-  // dividers. Testing the whole group left every SEASON divider standing as an
-  // orphan whenever any season circuit matched — searching "spa" (which also
-  // finds Spain) drew vertical labels between empty runs. The real function,
-  // run against a stand-in list.
+test("circuit search updates the visible rows, selection and empty state together", () => {
   const src = fs.readFileSync(path.join(ROOT, "js/ui/select-screen.js"), "utf8");
   const fn = /function applyTrackSearch\(value(?:, pick)?\) \{[\s\S]*?\n\}\n/.exec(src);
+  const normalize = /^const normalTrackQuery = .*;$/m.exec(src);
   assert.ok(fn, "applyTrackSearch is in select-screen.js");
-  const mk = (kind, group, search) => {
-    const classes = new Set([kind]);
-    return { hidden: false, nextElementSibling: null, dataset: { trackGroup: group, search }, group, click() {},
-      classList: { contains: (c) => classes.has(c) } };
+  let active = "madrid";
+  const row = (id, search) => {
+    return { hidden: false, dataset: { search }, click() { active = id; },
+      classList: { contains: (name) => name === "active" && active === id } };
   };
-  const list = [
-    mk("track-group-head", "S"), mk("track-row", "S", "spa belgium season"), mk("track-row", "S", "madrid spain season"),
-    mk("track-group-head", "C"), mk("track-row", "C", "zandvoort netherlands classic"),
-    mk("track-group-head", "S"), mk("track-row", "S", "jeddah saudi arabia season"),
-    mk("track-group-head", "C"), mk("track-row", "C", "imola italy classic"),
-  ];
-  list.forEach((el, i) => { el.nextElementSibling = list[i + 1] || null; });
-  const heads = list.filter((e) => e.classList.contains("track-group-head"));
-  const rows = list.filter((e) => e.classList.contains("track-row"));
-  const els = { selTracks: { querySelectorAll: (sel) => (sel === ".track-row" ? rows : heads) } };
-  const empty = { hidden: true };
-  const run = new Function("els", "document", "ScrollFadeRefresh",
-    `let trackQuery = ""; ${fn[0]}; return applyTrackSearch;`)(els, { getElementById: () => empty }, () => {});
-  run("spa");
-  assert.deepEqual(heads.map((h) => h.hidden), [false, true, true, true],
-    "only the divider over the matching run shows; the three empty runs lose theirs");
-  run("");
-  assert.deepEqual(heads.map((h) => h.hidden), [false, false, false, false], "no query: every divider is back");
-  run("zzz");
-  assert.deepEqual(heads.map((h) => h.hidden), [true, true, true, true], "no match: no dividers at all");
-  assert.equal(empty.hidden, false, "…and the NO CIRCUITS MATCH line shows");
+  const rows = [row("spa", "spa belgium season"), row("madrid", "madrid spain season"), row("imola", "imola italy classic")];
+  const els = { selTracks: { querySelectorAll: () => rows }, selGo: { disabled: false } };
+  const empty = { hidden: true }, preview = { hidden: false };
+  const run = new Function("els", "document", "$", "ScrollFadeRefresh",
+    `let trackQuery = ""; ${normalize[0]} ${fn[0]} return applyTrackSearch;`)(els, { getElementById: () => empty }, () => preview, () => {});
+  run(" SPA ", true);
+  assert.deepEqual(rows.map((r) => r.hidden), [false, false, true]);
+  assert.equal(active, "madrid", "the active matching circuit stays selected");
+  run("imola", true);
+  assert.equal(active, "imola", "when the selection is hidden the first match is picked");
+  run("zzz", true);
+  assert.deepEqual([empty.hidden, preview.hidden, els.selGo.disabled], [false, true, true]);
+  run("", true);
+  assert.deepEqual([empty.hidden, preview.hidden, els.selGo.disabled], [true, false, false]);
 });
 
-test("compact catalogue keeps a pannable toolbar and shrinks the strip to flags", () => {
+test("compact catalogue pans and labels repeated flags", () => {
   const menus = css("css/menus.css");
   assert.equal(decl(menus, "#sel-track-filter", "overflow-x"), "auto",
     "the filter/search toolbar pans at every width instead of wrapping into the hero");
@@ -687,8 +675,10 @@ test("compact catalogue keeps a pannable toolbar and shrinks the strip to flags"
     assert.ok(!menus.some((r) => r.selector.includes("#sel-") && r.context.some((c) => c === `@container sheet (max-width: ${w}px)`)), `no @container sheet (max-width: ${w}px) block`);
   }
   const compact = '#sel-inner[data-density="compact"]';
-  assert.equal(decl(menus, `${compact} #sel-tracks .track-row-name`, "display"), "none",
-    "compact strip is flags only — the name moves to the hero caption");
+  assert.equal(decl(menus, `${compact} #sel-tracks .track-row:not(.shares-flag) .track-row-name`, "display"), "none",
+    "a unique flag is enough to identify its circuit in the strip");
+  assert.equal(decl(menus, `${compact} #sel-tracks .shares-flag .track-row-name`, "white-space"), "normal",
+    "the label under a repeated flag can wrap");
   assert.equal(decl(menus, `${compact} #sel-preview-elev`, "display"), "none",
     "compact hero drops the elevation strip, never the still");
   assert.ok(!declares(menus, `${compact} #sel-hero`, "display", "none"));
@@ -902,8 +892,8 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
   assert.match(tmSrc, /crossing start\/finish/, "a zone past the line names S/F on the wrap");
   assert.match(tmSrc, /z\.wrap \|\| z\.b > 1 \|\| z\.b < z\.a/,
     "wrap is the AeroZones flag, end past 1 lap, or a folded b < a");
-  assert.match(menus, /snapTrackToFilter\(id\);\s*\n\s*updateTrackPreview\(\)/,
-    "filter snap refreshes the hero before the deferred chip rebuild");
+  assert.match(menus, /snapTrackToFilter\(filter, favs, calIds\);[\s\S]*?applyTrackSearch\(trackQuery\);\s*updateTrackPreview\(\)/,
+    "the rebuilt picker applies its filter and search before painting the hero");
   assert.ok(!/className = "track-group-head"/.test(menus),
     "filter chips name the view; no vertical CLASSICS/SEASON divider");
   assert.match(code("js/ui/circuit-details-panel.js"), /legend:\s*false/, "the modal uses the DOM legend, not the 9px canvas key");
@@ -1895,8 +1885,8 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   const raceSettings = code("js/race/race-settings.js");
   assert.match(raceSettings, /els\.selGo\.onclick[\s\S]{0,400}openRaceSettings\(\s*"select"\s*\)/,
     "SELECT NEXT opens race settings, not the garage");
-  assert.match(raceSettings, /\$\(\s*"sel-car"\s*\)\.onclick\s*=\s*\(\)\s*=>\s*openGarage\(\s*"select"\s*\)/,
-    "SELECT YOUR CAR is the garage door");
+  assert.match(raceSettings, /\$\("sel-car"\)\.onclick\s*=\s*\(\)\s*=>\s*\{\s*if\s*\(G\.daily\?\.current\(\)\?\.class\s*!==\s*"standard"\)\s*openGarage\("select"\)/,
+    "SELECT YOUR CAR opens Garage when the event allows a car choice");
   assert.match(game, /pmStandings\.hidden\s*=\s*!\(\s*isChampionship\(\s*\)\s*&&\s*SeasonCal\.hasProgress\(\s*season\s*\)\s*&&\s*season\.round\s*<\s*SeasonCal\.rounds\(\s*season\s*\)\s*\)/,
     "pause STANDINGS matches the title: hide once the season is finished");
   assert.match(game, /\$\(\s*"pm-restart"\s*\)\.disabled\s*=\s*!!\s*\(\s*netPlay\.active\(\s*\)\s*\|\|\s*qualiNet\.hasArmed\(\s*\)\s*\)/,

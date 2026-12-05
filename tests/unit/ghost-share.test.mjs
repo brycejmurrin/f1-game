@@ -535,8 +535,9 @@ test("BACK consumes the latest link once after overlapping decodes defer under S
   assert.equal(h.writes.length, 1);
 });
 
-function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, extra = {} } = {}) {
+function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, daily = null, extra = {}, records = {} } = {}) {
   const dom = makeDom();
+  const encodes = [];   // the shareOpts each GhostShare.encode received
   const Ghost = {
     hasGhost: () => !!ghost,
     bestTime: () => ghost ? ghost.time : Infinity,
@@ -551,7 +552,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     guest: () => ({ context: recordedContext }),
     contextNotice: harness().GhostShare.contextNotice,
     bestTime: () => guest ? 79 : Infinity,
-    encode: async () => ({ ok: true, code: "APXG1.p.code", url: "https://example.test/#ghost=APXG1.p.code" }),
+    encode: async (_lap, opts) => { encodes.push(opts); return { ok: true, code: "APXG1.p.code", url: "https://example.test/#ghost=APXG1.p.code" }; },
     fileExport: () => ({ ok: true, name: "lap.apexghost.json", text: "{}" }),
   };
   const sandbox = {
@@ -585,19 +586,30 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     player: { best: 80 },
     ttNewRecord: false,
     ttSessionTs: 0,
-    records: { board: () => [], key: () => sessionContext },
+    records: { board: () => [], key: () => sessionContext, ...records },
     referencePole: () => 0,
     teamById: () => null,
     cssCol: () => "#fff",
     fmtTime: (value) => value.toFixed(3),
-    daily: { isActive: () => false, current: () => null },
+    daily: daily || { isActive: () => false, current: () => null },
     // game.js armConfirm's contract: the first press arms, the second runs the action (#5672).
     armConfirm: (btn, text, action) => { if (!btn._armed) { btn._armed = true; btn.textContent = text; return false; } btn._armed = false; action(); return true; },
   };
   const api = vm.runInContext("GameResultsSheet", ctx).create(G);
   api.buildTTResults();
-  return { dom, G, api };
+  return { dom, G, api, encodes };
 }
+
+test("an Evening Run lap shares untagged; only the plain Daily tags its day (#8664)", () => {
+  const run = (plan) => resultsHarness({ ghost: fixture, daily: { isActive: () => true, current: () => plan, shareText: () => "" } });
+  const evening = run({ day: "2026-12-04", trackId: "monza", evening: true });
+  assert.equal(evening.encodes.length, 1);
+  assert.equal(evening.encodes[0].day, null, "an evening lap must not restage the Daily");
+  assert.equal(evening.dom.byId("res-daily-share").textContent, "COPY EVENING RESULT");
+  const plain = run({ day: "2026-12-04", trackId: "monza" });
+  assert.equal(plain.encodes[0].day, "2026-12-04");
+  assert.equal(plain.dom.byId("res-daily-share").textContent, "COPY DAILY RESULT");
+});
 
 test("time-trial results offer link, code, and file only for a shareable local ghost", () => {
   const none = resultsHarness();
@@ -664,6 +676,28 @@ test("time-trial results identify a loaded guest as the rival ghost", () => {
     child.children && child.children.some((part) => part.textContent === "RIVAL GHOST"));
   assert.ok(row, "the delta row names the guest rival instead of the player's PB");
   assert.ok(h.dom.byId("results-table").children.some(child => /Rival settings are unavailable/.test(child.textContent)));
+});
+
+test("timed result compares the accepted class lap to the pre-lap board PB with or without a replay", () => {
+  function results(best, prior, options) {
+    const records = { acceptedBest: () => best, acceptedPriorBest: () => prior, acceptedNewRecord: () => best < prior };
+    const h = resultsHarness({ records, ...options });
+    return Object.fromEntries(h.dom.byId("results-table").children.filter(row => row.children.length === 2)
+      .map(row => Array.from(row.children, part => part.textContent)));
+  }
+  const first = results(76, Infinity, { ghost: fixture });
+  assert.equal(first["PERSONAL BEST"], "FIRST COMPARABLE LAP");
+  assert.equal(first["VS PRIOR PB"], undefined);
+  assert.equal(results(80, 81)["VS PRIOR PB"], "-1.000s");
+  assert.equal(results(81, 80)["VS PRIOR PB"], "+1.000s");
+  assert.equal(results(80, 80.0004)["VS PRIOR PB"], "TIED");
+  assert.equal(results(Infinity, Infinity)["SESSION BEST"], "NO VALID LAP");
+  const rival = results(80, 81, { guest: true });
+  assert.equal(rival["VS PRIOR PB"], "-1.000s");
+  assert.equal(rival["RIVAL GHOST"], "+1.000s");
+  const mismatched = resultsHarness({ guest: true, records: { matchesContext: () => false } });
+  assert.equal(mismatched.dom.byId("results-table").children.some(row =>
+    row.children.some(part => part.textContent === "RIVAL GHOST")), false);
 });
 
 const lapContext = () => ({ physics: 7, tune: [0.84, 0], difficulty: "normal", tyreWear: true,

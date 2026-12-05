@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * bake-flyby.mjs — bake a copied FLYBY SHOT EDITOR list into js/camera/flyby-seq.js.
- * @doc Bakes a copied `window.FlybyShots = [...]` blob into js/camera/flyby-seq.js's DEFAULT shot list.
+ * bake-flyby.mjs — bake a copied FLYBY SHOT EDITOR list into js/camera/flyby-shots-data.js.
+ * @doc Bakes a copied `window.FlybyShots = [...]` blob into js/camera/flyby-shots-data.js's DEFAULT shot list.
  * @skill playwright-probe
  *
  * The "apply" step of the in-game FLYBY SHOT EDITOR's COPY VALUES export
@@ -15,7 +15,7 @@
  * parse is JSON-first with a sandboxed (empty vm context) literal fallback.
  *
  * SAFETY INTERLOCK — THE NAME IS THE CHECK. This tool REPLACES the whole
- * `const DEFAULT = [...]` literal in js/camera/flyby-seq.js. The lighting tuner
+ * `const DEFAULT = [...]` literal in js/camera/flyby-shots-data.js. The lighting tuner
  * learned what that costs the hard way: its COPY VALUES export is a DELTA, and
  * baking a delta with a full-replace tool silently deletes every profile the
  * blob does not mention. So the only name accepted here is `FlybyShots`, the
@@ -32,7 +32,7 @@ import vm from "node:vm";
 import { ROOT, isMain } from "./gen-lib.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
-export const TARGET = "js/camera/flyby-seq.js";
+export const TARGET = "js/camera/flyby-shots-data.js";
 export const EASES = ["linear", "in", "out", "inOut"];
 export const AT_KINDS = ["start", "pole", "grid", "slot", "pitexit", "corner", "centre", "landmark"];
 /** Durations are fractions of one run, so they must sum to 1. The solver
@@ -133,7 +133,7 @@ export function readBlob(raw) {
   if (name && name !== "FlybyShots") {
     throw new Error(
       `This blob is named \`${name}\`, not \`FlybyShots\`.\n` +
-      "bake-flyby.mjs REPLACES the whole DEFAULT shot list in js/camera/flyby-seq.js, so it\n" +
+      "bake-flyby.mjs REPLACES the whole DEFAULT shot list in js/camera/flyby-shots-data.js, so it\n" +
       "only accepts the COMPLETE list the FLYBY SHOT EDITOR's COPY VALUES button emits —\n" +
       "which is the one that wears that name. Baking a partial or renamed blob would delete\n" +
       "every shot it does not mention, silently. Re-copy from the editor (it always exports\n" +
@@ -153,7 +153,7 @@ export function parseBlob(raw) {
   return list;
 }
 
-/** The literal, formatted the way flyby-seq.js writes it by hand. */
+/** The literal, formatted the way flyby-shots-data.js writes it by hand. */
 export function render(list, notes) {
   const pose = (p) => JSON.stringify(p);
   const n = notes || {};
@@ -207,7 +207,7 @@ export function bake(src, list) {
 }
 
 const USAGE = `usage: node tools/gen/bake-flyby.mjs <file> | -   (stdin)
-  WRITES js/camera/flyby-seq.js's DEFAULT list from a copied \`window.FlybyShots = [...]\` blob.`;
+  WRITES js/camera/flyby-shots-data.js's DEFAULT list from a copied \`window.FlybyShots = [...]\` blob.`;
 
 function main() {
   const argv = process.argv.slice(2);

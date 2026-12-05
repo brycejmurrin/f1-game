@@ -30,12 +30,14 @@ const TrackValidate = (function () {
     startFwdRed: 70, startFwdAmber: 240,                    // EXIT_MIN + ROAD_MIN; EXIT_M + EXIT_ROAD + MERGE_RUN
     bridgeSep: 7,                                           // overheadSpan's 4.8 m clearance + deck
     foldFrac: 0.67, foldAmberFrac: 0.8,                     // node-scale radius / half-width (see the fold rule)
-    ptsMin: 8, ptsMax: 200, ptsAmber: 180, spacing: 8, hwMin: 5, hwMax: 8,
+    // Storage caps are the registry's. ptsAmber stays here: it is advice, not a stored limit.
+    ptsMin: CustomTracks.LIMITS.ptsMin, ptsMax: CustomTracks.LIMITS.ptsMax, ptsAmber: 180,
+    spacing: CustomTracks.LIMITS.spacing, hwMin: CustomTracks.LIMITS.hwMin, hwMax: CustomTracks.LIMITS.hwMax,
   });
   // The clearance scan's grid cell: a 3×3 neighbourhood sees every pair closer
   // than one cell, and the AMBER threshold reaches hw_i + hw_j + 10 m.
   const CLEAR_CELL = Math.max(24, 2 * LIMITS.hwMax + 10);
-  const MAX_CROSSINGS = 64, MAP_HALF = 10000;   // MAP_HALF: CustomTracks.LIMITS.coord
+  const MAX_CROSSINGS = 64, MAP_HALF = CustomTracks.LIMITS.coord;
 
   /** The built-def for a design under its CONTENT id (CustomTracks.sanitize's
    *  it.id) — the id seeds the elevation ripple, so the preview is the saved

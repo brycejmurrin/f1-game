@@ -960,6 +960,14 @@ const PhonePadPage = (function () {
       connect(c);
     }
     if (typeof document !== "undefined") track(document, "visibilitychange", redialNow);
+    function paintPairAction(state) {
+      if (!dom.stopConnect) return;
+      const moveFocus = typeof document !== "undefined" && document.activeElement === dom.connect;
+      dom.stopConnect.hidden = !state;
+      dom.stopConnect.textContent = state === "reconnect" ? "STOP RECONNECTING" : "CANCEL PAIRING";
+      if (dom.connect) dom.connect.hidden = !!state;
+      if (state && moveFocus) dom.stopConnect.focus?.();
+    }
     function cancel() {
       stopScan();
       stopRedial();
@@ -978,6 +986,7 @@ const PhonePadPage = (function () {
       dropWake();
       if (dom.body) { dom.body.classList.remove("linked"); dom.body.classList.remove("awaiting"); }
       if (dom.connect) dom.connect.disabled = false;
+      paintPairAction(null);
     }
     // PAGEHIDE IS NOT AN UNPAIR (#5739 row 4): a linked page that goes away (navigate,
     // switch-away, Safari unloading it) tells the game it is suspending, so the game
@@ -990,7 +999,7 @@ const PhonePadPage = (function () {
       const mode = reconnectSteering || steeringMode;
       if (session && session.sendSuspend) session.sendSuspend();
       cancel();
-      if (code && !deps.privateRelay()) { reconnectSteering = mode; redial = code; say("Link paused — reconnecting when this page is back…", true); }
+      if (code && !deps.privateRelay()) { reconnectSteering = mode; redial = code; paintPairAction("reconnect"); say("Link paused — reconnecting when this page is back…", true); }
     }
     const onPageShow = () => redialNow();
     if (typeof window !== "undefined" && window.addEventListener) {
@@ -1012,13 +1021,13 @@ const PhonePadPage = (function () {
       if (!deps.valid(code)) { say(deps.privateRelay() ? "That is not a private room token — copy the full 32-character token." : "That is not a room code — eight letters and numbers (six from an older version).", true); return { ok: false, error: "bad_code" }; }
       connecting = true;
       const owner = attempt = { cancelled: false, transport: null, isRedial, opened: false };
+      paintPairAction(isRedial ? "reconnect" : "pair");
       if (dom.connect) dom.connect.disabled = true;
       // The sensor prompt rides the CONNECT tap: iOS shows it only inside a gesture
       // (a re-dial is outside one, and its listener is still on from the first link).
       const sensor = sensorOn || await requestSensor();
       if (attempt !== owner) return { ok: false, error: "cancelled" };
-      if (!sensor) say("No motion sensor — choose TOUCH STRIP under STEERING after connecting to an updated game.", true);
-      else say("Looking for the game…");
+      say(isRedial ? "Reconnecting to the game…" : "Looking for the game…");
       keepAwake();
       try {
         await deps.prefetchIce();
@@ -1040,6 +1049,7 @@ const PhonePadPage = (function () {
               reconnectSteering = mode;
               redialTries = tries + 1;
               say("Link lost — reconnecting… (try " + redialTries + " of " + REDIAL_BACKOFF_MS.length + ")", true);
+              paintPairAction("reconnect");
               redialTimer = setTimeout(() => { redialTimer = null; redial = code; redialNow(); }, REDIAL_BACKOFF_MS[tries]);
               return;
             }
@@ -1110,6 +1120,7 @@ const PhonePadPage = (function () {
             if (redialTries < REDIAL_BACKOFF_MS.length) {
               const wait = REDIAL_BACKOFF_MS[redialTries++];
               say("Link lost — reconnecting… (try " + redialTries + " of " + REDIAL_BACKOFF_MS.length + ")", true);
+              paintPairAction("reconnect");
               redialTimer = setTimeout(() => { redialTimer = null; redial = code; redialNow(); }, wait);
             } else {
               redialTries = 0;
@@ -1130,18 +1141,19 @@ const PhonePadPage = (function () {
           // its screen wants (paintHud: body.menu). So the wheel / menu pad appear on the
           // FIRST dash, already in the right mode; until then the page stays "awaiting".
           onHud: (h) => {
-            if (gen !== bindGen) return;
+            if (attempt !== owner || gen !== bindGen) return;
             paintController(h);
             if (gen !== bindGen || surfaced) return;
             surfaced = true;
             if (dom.body) { dom.body.classList.remove("awaiting"); dom.body.classList.add("linked"); }
-            say(sensorOn || sensor ? "Connected — tilt to steer." : "Connected — pedals and buttons only.");
+            paintPairAction(null);
+            say(sensorOn || sensor ? "Connected — tilt to steer." : "Connected — choose TOUCH on the wheel to steer.");
           },
           onOpen: () => {
-            if (gen !== bindGen) return;
+            if (attempt !== owner || gen !== bindGen) return;
             listen.stopped = true;   // the link is up: no later offer is answered
             owner.opened = true; liveCode = code; redialTries = 0; clearConnectDeadline();
-            say("Connected — waiting for the game… If it asks, tap ALLOW on its screen.");
+            say("Waiting for the game. If it asks, tap ALLOW on its screen.");
             if (dom.body && !surfaced) dom.body.classList.add("awaiting");
             if (opts.onOpen) opts.onOpen();
           },
@@ -1174,8 +1186,9 @@ const PhonePadPage = (function () {
             // closed); any other reason is this end's wire (rtc failed/disconnected).
             // A private relay's one mailbox is not hosted again, so no re-dial there.
             say(!wire ? "Disconnected — the game closed the link. Pair again from its Settings."
-              : "Link lost — this phone slept, took a call or lost signal. " + (again ? "Reconnecting…" : "Pair again from the game's Settings."), true);
+              : "Phone connection lost. " + (again ? "Reconnecting…" : "Pair again from the game's Settings."), true);
             if (opts.onClose) opts.onClose();
+            paintPairAction(again ? "reconnect" : null);
             if (again) { redial = code; redialNow(); }
           },
         });
@@ -1191,10 +1204,21 @@ const PhonePadPage = (function () {
         if (attempt === owner) {
           connecting = false;
           if (!session) { attempt = null; owner.cancelled = true; dropWake(); clearConnectDeadline(); }
-          if (dom.connect && !session) dom.connect.disabled = false;
+          if (!session && !redialTimer) {
+            const restoreFocus = typeof document !== "undefined" && document.activeElement === dom.stopConnect;
+            if (dom.connect) dom.connect.disabled = false;
+            paintPairAction(null);
+            if (restoreFocus) dom.connect?.focus?.();
+          }
         }
       }
     }
+    dom.stopConnect?.addEventListener("click", () => {
+      const reconnect = attempt?.isRedial || redial || redialTimer;
+      cancel();
+      say(reconnect ? "Reconnecting stopped. Tap CONNECT to try again." : "Pairing cancelled. Check the code and tap CONNECT when ready.");
+      dom.codeIn?.focus?.();
+    });
     if (dom.connect) dom.connect.addEventListener("click", () => connect(dom.codeIn ? dom.codeIn.value : ""));
 
     // SCAN THE GAME'S QR, IN THE PAGE. A phone that opened this page from the

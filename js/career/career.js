@@ -403,12 +403,12 @@ function firstFree(flavour) {
   return -1;
 }
 
-function useSlot(flavour, i) {
+function selectSlot(flavour, i) {
   const f = flavourIn(flavour);
   const n = slotIn(i);
   if (unsupportedSlot(f, n)) {
     lastSave = { ok: false, durable: false, reason: blockedReason(f, n) };
-    return null;
+    return saveStatus();
   }
   if (career && (f !== slotFlavour || n !== slotIdx)) {
     // Durable or no switch: a quota miss reads ok:true, durable:false and the slot
@@ -418,7 +418,7 @@ function useSlot(flavour, i) {
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
     // warning; any other refusal (the writer lock) keeps the switch from happening.
-    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return null;
+    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
   }
   slotFlavour = f;
   slotIdx = n;
@@ -430,8 +430,14 @@ function useSlot(flavour, i) {
   if (career && career.flavour === "myteam" && !calendarProtection) save({ migration: true });
   identityChanged();
   if (applyRegs()) save({ migration: true });   // a different save can have a lower cap
-  return career;
+  return { ok: true, career };
 }
+
+function useSlot(flavour, i) {
+  const result = selectSlot(flavour, i);
+  return result.ok ? result.career : null;
+}
+
 function deleteSlot(flavour, i, expectedRevision, options) {
   const ownership = writerStatus();
   if (!ownership.ok) return (lastSave = ownership);
@@ -2031,7 +2037,7 @@ return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, craftScore, seasonCraft,
-  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
+  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,

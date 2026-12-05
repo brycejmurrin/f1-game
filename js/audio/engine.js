@@ -200,21 +200,13 @@ var GameAudio = (function () {
   // (0.002 on rate, 0.5 Hz on frequency). An EXACT target still passes, so a
   // hard 0 still mutes exactly.
   function aimGain(node, target, t, tau) {
-    if (!node) return;
-    const prev = node._apexAimTgt;
-    if (prev === target || (prev !== undefined && Math.abs(prev - target) < 1e-4)) return;
-    node.gain.setTargetAtTime(target, t, tau);
-    node._apexAimTgt = target;
+    GameAudioSignal.aim(node, target, t, tau, { key: "_apexAimTgt", abs: 1e-4, gain: true });
   }
   // aimGain with a RELATIVE floor for a level that drifts (a rival voice with
   // distance and revs, #5052): 3 % is ~0.26 dB (rivals.js EPS_GAIN). A hard 0
   // still passes exactly.
   function aimGainRel(node, target, t, tau, rel) {
-    if (!node) return;
-    const prev = node._apexAimTgt;
-    if (prev === target || (prev !== undefined && target !== 0 && Math.abs(prev - target) <= Math.max(1e-4, Math.abs(target) * rel))) return;
-    node.gain.setTargetAtTime(target, t, tau);
-    node._apexAimTgt = target;
+    GameAudioSignal.aim(node, target, t, tau, { key: "_apexAimTgt", gain: true, relFloor: rel });
   }
   // The same guard for a PITCH or CUTOFF param, RELATIVE to the target: setEngine
   // re-aimed eight of these on every call (each a cross-thread timeline
@@ -222,10 +214,7 @@ var GameAudio = (function () {
   // rel 1e-4 is ~0.17 cents on a pitch and 0.01% on a cutoff — far under any
   // audible step — and a param restarts clean (a fresh node carries no cache).
   function aimParam(p, target, t, tau, rel) {
-    const prev = p._apexAimTgt;
-    if (prev === target || (prev !== undefined && Math.abs(prev - target) <= Math.abs(target) * rel)) return;
-    p.setTargetAtTime(target, t, tau);
-    p._apexAimTgt = target;
+    GameAudioSignal.aim(p, target, t, tau, { key: "_apexAimTgt", rel: rel, bare: true });
   }
   // Keep pitch/cutoff moving through the mute ramp. After ten time constants
   // its tail is below -86 dB relative; a disabled layer needs no more writes.

@@ -1,5 +1,6 @@
 // @ts-check
 // Season mode: round progression, points accumulation, standings panel visibility.
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { test, expect } from "@playwright/test";
 import { BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { saveSharedCard } from "../helpers/share-card.js";
@@ -183,7 +184,7 @@ test.describe("Season — standings panel", () => {
     // mid-season is a trip through the garage and back.
     await page.locator("#sel-car").click();
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="team"]').click();
+    await pickGarageCategory(page, "team");
     await page.locator("#cs-customize").click();
     await page.locator("#cz-code").fill("NEW");
     await page.locator("#cz-save").click();

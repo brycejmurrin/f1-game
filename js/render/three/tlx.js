@@ -491,7 +491,6 @@ const TLX = (function () {
       let _softReadPending = false, _softReadQueued = null, _softReadEpoch = 0;
       let _softSubmittedGen = 0, _softShownGen = 0;
       let _softDarkRun = 0;   // consecutive near-black reads (#5699 row 15)
-      let _softDrop = 0; // #6041 clear-colour first soft read
       const _softPresentWaiters = [];
       // awaitSoftPresent(ms, "frame") on a headed canvas (GLX's M15 contract): no
       // preserveDrawingBuffer, so SAVE SCREENSHOT must read in the task that
@@ -5050,8 +5049,7 @@ const TLX = (function () {
               _softImg = _displayCtx.createImageData(w, h);
             }
             const maxPx = _unstrideIntoSoft(src, w, h, _softImg.data);
-            if (_softDrop > 0) _softDrop--; // #6041
-            else if (maxPx >= 8 || ++_softDarkRun >= 3) {
+            if (maxPx >= 8 || ++_softDarkRun >= 3) {
               _softDarkRun = 0;
               _displayCtx.putImageData(_softImg, 0, 0);
               _softShownGen = req.gen;
@@ -6146,7 +6144,7 @@ const TLX = (function () {
             _softPresentWaiters.push(waiter);
           });
         },
-        invalidateSoftPresent() { _cancelSoftBlits(); if (_softBlit) _softDrop = Math.max(_softDrop, 1); },
+        invalidateSoftPresent() { _cancelSoftBlits(); },
         softPresent() { return !!_softBlit; },
         // GLX output-target API (task 30). Real TLX impl is task 45.
         setOutputTarget: undefined,

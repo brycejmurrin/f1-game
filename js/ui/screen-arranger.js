@@ -131,13 +131,13 @@ window.ScreenArranger = (function () {
     }
     const panel = node("section", dialog);
     panel.className = "arrange-tools";
+    const heading = node("h2", panel);
+    heading.id = "screen-arranger-title";
     const actions = node("div", panel);
     actions.id = "screen-arranger-bar";
     const controls = node("div", panel);
     controls.id = "arrange-controls";
     controls.hidden = true;
-    const heading = node("h2", controls);
-    heading.id = "screen-arranger-title";
     button(controls, "Move toolbar", () => {
       dialog.dataset.edge = dialog.dataset.edge === "start" ? "end" : "start";
       setExpanded(false);
@@ -145,14 +145,29 @@ window.ScreenArranger = (function () {
     });
     const picker = node("select", actions);
     picker.setAttribute("aria-label", "Region");
-    const toggle = button(actions, "Controls", () => setExpanded(controls.hidden));
+    const toggle = button(actions, "Tools", () => setExpanded(controls.hidden));
     toggle.setAttribute("aria-controls", controls.id);
     toggle.setAttribute("aria-expanded", "false");
     function setExpanded(open) {
       controls.hidden = !open;
       toggle.setAttribute("aria-expanded", String(open));
-      if (open) { refreshBrowse(); refreshScroll(); }
+      toggle.textContent = open ? "Close tools" : "Tools";
+      if (open) { refreshBrowse(); refreshScroll(); clearSelection(); }
       if (!open && controls.contains(document.activeElement)) toggle.focus({preventScroll:true});
+    }
+    let previewing = false;
+    const preview = button(actions, "Preview", () => setPreview(!previewing));
+    preview.setAttribute("aria-pressed", "false");
+    function setPreview(active) {
+      abortDrag();
+      previewing = active;
+      dialog.toggleAttribute("data-arrange-preview", active);
+      setExpanded(false);
+      picker.hidden = toggle.hidden = active;
+      preview.textContent = active ? "End preview" : "Preview";
+      preview.setAttribute("aria-pressed", String(active));
+      marked?.classList.toggle("arrange-selection", !active);
+      heading.textContent = screen.label + " · " + side + (active ? " · Preview" : "");
     }
     for (const k of keys) node("option", picker, screen.regions[k].label).value = k;
     const browseLabel = node("label", controls, "Browse section ");
@@ -397,11 +412,11 @@ window.ScreenArranger = (function () {
       if (selected !== marked) {
         marked?.classList.remove("arrange-selection");
         marked = selected;
-        marked?.classList.add("arrange-selection");
+        if (!previewing) marked?.classList.add("arrange-selection");
       }
       picker.value = key;
-      heading.textContent = screen.label + " · " + side;
-      copy.textContent = "Copy from " + (side === "portrait" ? "landscape" : "portrait");
+      heading.textContent = screen.label + " · " + side + (previewing ? " · Preview" : "");
+      copy.textContent = side === "portrait" ? "Copy landscape to portrait" : "Copy portrait to landscape";
       undo.disabled = !history.length;
       for (const {btn, prop} of sizing) {
         const config = screen.regions[key];
@@ -477,7 +492,7 @@ window.ScreenArranger = (function () {
     }
     dialog.addEventListener("pointerdown", e => {
       if (drag) { abortDrag(); return; }
-      if (!e.isPrimary || e.button !== 0 || panel.contains(e.target)) return;
+      if (previewing || !e.isPrimary || e.button !== 0 || panel.contains(e.target)) return;
       setExpanded(false);
       e.preventDefault();
       const hit = keys.slice().reverse().map(k => {
@@ -534,7 +549,13 @@ window.ScreenArranger = (function () {
       refreshRegions();
     }
     function keydown(e) {
-      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); finish(false); return; }
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (previewing) { setPreview(false); preview.focus(); }
+        else finish(false);
+        return;
+      }
+      if (previewing) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !e.target?.matches?.("input, textarea")) {
         e.preventDefault(); e.stopImmediatePropagation(); undoLast(); render(); return;
       }

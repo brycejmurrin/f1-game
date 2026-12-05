@@ -101,7 +101,8 @@ test("#5588 B: a past wet daily's share text follows the NEW target — its stor
 
 function loadPaceClass() {
   const boards = new Map();
-  let ghost = null;
+  let ghost = null, daily = null;
+  const dailyLaps = [];
   const Ghost = {
     contextKey: (c) => JSON.stringify(c), setTrack() {}, envelope: () => null, compatible: () => true,
     track: () => "monza", startLap() {}, record() {},
@@ -114,9 +115,9 @@ function loadPaceClass() {
     raceTimeOfDay: "day", store: { rev: 1 }, PACE: 0.84, DRIFT: 0, FRONT_GRIP: 0.94, PLAYER_GRIP: 1.15, ROAD_FOLLOW: 0,
     STEER_EXPO: 2.4, STEER_MAX_SLIP: 0.29, STEER_SPEED_REF: 41.7, WHEELBASE: 3.6, YAW_DAMP: 1, YAW_INERTIA: 0.58, raceLineAssist: 0,
     ttRecord: Infinity, ttNewRecord: false, fmtTime: (t) => t.toFixed(3), recordControls: null, announce() {},
-    daily: { current: () => null, isActive: () => false, record() {} },
+    daily: { current: () => daily, isActive: () => !!daily, record: (time, context) => dailyLaps.push({ day: daily.day, class: daily.class, time, context }) },
   };
-  const ctx = vm.createContext({ G, Ghost, Teams: { LIST: [{ id: "mclaren" }] }, Input: { setSteerSpeedRef() {} },
+  const ctx = vm.createContext({ G, Ghost, Teams: { LIST: [{ id: "ferrari" }, { id: "mclaren" }] }, Input: { setSteerSpeedRef() {} },
     PhysicsConsts: { REVISION: 1 },
     GameStore: {
       ttBoard: (id, context) => boards.get(id + "\0" + context) || [],
@@ -135,7 +136,8 @@ function loadPaceClass() {
   rec.begin();
   const laps = [];
   const pole = 90;
-  return { G, rec, laps, pole, ghostTime: () => (ghost ? ghost.time : Infinity) };
+  return { G, rec, laps, pole, dailyLaps, setDaily: (mode) => { daily = { day: "2026-12-04", class: mode }; },
+    ghostTime: () => (ghost ? ghost.time : Infinity), dropGhost: () => { ghost = null; } };
 }
 
 test("#8219: faster lap in class A then slower accepted lap in class B keeps per-class bests", () => {
@@ -163,4 +165,62 @@ test("#8219: A→B→A restores class A accepted best without a completed B lap"
   assert.equal(h.rec.key(), keyA);
   assert.equal(h.rec.acceptedBest(), 70.133);
   assert.equal(h.rec.acceptedNewRecord(), true);
+});
+
+test("Daily Standard forces McLaren and only scores its actual car while Open accepts a personal car", () => {
+  const h = loadPaceClass();
+  h.G.teamIdx = 0;
+  h.setDaily("standard");
+  h.rec.prepareDaily();
+  assert.equal(h.G.teamIdx, 1);
+  h.G.player.team = { id: "ferrari" };
+  h.rec.begin(true);
+  assert.equal(h.rec.finish(80, h.laps, h.pole), false, "a stable Ferrari class still cannot score Standard");
+  assert.equal(h.rec.board("monza").length, 0);
+  assert.equal(h.dailyLaps.length, 0);
+  assert.equal(h.ghostTime(), Infinity);
+
+  h.G.player.team = { id: "mclaren" };
+  h.rec.begin(true);
+  assert.equal(h.rec.finish(81, h.laps, h.pole), true);
+  assert.equal(h.rec.board("monza")[0].teamId, "mclaren");
+  assert.deepEqual(h.dailyLaps[0], { day: "2026-12-04", class: "standard", time: 81, context: h.rec.key() });
+
+  h.setDaily("open");
+  h.rec.restoreDaily();
+  assert.equal(h.G.teamIdx, 0);
+  h.G.player.team = { id: "ferrari" };
+  h.rec.begin(true);
+  assert.equal(h.rec.finish(82, h.laps, h.pole), true);
+  assert.equal(h.rec.board("monza")[0].teamId, "ferrari");
+  assert.notEqual(h.dailyLaps[1].context, h.dailyLaps[0].context);
+  assert.deepEqual(h.dailyLaps[1], { day: "2026-12-04", class: "open", time: 82, context: h.rec.key() });
+});
+
+test("a full timed restart clears the recap while lap rearm keeps it and the board persists", () => {
+  const h = loadPaceClass();
+  assert.equal(h.rec.finish(76, h.laps, h.pole), true);
+  assert.equal(h.rec.acceptedPriorBest(), Infinity, "the first comparable lap had no prior board PB");
+  h.rec.begin();
+  assert.equal(h.rec.acceptedBest(), 76, "Retry Lap leaves the accepted recap intact");
+  assert.equal(h.rec.acceptedNewRecord(), true);
+
+  h.rec.begin(true);
+  assert.equal(h.rec.acceptedBest(), Infinity);
+  assert.equal(h.ghostTime(), 76);
+  assert.equal(h.G.ttRecord, 76);
+  h.dropGhost();
+  assert.equal(h.rec.finish(81, [], h.pole), true);
+  assert.equal(h.rec.acceptedBest(), 81);
+  assert.equal(h.rec.acceptedNewRecord(), false);
+  assert.equal(h.rec.acceptedPriorBest(), 76, "a board-only PB is still a valid comparison");
+
+  h.rec.begin(true);
+  h.G.practice = true;
+  h.rec.invalidate();
+  assert.equal(h.rec.finish(74, [], h.pole), false);
+  assert.equal(h.rec.acceptedBest(), Infinity);
+  assert.equal(h.rec.acceptedNewRecord(), false);
+  assert.equal(h.rec.acceptedPriorBest(), Infinity);
+  assert.equal(h.G.ttRecord, 76);
 });

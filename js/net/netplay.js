@@ -253,7 +253,7 @@ const NetPlay = (function () {
       }
       if (!r.hostAi) G.setCarRole(r.car, true, false);
     }
-    let lastPublish = -Infinity, lastStrategy = -Infinity, lastTickAt = 0;
+    let lastPublish = -Infinity, lastStrategy = -Infinity, lastDigest = -Infinity, lastTickAt = 0;
     const aiStrategyPhases = new Map(); // wire -> last sent phase/time, host-owned cars only
     // Compare phase scalars before allocating any reliable history payload.
     let lastPhaseA = null, lastPhaseB = null, lastPhaseC = null, lastFitted = null, lastNext = null, lastCompound = null;
@@ -283,6 +283,11 @@ const NetPlay = (function () {
     let peerResult = null;                // the host's classification, if sent
     let resultCars = null;                // the G.cars it classifies (one array per race)
     const eventLog = [];                  // recent inbound events, for status()
+    // Guest-side race-state digest (#7509 Ph9, D4 A). The count is frames that
+    // disagreed; the wires are the ids from the latest disagreeing frame.
+    let digestMismatch = 0;
+    let digestMismatchWires = [];
+    const digestGates = new Map();       // connection id -> guest rate bucket
 
     const _smp = { p: [0, 0, 0], t: [0, 0, 0], r: [0, 0, 0], hw: 8 };
 
@@ -521,6 +526,7 @@ const NetPlay = (function () {
         return hostBuckets.get(key).take();
       };
       s.clearHandlers();
+      digestGates.set(id, NetWire.gate("digest", role === "host" ? "host" : "guest"));
       // Real sessions already validate/decode once. Byte-only test/legacy
       // sessions retain the old callback contract and decode at this boundary.
       if (typeof s.onSnapshot === "function") s.onSnapshot((pkt, at) => onState(pkt, s, id, at));
@@ -543,6 +549,7 @@ const NetPlay = (function () {
         // LEFT other guests are told and the hand-back must keep the real reason.
         if (closeWhy.has(id)) { why = closeWhy.get(id); closeWhy.delete(id); }
         sessions.delete(id);
+        digestGates.delete(id);
         const carFor = remoteFor(id);
         startSync.armedPeers.delete(id);
         peerCar.delete(id);
@@ -787,10 +794,61 @@ const NetPlay = (function () {
     function onPeerCaution(d, id, s) {   // EV.CAUTION
       if (!ownsRaceControl() && G.applyCaution) G.applyCaution(d);
     }
+    // Merge two sorted digests. A wire id only one side has, or a row whose
+    // lap / finished / retired differs, is a mismatch. Caution is compared by
+    // the caller: it is one race-level field, not a wire id.
+    function digestDiff(local, remote) {
+      const bad = [];
+      const a = local.rows, b = remote.rows;
+      let i = 0, j = 0;
+      while (i < a.length || j < b.length) {
+        const ai = i < a.length ? a[i].id : Infinity;
+        const bi = j < b.length ? b[j].id : Infinity;
+        if (ai === bi) {
+          const x = a[i], y = b[j];
+          if (x.lap !== y.lap || x.fin !== y.fin || x.ret !== y.ret) bad.push(ai);
+          i++; j++;
+        } else if (ai < bi) { bad.push(ai); i++; }
+        else { bad.push(bi); j++; }
+      }
+      return bad;
+    }
+    function cautionNow() {
+      if (typeof G.cautionLevel !== "function") return 0;
+      const n = G.cautionLevel();
+      return typeof n === "number" ? n : 0;
+    }
+    function digestRows() {
+      const cars = G.cars || [];
+      const idOf = G.wireId;
+      const rows = [];
+      if (typeof idOf !== "function") return rows;
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
+        if (!c) continue;
+        const id = idOf(c);
+        if (!Number.isInteger(id) || id < 0) continue;
+        rows.push({ id, lap: c.lap, finished: c.finished, retired: c.retired });
+      }
+      return rows;
+    }
+    function onPeerDigest(d, id) {   // EV.DIGEST
+      if (role === "host") return;    // the host publishes; it does not grade itself
+      const gate = digestGates.get(id);
+      if (gate && !gate.take()) return;
+      const local = NetSnapshot.stateDigest(digestRows(), cautionNow());
+      const wires = digestDiff(local, d);
+      const cautionOff = local.caution !== d.caution;
+      if (!wires.length && !cautionOff) return;
+      digestMismatch++;
+      digestMismatchWires = wires;
+      Log.warn("net", "state digest mismatch" + (wires.length ? " wire " + wires.join(",") : "") + (cautionOff ? " caution" : ""));
+    }
     const PEER_HANDLERS = Object.freeze({
       [EV.MODEL]: onPeerModel, [EV.STRATEGY]: onPeerStrategy, [EV.BYE]: onPeerBye,
       [EV.START]: onPeerStart, [EV.ARMED]: onPeerArmed, [EV.LAP]: onPeerLap,
       [EV.RESULT]: onPeerResult, [EV.LEFT]: onPeerLeft, [EV.CAUTION]: onPeerCaution,
+      [EV.DIGEST]: onPeerDigest,
     });
 
 
@@ -843,7 +901,7 @@ const NetPlay = (function () {
         : opts.role === SpectatePolicy.SPECTATOR ? SpectatePolicy.SPECTATOR : "guest";
       onStop = typeof opts.onStop === "function" ? opts.onStop : null;
       peerProfile = opts.peerProfile || null;
-      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); peerInfo.clear();
+      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); peerInfo.clear(); digestGates.clear();
       epoch = Date.now().toString(36) + "-" + (++epochSerial);
       const incoming = opts.sessions
         || (opts.session ? [{ id: PEER_ONE, session: opts.session }] : null)
@@ -932,8 +990,10 @@ const NetPlay = (function () {
       }
       publishN = 0;
       eventLog.length = 0;   // status().events is per race, not per page (#7312 row 3)
+      digestMismatch = 0;
+      digestMismatchWires = [];
 
-      lastPublish = -Infinity; lastStrategy = -Infinity; lastTickAt = 0;
+      lastPublish = -Infinity; lastStrategy = -Infinity; lastDigest = -Infinity; lastTickAt = 0;
       aiStrategyPhases.clear();
       lastPhaseA = lastPhaseB = lastPhaseC = lastFitted = lastNext = lastCompound = null;
       lastReason = null;
@@ -1187,7 +1247,7 @@ const NetPlay = (function () {
       // A private snapshot keeps that callback from skipping the next transport.
       for (const s of Array.from(sessions.values())) { try { s.close(); } catch (e) { /* already gone */ } }
       _pumpBuf.length = 0; _sessBuf.length = 0;
-      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); peerInfo.clear();
+      sessions.clear(); peerEpochs.clear(); sessionKinds.clear(); peerInfo.clear(); digestGates.clear();
       aiStrategyPhases.clear();
       peerCar.clear();
       session = null;
@@ -1222,6 +1282,7 @@ const NetPlay = (function () {
       if (tickGap < 0) {
         lastPublish = -Infinity;
         lastStrategy = -Infinity;
+        lastDigest = -Infinity;
         if (startSync.deadline) startSync.deadline += tickGap;
       }
       lastTickAt = now;
@@ -1355,6 +1416,13 @@ const NetPlay = (function () {
           last.fitted = c.pitFitted; last.next = c.pitNext && c.pitNext.id; last.compound = c.compoundShortAtFinish;
         }
       }
+      // Race-state digest (#7509 Ph9, D4 A): once a second, not per frame. The
+      // guest logs a mismatch and status().digestMismatch counts it. Nothing
+      // on screen, and nothing here corrects a car.
+      if (role === "host" && now - lastDigest >= 1000) {
+        lastDigest = now;
+        broadcast(EV.DIGEST, NetSnapshot.stateDigest(digestRows(), cautionNow()));
+      }
       // A HIDDEN TAB PUBLISHES NOTHING. platform-session keeps pumping tick() at
       // 500 ms so pings hold the session open, but physics runs from rAF only:
       // the pose is frozen while its speed is still 70+ m/s, so peers solved
@@ -1481,6 +1549,8 @@ const NetPlay = (function () {
         net: session ? session.stats() : null,
         buffered: remoteList().length ? remoteList()[0].interp.size() : 0,
         events: eventLog.length,
+        digestMismatch,
+        digestMismatchWires: digestMismatchWires.slice(),
         peerLaps: peerLaps.length,
         peerResult: !!peerResult,
         startPending: !!G.netStart,
