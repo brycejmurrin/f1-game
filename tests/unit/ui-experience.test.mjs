@@ -738,6 +738,7 @@ test('a cold Home garage Photo waits for homeReady, then opens; 20s, navigation 
     onWaiting() { waiting++; },
   });
   const flush = () => { const fn = queue.shift(); assert.ok(fn, 'a garage hold is polling'); fn(); };
+  overlay.dataset.homeScene = 'garage';
   // Already drawn: open now, no poll and no waiting note.
   overlay.dataset.homeReady = '1';
   assert.equal(local.api.openPhoto(G, deps()), true);
@@ -801,4 +802,13 @@ test('a cold Home garage Photo waits for homeReady, then opens; 20s, navigation 
   assert.equal(local.api.openPhoto(G, { ...deps(), source: 'garage' }), true);
   assert.equal(queue.length, 0);
   assert.equal(opened.source, 'garage');
+  // static and photo never set homeReady. Waiting would time out the shipped title.
+  for (const scene of ['static', 'photo']) {
+    settings.hidden = false; opened = null; waiting = 0; delete overlay.dataset.homeReady;
+    overlay.dataset.homeScene = scene;
+    assert.equal(local.api.openPhoto(G, deps()), true);
+    assert.equal(queue.length, 0);
+    assert.equal(waiting, 0);
+    assert.equal(opened.source, 'home');
+  }
 });

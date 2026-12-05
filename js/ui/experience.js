@@ -148,10 +148,11 @@ const UiExperience = (function () {
     });
   }
 
-  // Title garage: the SUBJECT switch already waits until Home has drawn.
-  // The first open used to skip that and show an empty frame. Same 20 s,
-  // and the same cancel rules (leave the menu, cover Home, change layer or
-  // page, or a newer door). A timeout shows the track door's waiting note.
+  // A live garage Home (garage, night, studio) is the only title scene that
+  // sets homeReady. The shipped title is static, and a photo background never
+  // paints, so those open at once. Same 20 s and cancel rules as photoSubject
+  // (leave the menu, cover Home, change layer or page, or a newer door).
+  // A timeout shows the track door's waiting note.
   const PHOTO_HOLD_MS = 20000;
   function awaitHomeGarage(G, deps, overlay) {
     const request = photoRequest;
@@ -182,7 +183,8 @@ const UiExperience = (function () {
       source = "home-track";
     } else if (source === "home") {
       const overlay = typeof G.$ === "function" ? G.$("overlay") : null;
-      if (overlay && overlay.dataset && overlay.dataset.homeReady !== "1") {
+      const liveGarage = overlay && overlay.dataset && ["garage", "night", "studio"].includes(overlay.dataset.homeScene);
+      if (liveGarage && overlay.dataset.homeReady !== "1") {
         return awaitHomeGarage(G, deps, overlay).then((ok) => ok ? openReadyPhoto(G, deps, trigger) : false);
       }
     }
