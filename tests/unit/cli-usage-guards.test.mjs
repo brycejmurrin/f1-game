@@ -4,9 +4,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runDiff } from '../../tools/ui/audit-diff.mjs';
+import { cleanEnv } from '../helpers/clean-env.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const run = (...args) => spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...process.env, APEX_SUBAGENT: '1' } });
+const run = (...args) => spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...cleanEnv(), APEX_SUBAGENT: '1' } });
 
 test('render-car refuses --preset with --views before any launch', () => {
   const r = run('tools/car/render-car.mjs', '--preset=livery', '--views=tail');

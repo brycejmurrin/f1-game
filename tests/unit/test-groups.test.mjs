@@ -20,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expandScripts } from "../../tools/gen/gen-test-groups.mjs";
 import { RULES } from "../../tools/ci/pick-tests.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
@@ -461,7 +462,7 @@ test("Playwright collects tests/specs/*.spec.js by default — no unit file, no 
       for (const f of files) if (match(f) && !ignore(f)) collected.add(path.relative(ROOT, f).split(path.sep).join("/"));
     }
     process.stdout.write(JSON.stringify({ projects: cfg.projects.map((p) => p.name), collected: [...collected].sort() }));
-  `], { cwd: ROOT, encoding: "utf8", env: { ...process.env, APEX_WEBKIT: "1", APEX_MANUAL_RUN: "" } });
+  `], { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), APEX_WEBKIT: "1", APEX_MANUAL_RUN: "" } });
   const withWebkit = JSON.parse(webkitProbe);
   assert.ok(withWebkit.projects.includes("webkit"), "APEX_WEBKIT=1 adds the webkit project");
   for (const f of webkitOptIn) {
@@ -471,7 +472,7 @@ test("Playwright collects tests/specs/*.spec.js by default — no unit file, no 
   const probe = (argv) => cp.execFileSync(process.execPath, ["--input-type=module", "-e",
     `process.argv.push(${JSON.stringify(argv)}); const m = await import(${JSON.stringify(cfgPath)}); ` +
     `process.stdout.write(JSON.stringify([m.TEST_MATCH, m.default.projects.map((p) => p.testIgnore)]))`],
-    { cwd: ROOT, encoding: "utf8", env: { ...process.env, APEX_MANUAL_RUN: "" } });
+    { cwd: ROOT, encoding: "utf8", env: { ...cleanEnv(), APEX_MANUAL_RUN: "" } });
   const [mm, ign] = JSON.parse(probe("tests/manual/blank-scan.spec.js"));
   assert.ok(mm.includes("manual/**/*.spec.js"), "a manual path on the command line opts that run into manual discovery");
   assert.ok(ign.every((l) => !(l || []).includes("**/manual/**")), "…in every project");

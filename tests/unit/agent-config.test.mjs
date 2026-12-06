@@ -22,6 +22,7 @@ import { cursorAsRoot } from "../helpers/agent-output-launch.mjs";
 import { parse as parseYAML } from "yaml";
 
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 // Every size/word budget lives in one data file (raise a number there, with the reason).
 const BUDGET = JSON.parse(read("tests/data/agent-config-budgets.json"));
@@ -249,7 +250,7 @@ test("the Bash guard blocks every shape of the kill that orphans browsers", () =
   // broken pattern; only executing the hook catches it.
   const run = (command) => spawnSync("bash", [path.join(ROOT, ".claude/hooks/bash-guard.sh")], {
     input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
-    encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT },
+    encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT },
   });
   for (const cmd of [
     "pkill -f chrome",                     // the original form
@@ -291,7 +292,7 @@ test("the Bash guard refuses a browser run from inside a subagent, and only ther
       tool_name: "Bash", tool_input: { command },
       ...(sub ? { agent_id: "a1" } : {}),
     }),
-    encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT },
+    encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT },
   });
   const browser = [
     "node tools/ci/test-bg.mjs smoke",
@@ -465,7 +466,7 @@ test("the edit guard treats tests/data/ratchets.json as tool-written", () => {
   // --update with a reason); a hand edit was unblocked until 2026-09-22.
   const hook = path.join(ROOT, ".claude/hooks/protect-files.sh");
   const run = (payload) => spawnSync("bash", [hook], {
-    input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT },
+    input: JSON.stringify(payload), encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT },
   });
   const file = path.join(ROOT, "tests/data/ratchets.json");
   assert.equal(run({ tool_name: "Edit", tool_input: { file_path: file, old_string: "a", new_string: "b" } }).status, 2);
@@ -486,7 +487,7 @@ test("the edit guard refuses a generated package.json block through Write as wel
   const current = read("package.json");
   const run = (payload) => spawnSync("bash", [hook], {
     input: JSON.stringify(payload), encoding: "utf8",
-    env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT },
+    env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT },
   });
   const mangled = JSON.parse(current);
   mangled.scripts["test:guards"] = "echo nope";

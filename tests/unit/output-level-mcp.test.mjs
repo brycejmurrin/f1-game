@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { readLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 
 const gateway = fileURLToPath(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
@@ -549,7 +550,7 @@ createInterface({input:process.stdin}).on('line',line=>{
 });
 `;
 function browserHarness(t) {
-  const h = harness(t, browserFixture, 'playwright-official', [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '' });
+  const h = harness(t, browserFixture, 'playwright-official', [], { ...cleanEnv(), APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '' });
   return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
 }
 
@@ -598,7 +599,7 @@ test('a lock-file write failure is a tool error naming the path, not invalid par
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const blocker = path.join(root, 'not-a-dir');
   fs.writeFileSync(blocker, '');
-  const h = harness(t, browserFixture, 'playwright-official', [], { ...process.env, APEX_BROWSER_LOCK: path.join(blocker, 'lease.lock'), APEX_PW_CDP: '' });
+  const h = harness(t, browserFixture, 'playwright-official', [], { ...cleanEnv(), APEX_BROWSER_LOCK: path.join(blocker, 'lease.lock'), APEX_PW_CDP: '' });
   await h.request('list', 'tools/list');
   const reply = await h.call('nav', 'browser_navigate', {});
   assert.equal(reply.error, undefined);
@@ -634,7 +635,7 @@ test('a cancelled browser_close keeps the lease; the next close releases it (#85
 
 const chromeFixture = browserFixture.replace("['browser_navigate','browser_close']", "['list_pages','navigate_page']");
 function chromeHarness(t) {
-  const h = harness(t, chromeFixture, 'chrome-devtools', [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_CDT_BROWSER_URL: '' });
+  const h = harness(t, chromeFixture, 'chrome-devtools', [], { ...cleanEnv(), APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_CDT_BROWSER_URL: '' });
   return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
 }
 
@@ -722,7 +723,7 @@ const SERVERS = {
   'playwright-official': { open: (url = 'about:blank', more = {}) => ['browser_tabs', { action: 'new', url, ...more }], list: ['browser_tabs', { action: 'list' }], localText: '### Result\nNo open tabs. Navigate to a URL to create one.', forwardedText: '### Result\n- 0: (current) [](about:blank)', log: 'browser_tabs:new\nbrowser_tabs:list\n' },
 };
 function idleHarness(t, server, idle = '0') {
-  const h = harness(t, idleFixture, server, [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '', APEX_CDT_BROWSER_URL: '', APEX_BROWSER_IDLE_MS: idle });
+  const h = harness(t, idleFixture, server, [], { ...cleanEnv(), APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '', APEX_CDT_BROWSER_URL: '', APEX_BROWSER_IDLE_MS: idle });
   const file = name => path.join(h.root, name);
   const read = name => (fs.existsSync(file(name)) ? fs.readFileSync(file(name), 'utf8') : '');
   t.after(() => { const pid = Number(read('chrome.pid')); if (pid && isLive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } });

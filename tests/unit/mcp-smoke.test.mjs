@@ -66,7 +66,7 @@ test("hosted canary lists and calls only the read-only routes on one Streamable 
   const endpoint = `http://127.0.0.1:${http.address().port}`;
   const {stdout} = await promisify(execFile)(process.execPath, [path.join(ROOT, "tools/mcp/check-chat-contract.mjs"),
     "--hosted-canary", endpoint + "/mcp", "--expected-checkout", CANARY_HEAD],
-  {timeout: 15000, env: {...process.env, APEX_HOSTED_CANARY_TOKEN: ""}});
+  {timeout: 15000, env: {...cleanEnv(), APEX_HOSTED_CANARY_TOKEN: ""}});
   const result = JSON.parse(stdout);
   assert.equal(result.ok, true);
   assert.equal(result.endpoint, endpoint);
@@ -122,7 +122,7 @@ test("hosted canary bounds a stalled initialized notification and releases its s
   });
   await assert.rejects(promisify(execFile)(process.execPath, [path.join(ROOT, "tools/mcp/check-chat-contract.mjs"),
     "--hosted-canary", `http://127.0.0.1:${http.address().port}/mcp`, "--expected-checkout", CANARY_HEAD],
-  {timeout: 15000, env: {...process.env, APEX_HOSTED_CANARY_TOKEN: ""}}), error => {
+  {timeout: 15000, env: {...cleanEnv(), APEX_HOSTED_CANARY_TOKEN: ""}}), error => {
     assert.equal(error.code, 1);
     assert.equal(JSON.parse(error.stdout).reason, "connection_unverified");
     return true;
@@ -469,7 +469,7 @@ const alive = (pid) => {
 
 test("a refused call prints its bad_args JSON and no loader-error hint (#8565 row 2)", () => {
   const r = spawnSync("bash", [SH, "call", "apex_catalog", '{"kind":"--bad"}'], {
-    encoding: "utf8", timeout: 60_000, env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+    encoding: "utf8", timeout: 60_000, env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
   });
   assert.notEqual(r.status, 0, "a refusal still exits non-zero");
   assert.equal(JSON.parse(r.stdout).error, "bad_args");
@@ -484,7 +484,7 @@ test("a node entry that fails to load still gets the npm install hint", () => {
   }
   fs.writeFileSync(path.join(root, "tools/mcp/apex-tools-mcp.mjs"), 'import "apex-no-such-package-8565";\n');
   const r = spawnSync("bash", [path.join(root, "tools/mcp/apex-tools-mcp.sh"), "help"], {
-    encoding: "utf8", timeout: 30_000, env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+    encoding: "utf8", timeout: 30_000, env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
   });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /ERR_MODULE_NOT_FOUND/);
@@ -500,7 +500,7 @@ test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: p
   execFileSync("mkfifo", [fifo]);
   const inFd = fs.openSync(fifo, "r+");
   const w = spawn("bash", [SH, "serve"], {
-    stdio: [inFd, "pipe", "pipe"], env: { ...process.env, APEX_MCP_PREFLIGHT_SECS: "0" },
+    stdio: [inFd, "pipe", "pipe"], env: { ...cleanEnv(), APEX_MCP_PREFLIGHT_SECS: "0" },
   });
   w.stderr.resume();
   let nodePid = 0;

@@ -26,6 +26,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ADAPTED, ADAPTED_PAGE_GROUPS } from "../../tools/ci/twinned-specs.mjs";
 
 const group = process.env.APEX_VM_PAGE_GROUP || "";
@@ -62,7 +63,7 @@ describe(`browser specs under the vm-page adapter${group ? ` (${group})` : ""}`,
   });
   for (const spec of specs) {
     test(`${spec}`, { timeout: 900_000 }, async () => {
-      const env = { ...process.env, APEX_VM_PAGE: "1" };
+      const env = { ...cleanEnv(), APEX_VM_PAGE: "1" };
       // NODE_TEST_CONTEXT would switch the child to the v8-serialized reporter
       // and the `# pass` summary would be absent (tools/ci/run-playwright.mjs
       // hit exactly this).

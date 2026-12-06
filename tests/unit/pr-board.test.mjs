@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded, taps, tapLines, TAP_ROWS,
 } from "../../tools/ci/pr-board.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SHA = (n) => String(n).padStart(40, "a");
@@ -696,7 +697,7 @@ test("mergedSince: merged at/after T only, oldest first; stops paging once a pag
 test("CLI: --pr list and --merged-since usage errors exit 2 before any read", () => {
   for (const args of [["--pr", "1,x"], ["--merged-since", "soon"], ["--merged-since", "3h", "--brief"]]) {
     let code = 0;
-    try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...args], { stdio: "pipe", env: { ...process.env, GH_TOKEN: "", GITHUB_TOKEN: "" } }); }
+    try { execFileSync(process.execPath, [path.join(ROOT, "tools/ci/pr-board.mjs"), ...args], { stdio: "pipe", env: { ...cleanEnv(), GH_TOKEN: "", GITHUB_TOKEN: "" } }); }
     catch (e) { code = e.status; }
     assert.equal(code, 2, args.join(" "));
   }

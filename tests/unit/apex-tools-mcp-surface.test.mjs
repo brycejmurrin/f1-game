@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, LOCK, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // 2026-10-10: "does the running server need a restart?" was a guess all session. apex_status now says: the server's start time, and
 // which of the files it loaded (tools/mcp/*.mjs and the tools/lib modules they import) changed after it.
@@ -142,7 +143,7 @@ test("apex_agent runs the real Bahrain VM beside simulated browser occupancy wit
   const call = (args) => {
     const r = spawnSync(process.execPath, [MCP, "call", "apex_agent", JSON.stringify(args)], {
       encoding: "utf8", cwd: ROOT, timeout: 30000,
-      env: { ...process.env, APEX_MCP_MOCK: "0", APEX_MCP_PS: liveBrowser, APEX_SUBAGENT: "1", APEX_BROWSER_LOCK: LOCK },
+      env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_MCP_PS: liveBrowser, APEX_SUBAGENT: "1", APEX_BROWSER_LOCK: LOCK },
     });
     assert.ifError(r.error);
     return { status: r.status, body: JSON.parse(r.stdout) };
@@ -661,7 +662,7 @@ test('a named mission dry-run plan executes directly without a scenario file or 
   assert.equal(plan.written, false);
   assert.equal(fs.existsSync(out), false);
   const run = spawnSync(plan.argv[0], [...plan.argv.slice(1), '--dry-run'], {
-    cwd: ROOT, encoding: 'utf8', timeout: 15000, env: { ...process.env, APEX_SUBAGENT: '1' },
+    cwd: ROOT, encoding: 'utf8', timeout: 15000, env: { ...cleanEnv(), APEX_SUBAGENT: '1' },
   });
   assert.equal(run.status, 0, run.stderr);
   const replay = JSON.parse(run.stdout);
@@ -774,7 +775,7 @@ test("serve exits through process.on('exit') on SIGTERM, so its child cleanup ho
   const marker = path.join(dir, "exit-hook"), preload = path.join(dir, "hook.cjs");
   fs.writeFileSync(preload, `process.on("exit", (c) => require("fs").writeFileSync(${JSON.stringify(marker)}, String(c)));\n`);
   try {
-    const child = spawn(process.execPath, ["-r", preload, MCP, "serve"], { cwd: ROOT, env: { ...process.env, APEX_MCP_MOCK: "1" }, stdio: ["pipe", "pipe", "ignore"] });
+    const child = spawn(process.execPath, ["-r", preload, MCP, "serve"], { cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" }, stdio: ["pipe", "pipe", "ignore"] });
     const exited = new Promise((r) => child.on("exit", (code, sig) => r({ code, sig })));
     const replied = new Promise((r) => child.stdout.once("data", r));
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) + "\n");
@@ -862,7 +863,7 @@ test("chrome-devtools-mcp.sh run tolerates a missing Chromium instead of exiting
   assert.ok(fn, "wait_chrome()");
   assert.match(sh, /run_mcp\(\) \{[\s\S]*?\n  local chrome\n  chrome="\$\(wait_chrome\)"/);   // the preflight lines sit between the brace and `local chrome`
   const r = spawnSync("bash", ["-c", `set -euo pipefail\nfind_chrome() { return 1; }\n${fn[0]}\nc="$(wait_chrome)"\nargs=(--x \${c:+--executablePath "$c"})\necho "rc=$? c=[$c] n=\${#args[@]}"`],
-    { encoding: "utf8", env: { ...process.env, APEX_CHROME_WAIT_S: "0" }, timeout: 10000 });
+    { encoding: "utf8", env: { ...cleanEnv(), APEX_CHROME_WAIT_S: "0" }, timeout: 10000 });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /rc=0 c=\[\] n=1/);
   assert.match(r.stderr, /starting without --executablePath/);

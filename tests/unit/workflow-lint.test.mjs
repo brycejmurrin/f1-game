@@ -16,6 +16,7 @@ import { spawnSync } from "node:child_process";
 import { lintWorkflows } from "../../tools/check/workflow-lint.mjs";
 import { ROOT, requireBins, resolveBin } from "../../tools/lib/lint-bins.mjs";
 import { requireTool } from "../helpers/require-tool.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const FIX = "tests/fixtures/workflow-lint";
 // Absent: skip loudly and count it (`# skipped N: <tool> missing` at exit); a FAILURE under
@@ -103,7 +104,7 @@ function lintFixture(t) {
     }`);
   const zizmor = executable("zizmor.cjs", "");
   const argsLog = path.join(dir, "args.json"), callsLog = path.join(dir, "calls.txt");
-  const env = { ...process.env, PATH: dir, APEX_ACTIONLINT: actionlint, APEX_SHELLCHECK: shellcheck,
+  const env = { ...cleanEnv(), PATH: dir, APEX_ACTIONLINT: actionlint, APEX_SHELLCHECK: shellcheck,
     APEX_ZIZMOR: zizmor, AL_ARGS: argsLog, SC_CALLS: callsLog, SC_FINDING: "0" };
   return { dir, shellcheck, argsLog, callsLog, env,
     run: (extraEnv = {}) => spawnSync(process.execPath,

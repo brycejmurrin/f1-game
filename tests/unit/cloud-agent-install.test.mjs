@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const SHIPPED = path.join(ROOT, "tools/env/cloud-agent-install.sh");
 
@@ -107,7 +108,7 @@ test("a checkout with no index.html does not bind the port", async () => {
     fs.mkdirSync(path.join(dir, "tools/env"), { recursive: true });
     fs.copyFileSync(SHIPPED, path.join(dir, "tools/env/cloud-agent-install.sh"));
     const r = spawnSync("bash", [path.join(dir, "tools/env/cloud-agent-install.sh"), "--ensure-static-server"], {
-      encoding: "utf8", timeout: 15000, env: { ...process.env, APEX_STATIC_PORT: String(port) },
+      encoding: "utf8", timeout: 15000, env: { ...cleanEnv(), APEX_STATIC_PORT: String(port) },
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.ok(lineStarting(r.stdout, "static server skipped:"));
@@ -142,7 +143,7 @@ test("ensure-static-server starts one server and leaves an existing listener alo
   const port = dummy.address().port;
 
   const run = () => spawnSync("bash", [path.join(dir, "tools/env/cloud-agent-install.sh"), "--ensure-static-server"], {
-    encoding: "utf8", timeout: 15000, env: { ...process.env, APEX_STATIC_PORT: String(port) },
+    encoding: "utf8", timeout: 15000, env: { ...cleanEnv(), APEX_STATIC_PORT: String(port) },
   });
 
   const first = run();

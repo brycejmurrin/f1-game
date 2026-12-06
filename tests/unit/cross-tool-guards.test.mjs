@@ -14,12 +14,13 @@ import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 const ZERO = "0".repeat(40);
 // Hermetic hooks: the role env a session may carry (APEX_ROLE=orchestrator + APEX_ORCH_ENV, set on an
 // environment by Bryce) flips github-mcp-guard's verdicts, and every spawned hook inherits it. Every hook
 // spawn below starts from HOOK_ENV; a case that wants a role sets it on purpose.
 const ROLE_VARS = ["APEX_ROLE", "APEX_ORCH_ENV", "APEX_GH_OWNER_WRITE", "CLAUDE_CODE_CHILD_SESSION"];
-const HOOK_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !ROLE_VARS.includes(k)));
+const HOOK_ENV = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !ROLE_VARS.includes(k)));
 
 // Run the real adapters against a disposable delegated guard, including failures
 // that a live GitHub call must never be used to reproduce.
