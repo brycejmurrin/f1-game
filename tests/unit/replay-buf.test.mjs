@@ -132,7 +132,7 @@ test("instant replay cuts the drone tether on entry, explicit seeks, LAST and ex
         out.r[0] = 1; out.r[1] = 0; out.r[2] = 0;
       }, curvature: () => 0,
     } });
-  for (const file of ["js/core/mat4.js", "js/camera/extra-rigs.js", "js/race/car-fields.js", "js/camera/replay-buf.js"])
+  for (const file of ["js/core/mat4.js", "js/track/core/space.js", "js/camera/extra-rigs.js", "js/race/car-fields.js", "js/camera/replay-buf.js"])
     vm.runInContext(src(file), ctx, { filename: absSrc(file) });
   const { ExtraRigs, ReplayBuf: R } = vm.runInContext("({ExtraRigs, ReplayBuf})", ctx);
   const c = { s: 0, x: 0, px: 0, py: 0, pz: 0, head: 0, speed: 60 };

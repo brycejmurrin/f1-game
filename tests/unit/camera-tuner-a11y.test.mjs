@@ -35,6 +35,7 @@ function bootPanel(disk = new Map([["trackId", "monza"], ["team", 1]])) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   seedLog(ctx);
+  vm.runInContext(read("js/track/core/space.js"), ctx, { filename: absSrc("js/track/core/space.js") });
   vm.runInContext(read("js/camera/offsets.js"), ctx, { filename: absSrc("js/camera/offsets.js") });
   ctx.CamTune.bindContext(() => ({ track: G.track?.def?.id, car: sb.Teams.LIST[G.teamIdx]?.id }));
   ctx.CamModes = camModesStub([{ id: "chase", label: "CHASE" }, { id: "cockpit", label: "COCKPIT" }]);

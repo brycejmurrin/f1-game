@@ -1722,6 +1722,7 @@
     "tests/unit/trackside-spa.test.mjs",
     "tests/unit/trackside-zandvoort.test.mjs",
     "tests/unit/trackside.test.mjs",
+    "tests/unit/trackspace-wraps.test.mjs",
     "// Wrap-aware arc buckets vs the O(n) updateCar traffic / slipstream / OT-ahead",
     "// walks (collide.js helper). Seeded 22-car old-vs-new characterization, no browser.",
     "tests/unit/traffic-arc-buckets.test.mjs",

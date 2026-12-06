@@ -1291,6 +1291,7 @@ test('immersive cockpit blocks keyboard and latched look-back while flat cockpit
     sample(_, s, out) { out.p[0] = 0; out.p[1] = 0; out.p[2] = s; out.t[0] = 0; out.t[1] = 0; out.t[2] = 1; out.r[0] = 1; out.r[1] = 0; out.r[2] = 0; return out; },
     banking: (_, __, ___, out) => { out.dy = 0; out.roll = 0; return out; },
   };
+  vm.runInContext(read('js/track/core/space.js').replace(/^const\b/gm, 'var'), ctx, { filename: absSrc("js/track/core/space.js") });
   vm.runInContext(read('js/camera/vantage-ride.js'), ctx, { filename: absSrc("js/camera/vantage-ride.js") });
   vm.runInContext(read('js/camera/vantage.js').replace(/^const\b/gm, 'var'), ctx, { filename: absSrc("js/camera/vantage.js") });
   const track = { total: 100, n: 4, py: [0, 0, 0, 0], def: {} };
