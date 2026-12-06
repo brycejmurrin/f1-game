@@ -1,5 +1,9 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-05 — PR (cursor/input-device-order-70be5a): one device list, phone above the pad (#7928 m1L)
+
+`(tree) eagerCodeBytes` 4018619 → **4019826** (+1207). `js/input/input.js` reads steer, pedals and look-back from one `DEVICE_SOURCES` list, and an engaged phone now outranks the pad for steering (D3 A). Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--input-device-order-70be5a.json`.
+
 ## 2026-12-03 — cursor/apex-ux-integration-b8320a4: layout, session and restore fixes
 
 `css/carsetup.css lines` 2130 → **2165** (+35) for the compact Garage category picker and its sticky placement.
