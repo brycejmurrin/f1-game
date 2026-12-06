@@ -269,6 +269,30 @@ const RaceControl = (function () {
   const QUERY_EVERY = 0.25;   // s — hazards() at ~4 Hz, not per frame
 
   const NO_HAZARDS = { total: 0, redTotal: 0, sectors: [0, 0, 0], worst: { sector: -1, count: 0, frac: 0 } };
+  // ONE HAZARD RECORD (#7930 m5h). Debris and a stopped-car picture both feed
+  // this shape; the tick calls it and does not re-spell the ladder.
+  // DebrisWorld proves a RED-worthy picture has at least two source cars.
+  // `total` deliberately remains the lower-caution/HUD count: one scraping
+  // car can still need a safety car, but cannot cause a standing restart.
+  function resolveHazards(hz, stopPic, networked) {
+    const src = hz || NO_HAZARDS;
+    const redTotal = src.redTotal == null ? src.total : src.redTotal;
+    let level = 0, sector = -1, frac = 0, cause = "";
+    if (redTotal >= RED_MIN) { level = LEVEL.RED; cause = "RED FLAG"; }
+    else if (src.total >= SC_MIN) { level = LEVEL.SC; cause = "SAFETY CAR"; }
+    else if (src.total >= VSC_MIN) { level = LEVEL.VSC; cause = "VSC"; }
+    else if (src.worst.count >= YELLOW_MIN) {
+      level = LEVEL.YELLOW; sector = src.worst.sector; frac = src.worst.frac; cause = "YELLOW";
+    }
+    // Stopped cars fly only above what debris asks for.
+    const fromStop = !!stopPic && stopPic.level > level;
+    if (fromStop) { level = stopPic.level; sector = stopPic.sector; frac = stopPic.frac; cause = stopPic.cause; }
+    const total = src.total + (stopPic ? stopPic.n : 0);
+    // v1: a networked race never goes red — the standing restart needs the
+    // host to name the moment (netplay hostStart) — it holds a SAFETY CAR.
+    if (level === LEVEL.RED && networked) { level = LEVEL.SC; cause = "SAFETY CAR"; }
+    return { level, sector, frac, cause, total, fromStop };
+  }
   function blank() {
     return { level: 0, sector: -1, frac: 0, total: 0, sectors: [0, 0, 0], sinceT: 0, cause: "", phase: "" };
   }
@@ -564,25 +588,11 @@ const RaceControl = (function () {
       st.queryT -= QUERY_EVERY;
 
       const hz = debrisOn ? DebrisWorld.hazards() : NO_HAZARDS;
-      // DebrisWorld proves a RED-worthy picture has at least two source cars.
-      // `total` deliberately remains the lower-caution/HUD count: one scraping
-      // car can still need a safety car, but cannot cause a standing restart.
-      const redTotal = hz.redTotal == null ? hz.total : hz.redTotal;
-      let desired = 0, dsector = -1, dfrac = 0, dcause = "";
-      if (redTotal >= RED_MIN) { desired = LEVEL.RED; dcause = "RED FLAG"; }
-      else if (hz.total >= SC_MIN) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
-      else if (hz.total >= VSC_MIN) { desired = LEVEL.VSC; dcause = "VSC"; }
-      else if (hz.worst.count >= YELLOW_MIN) {
-        desired = LEVEL.YELLOW; dsector = hz.worst.sector; dfrac = hz.worst.frac; dcause = "YELLOW";
-      }
-      // Stopped cars fly only above what debris asks for.
-      const fromStop = !!st.stopPic && st.stopPic.level > desired;
-      if (fromStop) { desired = st.stopPic.level; dsector = st.stopPic.sector; dfrac = st.stopPic.frac; dcause = st.stopPic.cause; }
-      st.caution.total = hz.total + (st.stopPic ? st.stopPic.n : 0);
+      const pic = resolveHazards(hz, st.stopPic, port.networkActive());
+      let desired = pic.level, dsector = pic.sector, dfrac = pic.frac, dcause = pic.cause;
+      const fromStop = pic.fromStop;
+      st.caution.total = pic.total;
       st.caution.sectors = hz.sectors.slice();
-      // v1: a networked race never goes red — the standing restart needs the
-      // host to name the moment (netplay hostStart) — it holds a SAFETY CAR.
-      if (desired === LEVEL.RED && port.networkActive()) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
 
       // HARD CAP: a flag flown for its full cap drops to GREEN even while the
       // hazard picture persists (one never-despawning shard held an SC all race).
@@ -921,6 +931,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { RED: 4, create, blankState, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

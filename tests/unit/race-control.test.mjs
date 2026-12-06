@@ -1221,7 +1221,7 @@ const MACHINE_GLOBALS = ["Log", "blank", "blankState", "copyState", "logFlag", "
   "RED_STOP", "RED_HOLD", "QUERY_EVERY", "DebrisWorld", "RED_MIN", "SC_MIN", "VSC_MIN", "YELLOW_MIN",
   "MIN_HOLD", "SC_HOLD", "Storm", "TyreModel", "Number", "Math", "Array", "Object",
   // The stopped-car source (W34) leaves the machine only the empty debris picture.
-  "NO_HAZARDS"];
+  "NO_HAZARDS", "resolveHazards"];
 function freeNames(source) {
   const ast = espree.parse(source, { ecmaVersion: 2022, range: true });
   return [...new Set(eslintScope.analyze(ast, { ecmaVersion: 2022 }).globalScope.through.map((r) => r.identifier.name))];
@@ -1295,7 +1295,7 @@ test("the actual private machine checks against its port and rejects authority e
   const declarations = body.filter((n) => n.type === "VariableDeclaration" && n.declarations.some((d) => constants.includes(d.id.name)))
     .map((n) => CONTROL_SRC.slice(...n.range)).join("\n") + "\n" +
     // The level predicates (#7930 m5) are one-liners: read them by AST, not by closing column.
-    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed"].includes(n.id.name))
+    body.filter((n) => n.type === "FunctionDeclaration" && ["isNeutral", "isSC", "isRed", "resolveHazards"].includes(n.id.name))
       .map((n) => CONTROL_SRC.slice(...n.range)).join("\n");
   writeFileSync(join(dir, "legacy.d.ts"), `declare const Log: { info(scope: string, message: string): void };
     declare const DebrisWorld: { active(): boolean; hazards(): { total: number; redTotal?: number; sectors: number[]; worst: { count: number; sector: number; frac: number } } };
