@@ -813,7 +813,7 @@ test("LazyEditorDoor calls ensure once per open and drops the panel if Settings 
     fires += 1;
     return new Promise((resolve) => { release = () => resolve({ openCamTuner() { opened += 1; } }); });
   };
-  const door = sb.LazyEditorDoor.create({ G, button: "pm-camtune", ensure, method: "openCamTuner" });
+  const door = sb.LazyEditorDoor.create({ G, button: "pm-camtune", ensure, method: "openCamTuner", settings: "pmsettings" });
   assert.equal(fires, 0, "bind does not call ensure");
   nodes.get("pm-camtune").onclick();
   for (let i = 0; i < 8; i++) await Promise.resolve();

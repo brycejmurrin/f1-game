@@ -17,7 +17,7 @@ const LightingTunerDoor = (function () {
       }
       return panel;
     }
-    const opener = LazyEditorDoor.create({ G, button: "pm-lighting", ensure, method: "openLightTuner" });
+    const opener = LazyEditorDoor.create({ G, button: "pm-lighting", ensure, method: "openLightTuner", settings: "pmsettings" });
     return {
       refreshLightTunePanel() { if (panel) panel.refreshLightTunePanel(); },
       closeLightTuner(show) { opener.cancel(); if (panel) panel.closeLightTuner(show); },

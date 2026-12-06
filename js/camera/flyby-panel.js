@@ -295,7 +295,7 @@ function ensureCamEditor() {
 }
 
 // The door lives on LazyEditorDoor (js/ui/dom.js). This stays until nothing calls it.
-function createEditorOpener(G, button, ensure, method) { return LazyEditorDoor.create({ G, button, ensure, method }); }
+function createEditorOpener(G, button, ensure, method) { return LazyEditorDoor.create({ G, button, ensure, method, settings: "pmsettings" }); }
 
 let _refresh = null;
 function create(G) {
@@ -324,7 +324,7 @@ function create(G) {
       return real;
     });
   }
-  const opener = LazyEditorDoor.create({ G, button: "pm-flyby", ensure, method: "openFlyby" });
+  const opener = LazyEditorDoor.create({ G, button: "pm-flyby", ensure, method: "openFlyby", settings: "pmsettings" });
   return {
     openFlyby: opener.open,
     closeFlyby: (show) => { opener.cancel(); if (real) real.closeFlyby(show); },

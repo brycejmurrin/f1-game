@@ -16,9 +16,9 @@ LazyEditorDoor = Object.freeze((function () {
   // finish after BACK, resume or a newer door; only that visit may reveal a dock.
   let _pendingUiOpen = null;
   /**
-   * @param {{ G: any, button: string, ensure: () => any, method: string }} opts
+   * @param {{ G: any, button: string, ensure: () => any, method: string, settings: string }} opts
    */
-  function create({ G, button: buttonId, ensure, method }) {
+  function create({ G, button: buttonId, ensure, method, settings: settingsId }) {
     let pending = null, doorLabel = null;
     function cancel() {
       const request = pending;
@@ -33,7 +33,7 @@ LazyEditorDoor = Object.freeze((function () {
     function open(fromUi) {
       cancel();
       // Follow the button's owning Settings page when destinations are reorganized.
-      const settings = G.$("pmsettings"), button = G.$(buttonId), host = button && button.closest('[id^="pm-panel-"]');
+      const settings = G.$(settingsId), button = G.$(buttonId), host = button && button.closest('[id^="pm-panel-"]');
       const visible = () => !!(settings && !settings.hidden && host && !host.hidden);
       if (fromUi && !visible()) return Promise.resolve();
       if (fromUi && _pendingUiOpen) _pendingUiOpen.cancel();
