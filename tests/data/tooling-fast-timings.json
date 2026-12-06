@@ -157,7 +157,6 @@
     "tests/unit/circuit-scope.test.mjs": 3600,
     "tests/unit/circuit-vocab.test.mjs": 340,
     "tests/unit/class-usage.test.mjs": 2300,
-    "tests/unit/clean-env-guard.test.mjs": 300,
     "tests/unit/cli-args.test.mjs": 10600,
     "tests/unit/cli-only-ids.test.mjs": 2700,
     "tests/unit/cli-usage-guards.test.mjs": 700,
