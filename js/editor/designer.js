@@ -106,8 +106,8 @@ const TrackDesigner = (function () {
   const selectSnd = () => { if (G && G.soundOn && typeof GameAudio !== "undefined" && GameAudio.uiSelect) GameAudio.uiSelect(); };
   const copy = (d) => JSON.parse(JSON.stringify(d));
   const lattice = (pts) => pts.map((p) => [CustomTracks.q(p[0]), CustomTracks.q(p[1])]);
-  const fmtKm = (m) => (m / 1000).toFixed(2) + " km";
-  const fmtLap = (s) => { if (!(s > 0)) return "—"; const ds = Math.round(s * 10), m = Math.floor(ds / 600), r = (ds - m * 600) / 10; return m + ":" + (r < 10 ? "0" : "") + r.toFixed(1); };   // round first: never "1:60.0"
+  const fmtKm = (m) => DesignerProfile.fmtKm(m);
+  const fmtLap = (s, empty = "—", decimals = 1) => { if (!(s > 0)) return empty; const scale = 10 ** decimals, ds = Math.round(s * scale), m = Math.floor(ds / (60 * scale)), r = (ds - m * 60 * scale) / scale; return m + ":" + (r < 10 ? "0" : "") + r.toFixed(decimals); };   // round first: never "1:60.0"
   function blank() {
     // kerbStyle / berms omitted at defaults (flat + berms on) so content ids match older saves.
     return { name: "MY CIRCUIT", seed: (Date.now() % 4294967296) >>> 0, theme: TrackThemes.ORDER[0], baseHW: 7, pts: [], heights: [], hwZones: [], bankZones: [], elevations: [], bridges: [], turns: [], lengthM: 0 };
@@ -1619,7 +1619,7 @@ const TrackDesigner = (function () {
     while (ui.stats.firstChild) ui.stats.removeChild(ui.stats.firstChild);
     const st = verdict && verdict.stats, tr = verdict && verdict.tr;
     const cells = tr ? [
-      fmtKm(tr.total), "est lap " + fmtLap(st && st.estLapS), "min R " + (st && st.minR != null ? st.minR + " m" : "—"),
+      fmtKm(tr.total), "est lap " + fmtLap(st && st.estLapS, "—", 1), "min R " + (st && st.minR != null ? st.minR + " m" : "—"),
       (st && st.turns != null ? st.turns : (verdict.turns || []).length) + " corners", design.pts.length + " pts", "seed " + design.seed,
     ] : [design.pts.length + " pts"];
     for (const c of cells) ui.stats.appendChild(el("span", "", c));
@@ -2509,7 +2509,7 @@ const TrackDesigner = (function () {
     g.textBaseline = "top";
     g.fillStyle = COL.chipText; g.font = "bold 24px system-ui, sans-serif"; g.fillText(item.name, X, 40, W);
     g.fillStyle = COL.text; g.font = "14px system-ui, sans-serif";
-    g.fillText(fmtKm(tr.total) + " · " + (st.turns != null ? st.turns : (preview.turns || []).length) + " corners · est lap " + fmtLap(st.estLapS), X, 80, W);
+    g.fillText(fmtKm(tr.total) + " · " + (st.turns != null ? st.turns : (preview.turns || []).length) + " corners · est lap " + fmtLap(st.estLapS, "—", 1), X, 80, W);
     g.fillText((T && T.label) || item.theme, X, 102, W);
     g.fillStyle = COL.sel; g.font = "bold 12px system-ui, sans-serif"; g.fillText("APEX 26 · TRACK DESIGNER", X, 140, W);
     g.fillStyle = COL.text; g.font = "11px ui-monospace, monospace";
