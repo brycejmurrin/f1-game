@@ -36,6 +36,7 @@ const TiltRoll = globalThis.TiltRoll = load("js/input/tilt-roll.js", "TiltRoll")
 globalThis.PedalTravel = load("js/input/pedal-travel.js", "PedalTravel");
 globalThis.TouchButtonActions = load("js/input/touch-button-actions.js", "TouchButtonActions");
 globalThis.PhonePadCodec = load("js/input/phone-pad-codec.js", "PhonePadCodec");
+globalThis.InputHaptics = load("js/input/haptics.js", "InputHaptics");
 globalThis.PhonePadPage = load("js/input/phone-pad-page.js", "PhonePadPage");
 const PhonePad = globalThis.PhonePad = load("js/input/phone-pad.js", "PhonePad");
 
@@ -148,6 +149,36 @@ function pair(opts = {}) {
   };
   return { ...desk, phone, session, link, frame, dash, closedCount: () => closed, padEnd, hostEnd };
 }
+
+test("pad hello keeps opts.vibrate, and the navigator predicate is InputHaptics.navCanVibrate", () => {
+  const sent = [];
+  const transport = {
+    status: "open",
+    send(_c, data) { sent.push(data); return true; },
+    onMessage() {}, onOpen() {}, onClose() {},
+  };
+  const src = { roll: () => 0, thr: () => 0, brk: () => 0, held: () => 0 };
+  const hi = () => sent.map((s) => JSON.parse(s)).find((o) => o && o.t === "hi");
+  PhonePad.padSession(transport, src, { heartbeat: false, vibrate: () => {} });
+  assert.equal(hi().haptics, true, "opts.vibrate injection still advertises a motor");
+  const hello = (nav) => {
+    const ctx = vm.createContext({
+      Math, Object, Array, Number, JSON, isFinite, Map, Date, URL, Uint8Array,
+      performance: { now: () => 0 }, navigator: nav, NetTransport,
+      Log: { warn() {}, info() {}, debug() {}, error() {} },
+    });
+    for (const f of ["js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
+      vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+    const out = [];
+    vm.runInContext("PhonePad", ctx).padSession(
+      { status: "open", send(_c, data) { out.push(data); return true; }, onMessage() {}, onOpen() {}, onClose() {} },
+      src, { heartbeat: false, now: () => 0 });
+    return JSON.parse(out.at(-1)).haptics;
+  };
+  assert.equal(hello({}), false, "vibrate absent");
+  assert.equal(hello({ vibrate() { return true; }, maxTouchPoints: 0 }), false, "vibrate, no touch point");
+  assert.equal(hello({ vibrate() { return true; }, maxTouchPoints: 2 }), true, "a touch device advertises the motor");
+});
 
 // A stand-in for the wheel's LCD: the DOM surface paintHud touches, nothing more.
 function lcd() {
@@ -2140,7 +2171,7 @@ function wakePad(over = {}, extra = {}) {
   if (extra.location) sb.location = extra.location;
   if (extra.sensor) { sb.DeviceOrientationEvent = {}; sb.TiltRoll = TiltRoll; }
   const ctx = vm.createContext(sb);
-  for (const f of ["js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
+  for (const f of ["js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const P = vm.runInContext("PhonePad", ctx);
   const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}) };
