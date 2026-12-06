@@ -229,6 +229,7 @@
     "tests/unit/design-preview-wheels.test.mjs": 3100,
     "tests/unit/designer-canvas.test.mjs": 6200,
     "tests/unit/designer-code-cli.test.mjs": 1900,
+    "tests/unit/designer-formatters.test.mjs": 400,
     "tests/unit/designer-profile.test.mjs": 3000,
     "tests/unit/designer-props.test.mjs": 13200,
     "tests/unit/destructure-usage.test.mjs": 15100,
