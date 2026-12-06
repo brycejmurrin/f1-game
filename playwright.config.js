@@ -114,9 +114,11 @@ const XR_SPECS = [
   "xr-plan",
 ].map((n) => `**/${n}.spec.js`);
 
-// WebKit iPhone-path proxy — JavaScriptCore + WebKit WebGL (ANGLE-Metal on
-// macos-latest). Ignored by headless/render/xr. The project itself is OPT-IN
-// via APEX_WEBKIT=1 (npm run test:webkit / webkit-leg.yml) so a bare
+// WebKit iPhone-path proxy — JavaScriptCore + WebKit WebGL. Ignored by
+// headless/render/xr. CI runs Linux WebKit (browser-group.yml), not the
+// iPhone build. The project itself is OPT-IN
+// via APEX_WEBKIT=1 (`npm run test:webkit`, or browser-group.yml's webkit
+// group: a weekly schedule and a hand dispatch) so a bare
 // `npm test` never asks for a WebKit binary this container cannot install.
 // Not the phone's Safari (playwright-core 1.63.0 pins WebKit 26.6).
 // See docs/TESTING.md §WebKit leg.
@@ -288,9 +290,10 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], launchOptions: XR_LAUNCH },
     },
     ...(WEBKIT_PROJECT ? [{
-      // iPhone-path proxy (JavaScriptCore + WebKit WebGL). Dispatch-only via
-      // .github/workflows/webkit-leg.yml / `npm run test:webkit` (sets
-      // APEX_WEBKIT=1). Desktop Safari device descriptor; no Chromium args.
+      // iPhone-path proxy (JavaScriptCore + WebKit WebGL). Linux WebKit via
+      // browser-group.yml (weekly schedule and a hand dispatch of group webkit)
+      // or `npm run test:webkit` (sets APEX_WEBKIT=1). Not the iPhone build.
+      // Desktop Safari device descriptor; no Chromium args.
       name: "webkit",
       testMatch: WEBKIT_SPECS,
       testIgnore: MANUAL_IGNORE,
