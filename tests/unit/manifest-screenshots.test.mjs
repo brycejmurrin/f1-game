@@ -18,8 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel));
 const manifest = JSON.parse(read("manifest.json").toString("utf8"));
 

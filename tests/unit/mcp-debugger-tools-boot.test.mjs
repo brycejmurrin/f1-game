@@ -10,8 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const JS_SH = path.join(ROOT, "tools/mcp/js-debugger-mcp.sh");
 const APEX_SH = path.join(ROOT, "tools/mcp/apex-tools-mcp.sh");
 
