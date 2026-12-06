@@ -1,5 +1,10 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-05 — PR #<n> (cursor/mesh-detail-subdivide-8ba486): MeshDetail.subdivide carve (#7926 m4d)
+
+`(tree) eagerCodeBytes` 4026017 → **4026191** (+174). `js/roster.js` is on the boot wall and gains the LAZY_TRACK_BUILD and TRACK_VM rows for the moved Loop / Butterfly module. Inside the 5000 B absorb.
+Fragment: `ratchets.d/cursor--mesh-detail-subdivide-8ba486.json`.
+
 ## 2026-12-05 — cursor/weekly-cup-767283: Weekly Cup tile, #8619
 
 `(tree) shellNodes` 2345 → **2350** (+5): the static `#mb-weekly` title tile in `#menu-retention` (button, svg, path,

@@ -607,6 +607,7 @@ const TRACK_VM = [
   // scalar helpers (M4.clamp/lerp/wrapDelta), which js/track/ binds at eval.
   // Leaving it out is how the track engine ended up with four private lerps.
   "js/core/mat4.js",
+  "js/render/shared/mesh-detail-subdivide.js", // MeshDetailSubdivide: eval-time input of mesh-detail.js
   "js/render/shared/mesh-detail.js", // MeshDetail for the build worker and Node VM builds
   "js/track/core/geom.js",
   "js/track/core/pit.js",
@@ -1558,7 +1559,8 @@ const LAZY_DECAL_CACHE_EDGES = [];
 // FlybySeq. race-insights rides LAZY_RACE_SESSION (#7883 R7). real-replay and the coach body went lazy
 // in their own groups (#4978, #4748).
 const LAZY_TRACK_BUILD = [
-  "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
+  "js/render/shared/mesh-detail-subdivide.js", // MeshDetailSubdivide: Loop / Butterfly body; mesh-detail.js reads it at eval
+  "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify. Reads MeshDetailSubdivide.create at eval; the rest of the kit is call-time
   "js/track/scenery/graph.js", // TrackGraph: read at call time by build-props / nature / city; evals against Math and Number only, so no EDGES pair
   "js/track/scenery/geo-buffers.js", // TrackGeoBuffers: call time only (TrackModels forwards; typedRibbon). Immediately before models.js (#7927 m3a)
   "js/track/scenery/models.js",
@@ -1587,6 +1589,7 @@ const LAZY_TRACK_BUILD = [
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
+  ["js/render/shared/mesh-detail-subdivide.js", "js/render/shared/mesh-detail.js"],
   ["js/track/scenery/region.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/circuit-kit.js"],
   ["js/track/scenery/landforms.js", "js/track/scenery/nature.js"],

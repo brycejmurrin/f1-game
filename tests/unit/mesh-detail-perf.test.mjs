@@ -16,7 +16,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const MD = new Function(readFileSync(join(ROOT, "js/render/shared/mesh-detail.js"), "utf8") + "; return MeshDetail;")();
+const MD = new Function(readFileSync(join(ROOT, "js/render/shared/mesh-detail-subdivide.js"), "utf8") + "\n" + readFileSync(join(ROOT, "js/render/shared/mesh-detail.js"), "utf8") + "; return MeshDetail;")();
 
 function uvSphere(nu, nv) {
   const pos = [], uv = [], idx = [], mat = [];
