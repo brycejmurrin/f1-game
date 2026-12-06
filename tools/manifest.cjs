@@ -405,6 +405,7 @@ const FULL = [
   "js/ui/hud-relative.js",   // opt-in RELATIVE box: road neighbours ±2, gaps, laps up/down — for GameHud
   "js/ui/hud-strategy.js",   // opt-in STRATEGY panel: tyre laps, pit loss, next stop, undercut cue — for GameHud
   "js/camera/cam-groups.js", // CamGroups: ONBOARD / COCKPIT_LAYOUT camera tables (hud-layout + hud.js read at eval)
+  "js/ui/hud-layout-pack.js", // HudLayoutPack: phone 150% dock packer (HudLayout destructures it at eval)
   "js/ui/hud-layout.js",     // per-element HUD move/size (profile x cockpit/other layouts); builds DISPLAY › HUD › MOVE & SIZE
   "js/ui/hud-elements.js",   // per-element HUD toggles (runtime checklist; body[data-hud-hide]); its rows derive from HudLayout.WIDGETS at eval
   "js/ui/title-layout.js",   // --tl-* tokens at eval (index.html painted the first answer); builds APPEARANCE › TITLE LAYOUT
@@ -606,6 +607,7 @@ const TRACK_VM = [
   // scalar helpers (M4.clamp/lerp/wrapDelta), which js/track/ binds at eval.
   // Leaving it out is how the track engine ended up with four private lerps.
   "js/core/mat4.js",
+  "js/render/shared/mesh-detail-subdivide.js", // MeshDetailSubdivide: eval-time input of mesh-detail.js
   "js/render/shared/mesh-detail.js", // MeshDetail for the build worker and Node VM builds
   "js/track/core/geom.js",
   "js/track/core/pit.js",
@@ -724,6 +726,7 @@ const HARD_EDGES = [
   ["js/ui/setting-row.js", "js/ui/a11y-opts.js"],
   ["js/ui/title-fx.js", "js/ui/a11y-opts.js"],   // wires REDUCE MOTION through TitleFx.choice/setChoice
   ["js/core/store.js", "js/ui/hud-elements.js"],
+  ["js/ui/hud-layout-pack.js", "js/ui/hud-layout.js"], // HudLayout re-exports PACK_AIR / packPhoneRects at eval
   ["js/ui/hud-layout.js", "js/ui/hud-elements.js"], // ELEMENTS derives from HudLayout.WIDGETS at eval (#7924 m6)
   ["js/core/script-loader.js", "js/ui/hud-layout.js"], // saved HUD colors request their policy at eval
   ["js/core/store.js", "js/ui/hud-layout.js"],    // binds GameStore.store and applies the layout at eval
@@ -1392,13 +1395,14 @@ const LAZY_EDITOR = [
   "js/editor/scenery-panel.js", // DesignerScenery: theme discovery, atmosphere and prop inspector
   "js/editor/bridge-panel.js", // DesignerBridges: authored road-overpass controls
   "js/editor/workspace.js",  // DesignerWorkspace: inspector disclosures and navigation state
+  "js/editor/designer-share-card.js", // DesignerShareCard: the 640×360 share-card raster, loaded before the screen that calls it
   "js/editor/designer.js",    // TrackDesigner: the #trackdesigner screen — rail, library, SAVE / RACE; last, it reads every module above at init
 ];
 // stamps / randomise / validate / insight / fixes / canvas / profile destructure TrackShape at eval — the
 // same meaning HARD_EDGES carries for FULL, derived so it cannot drift from the
 // roster; designer.js (the screen) must follow every other editor module.
 // elev-presets is pure (optional CustomTracks.LIMITS at call time) — no shape edge.
-const LAZY_EDITOR_EDGES = LAZY_EDITOR.filter((f) => f !== "js/editor/followup-tools.js" && f !== "js/editor/shape.js" && f !== "js/editor/scenery-preview.js" && f !== "js/editor/codec.js" && f !== "js/editor/elev-presets.js" && f !== "js/editor/scenery-panel.js" && f !== "js/editor/selection-panel.js" && f !== "js/editor/bridge-panel.js" && f !== "js/editor/workspace.js" && f !== "js/editor/designer.js")
+const LAZY_EDITOR_EDGES = LAZY_EDITOR.filter((f) => f !== "js/editor/followup-tools.js" && f !== "js/editor/shape.js" && f !== "js/editor/scenery-preview.js" && f !== "js/editor/codec.js" && f !== "js/editor/elev-presets.js" && f !== "js/editor/scenery-panel.js" && f !== "js/editor/selection-panel.js" && f !== "js/editor/bridge-panel.js" && f !== "js/editor/workspace.js" && f !== "js/editor/designer-share-card.js" && f !== "js/editor/designer.js")
   .map((f) => ["js/editor/shape.js", f])
   .concat([["js/editor/followup-tools.js", "js/editor/scenery-panel.js"]])
   .concat(LAZY_EDITOR.filter((f) => f !== "js/editor/designer.js").map((f) => [f, "js/editor/designer.js"]));
@@ -1470,6 +1474,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/desktop-graphics.js",   // Graphics loads individual effect controls on entry.
   "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
+  "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy
   "js/ui/dock-toolbar.js",         // Reposition Touch Controls loads its toolbar on first use.
   "js/ui/hud-arrange.js",          // ARRANGE HUD editor: DockLayout.arrangeDoor (eager) loads it on the first pause-card tap
@@ -1556,7 +1561,8 @@ const LAZY_DECAL_CACHE_EDGES = [];
 // FlybySeq. race-insights rides LAZY_RACE_SESSION (#7883 R7). real-replay and the coach body went lazy
 // in their own groups (#4978, #4748).
 const LAZY_TRACK_BUILD = [
-  "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
+  "js/render/shared/mesh-detail-subdivide.js", // MeshDetailSubdivide: Loop / Butterfly body; mesh-detail.js reads it at eval
+  "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify. Reads MeshDetailSubdivide.create at eval; the rest of the kit is call-time
   "js/track/scenery/graph.js", // TrackGraph: read at call time by build-props / nature / city; evals against Math and Number only, so no EDGES pair
   "js/track/scenery/geo-buffers.js", // TrackGeoBuffers: call time only (TrackModels forwards; typedRibbon). Immediately before models.js (#7927 m3a)
   "js/track/scenery/models.js",
@@ -1585,6 +1591,7 @@ const LAZY_TRACK_BUILD = [
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
+  ["js/render/shared/mesh-detail-subdivide.js", "js/render/shared/mesh-detail.js"],
   ["js/track/scenery/region.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/circuit-kit.js"],
   ["js/track/scenery/landforms.js", "js/track/scenery/nature.js"],
@@ -2356,6 +2363,7 @@ const FULL_TIERS = {
     "js/ui/hud-relative.js": "menu",
     "js/ui/hud-strategy.js": "menu",
     "js/camera/cam-groups.js": "race",
+    "js/ui/hud-layout-pack.js": "menu",
     "js/ui/hud-layout.js": "menu",
     "js/ui/title-layout.js": "menu",
     "js/ui/pause-opts.js": "menu",

@@ -10,13 +10,12 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const plain = (o) => JSON.parse(JSON.stringify(o));
 const MANIFEST = createRequire(import.meta.url)("../../tools/manifest.cjs");
@@ -249,7 +248,7 @@ test("lazy: LAZY_UI_PRESETS, no <script> tag, loaded by SettingsNav on APPEARANC
   assert.deepEqual(MANIFEST.LAZY_UI_PRESETS, [
     "js/ui/desktop-graphics.js",
     "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
-    "js/ui/circuit-details-panel.js",
+    "js/ui/circuit-details-panel.js", "js/ui/select-daily.js",
     "js/ui/hud-layout-editor.js", "js/ui/dock-toolbar.js", "js/ui/hud-arrange.js",
     "js/ui/look-avail.js", "js/ui/layout-presets.js",
     "js/ui/appearance-arrangement-picker.js", "js/ui/appearance-studio-ui.js",

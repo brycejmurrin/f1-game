@@ -1330,9 +1330,9 @@ const PhonePadPage = (function () {
       const p = raw[id];
       if (!PLACE_IDS.has(id) || !p || typeof p !== "object") continue;
       const r1 = (v) => Math.round(v * 10) / 10;
-      const q = { x: r1(clampN(p.x, -90, 90, 0)), y: r1(clampN(p.y, -90, 90, 0)), s: Math.round(clampN(p.s, 40, 250, 100)) };
+      const q = { x: r1(PhonePadCodec.num(p.x, -90, 90)), y: r1(PhonePadCodec.num(p.y, -90, 90)), s: Math.round(clampN(p.s, 40, 250, 100)) };
       for (const axis of ["w", "h"]) {
-        if (Number.isFinite(p[axis])) q[axis] = r1(clampN(p[axis], 1, 90, 1));
+        if (Number.isFinite(p[axis])) q[axis] = r1(PhonePadCodec.num(p[axis], 1, 90));
       }
       // Earlier wheel files used "pill" for the same capsule silhouette.
       const shape = p.shape === "pill" ? "capsule" : p.shape;
@@ -1696,6 +1696,6 @@ const PhonePadPage = (function () {
     return { get: () => normaliseLayout(cur), set, show, arrange, sizeBy: (id, f) => sizeBy(id, f, true) };
   }
 
-  return { HELD, DASH, CAM_MENU_HOLD_MS, paintHud, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout };
+  return { HELD, DASH, CAM_MENU_HOLD_MS, paintHud, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout, clampN };
 })();
 Object.freeze(PhonePadPage);

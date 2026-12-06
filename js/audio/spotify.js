@@ -169,6 +169,7 @@ window.SpotifyMusic = (function () {
   function clearToken() { lsDel(K_TOKEN); }
 
   function status() { return { state, message, deviceId, track }; }
+  function connected() { return state === "connected"; }
   function setStatus(s, msg) { state = s; message = msg || ""; emit(); }
   // A TRANSIENT token failure on an already connected session must not demote it: the
   // music backend stays installed (it silences the game's own soundtrack) and active()
@@ -1041,7 +1042,7 @@ window.SpotifyMusic = (function () {
     removeBackend();
     return false;
   }
-  function inUse() {
+  function sourceActive() {
     return typeof GameAudio !== "undefined" && GameAudio.musicBackend
       ? GameAudio.musicBackend() === BACKEND : false;
   }
@@ -1204,7 +1205,7 @@ window.SpotifyMusic = (function () {
   function endSession() {
     arrangeAfterLogin = false;
     const t = readToken();
-    if (mode() === "remote" && inUse() && BACKEND.active() && t) {
+    if (mode() === "remote" && sourceActive() && BACKEND.active() && t) {
       const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
       const timer = ac ? setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS) : null;
       const done = () => { if (timer !== null) clearTimeout(timer); };
@@ -1526,7 +1527,7 @@ window.SpotifyMusic = (function () {
       if (BACKEND.active()) { pollNowPlaying(); loadDevices(); }
     },
     setDeviceVolume, searchPlaylists,
-    useAsMusic, inUse,
+    useAsMusic, connected, sourceActive, inUse: sourceActive,
     redirectUri, handleRedirect,
   };
 })();

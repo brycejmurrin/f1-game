@@ -46,13 +46,89 @@ const DesignerCanvas = (function () {
   const PTS_MAX = typeof CustomTracks !== "undefined" && CustomTracks.LIMITS ? CustomTracks.LIMITS.ptsMax : 200;
   const place = (x, z) => [clamp(snap(x), -COORD, COORD), clamp(snap(z), -COORD, COORD)];
 
+  /** World ↔ screen, fit / zoom / pan, and the dpr resize. `deps` supplies the loop, the gesture count, a dead flag and the paint. */
+  function createViewTransform(canvas, hooks, deps) {
+    let W = 1, H = 1, dpr = 1;
+    // viewMoved: the player panned, zoomed or focused since the last fit — a
+    // resize then keeps their view; otherwise it re-fits the loop to the new box.
+    // fitHeld: START FROM hydration (and similar) pins the view so a Loading /
+    // SW reflow cannot re-fit under a drag the caller already aimed (#6031).
+    let scale = 0.1, cx = 0, cz = 0, fitted = false, viewMoved = false, fitHeld = 0;
+    let resizeRetry = 0;
+    const toSX = (x) => (x - cx) * scale + W / 2;
+    const toSY = (z) => (z - cz) * scale + H / 2;
+    const toWX = (sx) => (sx - W / 2) / scale + cx;
+    const toWZ = (sy) => (sy - H / 2) / scale + cz;
+    function bounds(pts) {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; }
+      return x0 === Infinity ? null : { x0, x1, z0, z1 };
+    }
+    function fit() {
+      const b = bounds(deps.points());
+      if (!b) { scale = 0.1; cx = 0; cz = 0; return; }
+      const spanX = Math.max(60, b.x1 - b.x0), spanZ = Math.max(60, b.z1 - b.z0);
+      scale = clamp(Math.min(W / spanX, H / spanZ) * 0.82, MIN_SCALE, MAX_SCALE);
+      cx = (b.x0 + b.x1) / 2; cz = (b.z0 + b.z1) / 2;
+      fitted = true; viewMoved = false;
+      if (hooks.onView) hooks.onView(view());
+    }
+    function view() { return { scale, cx, cz, w: W, h: H }; }
+    function zoomAt(f, sx, sy) {
+      const wx = toWX(sx), wz = toWZ(sy);
+      scale = clamp(scale * f, MIN_SCALE, MAX_SCALE); viewMoved = true;
+      cx = wx - (sx - W / 2) / scale; cz = wz - (sy - H / 2) / scale;
+      if (hooks.onView) hooks.onView(view());
+    }
+    function aim(x, z) { cx = x; cz = z; viewMoved = true; if (scale < 0.6) scale = 0.6; }
+    function panBy(dx, dy) { cx -= dx / scale; cz -= dy / scale; viewMoved = true; }
+    function pinchTo(pinch0, dist, mx, my) {
+      scale = clamp(pinch0.scale * dist / pinch0.dist, MIN_SCALE, MAX_SCALE); viewMoved = true;
+      cx = pinch0.wx - (mx - W / 2) / scale; cz = pinch0.wz - (my - H / 2) / scale;
+    }
+    function holdFit(on) { if (on) fitHeld++; else fitHeld = Math.max(0, fitHeld - 1); }
+    function resize() {
+      if (deps.dead()) return;
+      const r = canvas.getBoundingClientRect();
+      const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+      /* Flex/grid can report a 0–2px box before the stage row earns height (layout-audit 2026-10-07). */
+      if (h < 8 && resizeRetry < 4) {
+        resizeRetry++;
+        requestAnimationFrame(resize);
+        return;
+      }
+      resizeRetry = 0;
+      dpr = Math.min(3, window.devicePixelRatio || 1);
+      if (w === W && h === H && canvas.width === Math.round(w * dpr)) return;
+      const prevW = W, prevH = H;
+      W = w; H = h;
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      // Keep the same world point under each screen pixel when we do not re-fit:
+      // toSX = (x - cx) * scale + W/2, so ΔW shifts handles by ΔW/2 unless cx follows.
+      const keep = viewMoved || fitHeld > 0 || deps.pointerCount() > 0;
+      if (!fitted || !keep) fit();
+      else if (scale) {
+        cx += (W - prevW) / (2 * scale);
+        cz += (H - prevH) / (2 * scale);
+      }
+      deps.paint();
+    }
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    return {
+      toSX, toSY, toWX, toWZ, fit, view, zoomAt, resize, holdFit, aim, panBy, pinchTo,
+      get scale() { return scale; }, get w() { return W; }, get h() { return H; },
+      get dpr() { return dpr; }, get fitted() { return fitted; },
+      observe() { if (ro) ro.observe(canvas); },
+      disconnect() { if (ro) ro.disconnect(); },
+    };
+  }
+
   /** Mount on a <canvas>. hooks: onBegin(), onChange(pts, kind), onLimit(what), onPick(i, ev),
    *  onSelect(sel, span), onDelete(i), onDraw(path), onView(), onContext(i, {x, y})
    *  (a long-press on a handle; x/y canvas-relative css px). Returns the api. */
   function create(canvas, hooks) {
     hooks = hooks || {};
     const g = canvas.getContext("2d");
-    let W = 1, H = 1, dpr = 1;
     let base = [];                   // the design's control loop (read-only here)
     let work = null;                 // a drag's copy, until it is committed
     let built = null;                // TrackValidate's centreline { px, pz, n, hw, total }
@@ -60,11 +136,6 @@ const DesignerCanvas = (function () {
     let stale = false;               // the built road no longer matches the loop being dragged
     let issues = [];
     let sel = -1, span = -1, hover = -1, tool = "select";
-    // viewMoved: the player panned, zoomed or focused since the last fit — a
-    // resize then keeps their view; otherwise it re-fits the loop to the new box.
-    // fitHeld: START FROM hydration (and similar) pins the view so a Loading /
-    // SW reflow cannot re-fit under a drag the caller already aimed (#6031).
-    let scale = 0.1, cx = 0, cz = 0, fitted = false, viewMoved = false, fitHeld = 0;
     let idleWaiters = [];
     let preIns = null;               // sel/span before an insert-drag, for a pinch that abandons it (#5743 D4)
     let mode = "none", dragI = -1, inserted = false, moved = false, start = null, path = null, rangeAnchor = -1;
@@ -93,70 +164,19 @@ const DesignerCanvas = (function () {
     let heat = null, heatKind = "speed", heatLow = 0, heatHigh = 0; // built-node speed or height
 
     // ── view ────────────────────────────────────────────────────────────────
-    const toSX = (x) => (x - cx) * scale + W / 2;
-    const toSY = (z) => (z - cz) * scale + H / 2;
-    const toWX = (sx) => (sx - W / 2) / scale + cx;
-    const toWZ = (sy) => (sy - H / 2) / scale + cz;
-    function bounds(pts) {
-      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-      for (const p of pts) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < z0) z0 = p[1]; if (p[1] > z1) z1 = p[1]; }
-      return x0 === Infinity ? null : { x0, x1, z0, z1 };
-    }
-    function fit() {
-      const b = bounds(work || base);
-      if (!b) { scale = 0.1; cx = 0; cz = 0; return; }
-      const spanX = Math.max(60, b.x1 - b.x0), spanZ = Math.max(60, b.z1 - b.z0);
-      scale = clamp(Math.min(W / spanX, H / spanZ) * 0.82, MIN_SCALE, MAX_SCALE);
-      cx = (b.x0 + b.x1) / 2; cz = (b.z0 + b.z1) / 2;
-      fitted = true; viewMoved = false;
-      if (hooks.onView) hooks.onView(view());
-    }
-    function view() { return { scale, cx, cz, w: W, h: H }; }
-    function zoomAt(f, sx, sy) {
-      const wx = toWX(sx), wz = toWZ(sy);
-      scale = clamp(scale * f, MIN_SCALE, MAX_SCALE); viewMoved = true;
-      cx = wx - (sx - W / 2) / scale; cz = wz - (sy - H / 2) / scale;
-      if (hooks.onView) hooks.onView(view());
-    }
+    let destroyed = false;
+    const cam = createViewTransform(canvas, hooks, {
+      points: () => work || base, pointerCount: () => pointers.size,
+      dead: () => destroyed, paint: () => render(),
+    });
+    cam.observe();
+    const { toSX, toSY, toWX, toWZ } = cam;
     function focusAt(s) {
       if (!built || !built.n) return;
       const k = Math.round((((s / built.total) % 1) + 1) % 1 * built.n) % built.n;
-      cx = built.px[k]; cz = built.pz[k]; viewMoved = true;
-      if (scale < 0.6) scale = 0.6;
+      cam.aim(built.px[k], built.pz[k]);
       render();
     }
-
-    // ── size ────────────────────────────────────────────────────────────────
-    let resizeRetry = 0;
-    let destroyed = false;
-    function resize() {
-      if (destroyed) return;
-      const r = canvas.getBoundingClientRect();
-      const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
-      /* Flex/grid can report a 0–2px box before the stage row earns height (layout-audit 2026-10-07). */
-      if (h < 8 && resizeRetry < 4) {
-        resizeRetry++;
-        requestAnimationFrame(resize);
-        return;
-      }
-      resizeRetry = 0;
-      dpr = Math.min(3, window.devicePixelRatio || 1);
-      if (w === W && h === H && canvas.width === Math.round(w * dpr)) return;
-      const prevW = W, prevH = H;
-      W = w; H = h;
-      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-      // Keep the same world point under each screen pixel when we do not re-fit:
-      // toSX = (x - cx) * scale + W/2, so ΔW shifts handles by ΔW/2 unless cx follows.
-      const keep = viewMoved || fitHeld > 0 || pointers.size > 0;
-      if (!fitted || !keep) fit();
-      else if (scale) {
-        cx += (W - prevW) / (2 * scale);
-        cz += (H - prevH) / (2 * scale);
-      }
-      render();
-    }
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
-    if (ro) ro.observe(canvas);
 
     // ── hit tests ───────────────────────────────────────────────────────────
     function hitHandle(sx, sy) {
@@ -173,7 +193,7 @@ const DesignerCanvas = (function () {
     function hitSegment(sx, sy) {
       const pts = work || base, N = pts.length;
       if (N < 2) return -1;
-      const tol = Math.max(14, (built ? built.hw[0] : 7) * scale);
+      const tol = Math.max(14, (built ? built.hw[0] : 7) * cam.scale);
       let best = -1, bd = tol;
       for (let k = 0; k < N; k++) {
         const a = pts[k], b = pts[(k + 1) % N];
@@ -280,7 +300,7 @@ const DesignerCanvas = (function () {
         }
         if (mode === "draw") { path = null; }
         const [a, b] = [...pointers.values()];
-        pinch0 = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, scale, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, wx: toWX((a.x + b.x) / 2), wz: toWZ((a.y + b.y) / 2) };
+        pinch0 = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, scale: cam.scale, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, wx: toWX((a.x + b.x) / 2), wz: toWZ((a.y + b.y) / 2) };
         mode = "pinch";
         render();
         return;
@@ -353,9 +373,8 @@ const DesignerCanvas = (function () {
       if (mode === "pinch" && pointers.size >= 2) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y) || 1;
-        scale = clamp(pinch0.scale * d / pinch0.dist, MIN_SCALE, MAX_SCALE); viewMoved = true;
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        cx = pinch0.wx - (mx - W / 2) / scale; cz = pinch0.wz - (my - H / 2) / scale;
+        cam.pinchTo(pinch0, d, mx, my);
         render();
         return;
       }
@@ -370,13 +389,13 @@ const DesignerCanvas = (function () {
         return;
       }
       if (mode === "pan") {
-        cx -= (p.x - prev.x) / scale; cz -= (p.y - prev.y) / scale; viewMoved = true;
+        cam.panBy(p.x - prev.x, p.y - prev.y);
         render();
         return;
       }
       if (mode === "draw" && path) {
         const lastPt = path[path.length - 1], wx = toWX(p.x), wz = toWZ(p.y);
-        if (Math.hypot(wx - lastPt[0], wz - lastPt[1]) >= Math.max(1.5, 2 / scale)) {
+        if (Math.hypot(wx - lastPt[0], wz - lastPt[1]) >= Math.max(1.5, 2 / cam.scale)) {
           if (path.length === 1 && hooks.onBegin) hooks.onBegin();
           path.push([wx, wz]);
         }
@@ -390,7 +409,7 @@ const DesignerCanvas = (function () {
         pointers.delete(ev.pointerId);
         try { canvas.releasePointerCapture(ev.pointerId); } catch (_) { /* not captured */ }
         if (mode === "held") { mode = "none"; press = null; render(); return; }
-        if (mode === "pinch") { if (pointers.size < 2) { mode = pointers.size === 1 ? "pan" : "none"; pinch0 = null; if (hooks.onView) hooks.onView(view()); } return; }
+        if (mode === "pinch") { if (pointers.size < 2) { mode = pointers.size === 1 ? "pan" : "none"; pinch0 = null; if (hooks.onView) hooks.onView(cam.view()); } return; }
         if (mode === "press") {
           // Tap / click / below-threshold jitter: select only — coordinates unchanged.
           const i = press ? press.i : -1;
@@ -418,7 +437,7 @@ const DesignerCanvas = (function () {
           return;
         }
         mode = "none"; press = null;
-        if (hooks.onView) hooks.onView(view());
+        if (hooks.onView) hooks.onView(cam.view());
       } finally {
         notifyIdle();
       }
@@ -445,10 +464,6 @@ const DesignerCanvas = (function () {
       if (!busy()) return Promise.resolve();
       return new Promise((resolve) => { idleWaiters.push(resolve); });
     }
-    function holdFit(on) {
-      if (on) fitHeld++;
-      else fitHeld = Math.max(0, fitHeld - 1);
-    }
     function reset() {
       cancelHold();
       pointers.clear(); taps = []; last = null; press = null;
@@ -460,7 +475,7 @@ const DesignerCanvas = (function () {
     function onWheel(ev) {
       ev.preventDefault();
       const p = local(ev);
-      zoomAt(Math.pow(1.0015, -ev.deltaY), p.x, p.y);
+      cam.zoomAt(Math.pow(1.0015, -ev.deltaY), p.x, p.y);
       render();
     }
     function onDblClick(ev) {
@@ -538,12 +553,12 @@ const DesignerCanvas = (function () {
 
     // ── render ──────────────────────────────────────────────────────────────
     function grid() {
-      const stepM = scale > 1.2 ? 20 : scale > 0.3 ? 100 : 500;
-      const x0 = Math.floor(toWX(0) / stepM) * stepM, x1 = toWX(W), z0 = Math.floor(toWZ(0) / stepM) * stepM, z1 = toWZ(H);
+      const stepM = cam.scale > 1.2 ? 20 : cam.scale > 0.3 ? 100 : 500;
+      const x0 = Math.floor(toWX(0) / stepM) * stepM, x1 = toWX(cam.w), z0 = Math.floor(toWZ(0) / stepM) * stepM, z1 = toWZ(cam.h);
       g.lineWidth = 1;
       let n = 0;
-      for (let x = x0; x <= x1 && n < 200; x += stepM, n++) { g.strokeStyle = x === 0 ? COL.axis : COL.grid; g.beginPath(); g.moveTo(toSX(x), 0); g.lineTo(toSX(x), H); g.stroke(); }
-      for (let z = z0; z <= z1 && n < 400; z += stepM, n++) { g.strokeStyle = z === 0 ? COL.axis : COL.grid; g.beginPath(); g.moveTo(0, toSY(z)); g.lineTo(W, toSY(z)); g.stroke(); }
+      for (let x = x0; x <= x1 && n < 200; x += stepM, n++) { g.strokeStyle = x === 0 ? COL.axis : COL.grid; g.beginPath(); g.moveTo(toSX(x), 0); g.lineTo(toSX(x), cam.h); g.stroke(); }
+      for (let z = z0; z <= z1 && n < 400; z += stepM, n++) { g.strokeStyle = z === 0 ? COL.axis : COL.grid; g.beginPath(); g.moveTo(0, toSY(z)); g.lineTo(cam.w, toSY(z)); g.stroke(); }
       g.fillStyle = COL.text; g.font = LABEL_FONT; g.textBaseline = "top";
       g.fillText(stepM + " m grid", 8, 6);
     }
@@ -577,12 +592,12 @@ const DesignerCanvas = (function () {
         heatFill(L, R, n);
         // Whole-lap zoom draws a 14 m road ~3 px wide: re-stroke the colours on the
         // centreline at a readable minimum so the map still reads as a heat map.
-        if (hw[0] * 2 * scale < HEAT_MIN_PX) heatRibbon(n);
+        if (hw[0] * 2 * cam.scale < HEAT_MIN_PX) heatRibbon(n);
       }
       g.strokeStyle = COL.edge; g.lineWidth = 1; g.stroke();
       // Subtle red/white kerbs make the live overhead road legible at lap scale.
       if (sceneryOn && !stale) for (const edge of [L, R]) {
-        g.lineWidth = Math.max(1, scale * 1.5);
+        g.lineWidth = Math.max(1, cam.scale * 1.5);
         for (let k = 0; k < n; k += 3) {
           const j = (k + 3) % n; g.strokeStyle = k % 6 ? "#d84438" : "#e4e4d9";
           g.beginPath(); g.moveTo(toSX(edge[k][0]), toSY(edge[k][1])); g.lineTo(toSX(edge[j][0]), toSY(edge[j][1])); g.stroke();
@@ -596,11 +611,11 @@ const DesignerCanvas = (function () {
       const w0 = (hw[0] || 7), tx = px[1 % n] - px[0], tz = pz[1 % n] - pz[0], tl = Math.hypot(tx, tz) || 1;
       g.strokeStyle = COL.start; g.lineWidth = 3;
       g.beginPath(); g.moveTo(toSX(px[0] - tz / tl * w0), toSY(pz[0] + tx / tl * w0)); g.lineTo(toSX(px[0] + tz / tl * w0), toSY(pz[0] - tx / tl * w0)); g.stroke();
-      const ax = px[0] + tx / tl * Math.max(12, 18 / scale), az = pz[0] + tz / tl * Math.max(12, 18 / scale);
+      const ax = px[0] + tx / tl * Math.max(12, 18 / cam.scale), az = pz[0] + tz / tl * Math.max(12, 18 / cam.scale);
       g.fillStyle = COL.start; g.beginPath();
       g.moveTo(toSX(ax), toSY(az));
-      g.lineTo(toSX(ax - tx / tl * 8 / Math.max(0.3, scale) - tz / tl * 5 / Math.max(0.3, scale)), toSY(az - tz / tl * 8 / Math.max(0.3, scale) + tx / tl * 5 / Math.max(0.3, scale)));
-      g.lineTo(toSX(ax - tx / tl * 8 / Math.max(0.3, scale) + tz / tl * 5 / Math.max(0.3, scale)), toSY(az - tz / tl * 8 / Math.max(0.3, scale) - tx / tl * 5 / Math.max(0.3, scale)));
+      g.lineTo(toSX(ax - tx / tl * 8 / Math.max(0.3, cam.scale) - tz / tl * 5 / Math.max(0.3, cam.scale)), toSY(az - tz / tl * 8 / Math.max(0.3, cam.scale) + tx / tl * 5 / Math.max(0.3, cam.scale)));
+      g.lineTo(toSX(ax - tx / tl * 8 / Math.max(0.3, cam.scale) + tz / tl * 5 / Math.max(0.3, cam.scale)), toSY(az - tz / tl * 8 / Math.max(0.3, cam.scale) - tx / tl * 5 / Math.max(0.3, cam.scale)));
       g.closePath(); g.fill();
     }
     const heatReady = () => heat && built && !stale && heat.length === built.n;
@@ -647,7 +662,7 @@ const DesignerCanvas = (function () {
       const elevation = heatKind === "elevation", palette = elevation ? HEIGHT : SPD;
       const flat = elevation && heatHigh - heatLow < 0.01;
       const label = elevation ? (flat ? "FLAT · " + heatLow.toFixed(1) + " m" : "LOW " + heatLow.toFixed(1) + " → HIGH " + heatHigh.toFixed(1) + " m") : "SLOW → FAST";
-      const sw = 14, y = H - 22;
+      const sw = 14, y = cam.h - 22;
       g.font = LABEL_FONT; g.textBaseline = "middle";
       g.fillStyle = COL.chipBg; g.fillRect(4, y - 4, 5 * sw + g.measureText(label).width + 18, sw + 8);
       for (let i = 0; i < 5; i++) { g.fillStyle = palette[flat ? 2 : i]; g.fillRect(8 + i * sw, y, sw - 2, sw); }
@@ -690,10 +705,10 @@ const DesignerCanvas = (function () {
       const gapPx = perim / N;
       for (let i = 0; i < N; i++) {
         const sx = toSX(pts[i][0]), sy = toSY(pts[i][1]);
-        if (sx < -20 || sy < -20 || sx > W + 20 || sy > H + 20) continue;
+        if (sx < -20 || sy < -20 || sx > cam.w + 20 || sy > cam.h + 20) continue;
         const inGroup = groupOn && group.has(i);
         const isSel = i === sel || inGroup || (i === dragI && mode === "drag") || (press && press.i === i);
-        let r = (isSel ? 7 : i === hover ? 6 : sceneryOn ? Math.min(2, Math.max(1, scale * 6)) : 4.5) * (touch ? 1.5 : 1);
+        let r = (isSel ? 7 : i === hover ? 6 : sceneryOn ? Math.min(2, Math.max(1, cam.scale * 6)) : 4.5) * (touch ? 1.5 : 1);
         if (!isSel && i !== hover) r = Math.max(1.5, Math.min(r, gapPx * 0.4));
         // Soft hit halo under a finger so the ≥44 px target reads on the map.
         if (touch && (isSel || i === hover)) {
@@ -770,7 +785,7 @@ const DesignerCanvas = (function () {
       g.font = LABEL_FONT; g.textBaseline = "top";
       const m = typeof g.measureText === "function" ? g.measureText(c.text) : null;
       const tw = m && Number.isFinite(m.width) ? m.width : c.text.length * 6.5;
-      const x = clamp(c.x, 2, Math.max(2, W - tw - 12)), y = clamp(c.y, 2, Math.max(2, H - 18));
+      const x = clamp(c.x, 2, Math.max(2, cam.w - tw - 12)), y = clamp(c.y, 2, Math.max(2, cam.h - 18));
       g.fillStyle = COL.chipBg; g.fillRect(x, y, tw + 10, 16);
       g.fillStyle = COL.chipText; g.fillText(c.text, x + 5, y + 2);
     }
@@ -784,18 +799,18 @@ const DesignerCanvas = (function () {
       // arrows only while they move something.
       const arrows = (sel >= 0 && !pickOnly) ? "own" : "pass";
       if (canvas.dataset && canvas.dataset.arrows !== arrows) canvas.dataset.arrows = arrows;
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, W, H);
-      if (sceneryOn && scenery) DesignerSceneryPreview.draw(g, scenery, view(), "ground");
+      g.setTransform(cam.dpr, 0, 0, cam.dpr, 0, 0);
+      g.clearRect(0, 0, cam.w, cam.h);
+      if (sceneryOn && scenery) DesignerSceneryPreview.draw(g, scenery, cam.view(), "ground");
       else grid();
       road();
-      if (sceneryOn && scenery && !stale) DesignerSceneryPreview.draw(g, scenery, view(), "objects");
+      if (sceneryOn && scenery && !stale) DesignerSceneryPreview.draw(g, scenery, cam.view(), "objects");
       markers(); ghostLine(); controls(); drawing(); chipLabel(); heatLegend();
     }
 
     // ── api ─────────────────────────────────────────────────────────────────
     const api = {
-      setPoints(pts) { base = Array.isArray(pts) ? pts : []; ghostKey = null; if (sel >= base.length) sel = -1; if (span >= base.length) span = -1; if (!fitted && base.length) fit(); paint(); },
+      setPoints(pts) { base = Array.isArray(pts) ? pts : []; ghostKey = null; if (sel >= base.length) sel = -1; if (span >= base.length) span = -1; if (!cam.fitted && base.length) cam.fit(); paint(); },
       // A preview the PREVIOUS edit scheduled can land mid-drag: the road it
       // brings is still the old loop, so a moved drag stays stale.
       setBuilt(tr) { built = tr && tr.n ? tr : null; ringsFor = null; ringsL = ringsR = null; if (!(mode === "drag" && moved)) stale = false; paint(); },
@@ -835,26 +850,26 @@ const DesignerCanvas = (function () {
       selection() { return { sel, span }; },
       hover() { return hover; },
       measure() { const c = chip(); return c ? c.text : null; },
-      fit() { fit(); render(); },
+      fit() { cam.fit(); render(); },
       focusAt,
       render,
       batch(fn) { held++; try { return fn(); } finally { if (!--held && dirty) render(); } },
-      resize,
-      view,
-      zoom(f) { zoomAt(f, W / 2, H / 2); render(); },
+      resize: cam.resize,
+      view: cam.view,
+      zoom(f) { cam.zoomAt(f, cam.w / 2, cam.h / 2); render(); },
       busy,
       whenIdle,
-      holdFit,
+      holdFit: cam.holdFit,
       reset,
       destroy() {
         if (destroyed) return;
         destroyed = true;
         for (const [type, fn] of [["pointerdown", onDown], ["pointermove", onMove], ["pointerup", onUp], ["pointercancel", onCancel], ["lostpointercapture", onCancel], ["wheel", onWheel], ["dblclick", onDblClick], ["keydown", onKey], ["pointerleave", onLeave]]) canvas.removeEventListener(type, fn);
-        if (ro) ro.disconnect();
+        cam.disconnect();
         reset();
       },
     };
-    resize();
+    cam.resize();
     return api;
   }
 

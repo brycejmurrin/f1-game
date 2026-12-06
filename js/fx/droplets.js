@@ -36,14 +36,28 @@ const Droplets = (function () {
   const waterField = { data: null, size: WATER_SIZE, x: 0, y: 0, revision: 0 };
   let _waterOn = false, _waterStrength = 0, _waterAcc = 1, _lightRevision = -1;
   let _light = null;
+  // APEX lensWaterHi (#7919 m5b): 1 once a desktop TLX boot says the key is on. 0 is not cached, so a
+  // renderer that is not installed yet cannot pin the field off for the rest of the session.
+  let _lensHi = 0;
+  function _lensOn() {
+    if (_lensHi) return 1;
+    try {
+      const g = GLX;
+      if (g.apexTier === true && !g.isMobile && GfxQuality.feature("lensWaterHi")) _lensHi = 1;
+    } catch (_) { /* off: no store, no renderer, or the key is absent */ }
+    return _lensHi;
+  }
   function _waterLevel(helmet) {
     // Only the Three final resolves consume this field; other backends keep the lit surface overlay.
     if (typeof RendererPicker === "undefined" || (RendererPicker.liveBackend
       ? RendererPicker.liveBackend() !== "three" : !RendererPicker.liveThreeApi || !RendererPicker.liveThreeApi())) return 0;
-    if (!helmet || _low() || (typeof CockpitOpts.visorQuality === "function" && CockpitOpts.visorQuality() === "low")) return 0;
+    // Off, a non-helmet camera returns here, the same as before the key existed.
+    if ((!helmet && !_lensOn()) || _low() || (typeof CockpitOpts.visorQuality === "function" && CockpitOpts.visorQuality() === "low")) return 0;
     const body = document.body;
     if (body.hasAttribute("data-visor-shed") || (body.getAttribute && +body.getAttribute("data-visor-budget") >= 2)) return 0;
-    return WATER_LEVEL[CockpitOpts.visorRefraction()] || 0;
+    if (!helmet) return WATER_LEVEL.light;
+    const v = WATER_LEVEL[CockpitOpts.visorRefraction()] || 0;
+    return _lensOn() && v < WATER_LEVEL.light ? WATER_LEVEL.light : v;
   }
   // No world readback: the same bead centres, envelope and stretched footprint produce a packed normal field.
   function _waterBegin() {
@@ -118,6 +132,27 @@ const Droplets = (function () {
   }
   function _low() { return typeof GfxQuality !== "undefined" && GfxQuality.current && GfxQuality.current() === "low"; }
 
+  // #fx-droplets is built after #game; #fx-visor after #fx-droplets or #game.
+  // VisorOptics reads low and lookupFxCanvas at call time. Ids stay literals.
+  function lookupFxCanvas(id, opts) {
+    const after = (opts && opts.after) || [];
+    let cv = null;
+    if (typeof document !== "undefined" && document.getElementById) {
+      cv = id === "fx-visor" ? document.getElementById("fx-visor") : document.getElementById("fx-droplets");
+    }
+    if (!cv && typeof document !== "undefined" && document.createElement && document.getElementById) {
+      const anchor = (after[0] === "fx-droplets" && document.getElementById("fx-droplets")) || document.getElementById("game");
+      if (anchor && anchor.parentNode) {
+        cv = document.createElement("canvas");
+        cv.id = id;
+        cv.setAttribute("aria-hidden", "true");
+        cv.hidden = true;
+        anchor.parentNode.insertBefore(cv, anchor.nextSibling);
+      }
+    }
+    return cv;
+  }
+
   /** Drops per second for a frame.rain value (0 below falling rain); storm is heavier. */
   function rate(rain, storm, reduced) {
     if (!(rain >= RAIN_MIN)) return 0;
@@ -133,20 +168,10 @@ const Droplets = (function () {
   function _lookup() {
     if (_looked) return _cv;
     _looked = true;
-    _cv = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("fx-droplets") : null;
-    if (!_cv && typeof document !== "undefined" && document.createElement) {
-      // No static element in this shell: build it right after #game, the
-      // #game-soft pattern (js/render/glx/glx.js ensureSoftDisplay); the
-      // css/tokens.css #fx-droplets rule places it either way.
-      const game = document.getElementById ? document.getElementById("game") : null;
-      if (game && game.parentNode) {
-        _cv = document.createElement("canvas");
-        _cv.id = "fx-droplets";
-        _cv.setAttribute("aria-hidden", "true");
-        _cv.hidden = true;
-        game.parentNode.insertBefore(_cv, game.nextSibling);
-      }
-    }
+    // No static element in this shell: build it right after #game, the
+    // #game-soft pattern (js/render/glx/glx.js ensureSoftDisplay); the
+    // css/tokens.css #fx-droplets rule places it either way.
+    _cv = lookupFxCanvas("fx-droplets", { after: ["game"] });
     _ctx = _cv && _cv.getContext ? _cv.getContext("2d") : null;
     if (!_ctx) { _cv = null; return null; }
     Log.info("game", "Droplets: lens overlay ready");
@@ -378,6 +403,6 @@ const Droplets = (function () {
   function clear() { if (typeof VisorOptics !== "undefined") VisorOptics.clear(); _show(false); }
   function stats() { return { n: _n, shown: _shown, cap: cap(_mob(), _reduced), w: _w, h: _h, first: _n ? { x: _x[0], y: _y[0], radius: _r[0], age: _age[0], hitAge: _hit[0], vx: _vx[0], vy: _vy[0] } : null }; }
 
-  return { tick, clear, stats, rate, cap, waterLens };
+  return { tick, clear, stats, rate, cap, waterLens, low: _low, lookupFxCanvas };
 })();
 Object.freeze(Droplets);

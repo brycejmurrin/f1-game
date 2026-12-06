@@ -962,11 +962,11 @@ for (const diagnosticTool of ['lsp_diagnostics', 'lsp_diagnostics_change']) test
   } finally { finishBrowser.resolve(); finishDiagnostic.resolve(); graphFinished.resolve(); await gateway.close(); }
 });
 
-test('simulation traces and capture request recovery use the browser-independent lane', {timeout: 5000}, async () => {
+test('simulation traces, harness reads and capture request recovery can overlap browser work', {timeout: 5000}, async () => {
   const started = Promise.withResolvers(), finish = Promise.withResolvers();
   const gateway = await createGateway({connect: async upstream => ({...mockUpstream(),
     listTools: async () => ({tools: upstream === 'apex-tools'
-      ? ['apex_sim_trace', 'apex_job_status'].map(name => ({...probeTool, name})) : [probeTool]}),
+      ? ['apex_sim_trace', 'apex_job_status', 'apex_harness_sessions'].map(name => ({...probeTool, name})) : [probeTool]}),
     callTool: async () => {
       if (upstream === 'playwright-official') { started.resolve(); await finish.promise; }
       return probeResult;
@@ -976,6 +976,7 @@ test('simulation traces and capture request recovery use the browser-independent
   try {
     await started.promise;
     assert.deepEqual(await gateway.call({name: 'apex_tools__apex_sim_trace', arguments: {op: 'record'}}), probeResult);
+    assert.deepEqual(await gateway.call({name: 'apex_tools__apex_harness_sessions', arguments: {operation: 'capabilities'}}), probeResult);
     assert.deepEqual(await gateway.call({name: 'apex_tools__apex_job_status',
       arguments: {requestId: 'capture-request-fixture'}}), probeResult);
   } finally { finish.resolve(); await browser; await gateway.close(); }

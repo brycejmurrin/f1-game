@@ -7,14 +7,6 @@ Log.info("ui", "SetupUI.create");
 const tuneExperiments = SetupExperiments.create(G, (team) => renderStatBars($("cs-stats-inner"), team));
 let surfaceControls = null;
 function clearSurfaceControls() { if (surfaceControls) surfaceControls.dispose(); surfaceControls = null; }
-// Write on change: the livery editor's per-input passes would otherwise queue a MutationRecord per
-// unchanged attribute or text, and each wakes the #carsetup observers (livery-design-editor.js).
-function attrIf(el, k, v) {
-  if (el.getAttribute(k) !== v) el.setAttribute(k, v);
-}
-function propIf(el, k, v) {
-  if (el[k] !== v) el[k] = v;
-}
 // Stable helpers from the game.js closure.
 const { $, els, cssCol, store, arrToHex, hexToArr,
         getTeamParts, saveTeamParts, getLiveryId, saveLiveryId,
@@ -1294,6 +1286,7 @@ function buildLiveryOptions(container, team) {
 }
 
 function buildLiveryCreator(container, team) {
+  const { attrIf, propIf } = GarageLiveryDesignEditor;   // call-time read of the one write-on-change pair
   const d = csLivDraft;   // colours held as hex strings; "" stripe = none
   const wrap = document.createElement("div");
   wrap.className = "cs-liv-editor";

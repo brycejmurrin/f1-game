@@ -3768,6 +3768,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/editor/designer-share-card.js",
+      "global": "DesignerShareCard",
+      "roster": "LAZY_EDITOR"
+    },
+    {
       "path": "js/editor/designer.js",
       "global": "TrackDesigner",
       "roster": "LAZY_EDITOR"
@@ -5053,6 +5058,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/mesh-detail-subdivide.js",
+      "global": "MeshDetailSubdivide",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/render/shared/mesh-detail.js",
       "global": "MeshDetail",
       "roster": "LAZY_TRACK_BUILD"
@@ -5608,6 +5618,11 @@
       "roster": "LAZY_UI_PRESETS"
     },
     {
+      "path": "js/ui/hud-layout-pack.js",
+      "global": "HudLayoutPack",
+      "roster": "tag"
+    },
+    {
       "path": "js/ui/hud-layout.js",
       "global": "HudLayout",
       "roster": "tag"
@@ -5821,6 +5836,11 @@
       "path": "js/ui/scroll-fade.js",
       "global": "ScrollFade",
       "roster": "tag"
+    },
+    {
+      "path": "js/ui/select-daily.js",
+      "global": "SelectDaily",
+      "roster": "LAZY_UI_PRESETS"
     },
     {
       "path": "js/ui/select-screen.js",

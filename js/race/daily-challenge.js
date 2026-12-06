@@ -269,7 +269,12 @@ const DailyChallenge = (function () {
       if (typeof ShareCard === "undefined") throw new Error("Share cards are unavailable");
       const c = card(medal), blob = await ShareCard.render(c.model, "portrait");
       const title = active && active.weekly ? "APEX 26 WEEKLY CUP" : active && active.evening ? "APEX 26 EVENING RUN" : "APEX 26 DAILY";
-      return ShareCard.deliver(blob, "apex26-" + c.name + ".png", { title, text: c.text, url: c.model.link });
+      // Preview sheet (share-card-chips.js) passes retry so a blocked Web Share is
+      // "Tap SHARE again", not a download. Report "blocked" for the same second tap.
+      const result = await ShareCard.deliver(blob, "apex26-" + c.name + ".png",
+        { title, text: c.text, url: c.model.link, retry: true });
+      if (result === "blocked") return "blocked";
+      return result;
     }
 
     function stop() {

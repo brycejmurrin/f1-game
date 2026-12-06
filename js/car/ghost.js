@@ -16,6 +16,9 @@ const Ghost = (function () {
   const MAX_LAP_S = 600;
   const MAX_SAMPLES = MAX_LAP_S * HZ;
   const MIN_SAMPLES = 8;         // ignore degenerate "laps"
+  // Metres of arc. timeAt holds a shorter step. ShareCardData.timeAt blends above 1e-6:
+  // that gate is a chart time axis, not this sample span.
+  const MIN_SAMPLE_SPAN = 0.1;
 
   // One-time migration: adopt any store saved under the old, non-conforming key.
   (function migrateKey() {
@@ -395,7 +398,7 @@ const Ghost = (function () {
     const lo = findFloorIndex(ss, s);
     const j = Math.min(lo + 1, n - 1);
     const span = ss[j] - ss[lo];
-    const f = span > 0.1 ? Math.max(0, Math.min(1, (s - ss[lo]) / span)) : 0;
+    const f = span > MIN_SAMPLE_SPAN ? Math.max(0, Math.min(1, (s - ss[lo]) / span)) : 0;
     return ts[lo] + (ts[j] - ts[lo]) * f;
   }
 
@@ -419,7 +422,7 @@ const Ghost = (function () {
   }
 
   return {
-    setTrack, startLap, record, finishLap, at, timeAt, contextKey, layoutRevision, MAX_LAP_S, HZ,
+    setTrack, startLap, record, finishLap, at, timeAt, contextKey, layoutRevision, MAX_LAP_S, HZ, MIN_SAMPLE_SPAN,
     context: () => context, track: () => trackId,
     hasGhost, bestTime, snapshot, meta, medal, clear, speedAt, flush,
   };

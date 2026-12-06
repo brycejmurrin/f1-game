@@ -735,7 +735,33 @@ const VisorOptics = (function () {
     const n = typeof v === "string" && BEAMS[v] != null ? BEAMS[v] : +v;
     return Number.isFinite(n) ? clampTo(n, 0, 2) : 1;
   }
-  function _low() { return typeof GfxQuality !== "undefined" && GfxQuality.current && GfxQuality.current() === "low"; }
+  // Droplets (FULL, earlier) owns low() and the canvas finder. A harness that evals
+  // this file first still answers the same way.
+  function _fxOwner() { return typeof Droplets !== "undefined" ? Droplets : null; }
+  function _fxLow() {
+    const owner = _fxOwner();
+    if (owner && owner.low) return owner.low();
+    return typeof GfxQuality !== "undefined" && GfxQuality.current && GfxQuality.current() === "low";
+  }
+  function _fxFind(id, after) {
+    const owner = _fxOwner();
+    if (owner && owner.lookupFxCanvas) return owner.lookupFxCanvas(id, { after: after });
+    let cv = null;
+    if (typeof document !== "undefined" && document.getElementById) {
+      cv = id === "fx-visor" ? document.getElementById("fx-visor") : document.getElementById("fx-droplets");
+    }
+    if (!cv && typeof document !== "undefined" && document.createElement && document.getElementById) {
+      const anchor = (after[0] === "fx-droplets" && document.getElementById("fx-droplets")) || document.getElementById("game");
+      if (anchor && anchor.parentNode) {
+        cv = document.createElement("canvas");
+        cv.id = id;
+        cv.setAttribute("aria-hidden", "true");
+        cv.hidden = true;
+        anchor.parentNode.insertBefore(cv, anchor.nextSibling);
+      }
+    }
+    return cv;
+  }
   // Read measured/crash pressure, never the user's tier floor: a healthy MEDIUM phone stays full.
   // Reuse the governor's settling/latch policy; resizing this canvas on each step would add allocation hitches.
   function _pressureBudget() {
@@ -757,22 +783,12 @@ const VisorOptics = (function () {
     return true;
   }
 
-  function _lookup() {
+  function _acquire() {
     if (_looked) return _cv;
     _looked = true;
     if (typeof document === "undefined" || !document.getElementById) return null;
-    _cv = document.getElementById("fx-visor");
-    if (!_cv && document.createElement) {
-      // Not static shell DOM: built beside #fx-droplets / #game, the js/fx/droplets.js pattern; css/helmet-visor.css places it.
-      const after = document.getElementById("fx-droplets") || document.getElementById("game");
-      if (after && after.parentNode) {
-        _cv = document.createElement("canvas");
-        _cv.id = "fx-visor";
-        _cv.setAttribute("aria-hidden", "true");
-        _cv.hidden = true;
-        after.parentNode.insertBefore(_cv, after.nextSibling);
-      }
-    }
+    // Not static shell DOM: built beside #fx-droplets / #game, the js/fx/droplets.js pattern; css/helmet-visor.css places it.
+    _cv = _fxFind("fx-visor", ["fx-droplets", "game"]);
     _ctx = _cv && _cv.getContext ? _cv.getContext("2d") : null;
     if (!_ctx) { _cv = null; return null; }
     // tick measured the layout before lookup; size a newly acquired canvas for its first paint.
@@ -1114,7 +1130,7 @@ const VisorOptics = (function () {
     const resized = visor !== "off" && _size();
     _port(visor);                                              // OFF clears the aperture without measuring the viewport
     const changed = _syncBudget(visor !== "off" && on ? Math.max(_pressureBudget(), quality === "low" ? 1 : 0) : 0);
-    if (visor === "off" || !on || _low() || _shed) { if (visor === "off" || !on) _cockpitBlocked = false; _syncBend(false); _show(false); return; }
+    if (visor === "off" || !on || _fxLow() || _shed) { if (visor === "off" || !on) _cockpitBlocked = false; _syncBend(false); _show(false); return; }
     const budget = BUDGETS[_budget];
     // The world filter is independent of the reflection canvas, including on resize.
     const t2 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
@@ -1131,7 +1147,7 @@ const VisorOptics = (function () {
     if (held && held.cells === null) warmWorld(held, 2);   // a null-cells index exists only once TrackGeom has built one
     const t1 = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     const newSizeOrCanvas = resized || !_looked;
-    if (!_lookup()) return;
+    if (!_acquire()) return;
     if (t1 && !_stats.msLookup) _stats.msLookup = r2(performance.now() - t1);
     _syncBlend(t1 || Date.now());
     const moving = motionCadence(dt);
@@ -1193,16 +1209,20 @@ const VisorOptics = (function () {
   let _frameHud = null, _frameDrops = null;
   function frameLens() {
     const water = typeof Droplets !== "undefined" && typeof Droplets.waterLens === "function" ? Droplets.waterLens() : null;
-    if ((!_bendActive && !_shown && !water) || !document.body.matches("body[data-helmet-cam]:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)")) return null;
+    // Helmet keeps today's gate. Cockpit, hood and T-cam publish water only when lensWaterHi built a field;
+    // with no field this returns null on the same line the helmet selector used to.
+    const helmet = document.body.matches("body[data-helmet-cam]:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)");
+    if (!helmet && (!water || !document.body.matches("body:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)"))) return null;
+    if (helmet && !_bendActive && !_shown && !water) return null;
     if (_frameHud && _frameHud.isConnected === false) _frameHud = null;
     if (_frameDrops && _frameDrops.isConnected === false) _frameDrops = null;
     const hud = _frameHud || (_frameHud = document.getElementById("hud"));
     if (!hud || hud.hidden) return null;
     const drops = _frameDrops || (_frameDrops = document.getElementById("fx-droplets"));
-    lensFrame.bend = _bendActive ? bendField : null;
+    lensFrame.bend = helmet && _bendActive ? bendField : null;
     lensFrame.water = water;
     // Draining drops remain between the world and the reflected light.
-    lensFrame.light = _shown && _lightValid && (!drops || drops.hidden) ? _cv : null;
+    lensFrame.light = helmet && _shown && _lightValid && (!drops || drops.hidden) ? _cv : null;
     lensFrame.revision = _stats.paints;
     lensFrame.additive = _blend === "add";
     return lensFrame.bend || lensFrame.water || lensFrame.light ? lensFrame : null;

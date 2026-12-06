@@ -65,6 +65,7 @@
     "DataTelemetryView",
     "DesignerCanvas",
     "DesignerProfile",
+    "DesignerShareCard",
     "DesignerWorkspace",
     "Dom",
     "DriverRatings",
@@ -105,6 +106,7 @@
     "GradeTint",
     "Hash32",
     "Helmets",
+    "HudLayoutPack",
     "IncidentSim",
     "InputBindings",
     "InputHaptics",
@@ -244,7 +246,8 @@
     "TLXMatPack",
     "TLXXr",
     "PackDecode",
-    "DecalCache"
+    "DecalCache",
+    "MeshDetailSubdivide"
   ],
   "mutable": [
     "GLX",

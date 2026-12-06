@@ -30,10 +30,12 @@ const TrackCodec = (function () {
   // that require left === 0 refuse a trailing byte as "corrupt".
   const FLAG = { hwZones: 1, bankZones: 2, elevations: 4, bridges: 8, name: 16, look: 32, country: 64, heights: 128 };
   const FLAG_ALL = 0xff;
-  const KERB_STYLES = ["flat", "sausage", "rumble"];
+  // Wire index, read at call time: 0 flat, 1 sausage, 2 rumble. The order is
+  // the share-code surface byte, so this file does not keep a second list.
+  function kerbStyles() { return CustomTracks.KERB_STYLES; }
   /** Pack kerbStyle + berms into one byte; 0 = defaults (flat, berms on). */
   function surfaceByte(it) {
-    let k = KERB_STYLES.indexOf(it && it.kerbStyle);
+    let k = kerbStyles().indexOf(it && it.kerbStyle);
     if (k < 0) k = 0;
     const noBerm = it && it.berms === false ? 4 : 0;
     return (k & 3) | noBerm;
@@ -41,7 +43,7 @@ const TrackCodec = (function () {
   function applySurfaceByte(design, b) {
     if (!Number.isFinite(b) || (b & ~7) || (b & 3) > 2) return false;
     const k = b & 3;
-    if (k) design.kerbStyle = KERB_STYLES[k];
+    if (k) design.kerbStyle = kerbStyles()[k];
     if (b & 4) design.berms = false;
     return true;
   }
@@ -86,6 +88,8 @@ const TrackCodec = (function () {
     return (h >>> 0) & 0xffff;
   }
   const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  // Local, not NetBytes. bytes.js is LAZY_NET; this file is LAZY_EDITOR, and a
+  // 6-bit tail returns bytes here (decode says "version") where b64urlToBytes throws.
   function b64url(bytes) {
     let s = "";
     for (let i = 0; i < bytes.length; i += 3) {

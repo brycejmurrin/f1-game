@@ -256,7 +256,7 @@ test("the shell's Content-Security-Policy is generated, first, and strict where 
   assert.ok(!dir["script-src"].includes("'unsafe-eval'"), "no eval; Rapier needs only 'wasm-unsafe-eval'");
   assert.ok(dir["script-src"].includes("'wasm-unsafe-eval'"));
   const origins = dir["script-src"].filter((s) => /^https?:/.test(s));
-  assert.deepEqual(origins, ["https://sdk.scdn.co"], "the only third-party script is the Spotify SDK");
+  assert.deepEqual(origins, ["https://sdk.scdn.co", "https://browser.sentry-cdn.com"], "the only third-party scripts are the Spotify SDK and the pinned Sentry bundle (tests/unit/sentry-shell.test.mjs)");
   // Every absolute script URL the game injects is allowed by script-src.
   const spotify = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
   for (const u of spotify.match(/https:\/\/[a-z.]+\/[\w./-]+\.js/g) || []) assert.ok(origins.includes(new URL(u).origin), u);
@@ -758,7 +758,7 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
     "js/track/scenery/models.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/graph.js", "js/track/core/hidden-faces.js", "js/track/core/terrain-query.js", "js/track/core/build-run.js", "js/track/core/start-line.js", "js/track/scenery/themes.js",
     "js/track/scenery/guards.js",
     "js/track/scenery/region.js",
-    "js/track/scenery/detail.js", "js/render/shared/mesh-detail.js",   // the detail tiers above ULTRA (#5951)
+    "js/track/scenery/detail.js", "js/render/shared/mesh-detail-subdivide.js", "js/render/shared/mesh-detail.js",   // the detail tiers above ULTRA (#5951)
     "js/camera/flyby-shots-data.js", // shot table: flyby-seq reads it at eval, so it stays immediately before
     "js/camera/flyby-seq.js",   // menu flyby: ensureScenery loads this bundle before any frame that calls FlybySeq (#7965)
   ];
@@ -774,6 +774,18 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
   const build = MANIFEST.LAZY_TRACK_BUILD || [];
   assert.ok(build.indexOf("js/camera/flyby-shots-data.js") < build.indexOf("js/camera/flyby-seq.js"),
     "FlybyShotsData evaluates before FlybySeq reads DEFAULT");
+  // mesh-detail.js calls MeshDetailSubdivide.create while it evaluates. List order is not the
+  // wait: loadBackendScripts starts every predecessor-free file in one pump. The edge is.
+  assert.equal(build.indexOf("js/render/shared/mesh-detail.js"),
+    build.indexOf("js/render/shared/mesh-detail-subdivide.js") + 1,
+    "MeshDetailSubdivide stays immediately before mesh-detail.js");
+  assert.ok((MANIFEST.LAZY_TRACK_BUILD_EDGES || []).some(([from, to]) =>
+    from === "js/render/shared/mesh-detail-subdivide.js" && to === "js/render/shared/mesh-detail.js"),
+    "the loader pump waits on this edge, not on list order");
+  const trackVm = MANIFEST.TRACK_VM || [];
+  assert.equal(trackVm.indexOf("js/render/shared/mesh-detail.js"),
+    trackVm.indexOf("js/render/shared/mesh-detail-subdivide.js") + 1,
+    "TRACK_VM evals the kit in list order, with no edges");
   // Race-only scripts that hunt-2 flagged as stay-eager (not LAZY_TRACK_BUILD).
   // flyby-seq left FULL for the boot wall (#7965) and rides the bundle above.
   for (const f of ["js/race/driving-coach.js", "js/race/race-insights.js", "js/race/real-replay.js"]) {
@@ -808,7 +820,7 @@ test("the data-hub DAG orders every tab module before hub.js", () => {
 // it is last and every module points at it. Derived like the data hub's.
 test("the track-designer DAG orders shape.js before every module that destructures it, and the screen last", () => {
   const SHAPE = "js/editor/shape.js", CODEC = "js/editor/codec.js", ELEV = "js/editor/elev-presets.js", SCREEN = "js/editor/designer.js";
-  const pure = new Set([SHAPE, CODEC, ELEV, SCREEN, "js/editor/scenery-preview.js", "js/editor/scenery-panel.js", "js/editor/selection-panel.js", "js/editor/followup-tools.js", "js/editor/bridge-panel.js", "js/editor/workspace.js"]);
+  const pure = new Set([SHAPE, CODEC, ELEV, SCREEN, "js/editor/scenery-preview.js", "js/editor/scenery-panel.js", "js/editor/selection-panel.js", "js/editor/followup-tools.js", "js/editor/bridge-panel.js", "js/editor/workspace.js", "js/editor/designer-share-card.js"]);
   assert.equal(MANIFEST.LAZY_EDITOR[0], SHAPE, "shape.js evaluates first");
   assert.equal(MANIFEST.LAZY_EDITOR[MANIFEST.LAZY_EDITOR.length - 1], SCREEN, "the screen evaluates last");
   const shapeEdges = MANIFEST.LAZY_EDITOR.filter((f) => !pure.has(f)).map((f) => [SHAPE, f]);

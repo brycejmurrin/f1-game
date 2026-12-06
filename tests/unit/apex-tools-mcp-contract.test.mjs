@@ -125,8 +125,8 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
   // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
   assert.deepEqual(destructive, ["apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents"], "only the Cursor READS reach a network");
-  for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
+  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_harness_issue", "apex_harness_sessions"], "only external reads reach a network");
+  for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
   for (const n of ["apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
   assert.deepEqual(call.structuredContent, JSON.parse(call.content[0].text), "structuredContent mirrors the first text block");
@@ -870,4 +870,151 @@ test("evidence bundle export refuses a symlinked output root", async () => {
   const result = await pack({ sources: [{ ...capture, version: versionOf(bytes) }], exportBundle: true, contactSheet: false });
   assert.equal(result.structuredContent.error, "evidence_bundle_failed");
   assert.deepEqual(fs.readdirSync(sibling), []);
+});
+
+test("issue workflow checks scoped transcript pages and returns counts without transcript text", async () => {
+  const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
+  const repo = "brycejmurrin/f1-game";
+  const issue = { number: 8679, isPull: false, html_url: `https://github.com/${repo}/issues/8679`, state: "open",
+    title: "Example", body: "x".repeat(5000) };
+  const evidence = { scope: "run", turns: [{ turnId: "one", status: "completed", toolCoverage: "complete",
+    toolActivity: "observed", toolCalls: [{ id: "call-1", name: "apex_harness_issue", status: "failed" }] }] };
+  const calls = [];
+  const deps = { root: ROOT, origin: async () => repo, issueRead: async () => issue, sessionRead: async (args) => {
+    calls.push(args);
+    return { ok: true, source: "test", nextCursor: "page2", evidence, items: [
+      { role: "user", text: `Investigate ${repo}#8679.` },
+      { role: "assistant", text: `See (${issue.html_url}).` },
+      { role: "assistant", text: "#8679, other/repo#8679, x-brycejmurrin/f1-game#8679, brycejmurrin/f1-game#86790" },
+      { role: "user", text: [".html", "@suffix", "%2Fextra"].map(suffix => issue.html_url + suffix).join(" ") },
+      { role: "assistant", text: issue.html_url + "#issuecomment-123" },
+      { role: "user", text: "https://githubXcom/brycejmurrin/f1-game/issues/8679" },
+    ] };
+  } };
+  const args = { issueNumber: 8679, provider: "codex-local", sessionId: "test" };
+  const context = await readHarnessIssue({ issueNumber: 8679 }, deps);
+  assert.equal(context.issue.bodyTruncated, true);
+  assert.equal(context.issue.bodyExcerpt.length, 4000);
+  assert.equal(context.untrustedData, true);
+  assert.equal(calls.length, 0);
+  const result = await readHarnessIssue({ ...args, cursor: "page1" }, deps);
+  assert.equal(calls[0].cursor, "page1");
+  assert.deepEqual(result.transcript, { provider: "codex-local", sessionId: "test", source: "test",
+    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence });
+  for (const [overrides, expected] of [
+    [{ isPull: true }, "not_issue"], [{ state: "closed" }, "issue_closed"], [{ number: 2 }, "not_issue"],
+    [{ html_url: issue.html_url + "9" }, "not_issue"],
+  ]) {
+    const failure = await readHarnessIssue(args, { ...deps, issueRead: async () => ({ ...issue, ...overrides }) });
+    assert.equal(failure.error, expected);
+  }
+  assert.equal((await readHarnessIssue(args, { ...deps, origin: async () => "other/repo" })).error, "scope_required");
+  assert.equal((await readHarnessIssue({ issueNumber: 1, cursor: "x" }, deps)).error, "bad_args");
+  assert.equal(calls.length, 1);
+  const denied = { ok: false, error: "session_out_of_scope" };
+  assert.deepEqual(await readHarnessIssue(args, { ...deps, sessionRead: async () => denied }), denied);
+  assert.equal((await readHarnessIssue({ ...args, runId: "older" }, deps)).error, "bad_args");
+  const historical = await readHarnessIssue({ ...args, provider: "cursor-cloud", runId: "older" }, {
+    ...deps, sessionRead: async (query) => {
+      assert.equal(query.runId, "older");
+      return { ok: true, source: "cursor-cloud-api", runId: query.runId, items: [], nextCursor: null, evidence };
+    },
+  });
+  assert.equal(historical.transcript.runId, "older");
+});
+
+test("Grok Cloud MCP transcript preserves bounded receipts and leaves historical claims unverified", () => {
+  const dir = mkTmpDir("grok-cloud-mcp-");
+  const binary = path.join(dir, "grok");
+  const sessionId = "bc-11111111-1111-1111-1111-111111111111";
+  const outerName = "call_mcp_tool";
+  const chosenName = "mcp__f1__apex_harness_issue";
+  const line = (role, item) => ({ role, message: { content: [item] } });
+  const text = (role, value) => line(role, { type: "text", text: value });
+  const call = () => line("assistant", { type: "tool_use", name: outerName, input: { hidden: "private arguments" } });
+  const receipt = (id, output) => text("tool", JSON.stringify({ tool_call_id: id, tool_name: outerName,
+    tool_result: { resultType: "mcpResult", value: { selectedTool: chosenName, result: JSON.stringify(output) } } }));
+  const rows = [text("user", "Read the issue."), call(),
+    receipt("call-failed", { isError: false, content: [{ type: "text", text: '{"ok":false,"error":"private output"}' }] }),
+    call(), receipt("call-ok", { structuredContent: { ok: true } }),
+    call(), call(), receipt("call-unpaired", { other: true }), text("assistant", "The issue is open."),
+    text("user", "Recall the same state."), text("assistant", "The issue is open.")];
+  const recent = Array.from({ length: 13 }, (_, index) => [call(), receipt(`last-${index}`, { ok: true })]).flat();
+  rows.push(text("user", "Read the issue again."), ...recent, text("assistant", "Updated."));
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+const rows = ${JSON.stringify(rows)};
+const [, , command, verb] = process.argv;
+if (command === "--version") console.log("grok 2.0.13");
+if (verb === "get") console.log(JSON.stringify({bcId:${JSON.stringify(sessionId)}, repoUrl:"https://github.com/brycejmurrin/f1-game", status:"FINISHED"}));
+if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(row));
+`, { mode: 0o700 });
+  const args = { operation: "transcript", provider: "grok-cloud", sessionId, limit: 1 };
+  const invoke = (params) => {
+    const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(params)],
+      { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...process.env, APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const first = invoke(args);
+  const changedPrivatePayloads = fs.readFileSync(binary, "utf8")
+    .replaceAll("private arguments", "changed arguments").replaceAll("private output", "changed output");
+  fs.writeFileSync(binary, changedPrivatePayloads);
+  assert.deepEqual(invoke(args), first, "changing private arguments and results must preserve the entire public page");
+  assert.equal(first.ok, true);
+  assert.equal(first.session.status, "FINISHED");
+  assert.equal(first.items.length, 1);
+  assert.ok(first.nextCursor);
+  assert.equal(first.evidence.scope, "session");
+  assert.equal(first.evidence.truncated, true);
+  const [original, recall, capped] = first.evidence.turns;
+  assert.equal(original.status, "unknown");
+  assert.equal(original.toolCoverage, "partial");
+  assert.deepEqual(original.toolCalls, [
+    { id: "call-failed", name: chosenName, status: "failed" },
+    { id: "call-ok", name: chosenName, status: "succeeded" },
+    { id: null, name: outerName, status: "unknown" },
+    { id: null, name: outerName, status: "unknown" },
+    { id: "call-unpaired", name: chosenName, status: "unknown" },
+  ]);
+  assert.deepEqual(recall, { turnId: null, status: "unknown", toolCoverage: "unknown",
+    toolActivity: "unknown", toolCalls: [] });
+  assert.equal(capped.toolCoverage, "partial");
+  assert.equal(capped.toolCalls.length, 12);
+  assert.equal(capped.toolCalls[0].id, "last-1");
+  assert.deepEqual(invoke({ ...args, cursor: first.nextCursor }).evidence, first.evidence);
+});
+
+test("Grok CLI wire evidence separates turn completion, logical errors and tool-free recall", async () => {
+  const { readGrokStreamEvidence } = await import("../../tools/mcp/apex-harness-grok.mjs");
+  const modelStart = { type: "available_commands" };
+  const finish = { type: "end", stopReason: "end_turn", sessionId: "session-1", requestId: "turn-1", cwd: ROOT };
+  const wireId = "request-id\ncall-id";
+  const toolCall = { type: "tool_call", toolCallId: wireId, toolName: "use_tool", status: "pending" };
+  const update = (output) => ({ type: "tool_call_update", toolCallId: wireId, status: "completed",
+    rawOutput: { type: "MCP", tool_name: "apex_harness_issue", server_name: "f1", output } });
+  const parse = (...rows) => readGrokStreamEvidence(rows.map((row) => JSON.stringify(row)).join("\n"));
+  const failedWith = (message, thought) => parse(modelStart, toolCall,
+    update({ OkayOutput: JSON.stringify({ ok: false, error: "issue_read_failed", message }) }),
+    { type: "thought", data: thought }, { type: "text", data: "The lookup failed." }, finish);
+  const failed = failedWith("private output", "private thought");
+  assert.deepEqual(failed, failedWith("different output", "different thought"));
+  assert.equal(failed.evidence.turns[0].status, "completed");
+  assert.equal(failed.evidence.turns[0].toolCoverage, "complete");
+  assert.equal(failed.tools[0].id, "receipt:39bc9cfab812bf0993a5e28cab49c07a");
+  assert.equal(failed.tools[0].status, "failed");
+  assert.equal(failed.tools[0].error, "issue_read_failed");
+  assert.equal(failed.tools[0].issue, undefined);
+  const readIssue = (body) => parse(modelStart, toolCall, update({ OkayOutput: JSON.stringify({
+    ok: true, issue: { number: 8679, state: "open", body },
+  }) }), finish);
+  const succeeded = readIssue("private output");
+  assert.deepEqual(succeeded.tools[0].issue, { issueNumber: 8679, state: "open", ok: true });
+  assert.deepEqual(succeeded, readIssue("different private issue body"));
+  const recall = parse(modelStart, { type: "text", data: "The issue is open." }, finish);
+  assert.deepEqual(recall.evidence.turns[0], { turnId: "turn-1", status: "completed",
+    toolCoverage: "complete", toolCalls: [] });
+  assert.equal(parse(modelStart, { type: "tool_call_unknown" }, finish).evidence.turns[0].toolCoverage, "unknown");
+  assert.equal(parse(modelStart, { type: "tool_call", status: "pending" }, finish).evidence.turns[0].toolCoverage, "unknown");
+  assert.throws(() => parse(finish), SyntaxError);
+  assert.throws(() => parse(), SyntaxError);
 });

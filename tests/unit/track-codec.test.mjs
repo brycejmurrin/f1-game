@@ -7,7 +7,15 @@
 // Run: node --test tests/unit/track-codec.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { createRequire } from "node:module";
+import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { bootEditor, ellipse, design, plain } from "../helpers/editor-vm.mjs";
+
+const require = createRequire(import.meta.url);
 
 test("encode → decode is the identity on the lattice, and the id survives", async () => {
   const { CD, C } = bootEditor();
@@ -346,4 +354,108 @@ test("#7715: sanitizeCountry slices by code point and the country survives encod
   const b2 = await CD.decode(await CD.encode(design({ country: astral })));
   assert.equal(b2.ok, true, b2.reason);
   assert.equal(b2.design.country, C.sanitizeCountry(astral));
+});
+
+// #8338 lower rows. The share-code surface byte is the index in
+// CustomTracks.KERB_STYLES. These three codes were minted on f43a1452, before
+// codec.js stopped carrying its own copy of that list.
+const KERB_WIRE = ["flat", "sausage", "rumble"];
+const KERB_BASE = { theme: "parkland", seed: 42, name: "KERB PIN" };
+const PRE_CHANGE_CODES = {
+  flat: "APXT1.p.ARAARiokgDIAYbYFvQETtwEppwE7kwFPfVthaT9vI3kAdyR5QG9iaX5blAFPqAE7uAEpvgETxAEAvgEUuAEqqAE8lAFQflxiakBwJHoAeCN6P3Bhan1ckwFQpwE8twEqCEtFUkIgUElOEyA",
+  sausage: "APXT1.p.ARAARiokgDIAYbYFvQETtwEppwE7kwFPfVthaT9vI3kAdyR5QG9iaX5blAFPqAE7uAEpvgETxAEAvgEUuAEqqAE8lAFQflxiakBwJHoAeCN6P3Bhan1ckwFQpwE8twEqCEtFUkIgUElOAVZ8",
+  rumble: "APXT1.p.ARAARiokgDIAYbYFvQETtwEppwE7kwFPfVthaT9vI3kAdyR5QG9iaX5blAFPqAE7uAEpvgETxAEAvgEUuAEqqAE8lAFQflxiakBwJHoAeCN6P3Bhan1ckwFQpwE8twEqCEtFUkIgUElOBg-B",
+};
+
+test("kerb wire index is CustomTracks.KERB_STYLES in order, and pre-change codes still decode", async () => {
+  const { CD, C } = bootEditor();
+  assert.deepEqual(Array.from(C.KERB_STYLES), KERB_WIRE);
+  const base = design(KERB_BASE);
+  for (let i = 0; i < KERB_WIRE.length; i++) {
+    const extra = i === 0 ? {} : { kerbStyle: KERB_WIRE[i] };
+    assert.equal(CD.surfaceByte(C.sanitize(Object.assign({}, base, extra))), i, KERB_WIRE[i]);
+  }
+  assert.equal(CD.surfaceByte(C.sanitize(Object.assign({}, base, { kerbStyle: "rumble", berms: false }))), 6);
+  assert.equal(CD.surfaceByte(C.sanitize(Object.assign({}, base, { kerbStyle: "nope" }))), 0);
+  const flat = await CD.decode(PRE_CHANGE_CODES.flat);
+  assert.equal(flat.ok, true, flat.reason);
+  assert.equal(flat.design.kerbStyle, undefined);
+  assert.equal(await CD.encode(base), PRE_CHANGE_CODES.flat);
+  const sausage = await CD.decode(PRE_CHANGE_CODES.sausage);
+  assert.equal(sausage.ok, true, sausage.reason);
+  assert.equal(sausage.design.kerbStyle, "sausage");
+  assert.equal(sausage.design.berms, undefined);
+  assert.equal(sausage.id, "custom-9cd66b15");
+  assert.equal(sausage.design.name, "KERB PIN");
+  assert.equal(await CD.encode(Object.assign({}, base, { kerbStyle: "sausage" })), PRE_CHANGE_CODES.sausage);
+  const rumble = await CD.decode(PRE_CHANGE_CODES.rumble);
+  assert.equal(rumble.ok, true, rumble.reason);
+  assert.equal(rumble.design.kerbStyle, "rumble");
+  assert.equal(rumble.design.berms, false);
+  assert.equal(rumble.id, "custom-f90eadb4");
+  assert.equal(await CD.encode(Object.assign({}, base, { kerbStyle: "rumble", berms: false })), PRE_CHANGE_CODES.rumble);
+});
+
+// Recorded on f43a1452 before any codec edit. Random lengths 0, 1, 2, 3, 255
+// and 1000 match NetBytes in both directions, and so does the +/ → -_ vector.
+// A length mod 4 === 1 tail does not: local unb64url returns the bytes it has
+// and decode says "version"; NetBytes.b64urlToBytes throws, which decode would
+// report as "corrupt". Padding and the standard +/ alphabet also disagree
+// (local returns null, NetBytes decodes or throws). NetBytes is LAZY_NET, and
+// the editor bundle that holds codec.js does not load it, so the local pair stays.
+function seededBytes(n) {
+  let s = (0x8338 + n) >>> 0;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+    out[i] = s & 0xff;
+  }
+  return out;
+}
+function loadNetBytes() {
+  const ctx = vm.createContext({
+    btoa, atob, Uint8Array, Object, String, Array, AbortController, setTimeout, clearTimeout, fetch,
+  });
+  const src = fs.readFileSync(path.join(ROOT, "js/net/bytes.js"), "utf8").replace(/^const /m, "var ");
+  vm.runInContext(src, ctx, { filename: absSrc("js/net/bytes.js") });
+  return ctx.NetBytes;
+}
+
+test("b64url round-trips the named lengths; malformed decode keeps the recorded reason", async () => {
+  const { CD, ctx } = bootEditor();
+  const NetBytes = loadNetBytes();
+  const manifest = require(path.join(ROOT, "tools/manifest.cjs"));
+  let codecInEditor = false, bytesInEditor = false;
+  for (const f of manifest.LAZY_EDITOR) {
+    if (f === "js/editor/codec.js") codecInEditor = true;
+    if (f === "js/net/bytes.js") bytesInEditor = true;
+  }
+  assert.equal(codecInEditor, true);
+  assert.equal(bytesInEditor, false);
+  assert.equal(manifest.LAZY_NET[0], "js/net/bytes.js");
+  assert.equal(typeof ctx.NetBytes, "undefined");
+  for (const n of [0, 1, 2, 3, 255, 1000]) {
+    const bytes = seededBytes(n);
+    const enc = CD.b64url(bytes);
+    assert.equal(enc, NetBytes.bytesToB64url(bytes));
+    assert.equal(enc, Buffer.from(bytes).toString("base64url"));
+    assert.deepEqual(Buffer.from(NetBytes.b64urlToBytes(enc)), Buffer.from(bytes));
+  }
+  const plusSlash = new Uint8Array([0xfb, 0xff]);
+  assert.equal(CD.b64url(plusSlash), "-_8");
+  assert.equal(NetBytes.bytesToB64url(plusSlash), "-_8");
+  const reasons = [
+    ["", "magic"],
+    ["APXT1.p.+", "magic"],
+    ["APXT1.p./", "magic"],
+    ["APXT1.p.AA==", "magic"],
+    ["APXT1.p.A", "version"],
+    ["APXT1.p.AAAAA", "version"],
+    ["APXT1.p.-_8", "version"],
+  ];
+  for (const [code, reason] of reasons) {
+    const r = await CD.decode(code);
+    assert.equal(r.ok, false, code);
+    assert.equal(r.reason, reason, code);
+  }
 });

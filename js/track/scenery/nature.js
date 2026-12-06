@@ -645,8 +645,9 @@ const SceneryNature = (function () {
     };
     // Palm: tall thin trunk + a crown of drooping frond prisms.
     const placedPalms = [];
-    const foliageGround = (x, z) => typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function"
-      ? Tracks.terrainY(track, x, z) : terrainYAt(x, z);
+    // ctx.terrainYAt wraps the live sampler on a real build and is the fixture
+    // sampler when Tracks is absent. Those two agreed whenever both existed.
+    const foliageGround = (x, z) => terrainYAt(x, z);
     const palm = (k, side, dist, h, frond) => {
       let a = anchor(k, side, dist);
       if (SceneryGuards.refuseOnRoad(ctx, "palm", a.c[0], a.c[2], 4, () => `palm SUPPRESSED at k=${k} side=${side}: dist=${dist}`)) {
@@ -1452,14 +1453,16 @@ const SceneryNature = (function () {
           // row's underside down to the lowest drawn ground beneath it, top
           // unchanged; the rows behind rest on it, and an upper row extended
           // too grows the face it shares with the row in front into a
-          // coplanar wall.
+          // coplanar wall. The Tracks.terrainY presence check stays: kit fixtures
+          // omit it and pass a flat terrainYAt, so this extend must not run there.
+          // The sample is ctx.terrainYAt, the live build's Tracks.terrainY.
           let treadC = tc, treadH = rise + 0.5;
           if (r === 0 && a.u[1] > 0.1 && typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function") {
             const bot = vadd(tc, a.u, -treadH / 2);
             let drop = 0;
             for (const [xz, zz] of [[-0.5, -0.5], [-0.5, 0.5], [0.5, -0.5], [0.5, 0.5]]) {
               const q = vadd(vadd(bot, a.r, xz * depth), a.t, zz * treadSpan);
-              const y = Tracks.terrainY(track, q[0], q[2]);
+              const y = terrainYAt(q[0], q[2]);
               if (!Number.isFinite(y)) { drop = NaN; break; }
               drop = Math.max(drop, q[1] - y);
             }
@@ -1483,8 +1486,8 @@ const SceneryNature = (function () {
             let footY = Infinity;
             for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) {
               const q = vadd(vadd(bottom, pr, x), pt, z);
-              const y = typeof Tracks !== "undefined" && typeof Tracks.terrainY === "function"
-                ? Tracks.terrainY(track, q[0], q[2]) : terrainYAt(q[0], q[2]);
+              // Fixtures have only terrainYAt. A live build's terrainYAt is Tracks.terrainY.
+              const y = terrainYAt(q[0], q[2]);
               if (!Number.isFinite(y)) { footY = NaN; break; }
               footY = Math.min(footY, y);
             }

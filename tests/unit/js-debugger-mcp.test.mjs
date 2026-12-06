@@ -6,7 +6,8 @@ import { readFileSync, readdirSync, unlinkSync, existsSync, mkdirSync, mkdtempSy
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
-import { ARTIFACT_TTL_MS, readOutputCollection } from "../../tools/agent/output.mjs";
+import { ARTIFACT_TTL_MS, readOutputArtifact, readOutputCollection } from "../../tools/agent/output.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
@@ -406,6 +407,49 @@ test("property snapshots cap retained rows, bytes, and live snapshot IDs", async
   }
   const preserved = (await callTool(s, "debugger_properties", { ...params, snapshotId: ids[4] })).structuredContent;
   assert.equal(preserved.properties[0].name, "small");
+});
+test("resume with explicit waitMs returns the next pause token", async () => {
+  const { s, c } = await attached();
+  paused(c);
+  const token = s.pause.token;
+  c.reply = async method => {
+    if (method === "Debugger.resume") { c.emit("Debugger.resumed"); setTimeout(() => paused(c), 200); }
+    return {};
+  };
+  const r = await callTool(s, "debugger_control", { action: "resume", pauseToken: token, waitMs: 3000 });
+  assert.equal(r.structuredContent.paused, true);
+  assert.notEqual(r.structuredContent.pause.token, token);
+});
+test("resume with explicit waitMs and no pause names the wait in a note", async () => {
+  const { s, c } = await attached();
+  paused(c);
+  const token = s.pause.token;
+  c.reply = async method => { if (method === "Debugger.resume") c.emit("Debugger.resumed"); return {}; };
+  const r = await callTool(s, "debugger_control", { action: "resume", pauseToken: token, waitMs: 100 });
+  assert.equal(r.structuredContent.paused, false);
+  assert.equal(r.structuredContent.note, "No pause within 100 ms after resume. Read debugger_state.");
+});
+test("resume without waitMs does not wait for a later pause", async () => {
+  const { s, c } = await attached();
+  paused(c);
+  const token = s.pause.token;
+  const waitForPause = s.waitForPause.bind(s);
+  let waits = 0;
+  s.waitForPause = (...args) => { waits++; return waitForPause(...args); };
+  let timerFired = false;
+  const timer = setTimeout(() => { timerFired = true; }, 500);
+  c.reply = async method => {
+    if (method === "Debugger.resume") {
+      c.emit("Debugger.resumed");
+      setTimeout(() => paused(c), 600);
+    }
+    return {};
+  };
+  const r = await callTool(s, "debugger_control", { action: "resume", pauseToken: token });
+  clearTimeout(timer);
+  assert.equal(r.structuredContent.paused, false);
+  assert.equal(waits, 0);
+  assert.equal(timerFired, false, "resume should finish before a 500 ms timer");
 });
 test("pending Runtime evaluation cannot block an independent pause inspection and resume", async () => {
   const { s, c } = await attached(); let finish;
@@ -903,8 +947,12 @@ test("W25a: debugger_profile start/stop cpu returns bounded summary", async () =
   const stopped = await callTool(s, "debugger_profile", { action: "stop", kind: "cpu", thresholdMs: 50, top: 5 });
   assert.equal(stopped.isError, false, JSON.stringify(stopped.structuredContent));
   assert.equal(stopped.structuredContent.summary.hitches.windows[0].durationMs, 80);
-  assert.ok(stopped.structuredContent.artifact && existsSync(stopped.structuredContent.artifact));
-  unlinkSync(stopped.structuredContent.artifact);
+  const receipt = stopped.structuredContent.artifact;
+  assert.match(receipt.path, /^artifacts\/agent-output\//);
+  assert.ok(existsSync(receipt.devtoolsFile));
+  const raw = JSON.parse(readOutputArtifact({ root: ROOT, artifact: receipt.path }).text);
+  assert.deepEqual(raw.samples, fixtureCpuProfile().samples);
+  unlinkSync(receipt.devtoolsFile);
   assert.deepEqual(
     c.calls.map(x => x.method).filter(m => m.startsWith("Profiler")),
     ["Profiler.enable", "Profiler.setSamplingInterval", "Profiler.start", "Profiler.stop", "Profiler.disable"],

@@ -14,14 +14,9 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+import { read } from "../helpers/root.mjs";
 
 function loadPhone() {
   const ctx = vm.createContext({ Math, Object, Array, Number, JSON, isFinite, URL, Uint8Array });
@@ -164,4 +159,46 @@ test("an unusable source value falls back to the shipped defaults", () => {
   const bad = bootInput();
   bad.Input.setSteerTuneSource({ expo: NaN, speedRef: 0 });
   assert.deepEqual(ramp(bad, 50), shipped);
+});
+
+// normalisePlace (phone-pad-page.js): a non-number offset falls back to 0 and a
+// non-number size falls back to 100, so an all-default control is omitted.
+test("normalisePlace keeps a non-number size at 100 and clamps finite offsets", () => {
+  const { Page } = loadPhone();
+  const place = (p) => JSON.parse(JSON.stringify(Page.normaliseLayout({ place: { brake: p } }).place));
+  assert.deepEqual(place({ x: "nope", y: null, s: "nope" }), {});
+  assert.deepEqual(place({ x: NaN, y: Infinity, s: -Infinity }), {});
+  assert.deepEqual(place({ x: -100, y: 200, s: 10 }), { brake: { x: -90, y: 90, s: 40 } });
+  assert.deepEqual(place({ x: 12.26, y: 0, s: 120.4 }), { brake: { x: 12.3, y: 0, s: 120 } });
+  assert.deepEqual(place({ x: 0, y: 0, s: 300 }), { brake: { x: 0, y: 0, s: 250 } });
+  assert.deepEqual(place({ w: "nope", h: Infinity }), {});
+  assert.deepEqual(place({ w: 0, h: 2.26 }), { brake: { x: 0, y: 0, s: 100, w: 1, h: 2.3 } });
+  assert.deepEqual(place({ w: 99 }), { brake: { x: 0, y: 0, s: 100, w: 90 } });
+});
+
+// clampN returns its default for a non-finite value; PhonePadCodec.num returns 0.
+// Same clamp for a finite number. x/y pass default 0, so they share num. w/h are
+// only called after Number.isFinite, so their default is unreachable. s defaults
+// to 100, so a non-number size stays on clampN.
+test("clampN and num differ only when the fallback is not 0", () => {
+  const { Codec, Page } = loadPhone();
+  const lo = -90, hi = 90, d = 100;
+  const rows = [
+    ["non-number", "7"],
+    ["null", null],
+    ["undefined", undefined],
+    ["NaN", NaN],
+    ["+Infinity", Infinity],
+    ["-Infinity", -Infinity],
+    ["in-range", 12.5],
+    ["below", -100],
+    ["above", 200],
+  ];
+  for (const [name, v] of rows) {
+    const finite = typeof v === "number" && Number.isFinite(v);
+    const clamped = finite ? Math.min(hi, Math.max(lo, v)) : null;
+    assert.equal(Codec.num(v, lo, hi), finite ? clamped : 0, `num ${name}`);
+    assert.equal(Page.clampN(v, lo, hi, d), finite ? clamped : d, `clampN ${name} default ${d}`);
+    assert.equal(Page.clampN(v, lo, hi, 0), Codec.num(v, lo, hi), `default 0 matches num (${name})`);
+  }
 });

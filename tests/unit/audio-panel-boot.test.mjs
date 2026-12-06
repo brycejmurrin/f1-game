@@ -100,6 +100,31 @@ test("init with music on still starts the menu track (after the switch)", () => 
   assert.ok(calls.indexOf("setMusicEnabled:true") < calls.indexOf("startMusic"), calls.join(" "));
 });
 
+test("the source row, fold and now playing follow Spotify soundtrack ownership", () => {
+  let active = false;
+  const SpotifyMusic = {
+    connected: () => true,
+    status: () => ({ state: "connected" }),
+    sourceActive: () => active,
+    useAsMusic: (on) => { active = on; },
+  };
+  const { dom, wired } = boot({ soundOn: true, musicEnabled: true, extra: { SpotifyMusic } });
+  const src = wired.get("as-src");
+  assert.equal(src.read(), "all");
+  assert.match(dom.byId("as-music-sum").innerHTML, /data-fold="val">ALL</);
+  assert.equal(dom.byId("as-now-src").textContent, "All music");
+
+  src.write("spotify");
+  assert.equal(src.read(), "spotify");
+  assert.match(dom.byId("as-music-sum").innerHTML, /data-fold="val">SPOTIFY</);
+  assert.equal(dom.byId("as-now-src").textContent, "Spotify");
+
+  src.write("all");
+  assert.equal(src.read(), "all");
+  assert.match(dom.byId("as-music-sum").innerHTML, /data-fold="val">ALL</);
+  assert.equal(dom.byId("as-now-src").textContent, "All music");
+});
+
 // Round-2 hunt: the race-session STUB (session-stub.js) is truthy but persists
 // nothing. A chatter / commentary / spotter row changed before LAZY_RACE_SESSION
 // landed was written to it and lost; the real RaceRadio.create reads the store.

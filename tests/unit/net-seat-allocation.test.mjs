@@ -4,9 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LobbyRoster = eval(fs.readFileSync(path.join(ROOT, "js/net/lobby-roster.js"), "utf8") + ";LobbyRoster");
 const T = (id, n = 2, extra = {}) => Object.assign({ id, drivers: Array.from({ length: n }, (_, i) => ({ name: id + i })) }, extra);
 const TEAMS = [T("alpha"), T("beta"), T("mine", 2, { custom: true }), T("legends", 2, { legends: true })];
