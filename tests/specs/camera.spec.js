@@ -4,7 +4,7 @@
 // Hook/control checks use headless builds; the representative pixel check explicitly renders.
 // Modes: chase, far, drift, cockpit, hood, overhead, heli, reverse, side,
 //        cinematic, low, tcam, rear, trackside, rival, pitwall, drone, helmet.
-import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors, bootApex } from "../helpers/fixtures.js";
 import { frameContent, frameDelta, screenshotPixels } from "../helpers/visual-oracle.js";
 import { awaitCaptureReady, screenshotPresentedCanvas } from "../helpers/presented-canvas.js";
 
@@ -115,9 +115,7 @@ test.describe("Apex 26 — player camera modes", () => {
   // gridUp() doesn't seed the pose, the grid is framed by the road-frame branch
   // and the camera slides sideways the instant lights-out runs the first tick.
   test("the player has a world pose on the grid, so the chase rig doesn't switch at lights-out", async ({ page, loadTrack }) => {
-    await page.goto("/");
-    // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     await page.evaluate(() => window.__apex.headless(true));
     await page.evaluate(() => window.__apex.race("monza", "day", "dry"));
     await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
