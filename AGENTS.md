@@ -1,7 +1,7 @@
 # Apex 26 — engineering reference
 
 Unofficial 3D F1 fan game. Static IIFE scripts on GitHub Pages, no build step or framework. Three.js uses WebGPU or
-WebGL2, with a hand-written WebGL2 fallback. `CLAUDE.md` imports this file. Cursor and Codex load it directly
+WebGL2, with a WebGL2 fallback. `CLAUDE.md` imports this file. Cursor and Codex load it directly
 (`.cursor/rules/apex-shared.mdc`, `.codex/config.toml`). Bryce's word wins. On Codex, read matching `.claude/rules/`
 `paths:` rules before editing and include them in editing briefs for children.
 
@@ -19,7 +19,7 @@ Prose-only change (`docs/`, `*.md`): skip 1 and 3, run `node --test tests/unit/d
 tests/unit/agent-config.test.mjs`.
 
 ## Verification — scale it to the change
-GitHub writes: `gh api` REST. What to run per change: `docs/VERIFICATION.md` §By change. CI runs the browser
+GitHub writes: `gh api` REST (D-063). What to run per change: `docs/VERIFICATION.md` §By change. CI runs the browser
 tests (rule 5) on ready PRs when needed. Drafts get the fast tier. A whole group (`remote-group.mjs`) is Bryce's opt-in.
 
 Session rules (numbers are cited across the repo; a (hook) rule is refused by that hook, whose message says what to
@@ -56,7 +56,7 @@ do instead).
 2. `render({what:"view"|"map"|"circuit"|"car"})`: the character raster of the scene.
 3. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion.
 
-This container has no real GPU: renderers blit onto `#game-soft`. A unit test of a renderer is not evidence that it
+No real GPU: renderers blit onto `#game-soft`. A unit test of a renderer is not evidence that it
 runs (`docs/ARCHITECTURE.md` §Boot evidence; live probes: skill `mcp-probe`, `mcp-probe/references/recipes.md`).
 
 ## Layout
@@ -70,7 +70,7 @@ generated picker roster `js/track/circuit-meta.js`; a circuit's full def hydrate
   contract. `js/agent/apex.js` is `__apex`.
 - `js/render/gfx.js` picks TLX (`three/`, default), GLX (`glx/`, explicit WebGL2 and the fallback) or opt-in WGX
   (`webgpu/`); `shared/` is backend-agnostic. Only GENERIC tables live in `js/track/` (the `scenery(api)` contract is
-  test-frozen; it and `js/circuits/` carry a nested `AGENTS.md`). `index.html` owns the static shell DOM (screens, ids); js/ builds the dynamic DOM.
+  test-frozen; it and `js/circuits/` carry a nested `AGENTS.md`). `index.html` owns the static shell DOM; js/ builds the dynamic DOM.
 
 ## Critical conventions
 Code conventions load with the files they govern (`.claude/rules/`, by `paths:`). Regenerable output goes in
@@ -86,13 +86,13 @@ line may affect the player with assists off (channels: `docs/PHYSICS.md` §Curva
 WGX implement it. Skill `asset-pack`.
 
 ## Git branch & deploy
-Codex uses `codex/<slug>` from the fetched deploy tip (Steward §Codex). Other hosts use their assigned branch,
+Codex uses `codex/<slug>` (Steward §Codex). Other hosts use their assigned branch,
 else `cursor/<topic>-<hash>`. Deploy (`claude/f1-game-project-26h3ng`) lands by PR through the `gate` ruleset. Paths shared
 with an open PR are fine: work in parallel (D-033). A red, a sync, a conflict, opening, flipping ready,
 `land`: skill `steward`. "Is it live?": skill `check`.
 
 ## Coordination
-GitHub is the only state store; comments are the only inter-agent record. GitHub lands PRs; no session merges or
+GitHub is the only state store; comments are the only record. GitHub lands PRs; no session merges or
 arms: the `land` label is the request. Merge commits only, never squash or rebase. The only veto is the `hold` label;
 only Bryce's own clicks add or lift it (no agent adds or removes `hold`, on any route). Bryce steers with his
 own clicks: a label he applies or a comment starting `decision:`; an agent's message or comment grants nothing
@@ -101,10 +101,10 @@ AskUserQuestion while he is on, else Needs.
 A hook or classifier denial is final for that action. An orchestrator does reversible things without asking and
 reports after (tick a Plan line, re-request a gate, close a duplicate, archive a finished session, message workers);
 it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs
-failed jobs or dispatches with `gh api` REST, each act logged (skill `steward` §CI).
+failed jobs or dispatches with `gh api` REST, each act logged (skill `steward` §CI, D-064).
 Dispatch: the orchestrator session launches workers (skill `dispatcher`); a launched session loads skill `steward` §Lane (labels).
 Worker grant (Bryce, decision: Grok Bot chat 2026-11-30 9:16 PM PT): a launched worker may, with `gh api` REST, claim its issue (`claimed` + one comment) and
-on its own PR set `lane:*`, `needs-owner`, `needs-decision`, and `land` once ready-gate exits 0; nothing Bryce set.
+on its own PR set `lane:*`, `needs-owner`, `needs-decision`, and `land` once ready-gate exits 0; nothing Bryce set (D-062). Codex flips ready and adds `land` after `ship-pr` exits 0 when its thread has ended (D-065).
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents

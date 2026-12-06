@@ -13,7 +13,7 @@
   { "name": "hold", "color": "b60205", "description": "PR: do not land; once Bryce set it, only his own click lifts it (merge-gate hold row)" },
   { "name": "ratchet-raise", "color": "bfdadc", "description": "PR: Bryce's own click lets a diff raising a tree-wide ratchet ceiling land (merge-gate raise row)" },
   { "name": "config-ok", "color": "c2e0c6", "description": "PR: lets a diff touching config paths land (merge-gate config row; protected paths: Bryce's click)" },
-  { "name": "needs-owner", "color": "f9d0c4", "description": "PR: no live worker (silent 2 h, 6 h for lane:codex, or the cost cap) — the orchestrator relaunches" },
+  { "name": "needs-owner", "color": "f9d0c4", "description": "PR: no live worker (silent 2 h or the cap); lane:codex: one cycle after notice" },
   { "name": "needs-decision", "color": "fbca04", "description": "Issue or PR: waits on a decision only Bryce can make; the options are in a comment" },
   { "name": "priority", "color": "d93f0b", "description": "Bryce's one steering word: the orchestrator launches or lands this first" },
   { "name": "lane:claude", "color": "bfd4f2", "description": "PR: a Claude cloud session owns it (the full worker contract, skill steward)" },
