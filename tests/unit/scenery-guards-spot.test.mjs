@@ -216,6 +216,43 @@ function reasonsOf(track) {
   return bag;
 }
 
+test("pitSide reads the built pit side, and a missing pit is 0", () => {
+  assert.equal(SceneryGuards.pitSide(null), 0);
+  assert.equal(SceneryGuards.pitSide({}), 0);
+  assert.equal(SceneryGuards.pitSide({ pit: { side: 1 } }), 1);
+  assert.equal(SceneryGuards.pitSide({ pit: { side: -1 } }), -1);
+});
+
+test("preCullBackdrop asks onTrack at the anchor and skips without staging", () => {
+  const asked = [];
+  const drawn = [];
+  const api = {
+    anchor: (k, side, dist) => ({ c: [10 + k, 0, 20 + dist] }),
+    onTrack: (x, z, margin) => { asked.push([x, z, margin]); return asked.length === 1; },
+    backdrop: (...args) => { drawn.push(args); return "drew"; },
+  };
+  const backdrop = SceneryGuards.preCullBackdrop(api);
+  const sz = [12, 9, 6], col = [0.1, 0.2, 0.3];
+  assert.equal(backdrop(4, 1, 50, sz, col), undefined);
+  assert.deepEqual(asked, [[14, 70, 12]]);
+  assert.deepEqual(drawn, []);
+  // The old wrappers did not return backdrop's result.
+  backdrop(4, -1, 50, sz, col);
+  assert.deepEqual(drawn, [[4, -1, 50, sz, col]]);
+});
+
+test("built pit side is +1 at spa and mexico, and -1 at interlagos", () => {
+  const Tracks = buildContext(null, { quiet: true });
+  const side = (id) => {
+    const track = Tracks.build(Tracks.LIST.find((d) => d.id === id));
+    return track.pit.side;
+  };
+  assert.equal(side("spa"), 1);
+  assert.equal(side("interlagos"), -1);
+  // Mexico authors no pit.side. TrackPit.resolve yields +1.
+  assert.equal(side("mexico"), 1);
+});
+
 test("pit-complex counters and the preflight tri-state stay put on hungaroring and qatar", () => {
   const Tracks = buildContext(null, { quiet: true });
   const build = (id) => Tracks.build(Tracks.LIST.find((d) => d.id === id));
