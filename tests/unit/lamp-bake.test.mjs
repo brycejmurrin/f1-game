@@ -17,11 +17,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function load(extra) {
   const ctx = vm.createContext(Object.assign({ Log: { info() {}, warn() {} } }, extra || {}));

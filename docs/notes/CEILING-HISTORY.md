@@ -5,6 +5,10 @@
 `(tree) assertPins` 8520 → **8522** (+2). Deliberate raise past the absorb: unit tests for profile `output_read` and native compact `structuredContent.artifact.path`.
 `(tree) assertPinsAll` 10985 → **10987** (+2). Deliberate raise past the absorb: same two assertions in the tooling suite.
 Fragment: `ratchets.d/cursor--output-read-profile-path-54dd06.json`.
+## 2026-12-05 — PR #<n> (cursor/mesh-detail-subdivide-8ba486): MeshDetail.subdivide carve (#7926 m4d)
+
+`(tree) eagerCodeBytes` 4026017 → **4026191** (+174). `js/roster.js` is on the boot wall and gains the LAZY_TRACK_BUILD and TRACK_VM rows for the moved Loop / Butterfly module. Inside the 5000 B absorb.
+Fragment: `ratchets.d/cursor--mesh-detail-subdivide-8ba486.json`.
 
 ## 2026-12-05 — cursor/weekly-cup-767283: Weekly Cup tile, #8619
 
@@ -4352,3 +4356,9 @@ Human step: `ratchet-raise`.
 ## 2026-12-04 — PR #8660 (claude/7927-m1c-registry-fold): #7927 m1c, the circuit registry folds into core/def.js (shape B)
 
 `(tree) eagerCodeBytes` 4033480 → **4033603** (+123, measured on #8643's head after its −1734 fragment; the stack is net −1611 against the deploy tip's ceiling 4035214). The bytes are the wrapper around a verbatim move: `DEFS`, `LIST`, `circuitPayloadResident`, `hydrate`, `SEASON` and `seasonIndex` leave `js/track/tracks.js` for `TrackDef.circuitRegistry(forgetPreviewCenterline)` in the eager `core/def.js`, and `Tracks` spreads its result into the export. The +123 is the function header, its return line and the spread call. No cheaper form: the first cut, a destructure, cost +238, and shape A (a new eager `core/registry.js`) costs a whole `eagerScripts` slot at 294/294. The pin is `tests/unit/track-registry.test.mjs`. Fragment: `ratchets.d/claude--7927-m1c-registry-fold.json`. Human step: `ratchet-raise` (orchestrator, D-042).
+
+## 2026-12-05 — cursor/hud-layout-pack-146271: #7923 m7 HudLayoutPack eager carve
+
+`(tree) eagerScripts` 294 → **295** (+1). The phone 150% packer moves into `js/ui/hud-layout-pack.js`, which loads before `hud-layout.js` so `HudLayout` can destructure `HudLayoutPack` at eval. eagerScripts is exact (slack 0, no absorb). Bryce, 11:10 PM PT Dec 5: "Yes, ratchet-raise eagerScripts 294 to 295 for #7923 m7" (https://github.com/brycejmurrin/f1-game/issues/7923#issuecomment-7453493025). Fragment: `ratchets.d/cursor--hud-layout-pack-146271.json`. Human step: `ratchet-raise`.
+
+`(tree) eagerCodeBytes` 4026017 → **4026601** (+584). The verbatim move's net is the IIFE wrapper. Inside the 5000-byte absorb, so this metric is not a separate raise. `js/ui/hud-layout.js` lines 1448 → 1270 (−178) in the same fragment.

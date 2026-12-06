@@ -72,10 +72,12 @@ const GOLDEN = {
   // #8470 (Bryce pick A, c7393057657: pathK through linked fast esses + the lag-aware on-line test; PIT_TRACE_PRINT=1):
   // all four move. Red Bull's lap is ~0.7 s quicker, so the fixed 120-480 s checkpoints land at different points in
   // each lap and stint. At 480 s: dry 8 cars have stopped once, wet 3, safety car 1, red flag 0.
-  dry: "88e19dd5f34220c3",
-  wet: "82b32248756c7523",
-  "safety car": "ba0c36a0e7883826",
-  "red flag": "87bf8f7337af4aac",
+  // #7930 m11r3 (a pull-aside waits for a corridor plan scored for the current blocker; PIT_TRACE_PRINT=1): all four
+  // move. Passing traffic changes who is where at the 120-480 s checkpoints, so the pit-timing digest changes.
+  dry: "46ea8c5209edf2d4",
+  wet: "dba4b7c30f39f40b",
+  "safety car": "2e88583456667b90",
+  "red flag": "36b1b0ce5922460d",
 };
 
 for (const [name, sc] of Object.entries(SCENARIOS)) {

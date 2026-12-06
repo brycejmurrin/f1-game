@@ -6,8 +6,8 @@ const GarageLiveryDesignEditor = (function () {
   // DOM write queues a MutationRecord even when the value is unchanged; AriaState, ScrollFade and
   // SettingDeps observe #carsetup, so each no-op write re-walked or re-measured the whole sheet
   // (B·H30, docs/notes/LIVE-DEBUGGER-GARAGE-2026-10-21.md). Only a real change touches the DOM.
-  const attr = (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); };
-  const prop = (el, k, v) => { if (el[k] !== v) el[k] = v; };
+  const attrIf = (el, k, v) => { if (el.getAttribute(k) !== v) el.setAttribute(k, v); }, propIf = (el, k, v) => { if (el[k] !== v) el[k] = v; };
+  const { attrIf: attr, propIf: prop } = { attrIf, propIf };
   const LABELS = { ribbon: "Ribbon", brokenChevron: "Broken chevrons", contours: "Contour lines",
     honeycomb: "Honeycomb", segments: "Segmented panels", gradient: "Gradient", twoTone: "Two-tone sweep",
     checker: "Checkered flag", diamonds: "Diamond tiles", slashes: "Diagonal slashes",
@@ -337,5 +337,5 @@ const GarageLiveryDesignEditor = (function () {
       dirty: () => JSON.stringify(draft) !== JSON.stringify(h.original()),
     });
   }
-  return Object.freeze({ attach, label: (id) => LABELS[id] || (typeof LiveryDesign !== "undefined" && LiveryDesign.LABELS && LiveryDesign.LABELS[id]) || id });
+  return Object.freeze({ attach, attrIf, propIf, label: (id) => LABELS[id] || (typeof LiveryDesign !== "undefined" && LiveryDesign.LABELS && LiveryDesign.LABELS[id]) || id });
 })();

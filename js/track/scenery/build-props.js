@@ -2607,7 +2607,7 @@ const TrackBuildProps = (function () {
     // the row of garages, every position off track.pit (js/track/scenery/pits.js).
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     if (!(buildOptions && buildOptions.skipPits) && typeof SceneryPits !== "undefined" && track.pit) {
-      const pitCtx = { track, out, rawBox: raw.addBox, rawEmit: emit, upOf, bankOffsetAt, curvature: (s) => curvature(track, s),
+      const pitCtx = { track, out, rawBox: raw.addBox, rawEmit: emit, upOf, bankOffsetAt, terrainYAt, curvature: (s) => curvature(track, s),
                        night: NIGHT, lensAlbedo, registerLamp: registerPitLamp };
       // Stepped (perf hunt 7: the complex was one 100-380 VM ms step); build() is the same generator drained.
       const pits = SceneryPits.buildSteps ? yield* SceneryPits.buildSteps(pitCtx) : SceneryPits.build(pitCtx);

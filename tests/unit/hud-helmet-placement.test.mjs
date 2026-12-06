@@ -10,7 +10,8 @@ import { readCssSource } from "../helpers/css-source.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
-const LAYOUT_SRC = CAMG + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
+const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
+const LAYOUT_SRC = CAMG + "\n" + PACK + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const CSS = readCssSource("css/hud.css");
 const rules = cssRules(CSS);
 

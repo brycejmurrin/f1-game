@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 // js/core/log.js declares Log.NAMESPACES, and nothing enforced it: "race" and
 // "xr" were in use for months without being declared, so a `?log=race:debug`
@@ -13,7 +13,6 @@ import { absSrc } from "../helpers/abs-src.mjs";
 // declared. A computed namespace (a variable) is out of scope — it cannot be
 // read statically — and a comment mentioning a call does not count.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CALL = /\bLog\s*\.\s*(error|warn|info|debug|trace|time)\s*\(\s*(["'`])([^"'`\n]*)\2/g;
 
 function namespaceList() {

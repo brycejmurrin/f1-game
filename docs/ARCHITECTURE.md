@@ -138,6 +138,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mirror-pass.js` | `MirrorPass` | tag | HUD rear-view mirror and broadcast picture-in-picture. |
 | `soft-waiters.js` | `SoftWaiters` | DEFERRED:three | SoftWaiters: the one blit-generation waiter core. |
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
+| `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
 | `pack-decode.js` | `PackDecode` | LAZY_PACK_DECODE | PackDecode: the material strips' own bytes, no GPU (#8014 m2, #7489 P9b). |
@@ -274,6 +275,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `hud-readouts.js` | `HudReadouts` | tag | the race HUD's derived readouts, kept out of js/ui/hud.js. |
 | `hud-relative.js` | `HudRelative` | tag | Opt-in RELATIVE HUD. |
 | `hud-strategy.js` | `HudStrategy` | tag | the opt-in STRATEGY panel for GameHud. |
+| `hud-layout-pack.js` | `HudLayoutPack` | tag | Phone 150% packer: dock boxes become screen-pixel corrections while the map, tower, radio, flag and touch controls stay fixed. |
 | `hud-layout.js` | `HudLayout` | tag | Race HUD storage contract: docs/notes/SCREEN-LOOKS-STORAGE.md. |
 | `hud-elements.js` | `HudElements` | tag | per-element HUD visibility toggles (SETTINGS › DISPLAY › HUD). |
 | `title-layout.js` | `TitleLayout` | tag | Title layout owns viewport offsets, fit, and separate wide/tall v2 snapshots. |

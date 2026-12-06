@@ -22,11 +22,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { loadAtlas, sweepAtlas, sweepAll, pickTeams, AREA_FLOOR } from "../../tools/car/livery-contrast.mjs";
 import { paintAt } from "../../tools/car/crest-sweep.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // The atlas records CSS strings, so the comparison is done on them rather than
 // on the colour arrays LiveryTex.contrast takes.

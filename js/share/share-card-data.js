@@ -18,8 +18,8 @@ const ShareCardData = (function () {
   }
   function lapTime(value) {
     if (!(typeof value === "number" && isFinite(value) && value > 0)) return "NO LAP";
-    const ms = Math.round(value * 1000), minutes = Math.floor(ms / 60000);
-    return minutes + ":" + ((ms % 60000) / 1000).toFixed(3).padStart(6, "0");
+    // ShareCode.clock at call time: this file can load before the menu bundle.
+    return ShareCode.clock(value);
   }
   function freezeModel(model) {
     for (const key of ["rows", "hero", "chart", "display"]) {
@@ -149,6 +149,8 @@ const ShareCardData = (function () {
     return g;
   }
   // Time at arc distance `at`, linear between samples (Ghost.timeAt's rule).
+  // span > 1e-6 is a chart time-axis blend. Ghost.MIN_SAMPLE_SPAN is a sample gate
+  // and stays on Ghost.timeAt / GhostShare.timeAt: do not unify the two.
   function timeAt(g, at) {
     const s = g.s, t = g.t, n = s.length;
     if (at <= s[0]) return t[0];
@@ -234,6 +236,6 @@ const ShareCardData = (function () {
     return freezeModel(Object.assign(model, common(opts)));
   }
 
-  return Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS, lapTime, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear });
+  return Object.freeze({ MODEL_KEYS, MAX_ROWS, CHART_POINTS, lapTime, timeAt, fromDaily, fromGhost, fromRace, fromSeason, fromCareerYear });
 })();
 Object.freeze(ShareCardData);

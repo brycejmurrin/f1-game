@@ -10,6 +10,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const ctx = vm.createContext({});
 vm.runInContext(read("js/camera/cam-groups.js"), ctx, { filename: absSrc("js/camera/cam-groups.js") });
+vm.runInContext(read("js/ui/hud-layout-pack.js"), ctx, { filename: absSrc("js/ui/hud-layout-pack.js") });
 vm.runInContext(read("js/ui/hud-layout.js") + "\n;this.HL = HudLayout;", ctx, { filename: absSrc("js/ui/hud-layout.js") });
 const HL = ctx.HL;
 const J = (v) => JSON.parse(JSON.stringify(v));   // VM-realm arrays are not prototype-equal

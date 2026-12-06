@@ -130,9 +130,13 @@
   }
   /* The shorthand above ties the photo rule's specificity and comes later, so
      it reset background-image and every portrait still stayed dark (#7448).
-     Layer the saved photo beneath the same wash instead. */
+     Layer the saved photo beneath a wash. The live-scene wash is ~95% opaque
+     from the bottom to 78% of the height, which on a 393x852 phone hid all but
+     the top ~100 px (#8866). A photo gets a lighter wash: the menu plates carry
+     their own ink, and the bottom stays dark enough for the sound and disclaimer row. */
   :where(body[data-shape="tall"]) #overlay[data-home-scene="photo"][style*="data:image"] {
-    background: var(--home-tall-wash), var(--home-scene-image) center / cover no-repeat;
+    --home-tall-photo-wash: linear-gradient(0deg, color-mix(in oklab, var(--carbon) 78%, transparent) 0%, color-mix(in oklab, var(--carbon) 42%, transparent) 55%, color-mix(in oklab, var(--scrim) 70%, transparent));
+    background: var(--home-tall-photo-wash), var(--home-scene-image) center / cover no-repeat;
   }
   /* PORTRAIT PHONE, LIVE SCENE. The scene hides the side-on drawing (opacity 0
      above), but menus.css still places it in grid row 3, an implicit ~235 px

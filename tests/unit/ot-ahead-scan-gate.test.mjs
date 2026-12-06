@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 import { runInContext } from "node:vm";
 import { createRequire } from "node:module";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 void readFileSync; void join; void dirname; void fileURLToPath;

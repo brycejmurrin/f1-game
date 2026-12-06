@@ -10,10 +10,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { cssRules } from "../helpers/css-rules.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/experience.css"), "utf8"));
 
 const PHOTO = '#overlay[data-home-scene="photo"][style*="data:image"]';
@@ -41,8 +39,12 @@ test("every later rule that resets the overlay background on tall keeps the phot
   assert.ok(tallPhoto, "tall photo rule present");
   assert.ok(index(TALL + PHOTO) > index(TALL + '#overlay[data-home-scene]:not([data-home-scene="static"])'),
     "the tall photo rule follows the tall wash");
-  assert.equal(tallPhoto.decls.get("background"), "var(--home-tall-wash), var(--home-scene-image) center / cover no-repeat",
-    "wash drawn over the photo, photo covers the overlay");
+  // The live wash is ~95% opaque to 78% of the height and hid the photo on a phone.
+  // This rule is what a portrait Home photo paints through, including a landscape-only fallback (#8866).
+  assert.equal(tallPhoto.decls.get("--home-tall-photo-wash"),
+    "linear-gradient(0deg, color-mix(in oklab, var(--carbon) 78%, transparent) 0%, color-mix(in oklab, var(--carbon) 42%, transparent) 55%, color-mix(in oklab, var(--scrim) 70%, transparent))");
+  assert.equal(tallPhoto.decls.get("background"), "var(--home-tall-photo-wash), var(--home-scene-image) center / cover no-repeat",
+    "a light wash over the photo, so the portrait Home stays visible");
   // Any tall overlay rule after the base photo rule that sets a background must
   // either be the photo-layered one or not match the photo state at all.
   for (const r of rules.slice(photoAt + 1)) {

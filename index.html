@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- @gen-shell:csp -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-1w1yl/TNcaFZP0XfX2zkL2S38GnupgOV68Xh6JN4HBg=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-rRCUE+YvfRr2q8WXGMvSesHb84Lhqt92fxdk9ppVtck=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vzIQtaYQxCXfyBWN4SBAzu3GEPyGK0fJQnxYUb0+GDY=' 'sha256-q0ndYNrAdl0CgzcMQvTQppH3yoeiArTr3lND3YTE0d8=' 'sha256-1w1yl/TNcaFZP0XfX2zkL2S38GnupgOV68Xh6JN4HBg=' 'sha256-FYcjpjMcCSOFaP89c2gNh4NqzqPew1lfjcfThCr9HTg=' 'sha256-cI+LxgF9Cc/Puc8rcPosRsvhkv9T//gQTUZTzuoUC+s=' 'sha256-rRCUE+YvfRr2q8WXGMvSesHb84Lhqt92fxdk9ppVtck=' 'sha256-fdjnL+DyHyVypDKJ+raB4EBUJYLzTtT3memEypclyqg=' 'sha256-bjdQSwLkXL1qmMcFQJPHJkki3M/aYwlAsAJYFiVWCyk=' 'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https: wss: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:*; worker-src 'self' blob:; frame-src 'self' https://sdk.scdn.co; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <!-- /@gen-shell:csp -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
@@ -589,6 +589,178 @@
     if (scriptFailed) return;
     try { sessionStorage.removeItem(RETRY_KEY); } catch (_) {}
   });
+})();
+</script>
+<script>
+// ── SENTRY ERROR REPORTING (production host only) ────────────────────────────
+// Reports uncaught errors, promise rejections and the shell's caught fatals
+// (__apexReportError) to the Sentry project f1-game (org bryce-fx, us region).
+// WHY INLINE: a script tag with a src here would join the eager boot wall
+// (boot-load-budget); this adds no tag and the SDK is fetched AFTER `load`,
+// when the browser is idle, so the boot and the title never wait on it.
+// WHY PINNED + SRI: a third-party script runs inside the page that owns the game's WebRTC
+// and Nostr sessions; the exact bundle bytes are named by the
+// `integrity` hash, so a CDN swap fails closed (the game is unaffected). To
+// upgrade: bump SRC's version, recompute SRI, and refresh the checked-in
+// fixture tests/data/sentry-browser-VERSION-bundle.bin
+//   curl -sL "$SRC" | openssl dgst -sha384 -binary | openssl base64 -A
+// The page's CSP (tools/gen/gen-shell.mjs) allows the CDN origin for script-src;
+// connect-src is already https:-wide.
+// Scope kept deliberately small: the errors-only browser bundle (no tracing
+// bundle, tracesSampleRate 0, no Session Replay), no PII, no console/fetch/xhr
+// breadcrumbs, and strings scrubbed of room/join codes, emails, tokens, long
+// hex/base64, and URL query/hash (a room code can ride in any of those). Init
+// only on the Pages host: localhost, file://, forks, the desktop/native shells
+// and every test run never load or contact it.
+// The shell's existing error overlay/ring above is untouched: the SDK chains the
+// handlers it finds, and the overlay uses addEventListener. A failed SDK fetch
+// (offline, blocked, SRI mismatch) is silent and leaves that overlay in place.
+// The DSN is a public client key (it can only submit events), safe in the page.
+(function () {
+  "use strict";
+  if (location.hostname !== "brycejmurrin.github.io") return;
+  var DSN = "https://c4eb7ba062800c24122878f3a3dac4ba@o4512551904215040.ingest.us.sentry.io/4512551917518848";
+  var SRC = "https://browser.sentry-cdn.com/11.23.0/bundle.min.js";
+  var SRI = "sha384-MtzG1gXhWq9kOAjItv8+pCbKKAtbSp5/ufU9l+9ZqWgt7T584e4fv3vhon1PJ1Py";
+  function strip(u) {
+    try { var x = new URL(u, location.href); return x.origin + x.pathname; } catch (_) { return u; }
+  }
+  function isUrlish(s) {
+    return typeof s === "string" && (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.charAt(0) === "/");
+  }
+  function stripIfUrl(s) { return isUrlish(s) ? strip(s) : s; }
+  function scrubString(s) {
+    if (typeof s !== "string" || !s) return s;
+    s = s.replace(/\bhttps?:\/\/[^\s"'<>]+/gi, function (u) { return /[?#]/.test(u) ? strip(u) : u; });
+    s = s.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[email]");
+    s = s.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[token]");
+    s = s.replace(/\b(?:bearer|authorization|api[_-]?key|secret|token)\s*[:=]\s*\S+/gi, function (m) {
+      return m.replace(/([:=\s])\S+$/, "$1[token]");
+    });
+    s = s.replace(/\(\s*code\s+([A-Z0-9]{6,32})\s*\)/gi, "(code [code])");
+    s = s.replace(/\b((?:private\s+)?room(?:\s+code|\s+token)?|join(?:\s+code)?)\s*[:=]?\s*[A-Z0-9]{6,32}\b/gi, "$1 [code]");
+    s = s.replace(/([?&#\s]|^)((?:room|join|code|token)=)[^&\s#]+/gi, "$1$2[code]");
+    s = s.replace(/#(ghost|track)=[^\s"'<>]+/gi, "#$1=[redacted]");
+    s = s.replace(/\bAPEX1\.[szp]\.[A-Za-z0-9_-]+/gi, "APEX1.[invite]");
+    s = s.replace(/\b[0-9a-f]{32,}\b/gi, "[hex]");
+    s = s.replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}\b/g, "[token]");
+    return s;
+  }
+  function walk(v, fn, depth) {
+    if (v == null || depth > 8) return v;
+    var t = typeof v;
+    if (t === "string") return fn(v);
+    if (t !== "object") return v;
+    if (Array.isArray(v)) {
+      for (var i = 0; i < v.length; i++) v[i] = walk(v[i], fn, depth + 1);
+      return v;
+    }
+    for (var k in v) {
+      if (Object.prototype.hasOwnProperty.call(v, k)) v[k] = walk(v[k], fn, depth + 1);
+    }
+    return v;
+  }
+  function scrubValue(v) { return walk(v, scrubString, 0); }
+  function stripUrls(v) { return walk(v, stripIfUrl, 0); }
+  // Unquoted attribute selectors on purpose: the stage tool tests the page text for the quoted apex-sha meta form.
+  function release() {
+    var s = document.querySelector('meta[name=apex-sha]'), b = document.querySelector('meta[name=apex-build]');
+    var sha = s && /^[0-9a-f]{7,40}$/.test(s.content) ? s.content.slice(0, 7) : "";
+    return sha ? "apex26@" + sha : b && b.content ? "apex26@build-" + b.content : undefined;
+  }
+  function ready() {
+    var S = window.Sentry;
+    if (!S || typeof S.init !== "function") return;
+    var t0 = Date.now(), ring = window.__apexErrors || [];
+    try { S.init({
+      dsn: DSN,
+      environment: "production",
+      release: release(),
+      sampleRate: 1,
+      tracesSampleRate: 0,
+      dataCollection: { userInfo: false, cookies: false, urlQueryParams: false },
+      maxBreadcrumbs: 30,
+      allowUrls: [location.origin],
+      ignoreErrors: ["ResizeObserver loop completed with undelivered notifications", "ResizeObserver loop limit exceeded"],
+      beforeBreadcrumb: function (c) {
+        if (!c || c.category === "console" || c.category === "fetch" || c.category === "xhr") return c ? null : c;
+        return scrubValue(stripUrls(c));
+      },
+      beforeSend: function (ev) {
+        if (!ev) return ev;
+        if (ev.user) delete ev.user;
+        if (ev.request) {
+          if (ev.request.url) ev.request.url = strip(ev.request.url);
+          delete ev.request.headers; delete ev.request.cookies; delete ev.request.query_string;
+        }
+        if (ev.message) ev.message = scrubString(ev.message);
+        if (ev.culprit) ev.culprit = scrubString(ev.culprit);
+        if (ev.logentry && ev.logentry.message) ev.logentry.message = scrubString(ev.logentry.message);
+        if (ev.extra) ev.extra = scrubValue(ev.extra);
+        if (ev.contexts) ev.contexts = scrubValue(ev.contexts);
+        if (ev.breadcrumbs) ev.breadcrumbs = scrubValue(ev.breadcrumbs);
+        var vals = ev.exception && ev.exception.values;
+        if (vals) {
+          for (var i = 0; i < vals.length; i++) {
+            var ex = vals[i];
+            if (!ex) continue;
+            if (ex.value) ex.value = scrubString(ex.value);
+            var frames = ex.stacktrace && ex.stacktrace.frames;
+            if (!frames) continue;
+            for (var j = 0; j < frames.length; j++) {
+              var f = frames[j];
+              if (!f) continue;
+              if (f.vars) f.vars = scrubValue(f.vars);
+              if (f.context_line) f.context_line = scrubString(f.context_line);
+              if (f.pre_context) f.pre_context = scrubValue(f.pre_context);
+              if (f.post_context) f.post_context = scrubValue(f.post_context);
+              if (f.filename) f.filename = stripIfUrl(f.filename);
+              if (f.abs_path) f.abs_path = stripIfUrl(f.abs_path);
+            }
+          }
+        }
+        return ev;
+      }
+    }); } catch (_) { return; }
+    try {
+      var b = document.querySelector('meta[name=apex-build]');
+      if (b && b.content) S.setTag("apex.build", b.content);
+    } catch (_) {}
+    // Boot errors that fired before the SDK arrived live only in the shell's ring: replay the latest few.
+    ring.filter(function (e) { return e && e.t < t0; }).slice(-10).forEach(function (e) {
+      S.withScope(function (sc) {
+        sc.setLevel("error"); sc.setTag("apex.preload", "1"); sc.setTag("apex.kind", String(e.kind));
+        sc.setExtra("detail", scrubString(String(e.detail == null ? "" : e.detail)));
+        S.captureMessage("[pre-load] " + scrubString(String(e.msg == null ? "" : e.msg)));
+      });
+    });
+    // Errors the game catches and shows on the overlay never reach window.onerror: forward them too.
+    var prev = window.__apexReportError;
+    if (typeof prev === "function") {
+      window.__apexReportError = function (where, err) {
+        try {
+          S.withScope(function (sc) {
+            sc.setTag("apex.where", String(where)); sc.setTag("apex.handled", "overlay");
+            S.captureException(err instanceof Error ? err : new Error(String((err && err.message) || err)));
+          });
+        } catch (_) {}
+        return prev.apply(this, arguments);
+      };
+    }
+  }
+  function load() {
+    var s = document.createElement("script");
+    s.src = SRC; s.integrity = SRI; s.crossOrigin = "anonymous"; s.async = true;
+    s.onload = ready;
+    // A failed fetch (offline, blocked, SRI mismatch) must not wrap or replace the overlay.
+    s.onerror = function () {};
+    document.head.appendChild(s);
+  }
+  function idle() {
+    if (typeof requestIdleCallback === "function") requestIdleCallback(load, { timeout: 10000 });
+    else setTimeout(load, 3000);
+  }
+  if (document.readyState === "complete") idle(); else window.addEventListener("load", idle);
 })();
 </script>
 </head>
@@ -4126,6 +4298,7 @@
 <script defer crossorigin="anonymous" src="js/ui/hud-relative.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-strategy.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/camera/cam-groups.js?v=dev"></script>
+<script defer crossorigin="anonymous" src="js/ui/hud-layout-pack.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-layout.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/hud-elements.js?v=dev"></script>
 <script defer crossorigin="anonymous" src="js/ui/title-layout.js?v=dev"></script>

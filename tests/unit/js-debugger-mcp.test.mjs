@@ -408,6 +408,49 @@ test("property snapshots cap retained rows, bytes, and live snapshot IDs", async
   const preserved = (await callTool(s, "debugger_properties", { ...params, snapshotId: ids[4] })).structuredContent;
   assert.equal(preserved.properties[0].name, "small");
 });
+test("resume with explicit waitMs returns the next pause token", async () => {
+  const { s, c } = await attached();
+  paused(c);
+  const token = s.pause.token;
+  c.reply = async method => {
+    if (method === "Debugger.resume") { c.emit("Debugger.resumed"); setTimeout(() => paused(c), 200); }
+    return {};
+  };
+  const r = await callTool(s, "debugger_control", { action: "resume", pauseToken: token, waitMs: 3000 });
+  assert.equal(r.structuredContent.paused, true);
+  assert.notEqual(r.structuredContent.pause.token, token);
+});
+test("resume with explicit waitMs and no pause names the wait in a note", async () => {
+  const { s, c } = await attached();
+  paused(c);
+  const token = s.pause.token;
+  c.reply = async method => { if (method === "Debugger.resume") c.emit("Debugger.resumed"); return {}; };
+  const r = await callTool(s, "debugger_control", { action: "resume", pauseToken: token, waitMs: 100 });
+  assert.equal(r.structuredContent.paused, false);
+  assert.equal(r.structuredContent.note, "No pause within 100 ms after resume. Read debugger_state.");
+});
+test("resume without waitMs does not wait for a later pause", async () => {
+  const { s, c } = await attached();
+  paused(c);
+  const token = s.pause.token;
+  const waitForPause = s.waitForPause.bind(s);
+  let waits = 0;
+  s.waitForPause = (...args) => { waits++; return waitForPause(...args); };
+  let timerFired = false;
+  const timer = setTimeout(() => { timerFired = true; }, 500);
+  c.reply = async method => {
+    if (method === "Debugger.resume") {
+      c.emit("Debugger.resumed");
+      setTimeout(() => paused(c), 600);
+    }
+    return {};
+  };
+  const r = await callTool(s, "debugger_control", { action: "resume", pauseToken: token });
+  clearTimeout(timer);
+  assert.equal(r.structuredContent.paused, false);
+  assert.equal(waits, 0);
+  assert.equal(timerFired, false, "resume should finish before a 500 ms timer");
+});
 test("pending Runtime evaluation cannot block an independent pause inspection and resume", async () => {
   const { s, c } = await attached(); let finish;
   c.reply = async method => {

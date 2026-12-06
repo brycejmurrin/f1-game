@@ -4,8 +4,7 @@ const ControllerProfiles = (function () {
   const KEY = "padProfiles", MAX = 16;
   const idOf = (pad) => String(pad && pad.id || "").slice(0, 120);
   const clone = (v) => JSON.parse(JSON.stringify(v));
-  // Same rule as InputBindings.padIndex (numeric strings from older saves coerce).
-  // Kept local: controller.html loads this file without bindings.js.
+  // Numeric strings from older saves coerce. controller.html loads this file, not bindings.js.
   function padIndex(v) {
     if (typeof v === "string" && v.trim()) v = Number(v);
     return Number.isInteger(v) && v >= 0 && v < 32 ? v : null;
@@ -148,6 +147,6 @@ const ControllerProfiles = (function () {
     return { list: mode => MODES.includes(mode) ? read().modes[mode] || [] : [], save, remove };
   }
 
-  return { create, clean, KEY, MAX, buttonPresets, normalizeButtonPresets, PRESET_LIMIT };
+  return { create, clean, KEY, MAX, buttonPresets, normalizeButtonPresets, PRESET_LIMIT, padIndex };
 })();
 Object.freeze(ControllerProfiles);
