@@ -1,6 +1,7 @@
 // needs-sync — the predicate behind "sync only when you must" (sync-pr.mjs, pr-board.mjs).
 import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -50,8 +51,7 @@ test("exit codes and verdict line", () => {
 // A real repo: deploy tip D, branch B behind it.
 function repo(tipEdit, branchEdit) {
   const dir = mkTmpDir("needs-sync-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
-  g("init", "-q", "-b", "deploy"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
+  const g = initRepo(dir, { branch: "deploy" });
   fs.writeFileSync(path.join(dir, "f.txt"), "base\n"); g("add", "."); g("commit", "-qm", "base");
   g("checkout", "-qb", "pr"); fs.writeFileSync(path.join(dir, branchEdit[0]), branchEdit[1]); g("add", "."); g("commit", "-qm", "pr");
   g("checkout", "-q", "deploy"); fs.writeFileSync(path.join(dir, tipEdit[0]), tipEdit[1]); g("add", "."); g("commit", "-qm", "tip");
@@ -368,9 +368,8 @@ test("needsSync: a green head the gate refused on gen / ratchets = gate-refused,
 // it as text, reports the PR dirty and never merges it, so needs-sync must name it.
 function unionRepo(tipLog, prLog, { attr = "LOG.md merge=union\n", prOther = null } = {}) {
   const dir = mkTmpDir("needs-sync-union-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const g = initRepo(dir, { branch: "deploy" });
   const w = (f, t) => fs.writeFileSync(path.join(dir, f), t);
-  g("init", "-q", "-b", "deploy"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
   w(".gitattributes", attr); w("LOG.md", "# log\n- one\n"); w("f.txt", "base\n"); g("add", "."); g("commit", "-qm", "base");
   g("checkout", "-qb", "pr"); if (prLog !== null) w("LOG.md", prLog); if (prOther) w(prOther[0], prOther[1]); g("add", "."); g("commit", "-qm", "pr");
   g("checkout", "-q", "deploy"); if (tipLog !== null) w("LOG.md", tipLog); else w("f.txt", "tip\n"); g("add", "."); g("commit", "-qm", "tip");
@@ -492,9 +491,8 @@ const runIn = (dir) => (args) => { const r = spawnSync("git", args, { cwd: dir, 
 /** base → tip side t1, pr side p1; each side merges the other (criss-cross: bases t1 and p1); then the tip moves on. */
 function crissCross({ single = false } = {}) {
   const dir = mkTmpDir("needs-sync-xx-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const g = initRepo(dir, { branch: "deploy" });
   const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
-  g("init", "-q", "-b", "deploy"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
   put("f.txt", "base\n"); g("add", "."); g("commit", "-qm", "base");
   g("checkout", "-qb", "pr"); put("p.txt", "p1\n"); g("add", "."); g("commit", "-qm", "p1");
   g("checkout", "-q", "deploy"); put("t.txt", "t1\n"); g("add", "."); g("commit", "-qm", "t1");
@@ -583,9 +581,8 @@ test("needsSync: a single merge base never reads the PR (a clean single-base mer
 /** deploy tip + three PR heads at refs/remotes/origin/pr/<n>: #101 clean-behind, #102 conflicting, #103 clean-behind. */
 function sweepRepo() {
   const dir = mkTmpDir("needs-sync-sweep-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const g = initRepo(dir, { branch: "deploy" });
   const put = (f, t) => fs.writeFileSync(path.join(dir, f), t);
-  g("init", "-q", "-b", "deploy"); g("config", "user.email", "t@t"); g("config", "user.name", "t");
   put("f.txt", "base\n"); g("add", "."); g("commit", "-qm", "base");
   for (const [n, file, text] of [[101, "b1.txt", "one\n"], [102, "f.txt", "pr\n"], [103, "b3.txt", "three\n"]]) {
     g("checkout", "-qb", `b${n}`, "deploy"); put(file, text); g("add", "."); g("commit", "-qm", `pr ${n}`);
