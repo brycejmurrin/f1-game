@@ -74,6 +74,9 @@ function harness(opts = {}) {
   });
   const ctx = vm.createContext(sandbox);
   seedHash32(ctx);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/share-code.js"), "utf8"), ctx, {
+    filename: absSrc("js/ui/share-code.js"),
+  });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/car/ghost-share.js"), "utf8"), ctx, {
     filename: absSrc("js/car/ghost-share.js"),
   });

@@ -521,7 +521,7 @@ const ShareCode = (function () {
   // clock is the one lap formatter (m:ss.mmm). ShareCardData.lapTime reads it at call time.
   return {
     encode, decode, apply, undo, consumeHash, withoutShare, messageFor,
-    recordSession, lastSession, continueHint, clock,
+    recordSession, lastSession, continueHint, clock, bytesToB64url, b64urlToBytes,
   };
 })();
 Object.freeze(ShareCode);

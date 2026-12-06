@@ -30,6 +30,7 @@ function profile(opts = {}) {
   Object.defineProperty(sandbox, "localStorage", { get() { throw new Error("a challenge link must not need storage"); } });
   const ctx = vm.createContext(sandbox);
   seedHash32(ctx);
+  vm.runInContext(read("js/ui/share-code.js"), ctx, { filename: absSrc("js/ui/share-code.js") });
   vm.runInContext(read("js/car/ghost-share.js"), ctx, { filename: absSrc("js/car/ghost-share.js") });
   vm.runInContext(read("js/ui/deep-link.js").replace(/^const DeepLink\b/m, "var DeepLink"), ctx, { filename: absSrc("js/ui/deep-link.js") });
   const calls = { stop: 0, select: [], restore: 0, open: 0, reset: 0 };

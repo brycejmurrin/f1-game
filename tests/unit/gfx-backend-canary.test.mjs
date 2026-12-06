@@ -2869,7 +2869,7 @@ test("TLX publishes capturePixels / awaitSoftPresent as the three.js screenshot 
   // capture method in renderer-soft-lifecycle. The old timer + client-memory
   // readPixels pin only deferred a synchronous GPU stall to another turn.
   assert.match(fnBody(tlx, "softPresent"), /return\s+!!\s*_softBlit\b/);
-  assert.match(fnBody(tlx, "softPresentState"), /\bon:\s*!!\s*_softBlit\b/,
+  assert.match(fnBody(tlx, "softPresentState"), /return\s+_soft\.state\(_softBlit\)/,
     "softPresentState must be OWN so descriptor-copy does not keep GLX's");
   assert.match(tlx, /_softBlit\s*=\s*!forceWebGL\s*&&\s*_capPref\s*!==\s*"0"/);
   assert.doesNotMatch(tlx, /[.]\s*getCurrentTexture\s*\(/, "never getCurrentTexture on software — the swapchain never composites and it breaks mapAsync");
@@ -3606,19 +3606,22 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // device-wide. TLX sniffs the adapter (info fields are not JSON-
   // enumerable), keeps #game as the GPU canvas, and blits onto #game-soft.
   const src = read("js/render/three/tlx.js").replace(/^[ \t]*\/\/.*$/gm, "");
+  const blit = read("js/render/three/tlx-softblit.js").replace(/^[ \t]*\/\/.*$/gm, "");
   // One table, one assertion site: the TLX soft-present markers and why each one matters.
-  for (const [re, why] of [
-    [/navigator\.gpu\.requestAdapter\(\)/, "soft-adapter sniff must use requestAdapter — getContext('webgl2') is null after WebGPU claims the canvas"],
-    [/info\.vendor/, "adapter.info fields are not enumerable — read vendor/device/architecture directly"],
-    [/PostCommon\.isSoftwareRenderer\(infoBlob\)/, "the sniff is the shared classifier, the union of the backends' software-adapter lists (#7141)"],
-    [/apex26\.wgxCapture/, "sessionStorage apex26.wgxCapture=1 must force the blit (gfx-probe --tlx-webgpu)"],
-    [/game-soft/, "#game stays the GPU canvas; visible present is the #game-soft sibling"],
-    [/_displayCanvas\.getContext\("2d"/, "soft-present overlay is a 2D sibling — never getContext(2d) on #game"],
-    [/softDest:\s*(?:function\s*\(\s*\)\s*\{\s*return|\(\s*\)\s*=>)\s*softOutRT\b/, "post chain must receive softDest so FXAA never targets the swapchain"],
-    [/awaitSoftPresent/, "backend must expose awaitSoftPresent (copied onto GLX by game.js)"],
-    [/capturePixels/, "backend must expose capturePixels for gfx-probe frame.png"],
-    [/readRenderTargetPixelsAsync/, "blit must go through three's copyTextureToBuffer + mapAsync, not the swapchain"],
-  ]) assert.match(src, re, why);
+  // The overlay and the readback moved to tlx-softblit.js; the sniff stays in tlx.js.
+  const files = { tlx: src, blit };
+  for (const [re, why, file] of [
+    [/navigator\.gpu\.requestAdapter\(\)/, "soft-adapter sniff must use requestAdapter — getContext('webgl2') is null after WebGPU claims the canvas", "tlx"],
+    [/info\.vendor/, "adapter.info fields are not enumerable — read vendor/device/architecture directly", "tlx"],
+    [/PostCommon\.isSoftwareRenderer\(infoBlob\)/, "the sniff is the shared classifier, the union of the backends' software-adapter lists (#7141)", "tlx"],
+    [/apex26\.wgxCapture/, "sessionStorage apex26.wgxCapture=1 must force the blit (gfx-probe --tlx-webgpu)", "tlx"],
+    [/game-soft/, "#game stays the GPU canvas; visible present is the #game-soft sibling", "blit"],
+    [/_displayCanvas\.getContext\("2d"/, "soft-present overlay is a 2D sibling — never getContext(2d) on #game", "blit"],
+    [/softDest:\s*(?:function\s*\(\s*\)\s*\{\s*return|\(\s*\)\s*=>)\s*softOutRT\b/, "post chain must receive softDest so FXAA never targets the swapchain", "tlx"],
+    [/awaitSoftPresent/, "backend must expose awaitSoftPresent (copied onto GLX by game.js)", "tlx"],
+    [/capturePixels/, "backend must expose capturePixels for gfx-probe frame.png", "tlx"],
+    [/readRenderTargetPixelsAsync/, "blit must go through three's copyTextureToBuffer + mapAsync, not the swapchain", "blit"],
+  ]) assert.match(files[file], re, why);
   // TLX must hear Dawn. WGX has hooked onuncapturederror since it shipped; TLX
   // hooked nothing, so a black three-on-WebGPU frame was chased for a whole
   // session against probes reporting `gpuErrors: null` — which read as "no
@@ -3892,13 +3895,14 @@ test("TLX soft-present overlay is opaque — SSR tag 0.35 is not compositor opac
   // car-paint alpha is the SSR mask. A default 2D overlay composites that
   // as 35% opacity and the bodywork ghosts (tyres/wings stay solid).
   const src = read("js/render/three/tlx.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const at = src.indexOf('_displayCanvas.getContext("2d"');
+  const blit = read("js/render/three/tlx-softblit.js").replace(/^[ \t]*\/\/.*$/gm, "");
+  const at = blit.indexOf('_displayCanvas.getContext("2d"');
   assert.notEqual(at, -1, "overlay getContext moved");
-  assert.match(src.slice(at, at + 120), /alpha:\s*false/,
+  assert.match(blit.slice(at, at + 120), /alpha:\s*false/,
     "#game-soft must be an opaque 2D context");
-  assert.match(src, /_unstrideIntoSoft\(/,
+  assert.match(blit, /_unstrideIntoSoft\(/,
     "soft blit must fold unstride + opaque alpha into ImageData (audit #3)");
-  assert.match(src, /dest\[i \+ 3\] = 255/,
+  assert.match(blit, /dest\[i \+ 3\] = 255/,
     "fused soft unstride must force opaque pixels");
   assert.match(src, /data\[i\] = 255/,
     "_unstrideRgba / capturePixels must force opaque alpha too");
@@ -4489,7 +4493,8 @@ test("software GL quit-to-menu and garage-close use MenuTeardown readback cover"
     && game.includes("_menuGate.track = null") && game.includes("MenuTeardown.quitRenderHold()") && game.includes("PerfGov.softwareRaster()"));
   assert.ok(readFile("js/perf/menu-quit-tail.js").includes("afterOverlay") && game.includes("deferQuitTail"));
   const tlx = readFile("js/render/three/tlx.js");
-  assert.ok(tlx.includes("softwareGlSoftPresentDefer") && tlx.includes("_queueSoftBlit"));
+  const blit = readFile("js/render/three/tlx-softblit.js");
+  assert.ok(blit.includes("softwareGlSoftPresentDefer") && tlx.includes("_queueSoftBlit"));
 });
 
 test("GLX boot waits on progress, not one fixed wall clock (#3587)", () => {
@@ -6525,6 +6530,7 @@ test("TLX defers resize during compilation and applies the latest requested size
   let _warmPending = {}, cssDirty = false;
   let cssW = 1136, cssH = 524, presentW = 1704, presentH = 786, W = 852, H = 393;
   let renderScale = 0.5, _softReadEpoch = 0, _softReadQueued = null, _softReadPending = false;
+  function _cancelSoftBlits() { _softReadEpoch++; _softReadQueued = null; _softReadPending = false; }
   let _gpuLastResize = null, _gpuLastOperation = "compile-scene";
   let _glMaxDim = -1, _glMaxTries = 0;   // resize()'s once-per-device WebGL2 texture ceiling
   let _xrActive = false;                 // immersive-vr skip (tlx.js attachXrSession)
@@ -7462,6 +7468,7 @@ test("TLX mirror warm also compiles the fold's grade pre-pass on its own target 
 
 test("TLX mirror honours software readback backpressure and resumes when the read finishes", () => {
   let _softBlit = true, _softReadPending = true, opened = 0;
+  const _soft = { pending() { return _softReadPending; } };
   const _mirDead = false, _warmPending = null, _envActive = false, lit = {};
   const mirrorWarmGate = () => false;   // B-F3.1's gate (tlx-hunt4c.test.mjs): nothing owed here
   const body = fnBody(code("js/render/three/tlx.js"), "mirrorBegin");
@@ -7486,6 +7493,7 @@ test("TLX car shadow pass honours software readback backpressure (#2226)", () =>
   // the stale guard and every replacement queued behind that backlog —
   // awaitSoftPresent timed out at 90 s. A held frame KEEPs the map instead.
   let _softBlit = true, _softReadPending = true, began = 0, kept = 0;
+  const _soft = { pending() { return _softReadPending; } };
   const shadowSys = { carShadowBegin() { began++; }, carShadowKeep() { kept++; return true; } };
   const begin = eval("(function(vp,boxScale){" + fnBody(code("js/render/three/tlx.js"), "carShadowBegin") + "})");
   for (let i = 0; i < 60; i++) begin([], 1);
