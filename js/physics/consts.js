@@ -300,27 +300,41 @@ window.PhysicsConsts.FIXED_DT = 1 / 60;
 //   "drop" — zero the bank (the agent hour cap; the cut time is not carried)
 // The count is floor(acc/FIXED_DT + 1e-9): a bank one ulp under a step still
 // fires, which is the rule step()/act() already used for a whole-second lump.
+// Past the cap, the dropped whole steps are (due - cap) and the kept fraction
+// is the part floor() did not count. A bulk subtract of only the steps we run
+// leaves that next step a hair under FIXED_DT, so `remainder >= FIXED_DT`
+// would keep it and the next frame would take it (the old while loop dropped it).
 window.PhysicsConsts.fixedStep = function fixedStep(state, dt, maxSteps, onStep, overCap) {
   const DT = window.PhysicsConsts.FIXED_DT;
   const cap = maxSteps > 0 ? Math.floor(maxSteps) : 0;
   state.acc += dt;
-  let due = Math.floor(state.acc / DT + 1e-9);
+  const banked = state.acc;
+  let due = Math.floor(banked / DT + 1e-9);
   if (due < 0) due = 0;
   const steps = due > cap ? cap : due;
   if (onStep) for (let i = 0; i < steps; i++) onStep(i, i === steps - 1);
-  state.acc -= steps * DT;
   let dropped = 0;
   let capped = false;
-  if (due > cap && state.acc >= DT) {
+  if (due > cap) {
     capped = true;
     if (overCap === "drop") {
-      dropped = state.acc;
+      dropped = banked - steps * DT;
+      if (dropped < 0) dropped = 0;
       state.acc = 0;
     } else {
-      dropped = state.acc - state.acc % DT;
-      state.acc %= DT;
+      let fraction = banked - due * DT;
+      if (fraction < 0) fraction = 0;
+      dropped = (due - cap) * DT;
+      if (fraction >= DT) {
+        dropped += fraction - fraction % DT;
+        fraction %= DT;
+      }
+      state.acc = fraction;
     }
-  } else if (state.acc < 0) state.acc = 0;
+  } else {
+    state.acc = banked - steps * DT;
+    if (state.acc < 0) state.acc = 0;
+  }
   const alpha = state.acc <= 0 ? 0 : Math.min(1, state.acc / DT);
   return { steps: steps, dt: DT, alpha: alpha, leftover: state.acc, dropped: dropped, capped: capped };
 };

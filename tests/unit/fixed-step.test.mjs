@@ -82,6 +82,31 @@ test("the 5-step cap runs five steps, drops whole backlog, and keeps the sub-ste
   assert.deepEqual(lasts, [false, false, false, false, true]);
 });
 
+test("a cap leftover a hair under one step is still dropped, so the next frame does not take it", () => {
+  // 0.09 + 0.6/60 floors to 6 steps. Five run; the sixth is a hair under FIXED_DT
+  // after a bulk subtract, and the old while-loop still dropped it.
+  const bank = { acc: 0 };
+  const stall = C.fixedStep(bank, 0.09 + 0.6 * DT, 5, null, "keep");
+  assert.equal(stall.steps, 5);
+  assert.equal(stall.capped, true);
+  near(stall.dropped, DT, "one whole step dropped");
+  assert.ok(stall.leftover < 1e-9, "the hair is not carried as a step");
+  const next = C.fixedStep(bank, DT, 5, null, "keep");
+  assert.equal(next.steps, 1, "the next frame takes the one step it was handed");
+
+  const short = C.fixedStep({ acc: 0 }, 0.155 + 0.7 * DT, 5, null, "keep");
+  assert.equal(short.steps, 5);
+  assert.equal(short.capped, true);
+  near(short.dropped, 5 * DT, "five whole steps dropped");
+  assert.ok(short.leftover < 1e-9);
+
+  const MAX = 60 * 60 * 60;
+  const cut = C.fixedStep({ acc: 0 }, (MAX + 1) / 60, MAX, null, "drop");
+  assert.equal(cut.steps, MAX);
+  assert.equal(cut.capped, true);
+  assert.equal(cut.leftover, 0, "the hour cap zeros a remainder a hair under one step");
+});
+
 test("a whole second is 60 steps, and the hour cap drops the bank instead of carrying it", () => {
   const second = C.fixedStep({ acc: 0 }, 1, 60 * 60 * 60, null, "drop");
   assert.equal(second.steps, 60);
