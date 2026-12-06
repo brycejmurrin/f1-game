@@ -73,13 +73,16 @@ test("define/get/ids/forLesson: the Aero drill is defined lazily and once", () =
   assert.throws(() => ctx.DrillRegistry.define({ id: "x", begin() {}, setup: { flow: "gp" } }), /bad descriptor/);
 });
 
-test("define(): setup.laps is optional and a positive integer; an unknown setup key is refused (#7713)", () => {
+test("define(): laps and field are optional integers; unknown setup keys are refused", () => {
   const { ctx } = load();
   const setup = { flow: "gp", session: "race", track: "monza", weather: "dry", changeable: false, grid: "tier", duel: false, dirtyAir: "classic", wind: "off" };
   const mk = (id, extra) => ({ id, lesson: "x", begin() {}, setup: { ...setup, ...extra } });
   assert.equal(ctx.DrillRegistry.define(mk("laps-ok", { laps: 3 })).setup.laps, 3);
   assert.equal(ctx.DrillRegistry.define(mk("laps-none", {})).setup.laps, undefined);
-  for (const bad of [{ laps: 0 }, { laps: 1.5 }, { laps: "3" }, { laps: -1 }, { lapz: 3 }, { speed: 2 }])
+  assert.equal(ctx.DrillRegistry.define(mk("field-ok", { field: 4 })).setup.field, 4);
+  assert.equal(ctx.DrillRegistry.get("laps-none").setup.field, undefined);
+  for (const bad of [{ laps: 0 }, { laps: 1.5 }, { laps: "3" }, { laps: -1 }, { lapz: 3 }, { speed: 2 },
+    { field: 1 }, { field: 23 }, { field: 3.5 }, { field: "4" }])
     assert.throws(() => ctx.DrillRegistry.define(mk("bad-" + Object.keys(bad)[0] + String(Object.values(bad)[0]), bad)), /bad descriptor/, JSON.stringify(bad));
 });
 

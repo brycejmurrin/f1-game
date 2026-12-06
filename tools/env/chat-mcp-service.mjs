@@ -8,6 +8,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
 import { isMain } from "../lib/is-main.mjs";
+import { readProcStat } from "../lib/proc-stat-reader.mjs";
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const require=createRequire(import.meta.url);
 const GATEWAY=path.join(ROOT,'tools/mcp/chat-gateway.mjs');
@@ -25,7 +26,7 @@ export function environmentChecks(root=ROOT){
   checks.push({name:'tunnelCredentialReference',status:process.env.CONTROL_PLANE_API_KEY?'present':'missing',action:'Presence is not proof of authorization; use tunnel-client doctor and a live native call.'});
   return {ok:!checks.some(c=>c.status==='fail'||c.status==='missing'),checks};
 }
-function identity(pid){try{return fs.readFileSync(`/proc/${pid}/stat`,'utf8').replace(/^.*\) /,'').split(' ')[19];}catch{return null;}}
+function identity(pid){try{return readProcStat(pid,fs).startTime;}catch{return null;}}
 export function readService(record){
   try{const value=JSON.parse(fs.readFileSync(record,'utf8'));return {...value,running:!['stopped','failed'].includes(value.status)&&identity(value.pid)===value.identity&&!!value.identity};}catch{return {running:false};}
 }

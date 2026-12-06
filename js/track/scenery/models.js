@@ -20,6 +20,40 @@ const TrackModels = (function () {
   function emittedBox(stage, bounds) { return TrackGeoBuffers.emittedBox(stage, bounds); }
   function appendBuffer(target, source, id) { return TrackGeoBuffers.appendBuffer(target, source, id); }
 
+  // A missing ctx.inPit means the chord is clear of the pit. Named so the
+  // silent `() => false` default is a predicate, not an accident (#7668 row 8).
+  function pitClear() { return false; }
+
+  // One decoder for an overhead clearance. Callers keep their own defaults
+  // (#7668 row 11; 5 vs 5.5 is recorded, not unified):
+  //   "number" (overheadSpan): Number(spec.clearance), no fill-in. Unset is NaN
+  //     and fails. minimum is spec.minimumClearance, else opts.minimum, else
+  //     4.8 (TrackSceneryData.CLEARANCE_MIN). The floor is spelled here: models.js
+  //     loads in harnesses that never load the data table.
+  //   "undefined" (circuit-kit pedestrianBridge): only `clearance === undefined`
+  //     takes opts.fallback (CLEARANCE_DEFAULT, 5.5). 0 and null do not.
+  //   "falsy" (build-props leg height and region box): spec.clearance || fallback
+  //     (CLEARANCE_BOX, 5). A falsy clearance never emits: overheadSpan rejects it.
+  function normaliseOverhead(spec, opts) {
+    spec = spec || {};
+    const o = opts || {};
+    const mode = o.mode || "number";
+    const floor = 4.8;
+    let clearance, minimum;
+    if (mode === "undefined") {
+      clearance = spec.clearance === undefined ? o.fallback : spec.clearance;
+      minimum = o.minimum != null ? o.minimum : floor;
+    } else if (mode === "falsy") {
+      clearance = spec.clearance || o.fallback;
+      minimum = o.minimum != null ? o.minimum : floor;
+    } else {
+      clearance = Number(spec.clearance);
+      minimum = spec.minimumClearance != null ? Number(spec.minimumClearance)
+        : (o.minimum != null ? Number(o.minimum) : floor);
+    }
+    return { clearance, minimum, ok: Number.isFinite(clearance) && clearance >= minimum };
+  }
+
   function create(ctx) {
     Log.info("track", "models create");
     ctx = ctx || {};
@@ -130,9 +164,9 @@ const TrackModels = (function () {
     function overheadSpan(spec) {
       spec = spec || {};
       const id = spec.id || "overhead";
-      const clearance = Number(spec.clearance);
-      const minimum = spec.minimumClearance != null ? Number(spec.minimumClearance) : 4.8;
-      if (!Number.isFinite(clearance) || clearance < minimum) {
+      const norm = normaliseOverhead(spec);
+      const clearance = norm.clearance, minimum = norm.minimum;
+      if (!norm.ok) {
         diagnostics.unsafe.push({ id, required: !!spec.required, clearance, minimum });
         return false;
       }
@@ -478,7 +512,7 @@ const TrackModels = (function () {
       // there chord by chord — Portimão's pit-straight earthwork stood inside
       // the garages — and the drop is recorded as superseded, not as a guard
       // suppression.
-      const inPit = ctx.inPit || (() => false);
+      const inPit = ctx.inPit || pitClear;
       let emitted = 0, superseded = 0;
       for (let i = 0; i < spec.points.length - 1; i++) {
         const a = spec.points[i], b = spec.points[i + 1];
@@ -739,6 +773,6 @@ const TrackModels = (function () {
       rec.box([-d * 0.10, yb + h / 2, sg * 0.055], [0.06, h, 0.02], col);  // flanges
   }
 
-  return { create, validateGeometry, scratch, sealGeometry, lightRecords, lightPrimitive, lightMesh, drapeKit, drapeQuantNormal, setDrapeCellTap, propsHi, HI_NEAR, wBeam, cPost };
+  return { create, validateGeometry, scratch, sealGeometry, lightRecords, lightPrimitive, lightMesh, drapeKit, drapeQuantNormal, setDrapeCellTap, propsHi, HI_NEAR, wBeam, cPost, normaliseOverhead, pitClear };
 })();
 Object.freeze(TrackModels);

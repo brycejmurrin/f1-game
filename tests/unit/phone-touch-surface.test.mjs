@@ -644,7 +644,7 @@ test("physical pad loss pauses only when the last driving pad disconnects", () =
     ["driver with idle spare", 1], ["driver without spare", 1], ["idle spare", 0],
     ["keyboard coast", 0], ["keyboard takes over", 0], ["phone coast", 0], ["touch coast", 0], ["spare driving", 0],
     ["driver with idle phone", 1],
-    ["driver masks phone steering", 1],
+    ["phone steers over the driving pad", 1],
     ["driver after snapshot gap", 1],
   ]) {
     const pad = index => ({
@@ -654,7 +654,7 @@ test("physical pad loss pauses only when the last driving pad disconnects", () =
     const press = (p, index, down = true) => { p.buttons[index] = { pressed: down, value: +down }; };
     const driver = pad(0), spare = pad(1);
     let live = [driver, spare], losses = 0;
-    if (["driver without spare", "keyboard coast", "keyboard takes over", "phone coast", "touch coast", "driver with idle phone", "driver masks phone steering"].includes(scenario)) live = [driver];
+    if (["driver without spare", "keyboard coast", "keyboard takes over", "phone coast", "touch coast", "driver with idle phone", "phone steers over the driving pad"].includes(scenario)) live = [driver];
     const h = bootInput({ pads: () => live });
     h.Input.init(null, { onPadLost() { losses++; } });
     h.clock.t = 10;
@@ -682,13 +682,14 @@ test("physical pad loss pauses only when the last driving pad disconnects", () =
       h.Input.remoteSample({ source: "phone", steer: 0, thr: 0 });
     } else if (scenario === "driver with idle phone") {
       h.Input.remoteSample({ source: "phone", steer: 0, thr: 0 });
-    } else if (scenario === "driver masks phone steering") {
+    } else if (scenario === "phone steers over the driving pad") {
       driver.axes[0] = -1;
       h.Input.poll();
       assert.equal(h.Input.steer(1 / 60), -1);
       h.Input.remoteSample({ source: "phone", steer: 1 });
-      assert.equal(h.Input.steer(1 / 60), -1, "the physical pad still supplies steering");
+      assert.equal(h.Input.steer(1 / 60), 1, "an engaged phone steers over the deflected pad");
       h.Input.remoteSample({ source: "phone", steer: 0 });
+      assert.equal(h.Input.steer(1 / 60), -1, "a centered phone stick leaves the pad in charge");
     } else if (scenario === "touch coast") {
       press(driver, 7, false);
       h.Input.setSteerMode("touch");

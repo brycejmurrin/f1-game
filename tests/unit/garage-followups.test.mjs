@@ -62,6 +62,8 @@ function dirtyExitFixture(from) {
   const routes = [];
   Object.assign(context, { $: G.$, setupCam: { cancelArrival() {}, skipPitOut: () => false, startPitOut: (done) => done() }, garageReturn: from, soundOn: false,
     loadingScreen: { phase: () => '', busy() {}, stop() {} }, setupPreviewOn: true, _menuGate: { garageCold: true }, recomputePlayerMods() {},
+    // garageBack / DONE show the next screen through Screens.go. This slice does not boot layers.js.
+    Screens: { go(id) { const el = document.getElementById(id); if (el) el.hidden = false; return el; } },
     buildSelect() {}, els: G.els, netLobby: { roomChanged: () => routes.push('vsfriend') },
     careerUi: { openHub: () => routes.push('career') }, raceSettings: { openRaceSettings: () => routes.push('select') },
     closePitWork() { context.leaveGarage(); routes.push('pit'); },

@@ -35,7 +35,7 @@ function straightFixture() {
   return { track, Tracks };
 }
 
-const FILES = ["js/core/mat4.js", "js/camera/fov-mode.js", "js/camera/feel.js", "js/camera/vantage-ride.js",
+const FILES = ["js/track/core/space.js", "js/core/mat4.js", "js/camera/fov-mode.js", "js/camera/feel.js", "js/camera/vantage-ride.js",
   "js/camera/vantage.js", "js/camera/feel-fx.js"];
 function boot(disk, { withFx = true } = {}) {
   const { track, Tracks } = straightFixture();
@@ -44,8 +44,11 @@ function boot(disk, { withFx = true } = {}) {
     PhysicsConsts: { VMAX: 72, ACCEL: 7 },
     GameStore: { store: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => { store.set(k, v); return true; }, raw: () => null, rawSet: () => true } },
     Log: { info() {}, debug() {}, warn() {}, error() {} }, document: undefined });
-  for (const f of withFx ? FILES : FILES.slice(0, -1))
-    vm.runInContext(fs.readFileSync(path.join(root, f), "utf8"), ctx, { filename: absSrc(f) });
+  for (const f of withFx ? FILES : FILES.slice(0, -1)) {
+    let source = fs.readFileSync(path.join(root, f), "utf8");
+    if (f === "js/track/core/space.js") source = source.replace(/^const\b/gm, "var");
+    vm.runInContext(source, ctx, { filename: absSrc(f) });
+  }
   vm.runInContext("this.GC = GameCams; this.Fx = typeof CamFx === 'undefined' ? null : CamFx;", ctx);
   ctx.GC.init({ vmax: 72 });
   return { ctx, track, store };

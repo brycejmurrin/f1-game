@@ -40,3 +40,45 @@ export function previewMapSettled() {
   const boxAspect = (r.width / z) / Math.max(1, r.height / z);
   return Math.abs(bufferAspect - boxAspect) / Math.max(bufferAspect, boxAspect, 0.001) < 0.03;
 }
+
+/** id, the screen root, and the first title-door click. Each tool keeps its own opener. */
+export const MENU_DOORS = Object.freeze([
+  { id: "title", root: "#overlay", firstClick: null },
+  { id: "select", root: "#select", firstClick: "#mb-race" },
+  { id: "garage", root: "#carsetup", firstClick: "#mb-garage" },
+  { id: "settings", root: "#pmsettings", firstClick: "#mb-settings" },
+  { id: "career", root: "#career", firstClick: "#mb-career" },
+  { id: "datahub", root: "#datahub", firstClick: "#mb-data" },
+  { id: "howtoplay", root: "#howtoplay", firstClick: "#mb-help" },
+  { id: "vsfriend", root: "#vsfriend", firstClick: "#mb-vs" },
+  { id: "pause", root: "#pausemenu", firstClick: "#pausebtn" },
+  { id: "hud", root: "#hud", firstClick: null },
+  { id: "hudpause", root: "#pausemenu", firstClick: "#pausebtn" },
+]);
+
+const DOOR_BY_ID = new Map(MENU_DOORS.map((door) => [door.id, door]));
+
+export function menuDoor(id) {
+  const door = DOOR_BY_ID.get(id);
+  if (!door) throw new Error(`unknown menu door: ${id}`);
+  return door;
+}
+
+/** css-play's catalog, in list order: a named subset of MENU_DOORS. */
+export const CSS_PLAY_DOOR_IDS = Object.freeze([
+  "title", "select", "garage", "settings", "career", "datahub", "howtoplay", "vsfriend", "pause", "hud", "hudpause",
+]);
+
+/**
+ * flows' rotate/dpad catalog: a named subset of MENU_DOORS.
+ * `name` is the probe id; `openTail` is that tool's own clicks after the door's first click.
+ */
+export const FLOW_DOOR_SPEC = Object.freeze([
+  { id: "title", name: "title" },
+  { id: "select", name: "select" },
+  { id: "settings", name: "settings" },
+  { id: "settings", name: "settings-appearance", openTail: Object.freeze(["#pm-open-appearance"]) },
+  { id: "career", name: "career" },
+  { id: "howtoplay", name: "help" },
+  { id: "datahub", name: "datahub" },
+]);

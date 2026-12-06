@@ -136,6 +136,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `compatibility-recovery.js` | `GfxRecovery` | tag | a player-controlled escape from a known failed WebGPU renderer. |
 | `shadow-pass.js` | `ShadowPass` | tag | ShadowPass: the three shadow-map passes out of js/game.js — the snap-cached SUN map (terrain + road ribbons + props, rebuilt when the camera crosses a… |
 | `mirror-pass.js` | `MirrorPass` | tag | HUD rear-view mirror and broadcast picture-in-picture. |
+| `soft-waiters.js` | `SoftWaiters` | DEFERRED:three | SoftWaiters: the one blit-generation waiter core. |
 | `puddles.js` | `Puddles` | LAZY_AGENT | Puddles: the ONE reference for the standing-water mask the three lit shaders hand-mirror (GLX glsl-lit.js, TLX tsl-lit.js, WGX wgsl-chunks.js). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
@@ -864,6 +865,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `sim-drill.js` | `SimDrill` | LAZY_LEARN | SimDrill: the runtime the strategy drills share (#6559 kind "sim", steps 16-17; design #6554 §0). |
 | `vsc.js` | `VscDrill` | LAZY_LEARN | VSC: BOX OR STAY, the VSC Pit Strategy drill (#6559 step 17, design #6554 §1). |
 | `stint.js` | `StintDrill` | LAZY_LEARN | STINT: TWO CURVES, the Fuel & Tyre Degradation drill (#6559 step 16, design #6554 §3). |
+| `undercut.js` | `UndercutDrill` | LAZY_LEARN | the LEARN pit duel (#6559 step 18 / #6554 §2). |
 <!-- /@gen-arch:modules -->
 
 ---

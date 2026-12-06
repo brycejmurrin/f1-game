@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-05 — PR (cursor/input-device-order-70be5a): one device list, phone above the pad (#7928 m1L)
+
+`(tree) eagerCodeBytes` 4018619 → **4019984** (+1365). `js/input/input.js` reads steer, pedals and look-back from one `DEVICE_SOURCES` list. An engaged phone outranks the pad for steering (D3 A); a centered stick or level tilt yields so it does not hide a deflected pad. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--input-device-order-70be5a.json`.
+## 2026-12-05 — PR #<n> (cursor/gpu-test-fresh-profile-c81a12): SoakRun.start pins this scripted start to team tier and restores the shipped grid rule (two G.raceGrid writes, #8812)
+
+`(tree) gWrites` 337 → **339** (+2). Deliberate raise past the absorb: SoakRun.start writes `G.raceGrid` twice, once to grid the scripted start on team tier and once to put the shipped qualifying rule back (#8812). The tree ceiling has slack 0, so the two writes do not fit the absorb.
+Fragment: `ratchets.d/cursor--gpu-test-fresh-profile-c81a12.json`.
+
 ## 2026-12-03 — cursor/apex-ux-integration-b8320a4: layout, session and restore fixes
 
 `css/carsetup.css lines` 2130 → **2165** (+35) for the compact Garage category picker and its sticky placement.

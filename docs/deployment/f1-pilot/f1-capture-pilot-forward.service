@@ -1,0 +1,11 @@
+[Unit]
+Description=Private SSH forward to the Bahrain capture worker
+
+[Service]
+EnvironmentFile=%h/.config/f1-capture-pilot/forward.env
+ExecStart=/usr/bin/ssh -F /dev/null -NT -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o GlobalKnownHostsFile=/dev/null -o UserKnownHostsFile=%h/.local/state/f1-capture-pilot/worker-known-hosts -i %h/.local/state/f1-capture-pilot/worker-forward -L 127.0.0.1:13713:127.0.0.1:3713 ${CAPTURE_WORKER_SSH}
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -193,6 +193,52 @@ const SceneryGuards = (function () {
     return true;
   }
 
-  return { create, refuseOnRoad };
+  // sunk(): is a facade DETAIL box (pane, rail, mullion, neon trim) wholly
+  // underground — its whole top face (four corners + centre) under the
+  // rendered terrain? Buildings are anchored at ONE point, 0.3 m under the
+  // terrain at the footprint centre, so on a hillside (interlagos, imola,
+  // dijon, baku's old town: 10-30 m of fall across a block) the uphill
+  // side's lower storeys are inside the hill. The massing stays as it is —
+  // a block cut into a slope is what a hillside street looks like, and
+  // re-seating it at the uphill corner would float the downhill side up to
+  // 30 m — but the detail rows in there are invisible geometry: 1,700+ prims
+  // fleet-wide (tools/track/ground-audit.cjs `buried`, 2026-09-24). Emit
+  // nothing for them. `bb` is the [r,u,t] basis, `s` the size along it.
+  // A sample off the terrain mesh is not judged (as the audit); it takes at
+  // least two samples under the terrain and none above it to skip a prim.
+  // Pure (#7668 row 17): `terrainYAt` is an argument. city.js calls this;
+  // nature.js, identity.js and facade.js keep their own tests until each has a pin.
+  const TOP_P = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];   // centre first: most panes exit there
+  function sunk(o, bb, s, terrainYAt) {
+    const r = bb[0], u = bb[1], t = bb[2];
+    const hu = s[1] / 2;
+    const tx = o[0] + u[0] * hu, ty = o[1] + u[1] * hu, tz = o[2] + u[2] * hu;
+    let under = 0;
+    for (const k of TOP_P) {
+      const a = k[0] * s[0] / 2, c = k[1] * s[2] / 2;
+      const g = terrainYAt(tx + r[0] * a + t[0] * c, tz + r[2] * a + t[2] * c);
+      if (g == null) continue;
+      if (g <= ty + r[1] * a + t[1] * c) return false;
+      under++;
+    }
+    return under >= 2;
+  }
+
+  // The spot-clear answer build-props used to spell inline (#7668 row 8).
+  // `road` is a racing-surface hit (rejBox, which treats the pit complex as road);
+  // `pit` is a pit-complex hit. A box query passes center/size/basis plus rejBox
+  // and pitRejected — preflight's tri-state is clear when !road, "pit" when pit,
+  // else on the road. A point query passes k/lat/halfLat plus inPitFootprint
+  // (a grounded chord: the road is not tested, so `road` stays false). The
+  // superseded counter stays in the caller.
+  function spotState(q) {
+    if (q.center) {
+      const hit = !!q.rejBox(q.center, q.size, q.basis);
+      return { road: hit, pit: hit && !!q.pitRejected() };
+    }
+    return { road: false, pit: !!q.inPitFootprint(q.k, q.lat, q.halfLat, q.outer) };
+  }
+
+  return { create, refuseOnRoad, spotState, sunk };
 })();
 Object.freeze(SceneryGuards);

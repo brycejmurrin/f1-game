@@ -57,7 +57,7 @@
     ],
     bankZones: [
       { turn: 1, angleDeg: 3.5, widthM: 120 },   // first end of the opening double apex
-      { turn: 5, angleDeg: 4.5, widthM: 200 },   // the long lagoon-side sweep; re-seated frac 0.47 (was 609 m off any apex)
+      { turn: 5, angleDeg: 4.5, widthM: 200 },   // long lagoon-side sweep; apex frac 0.3460 (peak 0.345 is 4.9 m away; 0.47 was the old centre, 609 m off)
     ],
 
     // ── Per-circuit data (this def is its single home; the engine reads it off the built def) ──

@@ -39,7 +39,6 @@
 // only when /proc/loadavg first field is under ~3.
 import { styles as galleryStyles, escapeHtml as galleryEscape } from "../lib/screenshot-gallery.cjs";
 import { captureAuditEnvironment, captureAuditSource, captureAuditSelectors, auditFindingSelectors } from "./explorer/audit-evidence.mjs";
-import { menuReady, previewMapSettled } from "./menu-readiness.mjs";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
@@ -61,6 +60,7 @@ import {
   reportMenuGallery,
   printMenuCatalog,
   urlWithLang,
+  waitScreenReady,
 } from "./menu-capture.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -871,8 +871,10 @@ async function sweepViewport(vpEntry0, scale, theme) {
       // Swallow the timeout deliberately: a screen that genuinely never becomes
       // visible must still be MEASURED and reported as absent. Turning that
       // into a thrown "skipped" would hide a real defect behind a harness error.
-      await page.waitForFunction(menuReady, screen.root, { polling: 100, timeout: 5000 }).catch(() => {});
-      await page.waitForTimeout(150);
+      // waitScreenReady is that settle for every layout tool: menuReady, 150 ms,
+      // and previewMapSettled on select (the 520x300 blank default). Insets
+      // below do not change that canvas buffer.
+      await waitScreenReady(page, screen);
       // Simulate the notch by writing the tokens the layout is built on, then
       // let it reflow. Applied per cell rather than once per context because a
       // cell may reload the page (see the reset check above).
@@ -888,21 +890,6 @@ async function sweepViewport(vpEntry0, scale, theme) {
           if (window.SheetShape) SheetShape.reclassify();
         }, insets);
         await page.waitForTimeout(150);
-      }
-      // The circuit preview is refitted by the post-show frame/ResizeObserver
-      // path. Under parallel SwiftShader load the audit could sample between
-      // the placeholder draw and that refit, recording a transient 1x1 canvas
-      // as a permanent product failure. Wait for a non-placeholder, aspect-
-      // matched buffer — and, since 2026-10-05, for the canvas to leave the
-      // shell's 520x300 default (drawn, or inked): that default matched its own
-      // box, so the old check passed at once and both iPad cells reported
-      // `map 520x300 BLANK` seconds before the draw. previewMapSettled
-      // (menu-readiness.mjs) is unit-tested; the 5 s bound is the one this
-      // wait always had (the empty box was measured holding 3.5 s under load).
-      // A real failure still falls through after the bound and PROBE reports
-      // it — an undrawn canvas as BLANK.
-      if (screen.id.split("#")[0] === "select") {
-        await page.waitForFunction(previewMapSettled, null, { polling: 100, timeout: 5000 }).catch(() => {});
       }
       measurement.start("geometry-probe");
       await ensureTapFloor(page);

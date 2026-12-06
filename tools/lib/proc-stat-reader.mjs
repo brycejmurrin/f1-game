@@ -90,3 +90,32 @@ export function createProcFdPool(io = fs, { proc = '/proc', maximum = 2048, rese
     stats() { return { users, limit, descriptors: entries.size }; }
   };
 }
+
+// comm (field 2) can contain spaces and ')'. The closing ')' is the last one;
+// state is the next field and starttime is field 22. A short record keeps the
+// fields it has and leaves the rest undefined; it does not throw.
+export function parseProcStat(raw) {
+  const text = typeof raw === 'string' ? raw : '';
+  const close = text.lastIndexOf(')');
+  if (close < 0) return { state: undefined, startTime: undefined };
+  let cursor = close + 2;
+  const take = () => {
+    if (cursor < 0 || cursor >= text.length) return undefined;
+    const end = text.indexOf(' ', cursor);
+    const value = text.slice(cursor, end === -1 ? undefined : end).replace(/\r?\n$/, '');
+    cursor = end === -1 ? -1 : end + 1;
+    return value || undefined;
+  };
+  const state = take();
+  for (let i = 0; i < 18 && cursor !== -1; i++) take();
+  return { state, startTime: cursor === -1 ? undefined : take() };
+}
+
+export function isZombie(stat) {
+  const state = stat !== null && typeof stat === 'object' ? stat.state : parseProcStat(stat).state;
+  return state === 'Z';
+}
+
+export function readProcStat(pid, io = fs) {
+  return parseProcStat(io.readFileSync(`/proc/${pid}/stat`, 'utf8'));
+}

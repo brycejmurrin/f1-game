@@ -376,11 +376,17 @@ const CircuitKit = (function () {
     function pedestrianBridge(spec) {
       if (!validIdAndFraction(spec) || typeof models.overheadSpan !== "function")
         return false;
-      const clearance = spec.clearance === undefined ? 5.5 : spec.clearance;
+      // undefined → CLEARANCE_DEFAULT (5.5), not build-props' CLEARANCE_BOX (5).
+      const norm = TrackModels.normaliseOverhead(spec, {
+        mode: "undefined",
+        fallback: TrackSceneryData.CLEARANCE_DEFAULT,
+        minimum: TrackSceneryData.CLEARANCE_MIN,
+      });
+      const clearance = norm.clearance;
       const span = spec.span;
       const thickness = spec.thickness === undefined ? 0.9 : spec.thickness;
       const depth = spec.depth === undefined ? 2 : spec.depth;
-      if (!Number.isFinite(clearance) || clearance < 4.8 ||
+      if (!norm.ok ||
           (span !== undefined && (!Number.isFinite(span) || span <= 0)) ||
           !Number.isFinite(thickness) || thickness <= 0 ||
           !Number.isFinite(depth) || depth <= 0) return false;
@@ -390,7 +396,7 @@ const CircuitKit = (function () {
         id: spec.id,
         frac: spec.frac,
         clearance,
-        minimumClearance: 4.8,
+        minimumClearance: norm.minimum,
         span,
         thickness,
         depth,

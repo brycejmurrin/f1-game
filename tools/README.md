@@ -613,6 +613,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/browser-http-up.mjs** | Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead. | phone-browser |
 | **mcp/browser-http.mjs** | Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server. | phone-browser |
 | **mcp/browserstack-mcp.sh** | Official @browserstack/mcp-server wrapper (help/status/run): `browserstack` stdio server, env credentials only. | mcp-probe |
+| **mcp/capture-pilot.mjs** | Route one bounded Bahrain pilot to a dedicated Apex HTTP worker. | — |
 | **mcp/capture-set-evidence.mjs** | Validate terminal capture-set receipts and project bounded capture provenance for MCP readers. | — |
 | **mcp/capture-set-plan.mjs** | Browser-free, typed plan for a bounded menu, garage and race capture job. | — |
 | **mcp/capture-set-retry.mjs** | Plan a new capture set from a trusted terminal report and reconciled job state. | — |
@@ -653,6 +654,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/mcp-listing-cost.mjs** | Sizes each .mcp.json server's tools/list: tool count, chars, est. tokens, names-only cost. `--json`, `--entry`. | agent-config |
 | **mcp/mcp-preflight.sh** | Sourced by the MCP launchers: bounded wait (<= 60 s) for the SessionStart `npm install`; stderr only. | mcp-probe |
 | **mcp/mcp-smoke.mjs** | Pokes repo MCP wrappers (apex_status, chrome-devtools status, js-debugger/apex-lsp list-tools, probe help). No Chromium. | check-changes |
+| **mcp/mcp-stdio-host.mjs** | Validate-and-respond JSON-RPC envelope shared by the three JS MCP stdio servers. | — |
 | **mcp/member-check.mjs** | apex-lsp diag APX1/APX2: a call or read of a Module.member or factory-instance member nothing defines. | — |
 | **mcp/output-level-mcp.mjs** | Wrap a stdio MCP server with bounded output levels and saved-result retrieval. | — |
 | **mcp/output-level-mcp.sh** | Agent MCP entrypoint: compact by default; outputLevel diagnostic/full and saved-result retrieval for every tool. | check-changes |

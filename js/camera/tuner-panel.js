@@ -17,7 +17,7 @@ let _scope = "mode";   // "mode" | "global" | "track" | "car"
 function curMode() { return CamModes.activeId(G); }
 function curLabel() { return CamModes.activeMode(G).label; }
 function syncContext() {
-  const trackId = G.track && G.track.def && G.track.def.id || G.track && G.track.id || G.store.get("trackId", null);
+  const trackId = TrackSpace.currentId(G);
   const team = typeof Teams !== "undefined" && Teams.LIST && Teams.LIST[G.teamIdx];
   CamTune.setContext(trackId, team && team.id);
 }

@@ -461,7 +461,8 @@ const Input = (function () {
     remoteMs = n;
     if (hadPhoneTilt !== phoneTiltAvailable()) onPhoneTiltChange?.();
     if (remoteDriveReady && (remoteDriveEngaged() || remHeld)) {
-      // Remote pedals take priority over the pad, but its steering does not.
+        // Dock ownership, not the steer value (that is DEVICE_SOURCES): pedals clear
+        // a driving pad; a phone stick does not while the pad stick is deflected.
       if (drivingPadKey !== null && remoteDriveEngaged(padSteerActive())) drivingPadKey = null;
       noteInputSource(owner === "phone" || !remStick ? "phone" : "controller");
     }
@@ -2200,6 +2201,71 @@ const Input = (function () {
     rampDt = (typeof stepDt === "number" && stepDt > 0 && isFinite(stepDt)) ? Math.min(0.1, stepDt) : null;
     try { return steerNow(); } finally { rampDt = null; }
   }
+
+  // One ordered device list (#7928 m1L, #7509 Ph7, D3 A). Earlier wins: a held
+  // key (full travel), then the on-screen pedal ("screen", where it already sat),
+  // then an engaged phone, then the pad. Steer skips "screen" and falls through
+  // to buttons, tilt and touch. undefined = not claiming; booleans return true,
+  // never false, so a quiet source cannot hide a later one.
+  const DEVICE_SOURCES = ["key", "screen", "phone", "pad"];
+
+  function deviceSource(channel, source, steerKey, keyHeld) {
+    const level = channel.endsWith("Level");
+    const pedal = channel.startsWith("throttle") ? "thr" : channel.startsWith("brake") ? "brk" : "";
+    if (source === "key") {
+      if (channel === "steer") {
+        if (keyHeld) return steerKey;
+        // Release ramp still beats a phone while the pad is quiet. It yields
+        // only to a deflected pad, so an engaged phone (now above the pad) takes that slot.
+        if (Math.abs(steerKey) > 0.001 && !padSteerActive()) return steerKey;
+        return undefined;
+      }
+      if (pedal) return keyDrive(pedal === "thr" ? keyThrottle : keyBrake) ? (level ? 1 : true) : undefined;
+      return channel === "look" && keyDrive(keyLookBack) ? true : undefined;
+    }
+    if (source === "screen") {
+      if (pedal === "thr") {
+        const touch = touchThrottleLevel();
+        if (touch > 0 && !navBlocksTouch()) return level ? touch : true;
+      } else if (pedal === "brk" && btnBrake && btnBrakeVal > 0 && !navBlocksTouch()) return level ? btnBrakeVal : true;
+      return undefined;
+    }
+    if (source === "phone") {
+      if (channel === "steer") {
+        // A paired phone WITH a sensor: the tilt pipeline fed by remoteSample,
+        // whatever the local mode. Pedals-only phones fall through to it.
+        // A centered stick, a level tilt, or a blocked phone still claims the
+        // wheel when the pad is quiet (on-screen arrows must not steer under
+        // it) but must not hide a deflected pad. Only an engaged phone outranks the pad.
+        if (!(remoteDriveReady && remoteSteers())) return undefined;
+        const blocked = remoteDrivingBlocked();
+        if (padSteerActive() && (blocked || !remoteSteerEngaged())) return undefined;
+        return blocked ? 0 : remStick ? analogShape(remSteer, "pad") : analogShape(tiltSteering(), "tilt");
+      }
+      if (pedal === "thr") return remoteThrottle() ? (level ? pedalLevel(remThr, remPedalDz) : true) : undefined;
+      if (pedal === "brk") return remoteBrake() ? (level ? pedalLevel(remBrk, remPedalDz) : true) : undefined;
+      return channel === "look" && remoteDriveActive() && !!(remHeld & REMOTE_HELD.lookBack) ? true : undefined;
+    }
+    if (source !== "pad") return undefined;
+    if (channel === "steer") {
+      if (!padSteerActive()) return undefined;
+      // The d-pad half of padSteer is digital and already ramped — it must not
+      // also be curved and speed-scaled as if it were a deflection.
+      return padSteerAnalog ? analogShape(padSteer, padIsWheel ? "wheel" : "pad") : padSteer;
+    }
+    if (pedal === "thr") return level ? padThrottleVal : (padThrottle ? true : undefined);
+    if (pedal === "brk") return level ? padBrakeVal : (padBrake ? true : undefined);
+    return channel === "look" && padLookBack ? true : undefined;
+  }
+
+  function readDevice(channel, steerKey = 0, keyHeld = false) {
+    for (let i = 0; i < DEVICE_SOURCES.length; i++) {
+      const v = deviceSource(channel, DEVICE_SOURCES[i], steerKey, keyHeld);
+      if (v !== undefined) return v;
+    }
+    return undefined;
+  }
+
   function steerNow() {
     if (padConnected) advanceDpad();
     // A key HELD when a menu opened (Pause in a friend race, which keeps
@@ -2207,15 +2273,8 @@ const Input = (function () {
     // on Resume instead of carrying the angle it had under the card (#6268).
     const keyHeld = keyLeft || keyRight;
     if (keyHeld && navBlocksTouch()) { keySteerVal = 0; keySteerT = nowMs(); return 0; }
-    const k = keyboardSteer();
-    if (keyHeld) return k;
-    // The d-pad half of padSteer is digital and already ramped — it must not
-    // also be curved and speed-scaled as if it were a deflection.
-    if (padSteerActive()) return padSteerAnalog ? analogShape(padSteer, padIsWheel ? "wheel" : "pad") : padSteer;
-    if (Math.abs(k) > 0.001) return k;
-    // A paired phone WITH a sensor: the tilt pipeline fed by remoteSample,
-    // whatever the local mode. Pedals-only phones fall through to it.
-    if (remoteDriveReady && remoteSteers()) return remoteDrivingBlocked() ? 0 : remStick ? analogShape(remSteer, "pad") : analogShape(tiltSteering(), "tilt");
+    const picked = readDevice("steer", keyboardSteer(), keyHeld);
+    if (picked !== undefined) return picked;
     // On-screen buttons and the drag wheel. A friend race keeps simulating
     // under the pause menu; the pad already zeroes itself while a menu is open.
     // Gate on anyOpen(), NOT navOpen(): navOpen() is also true on the title
@@ -2234,9 +2293,11 @@ const Input = (function () {
   function remoteDriveActive() { return remoteDriveReady && remoteActive() && !remoteDrivingBlocked(); }
   function remoteThrottle() { return remoteDriveActive() && remThr > remPedalDz; }
   function remoteBrake() { return remoteDriveActive() && remBrk > remPedalDz; }
+  function remoteSteerEngaged() {
+    return remStick ? Math.abs(remSteer) > 0.05 : !!(remRoll && Math.abs(tiltRaw - tiltZero) > 2);
+  }
   function remoteDriveEngaged(steeringBlocked = false) {
-    return remThr > remPedalDz || remBrk > remPedalDz ||
-      (!steeringBlocked && (remStick ? Math.abs(remSteer) > 0.05 : remRoll && Math.abs(tiltRaw - tiltZero) > 2));
+    return remThr > remPedalDz || remBrk > remPedalDz || (!steeringBlocked && remoteSteerEngaged());
   }
   // anyOpen() = pause/settings/sheets. navOpen() also covers title #overlay.
   // LATCHED ONCE PER FRAME, at the start of poll() (PERF-HUNT-2 S5): updateCar asks
@@ -2276,19 +2337,12 @@ const Input = (function () {
   // Held keys stay held for Resume, but an open menu owns them: like the
   // on-screen pedals, they do not drive under it (#6268).
   function keyDrive(held) { return held && !navBlocksTouch(); }
-  function throttle() {
-    return keyDrive(keyThrottle) || (touchThrottleLevel() > 0 && !navBlocksTouch()) || padThrottle || remoteThrottle();
-  }
+  function throttle() { return readDevice("throttle") === true; }
 
-  function braking() {
-    return keyDrive(keyBrake) || (btnBrake && btnBrakeVal > 0 && !navBlocksTouch()) || padBrake || remoteBrake();
-  }
+  function braking() { return readDevice("brake") === true; }
 
-  // 0..1 pedal travel. A KEY is digital and is therefore always full travel; an
-  // analog trigger and an on-screen pedal both report how far they actually are.
-  // Priority matches throttle()/braking(): whichever source is pressed wins, and
-  // the keyboard wins over everything so a desktop player is never modulated by
-  // a stray pad axis.
+  // 0..1 pedal travel. A key is digital, so it is full travel; a trigger and an
+  // on-screen pedal report how far they actually are. Who wins is DEVICE_SOURCES.
   function touchThrottleLevel() { return btnThrottle ? (throttleLatched ? 1 : btnThrottleVal) : 0; }
   function localDriveEngaged() {
     return keyLeft || keyRight || keyThrottle || keyBrake ||
@@ -2298,17 +2352,12 @@ const Input = (function () {
     if (level > 0 && drivingPadKey !== null && !menuOverlayOpen()) drivingPadKey = null;
   }
   function throttleLevel() {
-    if (keyDrive(keyThrottle)) return 1;
-    const touch = touchThrottleLevel();
-    if (touch > 0 && !navBlocksTouch()) return touch;
-    if (remoteThrottle()) return pedalLevel(remThr, remPedalDz);
-    return padThrottleVal;
+    const v = readDevice("throttleLevel");
+    return v === undefined ? 0 : v;
   }
   function brakeLevel() {
-    if (keyDrive(keyBrake)) return 1;
-    if (btnBrake && btnBrakeVal > 0 && !navBlocksTouch()) return btnBrakeVal;
-    if (remoteBrake()) return pedalLevel(remBrk, remPedalDz);
-    return padBrakeVal;
+    const v = readDevice("brakeLevel");
+    return v === undefined ? 0 : v;
   }
 
   // Live device, NEUTRAL_INPUT's shape plus pedal levels. Readers are the exported
@@ -2379,7 +2428,7 @@ const Input = (function () {
      it was removed on request — the dock had grown to five buttons in one thumb
      column once PIT landed beside it, and a glance over the shoulder is the
      control that least deserves a permanent seat there. */
-  function lookingBack() { return keyDrive(keyLookBack) || padLookBack || (remoteDriveActive() && !!(remHeld & REMOTE_HELD.lookBack)); }
+  function lookingBack() { return readDevice("look") === true; }
 
   /* FREE-LOOK inputs for CamFeel. lookStick() is the latest right-stick sample
      (−1..1); consumeLookMouse() returns and clears RMB-drag pixel deltas.

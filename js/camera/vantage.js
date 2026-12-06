@@ -30,7 +30,7 @@ const _dirScr = [0, 0, 0];
 // The per-call inputs the hoisted helpers below read (set at vantage() entry),
 // so no closure is built per frame.
 let _vTrack = null, _vS = 0, _vOnboard = false;
-function _vWrapS(v) { const L = _vTrack.total; v %= L; return v < 0 ? v + L : v; }
+const _vWrapS = (v) => TrackSpace.wrapS(_vTrack, v);
 function _vElevY(at) { return _vOnboard ? null : centreY(_vTrack, at); }
 // Pooled return: safe because every branch of vantage() calls aheadPt() at
 // most once per invocation (the mode branches are mutually exclusive, and no

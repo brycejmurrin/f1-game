@@ -10,6 +10,8 @@ function loadApex(G, extra) {
     CamModes: { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }] }, LightTune: { TUNE_DEFS: [], LT: {} },
     AgentView: { create: () => ({}) },
   }, extra));
+  context.window = context.window || context;   // simSteps banks through PhysicsConsts.fixedStep
+  vm.runInContext(fs.readFileSync(new URL("../../js/physics/consts.js", import.meta.url), "utf8"), context, { filename: absSrc("js/physics/consts.js") });
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex-net.js", import.meta.url), "utf8"), context);
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/agent-race.js", import.meta.url), "utf8"), context, { filename: absSrc("js/agent/agent-race.js") });
   for (const f of ["apex-cam.js", "apex-track.js", "apex-lobby.js"])

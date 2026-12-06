@@ -209,6 +209,17 @@ const TrackSceneryData = (function () {
     return spec.wraps[w % spec.wraps.length];
   };
 
-  return { NC, DC, BLD, CROWD_DAY, WINTINTS, HOUSE_WALLS, HOUSE_ROOFS, MOTORHOME_BODY, SIGN_SEG, SIGN_DIGIT, FURN_DEF, THEME_DEF, resolveCityStyle, ATM, COL, STAND_LIVERIES, STAND_SET_DEF, GP_DISTANCE_KM, wrapColour };
+  // Overhead clearance (#7668 row 11). Two defaults, recorded and not unified:
+  // CLEARANCE_DEFAULT is the fill when a pedestrian bridge's `clearance` is
+  // undefined (circuit-kit). CLEARANCE_MIN is the floor under which models.js
+  // and circuit-kit reject the span. CLEARANCE_BOX is what build-props uses for
+  // a falsy clearance when it sizes support legs and the region box
+  // (`clearance || 5`); that spec never emits, because overheadSpan rejects it.
+  // identity.js's underpass still spells 5.5 at its own call (a later member).
+  const CLEARANCE_MIN = 4.8;
+  const CLEARANCE_DEFAULT = 5.5;
+  const CLEARANCE_BOX = 5;
+
+  return { NC, DC, BLD, CROWD_DAY, WINTINTS, HOUSE_WALLS, HOUSE_ROOFS, MOTORHOME_BODY, SIGN_SEG, SIGN_DIGIT, FURN_DEF, THEME_DEF, resolveCityStyle, ATM, COL, STAND_LIVERIES, STAND_SET_DEF, GP_DISTANCE_KM, wrapColour, CLEARANCE_MIN, CLEARANCE_DEFAULT, CLEARANCE_BOX };
 })();
 Object.freeze(TrackSceneryData);

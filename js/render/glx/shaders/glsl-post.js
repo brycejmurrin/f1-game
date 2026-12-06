@@ -3,7 +3,7 @@
  * the post chain — POST_VS fullscreen triangle, bloom
  * (BRIGHT/BLUR/DOWN/UP), SSAO, volumetric sun shafts (GODRAY), the COMPOSITE
  * (tone-map + grade + SSR + flare + vignette), FXAA, SGSR1 spatial upscale,
- * and the shadow-map depth passes (DEPTH_*, BLOCKER_FS).
+ * and the shadow-map depth fragment plus the PCSS blocker (DEPTH_FS, BLOCKER_FS).
  * Split from the old monolithic glx-shaders.js. Template strings may
  * interpolate GLXChunks (js/render/glx/shaders/glsl-chunks.js — loads first); each file
  * registers its programs on the shared GLXShaders global. All shader files
@@ -1538,26 +1538,6 @@ void main() {
   outColor = vec4(color.xyz, 1.0);
 }`;
 
-  // Depth-only pass for shadow map — renders world position into depth buffer.
-  // Sun/lamp shadow depth pass. Mirrors LIT_VS's instancing gate so instanced
-  // scenery CASTS shadows: without it an instanced prop would light correctly and
-  // then drop no shadow, which reads as a floating object rather than a bug.
-  // Locations 5-8 are the same four instance-matrix columns LIT_VS declares, and
-  // uInstanced defaults to 0 so every existing caller is byte-identical.
-  const DEPTH_VS = `#version 300 es
-layout(location=0) in vec3 aPos;
-layout(location=5) in vec4 aInst0;
-layout(location=6) in vec4 aInst1;
-layout(location=7) in vec4 aInst2;
-layout(location=8) in vec4 aInst3;
-uniform float uInstanced;
-uniform mat4 uModel;
-uniform mat4 uLightVP;
-void main() {
-  mat4 M = uInstanced > 0.5 ? mat4(aInst0, aInst1, aInst2, aInst3) : uModel;
-  gl_Position = uLightVP * M * vec4(aPos, 1.0);
-}`;
-
   const DEPTH_FS = `#version 300 es
 void main() {}`;
 
@@ -1648,5 +1628,5 @@ out vec4 outColor;
 void main() {
   outColor = vec4(texture(uTex, vUV).rgb, 1.0);
 }`;
-  window.GLXShaders = Object.assign(window.GLXShaders || {}, { POST_VS, BRIGHT_FS, BLUR_FS, DOWN_FS, UP_FS, SSAO_FS, GODRAY_FS, SSR_FS, COMPOSITE_FS, FXAA_FS, SGSR_FS, DEPTH_VS, DEPTH_FS, BLOCKER_FS, MIRROR_FS, MIRROR_GLASS_FS });
+  window.GLXShaders = Object.assign(window.GLXShaders || {}, { POST_VS, BRIGHT_FS, BLUR_FS, DOWN_FS, UP_FS, SSAO_FS, GODRAY_FS, SSR_FS, COMPOSITE_FS, FXAA_FS, SGSR_FS, DEPTH_FS, BLOCKER_FS, MIRROR_FS, MIRROR_GLASS_FS });
 })();

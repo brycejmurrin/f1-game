@@ -2,9 +2,11 @@
 
 ## Finding work
 
-Search, never page `list_issues` (its pages miss issues): GitHub MCP `search_issues` with
-`repo:brycejmurrin/f1-game is:issue is:open label:ready -label:claimed -label:blocked -label:epic`. An `epic` is a
-parent; its sub-issues are the work. In a Claude cloud session `gh api search/*` is refused (repo-scoped REST only).
+Search, never page `list_issues` (its pages miss issues). The read is REST, not the retired GitHub MCP (D-063):
+`gh api "search/issues?q=repo:brycejmurrin/f1-game+is:issue+is:open+label:ready+-label:claimed+-label:blocked+-label:epic"`.
+An `epic` is a parent; its sub-issues are the work. In a Claude cloud session `gh api search/*` is refused
+(repo-scoped REST only): `node tools/ci/ready-sweep.mjs` prints `LAUNCHABLE #n` for the stricter launchable set
+(skill `dispatcher`).
 
 ## Native `blocked_by`
 
