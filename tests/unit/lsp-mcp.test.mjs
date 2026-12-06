@@ -15,11 +15,10 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { Lsp, TOOLS, callTool, classify, codeMask, inCommentOrString, fileScopedSymbol } from "../../tools/mcp/lsp-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function client(env = process.env) {
   const p = spawn(process.execPath, [path.join(ROOT, "tools/mcp/lsp-mcp.mjs")], { cwd: ROOT, env, stdio: ["pipe", "pipe", "inherit"] });

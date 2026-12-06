@@ -6,12 +6,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
 import path from "path";
 import vm from "vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 
 function bootEnsure(opts) {

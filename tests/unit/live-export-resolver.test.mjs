@@ -4,11 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { pinKeyMatches, specsAffectedByImpact } from "../../tools/lib/impact-map.mjs";
 import { LIVE_EXPORT_RE, OWNER_PROFILES, newestLiveExport, pickNewestLiveExport, readProfile } from "../../tools/lib/bryce-phone.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("pickNewestLiveExport picks the newest date in the name and ignores names that do not match", () => {
   assert.equal(pickNewestLiveExport([

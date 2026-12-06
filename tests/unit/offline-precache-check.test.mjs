@@ -11,11 +11,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
 import { nodeRun } from "../helpers/node-run.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CHECK = path.join(ROOT, "tools/check/offline-precache-check.cjs");
 const src = fs.readFileSync(CHECK, "utf8");
 const run = (...args) => nodeRun(CHECK, args, {}, { timeout: 20000 });

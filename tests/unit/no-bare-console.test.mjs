@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 // AGENTS.md: logging goes through Log (js/core/log.js), never bare console.* —
 // namespace first arg, console threshold warn, ring buffer info. Stated for
@@ -12,7 +12,6 @@ import { fileURLToPath } from "node:url";
 // warning); that seam is gone and the file has no console reference left, so the
 // entry was dropped, and the allowlist is now checked for stale entries.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const ALLOW = {
   "js/core/log.js": "the Log implementation itself",

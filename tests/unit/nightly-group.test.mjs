@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { ROTATION, EXCLUDED, UNSCHEDULED, groupForDay, dayIndex, bare } from "../../tools/ci/nightly-group.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const GROUPS = JSON.parse(fs.readFileSync(new URL("../../tests/groups.json", import.meta.url), "utf8")).groups;
 const PKG = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
@@ -40,8 +41,7 @@ test("every EXCLUDED key names a real group, and every rotated group is a browse
   assert.equal("test:no-such-group" in GROUPS, false);
 });
 
-const ROOT = new URL("../../", import.meta.url);
-const WORKFLOWS = path.join(ROOT.pathname, ".github/workflows");
+const WORKFLOWS = path.join(ROOT, ".github/workflows");
 
 /** Every place a group can have a home: the workflows, the deploy protocol,
  *  the edit-loop gate, and verify-change's routing table. Read as ONE blob and
@@ -51,7 +51,7 @@ const WORKFLOWS = path.join(ROOT.pathname, ".github/workflows");
 const HOMES = () => [
   ...fs.readdirSync(WORKFLOWS).map((f) => fs.readFileSync(path.join(WORKFLOWS, f), "utf8")),
   ...["tools/ci/deploy.mjs", "tools/ci/tooling-fast.mjs", "tools/ci/verify-change.mjs", "tools/ci/pick-tests.mjs"]
-    .map((f) => fs.readFileSync(new URL(f, ROOT), "utf8")),
+    .map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")),
 ].join("\n");
 
 test("EVERY group has a home: a workflow, a local gate, the rotation, or a stated reason", () => {
@@ -108,7 +108,7 @@ test("the two un-ratcheted audit aliases still point at a suite that DOES gate t
     assert.ok(sweeps.includes(suite), `${group} is excused because ${suite} gates the same audit in test:sweeps, and it is no longer there`);
     const cli = String(GROUPS[group].cmd || "").match(/tools\/track\/[\w-]+\.cjs/)?.[0];
     assert.ok(cli, `${group} no longer names an audit CLI`);
-    assert.ok(fs.readFileSync(new URL(suite, ROOT), "utf8").includes(cli),
+    assert.ok(fs.readFileSync(path.join(ROOT, suite), "utf8").includes(cli),
       `${suite} no longer spawns ${cli}, so ${group} is not covered by it after all`);
   }
 });
