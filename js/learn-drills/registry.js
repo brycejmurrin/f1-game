@@ -1,6 +1,6 @@
 /* Apex 26 — DrillRegistry: the one host for LEARN's on-track scenario drills (#6920 U4.1, #6559 step 0).
    A drill is a frozen descriptor, define({id, lesson, setup, begin, guide}): `setup` names the session it races
-   (flow, session, track id, weather, changeable, grid, duel, dirtyAir, wind; optional laps, a positive integer), `begin(G, port)` places the cars once
+   (flow, session, track id, weather, changeable, grid, duel, dirtyAir, wind; optional laps and field size), `begin(G, port)` places the cars once
    the grid is up (false = could not start), `guide(G)` builds its render-only lesson cues ({draw, hide, car, remove}).
    create(G, hooks) is game.js's host: launch(id) snapshots the player's settings, writes the drill's and starts the
    race; end(reason) puts every one back (the flow through G's setter, MenuQuitTail.keepFlow last, #6713).
@@ -27,14 +27,16 @@ const DrillRegistry = (function () {
   "use strict";
 
   const SETUP = ["flow", "session", "track", "weather", "changeable", "grid", "duel", "dirtyAir", "wind"];
-  const SETUP_OPT = ["laps"];   // optional: laps = the race length in laps (a positive integer; game.js reads `laps || 1`)
+  const SETUP_OPT = ["laps", "field"];   // optional race length and number of cars, including the player
   const defs = new Map();
 
   function define(desc) {
     if (!desc || typeof desc.id !== "string" || !desc.id || typeof desc.begin !== "function" || !desc.setup ||
         SETUP.some(k => !(k in desc.setup)) ||
         Object.keys(desc.setup).some(k => !SETUP.includes(k) && !SETUP_OPT.includes(k)) ||
-        ("laps" in desc.setup && !(Number.isInteger(desc.setup.laps) && desc.setup.laps >= 1))) throw new Error("DrillRegistry.define: bad descriptor " + (desc && desc.id));
+        ("laps" in desc.setup && !(Number.isInteger(desc.setup.laps) && desc.setup.laps >= 1)) ||
+        ("field" in desc.setup && !(Number.isInteger(desc.setup.field) && desc.setup.field >= 2 && desc.setup.field <= 22)))
+      throw new Error("DrillRegistry.define: bad descriptor " + (desc && desc.id));
     if (defs.has(desc.id)) return defs.get(desc.id);   // idempotent: the lazy definer runs on every LEARN open
     const d = Object.freeze({ ...desc, setup: Object.freeze({ ...desc.setup }) });
     defs.set(d.id, d);
@@ -84,6 +86,14 @@ const DrillRegistry = (function () {
     });
     let current = null;
     let lastResult = null;
+
+    // Preserve the original teammate and player for the default two-car drills.
+    function field(cars, player) {
+      const count = current?.d.setup.field || 2;
+      const rival = cars.find(c => c !== player && c.team === player?.team) || cars.find(c => c !== player);
+      const others = count > 2 ? cars.filter(c => c !== player && c !== rival).slice(0, count - 2) : [];
+      return [rival, ...others, player].filter(Boolean);
+    }
 
     // Use the production race, wind, aero and checkpoint code. These settings
     // belong to the drill and are restored when its race ends or cannot start.
@@ -250,6 +260,7 @@ const DrillRegistry = (function () {
 
     return {
       launch,
+      field,
       begin: () => (current ? current.begin() : false),
       end,
       tick,

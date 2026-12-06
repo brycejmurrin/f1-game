@@ -180,6 +180,7 @@ interface DrillPort extends Pick<GameCtx, "startRace" | "goRolling" | "store"> {
   physState(): Opaque | null;
   variant(): string | null;
   announce(msg: string, dur?: number, kind?: string): boolean;
+  result(scored: { value: number; unit: string; better: "high" | "low"; clean: boolean } & Opaque): Opaque | null;
 }
 
 /** One time-trial leaderboard row — GameStore.ttBoard(trackId). */
@@ -866,6 +867,7 @@ interface GameCtx {
 /** What DrillRegistry.create returns: one drill at a time, launched from the menu. */
 interface DrillHost {
   launch(id: string): boolean;
+  field(cars: CarState[], player: CarState): CarState[];
   begin(): boolean;
   end(reason?: string): boolean;
   retry(): boolean;
