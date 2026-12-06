@@ -23,9 +23,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url);
-const read = (rel) => readFileSync(new URL(rel, ROOT), "utf8");
+const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
 const loaderSrc = read("js/core/script-loader.js");
 const bundlesSrc = read("js/core/lazy-bundles.js");

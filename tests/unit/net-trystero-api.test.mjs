@@ -18,9 +18,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const VENDOR = path.join(ROOT, "vendor/trystero-0.25.4");
 const nostrSrc = fs.readFileSync(path.join(VENDOR, "nostr/index.js"), "utf8");
 const ours = fs.readFileSync(path.join(ROOT, "js/net/nostr.js"), "utf8");

@@ -19,11 +19,10 @@ import fs from "node:fs";
 import path from "node:path";
 import http from "node:http";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 seedLogGlobal();
 
 // The module reads localStorage; node has none. A two-line stand-in is enough
