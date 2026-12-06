@@ -676,7 +676,7 @@ const PhonePad = (function () {
     const pending = [], sentTimes = new Map();
     const EDGE_CAP = 24;
     let expired = 0, rejected = 0, healthState = "unavailable";
-    const canVibrate = () => typeof opts.vibrate === "function" || (typeof navigator !== "undefined" && typeof navigator.vibrate === "function" && navigator.maxTouchPoints > 0);
+    const canVibrate = () => typeof opts.vibrate === "function" || InputHaptics.navCanVibrate();
     function flush() {
       if (closed || transport.status !== "open") return;
       if (helloPending) helloPending = !transport.send(T.EVENT, encodeHello("pad", canVibrate(), true, opts.peerId, true, true, undefined, now()));
@@ -694,9 +694,7 @@ const PhonePad = (function () {
       healthState = !peerAck ? "unavailable" : age > 1500 ? "reconnecting" : ackAt < 0 ? "waiting" : age > 400 ? "degraded" : age < 250 ? "good" : healthState === "good" ? "good" : "degraded";
       return { state: healthState, ageMs: ackAt < 0 ? null : Math.max(0, age), touchSupported: peerSteer };
     }
-    const vibrate = opts.vibrate || ((ms) => {
-      try { if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(ms); } catch (e) { /* advisory */ }
-    });
+    const vibrate = opts.vibrate || ((ms) => { InputHaptics.buzz(ms); });
     const wireSample = { seq: 0, roll: null, thr: 0, brk: 0, held: 0 };
 
     function send(force) {

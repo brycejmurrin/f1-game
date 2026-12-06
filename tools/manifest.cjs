@@ -1698,6 +1698,7 @@ const CONTROLLER = [
   "js/input/touch-button-actions.js",
   "js/ui/touch-button-settings.js",
   "js/input/phone-pad-codec.js",
+  "js/input/haptics.js", // navCanVibrate + buzz, shared with the game page
   "js/input/phone-pad-page.js",
   "js/input/phone-pad.js",
   ...COMPANION_TAIL,

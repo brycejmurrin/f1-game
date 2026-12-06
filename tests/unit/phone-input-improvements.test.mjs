@@ -28,7 +28,7 @@ function boot() {
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     RTCPeerConnection: class { constructor() { this.connectionState = 'new'; } close() {} },
   });
-  for (const f of ['js/net/bytes.js', 'js/net/ice.js', 'js/net/transport.js', 'js/net/transport-rtc.js', 'js/net/transport-loopback.js', 'js/input/tilt-roll.js', 'js/input/pedal-travel.js', 'js/input/touch-button-actions.js', 'js/input/phone-pad-codec.js', 'js/input/phone-pad-page.js', 'js/input/phone-pad.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  for (const f of ['js/net/bytes.js', 'js/net/ice.js', 'js/net/transport.js', 'js/net/transport-rtc.js', 'js/net/transport-loopback.js', 'js/input/tilt-roll.js', 'js/input/pedal-travel.js', 'js/input/touch-button-actions.js', 'js/input/phone-pad-codec.js', 'js/input/haptics.js', 'js/input/phone-pad-page.js', 'js/input/phone-pad.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const { P, C, HELD, T } = vm.runInContext('({P:PhonePad,C:PhonePadCodec,HELD:PhonePadPage.HELD,T:NetTransport})', ctx);
   return { ctx, P, C, HELD, T, clock, document, window, beat: () => { for (const fn of intervals.values()) fn(); } };
 }

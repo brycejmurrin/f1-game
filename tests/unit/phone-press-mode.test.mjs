@@ -14,7 +14,7 @@ seedLogGlobal();
 const run = (ctx, files) => { for (const f of files) vm.runInContext(fs.readFileSync(absSrc(f), "utf8"), ctx, { filename: absSrc(f) }); };
 function page(globals = {}) {
   const ctx = vm.createContext({ ...globals });
-  run(ctx, ["js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/phone-pad-page.js"]);
+  run(ctx, ["js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js"]);
   return vm.runInContext("({ PedalTravel, PhonePadPage, TouchButtonActions })", ctx);
 }
 const { PhonePadPage } = page();
@@ -187,7 +187,7 @@ test("PRESS MODE is stored only as HOLD, only for the latching buttons, and HOLD
 
 test("the phone's editor offers PRESS MODE for BOOST / OT / AERO only; HOLD hides ACTIVATION", () => {
   const dom = makeDom(), ctx = vm.createContext({ document: dom.document });
-  run(ctx, ["js/input/pedal-travel.js", "js/input/controller-profiles.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/phone-pad-page.js", "js/ui/touch-button-settings.js"]);
+  run(ctx, ["js/input/pedal-travel.js", "js/input/controller-profiles.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/ui/touch-button-settings.js"]);
   const [model, editor] = vm.runInContext("[PedalTravel, TouchButtonSettings]", ctx);
   const host = dom.document.createElement("div"); host.id = "pt"; dom.body.appendChild(host);
   editor.mount(host, model.phoneButtons, { standalone: true });
