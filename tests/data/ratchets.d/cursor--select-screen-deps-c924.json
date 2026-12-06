@@ -1,11 +1,7 @@
 {
-  "files": {
-    "js/ui/select-screen.js": {
-      "lines": 12
-    }
-  },
+  "files": {},
   "tree": {
-    "eagerCodeBytes": 850,
-    "typeofGuards": -6
+    "eagerCodeBytes": -13,
+    "typeofGuards": -3
   }
 }
