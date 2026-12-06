@@ -11,7 +11,7 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 
 // PACE pinned: the standing-start acceleration bounds below are in M/S (20 < acc <
@@ -26,9 +26,7 @@ const pinPace = (page) => page.evaluate(() => window.__apex.setPhysics({ pace: 1
 // factory car cannot, and grids on pole (bug hunt 3 K2).
 async function startRace(page) {
   await pinFactorySeat(page);
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => window.__apex.race("monza", "day", "dry"));
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => window.__apex.go());
