@@ -35,14 +35,19 @@ function rawEnvHits(rel, text) {
 
 function scanTree() {
   const hits = [];
-  for (const dir of DIRS) {
-    const abs = path.join(ROOT, dir);
-    for (const name of fs.readdirSync(abs)) {
-      if (!/\.(m?js|cjs)$/.test(name)) continue;
-      const rel = `${dir}/${name}`;
-      hits.push(...rawEnvHits(rel, fs.readFileSync(path.join(abs, name), "utf8")));
+  const walk = (abs, relDir) => {
+    for (const name of fs.readdirSync(abs, { withFileTypes: true })) {
+      const rel = `${relDir}/${name.name}`;
+      const child = path.join(abs, name.name);
+      if (name.isDirectory()) {
+        walk(child, rel);
+        continue;
+      }
+      if (!/\.(m?js|cjs)$/.test(name.name)) continue;
+      hits.push(...rawEnvHits(rel, fs.readFileSync(child, "utf8")));
     }
-  }
+  };
+  for (const dir of DIRS) walk(path.join(ROOT, dir), dir);
   return hits;
 }
 

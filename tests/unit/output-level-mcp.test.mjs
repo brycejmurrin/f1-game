@@ -38,7 +38,7 @@ createInterface({input:process.stdin}).on('line',line=>{
 });
 process.stderr.write('PRIVATE RAW OUTPUT SHOULD NEVER BE LOGGED');
 `;
-function harness(t, code = fixture, server = 'fixture', nodeArgs = [], env = process.env) {
+function harness(t, code = fixture, server = 'fixture', nodeArgs = [], env = cleanEnv()) {
   const root = mkTmpDir('output-gateway-');
   const child = spawn(process.execPath, [...nodeArgs, gateway, '--server', server, '--', process.execPath, '-e', code], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const messages = [], waiters = []; let stderr = '';
