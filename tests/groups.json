@@ -766,6 +766,7 @@
     "tests/unit/init-owner-resize-observer.test.mjs",
     "tests/unit/input-ghost.test.mjs",
     "tests/unit/input-no-track-reads.test.mjs",
+    "tests/unit/input-sample.test.mjs",
     "tests/unit/input-source-precedence.test.mjs",
     "// #1712: per-job inputs-hash path sets cover what guards / sweeps-parts read; ci.yml lookup-only cache + NO_MEMO nightly.",
     "tests/unit/inputs-hash.test.mjs",
