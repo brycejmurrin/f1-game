@@ -12,13 +12,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "path";
-import { fileURLToPath } from "node:url";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { seedStoreGlobal } from "../helpers/seed-store.mjs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 seedLogGlobal();
 seedStoreGlobal();
 

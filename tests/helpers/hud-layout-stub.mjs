@@ -14,7 +14,7 @@ let widgets = null;
 export function hudWidgets() {
   if (widgets) return widgets;
   const c = vm.createContext({});
-  for (const f of ["js/camera/cam-groups.js", "js/ui/hud-layout.js"]) {
+  for (const f of ["js/camera/cam-groups.js", "js/ui/hud-layout-pack.js", "js/ui/hud-layout.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8") + (f.endsWith("hud-layout.js") ? "\n;this.HL = HudLayout;" : ""), c, { filename: absSrc(f) });
   }
   return (widgets = c.HL.WIDGETS);

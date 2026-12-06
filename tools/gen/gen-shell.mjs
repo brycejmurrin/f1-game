@@ -79,8 +79,9 @@ export function replaceMarked(text, open, close, body) {
 //     (onload=, onclick=) are NOT allowed and the load-order test refuses them;
 //     the deferred stylesheets flip print→all from DEFER_CSS_SCRIPT instead.
 //     'strict-dynamic' needs nonces/hashes on every loader, so it is out. What
-//     it buys: no script from any origin but ours and the Spotify Web Playback
-//     SDK, and an injected inline <script>/onerror= no longer runs.
+//     it buys: no script from any origin but ours, the Spotify Web Playback
+//     SDK, and the pinned Sentry browser bundle (loaded only on the Pages host),
+//     and an injected inline <script>/onerror= no longer runs.
 //     'wasm-unsafe-eval' is Rapier (vendor/rapier, the optional debris world,
 //     which degrades if refused). No 'unsafe-eval'.
 //     style-src keeps 'unsafe-inline': the shell is styled by inline <style>
@@ -98,7 +99,7 @@ export function replaceMarked(text, open, close, body) {
 // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Security-Policy
 const CSP_DIRECTIVES = (scriptHashes) => [
   "default-src 'self'",
-  ["script-src 'self'", ...scriptHashes, "'wasm-unsafe-eval' https://sdk.scdn.co"].join(" "),
+  ["script-src 'self'", ...scriptHashes, "'wasm-unsafe-eval' https://sdk.scdn.co https://browser.sentry-cdn.com"].join(" "),
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",

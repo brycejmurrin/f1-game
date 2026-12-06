@@ -178,6 +178,7 @@ function layout({ W = 844, H = 390, ins = { "--sal": 47, "--sar": 47, "--sat": 0
     GameStore: { store: { get: (k, d) => d, set() {} } } };
   vm.createContext(ctx);
   vm.runInContext(read("js/camera/cam-groups.js"), ctx, { filename: absSrc("js/camera/cam-groups.js") });
+  vm.runInContext(read("js/ui/hud-layout-pack.js"), ctx, { filename: absSrc("js/ui/hud-layout-pack.js") });
   loadDom(ctx);
   loadUiShape(ctx);
   vm.runInContext(read("js/ui/hud-layout.js").replace(/^const HudLayout\b/m, "var HudLayout"), ctx, { filename: absSrc("js/ui/hud-layout.js") });

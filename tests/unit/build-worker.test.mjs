@@ -13,10 +13,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
 const MANIFEST = require("../../tools/manifest.cjs");
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 
 const Tracks = buildContext(null, { quiet: true, instancing: true });
 const main = Tracks._vmContext;

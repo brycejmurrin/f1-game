@@ -61,9 +61,10 @@ const FEATURES = Object.freeze({
 // rainHi (#7919 A5a): heavier rain streaks in js/fx/particles.js, same drop count and pool (all backends draw them).
 // lampGlareHi (#7919 m2): a 4-point starburst on lamp halos, TLX glow pass (tsl-fx.js).
 // cloudShadowHi (#7919 m3): TLX ground shade samples the sky's cloud field (tsl-lit.js).
+// shadowUhd (#7919 m6): smoother sun and car shadows — 16 blocker taps, 16 far / 24 near sun taps, 8 car taps (tsl-lit.js). TLX only, and only with float32-filterable (tlx-shadow.js).
 // cloudsVol (#7919 m8a): TLX sky marches that same deck (tsl-sky.js). The flat grade stays (m8b).
-// F, not Object.freeze: the key is 12 stripped bytes and this eager file's wall has no slack.
-const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, cloudsVol: 1 });
+// F, not Object.freeze: cloudsVol is 12 stripped bytes and this eager file's wall has no slack.
+const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }
@@ -102,7 +103,7 @@ function detail() {
 // Desktop scene experiments stay opt-in until their frame cost has been measured on hardware.
 const optInEffects = new Set(["garageProbeParallax", "rainCurtains", "rivalLiveryLod", "circuitSurfaces", "tyreWearVisual"]);
 const automaticEffects = new Set(["adaptiveModels", "brakeLightSpill", "gravelDebris"]);
-let automaticByPreset;
+let tierIsAutomatic;
 const phoneEffects = new Set(["garageProbeParallax", "anisotropy", "skyAtmo", "meshHi", "heroCar", "rivalLod", "garageHi", "crewHi",
   ...LodLadder.scenery.filter((s) => s.phone).map((s) => s.name)]);
 function phoneDetail() { return typeof GLX !== "undefined" && GLX.isMobile; }
@@ -125,11 +126,11 @@ function needsBundle() {
 function feature(name, building = false, ignoreShed = false) {
   if (automaticEffects.has(name)) {
     if (phoneDetail()) return false;
-    if (automaticByPreset === undefined) {
+    if (tierIsAutomatic === undefined) {
       const preset = presetById(gstore()?.get("gfxPreset", "high")) || presetById("high");
-      automaticByPreset = preset.tier === 0;
+      tierIsAutomatic = preset.tier === 0;
     }
-    return option(name, automaticByPreset);
+    return option(name, tierIsAutomatic);
   }
   if (optInEffects.has(name)) return option(name, false);
   if (APEX[name]) {
@@ -351,7 +352,7 @@ function set(id, opts = {}) {
   if (!p) return false;
   const prev = presetById(curId);
   curId = p.id;
-  automaticByPreset = p.tier === 0;
+  tierIsAutomatic = p.tier === 0;
   Log.info("game", `GfxQuality.set ${curId}` + (raw.id !== curId ? ` (capped from ${raw.id})` : ""));
   const st = gstore();
   if (st) {
@@ -409,7 +410,7 @@ function init() {
   const st = gstore();
   const rawId = (st && st.get("gfxPreset", null)) || defaultId(isMobile);
   curId = capId(presetById(rawId) ? rawId : defaultId(isMobile), isMobile);
-  automaticByPreset = current().tier === 0;
+  tierIsAutomatic = current().tier === 0;
   // Persist the cap so a stored "ultra" on a phone does not keep reappearing
   // as the unresolved preference on the next boot
   if (st && rawId !== curId) st.set("gfxPreset", curId);

@@ -19,6 +19,7 @@ const DesktopGraphics = (() => {
       aerialPersp: ["Aerial perspective haze", "Distance haze picks up the sky colour while keeping the same brightness. Requires three.js WebGPU on a desktop GPU."],
       lampGlareHi: ["Floodlight starburst", "Adds a soft four-point star to floodlight and lamp glare at night. Requires three.js WebGPU on a desktop GPU."],
       cloudShadowHi: ["Sky-matched cloud shadows", "Ground shade follows the clouds overhead and drifts with them. Requires three.js WebGPU on a desktop GPU."],
+      shadowUhd: ["Smoother sun shadows", "Softens the sun's shadow edge and the car's shadow with more samples. Requires three.js WebGPU with float32 filtering on a desktop GPU."],
       cloudsVol: ["Volumetric clouds", "Marches the existing cloud deck through a thin slab so the same clouds gain depth. The colour stays the current flat grade. Requires three.js WebGPU on a desktop GPU."],
       lampShadows: ["Floodlight shadows", "Lets floodlights cast shadows during night sessions."],
       brakeLightSpill: ["Brake heat lighting", "After dark, hot front brakes light the area around the wheels. With per-chunk lighting, ground illumination requires three.js."],

@@ -1087,6 +1087,93 @@ test("portrait orientation: no-arg read, slot choice, CLEAR and a failed write (
   assert.equal(c.storage.has("apex26.photoBackgroundPortrait"), false); assert.equal(c.storage.get("apex26.photoBackground"), L);
 });
 
+test("an untouched frame follows the window, and a tall photo sets the portrait menu background (#8866)", async () => {
+  const IMG = "data:image/jpeg;base64,ZmFrZQ==";
+  const portraitWin = (b) => { b.win.innerWidth = 393; b.win.innerHeight = 852; };
+  const landscapeWin = (b) => { b.win.innerWidth = 852; b.win.innerHeight = 393; };
+  const pick = (b, value) => { const frame = b.dom.byId("ps-aspect"); frame.value = value; frame.dispatchEvent({ type: "change" }); };
+  const tallPixels = { width: 600, height: 1300, data: new Uint8ClampedArray(600 * 1300 * 4) };
+  const use = async (b) => {
+    assert.equal(await b.api.capture(), true);
+    b.dom.byId("ps-background").click();
+    return {
+      aspect: b.api.state().aspect,
+      applies: b.dom.byId("ps-background-slot").textContent,
+      message: b.dom.byId("ps-message").textContent,
+      landscape: b.storage.get("apex26.photoBackground") || "",
+      portrait: b.storage.get("apex26.photoBackgroundPortrait") || "",
+    };
+  };
+
+  // Full scene keeps the phone's own tall frame (600x1300), which slotFor sends to portrait.
+  const tall = boot({ readback: tallPixels }); portraitWin(tall); tall.api.open({ source: "garage" });
+  const def = await use(tall);
+  assert.equal(def.aspect, "scene");
+  assert.equal(tall.dom.byId("ps-aspect").value, "scene");
+  assert.equal(def.applies, "Applies to Portrait menus.");
+  assert.equal(def.message, "Portrait menu background set.");
+  assert.equal(def.landscape, "");
+  assert.equal(def.portrait, IMG);
+
+  const wide = boot(); landscapeWin(wide); wide.api.open({ source: "garage" });
+  const land = await use(wide);
+  assert.equal(land.aspect, "wide");
+  assert.equal(land.message, "Landscape menu background set.");
+  assert.equal(land.landscape, IMG);
+  assert.equal(land.portrait, "");
+
+  const picked = boot({ readback: tallPixels }); portraitWin(picked); picked.api.open({ source: "garage" });
+  pick(picked, "wide");
+  const honoured = await use(picked);
+  assert.equal(honoured.aspect, "wide");
+  assert.equal(honoured.applies, "Applies to Landscape menus.");
+  assert.equal(honoured.message, "Landscape menu background set.");
+  assert.equal(honoured.landscape, IMG);
+  assert.equal(honoured.portrait, "");
+  picked.api.close(false); picked.api.open({ source: "garage" });
+  assert.equal(picked.api.state().aspect, "wide", "a frame the player picks stays");
+
+  const saved = boot(); portraitWin(saved); saved.api.open({ source: "garage" });
+  pick(saved, "wide");
+  assert.equal(await saved.api.capture(), true);
+  await saved.api.savePhoto();
+  saved.dom.byId("ps-library").children[0].children.find((el) => el.textContent.endsWith("MENU BACKGROUND")).click();
+  assert.equal(saved.dom.byId("ps-message").textContent, "Landscape menu background set.");
+  assert.equal(saved.storage.get("apex26.photoBackground"), IMG);
+  assert.equal(saved.storage.has("apex26.photoBackgroundPortrait"), false);
+
+  const spin = boot(); portraitWin(spin); spin.api.open({ source: "garage" });
+  assert.equal(spin.api.state().aspect, "scene");
+  spin.api.close(false); landscapeWin(spin); spin.api.open({ source: "garage" });
+  assert.equal(spin.api.state().aspect, "wide", "an untouched frame follows a rotate");
+
+  const upright = boot({ bitmap: async () => ({ width: 800, height: 1000, close() {} }) });
+  portraitWin(upright); upright.api.open({ source: "garage" });
+  const tallFile = upright.dom.byId("ps-import");
+  tallFile.files = [{ type: "image/jpeg", size: 1000 }];
+  tallFile.dispatchEvent({ type: "change" });
+  await turn();
+  assert.equal(upright.api.state().aspect, "scene");
+  assert.equal(upright.api.state().width, 800);
+  assert.equal(upright.api.state().height, 1000);
+  upright.dom.byId("ps-background").click();
+  assert.equal(upright.dom.byId("ps-message").textContent, "Portrait menu background set.");
+  assert.equal(upright.storage.get("apex26.photoBackground") || "", "");
+  assert.equal(upright.storage.get("apex26.photoBackgroundPortrait"), IMG);
+
+  // A landscape import on a tall phone still follows the photo, not the window.
+  const imported = boot(); portraitWin(imported); imported.api.open({ source: "garage" });
+  const file = imported.dom.byId("ps-import");
+  file.files = [{ type: "image/jpeg", size: 1000 }];
+  file.dispatchEvent({ type: "change" });
+  await turn();
+  assert.equal(imported.api.state().aspect, "wide");
+  imported.dom.byId("ps-background").click();
+  assert.equal(imported.dom.byId("ps-message").textContent, "Landscape menu background set.");
+  assert.equal(imported.storage.get("apex26.photoBackground"), IMG);
+  assert.equal(imported.storage.get("apex26.photoBackgroundPortrait") || "", "");
+});
+
 test("a captured or saved photo selects its own Home scene after the image is stored", async () => {
   for (const full of [false, true]) {
     const b = boot({homeScene: "garage", storageFull: full});

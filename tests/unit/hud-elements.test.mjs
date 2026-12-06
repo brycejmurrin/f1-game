@@ -180,6 +180,7 @@ test("broadcast REL default yields to an explicit store override and follows a s
 
 test("HudLayout eval survives HudElements.apply reading profile() (no TDZ abort)", () => {
   const cam = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
+  const pack = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
   const layout = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
   const written = {};
   const classes = new Set(["hud-prof-broadcast"]);
@@ -208,7 +209,7 @@ test("HudLayout eval survives HudElements.apply reading profile() (no TDZ abort)
   loadDom(ctx);
   loadUiShape(ctx);
   stubHudLayout(ctx); vm.runInContext(SRC + "; this.HudElements = HudElements;", ctx);
-  vm.runInContext(cam + "\n" + layout + "; this.HudLayout = HudLayout;", ctx);
+  vm.runInContext(cam + "\n" + pack + "\n" + layout + "; this.HudLayout = HudLayout;", ctx);
   assert.equal(typeof ctx.HudLayout, "object", "hud-layout.js finished; HudLayout is published");
   assert.equal(typeof ctx.HudLayout.profile, "function");
   assert.equal(typeof ctx.HudLayout.apply, "function");

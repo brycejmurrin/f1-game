@@ -415,6 +415,6 @@ const DesignerProfile = (function () {
     return api;
   }
 
-  return { create, HIT_PX, HIT_TOUCH, DRAG_MOUSE, DRAG_TOUCH };
+  return { create, HIT_PX, HIT_TOUCH, DRAG_MOUSE, DRAG_TOUCH, fmtKm };
 })();
 Object.freeze(DesignerProfile);

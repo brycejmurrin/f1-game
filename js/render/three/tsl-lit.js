@@ -177,6 +177,10 @@
     const AERIAL_PERSP = !!(ctx && ctx.aerialPersp);
     const shadowOn = !!(SHD && SHD.S.enabled && SHD.sunTex);
     const carShadowOn = !!(shadowOn && SHD.S.carEnabled && SHD.carTex);
+    // APEX shadowUhd (#7919 m6): tlx-shadow.js sets this only with GfxQuality.feature("shadowUhd") and float32-filterable. Off builds today's taps.
+    const SHADOW_UHD = !!(SHD && SHD.shadowUhd);
+    const uhdPt = (i) => { const r = Math.sqrt((i + 0.5) / 24) * 1.2, a = i * 2.39996322972865332; return [r * Math.cos(a), r * Math.sin(a)]; }; // Vogel disk, radius 1.2; far 16, near 24
+    const blk16 = (btap) => { const g = [-1, -1 / 3, 1 / 3, 1]; let z = btap(g[0], g[0]); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (x || y) z = min(z, btap(g[x], g[y])); return z; };
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);
     // GRAPHICS: EXTREME shadow extras (tlx-shadow-math.js csmMath, through shadowSys.x): JS gates, so with both off no
     // node below exists and every lit program is the pre-extras one. CSMX = 2 far sun cascades, LAMPXX = 2 more lamps.
@@ -378,9 +382,11 @@
     }
     if (LAMPXX) {   // lampXP = (slot 0 frame.lights index, slot 1 index, slot 0 armed, slot 1 armed)
       U.lampXVP0 = uniform(new THREE.Matrix4()); U.lampXVP1 = uniform(new THREE.Matrix4());
-      U.lampXP = uniform(new THREE.Vector4(-1, -1, 0, 0));
+      U.lampXP = uniform(new THREE.Vector4(-1, -1, 0, 0)); U.lampXTrack = uniform(new THREE.Vector2(-1, -1));
       U.bakeShColX0 = uniform(new THREE.Vector3(0, 0, 0)); U.bakeShColX1 = uniform(new THREE.Vector3(0, 0, 0));
     }
+    // Track id of the mapped lamp. lampShadowIdx is a frame.lights slot; the per-chunk idx tex stores track ids.
+    if (lampShadowOn) U.lampShadowTrack = uniform(-1.0);
     const SHARED_UNIFORMS = !(ctx && ctx.sharedUniforms === false);
     if (SHARED_UNIFORMS) for (const k in U) U[k].setGroup(renderGroup);
 
@@ -538,6 +544,11 @@
           if (_lampOn) U.lampShadowVP.value.fromArray(SHD.S.lampLightVP);
           U.lampShadowOn.value = _lampOn ? 1 : 0;
           U.lampShadowIdx.value = SHD.S.lampIdx;
+          const _trackOf = (idx) => {
+            const fn = window.TLXShaders && window.TLXShaders.lampTrackIndex;
+            return fn ? fn(frame.allLights, frame.lights, idx, frame.tailStart | 0) : -1;
+          };
+          if (U.lampShadowTrack) U.lampShadowTrack.value = _trackOf(SHD.S.lampIdx);
           const _sc = typeof LampBake !== "undefined" ? LampBake.shadowCol(frame, _lampOn ? SHD.S.lampIdx : -1, _bakeShScr) : _bakeShScr;
           U.bakeShCol.value.set(_sc[0], _sc[1], _sc[2]);
           if (LAMPXX) {
@@ -546,6 +557,7 @@
             if (on0) U.lampXVP0.value.fromArray(a.lightVP);
             if (on1) U.lampXVP1.value.fromArray(b.lightVP);
             U.lampXP.value.set(a.idx, b.idx, on0 ? 1 : 0, on1 ? 1 : 0);
+            if (U.lampXTrack) U.lampXTrack.value.set(_trackOf(a.idx), _trackOf(b.idx));
             const hasLB = typeof LampBake !== "undefined";
             let c = hasLB ? LampBake.shadowCol(frame, on0 ? a.idx : -1, _bakeShScr) : _bakeShScr;
             U.bakeShColX0.value.set(c[0], c[1], c[2]);
@@ -863,8 +875,7 @@
                 const blkT = shadowMapNode(SHD.blockerTex);
                 const btap = (px, py) =>
                   blkT.sample(flipUV(sc.xy.add(vec2(px, py).mul(bt)))).r;
-                const zb = min(min(btap(-1.0, 1.0), btap(1.0, 1.0)),
-                               min(btap(-1.0, -1.0), btap(1.0, -1.0)));
+                const zb = !SHADOW_UHD ? min(min(btap(-1.0, 1.0), btap(1.0, 1.0)), min(btap(-1.0, -1.0), btap(1.0, -1.0))) : blk16(btap);
                 const pen = clamp(z.sub(zb).mul(U.pcssPen), 0.0, 1.0);
                 R.assign(mix(float(1.5), float(6.0), pen));
               }).Else(() => {
@@ -892,23 +903,32 @@
             const sunT = shadowMapNode(SHD.sunTex);
             const tap = (px, py) =>
               sunT.sample(flipUV(sc.xy.add(rot(px, py)))).compare(z);
-            // 4 Poisson taps always; 4 more near the camera (js/render/glx/shaders/glsl-lit.js).
-            const s = tap(-0.94201624, -0.39906216)
-              .add(tap(0.94558609, -0.76890725))
-              .add(tap(-0.09418410, -0.92938870))
-              .add(tap(0.34495938, 0.29387760)).toVar();
-            const sh = float(1.0).toVar();
-            If(nearLod, () => {
-              s.addAssign(tap(-0.91588581, 0.45771432)
-                .add(tap(-0.81544232, -0.87912464))
-                .add(tap(-0.38277543, 0.27676845))
-                .add(tap(0.97484398, 0.75648379)));
-              sh.assign(s.mul(0.125));
-            }).Else(() => {
-              sh.assign(s.mul(0.25));
-            });
+            // 4 Poisson taps always; 4 more near the camera (js/render/glx/shaders/glsl-lit.js). shadowUhd: 16 always, 8 more near.
+            let sh;
+            if (!SHADOW_UHD) {
+              const s = tap(-0.94201624, -0.39906216)
+                .add(tap(0.94558609, -0.76890725))
+                .add(tap(-0.09418410, -0.92938870))
+                .add(tap(0.34495938, 0.29387760)).toVar();
+              sh = float(1.0).toVar();
+              If(nearLod, () => {
+                s.addAssign(tap(-0.91588581, 0.45771432)
+                  .add(tap(-0.81544232, -0.87912464))
+                  .add(tap(-0.38277543, 0.27676845))
+                  .add(tap(0.97484398, 0.75648379)));
+                sh.assign(s.mul(0.125));
+              }).Else(() => {
+                sh.assign(s.mul(0.25));
+              });
+            } else {
+              const s = float(0.0).toVar();
+              for (let i = 0; i < 16; i++) { const p = uhdPt(i); s.addAssign(tap(p[0], p[1])); }
+              sh = float(1.0).toVar();
+              If(nearLod, () => { for (let i = 16; i < 24; i++) { const p = uhdPt(i); s.addAssign(tap(p[0], p[1])); } sh.assign(s.mul(1 / 24)); })
+                .Else(() => { sh.assign(s.mul(1 / 16)); });
+            }
             // Dynamic CAR map min-combine (js/render/glx/shaders/glsl-lit.js): ortho, so no
-            // perspective divide; same bias; fixed tight 4-tap PCF.
+            // perspective divide; same bias; 4-tap PCF, 8 when shadowUhd is on.
             // S2 exact-zero gate: csh >= 0, so min(0, csh) == 0 — no car taps when every static tap read 0.
             if (carShadowOn) {
               If(U.carShadowOn.greaterThan(0.5).and(sh.greaterThan(0.0)), () => {
@@ -922,8 +942,9 @@
                   const carT = shadowMapNode(SHD.carTex);
                   const ctap = (px, py) =>
                     carT.sample(flipUV(cs.xy.add(vec2(px, py)))).compare(cz);
-                  const csh = ctap(-ct, -ct).add(ctap(ct, -ct))
-                    .add(ctap(-ct, ct)).add(ctap(ct, ct)).mul(0.25);
+                  const csh = !SHADOW_UHD
+                    ? ctap(-ct, -ct).add(ctap(ct, -ct)).add(ctap(-ct, ct)).add(ctap(ct, ct)).mul(0.25)
+                    : ctap(-ct, -ct).add(ctap(ct, -ct)).add(ctap(-ct, ct)).add(ctap(ct, ct)).add(ctap(0, -ct)).add(ctap(0, ct)).add(ctap(-ct, 0)).add(ctap(ct, 0)).mul(0.125);
                   sh.assign(min(sh, csh));
                 });
               });
@@ -2581,20 +2602,13 @@
               // far plane), 4-tap PCF at 1.5/512.
               const lampSh = float(1.0).toVar();
               const lampCarve = LAMPXX ? vec3(U.bakeShCol).toVar() : null;   // the mapped lamp's bake colour (extras: its own)
+              // Chunk path compares `row` to lampShadowTrack (the mapped lamp's track id). lampShadowIdx is a
+              // frame.lights slot (tlx-shadow.js lampShadowKeep). Off-chunk compares `i`; spill stays dark. Phones skip this.
+              const shHit = lampShadowOn ? ((frameU, trackU) => PC
+                ? select(grid, row.equal(trackU), PC.use.not().and(float(i).equal(frameU)))
+                : float(i).equal(frameU)) : null;
               if (lampShadowOn) {
-                // NoLl GATE — js/render/glx/shaders/glsl-lit.js: lampSh's only readers
-                // are the NoLl-scaled diffuse and the specular block already
-                // inside NoLl>0. A back-facing fragment paid 4 compare taps
-                // for a result multiplied by zero.
-                // NOT ON THE PER-CHUNK PATH. lampShadowIdx names a slot in the
-                // FRAME set (tlx-shadow.js: "frame.lights is re-sorted every
-                // frame; it names THIS frame's slot"), while `i` here indexes
-                // the chunk's slice of the TRACK set — the two numbering
-                // systems are unrelated, so the compare would shadow an
-                // arbitrary lamp. The mapped floodlight keeps its shadow on
-                // every non-chunked surface, which is where it was authored.
-                If(U.lampShadowOn.greaterThan(0.5).and(float(i).equal(U.lampShadowIdx)).and(NoLl.greaterThan(0.0))
-                   .and(PC ? PC.use.not() : float(1.0).greaterThan(0.5)), () => {
+                If(U.lampShadowOn.greaterThan(0.5).and(shHit(U.lampShadowIdx, U.lampShadowTrack)).and(NoLl.greaterThan(0.0)), () => {
                   const lpc = U.lampShadowVP.mul(vec4(wp, 1.0)).toVar();
                   If(lpc.w.greaterThan(0.0), () => {
                     const lps = lpc.xyz.div(lpc.w).mul(0.5).add(0.5).toVar();
@@ -2614,11 +2628,10 @@
               }
               // EXTREME: the two extra mapped lamps, same projection / bias / 4-tap PCF as the one above.
               if (LAMPXX) {
-                const xs = [[U.lampXVP0, U.lampXP.x, U.lampXP.z, U.bakeShColX0, SHX.lampTex[0]],
-                  [U.lampXVP1, U.lampXP.y, U.lampXP.w, U.bakeShColX1, SHX.lampTex[1]]];
-                for (const [xvp, xidx, xon, xcol, xtex] of xs) {
-                  If(xon.greaterThan(0.5).and(float(i).equal(xidx)).and(NoLl.greaterThan(0.0))
-                     .and(PC ? PC.use.not() : float(1.0).greaterThan(0.5)), () => {
+                const xs = [[U.lampXVP0, U.lampXP.x, U.lampXP.z, U.lampXTrack.x, U.bakeShColX0, SHX.lampTex[0]],
+                  [U.lampXVP1, U.lampXP.y, U.lampXP.w, U.lampXTrack.y, U.bakeShColX1, SHX.lampTex[1]]];
+                for (const [xvp, xidx, xon, xtrack, xcol, xtex] of xs) {
+                  If(xon.greaterThan(0.5).and(shHit(xidx, xtrack)).and(NoLl.greaterThan(0.0)), () => {
                     const lpc = xvp.mul(vec4(wp, 1.0)).toVar();
                     If(lpc.w.greaterThan(0.0), () => {
                       const lps = lpc.xyz.div(lpc.w).mul(0.5).add(0.5).toVar();
@@ -3454,7 +3467,7 @@
       const crowd = !!o.crowd && !!o.instanced && !o.chunked;   // CROWD LIFE: the seated-figure batches only
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
         : (_sharedPos || (_sharedPos = vertexMotionNode()));
-      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
+      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to
       // compile the single-target key, then the MRT key on the next present.

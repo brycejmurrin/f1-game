@@ -5,10 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = readFileSync(join(ROOT, "js/circuits/scenery/nurburgring.js"), "utf8");
 
 test("nurburgring mountain rock[] stays spruce-green (no beige sand mesas)", () => {

@@ -6,11 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { COMPONENTS, NOTICE_SOURCES, TITLE_NOTICE, TRADEMARK, buildCreditsHtml, detectLicence, noticeModel, syncCommitted, withCreditsBlock } from "../../desktop/scripts/notices.mjs";
 import { stageExcluded } from "../../tools/desktop/stage-files.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const html = read("index.html");
 
