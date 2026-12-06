@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { absSrc } from "../helpers/abs-src.mjs";
 import fs from "node:fs"; import path from "node:path"; import vm from "node:vm";
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const src = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const isActivation = vm.runInNewContext(src("js/ui/platform-session.js") + "; PlatformSession.isActivation", {}, { filename: absSrc("js/ui/platform-session.js") });
 

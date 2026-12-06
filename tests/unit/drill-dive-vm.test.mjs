@@ -14,19 +14,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const BRAKE_AT = 1.5;   // s of full throttle before the stop
 let g, G, host, BA, D;
 const reopened = [];
 
 before(async () => {
-  const { createGame } = require(ROOT + "tools/lib/game-vm.cjs");
+  const { createGame } = require(join(ROOT, "tools/lib/game-vm.cjs"));
   g = await createGame({});
   for (const rel of ["js/learn-drills/registry.js", "js/learn-drills/drill-card.js", "js/learn-drills/dive.js"]) {
-    vm.runInContext(readFileSync(ROOT + rel, "utf8"), g.ctx, { filename: ROOT + rel });
+    vm.runInContext(readFileSync(join(ROOT, rel), "utf8"), g.ctx, { filename: join(ROOT, rel) });
   }
   G = g.G;
   BA = vm.runInContext("BodyAttitude", g.ctx);

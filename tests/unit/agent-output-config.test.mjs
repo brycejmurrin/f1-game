@@ -3,11 +3,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 import { nativeMcpConfig, cursorAsRoot, WORKSPACE_PREFIX } from "../helpers/agent-output-launch.mjs";
 
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const read = (p) => fs.readFileSync(ROOT + p, "utf8");
+const read = (p) => fs.readFileSync(join(ROOT, p), "utf8");
 
 test("every configured MCP server uses the common output gateway and retains its native pinned launcher", () => {
   const cfg = JSON.parse(read(".mcp.json"));

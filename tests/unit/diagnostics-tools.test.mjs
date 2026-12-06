@@ -8,7 +8,7 @@ import { runtimeMemory } from '../../tools/perf/runtime-memory.mjs';
 import { parseArgs, summariseCensus } from '../../tools/gfx/mem-census.mjs';
 import { censusInitScript, readCensus } from '../../tools/lib/mem-census.mjs';
 import vm from 'node:vm';
-const ROOT = resolve(import.meta.dirname, '../..');
+import { ROOT } from '../helpers/root.mjs';
 function fixture(fn) {
   mkdirSync(resolve(ROOT, 'scratch'), { recursive: true });
   const root = mkdtempSync(resolve(ROOT, 'scratch/diagnostics-unit-'));

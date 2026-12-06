@@ -12,10 +12,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const Frustum = new Function(readFileSync(join(ROOT, "js/render/shared/frustum.js"), "utf8") + "; return Frustum;")();
 
 // A unit cube's 8 corners, the batch meshes' usual shape.
