@@ -677,6 +677,24 @@ function setTrackFilter(id, focus, keepDaily = false) {
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
 }
 
+// Practice reuses the TT picker without its Daily chip. Load the chip on the
+// first TT visit without holding the rest of the picker or repainting it.
+const dailyPicker = () => typeof SelectDaily === "undefined" ? null : SelectDaily;
+let dailyLoad;
+function mountDaily(bar) {
+  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
+    trackQuery = "";
+    G.daily.select();
+    leavePracticePick();
+    setTrackFilter("all", false, true);   // NEXT → settings → go
+  });
+  if (dailyPicker()) { mount(); return; }
+  dailyLoad ??= ScriptLoader.create().load(["js/ui/select-daily.js"], [], {
+    strict: true, ready: () => !!dailyPicker(),
+  }).catch(() => false).finally(() => { dailyLoad = null; });
+  dailyLoad.then(ok => { if (ok && ttChrome() && mountedToolbar() === bar) mount(); });
+}
+
 function trackFilterBar() {
   const bar = document.createElement("div");
   bar.id = "sel-track-filter";
@@ -713,36 +731,7 @@ function trackFilterBar() {
     };
     bar.appendChild(b);
   });
-  // TODAY'S CHALLENGE — Time Trial only. Practice reuses the TT picker
-  // under the hood but must not wear this chrome (or keep the Practice
-  // brief up after a Daily arm). NEXT → settings → go is the start grammar.
-  if (ttChrome() && G.daily) {
-    const p = G.daily.plan();
-    const done = G.daily.today();
-    const b = document.createElement("button");
-    b.type = "button";
-    const current = G.daily.current();
-    const selected = !!current && current.day === p.day && current.class === "standard";
-    b.className = "sel-chip" + (selected ? " active" : "");
-    b.id = "sel-daily";
-    const extraBits = [typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase(), p.tod.toUpperCase()];
-    if (done && done.best != null) extraBits.push("ALL SETUPS ★ " + fmtTime(done.best));
-    b.textContent = (selected ? "DAILY STANDARD" : "TODAY'S CHALLENGE") + " · " + p.trackName.toUpperCase();
-    const extra = document.createElement("span");
-    extra.textContent = " · " + extraBits.join(" · ");
-    b.appendChild(extra);
-    b.setAttribute("aria-label", "Today: " + p.trackName + " · " + extraBits.join(" · "));
-    b.setAttribute("aria-pressed", selected ? "true" : "false");
-    b.title = "Today's challenge (" + p.day + ", local date): fixed McLaren works build and physics; input assists are recorded separately";
-    b.onclick = (e) => {
-      e.stopPropagation();
-      trackQuery = "";
-      G.daily.select();
-      leavePracticePick();
-      setTrackFilter("all", false, true);
-    };
-    bar.insertBefore(b, bar.firstChild);
-  }
+  if (ttChrome() && G.daily) mountDaily(bar);
   const search = document.createElement("input");
   search.id = "sel-track-search";
   search.type = "search";
@@ -969,12 +958,7 @@ function buildSelect(opts) {
         if (armedDaily && armedDaily.trackId !== t.id) {
           G.daily.stop();
           paintPickerCar();
-          const dailyChip = mountedToolbar() && mountedToolbar().querySelector("#sel-daily");
-          if (dailyChip) {
-            dailyChip.classList.remove("active");
-            dailyChip.setAttribute("aria-pressed", "false");
-            dailyChip.firstChild.nodeValue = "TODAY'S CHALLENGE · " + G.daily.plan().trackName.toUpperCase();
-          }
+          dailyPicker()?.clearSelection(mountedToolbar(), G.daily);
         }
         G.trackIdx = i;
         store.set("trackId", t.id);

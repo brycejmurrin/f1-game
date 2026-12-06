@@ -54,13 +54,6 @@ function correctedFinish(c) {
   return RaceControl.classifiedT(c);
 }
 
-// A CLASSIFICATION reads to the thousandth. G.fmtTime is the HUD clock (two
-// decimals by design, js/game.js), and on these sheets two laps 0.004 s apart
-// printed identically. Dom.fmtLap is the timing-sheet formatter (1:21.163).
-function lapClock(G, t) {
-  return typeof Dom !== "undefined" && Dom.fmtLap ? Dom.fmtLap(t, "-") : G.fmtTime(t);
-}
-
 // The ELAPSED race time: hours past the hour (a FULL-distance race read
 // "92:14.53"), and thousandths like the gaps it is measured against.
 function raceClock(G, seconds) {
@@ -198,6 +191,8 @@ function sayCards(sheet, table, key) {
 
 function create(G) {
 Log.info("ui", "GameResults.create");
+// Classification uses the shared thousandth formatter; isolated VM fixtures may supply only the HUD clock.
+const fmtLap = typeof Dom === "undefined" || !Dom.fmtLap ? (t) => G.fmtTime(t) : Dom.fmtLap;
 // PIN COUNT FROM THE PANE (UI contract #5153 gap 12, PR D). The compact wide
 // sheet pins P1 P2 P3 and YOU as 44-painted-px rows (css/overlays.css PINNED
 // PODIUM); in the owner's Safari tab (852x283) the pane is 3.3 rows tall, so
@@ -465,7 +460,7 @@ function buildResults(order, race) {
     if (isFinite(self.best) && self.best > 0) {
       let fl = Infinity;
       for (const c of order) if (!c.retired && !c.dsq && c.best < fl) fl = c.best;
-      parts.push(tr("results.best", null, "BEST") + " " + lapClock(G, self.best) + (self.best === fl ? " ★" : ""));
+      parts.push(tr("results.best", null, "BEST") + " " + fmtLap(self.best, "-") + (self.best === fl ? " ★" : ""));
     }
     const pen = verdict && verdict.penalty;
     const penWhy = verdict && verdict.penaltyWhy;
@@ -670,7 +665,7 @@ function buildTTResults() {
   const newRecord = G.records.acceptedNewRecord ? G.records.acceptedNewRecord() : G.ttNewRecord;
 
   const { row: head } = pairRow(newRecord ? tr("results.newRecord", null, "★ NEW RECORD") : tr("results.sessionBest", null, "SESSION BEST"),
-    isFinite(best) ? lapClock(G, best) : tr("results.noValidLap", null, "NO VALID LAP"));
+    isFinite(best) ? fmtLap(best, "-") : tr("results.noValidLap", null, "NO VALID LAP"));
   head.className = "res-row you";
   head.style.fontSize = "var(--fs-5)";   // follows TEXT SIZE; a px here did not (UI contract gap 23)
   els.resultsTable.appendChild(head);
@@ -704,7 +699,7 @@ function buildTTResults() {
   if (daily && G.daily.shareResult) {
     const dailyBest = G.daily.shareResult().best;
     els.resultsTable.appendChild(pairRow(tr("results.dailyBest", { day: daily.day }, "{day} BEST WITH THIS SETUP"),
-      isFinite(dailyBest) ? lapClock(G, dailyBest) : tr("results.noValidLap", null, "NO VALID LAP")).row);
+      isFinite(dailyBest) ? fmtLap(dailyBest, "-") : tr("results.noValidLap", null, "NO VALID LAP")).row);
   }
 
   // MEDAL. Thresholds from the model's pole for this circuit at this pace and
@@ -716,7 +711,7 @@ function buildTTResults() {
     const held = Ghost.medal();
     const next = Quali.MEDALS.slice().reverse().find(([m]) => !held || Quali.MEDAL_RANK[m] > Quali.MEDAL_RANK[held]);
     const { row: mr, label: ml } = pairRow(tr("results.replayMedal", { medal: held ? medalName(held) : tr("results.noMedal", null, "NONE YET") }, "REPLAY MEDAL — {medal}"),
-      next ? tr("results.nextMedal", { medal: medalName(next[0]), time: lapClock(G, pole * next[1]) }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: lapClock(G, pole) }, "POLE {time}"));
+      next ? tr("results.nextMedal", { medal: medalName(next[0]), time: fmtLap(pole * next[1], "-") }, "NEXT {medal} ≤ {time}") : tr("results.poleTime", { time: fmtLap(pole, "-") }, "POLE {time}"));
     if (held) ml.style.color = `var(--${held})`;
     els.resultsTable.appendChild(mr);
   }
@@ -734,7 +729,7 @@ function buildTTResults() {
     const team = G.teamById(e.teamId);
     const name = `${e.code}  ${e.name}${team ? `  · ${team.short}` : ""}`;
     rankRow(leaderboard, i, G.cssCol(team ? team.color : [0.5, 0.5, 0.5]), name,
-      lapClock(G, e.t), e.ts >= G.ttSessionTs ? " you" : "", true);
+      fmtLap(e.t, "-"), e.ts >= G.ttSessionTs ? " you" : "", true);
   });
 
   // DAILY: the shareable line, copied on tap (clipboard needs a secure
