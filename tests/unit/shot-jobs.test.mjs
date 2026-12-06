@@ -20,6 +20,7 @@ import { once } from "node:events";
 import { parseCaptureOptions, assertCaptureFlagsSupported, splitTrackAndDir } from "../../tools/shot/capture-options.mjs";
 import { evalVerdict } from "../../tools/shot/apex-eval.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TMP = path.join(ROOT, "artifacts", "tmp", "shot-jobs-test");
@@ -451,7 +452,7 @@ test("garage capture worker rejects the wrong team without launching Chromium", 
   t.after(() => fs.rmSync(setDir, { recursive: true, force: true }));
   const argv = captureCellCommand(plan.cells[0], cellDir, plan, ROOT);
   const child = spawn(argv[0], [...argv.slice(1), "--serve-capture-cells"], {
-    cwd: ROOT, env: { ...process.env, APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
+    cwd: ROOT, env: { ...cleanEnv(), APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   const closed = once(child, "close");
   try {
@@ -472,7 +473,7 @@ test("garage capture worker rejects the wrong team without launching Chromium", 
 
 test("capture-set warm IPC rejects an unconfined cell and closes without a browser", { timeout: 5000 }, async () => {
   const child = spawn(process.execPath, [path.join(ROOT, "tools/shot/capture-set.mjs"), "--serve-cells", "37"], {
-    cwd: ROOT, env: { ...process.env, APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
+    cwd: ROOT, env: { ...cleanEnv(), APEX_SUBAGENT: "1" }, stdio: ["ignore", "ignore", "ignore", "ipc"],
   });
   const closed = once(child, "close");
   try {

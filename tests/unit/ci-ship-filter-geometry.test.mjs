@@ -13,7 +13,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 // Hermetic step env (#6977): the real workflow steps run with ONLY PATH, HOME and what a test sets, so no
 // CI-runner variable a step reads (PATHS_FILE, IS_PR, PR_FROM, PR_CHANGED, HIT, API, DEPLOYMENTS_FILE,
-// STATUSES_URL, LIVE, CHANGED, GITHUB_API_URL...) can leak into a fixture through `...process.env`.
+// STATUSES_URL, LIVE, CHANGED, GITHUB_API_URL...) can leak into a fixture through a raw parent-env spread.
 // The runner's own git config (/etc/gitconfig, ~/.gitconfig: git 2.56.1 on ubuntu-latest vs 2.43 here) is shut out
 // too, so a fixture repo answers the same on both (#6977 recurrence, run 45902482125).
 const GIT_HERMETIC = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };

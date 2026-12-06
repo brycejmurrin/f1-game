@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MCP_JSON = path.join(ROOT, ".mcp.json");
@@ -92,7 +93,7 @@ test("browser MCP launches prefer cached exact pins while retaining cold-cache d
       *) printf '%s\\n' "$@" > "$RUNTIME_LOG";;
     esac\n`);
     const log = path.join(dir, "launch"), gate = path.join(dir, "gate"), runtime = path.join(dir, "runtime");
-    const env = { ...process.env, PATH: bin + path.delimiter + process.env.PATH, LAUNCH_LOG: log,
+    const env = { ...cleanEnv(), PATH: bin + path.delimiter + process.env.PATH, LAUNCH_LOG: log,
       GATE_LOG: gate, RUNTIME_LOG: runtime, PACKAGE_BIN: packageBin, REAL_NODE: process.execPath, APEX_PW_DEVICE: "iPhone 15", APEX_PW_CDP: "", APEX_CDT_BROWSER_URL: "" };
     for (const cdp of ["", "http://127.0.0.1:9222"]) {
       const r = spawnSync("bash", [path.join(mcp, "playwright-mcp.sh"), "run"], { env: { ...env, APEX_PW_CDP: cdp }, encoding: "utf8", timeout: 5000 });
@@ -185,7 +186,7 @@ process.stdin.on("data", chunk => {
     const r = spawnSync("node", [CLI, '[{"name":"fail","arguments":{}}]'], {
       cwd: ROOT,
       encoding: "utf8",
-      env: { ...process.env, APEX_MCP_WRAPPER: wrapper },
+      env: { ...cleanEnv(), APEX_MCP_WRAPPER: wrapper },
       timeout: 15000,
     });
     assert.notEqual(r.status, 0, `tool error must propagate to the shell:\n${r.stdout}\n${r.stderr}`);
@@ -282,7 +283,7 @@ test("mcp-cli probe fills pageId from new_page for page-routed tools", () => {
   const log = path.join(dir, "calls.jsonl");
   const r = spawnSync("node", [MCP_CLI, "probe", "--backend", "webgl2", "--wait", "0", "--console"], {
     encoding: "utf8", timeout: 20000,
-    env: { ...process.env, MCP_FAKE_LOG: log, APEX_MCP_WRAPPER: path.join(ROOT, "tests/fixtures/mcp-page-routed-server.mjs") } });
+    env: { ...cleanEnv(), MCP_FAKE_LOG: log, APEX_MCP_WRAPPER: path.join(ROOT, "tests/fixtures/mcp-page-routed-server.mjs") } });
   const calls = fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(r.status, 0, r.stdout + r.stderr);

@@ -62,7 +62,9 @@ const FEATURES = Object.freeze({
 // lampGlareHi (#7919 m2): a 4-point starburst on lamp halos, TLX glow pass (tsl-fx.js).
 // cloudShadowHi (#7919 m3): TLX ground shade samples the sky's cloud field (tsl-lit.js).
 // shadowUhd (#7919 m6): smoother sun and car shadows — 16 blocker taps, 16 far / 24 near sun taps, 8 car taps (tsl-lit.js). TLX only, and only with float32-filterable (tlx-shadow.js).
-const APEX = Object.freeze({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1 });
+// cloudsVol (#7919 m8a): TLX sky marches that same deck (tsl-sky.js). The flat grade stays (m8b).
+// F, not Object.freeze: cloudsVol is 12 stripped bytes and this eager file's wall has no slack.
+const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }

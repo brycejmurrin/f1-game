@@ -13,10 +13,11 @@ import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 const HOOK = path.join(ROOT, ".claude/hooks/bash-guard.sh");
 const run = (command, extra = {}, env = {}) => spawnSync("bash", [HOOK], {
   input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, ...extra }),
-  encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, ...env },
+  encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT, ...env },
 });
 const refused = (cmd, re, extra) => { const r = run(cmd, extra); assert.equal(r.status, 2, `must refuse: ${JSON.stringify(cmd)}\n${r.stderr}`); if (re) assert.match(r.stderr, re, cmd); };
 const allowed = (cmd, extra) => {
@@ -119,7 +120,7 @@ test("2b. a subagent's node/npm/shell command carries APEX_SUBAGENT=1 (updatedIn
   const probe = spawnSync(process.execPath, ["--input-type=module", "-e",
     `import { launchChromium } from ${JSON.stringify(path.join(ROOT, "tools/lib/harness.mjs"))};
      try { await launchChromium(); console.log("launched"); } catch (e) { console.log(String(e.message)); }
-     process.exit(0);`], { encoding: "utf8", env: { ...process.env, APEX_SUBAGENT: "1" }, timeout: 20000 });
+     process.exit(0);`], { encoding: "utf8", env: { ...cleanEnv(), APEX_SUBAGENT: "1" }, timeout: 20000 });
   assert.equal(probe.stdout, "a subagent never starts a browser (AGENTS.md rule 10; APEX_SUBAGENT is set): run the node-only route "
     + "(--vm, --plan, --help, node --test) and report what needs a browser as NOT RUN.\n", probe.stderr);
 });
@@ -233,7 +234,7 @@ test("5c. priority / ratchet-raise: only the orchestrator adds them through gh a
   assert.match(run(adds[0], {}, WORKER).stderr, /only he or the orchestrator adds it/);
   // Cursor's beforeShellExecution adapter pipes into this same guard: its flat payload is refused too.
   const r = spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")], { input: JSON.stringify({ command: adds[1], cwd: ROOT }),
-    encoding: "utf8", env: { ...process.env, ...WORKER, CLAUDE_PROJECT_DIR: ROOT } });
+    encoding: "utf8", env: { ...cleanEnv(), ...WORKER, CLAUDE_PROJECT_DIR: ROOT } });
   assert.equal(JSON.parse(r.stdout).permission, "deny", r.stdout + r.stderr);
 });
 
@@ -291,7 +292,7 @@ test("5. gh api REST writes pass except the owner-impersonating ones; porcelain,
 
 test("fail closed on a payload or a command it cannot read; an empty command passes; the header names the limits", () => {
   for (const input of ["not json", "[]", '{"tool_input":[]}', '{"tool_input":{"command":5}}']) {
-    const r = spawnSync("bash", [HOOK], { input, encoding: "utf8", env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT } });
+    const r = spawnSync("bash", [HOOK], { input, encoding: "utf8", env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT } });
     assert.equal(r.status, 2, input); assert.match(r.stderr, /fail closed/);
   }
   for (const cmd of ["echo 'unterminated", 'echo "x', "echo $(ls"]) refused(cmd, /could not tokenise/);

@@ -3768,6 +3768,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/editor/designer-share-card.js",
+      "global": "DesignerShareCard",
+      "roster": "LAZY_EDITOR"
+    },
+    {
       "path": "js/editor/designer.js",
       "global": "TrackDesigner",
       "roster": "LAZY_EDITOR"
