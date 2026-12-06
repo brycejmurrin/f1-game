@@ -5,6 +5,7 @@
 import { CliArgError } from "../lib/cli-args.mjs";
 import { createRequire } from "node:module";
 import { pickCircuit } from "./circuit-axis.mjs";
+import { menuDoor } from "./menu-readiness.mjs";
 import { brycePhone, seedStoreInPage } from "../lib/bryce-phone.mjs";
 const comparisonPhone = brycePhone({ window: "w844", profile: false });
 const ins = (w) => ({ t: w.insets.top, r: w.insets.right, b: w.insets.bottom, l: w.insets.left });
@@ -106,8 +107,8 @@ export const SCREENS = [
       await p.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home-track", null, { polling: 250, timeout: 90000 });
       await p.evaluate((h) => window.__apex.headless(h), was); } },
   { id: "title", name: "Title / main menu", root: "#overlay", open: async () => {} },
-  { id: "select", name: "Circuit select", root: "#select", mapAxis: true, open: async (p, circuit) => {
-      await p.click("#mb-race"); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
+  { id: "select", name: "Circuit select", root: menuDoor("select").root, mapAxis: true, open: async (p, circuit) => {
+      await p.click(menuDoor("select").firstClick); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
       await pickCircuit(p, circuit); } },
   { id: "garage", view: "#cs-tab-engine", name: "Garage", root: "#carsetup", open: async (p) => {
       await openGarageTab(p, "engine"); } },
@@ -118,18 +119,18 @@ export const SCREENS = [
       await p.click("#mb-season"); await p.waitForSelector("#select:not([hidden])", { timeout: 15000 });
       await p.click("#sel-customise");
       await p.waitForSelector("#season-setup:not([hidden])", { timeout: 15000 }); } },
-  { id: "career", name: "Career hub", root: "#career", open: async (p) => {
-      await p.click("#mb-career"); await p.waitForSelector("#career:not([hidden])", { timeout: 15000 }); } },
-  { id: "datahub", view: "#dh-tab-schedule", name: "F1 data hub", root: "#datahub", open: async (p) => {
-      await p.click("#mb-data"); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
+  { id: "career", name: "Career hub", root: menuDoor("career").root, open: async (p) => {
+      await p.click(menuDoor("career").firstClick); await p.waitForSelector("#career:not([hidden])", { timeout: 15000 }); } },
+  { id: "datahub", view: "#dh-tab-schedule", name: "F1 data hub", root: menuDoor("datahub").root, open: async (p) => {
+      await p.click(menuDoor("datahub").firstClick); await p.waitForSelector("#datahub:not([hidden])", { timeout: 15000 });
       await p.waitForTimeout(1200); } },
   { id: "trackdesigner", name: "Track designer", root: "#trackdesigner", open: async (p) => {
       await p.click("#mb-designer"); await p.waitForSelector("#trackdesigner:not([hidden])", { timeout: 15000 });
       await p.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen() && !TrackDesigner.state().pending, null, { polling: 100, timeout: 15000 }); } },
   { id: "howtoplay", name: "How to play", root: "#howtoplay", open: async (p) => {
       await p.click("#mb-help"); await p.waitForSelector("#howtoplay:not([hidden])", { timeout: 15000 }); } },
-  { id: "settings", view: "#pm-settings-index", name: "Settings", root: "#pmsettings", open: async (p) => {
-      await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 }); } },
+  { id: "settings", view: "#pm-settings-index", name: "Settings", root: menuDoor("settings").root, open: async (p) => {
+      await p.click(menuDoor("settings").firstClick); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 }); } },
   { id: "settingscontrols", view: "#pm-panel-controls", name: "Settings — controls", root: "#pmsettings", open: async (p) => {
       await p.click("#mb-settings"); await p.waitForSelector("#pmsettings:not([hidden])", { timeout: 15000 });
       await p.click("#pm-open-controls");

@@ -448,6 +448,7 @@
     "tests/unit/menu-a11y-audit.test.mjs": 440,
     "tests/unit/menu-capture.test.mjs": 4800,
     "tests/unit/menu-car-prep-yield.test.mjs": 150,
+    "tests/unit/menu-doors.test.mjs": 800,
     "tests/unit/menu-nav-spatial.test.mjs": 210,
     "tests/unit/menu-quit-tail.test.mjs": 110,
     "tests/unit/menu-sentinel-resize.test.mjs": 320,
