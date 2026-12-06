@@ -18,7 +18,7 @@
   { "name": "priority", "color": "d93f0b", "description": "Bryce's one steering word: the orchestrator launches or lands this first" },
   { "name": "lane:claude", "color": "bfd4f2", "description": "PR: a Claude cloud session owns it (the full worker contract, skill steward)" },
   { "name": "lane:cursor", "color": "d4c5f9", "description": "PR: a Cursor cloud agent owns it; the orchestrator sets land on its behalf" },
-  { "name": "lane:codex", "color": "cfd3d7", "description": "PR: a Codex thread owns it (pull-only, Bryce's tool); re-owned after 6 h of silence" },
+  { "name": "lane:codex", "color": "cfd3d7", "description": "PR: Codex owns it; primary may take over a lapsed lease one cycle after notice" },
   { "name": "lane:grok", "color": "e4e669", "description": "PR: the Grok launcher DAD owns it itself (owner: grok:DAD); its Cursor workers are lane:cursor" },
   { "name": "needs-orchestrator", "color": "f9d0c4", "description": "Another host asks the Claude orchestrator: one comment per request, orchestrator-ack: within 30 min" },
   { "name": "dispatch:pause", "color": "8250df", "description": "Retired with the dispatch Action (#6536): nothing reads it" },

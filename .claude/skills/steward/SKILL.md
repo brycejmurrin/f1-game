@@ -30,7 +30,8 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
    Hand-off fence carries `head:`, `next:` and `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` |
    `grok`), at most 4 h ahead, renewed at every push and Hand-off refresh. An expired lease alone does not prove the
    owner stopped: read the head and the newest comments first. Adopt only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a release, then an adopt)
-   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`; a `cursor:`/`codex:`/`grok:` owner's liveness is unknown here, so add `needs-orchestrator` + one comment instead (#7854; `pr-board` prints it `FOREIGN-LAPSED`). A PR with no until-time is
+   or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`. Route foreign leases to the orchestrator
+   (the board prints `FOREIGN-LAPSED`). For Codex, the primary can take over under the notice rule in [Vendors](references/vendors.md). A PR with no until-time is
    judged as before: a commit or comment under 2 h old means the owner is alive. Write your own lease before any push (`ship-pr` refuses an adoption the `owner:` line does not name yet;
    `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand down.
    **Park:** a PR waiting on Bryce (`needs-decision`) or on another PR (`blocked`) is parked; the owner refreshes the
@@ -100,8 +101,8 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
   `check_run` events, act on a run's completion. A `workflow_dispatch` run you wait on does NOT wake a PR
   subscription: arm one `send_later` of ≤ 50 minutes per run. Before ending a turn waiting on a dependency,
   record its merge wake in your Hand-off. See [dependency wakes and subscription fallbacks](references/host-watch.md).
-- **Wake on a green draft run:** go straight on, no nudge: agent `pr-reviewer` (§Land 1), then `ship-pr` (§Land 2),
-  then ready + `land` (§Land 3). On the awaited PR's merge: sync once (§Red 5) and carry on.
+- **Wake on a green draft run:** go straight on, no nudge: `ship-pr` (§Land 2),
+  then ready + `land` (§Land 3), with §Land 1 already done. On the awaited PR's merge: sync once (§Red 5) and carry on.
 
 ## Red
 
@@ -139,7 +140,7 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
    gate's plan row): tick it with its evidence, or move what is left of it into the `land:` item. An item that needs Bryce's device is his: never strike it; ask (§Lane 6). A CONFLICTING/DIRTY PR syncs first (§Red 5): a ready flip
    on a dirty PR starts no CI. Flip only after the draft CI run on this head has FINISHED (D-046): the ready run
    shares the `ci-pr-<n>` group and cancels a draft run still in flight.
-   **Review** (a diff touching `js/`, `css/`, `index.html` or `sw.js`): once that draft run has finished, run agent
+   **Review** (a diff touching `js/`, `css/`, `index.html` or `sw.js`): after the first push (during draft CI), run agent
    `pr-reviewer` on the PR and tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in
    ONE push, whose draft run then gates the flip as above. Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377; blocking is re-decided after 2 weeks).
    Bryce's own `land` skips it: when the PR timeline has a `labeled land` event whose actor is `brycejmurrin` with no

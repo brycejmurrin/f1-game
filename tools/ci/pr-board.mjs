@@ -574,7 +574,7 @@ export function ownerless(row, gone = null) {
 /** A Hand-off owner on another host (cursor:, codex:, grok:), with or without the `landing` word. */
 const FOREIGN_OWNER = /^(?:landing\s+)?(cursor|codex|grok):/i;
 /** Where a FOREIGN-LAPSED line goes: the host's runner (steward/references/vendors.md; #7854). */
-export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "Bryce's Codex thread" };
+export const FOREIGN_ROUTE = { cursor: "DAD (Grok launcher)", grok: "DAD (Grok launcher)", codex: "primary orchestrator" };
 
 /** FOREIGN-LAPSED (#8075 row 3): rows owned on another host whose lease lapsed, or a `land` PR whose merge gate refused
  *  it. Their liveness cannot be read here (steward §Lane 3), so the orchestrator routes each to that host's runner;

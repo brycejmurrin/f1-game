@@ -11,6 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import Ajv from "ajv";
 import {
   foldCallEvent,
   groupCalls,
@@ -1095,7 +1096,7 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
 
 // Claude Code adapter contract (reads only since 2026-11-03): shares this registered agent-control suite.
 {
-const { createClaudeAgents, runClaude, validateClaudeRequest, RETIRED_VERBS } = await import("../../tools/ci/claude-agents.mjs");
+const { createClaudeAgents, runClaude, validateClaudeRequest, RETIRED_VERBS, CLAUDE_OPTIONS } = await import("../../tools/ci/claude-agents.mjs");
 const { CLAUDE_CATALOG, createClaudeTools } = await import("../../tools/mcp/apex-claude-agents.mjs");
 const { fileURLToPath } = await import("node:url");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -1227,6 +1228,10 @@ test("MCP descriptor is compact and exposes honest read-only hints", async () =>
   const descriptor = CLAUDE_CATALOG[0];
   assert.equal(descriptor.name, "apex_claude_agents");
   assert.deepEqual(Object.keys(descriptor.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
+  assert.deepEqual(descriptor.inputSchema.properties.verb.enum, Object.keys(CLAUDE_OPTIONS));
+  const validate = new Ajv({ strict: false }).compile(descriptor.inputSchema);
+  assert.equal(validate({ verb: "status" }), false, "the schema refuses a verb that is not supported");
+  assert.equal(validate({ verb: "capabilities" }), true);
   assert.deepEqual(descriptor.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   assert.match(descriptor.description, /Verbs: capabilities, auth, list, local-list, local-logs/);
   const tool = createClaudeTools({ run: () => assert.fail("unsupported operation must not run") });

@@ -30,7 +30,7 @@ import { createRequire } from "node:module";
 import { pick, stripSpecOwner, extraSpecs } from "./pick-tests.mjs";
 import { MEASURED, capacity, declaredTests, declaredTestsIn, caseModules, caseModuleIds, scopedCaseModules, specSecPerTest, timings } from "./select-budget.mjs";
 import { loadDb, TIMINGS_FILE } from "./spec-timings.mjs";
-import { ADAPTED, ADAPTED_RUNNER, isTwinned, twinOf } from "./twinned-specs.mjs";
+import { ADAPTED, ADAPTED_RUNNER, isAdapted, isTwinned, twinOf } from "./twinned-specs.mjs";
 import { FAT_UI_SPEC } from "./fat-shard.mjs";
 import { changedPaths, firstParentChanges } from "../lib/changed-files.mjs";
 import { readImpactPins, specsAffectedByImpact } from "../lib/impact-map.mjs";
@@ -688,7 +688,13 @@ export function fit(specs, budgetMin, { rank = () => 3, db = timings(), overflow
     // it is on the fast gate, so a twin that stops covering fails there rather
     // than leaving the spec quietly unchecked in both places.
     if (!includeTwinned && isTwinned(file)) {
-      coveredByVmTwin.push({ file, tests, twin: twinOf(file) });
+      // A hand twin is a different node file. An ADAPTED spec hosts the VM block
+      // itself and ADAPTED_RUNNER executes it: twinOf returns the spec, so naming
+      // that path as `twin` listed the spec as its own twin (#8563 m4). The
+      // browser plan still skips it; the row says the block is spec-hosted.
+      coveredByVmTwin.push(isAdapted(file)
+        ? { file, tests, specHosted: true, runner: ADAPTED_RUNNER }
+        : { file, tests, twin: twinOf(file) });
       continue;
     }
     const own = maxDeclaredTimeout(file, scope);
@@ -1959,8 +1965,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     `COVERED BY FIXED BLOCKING GATE: ${s.file} (${s.tests} tests)`);
   for (const s of r.coveredByManualOptIn || []) console.error(
     `COVERED BY MANUAL OPT-IN (env-gated; not a selected-gate verdict): ${s.file} (${s.tests} tests)`);
-  for (const s of r.coveredByVmTwin || []) console.error(
-    `COVERED BY A VM TWIN ON THE NODE GATE: ${s.file} (${s.tests} tests) -> ${s.twin}`);
+  for (const s of r.coveredByVmTwin || []) console.error(s.specHosted
+    ? `COVERED BY A SPEC-HOSTED VM BLOCK ON THE NODE GATE: ${s.file} (${s.tests} tests) -> ${s.runner}`
+    : `COVERED BY A VM TWIN ON THE NODE GATE: ${s.file} (${s.tests} tests) -> ${s.twin}`);
   for (const s of r.unreachable) console.error(
     `UNREACHABLE (declares ${s.tests} tests, over the whole ${r.secFit} s budget — this gate can ` +
     `NEVER run it): ${s.file}`);
