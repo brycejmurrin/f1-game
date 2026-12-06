@@ -31,6 +31,7 @@ import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
+import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
@@ -455,6 +456,7 @@ const CURSOR_ONLY = ["tools", "errors", "chat", "turns"];
 
 const CATALOG = [
   ...CLAUDE_CATALOG,
+  ...HARNESS_CATALOG,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -2811,6 +2813,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     if (gate) return gate;
     return claudeTools().handlers.apex_claude_agents(args, { signal });
   }
+  if (name === "apex_harness_sessions") {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return readHarnessSessions(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
 
   const kind = toolKind(known);
   // The pinned VM routes stay local and take no browser lock or occupancy gate.
@@ -2941,8 +2949,8 @@ function dispatch(name, args = {}, { signal = null } = {}) {
 // not a permission boundary — the pins and the lock remain the real guards.
 const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer", "apex_sim_trace"]);
 const DESTRUCTIVE = new Set(["apex_job_cancel"]);
-// apex_cursor_agents reads the Cursor API (2026-11-03: its write verbs left the MCP surface).
-const OPEN_WORLD = new Set(["apex_cursor_agents"]);
+// These tools can read an external provider API.
+const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions"]);
 function toolAnnotations(entry) {
   if (entry.annotations) return { title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "), ...entry.annotations };
   const readOnly = toolKind(entry) === "tree" && !NOT_READ_ONLY.has(entry.name);
@@ -3063,6 +3071,8 @@ function cutAt(text, max) {
 }
 function compactDescription(name, d) {
   if (name === "apex_claude_agents") return 'Tree — Claude CLI auth status, remembered cloud addresses and local session reads (no sends). apex_help {tool: "apex_claude_agents"}.';
+  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud agent status, sessions and transcript reads. apex_help {tool: "apex_cursor_agents"}.';
+  if (name === "apex_harness_sessions") return 'Tree — scoped vendor sessions and transcript pages. Start with {operation: "capabilities"}.';
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3241,7 +3251,7 @@ function extras() {
 // session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR READS ONLY — Cursor agent list/status/transcript: apex_cursor_agents; Claude CLI auth and local sessions: apex_claude_agents. " +
+  "VENDOR READS ONLY — scoped sessions across harnesses: apex_harness_sessions; Cursor CLI wrapper: apex_cursor_agents; Claude CLI wrapper: apex_claude_agents. " +
     "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
