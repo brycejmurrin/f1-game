@@ -94,8 +94,7 @@ test("2: HI crank base plate drops with the post's extra", () => {
   const sb = sandbox(["js/track/scenery/data.js", "js/track/scenery/stands.js", "js/track/scenery/structures.js"]);
   const { ctx, rec } = ctxFor(sb.TrackGeom);
   ctx.terrainYAt = () => -3;
-  const sbTracks = { terrainY: () => -3 };
-  sb.Tracks = sbTracks; sb.TrackModels = { propsHi: () => 1 };
+  sb.TrackModels = { propsHi: () => 1 };
   const S = sb.SceneryStructures.create(Object.assign(ctx, { HI: 1 }));
   S.fence(0.1, 0.12, 1, 3, 2.5, null, { style: "mesh" });
   const plate = rec.instances.find((i) => i.boxes.some((b) => b.s[0] === 0.46 && b.s[1] === 0.04));
