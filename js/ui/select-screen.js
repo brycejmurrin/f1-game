@@ -14,7 +14,19 @@ const Menus = (function () {
 
 function create(G, preparePickerTrack = () => G.scheduleFlybyTrack(true)) {
 Log.info("ui", "Menus.create");
-if (typeof GfxEscalation !== "undefined" && GfxEscalation.noteCleanMenuBoot) GfxEscalation.noteCleanMenuBoot();
+// DEPS (#7923 m8): call-time sibling presence (null = absent); only reads in this closure use the bag.
+const dep = Object.freeze({
+  get A11yOpts() { return typeof A11yOpts !== "undefined" ? A11yOpts : null; }, get AppearanceOpts() { return typeof AppearanceOpts !== "undefined" ? AppearanceOpts : null; },
+  get CircuitDetailsPanel() { return typeof CircuitDetailsPanel !== "undefined" ? CircuitDetailsPanel : null; }, get CustomTracks() { return typeof CustomTracks !== "undefined" ? CustomTracks : null; },
+  get GameAudio() { return typeof GameAudio !== "undefined" ? GameAudio : null; }, get GfxEscalation() { return typeof GfxEscalation !== "undefined" ? GfxEscalation : null; },
+  get Ghost() { return typeof Ghost !== "undefined" ? Ghost : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
+  get LiveryTex() { return typeof LiveryTex !== "undefined" ? LiveryTex : null; }, get SelectDaily() { return typeof SelectDaily !== "undefined" ? SelectDaily : null; },
+  get TitleMenu() { return typeof TitleMenu !== "undefined" ? TitleMenu : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; },
+  get TrackBuildClient() { return typeof TrackBuildClient !== "undefined" ? TrackBuildClient : null; }, get TrackDesigner() { return typeof TrackDesigner !== "undefined" ? TrackDesigner : null; },
+  get TrackMaps() { return typeof TrackMaps !== "undefined" ? TrackMaps : null; }, get UiExperience() { return typeof UiExperience !== "undefined" ? UiExperience : null; },
+  get UiLayers() { return typeof UiLayers !== "undefined" ? UiLayers : null; },
+});
+if (dep.GfxEscalation?.noteCleanMenuBoot) dep.GfxEscalation.noteCleanMenuBoot();
 // Stable helpers from the game.js closure.
 // No tickUi: every handler here already plays uiSelect, and a tickUi after it
 // was a second blip on one click (the track and team tiles).
@@ -22,8 +34,8 @@ const { $, els, store, cssCol, fmtTime, ttBoard } = G;
 // The best-time star counts only laps of the circuit's CURRENT layout: a lap
 // saved before a layout revision (Kyalami's direction flip, revision 2) stays
 // stored but is a lap of a different circuit, so it is not shown as the record.
-const liveBoard = (t) => typeof Ghost === "undefined" ? ttBoard(t.id)
-  : ttBoard(t.id).filter((e) => Ghost.layoutRevision(e.context) === (t.revision || 1));
+const liveBoard = (t) => !dep.Ghost ? ttBoard(t.id)
+  : ttBoard(t.id).filter((e) => dep.Ghost.layoutRevision(e.context) === (t.revision || 1));
 
 // localStorage can be unavailable even while the game remains fully playable.
 // Surface that distinction globally: the in-memory cache preserves this
@@ -220,7 +232,7 @@ const showCtxLostNotice = (onlyIfStashed = false) => {
   if (!ctxLostSpoken) {
     ctxLostSpoken = true;
     const said = msg + ". Press Retry to start again.";
-    if (typeof LiveRegion !== "undefined") LiveRegion.say(said, "save");
+    if (dep.LiveRegion) dep.LiveRegion.say(said, "save");
     else if ($("announce-live")) $("announce-live").textContent = said;
   }
   if (G.announce) G.announce(msg, 5, "info");
@@ -281,8 +293,8 @@ const restoreMenuAfterGraphicsReset = () => {
     els.overlay.removeAttribute("aria-hidden");
     delete els.overlay.dataset.homeReady;
   }
-  if (typeof TopModal !== "undefined" && TopModal.syncMenuIsolation) TopModal.syncMenuIsolation();
-  if (typeof TitleMenu !== "undefined" && TitleMenu.repairDestinations) TitleMenu.repairDestinations(document);
+  if (dep.TopModal?.syncMenuIsolation) dep.TopModal.syncMenuIsolation();
+  if (dep.TitleMenu?.repairDestinations) dep.TitleMenu.repairDestinations(document);
   if (typeof document !== "undefined" && document.documentElement) {
     delete document.documentElement.dataset.homeLive;
     document.documentElement.dataset.homeScene = "static";
@@ -398,14 +410,14 @@ function teamSwatch(t) {
   // Fitted scheme, not the factory pair: a player who painted the car should
   // see that paint on the TEAM tile. The lockup is the same crest the garage
   // wall and the car share.
-  if (typeof LiveryTex !== "undefined" && LiveryTex.paintSwatch) {
+  if (dep.LiveryTex?.paintSwatch) {
     const c = document.createElement("canvas");
     // Backing store follows the panel: .tm-colour is a 32 CSS px box (css/select.css), so the fixed 48 px
     // this used to be put 48 texels on 99 device px on a DPR-3 phone (measured 0.49 px per device px,
     // docs/notes/PIXEL-TRUTH-HUNT-2026-11-09.md F4). x1.5 covers a zoomed sheet; 128 bounds 22 tiles.
     c.width = c.height = swatchPx(typeof window !== "undefined" ? window.devicePixelRatio : 1);
     c.setAttribute("aria-hidden", "true");
-    LiveryTex.paintSwatch(c.getContext("2d"), crestId, liv || { c1, c2 }, c.width, c.height);
+    dep.LiveryTex.paintSwatch(c.getContext("2d"), crestId, liv || { c1, c2 }, c.width, c.height);
     sw.appendChild(c);
   } else {
     sw.style.background = "linear-gradient(135deg," + cssCol(c1) + " 62%," + cssCol(c2) + " 62%)";
@@ -475,7 +487,7 @@ function buildTeamPicker() {
     b.onclick = () => {
       // Same as the circuit row: the decision this sheet exists for clicked
       // silently while the card that OPENED it did not.
-      if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+      if (G.soundOn && dep.GameAudio) dep.GameAudio.uiSelect();
       // The team you already have: a dismiss, not a pick. Falling through reset
       // the seat to the first free one (seat 1 -> 0) and, on LEGENDS, switched
       // to Schumacher and reseeded the tuned build. The garage driver chips
@@ -495,7 +507,7 @@ function buildTeamPicker() {
       // the player changes team in the garage picker; otherwise MENU ACCENT =
       // TEAM stays on the previously selected team's colour until another
       // appearance setting is touched.
-      try { if (typeof AppearanceOpts !== "undefined" && AppearanceOpts.applyAll) AppearanceOpts.applyAll(); } catch (_) { /* appearance is optional */ }
+      try { if (dep.AppearanceOpts?.applyAll) dep.AppearanceOpts.applyAll(); } catch (_) { /* appearance is optional */ }
       store.set("driver", seat);
       setTeamPicker(false);
       // The garage (the one host) repaints its own 3D car for free —
@@ -535,9 +547,9 @@ if (trackFilter !== "all" && trackFilter !== "season" && trackFilter !== "classi
 const trackFilters = [["all", "ALL"], ["season", "SEASON"], ["classic", "CLASSICS"], ["custom", "MY CIRCUITS"], ["fav", "♥ FAVOURITES"], ["daily-open", "DAILY OPEN"]];
 let trackQuery = "", filterExplicit = false;
 const hasCustom = () => Tracks.LIST.some((t) => t.custom);
-const practicePick = () => typeof UiExperience !== "undefined" && UiExperience.isPracticePick && UiExperience.isPracticePick();
+const practicePick = () => !!(dep.UiExperience?.isPracticePick && dep.UiExperience.isPracticePick());
 const leavePracticePick = () => {
-  if (typeof UiExperience !== "undefined" && UiExperience.leavePracticePick) UiExperience.leavePracticePick();
+  if (dep.UiExperience?.leavePracticePick) dep.UiExperience.leavePracticePick();
 };
 const ttChrome = () => G.timeTrial && !practicePick();
 // The circuit whose ♥ the player just cleared while it was the selected one. It
@@ -570,7 +582,7 @@ function toggleFav(id) {
     store.set("favTracks", undefined);
     if (trackFilter === "fav") { trackFilter = "all"; store.set("trackFilter", "all"); }
   }
-  if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+  if (G.soundOn && dep.GameAudio) dep.GameAudio.uiSelect();
   if (els.select && !els.select.hidden) buildSelect();
   return on;
 }
@@ -672,14 +684,14 @@ function setTrackFilter(id, focus, keepDaily = false) {
   keepActiveId = null;
   if (id !== "daily-open") store.set("trackFilter", id);
   if (!keepDaily && G.daily && G.daily.isActive()) G.daily.stop();
-  if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+  if (G.soundOn && dep.GameAudio) dep.GameAudio.uiSelect();
   buildSelect({ inPlace: true });
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
 }
 
 // Practice reuses the TT picker without its Daily chip. Load the chip on the
 // first TT visit without holding the rest of the picker or repainting it.
-const dailyPicker = () => typeof SelectDaily === "undefined" ? null : SelectDaily;
+const dailyPicker = () => dep.SelectDaily;
 let dailyLoad;
 function mountDaily(bar) {
   const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
@@ -915,7 +927,7 @@ function buildSelect(opts) {
     } else mountToolbar(trackFilterBar());
     const favs = favList(), filter = visibleTrackFilter(), calIds = seasonIds();
     snapTrackToFilter(filter, favs, calIds);
-    const ttc = ttChrome(), cues = !!(typeof A11yOpts !== "undefined" && A11yOpts.cuesOn && A11yOpts.cuesOn());
+    const ttc = ttChrome(), cues = !!dep.A11yOpts?.cuesOn?.();
     const shown = [];
     Tracks.LIST.forEach((t, i) => { if (trackInFilter(t, filter, favs, calIds) || (i === G.trackIdx && pinnedActive(t))) shown.push(i); });
     // Tiles are cached per roster signature (#4671, re-landed): a re-open re-attaches the same
@@ -953,7 +965,7 @@ function buildSelect(opts) {
         if (row.hidden || Tracks.LIST[i]?.id !== t.id) return;
         // The headline choice of this screen was the one silent control on it
         // (the filter chips beside it click) — a soundless tap reads as a miss.
-        if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+        if (G.soundOn && dep.GameAudio) dep.GameAudio.uiSelect();
         const armedDaily = G.daily && G.daily.current();
         if (armedDaily && armedDaily.trackId !== t.id) {
           G.daily.stop();
@@ -1103,8 +1115,8 @@ function showStill(t) {
 // on the open's long task.
 let previewMapsTok = 0, previewMapsIdle = 0;
 function previewMapsCached(t) {
-  if (!t || !t.id || typeof TrackMaps === "undefined" || !TrackMaps.cachedIds) return false;
-  try { return TrackMaps.cachedIds().indexOf(t.id) >= 0; } catch (_) { return false; }
+  if (!t || !t.id || !dep.TrackMaps?.cachedIds) return false;
+  try { return dep.TrackMaps.cachedIds().indexOf(t.id) >= 0; } catch (_) { return false; }
 }
 function previewPathReady(t) {
   return !!(t && !t._metaOnly && t.path && t.path.pts && t.path.pts.length);
@@ -1183,8 +1195,8 @@ function sizePreviewMapBox(t) {
   const map = els.selPreviewMap;
   const { slotW, slotH } = previewMapSlot(hero, sheet, map);
   let a = 520 / 300;
-  if (previewMapsCached(t) && typeof TrackMaps !== "undefined" && TrackMaps.aspect) {
-    try { a = TrackMaps.aspect(t) || a; } catch (_) { /* keep default */ }
+  if (previewMapsCached(t) && dep.TrackMaps?.aspect) {
+    try { a = dep.TrackMaps.aspect(t) || a; } catch (_) { /* keep default */ }
   }
   a = Math.max(0.5, Math.min(2.5, a));
   let boxW = Math.max(40, Math.floor(slotW || 1));
@@ -1243,7 +1255,7 @@ function scheduleTrackPreviewMaps(t) {
       if (tok !== previewMapsTok || Tracks.LIST[G.trackIdx] !== t) return;
       paintTrackPreviewMaps(t);
     };
-    const client = typeof TrackBuildClient !== "undefined" ? TrackBuildClient : null;
+    const client = dep.TrackBuildClient;
     if (client && typeof client.previewMap === "function" && client.enabled && client.enabled() && !t.custom) {
       Promise.resolve(client.previewMap(t)).then(finish, finish);
     } else {
@@ -1258,24 +1270,24 @@ function scheduleTrackPreviewMaps(t) {
 }
 
 async function editCustomCircuit(button, id) {
-  if (G.soundOn) GameAudio.uiSelect();
-  const layers = typeof UiLayers !== "undefined" ? UiLayers : null;
+  if (G.soundOn && dep.GameAudio) dep.GameAudio.uiSelect();
+  const layers = dep.UiLayers;
   const owner = layers?.top();
   let cancelled = false;
   const cancel = (event) => { if (event.type === "click" || event.key === "Escape") cancelled = true; };
   document.addEventListener("click", cancel, true);
   document.addEventListener("keydown", cancel, true);
   try {
-    const ok = await CustomTracks.ensureEditor();
+    const ok = await dep.CustomTracks.ensureEditor();
     if (cancelled || els.select.hidden || els.selGo.disabled || layers?.top() !== owner || layers?.inRace()
         || Tracks.LIST[G.trackIdx]?.id !== id) return;
-    const design = CustomTracks.get(id);
-    if (!ok || !design || typeof TrackDesigner === "undefined") {
+    const design = dep.CustomTracks.get(id);
+    if (!ok || !design || !dep.TrackDesigner) {
       G.announce?.("COULD NOT OPEN TRACK DESIGNER");
       return;
     }
     const before = Tracks.LIST[G.trackIdx];
-    TrackDesigner.open({ design, originId: id, onClose(starting) {
+    dep.TrackDesigner.open({ design, originId: id, onClose(starting) {
       if (els.select.hidden) return;
       if (starting) { trackQuery = ""; filterExplicit = false; return; }
       if (before !== Tracks.LIST[G.trackIdx]) buildSelect({ inPlace: true, refreshToolbar: true });
@@ -1320,7 +1332,7 @@ function updateTrackPreview() {
     if (t.street) kinds.push(["trb trb-street", "STREET CIRCUIT"]);
     if (classicBadge(t, seasonIds())) kinds.push(["trb trb-classic", "CLASSIC"]);
     if (t.custom) kinds.push(["trb trb-custom", "CUSTOM CIRCUIT"]);
-    const why = t.custom && typeof CustomTracks !== "undefined" && CustomTracks.badge(t.id, () => { if (Tracks.LIST[G.trackIdx] === t) updateTrackPreview(); });
+    const why = t.custom && dep.CustomTracks?.badge(t.id, () => { if (Tracks.LIST[G.trackIdx] === t) updateTrackPreview(); });
     if (why) kinds.push(["trb", "BREAKS TODAY'S RULES", why]);
     if (t.banked) kinds.push(["trb", "BANKED"]);
     factsEl.textContent = "";
@@ -1367,14 +1379,14 @@ function updateTrackPreview() {
 
 let trackDetail, trackDetailLoad, requestedDetailIndex;
 function openTrackDetail() {
-  if (typeof CircuitDetailsPanel !== "undefined") {
-    trackDetail ??= CircuitDetailsPanel.create({ G, whenCircuit, favList, toggleFav, vt });
+  if (dep.CircuitDetailsPanel) {
+    trackDetail ??= dep.CircuitDetailsPanel.create({ G, whenCircuit, favList, toggleFav, vt });
     return trackDetail.openTrackDetail();
   }
   requestedDetailIndex = G.trackIdx;
   if (!trackDetailLoad) {
     trackDetailLoad = ScriptLoader.create().load(["js/ui/circuit-details-panel.js"], [], {
-      strict: true, ready: () => typeof CircuitDetailsPanel !== "undefined",
+      strict: true, ready: () => !!dep.CircuitDetailsPanel,
     }).then(ok => {
       if (ok && G.trackIdx === requestedDetailIndex && !$("select")?.hidden) openTrackDetail();
     }).finally(() => { trackDetailLoad = null; });
