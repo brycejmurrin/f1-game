@@ -26,7 +26,7 @@ function resultOf(drill, pick, label) {
   return state.result;
 }
 
-for (const entry of seeds) test("pit duel " + entry.track + " seed " + entry.seed, async () => {
+for (const entry of seeds) test(`pit duel ${entry.track} seed ${entry.seed}`, async () => {
   const { G, g, drill, sim } = await boot(entry);
   try {
     const label = entry.track + " seed " + entry.seed;
