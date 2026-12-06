@@ -1,8 +1,10 @@
-// input-bindings.test.mjs — InputBindings (js/input/bindings.js) alone.
+// input-bindings.test.mjs — InputBindings (js/input/bindings.js).
 //
 // key-binds.test.mjs covers the same API through Input + the CONTROLS UI. This
 // file boots the factory with no input.js so rebind/conflict/persistence/labels
-// stay proven when the façade moves. Callbacks are stubs we can count.
+// stay proven when the façade moves. padIndex lives in controller-profiles.js
+// (controller.html loads that file and not bindings.js), so the pad calls load it.
+// Callbacks are stubs we can count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -24,6 +26,7 @@ function boot(activePad = () => null) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   vm.runInContext(read("js/input/bindings.js"), ctx, { filename: absSrc("js/input/bindings.js") });
+  vm.runInContext(read("js/input/controller-profiles.js"), ctx, { filename: absSrc("js/input/controller-profiles.js") });
   const InputBindings = vm.runInContext("InputBindings", ctx);
   const B = InputBindings.create({
     onKeysChanged() { counts.keys++; },
