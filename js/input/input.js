@@ -2216,7 +2216,7 @@ const Input = (function () {
       if (channel === "steer") {
         if (keyHeld) return steerKey;
         // Release ramp still beats a phone while the pad is quiet. It yields
-        // only to a deflected pad, so the phone (now above the pad) takes that slot.
+        // only to a deflected pad, so an engaged phone (now above the pad) takes that slot.
         if (Math.abs(steerKey) > 0.001 && !padSteerActive()) return steerKey;
         return undefined;
       }
@@ -2234,8 +2234,13 @@ const Input = (function () {
       if (channel === "steer") {
         // A paired phone WITH a sensor: the tilt pipeline fed by remoteSample,
         // whatever the local mode. Pedals-only phones fall through to it.
+        // A centered stick, a level tilt, or a blocked phone still claims the
+        // wheel when the pad is quiet (on-screen arrows must not steer under
+        // it) but must not hide a deflected pad. Only an engaged phone outranks the pad.
         if (!(remoteDriveReady && remoteSteers())) return undefined;
-        return remoteDrivingBlocked() ? 0 : remStick ? analogShape(remSteer, "pad") : analogShape(tiltSteering(), "tilt");
+        const blocked = remoteDrivingBlocked();
+        if (padSteerActive() && (blocked || !remoteSteerEngaged())) return undefined;
+        return blocked ? 0 : remStick ? analogShape(remSteer, "pad") : analogShape(tiltSteering(), "tilt");
       }
       if (pedal === "thr") return remoteThrottle() ? (level ? pedalLevel(remThr, remPedalDz) : true) : undefined;
       if (pedal === "brk") return remoteBrake() ? (level ? pedalLevel(remBrk, remPedalDz) : true) : undefined;
@@ -2288,9 +2293,11 @@ const Input = (function () {
   function remoteDriveActive() { return remoteDriveReady && remoteActive() && !remoteDrivingBlocked(); }
   function remoteThrottle() { return remoteDriveActive() && remThr > remPedalDz; }
   function remoteBrake() { return remoteDriveActive() && remBrk > remPedalDz; }
+  function remoteSteerEngaged() {
+    return remStick ? Math.abs(remSteer) > 0.05 : !!(remRoll && Math.abs(tiltRaw - tiltZero) > 2);
+  }
   function remoteDriveEngaged(steeringBlocked = false) {
-    return remThr > remPedalDz || remBrk > remPedalDz ||
-      (!steeringBlocked && (remStick ? Math.abs(remSteer) > 0.05 : remRoll && Math.abs(tiltRaw - tiltZero) > 2));
+    return remThr > remPedalDz || remBrk > remPedalDz || (!steeringBlocked && remoteSteerEngaged());
   }
   // anyOpen() = pause/settings/sheets. navOpen() also covers title #overlay.
   // LATCHED ONCE PER FRAME, at the start of poll() (PERF-HUNT-2 S5): updateCar asks

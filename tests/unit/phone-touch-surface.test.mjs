@@ -689,6 +689,7 @@ test("physical pad loss pauses only when the last driving pad disconnects", () =
       h.Input.remoteSample({ source: "phone", steer: 1 });
       assert.equal(h.Input.steer(1 / 60), 1, "an engaged phone steers over the deflected pad");
       h.Input.remoteSample({ source: "phone", steer: 0 });
+      assert.equal(h.Input.steer(1 / 60), -1, "a centered phone stick leaves the pad in charge");
     } else if (scenario === "touch coast") {
       press(driver, 7, false);
       h.Input.setSteerMode("touch");

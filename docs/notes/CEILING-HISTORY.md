@@ -2,7 +2,7 @@
 
 ## 2026-12-05 — PR (cursor/input-device-order-70be5a): one device list, phone above the pad (#7928 m1L)
 
-`(tree) eagerCodeBytes` 4018619 → **4019826** (+1207). `js/input/input.js` reads steer, pedals and look-back from one `DEVICE_SOURCES` list, and an engaged phone now outranks the pad for steering (D3 A). Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--input-device-order-70be5a.json`.
+`(tree) eagerCodeBytes` 4018619 → **4019984** (+1365). `js/input/input.js` reads steer, pedals and look-back from one `DEVICE_SOURCES` list. An engaged phone outranks the pad for steering (D3 A); a centered stick or level tilt yields so it does not hide a deflected pad. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--input-device-order-70be5a.json`.
 
 ## 2026-12-03 — cursor/apex-ux-integration-b8320a4: layout, session and restore fixes
 

@@ -78,6 +78,19 @@ test("steer 2: a phone stick beats a pad stick when no key is held", () => {
   assert.ok(h.Input.steer(0.016) > 0.3, "released, the pad steers again");
 });
 
+test("steer: a centered phone stick does not hide a deflected pad", () => {
+  const h = boot(); h.connect();
+  padStick(h, 0.9);
+  h.phone({ steer: 0 });
+  const rested = h.Input.steer(0.016);
+  assert.ok(rested > 0.3, "steer 0 is a present axis, and the pad still steers (" + rested + ")");
+  h.phone({ steer: -0.8 });
+  assert.ok(h.Input.steer(0.016) < -0.3, "past the 0.05 dead zone the phone takes the pad's slot");
+  padStick(h, 0);
+  h.phone({ steer: 0 });
+  assert.ok(Math.abs(h.Input.steer(0.016)) < 0.05, "with the pad quiet the resting phone still claims the wheel");
+});
+
 test("steer: a releasing key still beats an engaged phone while the pad is quiet", () => {
   const h = boot();
   h.key("ArrowRight", true);
