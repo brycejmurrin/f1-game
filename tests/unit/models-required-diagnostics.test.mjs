@@ -14,7 +14,7 @@ function loadModels() {
   const sandbox = { console, Math, Array, Object, Number, Map, Set };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
-  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/scenery/guards.js", "js/track/scenery/models.js"])
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/scenery/guards.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/models.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   return sandbox.TrackModels || sandbox.SceneryModels;
 }

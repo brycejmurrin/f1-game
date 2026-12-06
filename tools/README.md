@@ -771,7 +771,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/leg-early-exit.mjs** | A selected browser leg's early exit: stop before the spec when a guard, node-suite or sweep job of this run is red. |
 | **ci/lib/deploy-tip.mjs** | Is the deploy tip red on code? Newest completed pages.yml run + its jobs; a Pages-side publish failure is not. |
 | **ci/lib/draft-node-slices.mjs** | Draft node plan: keeps a draft PR's needed vm-a*/vm-b* node-suites rows only (#8013 m2). |
-| **ci/lib/gh-rows.mjs** | Shared GitHub row helpers: labelsOf, paginated getAll, closingIssues, batchMembers, ADOPT_RE, RELEASE_RE. |
+| **ci/lib/gh-rows.mjs** | Shared GitHub row helpers: labelsOf, getAll, closingIssues, batchMembers, branchPrPath, ADOPT_RE, RELEASE_RE. |
 | **ci/lib/node-floor.mjs** | The floor's data: TOOLING_FAST_FILES, ALWAYS_ON_TOPICAL, topicalPool, timings, CI shard split, isPlanNeutralData. |
 | **ci/lib/provenance.mjs** | Provenance of GitHub label events and comments: byOwner (owner, no app), byAgent, decision: comments, label events. |
 | **ci/lib/roles.mjs** | Fleet roles → env ids (tests/data/fleet-roles.json), env-literal scan, rotation-block parser, routine reaper. |

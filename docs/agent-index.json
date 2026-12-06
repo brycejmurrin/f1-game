@@ -2073,6 +2073,7 @@
         "tests/specs/rotation-recovery.spec.js",
         "tests/specs/settings-stepper-paint.spec.js",
         "tests/specs/thumb-drill.spec.js",
+        "tests/specs/title-cls.spec.js",
         "tests/specs/title-fit.spec.js",
         "tests/specs/title-menu-rotation.spec.js",
         "tests/specs/ui-button-touch.spec.js",
@@ -5376,6 +5377,11 @@
     {
       "path": "js/track/scenery/facade.js",
       "global": "SceneryFacade",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/geo-buffers.js",
+      "global": "TrackGeoBuffers",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

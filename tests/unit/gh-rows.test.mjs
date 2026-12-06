@@ -2,7 +2,7 @@
 // closing keywords in prose only, a batch issue's members, label names, pagination until a short page, the adoption line.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ADOPT_RE, PAGE_SIZE, batchMembers, closingIssues, getAll, labelsOf } from "../../tools/ci/lib/gh-rows.mjs";
+import { ADOPT_RE, PAGE_SIZE, batchMembers, branchPrPath, closingIssues, getAll, labelsOf } from "../../tools/ci/lib/gh-rows.mjs";
 
 test("closingIssues: prose closing keywords for this repository; code, comments, other repos and Refs reserve nothing", () => {
   for (const [body, want] of [["Closes #10", [10]], ["Fixes brycejmurrin/f1-game#10", [10]], ["Closes https://github.com/another/repository/issues/10", []],
@@ -31,4 +31,32 @@ test("labelsOf, ADOPT_RE and getAll: string or object labels; the adoption line;
   assert.deepEqual(calls, ["issues?state=open&per_page=100&page=1", "issues?state=open&per_page=100&page=2"]);
   assert.deepEqual(getAll(() => ({ json: { check_runs: [{ id: 1 }] } }), "commits/x/check-runs", { pick: (j) => j.check_runs }), [{ id: 1 }]);
   assert.throws(() => getAll(() => ({ error: "HTTP 500" }), "pulls"), /pulls\?per_page=100&page=1: HTTP 500/);
+});
+
+test("branchPrPath: each caller's pinned pulls?head= string, including key order and head encoding", () => {
+  const owner = "brycejmurrin";
+  const deploy = "claude/f1-game-project-26h3ng";
+  // head-first, branch-only encoding: pr-board.test.mjs (pr-snapshot's own copy; tools/lib cannot import
+  // this module), queue-depth.test.mjs, needs-sync.test.mjs.
+  // state-first: prepush-live-run.test.mjs (prefix) and deploy-pr-rest.test.mjs (the full URL).
+  // pair encoding keeps the colon as %3A where that caller encoded owner:branch as one value.
+  const rows = [
+    ["pr-snapshot", { perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=open&per_page=10"],
+    ["needs-sync open", { perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=open&per_page=10"],
+    ["needs-sync all", { state: "all", perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=all&per_page=10"],
+    ["queue-depth", { perPage: 10 }, "pulls?head=brycejmurrin:cursor%2Fx&state=open&per_page=10"],
+    ["remote-group", { perPage: 5, order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Acursor%2Fx&per_page=5"],
+    ["session-status", { order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Acursor%2Fx"],
+    ["open-pr", { perPage: 10, order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Acursor%2Fx&per_page=10"],
+    ["prepush-live-run", { branch: "claude/x", perPage: 5, order: "state", encodeHead: "pair" }, "pulls?state=open&head=brycejmurrin%3Aclaude%2Fx&per_page=5"],
+    ["deploy", { branch: "claude/unit-branch", perPage: 1, base: deploy, order: "state" },
+      "pulls?state=open&head=brycejmurrin:claude%2Funit-branch&base=claude%2Ff1-game-project-26h3ng&per_page=1"],
+  ];
+  for (const [name, opts, want] of rows) {
+    const { branch = "cursor/x", ...rest } = opts;
+    assert.equal(branchPrPath(branch, { owner, ...rest }), want, name);
+  }
+  assert.throws(() => branchPrPath("b", { order: "page" }), /order page/);
+  assert.throws(() => branchPrPath("b", { encodeHead: "full" }), /encodeHead full/);
+  assert.throws(() => branchPrPath("b", { base: deploy }), /base follows a state-first head/);
 });

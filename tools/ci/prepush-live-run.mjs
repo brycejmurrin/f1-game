@@ -27,6 +27,7 @@
  */
 import { pathToFileURL } from "node:url";
 import { api, REPO } from "./github-api.mjs";
+import { branchPrPath } from "./lib/gh-rows.mjs";
 
 /** ci.yml run states that a push to the same `ci-pr-<n>` group would cancel. */
 export const LIVE_STATES = ["queued", "in_progress", "waiting", "pending", "requested"];
@@ -93,7 +94,7 @@ export function trainNotice({ pr, pulls }) {
 /** Look the PR and its runs up; any API failure answers null (never a reason to block or print). */
 export function lookup(branch, sha, { get = api } = {}) {
   const owner = REPO.split("/")[0];
-  const prs = get(`pulls?state=open&head=${encodeURIComponent(`${owner}:${branch}`)}&per_page=5`, OPTS);
+  const prs = get(branchPrPath(branch, { owner, perPage: 5, order: "state", encodeHead: "pair" }), OPTS);
   const pr = Array.isArray(prs.json) ? prs.json[0] : null;
   if (!pr || pr.draft) return null;
   const runs = get(`actions/workflows/ci.yml/runs?head_sha=${encodeURIComponent(sha)}&per_page=20`, OPTS);
