@@ -23,6 +23,7 @@ const MIN_ARGS = {
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
   apex_cursor_agents: { verb: "digest" },
   apex_claude_agents: { verb: "capabilities" },
+  apex_harness_sessions: { operation: "capabilities" },
   apex_select_specs: { since: "HEAD~1" },
   apex_graph_parity: { base: "HEAD~1", id: "monza" },
   apex_sim_trace: { op: "record", dryRun: true },

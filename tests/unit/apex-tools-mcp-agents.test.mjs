@@ -1,12 +1,15 @@
 // apex-tools-mcp-agents.test.mjs — apex-tools MCP (local CLI wrap): the vendor-read wraps apex_claude_agents and apex_cursor_agents.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.
+import "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 import Ajv from "ajv";
-import { ROOT, MCP, rpc, callCli } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
+import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
 const cursorBody = (r) => JSON.parse(r.stdout);
@@ -20,6 +23,103 @@ const cursorBad = (args) => {
   assert.equal(cursorBody(r).error, "bad_args", JSON.stringify(args));
   return cursorBody(r);
 };
+
+test("apex_harness_sessions advertises reads in MCP and validates selection before doing work", () => {
+  const name = "apex_harness_sessions";
+  const args = [
+    { operation: "capabilities" },
+    { operation: "status", provider: "codex-local" },
+    { operation: "transcript", provider: "grok-cloud", sessionId: AID },
+    { operation: "send", provider: "cursor-cloud", sessionId: AID },
+  ];
+  const responses = rpc([
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    ...args.map((argument, i) => ({ jsonrpc: "2.0", id: i + 2, method: "tools/call", params: { name, arguments: argument } })),
+  ]);
+  const [listed, capabilities, missingId, mock, write] = args.concat(null).map((_, i) => responses.find((reply) => reply.id === i + 1));
+  const tool = listed.result.tools.find((entry) => entry.name === name);
+  assert.equal(tool.annotations.readOnlyHint, true);
+  assert.equal(tool.annotations.openWorldHint, true);
+  assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
+  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "codex-local", "claude-managed"]);
+  assert.equal(missingId.result.structuredContent.error, "bad_args");
+  assert.equal(mock.result.structuredContent.dryRun, true);
+  assert.equal(write.result.isError, true);
+});
+
+test("Cursor session reads fence the GitHub scope and transcript snapshot", async (t) => {
+  const root = mkOutsideTemp("apex-harness-origin-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", ["-C", root, "config", "--local", "remote.origin.url", "git@github.com:apex/example.git"]);
+  const owned = { id: AID, repos: [{ url: "https://github.com/Apex/Example" }], latestRunId: "run-5" };
+  const mixed = { ...owned, repos: [...owned.repos, { url: "https://github.com/other/repo" }] };
+  let agent = mixed;
+  let input = "one";
+  let streamReads = 0;
+  const fetchImpl = async (url, options) => {
+    assert.equal(options.method, "GET");
+    assert.equal(url.origin, "https://api.cursor.com");
+    if (url.pathname.endsWith("/stream")) {
+      streamReads++;
+      return new Response(`event: user\ndata: ${JSON.stringify({ text: input })}\n\nevent: tool_call\ndata: {"text":"internal"}\n\nevent: assistant\ndata: {"text":"token=fixture-secret-is-redacted"}\n`);
+    }
+    return Response.json(url.pathname.endsWith(AID) ? agent : { items: [owned, mixed], nextCursor: "native-page" });
+  };
+  const context = { root, env: { CURSOR_API_KEY: "fixture" }, fetchImpl };
+  const read = (args) => readHarnessSessions({ provider: "cursor-cloud", ...args }, context);
+  const list = await read({ operation: "list", limit: 2 });
+  assert.deepEqual(list.items.map((row) => row.id), [AID]);
+  assert.equal(list.nextCursor, "native-page");
+  const transcript = { operation: "transcript", sessionId: AID, limit: 1 };
+  assert.equal((await read(transcript)).error, "session_out_of_scope");
+  assert.equal(streamReads, 0);
+  agent = owned;
+  const first = await read(transcript);
+  assert.deepEqual(first.items, [{ role: "user", text: "one" }]);
+  assert.equal(first.untrustedData, true);
+  const next = await read({ ...transcript, cursor: first.nextCursor });
+  assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
+  assert.equal(next.nextCursor, null);
+  input = "changed";
+  assert.equal((await read({ ...transcript, cursor: first.nextCursor })).error, "stale_cursor");
+});
+
+test("Claude Managed Agents scopes GETs by agent and paginates only visible events", async () => {
+  const sessionId = "session_fixture";
+  const agentId = "agent_fixture";
+  const owned = { id: sessionId, agent: { id: agentId }, status: "idle" };
+  let session = { ...owned, agent: { id: "agent_other" } };
+  let eventReads = 0;
+  const fetchImpl = async (url, options) => {
+    assert.equal(options.method, "GET");
+    assert.equal(url.origin, "https://api.anthropic.com");
+    assert.equal(options.headers["anthropic-beta"], "managed-agents-2026-04-01");
+    if (url.pathname === "/v1/sessions") {
+      assert.equal(url.searchParams.get("agent_id"), agentId);
+      return Response.json({ data: [owned, { ...session, id: "session_other" }], next_page: "list-next" });
+    }
+    if (!url.pathname.endsWith("/events")) return Response.json(session);
+    eventReads++;
+    assert.equal(url.searchParams.get("page"), "event-current");
+    return Response.json({ data: [
+      { type: "agent.thinking", content: [{ type: "text", text: "internal" }] },
+      { type: "agent.message", content: [{ type: "text", text: "visible" }] },
+    ], next_page: "event-next" });
+  };
+  const config = { env: { ANTHROPIC_API_KEY: "fixture", APEX_CLAUDE_AGENT_ID: agentId }, fetchImpl };
+  const read = (args) => readHarnessSessions({ provider: "claude-managed", ...args }, config);
+  const list = await read({ operation: "list" });
+  assert.deepEqual(list.items.map((row) => row.id), [sessionId]);
+  assert.equal(list.nextCursor, "list-next");
+  assert.equal((await read({ operation: "transcript", sessionId })).error, "session_out_of_scope");
+  assert.equal(eventReads, 0);
+  session = owned;
+  const transcript = await read({ operation: "transcript", sessionId, cursor: "event-current" });
+  assert.deepEqual(transcript.items, [{ role: "assistant", text: "visible" }]);
+  assert.equal(transcript.nextCursor, "event-next");
+  assert.equal(transcript.untrustedData, true);
+});
 
 test("apex_claude_agents is reads only: discovery, mock list and the retired send/read verbs refused", () => {
   const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
