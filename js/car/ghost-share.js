@@ -355,7 +355,7 @@ const GhostShare = (function () {
     if (distance >= g.s[n - 1]) return g.t[n - 1];
     const i = findFloorIndex(g.s, distance), j = Math.min(i + 1, n - 1);
     const span = g.s[j] - g.s[i];
-    const f = span > 0.1 ? Math.max(0, Math.min(1, (distance - g.s[i]) / span)) : 0;
+    const f = span > Ghost.MIN_SAMPLE_SPAN ? Math.max(0, Math.min(1, (distance - g.s[i]) / span)) : 0;
     return g.t[i] + (g.t[j] - g.t[i]) * f;
   }
 
