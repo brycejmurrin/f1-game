@@ -2639,6 +2639,32 @@ test("Career.scored truth table; the slot helpers the harnesses inject match the
   }
 });
 
+// Recorded 2026-12-06 on tip c3f7fa75, before career-backup shared SaveMigrate.SEASON_ID_RE.
+// The store object lives in the VM, so compare a JSON copy (same values the first run printed).
+test("season id filter keeps a 48-character id and drops length 49 and a space", () => {
+  const h = loadHarness({ settingsExport: false });
+  const id48 = "A".repeat(48);
+  const id49 = "B".repeat(49);
+  const spaced = "has space";
+  const envelope = {
+    format: h.CareerBackup.FORMAT,
+    slots: [],
+    season: {
+      round: 1,
+      pts: { [id48]: 1, [id49]: 2, [spaced]: 3 },
+      teamPts: {},
+      driverCodes: {},
+      config: { trackIds: [id48, id49, spaced, id48] },
+    },
+  };
+  const result = h.CareerBackup.apply(envelope);
+  const stored = JSON.parse(JSON.stringify(h.store.get("season", null)));
+  assert.equal(result.ok, true);
+  assert.equal(result.reason, null);
+  assert.deepEqual(stored.pts, { [id48]: 1 });
+  assert.deepEqual(stored.config.trackIds, [id48]);
+});
+
 // #7933 m4: a SAVES & DATA file chosen at a CAREER MODES RESTORE door is sent to the ONE LOAD FILE.
 test("RESTORE refuses a SAVES & DATA file and names LOAD FILE", async () => {
   for (const format of ["apex26-save", "apex26-settings-v1", "apex26-garage-v1", "apex26-career-v1"]) {

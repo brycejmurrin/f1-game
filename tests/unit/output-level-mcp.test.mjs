@@ -10,7 +10,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { readLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 
 const gateway = fileURLToPath(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
-const { withoutDefaultHints } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
+const { withoutDefaultHints, browserProcesses, onlyAboutBlank, SERVER_PREFACES } = await import(new URL('../../tools/mcp/output-level-mcp.mjs', import.meta.url));
 const fixture = String.raw`
 const {createInterface}=require('node:readline');
 let calls=0;
@@ -632,7 +632,7 @@ test('a cancelled browser_close keeps the lease; the next close releases it (#85
   assert.ok(!fs.existsSync(h.lock), 'the next successful close releases');
 });
 
-const chromeFixture = browserFixture.replace("['browser_navigate','browser_close']", "['list_pages']");
+const chromeFixture = browserFixture.replace("['browser_navigate','browser_close']", "['list_pages','navigate_page']");
 function chromeHarness(t) {
   const h = harness(t, chromeFixture, 'chrome-devtools', [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_CDT_BROWSER_URL: '' });
   return { ...h, lock: path.join(h.root, 'scratch/lease.lock') };
@@ -644,7 +644,9 @@ test('chrome-devtools reserves the browser lease and release_browser unlinks it 
   assert.ok(listed.tools.some(tool => tool.name === 'release_browser'), 'the gateway advertises release_browser');
   assert.equal(fs.existsSync(h.lock), false, 'listing tools does not take the lease');
   await h.call('pages', 'list_pages', {});
-  assert.equal(readLock(h.lock).held, true, 'a chrome-devtools call reserves the lock');
+  assert.equal(fs.existsSync(h.lock), false, 'a list with no lease held reserves nothing');
+  await h.call('open', 'navigate_page', {});
+  assert.equal(readLock(h.lock).held, true, 'a chrome-devtools browser call reserves the lock');
   assert.equal(readLock(h.lock).tool, 'chrome-devtools');
   const released = await h.call('release', 'release_browser', {});
   assert.equal(released.error, undefined);
@@ -681,4 +683,143 @@ test('a fresh corrupt lock is refused and the refusal names its path (#8561)', a
   assert.equal(reply.result.isError, true);
   assert.ok(reply.result.content[0].text.includes(h.lock), reply.result.content[0].text);
   assert.equal(fs.readFileSync(h.lock, 'utf8'), 'garbage', 'a fresh corrupt lock is not reaped');
+});
+
+// ---- list answers locally, release_browser quits the browser, idle release (#8560 / #8550) ----
+// An upstream stand-in that launches a fake Chromium (a node process whose argv0 is `chrome`) on its first browser call.
+const idleFixture = String.raw`
+const {createInterface}=require('node:readline');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs');
+let chrome=null, pages=[];
+const held=new Map();
+function send(m){process.stdout.write(JSON.stringify(m)+'\n')}
+const reply=(id,text)=>send({jsonrpc:'2.0',id,result:{content:[{type:'text',text}]}});
+function up(c){ try{ return !/^\d+ \(.*\) [ZX]/.test(fs.readFileSync('/proc/'+c.pid+'/stat','utf8')); }catch{ return false; } }
+function launch(){ if(chrome&&up(chrome)) return; chrome=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{argv0:'chrome',stdio:'ignore'}); fs.writeFileSync('chrome.pid',String(chrome.pid)); const mine=chrome; mine.on('exit',()=>{ if(chrome===mine){ chrome=null; pages=[]; } }); pages=['about:blank']; }
+function quit(){ if(chrome){ try{chrome.kill('SIGKILL')}catch{} chrome=null; } pages=[]; }
+createInterface({input:process.stdin}).on('line',line=>{
+ const m=JSON.parse(line);
+ if(m.method==='initialize') return send({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2025-03-26',capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}});
+ if(m.method==='tools/list') return send({jsonrpc:'2.0',id:m.id,result:{tools:['list_pages','navigate_page','browser_tabs','browser_close'].map(name=>({name,inputSchema:{type:'object'}}))}});
+ if(m.method==='release-held'){ for(const [id,text] of held.values()) reply(id,text); held.clear(); return; }
+ if(m.method!=='tools/call') return;
+ const a=m.params.arguments||{}, name=m.params.name;
+ fs.appendFileSync('upstream.log',name+(a.action?':'+a.action:'')+'\n');
+ if(name==='list_pages') return reply(m.id, pages.length?'## Pages\n'+pages.map((u,i)=>(i+1)+': '+u+(i===0?' [selected]':'')).join('\n'):'## Pages\nNo pages');
+ if(name==='browser_tabs'&&a.action==='list') return reply(m.id, pages.length?'### Result\n'+pages.map((u,i)=>'- '+i+': '+(i===0?'(current) ':'')+'[]('+u+')').join('\n'):'### Result\nNo open tabs. Navigate to a URL to create one.');
+ if(name==='browser_close'){ if(!chrome) return reply(m.id,'No open tabs.'); quit(); return reply(m.id,'closed'); }
+ launch();
+ if(a.url) pages=[a.url];
+ if(a.hold){ held.set(JSON.stringify(m.id),[m.id,'ok']); return send({jsonrpc:'2.0',method:'held',params:{id:m.id}}); }
+ reply(m.id,'ok');
+});
+`;
+const until = async (predicate, ms = 4000) => { const stop = Date.now() + ms; while (Date.now() < stop) { if (await predicate()) return true; await new Promise(r => setTimeout(r, 25)); } return false; };
+// Per server: the call that opens a browser, and the call that lists its pages.
+const SERVERS = {
+  'chrome-devtools': { open: (url = 'about:blank', more = {}) => ['navigate_page', { url, ...more }], list: ['list_pages', {}], localText: '## Pages\n(no browser is open in this session: the first page tool call launches one; list_pages made no reservation)', forwardedText: '## Pages\n1: about:blank [selected]', log: 'navigate_page\nlist_pages\n' },
+  'playwright-official': { open: (url = 'about:blank', more = {}) => ['browser_tabs', { action: 'new', url, ...more }], list: ['browser_tabs', { action: 'list' }], localText: '### Result\nNo open tabs. Navigate to a URL to create one.', forwardedText: '### Result\n- 0: (current) [](about:blank)', log: 'browser_tabs:new\nbrowser_tabs:list\n' },
+};
+function idleHarness(t, server, idle = '0') {
+  const h = harness(t, idleFixture, server, [], { ...process.env, APEX_BROWSER_LOCK: 'scratch/lease.lock', APEX_PW_CDP: '', APEX_CDT_BROWSER_URL: '', APEX_BROWSER_IDLE_MS: idle });
+  const file = name => path.join(h.root, name);
+  const read = name => (fs.existsSync(file(name)) ? fs.readFileSync(file(name), 'utf8') : '');
+  t.after(() => { const pid = Number(read('chrome.pid')); if (pid && isLive(pid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } } });
+  return { ...h, lock: file('scratch/lease.lock'), upstreamLog: () => read('upstream.log'), chromePid: () => Number(read('chrome.pid')) || 0 };
+}
+
+for (const [server, spec] of Object.entries(SERVERS)) {
+  test(`${server}: a page listing is answered locally while no lease is held, and forwarded once one is (#8560)`, async t => {
+    const h = idleHarness(t, server);
+    await h.request('list', 'tools/list');
+    const local = (await h.call('l1', ...spec.list)).result;
+    assert.equal(local.isError, undefined);
+    assert.equal(local.content[0].text, spec.localText);
+    assert.equal(fs.existsSync(h.lock), false, 'a listing takes no lock');
+    assert.equal(h.upstreamLog(), '', 'a listing is never forwarded, so no browser launches');
+    assert.equal(h.chromePid(), 0, 'no Chromium was started');
+    await h.call('open', ...spec.open());
+    assert.equal(readLock(h.lock).tool, server, 'a browser call still reserves');
+    const forwarded = (await h.call('l2', ...spec.list)).result;
+    assert.equal(forwarded.content[0].text, spec.forwardedText, 'with a lease held the listing reaches the browser');
+    assert.equal(h.upstreamLog(), spec.log, 'one open, one listing: the first listing never reached the browser');
+  });
+
+  test(`${server}: release_browser is advertised, quits the Chromium it launched, then frees the lock (#8550)`, async t => {
+    const h = idleHarness(t, server);
+    const init = (await h.request('init', 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } })).result;
+    assert.equal(init.instructions.split('\n\n')[0], SERVER_PREFACES[server], 'the preface (which names release_browser) leads the instructions');
+    const advertised = (await h.request('list', 'tools/list')).result.tools.find(tool => tool.name === 'release_browser');
+    assert.equal(advertised.description.split('APEX_BROWSER_IDLE_MS').length, 2, 'the tool description names the idle window once');
+    await h.call('open', ...spec.open());
+    const pid = h.chromePid();
+    assert.ok(pid && isLive(pid), 'the fixture launched a Chromium');
+    assert.equal(readLock(h.lock).held, true);
+    const released = (await h.call('release', 'release_browser', {})).result;
+    assert.equal(released.isError, undefined);
+    assert.deepEqual(released.structuredContent, { ok: true, lock: { held: false } });
+    assert.equal(isLive(pid), false, 'the browser process is gone before the lock is');
+    assert.equal(fs.existsSync(h.lock), false);
+    if (server === 'playwright-official') assert.equal(h.upstreamLog(), 'browser_tabs:new\nbrowser_close\n', 'Playwright closes its own browser first');
+    // The next browser call launches a fresh browser and takes a fresh lease.
+    await h.call('again', ...spec.open('about:blank'));
+    assert.equal(readLock(h.lock).held, true);
+    assert.notEqual(h.chromePid(), pid);
+  });
+
+  test(`${server}: a browser left on about:blank is released after the idle window, a real page or a call in flight keeps it (#8550)`, async t => {
+    const h = idleHarness(t, server, '250');
+    await h.request('list', 'tools/list');
+    // A real page stays leased past the window.
+    await h.call('open', ...spec.open('http://127.0.0.1:3456/'));
+    const busyPid = h.chromePid();
+    await new Promise(r => setTimeout(r, 900));
+    assert.equal(readLock(h.lock).held, true, 'a real page keeps the lock');
+    assert.ok(isLive(busyPid), 'and its browser');
+    // Back to about:blank: the browser quits first, then the lock goes.
+    await h.call('blank', ...spec.open('about:blank'));
+    assert.ok(await until(() => !fs.existsSync(h.lock)), 'the idle window released the lock');
+    assert.equal(isLive(busyPid), false, 'the browser was torn down, not just unlocked');
+    // A call still in flight is never interrupted by the idle window.
+    h.send({ jsonrpc: '2.0', id: 'slow', method: 'tools/call', params: { name: spec.open()[0], arguments: spec.open('about:blank', { hold: true })[1] } });
+    await h.wait(m => m.method === 'held' && m.params.id === 'slow');
+    const slowPid = h.chromePid();
+    await new Promise(r => setTimeout(r, 900));
+    assert.equal(readLock(h.lock).held, true, 'an in-flight call holds the lease');
+    assert.ok(isLive(slowPid));
+    h.send({ jsonrpc: '2.0', method: 'release-held' });
+    await h.wait(m => !m.method && m.id === 'slow');
+    assert.ok(await until(() => !fs.existsSync(h.lock)), 'once the call settles the idle window applies again');
+    assert.equal(isLive(slowPid), false);
+  });
+}
+
+test('browserProcesses names the Chromium under a root and nothing else; onlyAboutBlank is conservative', async t => {
+  const spawnNamed = argv0 => { const c = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { argv0, stdio: 'ignore' }); t.after(() => c.kill('SIGKILL')); return c.pid; };
+  const parent = spawn(process.execPath, ['-e', `
+    const {spawn}=require('node:child_process');
+    for (const argv0 of ['chrome','headless_shell','chrome-devtools','node']) spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{argv0,stdio:'ignore'});
+    setInterval(()=>{},1000);`], { stdio: 'ignore' });
+  t.after(() => { try { process.kill(-parent.pid); } catch { /* not a leader */ } parent.kill('SIGKILL'); });
+  void spawnNamed;
+  const nameOf = pid => fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0];
+  assert.ok(await until(() => browserProcesses(parent.pid).length === 2), 'chrome and headless_shell are found');
+  assert.deepEqual(browserProcesses(parent.pid).map(nameOf).sort(), ['chrome', 'headless_shell']);
+  assert.deepEqual(browserProcesses(parent.pid).filter(pid => pid === parent.pid), [], 'the root itself is never listed');
+  for (const pid of browserProcesses(parent.pid)) process.kill(pid, 'SIGKILL');
+  assert.equal(onlyAboutBlank('## Pages\n1: about:blank [selected]'), true);
+  assert.equal(onlyAboutBlank('### Result\n- 0: (current) [](about:blank)'), true);
+  assert.equal(onlyAboutBlank('### Result\nNo open tabs. Navigate to a URL to create one.'), true);
+  assert.equal(onlyAboutBlank('## Pages\n1: about:blank [selected]\n2: http://127.0.0.1:3456/'), false, 'any other page keeps the browser');
+  assert.equal(onlyAboutBlank('## Pages\n1: file:///tmp/x.html'), false);
+  assert.equal(onlyAboutBlank(''), false, 'an unreadable listing never releases');
+  assert.equal(onlyAboutBlank('error: target closed'), false);
+});
+
+test('the server prefaces name release_browser within the length budget', () => {
+  for (const server of ['playwright-official', 'chrome-devtools']) {
+    assert.equal(SERVER_PREFACES[server].split('release_browser').length, 2, `${server}: the preface names release_browser once`);
+    assert.ok(SERVER_PREFACES[server].length <= 300);
+  }
 });

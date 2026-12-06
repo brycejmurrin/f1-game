@@ -96,14 +96,14 @@ test("(a) the table's rows are well-formed and the backup list is derived from t
   const derived = Object.keys(SaveMigrate.SEASON_FIELDS)
     .filter((k) => SaveMigrate.SEASON_FIELDS[k].backup && SaveMigrate.SEASON_FIELDS[k].scope !== "career");
   assert.deepEqual(Array.from(SaveMigrate.SEASON_BACKUP_KEYS), derived);
-  // The cleaner's id pattern matches CareerBackup's own.
-  const backup = read("js/career/career-backup.js").match(/const ID_RE = (\/.*\/);/);
-  assert.equal(String(SaveMigrate.SEASON_ID_RE), backup[1]);
+  // CareerBackup reads this regex at call time (no local ID_RE copy): five call sites.
+  const backup = read("js/career/career-backup.js");
+  assert.equal(backup.split("const ID_RE =").length, 1);
+  assert.equal(backup.split("SaveMigrate.SEASON_ID_RE").length, 6);
   // #7337 Done-when: no hand-written season field list or config range is left.
-  const text = read("js/career/career-backup.js");
-  assert.doesNotMatch(text, /\[[^\]]*"qualiSeat"[^\]]*\]/);
-  assert.doesNotMatch(text, /num\(c\.laps, 1, 200\)/);
-  assert.doesNotMatch(text, /\[3, 5, 10, 25, 57\]|\[0, 2, 3\]/);
+  assert.doesNotMatch(backup, /\[[^\]]*"qualiSeat"[^\]]*\]/);
+  assert.doesNotMatch(backup, /num\(c\.laps, 1, 200\)/);
+  assert.doesNotMatch(backup, /\[3, 5, 10, 25, 57\]|\[0, 2, 3\]/);
 });
 
 // One value per backup:true field, each one its cleaner keeps.

@@ -249,12 +249,28 @@ export function baseVerdict(tip, labels, events = null, owner = OWNER, proof = n
 export const configLabelKind = (e, owner = OWNER, ctx = undefined) => (e?.event !== "labeled" ? null
   : byOwner(e, owner) ? (ctx && scriptedShadow(e, { comments: [], ...ctx }) ? "agent" : "owner") : byAgent(e, owner) ? "agent" : null);
 
+/** How close (ms) an app-attributed `labeled` must follow an unattributed `unlabeled` of the same label for
+ *  the pair to be an agent's remove-and-re-add (#8670, option a). GitHub records no app on DELETE, so that
+ *  removal reads as byOwner. #8659 measured 6s (2026-12-04T17:28:51Z → 17:28:57Z). A wider gap stays a veto. */
+export const RETAP_WINDOW_MS = 15_000;
+
 /** The owner's own newest `unlabeled` of `label`, when no own `labeled` came after it (walked oldest first, like
- *  hold): it vetoes every agent re-add until his own click (#5455). → the event, or null. Pure. */
+ *  hold): it vetoes every agent re-add until his own click (#5455). An unattributed `unlabeled` whose next
+ *  same-label event is a `byAgent` `labeled` within RETAP_WINDOW_MS is the agent's own remove half and is
+ *  skipped; skipping it does not clear a veto already recorded (#8670). → the event, or null. Pure. */
 export function ownerVeto(events, label, owner = OWNER) {
   const at = (e) => Date.parse(e?.created_at || "") || 0;
+  const ordered = labelEvents(events, label).map((e, i) => ({ e, i })).sort((x, y) => at(x.e) - at(y.e) || x.i - y.i).map((x) => x.e);
+  const retap = new Set();
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const e = ordered[i], nxt = ordered[i + 1];
+    if (e.event !== "unlabeled" || nxt.event !== "labeled" || !byOwner(e, owner) || !byAgent(nxt, owner)) continue;
+    const ta = at(e), tb = at(nxt);
+    if (ta && tb >= ta && tb - ta <= RETAP_WINDOW_MS) retap.add(e);
+  }
   let veto = null;
-  for (const e of labelEvents(events, label).map((e, i) => ({ e, i })).sort((x, y) => at(x.e) - at(y.e) || x.i - y.i).map((x) => x.e)) {
+  for (const e of ordered) {
+    if (retap.has(e)) continue;
     if (!byOwner(e, owner)) continue;
     veto = e.event === "unlabeled" ? e : null;
   }

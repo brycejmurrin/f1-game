@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
+import { readMarkedEval, MarkedBlockGone } from "./gen-lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TARGET = "js/data/garage-defaults.js";
@@ -46,11 +47,14 @@ export function isGarageKey(k) {
 /** The DEF map currently in the target file, by evaluating just the literal. */
 export function readDefaults(root = ROOT) {
   const src = fs.readFileSync(path.join(root, TARGET), "utf8");
-  const a = src.indexOf(START), b = src.indexOf(END);
-  if (a < 0 || b < 0) throw new Error(`${TARGET}: the @gen-garage-defaults block is gone`);
-  const body = src.slice(a + START.length, b);
-  const obj = new Function(`${body}; return { DEF, META };`)();
-  return { src, a, b, def: obj.DEF, meta: obj.META };
+  let marked;
+  try {
+    marked = readMarkedEval(src, START, END, "{ DEF, META }");
+  } catch (e) {
+    if (e instanceof MarkedBlockGone) throw new Error(`${TARGET}: the @gen-garage-defaults block is gone`);
+    throw e;
+  }
+  return { src, a: marked.a, b: marked.b, def: marked.value.DEF, meta: marked.value.META };
 }
 
 function render(garage, meta) {
