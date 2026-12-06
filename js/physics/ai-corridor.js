@@ -105,11 +105,18 @@ const AiCorridor = (function () {
     out.of = blocker;   // the car this plan was made against (planAllows)
     return out;
   }
-  // A plan gates the pull-aside only against the blocker it was made for (W26): c.passPlan is
-  // refreshed only at latch time, so a side-0 verdict used to block every later blocker.
+  // Unscored (no plan, or a plan for someone else) authorises no pull (#8342 r3).
+  // planFor re-scores a new blocker on this tick, so a side-0 does not follow the car (W26).
   function planAllows(plan, blocker) {
-    return !plan || plan.of !== blocker || !!plan.side;
+    return !!plan && plan.of === blocker && !!plan.side;
   }
-  return Object.freeze({ choose, planAllows, snapshotTraffic });
+  // Re-score a blocker change, and a side-0, on this ask. A 0.5 s side-0 hold (9b7045d8)
+  // put monza seed 1 race pace P20 at 7.58 % (bound 7.5). A scored side stands until then.
+  function planFor(ctx, car, blocker, cars, total, clear) {
+    const p = car.passPlan || (car.passPlan = {});
+    if (p.of !== blocker || !p.side) choose(ctx, car, blocker, cars, total, clear, p);
+    return planAllows(p, blocker);
+  }
+  return Object.freeze({ choose, planAllows, planFor, snapshotTraffic });
 })();
 Object.freeze(AiCorridor);
