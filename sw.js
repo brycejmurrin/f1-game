@@ -874,6 +874,7 @@ async function precacheAssetLists() {
     "js/track/scenery/facade.js",
     "js/track/scenery/city.js",
     "js/track/scenery/identity.js",
+    "js/track/scenery/pit-bays.js",
     "js/track/scenery/pits.js",
     "js/track/scenery/venue.js",
     "js/track/scenery/guards.js",
