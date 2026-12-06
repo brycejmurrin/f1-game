@@ -760,6 +760,8 @@ function loadSetupUi(opts = {}) {
   const sb = sandbox(dom, extra);
   vm.runInNewContext(src("js/garage/setup-experiments.js"), sb, { filename: absSrc("js/garage/setup-experiments.js") });
   loadUiScale(sb);   // HudEnv (#7924): setup-sheet reads UiScale.env
+  vm.runInNewContext(src("js/car/livery-design.js"), sb, { filename: absSrc("js/car/livery-design.js") });
+  vm.runInNewContext(src("js/garage/livery-design-editor.js"), sb, { filename: absSrc("js/garage/livery-design-editor.js") });
   vm.runInNewContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
   return { dom, ui: sb.SetupUI.create(G), G, $: G.$, observers, sb };
 }
