@@ -11,7 +11,7 @@
               along, bowlSeatWall,
               modelGroup, waterField, groundPatch, peak, bush, terrainYAt, hedge, grandstandEx, tower,
               pine, forestEdge,
-              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier, sponsorHoarding,
+              fence, guardrail, tyreWall, billboard, gantry, marshalPost, recordBarrier, sponsorHoarding, landmarkKit,
               groundAt } = api;
 
       const sand      = [0.81, 0.75, 0.58];
@@ -562,24 +562,7 @@
             addBox(stage, vadd(foot, a.u, (radius + 5) / 2),
               [1.4, radius + 5, 1.4], [0.22, 0.22, 0.25], [a.r, a.u, a.t]);
           }
-          // `ax` offsets along the wheel axis — shared ferrisWheel note in
-          // structures.js: a flat wheel puts all 32 members on one plane.
-          const strut = (p0, p1, thick, col, ax) => {
-            const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-            const len = Math.hypot(d[0], d[1], d[2]) || 1;
-            const axis = [d[0] / len, d[1] / len, d[2] / len];
-            const face = [
-              a.r[1] * axis[2] - a.r[2] * axis[1],
-              a.r[2] * axis[0] - a.r[0] * axis[2],
-              a.r[0] * axis[1] - a.r[1] * axis[0],
-            ];
-            const o = ax || 0;
-            addBox(stage,
-              [(p0[0] + p1[0]) / 2 + a.r[0] * o,
-               (p0[1] + p1[1]) / 2 + a.r[1] * o,
-               (p0[2] + p1[2]) / 2 + a.r[2] * o],
-              [thick, len, thick], col, [a.r, axis, face]);
-          };
+          // Axis offset ±6 cm — landmarkKit.wheelStrut (structures.js ferris note).
           for (let i = 0; i < seg; i++) {
             const ang = i / seg * 6.2832;
             rim.push(vadd(vadd(hub, a.t, Math.cos(ang) * radius), a.u, Math.sin(ang) * radius));
@@ -590,8 +573,14 @@
             const L = Math.hypot(d[0], d[1], d[2]) || 1;
             const root = [hub[0] + d[0] / L * HUB_R, hub[1] + d[1] / L * HUB_R,
                           hub[2] + d[2] / L * HUB_R];
-            strut(root, rim[i], 0.28, RIM_COL, i % 2 ? 0.06 : -0.06);
-            strut(rim[i], rim[(i + 1) % seg], 0.38, RIM_COL, i % 2 ? -0.06 : 0.06);
+            landmarkKit.wheelStrut(stage, {
+              p0: root, p1: rim[i], thick: 0.28, color: RIM_COL,
+              offset: i % 2 ? 0.06 : -0.06, radial: a.r,
+            });
+            landmarkKit.wheelStrut(stage, {
+              p0: rim[i], p1: rim[(i + 1) % seg], thick: 0.38, color: RIM_COL,
+              offset: i % 2 ? -0.06 : 0.06, radial: a.r,
+            });
             addBox(stage, vadd(rim[i], a.u, -1.2), [2.2, 2.0, 2.2],
               i % 2 ? ORANJE : CREAM, [a.r, a.u, a.t]);
           }
