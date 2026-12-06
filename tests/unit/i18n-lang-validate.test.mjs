@@ -15,12 +15,11 @@ import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BAD = ["x", "", "   ", "a".repeat(5000), "../../etc", "en/../../etc", "e n", "%2e%2e", "de-DE-x-" + "y".repeat(40)];
 
 function loadI18n({ stored, search = "", manifest } = {}) {

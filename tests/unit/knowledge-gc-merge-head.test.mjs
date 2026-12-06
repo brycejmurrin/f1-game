@@ -7,11 +7,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 import { noteGitDates } from "../../tools/docs/knowledge-gc.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // The tip's note commit is dated through the process env (gitIn inherits it), then the env is restored.
 const datedCommit = (g, date, ...a) => {
   const keep = [process.env.GIT_COMMITTER_DATE, process.env.GIT_AUTHOR_DATE];
