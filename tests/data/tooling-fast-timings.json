@@ -441,6 +441,7 @@
     "tests/unit/mcp-debugger-tools-boot.test.mjs": 2400,
     "tests/unit/mcp-http-origin.test.mjs": 590,
     "tests/unit/mcp-smoke.test.mjs": 16800,
+    "tests/unit/mcp-stdio-host.test.mjs": 800,
     "tests/unit/mechanics-coherence.test.mjs": 150,
     "tests/unit/meeting-picker-labels.test.mjs": 100,
     "tests/unit/mem-census-growth.test.mjs": 250,

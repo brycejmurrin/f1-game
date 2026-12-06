@@ -928,6 +928,7 @@
     "tests/unit/mcp-http-origin.test.mjs",
     "tests/unit/mcp-schema-handler-agree.test.mjs",
     "tests/unit/mcp-smoke.test.mjs",
+    "tests/unit/mcp-stdio-host.test.mjs",
     "tests/unit/mechanics-coherence.test.mjs",
     "tests/unit/meeting-picker-labels.test.mjs",
     "// The track-switch growth verdict (mem-census sustainedGrowthMB) replayed on the #773 / 2026-10-04 leak numbers and the Metal warm-up step. ~0.1 s.",
