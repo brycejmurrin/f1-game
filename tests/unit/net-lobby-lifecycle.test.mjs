@@ -19,6 +19,7 @@ const BYTES = await readFile(new URL("../../js/net/bytes.js", import.meta.url), 
 const WIRE_SCHEMA = await readFile(new URL("../../js/net/wire-schema.js", import.meta.url), "utf8");
 const QUALI_WIRE = await readFile(new URL("../../js/net/quali-wire.js", import.meta.url), "utf8");
 const STRATEGY_WIRE = await readFile(new URL("../../js/net/strategy-wire.js", import.meta.url), "utf8");
+const CAR_FIELDS = await readFile(new URL("../../js/race/car-fields.js", import.meta.url), "utf8");   // hand-back goes through CarFields (#7930 m8b)
 
 function deferred() {
   let resolve, reject;
@@ -171,6 +172,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
   vm.runInContext(WIRE_SCHEMA + ";globalThis.NetWire = NetWire;", context, { filename: absSrc("js/net/wire-schema.js") });
   vm.runInContext(QUALI_WIRE, context, { filename: absSrc("js/net/quali-wire.js") });
   vm.runInContext(STRATEGY_WIRE, context, { filename: absSrc("js/net/strategy-wire.js") });
+  vm.runInContext(CAR_FIELDS + ";globalThis.CarFields = CarFields;", context, { filename: absSrc("js/race/car-fields.js") });
   context.NetPlay = vm.runInContext(NETPLAY + ";NetPlay", context, { filename: absSrc("js/net/netplay.js") });
   const NetLobby = vm.runInContext(SOURCE + ";NetLobby", context, { filename: absSrc("js/net/lobby.js") });
   const G = {
