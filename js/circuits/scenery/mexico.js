@@ -17,13 +17,15 @@
               indexSolid, seat, floodMast, lampPost: apiLampPost, bakedModel } = api;
       const cityBand = (s) => (s > 0.14 && s < 0.60) || s > 0.94 || s < 0.02;
       // Pit straight sides. The engine's pit complex (garages, pit wall) takes
-      // pit.side +1, the RIGHT: the infield of this clockwise lap, where the
-      // real paddock is. This file had the paddock on the left and the main
-      // stand on the right, inside the complex's footprint (3 stands
-      // "superseded by the pit complex" once the bogus sceneryStartFrac shift
-      // stopped carrying them onto the straight before Foro Sol). Mirrored,
-      // the paul_ricard precedent (DEFECT-LEDGER "paul_ricard — FIXED").
-      const PIT = 1, STAND = -PIT;
+      // the built pit side: the RIGHT, the infield of this clockwise lap, where
+      // the real paddock is. Mexico authors no pit.side, so TrackPit.resolve
+      // yields +1, the same side this file used to spell. This file had the
+      // paddock on the left and the main stand on the right, inside the
+      // complex's footprint (3 stands "superseded by the pit complex" once the
+      // bogus sceneryStartFrac shift stopped carrying them onto the straight
+      // before Foro Sol). Mirrored, the paul_ricard precedent
+      // (DEFECT-LEDGER "paul_ricard — FIXED").
+      const pitSide = SceneryGuards.pitSide(api.track), STAND = -pitSide;
 
       // Track centre + radius for far horizon rings
       const { cx, cz, radius: rad } = lapBounds();
@@ -238,7 +240,7 @@
       const SUITE_W = [0.90, 0.90, 0.88], SUITE_GLASS = [0.28, 0.40, 0.48];
       for (let i = 0; i < 4; i++) {
         const s = 0.010 + i * 0.012;
-        const a = anchor(K(s), PIT, 42);
+        const a = anchor(K(s), pitSide, 42);
         if (onTrack(a.c[0], a.c[2], 10)) continue;
         const b = [a.r, a.u, a.t];
         const gy = terrainYAt(a.c[0], a.c[2]);   // raw on purpose / a probe, not a foot (#7874)
@@ -246,11 +248,11 @@
         const emitSuite = (stage) => {
           seat.box(stage, a.c, [14, 0.5, 18], [0.62, 0.60, 0.58], b);
           addBox(stage, vadd(a.c, a.u, 4.4), [13, 7.6, 17], SUITE_W, b);
-          addBox(stage, vadd(vadd(a.c, a.r, -PIT * 6.6), a.u, 5.6),
+          addBox(stage, vadd(vadd(a.c, a.r, -pitSide * 6.6), a.u, 5.6),
                  [0.4, 1.0, 16], FLAG_G, b);
-          addBox(stage, vadd(vadd(a.c, a.r, -PIT * 6.6), a.u, 6.8),
+          addBox(stage, vadd(vadd(a.c, a.r, -pitSide * 6.6), a.u, 6.8),
                  [0.4, 1.0, 16], FLAG_W, b);
-          addBox(stage, vadd(vadd(a.c, a.r, -PIT * 6.6), a.u, 8.0),
+          addBox(stage, vadd(vadd(a.c, a.r, -pitSide * 6.6), a.u, 8.0),
                  [0.4, 1.0, 16], FLAG_R, b);
           addBox(stage, vadd(a.c, a.u, 9.4), [13.4, 1.5, 17.2], SUITE_GLASS, b);
           addBox(stage, vadd(a.c, a.u, 10.5), [14.2, 0.45, 18], [0.78, 0.30, 0.22], b);
@@ -266,29 +268,29 @@
         }
       }
       for (const s of [0.01, 0.03, 0.05]) {
-        const a = anchor(K(s), PIT, 58);
+        const a = anchor(K(s), pitSide, 58);
         const gy = terrainYAt(a.c[0], a.c[2]);   // raw on purpose / a probe, not a foot (#7874)
         if (gy != null && Math.abs(gy - a.c[1]) > 0.8) continue;
-        motorhome(K(s), PIT, 58, 12, 4.2, 14,
+        motorhome(K(s), pitSide, 58, 12, 4.2, 14,
                  { wall: hash(K(s) * 5) > 0.5 ? [0.86, 0.40, 0.30] : [0.22, 0.48, 0.36],
                    window: [0.55, 0.58, 0.62] });
       }
       // Control tower — darker race-control read with cap + mast
-      tower(K(0.04), PIT, 28, 10, 30, {
+      tower(K(0.04), pitSide, 28, 10, 30, {
         col: [0.78, 0.80, 0.84], cap: true, capCol: [0.10, 0.42, 0.28], mast: 8,
       });
       marshalPost(K(0.06), 1, 6);
       // Hospitality tents further out (gap clears suites)
       for (const s of [0.018, 0.038, 0.056]) {
         const k = K(s);
-        building(k, PIT, 68, 14, 5 + hash(k * 109) * 2, 16, {
+        building(k, pitSide, 68, 14, 5 + hash(k * 109) * 2, 16, {
           kind: "hall",
           wall: [0.92, 0.92, 0.90],
           window: [0.40, 0.50, 0.56], floor: 1,
           roof: hash(k * 111) > 0.5 ? FLAG_G : FLAG_R,
         });
       }
-      broadcastCompound(K(0.03), PIT, 82, { vans: 3, dishes: 2, mastH: 10 });
+      broadcastCompound(K(0.03), pitSide, 82, { vans: 3, dishes: 2, mastH: 10 });
       // Main-straight Mexican GP fascia on the stand face (visible from SF cam)
       for (const s of [0.978, 0.992, 0.008, 0.022]) {
         place(K(s), STAND, 14.5, [0.45, 2.2, 12], FLAG_G);

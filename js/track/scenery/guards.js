@@ -13,7 +13,7 @@ const SceneryGuards = (function () {
     // — a tree, a hull, a kit building — can be placed on the lane, the wall,
     // the apron or the garages. The complex's own furniture (SceneryPits) uses
     // the RAW emitters and never asks.
-    const pitKeep = track.pit ? track.pit.keep : null, pitSide = track.pit ? track.pit.side : 0;
+    const pitKeep = track.pit ? track.pit.keep : null, side = pitSide(track);
     const pitV = track.pit ? track.pit.v : null, pitVerge = track.pit ? track.pit.bands.verge : 0;
     const pitMax = (() => { let m = 0; if (pitKeep) for (let k = 0; k < n; k++) if (pitKeep[k] > m) m = pitKeep[k]; return m; })();
     // The pit complex is ONE window of the lap, but its keep-out (pitMax,
@@ -54,7 +54,7 @@ const SceneryGuards = (function () {
       // asks: a lake's or a backdrop's road clearance is not a pit clearance
       // (Shanghai's required lake was superseded the moment it was).
       const a0 = hw[k] + Math.max(pitVerge, pitFastIn * pitV[k]) + 0.3, a1 = hw[k] + pitKeep[k];
-      const c = lat * pitSide;
+      const c = lat * side;
       return c + halfLat > a0 && c - halfLat - (outerMargin || 0) < a1;
     };
     // Set by onRoadHit when the hit was the PIT COMPLEX rather than the road,
@@ -183,7 +183,7 @@ const SceneryGuards = (function () {
       return false;
     };
 
-    return { pitKeep, pitSide, inPitFootprint, onRoadHit, rejBox, rejRad, onTrack, pitRejected: () => _pitReject };
+    return { pitKeep, pitSide: side, inPitFootprint, onRoadHit, rejBox, rejRad, onTrack, pitRejected: () => _pitReject };
   }
 
   // A prop whose footprint hits the road is dropped and counted by kind; msg is a thunk (a pass builds no string). ctx = the scenery api.
@@ -239,6 +239,28 @@ const SceneryGuards = (function () {
     return { road: false, pit: !!q.inPitFootprint(q.k, q.lat, q.halfLat, q.outer) };
   }
 
-  return { create, refuseOnRoad, spotState, sunk };
+  // The built pit side. TrackPit.resolve stores -1 only when the def says so,
+  // and +1 otherwise (Mexico authors no pit.side, so it is +1). create()
+  // closes over the same read; scenery files that copied `const PIT = ±1`
+  // call this instead.
+  function pitSide(track) {
+    return track && track.pit ? track.pit.side : 0;
+  }
+
+  // One backdrop pre-cull for the copies at monaco, shanghai and redbull.
+  // backdrop() already drops a hill with onTrack(x, z, sz[0] / 2 + 6) and
+  // counts that drop. Asking first skips the stage. The anchor, the margin
+  // and the five arguments are the copies', and a skip stays silent, so the
+  // guard-drop totals stay what those wrappers produced.
+  function preCullBackdrop(api) {
+    const anchor = api.anchor, onTrack = api.onTrack, draw = api.backdrop;
+    return (k, side, dist, sz, col) => {
+      const a = anchor(k, side, dist);
+      if (onTrack(a.c[0], a.c[2], sz[0] / 2 + 6)) return;
+      draw(k, side, dist, sz, col);
+    };
+  }
+
+  return { create, refuseOnRoad, spotState, sunk, pitSide, preCullBackdrop };
 })();
 Object.freeze(SceneryGuards);

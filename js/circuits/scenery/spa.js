@@ -69,9 +69,9 @@
       });
 
       // Pit side (FIA 2026 pit lane drawing): the pits, paddock and race
-      // control are on the driver's RIGHT (+1) of the main straight, matching
+      // control are on the driver's RIGHT of the main straight, matching
       // def.pit.side; the main-straight grandstands face them from the LEFT.
-      const PIT = 1, STAND = -PIT;
+      const pitSide = SceneryGuards.pitSide(api.track), STAND = -pitSide;
 
       // Dressing OPEN windows (authored fracs [s0, s1, dMin, dMax] m beyond the
       // edge). Hoisted above the front pine ranks so trackside emitters and the
@@ -180,13 +180,13 @@
 
       if (circuitKit) {
         circuitKit.pitBuilding({
-          id: "kit:spa:pit-building", frac: 0.006, side: PIT, gap: 9,
+          id: "kit:spa:pit-building", frac: 0.006, side: pitSide, gap: 9,
           size: [14, 11, 64], garages: 16, required: true,
         });
         // Was gap 45: lattice tower sat on the steep pit apron with 19–23 m
         // unsupported footprints (ground-audit landmark-kit @ racing ≈0.972).
         circuitKit.raceControl({ style: "lattice",
-          id: "kit:spa:race-control", frac: 0.014, side: PIT, gap: 28,
+          id: "kit:spa:race-control", frac: 0.014, side: pitSide, gap: 28,
           size: [12, 24, 14], required: true,
         });
       }
@@ -195,9 +195,9 @@
       // on the open apron behind the OPEN paddock window.
       // Pit side (+1) since the FIA 2026 pit-lane flip: 8 m deep across the
       // slope (16 m buried 0.5-0.8 m into the rising right-hand bank).
-      motorhome(Math.round(n * 0.001) % n, PIT, 38, 8, 8, 20, { wall: [0.88, 0.89, 0.91], window: [0.30, 0.38, 0.46] });
-      motorhome(Math.round(n * 0.006) % n, PIT, 38, 8, 7, 18, { wall: [0.82, 0.84, 0.88], window: [0.32, 0.40, 0.48] });
-      motorhome(Math.round(n * 0.994) % n, PIT, 38, 8, 7, 18, { wall: [0.86, 0.87, 0.90], window: [0.30, 0.38, 0.46] });
+      motorhome(Math.round(n * 0.001) % n, pitSide, 38, 8, 8, 20, { wall: [0.88, 0.89, 0.91], window: [0.30, 0.38, 0.46] });
+      motorhome(Math.round(n * 0.006) % n, pitSide, 38, 8, 7, 18, { wall: [0.82, 0.84, 0.88], window: [0.32, 0.40, 0.48] });
+      motorhome(Math.round(n * 0.994) % n, pitSide, 38, 8, 7, 18, { wall: [0.86, 0.87, 0.90], window: [0.30, 0.38, 0.46] });
       // Lone weathered old pit building on the original Kemmel straight (s≈0.10, far left).
       building(Math.round(n * 0.10) % n, -1, 40, 14, 9, 44,
         { kind: "chevron", wall: [0.78, 0.76, 0.70], window: [0.36, 0.36, 0.34], floor: 4 });
@@ -210,7 +210,7 @@
           ["k_pitsoffice", 0.748, -1, 58, 2.6],
           ["k_pitsgarage", 0.772, -1, 56, 2.6],
           ["k_tentclosedlong", 0.105, -1, 52, 2.4],
-          ["k_bannertowerred", 0.018, PIT, 52, 2.0],
+          ["k_bannertowerred", 0.018, pitSide, 52, 2.0],
         ];
         for (const [id, s, side, dist, sc] of pads) {
           if (!bakedModel(id, K(s), side, dist, { scale: sc }))
@@ -673,7 +673,7 @@
       // Historic timing tower behind the pit straight; spectator footbridges.
       // Was gap 30: glazed timing box floated with a 21 m unsupported footprint
       // on the pit apron (ground-audit timingTower glass @ racing ≈0.942). Seat closer.
-      timingTower(K(0.985), PIT, 30);
+      timingTower(K(0.985), pitSide, 30);
       footbridge(0.125, [0.62, 0.34, 0.20]);   // Kemmel crossing
       footbridge(0.50,  [0.40, 0.42, 0.46]);   // mid-forest crossing
 
