@@ -41,7 +41,11 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, true);
   assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
-  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "codex-local", "claude-managed"]);
+  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "codex-local", "claude-managed", "claude-local"]);
+  const claudeLocal = capabilities.result.structuredContent.providers.find((row) => row.provider === "claude-local");
+  assert.equal(claudeLocal.source, "claude-agent-sdk");
+  assert.equal(claudeLocal.scope, "exact local checkout");
+  assert.ok(claudeLocal.listPagination && claudeLocal.transcriptPagination);
   assert.equal(missingId.result.structuredContent.error, "bad_args");
   assert.equal(mock.result.structuredContent.dryRun, true);
   assert.equal(write.result.isError, true);
@@ -119,6 +123,113 @@ test("Claude Managed Agents scopes GETs by agent and paginates only visible even
   assert.deepEqual(transcript.items, [{ role: "assistant", text: "visible" }]);
   assert.equal(transcript.nextCursor, "event-next");
   assert.equal(transcript.untrustedData, true);
+});
+
+test("Claude local SDK reads enforce the checkout before status, transcript, and every list page", async (t) => {
+  const base = mkOutsideTemp("apex-claude-local-");
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const [root, other] = ["checkout", "other"].map((name) => fs.mkdirSync(path.join(base, name), { recursive: true }));
+  const [first, foreign, second] = [1, 2, 3].map((n) => `deadbeef-2222-4444-8888-00000000000${n}`);
+  const visible = { cwd: root, summary: "token=fixture-title-secret", lastModified: 100, fileSize: 4096 };
+  let rows = [{ ...visible, sessionId: first }, { ...visible, cwd: other, sessionId: foreign }, { ...visible, sessionId: second }];
+  const sdk = {
+    listSessions: async ({ dir, includeWorktrees, offset, limit }) => {
+      assert.equal(dir, root);
+      assert.equal(includeWorktrees, false);
+      assert.ok(limit <= 27);
+      return rows.slice(offset, offset + limit);
+    },
+    getSessionInfo: async (id, { dir }) => {
+      assert.equal(dir, root);
+      return rows.find((row) => row.sessionId === id);
+    },
+    getSessionMessages: async () => assert.fail("Out-of-checkout transcript reached the SDK"),
+  };
+  const read = (args) => readHarnessSessions({ provider: "claude-local", ...args }, { root, loadClaudeLocalSdk: async () => sdk });
+  const page = await read({ operation: "list", limit: 2 });
+  assert.deepEqual(page.items.map((row) => row.id), [first]);
+  assert.equal(page.items[0].title, "token=<redacted>");
+  assert.equal(page.untrustedData, true);
+  const next = await read({ operation: "list", limit: 2, cursor: page.nextCursor });
+  assert.deepEqual(next.items.map((row) => row.id), [second]);
+  assert.equal(next.nextCursor, null);
+  assert.equal((await read({ operation: "status", sessionId: first })).session.status, "unknown");
+  assert.equal((await read({ operation: "status", sessionId: foreign })).error, "session_not_found");
+  assert.equal((await read({ operation: "transcript", sessionId: foreign })).error, "session_not_found");
+  rows = rows.toReversed();
+  rows[1] = { ...rows[1], lastModified: 101 };
+  assert.equal((await read({ operation: "list", cursor: page.nextCursor })).error, "stale_cursor");
+});
+
+test("Claude local transcript paginates saved text and rejects changed, cross-session, and oversized reads", async (t) => {
+  const root = mkOutsideTemp("apex-claude-transcript-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sessionId = "deadbeef-2222-4444-8888-111111111111";
+  const secondId = "deadbeef-2222-4444-8888-222222222222";
+  let info = { cwd: root, lastModified: 100, fileSize: 4096 };
+  let messageReads = 0;
+  let mutateDuringRead = false;
+  const row = (uuid, type, content, extra) => ({ uuid, type, session_id: sessionId, message: { content }, ...extra });
+  const rows = [
+    row("1", "user", "Apex #8679 synthetic fixture"),
+    row("2", "system", "internal fixture"),
+    row("3", "user", "nested fixture", { parent_agent_id: "another-agent" }),
+    row("4", "user", "foreign fixture", { session_id: secondId }),
+    row("5", "assistant", [
+      { type: "thinking", thinking: "private thoughts" }, { type: "tool_result", content: "private tool result" },
+      { type: "text", text: "<local-command-stdout>internal shell fixture</local-command-stdout>" },
+      { type: "text", text: "\u001b[31mtoken=fixture-transcript-secret\u001b[0m" },
+      { type: "text", text: "-----BEGIN PRIVATE KEY-----\nprivate-key fixture\n-----END PRIVATE KEY-----" },
+    ]),
+  ];
+  const sdk = {
+    listSessions: async () => [],
+    getSessionInfo: async (id) => ({ ...info, sessionId: id }),
+    getSessionMessages: async (_id, { dir, includeSystemMessages, offset, limit }) => {
+      assert.equal(dir, root);
+      assert.equal(includeSystemMessages, false);
+      messageReads++;
+      if (mutateDuringRead) info = { ...info, lastModified: info.lastModified + 1 };
+      return rows.slice(offset, offset + limit);
+    },
+  };
+  const read = (args) => readHarnessSessions({ provider: "claude-local", operation: "transcript", sessionId, ...args }, { root, loadClaudeLocalSdk: async () => sdk });
+  const page = await read({ limit: 2 });
+  assert.deepEqual(page.items, [{ role: "user", text: "Apex #8679 synthetic fixture" }]);
+  const empty = await read({ limit: 2, cursor: page.nextCursor });
+  assert.deepEqual(empty.items, []);
+  assert.ok(empty.nextCursor);
+  const last = await read({ limit: 2, cursor: empty.nextCursor });
+  assert.deepEqual(last.items, [{ role: "assistant", text: "token=<redacted>\n<redacted:private-key>" }]);
+  assert.equal(last.nextCursor, null);
+  assert.equal(last.untrustedData, true);
+  assert.equal((await read({ sessionId: secondId, cursor: page.nextCursor })).error, "stale_cursor");
+  assert.equal((await read({ cursor: "invalid" })).error, "bad_args");
+  mutateDuringRead = true;
+  assert.equal((await read({})).error, "stale_cursor");
+  const count = messageReads;
+  info = { ...info, fileSize: 50 * 1024 * 1024 };
+  assert.equal((await read({})).error, "response_too_large");
+  assert.equal(messageReads, count);
+});
+
+test("Claude local reports missing SDK and cancels a pending SDK read", async (t) => {
+  const root = mkOutsideTemp("apex-claude-unavailable-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const args = { provider: "claude-local", operation: "list" };
+  const missing = await readHarnessSessions(args, { root, loadClaudeLocalSdk: async () => undefined });
+  assert.equal(missing.error, "provider_unavailable");
+  const controller = new AbortController();
+  const sdk = {
+    listSessions: () => {
+      controller.abort(new Error("private failure reason"));
+      return new Promise(() => {});
+    },
+    getSessionInfo() {}, getSessionMessages() {},
+  };
+  const cancelled = await readHarnessSessions(args, { root, signal: controller.signal, loadClaudeLocalSdk: async () => sdk });
+  assert.equal(cancelled.error, "cancelled");
+  assert.ok(!JSON.stringify(cancelled).includes("private failure reason"));
 });
 
 test("apex_claude_agents is reads only: discovery, mock list and the retired send/read verbs refused", () => {

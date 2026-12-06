@@ -2016,6 +2016,16 @@
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
     },
+    "tools/mcp/apex-harness-claude-local.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
+    },
+    "tools/mcp/apex-harness-issue.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Open F1 issue context and per-page transcript reference counts."
+    },
     "tools/mcp/apex-harness-codex.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

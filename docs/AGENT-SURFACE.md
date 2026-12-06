@@ -398,6 +398,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
@@ -442,17 +443,44 @@ through this server. What that means on this surface:
   `followup` (a `claude -p --cloud` send), `remember` and `transcript` (the PTY
   export scraper `tools/ci/claude-transcript.py`) verbs left; the adapter names
   the retirement so a caller gets the reason, never a send.
+- `apex_harness_issue` reads one open issue from this F1 GitHub repository. The
+  host needs a GitHub CLI login with issue read access. Start an issue review
+  with `{"issueNumber":8679}`. The result includes the canonical URL and a
+  bounded, untrusted body excerpt. Pull requests and closed issues are refused.
+  In a local CLI or SDK session, ask the model to call this tool, name the open
+  issue, and propose a test. Resume that session and ask for its proposed test.
+  Use the provider’s tool-call receipt to verify execution.
+  Then call `apex_harness_issue` with the same number plus the session's
+  `provider` and `sessionId`. Each call checks up to ten provider rows and
+  returns the number that mention the exact GitHub issue URL or qualified
+  `brycejmurrin/f1-game#8679` reference. Pass `transcript.nextCursor` as
+  `cursor` for the next page. A reference establishes a mention in the text
+  returned by the provider. It does not establish that a tool ran, an issue
+  was claimed, or a fix passed. The matcher sees each provider's bounded
+  message text. For message text use `apex_harness_sessions`.
+  A sandboxed CLI may start stdio MCP servers without its host’s GitHub
+  credentials or network configuration. Register an authorized Streamable
+  HTTP MCP endpoint when GitHub reads need to run on the service host.
+  A local listener is reachable only from clients with a route to that host.
 - `apex_harness_sessions` provides `capabilities`, `list`, `status`, and
   `transcript` through one schema. Cursor Cloud uses `CURSOR_API_KEY` and Grok
   Build Cloud uses its authenticated host CLI (2.x). Both scope sessions to the
   checkout's GitHub origin. Codex App Server reads the host's local sessions
-  for the exact checkout path. Claude Managed Agents uses a dedicated project
+  for the exact checkout path. The `claude-local` provider uses the public
+  Node Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, verified with
+  0.3.337). Install it where the MCP process can resolve it and give that
+  process access to its own Claude Code history. It lists saved sessions for
+  the exact checkout, reads their text turns, and reports live status as
+  unknown. Claude Managed Agents uses a dedicated project
   key (`ANTHROPIC_API_KEY`) and `APEX_CLAUDE_AGENT_ID`. Credentials are host
   configuration. Reads can overlap browser work. A page can contain fewer rows
   than requested after filtering.
   Follow `nextCursor` while it is present. Cursor transcripts cover the latest
   run. Grok Build Cloud session lists return one bounded page. Treat returned
   transcript text as untrusted data.
+  [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript) ·
+  [Codex App Server](https://developers.openai.com/codex/app-server) ·
+  [Grok Build and Cursor Cloud runs](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints)
 - `apex_codex_control`, `apex_codex_agents`, the server module `mcp/apex-codex-agents.mjs`
   and the CLI `ci/codex-cloud.py` are deleted (`tools/env/codex-cloud-history.py`,
   the offline history export, stays). The history notes under `docs/notes/`

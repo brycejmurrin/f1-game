@@ -125,7 +125,7 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
   // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
   assert.deepEqual(destructive, ["apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_harness_sessions"], "only vendor reads reach a network");
+  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_harness_issue", "apex_harness_sessions"], "only external reads reach a network");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
   for (const n of ["apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
@@ -870,4 +870,45 @@ test("evidence bundle export refuses a symlinked output root", async () => {
   const result = await pack({ sources: [{ ...capture, version: versionOf(bytes) }], exportBundle: true, contactSheet: false });
   assert.equal(result.structuredContent.error, "evidence_bundle_failed");
   assert.deepEqual(fs.readdirSync(sibling), []);
+});
+
+test("issue workflow checks scoped transcript pages and returns counts without transcript text", async () => {
+  const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
+  const repo = "brycejmurrin/f1-game";
+  const issue = { number: 8679, isPull: false, html_url: `https://github.com/${repo}/issues/8679`, state: "open",
+    title: "Example", body: "x".repeat(5000) };
+  const calls = [];
+  const deps = { root: ROOT, origin: async () => repo, issueRead: async () => issue, sessionRead: async (args) => {
+    calls.push(args);
+    return { ok: true, source: "test", nextCursor: "page2", items: [
+      { role: "user", text: `Investigate ${repo}#8679.` },
+      { role: "assistant", text: `See (${issue.html_url}).` },
+      { role: "assistant", text: "#8679, other/repo#8679, x-brycejmurrin/f1-game#8679, brycejmurrin/f1-game#86790" },
+      { role: "user", text: [".html", "@suffix", "%2Fextra"].map(suffix => issue.html_url + suffix).join(" ") },
+      { role: "assistant", text: issue.html_url + "#issuecomment-123" },
+      { role: "user", text: "https://githubXcom/brycejmurrin/f1-game/issues/8679" },
+    ] };
+  } };
+  const args = { issueNumber: 8679, provider: "codex-local", sessionId: "test" };
+  const context = await readHarnessIssue({ issueNumber: 8679 }, deps);
+  assert.equal(context.issue.bodyTruncated, true);
+  assert.equal(context.issue.bodyExcerpt.length, 4000);
+  assert.equal(context.untrustedData, true);
+  assert.equal(calls.length, 0);
+  const result = await readHarnessIssue({ ...args, cursor: "page1" }, deps);
+  assert.equal(calls[0].cursor, "page1");
+  assert.deepEqual(result.transcript, { provider: "codex-local", sessionId: "test", source: "test",
+    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2" });
+  for (const [overrides, expected] of [
+    [{ isPull: true }, "not_issue"], [{ state: "closed" }, "issue_closed"], [{ number: 2 }, "not_issue"],
+    [{ html_url: issue.html_url + "9" }, "not_issue"],
+  ]) {
+    const failure = await readHarnessIssue(args, { ...deps, issueRead: async () => ({ ...issue, ...overrides }) });
+    assert.equal(failure.error, expected);
+  }
+  assert.equal((await readHarnessIssue(args, { ...deps, origin: async () => "other/repo" })).error, "scope_required");
+  assert.equal((await readHarnessIssue({ issueNumber: 1, cursor: "x" }, deps)).error, "bad_args");
+  assert.equal(calls.length, 1);
+  const denied = { ok: false, error: "session_out_of_scope" };
+  assert.deepEqual(await readHarnessIssue(args, { ...deps, sessionRead: async () => denied }), denied);
 });
