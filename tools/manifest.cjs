@@ -635,6 +635,7 @@ const TRACK_VM = [
   "js/track/scenery/facade.js",
   "js/track/scenery/city.js",
   "js/track/scenery/identity.js",
+  "js/track/scenery/pit-bays.js", // SceneryPitBays: garage-bay mesh cache; SceneryPits reads it at eval (#7927 m3c)
   "js/track/scenery/pits.js",
   "js/track/scenery/venue.js",
   "js/track/scenery/guards.js",
@@ -1580,6 +1581,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/facade.js",
   "js/track/scenery/city.js",
   "js/track/scenery/identity.js",
+  "js/track/scenery/pit-bays.js", // SceneryPitBays: SceneryPits reads the cache while it evaluates (#7927 m3c)
   "js/track/scenery/pits.js",
   "js/track/scenery/venue.js",
   "js/track/scenery/guards.js",
@@ -1602,6 +1604,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/scenery/structures.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/city.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/identity.js", "js/track/scenery/build-props.js"],
+  ["js/track/scenery/pit-bays.js", "js/track/scenery/pits.js"],
   ["js/track/scenery/pits.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/venue.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/guards.js", "js/track/scenery/build-props.js"],

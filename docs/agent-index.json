@@ -5443,6 +5443,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/pit-bays.js",
+      "global": "SceneryPitBays",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/pits.js",
       "global": "SceneryPits",
       "roster": "LAZY_TRACK_BUILD"

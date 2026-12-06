@@ -753,7 +753,7 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
     "js/track/scenery/nature.js", "js/track/scenery/landforms.js",
     "js/track/scenery/city.js", "js/track/scenery/facade.js",
     "js/track/scenery/structures.js", "js/track/scenery/stands.js",
-    "js/track/scenery/identity.js", "js/track/scenery/pits.js",
+    "js/track/scenery/identity.js", "js/track/scenery/pit-bays.js", "js/track/scenery/pits.js",
     "js/track/scenery/venue.js", "js/track/scenery/circuit-kit.js", "js/track/scenery/landmark-kit.js",
     "js/track/scenery/models.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/graph.js", "js/track/core/hidden-faces.js", "js/track/core/terrain-query.js", "js/track/core/build-run.js", "js/track/core/start-line.js", "js/track/scenery/themes.js",
     "js/track/scenery/guards.js",
