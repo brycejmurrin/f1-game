@@ -336,10 +336,8 @@ const GLXBackend = (function () {
     ufI(litU.uLampBake, _litUf, "u.lampBake", 12);
     ufI(litU.uLampBakeIdx, _litUf, "u.lampBakeIdx", 13);
   }
-  function uf1(loc, cache, key, v) {
-    if (!loc) return;
-    if (cache[key] !== v) { gl.uniform1f(loc, v); cache[key] = v; }
-  }
+  // The one uniform1f cache (post.js loads first). Same compare / upload / !loc rules.
+  const uf1 = (loc, cache, key, v) => GLXPost.uf1(gl, loc, cache, key, v);
   // int twin, for the sampler UNIT bindings and uLampShadowIdx: seven
   // uniform1i calls ran on every begin() — twice a game frame with the probe
   // live — to re-state unit numbers that change only on relink. The cache is
