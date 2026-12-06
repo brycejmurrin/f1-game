@@ -1558,7 +1558,7 @@ const LAZY_DECAL_CACHE_EDGES = [];
 // in their own groups (#4978, #4748).
 const LAZY_TRACK_BUILD = [
   "js/render/shared/mesh-detail-subdivide.js", // MeshDetailSubdivide: Loop / Butterfly body; mesh-detail.js reads it at eval
-  "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify kit for the detail tiers above ULTRA (call-time only)
+  "js/render/shared/mesh-detail.js", // MeshDetail: subdivide / bevel / normals / simplify. Reads MeshDetailSubdivide.create at eval; the rest of the kit is call-time
   "js/track/scenery/graph.js", // TrackGraph: read at call time by build-props / nature / city; evals against Math and Number only, so no EDGES pair
   "js/track/scenery/geo-buffers.js", // TrackGeoBuffers: call time only (TrackModels forwards; typedRibbon). Immediately before models.js (#7927 m3a)
   "js/track/scenery/models.js",
