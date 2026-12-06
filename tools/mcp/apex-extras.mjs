@@ -448,8 +448,16 @@ export function createExtras(ctx) {
     if (!LIST_RE.test(s) || s.startsWith("-")) throw Object.assign(new Error(what), { refuse: refuse("bad_args", `${what} must be ids, commas and * only`, "e.g. settings,garage") });
     return s;
   };
-  /** kind → argv and environment. The browser guard reads explicit browser: false for Node-only cases. */
+  /** kind → argv and environment. `browser: false` must match TREE_JOB_KINDS; the hook reads that export. */
   function jobPlan(kind, a) {
+    const plan = jobPlanBody(kind, a);
+    const tree = TREE_JOB_KINDS.includes(kind);
+    if ((plan.browser === false) !== tree) {
+      throw Object.assign(new Error("kind"), { refuse: refuse("job_browser_policy_mismatch", `TREE_JOB_KINDS and the plan disagree for ${kind}.`, "Update TREE_JOB_KINDS and the plan's browser flag together.") });
+    }
+    return { ...plan, browser: !tree };
+  }
+  function jobPlanBody(kind, a) {
     if (DIAGNOSTIC_JOB_KINDS.includes(kind)) return diagnosticsJobSpec(kind, a, { ROOT, knownCircuits });
     switch (kind) {
       case "survey_track": return { argv: nodeArgv("track/survey-track.mjs", needTrack(a.track), ...(a.oblique ? ["--oblique"] : [])) };
@@ -1779,6 +1787,8 @@ export function createExtras(ctx) {
 
 /** jobStart's id: kind, Date.now() base36, owner pid, 12 hex of a UUID. */
 const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
+/** Node-only apex_job_start kinds. The browser hook reads this literal; jobPlan stamps `browser` from it. */
+export const TREE_JOB_KINDS = ["vm_lifecycle", "frame_fleet", "parts_sweep", "livery_contrast", "verify_change_fast", "verify_all", "float_all", "graph_parity_all"];
 export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "capture_shot", "capture_set", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
 export const JOB_STATUS_BATCH_MAX = 16;
 /** Key apex-tools-mcp uses to hand apex_job_start a pinned HUD argv; unreachable from JSON. */
