@@ -346,6 +346,7 @@
     "tests/unit/gpu-test-run.test.mjs": 160,
     "tests/unit/group-junit-per-process.test.mjs": 1600,
     "tests/unit/harness-display.test.mjs": 7000,
+    "tests/unit/hazard-resolver.test.mjs": 80,
     "tests/unit/hero-still-density.test.mjs": 380,
     "tests/unit/home-world.test.mjs": 120,
     "tests/unit/hooks-documented.test.mjs": 1800,
