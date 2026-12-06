@@ -14,6 +14,7 @@ import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { draftFilter, DRAFT_SLICES } from "../../tools/ci/lib/draft-node-slices.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 test("every path a ci.yml change filter names still exists", () => {
   // The job filters are `grep -qE` alternations over the changed-file list, and
@@ -397,7 +398,7 @@ test("draft PRs run the four guard shards in two jobs (A+B, C+D) with identical 
     const out = path.join(mkTmpDir("guards-key-"), "out");
     const line = jobs[id].steps.find((st) => st.id === "h").run
       .replace("${{ runner.os }}", "Linux").replace("$(node tools/ci/inputs-hash.mjs guards)", "H");
-    cp.execFileSync("bash", ["-c", line], { env: { ...process.env, GITHUB_OUTPUT: out, GUARDS_MODE: "full", DRAFT_PAIR: pair } });
+    cp.execFileSync("bash", ["-c", line], { env: { ...cleanEnv(), GITHUB_OUTPUT: out, GUARDS_MODE: "full", DRAFT_PAIR: pair } });
     return fs.readFileSync(out, "utf8").trim();
   };
   assert.equal(key("guards-a", "1"), "key=guards-ab-Linux-full-H", "a draft pair keys its own cache (guards-ab-)");
@@ -407,7 +408,7 @@ test("draft PRs run the four guard shards in two jobs (A+B, C+D) with identical 
   // The aggregator: B and D skipped is green only on a draft, and only with A and C green.
   const agg = jobs.guards.steps[0];
   assert.equal(agg.env.DRAFT_PAIR, `\${{ ${DRAFT} && '1' || '' }}`);
-  const sh = (env) => cp.spawnSync("bash", ["-c", agg.run], { env: { ...process.env, ...env } }).status;
+  const sh = (env) => cp.spawnSync("bash", ["-c", agg.run], { env: { ...cleanEnv(), ...env } }).status;
   const all = (r) => ({ A: r, B: r, C: r, D: r });
   assert.equal(sh({ ...all("success"), DRAFT_PAIR: "" }), 0, "ready: all four green");
   assert.notEqual(sh({ ...all("success"), B: "skipped", DRAFT_PAIR: "" }), 0, "ready: a skipped half is red");
@@ -483,7 +484,7 @@ test("XR filter executes renderer, lazy-roster and emulated-spec changes while s
       fs.rmSync(output, { force: true });
       const result = cp.spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "step.sh"], {
         cwd: dir, encoding: "utf8",
-        env: { ...process.env, EVENT: "pull_request", BEFORE: "stale-unreachable-base", GITHUB_SHA: merge, GITHUB_OUTPUT: output },
+        env: { ...cleanEnv(), EVENT: "pull_request", BEFORE: "stale-unreachable-base", GITHUB_SHA: merge, GITHUB_OUTPUT: output },
       });
       assert.equal(result.status, 0, `${file}: ${result.stderr}\n${result.stdout}`);
       assert.equal(fs.readFileSync(output, "utf8").trim(), `xr=${expected}`, `${file}: ${result.stdout}`);
@@ -507,7 +508,7 @@ test("the nightly's over-budget pool: schedule-only 12 jobs, PR plans keep the d
   // … and the step script hands it to the selector only when set (its own flag line, expanded by bash).
   const line = selectStep.split("\n").find((l) => l.includes("OVER_BUDGET_SHARDS:+"));
   const expand = (v) => cp.spawnSync("bash", ["-c", `set -- ${line.replace(/--json.*$/, "")}; echo "$*"`],
-    { encoding: "utf8", env: { ...process.env, OVER_BUDGET_SHARDS: v } }).stdout.trim();
+    { encoding: "utf8", env: { ...cleanEnv(), OVER_BUDGET_SHARDS: v } }).stdout.trim();
   assert.equal(expand("12"), "--over-budget-shards 12");
   assert.equal(expand(""), "", "unset on every other event: the selector keeps its default");
   // A pool of 12 declared-slow routed specs at 330 s each (3960 s, 11 jobs' worth): the default cap drops one,
@@ -570,7 +571,7 @@ test("node-suites reuses a slice only when the green draft run's own row planned
     const ask = (slice, fast = "reuse=true\nrun=77\nguards_mode=full") => {
       const out = path.join(tmp, `out-${slice}`);
       fs.writeFileSync(out, "");
-      cp.execFileSync("bash", ["step.sh"], { cwd: tmp, encoding: "utf8", env: { ...process.env, PATH: `${path.join(tmp, "bin")}:${process.env.PATH}`,
+      cp.execFileSync("bash", ["step.sh"], { cwd: tmp, encoding: "utf8", env: { ...cleanEnv(), PATH: `${path.join(tmp, "bin")}:${process.env.PATH}`,
         GITHUB_OUTPUT: out, GITHUB_REPOSITORY: "o/r", SLICE: slice, FAST: fast, JOBS: path.join(tmp, "jobs.json") } });
       return fs.readFileSync(out, "utf8").trim();
     };

@@ -56,10 +56,13 @@ test("the lap helper takes the empty token and the decimal count at its call sit
   assert.equal(helper(45.1, "n/a", 3), "0:45.100");
   assert.equal(helper(0, "n/a", 3), "n/a");
   assert.equal(helper(59.9996), "1:00.0");
-  const calls = src("js/editor/designer.js").split("\n").map((l) => l.trim()).filter((l) => l.indexOf("fmtLap(") >= 0);
-  assert.deepEqual(calls, [
+  const callsOf = (rel) => src(rel).split("\n").map((l) => l.trim()).filter((l) => l.indexOf("fmtLap(") >= 0);
+  assert.deepEqual(callsOf("js/editor/designer.js"), [
     'fmtKm(tr.total), "est lap " + fmtLap(st && st.estLapS, "—", 1), "min R " + (st && st.minR != null ? st.minR + " m" : "—"),',
-    'g.fillText(fmtKm(tr.total) + " · " + (st.turns != null ? st.turns : (preview.turns || []).length) + " corners · est lap " + fmtLap(st.estLapS, "—", 1), X, 80, W);',
+  ]);
+  // The card raster moved to DesignerShareCard; it still calls the designer helper at tenths.
+  assert.deepEqual(callsOf("js/editor/designer-share-card.js"), [
+    'g.fillText(deps.fmtKm(tr.total) + " · " + (st.turns != null ? st.turns : (preview.turns || []).length) + " corners · est lap " + deps.fmtLap(st.estLapS, "—", 1), X, 80, W);',
   ]);
 });
 

@@ -13,6 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { firstUserText, handoffOf, roleOf, sessionId } from "../../.claude/hooks/session-ctx.mjs";
 import { orchLines, render } from "../../.claude/hooks/compact-resume.mjs";
 import { causeOf, endWorthReporting, lineOf } from "../../.claude/hooks/session-report.mjs";
@@ -40,7 +41,7 @@ function fixture({ branch = "claude/x", pulls = [] } = {}) {
     'echo "[]"',
   ].join("\n"), { mode: 0o755 });
   const env = {
-    ...process.env, CLAUDE_PROJECT_DIR: dir, APEX_GH_BIN: path.join(bin, "gh"), PATH: `${bin}:${process.env.PATH}`,
+    ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_GH_BIN: path.join(bin, "gh"), PATH: `${bin}:${process.env.PATH}`,
     CLAUDE_CODE_REMOTE_SESSION_ID: SESSION.replace("session_", "cse_"), APEX_ROLE: "", APEX_SESSION_REPORT: "",
   };
   return { dir, env, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "") };

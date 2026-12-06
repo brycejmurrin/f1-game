@@ -10,6 +10,7 @@ import { parse as parseYaml } from "yaml";
 import { botPrBody } from "../../tools/ci/bot-pr-body.mjs";
 import { planRow } from "../../tools/ci/merge-gate.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 // #5518's body, verbatim shape (ratchets-fold.yml PR_BODY).
 const FOLD = "Scheduled fold (#2538): ratchets --fold: 21 fragment(s) summed into tests/data/ratchets.json and deleted; every effective ceiling unchanged. Every effective ceiling is unchanged. Opened by .github/workflows/ratchets-fold.yml on branch `bot/ratchets-fold-123`.";
@@ -52,7 +53,7 @@ test("a body that already carries a Plan passes through unchanged", () => {
 });
 
 test("the CLI reads the action's env and prints the same body", () => {
-  const env = { ...process.env, PR_BODY: FOLD, WHAT: "ratchets fold", BRANCH: "b", EVIDENCE: "", HEAD_SHA: "abcdef0123", RUN_URL: "" };
+  const env = { ...cleanEnv(), PR_BODY: FOLD, WHAT: "ratchets fold", BRANCH: "b", EVIDENCE: "", HEAD_SHA: "abcdef0123", RUN_URL: "" };
   const r = spawnSync(process.execPath, [path.resolve("tools/ci/bot-pr-body.mjs")], { encoding: "utf8", env });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, botPrBody({ body: FOLD, what: "ratchets fold", branch: "b", sha: "abcdef0123" }));
