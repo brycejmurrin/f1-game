@@ -8,6 +8,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
@@ -951,7 +952,7 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   const args = { operation: "transcript", provider: "grok-cloud", sessionId, limit: 1 };
   const invoke = (params) => {
     const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(params)],
-      { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...process.env, APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
+      { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   };
