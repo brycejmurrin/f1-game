@@ -50,9 +50,10 @@ const DrillRegistry = (function () {
     const host = G.drills?.();
     return !!(host && host.active());
   }
-  /** Idempotent: the Aero descriptor evaluates before later LAZY_LEARN drills; every other module calls define() at eval. */
+  /** Idempotent: Aero and Undercut only expose define() (no eval-time call); every other descriptor module calls define() at eval. */
   function ensureDefined() {
     if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
+    globalThis.UndercutDrill?.define?.();
   }
   const get = id => defs.get(id) || null;
   const ids = () => [...defs.keys()];
