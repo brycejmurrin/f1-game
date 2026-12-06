@@ -5,6 +5,19 @@
    game.js still owns availability and all individual controls. */
 const SettingsNav = (function () {
   "use strict";
+  // DEPS (#7923 m8): the one place this nav asks whether a sibling is loaded (null = absent), read at
+  // CALL time. LayoutPresets, DesktopGraphics, AppearanceStudio, TouchButtonSettings, SettingsExport and
+  // GameAudio land lazily after this file; a VM harness drops stubs between cases.
+  const dep = Object.freeze({
+    get AppearanceStudio() { return typeof AppearanceStudio !== "undefined" ? AppearanceStudio : null; }, get AudioPanel() { return typeof AudioPanel !== "undefined" ? AudioPanel : null; },
+    get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get DesktopGraphics() { return typeof DesktopGraphics !== "undefined" ? DesktopGraphics : null; },
+    get GLX() { return typeof GLX !== "undefined" ? GLX : null; }, get GameAudio() { return typeof GameAudio !== "undefined" ? GameAudio : null; },
+    get GameStore() { return typeof GameStore !== "undefined" ? GameStore : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; },
+    get Input() { return typeof Input !== "undefined" ? Input : null; }, get LayoutPresets() { return typeof LayoutPresets !== "undefined" ? LayoutPresets : null; },
+    get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; }, get ScreenPlacement() { return typeof ScreenPlacement !== "undefined" ? ScreenPlacement : null; },
+    get ScriptLoader() { return typeof ScriptLoader !== "undefined" ? ScriptLoader : null; }, get SettingsExport() { return typeof SettingsExport !== "undefined" ? SettingsExport : null; },
+    get SettingsSearch() { return typeof SettingsSearch !== "undefined" ? SettingsSearch : null; }, get TouchButtonSettings() { return typeof TouchButtonSettings !== "undefined" ? TouchButtonSettings : null; },
+  });
   // Navigation metadata has one owner. Lookup callbacks keep DOM reads lazy
   // (shell/lazy panels need not exist at evaluation) and literal for the ratchet.
   // parent is the default hierarchy; the live stack preserves contextual entry.
@@ -49,7 +62,8 @@ const SettingsNav = (function () {
     const names = [];
     for (let route = id; route; route = routes[route].parent || (route === "home" ? null : "home")) {
       // The root crumb is #dlg-settings' own data-i18n string; keep it (#8334 row 13).
-      names.unshift(route === "home" && typeof I18n !== "undefined" ? I18n.t("settings.title", null, routes.home.title) : routes[route].title);
+      const i18n = dep.I18n;
+      names.unshift(route === "home" && i18n ? i18n.t("settings.title", null, routes.home.title) : routes[route].title);
     }
     return names.join(" › ");
   }
@@ -106,17 +120,18 @@ const SettingsNav = (function () {
   function presets() {
     const R = /** @type {any} */ (globalThis).ApexRoster || null;   // js/roster.js: self.ApexRoster
     if (presetsLoad) return presetsLoad;
-    if (typeof LayoutPresets !== "undefined" && window.AppearanceArrangementPicker) return Promise.resolve(true);
-    if (!R || !R.LAZY_UI_PRESETS || typeof ScriptLoader === "undefined") return Promise.resolve(false);
+    if (dep.LayoutPresets && window.AppearanceArrangementPicker) return Promise.resolve(true);
+    const loader = dep.ScriptLoader;
+    if (!R || !R.LAZY_UI_PRESETS || !loader) return Promise.resolve(false);
     const fail = (e) => { presetsLoad = null; Log.warn("ui", "the layout preset row did not load" + (e ? ": " + (e.message || e) : "")); return false; };
     const files = R.LAZY_UI_PRESETS.filter(file => !["js/ui/screen-arranger.js", "js/ui/hud-arrange.js", "js/ui/hud-layout-editor.js", "js/ui/desktop-graphics.js"].includes(file));
-    presetsLoad = ScriptLoader.create().load(files, R.LAZY_UI_PRESETS_EDGES || [], { strict: true, loaded: presetsLoaded })
-      .then((ok) => (!ok || typeof LayoutPresets === "undefined" ? fail() : true), fail);
+    presetsLoad = loader.create().load(files, R.LAZY_UI_PRESETS_EDGES || [], { strict: true, loaded: presetsLoaded })
+      .then((ok) => (!ok || !dep.LayoutPresets ? fail() : true), fail);
     return presetsLoad;
   }
   async function graphicsDetails() {
     const host = panel("graphics");
-    if (!host || typeof GLX === "undefined") return false;
+    if (!host || !dep.GLX) return false;
     let retry = host.querySelector("[data-graphics-retry]");
     const mount = () => {
       DesktopGraphics.mount();
@@ -125,7 +140,7 @@ const SettingsNav = (function () {
       if (focused && !host.hidden) host.querySelector("[data-desktop-graphics] summary")?.focus({ preventScroll: true });
       return true;
     };
-    if (typeof DesktopGraphics !== "undefined") return mount();
+    if (dep.DesktopGraphics) return mount();
     if (!retry) {
       retry = document.createElement("button");
       retry.type = "button"; retry.setAttribute("data-graphics-retry", ""); retry.className = "adv-more-btn";
@@ -136,8 +151,9 @@ const SettingsNav = (function () {
     retry.disabled = true;
     retry.textContent = "Loading graphics details…";
     try {
-      if (typeof ScriptLoader !== "undefined") await ScriptLoader.create().load(["js/ui/desktop-graphics.js"], [], { strict: true, loaded: presetsLoaded });
-      if (typeof DesktopGraphics !== "undefined") return mount();
+      const loader = dep.ScriptLoader;
+      if (loader) await loader.create().load(["js/ui/desktop-graphics.js"], [], { strict: true, loaded: presetsLoaded });
+      if (dep.DesktopGraphics) return mount();
     } catch (e) { Log.warn("ui", "Graphics details unavailable: " + e); }
     retry.disabled = false;
     retry.textContent = "Graphics details unavailable · Retry";
@@ -146,20 +162,23 @@ const SettingsNav = (function () {
   enterFns.push((id) => {
     if (id === "appearance") {
       presets();
-      if (typeof AppearanceStudio !== "undefined" && AppearanceStudio.loaded()) AppearanceStudio.initUI();
+      const studio = dep.AppearanceStudio;
+      if (studio && studio.loaded()) studio.initUI();
     }
     if (id === "graphics") graphicsDetails();
   });
   if (typeof document !== "undefined" && document.addEventListener) {
     const owners = ["js/ui/screen-regions.js", "js/ui/screen-placement.js"];
     const loadPlacement = (files) => ScriptLoader.create().load(files, [[owners[0], owners[1]]], { strict: true, loaded: presetsLoaded });
-    if (typeof GameStore !== "undefined" && typeof ScriptLoader !== "undefined") {
+    const storeMod = dep.GameStore;
+    if (storeMod && dep.ScriptLoader) {
       const restoreSavedLayout = () => {
-        if (typeof ScreenPlacement !== "undefined" || !GameStore.store.get("screenPlacement", null)) return;
+        const gs = dep.GameStore;
+        if (dep.ScreenPlacement || !gs.store.get("screenPlacement", null)) return;
         loadPlacement(owners).catch(error => Log.warn("ui", "Saved layout could not load: " + error.message));
       };
       restoreSavedLayout();
-      GameStore.store.subscribe?.(change => {
+      storeMod.store.subscribe?.(change => {
         if (change.key === "screenPlacement" || change.key === null) restoreSavedLayout();
       });
     }
@@ -188,7 +207,7 @@ const SettingsNav = (function () {
     // the same page-stack BACK path that Escape presses.
     let originDoor = null, direct = false;
     // The stub AudioPanel's loader, kept: the real AudioPanel (no _ensure) lands before its rows are wired.
-    const stubAsk = () => (typeof AudioPanel !== "undefined" && typeof AudioPanel._ensure === "function" ? AudioPanel._ensure : null);
+    const stubAsk = () => { const panel = dep.AudioPanel; return panel && typeof panel._ensure === "function" ? panel._ensure : null; };
     let audioAsk = stubAsk();
     const stack = [];
 
@@ -213,7 +232,8 @@ const SettingsNav = (function () {
     let stopRestore = () => {};
     const restoreFocus = (el, scroll) => {
       stopRestore();
-      const placed = (typeof SettingsSearch !== "undefined" && SettingsSearch.reveal(el)) || quietFocus(el);
+      const searchMod = dep.SettingsSearch;
+      const placed = (searchMod && searchMod.reveal(el)) || quietFocus(el);
       if (placed && typeof ResizeObserver === "function") {
         const request = generation;
         // SheetShape and rotation can reflow this page after focus returns.
@@ -297,16 +317,21 @@ const SettingsNav = (function () {
       // #audioset is revealed (programmatic show("audio") included). The door
       // click goes through here too, so it asks the bundle exactly once.
       audioAsk = stubAsk() || audioAsk;
+      const gameAudio = dep.GameAudio;
+      const input = dep.Input;
+      const scriptLoader = dep.ScriptLoader;
+      const settingsExport = dep.SettingsExport;
+      const studio = dep.AppearanceStudio;
       const loadAudio = id === "audio" && !!audioAsk
-        && (typeof GameAudio === "undefined" || GameAudio._stub || audioAsk.ready?.() === false);
-      const loadTouch = id === "controls" && typeof Input !== "undefined" && Input.setPedalSlide
-        && typeof TouchButtonSettings === "undefined" && typeof ScriptLoader !== "undefined";
-      const loadFiles = id === "files" && typeof SettingsExport !== "undefined" && SettingsExport.loaded && !SettingsExport.loaded();
-      const loadAppearance = id === "appearance" && typeof AppearanceStudio !== "undefined" && !AppearanceStudio.loaded();
+        && (!gameAudio || gameAudio._stub || audioAsk.ready?.() === false);
+      const loadTouch = id === "controls" && input && input.setPedalSlide
+        && !dep.TouchButtonSettings && scriptLoader;
+      const loadFiles = id === "files" && settingsExport && settingsExport.loaded && !settingsExport.loaded();
+      const loadAppearance = id === "appearance" && studio && !studio.loaded();
       if (!bundleTried && (loadAudio || loadTouch || loadFiles || loadAppearance)) {
         let asked;
-        try { asked = Promise.resolve(loadAppearance ? AppearanceStudio.ensureLoaded() : loadFiles ? SettingsExport.ready() : loadAudio ? audioAsk()
-          : ScriptLoader.create().load(["js/ui/touch-button-settings.js"], [], { strict: true })); }
+        try { asked = Promise.resolve(loadAppearance ? studio.ensureLoaded() : loadFiles ? settingsExport.ready() : loadAudio ? audioAsk()
+          : scriptLoader.create().load(["js/ui/touch-button-settings.js"], [], { strict: true })); }
         catch (_) { asked = Promise.resolve(false); }
         asked.then((ok) => ok, () => false).then((ok) => {
           // Closing hides this sheet; reopening calls showCurrent and owns a
@@ -349,15 +374,18 @@ const SettingsNav = (function () {
       }
       // BACKUP & RESTORE is built by SettingsExport.mount into an empty
       // <section>; if boot missed the mount, refill when the page opens.
-      if (id === "files" && typeof SettingsExport !== "undefined" && SettingsExport.ensureMounted) {
-        SettingsExport.ensureMounted();
+      const exportMod = dep.SettingsExport;
+      if (id === "files" && exportMod && exportMod.ensureMounted) {
+        exportMod.ensureMounted();
       }
       Log.info("game", `SettingsNav.show ${id}`);
       if (id === "audio" || id === "controls" || id === "appearance") bundleNote(pages[id], id, bundleTried === "failed");
-      if (id === "controls" && typeof TouchButtonSettings !== "undefined") TouchButtonSettings.mountControls(_store, onSelect);
+      const touch = dep.TouchButtonSettings;
+      if (id === "controls" && touch) touch.mountControls(_store, onSelect);
       // Lifecycle hooks also cover programmatic/search navigation, after lazy
       // loading, and before focus resolves newly mounted page controls.
-      if (id === "progress" && typeof Badges !== "undefined") Badges.render();
+      const badges = dep.Badges;
+      if (id === "progress" && badges) badges.render();
       mountReset(id, pages[id]);
       fireEnter(id);
       const body = document.getElementById("pm-settings-body");
@@ -365,7 +393,8 @@ const SettingsNav = (function () {
       // A callback may disable/reflow controls (KeyBinds and audio do this),
       // so run it before resolving the page's focus target.
       // Focus moves into the page: say which page BEFORE after(), so a note it speaks wins (the title is not a live region).
-      if (focus && id !== "home" && typeof LiveRegion !== "undefined") LiveRegion.say(breadcrumb(id), "hud");
+      const liveRegion = dep.LiveRegion;
+      if (focus && id !== "home" && liveRegion) liveRegion.say(breadcrumb(id), "hud");
       const placed = typeof after === "function" && after() === true;
       if (focus && !placed) focusPage(id);
       scheduleScrollFade();
@@ -373,7 +402,7 @@ const SettingsNav = (function () {
     }
 
     function mountReset(id, panel) {
-      if (!panel || typeof SettingsExport === "undefined" || !["controls", "advanced", "driving", "display", "appearance", "a11y", "audio", "graphics", "files"].includes(id)) return;
+      if (!panel || !dep.SettingsExport || !["controls", "advanced", "driving", "display", "appearance", "a11y", "audio", "graphics", "files"].includes(id)) return;
       if (panel.querySelector("[data-reset-settings]")) return;
       const button = document.createElement("button"); button.type = "button";
       button.setAttribute("data-reset-settings", id);
@@ -382,10 +411,11 @@ const SettingsNav = (function () {
         const request = generation;
         button.disabled = true;
         try {
-          if (await SettingsExport.ready()) {
+          const before = dep.SettingsExport;
+          if (before && await before.ready()) {
             // #6263: a late bundle must not pull focus off a newer control.
             const ae = document.activeElement, moved = !!ae && ae !== button && ae !== document.body;
-            if (request === generation && !panel.hidden && !document.getElementById("pmsettings")?.hidden) SettingsExport.resetRow(id, button, { focus: !moved });
+            if (request === generation && !panel.hidden && !document.getElementById("pmsettings")?.hidden) dep.SettingsExport.resetRow(id, button, { focus: !moved });
           } else button.textContent = "RESET UNAVAILABLE — TAP TO RETRY";
         } catch (_) { button.textContent = "RESET UNAVAILABLE — TAP TO RETRY"; }
         finally { button.disabled = false; }
@@ -406,11 +436,12 @@ const SettingsNav = (function () {
         panel.insertBefore(n, panel.firstChild);
       }
       // A role=status filled as it is inserted is not announced: say it once (uihunt4 #2).
-      const say = failed && (n.hidden || !n.textContent) && typeof LiveRegion !== "undefined";
+      const liveRegion = dep.LiveRegion;
+      const say = failed && (n.hidden || !n.textContent) && liveRegion;
       n.textContent = page === "audio" ? "AUDIO ENGINE DID NOT LOAD — CHECK YOUR CONNECTION OR RELOAD" :
         page === "appearance" ? "Appearance editor could not load. Reopen Appearance to retry." : "Touch button settings could not load. Reopen Controls to retry.";
       n.hidden = !failed;
-      if (say) LiveRegion.say(n.textContent, "hud");
+      if (say) liveRegion.say(n.textContent, "hud");
     }
 
     function back() {
@@ -460,7 +491,8 @@ const SettingsNav = (function () {
     // seam owns focus when it opens, and its opener should remain authoritative.
     originDoor = null;
     show("home", false);
-    if (typeof SettingsSearch !== "undefined") search = SettingsSearch.create({
+    const searchMod = dep.SettingsSearch;
+    if (searchMod) search = searchMod.create({
       host: document.getElementById("pm-settings-index"), show, onSelect,
       onLeave: (fn) => leaveFns.push(fn),
     });
@@ -475,7 +507,7 @@ const SettingsNav = (function () {
         if (!b || !live) return;
         const target = b.getAttribute("data-jump-target");
         enterLive(b.getAttribute("data-settings-jump"), b,
-          () => typeof SettingsSearch !== "undefined" && SettingsSearch.reveal(document.querySelector("#" + target)));
+          () => { const searchMod = dep.SettingsSearch; return searchMod ? searchMod.reveal(document.querySelector("#" + target)) : false; });
       });
     }
     enterLive = enter;
