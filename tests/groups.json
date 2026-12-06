@@ -1335,6 +1335,8 @@
     "tests/unit/select-season-tab.test.mjs",
     "tests/unit/select-specs.test.mjs",
     "tests/unit/selected-gate-verdict.test.mjs",
+    "// index.html's inline Sentry reporter: production host only, pinned SRI bundle, no PII, CSP allows the CDN. node:vm, no network.",
+    "tests/unit/sentry-shell.test.mjs",
     "tests/unit/session-contracts.test.mjs",
     "tests/unit/session-entry-vm.test.mjs",
     "tests/unit/session-kind.test.mjs",
