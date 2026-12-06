@@ -10,8 +10,8 @@ const UNIT = path.join(ROOT, "tests", "unit");
 // Built from parts so this file is not one of the files it counts.
 // Any spacing, the compact spelling with no blanks too: a reformat can neither hide one nor pass for a migration.
 const OWN_ROOT = new RegExp(["const", "\\s+", "ROOT", "\\s*", "="].join(""));
-// Lower this number when a batch migrates; never raise it (574 after the a/b/d/e/f/g/j batch on 075c1c18; was 629 after the h/i/k batch on f82ed730).
-const OWN_ROOT_CEILING = 574;
+// Lower this number when a batch migrates; never raise it (573 after share-card-data.test.mjs on cursor/share-lap-ghost-daily-bb81a5; 574 after the a/b/d/e/f/g/j batch on 075c1c18).
+const OWN_ROOT_CEILING = 573;
 
 test("tests/unit files that declare their own ROOT only get fewer (shrink-only)", () => {
   const own = fs.readdirSync(UNIT).filter((f) => /\.(m?js|cjs)$/.test(f))

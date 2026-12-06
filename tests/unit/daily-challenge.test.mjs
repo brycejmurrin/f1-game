@@ -523,6 +523,24 @@ test("shareCard() loads the lazy share-card group before rendering, and the stac
   }
 });
 
+// #7923 row 8. The preview sheet passes retry: true and treats "blocked" as "Tap SHARE again".
+test("shareCard passes retry and reports a blocked Web Share (#7923)", async () => {
+  const { d, ctx } = load();
+  const delivered = [];
+  ctx.ShareCardData = { fromDaily: () => ({ link: "https://example.test/daily" }) };
+  ctx.ShareCard = {
+    render: () => Promise.resolve({ type: "image/png" }),
+    deliver: (_blob, name, opts) => { delivered.push({ name, opts }); return Promise.resolve("blocked"); },
+  };
+  assert.equal(await d.shareCard("gold"), "blocked");
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].opts.retry, true);
+  assert.equal(delivered[0].opts.title, "APEX 26 DAILY");
+  assert.equal(delivered[0].opts.url, "https://example.test/daily");
+  assert.equal(delivered[0].opts.text.split(" · ").at(-1), "GOLD");
+  assert.equal(delivered[0].name.slice(0, 12), "apex26-daily");
+});
+
 // #8619 PIN, captured on tip 4802e27d before the Evening Run landed: the daily plan and its
 // daily.v1 record must stay byte-identical whatever variants ride beside them.
 test("the daily plan and its daily.v1 record are pinned byte for byte (#8619)", () => {
