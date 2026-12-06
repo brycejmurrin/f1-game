@@ -13,7 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, planRow, ciVerdict, isConfigPath,
+  REQUIRED_CHECK, CI_APP, HOLD_LABEL, CONFIG_LABEL, ROWS, openVerdict, holdVerdict, configVerdict, ownerVeto, RETAP_WINDOW_MS, planRow, ciVerdict, isConfigPath,
   configFiles, filePaths, configPushState, isProtectedConfigPath, configLabelKind, ratchetsOnMerge, localMergeGenCheck, evaluate, rowLines, main, progressLine, untrustedEnv, CI_WORKFLOW, TRUSTED_ROWS, ciSuitesFor, ciRetryVerdict, generatedPkgVerdict, retestOnMerge, retestPlan, retestSelect, gateEstimate, declaredTimeoutMs, RETEST_JOBS, RETEST_FILE_TIMEOUT_S, RETEST_TIMEOUT_MS, newerTipPaths, ciRecordedBase, RETEST_MARGIN_MIN, RETEST_REFUSE_MS, retestBound, LOCAL_ROWS, RAISE_LABEL, treeCeilingsAt, prRaisesAt, treeRaises, raiseVerdict, raisesCovered,
   baseVerdict, BASE_ESCAPE_LABELS, FIXER_LABEL, fixerProof, cleanTipSync, creditPriorCi, CREDIT_CHAIN_MAX, ciRecord, sameMergeTree, rootFailures, DERIVED_CI_JOBS, TRAIN_DEFER, trainDeferral,
 } from "../../tools/ci/merge-gate.mjs";
@@ -3453,6 +3453,62 @@ test("#5405 raise: a tree-wide ceiling raise needs Bryce's or an agent's ratchet
   const broken = (p) => (p.startsWith("contents/tests/data/ratchets.json") ? { error: "HTTP 502" } : request(p));
   assert.equal(evaluate({ pr: 7, ...f.deps, request: broken, trusted: true }).error, "tests/data/ratchets.json at mmmmmmmm: HTTP 502");
   assert.equal(raiseVerdict([], [], []).ok, true);
+});
+
+test("#8670 ownerVeto: an agent's remove-and-re-add within RETAP_WINDOW_MS is not Bryce's veto; his own removal still is", () => {
+  // #8659's timeline (issue #8670): labeled app=claude, unlabeled app=none 37 min later, labeled app=claude 6s after that.
+  const A = "2026-12-04T16:51:30Z", U = "2026-12-04T17:28:51Z", R = "2026-12-04T17:28:57Z";
+  const raises = [{ metric: "assertPins", from: 105, to: 108 }];
+  const agent = (name, at) => ev(name, at, { app: APP });
+  const removed = (name, at) => ev(name, at, { event: "unlabeled" });
+  assert.equal(Date.parse(R) - Date.parse(U), 6_000);
+  assert.equal(6_000 <= RETAP_WINDOW_MS, true);
+  const retap = [agent("ratchet-raise", A), removed("ratchet-raise", U), agent("ratchet-raise", R)];
+  assert.equal(ownerVeto(retap, RAISE_LABEL), null);
+  const passed = raiseVerdict(raises, [RAISE_LABEL], retap);
+  assert.equal(passed.ok, true);
+  assert.equal(passed.evidence, "ratchet-raise added by agent (brycejmurrin via app claude) at 2026-12-04T17:28:57Z covers assertPins 105→108");
+  const cfg = [agent(CONFIG_LABEL, A), removed(CONFIG_LABEL, U), agent(CONFIG_LABEL, R)];
+  assert.equal(ownerVeto(cfg, CONFIG_LABEL), null);
+  const routine = configVerdict(["tools/ci/pr-board.mjs"], [CONFIG_LABEL], cfg);
+  assert.equal(routine.ok, true);
+  assert.equal(routine.evidence, "config-ok by agent (claude app), routine paths only (brycejmurrin via app claude) at 2026-12-04T17:28:57Z covers tools/ci/pr-board.mjs");
+  const prot = configVerdict(["tools/ci/merge-gate.mjs"], [CONFIG_LABEL], cfg);
+  assert.equal(prot.ok, false);
+  assert.equal(prot.evidence, "needs config-ok from brycejmurrin himself: an agent's label (brycejmurrin via app claude) covers routine config paths only, and the diff edits protected path(s) tools/ci/merge-gate.mjs");
+  // His unlabel with no app-attributed re-add of the same label inside the window still vetoes.
+  const later = "2026-12-04T17:29:51Z";
+  assert.equal(Date.parse(later) - Date.parse(U), 60_000);
+  assert.equal(60_000 > RETAP_WINDOW_MS, true);
+  const slow = [agent("ratchet-raise", A), removed("ratchet-raise", U), agent("ratchet-raise", later)];
+  assert.equal(ownerVeto(slow, RAISE_LABEL)?.created_at, U);
+  const slowRow = raiseVerdict(raises, [RAISE_LABEL], slow);
+  assert.equal(slowRow.ok, false);
+  assert.equal(slowRow.evidence, "needs ratchet-raise from brycejmurrin: he removed it himself at 2026-12-04T17:28:51Z, so an agent's re-add does not count until his own (raises assertPins 105→108)");
+  // An unrelated agent label inside the window (another label, and another app on this label) does not consume the veto.
+  const unrelated = [agent("ratchet-raise", A), removed("ratchet-raise", U), agent("config-ok", R), ev("ratchet-raise", R, { app: { slug: "cursor" } }), agent("ratchet-raise", later)];
+  assert.equal(ownerVeto(unrelated, RAISE_LABEL)?.created_at, U);
+  const unrelatedRow = raiseVerdict(raises, [RAISE_LABEL], unrelated);
+  assert.equal(unrelatedRow.ok, false);
+  assert.equal(unrelatedRow.evidence, slowRow.evidence);
+  // A real owner removal before the agent's own unlabel+labeled pair still vetoes, even when the agent's labeled is also within the window of the real removal.
+  const prior = "2026-12-04T17:28:50Z";
+  assert.equal(Date.parse(R) - Date.parse(prior), 7_000);
+  assert.equal(7_000 <= RETAP_WINDOW_MS, true);
+  const kept = [agent("ratchet-raise", A), removed("ratchet-raise", prior), removed("ratchet-raise", U), agent("ratchet-raise", R)];
+  assert.equal(ownerVeto(kept, RAISE_LABEL)?.created_at, prior);
+  const keptRow = raiseVerdict(raises, [RAISE_LABEL], kept);
+  assert.equal(keptRow.ok, false);
+  assert.equal(keptRow.evidence, "needs ratchet-raise from brycejmurrin: he removed it himself at 2026-12-04T17:28:50Z, so an agent's re-add does not count until his own (raises assertPins 105→108)");
+  // The window is inclusive. One millisecond past it is his veto.
+  const base = "2026-12-04T17:28:51.000Z";
+  const edge = new Date(Date.parse(base) + RETAP_WINDOW_MS).toISOString();
+  const past = new Date(Date.parse(base) + RETAP_WINDOW_MS + 1).toISOString();
+  assert.equal(ownerVeto([removed("ratchet-raise", base), agent("ratchet-raise", edge)], RAISE_LABEL), null);
+  assert.equal(ownerVeto([removed("ratchet-raise", base), agent("ratchet-raise", past)], RAISE_LABEL)?.created_at, base);
+  // His own re-add (no app) still lifts a veto. The agent's skipped removal does not.
+  assert.equal(ownerVeto([removed("ratchet-raise", U), ev("ratchet-raise", R)], RAISE_LABEL), null);
+  assert.equal(ownerVeto([removed("ratchet-raise", prior), removed("ratchet-raise", U), agent("ratchet-raise", R), ev("ratchet-raise", later)], RAISE_LABEL), null);
 });
 
 test("#5405 raisesCovered: a later raise is covered only by an equal or larger one on the same metric; a removal only by a removal", () => {
