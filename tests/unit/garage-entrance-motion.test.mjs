@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { absSrc } from '../helpers/abs-src.mjs';
+import { ROOT } from '../helpers/root.mjs';
 import { withM4 } from '../helpers/mat4-vm.mjs';
 const moduleSource = readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8');
 function load(dataSource = '') {
@@ -206,4 +208,14 @@ test('invalid camera exports preserve usable car motion and refuse camera owners
     assert.equal(motion.camera(.5, [5.4, 2.9, -3.8], [5.6, 2.2, 7.8], out), false);
     assert.deepEqual(out, [7, 8, 9]);
   }
+});
+test('both garage wheel-radius exports are 0.34', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(moduleSource, ctx, { filename: absSrc('js/garage/entrance-motion.js') });
+  vm.runInContext(readFileSync(path.join(ROOT, 'js/garage/departure-wheels.js'), 'utf8'), ctx, { filename: absSrc('js/garage/departure-wheels.js') });
+  const entrance = vm.runInContext('GarageEntranceMotion', ctx);
+  const departure = vm.runInContext('GarageDepartureWheels', ctx);
+  assert.equal(entrance.WHEEL_RADIUS, 0.34);
+  assert.equal(departure.WHEEL_RADIUS, 0.34);
+  assert.equal(entrance.WHEEL_RADIUS, departure.WHEEL_RADIUS);
 });
