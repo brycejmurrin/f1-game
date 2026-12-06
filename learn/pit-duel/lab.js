@@ -76,4 +76,7 @@
       };
     },
   });
+  LearnAppearance.drill("pit-duel", "Hungaroring · Soft versus medium");
+  LearnAppearance.drill("pit-duel-high", "Austria · High degradation");
+  LearnAppearance.drill("pit-duel-low", "Monza · Low degradation");
 })();

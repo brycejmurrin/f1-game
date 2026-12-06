@@ -864,6 +864,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `sim-drill.js` | `SimDrill` | LAZY_LEARN | SimDrill: the runtime the strategy drills share (#6559 kind "sim", steps 16-17; design #6554 §0). |
 | `vsc.js` | `VscDrill` | LAZY_LEARN | VSC: BOX OR STAY, the VSC Pit Strategy drill (#6559 step 17, design #6554 §1). |
 | `stint.js` | `StintDrill` | LAZY_LEARN | STINT: TWO CURVES, the Fuel & Tyre Degradation drill (#6559 step 16, design #6554 §3). |
+| `undercut.js` | `UndercutDrill` | LAZY_LEARN | the LEARN pit duel (#6559 step 18 / #6554 §2). |
 <!-- /@gen-arch:modules -->
 
 ---
