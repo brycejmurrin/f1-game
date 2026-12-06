@@ -1872,6 +1872,9 @@ function buildArgv(name, args) {
         badArgs("apex_select_specs needs since or files", 'Pass {"since":"HEAD~1"} or {"files":["js/ui/hud.js"]}.');
       }
       if (files.some((f) => f.includes(",") || path.isAbsolute(f) || f.split(/[\\/]/).includes(".."))) badArgs("apex_select_specs: files are repo-relative paths without commas", 'e.g. {"files":["js/ui/hud.js"]}.');
+      // The CLI unions origin/bot/spec-timings into APEX_SPEC_TIMINGS when that
+      // ref exists (same overlay as ci-select-specs-step.sh) and fails soft to
+      // the committed file. Leave the env unset here so a CI preset is kept.
       const argv = [...nodeTool("ci/select-specs.mjs"), ...(args.since ? ["--since", String(args.since)] : []), ...(files.length ? ["--files", files.join(",")] : []), "--json"];
       if (args.budgetMin != null) argv.push("--budget-min", String(args.budgetMin));
       return argv;
