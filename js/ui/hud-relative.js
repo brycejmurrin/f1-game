@@ -189,11 +189,14 @@ const HudRelative = (function () {
   /** Everything fitRows reads that is not layout itself: occupied rows, viewport,
    *  HUD scale, the body's mode classes and each clearance control's hidden/class. */
   // Each clearance control's hidden/class. hud.js's phone stamp keys on it too (aero or the
-  // radio card toggling must re-probe), so it stays live while REL itself is off.
+  // radio card toggling must re-probe), so the string stays live while REL itself is off.
+  // The node, not the string: re-resolve only when it is missing or detached.
+  const ce = [];
   function clearSig() {
     let k = "";
     if (doc.getElementById) for (let i = 0; i < CLEAR_IDS.length; i++) {
-      const c = doc.getElementById(CLEAR_IDS[i]);
+      let c = ce[i];
+      if (!c || c.isConnected === false) ce[i] = c = doc.getElementById(CLEAR_IDS[i]);
       k += "|" + (c ? (c.hidden ? "h" : "v") + String(c.className || "").replace(VOLATILE_CLS, "") : "-");
     }
     return k;
@@ -257,13 +260,14 @@ const HudRelative = (function () {
       dropped[i] = false;
       if (built[i].el.hidden !== hidden) built[i].el.hidden = hidden;
     }
-    if (root.style && root.style.removeProperty) {
-      root.style.removeProperty("left"); root.style.removeProperty("max-height");
+    const st = root.style;
+    if (st && st.removeProperty) {
+      st.removeProperty("left"); st.removeProperty("max-height");
       // HudLayout.clearReadouts' translate and compact rows are its output too: measuring
       // through them made the slide depend on the previous fit's scale (UI-HUNT-2-HUD).
-      root.style.removeProperty("--hud-clear-x"); root.style.removeProperty("--hud-clear-y");
+      st.removeProperty("--hud-clear-x"); st.removeProperty("--hud-clear-y");
     }
-    if (root.removeAttribute) { root.removeAttribute("data-col-compact"); root.removeAttribute("data-col-drop"); root.removeAttribute("data-fit-drop"); }
+    if (root.removeAttribute) for (const a of ["data-col-compact", "data-col-drop", "data-fit-drop"]) root.removeAttribute(a);
     // An edited card keeps all occupied rows and the geometry the player chose.
     // Restore any rows a previous automatic fit hid before handing ownership back.
     if (root.hasAttribute && root.hasAttribute("data-hl-user")) return;

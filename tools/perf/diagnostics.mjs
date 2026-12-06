@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
 import { isMain } from "../lib/is-main.mjs";
+import { readProcStat } from "../lib/proc-stat-reader.mjs";
 const { CIRCUITS } = createRequire(import.meta.url)('../manifest.cjs');
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const DIAGNOSTIC_JOB_KINDS = ['memory_census', 'gpu_memory_census', 'renderer_probe', 'vm_lifecycle'];
@@ -193,7 +194,7 @@ export function reserveDiagnosticOutput(outDir, { root = ROOT } = {}) {
 }
 // Linux start ticks distinguish an owned process from a later process reusing its PID.
 function processIdentity(pid) {
-  try { return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1).split(/\s+/)[19]; } catch { return null; }
+  try { return readProcStat(pid).startTime; } catch { return null; }
 }
 /** Job-owned supervisor outlives one-shot MCP callers and stops the complete CLI/Chromium tree. */
 async function run(kind, args) {

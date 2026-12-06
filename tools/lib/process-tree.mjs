@@ -1,6 +1,6 @@
 // @doc Process-tree shutdown shared by Apex jobs and bounded diagnostic supervisors.
-import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import { isZombie, readProcStat } from "./proc-stat-reader.mjs";
 
 /** A process and every descendant, read BEFORE anything is killed: Playwright
  *  starts Chromium in its own process group, so killing the CLI's group left
@@ -21,7 +21,7 @@ export function processTree(rootPid, { strict = false } = {}) {
   return out;
 }
 export const alive = (pid) => {
-  try { return !/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8")); }   // a zombie is gone
+  try { return !isZombie(readProcStat(pid)); }   // a zombie is gone
   catch {
     if (!Number.isSafeInteger(pid) || pid <= 0) return false;
     try { process.kill(pid, 0); return true; } catch (e) { return e.code !== "ESRCH"; }

@@ -9,16 +9,23 @@ const CareerExperience = (function () {
 
   // Cumulative, from c.tally: c.history is only the last HISTORY_MAX seasons.
   // A career without one (a hand-built object) sums what history it has.
-  function totals(c) {
-    const history = c && Array.isArray(c.history) ? c.history : [];
-    const results = c && Array.isArray(c.results) ? c.results : [];
-    const tally = c && c.tally && typeof c.tally === "object" ? c.tally : {
+  // That sum is Career.tallyOf, read at call time. A VM that loads this file
+  // without Career (career-experience.test.mjs boots dom.js + this file +
+  // results-story.js, and stubs Career without tallyOf) keeps the same inline sum.
+  function historyTally(history) {
+    return {
       seasons: history.length,
       wins: history.reduce((n, h) => n + (h.wins || 0), 0),
       podiums: history.reduce((n, h) => n + (h.podiums || 0), 0),
       titles: history.filter((h) => h.pos === 1).length,
       cTitles: history.filter((h) => h.cPos === 1).length,
     };
+  }
+  function totals(c) {
+    const history = c && Array.isArray(c.history) ? c.history : [];
+    const results = c && Array.isArray(c.results) ? c.results : [];
+    const tally = c && c.tally && typeof c.tally === "object" ? c.tally
+      : (c && typeof Career !== "undefined" && Career.tallyOf ? Career.tallyOf(c) : historyTally(history));
     return {
       wins: results.filter((r) => r.p === 1).length + tally.wins,
       podiums: results.filter((r) => r.p > 0 && r.p <= 3).length + tally.podiums,

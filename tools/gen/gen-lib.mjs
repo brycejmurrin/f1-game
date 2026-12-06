@@ -13,7 +13,11 @@
  * the text between `<!-- GENERATED: name -->` and `<!-- /GENERATED -->` is
  * replaced, everything outside it is kept verbatim. The markers must already
  * exist — a generator never guesses where in a hand-written file its table
- * belongs.
+ * belongs. replaceBlock is the GENERATED-marker wrapper around spliceMarked;
+ * gen-shell's replaceMarked is the other wrapper (close-marker tail "at-line").
+ *
+ * readMarkedEval slices a START/END literal and evaluates it. The garage and
+ * settings default readers both call it.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -38,6 +42,57 @@ export function firstDiff(a, b) {
   return "identical";
 }
 
+/** Thrown by readMarkedEval when either marker is absent. Callers map it to their own error text. */
+export class MarkedBlockGone extends Error {
+  constructor() {
+    super("marked block is gone");
+    this.name = "MarkedBlockGone";
+  }
+}
+
+/**
+ * Slice `src` between `start` and `end` and evaluate the literal.
+ * `returnExpr` is what the block returns (`"DEF"` or `"{ DEF, META }"`).
+ * @param {string} src
+ * @param {string} start
+ * @param {string} end
+ * @param {string} returnExpr
+ * @returns {{ value: unknown, a: number, b: number }}
+ */
+export function readMarkedEval(src, start, end, returnExpr) {
+  const a = src.indexOf(start);
+  const b = src.indexOf(end);
+  if (a < 0 || b < 0) throw new MarkedBlockGone();
+  const body = src.slice(a + start.length, b);
+  const value = new Function(`${body}; return ${returnExpr};`)();
+  return { value, a, b };
+}
+
+/**
+ * The one marker splice. Callers keep their own error text.
+ * `tail` is the close-marker policy: `"at-marker"` keeps from the close marker
+ * itself (replaceBlock); `"at-line"` keeps from the start of that line
+ * (replaceMarked). `searchFrom` is where the close scan starts: `"at-open"`
+ * (replaceBlock) or `"after-open"` (replaceMarked). The open marker stays.
+ * `body` is inserted as given — replaceBlock trims trailing space before calling.
+ * @param {string} text
+ * @param {string} open
+ * @param {string} close
+ * @param {string} body
+ * @param {{ tail: "at-marker" | "at-line", searchFrom: "at-open" | "after-open" }} policy
+ * @returns {{ text: string } | { missing: "open" | "close" }}
+ */
+export function spliceMarked(text, open, close, body, { tail, searchFrom }) {
+  const a = text.indexOf(open);
+  if (a < 0) return { missing: "open" };
+  const from = searchFrom === "after-open" ? a + open.length : a;
+  const b = text.indexOf(close, from);
+  if (b < 0) return { missing: "close" };
+  const tailAt = tail === "at-line" ? text.lastIndexOf("\n", b) + 1 : b;
+  const head = searchFrom === "after-open" ? text.slice(0, a + open.length) : text.slice(0, a) + open;
+  return { text: head + "\n" + body + text.slice(tailAt) };
+}
+
 /**
  * Replace the marked block inside `doc`. Throws when the markers are missing
  * or malformed, because writing a table into the wrong place is worse than
@@ -46,11 +101,13 @@ export function firstDiff(a, b) {
 export function replaceBlock(doc, name, body) {
   const open = `<!-- GENERATED: ${name} -->`;
   const close = "<!-- /GENERATED -->";
-  const a = doc.indexOf(open);
-  if (a < 0) throw new Error(`marker ${open} not found — add it to the doc where the generated block belongs`);
-  const b = doc.indexOf(close, a);
-  if (b < 0) throw new Error(`closing marker ${close} not found after ${open}`);
-  return doc.slice(0, a) + open + "\n" + body.replace(/\s+$/, "") + "\n" + doc.slice(b);
+  const spliced = spliceMarked(doc, open, close, body.replace(/\s+$/, "") + "\n", {
+    tail: "at-marker",
+    searchFrom: "at-open",
+  });
+  if (spliced.missing === "open") throw new Error(`marker ${open} not found — add it to the doc where the generated block belongs`);
+  if (spliced.missing === "close") throw new Error(`closing marker ${close} not found after ${open}`);
+  return spliced.text;
 }
 
 /**

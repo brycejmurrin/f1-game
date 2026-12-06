@@ -13,7 +13,7 @@
               modelGroup, groundPatch,
               cityFront, forestEdge, bush,
               terrace, tieredBowl, broadleafFall, plane, acacia, cypress,
-              cameraTower, sponsorHoarding, broadcastCompound, circuitKit, terrainYAt,
+              cameraTower, sponsorHoarding, broadcastCompound, circuitKit, terrainYAt, groundAt,
               indexSolid, seat, floodMast, lampPost: apiLampPost, bakedModel } = api;
       const cityBand = (s) => (s > 0.14 && s < 0.60) || s > 0.94 || s < 0.02;
       // Pit straight sides. The engine's pit complex (garages, pit wall) takes
@@ -60,7 +60,7 @@
           const ax = px[kk] - px[a], az = pz[kk] - pz[a], bx = px[b] - px[kk], bz = pz[b] - pz[kk];
           const turn = Math.acos(Math.max(-1, Math.min(1,
             (ax * bx + az * bz) / ((Math.hypot(ax, az) * Math.hypot(bx, bz)) || 1))));
-          const c = anchor(kk, side, gap).c, y = terrainYAt(c[0], c[2]);
+          const c = anchor(kk, side, gap).c, y = terrainYAt(c[0], c[2]);   // raw on purpose / a probe, not a foot (#7874)
           const steep = prevY !== null && y !== null && Math.abs(y - prevY) > 0.5;
           if (y !== null) prevY = y;
           if (turn > 0.12 || steep) continue;
@@ -87,7 +87,7 @@
           // under the sloping verge (ground-audit buried).
           let hi = p.c[1], lo = p.c[1];
           for (const fr of [-5, 0, 5]) for (const ft of [-5, 0, 5]) {
-            const q = vadd(vadd(p.c, p.r, fr), p.t, ft), g = terrainYAt(q[0], q[2]);
+            const q = vadd(vadd(p.c, p.r, fr), p.t, ft), g = groundAt(q[0], q[2]);
             if (g != null) { hi = Math.max(hi, g); lo = Math.min(lo, g); }
           }
           const padH = hi + 0.02 - (lo - 0.05);
@@ -241,7 +241,7 @@
         const a = anchor(K(s), PIT, 42);
         if (onTrack(a.c[0], a.c[2], 10)) continue;
         const b = [a.r, a.u, a.t];
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = terrainYAt(a.c[0], a.c[2]);   // raw on purpose / a probe, not a foot (#7874)
         if (gy != null && Math.abs(gy - a.c[1]) > 1.2) continue;
         const emitSuite = (stage) => {
           seat.box(stage, a.c, [14, 0.5, 18], [0.62, 0.60, 0.58], b);
@@ -267,7 +267,7 @@
       }
       for (const s of [0.01, 0.03, 0.05]) {
         const a = anchor(K(s), PIT, 58);
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = terrainYAt(a.c[0], a.c[2]);   // raw on purpose / a probe, not a foot (#7874)
         if (gy != null && Math.abs(gy - a.c[1]) > 0.8) continue;
         motorhome(K(s), PIT, 58, 12, 4.2, 14,
                  { wall: hash(K(s) * 5) > 0.5 ? [0.86, 0.40, 0.30] : [0.22, 0.48, 0.36],
