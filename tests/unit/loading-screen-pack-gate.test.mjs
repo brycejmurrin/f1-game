@@ -8,12 +8,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CARD = readFileSync(path.join(ROOT, "js/ui/loading-card.js"), "utf8");
 const SRC = readFileSync(path.join(ROOT, "js/ui/loading-screen.js"), "utf8");
 

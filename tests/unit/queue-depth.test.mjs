@@ -7,13 +7,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   LINUX_SLOTS, LINUX_HOLD, MACOS_SLOTS, QUEUED_HOLD, MAX_RUNS, DEFAULT_OUT,
   isMac, countJobs, evaluate, RUN_STATUSES, reportLine, measure, pushTargets, pushStartsCi, pushVerdict, waitForOk, HYSTERESIS_MS, optionalWorkAdmission,
 } from "../../tools/ci/queue-depth.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const job = (status, os = "ubuntu-latest") => ({ status, labels: [os] });
 const many = (n, status, os) => Array.from({ length: n }, () => job(status, os));
 
