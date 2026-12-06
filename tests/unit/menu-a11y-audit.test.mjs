@@ -532,7 +532,7 @@ test("TopModal.scanLayers wires every non-dialog UiLayers layer except the ones 
   const s = code("js/ui/modal.js");
   assert.match(s, /if \(selfFocus\(id\)\) continue;/, "the selfFocus DEFS flag (layer-flags-pin.test.mjs pins the list)");
   assert.match(s, /el\.tagName !== "DIALOG"\) wireLayer\(el\)/, "dialogs keep showModal()/close() focus handling");
-  assert.match(s, /return \{ scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeTop, onClickShield \}/);
+  assert.match(s, /return \{ scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, onClickShield \}/);
 });
 
 test("TopModal isolates the title menu behind dialog and non-dialog sheets", () => {
