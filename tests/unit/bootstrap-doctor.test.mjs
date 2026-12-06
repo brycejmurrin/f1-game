@@ -5,11 +5,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { diagnose } from "../../tools/check/doctor.mjs";
 import { browserCachePath, resolveChromium } from "../../tools/lib/chromium-path.mjs";
 import { pickChromium } from "../../tools/lib/harness.mjs";
 
-const ROOT = path.resolve(import.meta.dirname, "../..");
 const scratch = path.join(ROOT, "scratch");
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: "utf8", timeout: 10000, ...opts });
 function fixture(t) {

@@ -121,6 +121,7 @@ function loadHarness(options = {}) {
     ensureM4(ctx);
     vm.runInContext(src("js/ui/settings-export.js"), ctx, { filename: absSrc("js/ui/settings-export.js") });
     vm.runInContext(src("js/career/save-file.js"), ctx, { filename: absSrc("js/career/save-file.js") });   // the doors read through SaveFile (#7933 m3)
+    vm.runInContext(src("js/ui/save-file-ui.js"), ctx, { filename: absSrc("js/ui/save-file-ui.js") });
     vm.runInContext(src("js/ui/settings-export-body.js"), ctx, { filename: absSrc("js/ui/settings-export-body.js") });   // LAZY_SAVES_DATA (#4748)
   }
   vm.runInContext(src("js/career/team-identity.js"), ctx, { filename: absSrc("js/career/team-identity.js") });
@@ -2636,6 +2637,32 @@ test("Career.scored truth table; the slot helpers the harnesses inject match the
       assert.equal(Career.slotIn(i), careerSlots.slotIn(i));
     }
   }
+});
+
+// Recorded 2026-12-06 on tip c3f7fa75, before career-backup shared SaveMigrate.SEASON_ID_RE.
+// The store object lives in the VM, so compare a JSON copy (same values the first run printed).
+test("season id filter keeps a 48-character id and drops length 49 and a space", () => {
+  const h = loadHarness({ settingsExport: false });
+  const id48 = "A".repeat(48);
+  const id49 = "B".repeat(49);
+  const spaced = "has space";
+  const envelope = {
+    format: h.CareerBackup.FORMAT,
+    slots: [],
+    season: {
+      round: 1,
+      pts: { [id48]: 1, [id49]: 2, [spaced]: 3 },
+      teamPts: {},
+      driverCodes: {},
+      config: { trackIds: [id48, id49, spaced, id48] },
+    },
+  };
+  const result = h.CareerBackup.apply(envelope);
+  const stored = JSON.parse(JSON.stringify(h.store.get("season", null)));
+  assert.equal(result.ok, true);
+  assert.equal(result.reason, null);
+  assert.deepEqual(stored.pts, { [id48]: 1 });
+  assert.deepEqual(stored.config.trackIds, [id48]);
 });
 
 // #7933 m4: a SAVES & DATA file chosen at a CAREER MODES RESTORE door is sent to the ONE LOAD FILE.

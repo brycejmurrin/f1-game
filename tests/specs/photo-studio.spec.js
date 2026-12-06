@@ -53,6 +53,28 @@ async function evidence(page, info, name) {
   } finally { await cdp.detach(); }
 }
 
+test("a cold title Photo Studio opens on the home garage without waiting for home-ready", async ({ page, pageErrors }) => {
+  test.setTimeout(120000);
+  await boot(page);
+  await page.evaluate(() => {
+    AppearanceStudio.setScene("garage", "still");
+    AppearanceStudio.setHomeCamera("hero");
+  });
+  // The other garage specs wait for #overlay[data-home-ready] first. This one
+  // clicks while that flag may still be unset; the door holds until Home draws.
+  // PhotoStudio is a lexical global (the same read as the circuit spec). It is
+  // not a property of window, so window.PhotoStudio stays empty while the studio
+  // is open. The title also builds the default circuit in the background; that
+  // Bahrain log is not this door's subject.
+  await clickLive(page, "mb-photo");
+  await page.waitForFunction(() => {
+    const studio = document.getElementById("photo-studio");
+    const state = PhotoStudio.state();
+    return !!(studio && !studio.hidden && state.open && state.source === "home");
+  }, null, { polling: 100, timeout: BOOT_MS });
+  expect(pageErrors).toEqual([]);
+});
+
 test("Title circuit photo provides a car to place without starting a race", async ({ page, pageErrors }, info) => {
   // Three scene switches, capture and native pixel readbacks measured 113 s
   // on idle SwiftShader. This full lifecycle needs ~1.8x that, not a boot budget.
@@ -97,6 +119,8 @@ test("Title circuit photo provides a car to place without starting a race", asyn
   await clickLive(page, "ps-capture");
   await page.waitForFunction(() => PhotoStudio.state().captured && !PhotoStudio.state().busy,
     null, { polling: 100, timeout: BOOT_MS });
+  // A capture opens the review; BACK TO CAMERA returns to the subject controls (#8590).
+  await nativeClick(page, "ps-back-camera");
   await page.locator("#ps-subject").selectOption("garage");
   await page.waitForFunction(() => PhotoStudio.state().open && PhotoStudio.state().source === "home",
     null, { polling: 100, timeout: BOOT_MS });
@@ -115,6 +139,7 @@ test("Appearance prepares a Photo Studio subject and keeps its captured preview 
   await boot(page);
   await clickLive(page, "mb-settings");
   await clickLive(page, "pm-open-appearance");
+  await page.locator("#appearance-show-screen-layouts").click();
   await page.getByLabel("Screen to arrange").selectOption("photo-studio");
   await page.getByLabel("Choose page state first").check();
   await page.locator(".arrange-route").tap();
@@ -134,7 +159,7 @@ test("Appearance prepares a Photo Studio subject and keeps its captured preview 
   await start.tap();
   const editor = page.locator('#screen-arranger[data-editing-screen="photo-studio"]');
   await editor.getByLabel("Region", { exact: true }).selectOption("preview");
-  await editor.getByRole("button", { name: "Controls", exact: true }).tap();
+  await editor.getByRole("button", { name: "Tools", exact: true }).tap();
   await editor.getByRole("button", { name: "Width −", exact: true }).tap();
   await expect.poll(() => photo.evaluate(img => img.getBoundingClientRect().width)).toBeLessThan(before);
   await editor.getByRole("button", { name:"Cancel", exact:true }).tap();
@@ -172,10 +197,15 @@ test("Home photo retains its shot across rotation at 200%, captures, and returns
   await nativeClick(page, "ps-capture");
   await page.waitForFunction(() => PhotoStudio.state().captured && !PhotoStudio.state().busy &&
     document.getElementById("ps-preview").naturalWidth > 0, null, { polling: 100, timeout: BOOT_MS });
+  await expect(page.locator("#ps-back-camera")).toBeVisible();
+  await expect(page.locator("#ps-review-title")).toBeFocused();
+  await expect(page.locator("#ps-capture")).toBeHidden();
   await evidence(page, info, "home-captured");
   // #3656: a live view below native resolution (an iPhone's title scene) still
   // photographs at the full backing size, and keeps its own scale afterwards.
   const shoot = async (scale) => {
+    await nativeClick(page, "ps-back-camera");
+    await expect(page.locator("#ps-capture")).toBeFocused();
     await page.evaluate((s) => __apex.renderScale(s), scale);
     await present(page);
     await nativeClick(page, "ps-capture");
@@ -521,6 +551,7 @@ test("Photo Studio sizes the actual movement and look sticks independently", asy
     await expect(page.locator("#pm-settings")).toBeVisible();
     await clickLive(page, "pm-settings");
     await clickLive(page, "pm-open-appearance");
+    await page.locator("#appearance-show-screen-layouts").click();
     await page.getByLabel("Screen to arrange").selectOption("photo-controls");
     await page.locator(".arrange-route").tap();
     await expect(page.locator('#screen-arranger[data-editing-screen="photo-controls"]')).toBeVisible();
@@ -534,7 +565,7 @@ test("Photo Studio sizes the actual movement and look sticks independently", asy
   const action = name => editor.getByRole("button", { name, exact: true }).tap();
   const shippedMove = await move(), shippedLook = await look();
   await region.selectOption("move");
-  await action("Controls");
+  await action("Tools");
   await editor.getByRole("button", { name: /Diameter.*\+/i }).tap();
   const wider = await move();
   expect(wider).toBeGreaterThan(shippedMove);
@@ -558,7 +589,7 @@ test("Photo Studio sizes the actual movement and look sticks independently", asy
   await clickLive(page, "ps-close");
   await arrangeSticks();
   await region.selectOption("move");
-  await action("Controls");
+  await action("Tools");
   await action("Reset region");
   await action("Apply");
   expect(await move()).toBeCloseTo(shippedMove, 1);

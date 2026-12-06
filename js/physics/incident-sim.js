@@ -292,7 +292,7 @@ const IncidentSim = (function () {
       for (const i of inc.cars.slice()) {
         const c = G.cars && G.cars[i];
         if (!c) {
-          try { DebrisWorld.demoteCarKinematic(i); } catch { /* missing car: demote like handbackCar (#7399 row 19) */ }
+          demoteMirror(i);   // missing car: demote like handbackCar (#7399 row 19)
           finishCar(inc, i);
           continue;
         }
@@ -413,9 +413,18 @@ const IncidentSim = (function () {
     return 1 - 2 * (x * x + z * z);
   }
 
+  // A rejected setBodyType leaves the car in the dynamic index. One retry in this
+  // same world clears it and re-poses the kinematic mirror; a second rejection
+  // keeps the entry so mirror sync still skips the dynamic body.
+  function demoteMirror(i) {
+    let ok = false;
+    try { ok = DebrisWorld.demoteCarKinematic(i); } catch { ok = false; }
+    if (ok === false) try { DebrisWorld.demoteCarKinematic(i); } catch { /* handback must complete; the index stays stranded */ }
+  }
+
   function handbackCar(inc, i, anomaly, pose) {
     const c = G.cars && G.cars[i];
-    try { DebrisWorld.demoteCarKinematic(i); } catch { /* handback must complete regardless (window bounds contract) */ }
+    demoteMirror(i);
     if (c) {
       if (anomaly) {
         // Degrade to bespoke: restore the last validated (or promote) state so

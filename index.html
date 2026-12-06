@@ -1028,15 +1028,16 @@
     <div class="sheet-head"><h2 id="dlg-settings" data-i18n="settings.title">SETTINGS</h2></div>
     <div id="pm-settings-body" class="sheet-body pane">
       <nav id="pm-settings-index" class="pm-doors" aria-label="Settings">
-        <button id="pm-open-controls" data-settings-category="Controls and driving" type="button" autofocus>CONTROLS&hellip;<small>Input, pedals &amp; bindings</small></button>
+        <button id="pm-open-controls" data-settings-category="Driving and controls" type="button" autofocus>CONTROLS&hellip;<small>Steering, pedals &amp; bindings</small></button>
         <button id="pm-open-driving" type="button">DRIVING AIDS&hellip;<small>Presets, assistance, gears &amp; coaching</small></button>
-        <button id="pm-open-display" data-settings-category="Display and sound" type="button">HUD &amp; CAMERA&hellip;<small>HUD layout, map &amp; view</small></button>
-        <button id="pm-open-appearance" type="button">APPEARANCE&hellip;<small>Themes, UI size &amp; menu layouts</small></button>
+        <button id="pm-open-display" data-settings-category="Interface" type="button">HUD &amp; CAMERA&hellip;<small>Readouts, map &amp; camera views</small></button>
+        <button id="pm-open-appearance" type="button">APPEARANCE&hellip;<small>Themes, text size &amp; backgrounds</small></button>
+        <button id="pm-open-screen-layouts" type="button" data-settings-jump="appearance" data-jump-target="appearance-arrange-screen">SCREEN LAYOUTS&hellip;<small>Move menus and page regions</small></button>
         <button id="pm-open-a11y" type="button">ACCESSIBILITY&hellip;<small>Motion, keyboard focus &amp; colourblind cues</small></button>
-        <button id="pm-audio">MUSIC &amp; SOUND&hellip;<small>Music, radio, spotter &amp; voices</small></button>
+        <button id="pm-audio" data-settings-category="Graphics and sound" type="button">MUSIC &amp; SOUND&hellip;<small>Music, radio, spotter &amp; voices</small></button>
         <button id="pm-open-graphics" type="button">GRAPHICS&hellip;<small>Renderer, resolution & effects</small></button>
         <button id="pm-open-visual" type="button">VISUAL STUDIO&hellip;<small>Camera, lighting, flyby & garage arrival</small></button>
-        <button id="pm-open-progress" data-settings-category="Player and data" type="button">PROGRESS&hellip;<small>Licence badges</small></button>
+        <button id="pm-open-progress" data-settings-category="Progress and data" type="button">PROGRESS&hellip;<small>Licence badges</small></button>
         <button id="pm-open-files" type="button">SAVES &amp; DATA&hellip;<small>Preferences, storage &amp; restore points</small></button>
         <button id="pm-open-credits" type="button">ABOUT &amp; CREDITS&hellip;<small>Data sources, licences &amp; notices</small></button>
       </nav>
@@ -1140,7 +1141,7 @@
         <section id="pm-panel-practice" class="pm-group" role="region" aria-labelledby="dlg-settings" hidden>
           <details open id="pm-practice-panel">
             <summary class="adv-more-btn" data-i18n="pause.practice">PRACTICE A SECTION</summary>
-            <p id="pm-practice-help" class="adv-help">Choose a goal, save your starting point, then resume. TRY AGAIN restores that point and goal. REWIND 10s steps the car back without one. A Time Trial is always practice; in a race or qualifying, ARM PRACTICE first — that makes the session unscored and cannot be undone.</p>
+            <p id="pm-practice-help" class="adv-help">Choose a goal and save your starting point before resuming.</p>
             <details id="pm-practice-pathway">
               <summary class="adv-more-btn">PRACTICE PATHWAY · CLEAN EXITS</summary>
               <p class="adv-help">A self-guided checklist, not verified drill completion. Practise braking, brake release into a turn, then a clean lap. Choose a goal, save a starting point and resume. No settings or assists change.</p>
@@ -1168,8 +1169,8 @@
             </div>
             <p id="pm-drill-status" class="adv-help" data-help="keep"></p>
             <button id="pm-practice-set" type="button" aria-describedby="pm-practice-state">SAVE STARTING POINT</button>
-            <button id="pm-practice-retry" type="button" aria-describedby="pm-practice-state" disabled>TRY AGAIN</button>
-            <button id="pm-practice-rewind" type="button" aria-describedby="pm-practice-state" disabled>REWIND 10s</button>
+            <button id="pm-practice-retry" type="button" aria-describedby="pm-practice-state" disabled>RESTORE STARTING POINT</button>
+            <button id="pm-practice-rewind" type="button" aria-describedby="pm-practice-state" disabled>REWIND ~10s</button>
             <p id="pm-practice-state" class="adv-help" data-help="keep">Practising makes this session unscored: laps and ghosts will not be saved. Restart the session to set records again. Rewind restores the full grid and race clock.</p>
           </details>
         </section>
@@ -2681,8 +2682,12 @@
      points). A .dim modal rather than a page like #select, because it lays OVER
      the season select screen and BACK returns there.
      Both panes are EMPTY: js/career/season-ui.js builds them, the same way
-     js/career/career-ui.js fills #cr-left / #cr-right. Nothing here is markup a
-     screen-shaped feature needs in the shell. -->
+     js/career/career-ui.js fills #cr-left / #cr-right. The six weekend-rule
+     choices (QUALIFYING, SPRINT RACE, RACE DISTANCE, POINTS, FASTEST LAP
+     POINT, DROPPED SCORES) are SettingRow rows — LABEL ‹ VALUE ›, the same
+     control as Settings — in that order. Presets, the calendar's move/remove
+     controls, the CALENDAR / WEEKEND RULES switch and the circuit shelf stay
+     chips. Nothing here is markup a screen-shaped feature needs in the shell. -->
 <dialog id="season-setup" class="screen dim" data-esc-close="ss-back" aria-labelledby="ss-title" hidden>
   <div id="ss-inner" class="sheet pane-pair pair-foot-full">
     <div class="sheet-head"><h2 id="ss-title">SEASON SETUP</h2></div>
@@ -2720,7 +2725,7 @@
     <div class="sheet-body pane" id="vs-body">
 
       <div id="vs-pick" class="vs-step">
-        <p class="vs-hint">Two to four drivers, one circuit. One of you hosts and picks the race; the others join.</p>
+        <p class="vs-hint">Invite link or QR. One player hosts and picks the race for two to four drivers.</p>
         <button id="vs-host" class="bigbtn">HOST A RACE</button>
         <button id="vs-join" class="bigbtn alt">JOIN A FRIEND</button>
         <!-- Room codes are a BACKUP path, and ALWAYS available — nothing is
@@ -2732,7 +2737,7 @@
              everything else in this game is static files that cannot break,
              while this one depends on a service somebody keeps alive. -->
         <div id="vs-code-entry">
-          <p class="vs-hint">…or use a room code.</p>
+          <p class="vs-hint">Short room code. Your friends enter the same code to join.</p>
           <div class="vs-actions">
             <button id="vs-code-host" class="bigbtn minibtn">NEW CODE</button>
             <button id="vs-code-join" class="bigbtn alt minibtn">ENTER CODE</button>
@@ -2964,8 +2969,9 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="dlg-racesettings">RACE SETTINGS</h2><p id="rs-summary" class="session-summary" aria-live="polite"></p></div>
     <!-- Twelve SETTING ROWS (js/ui/setting-row.js), the same control as pause >
-         SETTINGS: LABEL ‹ VALUE ›. This screen was the last one on chips, and
-         it needed ~130 lines of shape-and-density grid CSS to fit seven chip
+         SETTINGS: LABEL ‹ VALUE ›. Season setup's six weekend-rule rows use
+         this same control (js/career/season-ui.js). This screen left chips on
+         2026-09-05: it needed ~130 lines of shape-and-density grid CSS to fit seven chip
          groups on a landscape phone; rows fit in two columns at every shape
          without any of it. Twelve of them at one weight then scrolled on both
          phone shapes, so the four SESSION rows (LAPS, WEATHER, CONDITIONS,

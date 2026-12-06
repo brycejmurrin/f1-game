@@ -761,6 +761,26 @@ test("UNDO inside one design keeps its name and library link (setName and SAVE s
   assert.equal(b.C.list().length, n, "SAVE replaces the circuit instead of adding a copy");
 });
 
+test("closing Designer refreshes its picker once before focusing the replacement control", async () => {
+  const b = bootScreen();
+  const replacement = b.dom.byId("replacement-picker-tile");
+  replacement.tagName = "BUTTON";
+  let calls = 0;
+  b.D.open({ onClose(starting) {
+    assert.equal(starting, false);
+    assert.equal(b.root.hidden, true);
+    calls++;
+    return replacement;
+  } });
+  b.D.close();
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  assert.equal(b.dom.document.activeElement, replacement);
+  b.D.open();
+  b.D.close();
+  assert.equal(calls, 1, "later visits do not retain the picker callback");
+});
+
 test("a share link while the screen is open keeps the return focus; EDIT → SAVE replaces the circuit; a full library names its limit", async () => {
   const b = bootScreen();
   const door = b.dom.byId("mb-designer"); door.tagName = "BUTTON";
@@ -3106,6 +3126,27 @@ test("designer tabs link panels and use one tab stop with wrapping arrows, Home 
   key(tabs[0],"End"); assert.equal(b.dom.document.activeElement,tabs[2]);
   key(tabs[2],"ArrowRight"); assert.equal(b.dom.document.activeElement,tabs[0]);
   tabs[1].click(); assert.deepEqual(tabs.map(t => t.tabIndex), [-1,0,-1]);
+  b.D.close();
+});
+
+test("compact workspace selector reflects tabs and modes without changing the draft", () => {
+  const b = bootScreen(); openGreen(b);
+  const label = walk(b.root).find((e) => e.classList.contains("td-workspace-picker"));
+  const select = label.children.find((e) => e.tagName === "SELECT");
+  assert.deepEqual(Array.from(select.children, (option) => option.value), ["design", "library", "howto"]);
+  assert.equal(select.value, "design");
+  const before = plain(b.D.state().design);
+  b.D.setMode("elevation");
+  select.value = "library";
+  b.dom.dispatch(select, { type: "change" });
+  assert.equal(b.root.dataset.pane, "library");
+  select.value = "design";
+  b.dom.dispatch(select, { type: "change" });
+  assert.equal(b.root.dataset.pane, "design");
+  assert.equal(b.D.state().mode, "elevation");
+  b.D.showPane("howto");
+  assert.equal(select.value, "howto");
+  assert.deepEqual(plain(b.D.state().design), before);
   b.D.close();
 });
 

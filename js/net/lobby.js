@@ -101,16 +101,14 @@ const NetLobby = (function () {
       const t = typeof TopModal !== "undefined" && TopModal.landing ? TopModal.landing(host) : null;
       if (t) { try { t.focus({ preventScroll: true }); } catch (_) { t.focus(); } }
     };
+    let deferredInviteButton = null;
     function show(step) {
       const e = els();
       for (const k of ["pick", "hosting", "joining", "room", "code"]) if (e[k]) e[k].hidden = (k !== step);
-      // BACK is offered wherever there is a step to go back to: any
-      // HOST/JOIN/code sub-step, and the pick INVITE ANOTHER shows in a room.
+      // BACK and Escape return from invite substeps without leaving the room.
       if (backBtn) backBtn.hidden = step === "room" || (step === "pick" && !transports.size);
-      // Escape and the back gesture press whatever BACK the screen shows, the
-      // way the garage arrival swaps its door (UI hunt 3: Escape on HOST threw
-      // the whole lobby away while the on-screen BACK stepped back).
       if (e.screen) e.screen.setAttribute("data-esc-close", backBtn && !backBtn.hidden ? "vs-back" : "vs-close");
+      if (deferredInviteButton) deferredInviteButton.hidden = !deferredInvite;
       focusInto(e[step]);
     }
     const shownStep = (e) => ["pick", "hosting", "joining", "room", "code"].map((k) => e[k]).find((x) => x && !x.hidden);
@@ -434,12 +432,7 @@ const NetLobby = (function () {
     function waitForOpen() {
       stopPoll();
       const started = Date.now();
-      // A TEST FLAG MUST ANNOUNCE ITSELF. iceRelayOnly forbids direct
-      // connections so the TURN leg can be exercised — but it PERSISTS, and
-      // with no reachable TURN server it makes every connection sit at
-      // "Connecting…" forever with nothing on screen saying why. It did
-      // exactly that to a real person who had set it on an earlier
-      // instruction and had no reason to remember it.
+      // Tell the player when a persistent test setting blocks direct connections.
       let relayNote = "";
       try {
         if (localStorage.getItem("apex26.iceRelayOnly") === "true") {
@@ -447,19 +440,9 @@ const NetLobby = (function () {
             + "localStorage.removeItem('apex26.iceRelayOnly') and reload unless you are testing TURN]";
         }
       } catch (e) { /* storage blocked (private mode): skip the note */ }
-      say("Connecting…" + relayNote);
-      // Capture the transport and id being watched: by the time this fires the
-      // host may have moved on to inviting somebody else, and polling "the
-      // current pending one" would then connect the wrong session.
-      //
-      // BUT IT MAY NOT EXIST YET. host()/join() became async when the relay
-      // credentials had to be in hand before the connection was built, so a
-      // caller that starts hosting and immediately watches — which is what the
-      // buttons do, and what every room spec does — gets here with `transport`
-      // still null. Capturing that and bailing on the first tick meant the
-      // room never opened at all: fourteen specs, and a player who would have
-      // said the button does nothing. So adopt the transport when it appears
-      // and keep the identity check from then on.
+      say("Connecting to your friend…" + relayNote);
+      // When async host()/join() is still preparing, adopt its first transport
+      // and then keep watching that identity until completion or timeout.
       let watched = transport;
       let watchedId = pendingId;
       pollTimer = setInterval(() => {
@@ -479,7 +462,7 @@ const NetLobby = (function () {
           }
         }
         if (transport !== watched && !transports.has(watchedId)) { stopPoll(); return; }
-        if (watched.status === "open") {
+        if (watched.status === NetTransport.STATUS.OPEN) {
           stopPoll();
           onConnected(watchedId, watched);
           return;
@@ -489,7 +472,7 @@ const NetLobby = (function () {
         if (st) say("Connecting… " + secs + "s (" + (st.ice || "?") + "/" + (st.connection || "?") + ")" + relayNote, false, true);
 
         // "closed" too: the close handler above says nothing for a pending transport.
-        const dead = watched.status === "closed" || (st && (st.ice === "failed" || st.connection === "failed"));
+        const dead = watched.status === NetTransport.STATUS.CLOSED || (st && (st.ice === "failed" || st.connection === "failed"));
         if (dead || Date.now() - started > CONNECT_TIMEOUT_MS) {
           stopPoll();
           Log.warn("net", "connect fail " + secs + "s");
@@ -1931,7 +1914,7 @@ const NetLobby = (function () {
             // A NEWER offer while the first answer is unconnected. Connected (or
             // connecting on DTLS) means the first was the live one: keep it.
             const st = pending.stats ? pending.stats() : null;
-            if (transports.has(pid) || pending.status === "open" || (st && st.connection === "connected")) return null;
+            if (transports.has(pid) || pending.status === NetTransport.STATUS.OPEN || (st && st.connection === "connected")) return null;
             // An answered pc cannot take a second offer: a fresh one answers it.
             if (!newTransport("guest")) return null;
             pending = transport;
@@ -2207,26 +2190,35 @@ const NetLobby = (function () {
         if (codeParked) { codeReopen = codeParked; codeParked = null; reopenRoom(transports.size < MAX_GUESTS); }
         show("room"); renderRoom(); say("");
       };
+      const leaveRoom = () => {
+        cancel();
+        // Honor a deferred invite only when it still matches the current link.
+        const waiting = deferredInvite; deferredInvite = null;
+        if (deferredInviteButton) deferredInviteButton.hidden = true;
+        if (waiting && NetHandshake.inviteFromUrl() === waiting) openFromUrl();
+      };
       on("vs-close", () => {
         const e = els();
         if (transports.size > 0 && e.roomStep && e.roomStep.hidden) { backToRoom(); return; }
-        cancel();
-        // A friend's link that arrived while this room was up was deferred, and the
-        // status line said CLOSE opens it: do that now, so it is neither lost nor
-        // left in the URL to prefill JOIN on the next launch (#5739 row 2).
-        const waiting = deferredInvite; deferredInvite = null;
-        if (waiting && NetHandshake.inviteFromUrl() === waiting) openFromUrl();
+        leaveRoom();
       });
-      // BACK from a HOST / JOIN / code step with nobody connected: tear down
-      // only this attempt (cancel() minus the close) and return to the choice.
-      // Built beside CLOSE at wire time (the renderer-picker addBtn pattern);
-      // show() owns its visibility.
+      // Build BACK beside CLOSE. show() owns its visibility.
       const close = $("vs-close");
       if (!backBtn && close && close.parentNode) {
         backBtn = document.createElement("button");
         backBtn.type = "button"; backBtn.id = "vs-back"; backBtn.className = "bigbtn alt"; backBtn.textContent = "BACK";
         backBtn.hidden = true;
         close.parentNode.insertBefore(backBtn, close);
+      }
+      if (!deferredInviteButton && close?.parentNode) {
+        deferredInviteButton = document.createElement("button");
+        deferredInviteButton.type = "button"; deferredInviteButton.id = "vs-open-incoming";
+        deferredInviteButton.className = "bigbtn alt"; deferredInviteButton.hidden = true;
+        deferredInviteButton.textContent = "LEAVE ROOM AND OPEN INVITE";
+        deferredInviteButton.onclick = () => {
+          if (deferredInvite && deferredInvite === NetHandshake.inviteFromUrl()) leaveRoom();
+        };
+        close.parentNode.insertBefore(deferredInviteButton, close);
       }
       if (backBtn) backBtn.onclick = () => {
         if (transports.size > 0) { backToRoom(); return; }
@@ -2270,7 +2262,11 @@ const NetLobby = (function () {
     let deferredInvite = null;     // a link that arrived while in a room: CLOSE opens it
     function openFromUrl() {
       const code = NetHandshake.inviteFromUrl();
-      if (!code) return false;
+      if (!code) {
+        deferredInvite = null;
+        if (deferredInviteButton) deferredInviteButton.hidden = true;
+        return false;
+      }
       const e = els();
       if (code === urlInvite && e.screen && !e.screen.hidden) return false;
       const racing = typeof UiLayers !== "undefined" && UiLayers && UiLayers.inRace && UiLayers.inRace();
@@ -2282,7 +2278,12 @@ const NetLobby = (function () {
       const hosting = role === "host" && (!!transport || !!codeRoom);
       if (racing || session || transports.size > 0 || hosting) {
         Log.info("net", "lobby invite link ignored: " + (racing ? "racing" : "in a room"));
-        if (!racing && e.screen && !e.screen.hidden) { deferredInvite = code; say("A friend's invite link arrived — CLOSE this room to join it."); }
+        if (!racing && e.screen && !e.screen.hidden) {
+          deferredInvite = code;
+          if (deferredInviteButton) deferredInviteButton.hidden = false;
+          say(transports.size ? "A friend's invite arrived. Open it when you are ready to leave this room."
+            : "A friend's invite link arrived — CLOSE this room to join it.");
+        }
         return false;
       }
       urlInvite = code; deferredInvite = null;

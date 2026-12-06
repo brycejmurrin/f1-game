@@ -9,12 +9,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-arrange.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
 const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
@@ -601,7 +600,7 @@ test("Notch layout actions preview, undo across sides and commit only the select
   const open = () => { e.api.setEditing(true); click("move"); e.chooseTool("presets"); };
   open();
   assert.equal(e.ids.get("hud-arrange-phone-preset").hidden, true);
-  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy layout from Notch right");
+  assert.equal(e.ids.get("hud-arrange-copy-notch").textContent, "Copy Notch right to Notch left");
   assert.equal(e.ids.get("hud-arrange-preset-tools-panel").hidden, false);
   click("lock"); click("use-shared");
   assert.equal(e.ids.get("hud-arrange-hint").textContent.split(" · ")[0], "Unlock panels on Notch left to replace its layout.");
@@ -838,6 +837,7 @@ test("a failed Controls handoff leaves a visible retry message in the compact HU
   const e = editor("piece", { desktop: false, switchToButtons: async () => false });
   e.api.setEditing(true);
   const button = e.ids.get("hud-arrange-switch"), status = e.ids.get("hud-arrange-hint");
+  assert.equal(button.textContent, "Controls");
   await button.onclick();
   assert.equal(e.api.isEditing(), true);
   assert.equal(e.ids.get("hud-arrange-tools").hidden, true);

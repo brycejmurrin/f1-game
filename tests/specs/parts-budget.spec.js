@@ -16,6 +16,7 @@
 // because both are `let`s a fresh boot used to reset (tests/helpers/shared-page.js).
 // The one reload left is the test whose SUBJECT is the reload. UNVERIFIED IN A
 // BROWSER at conversion time.
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { toMenu, forgetStored, pinFreePlay, garageTeam, freeBuildOff } from "../helpers/shared-page.js";
@@ -27,7 +28,7 @@ async function waitReady(page) {
 }
 
 async function pickOpt(page, catId, optId) {
-  await page.locator(`#cs-tabs [data-cs-cat="${catId}"]`).click();
+  await pickGarageCategory(page, catId);
   await page.locator(`#cs-options [data-cs-opt="${optId}"]`).click();
 }
 
@@ -218,7 +219,7 @@ test.describe("Budget system — part selection", () => {
     }
     expect(left, "the picks leave less than the dearest engine upgrade").toBeLessThan(engineMax);
     // Switch to engine so over-budget options are visible in #cs-options
-    await page.locator('#cs-tabs [data-cs-cat="engine"]').click();
+    await pickGarageCategory(page, "engine");
     const overBudgetCount = await page.locator("#cs-options .cs-opt.over-budget").count();
     expect(overBudgetCount).toBeGreaterThan(0);
     await shot(page, "budget-over-budget.png");
@@ -297,7 +298,7 @@ test.describe("Budget system — unlimited toggle", () => {
     await pickOpt(page, "fuel", "custom_formula");
     // Now enable unlimited
     await page.locator("#cs-unlimited").click();
-    await page.locator('#cs-tabs [data-cs-cat="engine"]').click();
+    await pickGarageCategory(page, "engine");
     const overBudgetCount = await page.locator("#cs-options .cs-opt.over-budget").count();
     expect(overBudgetCount).toBe(0);
     await shot(page, "budget-unlimited-no-over.png");

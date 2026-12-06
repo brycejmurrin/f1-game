@@ -11,12 +11,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/physics/debris-world.js"), "utf8");
 // The pools (spawn / cull / wake gates, marble grip): LAZY_DEBRIS since #8255.
 const POOLS = fs.readFileSync(path.join(ROOT, "js/physics/debris-pools.js"), "utf8");
@@ -72,8 +71,15 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
   if (pools === "eager") ctx.LazyBundles = { live: () => ({ ensureBundle: (id) => { asks.push({ id, imports }); return Promise.resolve(true); } }) };
   // Mock only the external import and costly WASM construction. All readiness,
   // activation and first-step decisions execute the real module.
-  // __marbles exposes the private pool so a test can seat a settled body without Rapier.
-  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", "return { __marbles: () => _P.__marbles(), __panels: () => _P.__panels(), create, active,")
+  // Tests can seat a settled marble or a fault-injecting mirror without Rapier.
+  const src = SRC.replace("import(url)", "__importRapier(url)").replace("return { create, active,", `return {
+    __marbles: () => _P.__marbles(), __panels: () => _P.__panels(),
+    __seatMirror(body) {
+      _mirrors[0] = body;
+      _mirrorPoseReset(_mirrors.length);
+      return { dynamicCars: _dynCars, poseCached: _mpOk };
+    },
+    create, active,`)
     .replace(extractFn(SRC, "buildWorld"), `function buildWorld(track, cars) {
       __build(); world = { timestep: FIXED_DT, step() { __solve(); } }; _worldTrack = track;
       _mirrors = cars.map(() => ({ setNextKinematicTranslation() {}, setNextKinematicRotation() {} }));
@@ -84,7 +90,7 @@ function lateRapier({ enabled = true, pools = "eager" } = {}) {
   vm.runInContext(src, ctx);
   const M = vm.runInContext("DebrisWorld", ctx);
   M.create(G);
-  return { M, G, ctx, solves: () => solves, finish: () => finish({ default: { init: () => Promise.resolve() } }), fail: (e) => fail(e), arm,
+  return { M, G, ctx, solves: () => solves, finish: (rapier = {}) => finish({ default: { init: () => Promise.resolve(), ...rapier } }), fail: (e) => fail(e), arm,
     imports: () => imports, builds: () => builds, urls, timers, asks, land: (ok) => land(ok),
     fire: () => { for (const t of timers) if (t.live) { t.live = false; t.fn(); } } };
 }
@@ -279,6 +285,114 @@ test("idle Rapier mirrors start incidents at the current human and AI pose", asy
       assert.ok(car.px > (human ? 2000 : 3000), "launch advances from the current car position");
     }
   } finally { incident.reset(); debris.setEnabled(false); }
+});
+
+test("a failed mirror demotion keeps the dynamic index until a successful retry", async () => {
+  const kinematic = Symbol("KinematicPositionBased");
+  const calls = [];
+  const mirror = { setBodyType(type, wakeUp) {
+    calls.push([type, wakeUp]);
+    if (calls.length === 1) throw new Error("body type transition failed");
+  } };
+  const d = lateRapier();
+  const ready = d.M.ready();
+  d.finish({ RigidBodyType: { KinematicPositionBased: kinematic } });
+  assert.equal(await ready, true);
+  assert.equal(d.M.prime(), true);
+  const { dynamicCars, poseCached } = d.M.__seatMirror(mirror);
+  dynamicCars.add(0);
+  poseCached[0] = 1;
+
+  assert.equal(d.M.demoteCarKinematic(0), false);
+  assert.equal(dynamicCars.has(0), true, "mirror sync must keep skipping the dynamic body");
+  assert.equal(poseCached[0], 1);
+
+  assert.equal(d.M.demoteCarKinematic(0), true);
+  assert.equal(dynamicCars.has(0), false);
+  assert.equal(poseCached[0], 0, "successful demotion schedules a fresh kinematic pose");
+  assert.deepEqual(calls, [[kinematic, true], [kinematic, true]]);
+
+  dynamicCars.add(0);
+  d.M.__seatMirror(null);
+  assert.equal(d.M.demoteCarKinematic(0), false);
+  assert.equal(dynamicCars.has(0), false, "a missing body still clears its stale index");
+});
+
+test("IncidentSim handback recovers a transient demotion and the next promotion is not stranded", async () => {
+  const kinematic = Symbol("KinematicPositionBased");
+  const dynamic = Symbol("Dynamic");
+  const calls = [];
+  let kinematicFails = 0;
+  const mirror = {
+    setBodyType(type) {
+      calls.push(type);
+      if (type === kinematic && kinematicFails > 0) { kinematicFails--; throw new Error("body type transition failed"); }
+    },
+    setTranslation() {}, setRotation() {}, setLinvel() {}, setAngvel() {},
+  };
+  const d = lateRapier();
+  const ready = d.M.ready();
+  d.finish({ RigidBodyType: { KinematicPositionBased: kinematic, Dynamic: dynamic } });
+  assert.equal(await ready, true);
+  assert.equal(d.M.prime(), true);
+  const { dynamicCars, poseCached } = d.M.__seatMirror(mirror);
+  const car = d.G.cars[0];
+  Object.assign(car, { px: 0, pz: 0, head: 0.4, speed: 40, vLat: 0, yawRateCur: 0, human: true, isPlayer: true, prog: 0 });
+  Object.assign(d.G, {
+    player: car, pace: { k: 1 }, PACE: 1, vTop: () => 72, smp: {},
+    trackFrom: (px, pz) => ({ s: px, x: -pz }),
+    worldFromTrack: (s, x) => ({ x: s, z: -x }),
+  });
+  d.G.track.total = 5000;
+  for (const file of ["js/race/race-control.js", "js/physics/incident-sim.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), d.ctx, { filename: absSrc(file) });
+  const incident = vm.runInContext("IncidentSim", d.ctx);
+  incident.create(d.G);
+  const launch = () => { incident.forceLaunch(); incident.preStep(1 / 60); };
+
+  kinematicFails = 1;
+  launch();
+  assert.equal(incident.owns(car), true, "the first promotion lands");
+  assert.equal(dynamicCars.has(0), true);
+  poseCached[0] = 1;
+  const beforeHandback = calls.length;
+  assert.equal(incident.release(car), true);
+  assert.equal(incident.owns(car), false);
+  assert.equal(dynamicCars.has(0), false, "the same-world retry clears the stranded index");
+  assert.equal(poseCached[0], 0, "the successful retry re-poses the kinematic mirror");
+  assert.deepEqual(calls.slice(beforeHandback), [kinematic, kinematic], "handback retries the rejected demotion once");
+  launch();
+  assert.equal(incident.owns(car), true, "the next promotion is not rejected after the retry");
+  assert.equal(dynamicCars.has(0), true);
+  assert.equal(incident.status().rejected.failedPromotion, 0);
+
+  // Both handback attempts reject: the index stays, mirror sync still skips, and
+  // the next promotion in this same world is accepted anyway.
+  kinematicFails = 100;
+  poseCached[0] = 1;
+  assert.equal(incident.release(car), true);
+  assert.equal(incident.owns(car), false);
+  assert.equal(dynamicCars.has(0), true, "a failed demotion keeps the index so mirror sync skips the body");
+  assert.equal(poseCached[0], 1, "a failed demotion does not re-pose the kinematic mirror");
+  assert.doesNotThrow(() => d.M.step(1 / 60));
+  launch();
+  assert.equal(incident.owns(car), true, "a stranded index does not reject the next promotion");
+  assert.equal(dynamicCars.has(0), true);
+  assert.equal(incident.status().rejected.failedPromotion, 0);
+
+  // A stuck re-promote whose velocity write throws, and whose kinematic revert
+  // also throws, must keep the index. Dropping it would let mirror sync
+  // pose-drive a body that stayed dynamic.
+  kinematicFails = 100;
+  poseCached[0] = 1;
+  assert.equal(incident.release(car), true);
+  assert.equal(dynamicCars.has(0), true);
+  mirror.setLinvel = () => { throw new Error("linvel rejected"); };
+  launch();
+  assert.equal(incident.owns(car), false, "the thrown re-promote is not a takeover");
+  assert.equal(dynamicCars.has(0), true, "a failed revert keeps the dynamic index");
+  assert.equal(dynamicCars.stuck.has(0), true, "the stranded mark stays for the next promote");
+  assert.doesNotThrow(() => d.M.step(1 / 60));
 });
 
 test("settled marble grip applies only on the car's road deck", () => {

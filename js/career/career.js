@@ -108,6 +108,13 @@ const flavourIn = (f) => (f === "myteam" ? "myteam" : "driver");
 const slotKey = (f, i) => `career.${flavourIn(f)}.${i | 0}`;
 const slotIn = (i) => clamp(i | 0, 0, SLOTS - 1);
 const scored = (c) => (c.classified != null ? !!c.classified : !c.retired);
+// The round brief ("clean") and the stored clean fact. A zero cut or penalty
+// is clean; a retired or DSQ car is not.
+const cleanRace = (pl) => !pl.retired && !pl.dsq && !(pl.cuts | 0) && !(pl.penalty | 0);
+// Ahead of the team-mate. n is the season-goal rule (matePos == null is met).
+// The race brief passes n false: only a missing mate object is met, and
+// matePos null or 0 compares as a number. The two rules are pinned.
+const ahead = (pos, mp, n, mate) => (n ? mp == null : !mate) || pos < mp;
 let slotIdx = 0;
 let slotFlavour = "driver";
 let careerRevision = null;
@@ -403,12 +410,12 @@ function firstFree(flavour) {
   return -1;
 }
 
-function useSlot(flavour, i) {
+function selectSlot(flavour, i) {
   const f = flavourIn(flavour);
   const n = slotIn(i);
   if (unsupportedSlot(f, n)) {
     lastSave = { ok: false, durable: false, reason: blockedReason(f, n) };
-    return null;
+    return saveStatus();
   }
   if (career && (f !== slotFlavour || n !== slotIdx)) {
     // Durable or no switch: a quota miss reads ok:true, durable:false and the slot
@@ -418,7 +425,7 @@ function useSlot(flavour, i) {
     // row 6). A read-only career (revision conflict, calendar protection,
     // newer-build slot) holds nothing newer than disk, so it may leave with a
     // warning; any other refusal (the writer lock) keeps the switch from happening.
-    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return null;
+    if (!saveKept() && !careerConflict && !calendarProtection && !unsupportedSlot(slotFlavour, slotIdx)) return { ...saveStatus(), ok: false };
   }
   slotFlavour = f;
   slotIdx = n;
@@ -430,8 +437,14 @@ function useSlot(flavour, i) {
   if (career && career.flavour === "myteam" && !calendarProtection) save({ migration: true });
   identityChanged();
   if (applyRegs()) save({ migration: true });   // a different save can have a lower cap
-  return career;
+  return { ok: true, career };
 }
+
+function useSlot(flavour, i) {
+  const result = selectSlot(flavour, i);
+  return result.ok ? result.career : null;
+}
+
 function deleteSlot(flavour, i, expectedRevision, options) {
   const ownership = writerStatus();
   if (!ownership.ok) return (lastSave = ownership);
@@ -634,7 +647,7 @@ const GOAL_KINDS = {
     // No value to derive: the benchmark is the other side of the garage, which
     // is what most of the per-round briefs already measure against.
     value: () => 0,
-    met: (v, r) => r.matePos == null || r.pos < r.matePos,
+    met: (v, r) => ahead(r.pos, r.matePos, /* nil */ true),
     label: () => "Finish the season ahead of your team-mate",
     now: () => {
       const me = myStandingRow(), mate = mateStandingRow();
@@ -1256,8 +1269,8 @@ function objectiveMet(o, ctx) {
   switch (o.type) {
     case "finish": return ctx.pos <= o.value;
     case "points": return ctx.pts >= o.value;
-    case "clean": return !ctx.player.retired && !ctx.player.dsq && !(ctx.player.cuts | 0) && !(ctx.player.penalty | 0);
-    case "beatMate": return !ctx.mate || ctx.pos < ctx.matePos;
+    case "clean": return cleanRace(ctx.player);
+    case "beatMate": return ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
     case "outQualMate": return !ctx.mate || (ctx.player.gridPos || 99) < (ctx.mate.gridPos || 99);
     default: return false;
   }
@@ -1352,7 +1365,7 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   // "double" means both cars banked points — the same gate as matePrize.
   const matePts = mate && paid(mate) ? (table[order.indexOf(mate)] || 0) : 0;
   const dbl = career.flavour === "myteam" && pts > 0 && matePts > 0;
-  const cleanRun = !player.retired && !player.dsq && !(player.cuts | 0) && !(player.penalty | 0);
+  const cleanRun = cleanRace(player);
   career.results.push({ r: raced, p: pos, pts, obj: obj.done, dnf,
                         double: dbl, clean: cleanRun,
                         craft: Math.round(craft * 100) / 100 });
@@ -2031,7 +2044,7 @@ return {
   PRIZE, RESEARCH_MULT, TDEV_MAX, TDEV_REACH, TDEV_TO_PACE, START_MONEY, tdevStep,
   planning,
   OBJ_BONUS, OBJ_REP, HISTORY_MAX, craftScore, seasonCraft,
-  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
+  SLOTS, FLAVOURS, slotKey, flavourIn, slotIn, scored, slot, slots, selectSlot, useSlot, deleteSlot, slotRevision, armedRevision, firstFree,
   data, active, inCareer, conflicted, engage, load, persistMigrations, save, saveStatus, clear, start, state, rnd, hash, seasonSeed,
   GRANT, freeMoney, grant,
   sponsor, sponsorAt, sponsorSlot, sponsorLabel,

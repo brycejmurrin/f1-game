@@ -1,7 +1,7 @@
 // merge-train: manifest, car picking, bisect history, the git fold and the purity proof the gate reads for a train/ PR (docs/notes/MERGE-TRAIN-2026-11-18.md).
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
 import { test } from "node:test";
-import { initRepo } from "../helpers/git-fixture-env.mjs";
+import { gitIn as fixtureGitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -407,8 +407,7 @@ const dePipe = (s) => String(s).replace(/\b(tools|js|tests|docs)\|/g, "$1/");
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 function repo() {
   const dir = scratch("merge-train-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
-  g("init", "-q", "-b", "main");
+  const g = initRepo(dir, { branch: "main" });
   const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
   write("a.txt", "a\n"); write("b.txt", "b\n"); g("add", "."); g("commit", "-qm", "base");
   const base = g("rev-parse", "HEAD");
@@ -705,10 +704,9 @@ const Y_FRAG = ["tests/data/ratchets.d", "y.json"].join("/");
 /** A repo whose ratchets.json holds g.js lines at 12 while g.js has 10 (slack 2). */
 function ratchetRepo() {
   const dir = scratch("merge-train-rs-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const g = initRepo(dir, { branch: "main" });
   const write = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
   const lines = (n, tag = "l") => Array.from({ length: n }, (_, i) => `${tag}${i}`).join("\n");
-  g("init", "-q", "-b", "main");
   write("tests/data/ratchets.json", '{\n  "files": {\n    "g.js": {\n      "lines": 12\n    }\n  },\n  "tree": {}\n}\n');
   write("g.js", lines(10)); g("add", "."); g("commit", "-qm", "base");
   const base = g("rev-parse", "HEAD");
@@ -813,16 +811,15 @@ test("#6584: a rebased train's merge keeps the red train's bisect for the train 
  *  it, so several builds can run back to back on one state. */
 function stackFixture({ refuseStack = false, refsError = false, patchFail = new Set(), carFiles = {} } = {}) {
   const root = scratch("merge-train-stack-");
-  const env = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
-  const gitAt = (cwd) => (...a) => { const r = spawnSync("git", a, { cwd, encoding: "utf8", env }); assert.equal(r.status, 0, `${a.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
   const remote = path.join(root, "origin.git"), dir = path.join(root, "work");
   spawnSync("git", ["init", "-q", "--bare", remote]);
   if (refuseStack) { // a token that may not create train-next/* (the FALLBACK case): the remote refuses those refs only
     fs.writeFileSync(path.join(remote, "hooks", "pre-receive"), "#!/bin/sh\nwhile read o n r; do case \"$r\" in refs/heads/train-next/*) echo \"refusing $r\" >&2; exit 1;; esac; done\nexit 0\n", { mode: 0o755 });
   }
   fs.mkdirSync(dir);
-  const g = gitAt(dir), rg = gitAt(remote);
-  g("init", "-q", "-b", DEPLOY); g("remote", "add", "origin", remote);
+  const g = initRepo(dir, { branch: DEPLOY });
+  const rg = fixtureGitIn(remote);
+  g("remote", "add", "origin", remote);
   const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
   write("a.txt", "a\n"); g("add", "."); g("commit", "-qm", "base");
   const base = g("rev-parse", "HEAD");
@@ -1316,14 +1313,60 @@ test("screenTipSide (merge-train-throughput): the bound's tip side is what the r
     assert.equal(screenTipSide({ base: r.h2, onto: N, git: g }), null, "a base that is not N's head: unknown");
     assert.equal(screenTipSide({ base: f.head, onto: { ...N, body: "no manifest" }, git: g }), null, "no manifest: unknown");
     assert.equal(screenTipSide({ base: f.head, onto: { ...N, body: renderManifest({ base: sha("0"), cars: [] }) }, git: g }), null, "an unreadable diff: unknown");
-    // retestBudget hands it to the bound with the fold's own paths.
+    // #8729: the fold's own paths go to the bound; N's files are not charged on top.
     const asked = [];
     const b = retestBudget({ base: f.head, newer: ["c.txt"], cwd: r.dir, bound: (p, o) => { asked.push([p, o]); return { ms: 1, files: [], how: "" }; }, limitMs: 336_000 });
     b({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
-    assert.deepEqual(asked, [[["d.txt"], { newer: ["c.txt"] }]]);
+    assert.deepEqual(asked, [[["d.txt"], { newer: [] }]], "the open train's paths are not added to this car");
     const strict = [];
     retestBudget({ base: f.head, cwd: r.dir, bound: (p, o) => { strict.push(o); return { ms: 1, files: [], how: "" }; }, limitMs: 1 })({ tree: r.g("merge-tree", "--write-tree", f.head, r.h2), kept: 1 });
     assert.deepEqual(strict, [{ newer: null }], "no tip side handed in → every file (strict)");
+  } finally { r.rm(); }
+});
+
+// #8729: an open train's selection (~300 s) was added to every stacked car, so a ~100 s car read over the 336 s
+// line and each train kept one PR. The car is judged on the fold's own diff. A car over the line alone still defers.
+test("retestBudget (#8729): two cars under the line board behind an open train of ~300 s; a car over 336 s alone still defers", () => {
+  const r = repo();
+  try {
+    r.g("switch", "-qc", "broad", r.base);
+    fs.writeFileSync(path.join(r.dir, "wide.txt"), "wide\n");
+    r.g("add", "."); r.g("commit", "-qm", "broad");
+    const hWide = r.g("rev-parse", "HEAD");
+    r.g("switch", "-q", "main");
+    const openTrain = ["open-a.js", "open-b.js", "open-c.js"]; // 3 × 100 s, the train ahead
+    const seen = [];
+    const bound = (paths, { newer } = {}) => {
+      const tip = Array.isArray(newer) ? newer : [];
+      seen.push(tip);
+      const ms = (paths.includes("wide.txt") ? 400_000 : paths.length * 100_000) + tip.length * 100_000;
+      return { ms, files: paths, how: `newer tip ${tip.length}` };
+    };
+    const retest = retestBudget({ base: r.base, newer: openTrain, cwd: r.dir, bound, limitMs: 336_000 });
+    const alone = retest({ tree: r.g("rev-parse", `${hWide}^{tree}`), kept: 0 });
+    assert.equal(alone.ok, false);
+    assert.equal(alone.defer, true, "over the line on its own diff, with no car aboard");
+    assert.equal(alone.ms, 400_000);
+    const out = [];
+    const sf = screenFold({
+      tip: r.base, cwd: r.dir, check: () => ({ ok: true }), prepare: () => ({ ok: true }), out, retest,
+    });
+    const f = foldCars({
+      base: r.base,
+      cars: [
+        { pr: 12, head: hWide, ref: "broad" },
+        { pr: 10, head: r.h1, ref: "one" },
+        { pr: 11, head: r.h2, ref: "two" },
+      ],
+      cwd: r.dir,
+      accept: sf.accept,
+    });
+    sf.cleanup();
+    assert.deepEqual(f.cars.map((c) => c.pr), [10, 11], "both ~100 s cars board the same stacked train");
+    assert.equal(f.dropped.length, 1);
+    assert.equal(f.dropped[0].pr, 12);
+    affix(f.dropped[0].why, "retest bound ~400 s alone");
+    assert.ok(seen.length > 0 && seen.every((tip) => tip.length === 0), "the open train's ~300 s is not charged to any car");
   } finally { r.rm(); }
 });
 
@@ -1629,7 +1672,7 @@ const GAME_FILE = TRANSITIONS[0][1]; // the transitions' source file, named by t
  *  with no raise, D adds e.stop() and touches nothing else. */
 function shrinkRepo({ registry = true } = {}) {
   const dir = scratch("merge-train-shrink-");
-  const g = (...a) => { const r = spawnSync("git", a, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
+  const g = initRepo(dir, { branch: "main" });
   const write = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
   const game = ({ a = true, b = true, e = false } = {}) => [
     "async function startRaceBody() {", a ? "  a.reset();" : "  // a gone", "  x1();", "  x2();", "  x3();", b ? "  b.clear();" : "  // b gone", "}",
@@ -1638,7 +1681,6 @@ function shrinkRepo({ registry = true } = {}) {
     "function quitToMenu() {", "  c.stop();", "}",
     "const o = {", "  resetEpisodeOwners() {", "  },", "};", ""].join("\n");
   const fixture = (src) => baselineText(transitionDirectCalls((f) => (f === GAME_FILE ? src : "function retry() {\n}\n")));
-  g("init", "-q", "-b", "main");
   write(GAME_FILE, game()); write("js/race/lap-retry.js", "function retry() {\n}\n"); write(SHRINK_FX, fixture(game()));
   if (registry) write(SHRINK_REGISTRY, JSON.stringify({ baselines: [{ id: "transition-direct-calls", fixture: SHRINK_FX }] }));
   g("add", "."); g("commit", "-qm", "base");

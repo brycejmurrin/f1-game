@@ -269,6 +269,30 @@ const RaceControl = (function () {
   const QUERY_EVERY = 0.25;   // s — hazards() at ~4 Hz, not per frame
 
   const NO_HAZARDS = { total: 0, redTotal: 0, sectors: [0, 0, 0], worst: { sector: -1, count: 0, frac: 0 } };
+  // ONE HAZARD RECORD (#7930 m5h). Debris and a stopped-car picture both feed
+  // this shape; the tick calls it and does not re-spell the ladder.
+  // DebrisWorld proves a RED-worthy picture has at least two source cars.
+  // `total` deliberately remains the lower-caution/HUD count: one scraping
+  // car can still need a safety car, but cannot cause a standing restart.
+  function resolveHazards(hz, stopPic, networked) {
+    const src = hz || NO_HAZARDS;
+    const redTotal = src.redTotal == null ? src.total : src.redTotal;
+    let level = 0, sector = -1, frac = 0, cause = "";
+    if (redTotal >= RED_MIN) { level = LEVEL.RED; cause = "RED FLAG"; }
+    else if (src.total >= SC_MIN) { level = LEVEL.SC; cause = "SAFETY CAR"; }
+    else if (src.total >= VSC_MIN) { level = LEVEL.VSC; cause = "VSC"; }
+    else if (src.worst.count >= YELLOW_MIN) {
+      level = LEVEL.YELLOW; sector = src.worst.sector; frac = src.worst.frac; cause = "YELLOW";
+    }
+    // Stopped cars fly only above what debris asks for.
+    const fromStop = !!stopPic && stopPic.level > level;
+    if (fromStop) { level = stopPic.level; sector = stopPic.sector; frac = stopPic.frac; cause = stopPic.cause; }
+    const total = src.total + (stopPic ? stopPic.n : 0);
+    // v1: a networked race never goes red — the standing restart needs the
+    // host to name the moment (netplay hostStart) — it holds a SAFETY CAR.
+    if (level === LEVEL.RED && networked) { level = LEVEL.SC; cause = "SAFETY CAR"; }
+    return { level, sector, frac, cause, total, fromStop };
+  }
   function blank() {
     return { level: 0, sector: -1, frac: 0, total: 0, sectors: [0, 0, 0], sinceT: 0, cause: "", phase: "" };
   }
@@ -426,14 +450,24 @@ const RaceControl = (function () {
       // total/sectors ride in the payload, so they must be in the change key —
       // an evolving hazard picture at a constant level went un-republished and
       // froze the guest's counts.
+      // stormSince / wxHeld / capHoldLevel ride the key too (#8342 row 1): a storm
+      // that starts under a debris safety car, or a window that ends while the
+      // level stays put, must still leave the host. capHoldT and stormLastT stay
+      // out — both move every frame, and a guest ages the hold itself.
       const key = st.caution.level + "|" + st.caution.sector + "|" + st.caution.cause + "|" + st.caution.phase +
-        "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "");
+        "|" + st.caution.total + "|" + (st.caution.sectors ? st.caution.sectors.join(",") : "") +
+        "|" + (st.stormSince == null ? "" : st.stormSince) + "|" + (st.stormAtStart ? 1 : 0) +
+        "|" + st.wxHeld + "|" + st.capHoldLevel;
       if (key === st.sent) return;
       st.sent = key;
       port.reportCaution({
         level: st.caution.level, sector: st.caution.sector, frac: st.caution.frac,
         cause: st.caution.cause, total: st.caution.total, sectors: st.caution.sectors,
         sinceT: st.caution.sinceT, phase: st.caution.phase,
+        // #8342 row 1: the storm clock and the cap hold ride this snapshot, so a
+        // peer that takes race control over does not seed them again in stormTick.
+        stormSince: st.stormSince, stormAtStart: st.stormAtStart, stormLastT: st.stormLastT,
+        wxHeld: st.wxHeld, capHoldT: st.capHoldT, capHoldLevel: st.capHoldLevel,
       });
     }
 
@@ -492,6 +526,13 @@ const RaceControl = (function () {
       }
       // Aged on a guest too (#7077 K6): apply() lands only on a change.
       if (st.caution.level !== LEVEL.GREEN) { st.caution.sinceT += dt; st.flagAgeT += dt; }
+      // Same reason for the re-arm hold (#7077 K5, #8342 row 1). It is not in
+      // the publish key, so the peer who has been in the session already holds
+      // the host's remainder when race control changes hands.
+      if (st.capHoldT > 0) {
+        st.capHoldT = Math.max(0, st.capHoldT - dt);
+        if (st.capHoldT === 0) st.capHoldLevel = 0;
+      }
       if (!port.ownsRaceControl()) return;
       // CAUTIONS off means no flag the local sim raises, the storm's included
       // (Bryce 2026-10-23: a storm SC flew with the row OFF). setEnabled(false)
@@ -507,11 +548,6 @@ const RaceControl = (function () {
         st.holdOwned = true;
         flag(prev, st.held);
         publish();
-      }
-      // The re-arm hold ages every tick (#7077 K5): the quiet returns below froze it.
-      if (st.capHoldT > 0) {
-        st.capHoldT = Math.max(0, st.capHoldT - dt);
-        if (st.capHoldT === 0) st.capHoldLevel = 0;
       }
       // A RED FLAG RUNS ITS PROCEDURE WHATEVER THE SWITCH SAYS: apply() can land
       // one with CAUTIONS off, and a red that never ages never restarts.
@@ -552,25 +588,11 @@ const RaceControl = (function () {
       st.queryT -= QUERY_EVERY;
 
       const hz = debrisOn ? DebrisWorld.hazards() : NO_HAZARDS;
-      // DebrisWorld proves a RED-worthy picture has at least two source cars.
-      // `total` deliberately remains the lower-caution/HUD count: one scraping
-      // car can still need a safety car, but cannot cause a standing restart.
-      const redTotal = hz.redTotal == null ? hz.total : hz.redTotal;
-      let desired = 0, dsector = -1, dfrac = 0, dcause = "";
-      if (redTotal >= RED_MIN) { desired = LEVEL.RED; dcause = "RED FLAG"; }
-      else if (hz.total >= SC_MIN) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
-      else if (hz.total >= VSC_MIN) { desired = LEVEL.VSC; dcause = "VSC"; }
-      else if (hz.worst.count >= YELLOW_MIN) {
-        desired = LEVEL.YELLOW; dsector = hz.worst.sector; dfrac = hz.worst.frac; dcause = "YELLOW";
-      }
-      // Stopped cars fly only above what debris asks for.
-      const fromStop = !!st.stopPic && st.stopPic.level > desired;
-      if (fromStop) { desired = st.stopPic.level; dsector = st.stopPic.sector; dfrac = st.stopPic.frac; dcause = st.stopPic.cause; }
-      st.caution.total = hz.total + (st.stopPic ? st.stopPic.n : 0);
+      const pic = resolveHazards(hz, st.stopPic, port.networkActive());
+      let desired = pic.level, dsector = pic.sector, dfrac = pic.frac, dcause = pic.cause;
+      const fromStop = pic.fromStop;
+      st.caution.total = pic.total;
       st.caution.sectors = hz.sectors.slice();
-      // v1: a networked race never goes red — the standing restart needs the
-      // host to name the moment (netplay hostStart) — it holds a SAFETY CAR.
-      if (desired === LEVEL.RED && port.networkActive()) { desired = LEVEL.SC; dcause = "SAFETY CAR"; }
 
       // HARD CAP: a flag flown for its full cap drops to GREEN even while the
       // hazard picture persists (one never-despawning shard held an SC all race).
@@ -638,6 +660,22 @@ const RaceControl = (function () {
       if (st.caution.level > st.flagPeak) st.flagPeak = st.caution.level;
       st.flagAgeT = Math.max(st.flagAgeT, st.caution.sinceT);
       flag(prev, st.caution.level);
+      // Same snapshot (#8342 row 1). A field that is absent leaves the local
+      // clock alone, so an older payload cannot wipe a storm this peer seeded.
+      if ("stormSince" in d) {
+        const n = d.stormSince == null ? null : +d.stormSince;
+        st.stormSince = n == null || !Number.isFinite(n) ? null : n;
+      }
+      if ("stormAtStart" in d) st.stormAtStart = !!d.stormAtStart;
+      if ("stormLastT" in d) st.stormLastT = Math.max(0, Number.isFinite(+d.stormLastT) ? +d.stormLastT : 0);
+      if ("wxHeld" in d) {
+        st.wxHeld = Math.max(0, Math.min(LEVEL.SC, d.wxHeld | 0));
+        rehold();
+        // The host's storm hold is now this peer's: easing must be able to drop it.
+        if (st.wxHeld > LEVEL.GREEN && st.caution.level <= st.wxHeld && !isRed(st.caution.level)) st.holdOwned = true;
+      }
+      if ("capHoldT" in d) st.capHoldT = Math.max(0, Math.min(CAP_REARM_HOLD, Number.isFinite(+d.capHoldT) ? +d.capHoldT : 0));
+      if ("capHoldLevel" in d) st.capHoldLevel = Math.max(0, Math.min(LEVEL.RED, d.capHoldLevel | 0));
       return true;
     }
 
@@ -893,6 +931,6 @@ const RaceControl = (function () {
 
   // HOLD_M / SC_* / POST_FINISH_CAP stay module-local: holdCap, scQueueFrac and
   // finishDelay own the thresholds; no external caller reads the constants.
-  return { RED: 4, create, blankState, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
+  return { RED: 4, create, blankState, resolveHazards, LEVEL, LABEL, ID, isNeutral, isSC, isRed, pitWindowOpen, carRule, isOut, classifiedT, finishDelay, finishPending, flagOut, beginLineStep, takeFlagFell, deferLine, settleLineStep, endLineStep, lineTransition, finishOrder, runOrder, classify, shortRun, scQueueFrac, holdCap };
 })();
 Object.freeze(RaceControl);

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
@@ -15,7 +15,6 @@ import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // title-flow.js is not a game.js carve-out
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/ghost-monza-short.json"), "utf8"));
 
 const titleSource = fs.readFileSync(path.join(ROOT, "js/ui/title-flow.js"), "utf8");
@@ -535,7 +534,7 @@ test("BACK consumes the latest link once after overlapping decodes defer under S
   assert.equal(h.writes.length, 1);
 });
 
-function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, daily = null, extra = {} } = {}) {
+function resultsHarness({ ghost = null, guest = false, recordedContext = null, sessionContext = null, daily = null, extra = {}, records = {} } = {}) {
   const dom = makeDom();
   const encodes = [];   // the shareOpts each GhostShare.encode received
   const Ghost = {
@@ -586,7 +585,7 @@ function resultsHarness({ ghost = null, guest = false, recordedContext = null, s
     player: { best: 80 },
     ttNewRecord: false,
     ttSessionTs: 0,
-    records: { board: () => [], key: () => sessionContext },
+    records: { board: () => [], key: () => sessionContext, ...records },
     referencePole: () => 0,
     teamById: () => null,
     cssCol: () => "#fff",
@@ -676,6 +675,28 @@ test("time-trial results identify a loaded guest as the rival ghost", () => {
     child.children && child.children.some((part) => part.textContent === "RIVAL GHOST"));
   assert.ok(row, "the delta row names the guest rival instead of the player's PB");
   assert.ok(h.dom.byId("results-table").children.some(child => /Rival settings are unavailable/.test(child.textContent)));
+});
+
+test("timed result compares the accepted class lap to the pre-lap board PB with or without a replay", () => {
+  function results(best, prior, options) {
+    const records = { acceptedBest: () => best, acceptedPriorBest: () => prior, acceptedNewRecord: () => best < prior };
+    const h = resultsHarness({ records, ...options });
+    return Object.fromEntries(h.dom.byId("results-table").children.filter(row => row.children.length === 2)
+      .map(row => Array.from(row.children, part => part.textContent)));
+  }
+  const first = results(76, Infinity, { ghost: fixture });
+  assert.equal(first["PERSONAL BEST"], "FIRST COMPARABLE LAP");
+  assert.equal(first["VS PRIOR PB"], undefined);
+  assert.equal(results(80, 81)["VS PRIOR PB"], "-1.000s");
+  assert.equal(results(81, 80)["VS PRIOR PB"], "+1.000s");
+  assert.equal(results(80, 80.0004)["VS PRIOR PB"], "TIED");
+  assert.equal(results(Infinity, Infinity)["SESSION BEST"], "NO VALID LAP");
+  const rival = results(80, 81, { guest: true });
+  assert.equal(rival["VS PRIOR PB"], "-1.000s");
+  assert.equal(rival["RIVAL GHOST"], "+1.000s");
+  const mismatched = resultsHarness({ guest: true, records: { matchesContext: () => false } });
+  assert.equal(mismatched.dom.byId("results-table").children.some(row =>
+    row.children.some(part => part.textContent === "RIVAL GHOST")), false);
 });
 
 const lapContext = () => ({ physics: 7, tune: [0.84, 0], difficulty: "normal", tyreWear: true,

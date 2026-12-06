@@ -121,30 +121,31 @@ test("no table row names a file that no longer reads curvature (no ghosts)", () 
   }
 });
 
-// TOKEN LEDGER (#7251). SITES above counts `.curvature(` CALLS only, so a player-path read
-// that takes another route passed it: the cached field `c.kCur`, a racing-line read
+// TOKEN LEDGER (#7251, widened #7931 m4 / #7397 P6). SITES above counts `.curvature(` CALLS only, so a
+// player-path read that takes another route passed it: the cached field `c.kCur`, a racing-line read
 // (`TrackLine.at/attackAt/pathK`), a direct LUT index (`track.curv[i]`, `lineRoadK`, `lineK`,
-// `kPath`) or a bound alias (`const f = Tracks.curvature; f(s)`). TOKENS pins the bare-token
-// count per file on comment-stripped source; every file with hits must be a table row or a
-// bullet of docs/PHYSICS.md §Curvature channels "Token ledger", and a raised count is a red
-// test until the new hit is classified there and the number raised HERE.
-const TOKEN_RE = /\bkCur\b|\bkPath\b|\blineRoadK\b|\blineK\b|\bTrackLine\.|\.curv\[|\bcurvature\b/g;
+// `kPath`), a bound alias (`const f = Tracks.curvature; f(s)`), the banking angle (`bankAngle`),
+// the Frenet stretch (`frenetH`), the next-corner curvature (`kTurn`) or the baked attack-zone
+// quality (`attackQ`). TOKENS pins the bare-token count per file on comment-stripped source; every
+// file with hits must be a table row or a bullet of docs/PHYSICS.md §Curvature channels "Token ledger",
+// and a raised count is a red test until the new hit is classified there and the number raised HERE.
+const TOKEN_RE = /\bkCur\b|\bkPath\b|\blineRoadK\b|\blineK\b|\bTrackLine\.|\.curv\[|\bcurvature\b|\bbankAngle\b|\bfrenetH\b|\bkTurn\b|\battackQ\b/g;
 const tokenHits = (src) => (codeOnly(src).match(TOKEN_RE) || []).length;
 const TOKENS = {
-  "js/agent/agentview-corners.js": 1, "js/agent/agentview.js": 3, "js/agent/apex.js": 10,
+  "js/agent/agentview-corners.js": 3, "js/agent/agentview.js": 3, "js/agent/apex.js": 10,
   "js/audio/driving-cues.js": 4, "js/camera/extra-rigs.js": 3, "js/camera/flyby-seq.js": 2,
   "js/camera/vantage.js": 3, "js/car/car-draw.js": 1, "js/circuits/scenery/indianapolis.js": 3,
-  "js/editor/insight.js": 5, "js/editor/randomise.js": 1, "js/editor/scenery-preview.js": 1, "js/editor/validate.js": 8, "js/game.js": 26,
+  "js/editor/insight.js": 5, "js/editor/randomise.js": 1, "js/editor/scenery-preview.js": 1, "js/editor/validate.js": 8, "js/game.js": 46,
   "js/garage/exterior-geometry.js": 3, "js/learn-drills/aero.js": 2, "js/learn-drills/charge.js": 1, "js/learn-drills/dive.js": 1,
   "js/learn-drills/grip.js": 1, "js/learn-drills/harvest.js": 1, "js/learn-drills/lines.js": 1,
   "js/learn-drills/sim-drill.js": 1,
   "js/learn-drills/taper.js": 1, "js/learn-drills/telemetry.js": 1, "js/learn-drills/torque.js": 1,
   "js/learn-drills/tyre-heat.js": 1, "js/learn-drills/wake.js": 1, "js/perf/soak-run.js": 2,
-  "js/physics/aero-zones.js": 1, "js/physics/body-attitude.js": 1, "js/physics/brake-cue.js": 1,
-  "js/physics/debris-world.js": 1, "js/race/car-fields.js": 6, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 4,
+  "js/physics/aero-zones.js": 1, "js/physics/ai-drive.js": 8, "js/physics/body-attitude.js": 1, "js/physics/brake-cue.js": 1,
+  "js/physics/collide.js": 2, "js/physics/debris-world.js": 1, "js/race/car-fields.js": 11, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 4,
   "js/race/real-race-boot.js": 2, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
-  "js/track/core/line.js": 9, "js/track/core/mesh.js": 4, "js/track/core/pit.js": 13, "js/track/core/spline.js": 2,
-  "js/track/scenery/build-props.js": 5, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 6,
+  "js/track/core/line.js": 13, "js/track/core/mesh.js": 6, "js/track/core/pit.js": 13, "js/track/core/spline.js": 2,
+  "js/track/scenery/build-props.js": 5, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 8,
   "js/ui/track-maps.js": 5,
 };
 const ledgerBullets = () => {
@@ -164,7 +165,7 @@ test("token ledger: every file's curvature-token count is pinned and classified"
   }
   assert.ok(Object.keys(found).length >= 30, "token extraction looks broken");
   assert.deepEqual(found, TOKENS,
-    "curvature-token counts (kCur/kPath/lineRoadK/lineK/TrackLine./.curv[/curvature) changed — classify the " +
+    "curvature-token counts (kCur/kPath/lineRoadK/lineK/TrackLine./.curv[/curvature/bankAngle/frenetH/kTurn/attackQ) changed — classify the " +
     "new hit in docs/PHYSICS.md §Curvature channels (a table row or a Token ledger bullet), then update TOKENS");
   const classified = new Set([...tableRows(), ...ledgerBullets()]);
   const unclassified = Object.keys(found).filter((f) => !classified.has(f));
@@ -198,6 +199,10 @@ test("fixture: each curvature route injected into player-forces.js is red on bot
     racingLine: "\nconst __x = TrackLine.at(G.track, c.s).x;\n",
     lutIndex: "\nconst __k = track.curv[i];\n",
     boundAlias: "\nconst f = Tracks.curvature; const __k = f(s);\n",
+    bankAngle: "\nconst __b = Tracks.bankAngle(track, s);\n",
+    frenetH: "\nconst __h = frenetH(c.s, c.x);\n",
+    kTurn: "\nconst __k = c.kTurn || 0;\n",
+    attackQ: "\nconst __q = track.attackQ[i];\n",
   };
   for (const [name, inj] of Object.entries(ROUTES)) {
     const src = base + inj;   // appended: always code, never inside a block comment
@@ -206,5 +211,5 @@ test("fixture: each curvature route injected into player-forces.js is red on bot
     assert.notDeepEqual(ledger, TOKENS, `${name}: the token ledger missed ${inj.trim()}`);
   }
   // A mention in a comment is not a read: the guard must stay green on prose.
-  assert.equal(tokenHits(base + "\n// c.kCur, TrackLine.at, track.curv[i], Tracks.curvature\n"), 0);
+  assert.equal(tokenHits(base + "\n// c.kCur, TrackLine.at, track.curv[i], Tracks.curvature, bankAngle, frenetH, kTurn, attackQ\n"), 0);
 });

@@ -16,6 +16,7 @@ const src = (f) => readFileSync(join(ROOT, f), "utf8");
 const TRACK_BUILD = [
   "js/render/shared/mesh-detail.js",
   "js/track/scenery/graph.js",
+  "js/track/scenery/geo-buffers.js",
   "js/track/scenery/models.js",
   "js/track/scenery/themes.js",
   "js/track/scenery/landmark-kit.js",
@@ -38,7 +39,10 @@ const TRACK_BUILD = [
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
   "js/track/scenery/build-props.js",
-  // The menu flyby rides this fetch (#7965). It is not a build-harness file, so TRACK_VM does not eval it.
+  // The shot table and the menu flyby ride this fetch (#7965, #7927 m4a). Neither is a
+  // build-harness file, so TRACK_VM does not eval them. The table is immediately before
+  // the sequencer: FlybySeq reads FlybyShotsData.DEFAULT while the file evaluates.
+  "js/camera/flyby-shots-data.js",
   "js/camera/flyby-seq.js",
 ];
 
@@ -46,7 +50,7 @@ test("manifest pins LAZY_TRACK_BUILD off FULL and on TRACK_VM", () => {
   assert.deepEqual(M.LAZY_TRACK_BUILD, TRACK_BUILD);
   for (const f of TRACK_BUILD) {
     assert.ok(!M.FULL.includes(f), `${f} must not be eager`);
-    if (f !== "js/camera/flyby-seq.js") assert.ok(M.TRACK_VM.includes(f), `${f} must remain in TRACK_VM`);
+    if (f !== "js/camera/flyby-seq.js" && f !== "js/camera/flyby-shots-data.js") assert.ok(M.TRACK_VM.includes(f), `${f} must remain in TRACK_VM`);
   }
   assert.ok(Array.isArray(M.LAZY_TRACK_BUILD_EDGES));
   assert.ok(M.LAZY_TRACK_BUILD_EDGES.length >= 1);

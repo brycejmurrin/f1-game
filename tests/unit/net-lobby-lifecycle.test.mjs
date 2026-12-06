@@ -19,6 +19,7 @@ const BYTES = await readFile(new URL("../../js/net/bytes.js", import.meta.url), 
 const WIRE_SCHEMA = await readFile(new URL("../../js/net/wire-schema.js", import.meta.url), "utf8");
 const QUALI_WIRE = await readFile(new URL("../../js/net/quali-wire.js", import.meta.url), "utf8");
 const STRATEGY_WIRE = await readFile(new URL("../../js/net/strategy-wire.js", import.meta.url), "utf8");
+const CAR_FIELDS = await readFile(new URL("../../js/race/car-fields.js", import.meta.url), "utf8");   // hand-back goes through CarFields (#7930 m8b)
 
 function deferred() {
   let resolve, reject;
@@ -137,6 +138,9 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
     NetTransport: {
       prefetchIce: prefetchIce || (() => null),
       supported: () => true,
+      // The real table (js/net/transport.js). The harness does not load that
+      // module; lobby.js compares transport status against these names.
+      STATUS: Object.freeze({ CONNECTING: "connecting", OPEN: "open", CLOSING: "closing", CLOSED: "closed" }),
     },
     NetHandshake: Object.assign({
       createInvite: async () => ({ ok: true, code: "invite" }),
@@ -168,6 +172,7 @@ function harness({ wakeLock, prefetchIce, scanFactory, teams, netSession, transp
   vm.runInContext(WIRE_SCHEMA + ";globalThis.NetWire = NetWire;", context, { filename: absSrc("js/net/wire-schema.js") });
   vm.runInContext(QUALI_WIRE, context, { filename: absSrc("js/net/quali-wire.js") });
   vm.runInContext(STRATEGY_WIRE, context, { filename: absSrc("js/net/strategy-wire.js") });
+  vm.runInContext(CAR_FIELDS + ";globalThis.CarFields = CarFields;", context, { filename: absSrc("js/race/car-fields.js") });
   context.NetPlay = vm.runInContext(NETPLAY + ";NetPlay", context, { filename: absSrc("js/net/netplay.js") });
   const NetLobby = vm.runInContext(SOURCE + ";NetLobby", context, { filename: absSrc("js/net/lobby.js") });
   const G = {
@@ -866,6 +871,35 @@ async function connectedHost(extra = {}) {
   assert.equal(made.length, 1, "the host's session was bound");
   return { h, scanners, made };
 }
+
+test("an incoming invite action survives returning from Invite Another", async () => {
+  let hash = null;
+  const { h, made } = await connectedHost({
+    handshake: {
+      inviteFromUrl: () => hash,
+      consumeInviteUrl: () => { hash = null; return true; },
+    },
+  });
+  h.elements.get("vsfriend").hidden = false;
+  h.elements.set("vs-invite-in", { value: "" });
+  try {
+    made[0].deliver("hello", { team: "beta", driver: 0 });
+    await h.lobby.inviteAnother();
+    hash = "friend";
+    h.emitWindow("hashchange");
+    const incoming = h.elements.get("vs-open-incoming");
+    assert.equal(incoming.hidden, false);
+    h.click("vs-close");
+    assert.equal(h.elements.get("vs-room").hidden, false);
+    assert.equal(h.lobby.roomState().peers.length, 1);
+    assert.equal(incoming.hidden, false);
+
+    h.click("vs-open-incoming");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(incoming.hidden, true);
+    assert.equal(h.elements.get("vs-invite-in").value, "friend");
+  } finally { h.lobby.cancel(); }
+});
 
 test("a host relays only validated guest qualifying laps to the other guest", async () => {
   const { h, made } = await connectedHost();

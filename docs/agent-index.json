@@ -555,6 +555,7 @@
         "tests/unit/activation-gesture-table.test.mjs",
         "tests/unit/announcer.test.mjs",
         "tests/unit/asset-credits.test.mjs",
+        "tests/unit/audio-aim.test.mjs",
         "tests/unit/audio-low-tier.test.mjs",
         "tests/unit/audio-mix-improvements.test.mjs",
         "tests/unit/audio-panel-boot.test.mjs",
@@ -921,6 +922,7 @@
         "tests/unit/season-seat-move-vm.test.mjs",
         "tests/unit/session-entry-vm.test.mjs",
         "tests/unit/settings-reload-vm.test.mjs",
+        "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
@@ -1094,6 +1096,7 @@
         "tests/unit/season-seat-move-vm.test.mjs",
         "tests/unit/session-entry-vm.test.mjs",
         "tests/unit/settings-reload-vm.test.mjs",
+        "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/snap-cam-interp-vm.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
@@ -1273,6 +1276,7 @@
         "tests/unit/season-seat-move-vm.test.mjs",
         "tests/unit/session-entry-vm.test.mjs",
         "tests/unit/settings-reload-vm.test.mjs",
+        "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
         "tests/unit/speed-cap-vm.test.mjs",
         "tests/unit/spoken-lang-offer-vm.test.mjs",
@@ -1593,6 +1597,7 @@
         "tests/unit/net-session.test.mjs",
         "tests/unit/net-snapshot.test.mjs",
         "tests/unit/net-start-arming.test.mjs",
+        "tests/unit/net-status-consts.test.mjs",
         "tests/unit/net-stub-surface.test.mjs",
         "tests/unit/net-transport-seams.test.mjs",
         "tests/unit/net-transport.test.mjs",
@@ -1857,6 +1862,7 @@
         "tests/unit/season-cal.test.mjs",
         "tests/unit/season-calendar-default.test.mjs",
         "tests/unit/season-fields.test.mjs",
+        "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
@@ -1957,6 +1963,7 @@
         "tests/unit/coplanar-faces.test.mjs",
         "tests/unit/corner-frames-roster.test.mjs",
         "tests/unit/debris-hazard-hint.test.mjs",
+        "tests/unit/drape-normal-unit.test.mjs",
         "tests/unit/driving-line-opts.test.mjs",
         "tests/unit/driving-line.test.mjs",
         "tests/unit/elevation-smoothness.test.mjs",
@@ -2066,6 +2073,7 @@
         "tests/specs/rotation-recovery.spec.js",
         "tests/specs/settings-stepper-paint.spec.js",
         "tests/specs/thumb-drill.spec.js",
+        "tests/specs/title-cls.spec.js",
         "tests/specs/title-fit.spec.js",
         "tests/specs/title-menu-rotation.spec.js",
         "tests/specs/ui-button-touch.spec.js",
@@ -2659,6 +2667,11 @@
     {
       "path": "js/camera/flyby-seq.js",
       "global": "FlybySeq",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/camera/flyby-shots-data.js",
+      "global": "FlybyShotsData",
       "roster": "LAZY_TRACK_BUILD"
     },
     {
@@ -4502,6 +4515,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/physics/ai-pitwall.js",
+      "global": "AiPitWall",
+      "roster": "LAZY_RACE_SESSION"
+    },
+    {
       "path": "js/physics/ai-start.js",
       "global": "AiStart",
       "roster": "tag"
@@ -4909,6 +4927,16 @@
     {
       "path": "js/render/glx/glx.js",
       "global": "GLXBackend",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
+      "path": "js/render/glx/gpu-timer.js",
+      "global": "GLXGpuTimer",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
+      "path": "js/render/glx/materials.js",
+      "global": "GLXMaterials",
       "roster": "DEFERRED:webgl2"
     },
     {
@@ -5349,6 +5377,11 @@
     {
       "path": "js/track/scenery/facade.js",
       "global": "SceneryFacade",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/geo-buffers.js",
+      "global": "TrackGeoBuffers",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import {
   extractPlaceholders,
   extractPluralForms,
@@ -32,7 +32,6 @@ import {
   write,
 } from "../../tools/gen/gen-locales.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const FIX = path.join(ROOT, "tests/fixtures/i18n");
 
 test("extractPlaceholders sees named holes and plural anchors", () => {

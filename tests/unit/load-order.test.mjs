@@ -755,20 +755,25 @@ test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
     "js/track/scenery/structures.js", "js/track/scenery/stands.js",
     "js/track/scenery/identity.js", "js/track/scenery/pits.js",
     "js/track/scenery/venue.js", "js/track/scenery/circuit-kit.js", "js/track/scenery/landmark-kit.js",
-    "js/track/scenery/models.js", "js/track/scenery/graph.js", "js/track/core/hidden-faces.js", "js/track/core/terrain-query.js", "js/track/core/build-run.js", "js/track/core/start-line.js", "js/track/scenery/themes.js",
+    "js/track/scenery/models.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/graph.js", "js/track/core/hidden-faces.js", "js/track/core/terrain-query.js", "js/track/core/build-run.js", "js/track/core/start-line.js", "js/track/scenery/themes.js",
     "js/track/scenery/guards.js",
     "js/track/scenery/region.js",
     "js/track/scenery/detail.js", "js/render/shared/mesh-detail.js",   // the detail tiers above ULTRA (#5951)
+    "js/camera/flyby-shots-data.js", // shot table: flyby-seq reads it at eval, so it stays immediately before
     "js/camera/flyby-seq.js",   // menu flyby: ensureScenery loads this bundle before any frame that calls FlybySeq (#7965)
   ];
   assert.equal((MANIFEST.LAZY_TRACK_BUILD || []).length, want.length);
+  const notTrackVm = new Set(["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"]);
   for (const f of want) {
     assert.ok((MANIFEST.LAZY_TRACK_BUILD || []).includes(f), `${f} must be in LAZY_TRACK_BUILD`);
-    if (f !== "js/camera/flyby-seq.js")
+    if (!notTrackVm.has(f))
       assert.ok((MANIFEST.TRACK_VM || []).includes(f), `${f} must stay on TRACK_VM for harnesses`);
     assert.ok(!tagged.has(f), `${f} must not have a title <script> tag`);
     assert.ok(!MANIFEST.FULL.includes(f), `${f} must leave FULL`);
   }
+  const build = MANIFEST.LAZY_TRACK_BUILD || [];
+  assert.ok(build.indexOf("js/camera/flyby-shots-data.js") < build.indexOf("js/camera/flyby-seq.js"),
+    "FlybyShotsData evaluates before FlybySeq reads DEFAULT");
   // Race-only scripts that hunt-2 flagged as stay-eager (not LAZY_TRACK_BUILD).
   // flyby-seq left FULL for the boot wall (#7965) and rides the bundle above.
   for (const f of ["js/race/driving-coach.js", "js/race/race-insights.js", "js/race/real-replay.js"]) {

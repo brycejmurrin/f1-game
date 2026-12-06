@@ -36,6 +36,7 @@ globalThis.NetWire = eval(src("js/net/wire-schema.js") + ";NetWire");   // NetSe
 globalThis.NetSession = eval(src("js/net/session.js") + ";NetSession");
 globalThis.QualiWire = eval(src("js/net/quali-wire.js") + ";QualiWire");
 globalThis.StrategyWire = eval(src("js/net/strategy-wire.js") + ";StrategyWire");
+globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");   // hand-back goes through CarFields.retire/unretire (#7930 m8b)
 globalThis.Tracks = { sample: (t, s, o) => { o.t = [0, 0, 1]; return o; } };
 const NetPlay = eval(src("js/net/netplay.js") + ";NetPlay");
 

@@ -7,11 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-relative.js"), "utf8");
 
 function load(extra = {}) {
@@ -658,4 +657,55 @@ test("a home that starts inside the steer arrows goes to the allocator, not past
   };
   assert.deepEqual(run(true), { left: "", clears: 1 });
   assert.equal(run(false).left, "291.0px");
+});
+
+// The ten clearance ids clearSig folds into fitKey, in source order. A missing
+// node is "-", hidden/visible is h/v, and ot-* / ax-* classes are stripped.
+const CLEAR_IDS = ["dock-left", "btn-brake", "btn-throttle", "btn-steer-left", "btn-steer-right",
+  "hud-gearbox", "hud-ot", "hud-aero", "hud-speed", "announce"];
+
+test("fitKey's clearance signature is stable across hidden, class, missing and re-attached", () => {
+  const byId = {};
+  const mk = () => ({ hidden: false, className: "", isConnected: true });
+  for (const id of CLEAR_IDS) byId[id] = mk();
+  let lookups = 0, on = false;
+  const doc = {
+    body: { className: "", classList: { contains: () => false } },
+    getElementById: (id) => { lookups++; return byId[id] || null; },
+  };
+  const R = load({ document: doc, HudElements: { isOn: () => on } });
+  // REL off: "off" + the signature. REL on appends the same signature.
+  const all = "off|v|v|v|v|v|v|v|v|v|v";
+  assert.equal(R.fitKey(), all, "all ten present, visible, no class");
+  assert.equal(lookups, CLEAR_IDS.length, "the first call resolves each clearance id");
+  const warm = lookups;
+  assert.equal(R.fitKey(), all);
+  assert.equal(lookups, warm, "a second call does not look up present elements");
+  const sig = all.slice(3);
+  on = true;
+  const onKey = R.fitKey();
+  assert.equal(onKey.slice(onKey.length - sig.length), sig, "REL on appends the same signature");
+  assert.equal(onKey.slice(0, 4), "full");
+  assert.equal(lookups, warm, "the on path reuses the cached elements");
+  on = false;
+
+  byId["btn-brake"].hidden = true;
+  assert.equal(R.fitKey(), "off|v|h|v|v|v|v|v|v|v|v", "one hidden");
+  assert.equal(lookups, warm, "hidden is read from the cached element");
+
+  byId["hud-aero"].className = "wing ax-open";
+  assert.equal(R.fitKey(), "off|v|h|v|v|v|v|v|vwing|v|v", "one class change, ax-* stripped");
+  assert.equal(lookups, warm, "class is read from the cached element");
+
+  byId["hud-speed"].isConnected = false;
+  delete byId["hud-speed"];
+  assert.equal(R.fitKey(), "off|v|h|v|v|v|v|v|vwing|-|v", "one missing");
+  assert.equal(lookups, warm + 1, "a detached element is resolved again");
+
+  byId["hud-speed"] = mk();
+  byId["hud-speed"].className = "fast";
+  assert.equal(R.fitKey(), "off|v|h|v|v|v|v|v|vwing|vfast|v", "one re-attached");
+  assert.equal(lookups, warm + 2, "a re-attached element is resolved again");
+  assert.equal(R.fitKey(), "off|v|h|v|v|v|v|v|vwing|vfast|v");
+  assert.equal(lookups, warm + 2, "the re-attached element stays cached");
 });

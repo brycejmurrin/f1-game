@@ -7,6 +7,7 @@ function create(G) {
   const { $, els } = G;
 
   let draft = null;
+  let section = "calendar";
   // The calendar rows' controls, per row in draft order, from the LAST paint.
   // build() replaces every node, so the button that was just pressed is gone
   // and focus fell to <body>: a keyboard / screen-reader user reordering a
@@ -22,20 +23,23 @@ function create(G) {
   }
   function tick() { if (G.soundOn) GameAudio.uiTick(); }
 
-  function chipRow(parent, label, id, opts, current, pick) {
-    parent.appendChild(head(label, id + "-label"));
-    const row = el("div", "chip-row");
-    row.id = id;
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-labelledby", id + "-label");
-    for (const [val, text] of opts) {
-      const b = el("button", "sel-chip" + (val === current ? " active" : ""), text);
-      b.type = "button";
-      b.setAttribute("aria-pressed", val === current ? "true" : "false");
-      b.onclick = () => { pick(val); tick(); build(); };
-      row.appendChild(b);
-    }
-    parent.appendChild(row);
+  // The six weekend-rule choices are SettingRows (LABEL ‹ VALUE ›), the same
+  // control as Settings. `opts` is the old chip list, same order. The select
+  // stores strings, so write() hands the typed value back (boolean, number,
+  // or "rounds") before the draft is rebuilt.
+  function ruleRow(parent, label, id, opts, current, pick) {
+    const built = SettingRow.build(id, label, opts);
+    SettingRow.wire(built.row, {
+      values: opts,
+      read: () => current,
+      write: (v) => {
+        const hit = opts.find((o) => String(o[0]) === String(v));
+        pick(hit ? hit[0] : v);
+        tick();
+        build();
+      },
+    });
+    parent.appendChild(built.row);
   }
 
   function buildCalendar() {
@@ -111,9 +115,7 @@ function create(G) {
     ids[b] = t;
   }
 
-  function buildPool() {
-    const pane = $("ss-pool");
-    pane.textContent = "";
+  function buildPresets(pane) {
 
     pane.appendChild(head("PRESETS", "ss-presets-label"));
     // balanced-row: eight chips wrap from local space (css/race-setup.css
@@ -144,27 +146,29 @@ function create(G) {
       pre.appendChild(b);
     }
     pane.appendChild(pre);
+  }
 
-    chipRow(pane, "QUALIFYING", "ss-quali",
+  function buildRules(pane) {
+    ruleRow(pane, "QUALIFYING", "ss-quali",
       [[true, "ON"], [false, "OFF"]], draft.quali, (v) => { draft.quali = v; });
     // ON is every round; SPRINT ROUNDS is only the rounds marked on the
     // calendar (2026 REAL marks the real six) — toggled per row there.
-    chipRow(pane, "SPRINT RACE", "ss-sprint",
+    ruleRow(pane, "SPRINT RACE", "ss-sprint",
       [[false, "OFF"], [true, "ON"], ["rounds", "SPRINT ROUNDS"]], draft.sprint, (v) => { draft.sprint = v; });
-    // Units on the chips, and no "(FULL)": the race-settings sibling's FULL is
+    // Units on the value, and no "(FULL)": the race-settings sibling's FULL is
     // the CIRCUIT's own distance (Monaco 78, Spa 44 — game.js buildRaceSettings),
     // while this 57 is a flat 57 laps preselected at every round — clamped down
     // to a shorter circuit's full distance there, never raised to a longer one's.
-    chipRow(pane, "RACE DISTANCE", "ss-laps",
+    ruleRow(pane, "RACE DISTANCE", "ss-laps",
       SeasonCal.LAP_OPTS.map((n) => [n, n + (n === 1 ? " LAP" : " LAPS")]),
       draft.laps, (v) => { draft.laps = v; });
-    chipRow(pane, "POINTS", "ss-points",
+    ruleRow(pane, "POINTS", "ss-points",
       [["modern", "25-18-15… (2010–)"], ["classic", "10-6-4… (1991–2002)"]],
       draft.points, (v) => { draft.points = v; });
-    chipRow(pane, "FASTEST LAP POINT", "ss-fl",
+    ruleRow(pane, "FASTEST LAP POINT", "ss-fl",
       [[false, "OFF"], [true, "+1 (2019–2024 RULE)"]],
       draft.flPoint, (v) => { draft.flPoint = v; });
-    chipRow(pane, "DROPPED SCORES", "ss-drop",
+    ruleRow(pane, "DROPPED SCORES", "ss-drop",
       SeasonCal.DROP_OPTS.map((n) => [n, n ? "DROP WORST " + n : "ALL COUNT"]),
       draft.drop, (v) => { draft.drop = v; });
 
@@ -187,7 +191,9 @@ function create(G) {
       + (draft.drop ? ` Only a driver's best ${Math.max(1, draft.trackIds.length - draft.drop)}`
         + ` of ${draft.trackIds.length} rounds count, as until 1990.` : "");
     pane.appendChild(note);
+  }
 
+  function buildShelf(pane) {
     // The shelf. Every circuit NOT already on the calendar, classics included —
     // a retired circuit is perfectly racable, it is simply never a round of the
     // built-in championship (js/track/tracks.js).
@@ -204,6 +210,57 @@ function create(G) {
       row.onclick = () => { draft.trackIds.push(t.id); tick(); build(); };
       pane.appendChild(row);
     }
+  }
+
+  function buildPool() {
+    const pane = $("ss-pool");
+    pane.textContent = "";
+    const append = (kind, render) => {
+      const group = el("div");
+      group.dataset.seasonSection = kind;
+      render(group);
+      pane.appendChild(group);
+    };
+    append("calendar", buildPresets);
+    append("rules", buildRules);
+    append("calendar", buildShelf);
+  }
+
+  function updateSection() {
+    const inner = $("ss-inner"), head = $("ss-title")?.parentElement;
+    if (!inner || !head) return;
+    inner.dataset.seasonSection = section;
+    let nav = head.querySelector("#ss-sections");
+    if (!nav) {
+      nav = el("div", "chip-row");
+      nav.id = "ss-sections";
+      nav.setAttribute("role", "group");
+      nav.setAttribute("aria-label", "Season setup section");
+      for (const [id, label] of [["calendar", "CALENDAR"], ["rules", "WEEKEND RULES"]]) {
+        const button = el("button", "sel-chip", label);
+        button.type = "button";
+        button.dataset.section = id;
+        button.onclick = () => {
+          section = id;
+          updateSection();
+          $("ss-body").scrollTop = 0;
+          tick();
+          if (window.ScrollFade) ScrollFade.refresh();
+        };
+        nav.appendChild(button);
+      }
+      const summary = el("p", "sur-country");
+      summary.id = "ss-summary";
+      head.append(nav, summary);
+    }
+    for (const button of nav.children) {
+      const selected = button.dataset.section === section;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+    const marked = draft.sprint === "rounds" ? draft.trackIds.filter((id) => sprintIds().includes(id)).length
+      : draft.sprint ? draft.trackIds.length : 0;
+    $("ss-summary").textContent = `${draft.trackIds.length} rounds · Qualifying ${draft.quali ? "on" : "off"} · ${marked} sprints · ${draft.laps} laps`;
   }
 
   function restartsProgress() {
@@ -234,11 +291,13 @@ function create(G) {
     delete bb.dataset.armed;
     bb.classList.remove("armed");
     bb.textContent = "BACK";
+    updateSection();
     if (window.ScrollFade) ScrollFade.refresh();
   }
 
   function open() {
     // A COPY, and a fresh one every visit: BACK has to be able to discard.
+    section = "calendar";
     draft = Object.assign({}, SeasonCal.config());
     draft.trackIds = draft.trackIds.slice();
     draft.sprintIds = Array.isArray(draft.sprintIds) ? draft.sprintIds.slice() : [];
@@ -293,6 +352,7 @@ function create(G) {
         // the APPLY label / RESTART confirm reflect ITS progress; the player's
         // draft is kept for them to review and apply again.
         G.season = SeasonCal.load();
+        section = "rules";
         build();
         refreshTitle();
         const note = $("ss-note");

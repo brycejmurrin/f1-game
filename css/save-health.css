@@ -6,4 +6,22 @@
 .save-health-panel button, .save-health-panel select { max-width: 100%; white-space: normal; min-height: var(--tap); }
 .save-health-history, .save-health-history > div { display: grid; gap: var(--gap); min-width: 0; }
 .save-health-history select { color: inherit; background: var(--surf-1); padding: var(--gap); border: 1px solid currentColor; }
+
+#pm-file-save-parts, #pm-file-preview:not([hidden]) {
+  display: grid;
+  gap: var(--gap);
+}
+:is(#pm-file-save-parts, #pm-file-preview) label {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  min-height: var(--tap);
+}
+:is(#pm-file-save-parts, #pm-file-preview) input[type="checkbox"] {
+  flex: none;
+}
+@media (orientation: landscape) {
+  #pm-file-save-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #pm-file-save-parts > p { grid-column: 1 / -1; }
+}
 }

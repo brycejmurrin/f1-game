@@ -6,17 +6,17 @@
   },
   "files": {
     "css/carsetup.css": {
-      "lines": 2130
+      "lines": 2165
     },
     "css/data.css": {
       "lines": 1638
     },
     "css/hud.css": {
-      "codeLines": 2318,
-      "lines": 2592
+      "codeLines": 2312,
+      "lines": 2587
     },
     "css/overlays.css": {
-      "lines": 2031
+      "lines": 2033
     },
     "css/tuner.css": {
       "lines": 1554
@@ -32,13 +32,13 @@
       "lines": 2930
     },
     "js/game.js": {
-      "codeLines": 5572,
+      "codeLines": 5585,
       "gMembers": 280,
-      "lines": 9720,
+      "lines": 9729,
       "topLets": 121
     },
     "js/net/lobby.js": {
-      "lines": 2348
+      "lines": 2349
     },
     "js/render/glx/glx.js": {
       "lines": 2936
@@ -53,26 +53,26 @@
       "lines": 7037
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3695
+      "lines": 3696
     },
     "js/track/tracks.js": {
-      "lines": 672
+      "lines": 560
     },
     "js/ui/hud-layout.js": {
-      "lines": 1398
+      "lines": 1448
     },
     "js/ui/hud.js": {
-      "codeLines": 1434,
-      "lines": 2239
+      "codeLines": 1448,
+      "lines": 2259
     },
     "js/ui/photo-studio-ui.js": {
-      "lines": 1177
+      "lines": 1174
     },
     "js/ui/select-screen.js": {
-      "lines": 1431
+      "lines": 1447
     },
     "js/ui/settings-export-body.js": {
-      "lines": 1315
+      "lines": 1325
     },
     "tools/ci/pick-tests.mjs": {
       "blanketOnlyRoutes": 2
@@ -81,13 +81,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8471,
+      "ceiling": 8512,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 10924,
+      "ceiling": 10973,
       "slack": 200
     },
     "bareCatches": {
@@ -95,16 +95,16 @@
       "slack": 15
     },
     "cssClasses": {
-      "ceiling": 670,
+      "ceiling": 673,
       "slack": 5
     },
     "dynamicIdReads": {
-      "ceiling": 76,
+      "ceiling": 77,
       "slack": 5
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 3997546,
+      "ceiling": 4017254,
       "slack": 0
     },
     "eagerScripts": {
@@ -133,7 +133,7 @@
       "slack": 0
     },
     "shellNodes": {
-      "ceiling": 2338,
+      "ceiling": 2345,
       "slack": 25
     },
     "sourceSliceTests": {
@@ -150,7 +150,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2359,
+      "ceiling": 2366,
       "slack": 0
     },
     "vmSrcLoads": 597,

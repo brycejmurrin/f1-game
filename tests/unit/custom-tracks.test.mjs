@@ -840,3 +840,31 @@ test("delayed title designer respects newer navigation, race ownership and repea
     assert.ok([...listeners.values()].every((set) => set.size === 0), "temporary navigation listeners are released: " + action);
   }
 });
+
+// #8338 row 8 — the control-polygon length. sync() at eval runs before the
+// lazy editor bundle, so this boot (no TrackShape) must still measure a stored
+// loop. With the bundle loaded, the same perimeter is TrackShape.polyLen.
+test("control-polygon length is the closed loop while TrackShape is still lazy (#8338 row 8)", () => {
+  const { C, ctx } = boot();
+  assert.equal(typeof ctx.TrackShape, "undefined", "registry eval: the editor bundle has not loaded");
+  const it = C.sanitize(design());
+  let L = 0;
+  for (let i = 0; i < it.pts.length; i++) {
+    const a = it.pts[i], b = it.pts[(i + 1) % it.pts.length];
+    L += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  assert.equal(it.lengthM, Math.round(L), "an unclaimed lengthM is the closed control polygon");
+});
+
+test("control-polygon length matches TrackShape.polyLen once the editor bundle is loaded (#8338 row 8)", () => {
+  const { C, S } = bootEditor();
+  const it = C.sanitize(design());
+  assert.equal(it.lengthM, Math.round(S.polyLen(it.pts, true)));
+});
+
+test("CustomTracks.q is the one 0.25 m lattice, exported beside LIMITS (#8338 row 5)", () => {
+  const { C } = boot();
+  const keys = Object.keys(C);
+  assert.equal(keys[keys.indexOf("LIMITS") + 1], "q");
+  for (const v of [0, 0.1, 0.125, 0.13, -0.13, 1.2, 7.9, -10000.2]) assert.equal(C.q(v), Math.round(v * 4) / 4);
+});

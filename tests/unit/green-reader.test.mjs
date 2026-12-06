@@ -7,10 +7,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { shaGreen, workflowVerdict, passedFirstAttempt, attemptOf, workflowOf, cli, GATE_WORKFLOWS } from "../../tools/ci/lib/green.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CI = ".github/workflows/ci.yml";
 const PAGES = ".github/workflows/pages.yml";
 const run = (id, wf, status, conclusion, over = {}) => ({ id, path: wf, status, conclusion, run_attempt: 1, event: "push", ...over });

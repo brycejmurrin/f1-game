@@ -37,6 +37,16 @@ name: Browser group
 #       https://docs.github.com/en/actions/reference/workflows-and-actions/contexts (inputs is available in jobs.<id>.strategy)
 
 on:
+  # Weekly WebKit group (#7473 Q1=A). Linux WebKit on ubuntu-latest: one count
+  # shard of the one-spec group, the engine family the phone uses, not the
+  # iPhone build. Tuesday 11:29 UTC is the free slot among the other weeklies
+  # (boot-wall Monday 15:41, changelog-fold Monday 06:37, desktop Wednesday
+  # 09:41), off :00 :17 :30 :47 and outside 13:00-16:00 UTC. A dispatch is
+  # unchanged. Not a gate (the header above). Schedule events carry no inputs,
+  # so the group, plan and GL below substitute literals; runs-on stays
+  # ubuntu-latest because only workflow_dispatch may read APEX_BROWSER_RUNNER.
+  schedule:
+    - cron: "29 11 * * 2"
   workflow_dispatch:
     inputs:
       group:
@@ -82,7 +92,7 @@ on:
 
 # The group and branch are in the run's name, so the CLI (and a human in the
 # Actions tab) can tell dispatches apart.
-run-name: "browser group ${{ inputs.group }} on ${{ github.ref_name }} (${{ inputs.gl }})"
+run-name: "browser group ${{ github.event_name == 'schedule' && 'webkit' || inputs.group }} on ${{ github.ref_name }} (${{ github.event_name == 'schedule' && 'llvmpipe' || inputs.gl }})"
 
 permissions:
   contents: read
@@ -91,7 +101,7 @@ permissions:
 # A second dispatch of the same group on the same branch supersedes the first.
 # (remote-group.mjs reuses a live or green run of the same sha instead.)
 concurrency:
-  group: browser-group-${{ github.ref_name }}-${{ inputs.group }}
+  group: browser-group-${{ github.ref_name }}-${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}
   cancel-in-progress: true
 
 jobs:
@@ -117,7 +127,7 @@ jobs:
     # A configured runner is outside the shared Linux pool. A failed admission
     # leaves this dispatch red and every shard skipped, so it cannot count as a test pass.
     if: ${{ !cancelled() && (needs.queue.result == 'success' || (vars.APEX_BROWSER_RUNNER != '' && vars.APEX_BROWSER_RUNNER != 'ubuntu-latest' && needs.queue.result == 'skipped')) }}
-    name: "${{ inputs.group }} (${{ matrix.shard }}/${{ matrix.total }})"
+    name: "${{ github.event_name == 'schedule' && 'webkit' || inputs.group }} (${{ matrix.shard }}/${{ matrix.total }})"
     # THE RUNNER IS A REPO VARIABLE (D-RUNNER, 2026-11-20). Unset or empty, the shard runs on `ubuntu-latest` exactly as
     # before; set `APEX_BROWSER_RUNNER` to a managed provider's single `runs-on` label to trial it, delete it to roll
     # back (docs/TESTING.md §CI runners). Only a `workflow_dispatch` may read it, and only this repo's code runs on
@@ -128,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.plan).matrix }}
+        include: ${{ fromJSON(github.event_name == 'schedule' && '{"matrix":[{"shard":1,"total":1}]}' || inputs.plan).matrix }}
     # GROUP LANES (#5848, 2026-11-19): every shard joins one of 8 fleet-wide groups with `queue: max`, so at most 8
     # group shards hold runners at once across every dispatch; the rest wait PENDING, holding no runner. Before this,
     # nine group runs could fill the account's 40-slot pool and land.yml's gate jobs queued behind them (measured by
@@ -174,9 +184,9 @@ jobs:
         env:
           APEX_FAIL_ON_FLAKY: 1
           APEX_PR_MERGE: ${{ inputs.pr != '' && '1' || '0' }}
-          GL: ${{ inputs.gl }}
-          GROUP: ${{ inputs.group }}
-          PLAN: ${{ inputs.plan }}
+          GL: ${{ github.event_name == 'schedule' && 'llvmpipe' || inputs.gl }}
+          GROUP: ${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}
+          PLAN: ${{ github.event_name == 'schedule' && '{"matrix":[{"shard":1,"total":1}]}' || inputs.plan }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ matrix.total }}
           WORKERS: ${{ inputs.workers }}
@@ -188,9 +198,10 @@ jobs:
         uses: ./.github/actions/playwright-chromium
       # The webkit group needs Playwright's WebKit build and its OS libraries; the
       # cached step above is Chromium only (webkit-boot died: "Executable doesn't
-      # exist at …/webkit-NNNN/pw_run.sh"). https://playwright.dev/docs/browsers
+      # exist at …/webkit-NNNN/pw_run.sh"). The weekly schedule is this group
+      # (inputs are empty on schedule). https://playwright.dev/docs/browsers
       - name: Playwright WebKit (webkit group only)
-        if: inputs.group == 'webkit'
+        if: ${{ github.event_name == 'schedule' || inputs.group == 'webkit' }}
         run: npx playwright install --with-deps webkit
       - name: Mesa llvmpipe + Xvfb
         if: inputs.gl != 'swiftshader'
@@ -210,8 +221,8 @@ jobs:
           APEX_PR_MERGE: ${{ inputs.pr != '' && '1' || '0' }}
           LIBGL_ALWAYS_SOFTWARE: 1
           GL: llvmpipe
-          GROUP: ${{ inputs.group }}
-          PLAN: ${{ inputs.plan }}
+          GROUP: ${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}
+          PLAN: ${{ github.event_name == 'schedule' && '{"matrix":[{"shard":1,"total":1}]}' || inputs.plan }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ matrix.total }}
           WORKERS: ${{ inputs.workers }}
@@ -225,8 +236,8 @@ jobs:
           APEX_UPDATE_BASELINE: ${{ inputs.update_baseline && '1' || '' }}
           APEX_BASELINE_REASON: ${{ inputs.baseline_reason }}
           APEX_PR_MERGE: ${{ inputs.pr != '' && '1' || '0' }}
-          GROUP: ${{ inputs.group }}
-          PLAN: ${{ inputs.plan }}
+          GROUP: ${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}
+          PLAN: ${{ github.event_name == 'schedule' && '{"matrix":[{"shard":1,"total":1}]}' || inputs.plan }}
           SHARD: ${{ matrix.shard }}
           TOTAL: ${{ matrix.total }}
           WORKERS: ${{ inputs.workers }}
@@ -252,7 +263,7 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-artifacts-${{ inputs.group }}-${{ matrix.shard }}
+          name: playwright-artifacts-${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}-${{ matrix.shard }}
           path: |
             artifacts/test-results-*/
             artifacts/report-*/

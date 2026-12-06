@@ -49,6 +49,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { readMarkedEval, MarkedBlockGone } from "./gen-lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TARGET = "js/data/settings-defaults.js";
@@ -125,11 +126,14 @@ export function readSpec(root = ROOT) {
 /** The DEF map currently in the target file, by evaluating just the literal. */
 export function readDefaults(root = ROOT) {
   const src = fs.readFileSync(path.join(root, TARGET), "utf8");
-  const a = src.indexOf(START), b = src.indexOf(END);
-  if (a < 0 || b < 0) throw new Error(`${TARGET}: the @gen-settings-defaults block is gone`);
-  const body = src.slice(a + START.length, b);
-  const obj = new Function(`${body}; return DEF;`)();
-  return { src, a, b, obj };
+  let marked;
+  try {
+    marked = readMarkedEval(src, START, END, "DEF");
+  } catch (e) {
+    if (e instanceof MarkedBlockGone) throw new Error(`${TARGET}: the @gen-settings-defaults block is gone`);
+    throw e;
+  }
+  return { src, a: marked.a, b: marked.b, obj: marked.value };
 }
 
 const fmt = (v) => JSON.stringify(v);

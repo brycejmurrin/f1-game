@@ -196,3 +196,25 @@ test("start refused with no career loaded leaves none active (#5657)", () => {
   assert.equal(Career.active(), false);
   assert.equal([...disk.keys()].some((k) => k.startsWith("apex26.career.")), false);
 });
+
+test("slot selection distinguishes a quota refusal from a successful empty or occupied selection", () => {
+  const h = harness("driver");
+  const { Career, disk, state } = h;
+  const original = Career.data();
+  assert.equal(h.store.write("career.driver.1", JSON.parse(disk.get("apex26.career.driver.0"))).durable, true);
+  state.full = true;
+  for (const target of [1, 2]) {
+    const result = Career.selectSlot("driver", target);
+    assert.equal(result.ok, false);
+    assert.equal(result.durable, false);
+    assert.equal(Career.data(), original);
+    assert.equal(Career.slot().i, 0);
+    assert.equal(JSON.parse(disk.get("apex26.careerSlot")), "driver:0");
+  }
+  state.full = false;
+  assert.ok(Career.selectSlot("driver", 1).career);
+  const empty = Career.selectSlot("driver", 2);
+  assert.equal(empty.ok, true);
+  assert.equal(empty.career, null);
+  assert.equal(Career.slot().i, 2);
+});

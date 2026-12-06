@@ -39,8 +39,12 @@ const ApexXR = (function () {
 
   // The one apex26.xrCaps writer is the eager XrBoot.storeVrCaps (it must hold when
   // no XR bundle loads); this module only reads LS_CAPS.
+  function xrBoot() {
+    return typeof XrBoot !== "undefined" ? XrBoot : null;
+  }
   function storeCaps(vr) {
-    if (typeof XrBoot !== "undefined" && XrBoot.storeVrCaps) XrBoot.storeVrCaps(vr);
+    const boot = xrBoot();
+    if (boot && boot.storeVrCaps) boot.storeVrCaps(vr);
   }
 
   function readPrefs() {
@@ -77,7 +81,8 @@ const ApexXR = (function () {
 
   /** Capability probe. A stored apex26.xrCaps answer is adopted WITHOUT asking navigator.xr
    *  (#4324 / #5417: the ask bars the bfcache), synchronously, so XrSession is seeded before
-   *  XrUi.mount looks; `force` asks anyway. A live answer is stored for the next boot. */
+   *  XrUi.mount looks; `force` asks anyway. The live ask is XrBoot.probeCaps (one cache,
+   *  one timeout). The inline ask runs only when that eager owner is absent. */
   async function detect(force) {
     if (_detecting) return _detecting;
     _detecting = (async () => {
@@ -89,19 +94,37 @@ const ApexXR = (function () {
       // Only rewrite apex26.xrCaps when the probe settles. A throw must not wipe
       // a positive latch (bootPick / VR rows still need the last good detect).
       const stored = lsGet(LS_CAPS);
+      const boot = xrBoot();
+      const shared = !!(boot && typeof boot.probeCaps === "function" && typeof boot.cachedVr === "function");
       let known = true;
-      if (!force && (stored === "1" || stored === "0")) {
-        caps.vr = stored === "1";
-      } else if (caps.xr && navigator.xr && navigator.xr.isSessionSupported) {
+      let adopted = false;
+      if (!force) {
+        if (shared) {
+          const cached = boot.cachedVr();
+          if (cached !== null) { caps.vr = cached; adopted = true; }
+        } else if (stored === "1" || stored === "0") {
+          caps.vr = stored === "1";
+          adopted = true;
+        }
+      }
+      if (!adopted && shared) {
+        const v = await boot.probeCaps(force ? { force: true } : undefined);
+        if (v === null) { known = false; caps.vr = stored === "1"; }
+        else {
+          caps.vr = !!v;
+          // probeCaps stores a live yes/no. "no navigator.xr" is a definite no it does not store.
+          if (!caps.xr) storeCaps(false);
+        }
+      } else if (!adopted && caps.xr && navigator.xr && navigator.xr.isSessionSupported) {
         try {
           const vr = !!(await navigator.xr.isSessionSupported("immersive-vr"));
           caps.vr = vr;
           storeCaps(vr);
         } catch (_) { known = false; /* keep caps.vr from syncCapsFromCache */ }
-      } else {
+      } else if (!adopted) {
         caps.vr = false;
         // Only "no navigator.xr" is a definite no. An xr object without isSessionSupported answers nothing
-        // (xr-boot.js probeVr returns null there), and a stored "0" would stick until Settings > Display rechecks.
+        // (XrBoot.probeCaps returns null there), and a stored "0" would stick until Settings > Display rechecks.
         if (!caps.xr) storeCaps(false);
       }
       _caps = caps;

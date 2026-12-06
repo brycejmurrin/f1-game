@@ -4,12 +4,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-elements.js"), "utf8");
 
 function load(stored = {}, opts = {}) {

@@ -181,26 +181,15 @@ function transferables(root) {
 // every upload and every reader (terrainY, debris trimesh, __apex) sees the
 // same numbers; a main-thread build still hands them plain arrays, so readers
 // take both. A channel holding anything but a number (or a non-u32 index) is
-// left as it is.
-const isU32 = (v) => v >= 0 && v <= 4294967295 && v === Math.floor(v);
-function typedRibbon(geo) {
-  if (!geo) return;
-  for (const k of ["pos", "nrm", "col", "uv", "mat", "trk", "idx"]) {
-    const a = geo[k];
-    if (!Array.isArray(a)) continue;
-    let ok = true;
-    if (k === "idx") { for (let i = 0; i < a.length && ok; i++) ok = isU32(a[i]); }
-    else { for (let i = 0; i < a.length && ok; i++) ok = typeof a[i] === "number"; }
-    if (ok) geo[k] = k === "idx" ? Uint32Array.from(a) : Float64Array.from(a);
-  }
-}
+// left as it is. One copy: TrackGeoBuffers.typedRibbon (#7927 m3a). The
+// main-thread drop types only pos and idx.
 // Every mesh the reply carries, not only the road and terrain. A props or pit
 // channel left as a plain array is structured-cloned element by element on the
 // page when the answer lands (monza still had ~610 KB of those; vegas ~500 KB).
 function typePostedChannels(track, recs) {
   const geos = track ? [track.roadGeo, track.terrainGeo, track.propsGeo, track.pitSigns, track.pitSignal] : [];
   for (const r of recs || []) if (r && r.args) geos.push(r.args[0]);
-  for (const g of geos) typedRibbon(g);
+  for (const g of geos) TrackGeoBuffers.typedRibbon(g);
 }
 
 // Only opted-in callers require a page permit. Cancellation while model

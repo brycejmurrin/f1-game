@@ -638,6 +638,32 @@ test("#6630 hysteresis: a flagged lapper drifting to 1.4 s keeps the watch's clo
   assert.deepEqual(evs.map((e) => e.type), ["warn", "penalty"], "the watch did not reset on the flicker: " + JSON.stringify(w.info()));
 });
 
+// #8342 row 2 (#7930 m10): one tick with no lapper used to reset() and drop
+// `pen`, so the same spell charged +5 s twice. The latch stays until that car
+// is ahead on prog; a different car is a new episode.
+test("#8342 row 2: one null tick keeps the blue-flag penalty latched for that car", () => {
+  const w = R.createBlueFlagWatch(), f = blueField(40);
+  // 80 × 0.1 s lands just under the >= 8 compare; 8.2 s crosses it.
+  const first = blueRun(w, f, 8.2);
+  const pens = first.filter((e) => e.type === "penalty");
+  assert.equal(pens.length, 1, "8 s hold charges once: " + JSON.stringify(first.map((e) => e.type)));
+  R.addPenalty(f.p, "blue-flags", pens[0].sec, "ignoring blue flags");
+  f.lapper.prog = f.p.prog - 120 + L;   // 120 m / 60 m/s = 2.0 s, outside the 1.6 s keep, still a lap up
+  assert.equal(w.tick(f.p, f.all, f.ctx, DT), null, "the flicker tick returns null");
+  f.lapper.prog = f.p.prog - 40 + L;
+  const second = blueRun(w, f, 8.2);
+  const again = second.filter((e) => e.type === "penalty");
+  for (const e of again) R.addPenalty(f.p, "blue-flags", e.sec, "ignoring blue flags");
+  assert.equal(again.length, 0, "the latch survived the null tick: " + JSON.stringify(second.map((e) => e.type)));
+  assert.equal(f.p.penalty, 5, "one addPenalty for the spell");
+  f.lapper.prog = f.p.prog + 10;   // ahead on prog: the latch may end
+  assert.equal(w.tick(f.p, f.all, f.ctx, DT), null);
+  const b = { id: "lap2", code: "HAM", pitState: "none", speed: 60, prog: f.p.prog - 40 + L };
+  f.lapper = b; f.all = [f.p, b];
+  const third = blueRun(w, f, 8.2);
+  assert.equal(third.filter((e) => e.type === "penalty").length, 1, "a new lapper still starts an episode that can penalise");
+});
+
 test("#7321 M3: the HUD blue-flag hold is SportingRegs.BLUE_KEEP_S, read at call time", () => {
   const hctx = vm.createContext({});
   vm.runInContext(readFileSync(join(ROOT, "js/ui/hud-readouts.js"), "utf8") + ";this.HudReadouts=HudReadouts;", hctx,

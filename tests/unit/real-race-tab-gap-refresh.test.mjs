@@ -9,29 +9,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import { fileURLToPath } from "node:url";
-import { seedLog } from "../helpers/seed-log.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
-import { evalRealRace } from "../helpers/eval-real-race.mjs";
-import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const host = (v) => JSON.parse(JSON.stringify(v));
-
-function load(extra = {}) {
-  const sb = { Math, Array, Object, Number, String, Boolean, Date, isFinite, isNaN, console, Promise, JSON, Set, Map, RegExp, Float32Array, ...extra };
-  if (sb.F1API && !sb.F1API.placeLabel) sb.F1API.placeLabel = (c, n, sep) => [c, n].filter(Boolean).join(sep || ", ");   // F1API owns the label (#7932 10a)
-  sb.window = sb;
-  const ctx = vm.createContext(sb);
-  seedLog(ctx);
-  ensureM4(ctx);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8"), ctx, { filename: absSrc("js/data/teams.js") });
-  evalRealRace(ctx);
-  return { D: vm.runInContext("DataRealRace", ctx) };
-}
+const load = (extra = {}) => bootDataRealRace(extra, { float32: true, placeLabel: true });
 
 function idb(records) {
   return { open() {
@@ -121,22 +102,7 @@ test("explicit refresh replaces a stale interior gap and keeps pit and red-flag 
 });
 
 function dom() {
-  function el(tag, cls, text) {
-    const node = {
-      tag, cls: cls || null, text: text == null ? null : String(text), children: [], dataset: {}, type: null, value: "", hidden: false, disabled: false, listeners: {},
-      appendChild(c) { node.children.push(c); c.parent = node; return c; },
-      setAttribute(k, v) { node[k] = v; },
-      addEventListener(ev, fn) { (node.listeners[ev] = node.listeners[ev] || []).push(fn); },
-      fire(ev) { (node.listeners[ev] || []).forEach((fn) => fn({ target: node, currentTarget: node })); },
-    };
-    Object.defineProperty(node, "textContent", {
-      get() { return node.text; },
-      set(v) { node.text = v == null ? null : String(v); },
-    });
-    return node;
-  }
-  const walk = (n) => [n, ...n.children.flatMap(walk)];
-  return { el, clear: (n) => { n.children.length = 0; }, walk };
+  return makeDataTabDom("tab");
 }
 
 test("the positions control offers refresh while WATCH stays available", async () => {
@@ -241,4 +207,56 @@ test("WATCH STOP DUEL follows a SEATED duellist, never an unseated one", async (
   launched.length = 0;
   tab.jumpIn(script, "D2");
   assert.deepEqual(launched, ["D2"], "#8160: a refused pit duel must not change the next JUMP IN seat");
+});
+
+test("Retry and Watch keeps the original seat through a failure and a partial response", async () => {
+  const script = { ...gapScript(), v: 6, sessionKey: 2466 };
+  const launched = [];
+  let missing = new Set([1, 2, 3]);
+  const store = new Map();
+  const { D } = load({
+    localStorage: {
+      getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value),
+      removeItem: (key) => store.delete(key), key: () => null, length: 0,
+    },
+    Tracks: { LIST: [{ id: "monza", name: "MONZA" }] },
+    RealRace: { replay() {}, launch: (_script, options) => { launched.push(options); return true; } },
+    F1API: {
+      locationData: async (_key, num) => {
+        if (missing.has(num)) throw new Error("feed unavailable");
+        return rows(num, true);
+      },
+      cancelAll() {},
+    },
+  });
+  D.remember(script);
+  const ui = dom();
+  const tab = D.create({
+    el: ui.el, clear: ui.clear, emptyMsg: (text) => ui.el("div", null, text), spinner: () => ui.el("div"),
+    sel: { meta: { sessionKey: script.sessionKey, name: "Race", type: "Race" } },
+    ensureSession: () => Promise.resolve(), buildPicker: () => ui.el("div"),
+    teamChip: (code) => ui.el("span", null, code), fmtDateTime: String,
+    isOpen: () => true, close() {},
+  });
+  const tree = await tab.loadRealRace();
+  await new Promise((resolve) => setImmediate(resolve));
+  const button = (label) => ui.walk(tree).find((node) => node.tag === "button" && node.textContent === label);
+  tab.setSeat("PIT");
+  button("HIGHLIGHTS").fire("click");
+  await tab.positionsSettled();
+  assert.equal(launched.length, 0);
+
+  tab.setSeat("RED");
+  missing = new Set([2]);
+  button("RETRY AND WATCH").fire("click");
+  await tab.positionsSettled();
+  assert.equal(launched.length, 0, "a partial response gives the player an explicit choice");
+  assert.equal(button("WATCH WITH PARTIAL POSITIONS").hidden, false);
+
+  missing.clear();
+  button("RETRY AND WATCH").fire("click");
+  await tab.positionsSettled();
+  assert.equal(launched.length, 1);
+  assert.equal(launched[0].seat, "PIT");
+  assert.equal(launched[0].reel, true);
 });

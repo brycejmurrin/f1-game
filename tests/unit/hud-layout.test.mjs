@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
@@ -14,7 +14,6 @@ import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
 // hud-layout reads CamGroups at eval (tools/manifest.cjs HARD_EDGES), so every
 // harness evaluates the two together, in load order.
@@ -1728,6 +1727,60 @@ test("only the unplaced touch broadcast map clears pedals without resizing or sa
   map.removeAttribute("data-hl-user");state.broadcast=false;assert.equal(fit().left,54,"standard profile remains unchanged");
   state.broadcast=true;state.desktop=true;assert.equal(fit().left,54,"desktop remains unchanged");
   state.desktop=false;viewport.innerWidth=390;viewport.innerHeight=844;assert.equal(fit().left,54,"portrait remains unchanged");
+});
+
+test("portrait Helmet keeps v4 map and gaps off timing without persisting the fit", () => {
+  // Time, map and chrome rectangles from the 393×852 Bahrain import receipt.
+  // Gaps are populated later in the race, with a bank placement over the map.
+  const viewport = { innerWidth: 393, innerHeight: 852 };
+  const elements = {};
+  const make = (selector, left, top, width, height) => {
+    const el = elements[selector] = fakeEl();
+    el.getBoundingClientRect = () => {
+      const x = left + parseFloat(el.props["--hud-clear-x"] || 0) + parseFloat(el.props["--hud-portrait-x"] || 0);
+      const y = top + parseFloat(el.props["--hud-clear-y"] || 0) + parseFloat(el.props["--hud-portrait-y"] || 0);
+      return { left: x, top: y, right: x + width, bottom: y + height, width, height };
+    };
+    return el;
+  };
+  const tower = make(".hud-top", 127.57, 67, 198.49, 30.94);
+  const map = make("#minimap", 5.41, 67, 174, 174);
+  const gaps = make(".hud-gaps", 145, 100, 118, 42);
+  const cam = make("#btn-cam", 236.77, 115.55, 95.69, 44.55);
+  const pause = make("#pausebtn", 338.45, 67, 44.55, 44.55);
+  const brake = make("#btn-brake", 326.31, 646.26, 64.02, 80.02);
+  const steering = make("#btn-steer-left", 0, 743.16, 81.64, 74.84);
+  const before = { v: 4, standard: { helmet: { map: { x: -5.28, y: 0, s: 135.9375 }, gaps: { x: 0, y: 0, s: 100 } } } };
+  const body = { ...fakeEl(), classList: { contains: () => false } };
+  const { H, written } = load({ hudLayout: before }, { ctx: { window: viewport }, doc: {
+    readyState: "loading", body, getElementById: id => elements["#" + id] || null,
+    querySelector: q => elements[q] || null,
+    querySelectorAll: q => q.includes("#btn-cam") ? [cam, brake, steering] : [],
+  } });
+  H.setCam("helmet");
+  const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const rects = items => items.map(el => el.getBoundingClientRect());
+  const controls = [cam, pause, brake, steering];
+  const controlsBefore = rects(controls);
+  const fitted = rects([map, gaps]);
+  assert.equal(fitted[0].width, 174);
+  assert.ok(fitted.every(r => !overlaps(r, tower.getBoundingClientRect())));
+  assert.ok(!overlaps(...fitted));
+  assert.ok(fitted.every(r => controlsBefore.every(c => !overlaps(r, c))));
+  H.keepUser(); H.clearReadouts();
+  assert.deepEqual(rects([map, gaps]), fitted, "repeated fit uses the original placed rectangles");
+  assert.deepEqual(rects(controls), controlsBefore);
+  body.setAttribute("data-hud-arrange", "1");
+  H.clearReadouts();
+  assert.ok(overlaps(map.getBoundingClientRect(), tower.getBoundingClientRect()), "the editor exposes the original overlap");
+  body.removeAttribute("data-hud-arrange");
+  H.clearReadouts();
+  assert.deepEqual(rects([map, gaps]), fitted);
+  viewport.innerWidth = 852; viewport.innerHeight = 393;
+  H.clearReadouts();
+  assert.equal(map.hasAttribute("data-hl-portrait-fit"), false);
+  assert.equal(gaps.hasAttribute("data-hl-portrait-fit"), false);
+  assert.deepEqual(written.hudLayout, before);
 });
 
 // Real SettingRow + HudElements + HudLayout, including the original preference

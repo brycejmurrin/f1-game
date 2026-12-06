@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, wri
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromiumPath } from "../lib/chromium-path.mjs";
+import { chromiumPath, executableFile } from "../lib/chromium-path.mjs";
 import { BRYCE_DPR, BRYCE_WINDOWS } from "../lib/bryce-phone.mjs";
 import { liveSpecRun } from "../ci/test-bg.mjs";
 import { readLock, reapStaleLock, processBirth, compareJobBirth, readJobExitReceipt, jobCleanupStatus } from "./job-admission.mjs";
@@ -179,11 +179,74 @@ async function endpointTargets(port) {
   } catch (e) { return { error: e.cause?.code || e.name }; }
 }
 const argOf = (args, flag, d) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : d; };
-function launch(cmd, args, marker, log) {
-  const fd = openSync(path.join(DIR, log), "a");
-  const child = spawn(cmd, args, { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd] });
-  child.unref();
-  return { pid: child.pid, marker, cmd: path.basename(cmd), log: path.relative(ROOT, path.join(DIR, log)) };
+// Real binaries, not PATH shell wrappers (Cloud's /usr/local/bin/google-chrome forces a shared
+// profile and a fixed debugging port). Same preference as playwright-mcp.sh / chrome-devtools-mcp.sh.
+const CHROME_CANDIDATES = ["/opt/google/chrome/chrome", "/usr/bin/google-chrome-stable"];
+const NO_CHROMIUM = "no Chromium found; set CHROMIUM_PATH or run: npx playwright install chromium";
+// Explicit CHROMIUM_PATH / CHROME / PW_CHROMIUM that is not executable is a refusal.
+// Nothing discovered is the existing "no Chromium" error. Both are decided before any child exists.
+export function resolveChrome({ env = process.env, usable = executableFile, fallback = chromiumPath } = {}) {
+  const explicit = env.CHROMIUM_PATH || env.CHROME || env.PW_CHROMIUM;
+  if (explicit) {
+    if (!usable(explicit)) return { chrome: null, error: `refusing to start: ${explicit} is not a Chromium binary` };
+    return { chrome: explicit, error: null };
+  }
+  const chrome = CHROME_CANDIDATES.find((p) => usable(p)) || fallback();
+  if (!chrome) return { chrome: null, error: NO_CHROMIUM };
+  return { chrome, error: null };
+}
+// Detached spawn. The error listener is on before the next turn, so a bad binary rejects
+// this promise instead of crashing the process on an unhandled 'error'.
+export function launch(cmd, args, marker, log, { spawnFn = spawn, open = openSync, dir = DIR, cwd = ROOT } = {}) {
+  const logPath = path.join(dir, log);
+  const fd = open(logPath, "a");
+  return new Promise((resolve, reject) => {
+    let child;
+    try { child = spawnFn(cmd, args, { cwd, detached: true, stdio: ["ignore", fd, fd] }); }
+    catch (e) { reject(e); return; }
+    if (!child || typeof child.on !== "function") { reject(Error(`spawn ${cmd} returned no process`)); return; }
+    let settled = false;
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err instanceof Error ? err : Error(String(err)));
+    });
+    const opened = () => {
+      if (settled) return;
+      settled = true;
+      if (typeof child.unref === "function") child.unref();
+      resolve({ pid: child.pid, marker, cmd: path.basename(cmd), log: path.relative(ROOT, logPath) });
+    };
+    if (typeof child.once === "function") child.once("spawn", opened);
+    else child.on("spawn", opened);
+  });
+}
+function refusalFrom(err) {
+  const msg = err?.message || String(err);
+  return Error(msg.startsWith("refusing to start:") ? msg : `refusing to start: ${msg}`);
+}
+// Chromium lookup first, then the :3456 server, then Chrome. A miss throws with nothing spawned.
+// A spawn error stops whatever this call already launched and returns a refusal.
+export async function openDebugSession({
+  env = process.env, usable = executableFile, fallback = chromiumPath,
+  serverUp = false, port = 9222, url, webgpu = false, headlessGame = false, device = "phone-landscape",
+  serverPort = SERVER_PORT, launchFn = launch, stopFn = stop,
+} = {}) {
+  const resolved = resolveChrome({ env, usable, fallback });
+  if (!resolved.chrome) throw Error(resolved.error || NO_CHROMIUM);
+  const procs = [];
+  const track = async (role, cmd, args, marker, logName) => {
+    let row;
+    try { row = await launchFn(cmd, args, marker, logName); }
+    catch (e) {
+      if (procs.length) await stopFn({ pids: { procs } });
+      throw refusalFrom(e);
+    }
+    procs.push({ role, ...row });
+  };
+  if (!serverUp) await track("server", "python3", ["-m", "http.server", String(serverPort), "--bind", "127.0.0.1"], `http.server ${serverPort}`, "server.log");
+  await track("chrome", resolved.chrome, chromeArgs({ port, url: headlessGame ? "about:blank" : url, webgpu, device }), `--remote-debugging-port=${port}`, "chrome.log");
+  return procs;
 }
 export async function main(args = process.argv.slice(2)) {
   const cmd = args.includes("--help") || args.includes("-h") ? "help" : args[0] || "help";
@@ -214,24 +277,21 @@ export async function main(args = process.argv.slice(2)) {
     }
     if (!existsSync(".git") && !existsSync(path.join(ROOT, "index.html"))) throw Error("run from the repo checkout");
     mkdirSync(DIR, { recursive: true }); mkdirSync(PROFILE, { recursive: true });
-    const procs = [];
     const serverUp = await fetch(`http://127.0.0.1:${SERVER_PORT}/`, { signal: AbortSignal.timeout(1500) }).then(() => true, () => false);
     // The checkout's gitignored generated files (docs/notes/DEPLOY-TIME-GEN-2026-10-28.md): built before Chrome loads the title.
     const { ensureBuilt } = await import("../gen/ensure-built.mjs"); ensureBuilt();
-    if (!serverUp) procs.push({ role: "server", ...launch("python3",["-m", "http.server", String(SERVER_PORT), "--bind", "127.0.0.1"], `http.server ${SERVER_PORT}`, "server.log") });
-    // Prefer a real Chromium binary over PATH shell wrappers (Cloud's
-    // /usr/local/bin/google-chrome forces a shared profile + fixed debugging
-    // port). Match tools/mcp/playwright-mcp.sh / chrome-devtools-mcp.sh.
-    const chrome = process.env.CHROMIUM_PATH || process.env.CHROME || process.env.PW_CHROMIUM
-      || ["/opt/google/chrome/chrome", "/usr/bin/google-chrome-stable"].find(existsSync)
-      || chromiumPath();
-    if (!chrome) throw Error("no Chromium found; set CHROMIUM_PATH or run: npx playwright install chromium");
-    procs.push({ role: "chrome", ...launch(chrome, chromeArgs({ port, url: headlessGame ? "about:blank" : url, webgpu, device }), `--remote-debugging-port=${port}`, "chrome.log") });
+    // openDebugSession resolves Chromium before it spawns the :3456 server.
+    // Bare `process` in this block is the local `procs` to the checker (TS2552); the global is unambiguous.
+    const nodeBin = globalThis.process.execPath;
+    const procs = await openDebugSession({ serverUp, port, url, webgpu, headlessGame, device });
     writeFileSync(PID_FILE, JSON.stringify({ port, device, startedAt: new Date().toISOString(), procs }, null, 2) + "\n");
     for (let i = 0; i < 60; i++) {
       const t = await endpointTargets(port);
       if (Array.isArray(t) && t.length) {
-        procs.push({ role: "holder", ...launch(process.execPath, [fileURLToPath(import.meta.url), "_hold", String(port), device], "debug-chrome.mjs _hold", "holder.log") });
+        let holder;
+        try { holder = await launch(nodeBin, [fileURLToPath(import.meta.url), "_hold", String(port), device], "debug-chrome.mjs _hold", "holder.log"); }
+        catch (e) { await stop(); rmSync(PID_FILE, { force: true }); throw refusalFrom(e); }
+        procs.push({ role: "holder", ...holder });
         writeFileSync(PID_FILE, JSON.stringify({ port, device, startedAt: new Date().toISOString(), procs }, null, 2) + "\n");
         const discovery = await writeDiscovery(port).then(f => f, e => `failed: ${e.message}`);
         let headless = null;

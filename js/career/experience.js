@@ -9,16 +9,23 @@ const CareerExperience = (function () {
 
   // Cumulative, from c.tally: c.history is only the last HISTORY_MAX seasons.
   // A career without one (a hand-built object) sums what history it has.
-  function totals(c) {
-    const history = c && Array.isArray(c.history) ? c.history : [];
-    const results = c && Array.isArray(c.results) ? c.results : [];
-    const tally = c && c.tally && typeof c.tally === "object" ? c.tally : {
+  // That sum is Career.tallyOf, read at call time. A VM that loads this file
+  // without Career (career-experience.test.mjs boots dom.js + this file +
+  // results-story.js, and stubs Career without tallyOf) keeps the same inline sum.
+  function historyTally(history) {
+    return {
       seasons: history.length,
       wins: history.reduce((n, h) => n + (h.wins || 0), 0),
       podiums: history.reduce((n, h) => n + (h.podiums || 0), 0),
       titles: history.filter((h) => h.pos === 1).length,
       cTitles: history.filter((h) => h.cPos === 1).length,
     };
+  }
+  function totals(c) {
+    const history = c && Array.isArray(c.history) ? c.history : [];
+    const results = c && Array.isArray(c.results) ? c.results : [];
+    const tally = c && c.tally && typeof c.tally === "object" ? c.tally
+      : (c && typeof Career !== "undefined" && Career.tallyOf ? Career.tallyOf(c) : historyTally(history));
     return {
       wins: results.filter((r) => r.p === 1).length + tally.wins,
       podiums: results.filter((r) => r.p > 0 && r.p <= 3).length + tally.podiums,
@@ -62,7 +69,6 @@ const CareerExperience = (function () {
     image.alt = (t.name || t.id || "Next race") + " circuit";
     image.loading = "lazy"; image.decoding = "async";
     image.onerror = () => { image.hidden = true; };
-    card.appendChild(image);
     const body = el("div");
     body.append(el("div", "cr-nr-round", "ROUND " + (c.season.round + 1) + " OF " + st.rounds),
       el("h3", "cr-nr-name", t.name), el("p", "cr-nr-country", (typeof SeasonCal !== "undefined" && SeasonCal.gpName ? SeasonCal.gpName(t, seasonCal().map((x) => x.id)) : t.gp) || t.country || ""));
@@ -70,14 +76,26 @@ const CareerExperience = (function () {
     if (t.lengthKm) facts.appendChild(el("span", "", t.lengthKm + " km"));
     if (t.country) facts.appendChild(el("span", "", t.country));
     facts.appendChild(el("span", "", team ? team.name : c.team));
-    body.appendChild(facts);
     const objective = st.obj;
     if (objective) {
       const brief = part("p", "objective");
-      brief.append(el("strong", "", "Your next objective"), el("span", "", Career.objectiveLabel(objective)));
+      brief.append(el("strong", "", "Objective"), el("span", "", Career.objectiveLabel(objective)));
       body.appendChild(brief);
+      if (Career.objectiveLocked()) {
+        body.appendChild(el("p", "cr-note", "Locked for this weekend"));
+      } else {
+        const change = el("button", "sel-chip", "CHANGE OBJECTIVE");
+        change.type = "button";
+        change.setAttribute("aria-controls", "cr-objective-choices");
+        change.onclick = () => {
+          const choices = G.$("cr-objective-choices");
+          (choices?.querySelector('[aria-pressed="true"]') || choices)?.focus();
+        };
+        body.appendChild(change);
+      }
     }
-    card.appendChild(body);
+    body.appendChild(facts);
+    card.append(body, image);
     return card;
   }
 

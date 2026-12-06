@@ -1025,16 +1025,23 @@ export const bothChecks = (a, b) => (o) => {
  * broad car rode only as a first car, one per train. The retest row's tip side is what lands on the deploy tip after
  * the TRAIN's own CI run, and the screen knows it for the expected path (screenTipSide): a fold onto the deploy tip is
  * the tip its CI runs on, so nothing; a fold stacked on running train N meets N's merge, so N's own diff (its
- * manifest base to its head). The bound plans that with the gate's own retestSelect, so the screen's bound and the
- * row's plan are one function on the same inputs. An unreadable manifest or diff hands the bound no tip side, and it
+ * manifest base to its head). An unreadable manifest or diff hands the bound no tip side, and it
  * reads "every file" (strict). A merge the screen cannot know of (a PR landing alone mid-train) can still make the row
  * refuse for breadth: the train closes `stale` (no bisect) and the next one, built on that tip, has it inside its CI.
  * (A first cut read each car's merge base to the fold base; that counted every tip-touched test the train's own CI
- * runs anyway, and read #8281 and #8296 at ~600 s on 85f2ecbf.) */
+ * runs anyway, and read #8281 and #8296 at ~600 s on 85f2ecbf.)
+ *
+ * PER CAR, NOT THE OPEN TRAIN (#8729). Charging N's diff as that tip side made every car stacked on N pay for N's
+ * re-test (land runs 47449742538 and 47450900303: "newer tip 317" / "newer tip 273", then one car a train). N's own CI
+ * already ran that selection; this fold's base is N's head, so the diff from that base is the re-test this train adds.
+ * A known tip-side list is therefore not passed to the bound. Earlier cars of THIS fold stay in that diff, and the
+ * fold still stops at the gate's line (#6686: a union the retest row will refuse must not be rebuilt forever). A car
+ * over the line on the fold's own paths, with nothing else aboard, still defers. null stays strict. */
 
-/** The tip side the screen hands retestBound for folds onto `base`: [] onto the deploy tip (no `onto`); the paths of
+/** The tip side screenTipSide can read for folds onto `base`: [] onto the deploy tip (no `onto`); the paths of
  *  running train `onto` (its manifest base → its head, which must be `base`) when stacked on it; null when that cannot
- *  be read (the bound then reads every file). Git and the PR body only. → [paths] | null. */
+ *  be read. retestBudget does not charge a list (#8729); null is the strict side (every file). Git and the PR body
+ *  only. → [paths] | null. */
 export function screenTipSide({ base, onto = null, git }) {
   if (!onto) return [];
   const m = trainManifest(onto.body);
@@ -1045,17 +1052,21 @@ export function screenTipSide({ base, onto = null, git }) {
 }
 
 /** The screen's retest budget for folds onto `base`: `bound(paths, { newer })` → { ms, files, how } | { error };
- *  `limitMs` the gate's line; `newer` screenTipSide (null: the bound reads every file). Every doubt in the bound itself
- *  (a diff or bound that cannot be read or throws, no estimate) accepts: the train's own retest row still measures it,
- *  as before. → ({ tree, kept, lead }) → { ok, why?, ms?, defer? }. */
+ *  `limitMs` the gate's line. `newer` is screenTipSide. A known list (N's files, or [] onto the deploy tip) is not
+ *  charged: the paths are the fold's diff from `base`, the re-test this train adds (#8729). null means the side
+ *  could not be read and the bound counts every file. Every doubt in the bound itself (a diff or bound that cannot
+ *  be read or throws, no estimate) accepts: the train's own retest row still measures it, as before.
+ *  → ({ tree, kept, lead }) → { ok, why?, ms?, defer? }. */
 export function retestBudget({ base, newer = null, cwd = ROOT, git = gitIn(cwd), bound, limitMs, log = () => {} }) {
+  // Known tip side: this car is not billed for the open train. Unknown (null): every file, strict.
+  const tip = Array.isArray(newer) ? [] : newer;
   return ({ tree, kept = 0, lead = false }) => {
     if (!kept && lead) return { ok: true };
     const d = git(["diff", "--name-only", base, tree]);
     if (d.status !== 0) return { ok: true };
     let b;
     // A throw (an unreadable timings file, say) must not fail the screen job and stop every train (#6692 finding 4).
-    try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer }); } catch (e) {
+    try { b = bound(String(d.stdout || "").split("\n").map((l) => l.trim()).filter(Boolean), { newer: tip }); } catch (e) {
       log(`  (retest bound threw: ${String(e?.message || e).split("\n")[0]}; the car is accepted and the gate's retest row still measures it)`);
       return { ok: true, ms: null };
     }

@@ -794,6 +794,7 @@ test("windowed telemetry retains the lap clock and refuses unequal leading/trail
 
 test("telemetry uses speed preferences in channels, gauges, axis and summary without changing canonical data", () => {
   const context = vm.createContext({ GameStore: { store: { get: (_key, fallback) => fallback, set() {} } } });
+  seedDom(context);   // appearance-opts reads speed units through Dom.oneOf at eval
   for (const file of ["js/core/mat4.js", "js/ui/appearance-opts.js", "js/data/telemetry-model.js", "js/data/telemetry-player.js", "js/data/telemetry-render.js"])
     vm.runInContext(readFileSync(file, "utf8"), context, { filename: absSrc(file) });
   const opts = vm.runInContext("AppearanceOpts", context), model = vm.runInContext("DataTelemetryModel", context);

@@ -11,6 +11,7 @@
 // tests used to seed localStorage and reload for exactly that), forgets the
 // fitted parts, and comes in through START.
 // tests/helpers/shared-page.js has the mechanics.
+import { pickGarageCategory } from "../helpers/garage-ui.js";
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { galleryPath } from "../helpers/output-paths.js";
 import { frameContent, screenshotPixels } from "../helpers/visual-oracle.js";
@@ -45,7 +46,7 @@ async function openSetup(page, team = "mclaren", opts) {
 }
 
 async function openCat(page, catId) {
-  await page.locator(`#cs-tabs [data-cs-cat="${catId}"]`).click();
+  await pickGarageCategory(page, catId);
 }
 
 function opt(page, optId) {
@@ -66,13 +67,15 @@ async function catalogOpt(page, catId, optId) {
 test.describe("Car setup catalog — all categories render", () => {
   test.use({ viewport: LANDSCAPE });
 
-  test("every catalog category label is visible", async ({ page }) => {
+  test("the compact chooser lists every catalog category", async ({ page }) => {
     await openSetup(page, "mclaren", { draw: true });
 
     const ids = await page.evaluate(() => Parts.CATALOG.map((c) => c.id));
     expect(ids.length, "Parts.CATALOG has categories").toBeGreaterThan(0);
+    const chooser = page.getByRole("combobox", { name: "Garage category" });
+    await expect(chooser).toBeVisible();
     for (const id of ids) {
-      await expect(page.locator(`#cs-tabs [data-cs-cat="${id}"]`)).toBeVisible();
+      await expect(chooser.locator(`option[value="${id}"]`)).toHaveCount(1);
     }
     await page.screenshot({ path: galleryPath("parts-catalog", "catalog-all-categories.png") });
   });

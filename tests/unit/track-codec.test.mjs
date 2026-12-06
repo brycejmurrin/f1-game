@@ -313,6 +313,27 @@ test("a hostile 282-char share code of a ~990 km loop is refused before anything
   }
 });
 
+// #8338 row 5 — the 0.25 m lattice is what the content id is hashed from.
+// Half a step snaps back onto the same point; the next quarter is a new circuit.
+test("a sub-lattice nudge keeps the content id; the next quarter changes it (#8338 row 5)", () => {
+  const { C } = bootEditor();
+  const base = C.sanitize(design());
+  const under = C.sanitize(design({ pts: base.pts.map((p) => [p[0] + 0.1, p[1] - 0.1]) }));
+  assert.equal(under.id, base.id, "0.1 m rounds back onto the stored point");
+  assert.deepEqual(plain(under.pts), plain(base.pts));
+  const moved = base.pts.map((p, i) => i === 3 ? [p[0] + 0.2, p[1]] : p.slice());
+  const over = C.sanitize(design({ pts: moved }));
+  assert.notEqual(over.id, base.id, "0.2 m rounds to the next quarter");
+  assert.equal(over.pts[3][0], base.pts[3][0] + 0.25);
+  const h = C.sanitize(design({ heights: base.pts.map((_, i) => (i === 1 ? -0.13 : 0)) }));
+  assert.equal(h.heights[1], -0.25, "node heights use the same quarter");
+  const bank = C.sanitize(design({ bankZones: [{ frac: 0.4, angleDeg: 0.13, widthM: 80 }] }));
+  assert.equal(bank.bankZones[0].angleDeg, 0.25, "bank angles use the same quarter");
+  for (const v of [0, 0.1, 0.125, -0.13, 1.2, 7.9]) assert.equal(C.q(v), Math.round(v * 4) / 4, String(v));
+  const viaExport = design({ pts: base.pts.map((p) => [C.q(p[0] + 0.1), C.q(p[1] - 0.1)]) });
+  assert.equal(C.sanitize(viaExport).id, base.id, "CustomTracks.q is the lattice sanitize stores");
+});
+
 test("#7715: sanitizeCountry slices by code point and the country survives encode→decode", async () => {
   const { CD, C } = bootEditor();
   const c = C.sanitizeCountry("A".repeat(31) + "\u{10330}" + "B");

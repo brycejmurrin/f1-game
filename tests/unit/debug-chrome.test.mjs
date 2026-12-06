@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant } from "../../tools/mcp/debug-chrome.mjs";
-import { readLock, lockPayload, reapStaleLock } from "../../tools/mcp/job-admission.mjs";
+import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession } from "../../tools/mcp/debug-chrome.mjs";
+import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -155,6 +156,53 @@ test("browser lock: reaping never removes a lock a new owner wrote after the sta
     assert.equal(nodeFs.existsSync(lock), false);
   } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
 });
+test("an old corrupt or unreadable lock is reaped; a fresh one stays held and names its path (#8561)", () => {
+  const dir = tmpDir("browser-lock-corrupt-"), lock = nodePath.join(dir, "apex-browser.lock");
+  const age = (file) => {
+    const seconds = (Date.now() - CORRUPT_LOCK_STALE_MS - 5000) / 1000;
+    nodeFs.utimesSync(file, seconds, seconds);
+  };
+  try {
+    nodeFs.writeFileSync(lock, "garbage");
+    age(lock);
+    assert.equal(readLock(lock).stale, true, "old non-JSON is stale");
+    assert.equal(readLock(lock).error, "unreadable");
+    assert.equal(reapStaleLock(lock).reaped, true, "reapStaleLock removes an old corrupt lock");
+    assert.equal(nodeFs.existsSync(lock), false);
+
+    nodeFs.writeFileSync(lock, JSON.stringify({ tool: "chrome-devtools" }));
+    age(lock);
+    assert.equal(readLock(lock).error, "invalid owner");
+    assert.equal(reapStaleLock(lock).reaped, true, "an old lock with no pid is stale too");
+
+    nodeFs.writeFileSync(lock, "still-garbage");
+    age(lock);
+    nodeFs.chmodSync(lock, 0);
+    const unread = readLock(lock);
+    assert.equal(unread.error, "unreadable");
+    assert.equal(unread.stale, true, "an old file we cannot read is stale");
+    assert.equal(unread.path, lock);
+    assert.equal(reapStaleLock(lock).reaped, true, "reap removes an old unreadable lock");
+    assert.equal(nodeFs.existsSync(lock), false);
+
+    nodeFs.writeFileSync(lock, "garbage");
+    const fresh = readLock(lock);
+    assert.equal(fresh.held, true);
+    assert.equal(fresh.stale, false, "a corrupt lock younger than the window stays held");
+    assert.equal(fresh.path, lock, "the refusal can name the path");
+    assert.equal(reapStaleLock(lock).reaped, false);
+    assert.equal(nodeFs.readFileSync(lock, "utf8"), "garbage");
+
+    const loop = nodePath.join(dir, "loop.lock");
+    nodeFs.symlinkSync("loop.lock", loop);
+    const undated = readLock(loop);
+    assert.equal(undated.held, true);
+    assert.equal(undated.stale, false);
+    assert.equal(undated.error, "unreadable");
+    assert.equal(undated.path, loop, "a lock we cannot date still names its path");
+    assert.equal(reapStaleLock(loop).reaped, false);
+  } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
+});
 test("debug-chrome start refuses while another holder has the lock or a browser job runs", () => {
   const dir = tmpDir("debug-chrome-occ-");
   const lockPath = nodePath.join(dir, "apex-browser.lock"), jobDir = nodePath.join(dir, "jobs");
@@ -190,6 +238,103 @@ test("debug-chrome start refuses while another holder has the lock or a browser 
     assert.equal(JSON.parse(nodeFs.readFileSync(marker)).cleanup.complete, true, "the occupancy reader records durable completion");
   } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Rows 4 and 5 (#8554): no real browser. A scripted spawn emits spawn or error on a later turn,
+// the same timing as node:child_process, so a missing error listener is an uncaught exception.
+function scriptedSpawn(failOn) {
+  const calls = [];
+  const spawnFn = (cmd, args, opts) => {
+    const child = new EventEmitter();
+    const rec = { cmd, args, opts, listened: false };
+    child.pid = 5000 + calls.length;
+    child.unref = () => { rec.unrefed = true; };
+    calls.push(rec);
+    process.nextTick(() => {
+      rec.listened = child.listenerCount("error") > 0;
+      if (cmd === failOn) child.emit("error", Object.assign(new Error(`spawn ${cmd} ENOENT`), { code: "ENOENT" }));
+      else child.emit("spawn");
+    });
+    return child;
+  };
+  return { calls, spawnFn };
+}
+const launched = (spawnFn) => (cmd, args, marker, log) => launch(cmd, args, marker, log, { spawnFn, open: () => 1 });
+async function settled(promise) {
+  let timer;
+  const hung = new Promise((resolve) => { timer = setTimeout(resolve, 1000, "hung"); });
+  try { return await Promise.race([promise.then(() => null, (e) => e), hung]); }
+  finally { clearTimeout(timer); }
+}
+
+test("with no Chromium found, start spawns no :3456 server", async () => {
+  const { calls, spawnFn } = scriptedSpawn("");
+  const err = await settled(openDebugSession({
+    env: {}, usable: () => false, fallback: () => undefined, serverUp: false, launchFn: launched(spawnFn),
+  }));
+  assert.equal(err && err.message, "no Chromium found; set CHROMIUM_PATH or run: npx playwright install chromium");
+  assert.deepEqual(calls, []);
+});
+
+test("a missing CHROMIUM_PATH refuses and does not spawn", async () => {
+  const { calls, spawnFn } = scriptedSpawn("/no/such/chromium");
+  const err = await settled(openDebugSession({
+    env: { CHROMIUM_PATH: "/no/such/chromium" },
+    usable: () => false,
+    fallback: () => { throw Error("lookup must not continue past a bad CHROMIUM_PATH"); },
+    serverUp: false,
+    launchFn: launched(spawnFn),
+  }));
+  assert.equal(err && err.message, "refusing to start: /no/such/chromium is not a Chromium binary");
+  assert.deepEqual(calls, []);
+});
+
+test("a Chromium spawn error refuses, handles the error event, and stops the server it started", async () => {
+  const bin = "/opt/chrome/chrome";
+  const { calls, spawnFn } = scriptedSpawn(bin);
+  const stopped = [];
+  let unhandled = null;
+  const trap = (e) => { unhandled = e; };
+  process.on("uncaughtException", trap);
+  let err;
+  try {
+    err = await settled(openDebugSession({
+      env: { CHROMIUM_PATH: bin },
+      usable: () => true,
+      fallback: () => undefined,
+      serverUp: false,
+      port: 9222,
+      launchFn: launched(spawnFn),
+      stopFn: async ({ pids }) => { stopped.push(pids.procs.map((p) => ({ role: p.role, pid: p.pid }))); },
+    }));
+    await new Promise((r) => setImmediate(r));
+  } finally { process.off("uncaughtException", trap); }
+  assert.equal(unhandled, null);
+  assert.equal(err && err.message, `refusing to start: spawn ${bin} ENOENT`);
+  assert.deepEqual(calls.map((c) => c.cmd), ["python3", bin]);
+  assert.equal(calls[0].args.join(" "), "-m http.server 3456 --bind 127.0.0.1");
+  assert.equal(calls[0].opts.detached, true);
+  assert.equal(calls[1].listened, true);
+  assert.equal(calls[0].unrefed, true);
+  assert.deepEqual(stopped, [[{ role: "server", pid: 5000 }]]);
+});
+
+test("a spawn error with the static server already up does not invent a server to stop", async () => {
+  const bin = "/opt/chrome/chrome";
+  const { calls, spawnFn } = scriptedSpawn(bin);
+  const stopped = [];
+  const err = await settled(openDebugSession({
+    env: { CHROMIUM_PATH: bin },
+    usable: () => true,
+    fallback: () => undefined,
+    serverUp: true,
+    launchFn: launched(spawnFn),
+    stopFn: async () => { stopped.push("stopped"); },
+  }));
+  assert.equal(err && err.message, `refusing to start: spawn ${bin} ENOENT`);
+  assert.deepEqual(calls.map((c) => c.cmd), [bin]);
+  assert.deepEqual(stopped, []);
+});
+
 test("apex_debug_chrome start takes the browser lock; status and stop stay tree", () => {
   const lock = nodePath.join(REPO, "scratch", "apex-browser.lock");
   nodeFs.mkdirSync(nodePath.dirname(lock), { recursive: true });

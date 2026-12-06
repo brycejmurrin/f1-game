@@ -139,7 +139,7 @@ function withFeatures(on, fn) {
 
 // The real LightBudget in its own realm (setSlots is process state); GfxHi stands in for the lazy HI bundle.
 function lightBudget(hi) {
-  const ctx = vm.createContext(hi ? { GfxHi: { tlxSlots: () => 64, HI_CHUNK: 32 } } : {});
+  const ctx = vm.createContext(hi ? { GfxHi: { hiSlots: () => 64, HI_CHUNK: 32 } } : {});
   vm.runInContext(read("js/render/shared/light-budget.js") + "\n;globalThis.LightBudget = LightBudget;", ctx, { filename: absSrc("js/render/shared/light-budget.js") });
   ctx.LightBudget.setSlots(hi ? 64 : 48);
   return ctx.LightBudget;
@@ -192,7 +192,7 @@ function postChain(webgpu) {
 
 test("producers: LightBudget.hiBuilt, LiveryTex.liveryHiUsed and CarDraw carDetailUsed report what was built", () => {
   assert.equal(lightBudget(false).hiBuilt(), false, "48 slots: the HI loop was not compiled");
-  assert.equal(lightBudget(true).hiBuilt(), true, "64 slots through GfxHi.tlxSlots: the HI loop was compiled");
+  assert.equal(lightBudget(true).hiBuilt(), true, "64 slots through GfxHi.hiSlots: the HI loop was compiled");
 
   for (const on of [false, true]) {
     const LT = liveryTex({ feature: (n) => on && n === "liveryHi" });

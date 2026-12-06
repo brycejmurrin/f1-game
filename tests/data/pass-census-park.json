@@ -1,8 +1,8 @@
 {
  "_doc": "pass-census --park exact baselines (#4783 row 1): per pass the [min, max] draw calls and triangles per render on a parked, frozen frame, and three's memory counters. Built by `node tools/gfx/pass-census-lib.mjs --collect`; never hand-edited. No tolerance: a diff is a change in what the frame draws.",
  "source": {
-  "run": "45000459060",
-  "sha": "6f13ee4feba8504603d7b842c5e3486bdfba366a",
+  "run": "47448475248",
+  "sha": "e39d37b64cab80d5e7b90e22d02142248ef8748f",
   "adapter": "perf-census-webgpu.yml on ubuntu-latest; adapterInfo vendor google, architecture swiftshader (software WebGPU)"
  },
  "cells": {
@@ -18,27 +18,57 @@
       1
      ]
     },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 20x11": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 40x22": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
     "output 640x360": {
      "calls": [
       29,
       29
      ],
      "tris": [
-      158251,
-      158251
+      164007,
+      164007
      ]
     },
-    "rt 160x90": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 20x11": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -68,27 +98,7 @@
       1
      ]
     },
-    "rt 40x22": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
     "rt 640x360": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 80x45": {
      "calls": [
       1,
       1
@@ -115,17 +125,37 @@
       1
      ]
     },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
     "output 640x360": {
      "calls": [
       29,
       29
      ],
      "tris": [
-      147513,
-      147513
+      153304,
+      153304
      ]
     },
-    "rt 160x90": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -154,16 +184,6 @@
       1,
       1
      ]
-    },
-    "rt 80x45": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
     }
    },
    "memory": {
@@ -182,14 +202,64 @@
       1
      ]
     },
-    "output 233x67": {
+    "TLXPostMirrorGrade 116x33": {
      "calls": [
-      10,
-      10
+      1,
+      1
      ],
      "tris": [
-      30019,
-      30019
+      1,
+      1
+     ]
+    },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 20x11": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 233x67": {
+     "calls": [
+      9,
+      9
+     ],
+     "tris": [
+      26628,
+      26628
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 40x22": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
      ]
     },
     "output 640x360": {
@@ -198,21 +268,11 @@
       30
      ],
      "tris": [
-      153041,
-      153041
+      158869,
+      158869
      ]
     },
-    "rt 160x90": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 20x11": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -242,27 +302,7 @@
       1
      ]
     },
-    "rt 40x22": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
     "rt 640x360": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 80x45": {
      "calls": [
       1,
       1
@@ -274,7 +314,7 @@
     }
    },
    "memory": {
-    "renderTargets": 16
+    "renderTargets": 17
    }
   },
   "monaco|helmet|mobile|webgpu|at0.1": {
@@ -289,14 +329,44 @@
       1
      ]
     },
-    "output 140x40": {
+    "TLXPostMirrorGrade 116x33": {
      "calls": [
-      10,
-      10
+      1,
+      1
      ],
      "tris": [
-      25243,
-      25243
+      1,
+      1
+     ]
+    },
+    "output 140x40": {
+     "calls": [
+      9,
+      9
+     ],
+     "tris": [
+      21927,
+      21927
+     ]
+    },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
      ]
     },
     "output 640x360": {
@@ -305,11 +375,11 @@
       30
      ],
      "tris": [
-      142303,
-      142303
+      148166,
+      148166
      ]
     },
-    "rt 160x90": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -338,8 +408,15 @@
       1,
       1
      ]
-    },
-    "rt 80x45": {
+    }
+   },
+   "memory": {
+    "renderTargets": 11
+   }
+  },
+  "monza|chase|desktop|webgpu|at0.1": {
+   "passes": {
+    "TLXPostLDR 640x360": {
      "calls": [
       1,
       1
@@ -348,15 +425,38 @@
       1,
       1
      ]
-    }
-   },
-   "memory": {
-    "renderTargets": 10
-   }
-  },
-  "monza|chase|desktop|webgpu|at0.1": {
-   "passes": {
-    "TLXPostLDR 640x360": {
+    },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 20x11": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 40x22": {
      "calls": [
       1,
       1
@@ -372,21 +472,11 @@
       30
      ],
      "tris": [
-      119347,
-      119347
+      119239,
+      119239
      ]
     },
-    "rt 160x90": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 20x11": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -416,27 +506,7 @@
       1
      ]
     },
-    "rt 40x22": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
     "rt 640x360": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 80x45": {
      "calls": [
       1,
       1
@@ -463,17 +533,37 @@
       1
      ]
     },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
     "output 640x360": {
      "calls": [
       30,
       30
      ],
      "tris": [
-      118651,
-      118651
+      118579,
+      118579
      ]
     },
-    "rt 160x90": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -502,16 +592,6 @@
       1,
       1
      ]
-    },
-    "rt 80x45": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
     }
    },
    "memory": {
@@ -530,14 +610,64 @@
       1
      ]
     },
-    "output 233x67": {
+    "TLXPostMirrorGrade 116x33": {
      "calls": [
-      10,
-      10
+      1,
+      1
      ],
      "tris": [
-      15704,
-      15704
+      1,
+      1
+     ]
+    },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 20x11": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 233x67": {
+     "calls": [
+      8,
+      8
+     ],
+     "tris": [
+      9396,
+      9396
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 40x22": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
      ]
     },
     "output 640x360": {
@@ -546,21 +676,11 @@
       31
      ],
      "tris": [
-      113332,
-      113332
+      113296,
+      113296
      ]
     },
-    "rt 160x90": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 20x11": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -590,27 +710,7 @@
       1
      ]
     },
-    "rt 40x22": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
     "rt 640x360": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
-    },
-    "rt 80x45": {
      "calls": [
       1,
       1
@@ -622,7 +722,7 @@
     }
    },
    "memory": {
-    "renderTargets": 16
+    "renderTargets": 17
    }
   },
   "monza|helmet|mobile|webgpu|at0.1": {
@@ -637,14 +737,44 @@
       1
      ]
     },
-    "output 140x40": {
+    "TLXPostMirrorGrade 116x33": {
      "calls": [
-      10,
-      10
+      1,
+      1
      ],
      "tris": [
-      15636,
-      15636
+      1,
+      1
+     ]
+    },
+    "output 140x40": {
+     "calls": [
+      8,
+      8
+     ],
+     "tris": [
+      9328,
+      9328
+     ]
+    },
+    "output 160x90": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
+     ]
+    },
+    "output 320x180": {
+     "calls": [
+      1,
+      1
+     ],
+     "tris": [
+      1,
+      1
      ]
     },
     "output 640x360": {
@@ -657,7 +787,7 @@
       112636
      ]
     },
-    "rt 160x90": {
+    "output 80x45": {
      "calls": [
       1,
       1
@@ -686,20 +816,10 @@
       1,
       1
      ]
-    },
-    "rt 80x45": {
-     "calls": [
-      1,
-      1
-     ],
-     "tris": [
-      1,
-      1
-     ]
     }
    },
    "memory": {
-    "renderTargets": 10
+    "renderTargets": 11
    }
   }
  }

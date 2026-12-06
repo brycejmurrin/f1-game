@@ -51,12 +51,20 @@ Cursor loads `.claude/skills/` and `.claude/agents/` natively. It enforces a car
 own `readonly:` key, which our cards do not carry, so tell a reviewer subagent in its prompt not to edit. In a cloud
 agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preToolUse` and `subagentStart` hooks do.
 
+**MCP time-to-tools:** not measured. This worker did not time a cold start (the repo MCP servers were already registered when the turn began), and the Cursor probe receipt on #7854 (comment 7323993916) records no time-to-tools.
+
+**browserstack:** present in `.cursor/environment.json` (`mcpServerAllowlist`) and `.cursor/mcp.json` (`mcpServers.browserstack`), both pointing at `tools/mcp/browserstack-mcp.sh`.
+
 ## Codex thread (`lane:codex`, Bryce's own tool, pull-only)
 
-Write the Hand-off block at the first push and add `lane:codex`; the same `land` label lands you. Owner line
-`owner: codex:<session id> until <ISO UTC>`, and the orchestrator route: §Every non-Claude host below. A Codex draft is
-never re-owned on silence alone (its liveness cannot be read): a lapsed lease goes to the orchestrator through
-`needs-orchestrator` and waits for an explicit release (#7854 Codex review); `pr-board` prints it `FOREIGN-LAPSED`. AGENTS.md stays under 32 KiB because it is all a Codex thread loads; where it names a
+Fetch `claude/f1-game-project-26h3ng` before starting a Codex lane. If HEAD is behind, rebase unpublished work onto the fetched tip or stop and report the stale checkout. Work on `codex/<slug>` and claim the issue before editing (§Every non-Claude host).
+
+For a Codex development environment, use `bash tools/env/codex-setup.sh` as the Install script.
+
+Write the Hand-off block at the first push, add `lane:codex`, and use
+`owner: codex:<session id> until <ISO UTC>`. The board routes a lapsed Codex lease to the primary
+orchestrator as `FOREIGN-LAPSED`. The primary posts one notice and may take over after one LIGHT cycle
+without a reply, once it checks the PR head and latest comments. AGENTS.md stays under 32 KiB; where it names a
 Claude-only tool (`Monitor`, `run_in_background`, `subscribe_pr_activity`), Codex uses its own equivalent or skips
 the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **Subagents.** Use the current host's native collaboration tools when delegation is requested. Use the
@@ -65,7 +73,7 @@ the step: for CI, see [`host-watch.md`](host-watch.md) §Codex and Cursor.
 - **GitHub.** Codex writes through the GitHub connector in its cloud task, the `chatgpt-codex-connector` app
   (measured on #6334; issue comments work, #7854 Codex §4; merge, protected labels and Actions cancels untried). The gate does not count
   that app as an agent, so a `config-ok` or `ratchet-raise` a Codex lane adds does nothing: put the request in
-  `next:`. `lane:codex` and `land` work as for any lane.
+  `next:`. `lane:codex` works as for any lane. After `node tools/ci/ship-pr.mjs --pr <n>` exits 0 on that head, Codex flips the PR ready and adds `land` through the connector, and only once its thread has ended (D-065). It does not hand that flip to Claude.
 - **Hooks.** `.codex/hooks.json` loads only in a trusted project, after `/hooks` review; a changed hook is skipped
   until it is re-trusted. Repo hooks in Codex cloud tasks are not documented, so treat them as absent: the
   `.githooks/` pre-commit and pre-push hooks and CI still bind.

@@ -1161,6 +1161,30 @@ const _cockMat = new Float32Array(16), _cockU = [0, 1, 0];   // stabilized cockp
 const _cockP = [0, 0, 0];   // camera-anchored rig origin (see the cockpit branch)
 const tmpR = [0, 0, 0], tmpF = [0, 0, 0], tmpU = [0, 1, 0], tmpP = [0, 0, 0];
 const _groundR = [0, 0, 0], _groundF = [0, 0, 0], _groundU = [0, 1, 0];
+// Body pitch/roll/heave onto tmpMat. Draw-only. The haze anchor is posed before
+// the side-frustum continue (#4751); every other car is posed after it (#7885 m7).
+function poseBody(_baPitch, roll, heave, car) {
+  // Pitch: POSITIVE = NOSE DOWN (c.baPitch; vantage.js reads it). Nose-UP until 2026-10-02.
+    if (_baPitch) {
+      const cp = Math.cos(_baPitch), sp = Math.sin(_baPitch);
+      for (let i = 0; i < 3; i++) {
+        const f = tmpF[i], u = tmpU[i];
+        tmpF[i] = f * cp - u * sp;
+        tmpU[i] = u * cp + f * sp;
+      }
+    }
+    if (roll) {
+      const cr = Math.cos(roll), sr = Math.sin(roll);
+      for (let i = 0; i < 3; i++) {
+        const r = tmpR[i], u = tmpU[i];
+        tmpR[i] = r * cr + u * sr;
+        tmpU[i] = u * cr - r * sr;
+      }
+    }
+    basisMat(tmpR, tmpU, tmpF, tmpP, tmpMat);
+    if (heave) tmpMat[13] += heave;   // body only; _groundMat keeps the tyres planted
+    if (car.pitState === "box") { const a = pits.stopAnim(car); if (a.lift) tmpMat[13] += a.lift; }
+}
 // Pre-allocated scratch matrices — zero-GC hot-path matrix math.
 const MAT_IDENT = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
 // The in-race car model matrix is a REFLECTION (det −1, see basisMat/tmpU). The
@@ -2612,7 +2636,7 @@ async function startRaceBody() {
   wxArc.startChangeable(0);
   recomputePlayerMods();
   rlap("finish");
-  if (isTimeTrial()) { records.begin(); Ghost.startLap(); /* InputGhost armed in records.begin */ }
+  if (isTimeTrial()) { records.begin(true); Ghost.startLap(); /* InputGhost armed in records.begin */ }
   // THE ENVELOPE THIS RACE WILL BE DRIVEN IN, logged once at the green light: the ring is attached to every
   // failing spec, so a pace/parts/weather failure explains itself. Below recomputePlayerMods() so the mods/aeroLoad
   // it reports are this session's (race()/tt() reach here with no garage pass).
@@ -2737,8 +2761,10 @@ const _seasonEntryIds = new WeakMap();
 let _nextSeasonEntryId = 0, _esJson = ""; const _esA = [], _esB = [], _esDiff = (v, i) => v !== _esB[i] || (typeof v === "object" && v !== null);
 function entrySettings() {
   if (season && !_seasonEntryIds.has(season)) _seasonEntryIds.set(season, ++_nextSeasonEntryId);
+  const standard = daily.current()?.class === "standard" ? SessionPhys.DAILY_STANDARD : null;
   const a = _esA, pl = wxArc.plan; a.length = 0; a.push(trackIdx, flow, session, raceWeather, raceTimeOfDay, raceLaps,
-    teamIdx, driverIdx, difficulty, raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
+    standard ? SessionPhys.standardTeamIndex() : teamIdx, standard?.driverIdx ?? driverIdx, standard?.difficulty ?? difficulty,
+    raceGrid, champGrid, duelSetting(), duelLegend, raceTyreWear,
     raceReliability, raceDirtyAir, DamageHandling.isEnabled(), raceAeroMode, simSeed(),   // not raceIndex: the body bumps it, and a repeat start would read as a new request
     wxArc.changeable, pl && true, pl && pl.to, pl && pl.dur, netPlay.active(), raceSettings && raceSettings.netRoom,
     season ? _seasonEntryIds.get(season) : null, season && season.round, season && season.stage, SeasonCal.quali());
@@ -2768,6 +2794,7 @@ function startRace() {
   // quitToMenu dropped the landscape lock while the page stayed fullscreen (no fullscreenchange to re-apply it).
   if (steerMode === "tilt" && !enableTilt.asked && !Input.gyroSeen) enableTilt();
   if (document.fullscreenElement) Input.lockLandscape();
+  if (daily.current()?.class === "standard") records.prepareDaily();
   const key = entrySettings(), idx = trackIdx;
   kickRaceBundles(true);
   const mp = _menuGate.prep, join = !!(mp && mp.building && mp.want === idx && mp.bkey === buildKey(idx));
@@ -2973,7 +3000,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
     if (!(myLap > 0)) reportModelQuali();   // no valid lap: the rival still needs OUR time, or their sheet waits forever
     $("quali").classList.add("q-done");   // the session is run: only TO THE GRID now
     qualiNet.markDone(); $("q-back").textContent = "MENU";
-    qualiSheet.open(quali.rows());
+    qualiSheet.open(quali.rows(), qualifyingStartPosition());
     qualiNet.refreshQualiGate();
     return;
   }
@@ -3603,7 +3630,7 @@ qualiNet = QualiNet.create({
   openQuali,
   applyPeerQuali(mine) {
     quali.simulate(qualiNet.driven(mine));
-    if (!$("quali").hidden) qualiSheet.build(quali.rows());
+    if (!$("quali").hidden) qualiSheet.build(quali.rows(), $("quali").classList.contains("q-done") ? qualifyingStartPosition() : null);
   },
 });
 // RACE SETTINGS sheet (js/race/race-settings.js).
@@ -4995,8 +5022,8 @@ function updateCar(c, dt, ranked) {
   const vT = vTop(), tyreGrip = tyres.gripMul(c), trMul = 1 - (1 - tyreGrip) * TyreModel.LONG_SHARE;
   const gmC = TyreModel.carGrip(c, raceWeather, meanWet, surfaceWet) * aq.mul, gm0 = TyreModel.weatherGrip(0, meanWet);
   const perfMul = trMul * tyres.fuelAccelMul(c);
-  // This car's control source (human cars only — see inputOf).
-  const inp = inputOf(c);
+  // This car's control source (human cars only — see inputOf). Live: Input.sample once, it calls steer(dt).
+  const inp = inputOf(c); S.drive = inp; if (c.human && !inp) S.drive = Input.sample(dt);
 
 
   // --- speed targets ---
@@ -5410,13 +5437,9 @@ function updateCarBrakePlan(c, dt, ranked, S) {
   // OUTSIDE THIS: ERS is its own button; the throttle must not meter the battery.
   let throttleLvl = 1;
   if (c.human) {
-    braking = inp ? !!inp.brake : Input.braking();
-    // `?? 1`, symmetric with throttleLevel below (the rule the comment under it states).
-    brakeLvl = inp ? (inp.brakeLevel ?? 1) : Input.brakeLevel();   // continuous from 0; the floor is in the braking branch
-    // A replicated or scripted input is a boolean by construction, so it means
-    // FULL travel unless it says otherwise — which keeps every __apex.setInput
-    // caller (and every physics spec built on one) exactly as it was.
-    throttleLvl = inp ? (inp.throttleLevel ?? 1) : (autoThrottle() ? 1 : Math.max(0, Input.throttleLevel()));
+    const drive = S.drive; braking = !!drive.brake;
+    brakeLvl = drive.brakeLevel ?? 1;   // continuous from 0; a missing level is full travel (scripted boolean)
+    throttleLvl = !inp && autoThrottle() ? 1 : (drive.throttleLevel ?? 1);
     // PLAYER SLIPSTREAM. The AI have towed since day one (the block after
     // brakeDecision below); the human never did — a whole racing mechanic was
     // AI-only. Same window (0.5–TOW_RANGE m ahead, |dx| < TOW_HALF_W), same gain
@@ -5615,8 +5638,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // Suppress auto-throttle while wallT > 0 (just bounced off a wall) so the car
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
-  const onThrottle = !c.human || (inp ? !!inp.throttle
-    : (autoThrottle() && !wallPinned) || Input.throttle());
+  const onThrottle = !c.human || !!S.drive.throttle || (!inp && autoThrottle() && !wallPinned);
   if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
   // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
   if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)
@@ -5786,7 +5808,7 @@ function updateCarLateral(c, dt, ranked, S) {
   let steer, gripScale;
   S.pvB = c.human ? 0 : paceVmax(c);
   if (c.human) {
-    steer = inp ? clamp(+inp.steer || 0, -1, 1) : Input.steer(dt);   // a scripted/network steer is clamped at the read (W26 row 8)
+    steer = S.drive.steer; if (inp) steer = clamp(+inp.steer || 0, -1, 1);   // a scripted/network steer is clamped at the read (W26 row 8)
     if (S.recordInput) S.recordInput.steer = steer;   // dt: ramps advance per physics step
   }
   else {
@@ -6503,7 +6525,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     // gate read a car pulling away at a low OVERALL SPEED as parked). vStd divides by
     // driveTune.PACE, so both read "stopped for its own pace", the question actually asked.
     const autoGas = autoThrottle() && (c.contactT || 0) === 0 && vStd(c.speed) < 3;
-    const gasPressed = inp ? !!inp.throttle : (autoGas || Input.throttle());
+    const gasPressed = !!S.drive.throttle || (!inp && autoGas);
     const stoppedOnTrack = gasPressed && vStd(c.speed) < 3 && raceT > 2 && !(braking && ds < -0.01);
     // Under a RED flag the whole field is HELD below that gate on purpose (the
     // red cap is ~2 % of vTop): stopped is the instruction, not being stuck.
@@ -6711,8 +6733,8 @@ function onTTLap(lapTime) { return records.finish(lapTime, lapRec.ttLaps, quali.
 // CEREMONY COOLDOWN: the flag is down and RaceCeremony's cooldown beat lets the human drive the finished car
 // (kinematic in s/x like coast; classification, finishT and lap untouched). Throttle/brake slew the speed, steer moves x.
 function cooldownDrive(c, dt) {
-  const inp = inputOf(c), thr = inp ? !!inp.throttle : Input.throttle(), brk = inp ? !!inp.brake : Input.brakeLevel() > 0;
-  const steer = inp ? clamp(+inp.steer || 0, -1, 1) : Input.steer(dt), vMax = vTop() * 0.55, pk = vTop() / VMAX;   // pk = PACE: std-scale accels and the 20 m/s steer ref ride it
+  const inp = inputOf(c), drive = inp || Input.sample(dt), vMax = vTop() * 0.55, pk = vTop() / VMAX;   // pk = PACE: std-scale accels and the 20 m/s steer ref ride it
+  let thr = !!drive.throttle, brk = !!drive.brake, steer = drive.steer; if (inp) steer = clamp(+inp.steer || 0, -1, 1); else brk = drive.brakeLevel > 0;
   c.speed = clamp(c.speed + (thr ? 18 : brk ? -40 : -6) * pk * dt, 0, vMax); c._coastHeld = false;
   c.s = wrapS(c.s + c.speed * dt); c.prog += c.speed * dt;
   Tracks.sample(track, c.s, smp);
@@ -7988,8 +8010,8 @@ function render(dt) {
       bankC = Tracks.banking(track, cS, renderX, _bankScratch);
       tmpP[1] = smp2.p[1] + (bankC ? bankC.dy : 0);   // road SURFACE height: legit
     }
-    // Wheels and shadows ride the track plane at every heading. Cosmetic pitch
-    // and roll are applied afterwards to a separate copy of the chassis axes.
+    // Wheels and shadows ride the track plane. A culled rival skips poseBody on
+    // this copy; the haze anchor is posed before the side-frustum continue.
     const yv = yawVisInterp(c);
     M4.roadFrameAxes(smp2.r, smp2.t, yv, bankC ? bankC.roll : 0, _groundR, _groundU, _groundF);
     for (let i = 0; i < 3; i++) {
@@ -8006,37 +8028,11 @@ function render(dt) {
     const _vF = Math.min(1, Math.abs(c.speed || 0) / vTop());
     const _ba = bodyAttitude.update(c, tmpP[1], dt, (c.speed || 0) * smp2.t[1], aeroDfMult(c) * _vF * _vF, _vF);
     const _baPitch = _ba.pitch, _baRoll = _ba.roll, _baHeave = _ba.heave;
-    // Pitch: rotate forward+up around the right axis, POSITIVE = NOSE DOWN — the c.baPitch
-    // sign (braking > 0; vantage.js reads it so). It rotated nose-UP until 2026-10-02, so
-    // brake-dive lifted the nose; now the nose dips on the brakes and lifts on power.
-    if (_baPitch) {
-      const cp = Math.cos(_baPitch), sp = Math.sin(_baPitch);
-      for (let i = 0; i < 3; i++) {
-        const f = tmpF[i], u = tmpU[i];
-        tmpF[i] = f * cp - u * sp;
-        tmpU[i] = u * cp + f * sp;
-      }
-    }
-    if (_baRoll) {
-      const cr = Math.cos(_baRoll), sr = Math.sin(_baRoll);
-      for (let i = 0; i < 3; i++) {
-        const r = tmpR[i], u = tmpU[i];
-        tmpR[i] = r * cr + u * sr;
-        tmpU[i] = u * cr - r * sr;
-      }
-    }
-    basisMat(tmpR, tmpU, tmpF, tmpP, tmpMat);
-    // C2 visual suspension heave: bob the BODY up/down in world-Y only (kerb/crest
-    // absorption). tmpMat carries the body mesh; _groundMat (wheels/contact/shadow)
-    // was built from the un-offset tmpP, so the tyres stay planted on the road.
-    if (_baHeave) tmpMat[13] += _baHeave;
-    // On the jacks (PitLane.stopAnim): the body rises with the wheels, which
-    // drawPlayerWheels lifts by the same number off _groundMat.
-    if (c.pitState === "box") { const a = pits.stopAnim(c); if (a.lift) tmpMat[13] += a.lift; }
     if (!FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c);   // blob now; sun / lamp caster next frame
     carFx.marks(c, _groundMat, fxDt, state);   // AI lock-up marks persist: laid BEFORE the frustum cull (#4669)
-    if (c === hazeAnchor) haze.mark(c, tmpMat);   // EXHAUST HEAT HAZE: the anchor's wake (the player, or from an onboard eye the car ahead on power — js/fx/car-fx.js)
     const _lodD2 = FieldLod.d2(tmpP, camEye, c.isPlayer), _lod = FieldLod.tier(_lodD2, fovY, c);   // rival LOD by projected size: camera distance x lens, with hysteresis (js/car/field-lod.js)
+    if (c === hazeAnchor) poseBody(_baPitch, _baRoll, _baHeave, c);
+    if (c === hazeAnchor) haze.mark(c, tmpMat);   // world state: an off-screen anchor still refreshes the plume (#4751)
     // Side frustum: 8 m sphere, same planes as propBatches. Player never culled.
     if (!c.isPlayer && _carCullPlanes) {
       const x = tmpP[0], y = tmpP[1], z = tmpP[2], r = 8;
@@ -8048,6 +8044,7 @@ function render(dt) {
       if (_out) continue;
     }
     if (FieldLod.on) shadowPass.pushCaster(_groundMat, c.team, c, FieldLod.castsShadow(_lodD2, fovY));   // visible cars only; rivals cast into the maps within 50 m (lens-adjusted, like the detail tier)
+    if (c !== hazeAnchor) poseBody(_baPitch, _baRoll, _baHeave, c);   // a rival rejected above never reaches this
     // Cockpit view: the interior is a VIEWMODEL — anchored to the CAMERA, not to
     // the car's rendered position. Orientation is the same yawVis as the body
     // (heading vs road tangent) so the nose rotates when the car does. The seat
@@ -9107,6 +9104,12 @@ function closeQualiToGrid() {
   session = "race";
   startRaceFromSheet();           // gridUp() reads quali.order()
 }
+function qualifyingStartPosition() {
+  // The qualifying screen precedes the race, which can still use the saved duel setting.
+  if (!gridFromQuali() || (duelSetting() && !isChampionship())) return 0;
+  const order = quali.order(cars);
+  return order ? gridOrderFor(order).indexOf(player) + 1 : 0;
+}
 $("q-drive").onclick = () => {
   if (soundOn) GameAudio.uiSelect();
   qualiSheet.close();
@@ -9129,10 +9132,10 @@ $("q-sim").onclick = () => {
   reportModelQuali();
   $("quali").classList.add("q-done");
   qualiNet.markDone(); $("q-back").textContent = "MENU";
-  qualiSheet.build(quali.rows());
+  qualiSheet.build(quali.rows(), qualifyingStartPosition());
   qualiNet.refreshQualiGate();
   // .q-done hides SIMULATE itself, which held focus; the next step is the grid.
-  if (!$("q-go").disabled) $("q-go").focus();
+  ($("q-go").disabled ? $("q-back") : $("q-go")).focus?.();
 };
 $("q-go").onclick = () => {
   // Guarded as well as disabled: the button is the only way out of this sheet,
@@ -9206,7 +9209,7 @@ function openGarage(from) {
   else if (soundOn) GameAudio.uiSelect();
   garageReturn = from; globalThis.TLXShaders?.memScope?.push("garage");
   $("cs-done").textContent = from === "select" ? "RACE SETUP" :
-    from === "pit" ? (isTimeTrial() ? "RETURN TO TIME TRIAL" : "RETURN TO RACE") : from === "career" ? "RETURN TO CAREER" :
+    from === "pit" ? (isTimeTrial() ? "RETURN TO TIME TRIAL" : "RETURN TO RACE") + ` · +${pits.workS}s FOR CHANGES` : from === "career" ? "RETURN TO CAREER" :
     from === "vsfriend" ? "RETURN TO LOBBY" : "CLOSE GARAGE";
   // Fresh camera every visit: a garage that reopened on the last angle someone
   // dragged to — nose-down, zoomed into a wheel — reads as broken rather than

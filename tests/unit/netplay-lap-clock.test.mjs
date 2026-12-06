@@ -24,6 +24,7 @@ globalThis.NetSpectate = fs.existsSync(spectatePath)
   : undefined;
 globalThis.QualiWire = eval(src("js/net/quali-wire.js") + ";QualiWire");
 globalThis.StrategyWire = eval(src("js/net/strategy-wire.js") + ";StrategyWire");
+globalThis.CarFields = eval(src("js/race/car-fields.js") + ";CarFields");   // hand-back goes through CarFields.retire/unretire (#7930 m8b)
 const NetPlay = eval(src("js/net/netplay.js") + ";NetPlay");
 globalThis.Tracks = { sample: (_track, _s, out) => { out.t[0] = 0; out.t[2] = 1; return out; } };
 

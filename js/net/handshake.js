@@ -391,8 +391,8 @@ const NetHandshake = (function () {
       if (!transport) { resolve(NO_TRANSPORT()); return; }
       let done = false, timer = null;
       const finish = (res) => { if (done) return; done = true; if (timer !== null) clock.clearTimeout(timer); resolve(res); };
-      if (transport.status === "open") { finish({ ok: true }); return; }
-      if (transport.status === "closed") { finish(NetBytes.ERR(NetBytes.CODE.CLOSED)); return; }
+      if (transport.status === NetTransport.STATUS.OPEN) { finish({ ok: true }); return; }
+      if (transport.status === NetTransport.STATUS.CLOSED) { finish(NetBytes.ERR(NetBytes.CODE.CLOSED)); return; }
       transport.onOpen(() => finish({ ok: true }));
       transport.onClose((why) => finish(NetBytes.ERR(NetBytes.CODE.CLOSED, undefined, { why })));
       if (opts.deadlineMs > 0) {

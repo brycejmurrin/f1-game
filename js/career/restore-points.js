@@ -238,7 +238,9 @@ const CareerRestorePoints = (function () {
         if (!checked) return refused("invalid-point");
         const sheets = p.setups === undefined ? null : parseSheets(p.setups);
         if (p.setups !== undefined && !sheets) return refused("invalid-point");
-        const result = store.write(p.key, JSON.parse(checked));
+        const result = store.write(p.key, JSON.parse(checked), { requireDurable: true });
+        // Otherwise a small sheet write or deletion can outlive a failed slot write.
+        if (!result.durable) return Object.assign({}, result, { ok: false, reloadRequired: false });
         // The point's sheets follow the slot: each written back, every other one of the slot removed.
         if (result.ok && sheets) {
           const prefix = pre(token.flavour, token.slot);
@@ -248,10 +250,11 @@ const CareerRestorePoints = (function () {
           const bad = [];
           for (const [k, v] of writes) {
             const r = store.write(k, v);
-            if (!r.ok) bad.push(k);
+            if (!r.ok || r.durable === false) bad.push(k);
             if (r.durable === false) { result.durable = false; result.reason = result.reason || r.reason; }
           }
-          if (bad.length) return Object.assign({}, result, { ok: false, reason: "sheets-partial", sheetsFailed: bad, reloadRequired: true });
+          if (bad.length) return Object.assign({}, result, { ok: false, reason: "sheets-partial", sheetsFailed: bad,
+            primaryDurable: true, reloadRequired: true });
         }
         if (result.ok && opts.onRestored) opts.onRestored(token.flavour, token.slot);
         return Object.assign({}, result, { reloadRequired: result.ok === true }, snapshot && { snapshot });

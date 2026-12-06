@@ -16,9 +16,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DATA = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/frozen-globals.json"), "utf8"));
 const MANIFEST = await import(path.join(ROOT, "tools/manifest.cjs")).then((m) => m.default || m);
 

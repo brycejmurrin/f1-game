@@ -43,7 +43,7 @@ const AppearanceStudioBody = (function () {
     "touch-controls": ["dockLayout", "hudBtnScale", "hudBtnShape", "hudBtnOpacity"],
     popups: ["lookPopups"] });
   const regionalLooks = { carsetup: "garage", "race-settings": "race", pausemenu: "pause" };
-  let arrangementTarget = null;
+  let profileTarget = "home";
   const PRESETS = Object.freeze([
     { id: "classic", name: "CLASSIC", note: "Original motorsport style", values: { homeScene: "static" } },
     { id: "paddock", name: "TEAM PADDOCK", note: "Your team, your garage", values: { menuAccent: "team", hudAccent: "team", homeScene: "garage", backgroundMotion: "ambient", lookCareer: { density: "roomy" } } },
@@ -120,8 +120,7 @@ const AppearanceStudioBody = (function () {
   }
   function keysFor(chosenScope) {
     if (chosenScope !== "screen") return VISUAL_KEYS;
-    if (!arrangementTarget) return SCREEN_KEYS[previewPage];
-    const id = arrangementTarget.id;
+    const id = profileTarget;
     if (id === "trackdesigner") return ["lookDesigner"];
     return SCREEN_KEYS[regionalLooks[id] || id] || [];
   }
@@ -129,8 +128,7 @@ const AppearanceStudioBody = (function () {
     return chosenScope === "screen" && keysFor(chosenScope).every(key => PRESET_PRESERVE.includes(key));
   }
   function placementTarget() {
-    if (arrangementTarget) return arrangementTarget.id === "home" ? "home-style" : arrangementTarget.id;
-    return { home: "home-style", garage: "carsetup", race: "race-settings", pause: "pausemenu" }[previewPage] || previewPage;
+    return profileTarget === "home" ? "home-style" : profileTarget;
   }
   function applySnapshot(value, options = {}) {
     const next = normalizeSnapshot(value), before = snapshot(), keys = keysFor(options.scope || "global");
@@ -209,7 +207,7 @@ const AppearanceStudioBody = (function () {
     if (!ui || typeof url !== "string" || !/^(data:image\/(png|jpeg|webp);base64,|blob:)/.test(url)) return false;
     ui.preview.style.setProperty("--studio-scene-image", 'url("' + url.replace(/["\\\n\r]/g, "") + '")'); return true;
   }
-  const pageLabel = () => arrangementTarget?.label || ({ home: "Home", pause: "Pause Menu", datahub: "Data Hub", select: "Track Selector", career: "Career", race: "Race Setup", garage: "Garage", hud: "HUD", popups: "Popup" })[previewPage];
+  const pageLabel = () => ui && Array.from(ui.scopeTarget.children).find(option => option.value === profileTarget)?.textContent || "Home";
   function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.dataset.as = cls.replace(/^as-/, ""); if (text != null) e.textContent = text; return e; }
   function button(text, fn, cls) { const e = node("button", cls, text); e.type = "button"; e.addEventListener("click", fn); return e; }
   function group(host, title) { const box = node("section", "as-box"); box.appendChild(node("h3", "as-heading", title)); host.appendChild(box); return box; }
@@ -250,17 +248,19 @@ const AppearanceStudioBody = (function () {
   }
   function renderScope() {
     const regional = scope === "screen";
-    const wheel = regional && arrangementTarget?.id === "wheel";
+    const wheel = regional && profileTarget === "wheel";
     const placementOnly = layoutOnly(scope);
     ui.scopeGlobal.setAttribute("aria-pressed", String(!regional));
     ui.scopeScreen.setAttribute("aria-pressed", String(regional));
+    ui.scopeTarget.disabled = !regional;
+    ui.scopeTargetRow.hidden = !regional;
+    ui.reset.textContent = regional ? "Reset " + pageLabel() : "Reset all appearance";
     ui.reset.disabled = wheel;
     ui.load.disabled = !selectedProfile || wheel;
-    for (const {b, paletteOnly} of ui.presets) b.disabled = placementOnly || (regional && paletteOnly);
     ui.scopeNote.textContent = !regional
-      ? "Global profiles and reset include menu layouts, cockpit controls and readability. Colour presets preserve placements and accessibility."
+      ? "Applies to all screens. Profiles can include menu layouts, race HUD, touch controls and readability."
       : wheel ? "The phone wheel saves on the controller. Open Arrange Phone wheel to manage its layout."
-      : (placementOnly ? "Apply profile and Reset scope change the saved arrangement for " : "Presets, Apply profile and Reset scope affect ") + pageLabel() + " only.";
+      : (placementOnly ? "Only the saved arrangement for " : "Only appearance and layout for ") + pageLabel() + " will change.";
   }
   function render() {
     if (!ui) return; const s = snapshot();
@@ -332,13 +332,72 @@ const AppearanceStudioBody = (function () {
     Log.info("ui", "AppearanceStudio.initUI");
     ui = { choices: [], presets: [], pages: [], shapes: [] };
     const studio = node("div", "as-studio"), controls = node("div", "as-controls"), previewSide = node("section", "as-preview-side");
-    studio.id = "appearance-studio"; studio.append(controls, previewSide); panel.prepend(studio); panel.dataset.appearanceStudio = "on";
-    const gallery = group(controls, "APPLY APPEARANCE PRESET"), presets = node("div", "as-preset-list"); gallery.appendChild(presets);
-    for (const p of PRESETS) { const b = button("", () => applyPreset(p.id)); b.dataset.preset = p.id; b.append(node("span", "as-preset-art"), node("strong", "", p.name)); b.title = p.note; presets.appendChild(b); ui.presets.push({ id: p.id, paletteOnly: !!p.paletteOnly, b }); }
-    const profile = group(controls, "APPEARANCE PROFILE"), names = node("div", "as-profile-row"); ui.profileSelect = node("select"); ui.profileSelect.setAttribute("aria-label", "Saved appearance profiles"); ui.name = node("input"); ui.name.type = "text"; ui.name.maxLength = 40; ui.name.placeholder = "Name your appearance"; ui.name.setAttribute("aria-label", "Appearance profile name");
+    const nav = node("nav", "as-segment"), themes = node("section", "as-themes"), layouts = node("section", "as-layouts"), profilePanel = node("section", "as-profiles");
+    studio.id = "appearance-studio";
+    layouts.id = "appearance-screen-layouts";
+    nav.setAttribute("aria-label", "Appearance sections");
+    const sections = [{view:themes, id:"themes", label:"Themes"}, {view:layouts, id:"screen-layouts", label:"Screen layouts"},
+      {view:profilePanel, id:"profiles", label:"Profiles"}];
+    const sectionsByButton = sections.map(({view, id, label}) => {
+      const tab = button(label, () => selectSection(view));
+      tab.id = "appearance-show-" + id;
+      view.id ||= "appearance-" + id;
+      view.setAttribute("aria-labelledby", tab.id);
+      view.setAttribute("data-settings-section", "");
+      view.addEventListener("apex:settings-reveal", () => selectSection(view));
+      tab.setAttribute("aria-controls", view.id);
+      nav.appendChild(tab);
+      return {view, tab};
+    });
+    function selectSection(active) {
+      for (const {view, tab} of sectionsByButton) {
+        view.hidden = view !== active;
+        tab.setAttribute("aria-pressed", String(!view.hidden));
+      }
+    }
+    selectSection(themes);
+    themes.append(controls, previewSide);
+    studio.append(nav, themes, layouts, profilePanel);
+    panel.prepend(studio); panel.dataset.appearanceStudio = "on";
+    const gallery = group(controls, "THEME PRESET · ALL SCREENS"), presets = node("div", "as-preset-list"); gallery.appendChild(presets);
+    for (const p of PRESETS) { const b = button("", () => applyPreset(p.id, "global")); b.dataset.preset = p.id; b.append(node("span", "as-preset-art"), node("strong", "", p.name)); b.title = p.note; presets.appendChild(b); ui.presets.push({ id: p.id, b }); }
+    const profile = group(profilePanel, "APPEARANCE PROFILE"), names = node("div", "as-profile-row"); ui.profileSelect = node("select"); ui.profileSelect.setAttribute("aria-label", "Saved appearance profiles"); ui.name = node("input"); ui.name.type = "text"; ui.name.maxLength = 40; ui.name.placeholder = "Name your appearance"; ui.name.setAttribute("aria-label", "Appearance profile name");
     ui.profileSelect.addEventListener("change", () => { selectedProfile = ui.profileSelect.value; const p = profiles().find((r) => r.id === selectedProfile); ui.name.value = p ? p.name : ""; render(); });
-    ui.load = button("APPLY PROFILE", () => loadProfile(selectedProfile)); ui.load.id = "ap-profile-apply"; const save = button("SAVE PROFILE", () => saveProfile(ui.name.value, selectedProfile)); const newProfile = button("SAVE AS NEW", () => saveProfile(ui.name.value)); ui.delete = button("DELETE", () => deleteProfile(selectedProfile)); ui.delete.id = "ap-profile-delete"; names.append(ui.profileSelect, ui.name, ui.load, save, newProfile, ui.delete); profile.appendChild(names);
-    const scopeRow = node("div", "as-profile-row"); ui.scopeGlobal = button("GLOBAL", () => { scope = "global"; render(); }); ui.scopeScreen = button("THIS SCREEN", () => { scope = "screen"; render(); }); ui.undo = button("UNDO", undo); ui.reset = button("RESET SCOPE", () => reset()); scopeRow.append(ui.scopeGlobal, ui.scopeScreen, ui.undo, ui.reset); profile.appendChild(scopeRow); ui.scopeNote = node("p", "as-note"); profile.appendChild(ui.scopeNote);
+    ui.load = button("APPLY PROFILE", () => loadProfile(selectedProfile)); ui.load.id = "ap-profile-apply";
+    const save = button("SAVE PROFILE", () => saveProfile(ui.name.value, selectedProfile));
+    const newProfile = button("SAVE AS NEW", () => saveProfile(ui.name.value));
+    ui.delete = button("DELETE", () => deleteProfile(selectedProfile)); ui.delete.id = "ap-profile-delete";
+    const profileRow = node("div", "as-profile-row");
+    profileRow.appendChild(ui.profileSelect);
+    profile.appendChild(profileRow);
+    const manage = node("details", "");
+    const manageSummary = node("summary", "", "Manage saved profiles");
+    manageSummary.className = "adv-more-btn";
+    names.append(ui.name, save, newProfile, ui.delete);
+    manage.append(manageSummary, names);
+    const scopeRow = node("div", "as-profile-row"), targetRow = node("label", "as-profile-row", "Profile target ");
+    ui.scopeGlobal = button("All screens", () => { scope = "global"; render(); });
+    ui.scopeScreen = button("This screen", () => { scope = "screen"; render(); });
+    ui.scopeTarget = node("select", "");
+    ui.scopeTarget.id = "appearance-profile-target";
+    const homeTarget = node("option", "", "Home");
+    homeTarget.value = "home";
+    ui.scopeTarget.appendChild(homeTarget);
+    ui.scopeTarget.addEventListener("change", () => { profileTarget = ui.scopeTarget.value; render(); });
+    targetRow.appendChild(ui.scopeTarget);
+    ui.scopeTargetRow = targetRow;
+    ui.undo = button("Undo", undo); ui.reset = button("Reset all appearance", () => reset());
+    ui.reset.id = "appearance-profile-reset";
+    scopeRow.setAttribute("role", "group");
+    scopeRow.setAttribute("aria-label", "Profile scope");
+    scopeRow.append(ui.scopeGlobal, ui.scopeScreen);
+    const actions = node("div", "as-profile-row");
+    actions.append(ui.load, ui.undo, ui.reset);
+    ui.scopeNote = node("p", "as-note");
+    ui.scopeNote.id = "appearance-profile-scope-detail";
+    ui.load.setAttribute("aria-describedby", ui.scopeNote.id);
+    ui.reset.setAttribute("aria-describedby", ui.scopeNote.id);
+    profile.append(scopeRow, targetRow, actions, ui.scopeNote, manage);
     // ONE HOME (#2846): the shell's own rows (index.html #pm-appearance-menu /
     // #pm-appearance-hud, wired by appearance-opts.js and scale.js) are the only
     // copy of theme, accents, sizes and contrast; the studio adopts them rather
@@ -347,12 +406,11 @@ const AppearanceStudioBody = (function () {
     const adopt = (box, id) => { const home = document.querySelector("#" + id); if (home) box.appendChild(home); return home; };
     const jump = (box, text, page, target) => { const b = node("button", "as-jump", text + " \u203a"); b.className = "adv-more-btn"; b.type = "button"; b.dataset.settingsJump = page; b.dataset.jumpTarget = target; box.appendChild(b); };
     const menu = group(controls, "MENU CUSTOMIZATION"); menu.id = "ap-menu-customization";
-    controls.insertBefore(menu, profile);
     // Reuse the real editor door: its owner keeps Home-only gating, Escape
     // and focus restoration, including after the door moves out of its fold.
     if (typeof TitleLayout !== "undefined" && TitleLayout.build) TitleLayout.build();
-    const editMenu = adopt(menu, "pm-tl-edit"); if (editMenu) editMenu.textContent = "EDIT MAIN MENU";
-    menu.appendChild(node("p", "as-note", "From Home, move and size buttons, title and artwork. Landscape and portrait save separately."));
+    const editMenu = adopt(layouts, "pm-tl-edit"); if (editMenu) editMenu.textContent = "Edit Home layout";
+    adopt(layouts, "pm-layoutpreset-box");
     if (typeof TitleFx !== "undefined" && TitleFx.wireRows) TitleFx.wireRows();
     const styleRow = adopt(menu, "pm-titlebuttonstyle"); if (styleRow) styleRow.dataset.studioHome = "title";
     adopt(menu, "pm-titlebuttonstyle-help");
@@ -376,13 +434,9 @@ const AppearanceStudioBody = (function () {
     const tools = node("div", "as-preview-toolbar"), pages = node("div", "as-segment"); pages.setAttribute("role", "group"); pages.setAttribute("aria-label", "Preview screen");
     for (const [id, name] of [["home", "HOME"], ["pause", "PAUSE"], ["datahub", "DATA HUB"], ["select", "TRACK SELECTOR"], ["career", "CAREER"], ["race", "RACE SETUP"], ["garage", "GARAGE"], ["hud", "HUD"], ["popups", "POPUP"]]) { const b = button(name, () => { previewPage = id; render(); }); pages.appendChild(b); ui.pages.push({ id, b }); }
     const shapes = node("div", "as-segment"); shapes.setAttribute("role", "group"); shapes.setAttribute("aria-label", "Preview device"); for (const [id, name] of [["desktop", "Desktop"], ["phone", "Phone"]]) { const b = button(name, () => { previewShape = id; render(); }); shapes.appendChild(b); ui.shapes.push({ id, b }); }
-    tools.append(pages, shapes); ui.previewWrap = node("div", "as-preview-wrap"); ui.preview = node("div", "as-preview"); ui.preview.setAttribute("aria-label", "Illustrative appearance preview"); ui.previewWrap.appendChild(ui.preview); previewSide.append(tools, ui.previewWrap, node("p", "as-note", "Illustrative preview. Choose a screen above to arrange its live layout."));
-    previewSide.addEventListener("apex:arrangement-target", event => {
-      arrangementTarget = event.detail;
-      renderScope();
-    });
-    window.AppearanceArrangementPicker?.attach(previewSide);
-    ui.status = node("p", "as-status"); ui.status.setAttribute("role", "status"); ui.status.setAttribute("aria-live", "polite"); controls.appendChild(ui.status);
+    tools.append(pages, shapes); ui.previewWrap = node("div", "as-preview-wrap"); ui.preview = node("div", "as-preview"); ui.preview.setAttribute("aria-label", "Illustrative appearance preview"); ui.previewWrap.appendChild(ui.preview); previewSide.append(tools, ui.previewWrap, node("p", "as-note", "Choose a screen to preview the theme."));
+    window.AppearanceArrangementPicker?.attach(layouts);
+    ui.status = node("p", "as-status"); ui.status.setAttribute("role", "status"); ui.status.setAttribute("aria-live", "polite"); studio.appendChild(ui.status);
     const advanced = node("details", "as-advanced"), sum = node("summary", "", "ADVANCED · GLOBAL & PER-SCREEN CUSTOMISATION"), body = node("div"); advanced.append(sum, body); panel.appendChild(advanced);
     for (const child of [...panel.children]) if (child !== studio && child !== advanced) body.appendChild(child);
     // The adopted shell rows (data-studio-home) record undo like any other fold.

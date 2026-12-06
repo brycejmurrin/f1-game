@@ -156,6 +156,9 @@ const PROBE = (rootSel) => {
     let l = b.left, t = b.top, r = b.right, bo = b.bottom, scrollable = false;
     for (let p = el.parentElement; p; p = p.parentElement) {
       const cs = getComputedStyle(p);
+      // A `display: contents` ancestor generates no box, so its overflow clips nothing (the compact Garage's
+      // #cs-body around the #cs-category chooser); its 0x0 rect is not a clip.
+      if (cs.display === "contents") continue;
       const clipsX = cs.overflowX !== "visible", clipsY = cs.overflowY !== "visible";
       if (!clipsX && !clipsY) continue;
       if (/auto|scroll/.test(cs.overflowX) || /auto|scroll/.test(cs.overflowY)) scrollable = true;
@@ -476,9 +479,12 @@ test.describe("UI scale", () => {
     // portrait cell keeps the ORIGINAL reachability contract (the 1.25 cap times BUTTONS SIZE, text
     // at the requested 200%, the column scrolls RACE into view) and the two
     // landscape cells carry the fit contract (no scroller, every door on screen).
+    // Since #8337 row 2 (Bryce's pick A, 2026-12-04) a TOUCH cluster that no row tier fits at the 44 px paint floor
+    // stops shrinking there and its column scrolls: 734x343 at 200% under this describe's coarse pointer is that
+    // case (it shrank to 29.7 px doors before), so it carries the floor contract below; 960x469 still fits.
     const shapes = [
       ["phone portrait", { width: 393, height: 659 }, "scroll"],
-      ["phone landscape", { width: 734, height: 343 }, "fit"],
+      ["phone landscape", { width: 734, height: 343 }, "floor"],
       // 1920x937 content area at 200% browser zoom is approximately 960x469
       // CSS pixels. Browser zoom changes this viewport; DPR/render resolution do not.
       ["desktop at 200% browser zoom", { width: 960, height: 469 }, "fit"],
@@ -588,7 +594,8 @@ test.describe("UI scale", () => {
           const menu = document.getElementById("menu-buttons");
           const scrollY = menu ? menu.scrollHeight - menu.clientHeight : NaN;
           const scrollX = menu ? menu.scrollWidth - menu.clientWidth : NaN;
-          const fitLanded = !fitted || (scrollY <= 1 && scrollX <= 1);
+          const fitLanded = fitted === "floor" ? menu?.getAttribute("data-home-floor") === "scroll" && scrollX <= 1
+            : !fitted || (scrollY <= 1 && scrollX <= 1);
           // ...and "does not scroll" is not "the fit has run" (#5578): the five-row touch cluster at the new zoom
           // overflows the VIEWPORT without scrolling, so frame 0 read ok with the 100 % --tf still on it (CI run
           // 43989398592: fit 0.971 at zoom 1.49, six doors off screen). That only waited before because every label
@@ -621,7 +628,7 @@ test.describe("UI scale", () => {
         }
         return { ...s, frames: n, quiet, compactAt, starved, maxFrameMs, ms: Math.round(performance.now() - t0),
           uiScale: document.documentElement.style.getPropertyValue("--ui-scale") };
-      }, { frames: SETTLE_FRAMES, capMs: BOOT_MS, fitted: contract === "fit" });
+      }, { frames: SETTLE_FRAMES, capMs: BOOT_MS, fitted: contract === "scroll" ? false : contract });
       const settleDump = JSON.stringify(settle);
       expect(settle.starved, `${name}: no animation frame within ${BOOT_MS} ms of uiScale(200) `
         + "(main thread starved, not a layout answer) " + settleDump).toBe(false);
@@ -666,7 +673,8 @@ test.describe("UI scale", () => {
           fit: parseFloat(menu.style.getPropertyValue("--tf")) || 1,
           raceFont: parseFloat(getComputedStyle(document.getElementById("mb-race")).fontSize),
           scrollY: menu.scrollHeight - menu.clientHeight, scrollX: menu.scrollWidth - menu.clientWidth,
-          doors: doors.length, off,
+          doors: doors.length, off, floor: menu.getAttribute("data-home-floor"),
+          under44: doors.filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.id),
           // BUTTONS SIZE multiplies the cap (css/menu-destinations.css `max(1, --tl-btns-size)`); off the wide
           // shape a title layout's compact rule multiplies it raw (css/responsive.css, #5976 188f049e).
           doorSize: document.body.dataset.shape === "wide" ? Math.max(1, TitleLayout.current("wide").btns.size / 100)
@@ -701,6 +709,14 @@ test.describe("UI scale", () => {
         expect(scale.scrollY, `${name}: the fitted cluster has no vertical scroller ${scaleDump}`).toBeLessThanOrEqual(1);
         expect(scale.scrollX, `${name}: the fitted cluster has no horizontal scroller ${scaleDump}`).toBeLessThanOrEqual(1);
         expect(scale.off, `${name}: every destination is on screen without scrolling ${scaleDump}`).toEqual([]);
+      } else if (contract === "floor") {
+        // The touch floor (#8337): the fit stops at 44 painted px and the column scrolls; never a smaller door.
+        expect(scale.floor, `${name}: the cluster holds the floor and scrolls ${scaleDump}`).toBe("scroll");
+        expect(+scale.geometry, `${name}: compact geometry is the cap times the fit ${scaleDump}`).toBeCloseTo(1.25 * scale.doorSize * scale.fit, 2);
+        expect(+scale.geometry, `${name}: the fit never grows the cap ${scaleDump}`).toBeLessThanOrEqual(1.25 * scale.doorSize + 0.001);
+        expect(scale.raceFont, `${name}: control text carries the requested 200% in its own px ${scaleDump}`).toBeGreaterThanOrEqual(baseline.raceFont * 1.6 * 0.999);
+        expect(scale.under44, `${name}: no door paints under 44 px ${scaleDump}`).toEqual([]);
+        expect(scale.scrollX, `${name}: the column never scrolls sideways ${scaleDump}`).toBeLessThanOrEqual(1);
       } else {
         // Portrait: no fit runs (--tf stays 1), the cap is the geometry, the
         // text paints at the requested 200%, and the column scrolls (the click
@@ -1274,7 +1290,7 @@ test("UI inspector explains adaptive CSS changes without confusing layout with s
   writeFileSync(testInfo.outputPath("adaptive-inspection.json"), JSON.stringify(report, null, 2));
 });
 
-test("UI inspector keeps flattened Garage tabs actionable through a viewport sweep", async ({ page }, testInfo) => {
+test("UI inspector keeps Garage categories actionable through a viewport sweep", async ({ page }, testInfo) => {
   const { inspectResponsive } = await import("../../tools/ui/explorer/inspector.mjs");
   const { writeFileSync } = await import("node:fs");
   const errors = collectPageErrors(page);
@@ -1283,9 +1299,10 @@ test("UI inspector keeps flattened Garage tabs actionable through a viewport swe
   await page.evaluate(() => { __apex.agentHelp(); __apex.headless(true); });
   await page.locator("#mb-garage").click();
   await expect(page.locator('#carsetup:not([aria-busy="true"])')).toBeVisible();
-  const report = await inspectResponsive(page, { root: "#carsetup", styles: "#cs-tab-team", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
-  for (const r of report.records) {
-    const tab = r.inspection.controls.find(c => c.selector === "#cs-tab-team");
+  // No `styles`: CSS evidence takes exactly one element, and the assertions below read only controls and layout contexts.
+  const report = await inspectResponsive(page, { root: "#carsetup", viewports: [{ width: 1280, height: 800 }, HOUSE_PORTRAIT, W844] });
+  for (const [i, r] of report.records.entries()) {
+    const tab = r.inspection.controls.find(c => c.selector === (i === 0 ? "#cs-tab-team" : "#cs-category"));
     expect(tab).toBeTruthy();
     expect(r.settlement.stable).toBe(true);
     expect(tab.reachability.hit).toBe("hits");
@@ -1294,8 +1311,10 @@ test("UI inspector keeps flattened Garage tabs actionable through a viewport swe
     expect(tab.reachability.clippedBy.filter(c => boxless.some(b => b.selector === c.selector))).toEqual([]);
     expect(r.inspection.errorOverlay).toEqual([]);
   }
-  await page.locator("#cs-tab-team").click();
-  await expect(page.locator("#cs-tab-team")).toHaveAttribute("aria-selected", "true");
+  // The sweep restores 1280x800, where the tab strip shows; the chooser is the phone control, so pick at W844.
+  await page.setViewportSize(W844);
+  await page.locator("#cs-category").selectOption("team");
+  await expect(page.locator("#cs-options")).toHaveAttribute("aria-labelledby", "cs-tab-team");
   writeFileSync(testInfo.outputPath("garage-adaptive-inspection.json"), JSON.stringify(report, null, 2));
   expect(errors).toEqual([]);
 });

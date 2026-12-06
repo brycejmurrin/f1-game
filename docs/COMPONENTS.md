@@ -67,8 +67,8 @@ by what the screen is FOR, and both are checkable:
 
 | what | rule | where it is held |
 |---|---|---|
-| **a preference on a settings sheet, or a property of the race about to start** (Settings pages, RACE SETTINGS, the Spotify panel, the injected RENDERER / GRAPHICS / METRICS rows) | the **setting row**: `LABEL  ‹ VALUE ›` — `.set-row` holding a `.tune-label`, then a `div` with `button[data-step=-1]`, a native `<select>`, `button[data-step=1]`. One line at every UI SIZE; the ‹ select › cluster drops to its own line, right-aligned, only when the label cannot share it. The value NEVER opens a dropdown (Bryce, 2026-11-24): a tap, click, Space or Enter cycles it to the next option, wrapping (`noPicker`; the select stays the model and a real combo box for a screen reader); the chevrons step for a finger or a mouse and are pointer-only (out of the focus order, `aria-hidden`) — on a keyboard or a pad the select itself answers Left/Right and Up/Down move to the next row; a disabled option (CUSTOM, SPOTIFY unconnected) is shown but skipped. Booleans are the same row, ‹ ON \| OFF › | `js/ui/setting-row.js` (`wire` / `paint` / `disable` / `optionDisabled` / `build` / `noPicker`); the rows are static DOM in `index.html`, the options come from the owning module's own value list; CSS in `css/settings-controls.css` |
-| **a pick that is the screen's content** (garage tabs and parts, team and track lists, data-hub pills, steering PRESETS, the circuit filter) and **multi-select toggles** (engine layers) | chips — `.opt-btn` / `.sel-chip` / `.cs-tab` / `.dh-*` etc., one `.active` (or several for toggles), wrapping through `.balanced-row` | their owning files |
+| **a preference on a settings sheet, or a property of the race about to start** (Settings pages, RACE SETTINGS, the Spotify panel, the injected RENDERER / GRAPHICS / METRICS rows, and SEASON SETUP's six weekend-rule rows: QUALIFYING, SPRINT RACE, RACE DISTANCE, POINTS, FASTEST LAP POINT, DROPPED SCORES, in that order) | the **setting row**: `LABEL  ‹ VALUE ›` — `.set-row` holding a `.tune-label`, then a `div` with `button[data-step=-1]`, a native `<select>`, `button[data-step=1]`. One line at every UI SIZE; the ‹ select › cluster drops to its own line, right-aligned, only when the label cannot share it. The value NEVER opens a dropdown (Bryce, 2026-11-24): a tap, click, Space or Enter cycles it to the next option, wrapping (`noPicker`; the select stays the model and a real combo box for a screen reader); the chevrons step for a finger or a mouse and are pointer-only (out of the focus order, `aria-hidden`) — on a keyboard or a pad the select itself answers Left/Right and Up/Down move to the next row; a disabled option (CUSTOM, SPOTIFY unconnected) is shown but skipped. Booleans are the same row, ‹ ON \| OFF › | `js/ui/setting-row.js` (`wire` / `paint` / `disable` / `optionDisabled` / `build` / `noPicker`); most rows are static DOM in `index.html`; SEASON SETUP builds its six with `SettingRow.build` in `js/career/season-ui.js`. The options come from the owning module's own value list; CSS in `css/settings-controls.css` |
+| **a pick that is the screen's content** (garage tabs and parts, team and track lists, data-hub pills, steering PRESETS, the circuit filter, SEASON SETUP presets, its calendar move/remove controls, and the CALENDAR / WEEKEND RULES switch) and **multi-select toggles** (engine layers) | chips — `.opt-btn` / `.sel-chip` / `.cs-tab` / `.dh-*` etc., one `.active` (or several for toggles), wrapping through `.balanced-row` | their owning files |
 | the chosen chip look | `background: var(--plate-on); border-color: var(--red)` and nothing else — no glow, no side bar, no coloured word inside the control | `css/tokens.css` "THE ONE SELECTED LOOK"; every `.active` chip / tab / pill rule uses exactly those two declarations |
 | a full-card tile | the STRONG tier: `--plate-on-strong` + `--lift-sel` (team tile, career flavour / seat / slot) | `css/tokens.css` |
 | a small square control (a row's ‹ ›, the NOW PLAYING ⏮ ⏸ ⏭ transport on the MUSIC page and in the pause menu) | one shape: a `--chip-h` plate square, `--r-sm` corners; play/pause is the same square, filled | `css/settings-controls.css` `.set-row > div > button`, `css/tuner.css` `.as-tbtn` |
@@ -82,8 +82,10 @@ and a help line — CONTROLS ran 3.8 screens deep at landscape 150% for THREE
 settings, and LAYOUT's five chips wrapped to three lines at 200%. A setting row
 costs one line however many options it has, which is also why console racing
 games settle on `‹ VALUE ›` for their options screens. Chips stay where seeing
-every option side by side IS the task. RACE SETTINGS was the last screen on
-chips (2026-09-05, later the same day): its seven chip groups needed ~130 lines
+every option side by side IS the task. SEASON SETUP's six weekend-rule rows
+are setting rows too; its presets, calendar controls and section switch stay
+chips, because seeing those options side by side is the task. RACE SETTINGS
+left chips on 2026-09-05: its seven chip groups needed ~130 lines
 of shape- and density-keyed grid placement to fit a landscape phone, CAUTIONS
 had drifted into the coloured-word grammar, and DIFFICULTY squeezed to three
 cramped chips in portrait. The rows fit
@@ -135,7 +137,7 @@ not tabled: they move with every edit and nothing reads them.
 | `cr-` | `career.css` | `career-experience.css` |  |
 | `cs-` | `carsetup.css` | `components.css`, `garage-experience.css`, `player-tools.css`, `tokens.css` |  |
 | `cz-` | `race-setup.css` | `components.css`, `dialogs.css`, `settings-controls.css` |  |
-| `arrange-` | `screen-arranger.css` | — | Live layout editor controls and selection |
+| `arrange-` | `screen-arranger.css` | `touch-controls.css` | Live layout editor controls and selection |
 | `dh-` | `data.css` | `components.css`, `dialog-platform.css`, `dialogs.css`, `screen-arranger.css`, `tokens.css` |  |
 | `dock-` | `touch-controls.css` | `overlays.css` |  |
 | `duel-` | `race-setup.css` | — |  |
@@ -176,6 +178,7 @@ not tabled: they move with every edit and nothing reads them.
 | `set-` | `settings-controls.css` | `appearance-studio.css`, `experience.css`, `race-setup.css`, `select.css`, `settings.css`, `tuner.css` |  |
 | `settings-` | `player-tools.css` | — |  |
 | `sf-` | `components.css` | `data.css`, `menu-destinations.css`, `photo-studio.css`, `race-setup.css`, `tuner.css` |  |
+| `shares-` | `select.css` | — | Keeps a circuit name beneath a repeated flag in the compact picker |
 | `sheet-` | `overlays.css` | `appearance-studio.css`, `career.css`, `carsetup.css`, `components.css`, `data.css`, `dialog-platform.css`, `dialogs.css`, `editor.css`, `hud.css`, `photo-studio.css`, `player-tools.css`, `race-setup.css`, `screen-arranger.css`, `select.css`, `settings.css`, `tuner.css` | the shared sheet head / body / foot |
 | `sp-` | `tuner.css` | — |  |
 | `steer-` | `touch-controls.css` | — |  |
@@ -338,18 +341,7 @@ them for components; the test exempts this line from the file-set check.
 
 ## Dead classes
 
-None — no class is defined in `css/` and referenced from neither `index.html`
-nor any `js/` file. The three this section used to name (`dh-leg-swatch`,
-`dh-sectors`, `foot-end`) have since been deleted from `css/`, and the last of
-them took its whole class family with it — which is why no "foot" prefix is
-listed above any more.
-
-That the list reached empty is the real headline of this exercise: the
-stylesheet was never carrying rot, it was just carrying no map. Keep this
-section even when empty — `tests/unit/component-inventory.test.mjs` asserts that
-every dead class is named here, so a new one is a prompt to decide whether the
-class is unfinished work or a leftover, and an empty list is a claim worth
-being held to.
+- `track-group-head` styles the legacy circuit dividers. The current picker identifies each group in its filter toolbar.
 
 ---
 

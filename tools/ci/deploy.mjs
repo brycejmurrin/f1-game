@@ -70,6 +70,7 @@ import { isDeployProse } from "./change-kind.mjs";
 import { githubToken } from "./github-token.mjs";
 import { superviseDeployChild } from "./deploy-child.mjs";
 import { request } from "./github-api.mjs";
+import { branchPrPath } from "./lib/gh-rows.mjs";
 import { changedPaths as diffPaths } from "../lib/changed-files.mjs";
 import { NODE_TEST_TIMEOUT_MS, groupFiles } from "../gen/gen-test-groups.mjs";
 import { resolveGenBlocks, mergePackageJson } from "../lib/conflict-cure.mjs";
@@ -840,7 +841,7 @@ export function openPrRest(branch, token) {
   const api = `https://api.github.com/repos/${REPO}`;
   // A non-2xx lookup is NOT "no PR is open": read as that, it goes on to
   // create one and dies on GitHub's 422 instead of saying it could not look.
-  const list = ghApi(token, "GET", `${api}/pulls?state=open&head=${owner}:${encodeURIComponent(branch)}&base=${encodeURIComponent(DEPLOY_BRANCH)}&per_page=1`);
+  const list = ghApi(token, "GET", `${api}/${branchPrPath(branch, { owner, perPage: 1, base: DEPLOY_BRANCH, order: "state" })}`);
   if (!list.ok) throw new Error(`PR lookup failed (HTTP ${list.status}): ${JSON.stringify(list.json).slice(0, 200)}`);
   const open = list.json;
   if (Array.isArray(open) && open[0]?.html_url) {

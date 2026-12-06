@@ -59,7 +59,7 @@ function storedBackendPreference() {
     }
   } catch (_) { /* plan advisory */ }
   try {
-    const pref = localStorage.getItem("apex26.gfxBackend");
+    const pref = readBackendPref();
     if (pref == null) return { pref: "three", unset: true };
     if (pref === "webgl2" || pref === "three" || pref === "webgpu") return { pref, unset: false };
     localStorage.setItem("apex26.gfxBackend", "webgl2");
@@ -557,8 +557,14 @@ function preloadLikelyBackend() {
     return files ? ScriptLoader.preload(files, { low }) : 0;
   } catch (_) { return 0; /* an optimisation only */ }
 }
+// The raw apex26.gfxBackend string, or null when unset or storage throws. Gfx.create reads
+// this once the module is loaded; storedBackendPreference applies XR, the unset default and
+// the unknown-value repair on top. guess() keeps its own read: a throw there must abort the guess.
+function readBackendPref() {
+  try { return localStorage.getItem("apex26.gfxBackend"); } catch (_) { return null; }
+}
 preloadLikelyBackend();
 kickEarlyAdapter();
-  return { create, guessBackend };
+  return { create, guessBackend, readBackendPref };
 })();
 Object.freeze(RendererBoot);

@@ -8,19 +8,24 @@
  * With assists off (ROAD_FOLLOW 0, raceLineAssist 0), the player is put on a
  * straight and at the three tightest corners of three circuits, alone (every
  * AI car retired), and one fixed input is held for 40 steps. Then the SAME
- * trial is re-run from the same snapshot with every runtime curvature and
- * racing-line table replaced by a different one: track.curv (what
- * Tracks.curvature reads), lineRoadK, and the line LUTs (line / lineIn /
- * lineOut / lineW). The road's geometry, grade, banking and surface are
- * untouched, so anything legitimately local stays equal. The world-frame
- * heading change, distance travelled and yaw rate must be bit-identical: a
- * difference means something derived from the arc or the racing line moved
- * the player. Comparing a straight with a corner directly cannot be exact —
- * grade, banking, kerbs and the wind's world direction differ by location and
- * are allowed to — so the counterfactual holds the place and changes only
- * the arc. Sanity: a trial differs from its counterfactual when ROAD_FOLLOW is
+ * trial is re-run from the same snapshot with every runtime curvature,
+ * racing-line and attack-zone table replaced by a different one: track.curv
+ * (what Tracks.curvature reads), lineRoadK, the line LUTs (line / lineIn /
+ * lineOut / lineW), and the baked attack zones (attackQ, toTurnIn). The
+ * road's geometry, grade, banking and surface are untouched, so anything
+ * legitimately local stays equal. The world-frame heading change, distance
+ * travelled and yaw rate must be bit-identical: a difference means something
+ * derived from the arc, the racing line or an attack zone moved the player.
+ * Comparing a straight with a corner directly cannot be exact — grade,
+ * banking, kerbs and the wind's world direction differ by location and are
+ * allowed to — so the counterfactual holds the place and changes only the
+ * arc. Sanity: a trial differs from its counterfactual when ROAD_FOLLOW is
  * on (the assist is meant to read the arc), so the swap is seen at all.
- * The last test runs the same guard with LEARN's Racing Lines drill active (#6559 step 10).
+ * A further test keeps the AI field alive (not retired), parks it half a lap
+ * from the player so a 40-step window cannot touch, and swaps the same tables
+ * (#7931 m4 / #7397 P6): the field's step runs, and the player still must not
+ * move with the arc. The last test runs the same guard with LEARN's Racing
+ * Lines drill active (#6559 step 10).
  * Run: node --test tests/unit/curvature-contract-vm.test.mjs
  */
 import { test, before, after } from "node:test";
@@ -47,11 +52,13 @@ const copy = (v, d = 0) => {
   const o = {}; for (const k of Object.keys(v)) o[k] = copy(v[k], d + 1); return o;
 };
 
-async function setup(id) {
+async function setup(id, opts = {}) {
   await g.race(id);
   const A = g.apex, G = g.G;
   A.headless(true); A.go();
-  G.cars.forEach((c, i) => { if (!c.isPlayer) A.retire(i, "bench"); });
+  // The solo trials retire the field. The alive trial leaves every AI car
+  // running; the test parks them half a lap away before each compared window.
+  if (!opts.alive) G.cars.forEach((c, i) => { if (!c.isPlayer) A.retire(i, "bench"); });
   assert.equal(G.ROAD_FOLLOW, 0, "ROAD_FOLLOW ships at 0");
   for (const bad of [-1, NaN, Infinity, "1", null]) { G.ROAD_FOLLOW = bad; assert.equal(G.ROAD_FOLLOW, 0, "the setter rejects " + String(bad)); }
   assert.equal(G.raceLineAssist, 0, "raceLineAssist ships at 0");
@@ -62,8 +69,8 @@ async function setup(id) {
     for (const k of Object.keys(s.o)) p[k] = copy(s.o[k]);
     G.raceT = s.raceT;
   };
-  // Every runtime table derived from the arc or the racing line, swapped in place.
-  const TABLES = ["curv", "lineRoadK", "line", "lineIn", "lineOut", "lineW"].filter((k) => ArrayBuffer.isView(tr[k]));
+  // Every runtime table derived from the arc, the racing line or the attack zones, swapped in place.
+  const TABLES = ["curv", "lineRoadK", "line", "lineIn", "lineOut", "lineW", "attackQ", "toTurnIn"].filter((k) => ArrayBuffer.isView(tr[k]));
   const swap = () => {
     const saved = TABLES.map((k) => tr[k].slice());
     for (const k of TABLES) {
@@ -97,7 +104,7 @@ function placeAt(r, s, speed) {
 for (const id of CIRCUITS) {
   test(`${id}: with assists off, swapping the arc and the racing line changes nothing the player does`, async () => {
     const r = await setup(id);
-    assert.deepEqual(["curv", "line"].filter((t) => !r.TABLES.includes(t)), [], `tables missing from the track (has ${r.TABLES})`);
+    assert.deepEqual(["curv", "line", "attackQ", "toTurnIn"].filter((t) => !r.TABLES.includes(t)), [], `tables missing from the track (has ${r.TABLES})`);
     const GS = g.sandbox.GripSteer;
     assert.ok(GS && GS.setLevel, "GripSteer is loaded");
     try {
@@ -124,6 +131,48 @@ for (const id of CIRCUITS) {
     } finally { GS.setLevel(1); }
   });
 }
+
+// Half a lap of road, then a few car lengths, so the running field cannot reach the player
+// in 40 steps (55 m/s × 40/60 s ≈ 37 m) and cannot stack on one station.
+function parkField(r, playerS) {
+  const L = r.tr.total;
+  let n = 0;
+  r.G.cars.forEach((c, i) => {
+    if (c.isPlayer || c.retired) return;
+    const s = (playerS + L * 0.5 + n * 18) % L;
+    assert.ok(r.A.aiPlace(i, s / L, 30, ((n % 5) - 2) * 1.5), `aiPlace ${i} on ${r.tr.id || "?"}`);
+    n++;
+  });
+  assert.ok(n >= 10, `parked ${n} AI cars — the field is not alive`);
+}
+
+test("with the AI field alive, swapping the arc, the racing line and the attack zones changes nothing the player does", async () => {
+  for (const id of CIRCUITS) {
+    const r = await setup(id, { alive: true });
+    const running = r.G.cars.filter((c) => !c.isPlayer && !c.retired);
+    assert.ok(running.length >= 10, `${id}: the AI field is alive (${running.length})`);
+    assert.deepEqual(["curv", "line", "attackQ", "toTurnIn"].filter((t) => !r.TABLES.includes(t)), [], `${id}: tables missing (has ${r.TABLES})`);
+    for (const pl of r.places) {
+      for (const input of INPUTS) {
+        for (const speed of [20, 55]) {
+          placeAt(r, pl.s, speed);
+          parkField(r, pl.s);
+          const s0 = r.snap();
+          const real = r.trial(input);
+          r.restore(s0);
+          parkField(r, pl.s);
+          const unswap = r.swap();
+          let alt;
+          try { alt = r.trial(input); } finally { unswap(); }
+          const where = `${id} AI-alive ${pl.name} s=${pl.s} |k|=${pl.k.toFixed(4)} v=${speed} steer=${input.steer}`;
+          assert.equal(alt.dHead, real.dHead, `${where}: heading change moved with the arc`);
+          assert.equal(alt.dist, real.dist, `${where}: distance moved with the arc`);
+          assert.deepEqual(alt.yaw, real.yaw, `${where}: yaw rate moved with the arc`);
+        }
+      }
+    }
+  }
+});
 
 test("the swap is visible: with ROAD_FOLLOW on (an assist that reads the arc) the trial does change", async () => {
   const r = await setup(CIRCUITS[0]);
@@ -154,8 +203,8 @@ test("the Racing Lines drill: its host and widget on or off, and the arc swapped
     const G = run.G, tr = G.track;
     assert.equal(G.ROAD_FOLLOW, 0, "ROAD_FOLLOW ships at 0");
     assert.equal(G.raceLineAssist, 0, "raceLineAssist ships at 0");
-    const TABLES = ["curv", "lineRoadK", "line", "lineIn", "lineOut", "lineW"].filter((k) => ArrayBuffer.isView(tr[k]));
-    assert.deepEqual(["curv", "line"].filter((t) => !TABLES.includes(t)), [], `tables missing from the track (has ${TABLES})`);
+    const TABLES = ["curv", "lineRoadK", "line", "lineIn", "lineOut", "lineW", "attackQ", "toTurnIn"].filter((k) => ArrayBuffer.isView(tr[k]));
+    assert.deepEqual(["curv", "line", "attackQ", "toTurnIn"].filter((t) => !TABLES.includes(t)), [], `tables missing from the track (has ${TABLES})`);
     const STEPS = 60 * 30;
     // Every compared run starts from a RETRY: the launch's first run is a warm-up (its drill goal is armed by begin(),
     // not by the checkpoint restore, so it finishes one frame later with the same trace).

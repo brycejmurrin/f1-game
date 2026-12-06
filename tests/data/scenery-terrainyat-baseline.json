@@ -20,13 +20,13 @@
     "jerez.js": 4,
     "kyalami.js": 3,
     "magny_cours.js": 1,
-    "mexico.js": 4,
-    "miami.js": 4,
+    "mexico.js": 3,
+    "miami.js": 2,
     "monaco.js": 8,
     "mont_tremblant.js": 3,
-    "mosport.js": 4,
+    "mosport.js": 1,
     "mugello.js": 3,
-    "paul_ricard.js": 4,
+    "paul_ricard.js": 2,
     "portimao.js": 1,
     "qatar.js": 4,
     "sepang.js": 1,
@@ -37,7 +37,7 @@
     "spa.js": 2,
     "suzuka.js": 2,
     "vegas.js": 1,
-    "zandvoort.js": 4,
+    "zandvoort.js": 2,
     "zolder.js": 1
   }
 }

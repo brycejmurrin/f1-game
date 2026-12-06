@@ -423,7 +423,8 @@ table is the current roster; use `tools/list` for current counts.
 
 Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **no
 agent session starts, messages, steers or deletes another agent through his
-personal Cursor, Codex or Claude login**, and Codex Cloud is not an active lane.
+personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
+on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the only bus between sessions; a
 Claude session reaches its own children through the host's session tools, never
 through this server. What that means on this surface:
@@ -466,7 +467,7 @@ serial or parallel mesh measurement); the one-shot ladder is
 
 Not wrapped as their own `apex_*` tool: `profile.mjs --mode hitch|trace` (hitch wraps `gfx/frame-hitch.mjs`, trace writes a Perfetto JSON; `--base <ref>` prints `incomparable` when the base lacks the `apex26.wgxCapture` key, #2674) and the three.js Inspector (`?inspector=1`, `__apex.inspector()`, see §three.js Inspector below).
 
-Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null` and has a 60-second execution deadline. Successful results above 48 KiB return an artifact path for `output_read`. The Apex server runs up to two VM calls at a time across `apex_agent`, `apex_eval`, and `apex_sim_trace` recording. Check `apex_status.vmRunners` when the server returns `vm_busy`. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session. The legacy Claude browser classifier still requires the main session for `apex_agent` calls.
+Use `apex_agent {vm:true}` for structured local game data such as track corners, world summaries, and car state. The Node VM reports `mode: "vm"` and `renderer: null` and has a 60-second execution deadline. Successful results above 48 KiB return an artifact path for `output_read`. The Apex server runs up to two VM calls at a time across `apex_agent`, `apex_eval`, and `apex_sim_trace` recording. Check `apex_status.vmRunners` when the server returns `vm_busy`. Render, frame, plan, and visible commands require the browser. For repeated browser reads, use `apex_track op:eval` on a persistent session.
 
 Use `apex_sim_trace {op:"record",track,seed,ticks,input}` to save up to 300 fixed VM ticks with checkout and runtime provenance. Pass two returned `receipt` objects as `before` and `after` to `apex_sim_trace {op:"compare",before,after}`. The offline comparison checks the SHA-256 pins and reports the first differing tick and fields for matching recipes. The trace keeps timer cadence and omits deadlines tied to host wall-clock time.
 

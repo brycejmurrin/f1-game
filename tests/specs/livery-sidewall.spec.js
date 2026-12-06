@@ -6,7 +6,7 @@
 // needs the live creator UI.
 import { sharedTest as test, expect } from "../helpers/fixtures.js";
 import { ensureLive, toMenu, forgetStored, pinFreePlay } from "../helpers/shared-page.js";
-import { reveal } from "../helpers/garage-ui.js";
+import { reveal, pickGarageCategory } from "../helpers/garage-ui.js";
 
 test.describe("Livery sidewall ink", () => {
   test("the creator's WHEELS & BRAKES section offers a SIDEWALL INK colour row", async ({ page }) => {
@@ -22,7 +22,7 @@ test.describe("Livery sidewall ink", () => {
     await page.locator("#select").waitFor({ state: "visible" });
     await page.locator("#sel-car").click();
     await page.locator("#carsetup").waitFor({ state: "visible" });
-    await page.locator('#cs-tabs [data-cs-cat="livery"]').click();
+    await pickGarageCategory(page, "livery");
     await page.locator(".cs-liv-create").click();
     await reveal(page, 'input[data-liv-field="sidewallInk"]');
     const sec = page.locator('[data-liv-section="WHEELS & BRAKES"]');

@@ -128,12 +128,12 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
   const ctx = {
     calls: [], Log: { info() {} }, GameAudio: { uiSelect() {} },
     $: (id) => els[id] || null, els: { overlay: els.overlay },
-    Career: { active: () => true, useSlot() {} },
+    Career: { active: () => true, slot: () => ({ flavour: "driver" }), useSlot() {} },
     SeasonCal: { load: () => null, hasProgress: () => false, rounds: () => 24 },
     G: { soundOn: false, openCareer() { ctx.calls.push("hub"); }, qualiClear() {}, refreshCareerButton() {} },
   };
   vm.runInNewContext(
-    "var picking = false, armedDelete = '', armedImport = '', pendingImport = null, draft = null, draftFrom = null, backupReadGeneration = 0;\n" +
+    "var picking = false, pickerMode = 'driver', armedDelete = '', armedImport = '', pendingImport = null, draft = null, draftFrom = null, backupReadGeneration = 0;\n" +
     origin + "\nfunction build() {}\n" + open + close + back +
     "\nglobalThis.ui = { openSlots, close, back: () => $('cr-back').onclick(), origin: () => slotsOrigin };", ctx,
     { filename: absSrc("js/career/career-ui.js") });

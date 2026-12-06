@@ -1181,6 +1181,11 @@
       "presentation": "native",
       "preserve": "Exit codes, fixed safe errors, output paths, counts and pagination/reference completeness limits; credentials and private records must never be logged."
     },
+    "tools/env/codex-setup.sh": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Dependency, hook, mirror and fetch failures; deploy branch freshness and commits behind."
+    },
     "tools/env/configure-chat-mcp.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1617,6 +1622,11 @@
       "preserve": "Library: the preset object, store entries and read-back mismatches are returned, never printed."
     },
     "tools/lib/census-entry.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/census-hooks.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"

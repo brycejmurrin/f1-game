@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitTry } from "../lib/git-run.mjs";
+import { branchPrPath } from "./lib/gh-rows.mjs";
 import { verificationIdentity, readVerification } from "./verification-receipt.mjs";
 import { liveSpecRun } from "./test-bg.mjs";
 
@@ -208,7 +209,7 @@ export function fetchLivePr({ prArg, branch, request }) {
   try {
     let n = /^\d+$/.test(prArg) ? prArg : null;
     if (!n) {
-      const l = request(`pulls?state=open&head=${encodeURIComponent("brycejmurrin:" + branch)}`);
+      const l = request(branchPrPath(branch, { owner: "brycejmurrin", order: "state", encodeHead: "pair" }));
       if (l.error) return { error: l.error };
       if (!Array.isArray(l.json) || !l.json.length) return { error: `no open PR for branch ${branch}` };
       n = l.json[0].number;
