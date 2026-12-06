@@ -205,6 +205,7 @@ function parseApexStatus(step) {
 const REAL_ARGS = {
   apex_help: { tool: "apex_status" },
   apex_claude_agents: { verb: "capabilities" },
+  apex_harness_sessions: { operation: "capabilities" },
   apex_cursor_agents: { verb: "list", options: { limit: 1 }, dryRun: true },
   apex_evidence_pack: { sources: [{ jobId: "capture_shot-0-1-000000000000", role: "capture" }], contactSheet: false },
   apex_ui_mission_plan: { mission: "first-race", dryRun: true },
