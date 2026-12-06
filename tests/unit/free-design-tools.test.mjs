@@ -1145,6 +1145,16 @@ test('independent browser wrappers atomically reserve one Apex slot until actual
     const successor = await openPeer('chrome-devtools');
     assert(!(await call(successor)).isError);
     assert.notEqual(JSON.parse(fs.readFileSync(lock, 'utf8')).token, previousOwner.token);
+    // release_browser (#8550) frees a DevTools lease while the wrapper keeps running, and the other wrapper takes over.
+    for (const peer of [playwright, successor]) {
+      assert((await peer.listTools()).tools.some(tool => tool.name === 'release_browser'), 'both wrappers advertise release_browser');
+    }
+    const handedBack = await call(successor, 'release_browser');
+    assert(!handedBack.isError);
+    assert.equal(handedBack.structuredContent.lock.held, false);
+    assert(!fs.existsSync(lock), 'release_browser unlinks the DevTools lease without the wrapper exiting');
+    assert(!(await call(playwright)).isError, 'the other wrapper reserves once the lock is free');
+    assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).tool, 'playwright-official');
   } finally { await Promise.allSettled(peers.map(peer => peer.close())); }
 });
 
@@ -1159,7 +1169,7 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
   const dir = fixture(t);
   const lock = path.join(dir,'browser.lock');
   const stop = path.join(dir,'stop-survivor');
-  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/cli-args.mjs']) {
+  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/proc-stat-reader.mjs','tools/lib/cli-args.mjs']) {
     fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});
     fs.copyFileSync(path.join(root,name),path.join(dir,name));
   }

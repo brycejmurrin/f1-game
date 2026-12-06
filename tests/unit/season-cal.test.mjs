@@ -71,6 +71,12 @@ function load(stored0, tracks0, extra) {
     Tracks: tracks,
     Teams: { POINTS },
     ...(extra || {}),
+    // award() calls Career.scored at call time (career.js loads first in the shell).
+    // Same formula as Career.scored; a harness Career.scored wins if one is passed.
+    Career: {
+      scored: (c) => (c.classified != null ? !!c.classified : !c.retired),
+      ...((extra && extra.Career) || {}),
+    },
   });
   seedLog(ctx);
   seedSaveMigrate(ctx);   // season-cal delegates roundMap/finishMap to SaveMigrate

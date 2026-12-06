@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // @doc Wrap a stdio MCP server with bounded output levels and saved-result retrieval.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { spawnAgentProcess } from '../agent/process.mjs';
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
 import { EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
 import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, readLock, reapStaleLock } from './job-admission.mjs';
+import { killTreeAndWait, processTree as treeOf } from '../lib/process-tree.mjs';
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
 // tool (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md: the per-tool prose was 56-68 % of each
@@ -33,8 +35,8 @@ function withinCatalogDeadline(work, ms) {
 // instructions before it searches, so say when each server is the right one (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md).
 export const SERVER_PREFACES = {
   // The page is not served for them: name the URL and the command (a cold agent spent two calls finding both, MCP-REFINE-2026-10-30).
-  'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close before apex_* browser tools; never beside a Playwright run or chrome-devtools.',
-  'chrome-devtools': 'Live canvas over DevTools: __apex hooks (__apex.agentHelp() lists them), console, network, traces, heap, at http://127.0.0.1:3456/ (`node tools/serve.mjs`). One browser at a time: never beside a Playwright run or the host browser_*.',
+  'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close or release_browser before apex_* browser tools; never beside chrome-devtools.',
+  'chrome-devtools': 'Live canvas over DevTools: __apex hooks (__apex.agentHelp() lists them), console, network, traces, heap, at http://127.0.0.1:3456/ (`node tools/serve.mjs`). One browser at a time: never beside a Playwright run or the host browser_*. release_browser frees the lock (close_page keeps the last tab).',
 };
 export const GATEWAY_INSTRUCTIONS = 'Output gateway: every tool takes outputLevel=compact(default)|diagnostic|full, presentation only (the action runs once). Saved evidence: the final-page retrieval tool (output_read; underscore-prefixed on a name collision) reads structuredContent.artifact.path or _meta["apex/agent-output"].artifact.path.';
 // MCP 2025-06-18 ToolAnnotations defaults; a hint equal to its default says nothing.
@@ -142,6 +144,32 @@ function inputWithLevel(schema, parameter) {
   }
 }
 
+// Idle release (#8560 / #8550): a session left on about:blank gives the shared browser back after this long. 0 disables.
+const idleMsFromEnv = () => { const n = Number(process.env.APEX_BROWSER_IDLE_MS ?? 30000); return Number.isFinite(n) && n >= 0 ? n : 30000; };
+const BROWSER_EXE = /^(chrome|chromium|chromium-browser|google-chrome(-stable)?|chrome-headless-shell|headless_shell)$/;
+function isBrowserProcess(pid) {
+  const names = [];
+  try { names.push(path.basename(fs.readlinkSync(`/proc/${pid}/exe`)).replace(/ \(deleted\)$/, '')); } catch { /* no /proc entry */ }
+  try { names.push(path.basename(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0])); } catch { /* gone or no /proc */ }
+  if (!names.length) {
+    try { names.push(path.basename(execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8', timeout: 2000 }).trim())); } catch { /* gone */ }
+  }
+  return names.some(name => BROWSER_EXE.test(name));
+}
+/** The Chromium processes under an MCP upstream, topmost first. Matches the executable, never the
+ *  `chrome-devtools` node server whose name merely starts with chrome. */
+export function browserProcesses(rootPid, tree = treeOf, isBrowser = isBrowserProcess) {
+  return tree(rootPid).filter(pid => pid !== rootPid && isBrowser(pid));
+}
+/** The urls a pages/tabs listing names. Pure. */
+export const listedUrls = (text) => [...String(text || '').matchAll(/about:blank|\b[a-z][a-z0-9+.-]*:\/\/[^\s)\]]+/gi)].map(m => m[0]);
+/** True only when the listing proves nothing but about:blank is open (or no tabs at all). Pure. */
+export function onlyAboutBlank(text) {
+  if (/no open tabs/i.test(String(text || ''))) return true;
+  const urls = listedUrls(text);
+  return urls.length > 0 && urls.every(url => url === 'about:blank');
+}
+
 function runGateway({ server, command, args = [], root = process.cwd() }) {
   const processTree = spawnAgentProcess(command, args, { env: process.env, stdio: ['pipe', 'pipe', 'pipe'], cleanupOnExit: true });
   const { child } = processTree;
@@ -186,7 +214,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     closeSeen = false;
     finishBrowserLease();
   }
-  // chrome-devtools has no browser_close. release_browser is the wrapper that drops the lease (#8550).
+  // The wrapper-owned release (#8550): quit the Chromium this session launched, then drop the lease. close_page cannot
+  // (the last tab stays open) and nothing else frees chrome-devtools. Never unlink while a browser process is alive.
   function releaseBrowserName() {
     let name = 'release_browser';
     while (schemas.has(name)) name = `_${name}`;
@@ -195,16 +224,72 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   function releaseBrowserTool() {
     return {
       name: releaseBrowserName(),
-      description: 'Release the Apex browser lease this chrome-devtools session reserved, so apex_status reads lock.held false.',
+      description: `Quit the Chromium this ${server} session launched, then release the Apex browser lock so apex_status reads lock.held false. The next browser call launches a fresh browser. A browser left on about:blank is released the same way after APEX_BROWSER_IDLE_MS (default 30000; 0 disables).`,
       inputSchema: { type: 'object', additionalProperties: false, properties: { outputLevel: LEVEL } },
       annotations: { idempotentHint: true, openWorldHint: false },
     };
   }
+  const probes = new Map();
+  let probeSeq = 0, releasing, idleTimer;
+  const idleMs = idleMsFromEnv();
+  const browserBusy = () => [...pending.values()].some(other => other.epoch !== undefined);
+  // A wrapper-made upstream call (never reserves the lock): the reply goes to the caller, not the host.
+  function callUpstream(name, callArgs, timeoutMs = 5000) {
+    return new Promise((resolve, reject) => {
+      const id = `${discoveryPrefix}probe:${++probeSeq}`, probeKey = key(id);
+      const timer = setTimeout(() => { probes.delete(probeKey); reject(new Error(`${name} timed out`)); }, timeoutMs);
+      probes.set(probeKey, reply => { clearTimeout(timer); resolve(reply); });
+      if (!upstream({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: callArgs } })) {
+        clearTimeout(timer); probes.delete(probeKey); reject(new Error('upstream is closed'));
+      }
+    });
+  }
+  const pagesProbe = server === 'chrome-devtools' ? { name: 'list_pages', args: {} } : server === 'playwright-official' ? { name: 'browser_tabs', args: { action: 'list' } } : null;
+  async function openPagesText() {
+    if (!pagesProbe || !schemas.has(pagesProbe.name)) return null;
+    const reply = await callUpstream(pagesProbe.name, pagesProbe.args);
+    if (reply.error || reply.result?.isError) return null;
+    return (reply.result?.content ?? []).map(block => block?.text ?? '').join('\n');
+  }
+  // Playwright closes its own browser first; every server then has any Chromium left under it ended.
+  async function quitBrowser() {
+    if (server === 'playwright-official' && schemas.has('browser_close')) { try { await callUpstream('browser_close', {}); } catch { /* sweep below */ } }
+    const pids = browserProcesses(child.pid);
+    if (!pids.length) return [];
+    return (await killTreeAndWait(pids, { graceMs: 3000, maxMs: 10000 })).survivors;
+  }
   function releaseOwnedBrowser() {
-    reapStaleLock(browserLockPath);
-    finishBrowserLease();
-    const held = readLock(browserLockPath).held === true;
-    return { ok: !held, lock: { held } };
+    releasing ??= (async () => {
+      try {
+        reapStaleLock(browserLockPath);
+        let survivors = [];
+        if (browserLease) {
+          survivors = await quitBrowser();
+          // A browser that would not exit keeps the lease: the lock is unlinked only once no Chromium is left.
+          if (!survivors.length) finishBrowserLease();
+        }
+        const held = readLock(browserLockPath).held === true;
+        return { ok: !held, lock: { held }, ...(survivors.length ? { survivors } : {}) };
+      } finally { releasing = undefined; }
+    })();
+    return releasing;
+  }
+  function disarmIdle() { clearTimeout(idleTimer); idleTimer = undefined; }
+  function armIdle() {
+    disarmIdle();
+    if (!browserLease || !idleMs || stopping || browserBusy()) return;
+    idleTimer = setTimeout(() => { void idleRelease(); }, idleMs);
+    idleTimer.unref();
+  }
+  async function idleRelease() {
+    idleTimer = undefined;
+    if (!browserLease || stopping || releasing || browserBusy()) return;
+    const epoch = browserEpoch;
+    let text = null;
+    try { text = await openPagesText(); } catch { /* unknown pages: keep the lease */ }
+    // Only a listing that proves about:blank, and no call that started meanwhile, releases it.
+    if (text === null || !onlyAboutBlank(text) || epoch !== browserEpoch || browserBusy() || !browserLease) return;
+    await releaseOwnedBrowser();
   }
   const cancelled = new Set(), discovering = new Set();
   const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -312,6 +397,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       // The SDK sends no reply for an aborted call, so a cancelled browser call must stop holding the lease (#8560).
       else if (call?.method === 'tools/call' && call.epoch !== undefined) pending.set(id, { ...call, epoch: undefined });
       settleBrowser();
+      armIdle();
     }
     if (message.method === 'tools/call') {
       const name = message.params?.name;
@@ -324,8 +410,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         if (helpTarget === retrievalName && !discoveryComplete) await findSchema(retrievalName);
         discovering.delete(key(message.id));
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
-        if (server === 'chrome-devtools' && ownsLocalBrowser && name === releaseBrowserName()) {
-          const body = releaseOwnedBrowser();
+        if (ownsLocalBrowser && pagesProbe && name === releaseBrowserName()) {
+          const body = await releaseOwnedBrowser();
           const result = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body };
           if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
           return;
@@ -365,8 +451,23 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           const forwarded = { ...args }; delete forwarded[parameter];
           message = { ...message, params: { ...message.params, arguments: forwarded } };
         }
+        // A listing with no lease held asks about a browser this session never opened: answer it here, so it
+        // neither reserves the lock nor launches Chromium. With a lease held it goes upstream as usual.
+        const listsPages = ownsLocalBrowser && !browserLease && pagesProbe?.name === name &&
+          (server === 'chrome-devtools' || (message.params?.arguments?.action ?? 'list') === 'list');
+        if (listsPages) {
+          const text = server === 'chrome-devtools'
+            ? '## Pages\n(no browser is open in this session: the first page tool call launches one; list_pages made no reservation)'
+            : '### Result\nNo open tabs. Navigate to a URL to create one.';
+          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text }] } });
+          return;
+        }
         const closesBrowser = server === 'playwright-official' && name === 'browser_close';
         const browserCall = ownsLocalBrowser && schemas.has(name) && (!closesBrowser || !!browserLease);
+        if (browserCall && releasing) {
+          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result: { isError: true, content: [{ type: 'text', text: 'The browser is being released; retry in a few seconds and a fresh one launches.' }] } });
+          return;
+        }
         let reserved = true, reserveError;
         if (browserCall) { try { reserved = reserveBrowser(); } catch (e) { reserved = false; reserveError = e; } }
         if (!reserved) {
@@ -379,6 +480,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         // Any browser call after a close reopens the browser, so the pending release no longer applies.
         if (browserCall && !closesBrowser) closeSeen = false;
         const epoch = browserCall ? ++browserEpoch : undefined;
+        if (browserCall) disarmIdle();
         if (own(message, 'id')) pending.set(key(message.id), { method: 'tools/call', level, name, epoch, closesBrowser });
       } catch (e) {
         discovering.delete(key(message.id));
@@ -400,6 +502,8 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       discoveryComplete = false; retrievalName = 'output_read';
     }
     if (!message.method && own(message, 'id')) {
+      const probe = probes.get(key(message.id));
+      if (probe) { probes.delete(key(message.id)); probe(message); return; }
       const internalRequest = internal.get(key(message.id));
       if (internalRequest) {
         internal.delete(key(message.id));
@@ -415,7 +519,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
       const request = pending.get(key(message.id));
       pending.delete(key(message.id)); cancelled.delete(key(message.id));
       if (request?.closesBrowser && request.epoch !== undefined && request.epoch === browserEpoch && message.result && !message.result.isError) closeSeen = true;
-      if (request?.epoch !== undefined) settleBrowser();
+      if (request?.epoch !== undefined) { settleBrowser(); armIdle(); }
       if (request && own(message, 'result')) {
         if (request.method === 'initialize') {
           const upstreamText = typeof message.result?.instructions === 'string' && message.result.instructions ? message.result.instructions : SERVER_PREFACES[server] ?? '';
@@ -426,7 +530,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           const tools = message.result.tools.map(decorate);
           if (message.result.nextCursor === undefined && discoveryComplete) {
             tools.push(retrieval());
-            if (server === 'chrome-devtools' && ownsLocalBrowser) tools.push(releaseBrowserTool());
+            if (ownsLocalBrowser && pagesProbe) tools.push(releaseBrowserTool());
           }
           message = { ...message, result: { ...message.result, tools } };
         } else {
@@ -472,6 +576,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     hostLines.close(); process.stdin.destroy();
   });
   void processTree.done.then(({ exitCode, signal, error, cleanupError, survivors }) => {
+    disarmIdle();
     if (!cleanupError || survivors?.length) finishBrowserLease(survivors);
     for (const request of internal.values()) request.reject(new CatalogError('Upstream server exited during discovery'));
     internal.clear();
