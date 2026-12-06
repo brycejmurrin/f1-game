@@ -38,6 +38,7 @@
     "tests/unit/apex-bridge.test.mjs": 2500,
     "tests/unit/apex-cam-fallback.test.mjs": 100,
     "tests/unit/apex-eval-vm-lock.test.mjs": 2800,
+    "tests/unit/apex-events-names.test.mjs": 200,
     "tests/unit/apex-memory.test.mjs": 710,
     "tests/unit/apex-physstate.test.mjs": 130,
     "tests/unit/apex-tools-mcp-agents.test.mjs": 26600,
