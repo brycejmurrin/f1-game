@@ -786,7 +786,7 @@ export class DebugSession {
     await this.dropBreakpoint(bp);
     return { removed: id };
   }
-  async control(action, token, waitMs = 1500) {
+  async control(action, token, waitMs) {
     const methods = { pause: "Debugger.pause", resume: "Debugger.resume", over: "Debugger.stepOver", into: "Debugger.stepInto", out: "Debugger.stepOut" };
     const client = this.connected(), generation = this.attachGeneration;
     if (action === "cancel") {
@@ -802,21 +802,26 @@ export class DebugSession {
     else if (this.pause) return this.state();
     const before = this.pause?.token;
     const step = ["over", "into", "out"].includes(action);
+    const waitBudget = waitMs === undefined && (step || action === "pause") ? 1500 : waitMs;
     await client.send(methods[action]);
     this.assertAttachment(client, generation);
     // CDP events, not command acknowledgments, prove the new pause. If resumed
     // has not arrived yet, remove the old frame handles before returning.
     if (action !== "pause" && this.pause?.token === before) { this.resetPause(); this.markOperations("paused", "pending"); }
-    // A step normally lands within milliseconds: wait for it so the reply carries the new token.
-    const waitEnded = (step || action === "pause") && waitMs > 0 ? await this.waitForPause(waitMs) : null;
+    // Steps, pause requests and an explicit resume waitMs wait for the next pause token.
+    const shouldWait = waitBudget > 0 && (step || action === "pause" || (action === "resume" && waitMs !== undefined));
+    const waitEnded = shouldWait ? await this.waitForPause(waitBudget) : null;
     this.assertAttachment(client, generation);
     // Some inspectors send "other" for a step. Infer it only from a new
     // pause observed by this acknowledged, waiting control request.
     if (step && waitEnded === "paused" && this.pause?.reason === "other" && !this.pause.hitBreakpoints.length && this.pause.token !== before) this.pause.cause = "step";
     const st = this.state();
-    if (step && !st.paused) st.note = waitMs > 0
-      ? `No pause within ${waitMs} ms of the step: execution ran on (the stepped frame returned to non-JS) or is still running. Read debugger_state.`
+    if (step && !st.paused) st.note = waitBudget > 0
+      ? `No pause within ${waitBudget} ms of the step: execution ran on (the stepped frame returned to non-JS) or is still running. Read debugger_state.`
       : "Step sent without waiting. Read debugger_state for the next pause.";
+    if (action === "resume" && waitMs !== undefined && waitBudget > 0 && !st.paused) {
+      st.note = `No pause within ${waitBudget} ms after resume. Read debugger_state.`;
+    }
     return st;
   }
   async exceptions(state) { await this.connected().send("Debugger.setPauseOnExceptions", { state }); return { state }; }

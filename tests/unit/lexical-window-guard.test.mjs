@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 // A top-level `const Foo = …` in a classic <script> is a GLOBAL LEXICAL
 // binding, not a property of window. So `window.Foo` is undefined in every
@@ -15,7 +15,6 @@ import { fileURLToPath } from "node:url";
 // any `window|globalThis|self.Name` read, where Name is a top-level
 // const/let/class that no file ever assigns onto window, fails.
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

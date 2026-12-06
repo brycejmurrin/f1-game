@@ -9,10 +9,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { buildContext } = createRequire(import.meta.url)(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
 const SRC = fs.readFileSync(path.join(ROOT, "js/circuits/scenery/vegas.js"), "utf8");
 

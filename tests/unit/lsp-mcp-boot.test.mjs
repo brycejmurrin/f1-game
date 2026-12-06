@@ -11,7 +11,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import {
   CLOUD_CWD_SHIM_SCRIPTS,
   cloudAgentLayout,
@@ -19,8 +18,8 @@ import {
   installCloudCwdShim,
 } from "../../tools/mcp/lsp-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MCP = path.join(ROOT, "tools/mcp/lsp-mcp.mjs");
 // lsp-mcp.mjs imports tools/lib/is-main.mjs (#7935): a copied tools/mcp needs that leaf beside it.
 function copyLibs(repo) {

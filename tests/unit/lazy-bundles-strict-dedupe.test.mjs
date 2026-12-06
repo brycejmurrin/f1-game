@@ -5,11 +5,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
 import path from "path";
 import vm from "vm";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const BRIDGE = "js/agent/bridge-link.js";
 

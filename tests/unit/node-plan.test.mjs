@@ -10,7 +10,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { plan, toShell, SCOPED, RUN_ALL_PATHS, ALWAYS_ON_TOPICAL, THINNED_VM, topicalTfOverlap, adaptedGroups, circuitsOf, scriptBuilds, unitFileOwnership } from "../../tools/ci/node-plan.mjs";
 import { filesFor, runGroup } from "../../tools/ci/run-group.mjs";
 import { spawnSync } from "node:child_process";
@@ -20,8 +19,8 @@ import { TOOLING_FAST_FILES, guardsRanFiles, isPlanNeutralData } from "../../too
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
 import { ADAPTED, ADAPTED_RUNNER } from "../../tools/ci/twinned-specs.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 const groups = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups;
 const nodeJob = ci.slice(ci.indexOf("\n  node-suites:\n"), ci.indexOf("\n  sweeps-parts:\n"));

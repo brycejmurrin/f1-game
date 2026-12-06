@@ -4,11 +4,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { Lsp, callTool } from "../../tools/mcp/lsp-mcp.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TSC = path.join(ROOT, "node_modules/.bin/tsc");
 
 test("diagnostics reload changed config graphs and never subtract against changed config", { timeout: 30000 }, async () => {

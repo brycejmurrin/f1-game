@@ -41,6 +41,32 @@
  * of the module is honoured. Nothing here is read by the physics step.
  */
 "use strict";
+// ApexEvents shares this slot (#7923 m24, #6545 P12). eagerScripts is exact, so
+// the frozen name table cannot take a new script. It is not the scope bus:
+// nothing here registers, dispatches or listens. PREFIX is the one prefix for a
+// name added after this table (the colon form settings-reveal and the Spotify
+// events already use). NAMES values are the spellings already on the wire, kept
+// as aliases: listeners stay on those strings, and this file does not re-spell
+// any event. The bare `var` (no `=`) keeps `const Scopes` the file's first
+// name= binding (moduleGlobals / the frozen tail).
+var ApexEvents;
+ApexEvents = Object.freeze((function () {
+  "use strict";
+  const PREFIX = "apex:";
+  const NAMES = Object.freeze({
+    gfxLive: "apex-gfx-live",
+    holdModeChange: "apexholdmodechange",
+    hapticsChange: "apexhapticschange",
+    controllerProfileChange: "apexcontrollerprofilechange",
+    buttonProfileApply: "apexbuttonprofileapply",
+    settingsReveal: "apex:settings-reveal",
+    graphicsShed: "apex-graphics-shed",
+    spotifyAuthorizing: "apex:spotify-authorizing",
+    spotifyArrangeReturn: "apex:spotify-arrange-return",
+    photoBackground: "apex26:photo-background",
+  });
+  return Object.freeze({ PREFIX, NAMES });
+})());
 const Scopes = (function () {
   const SCOPES = ["circuit", "race", "session", "camera-mode", "audio-context"];
   const WHYS = ["start", "restart-red", "restart-declined", "finish", "quit", "episode", "cut"];

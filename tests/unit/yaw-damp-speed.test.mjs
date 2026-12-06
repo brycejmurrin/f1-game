@@ -13,12 +13,11 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { neutralMods } = require("./neutral-mods-vm.cjs");
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DT = 1 / 60;
 const SEED = 42;
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
