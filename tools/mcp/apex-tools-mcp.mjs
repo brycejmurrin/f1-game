@@ -454,6 +454,8 @@ function nodeTool(rel) {
 
 const CURSOR_VERBS = ["list", "status", "wait", "usage", "artifacts", "artifact", "transcript", "call", "digest", "allowed"];
 const CURSOR_ONLY = ["tools", "errors", "chat", "turns"];
+/** Shared HUD shot/survey cell deadline; full prose lives in apex_help. */
+const HUD_CELL_TIMEOUT_MS_PROP = { type: "integer", description: "Per-cell shot timeout ms (10k..600k); default by viewport×dpr area." };
 
 const CATALOG = [
   ...CLAUDE_CATALOG,
@@ -888,7 +890,7 @@ const CATALOG = [
         off: { type: "array", items: { type: "string", enum: Object.keys(HUD_TOGGLES) }, description: "HudElements ids switched OFF." },
         inlineImage: { type: "boolean", description: "Also return the PNG as image content (≤ 1.5 MB; async:false only)." },
         backend: { type: "string", enum: ["three", "webgl2"], description: "Renderer the cell boots (default three = TLX; webgl2 = GLX)." },
-        cellTimeoutMs: { type: "integer", description: "Per-cell screenshot deadline in ms (10000..600000). Default scales with viewport area (60 s up to 1.5 Mpx, else 180 s)." },
+        cellTimeoutMs: HUD_CELL_TIMEOUT_MS_PROP,
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
@@ -911,7 +913,7 @@ const CATALOG = [
         async: { type: "boolean", description: "Default true = background hud_survey job (jobId); false = block for the whole matrix (minutes; host may time out)." },
         track: { type: "string" },
         frac: { type: "number" },
-        cellTimeoutMs: { type: "integer", description: "Per-cell screenshot deadline in ms (10000..600000). Default scales with viewport area (60 s up to 1.5 Mpx, else 180 s)." },
+        cellTimeoutMs: HUD_CELL_TIMEOUT_MS_PROP,
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
@@ -3158,6 +3160,7 @@ function denseSchema(t) {
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
+  if (t.name === "apex_hud_survey") return compactSchema(t.inputSchema, 0, true);
   const schema = denseSchema(t);
   if (t.name === "apex_sim_trace") {
     for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);
