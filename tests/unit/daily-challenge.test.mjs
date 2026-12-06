@@ -601,3 +601,87 @@ test("the evening share line names the run, never the Daily or its streak", () =
   assert.equal(d.shareResult().streak, 0);
   assert.equal(d.shareResult().evening, true, "marked, so ShareCode refuses a daily code for it");
 });
+
+// WEEKLY CUP (#8619): one plan per ISO week (weekly:<yyyy>-W<ww>), the same for every player, a
+// different plan on the next week, and not that week's Daily or Evening Run. Its best lives in weekly.v1.
+const eventOf = (p) => [p.trackId, p.weather, p.tod, p.seed].join("|");
+
+test("every player gets the same weekly plan, and the ISO week key follows the local calendar", () => {
+  const a = load(), b = load();
+  assert.equal(a.D.weekKey(new Date(2026, 0, 1)), "2026-W01", "Thursday 1 Jan 2026 is week 1");
+  assert.equal(a.D.weekKey(new Date(2025, 11, 29)), "2026-W01", "the Monday of that week");
+  assert.equal(a.D.weekKey(new Date(2025, 11, 28)), "2025-W52", "the Sunday before is the previous ISO year");
+  assert.equal(a.D.weekKey(new Date(2026, 11, 27)), "2026-W52");
+  assert.equal(a.D.weekKey(new Date(2026, 11, 28)), "2026-W53");
+  assert.equal(a.D.weekKey(new Date(2027, 0, 3)), "2026-W53", "Sunday 3 Jan 2027 is still week 53");
+  assert.equal(a.D.weekKey(new Date(2027, 0, 4)), "2027-W01");
+  const week = "2026-W49";
+  assert.equal(JSON.stringify(a.D.weeklyPlan(week)), JSON.stringify(b.D.weeklyPlan(week)));
+  assert.equal(JSON.stringify(a.D.weeklyPlan("2026-12-04")), JSON.stringify(a.D.weeklyPlan(a.D.weekKey(new Date(2026, 11, 4)))));
+  const p = a.D.weeklyPlan(week);
+  assert.equal(p.weekly, true);
+  assert.equal(p.week, week);
+  assert.equal(p.day, week);
+  assert.ok(Number.isInteger(p.seed) && p.seed > 0);
+  assert.ok(["dry", "overcast", "wet", "rain", "fog"].includes(p.weather));
+  assert.ok(["default", "dawn", "day", "dusk", "night"].includes(p.tod));
+});
+
+test("the weekly plan changes at the ISO-week boundary and differs from that week's daily and evening plans", () => {
+  const { D } = load();
+  const sun = "2026-12-27", mon = "2026-12-28";
+  assert.notEqual(D.weekKey(new Date(2026, 11, 27)), D.weekKey(new Date(2026, 11, 28)));
+  const before = D.weeklyPlan(sun), after = D.weeklyPlan(mon);
+  assert.notEqual(eventOf(before), eventOf(after), "the next ISO week is a different event");
+  assert.equal(eventOf(D.weeklyPlan("2026-12-21")), eventOf(before), "Monday and Sunday of one week");
+  assert.equal(eventOf(D.weeklyPlan("2027-01-03")), eventOf(after), "the week runs through the next Sunday");
+  for (const day of ["2026-12-28", "2026-12-31", "2027-01-01", "2027-01-03"]) {
+    assert.notEqual(eventOf(after), eventOf(D.plan(day)), day + " daily");
+    assert.notEqual(eventOf(after), eventOf(D.eveningPlan(day)), day + " evening");
+  }
+});
+
+test("select(day, mode, 'weekly') stages the cup and a lap records in weekly.v1 only", () => {
+  const { D, d, G, stored, ctx } = load();
+  const streaks = [];
+  ctx.Badges = { onStreak: (n) => streaks.push(n) };
+  d.open("2026-12-04"); d.record(80);
+  const daily = stored.get("daily.v1");
+  assert.deepEqual(streaks, [1]);
+  const p = d.select("2026-12-28", "open", "weekly");
+  assert.equal(p.weekly, true);
+  assert.equal(p.week, "2026-W53");
+  assert.equal(G.timeTrial, true);
+  assert.equal(G.trackIdx, ["bahrain", "jeddah", "melbourne", "suzuka", "monaco", "montreal", "monza", "spa"].indexOf(p.trackId));
+  assert.equal(G.raceWeather, p.weather);
+  assert.equal(G.raceTimeOfDay, p.tod);
+  assert.equal(G.raceLaps, 4, "the cup uses the time-trial distance");
+  assert.equal(G.seed, p.seed);
+  d.record(75.5, "ctx-a"); d.record(74.25, "ctx-a");
+  assert.equal(stored.get("daily.v1"), daily, "the Daily's record is byte-identical");
+  assert.equal(stored.get(D.EVENING_KEY), undefined, "the Evening Run store is untouched");
+  assert.deepEqual(streaks, [1], "a weekly lap does not drive the Daily streak badge");
+  const cup = JSON.parse(stored.get(D.WEEKLY_KEY));
+  assert.equal(cup.days["2026-W53"].best, 74.25);
+  assert.equal(cup.days["2026-W53"].laps, 2);
+  assert.equal(cup.days["2026-W53"].classes["ctx-a"].best, 74.25);
+  assert.equal(d.data(D.WEEKLY_KEY).days["2026-W53"].best, 74.25);
+  assert.equal(d.data().days["2026-12-04"].best, 80);
+  const line = d.shareText(null);
+  assert.equal(line, "APEX 26 WEEKLY CUP 2026-W53 · " + p.trackName.toUpperCase() + " · 74.250");
+  assert.equal(d.shareResult().best, 74.25);
+  assert.equal(d.shareResult().streak, 0);
+  assert.equal(d.shareResult().weekly, true, "marked, so ShareCode refuses a daily code for it");
+});
+
+test("weekly history keeps a window of weeks and drops a week older than that window", () => {
+  const { D, d, stored } = load();
+  d.select("2020-01-06", "open", "weekly"); d.record(90);
+  d.select("2026-09-28", "open", "weekly"); d.record(80);
+  d.select("2026-10-05", "open", "weekly"); d.record(70);
+  const days = JSON.parse(stored.get(D.WEEKLY_KEY)).days;
+  assert.equal(days["2020-W02"], undefined, "a week behind the window is gone");
+  assert.equal(days["2026-W40"].best, 80);
+  assert.equal(days["2026-W41"].best, 70);
+  assert.equal(stored.get("daily.v1"), undefined);
+});
