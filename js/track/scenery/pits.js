@@ -53,7 +53,7 @@ const SceneryPits = (function () {
   // yield sits between whole emissions into `out` (nothing half-written), and
   // the deferred boards / panels / crests still emit after the bays, in order.
   function* buildSteps(ctx) {
-    const { track, out, rawBox, rawEmit, upOf, bankOffsetAt } = ctx;
+    const { track, out, rawBox, rawEmit, upOf, bankOffsetAt, terrainYAt } = ctx;
     const p = track && track.pit;
     if (!p || !out) return { bays: 0, wall: false, lamps: 0 };
     const night = !!ctx.night;
@@ -835,10 +835,17 @@ const SceneryPits = (function () {
         // beneath the footprint where the ground falls away beyond the garages.
         const base = off(7, 0);
         let footing = 0;
+        // build-props passes terrainYAt, the live sampler. GarageExteriorGeometry
+        // .buildRegion calls buildSteps with its own pit ctx and no sampler
+        // (js/garage/exterior-geometry.js, outside this change), so that footing
+        // still reads Tracks.terrainY. On a live build the two are the same function.
+        const groundY = typeof terrainYAt === "function"
+          ? terrainYAt
+          : (x, z) => Tracks.terrainY(track, x, z);
         for (const [r, t] of [[0, 0], [-6, -6], [-6, 6], [6, -6], [6, 6]]) {
           const x = base[0] + bs[0][0] * r + f.t[0] * t;
           const z = base[2] + bs[0][2] * r + f.t[2] * t;
-          const ground = Tracks.terrainY(track, x, z);
+          const ground = groundY(x, z);
           const floor = base[1] + bs[0][1] * r + f.t[1] * t;
           if (ground != null) footing = Math.max(footing, (floor - ground) / f.u[1]);
         }
