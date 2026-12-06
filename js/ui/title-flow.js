@@ -83,6 +83,8 @@ function openTimeTrial(selectDaily, staged) {
 $("mb-tt").onclick = () => openTimeTrial(false);
 // EVENING RUN (#8619): the day's Daily plan at dusk or night, shorter, with its own best.
 if ($("mb-evening")) $("mb-evening").onclick = () => openTimeTrial(true, { variant: "evening" });
+// WEEKLY CUP (#8619): this ISO week's seeded time trial, its own best, beside Daily and Evening Run.
+if ($("mb-weekly")) $("mb-weekly").onclick = () => openTimeTrial(true, { variant: "weekly" });
 async function consumeGhostHash() {
   // Re-check the complete title state after decoding too: Settings leaves the
   // title visible underneath it. A rejected async completion must also re-arm

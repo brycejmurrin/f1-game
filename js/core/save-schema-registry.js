@@ -92,6 +92,7 @@ const SaveSchemaRegistry = (function () {
     "customTeam": entry("js/career/custom-team.js", "json", 1, "json"),
     "daily.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
     "evening.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
+    "weekly.v1": entry("js/race/daily-challenge.js", "json", 1, "json"),
     "debrisCap": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag)", "raw", 1, "rawScalar"),
     "designerCoached": entry("js/editor/designer.js (first-open card seen; device-local tutorial flag, not in SettingsExport.SPEC, so no backup)", "json", 1, "bool"),
     "devApi": entry("docs/DEBUG-HOOKS.md (hand-set dev / perf flag)", "raw", 1, "rawScalar"),
