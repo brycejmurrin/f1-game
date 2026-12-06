@@ -105,6 +105,7 @@
     "GradeTint",
     "Hash32",
     "Helmets",
+    "HudLayoutPack",
     "IncidentSim",
     "InputBindings",
     "InputHaptics",
@@ -244,7 +245,8 @@
     "TLXMatPack",
     "TLXXr",
     "PackDecode",
-    "DecalCache"
+    "DecalCache",
+    "MeshDetailSubdivide"
   ],
   "mutable": [
     "GLX",

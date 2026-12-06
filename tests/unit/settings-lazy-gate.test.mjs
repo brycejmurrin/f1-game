@@ -52,7 +52,10 @@ function boot(file, extra = {}, dom = {}) {
   loadUiShape(ctx);
   loadDom(ctx);
   stubHudLayout(ctx);   // js/ui/hud-elements.js derives its rows from HudLayout.WIDGETS (#7924 m6)
-  for (const f of [file].flat()) {
+  // hud-layout.js destructures HudLayoutPack at eval (manifest HARD_EDGES).
+  const files = [file].flat();
+  if (files.includes("js/ui/hud-layout.js") && !files.includes("js/ui/hud-layout-pack.js")) files.unshift("js/ui/hud-layout-pack.js");
+  for (const f of files) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
   const at = { lookups: lookups.slice(), listeners: docListeners.slice(), rows: rowCalls.slice() };

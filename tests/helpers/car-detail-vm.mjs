@@ -22,7 +22,7 @@ export function loadCarDetail(extra, opts) {
   seedLog(ctx);
   const omit = new Set((opts && opts.omit) || []);
   // opts.meshDetail: the lazy MeshDetail kit loaded first, as a race (LAZY_TRACK_BUILD) has it by the car builds.
-  const files = (opts && opts.meshDetail ? ["js/render/shared/mesh-detail.js"] : []).concat(FILES, opts && opts.rig ? ["js/car/cockpit-rig.js"] : []);
+  const files = (opts && opts.meshDetail ? ["js/render/shared/mesh-detail-subdivide.js", "js/render/shared/mesh-detail.js"] : []).concat(FILES, opts && opts.rig ? ["js/car/cockpit-rig.js"] : []);
   for (const f of files) if (!omit.has(f)) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   if (opts && opts.rig) vm.runInContext("CockpitRig.init({ createMesh: (d) => d, freeMesh() {} })", ctx);
   return vm.runInContext("({ Car3D, Parts, Teams, CarGeometry, Helmets, CarHero: typeof CarHero === 'undefined' ? undefined : CarHero" + (opts && opts.rig ? ", CockpitRig" : "") + (opts && opts.meshDetail ? ", MeshDetail" : "") + " })", ctx);
