@@ -5,6 +5,7 @@
 `(tree) assertPins` 8520 → **8522** (+2). Deliberate raise past the absorb: unit tests for profile `output_read` and native compact `structuredContent.artifact.path`.
 `(tree) assertPinsAll` 10985 → **10987** (+2). Deliberate raise past the absorb: same two assertions in the tooling suite.
 Fragment: `ratchets.d/cursor--output-read-profile-path-54dd06.json`.
+
 ## 2026-12-05 — PR #<n> (cursor/mesh-detail-subdivide-8ba486): MeshDetail.subdivide carve (#7926 m4d)
 
 `(tree) eagerCodeBytes` 4026017 → **4026191** (+174). `js/roster.js` is on the boot wall and gains the LAZY_TRACK_BUILD and TRACK_VM rows for the moved Loop / Butterfly module. Inside the 5000 B absorb.
