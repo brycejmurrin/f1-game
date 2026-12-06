@@ -17,9 +17,9 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { runInContext } from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm.cjs"));
 
 const ctx = buildContext();

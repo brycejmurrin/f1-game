@@ -16,8 +16,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function load(file, name, globals = {}) {
   const sandbox = { Math, Array, Object, JSON, Number, Infinity, isFinite, Set, Map, Float64Array, Float32Array, Uint8Array, ...globals };

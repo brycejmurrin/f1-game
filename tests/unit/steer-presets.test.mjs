@@ -34,8 +34,8 @@ import { gameSource } from "../helpers/game-source.mjs";
 
 import { seedStore } from "../helpers/seed-store.mjs";
 import { makeStorageFaults } from "../helpers/storage-faults.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = readFileSync(join(ROOT, "js/input/steer-tuning.js"), "utf8");
 
 /** Pull an object-of-objects table out of the source by name. */

@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SPOTIFY = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
 
 function loadSpotify(opts = {}) {

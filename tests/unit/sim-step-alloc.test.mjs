@@ -15,8 +15,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allocPerCall } from "../helpers/alloc-per-call.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SPORTING = join(ROOT, "js/race/sporting-regs.js"), BAND = join(ROOT, "js/physics/ai-band.js");
 
 test("allocation probe distinguishes a warm no-op, retained objects and a collection inside the window", () => {

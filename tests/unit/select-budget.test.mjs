@@ -12,8 +12,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { capacity, declaredTests, MEASURED, VARIANTS, SPEC_COUNTS } from "../../tools/ci/select-budget.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("a failure costs timeout x (1 + retries) — the term the design omitted", () => {
   assert.equal(capacity(15, 1, { ...MEASURED, retries: 1, perTestTimeoutSec: 240 }).perFailureSec, 480);

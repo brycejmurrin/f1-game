@@ -27,8 +27,8 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = readFileSync(join(ROOT, "js/core/store.js"), "utf8");
 
 /** Load store.js over a fake localStorage + window, returning the pieces a test

@@ -15,8 +15,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SKILLS = path.join(ROOT, ".claude/skills");
 const AGENTS = path.join(ROOT, ".claude/agents");
 const MCP = path.join(SKILLS, "mcp-probe");
@@ -672,12 +672,10 @@ test("long skill files open with a table of contents", () => {
 // A per-track edit back to the slider default must survive when the shared "*|tod|wx" stamp sets that knob
 // (dropping it would resolve to the stamp, not the default). --check only: js/lighting/presets.js is never written.
 {
-const LT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { execFileSync } = await import("node:child_process");
 const { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } = fs;
 const { join } = path;
 const vm = (await import("node:vm")).default;
-const ROOT = LT_ROOT;
 const SCRIPT = join(ROOT, ".claude/skills/lighting-tuner/scripts/merge-proposals.mjs");
 
 function load(file, expr) {

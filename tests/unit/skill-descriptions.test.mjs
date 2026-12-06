@@ -18,10 +18,9 @@ import {
   collectSkillReferenceFailures,
   assertNotOwnedSetPresent,
 } from "./skills-references-exist.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SKILLS = path.join(ROOT, ".claude/skills");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 const skills = new Map();
 for (const d of fs.readdirSync(SKILLS, { withFileTypes: true })) {

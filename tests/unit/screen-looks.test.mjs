@@ -16,9 +16,8 @@ import { cssRules } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const plain = (o) => JSON.parse(JSON.stringify(o));
 const SHELL = read("index.html");
 const EXPORT = read("js/ui/settings-export.js");

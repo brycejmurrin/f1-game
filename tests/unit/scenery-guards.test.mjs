@@ -16,10 +16,10 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function boundedScenery(maxVertices = 1000) {
   const ctx = vm.createContext({ Log: { info() {} } });
@@ -233,7 +233,6 @@ test("the backdrop guard RECORDS its drops — it was the one emitter that did n
 // to delete by accident, so each is pinned here rather than only by the
 // coplanar baseline (which is a slow sweeps gate and only catches GROWTH).
 // Measured before/after across the fleet: 653 -> 541 coplanar spots.
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 test("a linear run is not re-laid over a span it already covers", () => {
   const src = read("js/track/scenery/structures.js");
