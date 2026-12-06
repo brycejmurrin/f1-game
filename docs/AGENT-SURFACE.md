@@ -423,7 +423,8 @@ table is the current roster; use `tools/list` for current counts.
 
 Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **no
 agent session starts, messages, steers or deletes another agent through his
-personal Cursor, Codex or Claude login**, and Codex Cloud is not an active lane.
+personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
+on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the only bus between sessions; a
 Claude session reaches its own children through the host's session tools, never
 through this server. What that means on this surface:
