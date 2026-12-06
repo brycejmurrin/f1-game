@@ -194,3 +194,131 @@ test("real fixed-tick OT never drains on coast or current brake and toggles off 
     assert.equal(G.player.deploying, false, "toggle-off cannot inherit last tick's otFree");
   } finally { Object.assign(I, saved); A.headless(false); }
 });
+
+// Re-sim (#6860 phase 5): a SimState keyframe every 10 s plus the per-step input
+// tape, played back through simTape/resim (simSteps, the shared fixed-step driver).
+const SEED = 42;
+function carSnap(G) {
+  return G.cars.map((c) => {
+    const o = {};
+    for (const k of Object.keys(c)) {
+      const v = c[k];
+      if (typeof v === "number" || typeof v === "boolean" || typeof v === "string") o[k] = v;
+    }
+    return o;
+  });
+}
+function raceSnap(A, G) {
+  return JSON.stringify({ raceT: G.raceT, cars: carSnap(G), rows: A.classification() && A.classification().rows });
+}
+function firstCarDiff(a, b) {
+  const A = JSON.parse(a), B = JSON.parse(b);
+  if (A.raceT !== B.raceT) return `raceT ${A.raceT} vs ${B.raceT}`;
+  for (let i = 0; i < A.cars.length; i++) {
+    const ka = Object.keys(A.cars[i]), kb = Object.keys(B.cars[i]);
+    for (const k of new Set([...ka, ...kb])) {
+      if (!Object.is(A.cars[i][k], B.cars[i][k])) return `car ${i} .${k}: ${A.cars[i][k]} vs ${B.cars[i][k]}`;
+    }
+  }
+  if (JSON.stringify(A.rows) !== JSON.stringify(B.rows)) return "classification rows differ";
+  return null;
+}
+function prime(A) {
+  A.headless(true);
+  A.reset(0.02, 55, 0, SEED);
+  A.clearInput();
+}
+
+test("recording a tape does not change the episode, and resim replays it through the step driver", (t) => {
+  const A = g.apex, G = g.G;
+  prime(A);
+  const steerAt = (s) => Math.round(Math.sin(s / 5) * 0.12 * 1000) / 1000;
+  const drive = (arm) => {
+    prime(A);
+    if (arm) assert.equal(A.simTape(true).on, true);
+    for (let s = 0; s < 12; s++) {
+      A.setInput({ steer: steerAt(s), throttle: true, throttleLevel: 0.85, brake: false });
+      A.step(1 / 60, 60);
+    }
+    const dig = raceSnap(A, G);
+    const tape = arm ? A.simTape(false) : null;
+    return { dig, tape };
+  };
+  try {
+    const plain = drive(false);
+    const taped = drive(true);
+    assert.equal(firstCarDiff(plain.dig, taped.dig), null, "arming the tape changed the episode");
+    const tape = taped.tape;
+    assert.equal(tape.v, 1);
+    assert.equal(tape.steps, 12 * 60, "one input per physics step");
+    assert.ok(tape.frames.length >= 2, "a keyframe at the start and again at 10 s");
+    assert.ok(tape.frames[1].t >= 10 && tape.frames[1].t < 11, `second keyframe at ${tape.frames[1].t}`);
+    prime(A);
+    const back = A.resim(tape);
+    assert.ok(back && back.steps === tape.steps, "resim plays every recorded step");
+    assert.equal(firstCarDiff(taped.dig, raceSnap(A, G)), null, "from-start re-sim diverged");
+    prime(A);
+    const seek = A.resim(tape, tape.frames[1].t);
+    assert.ok(seek && seek.from === tape.frames[1].i, "seek starts at the 10 s keyframe");
+    assert.equal(firstCarDiff(taped.dig, raceSnap(A, G)), null, "re-sim from the 10 s keyframe diverged");
+    t.diagnostic(`12 s tape ${tape.bytes} bytes, ${tape.frames.length} keyframes`);
+  } finally { A.simTape(false); A.headless(false); A.clearInput(); }
+});
+
+test("a null recorded input re-sims as that null slot", () => {
+  const A = g.apex, G = g.G;
+  const drive = (arm) => {
+    prime(A);
+    if (arm) assert.equal(A.simTape(true).on, true);
+    A.clearInput();
+    A.step(1 / 60, 60);
+    return { dig: raceSnap(A, G), tape: arm ? A.simTape(false) : null };
+  };
+  try {
+    const plain = drive(false);
+    const taped = drive(true);
+    assert.equal(firstCarDiff(plain.dig, taped.dig), null, "arming a null-input tape changed the episode");
+    assert.equal(taped.tape.steps, 60);
+    assert.ok(taped.tape.inputs.every((v) => v == null), "the tape kept the null slots");
+    prime(A);
+    const back = A.resim(taped.tape);
+    assert.ok(back && back.steps === 60);
+    assert.equal(firstCarDiff(taped.dig, raceSnap(A, G)), null, "a null slot was not replayed");
+  } finally { A.simTape(false); A.headless(false); A.clearInput(); }
+});
+
+test("a 3-lap race re-sims from the tape to the same classification and times", (t) => {
+  const A = g.apex, G = g.G;
+  const CAP = 60 * 60 * 8;   // eight minutes of race, past three laps even on a slow circuit
+  prime(A);
+  A.setInput({ steer: 0.05, throttle: true, throttleLevel: 1, brake: false });
+  assert.equal(A.simTape(true).on, true);
+  let n = 0, leader = 0;
+  try {
+    while (n < CAP && leader < 3) {
+      A.step(1 / 60, 60);
+      n += 60;
+      leader = 0;
+      for (const c of G.cars) {
+        const done = (c.lap || 0) - 1;
+        if (done > leader) leader = done;
+      }
+    }
+    assert.ok(leader >= 3, `the leader never completed 3 laps in ${n} steps`);
+    const live = raceSnap(A, G);
+    const tape = A.simTape(false);
+    assert.equal(tape.steps, n);
+    assert.ok(tape.frames.length >= 4, "a keyframe about every 10 s across three laps");
+    assert.ok(tape.laps >= 3, `tape counted ${tape.laps} laps`);
+    assert.ok(tape.bytesPerLap > 0, `memory per lap ${tape.bytesPerLap} bytes (${tape.bytes} over ${tape.laps} laps)`);
+    t.diagnostic(`3-lap tape ${tape.bytes} bytes, ${tape.bytesPerLap} bytes/lap, ${tape.laps} laps, ${tape.frames.length} keyframes, ${tape.steps} steps`);
+    prime(A);
+    const back = A.resim(tape);
+    assert.ok(back && back.steps === tape.steps);
+    assert.equal(firstCarDiff(live, raceSnap(A, G)), null, "3-lap re-sim diverged");
+    const again = raceSnap(A, G);
+    prime(A);
+    A.resim(tape);
+    assert.equal(firstCarDiff(again, raceSnap(A, G)), null, "a second re-sim of the same tape diverged");
+  } finally { A.simTape(false); A.headless(false); A.clearInput(); }
+});
