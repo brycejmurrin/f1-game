@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 import { check, readDefaults, isGarageKey } from "../../tools/gen/garage-defaults.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
@@ -23,7 +24,6 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const DEFAULTS_SRC = path.join(ROOT, "js/data/garage-defaults.js");
 const SETTINGS_DEFAULTS_SRC = path.join(ROOT, "js/data/settings-defaults.js");
 const STORE_SRC = path.join(ROOT, "js/core/store.js");

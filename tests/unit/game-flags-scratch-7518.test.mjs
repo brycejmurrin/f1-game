@@ -3,13 +3,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 import { symbolSource, GAME_PATH } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const turn = () => new Promise((r) => setImmediate(r));
 const GAME = { filename: GAME_PATH };
 const settle = async (n = 20) => { for (let i = 0; i < n; i++) await turn(); };
