@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
 import { cachedResult, linterVersion } from "../lib/lint-cache.mjs";
+import { each } from "./vm-filename-lint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -47,14 +48,6 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 // `waitForSelector`/`locator.waitFor` are driven by the DOM-mutation observer
 // rather than by rAF, so they are not exposed to this.
 const RAF_WAITS = new Set(["waitForFunction"]);
-
-const SKIP_KEYS = new Set(["loc", "range", "type", "parent", "start", "end"]);
-function each(node, fn) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const n of node) each(n, fn); return; }
-  fn(node);
-  for (const k of Object.keys(node)) if (!SKIP_KEYS.has(k)) each(node[k], fn);
-}
 
 const hasKey = (obj, name) =>
   obj && obj.type === "ObjectExpression" &&
