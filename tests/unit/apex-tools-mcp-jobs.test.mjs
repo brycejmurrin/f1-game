@@ -938,7 +938,7 @@ test("apex-eval: the shapeOf helper it injects into the page parses (named fn ex
 function runCaptureFixture(childSource) {
   const fixture = mkTmpDir("shot-capture-job-");
   const worker = "tools/shot/capture-job.mjs";
-  for (const source of [worker, "tools/mcp/job-admission.mjs", "tools/lib/process-tree.mjs", "tools/lib/cli-args.mjs"]) {
+  for (const source of [worker, "tools/mcp/job-admission.mjs", "tools/lib/process-tree.mjs", "tools/lib/proc-stat-reader.mjs", "tools/lib/cli-args.mjs"]) {
     const destination = path.join(fixture, source);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(path.join(ROOT, source), destination);

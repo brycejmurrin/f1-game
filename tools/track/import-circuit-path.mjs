@@ -41,6 +41,9 @@ import { fileURLToPath } from "node:url";
 import { isMain } from "../lib/is-main.mjs";
 import circuitFeatures from "../lib/circuit-features.cjs";
 import geoTrace from "../lib/geo-trace.cjs";
+// Signed area: one definition in track-accuracy-validator.mjs. Positive = counter-clockwise on screen.
+import { signedArea } from "./track-accuracy-validator.mjs";
+export { signedArea };
 
 const SOURCE = "https://raw.githubusercontent.com/bacinger/f1-circuits/master/f1-circuits.geojson";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -75,16 +78,6 @@ export function project(coords) {
     len += Math.hypot(b[0] - a[0], b[1] - a[1]);
   }
   return { len: Math.round(len), pts };
-}
-
-// Signed area in projected space. Positive = counter-clockwise on screen.
-export function signedArea(pts) {
-  let a = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const p = pts[i], q = pts[(i + 1) % pts.length];
-    a += p[0] * q[1] - q[0] * p[1];
-  }
-  return a / 2;
 }
 
 /* ---------- source + committed data ---------- */
