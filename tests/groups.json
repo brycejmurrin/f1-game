@@ -257,6 +257,7 @@
     "// resolveChromium finds Playwright's headless shell when the full archive",
     "// was never unpacked — the cloud-agent / MCP bootstrap path.",
     "tests/unit/chromium-shell.test.mjs",
+    "tests/unit/chunk-floodlight-shadow.test.mjs",
     "tests/unit/chunked-index-ranges.test.mjs",
     "tests/unit/ci-conclusions.test.mjs",
     "tests/unit/ci-coverage.test.mjs",
