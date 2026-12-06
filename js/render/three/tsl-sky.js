@@ -207,6 +207,13 @@
     const ATMO = !(ctx && ctx.atmo === false) && (() => {
       try { return typeof GfxQuality !== "undefined" && GfxQuality.feature("skyAtmo") === true; } catch (_) { return false; }
     })();
+    // APEX cloudsVol (#7919 m8a): the march below is built only when the key is on. Off (below APEX,
+    // a phone, GLX/WGX, a factory that never heard of the key) this branch is not built, so the sky
+    // graph stays today's. Lighting and shadow coupling are m8b and are not in this pass.
+    const CLOUDS_VOL = (() => { try { return GfxQuality.feature("cloudsVol") === true; } catch (_) { return false; } })();
+    // Seven steps, ends on today's plane. i = 3 of 0..6 is h = 0.42 (dir.xz / up * 0.42). The
+    // half-width 0.12 puts the end samples at 0.30 and 0.54 in that same noise scale.
+    const VOL_N = 7, VOL_MID = 0.42, VOL_HALF = 0.12;
 
     /* the 28 uniforms (drawSky upload in js/render/glx/glx.js) */
     const U = {
@@ -716,6 +723,30 @@
       return sumR.mul(bR).mul(pR).add(sumM.mul(AT.BM).mul(pM)).mul(AT.SUN);
     }).setLayout({ name: "apexSkyAtmo", type: "vec3", inputs: [{ name: "dIn", type: "vec3" }, { name: "sIn", type: "vec3" }] }) : null;
 
+    /* APEX cloudsVol (#7919 m8a): one layouted march, built only when CLOUDS_VOL is on. Seven samples
+     * of today's coverage field (drift1, covLo..0.84, billow, definition, firm edges) through a slab
+     * whose middle sample is today's plane (scale 0.42). The column average is what the sky mixes;
+     * the caller floors it with today's coverage so the horizon bank stays and no deck disappears.
+     * drift2 stays on the flat thickness sample. No per-step light and no cache bake (m8b). */
+    const cloudVol = CLOUDS_VOL ? Fn(([dirIn, upIn]) => {
+      const dir = vec3(dirIn).toVar(), up = max(float(upIn), 0.012).toVar();
+      const fade = smoothstep(0.013, 0.05, up);
+      const acc = float(0.0).toVar();
+      Loop({ start: int(0), end: int(VOL_N), type: "int", condition: "<" }, ({ i }) => {
+        const t = float(i).div(VOL_N - 1);
+        const h = float(VOL_MID).add(float(VOL_HALF).mul(t.mul(2.0).sub(1.0)));
+        const q1 = dir.xz.div(up).mul(h).add(D.drift1);
+        const f = fbm(q1);
+        const dens = smoothstep(D.covLo, 0.84, f).mul(fade).toVar();
+        const billow = fbm(q1.mul(2.3).add(vec2(11.7, 4.3)));
+        const defined = smoothstep(0.42, 0.80, f.mul(0.6).add(billow.mul(0.45))).mul(fade);
+        dens.assign(mix(dens, max(dens, defined), D.defMix));
+        dens.assign(mix(dens, smoothstep(0.18, 0.82, dens), D.cloudRich.mul(0.5)));
+        acc.addAssign(dens);
+      });
+      return acc.div(VOL_N);
+    }).setLayout({ name: "apexSkyCloudVol", type: "float", inputs: [{ name: "dirIn", type: "vec3" }, { name: "upIn", type: "float" }] }) : null;
+
     /* the fragment (SKY_VS ray math + SKY_FS in js/render/glx/shaders/glsl-sky.js) */
     const node = Fn(() => {
       // ANCHORS: screenUV + the whole ray chain, unconditional
@@ -866,6 +897,9 @@
           // Firmer edges so cumulus look solid, not gauzy.
           cov.assign(mix(cov, smoothstep(0.18, 0.82, cov), cloudRich.mul(0.5)));
         });
+        // APEX cloudsVol: the column of the same field, floored by today's coverage (the bank lives
+        // there). Off, cloudVol is null and this assignment is not built.
+        if (CLOUDS_VOL) cov.assign(max(cloudVol(dir, up), cov));
         // cov == 0 (clear sky between clouds): the thickness FBM and the whole
         // lighting stack feed only mix(c, lit, 0) = c and a cityThick every
         // consumer multiplies by cityCov = 0 — skip it, as GLX SKY_FS does (#5777 R11).
@@ -1070,7 +1104,7 @@
       return vec4(mix(U.zenith, U.horizon, t), 1.0);
     })();
 
-    return { node, fallbackNode, uniforms: U, update, cacheStep, cacheWarm, cacheDrawWarm, cacheState, dispose, atmo: ATMO };
+    return { node, fallbackNode, uniforms: U, update, cacheStep, cacheWarm, cacheDrawWarm, cacheState, dispose, atmo: ATMO, cloudsVol: CLOUDS_VOL };
   }
 
   window.TLXShaders = Object.assign(window.TLXShaders || {}, { sky, skyAtmo: SkyAtmo });

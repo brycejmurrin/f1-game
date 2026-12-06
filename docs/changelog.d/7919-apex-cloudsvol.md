@@ -1,0 +1,1 @@
+New: APEX graphics marches the cloud deck through a thin slab so the same clouds gain depth. The colour stays the current flat grade. Graphics details lists it as "Volumetric clouds"; it is off below APEX and on every phone (#7919).
