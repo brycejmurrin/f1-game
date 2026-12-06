@@ -49,6 +49,7 @@ import {
   DEVICES, expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
   HUD_DEVICE_ALIASES,
 } from "../lib/hud-survey-matrix.mjs";
+import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
 import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
@@ -1669,13 +1670,16 @@ function hudMockMock(argv) {
   return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }));
 }
 
+function hudCellDeadlineMs(device) {
+  const dev = DEVICES[device] || DEVICES["desktop-1280"];
+  const dpr = dev.window ? BRYCE_DPR : 1;
+  return shotTimeoutMs(dev.w * dpr, dev.h * dpr);
+}
+
 /** Explicit MCP `cellTimeoutMs` or the area default for one device / the survey's slowest cell. */
 export function resolveHudMcpCellTimeoutMs(name, args = {}) {
   if (args.cellTimeoutMs != null) return Number(args.cellTimeoutMs);
-  if (name === "apex_hud_shot") {
-    const dev = DEVICES[args.device || "desktop-1280"] || DEVICES["desktop-1280"];
-    return shotTimeoutMs(dev.w, dev.h);
-  }
+  if (name === "apex_hud_shot") return hudCellDeadlineMs(args.device || "desktop-1280");
   if (name !== "apex_hud_survey") return 60000;
   try {
     const m = args.matrix || "quick";
@@ -1684,7 +1688,7 @@ export function resolveHudMcpCellTimeoutMs(name, args = {}) {
     if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
     if (args.shard) { const sh = parseShard(args.shard); cells = shardCells(cells, sh.i, sh.n); }
     if (!cells.length) return 60000;
-    return Math.max(...cells.map((c) => shotTimeoutMs(DEVICES[c.device].w, DEVICES[c.device].h)));
+    return Math.max(...cells.map((c) => hudCellDeadlineMs(c.device)));
   } catch { return 60000; }
 }
 

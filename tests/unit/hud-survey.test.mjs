@@ -720,6 +720,8 @@ test("MCP: apex_hud_shot and apex_hud_survey cellTimeoutMs pins --shot-timeout a
   const def = body(mcp("apex_hud_shot", { dryRun: true, device: "desktop-1920" }));
   assert.equal(def.cellTimeoutMs, 180000);
   assert.equal(def.argv.indexOf("--shot-timeout"), -1);
+  const bryce = body(mcp("apex_hud_shot", { dryRun: true, device: "bryce-852x393" }));
+  assert.equal(bryce.cellTimeoutMs, 180000);
 });
 
 test("MCP: a matrix file must be valid survey JSON under scratch/ before any lock", () => {

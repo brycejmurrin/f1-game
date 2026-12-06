@@ -24,6 +24,7 @@
 //   --no-shots (measure only; skips the lit-frame wait)  --render-every-frame (keep the 3D loop drawing
 //   between captures; default paints ONE frame per cell, then __apex.headless)  --backend three|webgl2
 //   --gl swiftshader|llvmpipe (default $APEX_GL or swiftshader)  --min-font 10
+//   --shot-timeout <ms per cell, 10000..600000; default scales with viewport×dpr area>
 //   --wait <s boot budget, 180>  --settings <apex26-settings-v1 export, seeded per boot>  --json (summary JSON as the last stdout block)
 //   --list (cells, no browser)  --plan  --self-test  --merge <dir…>
 //   one-cell knobs: --device --cam --profile --layout --map --gaps --mirror
