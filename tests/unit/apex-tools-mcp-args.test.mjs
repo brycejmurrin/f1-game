@@ -1,6 +1,7 @@
 // apex-tools-mcp-args.test.mjs — apex-tools MCP (local CLI wrap): minimal calls, bad_args guidance, catalogs and the optional-argument sweep.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.
+import "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
@@ -539,4 +540,98 @@ test("assertSafeOut refuses the bare artifacts/ and scratch/ roots but keeps pat
   assert.equal(assertSafeOut("artifacts/hud-mock/x"), path.join(ROOT, "artifacts/hud-mock/x"));
   assert.equal(assertSafeOut("scratch/a.png"), path.join(ROOT, "scratch/a.png"));
   assert.throws(() => assertSafeOut("artifacts/../tools"), (e) => e.message === "path_escaped");
+});
+
+test("Cursor transcript deduplicates tool updates and separates tool outcomes from completed turns", async (t) => {
+  const { readHarnessSessions } = await import("../../tools/mcp/apex-harness-sessions.mjs");
+  const scratch = path.join(ROOT, "scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  const root = fs.mkdtempSync(path.join(scratch, "cursor-run-evidence-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const args of [["init", "-q"], ["config", "--local", "remote.origin.url", "https://github.com/apex/example.git"]]) {
+    assert.equal(spawnSync("git", args, { cwd: root }).status, 0);
+  }
+  const sessionId = "bc-deadbeef-2222-4444-8888-000000000001";
+  const runId = "run-cursor-fixture";
+  const earlierRunId = "run-cursor-earlier";
+  const frame = (event, payload) => `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
+  const update = (type, extra = {}) => frame("interaction_update", { type, ...extra });
+  const end = (status = "FINISHED", id = runId) => update("turn-ended") + frame("result", { runId: id, status }) + frame("done", {});
+  const tool = (callId, status, extra = {}) => frame("tool_call", { callId, name: "mcp", status, ...extra });
+  const privateData = "an-opaque-fixture-value";
+  const visible = frame("user", { text: "first" }) + frame("assistant", { text: "second" });
+  let stream = visible + tool("call-1", "running") + update("tool-call-started", { callId: "call-1" }) +
+    tool("call-1", "running", { args: { toolName: "apex_harness_issue", issue: privateData } }) +
+    tool("call-1", "completed", { result: { success: { content: [{ text: privateData }] } } }) +
+    update("tool-call-completed", { callId: "call-1" }) +
+    tool("call-2", "completed", { args: { toolName: "other_tool" },
+      result: { success: { content: [{ text: JSON.stringify({ ok: false, message: privateData }) }] } } }) + end();
+  const readPaths = [];
+  let earlierRunAgent = sessionId;
+  const fetchImpl = async (url) => {
+    readPaths.push(url.pathname);
+    if (url.pathname.endsWith(`/${earlierRunId}/stream`)) return new Response(visible + end("FINISHED", earlierRunId));
+    if (url.pathname.endsWith("/stream")) return new Response(stream);
+    if (url.pathname.endsWith(`/${earlierRunId}`)) return Response.json({ id: earlierRunId, agentId: earlierRunAgent });
+    return Response.json({ id: sessionId, latestRunId: runId, repos: [{ url: "https://github.com/apex/example" }] });
+  };
+  const read = (args = {}) => readHarnessSessions({ operation: "transcript", provider: "cursor-cloud", sessionId, limit: 1, ...args },
+    { root, env: { CURSOR_API_KEY: "fixture" }, fetchImpl });
+  const first = await read();
+  const turn = { turnId: runId, status: "completed", toolCoverage: "complete", toolActivity: "observed", toolCalls: [
+    { id: "call-1", name: "apex_harness_issue", status: "succeeded" },
+    { id: "call-2", name: "other_tool", status: "failed" },
+  ] };
+  assert.deepEqual(first.evidence, { scope: "run", turns: [turn] });
+  assert.deepEqual(first.items, [{ role: "user", text: "first" }]);
+  assert.ok(!JSON.stringify(first).includes(privateData));
+  const second = await read({ cursor: first.nextCursor });
+  assert.deepEqual(second.items, [{ role: "assistant", text: "second" }]);
+  assert.deepEqual(second.evidence, first.evidence);
+
+  stream = visible + end();
+  const noCalls = { ...turn, toolActivity: "none", toolCalls: [] };
+  assert.deepEqual((await read()).evidence.turns, [noCalls]);
+  assert.equal((await read({ cursor: first.nextCursor })).error, "stale_cursor", "tool evidence changed while text stayed the same");
+  stream = visible + end("ERROR");
+  assert.deepEqual((await read()).evidence.turns, [{ ...noCalls, status: "failed" }]);
+  const unknown = { turnId: null, status: "unknown", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] };
+  stream = visible + update("turn-ended") + frame("result", { runId, status: "FINISHED" });
+  assert.deepEqual((await read()).evidence.turns, [unknown]);
+  stream = visible + "event: tool_call\ndata: {unreadable\n\n" + end();
+  assert.deepEqual((await read()).evidence.turns, [unknown]);
+  stream = visible + update("tool-call-started", { callId: "call-1" }) +
+    tool("call-1", "completed", { args: { toolName: "apex_harness_issue" }, truncated: { result: true } }) + end();
+  assert.deepEqual((await read()).evidence.turns, [{ ...turn, toolCoverage: "partial",
+    toolCalls: [{ id: "call-1", name: "apex_harness_issue", status: "unknown" }] }]);
+  stream = visible + update("tool-call-started", { callId: "call-1" }) + update("tool-call-completed", { callId: "call-1" }) + end();
+  assert.deepEqual((await read()).evidence.turns, [{ ...turn, toolCoverage: "partial",
+    toolCalls: [{ id: "call-1", name: null, status: "unknown" }] }]);
+  const compositeId = `call-3\n${privateData}`;
+  stream = visible + tool(compositeId, "running", { args: { toolName: "apex_harness_issue" } }) +
+    tool(compositeId, "completed", { result: { error: { message: privateData } } }) +
+    tool(compositeId, "running") + tool(compositeId, "completed", { result: { success: {} } }) + end("ERROR");
+  const composite = (await read()).evidence.turns[0];
+  assert.equal(composite.status, "failed");
+  assert.equal(composite.toolCoverage, "complete");
+  assert.equal(composite.toolCalls.length, 1);
+  assert.equal(composite.toolCalls[0].id, "cursor-call-c23cac2117be35e66eeb868dc1101f19");
+  assert.equal(composite.toolCalls[0].status, "failed");
+  assert.ok(!JSON.stringify(composite).includes(privateData));
+  stream = visible + update("turn-ended") + end();
+  assert.deepEqual((await read()).evidence.turns, []);
+
+  const old = await read({ runId: earlierRunId });
+  assert.equal(old.runId, earlierRunId);
+  assert.deepEqual(old.evidence.turns, [{ ...noCalls, turnId: earlierRunId }]);
+  assert.deepEqual(readPaths.slice(-3), [`/v1/agents/${sessionId}`, `/v1/agents/${sessionId}/runs/${earlierRunId}`,
+    `/v1/agents/${sessionId}/runs/${earlierRunId}/stream`]);
+  earlierRunAgent = "another-agent";
+  assert.equal((await read({ runId: earlierRunId })).error, "run_out_of_scope");
+  assert.equal(readPaths.at(-1), `/v1/agents/${sessionId}/runs/${earlierRunId}`);
+  const readsBeforeInvalidSelectors = readPaths.length;
+  assert.equal((await read({ runId: "../other-run" })).error, "bad_args");
+  assert.equal((await read({ runId: earlierRunId, operation: "status" })).error, "bad_args");
+  assert.equal((await read({ runId: earlierRunId, provider: "grok-cloud" })).error, "bad_args");
+  assert.equal(readPaths.length, readsBeforeInvalidSelectors);
 });

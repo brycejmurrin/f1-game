@@ -2031,6 +2031,11 @@
       "presentation": "native",
       "preserve": "Checkout-scoped session summaries, redacted messages, pagination and cancellation results."
     },
+    "tools/mcp/apex-harness-grok-local.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Host-registered Grok CLI stream identity, bounded transcript pages and per-turn tool outcomes."
+    },
     "tools/mcp/apex-harness-grok.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

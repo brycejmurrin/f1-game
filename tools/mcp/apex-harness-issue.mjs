@@ -11,6 +11,7 @@ export const HARNESS_ISSUE = {
     issueNumber: { type: "integer", minimum: 1, maximum: 2147483647 },
     provider: { type: "string", enum: providers },
     sessionId: { type: "string", minLength: 1, maxLength: 200 },
+    runId: { type: "string", minLength: 1, maxLength: 200 },
     cursor: { type: "string", minLength: 1, maxLength: 1024 },
     dryRun: { type: "boolean" },
   } },
@@ -30,9 +31,10 @@ async function getIssue(number, { root, signal }) {
 
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
   sessionRead = readHarnessSessions } = {}) {
-  const { issueNumber, provider, sessionId, cursor, dryRun } = args;
+  const { issueNumber, provider, sessionId, runId, cursor, dryRun } = args;
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647 ||
       (provider !== undefined && !providers.includes(provider)) || Boolean(sessionId) !== Boolean(provider) ||
+      (runId !== undefined && (provider !== "cursor-cloud" || !sessionId || typeof runId !== "string" || !/^[a-z0-9_][a-z0-9_-]{0,199}$/i.test(runId))) ||
       (cursor !== undefined && !sessionId)) return fail("bad_args", "Use an issue number, and supply provider and sessionId together for transcript checks.");
   if (mock || dryRun) return { ok: true, dryRun: true, issueNumber };
   const deadline = AbortSignal.timeout(40_000);
@@ -51,7 +53,7 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
       bodyExcerpt: body.slice(0, 4000), bodyTruncated: body.length > 4000,
     } };
     if (!sessionId) return result;
-    const page = await sessionRead({ operation: "transcript", provider, sessionId, cursor, limit: 10 }, { root, signal: bounded });
+    const page = await sessionRead({ operation: "transcript", provider, sessionId, runId, cursor, limit: 10 }, { root, signal: bounded });
     if (!page.ok) return page;
     // A bare #123 can refer to any repository. Accept only a qualified link or slug.
     const boundary = String.raw`(?=$|[\s<>"'\x60)\]}>]|[.,;:!?](?=$|[\s)"'\]}]))`;
@@ -60,7 +62,8 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     const reference = new RegExp(`${prefix}(?:${link}|${REPO}#${issueNumber}${boundary})`, "i");
     const matched = page.items.filter(row => reference.test(row.text));
     return { ...result, transcript: { provider, sessionId, source: page.source, rowsChecked: page.items.length,
-      referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor } };
+      referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor,
+      ...(page.runId && { runId: page.runId }), evidence: page.evidence } };
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The issue check was cancelled.");
     if (deadline.aborted || error.killed) return fail("timeout", "The issue read timed out.");

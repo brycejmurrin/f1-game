@@ -3073,10 +3073,10 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
-  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth status, remembered cloud addresses and local session reads (no sends). apex_help {tool: "apex_claude_agents"}.';
-  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud agent status, sessions and transcript reads. apex_help {tool: "apex_cursor_agents"}.';
-  if (name === "apex_harness_issue") return "Tree — read an open F1 issue and check a scoped transcript page for its canonical reference.";
-  if (name === "apex_harness_sessions") return 'Tree — scoped vendor sessions and transcript pages. Start with {operation: "capabilities"}.';
+  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
+  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
+  if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
+  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
