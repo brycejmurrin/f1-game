@@ -491,8 +491,8 @@ test("a node entry that fails to load still gets the npm install hint", () => {
   assert.match(r.stderr, /apex-tools-mcp: node entry crashed .*npm install/);
 });
 
-// SKIP-OK: finding the wrapper's node child reads /proc (Linux only; CI and cloud boxes are Linux).
-test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: !fs.existsSync("/proc/self/task") }, async () => {
+// SKIP-OK: the test uses Linux ps to identify the wrapper's direct child.
+test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: process.platform !== "linux" }, async () => {
   // stdin is a FIFO this test holds open: a spawn "pipe" is a socketpair that
   // reads EOF when bash dies, which ends node by the stdio-close path and would
   // pass on the old wrapper too. Only the forwarded signal may end node here.
@@ -518,9 +518,10 @@ test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: !
         params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } },
       })}\n`);
     });
-    const kids = fs.readFileSync(`/proc/${w.pid}/task/${w.pid}/children`, "utf8").trim().split(/\s+/).map(Number);
-    nodePid = kids.find((p) => /apex-tools-mcp\.mjs/.test(fs.readFileSync(`/proc/${p}/cmdline`, "utf8"))) || 0;
-    assert.ok(nodePid, `node child of the wrapper (children: ${kids.join(",")})`);
+    const children = execFileSync("ps", ["--ppid", String(w.pid), "-o", "pid=,args="], { encoding: "utf8", timeout: 5000 });
+    const nodeChild = children.split("\n").find(line => /apex-tools-mcp\.mjs/.test(line));
+    nodePid = Number(nodeChild?.trim().split(/\s+/, 1)[0]) || 0;
+    assert.ok(nodePid, "node child of the wrapper");
     process.kill(w.pid, "SIGTERM");
     const deadline = Date.now() + 2_000;
     while (alive(nodePid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
