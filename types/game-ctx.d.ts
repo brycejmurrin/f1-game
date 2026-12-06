@@ -180,7 +180,8 @@ interface DrillPort extends Pick<GameCtx, "startRace" | "goRolling" | "store"> {
   physState(): Opaque | null;
   variant(): string | null;
   announce(msg: string, dur?: number, kind?: string): boolean;
-  result(scored: { value: number; unit: string; better: "high" | "low"; clean: boolean } & Opaque): Opaque | null;
+  result(scored: { value: number; unit: string; better: "high" | "low"; clean: boolean } & Opaque,
+    action?: { label: string; run(): void }): Opaque | null;
 }
 
 /** One time-trial leaderboard row — GameStore.ttBoard(trackId). */

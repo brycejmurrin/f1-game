@@ -16,6 +16,7 @@ async function boot(entry) {
   const sim = vm.runInContext("SimDrill", g.ctx);
   sim.sync(true);
   await g.settleAsync(() => drill.state().phase !== "loading");
+  if (entry.overcut) await vm.runInContext("LazyBundles.live().ensurePerfRig()", g.ctx);
   return { G, g, drill, sim };
 }
 
@@ -24,6 +25,55 @@ function resultOf(drill, pick, label) {
   const state = drill.drain();
   assert.equal(state.phase, "result", label + ": " + (state.why || ""));
   return state.result;
+}
+
+function verifyDrivenOutLap({ G, g, drill, sim }, parked, car) {
+  const clicked = (key) => {
+    const button = g.ctx.document.getElementById("sim-drill").children
+      .find((el) => el.dataset.simKey === key);
+    button.click();
+  };
+  const previous = { time: G.raceT, seed: G.simSeed(undefined, true), lap: parked.lap };
+  const medals = JSON.stringify(G.store.get("learnMedals.v1"));
+  const drive = g.ctx.document.getElementById("drill-card-next");
+  assert.equal(drive?.textContent, "DRIVE OUT-LAP", "a strategy medal unlocks the optional drive");
+  drive.click();
+  const start = G.raceT, startLap = car.lap, from = car.prog, rng = G.simSeed(undefined, true);
+  assert.deepEqual([drill.state().phase, G.frozen, G.player === car, car.human, car.local, parked.local],
+    ["out-lap", false, true, true, true, false], "the selected car, and only that car, reads local controls");
+  assert.ok(start > previous.time && car.pitState === "none" && !G.pits.inLane(car),
+    "drive starts in the measured branch after pit exit");
+  const policy = vm.runInContext('SoakRun.policy("autopilot")', g.ctx);
+  const dt = 1 / 60;
+  let finish = null;
+  G.headlessMode = true;
+  for (let i = 0; i < 60 * 180 && drill.state().phase === "out-lap"; i++) {
+    const before = car.lap;
+    g.apex.setInput(policy.step(dt));
+    g.step(1, dt);
+    if (car.lap > before) finish = G.raceT - car.lapTime;
+    if (car.lap > before || i % 20 === 0) g.pumpFrame(0);
+  }
+  g.apex.clearInput();
+  const result = drill.state().driveResult;
+  assert.ok(result && result.ai > 0, "the production player controls complete the same-fork comparison");
+  assert.deepEqual([result.time, result.delta, G.raceT, G.simSeed(undefined, true), parked.lap],
+    [+(finish - start).toFixed(3), +(result.time - result.ai).toFixed(3), previous.time, previous.seed, previous.lap],
+    "separate out-lap score uses the actual finish crossing and restores the strategy world");
+  assert.ok(sim.shown().includes("OUT-LAP COMPLETE"));
+  assert.equal(JSON.stringify(G.store.get("learnMedals.v1")), medals, "driving does not score a new strategy medal");
+  assert.deepEqual([G.player === parked, parked.human, car.local, G.frozen], [true, true, false, true]);
+  drive.click();
+  assert.deepEqual([drill.state().phase, G.player === parked, G.raceT], ["out-lap-result", true, previous.time],
+    "a detached strategy result action cannot start another drive");
+  clicked("r");
+  assert.deepEqual([G.player === car, G.raceT, car.lap, car.prog, G.simSeed(undefined, true)], [true, start, startLap, from, rng],
+    "retry restores the identical pit-exit world and stream");
+  vm.runInContext("CarFields.retire", g.ctx)(car, "mechanical");
+  g.pumpFrame(0);
+  assert.deepEqual([G.player === parked, G.frozen, drill.state().driveResult, car.retired], [true, true, null, false],
+    "a failed attempt restores the strategy world without reporting a time");
+  clicked("r");
 }
 
 for (const entry of seeds) test(`pit duel ${entry.track} seed ${entry.seed}`, async () => {
@@ -82,10 +132,15 @@ for (const entry of seeds) test(`pit duel ${entry.track} seed ${entry.seed}`, as
       const replay = resultOf(drill, "box", label + " replay");
       assert.equal(JSON.stringify(replay), JSON.stringify(result), "the same seeded branches replay byte-for-byte");
     }
+    const parked = G.player, selected = G.cars[decision.me];
     assert.equal(drill.next(), true, "the host received the scored result");
     assert.equal(G.drills().lastResult().value, result.medal);
+    if (entry.overcut) verifyDrivenOutLap({ G, g, drill, sim }, parked, selected);
+    if (!result.medal) assert.ok(!g.ctx.document.getElementById("drill-card-actions").children.some((el) => el.id === "drill-card-next"),
+      "first-time no medal keeps driving locked");
     assert.equal(g.apex.drillEnd().ok, true);
     assert.equal(G.frozen, false, "leaving releases the hold");
     assert.equal(G.raceTyreWear, "off", "leaving restores tyre wear");
+    assert.deepEqual([G.player === parked, parked.human, selected.local], [true, true, false], "leaving hands back the original controls");
   } finally { g.close(); }
 });

@@ -82,7 +82,7 @@ const DrillRegistry = (function () {
       variant: () => (current ? current.variant : null),   // the variant being run and scored (rerun() moves it, the card's NEXT included)
       announce: (msg, dur, kind) => G.announce(msg, dur, kind),
       store: G.store,
-      result: (scored) => settle(scored),   // a kind "sim" drill (vsc.js) has no RaceInsights goal: it hands its own score
+      result: (scored, action) => settle(scored, action),   // a sim drill hands in its own score and optional card action
     });
     let current = null;
     let lastResult = null;
@@ -209,7 +209,7 @@ const DrillRegistry = (function () {
       return settle(a.d.score(G, last, a.run.acc, a.variant, a.history.slice()));   // history: a drill that compares runs (the Dive Test)
     }
     /** A scored run (finish()'s, or a sim drill's port.result) → medal, save, card. */
-    function settle(scored) {
+    function settle(scored, action) {
       const a = current;
       if (!a || !scored) return null;
       const d = a.d;
@@ -223,7 +223,9 @@ const DrillRegistry = (function () {
       a.run = null;
       Log.info("ui", "drill " + d.id + " " + Number(r.value).toFixed(1) + " " + r.unit + " " + (r.medal || "no medal"));
       const vs = d.variants || [], k = vs.findIndex(v => v.id === a.variant), nv = vs.length > 1 ? vs[(k + 1) % vs.length] : null;
-      const next = nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => rerun(nv.id) } : null;
+      const next = action
+        ? { label: action.label, run: () => { if (current === a && a.result === r) action.run(); } }
+        : nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => rerun(nv.id) } : null;
       DrillCard.show(r, { retry, back: () => G.quitToMenu(), next, paused: () => !!G.paused });
       return r;
     }
