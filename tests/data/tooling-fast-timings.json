@@ -340,6 +340,7 @@
     "tests/unit/glx-output-target.test.mjs": 330,
     "tests/unit/glx-resize-hysteresis.test.mjs": 190,
     "tests/unit/glx-resource-balance.test.mjs": 330,
+    "tests/unit/glx-uf1-depth-vs.test.mjs": 180,
     "tests/unit/godray-keep-nearest.test.mjs": 130,
     "tests/unit/gpu-allocation-estimator.test.mjs": 190,
     "tests/unit/gpu-mem-webgpu.test.mjs": 260,
