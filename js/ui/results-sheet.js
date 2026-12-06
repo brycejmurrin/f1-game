@@ -1,12 +1,16 @@
 /* Apex 26 — results / time-trial / championship-standings DOM builders for js/game.js. Pure DOM assembly from race + season state; no physics, no renderer. Live g… */
 const GameResultsSheet = (function () {
-  "use strict";
+  "use strict"; let dep;
 
-// I18n.t with English defaults; the bare fallback keeps VM tests that load this file alone working.
-const tr = (key, vars, def) => typeof I18n !== "undefined" ? I18n.t(key, vars, def)
-  : String(def).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? vars[k] : m));
-
-const trN = (x) => typeof I18n !== "undefined" ? I18n.n(x) : x.toLocaleString();   // prose numbers localise; lap times and gaps stay "."-formatted
+// DEPS (#7923 m8): one call-time bag (null = a sibling that has not landed; VM harnesses drop stubs between cases).
+// The assignment sits inside the translator so a source slice of that function still builds the bag. English fallback when I18n is absent.
+const tr = (dep = Object.freeze({
+  get Badges() { return typeof Badges !== "undefined" ? Badges : null; }, get Dom() { return typeof Dom !== "undefined" ? Dom : null; }, get I18n() { return typeof I18n !== "undefined" ? I18n : null; }, get LiveRegion() { return typeof LiveRegion !== "undefined" ? LiveRegion : null; },
+  get NativeDownload() { return typeof NativeDownload !== "undefined" ? NativeDownload : null; }, get RealRace() { return typeof RealRace !== "undefined" ? RealRace : null; }, get ResultsStory() { return typeof ResultsStory !== "undefined" ? ResultsStory : null; },
+  get ShareCardChips() { return typeof ShareCardChips !== "undefined" ? ShareCardChips : null; }, get ShareCode() { return typeof ShareCode !== "undefined" ? ShareCode : null; }, get SheetShape() { return typeof SheetShape !== "undefined" ? SheetShape : null; },
+  get Teams() { return typeof Teams !== "undefined" ? Teams : null; }, get TopModal() { return typeof TopModal !== "undefined" ? TopModal : null; },
+}), (key, vars, def) => { const i18n = dep.I18n; return i18n ? i18n.t(key, vars, def) : String(def).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] != null ? vars[k] : m)); });
+const trN = (x) => { const i18n = dep.I18n; return i18n ? i18n.n(x) : x.toLocaleString(); };   // prose numbers localise; lap times and gaps stay "."-formatted
 
 const { appendCoachCards } = ResultsCoach;   // results-coach.js, LAZY_RESULTS_SHEET_EDGES
 
@@ -58,14 +62,14 @@ function correctedFinish(c) {
 // decimals by design, js/game.js), and on these sheets two laps 0.004 s apart
 // printed identically. Dom.fmtLap is the timing-sheet formatter (1:21.163).
 function lapClock(G, t) {
-  return typeof Dom !== "undefined" && Dom.fmtLap ? Dom.fmtLap(t, "-") : G.fmtTime(t);
+  const dom = dep.Dom; return dom && dom.fmtLap ? dom.fmtLap(t, "-") : G.fmtTime(t);
 }
 
 // The ELAPSED race time: hours past the hour (a FULL-distance race read
 // "92:14.53"), and thousandths like the gaps it is measured against.
 function raceClock(G, seconds) {
   if (!(typeof seconds === "number" && isFinite(seconds) && seconds > 0)) return null;
-  if (typeof Dom !== "undefined" && Dom.fmtRaceClock) return Dom.fmtRaceClock(seconds);
+  if (dep.Dom && dep.Dom.fmtRaceClock) return dep.Dom.fmtRaceClock(seconds);
   if (G && typeof G.fmtTime === "function") return G.fmtTime(seconds);
   const cs = Math.round(seconds * 100), m = Math.floor(cs / 6000), s = (cs - m * 6000) / 100;   // round first (see game.js fmtTime)
   return m + ":" + (s < 10 ? "0" : "") + s.toFixed(2);
@@ -116,7 +120,7 @@ function seasonTable(cars, season) {
     const c = cars.find((x) => x.driverId === id);
     if (c) return c;
     const teamId = String(id).split(":")[0];
-    const team = (typeof Teams !== "undefined" && Teams.LIST && Teams.LIST.find((t) => t.id === teamId)) || { id: teamId, name: teamId };
+    const teams = dep.Teams; const team = (teams && teams.LIST && teams.LIST.find((t) => t.id === teamId)) || { id: teamId, name: teamId };
     return { driverId: id, code: (season.driverCodes && season.driverCodes[id]) || id, name: "", team, isPlayer: false };
   });
 }
@@ -173,7 +177,7 @@ function spokenText(n) {
   return (kids.length ? kids.map(spokenText).join(" ") : String(n.textContent || "")).replace(/\s+/g, " ").trim();
 }
 function sayCards(sheet, table, key) {
-  if (!table || typeof LiveRegion === "undefined" || key === saidFor) return;
+  const liveNow = () => (typeof dep !== "undefined" && dep ? dep.LiveRegion : LiveRegion); if (!table || !liveNow() || key === saidFor) return;
   saidFor = key;
   if (saidPending) { saidPending.disconnect(); saidPending = null; }
   if (sheet && saidWatch !== sheet && typeof MutationObserver !== "undefined") {
@@ -184,7 +188,7 @@ function sayCards(sheet, table, key) {
   }
   const text = Array.from(table.querySelectorAll("[data-say]"), spokenText).filter(Boolean).join(". ");
   if (!text) return;
-  const say = () => LiveRegion.say(text, "save");
+  const say = () => liveNow().say(text, "save");
   if (!sheet || !sheet.hidden || typeof MutationObserver === "undefined") { setTimeout(say, 0); return; }
   const mo = new MutationObserver(() => {
     if (sheet.hidden) return;
@@ -252,13 +256,13 @@ if (typeof MutationObserver === "function" && typeof queueMicrotask === "functio
     if (G.els.results.hidden) return;
     queueMicrotask(() => {
       if (G.els.results.hidden) return;
-      if (typeof SheetShape !== "undefined" && SheetShape.reclassify) SheetShape.reclassify();
+      const shape = dep.SheetShape; if (shape && shape.reclassify) shape.reclassify();
       fitPins();
     });
   }).observe(G.els.results, { attributes: true, attributeFilter: ["hidden"] });
 }
 // LICENCE BADGES toast through the one banner (js/career/badges.js owns the rules).
-if (typeof Badges !== "undefined") Badges.setNotifier((labels) =>
+const badgesBoot = dep.Badges; if (badgesBoot) badgesBoot.setNotifier((labels) =>
   G.announce && G.announce((labels.length > 1 ? tr("results.badgesUnlocked", null, "BADGES UNLOCKED") : tr("results.badgeUnlocked", null, "BADGE UNLOCKED")) + " — " + labels.join(" · "), 3, "race"));
 
 // The player's classified result as Badges.forRace reads it. Never in a
@@ -268,10 +272,10 @@ if (typeof Badges !== "undefined") Badges.setNotifier((labels) =>
 // Returns the newly unlocked ids — the toast is hidden behind this very sheet.
 function awardBadges(order, duel) {
   const p = G.player;
-  if (typeof Badges === "undefined" || !p || p.classified === false || G.practice || G.timeTrial || duel || order.length < 3) return [];
+  const badges = dep.Badges; if (!badges || !p || p.classified === false || G.practice || G.timeTrial || duel || order.length < 3) return [];
   let best = Infinity;
   for (const c of order) if (!c.retired && !c.dsq && c.best < best) best = c.best;   // finished or running at the flag, as endRace finds it
-  return Badges.onRace({
+  return badges.onRace({
     pos: order.indexOf(p) + 1, retired: !!p.retired || !!p.dsq, finished: !!p.finished,
     cuts: p.cuts | 0, penalty: p.penalty || 0, trackId: G.track && G.track.def && G.track.def.id,
     fastest: isFinite(best) && p.best === best,
@@ -339,8 +343,8 @@ function stintStrip(c) {
 // save conflict and leaves the weekend's sprint marker, so a Grand Prix read
 // back as a sprint. Callers without it fall back to scored().
 function noteLastSession(session) {
-  if (typeof ShareCode === "undefined" || !ShareCode.recordSession || !G.store || !G.track) return;
-  ShareCode.recordSession(G.store, {
+  const share = dep.ShareCode; if (!share || !share.recordSession || !G.store || !G.track) return;
+  share.recordSession(G.store, {
     trackId: G.track.def.id,
     trackName: G.track.def.name,
     session: session === "tt" ? "tt" : "race",
@@ -374,7 +378,7 @@ function buildResults(order, race) {
     : tr("results.raceTitle", { track: track.def.name }, "{track} RESULT");
   // A WATCHED real race (REAL REPLAY / HIGHLIGHTS, js/race/real-race.js) ends here too, with the
   // followed car as G.player (G.followCar) — nobody drove it: no badge, no YOUR RACE card.
-  const watched = typeof RealRace !== "undefined" && !!RealRace.status().watch;
+  const real = dep.RealRace; const watched = !!(real && real.status().watch);
   // The table SeasonCal.award / Career.scoreRound paid: a race nobody took the
   // flag in (the only human retired) pays the shortened-race scale.
   const table = SeasonCal.payTable(sprint ? SeasonCal.SPRINT_POINTS : G.seasonMode ? SeasonCal.pointsTable() : Teams.POINTS,
@@ -430,20 +434,17 @@ function buildResults(order, race) {
     box.textContent = tr("results.winnerElapsed", { code: timing.winner.code || tr("results.winner", null, "WINNER"), name: timing.winner.name || "", time: timing.text }, "OFFICIAL WINNER ELAPSED — {code}  {name}: {time}");
     els.resultsTable.appendChild(box);
   }
-  if (typeof ResultsStory !== "undefined") {
-    const story = ResultsStory.render(G, order, { dnfOf, watched, duel: race && race.duel,
-      points: table,
+  const storyMod = dep.ResultsStory; if (storyMod) {
+    const story = storyMod.render(G, order, { dnfOf, watched, duel: race && race.duel, points: table,
       fastestLap: !sprint && G.seasonMode && season ? season.lastFl : null });
     if (story) els.resultsTable.appendChild(story);
   }
-  if (!watched && !G.practice && order.length && typeof ShareCardChips !== "undefined" && ShareCardChips.available()) {
+  const raceChips = dep.ShareCardChips; if (!watched && !G.practice && order.length && raceChips && raceChips.available()) {
     // Plain data built now, not at tap: a chip closure over `order` (the cars) and G.track kept the
     // finished race's built track reachable after the next circuit was built (race-cycle-memory.spec.js).
-    const raceCard = ShareCardData.fromRace(order, { dnfOf, points: table,
-      title: sprint ? "SPRINT RESULT" : G.seasonMode ? "ROUND " + season.round + " RESULT" : "RACE RESULT",
-      trackId: track.def.id, trackName: track.def.name, color: (c) => seatColor(G, c),
-      fastestLap: !sprint && G.seasonMode && season ? season.lastFl : null });
-    ShareCardChips.append(els.resultsTable, "res-race-card", () => raceCard, "race-" + raceCard.trackId);
+    const raceCard = ShareCardData.fromRace(order, { dnfOf, points: table, title: sprint ? "SPRINT RESULT" : G.seasonMode ? "ROUND " + season.round + " RESULT" : "RACE RESULT",
+      trackId: track.def.id, trackName: track.def.name, color: (c) => seatColor(G, c), fastestLap: !sprint && G.seasonMode && season ? season.lastFl : null });
+    raceChips.append(els.resultsTable, "res-race-card", () => raceCard, "race-" + raceCard.trackId);
   }
   const playerPlace = order.findIndex((c) => c.isPlayer);
   if (playerPlace >= 0 && !watched) {
@@ -753,19 +754,19 @@ function buildTTResults() {
       }, () => { btn.textContent = text; });
     };
     els.resultsTable.appendChild(btn);
-    if (typeof G.daily.card === "function" && typeof ShareCardChips !== "undefined") {
+    const dailyChips = dep.ShareCardChips; if (typeof G.daily.card === "function" && dailyChips) {
       let daily = null;   // one card() per tap: the builder and the share text read the same result
-      ShareCardChips.append(els.resultsTable, "res-card-share", () => (daily = G.daily.card()).model,
+      dailyChips.append(els.resultsTable, "res-card-share", () => (daily = G.daily.card()).model,
         () => daily ? daily.name : "daily", () => daily ? daily.text : "");
     }
-    if (typeof ShareCode !== "undefined" && ShareCode.encode) {
+    if (dep.ShareCode && dep.ShareCode.encode) {
       const codeBtn = document.createElement("button");
       codeBtn.type = "button";
       codeBtn.className = "sel-chip";
       codeBtn.id = "res-daily-share-code";
       codeBtn.textContent = tr("results.copyDailyCode", null, "COPY DAILY CODE");
       codeBtn.onclick = () => {
-        const encoded = ShareCode.encode("daily", G.daily.shareResult());
+        const encoded = dep.ShareCode.encode("daily", G.daily.shareResult());
         if (!encoded.ok) { codeBtn.textContent = tr("results.unavailable", null, "UNAVAILABLE"); return; }
         ApexClipboard.write(encoded.code).then((ok) => {
           codeBtn.textContent = ok ? tr("results.copied", null, "COPIED") : encoded.code;
@@ -788,8 +789,8 @@ function buildTTResults() {
       cond: { weather: G.weatherArc ? G.weatherArc.from : G.raceWeather, tod: G.raceTimeOfDay },   // the lap's start, restaged by the link (#6884 A3)
     };
     const trackId = track.def.id, trackName = track.def.name;   // strings: the chip must not hold G.track
-    if (typeof ShareCardChips !== "undefined") ShareCardChips.append(els.resultsTable, "res-ghost-card", () => {
-      const lap = typeof ShareCode !== "undefined" ? ShareCode.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time }) : {};
+    const ghostChips = dep.ShareCardChips; if (ghostChips) ghostChips.append(els.resultsTable, "res-ghost-card", () => {
+      const shareLap = dep.ShareCode; const lap = shareLap ? shareLap.encode("lap", { track: trackId, day: shareOpts.day, time: shareGhost.time }) : {};
       return ShareCardData.fromGhost(shareGhost, guestGhost ? GhostShare.guest().ghost : null, { trackId,
         trackName, day: shareOpts.day, link: lap.ok ? lap.url : null, rivalName: guestGhost ? tr("results.rival", null, "RIVAL") : "" });
     }, "lap-" + trackId);
@@ -838,8 +839,8 @@ function buildTTResults() {
       download.textContent = tr("results.saving", null, "SAVING…");
       try {
         const blob = new Blob([file.text], { type: "application/json" });
-        if (typeof NativeDownload !== "undefined" && NativeDownload.viable()) {
-          await NativeDownload.saveBlob(blob, file.name);
+        const native = dep.NativeDownload; if (native && native.viable()) {
+          await native.saveBlob(blob, file.name);
         } else {
           const href = URL.createObjectURL(blob);
           const a = document.createElement("a");
@@ -851,7 +852,7 @@ function buildTTResults() {
         }
         download.textContent = tr("results.downloaded", null, "DOWNLOADED");
       } catch (e) {
-        download.textContent = typeof NativeDownload !== "undefined" && NativeDownload.isCancelled(e) ? tr("results.cancelled", null, "CANCELLED") : tr("results.downloadFailed", null, "DOWNLOAD FAILED");
+        const native = dep.NativeDownload; download.textContent = native && native.isCancelled(e) ? tr("results.cancelled", null, "CANCELLED") : tr("results.downloadFailed", null, "DOWNLOAD FAILED");
       } finally { download.disabled = false; }
     };
   }
@@ -873,7 +874,7 @@ function buildTTResults() {
       const remaining = G.records.board(track.def.id);
       G.ttRecord = remaining.length ? remaining[0].t : Infinity;
       // The rebuild destroys this button: keep focus on its slot (js/ui/modal.js).
-      if (typeof TopModal !== "undefined" && TopModal.keepFocus) TopModal.keepFocus(els.results, buildTTResults);
+      const modal = dep.TopModal; if (modal && modal.keepFocus) modal.keepFocus(els.results, buildTTResults);
       else buildTTResults();
     });
     els.resultsTable.appendChild(clrBtn);
@@ -928,7 +929,7 @@ function buildStandings() {
     rankRow(driverRanking, i, color, `${code}${c ? `  ${c.name}` : ""}`,
       ptsLabel(season, driverId), c && c.isPlayer ? " you" : "");
   });
-  if (typeof ShareCardChips !== "undefined") ShareCardChips.append(body, "standings-card",
+  const standChips = dep.ShareCardChips; if (standChips) standChips.append(body, "standings-card",
     () => ShareCardData.fromSeason(cardRows, { round, rounds }), "standings-round-" + round);
 
   // Team standings
@@ -986,11 +987,10 @@ function buildChampion() {
   sorted.forEach((c, i) => {
     rankRow(driverRanking, i, seatColor(G, c), c.code, ptsLabel(season, c.driverId), c.isPlayer ? " you" : "");
   });
-  if (typeof ShareCardChips !== "undefined") {
-    const champRows = sorted.map((c) => ({ code: c.code, name: c.name, teamColor: seatColor(G, c),
-      value: ptsLabel(season, c.driverId), you: !!c.isPlayer }));   // plain rows: the chip must not hold the cars
+  const champChips = dep.ShareCardChips; if (champChips) {
+    const champRows = sorted.map((c) => ({ code: c.code, name: c.name, teamColor: seatColor(G, c), value: ptsLabel(season, c.driverId), you: !!c.isPlayer }));   // plain rows: the chip must not hold the cars
     const champOpts = { round: season.round, rounds: SeasonCal.rounds(season), headline: tr("results.championHeadline", { code: champ.code }, "{code} IS WORLD CHAMPION") };
-    ShareCardChips.append(els.resultsTable, "res-champion-card", () => ShareCardData.fromSeason(champRows, champOpts), "champion");
+    champChips.append(els.resultsTable, "res-champion-card", () => ShareCardData.fromSeason(champRows, champOpts), "champion");
   }
   els.resNext.textContent = tr("results.mainMenu", null, "MAIN MENU");
   G.announce(tr("results.championAnnouncement", { code: champ.code }, "{code} IS WORLD CHAMPION!"), 4);
