@@ -254,8 +254,9 @@ Set `CAPTURE_WORKER_SSH=ubuntu@<tailnet-host>` in
    `APEX_CAPTURE_WORKER_URL=http://127.0.0.1:13713/mcp` in the existing gateway
    service. Check that both workers are idle before restarting the existing
    service. Keep the existing profile, app, and tunnel identity.
-4. Call `f1_pilot_health` for read-only readiness. On the debugger worker, take
-   the owner receipt after start and pass it as `ifOwner` when attaching.
+4. Call `f1_pilot_health` for read-only readiness. On the debugger worker, pass
+   the idle, unowned browser receipt as `ifOwner` to start debug Chrome. Take
+   the new receipt after start and pass it as `ifOwner` when attaching.
    Read a fresh receipt after attaching and use it for pause, resume and detach.
    Read it again after detach for stop and release. A stale receipt rejects the
    action. If direct Chrome status reports a live browser, leave it with its

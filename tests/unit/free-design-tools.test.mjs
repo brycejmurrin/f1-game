@@ -135,7 +135,7 @@ test('gateway exposes saved-output arguments as a flat object for hosted callers
 });
 
 test('gateway keeps a debug lease while direct Chrome status reports a live browser', async () => {
-  let running = true;
+  let running = false;
   const forwarded = [];
   const gateway = await createGateway({connect: async family => ({
     ...mockUpstream(),
@@ -146,14 +146,24 @@ test('gateway keeps a debug lease while direct Chrome status reports a live brow
       if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running}});
       if (name === 'debugger_state') return mcpBody({connected: running, paused: false, target: running ? {id:'page'} : null});
       forwarded.push({name,args});
+      if (name === 'apex_debug_chrome' && args.action === 'start') running = true;
       return probeResult;
     },
   })});
   const call = (name, args = {}) => gateway.call({name,arguments:args});
   const status = async () => (await call(BROWSER_STATUS,{target:'apex'})).structuredContent;
+  const start = ifOwner => call('apex_tools__apex_debug_chrome',{action:'start',ifOwner});
   try {
-    await call('apex_tools__apex_debug_chrome',{action:'start'});
+    const idle = await status();
+    assert.equal(idle.owner,null);
+    assert.equal((await start(idle.ownerReceipt)).isError,undefined);
+    assert.deepEqual(forwarded,[{name:'apex_debug_chrome',args:{action:'start'}}]);
     const first = await status();
+    assert.notEqual(first.ownerReceipt,idle.ownerReceipt);
+    for (const receipt of [idle.ownerReceipt,first.ownerReceipt]) {
+      assert.equal((await start(receipt)).structuredContent.error,'ownership_changed');
+    }
+    assert.equal(forwarded.length,1,'rejected starts never reach Apex');
     assert.equal(first.host.debugChromeUp,true);
     assert.equal(first.blocker,'shared_debug_chrome');
     assert.equal((await call(RELEASE,{ifOwner:first.ownerReceipt})).isError,true);
@@ -170,6 +180,9 @@ test('gateway keeps a debug lease while direct Chrome status reports a live brow
     running = false;
     assert.equal((await call(RELEASE,{ifOwner:orphan.ownerReceipt})).isError,undefined);
     assert.equal((await status()).debuggerAttached,false);
+    const callCount = forwarded.length;
+    assert.equal((await start(idle.ownerReceipt)).structuredContent.error,'ownership_changed');
+    assert.equal(forwarded.length,callCount,'the old idle receipt cannot start a browser after release');
   } finally { await gateway.close(); }
 });
 

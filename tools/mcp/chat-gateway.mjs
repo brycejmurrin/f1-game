@@ -28,8 +28,9 @@ const GATEWAY_INFO = {name: 'apex-chat-gateway', version: '1.0.0'};
 const BROWSER_TARGETS = {apex: 'apex-tools', playwright: 'playwright-official', devtools: 'chrome-devtools'};
 const READ_ONLY = {readOnlyHint: true, idempotentHint: true, openWorldHint: false};
 const OWNER_RECEIPT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DEBUG_CHROME = 'apex_tools__apex_debug_chrome';
 const DEBUG_LEASE_TOOLS = new Set([
-  'apex_tools__apex_debug_chrome', 'js_debugger__debugger_attach',
+  DEBUG_CHROME, 'js_debugger__debugger_attach',
   'js_debugger__debugger_control', 'js_debugger__debugger_detach',
 ]);
 const CATALOG_CHANGED = new Error('Upstream catalog changed during discovery');
@@ -291,7 +292,9 @@ export async function createGateway({
         if (DEBUG_LEASE_TOOLS.has(key)) {
           exposed.inputSchema = {...tool.inputSchema, properties: {...tool.inputSchema?.properties,
             ifOwner: {type: 'string', pattern: OWNER_RECEIPT.source,
-              description: 'Current browser ownership receipt. Refresh after attach or detach.'}}};
+              description: key === DEBUG_CHROME
+                ? 'Current unowned browser receipt for start, or current owned receipt after detach for stop.'
+                : 'Current browser ownership receipt. Refresh after attach or detach.'}}};
         }
         routes.set(key, {upstream: name, original: tool.name, tool: exposed});
       }
@@ -624,10 +627,12 @@ export async function createGateway({
       if (typeof ifOwner !== 'string' || !OWNER_RECEIPT.test(ifOwner)) {
         throw new McpError(ErrorCode.InvalidParams, 'ifOwner must be a browser ownership receipt');
       }
-      if (ifOwner !== ownerReceipt || owner?.guard !== 'debug-chrome') {
+      const startsChrome = name === DEBUG_CHROME && args.action === 'start';
+      const expectedOwner = startsChrome ? owner === null && !debugAttached : owner?.guard === 'debug-chrome';
+      if (ifOwner !== ownerReceipt || !expectedOwner) {
         return {...structuredResult({ok: false, error: 'ownership_changed'}), isError: true};
       }
-      if (name === 'apex_tools__apex_debug_chrome' && (args.action !== 'stop' || debugAttached)) {
+      if (name === DEBUG_CHROME && !startsChrome && (args.action !== 'stop' || debugAttached)) {
         return textResult('Receipt-guarded stop requires a detached debugger on the owned browser.', true);
       }
       args = forwarded;
