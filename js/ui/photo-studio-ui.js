@@ -31,11 +31,9 @@ function visorOptions(garage, pov, v) {
   return !garage && POV_SHOTS[pov] && POV_SHOTS[pov].visor ? { ...v, helmet: true } : { level: "off", frame: "off", helmet: false };
 }
 const positionLabel = (pct, total) => (total > 0 ? Math.round((+pct || 0) / 100 * total) + " m" : (+pct || 0).toFixed(1) + "%");
-const text = (v, max) => String(v || "").replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max || 80);
 // Dismissing the native share sheet is the player's choice, not a failure (#5040; same test as
-// settings-export.js and results-sheet.js).
-const shareCancelled = (e) => typeof NativeDownload !== "undefined" && !!NativeDownload.isCancelled && NativeDownload.isCancelled(e);
-const downloadError = (e) => shareCancelled(e) ? "Download cancelled." : "Download failed: " + text(e && e.message);
+// settings-export.js and results-sheet.js). PhotoStudio is read at call time (a harness may stub it).
+const downloadError = (e) => PhotoStudio.shareCancelled(e) ? "Download cancelled." : "Download failed: " + PhotoStudio.text(e && e.message);
 function create(G, deps) {
   deps = deps || {};
   const root = G.$("photo-studio");
@@ -749,7 +747,7 @@ function create(G, deps) {
     if (st.subject) SettingRow.paint(subjectRow, subjectValue());
     document.body.classList.add("photo-studio-open");
     showCamera(false);
-    E["ps-context"].textContent = text(st.metadata.title || (isGarage() ? "Your garage" : G.track && (G.track.name || G.track.id)) || "Race photo");
+    E["ps-context"].textContent = PhotoStudio.text(st.metadata.title || (isGarage() ? "Your garage" : G.track && (G.track.name || G.track.id)) || "Race photo");
     E["ps-help"].textContent = isGarage() ? "Choose a shot or drag the scene to orbit. Guides stay out of the exported photo." : (coarse() ? "Left stick moves · right stick looks · ▲ ▼ set height. Guides and HUD stay out of the photo." : "WASD move · drag to look · R/F height · Shift boost. Guides and HUD stay out of the photo.");
     shots.replaceChildren();
     const list = isGarage() ? [["hero", "HERO"], ["front", "FRONT"], ["side", "SIDE"], ["rear", "REAR"], ["top", "TOP"]] : [["car", "CHASE"], ["wide", "WIDE"], ["detail", "DETAIL"], ["corner", "CORNER"], ["helmet", "HELMET"], ["cockpit", "COCKPIT"]];
@@ -1038,7 +1036,7 @@ function create(G, deps) {
       }, st.highRes); if (gen !== st.generation) return false;
       keepSource(source, opts); recompose(); showReview();
       say("Captured " + last.width + " × " + last.height + ". Ready to download or save."); return true;
-    } catch (e) { Log.warn("ui", "capture failed", e); if (gen === st.generation) say("Capture failed: " + text(e.message, 120) + ". Try again once the scene is ready."); return false; }
+    } catch (e) { Log.warn("ui", "capture failed", e); if (gen === st.generation) say("Capture failed: " + PhotoStudio.text(e.message, 120) + ". Try again once the scene is ready."); return false; }
     finally { if (gen === st.generation) busy(false); }
   }
   async function exportPhoto() {
@@ -1051,13 +1049,13 @@ function create(G, deps) {
   }
   async function savePhoto() {
     if (!st.open || !last || st.busy) return;
-    const gen = st.generation, canvas = last, aspect = composedAspect(canvas), title = text(st.metadata.title || "Photo");
+    const gen = st.generation, canvas = last, aspect = composedAspect(canvas), title = PhotoStudio.text(st.metadata.title || "Photo");
     busy(true);
     try {
       const durable = await PhotoLibrary.saveCapture(canvas, title, aspect, session);
       if (gen === st.generation) say(durable ? "Saved to My Photos on this device." : "Device storage is unavailable. Saved for this visit; download to keep it.");
       if (st.open) await paintLibrary();   // the album is shared across Studio visits
-    } catch (e) { if (gen === st.generation) say("Save failed: " + text(e.message)); }
+    } catch (e) { if (gen === st.generation) say("Save failed: " + PhotoStudio.text(e.message)); }
     finally { if (gen === st.generation) busy(false); }
   }
   function chooseBackground(image, aspect) {
@@ -1143,7 +1141,7 @@ function create(G, deps) {
         keepSource(image, opts); recompose(); showReview(); say("Personal photo imported. Save it or use it as your menu background.");
       }
       finally { image.close(); }
-    } catch (e) { if (gen === st.generation) say("This photo could not be opened: " + text(e.message)); }
+    } catch (e) { if (gen === st.generation) say("This photo could not be opened: " + PhotoStudio.text(e.message)); }
     finally { if (gen === st.generation) { busy(false); importFile.value = ""; } }
   }
   function state() { return { open: st.open, generation: st.generation, source: st.source, subject: !!st.subject, aspect: st.aspect, samples: G.netPlay?.active?.() ? 1 : st.samples, grid: st.grid, postcard: st.postcard, dock: st.dock, collapsed: st.collapsed, busy: st.busy, captured: !!last, width: last ? last.width : 0, height: last ? last.height : 0, background: !!PhotoStudio.background() }; }
@@ -1153,7 +1151,7 @@ function create(G, deps) {
     const seen = new Set();
     return photos.concat(session).sort(newestPhotoFirst)
       .filter((p) => { if (seen.has(p.id)) return false; seen.add(p.id); return /^data:image\/(jpeg|png);base64,/.test(p.thumb || "") && p.thumb.length < 240000; })
-      .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: text(p.title || "Photo"), thumb: p.thumb, ...(p.background && { background: p.background }), ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
+      .slice(0, PhotoLibrary.LIMIT).map((p) => Object.freeze({ id: String(p.id), title: PhotoStudio.text(p.title || "Photo"), thumb: p.thumb, ...(p.background && { background: p.background }), ...(p.aspect && { aspect: p.aspect }), at: +p.at || 0 }));
   }
   const contactSheet = (times, seek, cancelled) => PhotoLibrary.contactSheet(times, seek, cancelled, frame);
   function activeLens() {
@@ -1167,7 +1165,7 @@ function create(G, deps) {
   const api = { open, close, capture, state, contactSheet, album, exportPhoto, savePhoto, hasCar, lens: activeLens };
   live = api; busy(false); paintSheet(); return api;
 }
-// LIMIT lives on PhotoLibrary; crop/filename/background/setBackground/slotFor live on the stub (PhotoStudio.*, read at call time).
-return Object.freeze({ get sampling() { return samplePass; }, create, stepPosition, holdMetres, positionLabel, POV_SHOTS, visorOptions, shareCancelled, album: () => live ? live.album() : Promise.reject(new Error("Photo library unavailable")), contactSheet: (times, seek, cancelled) => live ? live.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")), state: () => live ? live.state() : { open: false } });
+// LIMIT lives on PhotoLibrary; text/shareCancelled/crop/filename/background/setBackground/slotFor live on the stub (PhotoStudio.*, read at call time).
+return Object.freeze({ get sampling() { return samplePass; }, create, stepPosition, holdMetres, positionLabel, POV_SHOTS, visorOptions, get shareCancelled() { return PhotoStudio.shareCancelled; }, album: () => live ? live.album() : Promise.reject(new Error("Photo library unavailable")), contactSheet: (times, seek, cancelled) => live ? live.contactSheet(times, seek, cancelled) : Promise.reject(new Error("Photo capture unavailable")), state: () => live ? live.state() : { open: false } });
 })();
 Object.freeze(PhotoStudioBody);
