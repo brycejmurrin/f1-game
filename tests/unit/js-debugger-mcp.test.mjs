@@ -6,7 +6,8 @@ import { readFileSync, readdirSync, unlinkSync, existsSync, mkdirSync, mkdtempSy
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
-import { ARTIFACT_TTL_MS, readOutputCollection } from "../../tools/agent/output.mjs";
+import { ARTIFACT_TTL_MS, readOutputArtifact, readOutputCollection } from "../../tools/agent/output.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { localUrl } from "../../tools/mcp/js-debugger-cdp.mjs";
 import { DebugSession } from "../../tools/mcp/js-debugger-session.mjs";
 import { callTool, TOOLS } from "../../tools/mcp/js-debugger-mcp.mjs";
@@ -903,8 +904,12 @@ test("W25a: debugger_profile start/stop cpu returns bounded summary", async () =
   const stopped = await callTool(s, "debugger_profile", { action: "stop", kind: "cpu", thresholdMs: 50, top: 5 });
   assert.equal(stopped.isError, false, JSON.stringify(stopped.structuredContent));
   assert.equal(stopped.structuredContent.summary.hitches.windows[0].durationMs, 80);
-  assert.ok(stopped.structuredContent.artifact && existsSync(stopped.structuredContent.artifact));
-  unlinkSync(stopped.structuredContent.artifact);
+  const receipt = stopped.structuredContent.artifact;
+  assert.match(receipt.path, /^artifacts\/agent-output\//);
+  assert.ok(existsSync(receipt.devtoolsFile));
+  const raw = JSON.parse(readOutputArtifact({ root: ROOT, artifact: receipt.path }).text);
+  assert.deepEqual(raw.samples, fixtureCpuProfile().samples);
+  unlinkSync(receipt.devtoolsFile);
   assert.deepEqual(
     c.calls.map(x => x.method).filter(m => m.startsWith("Profiler")),
     ["Profiler.enable", "Profiler.setSamplingInterval", "Profiler.start", "Profiler.stop", "Profiler.disable"],

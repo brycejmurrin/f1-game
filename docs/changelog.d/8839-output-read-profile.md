@@ -1,0 +1,1 @@
+Fixed: `debugger_profile` stop now retains the raw CPU/heap profile in `artifacts/agent-output/` so `output_read` can page it; the scratch copy remains for Chrome DevTools. Native-sized compact MCP replies also expose `structuredContent.artifact.path` for `output_read`.

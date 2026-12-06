@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-06 — PR #<n> (cursor/output-read-profile-path-54dd06): 8839 output_read profile + artifact.path
+
+`(tree) assertPins` 8520 → **8522** (+2). Deliberate raise past the absorb: unit tests for profile `output_read` and native compact `structuredContent.artifact.path`.
+`(tree) assertPinsAll` 10985 → **10987** (+2). Deliberate raise past the absorb: same two assertions in the tooling suite.
+Fragment: `ratchets.d/cursor--output-read-profile-path-54dd06.json`.
+
 ## 2026-12-05 — cursor/weekly-cup-767283: Weekly Cup tile, #8619
 
 `(tree) shellNodes` 2345 → **2350** (+5): the static `#mb-weekly` title tile in `#menu-retention` (button, svg, path,

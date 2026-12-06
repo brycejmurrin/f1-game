@@ -374,15 +374,17 @@ export function hitchSamplerExpression({ durationMs = 2000, thresholdMs = 50, ma
   }))()`;
 }
 
-/** Persist a raw profile under scratch/debug-profiles for DevTools reopen. */
+/** Persist raw profile bytes for output_read and a scratch copy for DevTools reopen. */
 function saveProfileArtifact(kind, body, root = fileURLToPath(new URL("../..", import.meta.url))) {
+  const serialized = typeof body === "string" ? body : JSON.stringify(body);
   const dir = path.join(root, "scratch", "debug-profiles");
   mkdirSync(dir, { recursive: true });
   const id = randomUUID();
   const ext = kind === "heap" ? "heapprofile" : "cpuprofile";
-  const file = path.join(dir, `${id}.${ext}`);
-  writeFileSync(file, typeof body === "string" ? body : JSON.stringify(body));
-  return file;
+  const devtoolsFile = path.join(dir, `${id}.${ext}`);
+  writeFileSync(devtoolsFile, serialized);
+  const stored = saveOutputArtifact(serialized, { root, tool: `js-debugger-profile-${kind}`, kind: "json" });
+  return { ...stored, devtoolsFile };
 }
 
 const PROFILE_ACTIONS = ["start", "stop", "status", "hitch"];
@@ -509,7 +511,7 @@ export function profileMethods() {
         ...(cleanupError ? { cleanupWarning: `${commands.disable}: ${clip(cleanupError.message, 300)}` } : {}),
         ...(artifact ? { artifact } : {}),
         note: artifact
-          ? "Open artifact in Chrome DevTools → Performance/Memory; reply carries the bounded summary only."
+          ? "Read the raw profile with output_read {artifact: artifact.path}; open artifact.devtoolsFile in Chrome DevTools → Performance/Memory. Reply carries the bounded summary only."
           : "Bounded summary only (save:false).",
       };
     },

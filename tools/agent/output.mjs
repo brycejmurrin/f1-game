@@ -185,7 +185,14 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   // Measured on what the model reads: the text blocks. structuredContent mirrors them on the wire (apex-tools
   // sends both), so the whole result would double-count every answer.
   const nativeSize = (result.content || []).reduce((n, block) => n + (block.type === 'text' ? String(block.text).length : JSON.stringify(block).length), 0);
-  if (!Object.hasOwn(result._meta ?? {}, 'apex/agent-output') && !result.content?.some(block => ['image', 'audio', 'resource'].includes(block.type)) && (nativeSize <= NATIVE_MAX || nativeSize <= JSON.stringify(wrapped).length * 1.5)) return native;
+  const keepNative = !Object.hasOwn(result._meta ?? {}, 'apex/agent-output') && !result.content?.some(block => ['image', 'audio', 'resource'].includes(block.type)) && (nativeSize <= NATIVE_MAX || nativeSize <= JSON.stringify(wrapped).length * 1.5);
+  if (keepNative) {
+    // Compact callers use output_read on artifact.path; native-sized answers still need that receipt in structuredContent.
+    if (result.structuredContent !== undefined && result.structuredContent !== null && typeof result.structuredContent === 'object' && !Array.isArray(result.structuredContent)) {
+      return { ...native, structuredContent: { ...result.structuredContent, artifact } };
+    }
+    return native;
+  }
   return wrapped;
 }
 function openOutputArtifact(root, artifact) {

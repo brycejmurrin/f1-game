@@ -244,7 +244,8 @@ test('small MCP answers retain native schema and avoid duplicate summary payload
   const original = { content: [{ type: 'text', text: 'connected' }], structuredContent: { connected: true }, _meta: { upstream: 'preserved' } };
   const result = presentMcpResult(original, { root });
   assert.deepEqual(result.content, original.content);
-  assert.deepEqual(result.structuredContent, original.structuredContent);
+  assert.equal(result.structuredContent.connected, true);
+  assert.equal(result.structuredContent.artifact.path, result._meta['apex/agent-output'].artifact.path);
   assert.equal(result._meta.upstream, 'preserved');
   const artifact = result._meta['apex/agent-output'].artifact;
   assert.deepEqual(readOriginalMcpArtifact({ root, artifact }), original);
@@ -257,7 +258,9 @@ test('a mid-size answer the summary cannot shrink stays native; one it can shrin
   const flat = { ok: true, summary: { pass: 3, warn: 0, fail: 0 }, checks: ['node', 'chromium', 'lsp'].map(name => ({ name, status: 'pass', detail: name.padEnd(200, '.') })) };
   const small = { content: [{ type: 'text', text: JSON.stringify(flat) }], structuredContent: flat, isError: false };
   const kept = presentMcpResult(small, { root });
-  assert.deepEqual(kept.structuredContent, flat);
+  const { artifact: receipt, ...keptFields } = kept.structuredContent;
+  assert.deepEqual(keptFields, flat);
+  assert.match(receipt.path, /^artifacts\/agent-output\//);
   assert.equal(kept.isError, false);
   assert.ok(kept._meta['apex/agent-output'].artifact.bytes > 1024);
   // A bounded LSP body (~2 KB text): excerpting it would save little and force a re-read.
