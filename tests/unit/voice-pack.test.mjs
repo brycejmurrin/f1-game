@@ -15,15 +15,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { createHash, webcrypto } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { binaryIntegrity, stampIntegrity, fullPhrases, phrases, recordClips, parseCli, publishFiles, checkPrior } from "../../tools/gen/voicepack.mjs";
 import { writeCorpus } from "../../tools/gen/voice-corpus.mjs";
 import { SAMPLES, requestFor } from "../../tools/gen/voice-audition.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const integrity = (bytes) => ({ sha256: createHash("sha256").update(new Uint8Array(bytes)).digest("hex"), bytes });
 const unrefTimeout = (fn, ms, ...a) => { const t = setTimeout(fn, ms, ...a); t.unref?.(); return t; };

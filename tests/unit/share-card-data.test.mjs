@@ -4,17 +4,19 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-
-function load() {
+function boot() {
   const ctx = vm.createContext({ Object, Array, String, Number, JSON, Math, isFinite });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/ui/share-code.js"), "utf8"), ctx, { filename: absSrc("js/ui/share-code.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/share/share-card-data.js"), "utf8"), ctx, { filename: absSrc("js/share/share-card-data.js") });
-  return vm.runInContext("ShareCardData", ctx);
+  return ctx;
+}
+function load() {
+  return vm.runInContext("ShareCardData", boot());
 }
 
 test("fromDaily returns a frozen JSON-safe model with only the card schema", () => {
@@ -226,6 +228,38 @@ test("fromGhost resamples to <= 120 points and ends on the exact finish delta", 
   assert.match(model.hero.value, /^−\d\.\d{3}$/);
   assert.deepEqual(plain(model.rows.map((r) => [r.name, r.value])), [["YOU", data.lapTime(a.time)], ["RIVAL", data.lapTime(b.time)]]);
   assert.ok(Object.isFrozen(c) && Object.isFrozen(c.a));
+});
+
+// #7923 row 4. Recorded on tip 5f486952 before lapTime called ShareCode.clock.
+// 0, NaN and -1 stay NO LAP (clock itself would format them). 59.9996 rounds to the next minute.
+test("lapTime keeps the NO LAP guard and the clock formula (#7923)", () => {
+  const ctx = boot();
+  const data = vm.runInContext("ShareCardData", ctx);
+  const ShareCode = vm.runInContext("ShareCode", ctx);
+  const table = [
+    [0, "NO LAP"],
+    [NaN, "NO LAP"],
+    [-1, "NO LAP"],
+    [23.456, "0:23.456"],
+    [59.9996, "1:00.000"],
+    [90.4, "1:30.400"],
+  ];
+  for (const [value, want] of table) {
+    assert.equal(data.lapTime(value), want, String(value));
+    if (want !== "NO LAP") assert.equal(data.lapTime(value), ShareCode.clock(value), String(value));
+  }
+  assert.equal(ShareCode.clock(0), "0:00.000", "the guard stays in lapTime; clock itself formats a zero");
+});
+
+// #7923 row 7. Two samples, queried at the midpoint. span > 1e-6 blends every one of
+// 0.05, 0.1 and 0.2. Ghost.timeAt holds 0.05 and 0.1 (sample span 0.1) and blends 0.2.
+// That 1e-6 gate is a chart time axis, not the ghost sample gate: do not unify them.
+test("timeAt blends a two-point span above 1e-6, including spans the ghost holds (#7923)", () => {
+  const data = load();
+  const at = (span) => data.timeAt({ s: [0, span], t: [0, 10] }, span / 2);
+  // 0.05 and 0.1 blend here. Ghost.timeAt holds both (sample span 0.1) and blends only 0.2.
+  assert.deepEqual([0.05, 0.1, 0.2].map(at), [5, 5, 5]);
+  assert.equal(at(1e-7), 0, "a span of 1e-7 is not a time-axis blend");
 });
 
 test("fromGhost alone draws one trace; a broken lap yields no chart", () => {

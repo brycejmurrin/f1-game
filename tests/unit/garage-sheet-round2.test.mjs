@@ -75,6 +75,8 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
   };
   Object.assign(G, persistence);
   let customLiv;
+  run("js/car/livery-design.js");
+  run("js/garage/livery-design-editor.js");
   if (paintDisk) {
     sb.localStorage = paintDisk;
     run("js/career/save-migrate.js");

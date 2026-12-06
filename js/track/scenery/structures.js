@@ -292,7 +292,7 @@ const SceneryStructures = (function () {
         // down to the rendered ground. anchor's fast lookup intentionally
         // omits the wide floor slab: extrapolating the road there left six
         // Singapore posts (and their attached mesh) above the shoreline.
-        const terrain = base ? NaN : Tracks.terrainY(track, p.c[0], p.c[2]);
+        const terrain = base ? NaN : terrainYAt(p.c[0], p.c[2]);
         const ground = Number.isFinite(terrain) ? terrain
           : track.surface && track.surface.floorY;
         const uy = p.u[1];

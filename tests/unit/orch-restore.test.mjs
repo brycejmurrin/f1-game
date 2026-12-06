@@ -5,14 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   ORCH_WRITES, MIRROR_MAX_BYTES, findMirror, findNeeds, findHandoff, parseNeeds, newestRotation, routinesOf, sessionRows, restoreState, main,
 } from "../../tools/ci/orch-restore.mjs";
 import { lintRoutine, scratchPaths, expandBraces, main as briefMain } from "../../tools/ci/brief.mjs";
 import { playbookWarning, PLAYBOOK_MAX_BYTES } from "../../tools/ci/status-board.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const url = (id) => `https://github.com/brycejmurrin/f1-game/issues/1780#issuecomment-${id}`;
 const c = (id, at, body) => ({ id, html_url: url(id), created_at: at, updated_at: at, body });
 const block = (session, at, triggers) => "```orchestrator\nsession: " + session + "\naccount: brycejmurrin\nenv-role: orchestrator\ntriggers: " + triggers + "\nat: " + at + "\n```";

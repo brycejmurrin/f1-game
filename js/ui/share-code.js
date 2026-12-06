@@ -101,7 +101,7 @@ const ShareCode = (function () {
     }
     if (kind === "daily") {
       if (!payload || typeof payload.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(payload.day)) return null;
-      if (!knownTrack(payload.track) || payload.evening) return null;   // an Evening Run has no daily code (#8619)
+      if (!knownTrack(payload.track) || payload.evening || payload.weekly) return null;   // Evening Run and Weekly Cup have no daily code (#8619)
       const body = { v: 1, kind: "daily", day: payload.day, track: payload.track };
       if (typeof payload.trackName === "string") body.trackName = payload.trackName.slice(0, 64);
       if (typeof payload.weather === "string") body.weather = payload.weather.slice(0, 32);
@@ -518,9 +518,10 @@ const ShareCode = (function () {
   }
 
   // KINDS / LAST_KEY / UNDO_KEY stay module-local (codec + undo bag).
+  // clock is the one lap formatter (m:ss.mmm). ShareCardData.lapTime reads it at call time.
   return {
     encode, decode, apply, undo, consumeHash, withoutShare, messageFor,
-    recordSession, lastSession, continueHint,
+    recordSession, lastSession, continueHint, clock,
   };
 })();
 Object.freeze(ShareCode);

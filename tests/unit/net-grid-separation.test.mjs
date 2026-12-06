@@ -21,12 +21,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 // The same loader tests/unit/net-authority.test.mjs uses: netplay.js closes over
 // NetSnapshot and NetSession as globals, and the real ones cost nothing.
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 seedLogGlobal();
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 globalThis.M4 = eval(src("js/core/mat4.js") + ";M4");

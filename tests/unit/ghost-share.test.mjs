@@ -17,6 +17,13 @@ import { seedHash32 } from "../helpers/seed-hash32.mjs";
 
 const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/ghost-monza-short.json"), "utf8"));
 
+function minSampleSpan() {
+  const src = fs.readFileSync(path.join(ROOT, "js/car/ghost.js"), "utf8");
+  const m = src.match(/const MIN_SAMPLE_SPAN = ([0-9.]+);/);
+  if (!m) throw new Error("Ghost.MIN_SAMPLE_SPAN");
+  return Number(m[1]);
+}
+
 const titleSource = fs.readFileSync(path.join(ROOT, "js/ui/title-flow.js"), "utf8");
 const deepLinkSource = fs.readFileSync(path.join(ROOT, "js/ui/deep-link.js"), "utf8");
 function titleConsume(ctx) {
@@ -60,7 +67,7 @@ function harness(opts = {}) {
     location,
     history,
     Tracks: { LIST: tracks.map((id) => ({ id, lengthKm: opts.lengths && opts.lengths[id] })) },
-    Ghost: { track: () => opts.currentTrack || "monza" },
+    Ghost: { track: () => opts.currentTrack || "monza", MIN_SAMPLE_SPAN: opts.minSpan ?? minSampleSpan() },
   };
   Object.defineProperty(sandbox, "localStorage", {
     get() { throw new Error("guest sharing must not touch localStorage"); },
@@ -180,6 +187,35 @@ test("guest install, replay interpolation, and clear stay in memory", () => {
   GhostShare.clearGuest();
   assert.equal(GhostShare.guest(), null);
   assert.equal(GhostShare.hasGuest(), false);
+});
+
+// #7923 row 7. Same two-point segment as ghost.test.mjs (earlier samples sit on s = 0
+// so validGhost's MIN_SAMPLES holds). Recorded on tip 5f486952: 0.05 and 0.1 hold; 0.2 blends.
+// ShareCardData.timeAt blends all three (span > 1e-6). Do not unify that gate.
+test("timeAt holds a sample span of 0.1 and blends a longer one (#7923)", () => {
+  const { GhostShare } = harness();
+  const held = 0.3, blended = 0.3 + (10 - 0.3) * 0.5;
+  const got = [0.05, 0.1, 0.2].map((span) => {
+    const ghost = {
+      time: 10,
+      t: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 10],
+      s: [0, 0, 0, 0, 0, 0, 0, span],
+      x: [0, 0, 0, 0, 0, 0, 0, 0],
+    };
+    assert.equal(GhostShare.installGuest({ ok: true, ghost, track: "monza" }), true, String(span));
+    return GhostShare.timeAt(span / 2);
+  });
+  assert.deepEqual(got, [held, held, blended]);
+  // A wider gate holds the 0.2 segment, so timeAt is reading Ghost.MIN_SAMPLE_SPAN.
+  const wide = harness({ minSpan: 1 });
+  const ghost = {
+    time: 10,
+    t: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 10],
+    s: [0, 0, 0, 0, 0, 0, 0, 0.2],
+    x: [0, 0, 0, 0, 0, 0, 0, 0],
+  };
+  assert.equal(wide.GhostShare.installGuest({ ok: true, ghost, track: "monza" }), true);
+  assert.equal(wide.GhostShare.timeAt(0.1), held);
 });
 
 test("a guest is inactive away from its shared circuit", () => {

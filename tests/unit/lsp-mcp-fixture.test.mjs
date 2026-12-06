@@ -9,10 +9,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { Lsp, callTool } from "../../tools/mcp/lsp-mcp.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("fixture workspace: freshness, ambiguity, window globals, honest misses", { timeout: 60000 }, async () => {
   const { dir, w } = lspFixture("lsp-mcp-");

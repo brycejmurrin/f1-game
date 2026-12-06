@@ -232,6 +232,27 @@ test("Ghost.timeAt(s) inverse lookup with bounds protection", () => {
   assert.equal(Ghost.timeAt(9999), 4.5);
 });
 
+// #7923 row 7. One segment of length `span`, queried at its midpoint. valid() needs
+// MIN_SAMPLES, so the earlier samples sit on s = 0 and the last pair is the segment.
+// Recorded on tip 5f486952: 0.05 and 0.1 hold the earlier time; 0.2 blends.
+test("timeAt holds a sample span of 0.1 and blends a longer one (#7923)", () => {
+  const held = 0.3, blended = 0.3 + (10 - 0.3) * 0.5;
+  const got = [0.05, 0.1, 0.2].map((span) => {
+    const trace = {
+      time: 10,
+      t: [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 10],
+      s: [0, 0, 0, 0, 0, 0, 0, span],
+      x: [0, 0, 0, 0, 0, 0, 0, 0],
+      _used: 1,
+    };
+    const { Ghost } = createHarness({ disk: { "apex26.ghost.v1": JSON.stringify({ monza: trace }) } });
+    Ghost.setTrack("monza");
+    return Ghost.timeAt(span / 2);
+  });
+  assert.deepEqual(got, [held, held, blended]);
+  assert.equal(createHarness().Ghost.MIN_SAMPLE_SPAN, 0.1);
+});
+
 test("Ghost ignores non-beating laps", () => {
   const { Ghost } = createHarness();
   Ghost.setTrack("silverstone");

@@ -13,9 +13,10 @@ import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url);
-const read = (rel) => readFileSync(new URL(rel, ROOT), "utf8");
+const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
 const loaderSrc = read("js/core/script-loader.js");
 const bundlesSrc = read("js/core/lazy-bundles.js");

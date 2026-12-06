@@ -15,10 +15,11 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { existsSync, readFileSync } from "node:fs";
 import vm from "node:vm";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
-const ROOT = new URL("../../", import.meta.url);
-const read = (p) => readFileSync(new URL(p, ROOT), "utf8");
+const read = (p) => readFileSync(join(ROOT, p), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 async function boot() {
@@ -47,7 +48,7 @@ test("every registered drill's lesson is in the curriculum and its page posts th
     assert.ok(list.length >= 11, "the registry lists the drills: " + JSON.stringify(list));
     for (const { id, lesson } of list) {
       assert.ok(lessons.has(lesson), `drill ${id}: lesson "${lesson}" is a LEARN door`);
-      const src = ["index.html", "lab.js"].map((f) => "learn/" + lesson + "/" + f).filter((p) => existsSync(new URL(p, ROOT))).map(read).join("\n");
+      const src = ["index.html", "lab.js"].map((f) => "learn/" + lesson + "/" + f).filter((p) => existsSync(join(ROOT, p))).map(read).join("\n");
       const q = `["']${id.replace(/[-]/g, "\\-")}["']`;
       const helper = new RegExp(`LearnAppearance\\.drill(?:\\?\\.)?\\(\\s*${q}`).test(src);
       const literal = new RegExp(`type:\\s*["']apex-learn-scenario["'],\\s*id:\\s*${q}`).test(src);
