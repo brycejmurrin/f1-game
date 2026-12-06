@@ -950,6 +950,10 @@ declare const GameResultsSheet: GameModuleFactory;
 declare const IncidentSim: GameModuleFactory;
 declare const LightStore: GameModuleFactory;
 declare const Menus: GameModuleFactory;
+declare const SelectDaily: {
+  mount(bar: HTMLElement, daily: GameCtx["daily"], fmtTime: (seconds: number) => string, activate: () => void): void;
+  clearSelection(bar: HTMLElement | null, daily: GameCtx["daily"]): void;
+};
 declare const NetLobby: GameModuleFactory;
 declare const NetPlay: GameModuleFactory;
 declare const Photomode: GameModuleFactory;
