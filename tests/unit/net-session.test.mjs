@@ -39,6 +39,7 @@ const NetSession = load("js/net/session.js", "NetSession");
 // builds NetPlay with new Function, which resolves these names on the global.
 globalThis.QualiWire = load("js/net/quali-wire.js", "QualiWire");
 globalThis.StrategyWire = load("js/net/strategy-wire.js", "StrategyWire");
+globalThis.CarFields = load("js/race/car-fields.js", "CarFields");   // hand-back goes through CarFields.retire/unretire (#7930 m8b)
 
 const seededRnd = (seed) => {
   let s = (seed >>> 0) || 1;

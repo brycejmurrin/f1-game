@@ -621,13 +621,13 @@ const RealReplay = (function () {
     function pose(discontinuous) {
       const track = G.track, total = track.total;
       for (const [c, f] of run.cars) {
-        if (!f.tr) { if (!f.parked) { f.parked = true; c.retired = true; c.dnf = f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null; idle(c); } continue; }
+        if (!f.tr) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
         sampleAt(f.tr, run.T, at, f);
         f.traceKph = at.speedKnown ? at.speed * 3.6 : undefined;
         f.cameraReady = !at.before && !at.ended && !at.gap;
         if (at.before && !discontinuous) { if (f.posed) { idle(c); } continue; }   // a seek before the trace reposes its first sample
         if (at.ended && !discontinuous) { if (!f.parked) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); } continue; }
-        f.posed = true; f.parked = false; c.dnf = null;
+        f.posed = true; f.parked = false;
         const lap = Math.floor(at.prog / total) + 1;
         const s = at.prog - (lap - 1) * total;
         Tracks.sample(track, s, smp);
@@ -641,8 +641,9 @@ const RealReplay = (function () {
         c.px = smp.p[0] + smp.r[0] / rl * x; c.pz = smp.p[2] + smp.r[2] / rl * x;
         c.head = Math.atan2(smp.t[0], smp.t[2]);
         if (discontinuous || c.rPrevPx === undefined) { c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevHead = c.head; }
-        c.retired = at.ended; c.finished = false;
+        c.finished = false;
         if (at.ended) { f.parked = true; CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null); idle(c); }
+        else CarFields.unretire(c);
         const v = at.speed / (G.vTop ? G.vTop() : PaceMath.V_FALLBACK);   // a fraction of the top speed: the tacho reads the real car's pace, whatever PACE the sim runs at
         c.gear = v > 0.7 ? 8 : v > 0.45 ? 6 : v > 0.2 ? 4 : 2;
         c.braking = false;
@@ -687,13 +688,13 @@ const RealReplay = (function () {
       // the published classification, including drivers whose download failed.
       for (const [c, f] of run.cars) {
         const d = f.d;
-        c.speed = 0; c.dnfAt = null; c.finished = false; c.finishT = null; c.penalty = 0; c.dsq = null;
-        c.retired = !d || !!(d.dnf || d.dns);
-        c.dnf = !d || d.dns ? "dns" : d.dnf ? "dnf" : null;
+        c.speed = 0; c.finished = false; c.finishT = null; c.penalty = 0; c.dsq = null;
+        if (!d || d.dnf || d.dns) CarFields.retire(c, !d || d.dns ? "dns" : "dnf");
+        else CarFields.unretire(c);
         if (!d) continue;
         if (typeof d.code === "string" && d.code.trim()) c.code = d.code.trim();
         if (typeof d.name === "string" && d.name.trim()) c.name = d.name.trim();
-        if (d.dsq) { c.retired = false; c.dnf = null; c.dsq = "real race classification"; }
+        if (d.dsq) { CarFields.unretire(c); c.dsq = "real race classification"; }
         const done = d.lapsDone > 0 ? d.lapsDone | 0 : (d.laps || []).filter((t) => t > 0).length;
         if (done) c.lap = done + 1;
         if (!c.retired && !d.dsq && d.pos > 0) {
