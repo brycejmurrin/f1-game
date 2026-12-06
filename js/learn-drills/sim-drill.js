@@ -96,7 +96,7 @@ const SimDrill = (function () {
     if (keyFn && typeof removeEventListener === "function") removeEventListener("keydown", keyFn, true);
     keyFn = null;
   }
-  /** spec: {title, lines: [string], buttons: [{label, key, side: "left"|"right", run}]} — replaces the card. */
+  /** spec: {title, lines: [string], mount?: (box) => void, buttons: [{label, key, side: "left"|"right", run}]} — replaces the card. */
   function panel(spec) {
     hide();
     if (typeof document === "undefined" || !document.body) return null;
@@ -127,6 +127,7 @@ const SimDrill = (function () {
       keys[b.key] = b.run;
     }
     document.body.appendChild(el);
+    if (spec.mount) spec.mount(box);
     if (Object.keys(keys).length && typeof addEventListener === "function") {
       keyFn = (e) => {
         const f = keys[(e.key || "").toLowerCase()];
