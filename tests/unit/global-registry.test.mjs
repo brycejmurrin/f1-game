@@ -58,6 +58,9 @@ const report = checkGraph(scan);
 // Files allowed to eval-assign MORE than one global, with the exact set.
 const MULTI_GLOBAL = {
   "js/core/mat4.js": ["M4", "V3"], // grandfathered pair — the matrix+vector math island
+  // eagerScripts is exact, so LazyEditorDoor shares dom.js's slot (#7927 m4b).
+  // It is not a Dom method: Dom stays free of G. Program-level var LazyEditorDoor.
+  "js/ui/dom.js": ["Dom", "LazyEditorDoor"],
   // Title-boot audio stub: installs the full LAZY_AUDIO surface so menus do not
   // throw; ensureAudio() reinjects the real modules (var reassignment).
   "js/audio/stub.js": [
