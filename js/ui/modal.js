@@ -181,6 +181,16 @@ window.TopModal = (function () {
     if (btn && !btn.disabled) btn.click();    // only click when the control can run
   }
 
+  // Dock edit (dock-layout.js) is no layer but ends on Escape. synthEsc marks the
+  // synthetic key so deep-link.js does not re-arm its sentinel on our own dispatch.
+  function escapeFirst() {
+    const docking = typeof document !== "undefined" && !!(document.body && document.body.hasAttribute && document.body.hasAttribute("data-dock-edit"));
+    if (typeof KeyboardEvent === "undefined" || !(docking || (UiLayers.top && UiLayers.top()))) return false;
+    const ev = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
+    ev.synthEsc = 1;
+    (document.activeElement || document.body || document).dispatchEvent(ev);
+    return ev.defaultPrevented;
+  }
   /* BACK WITHOUT A KEY (the browser's back gesture, js/ui/deep-link.js): the
      answer Escape gives the top layer — a nested dialog closes itself, else
      the layer's own door. True when a layer took the press. */
@@ -514,5 +524,5 @@ window.TopModal = (function () {
     document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 
-  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeTop, onClickShield };
+  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, onClickShield };
 })();

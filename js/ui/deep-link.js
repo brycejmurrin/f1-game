@@ -32,21 +32,10 @@ function pushSentinel() {
     history.pushState(Object.assign({}, history.state, { [MARK]: 1 }), "");
   } catch (_) { /* sandboxed page */ }
 }
-// BACK ASKS ESCAPE FIRST, so inner Escape handlers win; unclaimed falls to escapeTop (UI hunt 3).
-let synthEsc = false;
-function escapeFirst() {
-  // Dock edit (dock-layout.js) is no layer but ends on Escape.
-  const docking = typeof document !== "undefined" && !!(document.body && document.body.hasAttribute && document.body.hasAttribute("data-dock-edit"));
-  if (typeof KeyboardEvent === "undefined" || !(docking || (UiLayers.top && UiLayers.top()))) return false;
-  const ev = new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true });
-  synthEsc = true;
-  try { (document.activeElement || document.body || document).dispatchEvent(ev); } finally { synthEsc = false; }
-  return ev.defaultPrevented;
-}
 function onBack($) {
   if (onSentinel()) return;                     // forward onto our own entry: nothing to undo
   if (!stateHas(BASE)) return;                  // a fragment navigation, not a back off the sentinel
-  const top = escapeFirst() || (typeof TopModal !== "undefined" && TopModal.escapeTop && TopModal.escapeTop());
+  const top = (TopModal.escapeFirst && TopModal.escapeFirst()) || (TopModal.escapeTop && TopModal.escapeTop());
   let took = !!top;
   if (!took && UiLayers.inRace()) { const p = $("pausebtn"); if (p) { p.click(); took = true; } }
   if (took) pushSentinel();
@@ -69,7 +58,7 @@ function guardBack($) {
   pushSentinel();
   window.addEventListener("popstate", () => onBack($));
   window.addEventListener("pointerdown", pushSentinel, true);
-  window.addEventListener("keydown", () => { if (!synthEsc) pushSentinel(); }, true);   // our own Escape is no re-arm
+  window.addEventListener("keydown", (e) => { if (!e || !e.synthEsc) pushSentinel(); }, true);   // a synthetic Escape is no re-arm
   window.addEventListener("click", onSectionLink);
 }
 /* TT CHALLENGE LINK (#6884 A3): a #ghost= link from any Time Trial lap stages its circuit, in its conditions, as a
