@@ -80,6 +80,45 @@ async function memoryUpstream(tools, callTool, listChanged=false){
 
 const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
 
+test('gateway keeps a debug lease while direct Chrome status reports a live browser', async () => {
+  let running = true;
+  const forwarded = [];
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: (family === 'apex-tools' ? ['apex_status','apex_debug_chrome']
+      : family === 'js-debugger' ? ['debugger_attach','debugger_detach','debugger_state'] : ['probe']).map(name => ({...probeTool,name}))}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running}});
+      if (name === 'debugger_state') return mcpBody({connected: running, paused: false, target: running ? {id:'page'} : null});
+      forwarded.push({name,args});
+      return probeResult;
+    },
+  })});
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const status = async () => (await call(BROWSER_STATUS,{target:'apex'})).structuredContent;
+  try {
+    await call('apex_tools__apex_debug_chrome',{action:'start'});
+    const first = await status();
+    assert.equal(first.host.debugChromeUp,true);
+    assert.equal(first.blocker,'shared_debug_chrome');
+    assert.equal((await call(RELEASE,{ifOwner:first.ownerReceipt})).isError,true);
+    await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:first.ownerReceipt});
+    assert.deepEqual(forwarded.at(-1),{name:'debugger_attach',args:{targetId:'page'}});
+    const second = await status();
+    assert.notEqual(second.ownerReceipt,first.ownerReceipt);
+    assert.equal((await call('js_debugger__debugger_detach',{ifOwner:first.ownerReceipt})).isError,true);
+    await call('js_debugger__debugger_detach',{ifOwner:second.ownerReceipt});
+    const third = await status();
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:second.ownerReceipt})).isError,true);
+    await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:third.ownerReceipt});
+    const orphan = await status();
+    running = false;
+    assert.equal((await call(RELEASE,{ifOwner:orphan.ownerReceipt})).isError,undefined);
+    assert.equal((await status()).debuggerAttached,false);
+  } finally { await gateway.close(); }
+});
+
 test('gateway conditional browser release fences same-family ownership and debugger changes', async () => {
   let observations = 0, closes = 0;
   const makeGateway = () => createGateway({connect: async family => ({
@@ -1034,6 +1073,7 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
         jobRunning = true; browserJob = {jobId, kind: args.kind};
         return mcpBody({ok: true, jobId, state: 'running'});
       }
+      if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running: debugUp, endpoint}});
       if (name === 'apex_debug_chrome') debugUp = args.action === 'start';
       return probeResult;
     },

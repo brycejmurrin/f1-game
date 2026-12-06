@@ -220,3 +220,44 @@ Dependencies are pinned in package-lock.json. The room adapter was checked
 against a Blender 4.3.2 install for Exact Boolean support and the glTF operator
 when it was written; the pinned install is now `tools/env/install-blender.sh`'s
 4.2 LTS, and the installed API is authoritative over online documentation.
+
+### Two-worker Bahrain pilot
+
+The existing private app keeps one stdio gateway and tunnel client. The debugger
+runs beside that gateway. The capture worker runs the pinned Apex checkout as
+a loopback HTTP service. A separate SSH forward on the gateway host connects
+its loopback port `13713` to the worker's loopback port `3713`. Use a pinned SSH
+host key and authorize the forward key only for `127.0.0.1:3713`. The worker
+keeps its own browser lock, job receipts and evidence directories.
+
+The user-service templates are in [deployment/f1-pilot](deployment/f1-pilot/).
+Set `CAPTURE_WORKER_SSH=ubuntu@<tailnet-host>` in
+`~/.config/f1-capture-pilot/forward.env` on the gateway host.
+
+1. On the capture host, install the checkout dependencies and Playwright
+   Chromium with its OS dependencies. Run
+   `node tools/mcp/apex-tools-mcp.mjs serve-http` from the pinned checkout under
+   a user service, with `APEX_MCP_HTTP_PORT=3713`.
+2. Run a single supervised SSH forward on the gateway host, using
+   `-NT -L 127.0.0.1:13713:127.0.0.1:3713` and
+   `ExitOnForwardFailure=yes`. Check the forwarded `/healthz`.
+3. Enable the pilot with
+   `APEX_CAPTURE_WORKER_URL=http://127.0.0.1:13713/mcp` in the existing gateway
+   service. Check that both workers are idle before restarting the existing
+   service. Keep the existing profile, app, and tunnel identity.
+4. Call `f1_pilot_health` for read-only readiness. On the debugger worker, take
+   the owner receipt after start and pass it as `ifOwner` when attaching.
+   Read a fresh receipt after attaching and use it for pause, resume and detach.
+   Read it again after detach for stop and release. A stale receipt rejects the
+   action. If direct Chrome status reports a live browser, leave it with its
+   owner. If the status sources disagree about teardown, keep the lease until
+   a fresh check agrees that cleanup is complete.
+5. Use a fresh request ID for each capture start and recover a lost response
+   with `f1_pilot_capture_status {requestId}`. Route image retrieval and
+   cancellation by the original job ID. Use a separate chat for debugger
+   ownership and verify the two workers' terminal state after overlap.
+
+To roll back, stop admitting pilot work, drain it, and verify both workers are
+idle. Remove the pilot environment setting and restore the previous gateway
+source. Restart the existing tunnel service in place and verify the original
+catalog before stopping the independent SSH forward and worker units.
