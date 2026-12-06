@@ -1016,6 +1016,7 @@ const DEFERRED = {
     "js/render/webgpu/wgx.js",
   ],
   three: [
+    "js/render/shared/soft-waiters.js", // SoftWaiters: blit-generation waiters (notify / await / awaitFrame / drainFrame), call time only
     "js/render/three/tsl-chunks.js",
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",   // TLX car surface detail (EXTREME carSurf): read by tsl-lit at factory time
