@@ -83,7 +83,7 @@ import {
   applyChecks, estimateMinutes, expandMatrix, filterOnly, mergeReports, normalizeCell, parseShard, portraitBlocked, rankFindings,
   renderFindingsMd, renderIndexHtml, selfTest, shardCells,
 } from "../lib/hud-survey-matrix.mjs";
-import { awaitCaptureReady, chromiumArgsForBackend, installProbeInit, mutateCaptureScene } from "./probe-page.mjs";
+import { awaitCaptureReady, chromiumArgsForBackend, installProbeInit, mutateCaptureScene, shotTimeoutMs } from "./probe-page.mjs";
 import { loadAllModels } from "./capture-fallbacks.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -378,12 +378,8 @@ const round = (recs) => recs.map((r) => {
   return o;
 });
 
-/** How long a shot cell or a standalone CDP capture may take. Software GL (SwiftShader) paints a 1920x1080 frame several times slower than a phone
- *  frame: lead10-announce-s150-1920 failed the old flat 60 s cap on an idle box twice (2026-10-10) and passed under llvmpipe, so
- *  the cap scales with the pixel count. Phones and 1280-wide desktops keep 60 s. */
-export function shotTimeoutMs(w, h) {
-  return w * h > 1.5e6 ? 180000 : 60000;
-}
+/** Owner: probe-page.mjs `shotTimeoutMs` (one scale for a shot cell and a standalone CDP capture). */
+export { shotTimeoutMs };
 
 class HudCaptureError extends Error {
   constructor(code, message, cause) {

@@ -44,6 +44,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { each } from "./vm-filename-lint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -68,14 +69,6 @@ const QUALIFIED = new Map([
   ["player.pause", "Spotify Web Playback SDK pause"],
   ["legacy.pulse", "GamepadHapticActuator.pulse (Gecko)"],
 ]);
-
-const SKIP_KEYS = new Set(["loc", "range", "type", "parent", "start", "end"]);
-function each(node, fn) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const n of node) each(n, fn); return; }
-  fn(node);
-  for (const k of Object.keys(node)) if (!SKIP_KEYS.has(k)) each(node[k], fn);
-}
 
 function recvName(obj) {
   if (!obj) return null;

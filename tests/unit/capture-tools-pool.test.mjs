@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import sharp from 'sharp';
 import { poolMap, startWorkerPool, openPage } from '../../tools/shot/apex-capture.mjs';
 import { ROOT } from '../../tools/shot/capture-contract.mjs';
-import { recordCapture, stageRace, runBoundedCapture, visibleScreen, waitNextGameRender, captureContextOptions, captureFailureSnapshot, captureOperationBudget, captureOperation, parseCaptureProvenance, capturePageProvenance } from '../../tools/shot/capture-runtime.mjs';
+import { recordCapture, stageRace, runBoundedCapture, visibleScreen, waitNextGameRender, captureRuntimeContextOptions, captureFailureSnapshot, captureOperationBudget, captureOperation, parseCaptureProvenance, capturePageProvenance } from '../../tools/shot/capture-runtime.mjs';
 import { registerTeardownResource, shutdown } from '../../tools/lib/harness.mjs';
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
@@ -140,8 +140,8 @@ test('whole-run deadline invokes harness cleanup without awaiting direct browser
 
 test('replay compositor recording is scoped to output and actual game frame progression is polled', async () => {
   const opts = { out: resolve(ROOT, 'artifacts/replay-test'), viewport: { width: 1280, height: 720 } };
-  assert.deepEqual(captureContextOptions(opts), { viewport: opts.viewport });
-  assert.equal(captureContextOptions({ ...opts, compositorRecording: true }).recordVideo.dir, resolve(opts.out, 'compositor-video'));
+  assert.deepEqual(captureRuntimeContextOptions(opts), { viewport: opts.viewport });
+  assert.equal(captureRuntimeContextOptions({ ...opts, compositorRecording: true }).recordVideo.dir, resolve(opts.out, 'compositor-video'));
   let frame = 7, waits = 0;
   const original = globalThis.window;
   globalThis.window = { __apex: { cameraState: () => ({ renderFrame: frame, renderTime: 4, simulationTime: 4 }) } };
