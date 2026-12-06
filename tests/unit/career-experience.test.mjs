@@ -110,6 +110,34 @@ test("totals read the cumulative tally, so a trimmed history archive does not ca
   assert.deepEqual(plain(career.totals(c)), { wins: 21, podiums: 32, titles: 13, teamTitles: 6, seasons: 15 });
 });
 
+// Recorded 2026-12-06 on tip c3f7fa75, before totals fell back through Career.tallyOf.
+// (a) history {wins: NaN}, no tally. (b) a tally plus one race-result win. (c) a tally and no results.
+const TOTALS_TALLY = { seasons: 14, wins: 20, podiums: 31, titles: 13, cTitles: 6, pts: 9000 };
+const TOTALS_PINS = [
+  [{ history: [{ wins: NaN }] }, { wins: 0, podiums: 0, titles: 0, teamTitles: 0, seasons: 2 }],
+  [{ tally: TOTALS_TALLY, results: [{ p: 1 }], history: [{ wins: 1, podiums: 1, pos: 1 }] },
+    { wins: 21, podiums: 32, titles: 13, teamTitles: 6, seasons: 15 }],
+  [{ tally: TOTALS_TALLY, results: [], history: [{ wins: 9, podiums: 9, pos: 2 }] },
+    { wins: 20, podiums: 31, titles: 13, teamTitles: 6, seasons: 15 }],
+];
+
+test("totals pins stay on today's outputs, and a missing tally goes through Career.tallyOf", () => {
+  const bare = boot();
+  for (const [input, expected] of TOTALS_PINS) assert.deepEqual(plain(bare.career.totals(input)), expected);
+  // Career.tallyOf's own sum for {wins: NaN} (measured on c3f7fa75) composed with the current season.
+  let calls = 0;
+  const { career } = boot({ Career: { tallyOf(c) {
+    calls++;
+    assert.equal(c.history[0].wins, NaN);
+    return { seasons: 1, wins: 0, podiums: 0, titles: 0, cTitles: 0, pts: 0 };
+  } } });
+  assert.deepEqual(plain(career.totals(TOTALS_PINS[0][0])), TOTALS_PINS[0][1]);
+  assert.equal(calls, 1);
+  assert.deepEqual(plain(career.totals(TOTALS_PINS[1][0])), TOTALS_PINS[1][1]);
+  assert.deepEqual(plain(career.totals(TOTALS_PINS[2][0])), TOTALS_PINS[2][1]);
+  assert.equal(calls, 1, "a career that already has a tally does not ask Career.tallyOf");
+});
+
 test("the pause card's career brief reads Career.objectiveMet on settleRound's ctx, live", async () => {
   const { fnSource } = await import("../helpers/fn-source.mjs");
   const careerSrc = fs.readFileSync(new URL("../../js/career/career.js", import.meta.url), "utf8");
