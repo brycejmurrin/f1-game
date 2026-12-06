@@ -833,6 +833,7 @@
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
+        "tests/unit/drill-pit-duel-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
@@ -1008,6 +1009,7 @@
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
+        "tests/unit/drill-pit-duel-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
@@ -1227,6 +1229,7 @@
         "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
+        "tests/unit/drill-pit-duel-vm.test.mjs",
         "tests/unit/drill-rain-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
         "tests/unit/drill-taper-vm.test.mjs",
@@ -4182,6 +4185,11 @@
     {
       "path": "js/learn-drills/tyre-heat.js",
       "global": "TyreHeatDrill",
+      "roster": "LAZY_LEARN"
+    },
+    {
+      "path": "js/learn-drills/undercut.js",
+      "global": "UndercutDrill",
       "roster": "LAZY_LEARN"
     },
     {

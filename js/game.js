@@ -2587,8 +2587,7 @@ async function startRaceBody() {
   releaseFieldScratch(); makeCars(); rlap("makeCars");
   coach.reset(); PerfGov.resetFrameStats();
   if (aeroDrill) {
-    const rival = cars.find(c => c !== player && c.team === player?.team) || cars.find(c => c !== player);
-    cars = [rival, player].filter(Boolean);
+    cars = drills.field(cars, player);
     lapsTarget = aeroDrill.d.setup.laps || 1;
   } else if (isQuali()) {
     // Keep the full field for the qualifying simulation. The player drives one lap.
