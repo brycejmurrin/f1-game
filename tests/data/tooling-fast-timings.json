@@ -632,6 +632,7 @@
     "tests/unit/scenery-paced-steps.test.mjs": 18000,
     "tests/unit/scenery-preview-budget.test.mjs": 1100,
     "tests/unit/scenery-region-warning.test.mjs": 5000,
+    "tests/unit/screens-go-pin.test.mjs": 250,
     "tests/unit/script-loader-late-eval.test.mjs": 370,
     "tests/unit/script-loader-preload.test.mjs": 130,
     "tests/unit/script-loader-retry-eval.test.mjs": 200,

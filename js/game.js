@@ -2966,7 +2966,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
   // by the host's RESULT, not by their own input. Leaving `paused` set stranded
   // the pause dialog on top of the results with a RESUME that resolves to
   // nothing, because resuming is only reachable from state "race".
-  paused = false; els.pausemenu.hidden = true;
+  paused = false; Screens.go("pausemenu", true);
   if (typeof RetiredCard !== "undefined") RetiredCard.hide();
   Droplets.clear();   // visor glints never linger over the results/menu (audit4 I1 R1)
   setState("results", isQuali() ? "quali-end" : forcedOrder ? "forced-order" : "flag");
@@ -3003,7 +3003,7 @@ function endRace(forcedOrder, quitting) { if (state !== "race" && state !== "cou
     qualiNet.refreshQualiGate();
     return;
   }
-  if (isTimeTrial()) { buildTTResults(); ttGarageDoor(false); els.results.hidden = false; return; }
+  if (isTimeTrial()) { buildTTResults(); ttGarageDoor(false); Screens.go("results"); return; }
   careerSettlement = null;   // whatever the last career round paid is not this race's news
   // The only human RETIRED and the race ended early (RaceControl.finishDelay
   // counts a retired human as done). An AI whose drawn failure it had already
@@ -4043,7 +4043,7 @@ function startRaceCovered() {
 function startRaceFromSheet() {
   if (headlessMode || document.hidden || netPlay.active() || qualiNet.hasArmed()) return startRaceCovered();
   try {
-    resultsCam.reset(); RaceCeremony.resetLive(); els.results.hidden = true; clearTimeout(flybyBuildTimer); _menuGate.generation++;
+    resultsCam.reset(); RaceCeremony.resetLive(); Screens.go("results", true); clearTimeout(flybyBuildTimer); _menuGate.generation++;
     setState("menu", "sheet-start"); if (soundOn) GameAudio.startMusic(-1);
     const def = Tracks.LIST[trackIdx];
     if (track && def && builtWorldFits(def)) { _menuGate.track = track; _menuGate.ready = menuKey(trackIdx); }
@@ -4051,7 +4051,7 @@ function startRaceFromSheet() {
   } catch (e) { Log.warn("game", "pre-race screen failed — starting straight away", e); cancelIntro(); loadingScreen.stop(); return startRaceCovered(); }
 }
 // An intro abandoned in the menu (its request went stale) must not leave a bare page: raceIntro hid the title.
-function titleIfBare() { sheetRelease(false); if (state === "menu" && els.overlay.hidden && ![...document.querySelectorAll(".screen")].some((el) => !el.hidden)) els.overlay.hidden = false; }
+function titleIfBare() { sheetRelease(false); if (state === "menu" && els.overlay.hidden && ![...document.querySelectorAll(".screen")].some((el) => !el.hidden)) Screens.go("overlay"); }
 // START RACE / PRACTICE START FROM RACE SETTINGS (_introSheet). The sheet stays up
 // with PREPARING… while a warm compiles or the first garage frame presents — then
 // studioShown hides it for the drive-out. The race card arrives with the flyby,
@@ -4094,7 +4094,7 @@ function raceIntroFromSheet(go, sheet, btn) {
 }
 function raceIntro(go) {
   // The card is the whole screen: the Data Hub's JUMP IN closes a dialog that sat OVER the title, which then showed round the card.
-  els.overlay.hidden = true;
+  Screens.go("overlay", true);
   const built = _introKey; _introKey = "";
   if (!built && !menuWorld() && introBuild(go)) return;
   if (!built && menuWorld() && introWarm(go)) return;
@@ -4355,7 +4355,7 @@ function clearMenuScreens() {
   // timer that would otherwise fire its build callback into a running race.
   loadingScreen.stop();
   FlybySeq.cancelWarm();   // and the flyby's unplanned shots: they would only stall the countdown
-  closeRaceSheets(); els.overlay.hidden = true;
+  closeRaceSheets(); Screens.go("overlay", true);
   raceSettings.setNetRoom(false);   // nothing to go back TO any more: the room this came from is now a race
 }
 
@@ -4390,7 +4390,7 @@ function syncRotateBlocker(moveFocus) {
     const hide = active || photoMode || !!body?.hasAttribute("data-hud-arrange") || !!body?.hasAttribute("data-dock-edit") || els.pmsettings?.hidden === false, was = els.pausemenu.hidden, ae = body && document.activeElement;
     // Focus survives the round trip: remember the control the card loses (kept on the card), restore it when the card returns
     if (hide && !was && ae && els.pausemenu.contains(ae)) els.pausemenu._back = ae;
-    els.pausemenu.hidden = hide; if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
+    Screens.go("pausemenu", hide); if (!hide) rotatePauseOnly = false;   // the card was seen: it is the player's pause now
     const el = !hide && was && els.pausemenu._back; if (el) { els.pausemenu._back = null; requestAnimationFrame(() => { if (!els.pausemenu.hidden && el.isConnected && !el.disabled && !el.closest("[hidden]")) el.focus(); }); }
   }   // Settings keeps the foreground after rotation; the pit garage owns its pause (setPaused)
   if (active && moveFocus) requestAnimationFrame(() => {
@@ -4444,7 +4444,7 @@ function quitToMenu() {
   Ghost.flush(); ttGarageDoor(false);
   cancelIntro(); const then = qThen; qThen = null;
   if (typeof MenuTeardown !== "undefined") MenuTeardown.beginQuit();
-  els.pausemenu.hidden = true;
+  Screens.go("pausemenu", true);
   Input.unlockLandscape();
   _menuGate.warm = 0; _menuGate.garageWarm = 0; _menuGate.track = null; _menuGate.ready = _menuGate.done = ""; _menuFly = null;
   resultsCam.reset(); RaceCeremony.resetLive(); replayBuf.release();
@@ -4503,7 +4503,7 @@ function quitToMenu() {
   radioVoice.halt(); radioVoice.flushDecoded();   // decoded PCM goes with the race (#4676)
   GameAudio.radioStingStop();
   $("advanced").hidden = true; $("lighting").hidden = true; $("audioset").hidden = true;
-  els.overlay.hidden = false;
+  Screens.go("overlay");
   showTouchControls(false);
   GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain();
   practiceMode = false; coach.releasePracticeWorlds();
@@ -8912,8 +8912,8 @@ $("tp-close").onclick = () => { $("teampicker").hidden = true; };
 els.selBack.onclick = () => {
   if (daily.isActive()) daily.stop();
   vt(() => {
-    els.select.hidden = true;
-    if (raceSettings.netRoom) $("vsfriend").hidden = false; else { els.overlay.hidden = false; consumeGhostHash(); refreshCareerButton(); }   // a #ghost= link deferred while the picker was up lands now (bug-hunt 2 H13); the doors repaint (STANDINGS)
+    if (raceSettings.netRoom) Screens.go("vsfriend", { hide: ["select"] });
+    else { Screens.go("overlay", { hide: ["select"] }); consumeGhostHash(); refreshCareerButton(); }   // a #ghost= link deferred while the picker was up lands now (bug-hunt 2 H13); the doors repaint (STANDINGS)
   });
   if (soundOn) GameAudio.uiSelect();
 };
@@ -9002,13 +9002,13 @@ function openSettings() {
   // after mb-settings click). MUSIC & SOUND waits in settings-tabs.js.
   ensureAudio(); ensureGarageData(); paintHudDetailsSummary(); // pm-settings click is not a pointerdown; GARAGE ENTER & LEAVE previews the Blender rigs
   syncSettingsAvailability(); settingsNav.showCurrent();
-  els.pmsettings.hidden = false; els.pausemenu.hidden = true;
+  Screens.go("pmsettings", { hide: ["pausemenu"], hideAfter: true });
   // showModal() runs after the hidden flip; defer so hub focus beats the dialog's
   // default focus fixup (survey #3249 — not BACK).
   requestAnimationFrame(() => requestAnimationFrame(() => focusSettingsHub()));
 }
 let /** @type {ReturnType<typeof KeyBinds.create> | null} */ keyBinds = null;   // KeyBinds.create(G), below
-function closeSettings() { settingsNav.invalidate(); if (keyBinds) keyBinds.disarmAll(); els.pmsettings.hidden = true; $("pm-settings-index").hidden = true; if (paused) els.pausemenu.hidden = false; syncRotateBlocker(false); }   // index: openSettings()'s showCurrent() re-shows it unconditionally, so hiding it here is free
+function closeSettings() { settingsNav.invalidate(); if (keyBinds) keyBinds.disarmAll(); Screens.go("pmsettings", true); $("pm-settings-index").hidden = true; if (paused) Screens.go("pausemenu"); syncRotateBlocker(false); }   // index: openSettings()'s showCurrent() re-shows it unconditionally, so hiding it here is free
 $("pm-settings").onclick = openSettings;
 $("pm-settings-close").onclick = () => { if (settingsNav.back()) closeSettings(); };
 // The same settings screen from the TITLE menu, so steering, audio and the
@@ -9297,14 +9297,14 @@ function garageBack() {
   if (garageReturn === "pit") { if (!setupCam.skipPitOut()) setupCam.startPitOut(closePitWork); return; }
   leaveGarage();
   if (garageReturn === "tt-results") {
-    els.results.hidden = false; ttGarageDoor(true);
+    Screens.go("results"); ttGarageDoor(true);
     setTimeout(() => { if (!setupPreviewOn) garagePre.release(); }, 0);
   }
   else if (garageReturn === "vsfriend") { $("vsfriend").hidden = false; netLobby.roomChanged("car"); }
   else if (garageReturn === "career") careerUi.openHub();
-  else if (garageReturn === "select") { buildSelect(); $("select").hidden = false; }
+  else if (garageReturn === "select") { buildSelect(); Screens.go("select"); }
   else {
-    const finish = () => { buildSelect(); els.overlay.hidden = false; loadingScreen.stop(); }   // no vt: snapshot after hiding #carsetup is a black hold
+    const finish = () => { buildSelect(); Screens.go("overlay"); loadingScreen.stop(); }   // no vt: snapshot after hiding #carsetup is a black hold
     if (typeof MenuTeardown !== "undefined" && MenuTeardown.deferUi) MenuTeardown.deferUi(finish);
     else finish();
   }
@@ -9326,7 +9326,7 @@ $("cs-done").onclick = () => {
   // away if you change your mind.
   else if (garageReturn === "select") raceSettings.openRaceSettings("select");
   else {
-    const finish = () => { buildSelect(); els.overlay.hidden = false; loadingScreen.stop(); }   // no vt: snapshot after hiding #carsetup is a black hold
+    const finish = () => { buildSelect(); Screens.go("overlay"); loadingScreen.stop(); }   // no vt: snapshot after hiding #carsetup is a black hold
     if (typeof MenuTeardown !== "undefined" && MenuTeardown.deferUi) MenuTeardown.deferUi(finish);
     else finish();
   }
@@ -9372,7 +9372,7 @@ els.resNext.onclick = () => {
     trackIdx = SeasonCal.trackIndex(season.round);
     raceLaps = SeasonCal.roundLaps(raceLaps, season, Tracks.LIST[trackIdx] && Tracks.LIST[trackIdx].gpLaps);
   }
-  els.results.hidden = true;
+  Screens.go("results", true);
   // Every championship SESSION that races qualifies first — every round, and on
   // a sprint weekend twice: SPRINT QUALIFYING, then qualifying again for the
   // Grand Prix (FIA 2026 SR B2.2.1, B2.4.1(b)); endRace dropped the sprint's
@@ -9402,7 +9402,7 @@ function setPaused(p, why) {
   // #carsetup; a Start/P press or RESUME on a pause card stacked over it
   // (hidden tab) must not run the race UNDER the garage, where the box timer
   // expires and DONE then charges nothing. Its own DONE/BACK are the only way out.
-  if (!p && garageReturn === "pit" && !$("carsetup").hidden) { els.pausemenu.hidden = true; return; }
+  if (!p && garageReturn === "pit" && !$("carsetup").hidden) { Screens.go("pausemenu", true); return; }
   // …AND ON THE WAY IN. A hidden tab, an iOS call, a desktop blur or a rotate while in WORK ON CAR
   // ran the full pause: the card stacked over the garage, QUIT then left #carsetup open on the title
   // (RETURN TO RACE charged a dead race and droned the engine), RESUME + RETURN TO RACE ran the race
@@ -9423,7 +9423,7 @@ function setPaused(p, why) {
     // closes the same way.
     closeSettings();
   }
-  els.pausemenu.hidden = !p; $("pm-skip-results").hidden = !(p && postFinishWait());
+  Screens.go("pausemenu", !p); $("pm-skip-results").hidden = !(p && postFinishWait());
   if (els.pmStandings) els.pmStandings.hidden = !(isChampionship() && SeasonCal.hasProgress(season) && season.round < SeasonCal.rounds(season));
   if (!p) closeRaceSheets();   // never leave an overlay up after resume
   if (p) { GameAudio.stopEngine(); GameAudio.setSkid(0); GameAudio.stopRain(); radioVoice.halt(); $("pm-restart").disabled = !!(netPlay.active() || qualiNet.hasArmed()); }   // rotate-block / photo hide the card in this task, so the #pausemenu observer never sees it (#988's garage was the same miss)
@@ -9449,7 +9449,7 @@ function endTimeTrialFromBox() {
   setupCam.startPitIn((to) => {
     setupCam.cancelArrival();
     G.endRace();
-    els.results.hidden = true;
+    Screens.go("results", true);
     garageReturn = "tt-results";
     $("cs-done").textContent = "VIEW RESULTS";
     buildSetup();
@@ -9459,7 +9459,7 @@ function endTimeTrialFromBox() {
 // The TT sheet reached from the garage offers the way back (GARAGE, and Escape); a new TT sheet starts without it (endRace).
 function ttGarageDoor(on) { $("res-garage").hidden = !on; if (on) els.results.setAttribute("data-esc-close", "res-garage"); else els.results.removeAttribute("data-esc-close"); }
 { const b = document.createElement("button"); b.id = "res-garage"; Object.assign(b, { type: "button", className: "bigbtn alt", hidden: true, textContent: "GARAGE" }); els.resMenu.parentNode?.insertBefore(b, els.resMenu); }   // built here: shellNodes
-$("res-garage").onclick = () => { ttGarageDoor(false); els.results.hidden = true; openGarage("tt-results"); $("cs-done").textContent = "VIEW RESULTS"; };
+$("res-garage").onclick = () => { ttGarageDoor(false); Screens.go("results", true); openGarage("tt-results"); $("cs-done").textContent = "VIEW RESULTS"; };
 els.workBtn.onclick = openPitWork;
 els.endSessionBtn.onclick = endTimeTrialFromBox;
 
@@ -9496,7 +9496,7 @@ $("hud-restore").onclick = () => setHudUserHidden(false);
 const { setCamMode, cycleCam, hideCamPicker, showCamPicker } = CamModes.create(G);
 
 $("pm-resume").onclick = () => setPaused(false); $("pm-quick-doors").insertBefore(Object.assign(document.createElement("button"), { id: "pm-recover", type: "button", textContent: "RECOVER CAR", onclick: () => { setPaused(false); Input.requestRecover(); } }), $("pm-checkpoint"));   // RECOVER CAR = the R key; touch had none. Built here like REPLAY: shellNodes holds
-$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; els.pausemenu.hidden = false; setPaused(false, "restart"); frozen = true; raceRestarting = true; let p; try { p = startRace(); } catch (e) { Log.error("game", "restart failed", e); raceRestarting = frozen = false; return; } p.then(() => { raceRestarting = false; if (state === "race") frozen = false; }, () => { raceRestarting = false; }); };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
+$("pm-restart").onclick = () => { if (netPlay.active() || qualiNet.hasArmed()) return; Screens.go("pausemenu"); setPaused(false, "restart"); frozen = true; raceRestarting = true; let p; try { p = startRace(); } catch (e) { Log.error("game", "restart failed", e); raceRestarting = frozen = false; return; } p.then(() => { raceRestarting = false; if (state === "race") frozen = false; }, () => { raceRestarting = false; }); };   // frozen: the old race must not run (or be scored at its flag) through the async start; startRaceBody lifts it on a committed start, and a start cancelled for changed settings (or failed) ends on the title via quitToMenu — the old race is not handed back; a SYNC throw (#6544 item 2) returns no promise, so both flags drop here and the old race runs on
 $("pm-quit").onclick = () => quitToMenu();
 els.pmStandings && (els.pmStandings.onclick = () => { buildStandings(); $("standings").hidden = false; });
 
