@@ -229,6 +229,63 @@ test("beforeBreadcrumb strips query and hash from any URL-like field, not only d
   assert.equal(crumb.data.label, "title");
 });
 
+test("scrubString redacts lobby (code …) room labels from NetLobby strings", () => {
+  const { beforeSend } = initHooks();
+  assert.equal(
+    beforeSend({ message: "Waiting for them to join… (code 7H3K9P2Q)" }).message,
+    "Waiting for them to join… (code [code])",
+  );
+  assert.equal(
+    beforeSend({ message: "Still open (code 9K2M4P6R)" }).message,
+    "Still open (code [code])",
+  );
+});
+
+test("scrubString redacts APEX1.s/z/p base64url invite bodies", () => {
+  const { beforeSend } = initHooks();
+  assert.equal(
+    beforeSend({ message: "paste APEX1.s.abc_def-ghijklmnopqrstuvwxyz" }).message,
+    "paste APEX1.[invite]",
+  );
+  assert.equal(
+    beforeSend({ message: "wrap (APEX1.z.body_with_underscores-and-dashes)." }).message,
+    "wrap (APEX1.[invite]).",
+  );
+});
+
+test("scrubString redacts #ghost= and #track= hash payloads in free text", () => {
+  const { beforeSend } = initHooks();
+  assert.equal(beforeSend({ message: "load failed #ghost=deadbeef01234567 ok" }).message, "load failed #ghost=[redacted] ok");
+  assert.equal(beforeSend({ message: "picked #track=MonzaSecret2024 next" }).message, "picked #track=[redacted] next");
+});
+
+test("beforeBreadcrumb scrubs codes and tokens, not only URL query/hash", () => {
+  const { beforeBreadcrumb, beforeSend } = initHooks();
+  const crumb = beforeBreadcrumb({
+    category: "ui",
+    message: "user@example.com (code 7H3K9P2Q)",
+    data: { invite: "APEX1.s.abc_def-ghijkl", note: "see #ghost=deadbeef and #track=Monza" },
+  });
+  assert.equal(crumb.message, "[email] (code [code])");
+  assert.equal(crumb.data.invite, "APEX1.[invite]");
+  assert.equal(crumb.data.note, "see #ghost=[redacted] and #track=[redacted]");
+  const ev = beforeSend({
+    breadcrumbs: [{ message: "join (code 9K2M4P6R)", data: { token: "APEX1.p.longbody_base64url-fragment" } }],
+  });
+  assert.equal(ev.breadcrumbs[0].message, "join (code [code])");
+  assert.equal(ev.breadcrumbs[0].data.token, "APEX1.[invite]");
+});
+
+test("a thrown S.init leaves the overlay reporter in place", () => {
+  const { win, appended } = run({ hostname: "brycejmurrin.github.io" });
+  const prev = win.__apexReportError;
+  win.Sentry = {
+    init() { throw new Error("sentry init failed"); },
+  };
+  assert.doesNotThrow(() => appended[0].onload());
+  assert.equal(win.__apexReportError, prev);
+});
+
 test("a failed SRI or network load (onerror) is silent and leaves the overlay reporter in place", () => {
   const { win, appended } = run({ hostname: "brycejmurrin.github.io" });
   const prev = win.__apexReportError;
