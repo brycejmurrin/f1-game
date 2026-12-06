@@ -33,9 +33,7 @@ const FIA_ZONES = JSON.parse(fs.readFileSync(new URL("../data/aero-zones-fia-202
 const X_ZONE_MIN = 210;   // m — X_STRAIGHT_T * X_ZONE_VREF in js/physics/aero-zones.js
 
 async function loadTrack(page, id) {
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate((t) => window.__apex.race(t), id);
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
 }

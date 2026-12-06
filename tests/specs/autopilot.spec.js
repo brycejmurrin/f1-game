@@ -18,12 +18,10 @@
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console — a bare "expected 43 to be greater than
 // 50" arrives with the car's state and the retained log ring beside it.
-import { test, expect, BOOT_MS, awaitTrackBuild, collectPageErrors } from "../helpers/fixtures.js";
+import { test, expect, awaitTrackBuild, collectPageErrors, bootApex } from "../helpers/fixtures.js";
 
 async function load(page, id) {
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate((t) => window.__apex.race(t, "day", "dry"), id);
   // NOT a 45 s wall. suzuka is the heaviest scenery build in the suite, and on a
   // loaded 2-worker SwiftShader box it blew through BOOT_MS while the Log ring was
