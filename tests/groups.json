@@ -222,6 +222,7 @@
     "tests/unit/car-draw-decal-sweep.test.mjs",
     "tests/unit/car-front-wing-width.test.mjs",
     "tests/unit/car-fx.test.mjs",
+    "tests/unit/car-geom-shared.test.mjs",
     "tests/unit/car-geometry-decimate.test.mjs",
     "tests/unit/car-mesh-crew-cache.test.mjs",
     "tests/unit/car-multi-shot-tools.test.mjs",

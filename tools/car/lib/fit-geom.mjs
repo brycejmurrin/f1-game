@@ -196,7 +196,7 @@ export function analyse(mesh) {
     if (e.n === 1) { p.boundary++; openEdges.push(e); } else if (e.n > 2) p.nonManifold++;
   }
   for (const p of pieces) p.closed = p.boundary === 0;
-  const vis = visibleMask(mesh, T, area);
+  const vis = visibleMask(mesh, T, "fit", area);
   const grid = triGrid(T, live);
   return { mesh, S, T, area, nrm, sec, piece, pieces, openEdges, vis, grid, live, wid };
 }
@@ -249,7 +249,12 @@ export function eachNear(A, px, py, pz, r, fn) {
   }
 }
 
-// Closest point on triangle t to p (Ericson, as parts-sweep distPointTri), into out[0..2].
+// Closest point on triangle t to p (Ericson): barycentric region test, with the
+// three edge segments as fallback. Writes the point into out[0..2] and the
+// region (0 face, 1 vertex, 2 edge) into out[3], and returns the distance.
+// Point-to-TRIANGLE, not point-to-point — the latter over-reports by about the
+// vertex spacing, the same order as parts-sweep's 5 mm threshold, so it would
+// flag healthy options and hide dead ones.
 export function closestOnTri(T, t, px, py, pz, out) {
   const o = t * 9;
   const ax = T.a[o], ay = T.a[o + 1], az = T.a[o + 2], bx = T.a[o + 3], by = T.a[o + 4], bz = T.a[o + 5];
@@ -279,28 +284,52 @@ export function closestOnTri(T, t, px, py, pz, out) {
 }
 
 // ── visibility ─────────────────────────────────────────────────────────────
-// parts-sweep.mjs visibleTris() with a finer raster: 14 orthographic depth
-// buffers (six axes, eight body diagonals). Its 192 px / 20 mm slack is right
-// for "did this option move anything a player sees"; a fit audit asks whether
-// a 30 mm part INSIDE the cover is seen, and at 30 mm per pixel with 20 mm of
-// depth slack everything within 2 cm of the skin counts as visible. 448 px is
-// ~13 mm per pixel over the 5.8 m car; VIS_EPS 6 mm is half a pixel of depth.
-const VIS_N = 448, VIS_EPS = 0.006;
+// One ortho visibility mask: 14 depth buffers (six axes, eight body diagonals).
+// The -Y view is not optional — the floor is only ever seen from below.
+// Named resolutions are the ones the callers already used. Do not retune them.
+//   "sweep" — parts-sweep: 192 px over a 5.8 m car is ~30 mm per pixel, depth
+//             slack 20 mm (~0.7 px). Right for "did this option move anything a
+//             player sees". Bounds are the mesh bbox, no frame snap.
+//   "fit"   — fit audit: 448 px is ~13 mm per pixel; 6 mm slack is half a pixel.
+//             A 30 mm part inside the cover must not count as seen, which the
+//             coarse mask does (everything within 2 cm of the skin). Bounds are
+//             the triangle vertices. The frame snaps to a 5 cm grid: framed on
+//             the exact bbox, a DRS pod 1 mm lower re-centred all 14 rasters and
+//             flipped borderline wheel faces (B·L25). A move inside one cell
+//             leaves vis unchanged. Zero-area slivers are skipped.
+const VIS_MASK = Object.freeze({
+  sweep: Object.freeze({ n: 192, eps: 0.02, frameSnap: false, bounds: "mesh" }),
+  fit: Object.freeze({ n: 448, eps: 0.006, frameSnap: true, bounds: "tris", minArea: 1e-10 }),
+});
 const VIS_DIRS = (() => {
   const d = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) d.push([x, y, z]);
   return d.map((v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; });
 })();
-function visibleMask(mesh, T, area) {
+export function visibleMask(mesh, T, which, area) {
+  const opt = VIS_MASK[which];
+  if (!opt) throw new Error("visibleMask: unknown resolution " + which);
+  const VIS_N = opt.n, VIS_EPS = opt.eps;
   const vis = new Uint8Array(T.n);
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < T.n * 9; i++) { const c = i % 3; if (T.a[i] < lo[c]) lo[c] = T.a[i]; if (T.a[i] > hi[c]) hi[c] = T.a[i]; }
-  // The frame snaps to a 5 cm grid: framed on the exact bbox, a DRS pod 1 mm lower re-centred
-  // all 14 rasters and flipped borderline wheel faces visible (B·L25: a 6 cm2 ZFIGHT "WORSE"
-  // on byte-identical brake-duct and wheel triangles). A move inside one cell leaves vis unchanged.
-  const q = (v) => Math.round(v / 0.05) * 0.05;
-  const R = Math.ceil((Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 0.5 + 0.05) / 0.05) * 0.05;
-  const c = [q((lo[0] + hi[0]) / 2), q((lo[1] + hi[1]) / 2), q((lo[2] + hi[2]) / 2)], S = (VIS_N - 2) / (2 * R);
+  if (opt.bounds === "mesh") {
+    for (let i = 0; i < mesh.pos.length; i += 3) for (let k = 0; k < 3; k++) {
+      if (mesh.pos[i + k] < lo[k]) lo[k] = mesh.pos[i + k];
+      if (mesh.pos[i + k] > hi[k]) hi[k] = mesh.pos[i + k];
+    }
+  } else {
+    for (let i = 0; i < T.n * 9; i++) { const k = i % 3; if (T.a[i] < lo[k]) lo[k] = T.a[i]; if (T.a[i] > hi[k]) hi[k] = T.a[i]; }
+  }
+  let R, c;
+  if (opt.frameSnap) {
+    const q = (v) => Math.round(v / 0.05) * 0.05;
+    R = Math.ceil((Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 0.5 + 0.05) / 0.05) * 0.05;
+    c = [q((lo[0] + hi[0]) / 2), q((lo[1] + hi[1]) / 2), q((lo[2] + hi[2]) / 2)];
+  } else {
+    R = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 0.5 + 0.05;
+    c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+  }
+  const S = (VIS_N - 2) / (2 * R);
   const px = new Float64Array(T.n * 3), py = new Float64Array(T.n * 3), pz = new Float64Array(T.n * 3);
   const buf = new Float64Array(VIS_N * VIS_N);
   for (const w of VIS_DIRS) {
@@ -316,7 +345,7 @@ function visibleMask(mesh, T, area) {
     }
     buf.fill(Infinity);
     for (let pass = 0; pass < 2; pass++) for (let t = 0; t < T.n; t++) {
-      if (!(area[t] > 1e-10) || (pass === 1 && vis[t])) continue;
+      if ((opt.minArea != null && !(area[t] > opt.minArea)) || (pass === 1 && vis[t])) continue;
       const o = t * 3, x0 = px[o], y0 = py[o], x1 = px[o + 1], y1 = py[o + 1], x2 = px[o + 2], y2 = py[o + 2];
       const det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
       let any = false;

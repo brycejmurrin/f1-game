@@ -112,6 +112,7 @@
     "tests/unit/car-draw-decal-sweep.test.mjs": 190,
     "tests/unit/car-front-wing-width.test.mjs": 3800,
     "tests/unit/car-fx.test.mjs": 330,
+    "tests/unit/car-geom-shared.test.mjs": 4000,
     "tests/unit/car-geometry-decimate.test.mjs": 1400,
     "tests/unit/car-mesh-crew-cache.test.mjs": 3300,
     "tests/unit/car-multi-shot-tools.test.mjs": 15100,
