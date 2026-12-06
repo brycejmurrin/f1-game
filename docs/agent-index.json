@@ -5053,6 +5053,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/mesh-detail-subdivide.js",
+      "global": "MeshDetailSubdivide",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/render/shared/mesh-detail.js",
       "global": "MeshDetail",
       "roster": "LAZY_TRACK_BUILD"

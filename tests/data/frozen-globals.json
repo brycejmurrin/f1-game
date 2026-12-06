@@ -244,7 +244,8 @@
     "TLXMatPack",
     "TLXXr",
     "PackDecode",
-    "DecalCache"
+    "DecalCache",
+    "MeshDetailSubdivide"
   ],
   "mutable": [
     "GLX",
