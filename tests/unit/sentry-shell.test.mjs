@@ -3,6 +3,7 @@
 // sandbox against a fake window/document; no network, no browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -11,12 +12,17 @@ import { ROOT } from "../helpers/root.mjs";
 
 const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const body = [...inlineScriptRegions(html)].map((r) => r.body).find((b) => b.includes("SENTRY ERROR REPORTING"));
+const SRC = /var SRC = "([^"]+)"/.exec(body)[1];
+const SRI = /var SRI = "([^"]+)"/.exec(body)[1];
+const EXPECTED_SRC = "https://browser.sentry-cdn.com/11.23.0/bundle.min.js";
+const EXPECTED_SRI = "sha384-MtzG1gXhWq9kOAjItv8+pCbKKAtbSp5/ufU9l+9ZqWgt7T584e4fv3vhon1PJ1Py";
+const BUNDLE = path.join(ROOT, "tests/data/sentry-browser-11.23.0-bundle.bin");
 
-function run({ hostname, readyState = "complete", metas = {} } = {}) {
+function run({ hostname, readyState = "complete", metas = {}, errors } = {}) {
   const appended = [];
   const listeners = {};
   const win = {
-    __apexErrors: [{ t: 1, kind: "error", msg: "boom before sdk", detail: "stack" }],
+    __apexErrors: errors || [{ t: 1, kind: "error", msg: "boom before sdk", detail: "stack" }],
     __apexReportError: (where, err) => { win.__prevCalls.push([where, err]); return "prev-result"; },
     __prevCalls: [],
     addEventListener: (n, f) => { listeners[n] = f; },
@@ -30,22 +36,29 @@ function run({ hostname, readyState = "complete", metas = {} } = {}) {
   };
   const ctx = vm.createContext({
     window: win, document, location: { hostname, origin: `https://${hostname}`, href: `https://${hostname}/f1-game/?room=abc#secret` },
-    URL, requestIdleCallback: win.requestIdleCallback, setTimeout: (f) => f(), Date, String, Error,
+    URL, requestIdleCallback: win.requestIdleCallback, setTimeout: (f) => f(), Date, String, Error, Array, Object,
   });
   vm.runInContext(body, ctx, { filename: path.join(ROOT, "index.html") });
   return { win, appended, listeners };
 }
 
 function fakeSentry(win) {
-  const calls = { init: null, messages: [], exceptions: [], tags: {} };
+  const calls = { init: null, messages: [], exceptions: [], tags: {}, extras: {} };
   win.Sentry = {
     init: (o) => { calls.init = o; },
     setTag: (k, v) => { calls.tags[k] = v; },
-    withScope: (fn) => fn({ setLevel() {}, setTag(k, v) { calls.tags[k] = v; }, setExtra() {} }),
+    withScope: (fn) => fn({ setLevel() {}, setTag(k, v) { calls.tags[k] = v; }, setExtra(k, v) { calls.extras[k] = v; } }),
     captureMessage: (m) => calls.messages.push(m),
     captureException: (e) => calls.exceptions.push(e),
   };
   return calls;
+}
+
+function initHooks(overrides = {}) {
+  const { win, appended } = run({ hostname: "brycejmurrin.github.io", ...overrides });
+  const calls = fakeSentry(win);
+  appended[0].onload();
+  return { win, appended, calls, beforeSend: calls.init.beforeSend, beforeBreadcrumb: calls.init.beforeBreadcrumb };
 }
 
 test("the reporter script exists inline and is allowed by the generated CSP", () => {
@@ -77,18 +90,25 @@ test("production: injects the pinned, SRI-checked errors-only bundle after load"
   assert.equal(s.integrity.split("-")[0], "sha384");
   assert.equal(Buffer.from(s.integrity.slice("sha384-".length), "base64").length, 48);
   assert.equal(s.crossOrigin, "anonymous");
+  assert.equal(typeof s.onerror, "function");
   assert.equal(run({ hostname: "brycejmurrin.github.io" }).appended.length, 1, "already-loaded page injects at idle");
 });
 
+test("the SRI digest matches the pinned SRC (checked-in bundle, no network)", () => {
+  assert.equal(SRC, EXPECTED_SRC);
+  assert.equal(SRI, EXPECTED_SRI);
+  const digest = "sha384-" + createHash("sha384").update(fs.readFileSync(BUNDLE)).digest("base64");
+  assert.equal(SRI, digest);
+  assert.equal(EXPECTED_SRI, digest);
+});
+
 test("init config: low-risk defaults, release from apex-sha, no PII, URLs stripped", () => {
-  const { win, appended } = run({ hostname: "brycejmurrin.github.io", metas: { "apex-sha": "1f1a070c267281d9c2ae14c34905c938afc597ab", "apex-build": "1700" } });
-  const calls = fakeSentry(win);
-  const prevReport = win.__apexReportError;
-  appended[0].onload();
+  const { win, calls, beforeBreadcrumb, beforeSend } = initHooks({ metas: { "apex-sha": "1f1a070c267281d9c2ae14c34905c938afc597ab", "apex-build": "1700" } });
   const o = calls.init;
   const dsn = new URL(o.dsn);
   assert.equal(dsn.protocol, "https:");
   assert.equal(dsn.host.split(".").slice(-4).join("."), "ingest.us.sentry.io");
+  assert.equal(dsn.username.length > 0, true, "public client key lives in the URL username");
   assert.equal(dsn.password, "", "a public client key only: no secret half");
   assert.equal(o.environment, "production");
   assert.equal(o.release, "apex26@1f1a070");
@@ -97,16 +117,16 @@ test("init config: low-risk defaults, release from apex-sha, no PII, URLs stripp
   assert.equal(o.replaysSessionSampleRate, undefined);
   assert.equal(o.replaysOnErrorSampleRate, undefined);
   assert.equal(calls.tags["apex.build"], "1700");
-  assert.equal(o.beforeBreadcrumb({ category: "fetch" }), null);
-  assert.equal(o.beforeBreadcrumb({ category: "console" }), null);
-  const nav = o.beforeBreadcrumb({ category: "navigation", data: { from: "/f1-game/?room=a#x", to: "/f1-game/?room=b#y" } });
+  assert.equal(beforeBreadcrumb({ category: "fetch" }), null);
+  assert.equal(beforeBreadcrumb({ category: "console" }), null);
+  const nav = beforeBreadcrumb({ category: "navigation", data: { from: "/f1-game/?room=a#x", to: "/f1-game/?room=b#y" } });
   assert.equal(nav.data.from, "https://brycejmurrin.github.io/f1-game/");
-  const ev = o.beforeSend({ request: { url: "https://brycejmurrin.github.io/f1-game/?room=abc#secret", headers: { Referer: "x" }, cookies: "c", query_string: "room=abc" } });
+  const ev = beforeSend({ request: { url: "https://brycejmurrin.github.io/f1-game/?room=abc#secret", headers: { Referer: "x" }, cookies: "c", query_string: "room=abc" } });
   assert.equal(ev.request.url, "https://brycejmurrin.github.io/f1-game/");
   assert.equal(ev.request.headers, undefined);
   assert.equal(ev.request.cookies, undefined);
   assert.equal(ev.request.query_string, undefined);
-  assert.notEqual(win.__apexReportError, prevReport, "caught-error hook wrapped");
+  assert.notEqual(win.__apexReportError, undefined);
 });
 
 test("release falls back to the build meta, then to undefined", () => {
@@ -122,6 +142,7 @@ test("boot errors recorded before the SDK arrived are replayed; the overlay hook
   const { win, appended } = run({ hostname: "brycejmurrin.github.io" });
   const calls = fakeSentry(win);
   const prevCalls = win.__prevCalls;
+  const prev = win.__apexReportError;
   appended[0].onload();
   assert.deepEqual(calls.messages, ["[pre-load] boom before sdk"]);
   const err = new Error("tick failed");
@@ -129,10 +150,91 @@ test("boot errors recorded before the SDK arrived are replayed; the overlay hook
   assert.deepEqual(prevCalls, [["tick", err]]);
   assert.equal(calls.exceptions[0], err);
   assert.equal(calls.tags["apex.where"], "tick");
+  assert.notEqual(win.__apexReportError, prev, "caught-error hook wrapped after a successful load");
 });
 
-test("a missing SDK (blocked, offline, SRI mismatch) is silent", () => {
+test("beforeSend scrubs exception values and messages (room/join codes, emails, tokens, hex, base64, URL query/hash)", () => {
+  const { beforeSend } = initHooks();
+  const hex = "0123456789abcdef0123456789abcdef";
+  const b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef";
+  const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhcGV4In0.dGVzdHNpZ25hdHVyZXZhbHVl";
+  const ev = beforeSend({
+    message: "contact user@example.com room code 7H3K9P2Q see https://brycejmurrin.github.io/f1-game/?room=7H3K9P2Q#x token=" + hex,
+    exception: { values: [{ type: "Error", value: "join code 9K2M4P6R email user@example.com bearer " + jwt + " secret " + b64 }] },
+  });
+  assert.equal(ev.message, "contact [email] room code [code] see https://brycejmurrin.github.io/f1-game/ token=[code]");
+  assert.equal(ev.exception.values[0].type, "Error");
+  assert.equal(ev.exception.values[0].value, "join code [code] email [email] bearer [token] secret [token]");
+});
+
+test("beforeSend scrubs stack-frame vars and context", () => {
+  const { beforeSend } = initHooks();
+  const ev = beforeSend({
+    exception: {
+      values: [{
+        type: "TypeError",
+        value: "failed",
+        stacktrace: {
+          frames: [{
+            filename: "https://brycejmurrin.github.io/f1-game/js/core/log.js?v=abc#cell",
+            vars: { room: "room code 7H3K9P2Q", email: "user@example.com", ok: 1 },
+            context_line: "say('room code 7H3K9P2Q')",
+            pre_context: ["const email = 'user@example.com';"],
+            post_context: ["open('https://brycejmurrin.github.io/f1-game/?join=7H3K9P2Q')"],
+          }],
+        },
+      }],
+    },
+  });
+  const f = ev.exception.values[0].stacktrace.frames[0];
+  assert.equal(f.filename, "https://brycejmurrin.github.io/f1-game/js/core/log.js");
+  assert.equal(f.vars.room, "room code [code]");
+  assert.equal(f.vars.email, "[email]");
+  assert.equal(f.vars.ok, 1);
+  assert.equal(f.context_line, "say('room code [code]')");
+  assert.deepEqual(f.pre_context, ["const email = '[email]';"]);
+  assert.deepEqual(f.post_context, ["open('https://brycejmurrin.github.io/f1-game/')"]);
+});
+
+test("ring-buffer detail from __apexReportError is scrubbed before it is sent", () => {
+  const { calls } = initHooks({
+    errors: [{ t: 1, kind: "error", msg: "Caught @ tick: room code 7H3K9P2Q from user@example.com", detail: "stack at https://brycejmurrin.github.io/f1-game/?room=7H3K9P2Q#secret token=abcdefabcdefabcdefabcdefabcdefab" }],
+  });
+  assert.deepEqual(calls.messages, ["[pre-load] Caught @ tick: room code [code] from [email]"]);
+  assert.equal(calls.extras.detail, "stack at https://brycejmurrin.github.io/f1-game/ token=[code]");
+});
+
+test("beforeBreadcrumb strips query and hash from any URL-like field, not only data.from and data.to", () => {
+  const { beforeBreadcrumb } = initHooks();
+  const crumb = beforeBreadcrumb({
+    category: "navigation",
+    message: "https://brycejmurrin.github.io/f1-game/?room=7H3K9P2Q#x",
+    data: {
+      url: "https://brycejmurrin.github.io/f1-game/index.html?code=7H3K9P2Q",
+      href: "/f1-game/?join=7H3K9P2Q#frag",
+      from: "/f1-game/?room=a#x",
+      to: "/f1-game/?room=b#y",
+      nested: { redirect: "https://brycejmurrin.github.io/f1-game/?token=abc#z" },
+      label: "title",
+    },
+  });
+  assert.equal(crumb.message, "https://brycejmurrin.github.io/f1-game/");
+  assert.equal(crumb.data.url, "https://brycejmurrin.github.io/f1-game/index.html");
+  assert.equal(crumb.data.href, "https://brycejmurrin.github.io/f1-game/");
+  assert.equal(crumb.data.from, "https://brycejmurrin.github.io/f1-game/");
+  assert.equal(crumb.data.to, "https://brycejmurrin.github.io/f1-game/");
+  assert.equal(crumb.data.nested.redirect, "https://brycejmurrin.github.io/f1-game/");
+  assert.equal(crumb.data.label, "title");
+});
+
+test("a failed SRI or network load (onerror) is silent and leaves the overlay reporter in place", () => {
   const { win, appended } = run({ hostname: "brycejmurrin.github.io" });
-  assert.doesNotThrow(() => appended[0].onload());
+  const prev = win.__apexReportError;
+  assert.equal(typeof appended[0].onerror, "function");
+  assert.doesNotThrow(() => appended[0].onerror(new Event("error")));
   assert.equal(win.Sentry, undefined);
+  assert.equal(win.__apexReportError, prev, "a failed load must not wrap the overlay hook");
+  const err = new Error("tick failed");
+  assert.equal(win.__apexReportError("tick", err), "prev-result");
+  assert.deepEqual(win.__prevCalls, [["tick", err]]);
 });
