@@ -472,7 +472,7 @@ export function profileMethods() {
         this.profiling = { kind, startedAt: Date.now(), intervalUs: interval };
         return {
           ok: true, started: true, kind, intervalUs: interval,
-          note: "Call debugger_profile {action:\"stop\"} after the reproduction; summary is bounded (no raw profile in the reply unless save writes scratch/debug-profiles).",
+          note: "Call debugger_profile {action:\"stop\"} after the reproduction; when save is true the stop reply's artifact.path retains the raw profile for output_read (devtoolsFile is for Chrome DevTools).",
         };
       }
       // stop

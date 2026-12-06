@@ -171,7 +171,9 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   const native = { ...result, _meta: { ...result._meta, 'apex/agent-output': { outputLevel: level, artifact } } };
   // full: the original content untouched, plus the same artifact receipt (never clobber an inner gateway's).
   if (level === 'full') return Object.hasOwn(result._meta ?? {}, 'apex/agent-output') ? result : native;
-  const envelope = { outputLevel: level, summary: summarizeOutput(result, { level }), artifact };
+  const toolArtifact = result.structuredContent?.artifact;
+  const receipt = toolArtifact && typeof toolArtifact === 'object' && typeof toolArtifact.path === 'string' ? toolArtifact : artifact;
+  const envelope = { outputLevel: level, summary: summarizeOutput(result, { level }), artifact: receipt };
   // Preserve useful small native answers and their outputSchema. The receipt
   // is transport metadata, not an extra copy of the original payload.
   // A summary no smaller than the complete original saves nothing (measured 2026-10-19: compact
@@ -187,9 +189,12 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   const nativeSize = (result.content || []).reduce((n, block) => n + (block.type === 'text' ? String(block.text).length : JSON.stringify(block).length), 0);
   const keepNative = !Object.hasOwn(result._meta ?? {}, 'apex/agent-output') && !result.content?.some(block => ['image', 'audio', 'resource'].includes(block.type)) && (nativeSize <= NATIVE_MAX || nativeSize <= JSON.stringify(wrapped).length * 1.5);
   if (keepNative) {
-    // Compact callers use output_read on artifact.path; native-sized answers still need that receipt in structuredContent.
+    // Compact callers use output_read on artifact.path; add the presentation receipt only when the tool did not supply one.
     if (result.structuredContent !== undefined && result.structuredContent !== null && typeof result.structuredContent === 'object' && !Array.isArray(result.structuredContent)) {
-      return { ...native, structuredContent: { ...result.structuredContent, artifact } };
+      const structuredContent = Object.hasOwn(result.structuredContent, 'artifact')
+        ? result.structuredContent
+        : { ...result.structuredContent, artifact };
+      return { ...native, structuredContent };
     }
     return native;
   }

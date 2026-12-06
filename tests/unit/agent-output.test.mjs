@@ -252,6 +252,21 @@ test('small MCP answers retain native schema and avoid duplicate summary payload
   assert.ok(JSON.stringify(result).length < 600);
 });
 
+test('native compact presentation keeps a tool-supplied profile artifact path', t => {
+  const root = fixture(t);
+  const raw = saveOutputArtifact(JSON.stringify({ samples: [1], nodes: [] }), { root, tool: 'js-debugger-profile-cpu', kind: 'json' });
+  const stopBody = {
+    ok: true, stopped: true, kind: 'cpu',
+    summary: { kind: 'cpu', totalMs: 80, byFnSelf: [{ name: 'tick', selfMs: 80 }] },
+    artifact: { ...raw, devtoolsFile: path.join(root, 'scratch/debug-profiles/fixture.cpuprofile') },
+  };
+  const original = { content: [{ type: 'text', text: JSON.stringify(stopBody) }], structuredContent: stopBody };
+  const presented = presentMcpResult(original, { root, tool: 'apex-js-debugger/debugger_profile' });
+  assert.equal(presented.structuredContent.artifact.path, raw.path);
+  assert.notEqual(presented.structuredContent.artifact.path, presented._meta['apex/agent-output'].artifact.path);
+  assert.deepEqual(JSON.parse(readOutputArtifact({ root, artifact: raw.path }).text).samples, [1]);
+});
+
 test('a mid-size answer the summary cannot shrink stays native; one it can shrink is summarized', t => {
   const root = fixture(t);
   // apex_doctor-shaped, ~1.7 KB: the envelope as sent (text mirror + structuredContent) is no smaller.
