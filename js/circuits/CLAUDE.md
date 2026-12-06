@@ -18,6 +18,8 @@ lazy-loaded (reference: `docs/SCENERY-API.md`).
   scenery PR conflict with every other.
 - **Farm buildings use `api.landmarkKit.barn` / `farmstead` / `silo`**, not
   hand-rolled box + prism pairs (adopted by dijon, silverstone, redbull; #7874).
+  Ferris-wheel lattice members use `api.landmarkKit.wheelStrut` (singapore,
+  vegas, zandvoort; #7874).
 - After ANY edit: `node tools/track/verify-track.cjs <id>` FIRST (seconds), then the
   groups `node tools/ci/pick-tests.mjs` names. A misplaced prop or terrain
   reading usually means a raw-frac mistake, not a geometry bug.
