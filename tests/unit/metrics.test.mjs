@@ -16,8 +16,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const SRC = readFileSync(join(ROOT, "js/perf/metrics-overlay.js"), "utf8");
 // The painter + snapshot() are LAZY_PERF (#4978 row 3); a harness that wants them loads both.
 const PANEL = readFileSync(join(ROOT, "js/perf/metrics-panel.js"), "utf8");

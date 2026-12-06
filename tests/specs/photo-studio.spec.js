@@ -1,7 +1,8 @@
 // @ts-check
-import { LANDSCAPE, PORTRAIT } from "../helpers/iphone15.mjs";
+import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { writeFile } from "node:fs/promises";
-import { BRYCE_WINDOWS, readProfile } from "../../tools/lib/bryce-phone.mjs";
+import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
+import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 import { test, expect, BOOT_MS, clickLive } from "../helpers/fixtures.js";
 
 // The legacy LOAD SETTINGS export (TEXT large, the garage look): the UI scaling contract (PR #5154) measures at it.
@@ -227,7 +228,7 @@ test("Home photo retains its shot across rotation at 200%, captures, and returns
 });
 
 test("Garage photo offers the Team tab's room, crew and lighting at phone size and saves the pick", async ({ page, pageErrors }, info) => {
-  await page.setViewportSize({ width: 844, height: 390 });
+  await page.setViewportSize(W844);
   await boot(page);
   await page.evaluate(() => AppearanceStudio.setScene("garage", "still"));
   await page.waitForSelector('#overlay[data-home-ready="1"]', { timeout: BOOT_MS });

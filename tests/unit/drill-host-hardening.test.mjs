@@ -124,3 +124,16 @@ test("Thumb: a window blur releases a held arrow key, and stop() removes the blu
   assert.equal(on.blur.size, 0, "stop() removed the blur listener");
   assert.equal(on.keydown.size + on.keyup.size, 0);
 });
+
+// #8338: learn-door must not re-list every descriptor define(); host busy checks live on DrillRegistry.
+test("#8338: LearnDoor delegates registration to DrillRegistry.ensureDefined only", () => {
+  const door = src("js/ui/learn-door.js");
+  assert.equal(/DrillRegistry\.ensureDefined/.test(door), true);
+  for (const sym of ["TorqueDrill", "GripDrill", "HarvestDrill", "AeroDrill\\.descriptor"]) {
+    assert.equal(new RegExp(sym).test(door), false);
+  }
+  const reg = src("js/learn-drills/registry.js");
+  assert.equal(/registryHostBusy/.test(reg) && /thumbHostBusy/.test(reg) && /ensureDefined/.test(reg), true);
+  assert.equal(/globalThis\.UndercutDrill/.test(reg), true, "pit-duel descriptors register only through ensureDefined");
+  assert.equal(/DrillRegistry\.registryHostBusy/.test(src("js/learn-drills/thumb-drill.js")), true);
+});

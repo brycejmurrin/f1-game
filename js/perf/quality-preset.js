@@ -24,9 +24,9 @@ const GfxQuality = (function () {
 // resize). Since #5222, GRAPHICS HIGH lifts that to 2 and RESOLUTION MAX may
 // raise it to the device DPR, at most 3. Not "1.5 with no exception".
 const PRESETS = [
-  { id: "low",    label: "LOW",    tier: 4, mobileHigh: false },
-  { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: false },
-  { id: "high",   label: "HIGH",   tier: 0, mobileHigh: false },
+  { id: "low",    label: "LOW",    tier: 4, mobileHigh: !1 },
+  { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: !1 },
+  { id: "high",   label: "HIGH",   tier: 0, mobileHigh: !1 },   // !1 is false; pays the eager wall for fogVol
   { id: "ultra",  label: "ULTRA",  tier: 0, mobileHigh: true  },
   { id: "extreme", label: "EXTREME", tier: 0, mobileHigh: true },
   { id: "apex", label: "APEX", tier: 0, mobileHigh: true },
@@ -47,7 +47,7 @@ const LodLadder = F({
   scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map((name) => F({ name, level: 2, phone: true }))),
 });
 const DETAIL = Object.fromEntries(LodLadder.tiers.filter((t) => t.detail).map((t) => [t.id, t.detail]));
-const FEATURES = Object.freeze({
+const FEATURES = F({
   mirrorHi: 1, ssaoHi: 1, raysHi: 1, superSample: 1, liveryHi: 1, meshHi: 1,
   csm: 2, lampShadows: 2, traa: 2, gtao: 2, ssgi: 2, ssrHi: 2, hdrOut: 2, lightsHi: 2, skyAtmo: 2,
   matDetail: 2, packHd: 2, envAll: 2, heroCar: 2, ...Object.fromEntries(LodLadder.scenery.map((s) => [s.name, s.level])),
@@ -63,8 +63,10 @@ const FEATURES = Object.freeze({
 // cloudShadowHi (#7919 m3): TLX ground shade samples the sky's cloud field (tsl-lit.js).
 // shadowUhd (#7919 m6): smoother sun and car shadows — 16 blocker taps, 16 far / 24 near sun taps, 8 car taps (tsl-lit.js). TLX only, and only with float32-filterable (tlx-shadow.js).
 // cloudsVol (#7919 m8a): TLX sky marches that same deck (tsl-sky.js). The flat grade stays (m8b).
-// F, not Object.freeze: cloudsVol is 12 stripped bytes and this eager file's wall has no slack.
-const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1 });
+// lensWaterHi (#7919 m5b): rain on the lens refracts from every onboard camera (droplets.js, visor-optics.js).
+// fogVol (#7919 m7): the god-ray march adds the scene fog and, past the near sun map, the far cascades (tlx-post.js).
+// F, not Object.freeze: this eager file's wall has no slack.
+const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }
@@ -83,7 +85,7 @@ function hdDelivery() {
 function hdUrl(rel) {
   return typeof rel === "string" && rel && !/^\/|\.\.|:/.test(rel) && hdDelivery() ? HD_DIR + rel : null;
 }
-const SHED_ORDER = Object.freeze(["lightsHi", "raysHi", "ssaoHi", "gtao", "ssrHi", "superSample", "ssgi"]);
+const SHED_ORDER = F(["lightsHi", "raysHi", "ssaoHi", "gtao", "ssrHi", "superSample", "ssgi"]);
 let _detail = -1, _shed = 0, _cinema = false;
 function detail() {
   if (_detail >= 0) return _detail;
@@ -153,7 +155,7 @@ function feature(name, building = false, ignoreShed = false) {
 // garage, photo and replay) | null (off at every preset, and every row on a phone). Options outside FEATURES are
 // read at their consumer: detail() > 0 (msaa post.js/tlx.js, the _detailOpt maps tlx.js, rivalLod field-lod.js)
 // or matDetail (the four material sub-rows, tlx.js); agx is null (its EXTREME switch is apex26.tlxAgx).
-const PRESET_FROM = Object.freeze({ msaa: 1, sunMap: 1, carMap: 1, envMap: 1, envProbe: 1, anisotropy: 1, rivalLod: 1,
+const PRESET_FROM = F({ msaa: 1, sunMap: 1, carMap: 1, envMap: 1, envProbe: 1, anisotropy: 1, rivalLod: 1,
   hexTiling: 2, wallBlend: 2, detailNormal: 2, gravelRelief: 2 });
 const RULE_NAMES = [null, "ultra", "extreme", "cinema"];
 function presetRule(name, mobile = phoneDetail()) {
@@ -179,13 +181,13 @@ function holdExtras(on) { const st = gstore(); if (st) st.rawSet("apex26.gfxHold
 function forceDetail(n) { const st = gstore(); if (st) st.rawSet("apex26.gfxDetail", n == null ? "" : String(n | 0)); return n; }
 const PHONE_MAX_ID = "high";
 const PHONE_ULTRA_NOTE = " — NOT ON PHONES";
-const PHONE_CAP_TITLE = "ULTRA is capped on phones (BrowserStack 2026-10-21: ~24 fps avg on iPhone 15). HIGH is the phone ceiling.";
+const PHONE_CAP_TITLE = "ULTRA is capped on phones. HIGH is the ceiling.";
 // EXTREME's extras are built for three.js on WebGPU (TLX); on WEBGL2 (GLX) or WGX nothing consumes them and the
 // picture equals ULTRA. Desktop only: phones cap at HIGH (above). Same note style as PHONE_ULTRA_NOTE.
 const EXTREME_NOTE = " — DESKTOP, THREE.JS WEBGPU";
-const EXTREME_TITLE = "EXTREME is for desktop GPUs on the THREE.JS renderer with WebGPU; on WEBGL2 or WEBGPU (WGX) it looks like ULTRA. Replay, photo mode and the garage add depth of field and motion blur on EXTREME.";
-const APEX_NOTE = " — DESKTOP GPU, THREE.JS WEBGPU", APEX_BLOCKED_NOTE = " — NEEDS A DESKTOP GPU ON THREE.JS WEBGPU";
-const APEX_TITLE = "APEX adds the newest lighting and weather effects to EXTREME.";
+const EXTREME_TITLE = "On WEBGL2 or WEBGPU (WGX) it looks like ULTRA.";
+const APEX_NOTE = " — DESKTOP WEBGPU", APEX_BLOCKED_NOTE = " — NEEDS DESKTOP WEBGPU";
+const APEX_TITLE = "APEX adds lighting and weather above EXTREME.";
 const RELOAD_DELAY_MS = 260;
 
 let curId = "high";
@@ -303,6 +305,9 @@ function gfxValues(note) {
 
 // An APEX this adapter cannot run shows (and behaves) as EXTREME; the flag stays stored and returns with the GPU.
 function shownId() { return curId === "apex" && apexBlocked() ? "extreme" : curId; }
+function gfxTitle(btn) {
+  return isMobile ? PHONE_CAP_TITLE : ((btn.title ? btn.title + " " : "") + EXTREME_TITLE + " " + APEX_TITLE);
+}
 function paintGfx(note) {
   if (row) { SettingRow.paint(row, shownId(), gfxValues(note || "")); return; }
   const btn = gfxButton();
@@ -387,7 +392,7 @@ function mountControl() {
   const host = btn.parentNode;
   if (typeof SettingRow !== "undefined" && host && typeof host.replaceChild === "function" && !row) {
     const built = SettingRow.build("pm-gfx", "GRAPHICS", gfxValues(""));
-    built.row.title = isMobile ? PHONE_CAP_TITLE : ((btn.title ? btn.title + " " : "") + EXTREME_TITLE + " " + APEX_TITLE);
+    built.row.title = gfxTitle(btn);
     host.replaceChild(built.row, btn);
     row = built.row;
     SettingRow.wire(row, { values: gfxValues(""), read: () => shownId(), write: (v) => { set(v); uiSelect(); } });
@@ -396,7 +401,7 @@ function mountControl() {
   }
   btn.hidden = false;
   btn.textContent = label();
-  btn.title = isMobile ? PHONE_CAP_TITLE : ((btn.title ? btn.title + " " : "") + EXTREME_TITLE + " " + APEX_TITLE);
+  btn.title = gfxTitle(btn);
   btn.onclick = () => { cycle(); uiSelect(); };
 }
 

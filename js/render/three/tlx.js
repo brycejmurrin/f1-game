@@ -478,20 +478,16 @@ const TLX = (function () {
         return null;
       })();
       let _softBlit = !forceWebGL && _capPref !== "0" && !!(_softAdapter || _headless || _capPref === "1");
-      let _displayCanvas = null, _displayCtx = null, _gpuCanvas = null;
+      let _soft = null;   // TLXSoftBlit (tlx-softblit.js): the readback and #game-soft overlay
+      let _displayCanvas = null;
       let _captureDraw = false, _captureSource = null;
       let _lastPhotoFocus = false;
-      let _blitRT = null, _softImg = null, _softBlitGen = 0;
-      // Soft-present / capturePixels LDR unstride pool (audit #3): one grow-only
-      // Uint8ClampedArray reused across presents so a 1280×720 soft blit does not
-      // allocate ~3.7 MB of young-gen every frame. Soft blit writes straight into
-      // _softImg.data (no second full-frame copy); capturePixels clones the pool
-      // view so a held screenshot cannot be overwritten by the next read.
+      let _blitRT = null;
+      // capturePixels LDR unstride pool (audit #3): one grow-only Uint8ClampedArray
+      // reused across screenshots. The soft blit (tlx-softblit.js) writes ImageData
+      // directly and does not use this pool. capturePixels clones the view so a
+      // held screenshot cannot be overwritten by the next read.
       let _unstridePool = null;
-      let _softReadPending = false, _softReadQueued = null, _softReadEpoch = 0;
-      let _softSubmittedGen = 0, _softShownGen = 0;
-      let _softDarkRun = 0;   // consecutive near-black reads (#5699 row 15)
-      const _softPresentWaiters = [];
       // awaitSoftPresent(ms, "frame") on a headed canvas (GLX's M15 contract): no
       // preserveDrawingBuffer, so SAVE SCREENSHOT must read in the task that
       // presented. Woken from inside present(); "stale" when none came (paused).
@@ -752,6 +748,10 @@ const TLX = (function () {
       _abortRenderer = renderer;
       // Retry / stay-GL must not keep a WebGPU-only 2D overlay.
       _softBlit = !forceWebGL && _capPref !== "0" && !!(_softAdapter || _headless || _capPref === "1");
+      _soft = TLXSoftBlit.create({ renderer: renderer });
+      _soft.setEnabled(_softBlit);
+      _displayCanvas = _soft.mount(canvas);
+      _abortDisplay = _displayCanvas;
       // hdrOut: the canvas configuration the browser reports back decides (TLXAA.hdrPeak); anything short of a
       // confirmed rgba16float + "extended" canvas on an HDR display keeps the SDR composite (peak 1).
       const _hdrWant = !!(renderer.backend && renderer.backend.parameters && renderer.backend.parameters.outputType === THREE.HalfFloatType);
@@ -762,29 +762,6 @@ const TLX = (function () {
             config: gctx && typeof gctx.getConfiguration === "function" ? gctx.getConfiguration() : null });
         } catch (_) { _hdrPeak = 1; }
         try { Log.info("gfx", "TLX hdrOut: peak " + _hdrPeak); } catch (_) { /* harness */ }
-      }
-      // Soft-present overlay: a NEW 2D canvas sibling. Do not steal id="game"
-      // or call getContext("2d"|"webgl2") on three's node — init() has not
-      // claimed #game yet (see detectSoftwareGL). SAVE SCREENSHOT reads
-      // capturePixels() when softPresent() is true, so a black native #game
-      // is fine.
-      if (_softBlit && typeof document !== "undefined" && canvas && canvas.parentNode) {
-        _gpuCanvas = canvas;
-        _displayCanvas = document.createElement("canvas");
-        _displayCanvas.id = "game-soft";
-        _displayCanvas.setAttribute("aria-hidden", "true");
-        if (_displayCanvas.style) {
-          _displayCanvas.style.cssText = "position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1";
-        }
-        canvas.parentNode.insertBefore(_displayCanvas, canvas.nextSibling);
-        _abortDisplay = _displayCanvas;
-        // Opaque overlay — the lit fragment writes the SSR car-paint TAG
-        // (0.35) into ALPHA. That is a post-chain mask, not opacity. A
-        // default 2D context is alpha-composited, so bodywork ghosts at 35%
-        // over #game / the page (tyres/wings stay solid). GLX asked for
-        // `alpha: false`; the overlay must say the same.
-        try { _displayCtx = _displayCanvas.getContext("2d", { alpha: false, willReadFrequently: true }); }
-        catch (_) { _displayCtx = null; /* capturePixels can still read the RT */ }
       }
       // PRESENTATION needs the 2D blit whenever the native swapchain does not
       // composite — software adapter OR headless. CONTENT is a different
@@ -3243,7 +3220,7 @@ const TLX = (function () {
       const _postF = {
         proj: null, invProj: null, invVP: null, sunVS: null, upVS: null,
         skyHi: null, skyLo: null, viewProj: null, sunDir: null, sunColor: null,
-        eye: null, time: 0, cloud: 0, cloudSpeed: 1, lights: null,
+        eye: null, time: 0, cloud: 0, cloudSpeed: 1, lights: null, fogDensity: 0,
       };
       const _chunkFrame = { total: 0, visible: 0 };   // reset each begin
       const _chunkLast = { total: 0, visible: 0 };    // latched at present — __tlx.chunkState()
@@ -4871,9 +4848,7 @@ const TLX = (function () {
           // An old-size async read may finish after the visible canvas changes.
           // It is allowed to drain, but must never repaint the resized canvas
           // or hold the gate (see _cancelSoftBlits).
-          _softReadEpoch++;
-          _softReadQueued = null;
-          _softReadPending = false;
+          _cancelSoftBlits();
           W = rw; H = rh;
           _gpuLastOperation = "resize";
           _gpuLastResize = { at: performance.now(), width: rw, height: rh };
@@ -4975,34 +4950,6 @@ const TLX = (function () {
         for (let i = 3; i < need; i += 4) data[i] = 255;
         return data;
       }
-      // Soft blit: unstride + opaque alpha + ink check in ONE pass into ImageData
-      // (drops the intermediate full-frame alloc and the second RGBA walk).
-      function _unstrideIntoSoft(src, w, h, dest) {
-        const bpr = 256 * Math.ceil((w * 4) / 256);
-        const row = w * 4;
-        const need = w * h * 4;
-        let maxPx = 0;
-        if (src.length < (h - 1) * bpr + row) {
-          if (src.length < need) return 0;
-          for (let i = 0; i < need; i += 4) {
-            const r = src[i], g = src[i + 1], b = src[i + 2];
-            dest[i] = r; dest[i + 1] = g; dest[i + 2] = b; dest[i + 3] = 255;
-            const s = r + g + b;
-            if (s > maxPx) maxPx = s;
-          }
-        } else {
-          for (let y = 0; y < h; y++) {
-            const so = y * bpr, d0 = y * row;
-            for (let x = 0; x < row; x += 4) {
-              const r = src[so + x], g = src[so + x + 1], b = src[so + x + 2];
-              dest[d0 + x] = r; dest[d0 + x + 1] = g; dest[d0 + x + 2] = b; dest[d0 + x + 3] = 255;
-              const s = r + g + b;
-              if (s > maxPx) maxPx = s;
-            }
-          }
-        }
-        return maxPx;
-      }
       function _readLdr(rt, readW, readH) {
         const w = readW || (rt && rt.width) || W;
         const h = readH || (rt && rt.height) || H;
@@ -5010,114 +4957,9 @@ const TLX = (function () {
           return { w, h, data: _unstrideRgba(src, w, h) };
         });
       }
-      function _softBlitNotify() {
-        _softBlitGen = SoftWaiters.notify(_softPresentWaiters, _softBlitGen);
-      }
-      function _finishSoftBlitRead() {
-        _softReadPending = false;
-        const next = _softReadQueued;
-        _softReadQueued = null;
-        if (next) _startSoftBlitRead(next);
-      }
-      function _startSoftBlitRead(req) {
-        _softReadPending = true;
-        _softReadSince = (typeof performance !== "undefined" ? performance.now() : Date.now());
-        let read;
-        try {
-          // Raw padded read — _unstrideIntoSoft folds unstride + ink into ImageData.
-          read = renderer.readRenderTargetPixelsAsync(req.rt, 0, 0, req.w, req.h);
-        } catch (_) { _finishSoftBlitRead(); return; }
-        read.then(function (src) {
-          try {
-            const w = req.w, h = req.h;
-            // Resize/post-fallback invalidates an older source generation. One
-            // in-flight read means same-size frames stay ordered, so do not drop
-            // a valid completion merely because a newer frame is queued.
-            if (req.epoch !== _softReadEpoch || !_displayCanvas ||
-                _displayCanvas.width !== w || _displayCanvas.height !== h) return;
-            if (!_softImg || _softImg.width !== w || _softImg.height !== h) {
-              _softImg = _displayCtx.createImageData(w, h);
-            }
-            const maxPx = _unstrideIntoSoft(src, w, h, _softImg.data);
-            if (maxPx >= 8 || ++_softDarkRun >= 3) {
-              _softDarkRun = 0;
-              _displayCtx.putImageData(_softImg, 0, 0);
-              _softShownGen = req.gen;
-              _softBlitNotify();
-            }
-            _softReadLastMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - _softReadSince;
-          } catch (_) { /* 2D blit failed */ }
-        }, function (err) {
-          // RT not GPU-ready this frame — COUNTED, because a read that rejects
-          // every frame looks exactly like one that never settles from outside
-          // (no blit either way) and the two need different fixes.
-          _softReadFails++;
-          _softReadLastErr = String((err && err.message) || err || "readback rejected").slice(0, 120);
-        }).then(function () {
-          // A read the stale guard already abandoned must not clear the gate
-          // a NEWER read now holds.
-          if (req.epoch === _softReadEpoch) _finishSoftBlitRead();
-        });
-      }
-      // A readback that never settles must not wedge presentation. One
-      // in-flight read gates every later one, and on a slow frame (llvmpipe,
-      // a phone under load) readRenderTargetPixelsAsync can stay pending for
-      // the rest of the session — the overlay then keeps the FIRST frame it
-      // ever read while the game moves on underneath, and every probe reads
-      // that stale image as a live frame (measured 2026-09-03: byte-identical
-      // captures across a camera move, awaitSoftPresent never resolving again,
-      // gfx-probe reporting PASS). Abandon a read older than SOFT_READ_STALE_MS:
-      // bump the epoch so its late completion is ignored, clear the gate, and
-      // let the current frame read back.
-      // The floor is generous because a SLOW read is not a wedged one: on
-      // llvmpipe a phone-resolution lit frame reads back in tens of seconds,
-      // and abandoning it at 2 s made every read abandon (measured: the
-      // probe never presented at all). Adaptive: three times the last
-      // completed read, never under the floor.
-      const SOFT_READ_STALE_MS = 20000;
-      let _softReadSince = 0, _softReadLastMs = 0, _softReadFails = 0, _softReadLastErr = null, _softReadAbandoned = 0;
-      function _softReadStaleMs() { return Math.max(SOFT_READ_STALE_MS, 3 * _softReadLastMs); }
-      function _queueSoftBlit(rt) {
-        if (!_softBlit || !_displayCtx || !rt || typeof renderer.readRenderTargetPixelsAsync !== "function") return;
-        try {
-          if (typeof PerfGov !== "undefined" && PerfGov.softwareGlSoftPresentDefer && PerfGov.softwareGlSoftPresentDefer()) {
-            if (_softPresentWaiters.length) _softBlitNotify();
-            return;
-          }
-        } catch (_) { /* harness */ }
-        const req = {
-          rt,
-          w: (rt && rt.width) || W,
-          h: (rt && rt.height) || H,
-          epoch: _softReadEpoch,
-          gen: ++_softSubmittedGen,
-        };
-        if (_softReadPending) {
-          const now = (typeof performance !== "undefined" ? performance.now() : Date.now());
-          if (now - _softReadSince > _softReadStaleMs()) {
-            _softReadEpoch++;            // the wedged read's completion is void
-            _softReadPending = false;
-            _softReadQueued = null;
-            _softReadAbandoned++;
-            req.epoch = _softReadEpoch;
-          } else {
-            _softReadQueued = req;       // newest frame wins; bounded to one waiter
-            return;
-          }
-        }
-        _startSoftBlitRead(req);
-      }
-      // Voiding the in-flight read must also release its gate: the voided
-      // completion no longer calls _finishSoftBlitRead (epoch mismatch), so a
-      // gate left held wedged presentation until the stale guard fired —
-      // max(20 s, 3x the last read), 60 s+ on a loaded llvmpipe runner, which
-      // timed out every awaitSoftPresent issued through snapCam/invalidate
-      // (image-grade-visual "blacks", browser-group runs 36752751997 x2).
-      function _cancelSoftBlits() {
-        _softReadEpoch++;
-        _softReadQueued = null;
-        _softReadPending = false;
-      }
+      // Soft-blit readback and the #game-soft overlay live in tlx-softblit.js.
+      function _queueSoftBlit(rt) { _soft.setSize(W, H); _soft.queue(rt); }
+      function _cancelSoftBlits() { _soft.cancel(); }
 
       // present()'s failure ladder, hoisted out of the per-frame body (it minted four closures a frame).
       // First renderer.render() is when three compiles TSL → GLSL. A
@@ -5253,9 +5095,9 @@ const TLX = (function () {
       _postSubmitOn: { get: () => _postSubmitOn, set: (v) => { _postSubmitOn = v; } }, _presentMs: { get: () => _presentMs },
       _presentN: { get: () => _presentN }, _roadSplitOn: { get: () => _roadSplitOn, set: (v) => { _roadSplitOn = v; } },
       _skipBatchesPin: { get: () => _skipBatchesPin }, _softAdapter: { get: () => _softAdapter }, _softBlit: { get: () => _softBlit },
-      _softBlitGen: { get: () => _softBlitGen }, _softReadAbandoned: { get: () => _softReadAbandoned },
-      _softReadFails: { get: () => _softReadFails }, _softReadLastErr: { get: () => _softReadLastErr },
-      _softReadLastMs: { get: () => _softReadLastMs }, _softReadPending: { get: () => _softReadPending }, _swRaceShed: { get: () => _swRaceShed },
+      _softBlitGen: { get: () => _soft.gen() }, _softReadAbandoned: { get: () => _soft.abandoned() },
+      _softReadFails: { get: () => _soft.fails() }, _softReadLastErr: { get: () => _soft.lastErr() },
+      _softReadLastMs: { get: () => _soft.lastMs() }, _softReadPending: { get: () => _soft.pending() }, _swRaceShed: { get: () => _swRaceShed },
       _texPoolM: { get: () => _texPoolM }, _texStat: { get: () => _texStat }, _warmDone: { get: () => _warmDone },
       _warmHistory: { get: () => _warmHistory }, _warmPending: { get: () => _warmPending }, _warmStages: { get: () => _warmStages },
       _warmWhere: { get: () => _warmWhere }, _webkitStayGL: { get: () => _webkitStayGL }, acquireMesh: { get: () => acquireMesh },
@@ -5614,7 +5456,7 @@ const TLX = (function () {
         // the stale guard on SwiftShader (#2226). KEEP: the map is still valid.
         carShadowBegin(vp, boxScale) {
           if (!shadowSys) return;
-          if (_softBlit && _softReadPending) { shadowSys.carShadowKeep(); return; }
+          if (_softBlit && _soft.pending()) { shadowSys.carShadowKeep(); return; }
           shadowSys.carShadowBegin(vp, boxScale);
         },
         carShadowEnd() { if (shadowSys) shadowSys.carShadowEnd(); },
@@ -5883,7 +5725,7 @@ const TLX = (function () {
         mirrorBegin(frame, w, h, rearView) {
           // The second world pass shares the soft-present queue. Submitting it
           // while a read waits defeats present()'s backpressure and starves it.
-          if (_softBlit && _softReadPending) return false;
+          if (_softBlit && _soft.pending()) return false;
           if (_mirDead || _warmPending || _envActive || !lit || !frame || !frame.proj || !frame.view || !frame.viewProj) return false;
           if (mirrorWarmGate()) return false;   // B-F3.1: its programs first (startMirrorWarm), never a cold link mid-frame
           w = Math.max(16, Math.min(_mirCapW, w | 0)); h = Math.max(8, Math.min(_mirCapH, h | 0));   // mirrorHi: 2048x1024 (mirror-pass.js HI_W)
@@ -6112,11 +5954,8 @@ const TLX = (function () {
           });
         },
         awaitSoftPresent(timeoutMs) {
-          if (!_softBlit) return arguments[1] === "frame" ? _awaitFrame(timeoutMs != null ? timeoutMs : 8000) : Promise.resolve(_softBlitGen);
-          if (!_displayCtx) return Promise.reject(new Error("no display ctx"));
-          const start = _softBlitGen;
-          const ms = timeoutMs != null ? timeoutMs : 15000;
-          return SoftWaiters.await(_softPresentWaiters, start, ms);
+          if (!_softBlit) return arguments[1] === "frame" ? _awaitFrame(timeoutMs != null ? timeoutMs : 8000) : Promise.resolve(_soft.gen());
+          return _soft.awaitPresent(timeoutMs);
         },
         invalidateSoftPresent() { _cancelSoftBlits(); },
         softPresent() { return !!_softBlit; },
@@ -6128,17 +5967,7 @@ const TLX = (function () {
         drainGpuErrors: undefined,   // GLX's explicit GL error drain (hunt 4 I2); three surfaces GL errors through its own backend
         // Same name as WGX/GLX so descriptor-copy onto GLX does not keep a
         // dead GLX softPresentState closure (backend-surface-parity).
-        softPresentState() {
-          return {
-            on: !!_softBlit,
-            gen: _softBlitGen,
-            submittedGen: _softSubmittedGen, shownGen: _softShownGen,
-            pending: !!_softReadPending,
-            lastMs: _softReadLastMs,
-            lastErr: _softReadLastErr || null,
-            display: _displayCanvas ? [_displayCanvas.width, _displayCanvas.height] : null,
-          };
-        },
+        softPresentState() { return _soft.state(_softBlit); },
         // Dawn's own verdict on this backend. Mirrors WGX.gpuErrors(); reachable
         // as GLX.gpuErrors() after game.js copies the backend onto GLX.
         gpuErrors() { return _gpuErrors; },
@@ -6312,7 +6141,7 @@ const TLX = (function () {
           _postF.time = (frame && frame.time != null) ? frame.time : 0;
           _postF.cloud = (frame && frame.cloud != null) ? frame.cloud : 0;
           _postF.cloudSpeed = (frame && frame.cloudSpeed != null) ? frame.cloudSpeed : 1;
-          _postF.lights = (frame && frame.lights) || null;
+          _postF.lights = (frame && frame.lights) || null; _postF.fogDensity = frame && frame.fogDensity != null ? frame.fogDensity : 0;
           _chunkFrame.total = 0; _chunkFrame.visible = 0;
           _fxMatUsed = 0;
           _fxFrame.shadows = 0; _fxFrame.marks = 0; _fxFrame.skidVerts = 0;
@@ -6700,8 +6529,7 @@ const TLX = (function () {
             // nothing — the next frame renders the moment the read lands,
             // which is the only pace the pixels can be seen at anyway.
             // Hardware presentation (_softBlit false) never takes this branch.
-            if (_softBlit && _softReadPending
-                && ((typeof performance !== "undefined" ? performance.now() : Date.now()) - _softReadSince) <= _softReadStaleMs()) {
+            if (_softBlit && _soft.blocking()) {
               painted = true;   // nothing drawn this frame by design; the last blit stays up
             } else if (post && _postF.proj && (!_postF.noEnv || photoFocus)) {
               pinSkyMaterial();

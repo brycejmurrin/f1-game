@@ -17,8 +17,7 @@ import { DIGEST_FORMAT, inputSchemaDigest } from "../../tools/mcp/doctor-catalog
 import { smokePlan, realCalls } from "../../tools/mcp/mcp-smoke.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const SMOKE = path.join(ROOT, "tools/mcp/mcp-smoke.mjs");
 const SH = path.join(ROOT, "tools/mcp/apex-tools-mcp.sh");
 

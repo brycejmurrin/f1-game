@@ -11,7 +11,7 @@
 // none of them assert first-load behaviour, so they can share ONE booted page
 // per worker instead of paying page.goto("/") + 155 script tags + WebGL init
 // 117 times over. See the sharedTest block in ./fixtures.js for the contract.
-import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { sharedTest as test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { waitAgentViewReady } from "../helpers/agent-view-ready.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
@@ -21,9 +21,7 @@ async function boot(page) {
   // case is a no-op. Only navigate if something actually tore the app down.
   const live = await page.evaluate(() => window.__apex != null).catch(() => false);
   if (live) return;
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 // Start a race and return only once THIS start has reached the grid and the new

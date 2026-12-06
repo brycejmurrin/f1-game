@@ -32,7 +32,7 @@ function ctx2d(calls) {
   };
 }
 
-function makeDroplets({ mobile = false, preset = "high", staticEl = true, helmet = false, rainAmount = "normal", runoff = "normal", dropSize = 1, recordDraws = false, recordAtlas = false, viewport = null, seed = 0xd809, refraction = "off", quality = "auto", light = null, budget = 0, backend = "three" } = {}) {
+function makeDroplets({ mobile = false, preset = "high", staticEl = true, helmet = false, rainAmount = "normal", runoff = "normal", dropSize = 1, recordDraws = false, recordAtlas = false, viewport = null, seed = 0xd809, refraction = "off", quality = "auto", light = null, budget = 0, backend = "three", lensHi = false, apexTier = false } = {}) {
   const calls = { clear: 0, draw: 0, rotate: 0, highlightStrokes: [], ...(recordDraws ? { frameDraws: [] } : {}), ...(recordAtlas ? { atlasStops: [], atlasBuilds: 0 } : {}) };
   const el = { id: "fx-droplets", hidden: true, width: 0, height: 0, getContext: () => ctx2d(calls), setAttribute() {} };
   const game = { parentNode: { insertBefore: (n) => { calls.inserted = n; } } };
@@ -51,7 +51,7 @@ function makeDroplets({ mobile = false, preset = "high", staticEl = true, helmet
     document, window: viewport?.win || { innerWidth: 844, innerHeight: 390, devicePixelRatio: 3 },
     CockpitOpts: { visor: () => "clear", visorRain: () => rainAmount, visorRunoff: () => runoff, visorDropSize: () => dropSize, visorRefraction: () => refraction, visorQuality: () => quality, visorReflections: () => "light" },
     VisorOptics: { tick() {}, clear() {}, lightField: () => light }, RendererPicker: { liveBackend: () => backend },
-    GLX: { isMobile: mobile }, GfxQuality: { current: () => preset },
+    GLX: { isMobile: mobile, apexTier }, GfxQuality: { current: () => preset, feature: (name) => { if (lensHi === "throw") throw new Error("no store"); return lensHi === true && name === "lensWaterHi"; } },
   });
   seedLog(ctx);
   vm.runInContext(read("js/render/shared/canvas-css-size.js"), ctx, { filename: absSrc("js/render/shared/canvas-css-size.js") });
@@ -527,6 +527,41 @@ test("helmet bead highlights respond to visible scene light and go dark without 
   assert.equal(arm.calls.highlightStrokes.length, 0, "a newly blocked light leaves no stale highlight");
 });
 
+
+test("lensWaterHi off matches a build with no key; on, every onboard camera refracts the same beads", () => {
+  const cams = [["cockpit", false], ["hood", false], ["tcam", false], ["helmet", true]];
+  const shoot = (opts) => cams.map(([id, helmet]) => {
+    const arm = makeDroplets({ helmet, refraction: "off", seed: 0xd809, ...opts });
+    arm.D.tick(0.06, true, 1, false, 0, false, id);
+    const s = arm.D.stats();
+    const field = arm.D.waterLens();
+    return { n: s.n, x: s.first && s.first.x, y: s.first && s.first.y, r: s.first && s.first.radius, water: field ? field.x : 0 };
+  });
+  const absent = shoot({ lensHi: "throw", apexTier: true });
+  const off = shoot({ lensHi: false, apexTier: true });
+  const blocked = shoot({ lensHi: true, apexTier: false });
+  const phone = shoot({ lensHi: true, apexTier: true, mobile: true });
+  assert.deepEqual(off, absent);
+  assert.deepEqual(blocked, absent);
+  assert.deepEqual(phone, absent);
+  for (const row of absent) assert.equal(row.water, 0);
+  const on = shoot({ lensHi: true, apexTier: true });
+  assert.equal(on.length, 4);
+  for (let i = 0; i < 4; i++) {
+    assert.ok(on[i].water > 0, cams[i][0]);
+    assert.equal(on[i].n, absent[i].n, cams[i][0]);
+    assert.equal(on[i].x, absent[i].x, cams[i][0]);
+    assert.equal(on[i].y, absent[i].y, cams[i][0]);
+    assert.equal(on[i].r, absent[i].r, cams[i][0]);
+  }
+  const strong = (lensHi) => {
+    const arm = makeDroplets({ helmet: true, refraction: "strong", seed: 3, lensHi, apexTier: true });
+    arm.D.tick(0.06, true, 1, false, 0, false, "helmet");
+    const field = arm.D.waterLens();
+    return field && [field.x, field.y, field.revision];
+  };
+  assert.deepEqual(strong(false), strong("throw"));
+});
 
 test("non-Three renderers keep surface water without generating an unused displacement texture", () => {
   for (const backend of ["webgl2", "webgpu"]) {

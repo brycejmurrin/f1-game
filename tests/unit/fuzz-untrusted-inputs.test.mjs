@@ -97,6 +97,7 @@ function bootGhostShare(opts = {}) {
   });
   const ctx = vm.createContext(sandbox);
   seedHash32(ctx);
+  vm.runInContext(read("js/ui/share-code.js"), ctx, { filename: absSrc("js/ui/share-code.js") });
   vm.runInContext(read("js/car/ghost-share.js"), ctx, { filename: absSrc("js/car/ghost-share.js") });
   return sandbox.module.exports || vm.runInContext("GhostShare", ctx);
 }

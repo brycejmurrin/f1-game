@@ -21,6 +21,7 @@ const DesktopGraphics = (() => {
       cloudShadowHi: ["Sky-matched cloud shadows", "Ground shade follows the clouds overhead and drifts with them. Requires three.js WebGPU on a desktop GPU."],
       shadowUhd: ["Smoother sun shadows", "Softens the sun's shadow edge and the car's shadow with more samples. Requires three.js WebGPU with float32 filtering on a desktop GPU."],
       cloudsVol: ["Volumetric clouds", "Marches the existing cloud deck through a thin slab so the same clouds gain depth. The colour stays the current flat grade. Requires three.js WebGPU on a desktop GPU."],
+      fogVol: ["Volume fog shafts", "Light shafts fade with the scene's fog and read the far sun-shadow cascades. Requires three.js WebGPU with float32 filtering on a desktop GPU."],
       lampShadows: ["Floodlight shadows", "Lets floodlights cast shadows during night sessions."],
       brakeLightSpill: ["Brake heat lighting", "After dark, hot front brakes light the area around the wheels. With per-chunk lighting, ground illumination requires three.js."],
       lightsHi: ["Extended light count", "Allows more lights to illuminate the scene at once, especially around floodlit sections."],
@@ -38,6 +39,7 @@ const DesktopGraphics = (() => {
     "Weather and debris": {
       gravelDebris: ["Loose gravel", "Rear tyres throw small bouncing stones when a car enters gravel runoff at speed."],
       rainHi: ["Heavier rain", "Wider, longer, denser rain streaks. Same number of drops."],
+      lensWaterHi: ["Lens water", "Rain on the lens refracts the view from the cockpit, the hood, the helmet and the T-cam."],
       rainCurtains: ["Distant showers", "Shows the rain falling over a wet section of the circuit during a moving local shower."],
     },
     "Cars and scenery": {

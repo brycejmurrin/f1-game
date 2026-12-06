@@ -20,8 +20,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const SRC_PATH = path.join(ROOT, "js/ui/menu-nav.js");
 const SRC = fs.readFileSync(SRC_PATH, "utf8");
 

@@ -11,7 +11,7 @@
         broadcastCompound, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         addBox, addCyl, addFrustum, forestEdge,
-        acacia, mountain, circuitKit, addPyramid, groundUnder, terrainYAt, floodMast } = api;
+        acacia, mountain, circuitKit, addPyramid, groundUnder, terrainYAt, groundAt, floodMast } = api;
 
       const THORN = [0.24, 0.36, 0.20], THORN_D = [0.19, 0.30, 0.17];
       const GUM = [0.20, 0.34, 0.22];
@@ -80,7 +80,7 @@
         // while the wall rises over its crown: skip it where any crown point is underground.
         const top = a.c[1] + 0.55;
         for (let i = 0; i < 4; i++) {
-          const g = terrainYAt(a.c[0] + Math.cos(i * 1.5708) * 0.7, a.c[2] + Math.sin(i * 1.5708) * 0.7);
+          const g = groundAt(a.c[0] + Math.cos(i * 1.5708) * 0.7, a.c[2] + Math.sin(i * 1.5708) * 0.7);
           if (g != null && g > top) return;
         }
         out._mat = MAT.FOLIAGE;
@@ -195,7 +195,7 @@
       // Ingwe and Clubhouse falls (labelled Crowthorne and Leeukop then) the front
       // posts hung 0.5-0.6 m in the air (#5088).
       const post = (stage, foot, rad, h, b) => {
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         const drop = Number.isFinite(gy) ? Math.min(6, Math.max(0, foot[1] - gy + 0.2)) : 0;
         seat.cyl(stage, [foot[0], foot[1] - drop, foot[2]], rad, h + drop, OXIDE, 5, b);
       };
@@ -600,6 +600,8 @@
         const a = anchor(k, 1, gap + w / 2), b = [a.r, a.u, a.t];
         for (const [sx, sz] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6], [0, 0]]) {
           const x = a.c[0] + a.r[0] * sx * w + a.t[0] * sz * d, z = a.c[2] + a.r[2] * sx * w + a.t[2] * sz * d;
+          // Raw on purpose / a probe, not a foot (#7874): a lot stands only off
+          // the ribbon; groundAt would count 270 misses against cap 0.
           if (terrainYAt(x, z) != null) return;
         }
         if (onTrack(a.c[0], a.c[2], w + 6)) return;

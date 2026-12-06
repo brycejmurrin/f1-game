@@ -17,8 +17,8 @@
               forestEdge } = api;
       // K(s) lands at racing frac s + _sceneryShift (0.509); sl(f) is the inverse, so K(sl(f)) = f.
       // R(f) is that: a RACING-lap fraction. Every landmark below is placed with R / sl, never a raw K.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
-      const sl = (f) => (f + SL) % 1;
+      const shift = TrackSpace.sceneryOriginDelta(api.def);
+      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
       const R = (f) => K(sl(f));
       const terrainPatch = (id, s, side, gap, size, col, opts) =>
         groundPatch(K(sl(s)), side, gap, [size[0], 0.18, size[1]], col,

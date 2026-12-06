@@ -82,8 +82,24 @@ test("the helper's list is git's own, and the strip keeps everything else", () =
   for (const k of listed) assert.ok(GIT_LOCAL_ENV_VARS.includes(k), `git lists ${k}; the helper must scrub it`);
   const out = stripGitLocalEnv({ PATH: "/bin", GIT_DIR: "/x", GIT_INDEX_FILE: "/x/index", GIT_CONFIG_COUNT: "1",
     GIT_CONFIG_KEY_0: "core.bare", GIT_CONFIG_VALUE_0: "true", GIT_AUTHOR_NAME: "kept", GIT_EDITOR: ":" });
-  assert.deepEqual(out, { PATH: "/bin", GIT_AUTHOR_NAME: "kept", GIT_EDITOR: ":" });
-  for (const k of GIT_LOCAL_ENV_VARS) assert.equal(process.env[k], undefined, `importing the helper scrubs ${k} from process.env`);
+  // The caller's core.bare is gone. Signing off is applied after the strip, not taken from outside.
+  assert.deepEqual(out, {
+    PATH: "/bin", GIT_AUTHOR_NAME: "kept", GIT_EDITOR: ":",
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "commit.gpgsign", GIT_CONFIG_VALUE_0: "false",
+    GIT_CONFIG_KEY_1: "tag.gpgsign", GIT_CONFIG_VALUE_1: "false",
+  });
+  for (const k of GIT_LOCAL_ENV_VARS) {
+    if (k === "GIT_CONFIG_COUNT") {
+      assert.equal(process.env[k], "2", "the helper's own count replaces a caller override");
+      continue;
+    }
+    assert.equal(process.env[k], undefined, `importing the helper scrubs ${k} from process.env`);
+  }
+  assert.equal(process.env.GIT_CONFIG_KEY_0, "commit.gpgsign");
+  assert.equal(process.env.GIT_CONFIG_VALUE_0, "false");
+  assert.equal(process.env.GIT_CONFIG_KEY_1, "tag.gpgsign");
+  assert.equal(process.env.GIT_CONFIG_VALUE_1, "false");
 });
 
 test("a hook's GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE: the fixture uses its own .git, the decoy is untouched", () => {
@@ -158,6 +174,17 @@ test("gitIn / initRepo / commitAll build a fixture repo (#7925 m5)", () => {
     const bare = fs.mkdtempSync(path.join(tmp, "nobranch-"));
     initRepo(bare);
     assert.equal(gitIn(bare)("rev-parse", "--is-inside-work-tree"), "true", "no branch: git's default");
+    // Local true would sign. The post-strip env wins, so the objects carry no gpgsig.
+    const sign = fs.mkdtempSync(path.join(tmp, "sign-"));
+    const gs = gitIn(sign);
+    gs("init", "-q");
+    gs("config", "user.email", "t@t"); gs("config", "user.name", "t");
+    gs("config", "commit.gpgsign", "true"); gs("config", "tag.gpgsign", "true");
+    fs.writeFileSync(path.join(sign, "a.txt"), "1\n");
+    gs("add", "-A"); gs("commit", "-qm", "no-sig");
+    assert.equal(/\ngpgsig /.test(gs("cat-file", "-p", "HEAD")), false, "repo commit.gpgsign=true loses to the post-strip env");
+    gs("tag", "-a", "v1", "-m", "t");
+    assert.equal(/\ngpgsig /.test(gs("cat-file", "-p", "v1")), false, "repo tag.gpgsign=true loses to the post-strip env");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

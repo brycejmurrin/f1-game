@@ -18,6 +18,8 @@
  */
 import { BRYCE_WINDOWS, LEGACY_EXPORT, ownerStore } from "../../tools/lib/bryce-phone.mjs";
 
+export { BRYCE_WINDOWS };
+
 // A clean phone and the owner's legacy export both keep Career on its own row and Continue / Daily /
 // Evening Run / Weekly Cup together beneath it (#8619). The six play buttons share two or three columns, or join Watch / Data in
 // four columns in the shortest tier. Learn shares the Create row in that tier. Every composition

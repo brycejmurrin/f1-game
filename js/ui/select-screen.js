@@ -14,6 +14,7 @@ const Menus = (function () {
 
 function create(G, preparePickerTrack = () => G.scheduleFlybyTrack(true)) {
 Log.info("ui", "Menus.create");
+const dep = Object.freeze({ get GameAudio() { return typeof GameAudio !== "undefined" ? GameAudio : null; } });
 if (typeof GfxEscalation !== "undefined" && GfxEscalation.noteCleanMenuBoot) GfxEscalation.noteCleanMenuBoot();
 // Stable helpers from the game.js closure.
 // No tickUi: every handler here already plays uiSelect, and a tickUi after it
@@ -22,8 +23,7 @@ const { $, els, store, cssCol, fmtTime, ttBoard } = G;
 // The best-time star counts only laps of the circuit's CURRENT layout: a lap
 // saved before a layout revision (Kyalami's direction flip, revision 2) stays
 // stored but is a lap of a different circuit, so it is not shown as the record.
-const liveBoard = (t) => typeof Ghost === "undefined" ? ttBoard(t.id)
-  : ttBoard(t.id).filter((e) => Ghost.layoutRevision(e.context) === (t.revision || 1));
+const liveBoard = (t) => typeof Ghost === "undefined" ? ttBoard(t.id) : ttBoard(t.id).filter((e) => Ghost.layoutRevision(e.context) === (t.revision || 1));
 
 // localStorage can be unavailable even while the game remains fully playable.
 // Surface that distinction globally: the in-memory cache preserves this
@@ -475,7 +475,7 @@ function buildTeamPicker() {
     b.onclick = () => {
       // Same as the circuit row: the decision this sheet exists for clicked
       // silently while the card that OPENED it did not.
-      if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+      if (G.soundOn) dep.GameAudio?.uiSelect();
       // The team you already have: a dismiss, not a pick. Falling through reset
       // the seat to the first free one (seat 1 -> 0) and, on LEGENDS, switched
       // to Schumacher and reseeded the tuned build. The garage driver chips
@@ -570,7 +570,7 @@ function toggleFav(id) {
     store.set("favTracks", undefined);
     if (trackFilter === "fav") { trackFilter = "all"; store.set("trackFilter", "all"); }
   }
-  if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+  if (G.soundOn) dep.GameAudio?.uiSelect();
   if (els.select && !els.select.hidden) buildSelect();
   return on;
 }
@@ -672,9 +672,27 @@ function setTrackFilter(id, focus, keepDaily = false) {
   keepActiveId = null;
   if (id !== "daily-open") store.set("trackFilter", id);
   if (!keepDaily && G.daily && G.daily.isActive()) G.daily.stop();
-  if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+  if (G.soundOn) dep.GameAudio?.uiSelect();
   buildSelect({ inPlace: true });
   if (focus) mountedToolbar()?.querySelector('[data-filter="' + id + '"]')?.focus();
+}
+
+// Practice reuses the TT picker without its Daily chip. Load the chip on the
+// first TT visit without holding the rest of the picker or repainting it.
+const dailyPicker = () => typeof SelectDaily === "undefined" ? null : SelectDaily;
+let dailyLoad;
+function mountDaily(bar) {
+  const mount = () => dailyPicker()?.mount(bar, G.daily, fmtTime, () => {
+    trackQuery = "";
+    G.daily.select();
+    leavePracticePick();
+    setTrackFilter("all", false, true);   // NEXT → settings → go
+  });
+  if (dailyPicker()) { mount(); return; }
+  dailyLoad ??= ScriptLoader.create().load(["js/ui/select-daily.js"], [], {
+    strict: true, ready: () => !!dailyPicker(),
+  }).catch(() => false).finally(() => { dailyLoad = null; });
+  dailyLoad.then(ok => { if (ok && ttChrome() && mountedToolbar() === bar) mount(); });
 }
 
 function trackFilterBar() {
@@ -713,36 +731,7 @@ function trackFilterBar() {
     };
     bar.appendChild(b);
   });
-  // TODAY'S CHALLENGE — Time Trial only. Practice reuses the TT picker
-  // under the hood but must not wear this chrome (or keep the Practice
-  // brief up after a Daily arm). NEXT → settings → go is the start grammar.
-  if (ttChrome() && G.daily) {
-    const p = G.daily.plan();
-    const done = G.daily.today();
-    const b = document.createElement("button");
-    b.type = "button";
-    const current = G.daily.current();
-    const selected = !!current && current.day === p.day && current.class === "standard";
-    b.className = "sel-chip" + (selected ? " active" : "");
-    b.id = "sel-daily";
-    const extraBits = [typeof LoadingCard !== "undefined" ? LoadingCard.wxWord(p.weather) : p.weather.toUpperCase(), p.tod.toUpperCase()];
-    if (done && done.best != null) extraBits.push("ALL SETUPS ★ " + fmtTime(done.best));
-    b.textContent = (selected ? "DAILY STANDARD" : "TODAY'S CHALLENGE") + " · " + p.trackName.toUpperCase();
-    const extra = document.createElement("span");
-    extra.textContent = " · " + extraBits.join(" · ");
-    b.appendChild(extra);
-    b.setAttribute("aria-label", "Today: " + p.trackName + " · " + extraBits.join(" · "));
-    b.setAttribute("aria-pressed", selected ? "true" : "false");
-    b.title = "Today's challenge (" + p.day + ", local date): fixed McLaren works build and physics; input assists are recorded separately";
-    b.onclick = (e) => {
-      e.stopPropagation();
-      trackQuery = "";
-      G.daily.select();
-      leavePracticePick();
-      setTrackFilter("all", false, true);
-    };
-    bar.insertBefore(b, bar.firstChild);
-  }
+  if (ttChrome() && G.daily) mountDaily(bar);
   const search = document.createElement("input");
   search.id = "sel-track-search";
   search.type = "search";
@@ -964,17 +953,12 @@ function buildSelect(opts) {
         if (row.hidden || Tracks.LIST[i]?.id !== t.id) return;
         // The headline choice of this screen was the one silent control on it
         // (the filter chips beside it click) — a soundless tap reads as a miss.
-        if (G.soundOn && (typeof GameAudio !== "undefined")) GameAudio.uiSelect();
+        if (G.soundOn) dep.GameAudio?.uiSelect();
         const armedDaily = G.daily && G.daily.current();
         if (armedDaily && armedDaily.trackId !== t.id) {
           G.daily.stop();
           paintPickerCar();
-          const dailyChip = mountedToolbar() && mountedToolbar().querySelector("#sel-daily");
-          if (dailyChip) {
-            dailyChip.classList.remove("active");
-            dailyChip.setAttribute("aria-pressed", "false");
-            dailyChip.firstChild.nodeValue = "TODAY'S CHALLENGE · " + G.daily.plan().trackName.toUpperCase();
-          }
+          dailyPicker()?.clearSelection(mountedToolbar(), G.daily);
         }
         G.trackIdx = i;
         store.set("trackId", t.id);
@@ -1274,7 +1258,7 @@ function scheduleTrackPreviewMaps(t) {
 }
 
 async function editCustomCircuit(button, id) {
-  if (G.soundOn) GameAudio.uiSelect();
+  if (G.soundOn) dep.GameAudio?.uiSelect();
   const layers = typeof UiLayers !== "undefined" ? UiLayers : null;
   const owner = layers?.top();
   let cancelled = false;

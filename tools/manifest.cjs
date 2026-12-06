@@ -635,6 +635,7 @@ const TRACK_VM = [
   "js/track/scenery/facade.js",
   "js/track/scenery/city.js",
   "js/track/scenery/identity.js",
+  "js/track/scenery/pit-bays.js", // SceneryPitBays: garage-bay mesh cache; SceneryPits reads it at eval (#7927 m3c)
   "js/track/scenery/pits.js",
   "js/track/scenery/venue.js",
   "js/track/scenery/guards.js",
@@ -1042,6 +1043,7 @@ const DEFERRED = {
     "js/render/three/tlx-matpack.js",
     "js/render/three/tlx-xr.js",
     "js/render/three/tlx-debug.js",
+    "js/render/three/tlx-softblit.js",   // TLXSoftBlit: soft-present readback and the #game-soft overlay (before tlx.js)
     "js/render/three/tlx.js",
   ],
 };
@@ -1474,6 +1476,7 @@ const LAZY_UI_PRESETS = [
   "js/ui/desktop-graphics.js",   // Graphics loads individual effect controls on entry.
   "js/ui/screen-regions.js", "js/ui/screen-placement.js", "js/ui/screen-arranger.js",
   "js/ui/circuit-details-panel.js", // Circuit Details also loads independently from either picker door.
+  "js/ui/select-daily.js",          // The Time Trial picker loads the Daily chip independently on first use.
   "js/ui/hud-layout-editor.js",  // HUD settings controls and saved color policy
   "js/ui/dock-toolbar.js",         // Reposition Touch Controls loads its toolbar on first use.
   "js/ui/hud-arrange.js",          // ARRANGE HUD editor: DockLayout.arrangeDoor (eager) loads it on the first pause-card tap
@@ -1579,6 +1582,7 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/facade.js",
   "js/track/scenery/city.js",
   "js/track/scenery/identity.js",
+  "js/track/scenery/pit-bays.js", // SceneryPitBays: SceneryPits reads the cache while it evaluates (#7927 m3c)
   "js/track/scenery/pits.js",
   "js/track/scenery/venue.js",
   "js/track/scenery/guards.js",
@@ -1601,6 +1605,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/scenery/structures.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/city.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/identity.js", "js/track/scenery/build-props.js"],
+  ["js/track/scenery/pit-bays.js", "js/track/scenery/pits.js"],
   ["js/track/scenery/pits.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/venue.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/guards.js", "js/track/scenery/build-props.js"],
@@ -1766,6 +1771,8 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
+  ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time
+  ["js/render/three/tlx-softblit.js", "js/render/three/tlx.js"], // TLX.create calls TLXSoftBlit.create
 ];
 
 // Named paths for direct single-file consumers (tests/tools that load one

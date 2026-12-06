@@ -224,25 +224,9 @@ const LearnDoor = (function () {
     return true;
   }
 
-  // The Aero Lab's Scenario lives in js/learn-drills/aero.js (the registry hosts it). Defined lazily, never at eval:
-  // LAZY_LEARN loads with no edges, so the registry may evaluate after this file. AeroDrill ships in the same bundle,
-  // before this file, so it is defined wherever DrillRegistry is (one guard: the typeofGuards ratchet).
+  // Descriptor registration lives on DrillRegistry.ensureDefined (js/learn-drills/registry.js); open() and __apex call it.
   function defineDrills() {
-    if (typeof DrillRegistry === "undefined") return;
-    if (typeof TorqueDrill !== "undefined") TorqueDrill.define();   // js/learn-drills/torque.js, when it evaluated first
-    if (typeof GripDrill !== "undefined") GripDrill.define();   // js/learn-drills/grip.js, when it evaluated first
-    if (typeof TaperDrill !== "undefined") TaperDrill.define();   // js/learn-drills/taper.js, when it evaluated first
-    if (typeof HarvestDrill !== "undefined") HarvestDrill.define();   // js/learn-drills/harvest.js, when it evaluated first
-    if (typeof WakeDrill !== "undefined") WakeDrill.define();   // js/learn-drills/wake.js, when it evaluated first
-    if (typeof TyreHeatDrill !== "undefined") TyreHeatDrill.define();   // js/learn-drills/tyre-heat.js, when it evaluated first
-    DrillRegistry.define(AeroDrill.descriptor());
-    if (typeof TelemetryDrill !== "undefined") TelemetryDrill.define();   // js/learn-drills/telemetry.js, likewise
-    if (typeof LinesDrill !== "undefined") LinesDrill.define();   // js/learn-drills/lines.js, when it evaluated first
-    if (typeof ChargeDrill !== "undefined") ChargeDrill.define();   // js/learn-drills/charge.js, when it evaluated first
-    if (typeof RainDrill !== "undefined") RainDrill.define();   // js/learn-drills/rain-groove.js, when it evaluated first
-    if (typeof DiveDrill !== "undefined") DiveDrill.define();   // js/learn-drills/dive.js, when it evaluated first
-    if (typeof VscDrill !== "undefined") VscDrill.define();   // js/learn-drills/vsc.js (a kind "sim" drill on js/learn-drills/sim-drill.js)
-    globalThis.UndercutDrill?.define();
+    if (typeof DrillRegistry !== "undefined" && DrillRegistry.ensureDefined) DrillRegistry.ensureDefined();
   }
 
   /** Every lesson id in the curriculum, in index order (tests/unit/learn-curriculum.test.mjs's coverage pin). */

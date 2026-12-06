@@ -224,21 +224,19 @@ var AudioPanel = (() => {
        actually want. */
     let musicSrc = store.get("musicSource", "all");
 
-    function spotifyReady() {
-      return typeof SpotifyMusic !== "undefined" && SpotifyMusic.inUse &&
-        SpotifyMusic.status().state === "connected";
-    }
+    const spotify = () => typeof SpotifyMusic !== "undefined" ? SpotifyMusic : null;
 
     function setMusicSrc(v) {
+      const sp = spotify();
       if (v === "spotify") {
-        if (!spotifyReady()) { syncAudioPanel(); return; }   // not connected: ignore, the note says why
+        if (!sp?.connected()) { syncAudioPanel(); return; }   // not connected: ignore, the note says why
         musicSrc = "spotify";
         store.set("musicSource", musicSrc);
-        SpotifyMusic.useAsMusic(true);
+        sp.useAsMusic(true);
         syncAudioPanel();
         return;
       }
-      if (typeof SpotifyMusic !== "undefined" && SpotifyMusic.useAsMusic) SpotifyMusic.useAsMusic(false);
+      sp?.useAsMusic?.(false);
       const applied = GameAudio.setMusicSource(v);
       musicSrc = applied;                        // refused (nothing in that set) -> keep the old one
       store.set("musicSource", musicSrc);
@@ -247,15 +245,12 @@ var AudioPanel = (() => {
 
     function paintAudioFolds() {
       const SRC_FOLD = { all: "ALL", builtin: "DEFAULT", user: "MY TRACKS", spotify: "SPOTIFY" };
-      const activeSrc = (typeof SpotifyMusic !== "undefined" && SpotifyMusic.inUse && SpotifyMusic.inUse())
-        ? "spotify" : ((typeof GameAudio !== "undefined" && GameAudio.musicSource)
-          ? GameAudio.musicSource() : musicSrc);
       // A bus that is ON under a shut master is MUTED, not ON (#5584): the closed fold is all a phone shows.
       const bus = (on) => (!on ? ["off", "OFF"] : G.soundOn ? ["on", "ON"] : ["off", "MUTED"]);
       Dom.paintFold($("as-music-sum"), [
         ["k", "MUSIC"],
         bus(G.musicEnabled),
-        ["val", SRC_FOLD[activeSrc] || "ALL"],
+        ["val", SRC_FOLD[srcOn()] || "ALL"],
       ]);
       Dom.paintFold($("as-sound-sum"), [
         ["k", "SOUND"],
@@ -285,12 +280,10 @@ var AudioPanel = (() => {
         ? [["k", "YOUR TRACKS"], ["val", String(n)]]
         : [["k", "YOUR TRACKS"]]);
       let spKind = "off", spWord = "OFF";
-      if (typeof SpotifyMusic !== "undefined" && SpotifyMusic.debug) {
-        const st = (SpotifyMusic.debug().state || "off");
-        if (st === "connected") { spKind = "on"; spWord = "ON"; }
-        else if (st === "configured" || st === "connecting") { spKind = "val"; spWord = "SAVED"; }
-        else if (st === "error") { spKind = "off"; spWord = "ERR"; }
-      }
+      const st = spotify()?.status().state;
+      if (st === "connected") { spKind = "on"; spWord = "ON"; }
+      else if (st === "configured" || st === "connecting") { spKind = "val"; spWord = "SAVED"; }
+      else if (st === "error") { spKind = "off"; spWord = "ERR"; }
       Dom.paintFold($("as-sp-sum"), [["k", "SPOTIFY"], [spKind, spWord]]);
     }
 
@@ -300,12 +293,12 @@ var AudioPanel = (() => {
     const ONOFF = [["on", "ON"], ["off", "OFF"]];
     const MASTER_HINT = "Master sound is off — MASTER SOUND ON, at the top of this page, turns it on.";
     function srcOn() {
-      return (typeof SpotifyMusic !== "undefined" && SpotifyMusic.inUse && SpotifyMusic.inUse())
-        ? "spotify" : GameAudio.musicSource();
+      if (spotify()?.sourceActive()) return "spotify";
+      return typeof GameAudio !== "undefined" && GameAudio.musicSource ? GameAudio.musicSource() : musicSrc;
     }
     function syncMusicSrcRow() {
       const counts = GameAudio.sourceCounts ? GameAudio.sourceCounts() : { builtin: 0, user: 0 };
-      const spot = spotifyReady();
+      const spot = spotify()?.connected();
       const on = srcOn();
       SettingRow.paint($("as-src"), on, SRC_VALUES);
       SettingRow.optionDisabled($("as-src"), "user", counts.user === 0);
@@ -545,14 +538,10 @@ var AudioPanel = (() => {
         scrollOpenedAudioFold(det);
       });
     }
-    if (typeof SpotifyMusic !== "undefined" && SpotifyMusic.onChange) {
-      SpotifyMusic.onChange(() => { if (!$("audioset").hidden) syncMusicSrcRow(); });
-    }
+    spotify()?.onChange?.(() => { if (!$("audioset").hidden) syncMusicSrcRow(); });
     SettingRow.wire("as-src", { values: SRC_VALUES, read: srcOn,
       write: (v) => { setMusicSrc(v); if (G.soundOn) GameAudio.uiTick(); } });
-    $("as-sp-open").onclick = () => {
-      if (typeof SpotifyMusic !== "undefined" && SpotifyMusic.openPanel) SpotifyMusic.openPanel();
-    };
+    $("as-sp-open").onclick = () => spotify()?.openPanel?.();
     /* MASTER SOUND (#5584). The master's only control was #soundbtn on the title
        screen, and a row already reading ON cannot lift it (a stepper never
        writes an unchanged value): with SOUND off and MUSIC on, this page had no
@@ -1066,7 +1055,7 @@ var AudioPanel = (() => {
       // soundtrack played. Follow the audio engine for the caption instead, and
       // leave the STORED preference alone so it still means something the next
       // time the player connects.
-      if (musicSrc === "spotify" && !spotifyReady()) musicSrc = GameAudio.musicSource();
+      if (musicSrc === "spotify" && !spotify()?.connected()) musicSrc = GameAudio.musicSource();
       // Always rehydrate IndexedDB → playlist once LAZY_AUDIO is resident. The
       // title wall boots without MusicLib; openSettings/ensureAudio is the first
       // chance to restore user:<n> entries (music-library reload poll).

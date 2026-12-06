@@ -19,7 +19,7 @@
 // the three tests run serially on that one browser, and the last one redefines
 // `document.hidden` to true for good — a shared page after it would be a page
 // the game believes is backgrounded.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, bootApex } from "../helpers/fixtures.js";
 import config from "../../playwright.config.js";
 import { buildY4m, cameraLaunch } from "../helpers/qr-camera.js";
 
@@ -32,9 +32,7 @@ test.use({
 test.describe.configure({ mode: "serial" });
 
 async function startScanning(page) {
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => window.__apex.lobbyFake(true));
   await page.click("#mb-vs");
   await page.click("#vs-join");

@@ -31,7 +31,6 @@ const TrackInsight = (function () {
     crestG: 0.5, sagG: 2.5, vertWindowM: 40,          // g lost over a crest (the car goes light) / g added in a dip
   });
   const DEG = 180 / Math.PI;
-  const wrapS = (s, L) => ((s % L) + L) % L;
 
   /** The point-mass speed (m/s) per node — TrackValidate's, so SPEED and the lap estimate agree. */
   function speedProfile(tr) { return TrackValidate.speedProfile(tr); }
@@ -42,12 +41,12 @@ const TrackInsight = (function () {
     if (!tr || !(tr.n > 2) || !tr.curv) return [];
     const n = tr.n, L = tr.total, ds = L / n, curv = tr.curv;
     const fr = Array.isArray(turns) ? turns : TrackValidate.bakeTurns(tr);
-    const K = (k) => curv[((k % n) + n) % n];
+    const K = (k) => curv[M4.wrapMod(k, n)];
     // Each apex's band as node indices [ka, kb] (kb may run past n).
     const raw = [];
     for (const f of fr) {
       if (!Number.isFinite(f)) continue;
-      const kp = Math.round(wrapS(f, 1) * n) % n, kPeak = Math.abs(curv[kp]);
+      const kp = Math.round(M4.wrapMod(f, 1) * n) % n, kPeak = Math.abs(curv[kp]);
       if (!(kPeak > 1e-6)) continue;
       const thr = Math.max(THRESH.bandK, THRESH.bandFrac * kPeak);
       let a = 0, b = 0;
@@ -71,7 +70,7 @@ const TrackInsight = (function () {
       for (let k = m.ka; k <= m.kb; k++) { const c = K(k); sum += c; if (Math.abs(c) > kPeak) { kPeak = Math.abs(c); kp = k; } }
       const angDeg = sum * ds * DEG, R = 1 / kPeak;
       const cls = typeof TrackMaps !== "undefined" && TrackMaps.classifyCorner ? TrackMaps.classifyCorner(R, Math.abs(angDeg)) : R >= 70 ? "FAST" : R < 40 ? "SLOW" : "MEDIUM";
-      return { sApex: wrapS(kp * ds, L), s0: wrapS(m.ka * ds, L), s1: wrapS(m.kb * ds, L), R, angDeg, dir: angDeg < 0 ? -1 : 1, lenM: (m.kb - m.ka + 1) * ds, cls };
+      return { sApex: M4.wrapMod(kp * ds, L), s0: M4.wrapMod(m.ka * ds, L), s1: M4.wrapMod(m.kb * ds, L), R, angDeg, dir: angDeg < 0 ? -1 : 1, lenM: (m.kb - m.ka + 1) * ds, cls };
     });
     out.sort((p, q) => p.sApex - q.sApex);
     out.forEach((c, i) => { c.n = i + 1; });
@@ -84,7 +83,7 @@ const TrackInsight = (function () {
    *  at it, keeping the longer side. */
   function spanFor(tr, pts, c) {
     const N = pts.length, n = tr.n, L = tr.total;
-    const node = (s) => Math.round(wrapS(s, L) / L * n) % n;
+    const node = (s) => Math.round(M4.wrapMod(s, L) / L * n) % n;
     const a = node(c.s0 - THRESH.spanPadM), b = node(c.s1 + THRESH.spanPadM);
     let i0 = S.project(pts, tr.px[a], tr.pz[a]).i;
     const pb = S.project(pts, tr.px[b], tr.pz[b]);
@@ -190,7 +189,7 @@ const TrackInsight = (function () {
     if (!tr || !(tr.n > 2) || !tr.curv) return out;
     extra = extra || {};
     const n = tr.n, L = tr.total, ds = L / n, T = THRESH;
-    const add = (code, msg, s) => out.push({ code, level: "amber", msg, s: Number.isFinite(s) ? wrapS(s, L) : 0 });
+    const add = (code, msg, s) => out.push({ code, level: "amber", msg, s: Number.isFinite(s) ? M4.wrapMod(s, L) : 0 });
     const km = (m) => (m / 1000).toFixed(2) + " km";
     // 1. No straight over 2 km.
     const ls = longestStraight(tr);
@@ -208,7 +207,7 @@ const TrackInsight = (function () {
     // 3. The start straight's net grade.
     const back = stats && Number.isFinite(stats.startBackM) ? stats.startBackM : 0, fwd = stats && Number.isFinite(stats.startFwdM) ? stats.startFwdM : 0;
     if (tr.py && back + fwd >= 40) {
-      const k0 = Math.round(wrapS(-back, L) / ds) % n, k1 = Math.round(fwd / ds) % n;
+      const k0 = Math.round(M4.wrapMod(-back, L) / ds) % n, k1 = Math.round(fwd / ds) % n;
       const g = Math.abs(tr.py[k1] - tr.py[k0]) / (back + fwd);
       if (g > T.grade) add("fia-grade", "FIA: the start straight climbs " + (g * 100).toFixed(1) + " % — the grid should be under 2 %", 0);
     }
@@ -353,7 +352,7 @@ const TrackInsight = (function () {
     const def = tr.def || {}, L = tr.total, out = { bankDeg: 0, hwSpan: null };
     for (const z of Array.isArray(def.bankZones) ? def.bankZones : []) {
       if (!Number.isFinite(z.frac) || !(z.widthM > 0)) continue;
-      const d = Math.abs(wrapS(z.frac * L, L) - c.sApex), gap = Math.min(d, L - d);
+      const d = Math.abs(M4.wrapMod(z.frac * L, L) - c.sApex), gap = Math.min(d, L - d);
       if (gap < z.widthM / 2 && Math.abs(z.angleDeg) > Math.abs(out.bankDeg)) out.bankDeg = z.angleDeg;
     }
     const hz = Array.isArray(def.hwZones) ? def.hwZones : [];

@@ -12,8 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const MCP_JSON = path.join(ROOT, ".mcp.json");
 const MCP_CLI = path.join(ROOT, "tools/mcp/mcp-cli.mjs");
 const CD_SH = path.join(ROOT, "tools/mcp/chrome-devtools-mcp.sh");

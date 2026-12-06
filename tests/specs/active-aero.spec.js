@@ -18,9 +18,7 @@ import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 const LANDSCAPE = { width: 844, height: 390 };
 
 async function load(page, trackId = "monza") {
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate((id) => window.__apex.race(id), trackId);
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
   await page.evaluate(() => {
