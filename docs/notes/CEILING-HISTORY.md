@@ -7,6 +7,9 @@ two spans). The shell rule keeps static screen ids in `index.html`, and the tip 
 `(tree) eagerCodeBytes` 4017254 → **4020033** (+2779): the weekly plan, its `weekly.v1` record and the tile's click
 wiring. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--weekly-cup-767283.json`. Human step: `ratchet-raise`
 (shellNodes absorb is 0; this PR does not add the label).
+## 2026-12-05 — PR (cursor/input-device-order-70be5a): one device list, phone above the pad (#7928 m1L)
+
+`(tree) eagerCodeBytes` 4018619 → **4019984** (+1365). `js/input/input.js` reads steer, pedals and look-back from one `DEVICE_SOURCES` list. An engaged phone outranks the pad for steering (D3 A); a centered stick or level tilt yields so it does not hide a deflected pad. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--input-device-order-70be5a.json`.
 
 ## 2026-12-03 — cursor/apex-ux-integration-b8320a4: layout, session and restore fixes
 

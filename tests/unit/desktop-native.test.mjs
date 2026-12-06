@@ -5,14 +5,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const HTML = readFileSync(join(ROOT, "index.html"), "utf8");
 const SPOTIFY = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");

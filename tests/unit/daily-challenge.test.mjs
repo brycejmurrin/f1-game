@@ -10,9 +10,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
@@ -21,7 +21,6 @@ import { fnSource } from "../helpers/fn-source.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // VM objects carry the VM realm's prototypes: compare plain-data copies.
 const host = (v) => JSON.parse(JSON.stringify(v));
 

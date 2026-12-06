@@ -294,60 +294,8 @@ function ensureCamEditor() {
   return _camEdLoad;
 }
 
-// Both editor doors share one lazy bundle and one Settings route. Loading may
-// finish after BACK, resume or a newer door; only that visit may reveal a dock.
-let _pendingUiOpen = null;
-function createEditorOpener(G, buttonId, ensure, method) {
-  let pending = null, doorLabel = null;
-  function cancel() {
-    const request = pending;
-    pending = null;
-    if (request && request.observer) request.observer.disconnect();
-    if (_pendingUiOpen === request) _pendingUiOpen = null;
-  }
-  function bind() {
-    const button = G.$(buttonId);
-    if (button) button.onclick = () => open(true);
-  }
-  function open(fromUi) {
-    cancel();
-    // Follow the button's owning Settings page when destinations are reorganized.
-    const settings = G.$("pmsettings"), button = G.$(buttonId), host = button && button.closest('[id^="pm-panel-"]');
-    const visible = () => !!(settings && !settings.hidden && host && !host.hidden);
-    if (fromUi && !visible()) return Promise.resolve();
-    if (fromUi && _pendingUiOpen) _pendingUiOpen.cancel();
-    const request = { cancel, state: G.state, paused: G.paused, observer: null };
-    pending = request;
-    if (fromUi) {
-      _pendingUiOpen = request;
-      if (typeof MutationObserver !== "undefined") {
-        request.observer = new MutationObserver(() => { if (pending === request) cancel(); });
-        // Even hide-then-reopen ends the old visit. Observe only while waiting.
-        request.observer.observe(settings, { attributes: true, attributeFilter: ["hidden"] });
-        request.observer.observe(host, { attributes: true, attributeFilter: ["hidden"] });
-      }
-    }
-    return Promise.resolve().then(ensure).then((real) => {
-      if (pending !== request) return;
-      const changed = request.observer && request.observer.takeRecords().length > 0;
-      const allowed = !fromUi || (!changed && visible() && G.state === request.state && G.paused === request.paused);
-      cancel(); // real.open hides Settings itself; release its observer first.
-      if (!allowed) return;
-      if (real && typeof real[method] === "function") {
-        if (doorLabel && button) { button.textContent = doorLabel; doorLabel = null; }
-        real[method]();
-      } else if (fromUi && button) {
-        doorLabel ||= button.textContent;
-        button.textContent = doorLabel + " · RETRY";
-      }
-    }, (error) => {
-      if (pending === request) cancel();
-      Log.warn("game", "camera editor did not open", error);
-    });
-  }
-  bind();
-  return { open: () => open(false), cancel, bind };
-}
+// The door lives on LazyEditorDoor (js/ui/dom.js). This stays until nothing calls it.
+function createEditorOpener(G, button, ensure, method) { return LazyEditorDoor.create({ G, button, ensure, method, settings: "pmsettings" }); }
 
 let _refresh = null;
 function create(G) {
@@ -376,7 +324,7 @@ function create(G) {
       return real;
     });
   }
-  const opener = createEditorOpener(G, "pm-flyby", ensure, "openFlyby");
+  const opener = LazyEditorDoor.create({ G, button: "pm-flyby", ensure, method: "openFlyby", settings: "pmsettings" });
   return {
     openFlyby: opener.open,
     closeFlyby: (show) => { opener.cancel(); if (real) real.closeFlyby(show); },

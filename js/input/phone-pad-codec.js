@@ -8,6 +8,10 @@
 const PhonePadCodec = (function () {
   const PROTO = 1;
   const CAMERA_SAMPLE = 4;
+  // CAM hold before the picker opens. input.js and mode-switch.js keep this same
+  // literal: input.js is eager and this file is lazy, and the phone page does not
+  // load mode-switch.js. phone-pad-codec.test.mjs asserts the three are equal.
+  const CAM_MENU_HOLD_MS = 340;
 
   // The edges the phone may send; each is a name Input.remoteEvent knows, and
   // the two lists are one set (input.js REMOTE_EDGES; phone-pad-codec.test.mjs).
@@ -281,7 +285,7 @@ const PhonePadCodec = (function () {
 
   return {
     pairFailReason,
-    PROTO, EVENTS, NAV_REPEAT, HELD, DASH, num, round2, hudOf, encodeAck, ackOf,
+    PROTO, EVENTS, NAV_REPEAT, HELD, DASH, CAM_MENU_HOLD_MS, num, round2, hudOf, encodeAck, ackOf,
     encodeSample, decodeSample, encodeHud, decodeHud, encodeEvent, encodeHaptic, encodeHello, encodeSuspend, decodeEvent, makePeerId,
     EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
     teamHex, fmtLap, padUrl, codeFromUrl, pairingFromUrl,

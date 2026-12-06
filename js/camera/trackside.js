@@ -19,10 +19,7 @@ const TracksideCams = (function () {
   // compare two pose() results must snapshot scalars (fov/index) first.
   const _poseOut = { eye: _eye, tgt: _tgt, fov: FOV, index: 0, count: 0, n: 0, cut: false };
 
-  function wrapS(track, s) {
-    const L = track.total || 1;
-    s %= L; return s < 0 ? s + L : s;
-  }
+  const wrapS = (track, s) => TrackSpace.wrapS(track, s);
 
   /** Arc distance of `b` ahead of `a` on a loop of length `L` (0..L). */
   function ahead(a, b, L) {

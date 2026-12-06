@@ -1,0 +1,7 @@
+{
+  "pitDuel": [
+    { "id": "pit-duel", "track": "hungaroring", "seed": 117, "severity": 0.77 },
+    { "id": "pit-duel-high", "track": "redbull", "seed": 271, "severity": 1.97 },
+    { "id": "pit-duel-low", "track": "monza", "seed": 619, "severity": 0.55, "best": "chosen", "overcut": true }
+  ]
+}

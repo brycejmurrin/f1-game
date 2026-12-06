@@ -5,9 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
+import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(import.meta.dirname, "../..");
 const ENV_JSON = path.join(ROOT, ".cursor/environment.json");
 const MCP_JSON = path.join(ROOT, ".mcp.json");
 

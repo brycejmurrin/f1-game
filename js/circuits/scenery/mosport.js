@@ -51,7 +51,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["mosport"] =
   function (api) {
-      const { mountain, n, hash, every, anchor, onTrack, terrainYAt,
+      const { mountain, n, hash, every, anchor, onTrack, terrainYAt, groundAt,
         tree, bush, hedge, forestEdge, vadd, MAT, modelGroup, seat,
         grandstandEx, spectatorHill, indexSolid,
         guardrail, fence, tyreWall, marshalPost, cameraTower, broadcastCompound,
@@ -96,8 +96,8 @@
         const a = anchor(k, side, dist);
         const x = a.c[0], z = a.c[2];
         if (onTrack(x, z, 10)) return;
-        const gy = terrainYAt(x, z);   // null off the ribbon (#7292)
-        ridge(x, z, (gy == null ? a.c[1] : gy) - h * 0.35, headingAt(k), len, w, h, col);
+        const gy = groundAt(x, z, { fallback: a.c[1] });   // a.c[1] off the ribbon (#7292)
+        ridge(x, z, gy - h * 0.35, headingAt(k), len, w, h, col);
       };
       // One well-spaced parkland specimen — broadleaf only, jittered so a row
       // never lines up. Used where the brief asks for OPEN ground.
@@ -147,7 +147,7 @@
       {
         const a = anchor(K(0.0000), 1, 18);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.12);
         const b = [a.r, a.u, a.t];
         modelGroup("mosport-pit-garages", {
@@ -436,7 +436,7 @@
       {
         const a = anchor(K(0.9600), 1, 38);
         const foot = a.c.slice();
-        const gy = terrainYAt(foot[0], foot[2]);
+        const gy = groundAt(foot[0], foot[2]);
         if (gy != null) foot[1] = Math.max(foot[1], gy - 0.15);
         const b = [a.r, a.u, a.t];
         modelGroup("mosport-event-centre", {
@@ -542,7 +542,7 @@
       // float on it.
       const farHill = (frac, side, dist, w, h, dy) => {
         const a = anchor(K(frac), side, dist).c;
-        const y = terrainYAt(a[0], a[2]);
+        const y = terrainYAt(a[0], a[2]);   // raw on purpose / a probe, not a foot (#7874)
         // snowline ABOVE the summit: the default is 0.62, which put snow and
         // rock on the top 38% of hills this size — Oak Ridges moraine, mixed Ontario bush
         // carries neither.

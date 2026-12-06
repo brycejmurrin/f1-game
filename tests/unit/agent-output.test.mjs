@@ -5,11 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { ROOT } from '../helpers/root.mjs';
 import { createProcFdPool } from '../../tools/lib/proc-stat-reader.mjs';
 import { parseProcStat, spawnAgentProcess, taskDescendants } from '../../tools/agent/process.mjs';
-import { fileURLToPath } from 'node:url';
 import { OUTPUT_LEVELS, ARTIFACT_TTL_MS, NATIVE_MAX, validateOutputLevel, saveOutputArtifact, summarizeOutput, presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection } from '../../tools/agent/output.mjs';
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CLI = path.join(ROOT, 'tools/agent-run.mjs');
 function fixture(t) {
   fs.mkdirSync(path.join(ROOT, 'scratch'), { recursive: true });

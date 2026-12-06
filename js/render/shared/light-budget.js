@@ -23,15 +23,15 @@ const LightBudget = (function () {
 
   // Called once by the backend that wins the canvas (GLX.init / WGX.create /
   // TLX.create). Never above MAX unless the caller compiled the HI loop (TLX,
-  // through tlxSlots): the CPU scratch buffers are sized to what it compiled.
+  // through LightBudget.tlxSlots): the CPU scratch buffers are sized to what it compiled.
   function setSlots(n) {
     const v = n | 0;
-    _slots = v > 0 ? Math.min(v, v > MAX && _H() && GfxHi.tlxSlots(1) === v ? v : MAX) : MAX;
+    _slots = v > 0 ? Math.min(v, v > MAX && _H() && GfxHi.hiSlots(1) === v ? v : MAX) : MAX;
     return _slots;
   }
   function slots() { return _slots; }
-  // The slot count TLX compiles its lit loop with (GfxHi.tlxSlots), else MAX.
-  function tlxSlots(webgpu) { return webgpu && _H() ? GfxHi.tlxSlots(webgpu) : MAX; }
+  // The slot count TLX compiles its lit loop with (GfxHi.hiSlots), else MAX.
+  function tlxSlots(webgpu) { return webgpu && _H() ? GfxHi.hiSlots(webgpu) : MAX; }
   // Did the bound backend compile the HI loop? A boot-time fact: a shed never recompiles.
   function hiBuilt() { return _slots > MAX; }
   // The per-cell cap the TLX lamp grid is BAKED at (boot-time: a shed never re-bakes).

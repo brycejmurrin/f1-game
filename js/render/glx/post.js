@@ -12,6 +12,14 @@
 
 const GLXPost = (function () {
 
+  // The one uniform1f cache. The lit and sky passes pass their own cache in;
+  // the post chain closes over _compUf. A falsy location returns without
+  // writing the cache; an equal value skips the upload.
+  function uf1(gl, loc, cache, key, v) {
+    if (!loc) return;
+    if (cache[key] !== v) { gl.uniform1f(loc, v); cache[key] = v; }
+  }
+
   function init(core) {
     const gl = core.gl;
     const { useProg, bindVAO, setBlend, setDepthMask, setCull, link, locs, beginLinks, resolveLinks } = core;
@@ -90,10 +98,7 @@ const GLXPost = (function () {
     // baseline and a soft, bloomed changed frame (run 3497), and nothing in
     // its diag could say which pass was on for which capture.
     let _lastPath = null;
-    function uf1(loc, key, v) {
-      if (!loc) return;
-      if (_compUf[key] !== v) { gl.uniform1f(loc, v); _compUf[key] = v; }
-    }
+    const uf1 = (loc, key, v) => GLXPost.uf1(gl, loc, _compUf, key, v);
     function uf3(loc, key, x, y, z) {
       if (!loc) return;
       const k1 = key + ".y", k2 = key + ".z";
@@ -1455,6 +1460,6 @@ const GLXPost = (function () {
     };
   }
 
-  return { init };
+  return { init, uf1 };
 })();
 Object.freeze(GLXPost);

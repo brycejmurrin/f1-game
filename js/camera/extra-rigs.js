@@ -32,11 +32,7 @@ const ExtraRigs = (function () {
   let _wasInPit = false;
   let _vScale = 1;               // vTop()/VMAX, latched by tickPitAuto(G) for pickRival's crawl floor
 
-  function wrapS(track, s) {
-    const L = track.total;
-    let v = s % L;
-    return v < 0 ? v + L : v;
-  }
+  const wrapS = (track, s) => TrackSpace.wrapS(track, s);
 
   const _rvRows = [], _rvOut = [], _fights = [];
 

@@ -668,9 +668,11 @@ export async function readSoftCanvasBytes(page, {
 }
 
 /**
- * CDP capture budget by viewport area. SwiftShader paints a 1920×1080 frame
- * several times slower than a phone frame — a flat 60 s cap killed W12d's
- * garage matrix sheet. Same scale as hud-survey.mjs `shotTimeoutMs`.
+ * CDP and HUD shot budget by viewport area. Software GL (SwiftShader) paints a
+ * 1920×1080 frame several times slower than a phone frame: a flat 60 s cap
+ * killed W12d's garage matrix sheet and lead10-announce-s150-1920 (2026-10-10).
+ * Phones and frames up to 1.5 Mpx keep 60 s; larger frames get 180 s.
+ * hud-survey.mjs imports this one definition.
  */
 export function shotTimeoutMs(w, h) {
   const ww = Number(w) || 0, hh = Number(h) || 0;

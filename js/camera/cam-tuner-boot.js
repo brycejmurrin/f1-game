@@ -18,7 +18,7 @@ function create(G) {
       return _real;
     });
   }
-  const opener = FlybyPanel.createEditorOpener(G, "pm-camtune", ensure, "openCamTuner");
+  const opener = LazyEditorDoor.create({ G, button: "pm-camtune", ensure, method: "openCamTuner", settings: "pmsettings" });
   _refresh = () => { if (typeof CamTunerEditor !== "undefined" && CamTunerEditor.refresh) CamTunerEditor.refresh(); };
   return {
     buildCamTunePanel: () => ensure().then((r) => r && r.buildCamTunePanel && r.buildCamTunePanel()),

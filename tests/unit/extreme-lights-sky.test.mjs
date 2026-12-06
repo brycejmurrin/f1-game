@@ -17,14 +17,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 // One context holding the REAL quality preset (its FEATURES / SHED_ORDER) and the light island.
