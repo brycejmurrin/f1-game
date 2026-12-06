@@ -50,6 +50,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { each } from "./vm-filename-lint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const ALLOWLIST = "tests/data/html-sink-allowlist.json";
@@ -57,14 +58,6 @@ const SINK_PROPS = new Set(["innerHTML", "outerHTML", "srcdoc"]);
 
 // Call sinks -> index of the HTML argument. write/writeln only count on `document`.
 const CALL_SINKS = new Map([["insertAdjacentHTML", 1], ["createContextualFragment", 0], ["write", 0], ["writeln", 0]]);
-
-const SKIP_KEYS = new Set(["loc", "range", "type", "parent", "start", "end"]);
-function each(node, fn) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const n of node) each(n, fn); return; }
-  fn(node);
-  for (const k of Object.keys(node)) if (!SKIP_KEYS.has(k)) each(node[k], fn);
-}
 
 /** True when `n` can only ever evaluate to markup written in the source. */
 export function isConstantHtml(n) {

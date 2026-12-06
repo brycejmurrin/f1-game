@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { each } from "./vm-filename-lint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const MIGRATED = "tests/data/i18n-migrated.json";
@@ -33,14 +34,6 @@ const PLACEHOLDER_RE = /\{([A-Za-z_][\w]*)\}/g;
 const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 const MOJIBAKE_RE = /Ã.|Â.|â€.|â„¢|â€™|â€œ|â€\u009d/;
 const LETTER_RUN = /[A-Za-z]{3,}/;
-
-const SKIP_KEYS = new Set(["loc", "range", "type", "parent", "start", "end"]);
-function each(node, fn) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const n of node) each(n, fn); return; }
-  fn(node);
-  for (const k of Object.keys(node)) if (!SKIP_KEYS.has(k)) each(node[k], fn);
-}
 
 function baseLang(lang) {
   const tag = String(lang || "en");
