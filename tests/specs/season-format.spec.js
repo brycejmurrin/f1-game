@@ -10,7 +10,7 @@
 // covered by menu-survey). js/career/season-cal.js normalises whatever it reads,
 // so a seeded config is the same object the editor would have produced.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 const LANDSCAPE = { width: 844, height: 390 };
 
@@ -30,9 +30,8 @@ async function boot(page, cfg) {
     // reading as a points bug.
     localStorage.setItem("apex26.reliability", JSON.stringify("off"));
   }, cfg);
-  await page.goto("/");
   // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, undefined, { timeout: BOOT_MS, polling: 100 });
+  await bootApex(page);
   // Nothing here asserts a pixel, so stop drawing the 3D scene behind the menus —
   // under SwiftShader that is pure CPU. See tests/specs/season.spec.js.
   await page.evaluate(() => window.__apex.headless(true));

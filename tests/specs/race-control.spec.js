@@ -20,7 +20,7 @@
  * What is left here is what only an end-to-end page can answer: that the wiring
  * exists at all, and that the setting survives a reload.
  */
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 test.describe("race control in a page", () => {
   test("the layer boots at the shipped default and reports a coherent GREEN", async ({ loadTrack, page }) => {
@@ -63,9 +63,8 @@ test.describe("race control in a page", () => {
     // DEFAULT (`!(saved === false || saved === 0 || saved === "0")`), so it
     // tested the fallback, not the format. The write side of both directions is
     // asserted at the store instead, where it costs nothing.
-    await page.goto("/");
     // BOOT_MS, not a hand-rolled 10 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
     // The WRITE, through the real setter, then the raw bytes the loader will
     // read: GameStore JSON-encodes, so the falsy triple has to be looking at
     // the string "false" and not at "0" or "".
