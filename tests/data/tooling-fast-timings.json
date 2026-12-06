@@ -256,6 +256,7 @@
     "tests/unit/f1-dev-tools.test.mjs": 22200,
     "tests/unit/factory-ai-setup.test.mjs": 4100,
     "tests/unit/field-lod.test.mjs": 1500,
+    "tests/unit/fixed-step.test.mjs": 80,
     "tests/unit/first-race-census.test.mjs": 230,
     "tests/unit/fit-audit-car.test.mjs": 5100,
     "tests/unit/fixture-consumer-audit.test.mjs": 150,
