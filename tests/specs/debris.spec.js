@@ -5,7 +5,7 @@
 // disabled (no rapier fetch, zero steps), spawn debris from a real wall hit,
 // respect the pool cap, and replay a seeded episode bit-for-bit.
 import { test, expect } from "@playwright/test";
-import { BOOT_MS } from "../helpers/fixtures.js";
+import { BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 
 // How long rapier's WASM takes to load and initialise. Its OWN number, and
@@ -67,9 +67,7 @@ async function boot(page) {
   // file's last TT boot (CI run 37401839190). Debris measures the side-world,
   // not the garage.
   await pinFactorySeat(page);
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 async function startRace(page, id) {
