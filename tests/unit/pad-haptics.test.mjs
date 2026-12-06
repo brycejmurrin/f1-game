@@ -370,6 +370,26 @@ test("a remote pad owns the buzz: no local navigator.vibrate on the host (#7322 
   assert.deepEqual(off.local, [40], "no remote: the device itself buzzes");
   assert.deepEqual(off.remote, []);
 });
+test("haptics predicate table: vibrate absent, touch 0, touch > 0, remote (pin)", () => {
+  function row({ vibrate = false, touch = 0, remote = false } = {}) {
+    const nav = {};
+    if (vibrate) nav.vibrate = () => true;
+    nav.maxTouchPoints = touch;
+    const ctx = vm.createContext({ Math, isFinite, navigator: nav });
+    vm.runInContext(read("js/input/haptics.js"), ctx, { filename: absSrc("js/input/haptics.js") });
+    const IH = vm.runInContext("InputHaptics", ctx);
+    const H = IH.create({
+      clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)), activePad: () => null, padConnected: () => false,
+      remoteActive: () => remote, remoteHaptics: () => (remote ? () => {} : null), now: () => 0,
+    });
+    return { supported: H.hapticsSupported(), can: IH.navCanVibrate() };
+  }
+  assert.deepEqual(row(), { supported: false, can: false }, "vibrate absent");
+  assert.deepEqual(row({ vibrate: true, touch: 0 }), { supported: false, can: false }, "vibrate, no touch point");
+  assert.deepEqual(row({ vibrate: true, touch: 1 }), { supported: true, can: true }, "vibrate on a touch device");
+  assert.deepEqual(row({ remote: true }), { supported: true, can: false }, "remote haptics is the host flag, not the phone predicate");
+});
+
 test("a non-number duration is not a buzz (#7322 C4)", () => {
   const u = hapticsUnit(false);
   u.H.vibrate(NaN); u.H.vibrate(undefined); u.H.vibrate("x");
