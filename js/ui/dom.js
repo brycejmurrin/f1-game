@@ -1,7 +1,76 @@
 /* Apex 26 — Dom: the DOM/format helpers every DOM-built screen shares
    (el / h / writer / paintFold / fmtLap / fmtRaceClock / fmtGap / isDesktop / safeInsets / FOCUSABLE). Pure functions over `document` — no game state,
    no G. oneOf is the shared [[id, label]] guard (#7923 m15). Loads before its first consumer (js/audio/panel.js in tools/manifest.cjs);
-   career-ui and season-ui destructure it at eval. */
+   career-ui and season-ui destructure it at eval. LazyEditorDoor shares this script
+   slot (#7927 m4b): eagerScripts is exact, and this file already loads before the
+   camera, lighting and flyby doors. It is a separate global, not a Dom method,
+   because the door reads G. */
+// eagerScripts is exact, so the door shares this file. The bare `var` (no `=`)
+// keeps `const Dom` the file's first `name =` binding: moduleGlobals keys
+// typeofGuards off that one name, and seed-dom rewrites that first const.
+// `var` rather than a second `const` IIFE keeps the frozen Dom tail.
+var LazyEditorDoor;
+LazyEditorDoor = Object.freeze((function () {
+  "use strict";
+  // Both editor doors share one lazy bundle and one Settings route. Loading may
+  // finish after BACK, resume or a newer door; only that visit may reveal a dock.
+  let _pendingUiOpen = null;
+  /**
+   * @param {{ G: any, button: string, ensure: () => any, method: string }} opts
+   */
+  function create({ G, button: buttonId, ensure, method }) {
+    let pending = null, doorLabel = null;
+    function cancel() {
+      const request = pending;
+      pending = null;
+      if (request && request.observer) request.observer.disconnect();
+      if (_pendingUiOpen === request) _pendingUiOpen = null;
+    }
+    function bind() {
+      const button = G.$(buttonId);
+      if (button) button.onclick = () => open(true);
+    }
+    function open(fromUi) {
+      cancel();
+      // Follow the button's owning Settings page when destinations are reorganized.
+      const settings = G.$("pmsettings"), button = G.$(buttonId), host = button && button.closest('[id^="pm-panel-"]');
+      const visible = () => !!(settings && !settings.hidden && host && !host.hidden);
+      if (fromUi && !visible()) return Promise.resolve();
+      if (fromUi && _pendingUiOpen) _pendingUiOpen.cancel();
+      const request = { cancel, state: G.state, paused: G.paused, observer: null };
+      pending = request;
+      if (fromUi) {
+        _pendingUiOpen = request;
+        if (typeof MutationObserver !== "undefined") {
+          request.observer = new MutationObserver(() => { if (pending === request) cancel(); });
+          // Even hide-then-reopen ends the old visit. Observe only while waiting.
+          request.observer.observe(settings, { attributes: true, attributeFilter: ["hidden"] });
+          request.observer.observe(host, { attributes: true, attributeFilter: ["hidden"] });
+        }
+      }
+      return Promise.resolve().then(ensure).then((real) => {
+        if (pending !== request) return;
+        const changed = request.observer && request.observer.takeRecords().length > 0;
+        const allowed = !fromUi || (!changed && visible() && G.state === request.state && G.paused === request.paused);
+        cancel(); // real.open hides Settings itself; release its observer first.
+        if (!allowed) return;
+        if (real && typeof real[method] === "function") {
+          if (doorLabel && button) { button.textContent = doorLabel; doorLabel = null; }
+          real[method]();
+        } else if (fromUi && button) {
+          doorLabel ||= button.textContent;
+          button.textContent = doorLabel + " · RETRY";
+        }
+      }, (error) => {
+        if (pending === request) cancel();
+        Log.warn("game", "camera editor did not open", error);
+      });
+    }
+    bind();
+    return { open: () => open(false), cancel, bind };
+  }
+  return { create };
+})());
 const Dom = (function () {
   "use strict";
 
