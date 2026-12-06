@@ -207,7 +207,11 @@ export async function main(args = process.argv.slice(2)) {
     if (url) { const u = new URL(url); if (!["127.0.0.1", "localhost"].includes(u.hostname)) throw Error("--url must be a local page"); }
     const existing = readPids();
     if (existing?.procs.some(p => owns(p))) throw Error("already running; use status or stop first");
-    const why = browserOccupant() || refusal(); if (why) throw Error(`refusing to start: ${why}`);
+    const why = browserOccupant() || refusal();
+    if (why) {
+      console.log(JSON.stringify({ started: false, error: "debug_chrome_start_refused", message: `refusing to start: ${why}` }));
+      return 1;
+    }
     if (!existsSync(".git") && !existsSync(path.join(ROOT, "index.html"))) throw Error("run from the repo checkout");
     mkdirSync(DIR, { recursive: true }); mkdirSync(PROFILE, { recursive: true });
     const procs = [];

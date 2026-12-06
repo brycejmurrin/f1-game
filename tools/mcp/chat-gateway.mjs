@@ -121,7 +121,13 @@ function captureStartDidNotLaunch(route, args, body) {
     (body?.reused === true || body?.requestState === 'not_started');
 }
 
+function isSavedOutput(name, schema) {
+  return /^_*output_read$/.test(name) && schema?.required?.includes('artifact') &&
+    schema.properties?.format?.enum?.includes('original');
+}
+
 function browserEffect(route, args) {
+  if (isSavedOutput(route.original, route.tool.inputSchema)) return null;
   if (route.upstream !== APEX) {
     return Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, route.upstream) ? 'session' : null;
   }
@@ -276,6 +282,12 @@ export async function createGateway({
         const key = prefix + tool.name;
         if (routes.has(key)) throw new Error('Duplicate tool: ' + key);
         const exposed = {...tool, name: key};
+        // Connector argument projection needs a flat object. The saved-output
+        // wrapper still enforces its native per-format constraints on each call.
+        if (isSavedOutput(tool.name, tool.inputSchema) && tool.inputSchema.allOf) {
+          const {allOf: _formatConstraints, ...inputSchema} = tool.inputSchema;
+          exposed.inputSchema = inputSchema;
+        }
         if (DEBUG_LEASE_TOOLS.has(key)) {
           exposed.inputSchema = {...tool.inputSchema, properties: {...tool.inputSchema?.properties,
             ifOwner: {type: 'string', pattern: OWNER_RECEIPT.source,
@@ -653,7 +665,10 @@ export async function createGateway({
     const body = route.upstream === APEX ? resultBody(response) : null;
     if (attaching && response.isError) setDebugAttached(previouslyAttached);
     if (effect && route.upstream === APEX) {
-      if (preflightRefusal(response, body) || body?.mock === true || captureStartDidNotLaunch(route, args, body)) setOwner(prior);
+      const debugStartRefused = effect === 'debug-chrome' && response.isError &&
+        body?.error === 'debug_chrome_start_refused' && body?.out?.started === false;
+      if (preflightRefusal(response, body) || debugStartRefused || body?.mock === true ||
+          captureStartDidNotLaunch(route, args, body)) setOwner(prior);
       else if (typeof body?.jobId === 'string') setOwner({...owner, guard: 'job', jobId: body.jobId});
     }
     if (!response.isError && name === 'playwright_official__browser_close' && owner?.upstream === route.upstream) setOwner(null);

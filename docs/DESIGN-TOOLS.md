@@ -223,6 +223,15 @@ when it was written; the pinned install is now `tools/env/install-blender.sh`'s
 
 ### Two-worker Bahrain pilot
 
+The first accepted hosted deployment used the Apex 1.19.0 checkout
+`5375bf6a6263a0717c0f0cd474df64ead173791d`, the gateway changes recorded in
+`54a45deec9`, and private plugin 1.0.6. The hosted and native catalogs listed
+157 tools. Acceptance verified simultaneous Bahrain capture and debugger
+pause, rejection of a stale receipt, capture cancellation followed by
+debugger resume, and sequential Playwright and Chrome DevTools checks.
+Both workers finished idle. The hosted connector did not expose comparable
+schema digests.
+
 The existing private app keeps one stdio gateway and tunnel client. The debugger
 runs beside that gateway. The capture worker runs the pinned Apex checkout as
 a loopback HTTP service. A separate SSH forward on the gateway host connects

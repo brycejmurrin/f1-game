@@ -80,6 +80,60 @@ async function memoryUpstream(tools, callTool, listChanged=false){
 
 const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
 
+test('gateway only clears a debug start lease for a confirmed pre-launch refusal', async () => {
+  const idle = {ok: true, out: {running: false}};
+  const refusal = {ok: false, error: 'debug_chrome_start_refused', out: {started: false}};
+  const uncertain = {ok: false, error: 'timeout'};
+  let startReply = refusal;
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: family === 'apex-tools'
+      ? ['apex_status','apex_debug_chrome'].map(name => ({...probeTool,name})) : [probeTool]}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (args.action === 'status') return mcpBody(idle);
+      return {...mcpBody(startReply), isError: true};
+    },
+  })});
+  const start = () => gateway.call({name:'apex_tools__apex_debug_chrome', arguments:{action:'start'}});
+  const status = async () => (await gateway.call({name:BROWSER_STATUS, arguments:{target:'apex'}})).structuredContent;
+  try {
+    assert.equal((await start()).isError,true);
+    assert.equal((await status()).owner,null);
+    startReply = uncertain;
+    assert.equal((await start()).isError,true);
+    assert.equal((await status()).owner.guard,'debug-chrome');
+  } finally { await gateway.close(); }
+});
+
+test('gateway exposes saved-output arguments as a flat object for hosted callers', async () => {
+  const inputSchema = {type:'object', required:['artifact'], additionalProperties:false,
+    properties:{artifact:{type:'string'},format:{type:'string',enum:['page','collection','original']}},
+    allOf:[{if:{properties:{format:{const:'original'}}},then:{required:['outputLevel']}}]};
+  const gateway = await createGateway({connect: async () => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools:[probeTool,{...probeTool,name:'output_read',inputSchema}]}),
+    callTool: async () => probeResult,
+  })});
+  try {
+    const catalog = await gateway.catalog();
+    for (const family of UPSTREAMS) {
+      const schema = catalog.get(family.replaceAll('-','_')+'__output_read').tool.inputSchema;
+      assert.equal(schema.allOf,undefined);
+      assert.deepEqual(schema.required,['artifact']);
+      assert.deepEqual(schema.properties,inputSchema.properties);
+    }
+    assert.equal(inputSchema.allOf.length,1,'upstream schema is preserved');
+    const browserStatus = async () => (await gateway.call({name:BROWSER_STATUS, arguments:{target:'playwright'}})).structuredContent;
+    await gateway.call({name:'playwright_official__probe'});
+    const owner = await browserStatus();
+    assert.equal(owner.owner.family,'playwright-official');
+    const output = await gateway.call({name:'chrome_devtools__output_read', arguments:{artifact:'saved'}});
+    assert.equal(output.isError,undefined);
+    assert.equal((await browserStatus()).ownerReceipt,owner.ownerReceipt);
+  } finally { await gateway.close(); }
+});
+
 test('gateway keeps a debug lease while direct Chrome status reports a live browser', async () => {
   let running = true;
   const forwarded = [];
