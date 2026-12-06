@@ -118,6 +118,27 @@ const Droplets = (function () {
   }
   function _low() { return typeof GfxQuality !== "undefined" && GfxQuality.current && GfxQuality.current() === "low"; }
 
+  // #fx-droplets is built after #game; #fx-visor after #fx-droplets or #game.
+  // VisorOptics reads low and lookupFxCanvas at call time. Ids stay literals.
+  function lookupFxCanvas(id, opts) {
+    const after = (opts && opts.after) || [];
+    let cv = null;
+    if (typeof document !== "undefined" && document.getElementById) {
+      cv = id === "fx-visor" ? document.getElementById("fx-visor") : document.getElementById("fx-droplets");
+    }
+    if (!cv && typeof document !== "undefined" && document.createElement && document.getElementById) {
+      const anchor = (after[0] === "fx-droplets" && document.getElementById("fx-droplets")) || document.getElementById("game");
+      if (anchor && anchor.parentNode) {
+        cv = document.createElement("canvas");
+        cv.id = id;
+        cv.setAttribute("aria-hidden", "true");
+        cv.hidden = true;
+        anchor.parentNode.insertBefore(cv, anchor.nextSibling);
+      }
+    }
+    return cv;
+  }
+
   /** Drops per second for a frame.rain value (0 below falling rain); storm is heavier. */
   function rate(rain, storm, reduced) {
     if (!(rain >= RAIN_MIN)) return 0;
@@ -133,20 +154,10 @@ const Droplets = (function () {
   function _lookup() {
     if (_looked) return _cv;
     _looked = true;
-    _cv = (typeof document !== "undefined" && document.getElementById) ? document.getElementById("fx-droplets") : null;
-    if (!_cv && typeof document !== "undefined" && document.createElement) {
-      // No static element in this shell: build it right after #game, the
-      // #game-soft pattern (js/render/glx/glx.js ensureSoftDisplay); the
-      // css/tokens.css #fx-droplets rule places it either way.
-      const game = document.getElementById ? document.getElementById("game") : null;
-      if (game && game.parentNode) {
-        _cv = document.createElement("canvas");
-        _cv.id = "fx-droplets";
-        _cv.setAttribute("aria-hidden", "true");
-        _cv.hidden = true;
-        game.parentNode.insertBefore(_cv, game.nextSibling);
-      }
-    }
+    // No static element in this shell: build it right after #game, the
+    // #game-soft pattern (js/render/glx/glx.js ensureSoftDisplay); the
+    // css/tokens.css #fx-droplets rule places it either way.
+    _cv = lookupFxCanvas("fx-droplets", { after: ["game"] });
     _ctx = _cv && _cv.getContext ? _cv.getContext("2d") : null;
     if (!_ctx) { _cv = null; return null; }
     Log.info("game", "Droplets: lens overlay ready");
@@ -378,6 +389,6 @@ const Droplets = (function () {
   function clear() { if (typeof VisorOptics !== "undefined") VisorOptics.clear(); _show(false); }
   function stats() { return { n: _n, shown: _shown, cap: cap(_mob(), _reduced), w: _w, h: _h, first: _n ? { x: _x[0], y: _y[0], radius: _r[0], age: _age[0], hitAge: _hit[0], vx: _vx[0], vy: _vy[0] } : null }; }
 
-  return { tick, clear, stats, rate, cap, waterLens };
+  return { tick, clear, stats, rate, cap, waterLens, low: _low, lookupFxCanvas };
 })();
 Object.freeze(Droplets);

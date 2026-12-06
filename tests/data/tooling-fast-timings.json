@@ -289,6 +289,7 @@
     "tests/unit/free-cam.test.mjs": 790,
     "tests/unit/frozen-globals.test.mjs": 580,
     "tests/unit/frustum-buckets.test.mjs": 220,
+    "tests/unit/fx-low-lookup.test.mjs": 400,
     "tests/unit/gallery-capture-draws.test.mjs": 130,
     "tests/unit/game-ctx-closed.test.mjs": 2200,
     "tests/unit/game-ctx-surface.test.mjs": 21200,
