@@ -1,6 +1,7 @@
 // apex-tools-mcp-agents.test.mjs — apex-tools MCP (local CLI wrap): the vendor-read wraps apex_claude_agents and apex_cursor_agents.
 // APEX_MCP_MOCK=1 / dryRun only — no Chromium, no network. One of eight files split from the
 // original apex-tools-mcp.test.mjs (T1-16, #3043); shared fixtures: tests/helpers/apex-tools-mcp.mjs.
+import "../helpers/git-fixture-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
