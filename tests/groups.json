@@ -456,6 +456,7 @@
     "// TrackDesignerProps (js/editor/props.js): capped place/remove scenery props; sanitize, caps, place/remove, CustomTracks id, APXT1/APXT2 codec. ~0.3 s.",
     "tests/unit/designer-props.test.mjs",
     "tests/unit/designer-selection-range-end.test.mjs",
+    "tests/unit/designer-share-card.test.mjs",
     "tests/unit/destructure-usage.test.mjs",
     "// #2963: first-divergent-step finder over game-vm stepTrace (player/field/rng/timers).",
     "tests/unit/determinism-bisect.test.mjs",

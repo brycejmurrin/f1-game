@@ -65,6 +65,7 @@
     "DataTelemetryView",
     "DesignerCanvas",
     "DesignerProfile",
+    "DesignerShareCard",
     "DesignerWorkspace",
     "Dom",
     "DriverRatings",
