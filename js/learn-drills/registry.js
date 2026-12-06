@@ -21,8 +21,7 @@
    own retry(G, port) replays its rounds where RETRY would rewind the coach (#6559 steps 16-17).
    THE ARC NEVER REACHES THE DRIVER: nothing in js/learn-drills/ reads curvature or the racing line
    (tests/unit/drill-registry.test.mjs). Not MasteryStore.DRILLS (practice goals): a separate namespace.
-   LAZY_LEARN; js/ui/learn-door.js defines the Aero drill lazily (its open()), never at eval: the bundle loads with no
-   edges, so list order is not evaluation order. */
+   LAZY_LEARN; ensureDefined() registers every descriptor module once the bundle (or a test VM) has loaded it. */
 const DrillRegistry = (function () {
   "use strict";
 
@@ -43,8 +42,18 @@ const DrillRegistry = (function () {
     return d;
   }
   let foreign = false;
-  /** A drill host outside this registry (the Thumb drill) marks itself live, so launch() refuses meanwhile. */
+  /** The Thumb drill host: hold(true) while it is live so registry launch() refuses (one foreign host). */
   const hold = on => { foreign = !!on; };
+  const thumbHostBusy = () => foreign;
+  /** The registry drill host from game.js (create/launch): a live descriptor drill blocks the Thumb host. */
+  function registryHostBusy(G) {
+    const host = G.drills?.();
+    return !!(host && host.active());
+  }
+  /** Idempotent: the Aero descriptor evaluates before later LAZY_LEARN drills; every other module calls define() at eval. */
+  function ensureDefined() {
+    if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
+  }
   const get = id => defs.get(id) || null;
   const ids = () => [...defs.keys()];
   const forLesson = lesson => [...defs.values()].filter(d => d.lesson === lesson);
@@ -100,7 +109,7 @@ const DrillRegistry = (function () {
     function launch(id, variant) {
       const d = defs.get(id);
       if (!d || current || G.state !== "menu" || G.netPlay.active()) return false;
-      if (foreign) return false;   // another drill host (the Thumb drill) is live: one at a time
+      if (thumbHostBusy()) return false;
       const s = d.setup;
       const track = Tracks.LIST.findIndex(def => def.id === s.track);
       if (track < 0) return false;
@@ -276,6 +285,6 @@ const DrillRegistry = (function () {
     };
   }
 
-  return { define, get, ids, forLesson, create, physOf, hold };
+  return { define, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined };
 })();
 Object.freeze(DrillRegistry);
