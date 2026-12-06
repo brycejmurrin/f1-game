@@ -496,11 +496,7 @@ const TLX = (function () {
       // preserveDrawingBuffer, so SAVE SCREENSHOT must read in the task that
       // presented. Woken from inside present(); "stale" when none came (paused).
       const _frameWaiters = [];
-      const _awaitFrame = (ms) => new Promise((resolve) => {
-        const w = () => { clearTimeout(t); resolve("frame"); };
-        const t = setTimeout(() => { const i = _frameWaiters.indexOf(w); if (i >= 0) _frameWaiters.splice(i, 1); resolve("stale"); }, ms);
-        _frameWaiters.push(w);
-      });
+      const _awaitFrame = (ms) => SoftWaiters.awaitFrame(_frameWaiters, ms);
       // Layout/CSS size follows the VISIBLE canvas. Soft-present is a sibling
       // 2D overlay — never getContext("2d") on #game (one context type per
       // canvas for life; three's WebGPU configure is lazy on first present).
@@ -5015,13 +5011,7 @@ const TLX = (function () {
         });
       }
       function _softBlitNotify() {
-        _softBlitGen++;
-        const keep = [];
-        const ws = _softPresentWaiters.splice(0);
-        for (let i = 0; i < ws.length; i++) {
-          try { if (!ws[i](_softBlitGen)) keep.push(ws[i]); } catch (_) { /* harness waiter */ }
-        }
-        for (let j = 0; j < keep.length; j++) _softPresentWaiters.push(keep[j]);
+        _softBlitGen = SoftWaiters.notify(_softPresentWaiters, _softBlitGen);
       }
       function _finishSoftBlitRead() {
         _softReadPending = false;
@@ -6126,23 +6116,7 @@ const TLX = (function () {
           if (!_displayCtx) return Promise.reject(new Error("no display ctx"));
           const start = _softBlitGen;
           const ms = timeoutMs != null ? timeoutMs : 15000;
-          return new Promise(function (resolve, reject) {
-            let waiter = null;
-            const timer = setTimeout(function () {
-              const i = _softPresentWaiters.indexOf(waiter);
-              if (i >= 0) _softPresentWaiters.splice(i, 1);
-              reject(new Error("awaitSoftPresent timeout after " + ms + " ms"));
-            }, ms);
-            waiter = function (gen) {
-              if (gen > start) {
-                try { clearTimeout(timer); } catch (_) { /* harness */ }
-                resolve(gen);
-                return true;
-              }
-              return false;
-            };
-            _softPresentWaiters.push(waiter);
-          });
+          return SoftWaiters.await(_softPresentWaiters, start, ms);
         },
         invalidateSoftPresent() { _cancelSoftBlits(); },
         softPresent() { return !!_softBlit; },
@@ -6804,7 +6778,7 @@ const TLX = (function () {
           }
           _presentN++;
           _presentMs += (_presentAcc - _presentMs) * 0.1; _presentAcc = 0;
-          if (painted && _frameWaiters.length) _frameWaiters.splice(0).forEach((w) => w());
+          if (painted && _frameWaiters.length) SoftWaiters.drainFrame(_frameWaiters);
           // AUTO SELF-HEAL: a WebGPU device that rejects work early is a
           // device that is drawing part of the scene, and nothing above can
           // see that — a rejected lit pipeline throws nothing on the JS side,
