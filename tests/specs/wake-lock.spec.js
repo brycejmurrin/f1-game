@@ -12,7 +12,7 @@
 // document hidden, mirroring the platform's own behaviour ("the lock is
 // released whenever the page is hidden, and not given back"), so the
 // re-acquire-on-visible path is exercised for real rather than assumed.
-import { test, expect, BOOT_MS, TRACK_MS, clickLive, collectPageErrors } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, TRACK_MS, clickLive, collectPageErrors, bootApex } from "../helpers/fixtures.js";
 
 async function mockWakeLock(page) {
   await page.addInitScript(() => {
@@ -61,9 +61,8 @@ async function mockWakeLock(page) {
 const WAIT = { polling: 100, timeout: TRACK_MS };
 
 async function boot(page) {
-  await page.goto("/");
   // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 test.describe("Screen wake lock — held for the duration of a race", () => {

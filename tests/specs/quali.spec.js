@@ -18,7 +18,7 @@
 import { CONTRACT_WINDOWS } from "../helpers/iphone15.mjs";
 import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
-import { RACE_BUILD_MS } from "../helpers/fixtures.js";
+import { RACE_BUILD_MS, bootApex } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
 const LANDSCAPE = { width: 844, height: 390 };
@@ -28,10 +28,9 @@ async function boot(page) {
   // one-off Grand Prix would open #quali. These tests guard session routing on a non-qualifying rule;
   // that GO opens the sheet under the shipped default is tests/specs/shipped-defaults.spec.js's.
   await page.addInitScript(() => { try { localStorage.setItem("apex26.raceGrid", JSON.stringify("random")); } catch (_) {} });
-  await page.goto("/");
   // Hot CI shards: cold __apex boot can exceed BOOT_MS (45 s); race builds use
   // raceFrom()'s RACE_BUILD_MS. Title boot gets the same build margin here.
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: RACE_BUILD_MS });
+  await bootApex(page, { timeout: RACE_BUILD_MS });
 }
 
 // A RACE STARTED FROM THE UI IS A BUILD, NOT A BOOT (R3-CI-HEALTH-5). Every

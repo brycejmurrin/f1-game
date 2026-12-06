@@ -1,6 +1,6 @@
 // @ts-check
 // SwiftShader race-entry stage regression — menu START RACE vs START PRACTICE (issue #1881).
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import { loadingProbeReady } from "../../tools/shot/loading-probe.mjs";
 import {
@@ -19,8 +19,7 @@ async function boot(page) {
   await page.addInitScript((preset) => {
     try { localStorage.setItem("apex26.gfxPreset", JSON.stringify(preset)); } catch (_) { /* */ }
   }, SCENARIO.gfxPreset);
-  await page.goto("/?fullIntro=1");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page, { url: "/?fullIntro=1" });
 }
 
 // Practice's rolling start goes count->race before the first ready present, so

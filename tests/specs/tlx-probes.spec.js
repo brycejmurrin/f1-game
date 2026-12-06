@@ -65,9 +65,8 @@ test.describe("TLX — boot", () => {
     page.on("console", (msg) => {
       if (msg.type() === "error" && !/favicon/i.test(msg.text())) errors.push(msg.text());
     });
-    await page.goto("/");
     // BOOT_MS, not a hand-rolled 30 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page);
 
     // The descriptor-copy install is the compatibility contract: the SAME GLX
     // object every test monkey-patches must now carry the TLX surface.
@@ -685,8 +684,7 @@ test.describe("TLX — boot", () => {
 // Exercise the real installed backend and scene registry, not a mock map.
 // No pixels are claimed here: this checks ownership immediately after free.
 test('freeing batched decal meshes removes their hidden scene objects', async ({ page }) => {
-  await page.goto('/?three-devtools=1');
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page, { url: '/?three-devtools=1' });
   expect(await page.evaluate(() => GLX.backend)).toBe('three');
   await page.evaluate(() => window.__apex.headless(true));
   await page.waitForFunction(() => !GLX.warming(), null, { polling: 100, timeout: 60000 });
