@@ -8,11 +8,12 @@
 // Exit codes mirror `test-bg.mjs --wait`: 0 pushed/passed, 1 failed (or died with no verdict), 124 still running.
 import fs from "node:fs";
 import path from "node:path";
+import { isZombie, readProcStat } from "./proc-stat-reader.mjs";
 
 export const DEFAULT_LOG = path.join("artifacts", "logs", "deploy.log");
 
 export const pidAlive = (pid) => {
-  try { if (/^\d+ \(.*\) Z/.test(fs.readFileSync(`/proc/${pid}/stat`, "utf8"))) return false; } catch { /* no /proc: fall through */ }   // a zombie is gone
+  try { if (isZombie(readProcStat(pid, fs))) return false; } catch { /* no /proc: fall through */ }   // a zombie is gone
   try { process.kill(pid, 0); return true; }
   catch (e) { return e.code === "EPERM"; }
 };
