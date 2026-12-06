@@ -1,9 +1,12 @@
 // @doc UI flows pure core: flags, catalogs, evidence → pass/fail/warn/skip rows, --diff, flows.md.
 // @skill ui-menu-a11y
-// No browser, no I/O: tests/unit/ui-flows.test.mjs pins every function here.
+// No browser and no filesystem calls: tests/unit/ui-flows.test.mjs pins every function here.
 // The probes that gather the evidence live in ./probes.mjs (Chromium; parent-only).
+import os from "node:os";
 import path from "node:path";
 import { makeFlags, CliArgError } from "../../lib/cli-args.mjs";
+import { assertRepoOutput } from "../../lib/output-paths.mjs";
+import { FLOW_DOOR_SPEC, menuDoor } from "../menu-readiness.mjs";
 
 export const CHECKS = Object.freeze(["doors", "doubletap", "focus", "escape", "back", "persist", "search", "rotate", "dpad"]);
 export const CHECK_INFO = Object.freeze({
@@ -37,16 +40,13 @@ export const PERSIST_TRANSIENT = Object.freeze({
 });
 export const BACK_DOORS = Object.freeze(["mb-settings", "mb-race", "mb-help"]);
 export const SEARCH_QUERY = "fov";
-// Screens for rotate and dpad: a door chain from the title (null = the title itself).
-export const SCREENS = Object.freeze([
-  { name: "title", open: [] },
-  { name: "select", open: ["#mb-race"] },
-  { name: "settings", open: ["#mb-settings"] },
-  { name: "settings-appearance", open: ["#mb-settings", "#pm-open-appearance"] },
-  { name: "career", open: ["#mb-career"] },
-  { name: "help", open: ["#mb-help"] },
-  { name: "datahub", open: ["#mb-data"] },
-]);
+// Screens for rotate and dpad: a named subset of menu-doors. The first click and
+// root come from that table; openTail is this tool's own chain after it.
+export const SCREENS = Object.freeze(FLOW_DOOR_SPEC.map((spec) => {
+  const door = menuDoor(spec.id);
+  const open = door.firstClick ? [door.firstClick, ...(spec.openTail || [])] : [...(spec.openTail || [])];
+  return { name: spec.name, root: door.root, open };
+}));
 export const ROTATE_SCREENS = Object.freeze(["settings-appearance", "select", "career", "help", "datahub"]);
 export const DPAD_SCREENS = Object.freeze(["title", "select", "help", "settings", "career", "datahub"]);
 export const STATUSES = Object.freeze(["pass", "fail", "warn", "skip"]);
@@ -96,20 +96,22 @@ export function parseOptions(argv, { root = process.cwd() } = {}) {
   const [width, height] = vp.split("x").map(Number);
   if (width < 240 || width > 3840 || height < 240 || height > 2160) throw new CliArgError("--viewport: width 240..3840, height 240..2160");
   if (f.has("--touch") && f.has("--mouse")) throw new CliArgError("--touch and --mouse are exclusive");
-  const outDir = path.resolve(root, flag("--out", "artifacts/ui-flows"));
-  const rel = path.relative(root, outDir);
-  const outside = rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel);
-  if (!outside && !/^(artifacts|scratch)([\\/]|$)/.test(rel)) throw new CliArgError("Inside the repository, --out must be under artifacts/ or scratch/");
+  const outDir = assertRepoOutput(root, path.resolve(root, flag("--out", "artifacts/ui-flows")), CliArgError);
   const diff = flag("--diff");
   if (diff !== null && !String(diff).trim()) throw new CliArgError("--diff requires a flows.json path");
   return { checks: CHECKS.filter((c) => checks.includes(c)), doors, viewport: { width, height }, touch: !f.has("--mouse"),
     outDir, diff: diff === null ? null : path.resolve(root, diff), list: f.has("--list"), help: f.has("--help") };
 }
 
-/** Retryable refusal (EX_TEMPFAIL 75), as tools/ui/explorer.mjs. */
+/** Retryable refusal (EX_TEMPFAIL 75). One loadDeferral for explorer and flows. */
 export function deferral(reason) { return Object.assign(new Error(reason), { exitCode: 75 }); }
-export function loadDeferral(load) {
-  return load >= 3 ? deferral(`Browser deferred: load average ${load.toFixed(2)} is >= 3; do not start another software-rendered run`) : null;
+export function loadDeferral(load = os.loadavg()[0]) {
+  if (!(load >= 3)) return null;
+  const shown = typeof load === "number" && Number.isFinite(load) ? load.toFixed(2) : String(load);
+  return Object.assign(
+    new Error(`Browser deferred: load average ${shown} is >= 3; do not start another software-rendered run`),
+    { exitCode: 75 },
+  );
 }
 
 export function row(check, target, status, detail, evidence = null) {

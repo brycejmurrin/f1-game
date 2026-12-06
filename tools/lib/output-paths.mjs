@@ -35,6 +35,20 @@ export function resolveContainedChild(base, child, name = "path") {
 
 export const OUTPUT_ROOTS = Object.freeze(["artifacts", "scratch"]);
 
+/**
+ * Inside the repository, --out must be under artifacts/ or scratch/.
+ * A path that leaves the repository is returned unchanged. `ErrorClass` lets a
+ * CLI throw its own arg error (flows uses CliArgError) without a second check.
+ */
+export function assertRepoOutput(root, dir, ErrorClass = Error) {
+  const rel = relative(root, dir);
+  const outside = rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel);
+  if (!outside && !/^(artifacts|scratch)([\\/]|$)/.test(rel)) {
+    throw new ErrorClass("Inside the repository, --out must be under artifacts/ or scratch/");
+  }
+  return dir;
+}
+
 // Resolve existing ancestors even when the destination itself does not exist.
 // lstat also catches dangling symlinks: those must fail, not look nonexistent.
 function physicalPath(target) {
