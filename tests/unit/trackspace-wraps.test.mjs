@@ -65,38 +65,39 @@ function loadTrackSpace() {
   return sandbox.TrackSpace;
 }
 
-// Chosen helper: flyby's `|| 1` double-mod. The other four differ only where a
-// built lap cannot exist (tracks.js throws unless total > 1) or where the
-// result is -0 rather than +0 (same sample index, same comparisons).
+// Chosen helper: trackside's single remainder plus the `|| 1` guard. Flyby's
+// second modulo moves an in-range arc by an ulp; that form on game.js wrapS
+// changed the driving model (AI vmax, pit-wall, trackFrom). total 0 cannot
+// be built (tracks.js throws unless total > 1). -0 and +0 index the same sample.
 const DISAGREE = [
-  "extra-rigs total=1000 wrap(-0): old=-0 helper=0",
-  "trackside total=1000 wrap(-0): old=-0 helper=0",
-  "vantage total=1000 wrap(-0): old=-0 helper=0",
-  "game total=1000 wrap(-0): old=-0 helper=0",
-  "extra-rigs total=0 wrap(-5): old=NaN helper=0",
-  "trackside total=0 wrap(-5): old=-0 helper=0",
-  "vantage total=0 wrap(-5): old=NaN helper=0",
-  "game total=0 wrap(-5): old=NaN helper=0",
+  "flyby-seq total=1000 wrap(-0): old=0 helper=-0",
+  "extra-rigs total=0 wrap(-5): old=NaN helper=-0",
+  "flyby-seq total=0 wrap(-5): old=0 helper=-0",
+  "vantage total=0 wrap(-5): old=NaN helper=-0",
+  "game total=0 wrap(-5): old=NaN helper=-0",
   "extra-rigs total=0 wrap(total): old=NaN helper=0",
   "vantage total=0 wrap(total): old=NaN helper=0",
   "game total=0 wrap(total): old=NaN helper=0",
   "extra-rigs total=0 wrap(2*total+1): old=NaN helper=0",
   "vantage total=0 wrap(2*total+1): old=NaN helper=0",
   "game total=0 wrap(2*total+1): old=NaN helper=0",
-  "extra-rigs total=0 wrap(-0): old=NaN helper=0",
-  "trackside total=0 wrap(-0): old=-0 helper=0",
-  "vantage total=0 wrap(-0): old=NaN helper=0",
-  "game total=0 wrap(-0): old=NaN helper=0",
+  "extra-rigs total=0 wrap(-0): old=NaN helper=-0",
+  "flyby-seq total=0 wrap(-0): old=0 helper=-0",
+  "vantage total=0 wrap(-0): old=NaN helper=-0",
+  "game total=0 wrap(-0): old=NaN helper=-0",
 ];
 
-test("TrackSpace.wrapS matches flyby on every row; the other copies disagree only on the named cells", () => {
+test("TrackSpace.wrapS matches the play copies on a real lap; disagreements are the named cells", () => {
   const TrackSpace = loadTrackSpace();
   const disagree = [];
   for (const total of [1000, 0]) {
     const track = { total };
     for (const [label, s] of cases(total)) {
       const got = TrackSpace.wrapS(track, s);
-      assert.equal(Object.is(got, flyby(track, s)), true, `helper vs flyby-seq total=${total} ${label}`);
+      if (total > 0) {
+        assert.equal(Object.is(got, gameWrap(track, s)), true, `helper vs game total=${total} ${label}`);
+        assert.equal(Object.is(got, trackside(track, s)), true, `helper vs trackside total=${total} ${label}`);
+      }
       for (const [name, fn] of COPIES) {
         const old = fn(track, s);
         if (!Object.is(old, got)) disagree.push(`${name} total=${total} ${label}: old=${shown(old)} helper=${shown(got)}`);
@@ -104,6 +105,11 @@ test("TrackSpace.wrapS matches flyby on every row; the other copies disagree onl
     }
   }
   assert.deepEqual(disagree, DISAGREE);
+  // A second modulo is not a no-op on an in-range arc. The helper must stay
+  // on the single remainder or the driving-model pins move.
+  const lap = { total: 5793.25 }, s = 8.376071428571427;
+  assert.equal(Object.is(TrackSpace.wrapS(lap, s), gameWrap(lap, s)), true);
+  assert.equal(Object.is(TrackSpace.wrapS(lap, s), flyby(lap, s)), false);
 });
 
 test("camera wrap copies are one-line calls and game.js wrapS stays a one-line call", () => {

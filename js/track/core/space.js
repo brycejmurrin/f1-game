@@ -8,11 +8,15 @@ const TrackSpace = (function () {
     return ((n % 1) + 1) % 1;
   };
 
-  // Arc metres on a loop. `|| 1` is the zero-total guard flyby-seq and trackside
-  // already carried; a built lap throws unless total > 1 (tracks.js).
+  // Arc metres on a loop. One remainder, then add the length when it is
+  // negative: the form game.js, extra-rigs, vantage and trackside used. A
+  // second modulo (flyby's `((s % L) + L) % L`) moves an in-range value by an
+  // ulp and changes the driving model. `|| 1` is the zero-total guard flyby
+  // and trackside carried; a built lap throws unless total > 1 (tracks.js).
   function wrapS(track, s) {
     const total = track.total || 1;
-    return ((s % total) + total) % total;
+    let v = s % total;
+    return v < 0 ? v + total : v;
   }
 
   // Camera tuner track id. Same short-circuit the panel wrote inline: def.id,
