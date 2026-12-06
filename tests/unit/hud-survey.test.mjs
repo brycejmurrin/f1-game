@@ -704,6 +704,24 @@ test("MCP: dryRun argv is pinned, one-cell for apex_hud_shot, and accepted by th
   }
 });
 
+test("MCP: apex_hud_shot and apex_hud_survey cellTimeoutMs pins --shot-timeout and dryRun reports the deadline", () => {
+  const body = (r) => JSON.parse(r.stdout);
+  const shot = body(mcp("apex_hud_shot", { dryRun: true, device: "desktop-1280", cellTimeoutMs: 120000 }));
+  assert.equal(shot.ok, true);
+  assert.equal(shot.cellTimeoutMs, 120000);
+  assert.equal(shot.argv[shot.argv.indexOf("--shot-timeout") + 1], "120000");
+  assert.equal(parseArgs(shot.argv.slice(2)).shotTimeoutMs, 120000);
+  const survey = body(mcp("apex_hud_survey", { dryRun: true, matrix: "quick", cellTimeoutMs: 150000 }));
+  assert.equal(survey.cellTimeoutMs, 150000);
+  const bad = body(mcp("apex_hud_shot", { dryRun: true, cellTimeoutMs: 9000 }));
+  assert.equal(bad.error, "bad_args");
+  const legacy = body(mcp("apex_hud_shot", { dryRun: true, shotTimeout: 120000 }));
+  assert.equal(legacy.error, "bad_args");
+  const def = body(mcp("apex_hud_shot", { dryRun: true, device: "desktop-1920" }));
+  assert.equal(def.cellTimeoutMs, 180000);
+  assert.equal(def.argv.indexOf("--shot-timeout"), -1);
+});
+
 test("MCP: a matrix file must be valid survey JSON under scratch/ before any lock", () => {
   const dir = (fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true }), fs.mkdtempSync(path.join(ROOT, "scratch", "hud-mcp-")));
   try {

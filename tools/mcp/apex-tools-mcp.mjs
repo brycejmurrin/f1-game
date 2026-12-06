@@ -46,9 +46,10 @@ import { planSimulationTrace, SIM_TRACE_SCHEMA } from "./apex-sim-trace.mjs";
 import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
 import {
   CellError, ELEMENT_TOGGLES as HUD_TOGGLES, ENUMS as HUD_ENUMS, PRESETS as HUD_PRESETS, SCALES as HUD_SCALES,
-  expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
+  DEVICES, expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
   HUD_DEVICE_ALIASES,
 } from "../lib/hud-survey-matrix.mjs";
+import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 
@@ -886,6 +887,7 @@ const CATALOG = [
         off: { type: "array", items: { type: "string", enum: Object.keys(HUD_TOGGLES) }, description: "HudElements ids switched OFF." },
         inlineImage: { type: "boolean", description: "Also return the PNG as image content (≤ 1.5 MB; async:false only)." },
         backend: { type: "string", enum: ["three", "webgl2"], description: "Renderer the cell boots (default three = TLX; webgl2 = GLX)." },
+        cellTimeoutMs: { type: "integer", description: "Per-cell screenshot deadline in ms (10000..600000). Default scales with viewport area (60 s up to 1.5 Mpx, else 180 s)." },
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
@@ -908,6 +910,7 @@ const CATALOG = [
         async: { type: "boolean", description: "Default true = background hud_survey job (jobId); false = block for the whole matrix (minutes; host may time out)." },
         track: { type: "string" },
         frac: { type: "number" },
+        cellTimeoutMs: { type: "integer", description: "Per-cell screenshot deadline in ms (10000..600000). Default scales with viewport area (60 s up to 1.5 Mpx, else 180 s)." },
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
@@ -1348,7 +1351,10 @@ bound("apex_garage", "frame", { anyOf: [{ type: "string", maxLength: 4096 }, { t
 bound("apex_garage", "diff", { minItems: 2, maxItems: 2, items: { type: "string", maxLength: 4096 } });
 bound("apex_frame_report", "u", { minItems: 1, maxItems: 64, items: { type: "number", minimum: 0, maximum: 1 } });
 bound("apex_frame_report", "frames", { minimum: 1, maximum: 120 });
-for (const name of ["apex_hud_shot", "apex_hud_survey"]) bound(name, "frac", { minimum: 0, maximum: 1 });
+for (const name of ["apex_hud_shot", "apex_hud_survey"]) {
+  bound(name, "frac", { minimum: 0, maximum: 1 });
+  bound(name, "cellTimeoutMs", { type: "integer", minimum: 10000, maximum: 600000 });
+}
 for (const k of ["hudScale", "uiScale", "btnScale"]) bound("apex_hud_shot", k, { minimum: HUD_SCALES[k][0], maximum: HUD_SCALES[k][1] });
 bound("apex_hud_shot", "off", { maxItems: 14 });
 bound("apex_hud_survey", "shard", { maxLength: 5 });
@@ -1545,10 +1551,16 @@ const HUD_KNOB_FLAGS = [["profile", "--profile"], ["layout", "--layout"], ["map"
   ["presetSet", "--preset-set"], ["textSize", "--text-size"], ["tod", "--tod"], ["steer", "--steer"], ["profileLive", "--profile-live"],
   ["uiScale", "--ui-scale"], ["btnScale", "--btn-scale"]];
 const hudStamp = () => new Date().toISOString().replace(/[:.]/g, "-").replace(/Z$/, "");
+function hudPushCellTimeout(argv, args) {
+  if (args.cellTimeoutMs == null) return;
+  argv.push("--shot-timeout", String(args.cellTimeoutMs));
+}
+
 function hudCommonArgv(args, kind) {
   const argv = [...nodeTool(HUD_TOOL), "--json"];
   if (args.track) argv.push("--track", String(args.track));
   if (args.frac != null) argv.push("--frac", String(args.frac));
+  hudPushCellTimeout(argv, args);
   // The CLI pins three|webgl2 (apex26.gfxBackend); over MCP a cell silently
   // measured TLX whatever the caller meant until this flag (2026-10-05).
   if (args.backend) argv.push("--backend", String(args.backend));
@@ -1657,11 +1669,31 @@ function hudMockMock(argv) {
   return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }));
 }
 
+/** Explicit MCP `cellTimeoutMs` or the area default for one device / the survey's slowest cell. */
+export function resolveHudMcpCellTimeoutMs(name, args = {}) {
+  if (args.cellTimeoutMs != null) return Number(args.cellTimeoutMs);
+  if (name === "apex_hud_shot") {
+    const dev = DEVICES[args.device || "desktop-1280"] || DEVICES["desktop-1280"];
+    return shotTimeoutMs(dev.w, dev.h);
+  }
+  if (name !== "apex_hud_survey") return 60000;
+  try {
+    const m = args.matrix || "quick";
+    if (!["quick", "full", "leads", "exhaustive"].includes(m)) return 60000;
+    let cells = expandMatrix(m, args.track ? { track: args.track } : {}).cells;
+    if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
+    if (args.shard) { const sh = parseShard(args.shard); cells = shardCells(cells, sh.i, sh.n); }
+    if (!cells.length) return 60000;
+    return Math.max(...cells.map((c) => shotTimeoutMs(DEVICES[c.device].w, DEVICES[c.device].h)));
+  } catch { return 60000; }
+}
+
 /** What a HUD job really costs, for `estimateMs` (the kill budget below is deliberately generous and is NOT an
  *  estimate). Measured on this box with one cell (2026-10-17): hud_shot 57 s, hud_mock 39 s, hud_survey --only 47 s.
  *  hud_survey scales by boot groups and cells: ~40 s per boot + ~7 s per cell (one-sample calibration, #2673). */
 export function hudEstimateMs(name, args = {}, expand = expandMatrix) {
-  if (name === "apex_hud_shot") return 60000;
+  const cellMs = args.cellTimeoutMs != null ? resolveHudMcpCellTimeoutMs(name, args) : null;
+  if (name === "apex_hud_shot") return cellMs != null ? Math.max(60000, cellMs) : 60000;
   if (name === "apex_hud_mock") return 40000;
   try {
     const m = args.matrix || "quick";
@@ -1669,26 +1701,34 @@ export function hudEstimateMs(name, args = {}, expand = expandMatrix) {
       let cells = expand(m, args.track ? { track: args.track } : {}).cells;
       if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
       if (args.shard) { const sh = parseShard(args.shard); cells = shardCells(cells, sh.i, sh.n); }
-      return bootGroups(cells).length * 40000 + cells.length * (args.noShots ? 3000 : 7000);
+      const perCell = args.noShots ? 3000 : (cellMs != null ? Math.max(7000, cellMs) : 7000);
+      return bootGroups(cells).length * 40000 + cells.length * perCell;
     }
   } catch { /* unknown matrix: fall through */ }
-  return 60000;
+  return cellMs != null ? Math.max(60000, cellMs) : 60000;
 }
 
 /** Budget: twice the CLI's own estimate for the named matrix (+ 5 min), capped at 90 min. */
 const HUD_TIMEOUT_MS = (name, args) => {
-  if (name === "apex_hud_shot") return 420000;
+  const cellMs = args.cellTimeoutMs != null ? resolveHudMcpCellTimeoutMs(name, args) : null;
+  if (name === "apex_hud_shot") return cellMs != null ? Math.max(420000, cellMs + 240000) : 420000;
   if (name === "apex_hud_mock") return 600000;
   let est = 45;
+  let cells = [];
   try {
     const m = args.matrix || "quick";
     if (["quick", "full", "leads", "exhaustive"].includes(m)) {
-      let cells = expandMatrix(m, args.track ? { track: args.track } : {}).cells;
+      cells = expandMatrix(m, args.track ? { track: args.track } : {}).cells;
+      if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
       if (args.shard) { const s = parseShard(args.shard); cells = shardCells(cells, s.i, s.n); }
       est = estimateMinutes(cells, { shots: !args.noShots });
     }
   } catch { /* the argv builder already validated; keep the default */ }
-  return Math.min(90, est * 2 + 5) * 60000;
+  const matrixBudget = Math.min(90, est * 2 + 5) * 60000;
+  const cellFloor = cellMs != null && !args.noShots
+    ? bootGroups(cells).length * 60000 + cells.length * cellMs
+    : 0;
+  return Math.max(matrixBudget, cellFloor);
 };
 
 /** The CLI's --json summary → an MCP result: structuredContent, its serialized
@@ -2841,11 +2881,16 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const launchesBrowser = name === "apex_debug_chrome" && args.action === "start";
   if (args.dryRun) {
     if (tracePlan) return toolResult({ ok: true, dryRun: true, browser: false, ...tracePlan });
-    if ((locks || launchesBrowser) && !mockMode()) {
+    const hudDryRunPlan = args.dryRun && (name === "apex_hud_shot" || name === "apex_hud_survey" || name === "apex_hud_mock");
+    if ((locks || launchesBrowser) && !mockMode() && !hudDryRunPlan) {
       const busy = occupancyRefuse();
       if (busy) return busy;
     }
-    const result = dryRunBody(name, argv, env);
+    let result = dryRunBody(name, argv, env);
+    if (name === "apex_hud_shot" || name === "apex_hud_survey") {
+      const body = JSON.parse(result.content[0].text);
+      result = toolResult({ ...body, cellTimeoutMs: resolveHudMcpCellTimeoutMs(name, args) });
+    }
     return agent ? agentReceipt(result, vm) : result;
   }
 
