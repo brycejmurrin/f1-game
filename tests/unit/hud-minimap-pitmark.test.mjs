@@ -9,11 +9,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // The minimap left js/ui/hud.js for js/ui/hud-minimap.js (#1656); the block ends at create()'s return.
 const hud = fs.readFileSync(path.join(ROOT, "js/ui/hud-minimap.js"), "utf8");
 const a = hud.indexOf("const _mmPitGlyph");

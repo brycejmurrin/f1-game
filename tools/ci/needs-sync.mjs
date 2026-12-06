@@ -103,6 +103,7 @@ import { gitRun } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEPLOY, REPO } from "./github-api.mjs";
+import { branchPrPath } from "./lib/gh-rows.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { workflowVerdict } from "./lib/green.mjs";
 import { readDeployTip } from "./lib/deploy-tip.mjs";
@@ -282,7 +283,7 @@ export function githubMergeability(pr) {
 
 /** The open PR of `branch` into the deploy branch (the pulls list), or { error }. */
 function openPr(request, branch) {
-  const p = request(`pulls?head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}&state=open&per_page=10`);
+  const p = request(branchPrPath(branch, { owner: REPO.split("/")[0], perPage: 10 }));
   if (p.error) return { error: p.error };
   return { pr: Array.isArray(p.json) ? p.json.find((x) => x?.base?.ref === DEPLOY) || null : null };
 }
@@ -550,7 +551,7 @@ const headRefspec = (b) => `+refs/heads/${b}:${headTracking(b)}`;
 
 /** The number of the newest PR (any state) of head `branch` into the deploy branch, or null. */
 function prNumberOfBranch(request, branch) {
-  const p = request(`pulls?head=${REPO.split("/")[0]}:${encodeURIComponent(branch)}&state=all&per_page=10`);
+  const p = request(branchPrPath(branch, { owner: REPO.split("/")[0], state: "all", perPage: 10 }));
   const hit = Array.isArray(p?.json) ? p.json.find((x) => x?.base?.ref === DEPLOY) : null;
   return Number.isInteger(hit?.number) ? hit.number : null;
 }

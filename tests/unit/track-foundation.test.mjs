@@ -27,6 +27,7 @@ function loadGlobal(file, name) {
   const ctx = vm.createContext(sandbox);
   runInto(ctx, "js/core/log.js");
   runInto(ctx, "js/core/mat4.js");
+  if (file.endsWith("scenery/models.js")) runInto(ctx, "js/track/scenery/geo-buffers.js");
   runInto(ctx, file);
   return sandbox[name];
 }

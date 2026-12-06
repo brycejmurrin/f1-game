@@ -1,9 +1,11 @@
 /* retire-leaf.test.mjs — #7930 m8: one writer of a car's retirement fields.
  *
  * CarFields.retire(c, cause) / CarFields.unretire(c) (js/race/car-fields.js) are the leaf; the retirement writers
- * route through it. The carve was behaviour-neutral: each site writes the same fields with the same values as on the
- * tip it was cut from (c8eca723), so this file pins (1) the leaf's writes in order, (2) each routed site's cause
- * expression, and (3) that no inline retirement triple survives outside the leaf.
+ * route through it. m8 pinned the leaf and the sites whose field set already matched it. m8b (#7930) routes the
+ * leftovers: a no-trace park and a branch cull now also clear dnfAt, a classification finisher or DSQ and an
+ * in-trace pose clear dnfWhy via unretire, and a hand-back of a car already out keeps dnfWhy (retire does not
+ * clear it). This file pins (1) the leaf's writes in order, (2) each routed site's cause expression, and (3) that
+ * no inline retirement triple or `.retired = true` survives outside the leaf.
  *
  * Run: node --test tests/unit/retire-leaf.test.mjs
  */
@@ -54,7 +56,13 @@ const SITES = [
   [GAME_REL, 'CarFields.retire(c, reason || "mechanical")', 1],      // retireCar (was :6647)
   ["js/race/real-race.js", 'CarFields.retire(c, why || "accident")', 1], // parkCar (was :309)
   ["js/race/real-replay.js", 'CarFields.retire(c, f.d && f.d.dnf ? "dnf" : null)', 2],   // trace ended (was :629, :645)
+  ["js/race/real-replay.js", 'CarFields.retire(c, f.d && f.d.dns ? "dns" : f.d && f.d.dnf ? "dnf" : null)', 1], // no-trace park (#7930 m8b)
+  ["js/race/real-replay.js", 'CarFields.retire(c, !d || d.dns ? "dns" : "dnf")', 1], // published classification
+  ["js/race/real-replay.js", "CarFields.unretire(c)", 3],                // in-trace pose, a finisher, a DSQ
   ["js/net/netplay.js", "CarFields.retire(fr.car, ret)", 1],             // host-reported retirement (was :746)
+  ["js/net/netplay.js", "CarFields.retire(car, car.dnf)", 1],            // hand-back of a car already out
+  ["js/net/netplay.js", "CarFields.unretire(car)", 1],                   // hand-back of a car still racing
+  ["js/race/drill-fork.js", "CarFields.retire(c, c.dnf)", 1],            // branch cull keeps its dnf, drops dnfAt
   ["js/agent/apex.js", "CarFields.retire(car, car.dnfWhy)", 1],          // simulated round (was :101)
   ["js/race/reliability.js", "CarFields.unretire(c)", 1],                // Reliability.arm (was :91)
 ];
@@ -84,15 +92,8 @@ test("no inline retirement triple (retired = true … dnf = … dnfAt = null) su
   assert.deepEqual(hits, []);
 });
 
-// Writers the leaf does NOT cover, because they write a different field set on the tip; routing them would change
-// behaviour. Listed so a future carve sees them, and pinned so a new inline writer is a decision, not drift.
-const NOT_ROUTED = {
-  // no-trace park: retired + dnf, but KEEPS dnfAt (real-race's drawn plan for a watched car)
-  "js/race/real-replay.js": 1,   // (its published-classification restore sets retired from the script, not `= true`)
-  "js/race/drill-fork.js": 1,    // a branch cull: retired only (no dnf, no plan change); the fork restores the world
-};
-
-test("the remaining inline retired = true writers are the known non-leaf ones", () => {
+// #7930 m8b routed the two writers m8 left out. A new `.retired = true` outside the leaf is drift.
+test("no inline retired = true writer survives outside the leaf", () => {
   const RE = /\.retired = true\b/g;   // snapshot copies (`s.retired = !!c.retired`) are readers, not writers
   const found = {};
   for (const f of jsFiles("js")) {
@@ -100,5 +101,5 @@ test("the remaining inline retired = true writers are the known non-leaf ones", 
     const n = (src(f).match(RE) || []).length;
     if (n) found[f] = n;
   }
-  assert.deepEqual(found, NOT_ROUTED);
+  assert.deepEqual(found, {});
 });

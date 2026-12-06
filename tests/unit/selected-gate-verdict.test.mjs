@@ -256,6 +256,33 @@ test("CI selection reporter annotates unreadable specs and counts them as droppe
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("CI selection reporter names a spec-hosted VM block and never prints an undefined twin", () => {
+  const src = fs.readFileSync(path.join(ROOT, "tools/ci/ci-select-specs-step.sh"), "utf8");
+  const report = src.slice(src.lastIndexOf("node -e '") + "node -e '".length, src.lastIndexOf("'"));
+  const dir = mkTmpDir("sel-twin-");
+  const hosted = ["tests", "specs", "logging.spec.js"].join("/");
+  const runner = ["tests", "unit", "adapted-specs.test.mjs"].join("/");
+  const hand = ["tests", "specs", "collisions.spec.js"].join("/");
+  const twin = ["tests", "unit", "collisions-vm.test.mjs"].join("/");
+  try {
+    fs.writeFileSync(path.join(dir, "sel.json"), JSON.stringify({
+      reason: "docs", selected: [], shards: [], groups: [], tracked: [], overBudgetSpecs: [],
+      coveredByFixedGates: [], skipped: [],
+      coveredByVmTwin: [
+        { file: hosted, tests: 6, specHosted: true, runner },
+        { file: hand, tests: 4, twin },
+      ],
+    }));
+    const text = execFileSync(process.execPath, ["-e", report], {
+      cwd: dir, env: { ...cleanEnv(), GITHUB_OUTPUT: path.join(dir, "out") }, encoding: "utf8",
+    });
+    const lines = text.split("\n");
+    assert.ok(lines.some((line) => line === `COVERED BY A SPEC-HOSTED VM BLOCK (no browser leg; the adapted runner runs it): ${hosted} (6 tests) -> ${runner}`));
+    assert.ok(lines.some((line) => line === `COVERED BY A VM TWIN (no browser leg; its node slice runs it): ${hand} (4 tests) -> ${twin}`));
+    assert.equal(lines.filter((line) => line.startsWith("COVERED BY A ")).some((line) => line.indexOf("undefined") >= 0), false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("an unreadable DROPPED count fails closed with an honest message (#4481)", () => {
   const seen = [];
   for (const dropped of ["", "?", "2"]) {

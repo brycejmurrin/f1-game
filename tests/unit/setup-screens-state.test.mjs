@@ -509,6 +509,7 @@ function loadSeasonUi(trackIds = ["a", "b"], cal = {}, list = null, extra = {}) 
     ...extra,
   });
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });   // Dom.el, over this sandbox's document
+  vm.runInNewContext(src("js/ui/setting-row.js"), sb, { filename: absSrc("js/ui/setting-row.js") });
   vm.runInNewContext(src("js/career/season-ui.js"), sb, { filename: absSrc("js/career/season-ui.js") });
   return { dom, ui: sb.SeasonUI.create(G), $: G.$, G };
 }
@@ -533,7 +534,7 @@ test("season setup: Calendar and Weekend Rules keep edits in one draft", () => {
   assert.equal(calendar.getAttribute("aria-pressed"), "true");
   rules.onclick();
   assert.equal($("ss-inner").dataset.seasonSection, "rules");
-  $("ss-quali").children[1].onclick();
+  $("ss-quali-sel").click();   // ON → OFF, the old second chip
   assert.equal(rules.getAttribute("aria-pressed"), "true");
   calendar.onclick();
   $("ss-pool").querySelector(".track-row").onclick();
@@ -564,7 +565,7 @@ test("season setup: unchanged qualifying survives APPLY; changing rules requires
   assert.equal(calls, 1);
   assert.equal($("season-setup").hidden, true);
   ui.open();
-  $("ss-laps").children[0].onclick();
+  $("ss-laps-sel").click();   // 57 LAPS wraps to 3 LAPS, the old first chip
   assert.equal($("ss-apply").textContent, "APPLY — RESTART SEASON");
   $("ss-apply").onclick();
   assert.equal(calls, 1, "the first click cannot erase qualifying");
@@ -582,7 +583,7 @@ test("season setup: unchanged qualifying survives APPLY; changing rules requires
   $("ss-back").onclick();
   assert.equal($("season-setup").hidden, true, "BACK with nothing edited leaves at once");
   ui.open();
-  $("ss-laps").children[0].onclick();
+  $("ss-laps-sel").click();   // 57 LAPS wraps to 3 LAPS, the old first chip
   $("ss-apply").onclick();
   assert.equal(calls, 1, "a reopened setup must confirm again");
   $("ss-apply").onclick();
@@ -642,10 +643,10 @@ test("season setup: START NEW SEASON confirms and restarts completed standings w
   assert.equal($("season-setup").hidden, true);
 });
 
-test("season setup: RACE DISTANCE chips carry a unit and none claims FULL", () => {
+test("season setup: RACE DISTANCE values carry a unit and none claims FULL", () => {
   const { ui, $ } = loadSeasonUi();
   ui.open();
-  const chips = texts($("ss-laps"), ".sel-chip");
+  const chips = texts($("ss-laps-sel"), "option");
   assert.equal(chips.length, 5);
   for (const c of chips) assert.match(c, /^\d+ LAPS?$/, c);
   // FULL is the circuit's own distance on the race-settings sibling (78 at
@@ -687,7 +688,8 @@ test("season setup: 2026 REAL marks its sprint rounds, and each round toggles", 
   assert.match($("ss-note").textContent, /^1 of 2 rounds are sprint weekends/);
   toggles()[0].onclick();
   assert.deepEqual(toggles().map((b) => b.textContent), ["SPRINT", "SPRINT"]);
-  assert.equal($("ss-sprint").querySelectorAll(".sel-chip.active")[0].textContent, "SPRINT ROUNDS");
+  const sprint = $("ss-sprint-sel");
+  assert.equal(sprint.querySelectorAll("option").find((o) => o.value === sprint.value).textContent, "SPRINT ROUNDS");
 });
 
 // Hunt #5694 B1(b) + I3: ✕ left the round's sprint mark behind, so re-adding it

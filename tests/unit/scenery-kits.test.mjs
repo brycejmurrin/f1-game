@@ -10,6 +10,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const P = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs").PATHS;
 const PRELOAD = {
+  "js/track/scenery/models.js": ["js/track/scenery/geo-buffers.js"],
   "js/track/scenery/nature.js": ["js/track/scenery/landforms.js"],
   "js/track/scenery/structures.js": ["js/track/scenery/stands.js"],
   "js/track/scenery/city.js": ["js/track/scenery/facade.js"],

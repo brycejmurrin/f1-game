@@ -90,18 +90,11 @@ const GLXBackend = (function () {
   }
   function ctxGone() { return _ctxLost || !!(gl && gl.isContextLost && gl.isContextLost()); }
 
-  // ── GPU frame timer (opt-in via gpuTimer(true); __apex.gpuTimer()) ──
-  // EXT_disjoint_timer_query_webgl2 measures GPU-side frame cost — the thing a
-  // CPU flame chart (perf-profile skill) literally can't see, and the number the
-  // "are night-track spikes GPU-bound?" / WebGL2-vs-WebGPU question turns on.
-  // Results are async (ready a few frames after endQuery), so we keep a small
-  // ring of queries and only read one whose result is available. No-op (and
-  // gpuMs() returns -1) when the extension is missing — notably iOS Safari,
-  // where it's unreliable/absent, so this is a Chrome/Android profiling aid.
-  let _gpuTimerExt = null, _gpuTimerOn = false, _gpuQPending = [], _gpuMs = -1;
-  let _gpuSamples = 0, _gpuSampleAt = -1;
+  // GPU frame timer lives in js/render/glx/gpu-timer.js. These two names stay so
+  // begin() and the post chain's gpuTimerEnd keep their call.
+  const _gpuTimerBegin = () => GLXGpuTimer.begin();
+  const _gpuTimerEnd = () => GLXGpuTimer.end();
   let _anisoExt = null, _anisoMax = 0;   // EXT_texture_filter_anisotropic (capped 4×)
-  let _gpuQActive = null;   // query open between begin() and present() this frame
   let litProg = null, litU = null;
   // BAKED LAMP POOLS (js/lighting/lamp-bake.js): the ground light tile atlas on
   // unit 12, its tile indirection (NEAREST) on unit 13. uLampBake / uLampBakeIdx
@@ -111,14 +104,8 @@ const GLXBackend = (function () {
   // Identity model matrix for instanced draws: the transform lives in the
   // per-instance columns, so uModel is unused on that path.
   const IDENT4 = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
-  // Baked PBR material arrays (js/render/shared/assets.js). Layer index == MAT id, so
-  // the shader indexes them with the per-vertex material id it already carries.
-  // Null until a pack is loaded — a pack ships in assets/pack and loads at boot
-  // (matTexMix def 1.0), but load is async and can fail, so every path below
-  // has to survive them staying null and degrade to the procedural look.
-  let matAlbedoTex = null, matNormalTex = null, matDummyArrTex = null, _matGen = 0, _matBoundGen = -1;   // _matGen: pack generation; _matBoundGen: what bindMaterialMaps last bound
-  const MAT_TEX_LAYERS = 17;                                 // MAT.FLAT(0) … MAT.ASPHALT(16)
-  const matTexScales = new Float32Array(MAT_TEX_LAYERS);     // world metres per tile; 0 = absent
+  // Baked PBR material arrays live in js/render/glx/materials.js (GLXMaterials).
+  const MAT_TEX_LAYERS = 17;                                 // MAT.FLAT(0) … MAT.ASPHALT(16); materials.js keeps the same count
   // Scratch vec3s for the tuner's ambient multiplier (no per-frame allocation).
   const _ambScratchG = [0, 0, 0], _ambScratchS = [0, 0, 0];
   let skyProg = null, skyU = null;
@@ -602,12 +589,13 @@ const GLXBackend = (function () {
     });
     if (!gl) return false;
     _softwareGl = detectSoftwareGl();
+    // freeTexture is live even if the lit link below fails; litU is filled in after it links.
+    GLXMaterials.attach({ gl, freeTexture, uf1, ufI, litU, _litUf });
 
     // Parallel shader compile (Chrome 76+, Safari 14.1+; not Firefox): see link().
     try { _parallelExt = gl.getExtension("KHR_parallel_shader_compile"); } catch (_) { _parallelExt = null; }
-    // GPU timer extension (Chrome/Android; absent on iOS Safari). Acquired once;
-    // actual querying is gated behind gpuTimer(true).
-    try { _gpuTimerExt = gl.getExtension("EXT_disjoint_timer_query_webgl2"); } catch (_) { _gpuTimerExt = null; }
+    GLXGpuTimer.acquire(gl);
+    GLXGpuTimer.bindCtx(ctxGone);
 
     // Anisotropic filtering (ubiquitous, but still an extension in WebGL2).
     // Applied at a modest 4× to the mippy content textures (decal atlases,
@@ -799,7 +787,7 @@ const GLXBackend = (function () {
     decalU = decalProg && locs(decalProg, ["uModel", "uViewProj", "uSunDir", "uSunColor", "uAmbSky", "uAmbGround", "uGlow", "uTex",
       "uShadowMap", "uLightVP", "uShadowP", "uShadowCtr", "uEye", "uLampBake", "uLampBakeIdx", "uBakeOn", "uBakeA", "uBakeScale", "uBakeGrid", "uBakeAtlas"]);
     _decalVPToken = -1; _lastDecalGlow = NaN;
-    _clearUf(_litUf); _clearUf(_skyUf); _matBoundGen = -1;   // a relink drops uMatTexScale too
+    _clearUf(_litUf); _clearUf(_skyUf); GLXMaterials.noteRelink();   // a relink drops uMatTexScale too
 
     // ── GLXCore: the ctx façade handed to the split subsystem modules
     // (js/render/glx/{post,shadow,chunked}.js). Live getters close over this
@@ -912,6 +900,7 @@ const GLXBackend = (function () {
       "uMatAlbedoTex", "uMatNormalTex", "uMatTexMix", "uMatTexScale[0]",
       "uLampBake", "uLampBakeIdx", "uBakeOn", "uBakeOrigin", "uBakeSize", "uBakeScale", "uBakeShCol", "uBakeGrid", "uBakeAtlas",
       "uNumLights", "uLight[0]"]);
+    GLXMaterials.attach({ gl, freeTexture, uf1, ufI, litU, _litUf });
     skyU = locs(skyProg, ["uInvViewProj", "uZenith", "uHorizon", "uSunDir", "uSunColor", "uStars", "uCloud", "uTime", "uMoon", "uCityGlow", "uStarBright", "uCloudSpeed", "uSkyGrad", "uStarDensity", "uDaySkyBlue", "uMieScatter", "uCloudSilver", "uCoronaAureole", "uSunDiscSize", "uStarSize", "uStarTwinkle", "uMoonDiscSize", "uMoonHalo", "uSunCorona", "uSunSquash", "uCityGlowReach", "uCloudDef", "uLightning"]);
     markU = locs(markProg, ["uModel", "uViewProj", "uSize"]);
     if (markBatchProg) {
@@ -1371,29 +1360,6 @@ const GLXBackend = (function () {
     return tex;
   }
 
-  // Adopt (or clear) material maps; release outgoing texture identities once.
-  function setMaterialMaps(maps) {
-    _matGen++;   // bindMaterialMaps rebinds + re-uploads the scales on the next begin()
-    // Ownership follows texture identity, not the slot. A scale-only update
-    // or an albedo/normal alias must not delete a texture we are keeping.
-    const albedo = maps && maps.albedo || null, normal = maps && maps.normal || null;
-    for (const old of new Set([matAlbedoTex, matNormalTex]))
-      if (old && old !== albedo && old !== normal) freeTexture(old);
-    matAlbedoTex = albedo; matNormalTex = normal;
-    matTexScales.fill(0);
-    if (!maps) return;
-    const sc = maps.scales;
-    if (sc) for (let i = 0; i < MAT_TEX_LAYERS; i++) matTexScales[i] = Assets.matScale(sc[i]);
-    // No albedo array means no baked material at all: zero every scale so the
-    // shader's per-layer `scale <= 0` test short-circuits before it samples.
-    if (!matAlbedoTex) matTexScales.fill(0);
-  }
-
-  // 1×1×1 dummy array — a COMPLETE sampler2DArray target for both material
-  // units whenever no pack is loaded. Same reasoning as ensureEnvDummy(): a
-  // sampler pointing at an incomplete texture unit is undefined behaviour and
-  // renders black on strict drivers (SwiftShader) even when the shader branch
-  // that would sample it is never taken.
   // A COMPLETE compare-mode depth texture for unit 0 whenever the shadow system
   // is off. uShadowMap / uCarShadowMap / uLampShadowMap are sampler2DShadow
   // uniforms that default to unit 0, and present() leaves unit 0 holding the
@@ -1414,36 +1380,6 @@ const GLXBackend = (function () {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
     gl.bindTexture(gl.TEXTURE_2D, null);
-  }
-  function ensureMatDummy() {
-    if (matDummyArrTex) return;
-    matDummyArrTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, matDummyArrTex);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1);
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE,
-                     new Uint8Array([128, 128, 128, 255]));
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-  }
-
-  // Material-map binding, once per PACK. Units 10/11 are free — the lit pass holds 0
-  // (shadow), 5 (decal), 6, 7 (PCSS blocker), 8 (car shadow), 9 (lamp shadow) — and nothing else binds them.
-  function bindMaterialMaps(mix) {
-    ensureMatDummy();
-    if (_matBoundGen !== _matGen) {   // the binds and the 17 scales are pack-swap state; begin() runs ~8x a game frame
-      _matBoundGen = _matGen; gl.activeTexture(gl.TEXTURE10); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matAlbedoTex || matDummyArrTex);
-      // No baked normal array → sample the NEUTRAL 128-grey dummy, not the albedo
-      // array. A pack with albedo but no normal is documented-valid ("albedo alone
-      // still helps"); falling back to matAlbedoTex here fed coloured albedo RGB to
-      // applyMaterialTexNormal as a tangent-space normal, warping shading on every
-      // grass/rock/wall layer instead of degrading cleanly.
-      gl.activeTexture(gl.TEXTURE11); gl.bindTexture(gl.TEXTURE_2D_ARRAY, matNormalTex || matDummyArrTex);
-      if (litU["uMatTexScale[0]"]) gl.uniform1fv(litU["uMatTexScale[0]"], matTexScales);
-    }
-    gl.activeTexture(gl.TEXTURE0);      // leave unit 0 active + bound to the shadow map
-    ufI(litU.uMatAlbedoTex, _litUf, "u.matAlbedo", 10); ufI(litU.uMatNormalTex, _litUf, "u.matNormal", 11);
-    uf1(litU.uMatTexMix, _litUf, "matTexMix", matAlbedoTex ? mix : 0);
   }
   // Draw textured decals over the just-drawn car body: depth test ON, depth write
   // OFF (decals are proud of the panel so they never z-fight), alpha-blended, and
@@ -1669,57 +1605,6 @@ const GLXBackend = (function () {
     bindOutputViewport();
   }
 
-  // Open a GPU timer query for this frame (if timing is on and none is already
-  // open). Called from begin(); the matching endQuery is in present().
-  function _gpuTimerBegin() {
-    if (!_gpuTimerOn || !_gpuTimerExt || _gpuQActive) return;
-    const q = gl.createQuery();
-    if (!q) return;
-    gl.beginQuery(_gpuTimerExt.TIME_ELAPSED_EXT, q);
-    _gpuQActive = q;
-  }
-
-  // Close the frame's query and harvest any completed result. GPU_DISJOINT means
-  // the GPU was interrupted (e.g. power-state change) and every in-flight timing
-  // is invalid — drop them. Keeps at most a few queries in flight.
-  // NOTE the _gpuTimerOn gate. The extension is acquired unconditionally at
-  // context creation, so without it the gl.getParameter below ran at the END OF
-  // EVERY FRAME on every device that has EXT_disjoint_timer_query_webgl2 (i.e.
-  // all of Chrome desktop + Android) for a feature that ships off. getParameter
-  // with an uncached pname is a synchronous round trip to the GPU process — a
-  // command-buffer flush plus blocking IPC — so this was a per-frame pipeline
-  // stall, worst exactly when the GPU process is already backed up. _gpuTimerBegin
-  // has always had this guard; this one did not.
-  function _gpuTimerEnd() {
-    if (!_gpuTimerExt) return;
-    // Timing just switched off: close and drain what is still in flight, then
-    // stop touching the GPU until it is switched back on.
-    if (!_gpuTimerOn && !_gpuQActive && !_gpuQPending.length) return;
-    if (_gpuQActive) {
-      gl.endQuery(_gpuTimerExt.TIME_ELAPSED_EXT);
-      _gpuQPending.push(_gpuQActive);
-      _gpuQActive = null;
-    }
-    const disjoint = gl.getParameter(_gpuTimerExt.GPU_DISJOINT_EXT);
-    if (disjoint) {
-      for (let i = 0; i < _gpuQPending.length; i++) gl.deleteQuery(_gpuQPending[i]);
-      _gpuQPending.length = 0; _gpuMs = -1; _gpuSampleAt = -1;
-      return;
-    }
-    while (_gpuQPending.length) {
-      const q = _gpuQPending[0];
-      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-      const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;   // ns → ms
-      if (Number.isFinite(ms) && ms >= 0) {
-        _gpuMs = ms; _gpuSampleAt = performance.now(); _gpuSamples++;
-      }
-      gl.deleteQuery(q);
-      _gpuQPending.shift();
-    }
-    // Backstop: never let the ring grow unbounded if results stall.
-    while (_gpuQPending.length > 4) { gl.deleteQuery(_gpuQPending.shift()); }
-  }
-
   function begin(frame) {
     if (ctxGone()) return false;
     _gpuTimerBegin();
@@ -1861,7 +1746,7 @@ const GLXBackend = (function () {
     // __apex.matTex(0) is the A/B off-switch back to pure procedural. A missing
     // pack still renders procedural — bindMaterialMaps forces uMatTexMix to 0
     // whenever no albedo array is loaded, whatever the slider says.
-    bindMaterialMaps(PostCommon.knob(T, "matTexMix"));
+    GLXMaterials.bindMaterialMaps(PostCommon.knob(T, "matTexMix"));
     uf3(litU.uFogColor, _litUf, "fogColor", PostCommon.frameDefault(frame, "fogColor"));
     // FOG DENSITY knob: scale the per-condition haze depth (multiplier, def 1).
     // Default a missing fogDensity to 0 (fog off), like every sibling scalar here
@@ -2765,12 +2650,8 @@ const GLXBackend = (function () {
     createTexture,
     refillTexture,
     createTextureArray,
-    setMaterialMaps,
-    materialMapState: () => ({
-      albedo: !!matAlbedoTex, normal: !!matNormalTex,
-      layers: Array.from(matTexScales).reduce((n, s) => n + (s > 0 ? 1 : 0), 0),
-      scales: Array.from(matTexScales),
-    }),
+    setMaterialMaps(maps) { GLXMaterials.setMaterialMaps(maps); },
+    materialMapState: () => GLXMaterials.materialMapState(),
     freeTexture, flushTexPool() {},   // flushTexPool: TLX-only pool, no-op here
     texCensus,                    // resident texture bytes — see the ledger above
     drawDecal,
@@ -2857,7 +2738,7 @@ const GLXBackend = (function () {
     backendState: () => ({
       api: "webgl2", isMobile: IS_MOBILE, mobileTier: IS_MOBILE,
       gpuErrors: _glErrors, gpuFirstError: _glFirstError || null,
-      ctxLost: _ctxLost, packLive: !!matAlbedoTex,
+      ctxLost: _ctxLost, packLive: GLXMaterials.packLive(),
       softPresent: Soft.isEnabled(), softBlitGen: Soft.gen(),
       softwareGL: _softwareGl, softAdapter: _softwareGl,
     }),
@@ -2910,24 +2791,10 @@ const GLXBackend = (function () {
     setPhotoCaptureSize(size) { cssSizeCache.photoSize = size; resize(); },
     setRenderScale, getRenderScale, setDprBoost, getDprBoost, setDprPreset,
     setSpatialUpscale, getSpatialUpscale,
-    // GPU frame timer. gpuTimer(true|false) toggles timing (returns whether it's
-    // supported + on); gpuTimer() reads state. gpuMs() returns the most recent
-    // GPU frame time in ms, or -1 if unsupported / no result yet.
-    gpuTimer(on) {
-      if (on !== undefined) {
-        _gpuTimerOn = !!on && !!_gpuTimerExt;
-        if (!_gpuTimerOn) {
-          if (_gpuQActive) { try { gl.endQuery(_gpuTimerExt.TIME_ELAPSED_EXT); gl.deleteQuery(_gpuQActive); } catch (_) {} _gpuQActive = null; }
-          for (let i = 0; i < _gpuQPending.length; i++) gl.deleteQuery(_gpuQPending[i]);
-          _gpuQPending.length = 0; _gpuMs = -1; _gpuSampleAt = -1;
-        }
-      }
-      if (ctxGone()) { _gpuMs = -1; _gpuSampleAt = -1; }
-      // Resolution time, not query submission time. Serial survives toggles.
-      return { supported: !!_gpuTimerExt, on: _gpuTimerOn, samples: _gpuSamples, sampleAt: _gpuSampleAt,
-        sampleAgeMs: _gpuSampleAt < 0 ? -1 : Math.max(0, performance.now() - _gpuSampleAt) };
-    },
-    gpuMs() { return ctxGone() ? -1 : _gpuMs; },
+    // GPU frame timer (js/render/glx/gpu-timer.js). gpuTimer(true|false) toggles
+    // timing; gpuTimer() reads state. gpuMs() is the latest sample, or -1.
+    gpuTimer(on) { return GLXGpuTimer.gpuTimer(on); },
+    gpuMs() { return GLXGpuTimer.gpuMs(); },
     isMobile: IS_MOBILE,
     mobileTier: IS_MOBILE,   // same predicate as isMobile (#6519); kept for the facade consumers
   };

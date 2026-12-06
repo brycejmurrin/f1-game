@@ -6,9 +6,8 @@ import path from "path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withI18n } from "../helpers/i18n-ctx.mjs";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-tyres.js"), "utf8");
 
 function load(lang = "en", catalogue = {}) {

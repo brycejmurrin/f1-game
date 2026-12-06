@@ -285,7 +285,7 @@ For a `needs-orchestrator` request, keep the comment's ID or nonce with the requ
 `orchestrator-ack: <request-comment-id-or-nonce>` so the requesting host can match the acknowledgement, within the
 ack deadline of one LIGHT cycle ([other-hosts.md](other-hosts.md#cross-host-requests-and-ownership); each LIGHT cycle
 answers every `NEEDS-ORCH … pending|STALE` line of `pr-board.mjs --brief`). A `FOREIGN-LAPSED #n` line goes through the
-[bus (#8679)](https://github.com/brycejmurrin/f1-game/issues/8679) (HANDOFF to DAD for cursor/grok lanes); [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only, never a takeover route.
+[bus (#8679)](https://github.com/brycejmurrin/f1-game/issues/8679) (HANDOFF to DAD for Cursor/Grok lanes). For a lapsed Codex lease, post one notice addressed to Codex. After one LIGHT cycle without a reply, check the PR head and newest comments before taking over. [#7854](https://github.com/brycejmurrin/f1-game/issues/7854) is design context only, never a takeover route.
 Before clearing its own label, the requesting host checks that every outstanding request it made on the item
 has a matching acknowledgement. The Cursor relay applies the same match when DAD holds the label. See the
 [P1 canary](https://github.com/brycejmurrin/f1-game/issues/7858#issuecomment-7302922990) for a matched receipt.

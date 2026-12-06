@@ -352,6 +352,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 |---|---|---|---|
 | `data.js` | `TrackSceneryData` | tag | the GENERIC scenery data tables for js/track/tracks.js buildProps(): named colour packs, theme fallbacks, crowd/window tints, sign segments and stand liveries. |
 | `graph.js` | `TrackGraph` | LAZY_TRACK_BUILD | TrackGraph: the scenery MODEL LIBRARY + NODE GRAPH. |
+| `geo-buffers.js` | `TrackGeoBuffers` | LAZY_TRACK_BUILD | geometry buffers and the one typed ribbon the build worker and the main thread share. |
 | `models.js` | `TrackModels` | LAZY_TRACK_BUILD | atomic and intentional scenery model helpers. |
 | `themes.js` | `SceneryThemes` | LAZY_TRACK_BUILD | deterministic scenery theme registry. |
 | `landmark-kit.js` | `LandmarkKit` | LAZY_TRACK_BUILD | bounded architectural forms for staged scenery geometry. |
@@ -724,6 +725,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `shadow.js` | `GLXShadow` | DEFERRED:webgl2 | GLX shadow subsystem (split out of js/render/glx/glx.js). |
 | `chunked.js` | `GLXChunked` | DEFERRED:webgl2 | GLX chunked-mesh subsystem (split out of js/render/glx/glx.js). |
 | `soft.js` | `GLXSoft` | DEFERRED:webgl2 | GLX soft-present overlay (split out of js/render/glx/glx.js). |
+| `materials.js` | `GLXMaterials` | DEFERRED:webgl2 | GLX baked material arrays (split out of js/render/glx/glx.js). setMaterialMaps adopts the pack; bindMaterialMaps binds it on units 10 and 11. |
+| `gpu-timer.js` | `GLXGpuTimer` | DEFERRED:webgl2 | GLX GPU frame timer (split out of js/render/glx/glx.js). |
 | `glx.js` | `GLXBackend` | DEFERRED:webgl2 | WebGL2 renderer core: the PBR GGX lit pass (sun + 48 spot lamps, shadow maps, procedural materials, wet road, fog), the procedural sky and the FX passes — ~13… |
 
 **`js/render/webgpu/`**
@@ -1138,8 +1141,9 @@ patch for the engine's own code.
 GLX is the explicit WebGL2 renderer and fallback. `js/render/glx/glx.js` is the core; the
 heavier passes live beside it in `js/render/glx/` — `post.js` (`GLXPost`, the
 HDR post chain), `shadow.js` (`GLXShadow`, sun/car shadow maps), `chunked.js`
-(`GLXChunked`, the chunked-mesh path) — each created with a shared `GLXCore`
-context object so the public `GLX` surface is unchanged. WGX is selected
+(`GLXChunked`, the chunked-mesh path), `materials.js` (`GLXMaterials`, the baked
+pack bind) and `gpu-timer.js` (`GLXGpuTimer`, the disjoint-timer query) — each
+created from the core so the public `GLX` surface is unchanged. WGX is selected
 through the active Gfx seam only when `apex26.gfxBackend=webgpu` opts in and
 WebGPU initializes successfully; otherwise `RendererBoot.start` binds GLX. One standard lit
 shader handles everything except the sky on the GLX path. Shader source
@@ -1863,7 +1867,7 @@ would keep GLX’s dead closure).
 
 | Backend | Role | Entry | Shaders |
 |---|---|---|---|
-| **GLX** | Explicit/fallback WebGL2 (DEFERRED like the others) | `js/render/glx/glx.js` + `glx/{shadow,post,chunked,soft}.js` | GLSL strings in `js/render/glx/shaders/` |
+| **GLX** | Explicit/fallback WebGL2 (DEFERRED like the others) | `js/render/glx/glx.js` + `glx/{shadow,post,chunked,soft,materials,gpu-timer}.js` | GLSL strings in `js/render/glx/shaders/` |
 | **WGX** | Opt-in WebGPU, hand-ported WGSL | `js/render/webgpu/wgx.js` | `js/render/webgpu/wgsl-{chunks,post,fx}.js` |
 | **TLX** | Default Three `WebGPURenderer` (`forceWebGL` when `tlxForceGL=1`, or on AUTO when no adapter resolves or a throwaway-canvas `getContext("webgpu")` fails (`navigator.gpu` is only a presence check) / `tlxAutoGL` is set; WebKit (Safari/iOS) took three WebGL2 on AUTO 2026-09-03 → 2026-10-23 and now tries WebGPU, with the per-device kill switch `apex26.tlxWebKitGL`; THREE PATH: WEBGPU pins the lite WebGPU path) | `js/render/three/tlx.js` | TSL factories on `TLXShaders`; vendor `vendor/three-0.187.0/` |
 

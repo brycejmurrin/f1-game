@@ -11,10 +11,10 @@ import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSyn
 import { EventEmitter } from "node:events";
 import { execFileSync } from "node:child_process";
 import vm from "node:vm";
-import { join, dirname } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const harnessPath = join(ROOT, "tools/lib/harness.mjs");
 
 test("static server builds missing and stale metadata from an alternate source checkout, but leaves staged roots alone", async () => {

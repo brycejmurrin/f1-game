@@ -144,7 +144,11 @@ test("set variable: own code gets the label, fork code falls back", () => {
 
 test("browser-group: a fork `pr` is refused before checkout on a trial runner", () => {
   const wf = workflows.find((w) => w.file === "browser-group.yml").doc;
-  assert.deepEqual(Object.keys(wf.on), ["workflow_dispatch"], "browser-group takes dispatch only; a new trigger needs the fork fallback reviewed");
+  // Schedule (#7473 Q1=A) runs on the default branch only, and runs-on reads
+  // APEX_BROWSER_RUNNER solely for workflow_dispatch, so a fork never reaches
+  // the trial runner from this trigger. A further trigger needs that re-read.
+  assert.deepEqual(Object.keys(wf.on).sort(), ["schedule", "workflow_dispatch"], "schedule is the weekly webkit group; dispatch remains");
+  assert.equal(resolve(wf.jobs.group["runs-on"], { event: "schedule", vars: { APEX_BROWSER_RUNNER: "trial-2vcpu" } }), "ubuntu-latest", "the weekly run stays on ubuntu-latest");
   assert.equal(wf.permissions["pull-requests"], "read", "the fork check reads the PR's head repository");
   const steps = wf.jobs.group.steps;
   const fork = steps.findIndex((s) => s.name === "Fork code never runs on a trial runner");

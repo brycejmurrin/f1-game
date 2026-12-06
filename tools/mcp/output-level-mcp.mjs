@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
 import { EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
-import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, reapStaleLock } from './job-admission.mjs';
+import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, readLock, reapStaleLock } from './job-admission.mjs';
 
 // tools/list is the text every schema-loading client pays, and a deferring client pays it per loaded
 // tool (docs/notes/MCP-SINGLE-TOOL-REDESIGN-2026-10-20.md: the per-tool prose was 56-68 % of each
@@ -186,6 +186,26 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
     closeSeen = false;
     finishBrowserLease();
   }
+  // chrome-devtools has no browser_close. release_browser is the wrapper that drops the lease (#8550).
+  function releaseBrowserName() {
+    let name = 'release_browser';
+    while (schemas.has(name)) name = `_${name}`;
+    return name;
+  }
+  function releaseBrowserTool() {
+    return {
+      name: releaseBrowserName(),
+      description: 'Release the Apex browser lease this chrome-devtools session reserved, so apex_status reads lock.held false.',
+      inputSchema: { type: 'object', additionalProperties: false, properties: { outputLevel: LEVEL } },
+      annotations: { idempotentHint: true, openWorldHint: false },
+    };
+  }
+  function releaseOwnedBrowser() {
+    reapStaleLock(browserLockPath);
+    finishBrowserLease();
+    const held = readLock(browserLockPath).held === true;
+    return { ok: !held, lock: { held } };
+  }
   const cancelled = new Set(), discovering = new Set();
   const send = message => process.stdout.write(`${JSON.stringify(message)}\n`);
   const upstream = message => child.stdin.writable && child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -304,6 +324,12 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         if (helpTarget === retrievalName && !discoveryComplete) await findSchema(retrievalName);
         discovering.delete(key(message.id));
         if (own(message, 'id') && cancelled.delete(key(message.id))) { error(message, -32800, 'Request cancelled before dispatch'); return; }
+        if (server === 'chrome-devtools' && ownsLocalBrowser && name === releaseBrowserName()) {
+          const body = releaseOwnedBrowser();
+          const result = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body };
+          if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
+          return;
+        }
         if (name === retrievalName) {
           const a = message.params?.arguments ?? {};
           const extra = Object.keys(a).filter(k => !['artifact', 'offset', 'limit', 'outputLevel', 'format', 'pointer'].includes(k));
@@ -346,7 +372,7 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
         if (!reserved) {
           // A lock-file failure is not the caller's arguments: report it as a tool error, never -32602 (#8561).
           const text = reserveError ? `The shared Apex browser reservation at ${browserLockPath} could not be reserved: ${reserveError.message}`
-            : 'The shared Apex browser reservation is held. Close the owning browser or wait for its cleanup.';
+            : `The shared Apex browser reservation at ${browserLockPath} is held. Close the owning browser or wait for its cleanup.`;
           if (own(message, 'id')) send({jsonrpc: '2.0', id: message.id, result: {isError: true, content: [{type: 'text', text}]}});
           return;
         }
@@ -398,7 +424,10 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           try { rememberPage(request.cursor, message.result, request.revision); }
           catch (e) { error(message, -32000, e.message); return; }
           const tools = message.result.tools.map(decorate);
-          if (message.result.nextCursor === undefined && discoveryComplete) tools.push(retrieval());
+          if (message.result.nextCursor === undefined && discoveryComplete) {
+            tools.push(retrieval());
+            if (server === 'chrome-devtools' && ownsLocalBrowser) tools.push(releaseBrowserTool());
+          }
           message = { ...message, result: { ...message.result, tools } };
         } else {
           try { message = { ...message, result: presentMcpResult(message.result, { root, tool: `${server}/${request.name}`, level: request.level }) }; }

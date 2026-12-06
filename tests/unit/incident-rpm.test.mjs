@@ -8,12 +8,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { createGame } = require(join(ROOT, "tools/lib/game-vm.cjs"));
 
 const gameSrc = readFileSync(join(ROOT, "js/game.js"), "utf8");

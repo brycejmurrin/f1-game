@@ -1862,6 +1862,7 @@
         "tests/unit/season-cal.test.mjs",
         "tests/unit/season-calendar-default.test.mjs",
         "tests/unit/season-fields.test.mjs",
+        "tests/unit/season-setting-row.test.mjs",
         "tests/unit/session-records-assists.test.mjs",
         "tests/unit/session-records-medal-keep.test.mjs",
         "tests/unit/setup-screens-state.test.mjs",
@@ -2072,6 +2073,7 @@
         "tests/specs/rotation-recovery.spec.js",
         "tests/specs/settings-stepper-paint.spec.js",
         "tests/specs/thumb-drill.spec.js",
+        "tests/specs/title-cls.spec.js",
         "tests/specs/title-fit.spec.js",
         "tests/specs/title-menu-rotation.spec.js",
         "tests/specs/ui-button-touch.spec.js",
@@ -4928,6 +4930,16 @@
       "roster": "DEFERRED:webgl2"
     },
     {
+      "path": "js/render/glx/gpu-timer.js",
+      "global": "GLXGpuTimer",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
+      "path": "js/render/glx/materials.js",
+      "global": "GLXMaterials",
+      "roster": "DEFERRED:webgl2"
+    },
+    {
       "path": "js/render/glx/post.js",
       "global": "GLXPost",
       "roster": "DEFERRED:webgl2"
@@ -5365,6 +5377,11 @@
     {
       "path": "js/track/scenery/facade.js",
       "global": "SceneryFacade",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/geo-buffers.js",
+      "global": "TrackGeoBuffers",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

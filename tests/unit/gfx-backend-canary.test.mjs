@@ -5138,7 +5138,7 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
 
 test("driving feel: the player tows with the AI's window and gain, the fronts lock, every car pops on lift", () => {
   const game = read("js/game.js").replace(/^[ \t]*\/\/.*$/gm, "");
-  const human = game.slice(game.indexOf("throttleLvl = inp ? (inp.throttleLevel ?? 1)"), game.indexOf("AiDrive.beginLook();"));
+  const human = game.slice(game.indexOf("brakeLvl = drive.brakeLevel ?? 1"), game.indexOf("AiDrive.beginLook();"));
   assert.match(human, /c\.wake = wakeOf\(tg, tc\._snapX - c\.x\)/, "the player's tow uses the AI's window and fade");
   assert.match(human, /vmax \*= 1 \+ AiDrive\.towGain\(!!track\.street\) \* c\.towing/, "and the AI's gain");
   // "The gate is driver state, never the arc" is executed, not string-banned:
@@ -6669,7 +6669,7 @@ test("TLX ignores old epochs, inspector/lost-device completions and disjoint res
 });
 
 function glxTimerFixture() {
-  const src = read("js/render/glx/glx.js");
+  const src = read("js/render/glx/gpu-timer.js");
   let now = 100, disjoint = false, lost = false, available = true;
   const ext = { TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2 };
   const gl = { QUERY_RESULT_AVAILABLE: 3, QUERY_RESULT: 4, createQuery: () => ({}), beginQuery() {}, endQuery() {}, deleteQuery() {},

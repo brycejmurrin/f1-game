@@ -23,20 +23,23 @@ function create(G) {
   }
   function tick() { if (G.soundOn) GameAudio.uiTick(); }
 
-  function chipRow(parent, label, id, opts, current, pick) {
-    parent.appendChild(head(label, id + "-label"));
-    const row = el("div", "chip-row");
-    row.id = id;
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-labelledby", id + "-label");
-    for (const [val, text] of opts) {
-      const b = el("button", "sel-chip" + (val === current ? " active" : ""), text);
-      b.type = "button";
-      b.setAttribute("aria-pressed", val === current ? "true" : "false");
-      b.onclick = () => { pick(val); tick(); build(); };
-      row.appendChild(b);
-    }
-    parent.appendChild(row);
+  // The six weekend-rule choices are SettingRows (LABEL ‹ VALUE ›), the same
+  // control as Settings. `opts` is the old chip list, same order. The select
+  // stores strings, so write() hands the typed value back (boolean, number,
+  // or "rounds") before the draft is rebuilt.
+  function ruleRow(parent, label, id, opts, current, pick) {
+    const built = SettingRow.build(id, label, opts);
+    SettingRow.wire(built.row, {
+      values: opts,
+      read: () => current,
+      write: (v) => {
+        const hit = opts.find((o) => String(o[0]) === String(v));
+        pick(hit ? hit[0] : v);
+        tick();
+        build();
+      },
+    });
+    parent.appendChild(built.row);
   }
 
   function buildCalendar() {
@@ -146,26 +149,26 @@ function create(G) {
   }
 
   function buildRules(pane) {
-    chipRow(pane, "QUALIFYING", "ss-quali",
+    ruleRow(pane, "QUALIFYING", "ss-quali",
       [[true, "ON"], [false, "OFF"]], draft.quali, (v) => { draft.quali = v; });
     // ON is every round; SPRINT ROUNDS is only the rounds marked on the
     // calendar (2026 REAL marks the real six) — toggled per row there.
-    chipRow(pane, "SPRINT RACE", "ss-sprint",
+    ruleRow(pane, "SPRINT RACE", "ss-sprint",
       [[false, "OFF"], [true, "ON"], ["rounds", "SPRINT ROUNDS"]], draft.sprint, (v) => { draft.sprint = v; });
-    // Units on the chips, and no "(FULL)": the race-settings sibling's FULL is
+    // Units on the value, and no "(FULL)": the race-settings sibling's FULL is
     // the CIRCUIT's own distance (Monaco 78, Spa 44 — game.js buildRaceSettings),
     // while this 57 is a flat 57 laps preselected at every round — clamped down
     // to a shorter circuit's full distance there, never raised to a longer one's.
-    chipRow(pane, "RACE DISTANCE", "ss-laps",
+    ruleRow(pane, "RACE DISTANCE", "ss-laps",
       SeasonCal.LAP_OPTS.map((n) => [n, n + (n === 1 ? " LAP" : " LAPS")]),
       draft.laps, (v) => { draft.laps = v; });
-    chipRow(pane, "POINTS", "ss-points",
+    ruleRow(pane, "POINTS", "ss-points",
       [["modern", "25-18-15… (2010–)"], ["classic", "10-6-4… (1991–2002)"]],
       draft.points, (v) => { draft.points = v; });
-    chipRow(pane, "FASTEST LAP POINT", "ss-fl",
+    ruleRow(pane, "FASTEST LAP POINT", "ss-fl",
       [[false, "OFF"], [true, "+1 (2019–2024 RULE)"]],
       draft.flPoint, (v) => { draft.flPoint = v; });
-    chipRow(pane, "DROPPED SCORES", "ss-drop",
+    ruleRow(pane, "DROPPED SCORES", "ss-drop",
       SeasonCal.DROP_OPTS.map((n) => [n, n ? "DROP WORST " + n : "ALL COUNT"]),
       draft.drop, (v) => { draft.drop = v; });
 

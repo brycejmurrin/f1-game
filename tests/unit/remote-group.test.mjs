@@ -51,7 +51,7 @@ test("CLI: bare invoke / --help print usage — never 'not a group name: undefin
 
 test("the workflow reads its matrix from the plan input, has no plan job, and never interpolates an input into a shell line", () => {
   assert.doesNotMatch(YML, /^\s+plan:\n\s+name: Plan shards/m, "the plan job is gone: it was a second runner-queue wait in series");
-  assert.match(YML, /include: \$\{\{ fromJSON\(inputs\.plan\)\.matrix \}\}/, "the matrix IS the plan");
+  assert.match(YML, /include: \$\{\{ fromJSON\(github\.event_name == 'schedule' && '\{"matrix":\[\{"shard":1,"total":1\}\]\}' \|\| inputs\.plan\)\.matrix \}\}/, "the matrix IS the plan; a schedule substitutes one count shard");
   const def = YML.match(/^\s+plan:\n(?:.*\n){2,4}?\s+default: '(\{.*\})'/m);
   assert.ok(def, "the plan input has a JSON default for a hand dispatch");
   const d = JSON.parse(def[1]);
@@ -69,7 +69,46 @@ test("the workflow reads its matrix from the plan input, has no plan job, and ne
   assert.match(YML, /^permissions:\n  contents: read/m, "read-only token");
   assert.match(YML, /cancel-in-progress: true/, "a re-dispatch supersedes the old run");
   // The CLI finds a 204 dispatch's run by its name.
-  assert.match(YML, /^run-name: "browser group \$\{\{ inputs\.group \}\} on /m);
+  assert.match(YML, /^run-name: "browser group \$\{\{ github\.event_name == 'schedule' && 'webkit' \|\| inputs\.group \}\} on /m);
+});
+
+test("webkit group has a weekly schedule: one count shard, ubuntu-latest, WebKit install (#7473 Q1=A)", async () => {
+  const wf = YAML.parse(YML);
+  const { EXCLUDED } = await import("../../tools/ci/nightly-group.mjs");
+  const gone = (text, needle) => assert.equal(text.split(needle).length, 1, needle);
+  gone(fs.readFileSync(path.join(ROOT, "playwright.config.js"), "utf8"), "webkit-leg.yml");
+  gone(EXCLUDED["test:webkit"], "macOS host");
+  assert.equal(EXCLUDED["test:webkit"].split("ubuntu-latest").length, 2, "the exclusion names the Linux host");
+  assert.deepEqual(Object.keys(wf.on).sort(), ["schedule", "workflow_dispatch"]);
+  assert.equal(wf.on.schedule.length, 1);
+  const cron = wf.on.schedule[0].cron.trim();
+  assert.equal(cron, "29 11 * * 2", "Tuesdays 11:29 UTC, the free weekly slot");
+  const [minute, hour, dom, month, dow] = cron.split(/\s+/);
+  assert.equal(dom, "*");
+  assert.equal(month, "*");
+  assert.equal(dow, "2", "one weekday, not a daily schedule");
+  assert.ok(![0, 17, 30, 47].includes(Number(minute)), `:${minute} is a crowded minute`);
+  assert.ok(Number(hour) < 13 || Number(hour) > 16, "outside the 13:00-16:00 UTC busy window");
+  const plan = '{"matrix":[{"shard":1,"total":1}]}';
+  const groupExpr = "${{ github.event_name == 'schedule' && 'webkit' || inputs.group }}";
+  const planExpr = `\${{ github.event_name == 'schedule' && '${plan}' || inputs.plan }}`;
+  assert.equal(wf.jobs.group.strategy.matrix.include, `\${{ fromJSON(github.event_name == 'schedule' && '${plan}' || inputs.plan).matrix }}`);
+  assert.equal(wf.jobs.group["runs-on"], "${{ github.event_name == 'workflow_dispatch' && vars.APEX_BROWSER_RUNNER || 'ubuntu-latest' }}", "a schedule is not a dispatch, so the trial runner stays off");
+  assert.equal(wf.jobs.group.name, `${groupExpr} (\${{ matrix.shard }}/\${{ matrix.total }})`);
+  assert.equal(wf.concurrency.group, `browser-group-\${{ github.ref_name }}-${groupExpr}`);
+  const webkit = wf.jobs.group.steps.find((s) => s.name === "Playwright WebKit (webkit group only)");
+  assert.equal(webkit.if, "${{ github.event_name == 'schedule' || inputs.group == 'webkit' }}");
+  const driven = wf.jobs.group.steps.filter((s) => s.env && s.env.GROUP);
+  assert.equal(driven.length, 3, "plan-record and both GL steps");
+  for (const step of driven) {
+    assert.equal(step.env.GROUP, groupExpr);
+    assert.equal(step.env.PLAN, planExpr);
+  }
+  // test:webkit is --group, not a file list, so a packed plan cannot drive it; one count shard runs the spec once.
+  const shard = runShardArgs({ group: "webkit", plan, shard: 1, total: 1, workers: "" }, SCRIPTS);
+  assert.equal(shard.mode, "count");
+  assert.equal(shard.error, undefined);
+  assert.deepEqual(shard.runs[0].args.slice(-1), ["--shard=1/1"]);
 });
 
 const FAKE_SCRIPTS = {

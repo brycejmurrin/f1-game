@@ -66,7 +66,7 @@ test("foreignLapsed: other hosts' lapsed leases and refused land gates are route
   assert.deepEqual(foreignLapsedLines(out), [
     "FOREIGN-LAPSED #1 cursor:bc-1 (lease lapsed) → DAD (Grok launcher)",
     "FOREIGN-LAPSED #2 landing grok:DAD (land, gate refused) → DAD (Grok launcher)",
-    "FOREIGN-LAPSED #3 codex:thread-7 (lease lapsed; land, gate refused) → Bryce's Codex thread",
+    "FOREIGN-LAPSED #3 codex:thread-7 (lease lapsed; land, gate refused) → primary orchestrator",
   ]);
 });
 

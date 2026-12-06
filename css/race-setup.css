@@ -5,9 +5,10 @@
    its ceiling and its failure message asks for "a custom property on a context
    selector instead of a new class". Everything below is an ID scoping a class
    that already exists — the calendar rows are .season-upcoming-row (above), the
-   circuit shelf is .track-row (below), the format groups are .chip-row/.sel-chip
-   (shared with #race-settings), and the panes are .pane-pair from
-   css/components.css. Only the two behavioural deltas are written here. */
+   circuit shelf is .track-row (below), the six weekend-rule choices are
+   SettingRow (.set-row, the same control as Settings), the presets stay
+   .chip-row/.sel-chip, and the panes are .pane-pair from
+   css/components.css. The behavioural deltas are written here. */
 /* Native overlay scrollbars follow color-scheme. Without this the calendar
    and preset panes keep OS-light white thumbs on the dark sheet (measured
    1280x800). Light UI theme flips the scheme with the tokens. */
@@ -56,7 +57,7 @@
   /* One themed thumb on narrow: plate-line on transparent, not OS white. */
   scrollbar-width: thin;
   scrollbar-color: var(--plate-line) transparent;
-  /* Last format chips / ADD rows clear the foot when scrolled to the end. */
+  /* Last format rows / ADD rows clear the foot when scrolled to the end. */
   padding-bottom: calc(var(--pad) * 0.75);
   scroll-padding-bottom: calc(var(--pad) * 0.75);
 }
@@ -163,8 +164,8 @@
    221 own px box, and its ADD A CIRCUIT rows already sit on the --tap floor,
    so no padding trim shortens them — only fewer lines do. Two columns halve
    the shelf; each row stacks the name over the country so a ~125 own px
-   column still holds it, at the same 52 floor. The labels, chip groups and
-   the note span both columns. #ss-cal stays one column: three 46-wide chips
+   column still holds it, at the same 52 floor. The labels, setting rows,
+   presets and the note span both columns. #ss-cal stays one column: three 46-wide chips
    and a name do not fit half of a 270 px pane. */
 #ss-inner[data-pair="on"][data-density="compact"] #ss-pool {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -175,6 +176,12 @@
   flex-direction: column; align-items: flex-start; justify-content: center; gap: 0;
   padding-inline: calc(var(--gap) * 0.75);
 }
+/* Weekend-rule rows. The shared select is a fixed 8rem so Settings chevrons
+   line up; these values ("+1 (2019–2024 RULE)", "25-18-15… (2010–)") do not
+   fit that, and this pane is one column, so the value sizes to its text. */
+#ss-pool .set-row { margin-top: calc(var(--gap) * 0.35); }
+#ss-pool .set-row:first-child { margin-top: 0; }
+#ss-pool .set-row > div > select { flex-basis: auto; width: auto; max-width: 100%; }
 #ss-note { display: block; margin-block: calc(var(--gap) * 0.5); line-height: 1.4; }
 /* Armed APPLY on a live season — the career DELETE? treatment: the second
    press is the one that wipes up to 23 raced rounds, so the first must

@@ -2683,8 +2683,12 @@
      points). A .dim modal rather than a page like #select, because it lays OVER
      the season select screen and BACK returns there.
      Both panes are EMPTY: js/career/season-ui.js builds them, the same way
-     js/career/career-ui.js fills #cr-left / #cr-right. Nothing here is markup a
-     screen-shaped feature needs in the shell. -->
+     js/career/career-ui.js fills #cr-left / #cr-right. The six weekend-rule
+     choices (QUALIFYING, SPRINT RACE, RACE DISTANCE, POINTS, FASTEST LAP
+     POINT, DROPPED SCORES) are SettingRow rows — LABEL ‹ VALUE ›, the same
+     control as Settings — in that order. Presets, the calendar's move/remove
+     controls, the CALENDAR / WEEKEND RULES switch and the circuit shelf stay
+     chips. Nothing here is markup a screen-shaped feature needs in the shell. -->
 <dialog id="season-setup" class="screen dim" data-esc-close="ss-back" aria-labelledby="ss-title" hidden>
   <div id="ss-inner" class="sheet pane-pair pair-foot-full">
     <div class="sheet-head"><h2 id="ss-title">SEASON SETUP</h2></div>
@@ -2966,8 +2970,9 @@
   <div class="sheet">
     <div class="sheet-head"><h2 id="dlg-racesettings">RACE SETTINGS</h2><p id="rs-summary" class="session-summary" aria-live="polite"></p></div>
     <!-- Twelve SETTING ROWS (js/ui/setting-row.js), the same control as pause >
-         SETTINGS: LABEL ‹ VALUE ›. This screen was the last one on chips, and
-         it needed ~130 lines of shape-and-density grid CSS to fit seven chip
+         SETTINGS: LABEL ‹ VALUE ›. Season setup's six weekend-rule rows use
+         this same control (js/career/season-ui.js). This screen left chips on
+         2026-09-05: it needed ~130 lines of shape-and-density grid CSS to fit seven chip
          groups on a landscape phone; rows fit in two columns at every shape
          without any of it. Twelve of them at one weight then scrolled on both
          phone shapes, so the four SESSION rows (LAPS, WEATHER, CONDITIONS,
