@@ -227,7 +227,9 @@ const NetPlay = (function () {
     // would retire it on the very next frame ("RIVAL DISCONNECTED" + instant DNF).
     function scrubForHandBack(car) {
       car._nOk = false;
-      car.dnfAt = null; car.dnfWhy = null;
+      // Already out: keep the classification (the leaf's retire leaves dnfWhy). Still racing: drop the plan.
+      if (car.retired) CarFields.retire(car, car.dnf);
+      else CarFields.unretire(car);
       car.incidentInvalidLap = true; car.lapTime = 0; car._secT0 = null;
     }
     // A silent rival goes to the local AI; a newer pose brings it back.

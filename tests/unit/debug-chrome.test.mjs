@@ -6,7 +6,7 @@ import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant } from "../../tools/mcp/debug-chrome.mjs";
-import { readLock, lockPayload, reapStaleLock } from "../../tools/mcp/job-admission.mjs";
+import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -153,6 +153,53 @@ test("browser lock: reaping never removes a lock a new owner wrote after the sta
     nodeFs.writeFileSync(lock, JSON.stringify({ pid: 2147483646, tool: "dead" }));
     assert.equal(reapStaleLock(lock).reaped, true);
     assert.equal(nodeFs.existsSync(lock), false);
+  } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
+});
+test("an old corrupt or unreadable lock is reaped; a fresh one stays held and names its path (#8561)", () => {
+  const dir = tmpDir("browser-lock-corrupt-"), lock = nodePath.join(dir, "apex-browser.lock");
+  const age = (file) => {
+    const seconds = (Date.now() - CORRUPT_LOCK_STALE_MS - 5000) / 1000;
+    nodeFs.utimesSync(file, seconds, seconds);
+  };
+  try {
+    nodeFs.writeFileSync(lock, "garbage");
+    age(lock);
+    assert.equal(readLock(lock).stale, true, "old non-JSON is stale");
+    assert.equal(readLock(lock).error, "unreadable");
+    assert.equal(reapStaleLock(lock).reaped, true, "reapStaleLock removes an old corrupt lock");
+    assert.equal(nodeFs.existsSync(lock), false);
+
+    nodeFs.writeFileSync(lock, JSON.stringify({ tool: "chrome-devtools" }));
+    age(lock);
+    assert.equal(readLock(lock).error, "invalid owner");
+    assert.equal(reapStaleLock(lock).reaped, true, "an old lock with no pid is stale too");
+
+    nodeFs.writeFileSync(lock, "still-garbage");
+    age(lock);
+    nodeFs.chmodSync(lock, 0);
+    const unread = readLock(lock);
+    assert.equal(unread.error, "unreadable");
+    assert.equal(unread.stale, true, "an old file we cannot read is stale");
+    assert.equal(unread.path, lock);
+    assert.equal(reapStaleLock(lock).reaped, true, "reap removes an old unreadable lock");
+    assert.equal(nodeFs.existsSync(lock), false);
+
+    nodeFs.writeFileSync(lock, "garbage");
+    const fresh = readLock(lock);
+    assert.equal(fresh.held, true);
+    assert.equal(fresh.stale, false, "a corrupt lock younger than the window stays held");
+    assert.equal(fresh.path, lock, "the refusal can name the path");
+    assert.equal(reapStaleLock(lock).reaped, false);
+    assert.equal(nodeFs.readFileSync(lock, "utf8"), "garbage");
+
+    const loop = nodePath.join(dir, "loop.lock");
+    nodeFs.symlinkSync("loop.lock", loop);
+    const undated = readLock(loop);
+    assert.equal(undated.held, true);
+    assert.equal(undated.stale, false);
+    assert.equal(undated.error, "unreadable");
+    assert.equal(undated.path, loop, "a lock we cannot date still names its path");
+    assert.equal(reapStaleLock(loop).reaped, false);
   } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
 });
 test("debug-chrome start refuses while another holder has the lock or a browser job runs", () => {

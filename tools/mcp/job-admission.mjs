@@ -367,15 +367,32 @@ export function reapCaptureBrowserLease(file, id, token) {
   return reapStaleLock(path.resolve(file), { captureId: id, captureToken: token });
 }
 
-/** Stale only when the owner and every recorded cleanup process are proven gone or reused.
+/** A torn `writeLock` creates the name before its bytes. Two minutes is far outside that window and
+ *  still short enough that the next reserve clears a lock that has sat corrupt. */
+export const CORRUPT_LOCK_STALE_MS = 2 * 60 * 1000;
+
+/** Corrupt, unreadable, or ownerless. Old enough, and a real file: stale, so reapStaleLock can remove it.
+ *  Younger, or not a file we can date: held, and the path is on the result so a refusal can name it. */
+function judgedCorrupt(lockPath, error, text) {
+  let stat;
+  try { stat = fs.statSync(lockPath); }
+  catch { return { held: true, stale: false, error, path: lockPath }; }
+  if (!stat.isFile()) return { held: true, stale: false, error, path: lockPath };
+  const stale = Date.now() - stat.mtimeMs >= CORRUPT_LOCK_STALE_MS;
+  if (!stale) return { held: true, stale: false, error, path: lockPath };
+  return { held: false, stale: true, error, path: lockPath, ...(text !== undefined ? { text } : {}) };
+}
+
+/** Stale only when the owner and every recorded cleanup process are proven gone or reused,
+ *  or the file is a corrupt or unreadable lock older than CORRUPT_LOCK_STALE_MS.
  *  A legacy lock with no birth falls back to liveness alone. */
 export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBirth } = {}) {
   let text;
   try { text = fs.readFileSync(lockPath, "utf8"); }
-  catch (e) { return e.code === "ENOENT" ? { held: false } : { held: true, stale: false, error: "unreadable" }; }
+  catch (e) { return e.code === "ENOENT" ? { held: false } : judgedCorrupt(lockPath, "unreadable"); }
   let raw;
-  try { raw = JSON.parse(text); } catch { return { held: true, stale: false, error: "unreadable" }; }
-  if (!isObject(raw) || !validPid(Number(raw.pid))) return { held: true, stale: false, error: "invalid owner" };
+  try { raw = JSON.parse(text); } catch { return judgedCorrupt(lockPath, "unreadable", text); }
+  if (!isObject(raw) || !validPid(Number(raw.pid))) return judgedCorrupt(lockPath, "invalid owner", text);
   const pid = Number(raw.pid);
   const held = { held: true, pid, since: raw.since || null, tool: raw.tool || null, birth: raw.birth || null,
     ...(raw.captureId !== undefined && { captureId: raw.captureId }) };
@@ -410,7 +427,13 @@ export function reapStaleLock(lockPath, opts = {}) {
   try { fs.renameSync(lockPath, aside); }
   catch (e) { return { reaped: false, info, error: e.code }; }   // gone already: another reaper won
   try {
-    const moved = fs.readFileSync(aside, "utf8");
+    let moved;
+    try { moved = fs.readFileSync(aside, "utf8"); }
+    catch (e) {
+      // An old unreadable lock has no bytes to compare. A file we still cannot read is the one we judged.
+      if (info.text === undefined && e.code !== "ENOENT") return { reaped: true, info };
+      throw e;
+    }
     if (moved === info.text) return { reaped: true, info };
     try { fs.linkSync(aside, lockPath); } catch { /* a newer owner already holds it */ }
     return { reaped: false, info, restored: true };
