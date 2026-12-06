@@ -388,7 +388,7 @@ test("lampGlareHi off builds today's glow shader under today's key; on adds the 
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudShadowHi is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
-  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1 });
+  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1 });
   assert.equal(Q.feature("cloudShadowHi"), true);
   assert.equal(Q.presetRule("cloudShadowHi"), "apex");
   assert.equal(Q.presetDefault("cloudShadowHi", "apex"), true);
@@ -446,5 +446,111 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
   assert.match(on.wgsl, /127\.1/, "the sky hash family");
   assert.match(on.wgsl, /0\.0028/, "the sky's drift1");
   assert.doesNotMatch(on.wgsl, /0\.0052/, "the old deck scale is not in the on program");
+  assert.notEqual(code(on.wgsl), code(off.wgsl));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// shadowUhd (#7919 m6): APEX-only smoother sun and car shadows. 16 blocker taps, 16 far / 24 near filter taps,
+// 8 car taps, and only when tlx-shadow.js saw float32-filterable. Off (below APEX, a phone, no float32-filterable)
+// the lit graph and its tap counts are today's. GLX and WGX do not read the key. Nothing here is a GPU pixel check.
+// ---------------------------------------------------------------------------------------------------------------
+test("shadowUhd is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.equal(Q.feature("shadowUhd"), true);
+  assert.equal(Q.presetRule("shadowUhd"), "apex");
+  assert.equal(Q.presetDefault("shadowUhd", "apex"), true);
+  assert.equal(Q.FEATURES.shadowUhd, undefined, "not a detail-level feature");
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["shadowUhd"]), "1 effect reduced to hold frame rate: Smoother sun shadows.");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(quality({ gfxPreset: preset }).Q.feature("shadowUhd"), false, preset);
+    assert.equal(Q.presetDefault("shadowUhd", preset), false, preset);
+  }
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { shadowUhd: true } }, { isMobile: true }, { "apex26.gfxx.shadowUhd": "1" }).Q;
+  assert.equal(phone.feature("shadowUhd"), false);
+  assert.equal(phone.supportsOption("shadowUhd"), false);
+  assert.equal(phone.presetRule("shadowUhd"), null);
+  assert.match(read("js/render/three/tlx-shadow.js"), /GfxQuality\.feature\("shadowUhd"\)/);
+  assert.match(read("js/render/three/tlx-shadow.js"), /_f32Filt\(\)/);
+  assert.doesNotMatch(read("js/render/glx/shaders/glsl-lit.js"), /shadowUhd/);
+  assert.doesNotMatch(read("js/render/webgpu/wgsl-chunks.js"), /shadowUhd/);
+});
+
+test("shadowUhd on the shadow system requires float32-filterable and stays off on a phone; the sun map stays 2048", () => {
+  const mk = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : mk()), apply: () => mk(), construct: () => mk(), set: () => true });
+  const boot = ({ mobile = false, filt = false, feature = null } = {}) => {
+    const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true,
+      hasFeature: (n) => filt && n === "float32-filterable" };
+    const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
+      Float32Array, Math, Array, Object, WeakMap, Map, Set, Number,
+      ...(feature == null ? {} : { GfxQuality: { feature: (n) => feature && n === "shadowUhd" } }) });
+    vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
+    vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
+    return ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => true, isMobile: mobile, softwareGL: false });
+  };
+  const on = boot({ filt: true, feature: true });
+  assert.equal(on.shadowUhd, true);
+  assert.equal(on.sunSize, 2048, "the sun map size is unchanged");
+  assert.equal(boot({ filt: false, feature: true }).shadowUhd, false, "no float32-filterable");
+  assert.equal(boot({ filt: true, feature: false }).shadowUhd, false, "key off");
+  assert.equal(boot({ filt: true, feature: true, mobile: true }).shadowUhd, false, "a phone");
+  assert.equal(boot({ filt: true }).shadowUhd, false, "no GfxQuality");
+});
+
+function callsBySampler(wgsl, re) {
+  const map = {};
+  for (const m of wgsl.matchAll(re)) map[m[1]] = (map[m[1]] || 0) + 1;
+  return Object.values(map).sort((a, b) => a - b);
+}
+
+async function litShadowWgsl(t, uhd) {
+  const fg = makeFakeGL(64, 64);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  const depth = () => { const tex = new THREE.DepthTexture(4, 4); tex.compareFunction = THREE.LessEqualCompare; return tex; };
+  const shadow = { S: { enabled: true, carEnabled: true, lampEnabled: false, pcssEnabled: true },
+    sunTex: depth(), carTex: depth(), blockerTex: new THREE.DataTexture(new Float32Array(16), 4, 4, THREE.RedFormat, THREE.FloatType),
+    sunSize: 2048, carSize: 1024, blockerSize: 512 };
+  if (uhd !== undefined) shadow.shadowUhd = uhd;
+  const T = globalThis.TLXShaders;
+  const lit = T.lit(THREE, THREE.TSL, { chunks: T.chunks(THREE, THREE.TSL), shadow, ssrTag: false, maxLights: 16, sharedUniforms: true });
+  const g = new THREE.BufferGeometry();
+  for (const [n, k] of [["position", 3], ["normal", 3], ["color", 3], ["mat", 1], ["trk", 3]])
+    g.setAttribute(n, new THREE.BufferAttribute(new Float32Array(k * 3), k));
+  const m = lit.makeMaterial({});
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const builder = new THREE.WGSLNodeBuilder(new THREE.Mesh(g, m), renderer);
+  builder.camera = new THREE.PerspectiveCamera();
+  builder.scene = new THREE.Scene();
+  builder.build();
+  t.after(() => { g.dispose(); renderer.dispose(); });
+  return { wgsl: builder.fragmentShader, key: m.customProgramCacheKey() };
+}
+
+test("shadowUhd off keeps today's tap counts and shader graph; on compiles 16 blocker, 16-24 filter and 8 car taps", async (t) => {
+  const absent = await litShadowWgsl(t), off = await litShadowWgsl(t, false), on = await litShadowWgsl(t, true), again = await litShadowWgsl(t);
+  const code = (w) => normWgsl(w).slice(normWgsl(w).indexOf("// codes"));
+  assert.equal(normWgsl(off.wgsl), normWgsl(again.wgsl), "false matches a shadow system that never heard of the key");
+  assert.equal(code(off.wgsl), code(absent.wgsl), "the executable section matches the first build too");
+  assert.equal(off.key, "tlx-lit");
+  assert.equal(on.key, "tlx-lit+uhd", "a different program never shares a cache key");
+  const compare = (w) => callsBySampler(w, /textureSampleCompare\(\s*(\w+)/g);
+  const load = (w) => callsBySampler(w, /textureLoad\(\s*(\w+)/g);
+  assert.deepEqual(compare(off.wgsl), [4, 8], "today: 4 car taps and 8 sun taps");
+  assert.deepEqual(compare(on.wgsl), [8, 24], "on: 8 car taps and 24 sun taps");
+  const offLoad = load(off.wgsl), onLoad = load(on.wgsl);
+  assert.equal(Math.max(...offLoad), 4, "today's blocker search is 4 taps");
+  assert.equal(Math.max(...onLoad), 16, "the on blocker search is 16 taps");
+  assert.deepEqual(offLoad.filter((n) => n !== 4), onLoad.filter((n) => n !== 16), "only the blocker load count changes");
+  // Far fragments take the 16 sun taps outside the near-LOD if (* 1/16). The if adds 8 (* 1/24).
+  const nearAt = on.wgsl.indexOf("* 0.041666666666666664"), farAt = on.wgsl.indexOf("* 0.0625");
+  const ifAt = on.wgsl.lastIndexOf("if (", nearAt);
+  assert.ok(ifAt > 0 && nearAt > ifAt && farAt > nearAt);
+  const nCompare = (s) => { let n = 0; for (const _ of s.matchAll(/textureSampleCompare\(/g)) n++; return n; };
+  assert.equal(nCompare(on.wgsl.slice(0, ifAt)), 16, "16 sun taps on every fragment");
+  assert.equal(nCompare(on.wgsl.slice(ifAt, nearAt)), 8, "8 more sun taps inside the near-LOD if");
+  assert.equal(nCompare(on.wgsl.slice(farAt)), 8, "the 8 car taps follow the sun filter");
+  assert.doesNotMatch(off.wgsl, /0\.0625|0\.041666666666666664/);
   assert.notEqual(code(on.wgsl), code(off.wgsl));
 });
