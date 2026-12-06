@@ -14,6 +14,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { DIAGNOSTIC_JOB_KINDS, diagnosticPlan } from "../../tools/perf/diagnostics.mjs";
+import { apexJobUsesBrowser } from "../../tools/mcp/apex-job-browser-policy.mjs";
 
 const AGENTS = path.join(ROOT, ".claude/agents");
 const sh = (rel, payload, env = {}, args = []) => spawnSync("bash", [path.join(ROOT, rel), ...args], {
@@ -263,6 +265,8 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
     for (const p of [{ tool_name: "mcp__playwright-official__browser_navigate", agent_id: "a1" }, { tool_name: "mcp__chrome-devtools__new_page", agent_id: "a1" },
       { tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1", tool_input: { expr: "1" } }, { tool_name: "mcp__js-debugger__debugger_attach", agent_id: "a1" },
       { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "shot_survey" } }, { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "no_such_kind" } },
+      { tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind: "memory_census" } },
+      { tool_name: "mcp__apex-tools__apex_agent", agent_id: "a1", tool_input: {} },
       { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { cells: [] } },
       { tool_name: "mcp__apex-tools__apex_shot", agent_id: "a1", tool_input: "not json" },
       { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "start" } }, { tool_name: "mcp__plugin_browser-use_browser-use__x", agent_id: "a1" },
@@ -274,8 +278,9 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       { tool_name: "mcp__js-debugger__debugger_node_test", agent_id: "a1" }, { tool_name: "mcp__js-debugger__output_read", agent_id: "a1" },
       { tool_name: "mcp__js-debugger__debugger_wait", agent_id: "a1", tool_input: { operationId: 1 } },
       { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { dryRun: true } },
-      ...["frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"]
+      ...["vm_lifecycle", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"]
         .map((kind) => ({ tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind } })),
+      { tool_name: "mcp__apex-tools__apex_agent", agent_id: "a1", tool_input: { vm: true } },
       { tool_name: "mcp__apex-tools__apex_eval", agent_type: "reviewer", tool_input: { expr: "1" } },
       { tool_name: "mcp__chrome-devtools__new_page", transcript_path: "/p/subagents/agent-x.jsonl" }])
       assert.equal(mb(p).status, 0, JSON.stringify(p));
@@ -290,6 +295,10 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
     for (const n of ["mcp__apex-tools__apex_track_audit", "mcp__apex-tools__apex_status", "mcp__github__get_me", "Bash"]) assert.ok(!re.test(n), `matcher must leave ${n} alone`);
     // the live-run check (the one safety rule that had no mechanism): a `playwright test` whose cwd is under THIS checkout
     // (a shell whose -c text merely mentions the runner is skipped by design — the self-match trap — so the fixture is `node …/playwright test`)
+    // The guard compares git toplevels. A throwaway box under this repo is its own checkout only after git init;
+    // otherwise git walks up to ROOT and a Playwright child here would not count as the box's run.
+    const init = spawnSync("git", ["init", "-q", "-b", "main"], { cwd: box, encoding: "utf8" });
+    assert.equal(init.status, 0, init.stderr);
     const bin = path.join(box, "bin");
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "playwright"), "setTimeout(() => {}, 30000);\n");
@@ -309,6 +318,99 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       assert.match(r.stderr, new RegExp(`Playwright run \\(pid ${fake.pid}\\) is live`));
       assert.equal(mb({ tool_name: "mcp__github__get_me" }).status, 0, "tree tools stay open during a run");
     } finally { decoys.forEach(reap); }
+  } finally { fs.rmSync(box, { recursive: true, force: true }); }
+});
+
+test("tree job kinds match every jobPlan case and diagnostic plan; a nested worktree is not this checkout", () => {
+  const src = fs.readFileSync(path.join(ROOT, "tools/mcp/apex-extras.mjs"), "utf8");
+  const exported = [...src.match(/^export const TREE_JOB_KINDS = \[([^\]]*)\]/m)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+  const bodyStart = src.indexOf("function jobPlanBody(");
+  const bodyEnd = src.indexOf("\n  const JOB_TAIL_BYTES", bodyStart);
+  assert.ok(bodyStart > 0 && bodyEnd > bodyStart, "jobPlanBody is bounded before JOB_TAIL_BYTES");
+  const body = src.slice(bodyStart, bodyEnd);
+  const parts = body.split(/\bcase\s+"(\w+)"\s*:/);
+  const caseTree = [];
+  const caseKinds = [];
+  for (let i = 1; i < parts.length - 1; i += 2) {
+    caseKinds.push(parts[i]);
+    const flag = /browser:\s*(true|false)/.exec(parts[i + 1]);
+    if (flag && flag[1] === "false") caseTree.push(parts[i]);
+  }
+  const planRoot = fs.mkdtempSync(path.join(ROOT, "artifacts", "mbg-plan-"));
+  fs.mkdirSync(path.join(planRoot, "artifacts"));
+  fs.mkdirSync(path.join(planRoot, "scratch"));
+  let diagTree;
+  try {
+    diagTree = DIAGNOSTIC_JOB_KINDS.filter((kind) => diagnosticPlan(kind, {}, { root: planRoot, knownCircuits: () => ["monza", "monaco"] }).browser === false);
+  } finally { fs.rmSync(planRoot, { recursive: true, force: true }); }
+  assert.deepEqual(exported, [...diagTree, ...caseTree], "TREE_JOB_KINDS is the diagnostic tree kinds plus every browser:false jobPlan case");
+  const kinds = [...new Set([...DIAGNOSTIC_JOB_KINDS, ...caseKinds])];
+  for (const kind of kinds) assert.equal(apexJobUsesBrowser(kind), !exported.includes(kind), `admission ${kind}`);
+  const guard = fs.readFileSync(path.join(ROOT, ".claude/hooks/mcp-browser-guard.sh"), "utf8");
+  assert.match(guard, /live_playwright_pid\(root\)/);
+  assert.doesNotMatch(guard, /startswith\(root \+ os\.sep\)/);
+  const py = spawnSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from mcp_browser_rules import is_browser_call, tree_job_kinds
+root, kinds = sys.argv[2], json.loads(sys.argv[3])
+print(json.dumps({
+  "kinds": sorted(tree_job_kinds(root)),
+  "vm": is_browser_call("mcp__apex-tools__apex_job_start", {"kind": "vm_lifecycle"}, root),
+  "agentVm": is_browser_call("mcp__apex-tools__apex_agent", {"vm": True}, root),
+  "agent": is_browser_call("mcp__apex-tools__apex_agent", {}, root),
+  "perKind": {k: is_browser_call("mcp__apex-tools__apex_job_start", {"kind": k}, root) for k in kinds},
+}))
+`, path.join(ROOT, ".claude/hooks"), ROOT, JSON.stringify(kinds)], { encoding: "utf8" });
+  assert.equal(py.status, 0, py.stderr);
+  const got = JSON.parse(py.stdout);
+  assert.deepEqual(got.kinds, [...exported].sort());
+  assert.equal(got.vm, false, "vm_lifecycle is not a browser call");
+  assert.equal(got.agentVm, false, "apex_agent {vm:true} is not a browser call");
+  assert.equal(got.agent, true, "apex_agent {} is a browser call");
+  for (const kind of kinds) assert.equal(got.perKind[kind], !exported.includes(kind), kind);
+
+  const box = fs.mkdtempSync(path.join(ROOT, "artifacts", "mbg-wt-"));
+  const git = (cwd) => {
+    const r = spawnSync("git", ["init", "-q", "-b", "main"], { cwd, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const ask = (procRoot) => {
+    const r = spawnSync("python3", ["-c", `
+import sys
+sys.path.insert(0, sys.argv[1])
+from mcp_browser_rules import live_playwright_pid
+print(live_playwright_pid(sys.argv[2], sys.argv[3]) or "")
+`, path.join(ROOT, ".claude/hooks"), box, procRoot], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const put = (procRoot, pid, cwd, argv) => {
+    const dir = path.join(procRoot, pid);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "cmdline"), Buffer.from(argv));
+    fs.symlinkSync(cwd, path.join(dir, "cwd"));
+  };
+  try {
+    git(box);
+    const wt = path.join(box, "scratch", "wt");
+    fs.mkdirSync(wt, { recursive: true });
+    git(wt);
+    const sub = path.join(box, "js");
+    fs.mkdirSync(sub);
+    const proc = path.join(box, "fake-proc");
+    const play = "node\0playwright\0test\0";
+    put(proc, "7", wt, play);
+    assert.equal(ask(proc), "", "a fake /proc entry with cwd <root>/scratch/wt gives no refusal");
+    fs.rmSync(path.join(proc, "7"), { recursive: true, force: true });
+    put(proc, "8", box, play);
+    assert.equal(ask(proc), "8", "a Playwright cwd at this checkout's toplevel is this run");
+    fs.rmSync(path.join(proc, "8"), { recursive: true, force: true });
+    put(proc, "9", sub, play);
+    assert.equal(ask(proc), "9", "a subdirectory of this checkout is still this run");
+    fs.rmSync(path.join(proc, "9"), { recursive: true, force: true });
+    put(proc, "10", box, "bash\0-c\0playwright test\0");
+    assert.equal(ask(proc), "", "a shell that merely mentions the runner is not a run");
   } finally { fs.rmSync(box, { recursive: true, force: true }); }
 });
 
