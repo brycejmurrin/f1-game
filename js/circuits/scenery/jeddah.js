@@ -16,8 +16,8 @@
       // scenery origin (the T27 hairpin, sceneryStartFrac), not the start line,
       // which sits ~0.132 past it on the pit straight (#5507). Everything that
       // belongs to the line (pit building, S/F stands, gantries) goes through sl().
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
-      const sl = (f) => (f + SL) % 1;
+      const shift = TrackSpace.sceneryOriginDelta(api.def);
+      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
 
       // ── Night Corniche palette ─────────────────────────────────────────────
       const SEA     = [0.02, 0.04, 0.08];   // deep black-mirror water

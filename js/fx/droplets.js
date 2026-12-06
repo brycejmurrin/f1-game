@@ -36,14 +36,28 @@ const Droplets = (function () {
   const waterField = { data: null, size: WATER_SIZE, x: 0, y: 0, revision: 0 };
   let _waterOn = false, _waterStrength = 0, _waterAcc = 1, _lightRevision = -1;
   let _light = null;
+  // APEX lensWaterHi (#7919 m5b): 1 once a desktop TLX boot says the key is on. 0 is not cached, so a
+  // renderer that is not installed yet cannot pin the field off for the rest of the session.
+  let _lensHi = 0;
+  function _lensOn() {
+    if (_lensHi) return 1;
+    try {
+      const g = GLX;
+      if (g.apexTier === true && !g.isMobile && GfxQuality.feature("lensWaterHi")) _lensHi = 1;
+    } catch (_) { /* off: no store, no renderer, or the key is absent */ }
+    return _lensHi;
+  }
   function _waterLevel(helmet) {
     // Only the Three final resolves consume this field; other backends keep the lit surface overlay.
     if (typeof RendererPicker === "undefined" || (RendererPicker.liveBackend
       ? RendererPicker.liveBackend() !== "three" : !RendererPicker.liveThreeApi || !RendererPicker.liveThreeApi())) return 0;
-    if (!helmet || _low() || (typeof CockpitOpts.visorQuality === "function" && CockpitOpts.visorQuality() === "low")) return 0;
+    // Off, a non-helmet camera returns here, the same as before the key existed.
+    if ((!helmet && !_lensOn()) || _low() || (typeof CockpitOpts.visorQuality === "function" && CockpitOpts.visorQuality() === "low")) return 0;
     const body = document.body;
     if (body.hasAttribute("data-visor-shed") || (body.getAttribute && +body.getAttribute("data-visor-budget") >= 2)) return 0;
-    return WATER_LEVEL[CockpitOpts.visorRefraction()] || 0;
+    if (!helmet) return WATER_LEVEL.light;
+    const v = WATER_LEVEL[CockpitOpts.visorRefraction()] || 0;
+    return _lensOn() && v < WATER_LEVEL.light ? WATER_LEVEL.light : v;
   }
   // No world readback: the same bead centres, envelope and stretched footprint produce a packed normal field.
   function _waterBegin() {

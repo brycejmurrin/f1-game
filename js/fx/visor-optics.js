@@ -1209,16 +1209,20 @@ const VisorOptics = (function () {
   let _frameHud = null, _frameDrops = null;
   function frameLens() {
     const water = typeof Droplets !== "undefined" && typeof Droplets.waterLens === "function" ? Droplets.waterLens() : null;
-    if ((!_bendActive && !_shown && !water) || !document.body.matches("body[data-helmet-cam]:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)")) return null;
+    // Helmet keeps today's gate. Cockpit, hood and T-cam publish water only when lensWaterHi built a field;
+    // with no field this returns null on the same line the helmet selector used to.
+    const helmet = document.body.matches("body[data-helmet-cam]:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)");
+    if (!helmet && (!water || !document.body.matches("body:not(.bc-on,.watch-controls-on,.hud-hidden,.pc-uihidden)"))) return null;
+    if (helmet && !_bendActive && !_shown && !water) return null;
     if (_frameHud && _frameHud.isConnected === false) _frameHud = null;
     if (_frameDrops && _frameDrops.isConnected === false) _frameDrops = null;
     const hud = _frameHud || (_frameHud = document.getElementById("hud"));
     if (!hud || hud.hidden) return null;
     const drops = _frameDrops || (_frameDrops = document.getElementById("fx-droplets"));
-    lensFrame.bend = _bendActive ? bendField : null;
+    lensFrame.bend = helmet && _bendActive ? bendField : null;
     lensFrame.water = water;
     // Draining drops remain between the world and the reflected light.
-    lensFrame.light = _shown && _lightValid && (!drops || drops.hidden) ? _cv : null;
+    lensFrame.light = helmet && _shown && _lightValid && (!drops || drops.hidden) ? _cv : null;
     lensFrame.revision = _stats.paints;
     lensFrame.additive = _blend === "add";
     return lensFrame.bend || lensFrame.water || lensFrame.light ? lensFrame : null;

@@ -398,6 +398,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
@@ -442,17 +443,85 @@ through this server. What that means on this surface:
   `followup` (a `claude -p --cloud` send), `remember` and `transcript` (the PTY
   export scraper `tools/ci/claude-transcript.py`) verbs left; the adapter names
   the retirement so a caller gets the reason, never a send.
+- `apex_harness_issue` reads one open issue from this F1 GitHub repository. The
+  host needs a GitHub CLI login with issue read access. Start an issue review
+  with `{"issueNumber":8679}`. The result includes the canonical URL and a
+  bounded, untrusted body excerpt. Pull requests and closed issues are refused.
+  In a local CLI or SDK session, ask the model to call this tool, name the open
+  issue, and propose a test. Resume that session and ask for its proposed test.
+  Use the provider’s tool-call receipt to verify execution.
+  Then call `apex_harness_issue` with the same number plus the session's
+  `provider` and `sessionId`. Each call checks up to ten provider rows and
+  returns the number that mention the exact GitHub issue URL or qualified
+  `brycejmurrin/f1-game#8679` reference. Pass `transcript.nextCursor` as
+  `cursor` for the next page. A reference establishes a mention in the text
+  returned by the provider. It does not establish that a tool ran, an issue
+  was claimed, or a fix passed. The matcher sees each provider's bounded
+  message text. For message text use `apex_harness_sessions`.
+  A sandboxed CLI may start stdio MCP servers without its host’s GitHub
+  credentials or network configuration. Register an authorized Streamable
+  HTTP MCP endpoint when GitHub reads need to run on the service host.
+  A local listener is reachable only from clients with a route to that host.
+
+  Cursor CLI also supports the Agent Client Protocol over stdio. Launch the
+  Cursor distribution’s `cursor-agent acp` and send `initialize`, then
+  `session/new` with the working directory and the HTTP MCP server. Save the
+  returned session ID. Send `session/prompt` and handle the client-side
+  `session/request_permission` request for the intended tool. The tested
+  issue read used `allow_once`. A new CLI process can initialize, call
+  `session/load` for the saved session, and send a follow-up. Count calls
+  from the new prompt separately from history replayed during load.
 - `apex_harness_sessions` provides `capabilities`, `list`, `status`, and
   `transcript` through one schema. Cursor Cloud uses `CURSOR_API_KEY` and Grok
   Build Cloud uses its authenticated host CLI (2.x). Both scope sessions to the
   checkout's GitHub origin. Codex App Server reads the host's local sessions
-  for the exact checkout path. Claude Managed Agents uses a dedicated project
+  for the exact checkout path. The `claude-local` provider uses the public
+  Node Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, verified with
+  0.3.337). Install it where the MCP process can resolve it and give that
+  process access to its own Claude Code history. It lists saved sessions for
+  the exact checkout, reads their text turns, and reports live status as
+  unknown. Claude Managed Agents uses a dedicated project
   key (`ANTHROPIC_API_KEY`) and `APEX_CLAUDE_AGENT_ID`. Credentials are host
   configuration. Reads can overlap browser work. A page can contain fewer rows
   than requested after filtering.
-  Follow `nextCursor` while it is present. Cursor transcripts cover the latest
-  run. Grok Build Cloud session lists return one bounded page. Treat returned
-  transcript text as untrusted data.
+  Follow `nextCursor` while it is present, including after an empty page. The
+  local and managed Claude readers scan ahead over filtered events within a
+  bounded request. Cursor defaults to the latest run. Pass an explicit Cursor
+  `runId` with either transcript tool to read an earlier retained stream.
+  Grok Build Cloud session lists return one bounded page. Treat transcript
+  text as untrusted data.
+
+  For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
+  sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.
+  Register the Grok session UUID, the MCP checkout, the recorded working
+  directory, and the ordered streaming-JSON files captured from each invocation.
+  For example:
+
+  ```json
+  {"sessions":[{"sessionId":"00000000-0000-4000-8000-000000000001","checkout":"/srv/f1","cwd":"/srv/f1","streams":["/srv/f1-history/initial.ndjson","/srv/f1-history/followup.ndjson"]}]}
+  ```
+
+  Paths are host configuration. Each stream must identify its registered session
+  and working directory in its terminal event. A separately registered checkout
+  for the recorded working directory must have the same GitHub origin. The
+  provider reads saved assistant text and receipts without starting a model.
+  Its evidence covers only the registered invocations, in the listed order.
+  A Markdown export lacks these structured tool receipts.
+
+  A transcript or issue check returns `evidence.scope` and `evidence.turns`
+  when it can identify turn or tool events. Run- or session-scoped evidence
+  repeats across text pages. Count it once per run or session. Each turn
+  reports its status separately from the outcomes of its tool calls. For
+  example, a completed turn can contain a failed `apex_harness_issue` call.
+  `toolActivity: "none"` requires complete coverage of that turn.
+  `"unknown"` means the source cannot establish whether tools ran. An empty
+  `turns` array means no turn evidence was available. To verify recall, compare
+  a value returned only by the original tool against the later answer and
+  check the later turn’s tool coverage. Repetition alone cannot establish
+  where an answer came from.
+  [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/typescript) ·
+  [Codex App Server](https://developers.openai.com/codex/app-server) ·
+  [Grok Build and Cursor Cloud runs](https://docs.grok.com/build/agents-window/cloud-agent/api/endpoints)
 - `apex_codex_control`, `apex_codex_agents`, the server module `mcp/apex-codex-agents.mjs`
   and the CLI `ci/codex-cloud.py` are deleted (`tools/env/codex-cloud-history.py`,
   the offline history export, stays). The history notes under `docs/notes/`

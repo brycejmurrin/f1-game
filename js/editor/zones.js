@@ -12,7 +12,7 @@ const TrackZones = (function () {
   // hwZones to the engine's index fractions; the rest are read as arc
   // fractions of the built lap). bankZones are { frac, angleDeg, widthM },
   // elevations / bridges { s, … }, hwZones { s0, s1, … } — sanitize's shapes.
-  const wrap01 = (v) => ((v % 1) + 1) % 1;
+  const wrap01 = (v) => M4.wrapMod(v, 1);
   function cumArc(pts) {
     const c = [0];
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; c.push(c[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
