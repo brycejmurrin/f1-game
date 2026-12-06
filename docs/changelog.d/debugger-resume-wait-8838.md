@@ -1,0 +1,1 @@
+Fixed: js-debugger `debugger_control` resume with an explicit `waitMs` now waits for the next pause and returns its token instead of returning immediately while execution is still running.
