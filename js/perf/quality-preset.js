@@ -24,9 +24,9 @@ const GfxQuality = (function () {
 // resize). Since #5222, GRAPHICS HIGH lifts that to 2 and RESOLUTION MAX may
 // raise it to the device DPR, at most 3. Not "1.5 with no exception".
 const PRESETS = [
-  { id: "low",    label: "LOW",    tier: 4, mobileHigh: false },
-  { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: false },
-  { id: "high",   label: "HIGH",   tier: 0, mobileHigh: false },
+  { id: "low",    label: "LOW",    tier: 4, mobileHigh: !1 },
+  { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: !1 },
+  { id: "high",   label: "HIGH",   tier: 0, mobileHigh: !1 },   // !1 is false; pays the eager wall for fogVol
   { id: "ultra",  label: "ULTRA",  tier: 0, mobileHigh: true  },
   { id: "extreme", label: "EXTREME", tier: 0, mobileHigh: true },
   { id: "apex", label: "APEX", tier: 0, mobileHigh: true },
@@ -64,8 +64,9 @@ const FEATURES = F({
 // shadowUhd (#7919 m6): smoother sun and car shadows — 16 blocker taps, 16 far / 24 near sun taps, 8 car taps (tsl-lit.js). TLX only, and only with float32-filterable (tlx-shadow.js).
 // cloudsVol (#7919 m8a): TLX sky marches that same deck (tsl-sky.js). The flat grade stays (m8b).
 // lensWaterHi (#7919 m5b): rain on the lens refracts from every onboard camera (droplets.js, visor-optics.js).
+// fogVol (#7919 m7): the god-ray march adds the scene fog and, past the near sun map, the far cascades (tlx-post.js).
 // F, not Object.freeze: this eager file's wall has no slack.
-const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1 });
+const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }

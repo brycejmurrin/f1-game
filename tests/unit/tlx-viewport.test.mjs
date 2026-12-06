@@ -42,7 +42,7 @@ test("canary: every texture node in tsl-post is a VP.tex wrapper or on the expli
   // object, the shadow compare taps (godray march) and the import/destructure.
   // The visor light and displacement maps also fill their entire textures at every render scale.
   const allowed = new Set(["lensPlaceholder", "ctx.dirtTex || ctx.blackTex", "ctx.blackTex", "SHD.sunTex, flipUV(sc.xy",
-    "SHD.lampTex, flipUV(lqs.xy", "ctx.sceneTex"].map((x) => x));
+    "SHD.lampTex, flipUV(lqs.xy", "SHD.x.csmTex[1], flipUV(s2.xy", "SHD.x.csmTex[0], flipUV(s2.xy", "ctx.sceneTex"].map((x) => x));
   const stray = raw.filter((a) => !allowed.has(a));
   assert.deepEqual(stray, [], "unwrapped texture(): " + stray.join(" | "));
   for (const name of ["sceneT", "tagT", "depthT", "bloomTexN", "ssaoTexN", "godrayTexN", "fxaaTex", "sgsrTex", "blitTex"]) {
