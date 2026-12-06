@@ -670,6 +670,7 @@
     "tests/unit/skill-progressive.test.mjs": 870,
     "tests/unit/skill-routing-eval.test.mjs": 1500,
     "tests/unit/soak-run.test.mjs": 160,
+    "tests/unit/soft-waiters.test.mjs": 150,
     "tests/unit/soundtrack-cache.test.mjs": 780,
     "tests/unit/source-integrity.test.mjs": 2100,
     "tests/unit/source-pin-hygiene.test.mjs": 1300,
