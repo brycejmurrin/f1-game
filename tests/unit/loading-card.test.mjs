@@ -402,7 +402,7 @@ test("busy(): the card over the scrim without a circuit, no timer, no skip, not 
     "race settings covers prep with the sheet on hardware; software GL still gets the prep scrim (sheetPrep) so progress is visible");
   assert.match(game, /body:yield/,
     "startRaceBody yields after the plate is up and before ensureAudio");
-  assert.match(game, /els\.overlay\.hidden = false; loadingScreen\.stop\(\); \}   \/\/ no vt: snapshot after hiding #carsetup is a black hold/,
+  assert.match(game, /Screens\.go\("overlay"\); loadingScreen\.stop\(\); \}   \/\/ no vt: snapshot after hiding #carsetup is a black hold/,
     "title return skips the view-transition snapshot and drops the Returning plate");
   assert.ok(/function openGarage\(from\) \{\s*loadingScreen\.stop\(\); garagePre\.markOpen\(from\);/.test(game),
     "opening the garage clears a stale busy plate that would sit above #carsetup");

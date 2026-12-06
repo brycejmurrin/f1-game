@@ -57,6 +57,7 @@ const report = checkGraph(scan);
 
 // Files allowed to eval-assign MORE than one global, with the exact set.
 const MULTI_GLOBAL = {
+  "js/ui/layers.js": ["Screens", "UiLayers"], // #7924 m8a: Screens.go beside UiLayers; eagerScripts is exact, so no new script slot
   "js/core/mat4.js": ["M4", "V3"], // grandfathered pair — the matrix+vector math island
   // Title-boot audio stub: installs the full LAZY_AUDIO surface so menus do not
   // throw; ensureAudio() reinjects the real modules (var reassignment).

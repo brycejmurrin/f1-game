@@ -181,6 +181,8 @@ test("#7696 game.js: a garage skip ends the drive-out only; raceIntro then flies
   const c = {
     _introRun: 1, _introKey: "", _introSkip: 0, _studio: { n: 1 }, _menuFly: null, flybyShots: null, trackIdx: 0, track: {}, cars: [],
     _menuGate: { ready: "k" }, els: { overlay: { hidden: false } },
+    // raceIntro hides the title through Screens.go. This slice does not boot layers.js.
+    Screens: { go(id, hidden) { if (id === "overlay") c.els.overlay.hidden = !!hidden; } },
     menuWorld: () => true, introBuild: () => false, introWarm: () => false, introGarage: () => false, studioReady() {}, sheetRelease() {},
     menuGridCars() {}, applyRaceSettings() {}, reloadFlybyShots() {}, menuKey: () => "k",
     realRace: { intro: () => null }, gfx: { warming: () => false }, DevFlags: { get: () => false },

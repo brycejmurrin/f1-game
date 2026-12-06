@@ -27,13 +27,16 @@ import { boot as bootInput, fakePad } from "../helpers/key-binds-rig.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
+// syncRotateBlocker writes the pause card through Screens.go. This slice does not
+// boot layers.js, so the fixture applies the boolean the same way go() does.
+const pauseScreens = (pausemenu) => ({ go(id, hidden) { if (id === "pausemenu") pausemenu.hidden = !!hidden; } });
 
 test("rotation never resurfaces the pause card over an active photo camera", () => {
   const fn = symbolSource("function syncRotateBlocker(");
   for (const photoMode of [false, true]) for (const active of [false, true]) {
     const box = { setAttribute() {} }, pausemenu = { hidden: false };
     const ctx = vm.createContext({ $: () => box, getComputedStyle: () => ({ display: active ? "flex" : "none" }),
-      rotateBlockMql: { matches: true }, paused: true, photoMode, els: { pausemenu }, garageReturn: "select" });   // not the pit garage's own pause
+      rotateBlockMql: { matches: true }, paused: true, photoMode, els: { pausemenu }, Screens: pauseScreens(pausemenu), garageReturn: "select" });   // not the pit garage's own pause
     vm.runInContext(fn, ctx); ctx.syncRotateBlocker(false);
     assert.equal(pausemenu.hidden, active || photoMode);
   }
@@ -47,7 +50,7 @@ test("rotation keeps foreground Settings above Pause until Settings closes", () 
   const ctx = vm.createContext({ $: id => id === "carsetup" ? garage : box,
     getComputedStyle: () => ({ display: portrait ? "flex" : "none" }),
     rotateBlockMql: { matches: true }, paused: true, photoMode: false,
-    els: { pausemenu, pmsettings }, garageReturn: "select" });
+    els: { pausemenu, pmsettings }, Screens: pauseScreens(pausemenu), garageReturn: "select" });
   vm.runInContext(fn, ctx);
   ctx.syncRotateBlocker(false);
   assert.equal(pausemenu.hidden, true, "portrait keeps Pause away from foreground Settings");
@@ -71,7 +74,7 @@ test("rotating a paused race keeps HUD arrange and dock touch edits above the pa
   const pausemenu = document.createElement("dialog"), pmsettings = document.createElement("dialog");
   pausemenu.hidden = pmsettings.hidden = true; // the editor temporarily hides both
   const gate = document.createElement("div");
-  const ctx = vm.createContext({ document, $: () => gate, els: { pausemenu, pmsettings },
+  const ctx = vm.createContext({ document, $: () => gate, els: { pausemenu, pmsettings }, Screens: pauseScreens(pausemenu),
     rotateBlockMql: { matches: true }, paused: true, photoMode: false, garageReturn: "select",
     getComputedStyle: () => ({ display: "none" }) }); // RACE IN PORTRAIT is enabled
   vm.runInContext(symbolSource("function syncRotateBlocker("), ctx, { filename: absSrc("js/game.js") });
