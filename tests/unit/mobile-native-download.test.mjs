@@ -12,8 +12,7 @@ import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const NATIVE_SRC = readFileSync(join(ROOT, "js/core/native.js"), "utf8");
 const DL_SRC = readFileSync(join(ROOT, "js/core/native-download.js"), "utf8");
 

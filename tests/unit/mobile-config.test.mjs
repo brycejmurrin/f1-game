@@ -7,8 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const identity = JSON.parse(readFileSync(join(ROOT, "mobile/lib/identity.json"), "utf8"));
 const cap = JSON.parse(readFileSync(join(ROOT, "mobile/capacitor.config.json"), "utf8"));
 const pkg = JSON.parse(readFileSync(join(ROOT, "mobile/package.json"), "utf8"));

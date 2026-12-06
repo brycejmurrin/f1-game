@@ -7,8 +7,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const M4 = vm.runInContext("M4", withM4({}));
 
 class C { constructor() { this.a = 1; } }

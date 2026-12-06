@@ -11,8 +11,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const HUB = fs.readFileSync(path.join(ROOT, "js/data/hub.js"), "utf8");
 // The picker left hub.js for js/data/session-select.js (#7932 member 1).
 const PICKER = fs.readFileSync(path.join(ROOT, "js/data/session-select.js"), "utf8");

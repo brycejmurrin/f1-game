@@ -6,12 +6,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import {
   check, renderRatchets, renderGroups, normalizeRatchets, normalizeGroups,
   sortToolingFast, RATCHETS, GROUPS,
 } from "../../tools/check/merge-hygiene.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 test("committed ratchets.json and groups.json match the normalizer", () => {
   assert.deepEqual(check(), [],
