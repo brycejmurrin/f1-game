@@ -5075,6 +5075,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/soft-waiters.js",
+      "global": "SoftWaiters",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/shared/vertex-pack.js",
       "global": "VertexPack",
       "roster": "tag"
