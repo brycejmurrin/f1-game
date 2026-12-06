@@ -17,6 +17,16 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 // Career.scored is exercised for real in career-backup.test.mjs; the stubs below only need its shape.
 const SCORED = (c) => (c.classified != null ? !!c.classified : !c.retired);
 
+// objectiveMet calls cleanRace and ahead, which live beside it in career.js.
+function predicateSrc(src) {
+  const line = (decl) => {
+    const i = src.indexOf(decl);
+    if (i < 0) throw new Error("missing " + decl);
+    return src.slice(i, src.indexOf("\n", i));
+  };
+  return line("const cleanRace = ") + "\n" + line("const ahead = ");
+}
+
 test("career garage decoration is gated by live flow, not a loaded save", () => {
   let live = false;
   const c = { team: "custom", seat: 0, year: 2027, season: { pts: { "custom:0": 18 } },
@@ -103,7 +113,10 @@ test("totals read the cumulative tally, so a trimmed history archive does not ca
 test("the pause card's career brief reads Career.objectiveMet on settleRound's ctx, live", async () => {
   const { fnSource } = await import("../helpers/fn-source.mjs");
   const careerSrc = fs.readFileSync(new URL("../../js/career/career.js", import.meta.url), "utf8");
-  const objectiveMet = vm.runInContext("(" + fnSource(careerSrc, "function objectiveMet(") + ")", vm.createContext({}));
+  const objectiveMet = vm.runInContext(
+    predicateSrc(careerSrc) + "\n(" + fnSource(careerSrc, "function objectiveMet(") + ")",
+    vm.createContext({}),
+  );
   // objectiveStatus reads it off the façade and says nothing without it.
   assert.match(careerSrc, /objectiveLabel, objectiveMet, prizeFor, settleRound/, "Career exports objectiveMet");
   let live = true, obj = { type: "finish", value: 6 };
@@ -149,7 +162,7 @@ test("pause-card brief keeps a retired team-mate in order (not last-by-absence)"
   const { absSrc } = await import("../helpers/abs-src.mjs");
   const careerSrc = fs.readFileSync(new URL("../../js/career/career.js", import.meta.url), "utf8");
   const objectiveMet = vm.runInContext(
-    "(" + fnSource(careerSrc, "function objectiveMet(") + ")",
+    predicateSrc(careerSrc) + "\n(" + fnSource(careerSrc, "function objectiveMet(") + ")",
     vm.createContext({}),
     { filename: absSrc("js/career/career.js") },
   );
