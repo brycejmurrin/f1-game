@@ -11,6 +11,15 @@
 
 const Gfx = (function () {
   const BACKEND_KEY = "apex26.gfxBackend";   // "webgl2" opts out | "webgpu" = WGX | "three" = TLX
+  // The stored string, or null when it is unset or storage throws. RendererBoot.readBackendPref
+  // is that read once the next script has loaded; a realm with only this file reads the same key.
+  // XR, the unset default and the unknown-value repair stay in the caller.
+  function readBackendPref() {
+    try {
+      if (typeof RendererBoot !== "undefined" && typeof RendererBoot.readBackendPref === "function") return RendererBoot.readBackendPref();
+      return localStorage.getItem(BACKEND_KEY);
+    } catch (_) { return null; }
+  }
 
   /**
    * create(canvas, opts) -> Promise<backend | null>
@@ -68,7 +77,7 @@ const Gfx = (function () {
       // RendererBoot has already resolved ephemeral overrides (notably XR).
       // Direct callers may omit the option and keep the saved 2D preference.
       let pref = opts && opts.backend;
-      if (pref == null) try { pref = localStorage.getItem(BACKEND_KEY); } catch (_) {}
+      if (pref == null) pref = readBackendPref();
       if (pref == null) pref = "three";
 
       // unset / "three" -> TLX (three.js/TSL backend; WebGPU with automatic
@@ -108,7 +117,7 @@ const Gfx = (function () {
     }
   }
 
-  return { create, createInitOwner };
+  return { create, createInitOwner, readBackendPref };
 })();
 
 // No-build global export.
