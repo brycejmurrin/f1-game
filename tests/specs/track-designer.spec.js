@@ -4,7 +4,7 @@
 // randomised design passes the WYSIWYG validator, SAVE appends it to
 // Tracks.LIST as a custom entry, RACE hands it to the ordinary picker flow,
 // __apex.race() builds and drives it, and a reload resolves the stored id.
-import { test, expect, BOOT_MS, RACE_BUILD_MS, awaitTrackBuild, clickLive, collectPageErrors } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, RACE_BUILD_MS, awaitTrackBuild, clickLive, collectPageErrors, bootApex } from "../helpers/fixtures.js";
 
 /** __apex.race(id) on a loaded CI runner — stall-aware build wait, not TRACK_MS. */
 async function raceAndBuild(page, id) {
@@ -724,8 +724,7 @@ test.describe("Track designer", () => {
     const url = await page.evaluate(async () => { const code = await TrackDesigner.shareCode(); return TrackCodec.shareUrl(code); });
     expect(url).toMatch(/#track=APXT1\./);
     // The link, cold: a fresh navigation carrying only the fragment.
-    await page.goto(url);
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: RACE_BUILD_MS });
+    await bootApex(page, { url, timeout: RACE_BUILD_MS });
     await page.waitForFunction(() => typeof TrackDesigner !== "undefined" && TrackDesigner.isOpen(), null, { polling: 100, timeout: RACE_BUILD_MS });
     await page.waitForFunction(() => !TrackDesigner.state().pending, null, { polling: 100, timeout: 15_000 });
     const opened = await page.evaluate(() => ({ hash: location.hash, pts: TrackDesigner.state().design.pts, ok: TrackDesigner.state().ok }));

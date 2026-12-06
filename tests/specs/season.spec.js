@@ -8,9 +8,8 @@ import { saveSharedCard } from "../helpers/share-card.js";
 const LANDSCAPE = { width: 844, height: 390 };
 
 async function startSeasonRace(page, laps) {
-  await page.goto("/");
   // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   // Nothing below asserts a pixel — this spec is about round progression, points
   // and panel visibility — so stop drawing the 3D scene that sits behind every
   // menu. Under SwiftShader that is pure CPU: it halves the load average of a

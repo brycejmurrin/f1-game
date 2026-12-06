@@ -30,7 +30,7 @@
 // spec was written to be selected into. Booting it needs SwiftShader, and
 // pinning that here would cost the budget this file exists to stay inside.
 // WGX's gate remains `.claude/rules/render-wgx.md` plus the macOS census.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { awaitPresentedFrame, presentedCanvasClip } from "../helpers/presented-canvas.js";
 
 /** Boot the page with one backend pinned, and report what came up.
@@ -53,9 +53,8 @@ async function boot(page, ls) {
       }
     } catch (_) {}
   }, ls);
-  await page.goto("/");
   // BOOT_MS, not a hand-rolled number: a software boot here measures 11-33 s.
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await awaitPresentedFrame(page);
   const state = await page.evaluate(() => ({
     // GLX is a top-level `const` in a classic script — page-scope lexical, NOT

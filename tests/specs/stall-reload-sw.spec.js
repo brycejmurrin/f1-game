@@ -1,7 +1,7 @@
 // @ts-check
 /** Software-GL stall watchdog — stressed on fix head (CI).
  */
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -18,8 +18,7 @@ test.describe("stall reload — software GL race shed", () => {
     test.setTimeout(600_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.addInitScript(stallReloadStressInitScript);
-    await page.goto("/?stallwatch=1");
-    await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+    await bootApex(page, { url: "/?stallwatch=1" });
 
     const result = await runStressedStallProbe(page, { bootMs: BOOT_MS, stressMs: 300_000 });
     const body = result.stall?.act ? result : (result.peak?.stall?.act ? result.peak : result);

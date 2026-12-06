@@ -108,7 +108,7 @@ for (const { what, ceiling, re } of UNIT_COPIES) {
 // ceiling in the same change.
 const SPECS = path.join(ROOT, "tests", "specs");
 const SPEC_COPIES = [
-  { what: "raw waitForFunction on window.__apex in a spec (use bootApex from tests/helpers/fixtures.js)", ceiling: 338,
+  { what: "raw waitForFunction on window.__apex in a spec (use bootApex from tests/helpers/fixtures.js)", ceiling: 318,
     re: /waitForFunction\(\s*\(\)\s*=>\s*window\.__apex/g },
 ];
 
