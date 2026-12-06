@@ -5838,6 +5838,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/select-daily.js",
+      "global": "SelectDaily",
+      "roster": "LAZY_UI_PRESETS"
+    },
+    {
       "path": "js/ui/select-screen.js",
       "global": "Menus",
       "roster": "tag"

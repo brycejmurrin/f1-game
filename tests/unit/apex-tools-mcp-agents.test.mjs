@@ -41,10 +41,66 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, true);
   assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
-  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "codex-local", "claude-managed"]);
+  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-managed", "claude-local"]);
+  const claudeLocal = capabilities.result.structuredContent.providers.find((row) => row.provider === "claude-local");
+  assert.equal(claudeLocal.source, "claude-agent-sdk");
+  assert.equal(claudeLocal.scope, "exact local checkout");
+  assert.ok(claudeLocal.listPagination && claudeLocal.transcriptPagination);
   assert.equal(missingId.result.structuredContent.error, "bad_args");
   assert.equal(mock.result.structuredContent.dryRun, true);
   assert.equal(write.result.isError, true);
+});
+
+test("Codex reads exec and interactive history within the current account and checkout", (t) => {
+  const dir = mkOutsideTemp("apex-codex-app-server-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, "codex-fixture");
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+const { createInterface } = require("node:readline");
+const root = process.cwd();
+const threads = [
+  { id: "interactive-fixture", source: "cli", cwd: root },
+  { id: "exec-fixture", source: "exec", cwd: root },
+  { id: "archived-fixture", source: "exec", cwd: root, archived: true },
+  { id: "other-account", source: "exec", cwd: root, otherAccount: true },
+  { id: "other-checkout", source: "exec", cwd: require("node:path").join(root, "tools") },
+];
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  let result = {};
+  if (method === "thread/list") {
+    const sources = params.sourceKinds || ["cli", "vscode"];
+    const data = threads.filter((thread) => sources.includes(thread.source) && params.cwd === thread.cwd
+      && (!params.currentAccountOnly || !thread.otherAccount) && Boolean(params.archived) === Boolean(thread.archived)
+      && (!params.includedThreadIds || params.includedThreadIds.includes(thread.id)));
+    result = { data, nextCursor: null };
+  } else if (method === "thread/read") {
+    result = { thread: threads.find((thread) => thread.id === params.threadId) };
+  } else if (method === "thread/items/list") {
+    result = { data: [{ turnId: "turn-fixture", item: { type: "userMessage",
+      content: [{ type: "text", text: "Saved exec prompt" }] } }], nextCursor: null };
+  }
+  process.stdout.write(JSON.stringify({ id, result }) + "\\n");
+});
+`, { mode: 0o700 });
+  const args = [
+    { operation: "list" },
+    { operation: "status", sessionId: "exec-fixture" },
+    { operation: "transcript", sessionId: "archived-fixture" },
+    { operation: "transcript", sessionId: "other-account" },
+    { operation: "transcript", sessionId: "other-checkout" },
+  ];
+  const replies = rpc(args.map((argument, id) => ({ jsonrpc: "2.0", id, method: "tools/call", params: {
+    name: "apex_harness_sessions", arguments: { provider: "codex-local", ...argument },
+  } })), { APEX_CODEX_BIN: bin, APEX_MCP_MOCK: "0" });
+  const [list, status, transcript, account, checkout] = args.map((_, id) =>
+    replies.find((reply) => reply.id === id)?.result.structuredContent);
+  assert.deepEqual(list.items.map((item) => item.id), ["interactive-fixture", "exec-fixture"]);
+  assert.equal(status.session.id, "exec-fixture");
+  assert.deepEqual(transcript.items, [{ role: "user", text: "Saved exec prompt", turnId: "turn-fixture" }]);
+  assert.equal(account.error, "session_not_found");
+  assert.equal(checkout.error, "session_out_of_scope");
 });
 
 test("Cursor session reads fence the GitHub scope and transcript snapshot", async (t) => {
@@ -101,7 +157,10 @@ test("Claude Managed Agents scopes GETs by agent and paginates only visible even
     }
     if (!url.pathname.endsWith("/events")) return Response.json(session);
     eventReads++;
-    assert.equal(url.searchParams.get("page"), "event-current");
+    if (url.searchParams.get("page") === "event-current") return Response.json({
+      data: [{ type: "agent.thinking" }], next_page: "event-visible",
+    });
+    assert.equal(url.searchParams.get("page"), "event-visible");
     return Response.json({ data: [
       { type: "agent.thinking", content: [{ type: "text", text: "internal" }] },
       { type: "agent.message", content: [{ type: "text", text: "visible" }] },
@@ -118,7 +177,239 @@ test("Claude Managed Agents scopes GETs by agent and paginates only visible even
   const transcript = await read({ operation: "transcript", sessionId, cursor: "event-current" });
   assert.deepEqual(transcript.items, [{ role: "assistant", text: "visible" }]);
   assert.equal(transcript.nextCursor, "event-next");
+  assert.equal(eventReads, 2);
+  assert.deepEqual(transcript.evidence, { scope: "page", turns: [] });
   assert.equal(transcript.untrustedData, true);
+});
+
+test("Claude Managed Agents bounds empty-page scanning and rejects a cyclic continuation", async () => {
+  const agentId = "agent_fixture";
+  const sessionId = "session_fixture";
+  let eventReads = 0;
+  let cyclic = false;
+  const fetchImpl = async (url) => {
+    if (!url.pathname.endsWith("/events")) return Response.json({ id: sessionId, agent: { id: agentId } });
+    eventReads++;
+    return Response.json({ data: [], next_page: cyclic ? url.searchParams.get("page") : String(eventReads) });
+  };
+  const config = { env: { ANTHROPIC_API_KEY: "fixture", APEX_CLAUDE_AGENT_ID: agentId }, fetchImpl };
+  const args = { provider: "claude-managed", operation: "transcript", sessionId };
+  const page = await readHarnessSessions(args, config);
+  assert.deepEqual(page.items, []);
+  assert.equal(eventReads, 8);
+  assert.equal(page.nextCursor, "8");
+  cyclic = true;
+  const next = await readHarnessSessions({ ...args, cursor: page.nextCursor }, config);
+  assert.equal(next.error, "provider_error");
+  assert.equal(eventReads, 9);
+});
+
+test("Claude local SDK reads enforce the checkout before status, transcript, and every list page", async (t) => {
+  const base = mkOutsideTemp("apex-claude-local-");
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const [root, other] = ["checkout", "other"].map((name) => fs.mkdirSync(path.join(base, name), { recursive: true }));
+  const [first, foreign, second] = [1, 2, 3].map((n) => `deadbeef-2222-4444-8888-00000000000${n}`);
+  const visible = { cwd: root, summary: "token=fixture-title-secret", lastModified: 100, fileSize: 4096 };
+  let rows = [{ ...visible, sessionId: first }, { ...visible, cwd: other, sessionId: foreign }, { ...visible, sessionId: second }];
+  const sdk = {
+    listSessions: async ({ dir, includeWorktrees, offset, limit }) => {
+      assert.equal(dir, root);
+      assert.equal(includeWorktrees, false);
+      assert.ok(limit <= 27);
+      return rows.slice(offset, offset + limit);
+    },
+    getSessionInfo: async (id, { dir }) => {
+      assert.equal(dir, root);
+      return rows.find((row) => row.sessionId === id);
+    },
+    getSessionMessages: async () => assert.fail("Out-of-checkout transcript reached the SDK"),
+  };
+  const read = (args) => readHarnessSessions({ provider: "claude-local", ...args }, { root, loadClaudeLocalSdk: async () => sdk });
+  const page = await read({ operation: "list", limit: 2 });
+  assert.deepEqual(page.items.map((row) => row.id), [first]);
+  assert.equal(page.items[0].title, "token=<redacted>");
+  assert.equal(page.untrustedData, true);
+  const next = await read({ operation: "list", limit: 2, cursor: page.nextCursor });
+  assert.deepEqual(next.items.map((row) => row.id), [second]);
+  assert.equal(next.nextCursor, null);
+  assert.equal((await read({ operation: "status", sessionId: first })).session.status, "unknown");
+  assert.equal((await read({ operation: "status", sessionId: foreign })).error, "session_not_found");
+  assert.equal((await read({ operation: "transcript", sessionId: foreign })).error, "session_not_found");
+  rows = rows.toReversed();
+  rows[1] = { ...rows[1], lastModified: 101 };
+  assert.equal((await read({ operation: "list", cursor: page.nextCursor })).error, "stale_cursor");
+});
+
+test("Claude local transcript paginates saved text and rejects changed, cross-session, and oversized reads", async (t) => {
+  const root = mkOutsideTemp("apex-claude-transcript-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sessionId = "deadbeef-2222-4444-8888-111111111111";
+  const secondId = "deadbeef-2222-4444-8888-222222222222";
+  let info = { cwd: root, lastModified: 100, fileSize: 4096 };
+  let messageReads = 0;
+  let mutateDuringRead = false;
+  const row = (uuid, type, content, extra) => ({ uuid, type, session_id: sessionId, message: { content }, ...extra });
+  const rows = [
+    row("1", "user", "Apex #8679 synthetic fixture"),
+    row("2", "system", "internal fixture"),
+    row("3", "user", "nested fixture", { parent_agent_id: "another-agent" }),
+    row("4", "user", "foreign fixture", { session_id: secondId }),
+    row("5", "assistant", [
+      { type: "thinking", thinking: "private thoughts" }, { type: "tool_result", content: "private tool result" },
+      { type: "text", text: "<local-command-stdout>internal shell fixture</local-command-stdout>" },
+      { type: "text", text: "\u001b[31mtoken=fixture-transcript-secret\u001b[0m" },
+      { type: "text", text: "-----BEGIN PRIVATE KEY-----\nprivate-key fixture\n-----END PRIVATE KEY-----" },
+    ]),
+  ];
+  const sdk = {
+    listSessions: async () => [],
+    getSessionInfo: async (id) => ({ ...info, sessionId: id }),
+    getSessionMessages: async (_id, { dir, includeSystemMessages, offset, limit }) => {
+      assert.equal(dir, root);
+      assert.equal(includeSystemMessages, false);
+      messageReads++;
+      if (mutateDuringRead) info = { ...info, lastModified: info.lastModified + 1 };
+      return rows.slice(offset, offset + limit);
+    },
+  };
+  const read = (args) => readHarnessSessions({ provider: "claude-local", operation: "transcript", sessionId, ...args }, { root, loadClaudeLocalSdk: async () => sdk });
+  const page = await read({ limit: 1 });
+  assert.deepEqual(page.items, [{ role: "user", text: "Apex #8679 synthetic fixture" }]);
+  assert.equal(page.evidence.nativeRowsScanned, 4, "scan through the filtered rows before continuing");
+  const last = await read({ limit: 1, cursor: page.nextCursor });
+  assert.deepEqual(last.items, [{ role: "assistant", text: "token=<redacted>\n<redacted:private-key>" }]);
+  assert.equal(last.nextCursor, null);
+  assert.equal(last.untrustedData, true);
+  assert.equal((await read({ sessionId: secondId, cursor: page.nextCursor })).error, "stale_cursor");
+  assert.equal((await read({ cursor: "invalid" })).error, "bad_args");
+  mutateDuringRead = true;
+  assert.equal((await read({})).error, "stale_cursor");
+  const count = messageReads;
+  info = { ...info, fileSize: 50 * 1024 * 1024 };
+  assert.equal((await read({})).error, "response_too_large");
+  assert.equal(messageReads, count);
+});
+
+test("Claude local exposes page-scoped tool evidence without treating text-only turns as zero tools", async (t) => {
+  const root = mkOutsideTemp("apex-claude-transcript-evidence-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const id = (n) => `deadbeef-2222-4444-8888-${String(n).padStart(12, "0")}`;
+  const sessionId = id(99);
+  const row = (n, type, content, stop) => ({ uuid: id(n), type, session_id: sessionId, message: { content, stop_reason: stop } });
+  const rows = [
+    row(1, "user", "Read the issue"),
+    row(2, "assistant", [
+      { type: "tool_use", id: "toolu_get", name: "mcp__f1__apex_harness_issue", input: { token: "fixture-input-secret" } },
+      { type: "tool_use", id: "toolu_status", name: "mcp__f1__apex_status" },
+      { type: "tool_use", id: "toolu_pending", name: "mcp__f1__apex_other" },
+      { type: "tool_use", id: "toolu_truncated", name: "mcp__f1__apex_status" },
+      { type: "tool_use", id: "toolu_ambiguous", name: "mcp__f1__apex_status" },
+      { type: "tool_use", id: "toolu_ambiguous", name: "mcp__f1__apex_other" },
+    ], "tool_use"),
+    row(3, "user", [
+      { type: "tool_result", tool_use_id: "toolu_get", is_error: false, content: [{ type: "text", text: JSON.stringify({
+        isError: true, content: [{ type: "text", text: "fixture-result-secret" }],
+      }) }] },
+      { type: "tool_result", tool_use_id: "toolu_status", content: JSON.stringify({ ok: true }) },
+      { type: "tool_result", tool_use_id: "toolu_truncated", is_error: false, content: "{" + "x".repeat(17_000) },
+      { type: "tool_result", tool_use_id: "toolu_ambiguous", content: JSON.stringify({ ok: true }) },
+    ]),
+    row(4, "assistant", [{ type: "text", text: "Issue lookup failed" }], "end_turn"),
+    row(5, "user", "Give me a marker"),
+    row(7, "user", [{ type: "tool_result", tool_use_id: "toolu_pending", content: JSON.stringify({ ok: true }) }]),
+    row(6, "assistant", [{ type: "text", text: "Marker" }], "end_turn"),
+  ];
+  const sdk = {
+    listSessions: async () => [],
+    getSessionInfo: async () => ({ sessionId, cwd: root, fileSize: 65536, lastModified: 100 }),
+    getSessionMessages: async (_id, { offset, limit }) => rows.slice(offset, offset + limit),
+  };
+  const read = (args) => readHarnessSessions({ provider: "claude-local", operation: "transcript", sessionId, ...args },
+    { root, loadClaudeLocalSdk: async () => sdk });
+
+  const first = await read({ limit: 2 });
+  assert.deepEqual(first.items.map((item) => item.role), ["user", "assistant"]);
+  assert.deepEqual(first.evidence, { scope: "page", nativeRowsScanned: 4, scanLimitReached: false,
+    turns: [{ turnId: id(1), status: "completed", toolCoverage: "partial", toolActivity: "observed", toolCalls: [
+      { id: "toolu_get", name: "mcp__f1__apex_harness_issue", status: "failed" },
+      { id: "toolu_status", name: "mcp__f1__apex_status", status: "succeeded" },
+      { id: "toolu_pending", name: "mcp__f1__apex_other", status: "unknown" },
+      { id: "toolu_truncated", name: "mcp__f1__apex_status", status: "unknown" },
+      { id: "toolu_ambiguous", name: null, status: "unknown" },
+    ] }],
+  });
+  assert.ok(!JSON.stringify(first).includes("fixture-input-secret"));
+  assert.ok(!JSON.stringify(first).includes("fixture-result-secret"));
+  const next = await read({ limit: 2, cursor: first.nextCursor });
+  assert.deepEqual(next.evidence.turns, [
+    { turnId: id(5), status: "completed", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] },
+    { turnId: null, status: "unknown", toolCoverage: "partial", toolActivity: "observed", toolCalls: [
+      { id: "toolu_pending", name: null, status: "succeeded" },
+    ] },
+  ]);
+  assert.equal(next.nextCursor, null);
+
+  const prompt = await read({ limit: 1 });
+  assert.deepEqual(prompt.items, [{ role: "user", text: "Read the issue" }]);
+  assert.equal(prompt.evidence.turns[0].status, "unknown");
+  const reply = await read({ limit: 1, cursor: prompt.nextCursor });
+  assert.deepEqual(reply.items, [{ role: "assistant", text: "Issue lookup failed" }]);
+  assert.deepEqual(reply.evidence.turns, [{ turnId: id(1), status: "completed", toolCoverage: "unknown", toolActivity: "unknown", toolCalls: [] }]);
+});
+
+test("Claude local transcript scan limits retain an exact continuation after a long filtered gap", async (t) => {
+  const root = mkOutsideTemp("apex-claude-long-gap-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sessionId = "deadbeef-2222-4444-8888-000000000201";
+  const row = (n, type, content) => ({ uuid: `deadbeef-2222-4444-8888-${String(n).padStart(12, "0")}`,
+    type, session_id: sessionId, message: { content } });
+  const rows = Array.from({ length: 130 }, (_, i) => row(i, "assistant", [{ type: "thinking", thinking: "filtered" }]));
+  rows.push(row(130, "assistant", "first visible row"), row(131, "user", "second visible row"));
+  let reads = 0;
+  const sdk = {
+    listSessions: async () => [],
+    getSessionInfo: async () => ({ sessionId, cwd: root, fileSize: 65536, lastModified: 100 }),
+    getSessionMessages: async (_id, { offset, limit }) => {
+      reads++;
+      return rows.slice(offset, offset + limit);
+    },
+  };
+  const read = (cursor) => readHarnessSessions({ provider: "claude-local", operation: "transcript", sessionId, limit: 1, cursor },
+    { root, loadClaudeLocalSdk: async () => sdk });
+  const bounded = await read();
+  assert.deepEqual(bounded.items, []);
+  assert.equal(bounded.evidence.scanLimitReached, true);
+  assert.equal(bounded.evidence.nativeRowsScanned, 128);
+  assert.ok(bounded.nextCursor);
+  assert.equal(reads, 1);
+  const first = await read(bounded.nextCursor);
+  assert.deepEqual(first.items, [{ role: "assistant", text: "first visible row" }]);
+  assert.equal(first.evidence.scanLimitReached, false);
+  const second = await read(first.nextCursor);
+  assert.deepEqual(second.items, [{ role: "user", text: "second visible row" }]);
+  assert.equal(second.nextCursor, null);
+  assert.equal(reads, 3);
+  rows[127].uuid = sessionId;
+  assert.equal((await read(bounded.nextCursor)).error, "stale_cursor");
+});
+
+test("Claude local reports missing SDK and cancels a pending SDK read", async (t) => {
+  const root = mkOutsideTemp("apex-claude-unavailable-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const args = { provider: "claude-local", operation: "list" };
+  const missing = await readHarnessSessions(args, { root, loadClaudeLocalSdk: async () => undefined });
+  assert.equal(missing.error, "provider_unavailable");
+  const controller = new AbortController();
+  const sdk = {
+    listSessions: () => {
+      controller.abort(new Error("private failure reason"));
+      return new Promise(() => {});
+    },
+    getSessionInfo() {}, getSessionMessages() {},
+  };
+  const cancelled = await readHarnessSessions(args, { root, signal: controller.signal, loadClaudeLocalSdk: async () => sdk });
+  assert.equal(cancelled.error, "cancelled");
+  assert.ok(!JSON.stringify(cancelled).includes("private failure reason"));
 });
 
 test("apex_claude_agents is reads only: discovery, mock list and the retired send/read verbs refused", () => {
@@ -276,4 +567,88 @@ test("the apex_cursor_agents pin refuses --wait, dump, a verb outside the catalo
     const r = pinOk("apex_cursor_agents", argv);
     assert.equal(JSON.parse(r.content[0].text).error, "pin_violated", argv.join(" "));
   }
+});
+
+test("Grok local replays registered, same-origin streams and distinguishes tool failures from terminal turns", async (t) => {
+  const dir = mkOutsideTemp("apex-grok-local-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = path.join(dir, "checkout");
+  const cwd = path.join(dir, "captured-worktree");
+  const remote = "https://github.com/apex/example.git";
+  for (const folder of [root, cwd]) {
+    fs.mkdirSync(folder);
+    execFileSync("git", ["init", "-q", folder]);
+    execFileSync("git", ["-C", folder, "config", "--local", "remote.origin.url", remote]);
+  }
+  const sessionId = "11111111-2222-4333-8444-555555555555";
+  const failed = path.join(dir, "failed.ndjson");
+  const success = path.join(dir, "success.ndjson");
+  const toolOnly = path.join(dir, "tool-only.ndjson");
+  const terminal = { type: "end", cwd, sessionId, stopReason: "end_turn" };
+  const tool = "apex_harness_issue";
+  function writeTurn(file, requestId, status, output, overrides = {}, includeText = true) {
+    const toolCallId = `call-${requestId}`;
+    const events = [
+      { type: "tool_call", toolCallId, toolName: "use_tool", status: "pending", rawInput: { tool_name: tool } },
+      { type: "tool_call_update", toolCallId, status, rawOutput: {
+        type: "MCP", server_name: "apex", tool_name: tool, output,
+      } },
+      ...(includeText ? [{ type: "text", data: `Assistant ${status}. token=fixture-private-value` }] : []),
+      { ...terminal, requestId, ...overrides },
+    ];
+    fs.writeFileSync(file, events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+  }
+  const failedId = "11111111-0000-4000-8000-000000000001";
+  const successId = "11111111-0000-4000-8000-000000000002";
+  const toolOnlyId = "11111111-0000-4000-8000-000000000003";
+  const errorOutput = { Error: JSON.stringify({ ok: false, error: "private-tool-output" }) };
+  const issueOutput = { OkayOutput: JSON.stringify({ ok: true, issue: { number: 8679, state: "open", bodyExcerpt: "private-tool-output" } }) };
+  writeTurn(failed, failedId, "failed", errorOutput);
+  writeTurn(success, successId, "completed", issueOutput);
+  writeTurn(toolOnly, toolOnlyId, "failed", errorOutput, {}, false);
+  const registry = path.join(dir, "registry.json");
+  const entry = { sessionId, checkout: root, cwd, streams: [failed, success, toolOnly] };
+  fs.writeFileSync(registry, JSON.stringify({ sessions: [entry] }));
+  const read = (args, context = {}) => readHarnessSessions({ provider: "grok-local", ...args }, {
+    root, env: { APEX_GROK_LOCAL_REGISTRY: registry }, ...context,
+  });
+  const list = await read({ operation: "list" });
+  assert.deepEqual(list.items, [{ id: sessionId }]);
+  const status = await read({ operation: "status", sessionId });
+  assert.ok(status.ok, status.message);
+  assert.equal(status.session.stopReason, "end_turn");
+  assert.equal(status.session.statusScope, "last_registered_turn");
+  assert.deepEqual(status.evidence.turns.map((turn) => turn.mcpTools[0].status), ["failed", "succeeded", "failed"]);
+  assert.deepEqual(status.evidence.turns[1].mcpTools[0].issue, { issueNumber: 8679, state: "open", ok: true });
+  // Changing private payloads in otherwise identical receipts leaves the public status unchanged.
+  const privateChange = (output) => JSON.parse(JSON.stringify(output).replaceAll("private-tool-output", "different-private-payload"));
+  writeTurn(failed, failedId, "failed", privateChange(errorOutput));
+  writeTurn(success, successId, "completed", privateChange(issueOutput));
+  writeTurn(toolOnly, toolOnlyId, "failed", privateChange(errorOutput), {}, false);
+  assert.deepEqual(await read({ operation: "status", sessionId }), status);
+  const transcript = { operation: "transcript", sessionId, limit: 1 };
+  const first = await read(transcript);
+  assert.equal(first.items[0].text, "Assistant failed. token=<redacted>");
+  assert.equal(first.evidence.turns[0].mcpTools[0].status, "failed");
+  assert.equal(first.evidence.provenance, "registered_streams");
+  assert.equal(first.evidence.turns[2].mcpTools[0].status, "failed");
+  assert.equal(first.untrustedData, true);
+  const second = await read({ ...transcript, cursor: first.nextCursor });
+  assert.equal(second.items[0].text, "Assistant completed. token=<redacted>");
+  assert.equal(second.evidence.turns[1].mcpTools[0].status, "succeeded");
+  assert.equal(second.nextCursor, null);
+  assert.equal((await read(transcript, { root: cwd })).error, "session_out_of_scope");
+  assert.equal((await read(transcript, { env: {} })).error, "scope_required");
+  execFileSync("git", ["-C", cwd, "config", "--local", "remote.origin.url", "https://github.com/other/scope.git"]);
+  assert.equal((await read(transcript)).error, "session_out_of_scope");
+  execFileSync("git", ["-C", cwd, "config", "--local", "remote.origin.url", remote]);
+  writeTurn(toolOnly, successId, "failed", errorOutput, {}, false);
+  assert.equal((await read(transcript)).error, "provider_output");
+  writeTurn(toolOnly, toolOnlyId, "failed", errorOutput, {}, false);
+  writeTurn(success, successId, "completed", issueOutput, { cwd: root });
+  assert.equal((await read(transcript)).error, "session_out_of_scope");
+  fs.writeFileSync(success, '{"type":"text","data":"Missing terminal"}\n');
+  assert.equal((await read(transcript)).error, "provider_output");
+  fs.writeFileSync(success, Buffer.alloc(1024 * 1024 + 1));
+  assert.equal((await read(transcript)).error, "output_limit");
 });
