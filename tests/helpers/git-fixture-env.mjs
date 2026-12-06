@@ -39,6 +39,23 @@ function strip(env, names) {
   return out;
 }
 
+// Cursor VMs set commit.gpgsign=true globally, so every fixture commit waits on the
+// signer (merge-train.test.mjs hits the 600s tooling-fast cap). Caller GIT_CONFIG_*
+// is stripped first, so an outside override cannot leak in; signing off goes on after.
+const UNSIGNED = [
+  ["commit.gpgsign", "false"],
+  ["tag.gpgsign", "false"],
+];
+
+function applyUnsigned(env) {
+  UNSIGNED.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = key;
+    env[`GIT_CONFIG_VALUE_${i}`] = value;
+  });
+  env.GIT_CONFIG_COUNT = String(UNSIGNED.length);
+  return env;
+}
+
 /** Every repository-local GIT_* name: git's list plus the fallback, computed once. */
 export const GIT_LOCAL_ENV_VARS = (() => {
   // Asked from a neutral cwd with the known set already gone, so a hostile
@@ -48,9 +65,9 @@ export const GIT_LOCAL_ENV_VARS = (() => {
   return Object.freeze([...new Set([...FALLBACK, ...listed])]);
 })();
 
-/** A copy of `env` without any repository-local GIT_* variable. */
+/** A copy of `env` without any repository-local GIT_* variable, then signing forced off. */
 export function stripGitLocalEnv(env = process.env) {
-  return strip(env, GIT_LOCAL_ENV_VARS);
+  return applyUnsigned(strip(env, GIT_LOCAL_ENV_VARS));
 }
 
 /** Remove them from process.env in place (what importing this module does); returns the names removed. */
@@ -58,6 +75,7 @@ export function scrubGitLocalEnv() {
   const clean = stripGitLocalEnv(process.env);
   const removed = Object.keys(process.env).filter((k) => !(k in clean));
   for (const k of removed) delete process.env[k];
+  for (const k of Object.keys(clean)) if (process.env[k] !== clean[k]) process.env[k] = clean[k];
   return removed;
 }
 
