@@ -11,12 +11,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/physics/debris-world.js"), "utf8");
 // The pools (spawn / cull / wake gates, marble grip): LAZY_DEBRIS since #8255.
 const POOLS = fs.readFileSync(path.join(ROOT, "js/physics/debris-pools.js"), "utf8");

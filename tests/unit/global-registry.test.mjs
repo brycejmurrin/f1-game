@@ -37,7 +37,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { scanRepo, buildGraph, checkGraph, LAZY_BUNDLES } from "../../tools/check/scan-globals.mjs";
 
 const require = createRequire(import.meta.url);
@@ -304,7 +304,6 @@ const WINDOW_WRITES = {
 };
 
 test("every window.__* write has a named reader (no write-only probes)", () => {
-  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const files = ["index.html"];
   const walk = (rel) => {
     for (const e of fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true })) {

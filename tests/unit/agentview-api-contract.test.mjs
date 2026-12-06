@@ -18,13 +18,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // The agent-facing surface, as documented. The one-time deprecated aliases
 // (visible/worldModel/frame/plan) were removed after every caller migrated to

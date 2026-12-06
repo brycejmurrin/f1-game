@@ -10,7 +10,6 @@ import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { DEPLOY_BRANCH, touchedCircuits, preflight, ratchetMetrics, ratchetOverruns, cureableConflicts,
   REGEN_MESSAGE, mergeTreeConflicts, assertMergeable,
   sweepSuites, touchesGeometry, targetedFor, notCovered, anyGeometry, proseOnly, changedPaths, advisoryGet, run, CHILD_TIMEOUT_MS } from "../../tools/ci/deploy.mjs";
@@ -19,6 +18,7 @@ import { alive } from "../../tools/lib/process-tree.mjs";
 import { DEPLOY_BRANCH as PICK_BRANCH } from "../../tools/ci/pick-tests.mjs";
 import { GEOMETRY_ERE, GEOMETRY_PATHS, namedPaths, fleetFiles, TARGETED, targetedSuites, PARTS_ERE, partsFiles } from "../../tools/ci/geometry-paths.mjs";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
@@ -50,7 +50,6 @@ const rmTemp = (dir) => {
   }
 };
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("deploy.mjs and pick-tests name the same deploy branch", () => {
   assert.equal(DEPLOY_BRANCH, PICK_BRANCH);

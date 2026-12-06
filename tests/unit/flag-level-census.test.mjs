@@ -14,8 +14,8 @@ import assert from "node:assert/strict";
 import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
 import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
 const FILE_GATE = /\b(RaceControl|raceCtl|cautionLevel|cautionInfo|cautionLvl)\b|\.caution\b/;
 const LEVEL = String.raw`(?:cautionLevel\(\)|\bcautionLevel|\.cautionLevel\(\)|raceCtl\.level|\bctl\.level|\brc\.level|\binfo\.level|\blvl|\blevel|\bprevLevel|\blv|\.caution\b|\be\.prev)`;
 const SITE = new RegExp(String.raw`${LEVEL}\s*(?:>=|<=|===|!==|==|!=|<|>)\s*[0-4]\b|\b[0-4]\s*(?:<=|>=|<|>|===|!==)\s*${LEVEL}`, "g");

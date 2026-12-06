@@ -12,13 +12,12 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 const { buildContext } = require("../../tools/track/verify-track.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCENERY = path.join(ROOT, "js/circuits/scenery/jeddah.js");
 
 test("jeddah SF authored gaps clear night_pass orbit (~27 m lateral)", () => {
