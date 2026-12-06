@@ -2822,3 +2822,91 @@ test("riskOrder: a train lists its likeliest red first (edited, then failed befo
   assert.equal(out[0], legs[4], "objects are reordered, not copied");
   assert.deepEqual(riskOrder([{ name: "x", specs: "" }], () => NaN).map((j) => j.name), ["x"], "an unknown rank reads as routed");
 });
+
+test("applyBotSpecTimings unions origin/bot/spec-timings when the ref exists and fails soft otherwise", async () => {
+  const { applyBotSpecTimings } = await import("../../tools/ci/select-specs.mjs");
+  const { initRepo, commitAll } = await import("../helpers/git-fixture-env.mjs");
+  const dir = mkTmpDir("bot-timings-");
+  try {
+    const git = initRepo(dir);
+    fs.writeFileSync(path.join(dir, "README"), "x\n");
+    commitAll(dir, "base");
+    const missing = {};
+    assert.equal(applyBotSpecTimings({ root: dir, env: missing }), "committed");
+    assert.equal(missing.APEX_SPEC_TIMINGS, undefined);
+    const preset = { APEX_SPEC_TIMINGS: "/already/set.json" };
+    assert.equal(applyBotSpecTimings({ root: dir, env: preset }), "env");
+    assert.equal(preset.APEX_SPEC_TIMINGS, "/already/set.json", "a CI preset is kept");
+
+    fs.mkdirSync(path.join(dir, "tests/data"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "tests/data/spec-timings.json"), "{not json");
+    commitAll(dir, "bad");
+    git("update-ref", "refs/remotes/origin/bot/spec-timings", "HEAD");
+    const bad = {};
+    assert.equal(applyBotSpecTimings({ root: dir, env: bad }), "committed", "bad JSON stays on the committed file");
+    assert.equal(bad.APEX_SPEC_TIMINGS, undefined);
+
+    const good = '{"specs":{"tests/specs/hud-audit.spec.js":{"s":[],"t":{}}}}\n';
+    fs.writeFileSync(path.join(dir, "tests/data/spec-timings.json"), good);
+    commitAll(dir, "good");
+    git("update-ref", "refs/remotes/origin/bot/spec-timings", "HEAD");
+    const out = path.join(dir, "overlay.json");
+    const over = {};
+    assert.equal(applyBotSpecTimings({ root: dir, env: over, file: out }), "overlay");
+    assert.equal(over.APEX_SPEC_TIMINGS, out);
+    assert.equal(fs.readFileSync(out, "utf8"), good);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("megaShardPlan's default db is the committed timings file, never APEX_SPEC_TIMINGS", () => {
+  const megas = ["tests/specs/career.spec.js", "tests/specs/quali.spec.js"];
+  const prev = process.env.APEX_SPEC_TIMINGS;
+  const fake = path.join(ROOT, "scratch", "mega-overlay-probe.json");
+  fs.mkdirSync(path.dirname(fake), { recursive: true });
+  fs.writeFileSync(fake, JSON.stringify({ specs: { "tests/specs/career.spec.js": { s: [["2026-12-01T00:00:00Z", "llvmpipe", 1, 1], ["2026-12-02T00:00:00Z", "llvmpipe", 1, 1], ["2026-12-03T00:00:00Z", "llvmpipe", 1, 1]], t: {} } } }));
+  process.env.APEX_SPEC_TIMINGS = fake;
+  try {
+    assert.deepEqual([...megaShardPlan(megas, 4)], [...megaShardPlan(megas, 4, loadDb(path.join(ROOT, TIMINGS_FILE)))]);
+  } finally {
+    if (prev === undefined) delete process.env.APEX_SPEC_TIMINGS;
+    else process.env.APEX_SPEC_TIMINGS = prev;
+    fs.rmSync(fake, { force: true });
+  }
+});
+
+test("a js/ui/hud.js select-specs plan matches the CI overlay when origin/bot/spec-timings exists, else the committed file", () => {
+  const filesOf = (r) => [r.selected, r.oversize, r.overflow, r.spill, r.overBudgetRun].flatMap((b) => (b || []).map((s) => s.file));
+  const run = (extra) => {
+    const env = { ...process.env };
+    if (extra === undefined) delete env.APEX_SPEC_TIMINGS;
+    else env.APEX_SPEC_TIMINGS = extra;
+    const r = spawnSync(process.execPath, ["tools/ci/select-specs.mjs", "--files", "js/ui/hud.js", "--json"], {
+      cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env,
+    });
+    assert.equal(r.status, 0, r.stderr?.slice(-2000));
+    return { plan: JSON.parse(r.stdout), stderr: r.stderr };
+  };
+  const has = spawnSync("git", ["rev-parse", "--verify", "--quiet", "origin/bot/spec-timings"], { cwd: ROOT, encoding: "utf8" });
+  const mentions = (text, needle) => text.split(needle).length > 1;
+  if (has.status !== 0) {
+    const local = run(undefined);
+    assert.equal(mentions(local.stderr, "bot/spec-timings unavailable; committed record only"), true);
+    assert.ok(filesOf(local.plan).length > 0, "the committed file still plans the change");
+    return;
+  }
+  const show = execFileSync("git", ["show", "origin/bot/spec-timings:tests/data/spec-timings.json"], {
+    cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+  });
+  JSON.parse(show);
+  const preset = path.join(ROOT, "scratch", "ci-spec-timings.json");
+  fs.mkdirSync(path.dirname(preset), { recursive: true });
+  fs.writeFileSync(preset, show);
+  try {
+    const local = run(undefined);
+    const ci = run(preset);
+    assert.equal(mentions(local.stderr, "committed record + bot/spec-timings overlay"), true);
+    assert.equal(mentions(ci.stderr, "bot/spec-timings unavailable"), false);
+    assert.deepEqual(filesOf(local.plan), filesOf(ci.plan), "local select-specs and the CI overlay name the same specs");
+    assert.deepEqual(local.plan.shards, ci.plan.shards);
+  } finally { fs.rmSync(preset, { force: true }); }
+});
