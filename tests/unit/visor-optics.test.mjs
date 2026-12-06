@@ -1215,6 +1215,24 @@ test("water lighting field reuses slots, shares visible source colors and clears
   assert.equal(field.active, false); assert.equal(field.count, 0); assert.equal(field.ambientStrength, 0);
 });
 
+test("lens water on cockpit, hood and T-cam reaches the post pass only while the field exists", () => {
+  const { V, ctx } = load({ reflections: "off", refraction: "off" });
+  const water = { data: new Uint8Array(16), size: 2, x: 0.2, y: 0.3, revision: 4 };
+  const hud = { hidden: false, isConnected: true };
+  ctx.Droplets = { waterLens: () => water };
+  ctx.document.getElementById = (id) => (id === "hud" ? hud : null);
+  ctx.document.body.matches = (sel) => sel.indexOf("data-helmet-cam") < 0;
+  const frame = V.frameLens();
+  assert.equal(frame.water, water);
+  assert.equal(frame.bend, null);
+  assert.equal(frame.light, null);
+  ctx.Droplets = { waterLens: () => null };
+  assert.equal(V.frameLens(), null);
+  ctx.Droplets = { waterLens: () => water };
+  ctx.document.body.matches = () => false;
+  assert.equal(V.frameLens(), null);
+});
+
 test("frame lens can carry water displacement independently of dry visor reflection", () => {
   const { V, ctx } = load({ reflections: "off", refraction: "off" });
   const water = { data: new Uint8Array(16), size: 2, x: 0.01, y: 0.02, revision: 1 };

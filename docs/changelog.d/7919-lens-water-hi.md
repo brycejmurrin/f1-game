@@ -1,0 +1,1 @@
+New: APEX graphics puts rain refraction on the lens of every onboard camera (cockpit, hood, helmet and T-cam). Graphics details lists it as "Lens water"; it is off below APEX and on every phone (#7919).
