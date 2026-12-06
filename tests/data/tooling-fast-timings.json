@@ -542,6 +542,7 @@
     "tests/unit/prepush-floor.test.mjs": 4300,
     "tests/unit/prepush-gate-coverage.test.mjs": 1600,
     "tests/unit/preview-scenery-shift.test.mjs": 16700,
+    "tests/unit/proc-stat-reader.test.mjs": 80,
     "tests/unit/process-dashboard.test.mjs": 130,
     "tests/unit/profile-lib.test.mjs": 8600,
     "tests/unit/profile-mcp.test.mjs": 20700,

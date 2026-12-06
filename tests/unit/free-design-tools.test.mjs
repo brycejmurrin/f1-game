@@ -1169,7 +1169,7 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
   const dir = fixture(t);
   const lock = path.join(dir,'browser.lock');
   const stop = path.join(dir,'stop-survivor');
-  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/cli-args.mjs']) {
+  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/proc-stat-reader.mjs','tools/lib/cli-args.mjs']) {
     fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});
     fs.copyFileSync(path.join(root,name),path.join(dir,name));
   }
