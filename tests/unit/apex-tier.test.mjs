@@ -110,7 +110,8 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-chunks.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tsl-aa.js",
-  "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js", "js/render/three/tsl-lit.js"])
+  "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js", "js/render/three/tsl-lit.js",
+  "js/render/three/tsl-sky.js"])
   vm.runInThisContext(read(f), { filename: absSrc(f) });
 
 test("contactLong: 16 taps, ordered, inside 1 m; full strength through today's 0.2 m, fading to 0", () => {
@@ -388,7 +389,7 @@ test("lampGlareHi off builds today's glow shader under today's key; on adds the 
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudShadowHi is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
-  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1 });
+  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, cloudsVol: 1 });
   assert.equal(Q.feature("cloudShadowHi"), true);
   assert.equal(Q.presetRule("cloudShadowHi"), "apex");
   assert.equal(Q.presetDefault("cloudShadowHi", "apex"), true);
@@ -446,5 +447,82 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
   assert.match(on.wgsl, /127\.1/, "the sky hash family");
   assert.match(on.wgsl, /0\.0028/, "the sky's drift1");
   assert.doesNotMatch(on.wgsl, /0\.0052/, "the old deck scale is not in the on program");
+  assert.notEqual(code(on.wgsl), code(off.wgsl));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// cloudsVol (#7919 m8a): TLX sky marches the existing deck. Listed, never below APEX or on a phone. Without the
+// flag the sky graph is today's (identical program text). The on march is seven steps centered on scale 0.42.
+// Nothing here is a GPU pixel check. Lighting and shadow coupling are m8b.
+// ---------------------------------------------------------------------------------------------------------------
+test("cloudsVol is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.equal(Q.feature("cloudsVol"), true);
+  assert.equal(Q.presetRule("cloudsVol"), "apex");
+  assert.equal(Q.presetDefault("cloudsVol", "apex"), true);
+  assert.equal(Q.FEATURES.cloudsVol, undefined, "not a detail-level feature");
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["cloudsVol"]), "1 effect reduced to hold frame rate: Volumetric clouds.");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(quality({ gfxPreset: preset }).Q.feature("cloudsVol"), false, preset);
+    assert.equal(Q.presetDefault("cloudsVol", preset), false, preset);
+  }
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { cloudsVol: true } }, { isMobile: true }, { "apex26.gfxx.cloudsVol": "1" }).Q;
+  assert.equal(phone.feature("cloudsVol"), false);
+  assert.equal(phone.supportsOption("cloudsVol"), false);
+  assert.equal(phone.presetRule("cloudsVol"), null);
+  const heights = [0, 1, 2, 3, 4, 5, 6].map((i) => 0.42 + 0.12 * ((i / 6) * 2 - 1));
+  assert.equal(heights.length, 7);
+  assert.equal(heights[0], 0.30);
+  assert.equal(heights[3], 0.42);
+  assert.equal(heights[6], 0.54);
+});
+
+async function skyVolWgsl(t, mode) {
+  const prev = globalThis.GfxQuality;
+  if (mode === "on") globalThis.GfxQuality = { feature: (n) => n === "cloudsVol" };
+  else if (mode === "off") globalThis.GfxQuality = { feature: () => false };
+  else delete globalThis.GfxQuality;
+  const fg = makeFakeGL(64, 64);
+  const renderer = new THREE.WebGPURenderer({ canvas: fg.canvas, context: fg.gl, forceWebGL: true, antialias: false });
+  await renderer.init();
+  renderer.backend.utils.getTextureSampleData = () => ({ primarySamples: 1 });
+  const sky = globalThis.TLXShaders.sky(THREE, THREE.TSL, { chunks: globalThis.TLXShaders.chunks(THREE, THREE.TSL), cache: true, cacheSize: 64 });
+  if (prev === undefined) delete globalThis.GfxQuality; else globalThis.GfxQuality = prev;
+  const geo = new THREE.PlaneGeometry();
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.fragmentNode = sky.node;
+  const builder = new THREE.WGSLNodeBuilder(new THREE.Mesh(geo, material), renderer);
+  builder.camera = new THREE.PerspectiveCamera();
+  builder.scene = new THREE.Scene();
+  builder.build();
+  t.after(() => { geo.dispose(); material.dispose(); sky.dispose(); renderer.dispose(); });
+  return { wgsl: builder.fragmentShader, vol: sky.cloudsVol };
+}
+
+function volFnBody(wgsl) {
+  const at = wgsl.indexOf("fn apexSkyCloudVol");
+  if (at < 0) return "";
+  const end = wgsl.indexOf("\nfn ", at + 1);
+  return wgsl.slice(at, end < 0 ? wgsl.length : end);
+}
+function hits(s, needle) { return s.split(needle).length - 1; }
+
+test("cloudsVol off builds today's sky shader; on marches seven steps of the same field", async (t) => {
+  const absent = await skyVolWgsl(t, "absent"), again = await skyVolWgsl(t, "absent");
+  const off = await skyVolWgsl(t, "off"), on = await skyVolWgsl(t, "on");
+  const code = (w) => normWgsl(w).slice(normWgsl(w).indexOf("// codes"));
+  assert.equal(off.vol, false);
+  assert.equal(on.vol, true);
+  assert.equal(normWgsl(off.wgsl), normWgsl(again.wgsl), "feature false matches a factory that never heard of the key");
+  assert.equal(code(off.wgsl), code(absent.wgsl), "the executable section matches the first build too");
+  assert.equal(hits(off.wgsl, "apexSkyCloudVol"), 0, "off: the march function is not built");
+  assert.equal(hits(on.wgsl, "apexSkyCloudVol") > 0, true, "on: the layouted march is emitted");
+  const body = volFnBody(on.wgsl);
+  assert.equal(body.length > 0, true);
+  assert.equal(hits(body, "< 7") + hits(body, "<7"), 1, "one loop, seven steps");
+  assert.equal(hits(body, "apexSkyFbm("), 2, "base coverage and the billow octave, inside the loop");
+  assert.equal(hits(body, "0.42") > 0, true, "the slab is centered on today's plane");
   assert.notEqual(code(on.wgsl), code(off.wgsl));
 });
