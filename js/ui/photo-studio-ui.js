@@ -500,8 +500,18 @@ function create(G, deps) {
     visorRow("style", "Style", [["classic", "Classic"], ["compact", "Compact"], ["scratches", "Short rays"]]),
     mk("p", { className: "adv-help", textContent: "The HELMET view only: the visor frame and its light go into the photo when you capture. Driving settings stay unchanged." }),
   ]);
+  // 16:9 on a tall phone centre-cropped every capture and every portrait import into the
+  // landscape slot, so the portrait Home never received a photo (#8866). Until the
+  // player picks a frame, Full scene follows a tall window or a tall import, and
+  // 16:9 follows a landscape window or a landscape import. A picked frame stays.
+  let framePicked = false;
+  function followShape(tall) {
+    const want = tall ? "scene" : "wide";
+    if (framePicked || st.aspect === want) return;
+    st.aspect = want; guides(); SettingRow.paint(frameRow, st.aspect);
+  }
   const frameRow = select("Frame", [["scene", "Full scene"], ["wide", "16:9"], ["square", "1:1"], ["portrait", "4:5"]],
-    () => st.aspect, (v) => { if (!st.busy) { st.aspect = v; guides(); recompose(true); } }, "ps-aspect");
+    () => st.aspect, (v) => { if (!st.busy) { framePicked = true; st.aspect = v; guides(); recompose(true); } }, "ps-aspect");
   const captionRow = select("Caption", [["off", "Off"], ["on", "Postcard"]],
     () => st.postcard ? "on" : "off", (v) => { if (!st.busy) { st.postcard = v === "on"; recompose(true); } }, "ps-postcard");
   const composition = group("composition", "COMPOSITION", [
@@ -674,6 +684,7 @@ function create(G, deps) {
     opts = opts || {};
     if (st.open) close(false);
     last = null; raw = null; capturedOptions = null; E["ps-preview"].hidden = true;
+    followShape(window.innerHeight > window.innerWidth);
     st.source = opts.source || "race"; st.metadata = opts.metadata || {}; st.back = typeof opts.back === "function" ? opts.back : null;
     st.onClose = typeof opts.onClose === "function" ? opts.onClose : null;
     st.subject = typeof opts.subject === "function" ? opts.subject : null;
@@ -1138,6 +1149,7 @@ function create(G, deps) {
       try {
         if (gen !== st.generation) return;
         if (image.width > 8192 || image.height > 8192) throw new Error("Choose a photo with a less extreme aspect ratio");
+        followShape(image.height > image.width); opts.aspect = st.aspect;
         keepSource(image, opts); recompose(); showReview(); say("Personal photo imported. Save it or use it as your menu background.");
       }
       finally { image.close(); }
