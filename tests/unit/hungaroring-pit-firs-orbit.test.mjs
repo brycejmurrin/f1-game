@@ -20,12 +20,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import fs from "fs";
 import path from "path";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
 
 const MAT_FOLIAGE = 6;

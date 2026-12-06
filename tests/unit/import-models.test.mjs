@@ -15,10 +15,9 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import cp from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 function pngRGBA(w, h, rgba) {
   const T = (() => { const t = new Int32Array(256);

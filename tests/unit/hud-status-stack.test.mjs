@@ -7,13 +7,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
 const HUD_JS = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8");
 
