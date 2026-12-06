@@ -256,7 +256,7 @@ test("the shell's Content-Security-Policy is generated, first, and strict where 
   assert.ok(!dir["script-src"].includes("'unsafe-eval'"), "no eval; Rapier needs only 'wasm-unsafe-eval'");
   assert.ok(dir["script-src"].includes("'wasm-unsafe-eval'"));
   const origins = dir["script-src"].filter((s) => /^https?:/.test(s));
-  assert.deepEqual(origins, ["https://sdk.scdn.co"], "the only third-party script is the Spotify SDK");
+  assert.deepEqual(origins, ["https://sdk.scdn.co", "https://browser.sentry-cdn.com"], "the only third-party scripts are the Spotify SDK and the pinned Sentry bundle (tests/unit/sentry-shell.test.mjs)");
   // Every absolute script URL the game injects is allowed by script-src.
   const spotify = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
   for (const u of spotify.match(/https:\/\/[a-z.]+\/[\w./-]+\.js/g) || []) assert.ok(origins.includes(new URL(u).origin), u);
