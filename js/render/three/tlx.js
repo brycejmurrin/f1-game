@@ -3220,7 +3220,7 @@ const TLX = (function () {
       const _postF = {
         proj: null, invProj: null, invVP: null, sunVS: null, upVS: null,
         skyHi: null, skyLo: null, viewProj: null, sunDir: null, sunColor: null,
-        eye: null, time: 0, cloud: 0, cloudSpeed: 1, lights: null,
+        eye: null, time: 0, cloud: 0, cloudSpeed: 1, lights: null, fogDensity: 0,
       };
       const _chunkFrame = { total: 0, visible: 0 };   // reset each begin
       const _chunkLast = { total: 0, visible: 0 };    // latched at present — __tlx.chunkState()
@@ -6141,7 +6141,7 @@ const TLX = (function () {
           _postF.time = (frame && frame.time != null) ? frame.time : 0;
           _postF.cloud = (frame && frame.cloud != null) ? frame.cloud : 0;
           _postF.cloudSpeed = (frame && frame.cloudSpeed != null) ? frame.cloudSpeed : 1;
-          _postF.lights = (frame && frame.lights) || null;
+          _postF.lights = (frame && frame.lights) || null; _postF.fogDensity = frame && frame.fogDensity != null ? frame.fogDensity : 0;
           _chunkFrame.total = 0; _chunkFrame.visible = 0;
           _fxMatUsed = 0;
           _fxFrame.shadows = 0; _fxFrame.marks = 0; _fxFrame.skidVerts = 0;

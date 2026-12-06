@@ -409,7 +409,7 @@ test("lampGlareHi off builds today's glow shader under today's key; on adds the 
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudShadowHi is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
-  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1 });
+  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
   assert.equal(Q.feature("cloudShadowHi"), true);
   assert.equal(Q.presetRule("cloudShadowHi"), "apex");
   assert.equal(Q.presetDefault("cloudShadowHi", "apex"), true);

@@ -343,3 +343,31 @@ test("DETAIL derived from the ladder's tier rows keeps every preset's level", ()
   for (const t of L.tiers) assert.equal(t.reach, t.detail > 0 ? 2 : 1, t.id);
   assert.ok(Object.isFrozen(L) && Object.isFrozen(L.tiers[0]) && Object.isFrozen(L.scenery[0]), "the table is frozen");
 });
+
+// fogVol (#7919 m7): the god-ray march. Listed, never below APEX or on a phone, and not a shed or a detail feature.
+test("fogVol is an APEX key with a Graphics details row; off below APEX and on a phone", () => {
+  const boot = (data, GLX, raw = {}) => {
+    const store = { get: (k, d) => (k in data ? data[k] : d), raw: (k) => (k in raw ? raw[k] : null), set() {}, rawSet() {} };
+    const ctx = vm.createContext({ GameStore: { store }, Log: { info() {}, warn() {} }, GLX });
+    vm.runInContext(read("js/perf/quality-preset.js") + "\nthis.Q = GfxQuality;", ctx, { filename: absSrc("js/perf/quality-preset.js") });
+    return ctx.Q;
+  };
+  const on = boot({ gfxPreset: "extreme", gfxApex: true });
+  assert.equal(on.APEX.fogVol, 1);
+  assert.equal(on.feature("fogVol"), true);
+  assert.equal(on.presetRule("fogVol"), "apex");
+  assert.equal(on.presetDefault("fogVol", "apex"), true);
+  assert.equal(on.FEATURES.fogVol, undefined);
+  assert.equal(on.SHED_ORDER.some((name) => name === "fogVol"), false);
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(boot({ gfxPreset: preset }).feature("fogVol"), false, preset);
+    assert.equal(on.presetDefault("fogVol", preset), false, preset);
+  }
+  const phone = boot({ gfxPreset: "extreme", gfxApex: true, gfxPhoneFeatureOverrides: { fogVol: true } }, { isMobile: true }, { "apex26.gfxx.fogVol": "1" });
+  assert.equal(phone.feature("fogVol"), false);
+  assert.equal(phone.supportsOption("fogVol"), false);
+  assert.equal(phone.presetRule("fogVol"), null);
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["fogVol"]), "1 effect reduced to hold frame rate: Volume fog shafts.");
+});
