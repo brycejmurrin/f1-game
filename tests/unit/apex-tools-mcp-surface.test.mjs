@@ -5,6 +5,8 @@ import "../helpers/git-fixture-env.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, LOCK, mkOutsideTemp, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
@@ -203,6 +205,69 @@ test("chat gateway dispatches the agent VM while a browser call holds the ordere
     browserReleased.resolve();
     await browser;
     await gateway.close();
+  }
+});
+
+
+test('capture pilot stays on its worker while the local browser queue is occupied', {timeout: 5000}, async () => {
+  const {createGateway} = await import('../../tools/mcp/chat-gateway.mjs');
+  const jobId = 'capture_shot-abc-123-001122334455';
+  const requestId = 'capture-request-0123';
+  const captureUri = 'apex://job-evidence/' + jobId + '/capture';
+  const localCalls = [], remoteCalls = [];
+  let checkout = 'wrong';
+  const remote = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const {id, params} = JSON.parse(Buffer.concat(chunks));
+    remoteCalls.push(params);
+    const result = params.name === 'apex_status'
+      ? {content: [], structuredContent: {ok: true, server: {checkout, stale: false}}}
+      : {content: [{type: 'resource_link', uri: captureUri}], structuredContent: {jobId}};
+    res.writeHead(200, {'content-type': 'application/json'});
+    res.end(JSON.stringify({jsonrpc: '2.0', id, result}));
+  }).listen(0, '127.0.0.1');
+  await once(remote, 'listening');
+
+  const entered = Promise.withResolvers(), resume = Promise.withResolvers();
+  const connect = async () => ({
+    listTools: async () => ({tools: [{name: 'probe', description: 'Browser test', inputSchema: {type: 'object'}}]}),
+    callTool: async request => {
+      localCalls.push(request);
+      entered.resolve();
+      await resume.promise;
+      return {content: []};
+    },
+    close: async () => {},
+  });
+  const legacy = await createGateway({connect, captureWorkerUrl: ''});
+  const gateway = await createGateway({connect, captureWorkerUrl: 'http://127.0.0.1:' + remote.address().port + '/mcp'});
+  const active = gateway.call({name: 'chrome_devtools__probe'});
+  const call = (action, args) => gateway.call({name: 'f1_pilot_capture_' + action, arguments: args});
+  try {
+    assert.equal((await legacy.catalog()).has('f1_pilot_capture_start'), false);
+    assert.equal((await gateway.catalog()).has('f1_pilot_capture_start'), true);
+    await entered.promise;
+    await assert.rejects(call('start', {requestId}), /checkout/);
+    assert.deepEqual(remoteCalls.map(r => r.name), ['apex_status']);
+    checkout = '5375bf6a6263a0717c0f0cd474df64ead173791d';
+    assert.equal((await call('start', {requestId})).structuredContent.jobId, jobId);
+    assert.deepEqual(remoteCalls.at(-1).arguments, {
+      kind: 'capture_shot', track: 'bahrain', frac: 0.2, view: 'park', backend: 'webgl2',
+      gpu: 'swiftshader', width: 320, height: 180, timeoutS: 90, requestId,
+    });
+    await call('status', {requestId});
+    const status = await call('status', {jobId, image: true});
+    assert.equal(status.content[0].uri, 'apex://pilot-job-evidence/' + jobId + '/capture');
+    await assert.rejects(call('cancel', {jobId: 'frame_fleet-abc-123-001122334455'}), /Invalid/);
+    await call('cancel', {jobId});
+    assert.deepEqual(remoteCalls.at(-1), {name: 'apex_job_cancel', arguments: {jobId}});
+    assert.deepEqual(localCalls.map(r => r.name), ['probe']);
+  } finally {
+    resume.resolve();
+    await active;
+    await Promise.all([gateway.close(), legacy.close()]);
+    remote.close();
   }
 });
 
