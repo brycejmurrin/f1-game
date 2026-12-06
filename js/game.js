@@ -5022,8 +5022,8 @@ function updateCar(c, dt, ranked) {
   const vT = vTop(), tyreGrip = tyres.gripMul(c), trMul = 1 - (1 - tyreGrip) * TyreModel.LONG_SHARE;
   const gmC = TyreModel.carGrip(c, raceWeather, meanWet, surfaceWet) * aq.mul, gm0 = TyreModel.weatherGrip(0, meanWet);
   const perfMul = trMul * tyres.fuelAccelMul(c);
-  // This car's control source (human cars only — see inputOf).
-  const inp = inputOf(c);
+  // This car's control source (human cars only — see inputOf). Live: Input.sample once, it calls steer(dt).
+  const inp = inputOf(c); S.drive = inp; if (c.human && !inp) S.drive = Input.sample(dt);
 
 
   // --- speed targets ---
@@ -5437,13 +5437,9 @@ function updateCarBrakePlan(c, dt, ranked, S) {
   // OUTSIDE THIS: ERS is its own button; the throttle must not meter the battery.
   let throttleLvl = 1;
   if (c.human) {
-    braking = inp ? !!inp.brake : Input.braking();
-    // `?? 1`, symmetric with throttleLevel below (the rule the comment under it states).
-    brakeLvl = inp ? (inp.brakeLevel ?? 1) : Input.brakeLevel();   // continuous from 0; the floor is in the braking branch
-    // A replicated or scripted input is a boolean by construction, so it means
-    // FULL travel unless it says otherwise — which keeps every __apex.setInput
-    // caller (and every physics spec built on one) exactly as it was.
-    throttleLvl = inp ? (inp.throttleLevel ?? 1) : (autoThrottle() ? 1 : Math.max(0, Input.throttleLevel()));
+    const drive = S.drive; braking = !!drive.brake;
+    brakeLvl = drive.brakeLevel ?? 1;   // continuous from 0; a missing level is full travel (scripted boolean)
+    throttleLvl = !inp && autoThrottle() ? 1 : (drive.throttleLevel ?? 1);
     // PLAYER SLIPSTREAM. The AI have towed since day one (the block after
     // brakeDecision below); the human never did — a whole racing mechanic was
     // AI-only. Same window (0.5–TOW_RANGE m ahead, |dx| < TOW_HALF_W), same gain
@@ -5642,8 +5638,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // Suppress auto-throttle while wallT > 0 (just bounced off a wall) so the car
   // doesn't immediately re-pin itself: the player has to steer clear first.
   const wallPinned = c.human && (c.wallT || 0) > 0;
-  const onThrottle = !c.human || (inp ? !!inp.throttle
-    : (autoThrottle() && !wallPinned) || Input.throttle());
+  const onThrottle = !c.human || !!S.drive.throttle || (!inp && autoThrottle() && !wallPinned);
   if (otFree) deploy *= OvertakeMode.consume(c, dt, onThrottle && !braking && deploy > 0, otTimeFor(c));
   // The drain and `c.deploying` follow `onThrottle`: the push only enters `a` on the throttle branch.
   if (!onThrottle || braking) deploy = 0;   // no thrust, so no drain and no "deploying" (BOOST held through a brake drained for nothing)
@@ -5813,7 +5808,7 @@ function updateCarLateral(c, dt, ranked, S) {
   let steer, gripScale;
   S.pvB = c.human ? 0 : paceVmax(c);
   if (c.human) {
-    steer = inp ? clamp(+inp.steer || 0, -1, 1) : Input.steer(dt);   // a scripted/network steer is clamped at the read (W26 row 8)
+    steer = S.drive.steer; if (inp) steer = clamp(+inp.steer || 0, -1, 1);   // a scripted/network steer is clamped at the read (W26 row 8)
     if (S.recordInput) S.recordInput.steer = steer;   // dt: ramps advance per physics step
   }
   else {
@@ -6530,7 +6525,7 @@ function updateCarAdvance(c, dt, ranked, S) {
     // gate read a car pulling away at a low OVERALL SPEED as parked). vStd divides by
     // driveTune.PACE, so both read "stopped for its own pace", the question actually asked.
     const autoGas = autoThrottle() && (c.contactT || 0) === 0 && vStd(c.speed) < 3;
-    const gasPressed = inp ? !!inp.throttle : (autoGas || Input.throttle());
+    const gasPressed = !!S.drive.throttle || (!inp && autoGas);
     const stoppedOnTrack = gasPressed && vStd(c.speed) < 3 && raceT > 2 && !(braking && ds < -0.01);
     // Under a RED flag the whole field is HELD below that gate on purpose (the
     // red cap is ~2 % of vTop): stopped is the instruction, not being stuck.
@@ -6738,8 +6733,8 @@ function onTTLap(lapTime) { return records.finish(lapTime, lapRec.ttLaps, quali.
 // CEREMONY COOLDOWN: the flag is down and RaceCeremony's cooldown beat lets the human drive the finished car
 // (kinematic in s/x like coast; classification, finishT and lap untouched). Throttle/brake slew the speed, steer moves x.
 function cooldownDrive(c, dt) {
-  const inp = inputOf(c), thr = inp ? !!inp.throttle : Input.throttle(), brk = inp ? !!inp.brake : Input.brakeLevel() > 0;
-  const steer = inp ? clamp(+inp.steer || 0, -1, 1) : Input.steer(dt), vMax = vTop() * 0.55, pk = vTop() / VMAX;   // pk = PACE: std-scale accels and the 20 m/s steer ref ride it
+  const inp = inputOf(c), drive = inp || Input.sample(dt), vMax = vTop() * 0.55, pk = vTop() / VMAX;   // pk = PACE: std-scale accels and the 20 m/s steer ref ride it
+  let thr = !!drive.throttle, brk = !!drive.brake, steer = drive.steer; if (inp) steer = clamp(+inp.steer || 0, -1, 1); else brk = drive.brakeLevel > 0;
   c.speed = clamp(c.speed + (thr ? 18 : brk ? -40 : -6) * pk * dt, 0, vMax); c._coastHeld = false;
   c.s = wrapS(c.s + c.speed * dt); c.prog += c.speed * dt;
   Tracks.sample(track, c.s, smp);
