@@ -5,37 +5,12 @@ const AppearanceStudioBody = (function () {
   const store = GameStore.store;
   const batch = (fn) => (store.batch ? store.batch(fn) : fn());   // #7924 m4: GameStore has it; injected test stores may not
   const PROFILE_KEY = "appearanceProfiles";
-  const ENUMS = {
-    uiTheme: ["dark", "light", "system", "endurance", "drafting"], menuAccent: ["brand", "team", "ember", "amber", "cyan", "violet", "lime", "custom"],
-    hudAccent: ["brand", "team", "ember", "amber", "cyan", "violet", "lime", "custom"], textSize: ["normal", "large", "larger"],
-    uiContrast: ["off", "high"], cvdMode: ["off", "deutan", "protan", "tritan"], speedUnits: ["kmh", "mph"], menuHelp: ["on", "off"], motion: ["auto", "reduce", "off"],
-    titleIntro: ["full", "quick", "off"], menuWash: ["full", "medium", "soft", "off"], titleArt: ["on", "medium", "soft", "off"], titleButtonStyle: ["auto", "racing", "flat"],
-    pauseLayout: ["grid", "list", "compact", "wide", "sidebar"], pauseSide: ["centre", "left", "right"], pauseDim: ["full", "soft", "off"],
-    hudBtnShape: ["round", "squircle", "square", "arch", "shield", "paddle-left", "paddle-right", "leaf"], hudProfile: ["minimal", "standard", "broadcast"], hudMetricsLayout: ["auto", "full", "timing", "driver", "compact"],
-    hudMapVis: ["auto", "on", "off"], hudGapsVis: ["auto", "on", "off"], hudMirror: ["auto", "on", "off"],
-    homeScene: ["auto", "garage", "night", "studio", "track", "pitlane", "static", "photo"], backgroundMotion: ["still", "ambient"],
-    homeCamera: ["auto", "hero", "front", "side", "rear"],
-  };
-  // Visual RESET SCOPE writes this snapshot. Prefer SettingsDefaults when a key
-  // is listed there so RESET restores the same shipped prefs a fresh install gets.
-  const shipped = (k, d) => (typeof SettingsDefaults !== "undefined" && SettingsDefaults.has(k))
-    ? SettingsDefaults.get(k) : d;
-  const DEFAULTS = Object.freeze({ uiTheme: "dark", menuAccent: shipped("menuAccent", "ember"), hudAccent: "team", menuAccentHex: "#e10600", hudAccentHex: "#e10600",
-    textSize: shipped("textSize", "normal"), uiContrast: shipped("uiContrast", "off"), cvdMode: "off", speedUnits: "kmh", menuHelp: "on", motion: null, uiScale: null,
-    hudScale: null, hudBtnScale: null, hudBtnShape: null, hudBtnOpacity: null, hudPanelOpacity: null,
-    titleIntro: "full", menuWash: "full", titleArt: "on", titleButtonStyle: "auto", titleLayout: null, hudLayout: null, dockLayout: null, screenPlacement: null,
-    pauseLayout: "grid", pauseSide: "centre", pauseDim: "full",
-    hudProfile: "standard", hudMetricsLayout: "full", hudMapVis: "on", hudGapsVis: "on", hudMirror: shipped("hudMirror", "auto"),
-    lookPause: null, lookDatahub: null, lookSelect: null, lookRace: null, lookCareer: null, lookGarage: null, lookPopups: null, lookDesigner: null,
-    homeScene: shipped("homeScene", "static"), backgroundMotion: shipped("backgroundMotion", "ambient"), homeCamera: shipped("homeCamera", "side") });
-  // motion is NULLABLE: unset = follow the OS / touch auto comfort (CamComfort,
-  // TitleFx); an explicit "on" would override both, so the Studio never pins it.
-  const VISUAL_KEYS = Object.freeze(Object.keys(DEFAULTS));
+  // Snapshot table lives on the eager stub. Read it at call time: tests often
+  // evaluate this file before AppearanceStudio exists.
   // Cosmetic presets must not replace readability, comfort, unit, size or layout
   // preferences (#5058): a preset value never names one of these keys, and a
   // screen look the preset names is merged into the current one, not replaced.
   const PRESET_PRESERVE = Object.freeze(["motion", "textSize", "uiScale", "uiContrast", "cvdMode", "speedUnits", "hudScale", "hudBtnScale", "hudBtnShape", "hudBtnOpacity", "hudPanelOpacity", "titleButtonStyle", "titleLayout", "hudLayout", "dockLayout", "screenPlacement", "pauseLayout", "pauseSide", "pauseDim"]);
-  const LOOKS = { lookPause: "pause", lookDatahub: "datahub", lookSelect: "select", lookRace: "race", lookCareer: "career", lookGarage: "garage", lookPopups: "popups", lookDesigner: "designer" };
   const SCREEN_KEYS = Object.freeze({ home: ["titleIntro", "menuWash", "titleArt", "titleButtonStyle", "titleLayout", "homeScene", "backgroundMotion", "homeCamera"],
     pause: ["lookPause", "pauseLayout", "pauseSide", "pauseDim"], datahub: ["lookDatahub"], select: ["lookSelect"],
     career: ["lookCareer"], race: ["lookRace"], garage: ["lookGarage"],
@@ -55,44 +30,23 @@ const AppearanceStudioBody = (function () {
   ]);
   const clone = (v) => JSON.parse(JSON.stringify(v));
   const isObject = M4.isObj;
-  function normalizeSnapshot(input) {
-    const src = isObject(input) ? input : {}, out = {};
-    for (const k of VISUAL_KEYS) {
-      const v = src[k];
-      if (ENUMS[k]) out[k] = ENUMS[k].includes(v) ? v : DEFAULTS[k];
-      else if (k.endsWith("Hex")) out[k] = /^#[0-9a-f]{6}$/i.test(v || "") ? v.toLowerCase() : DEFAULTS[k];
-      else if (k.endsWith("Scale") || k.endsWith("Opacity")) {
-        // HUD_SCALE_MIN 70: css/hud.css .hud-label floors painted size at this zoom
-        // (14×0.7 would be 9.8px without max(--fs-micro, --fs-micro/1.4/--hud-z)).
-        const lo = k.endsWith("Opacity") ? 20 : k === "hudScale" ? 70 : 40, hi = k.endsWith("Opacity") ? 100 : k === "hudBtnScale" ? 300 : 200;
-        out[k] = typeof v === "number" && Number.isFinite(v) ? Math.round(Math.max(lo, Math.min(hi, v)) * 4) / 4 : null;
-      } else if (LOOKS[k]) out[k] = isObject(v) && typeof ScreenLooks !== "undefined" ? ScreenLooks.normalize(LOOKS[k], v) : null;
-      else if (k === "hudLayout") out[k] = isObject(v) && v.v === 4 && typeof HudLayout !== "undefined" ? { v: 4, ...HudLayout.migrate(v) } : null;
-      else if (k === "dockLayout") out[k] = isObject(v) && typeof DockLayout !== "undefined" ? DockLayout.normalize(v) : null;
-      else if (k === "screenPlacement") out[k] = isObject(v) && typeof SettingsExport !== "undefined"
-        ? SettingsExport.normalizePlacement(v, typeof ScreenRegions === "undefined" ? null : ScreenRegions) || null : null;
-      else if (k === "titleLayout") {
-        out[k] = null;
-        if (isObject(v) && typeof TitleLayout !== "undefined") {
-          // v1 shared one shape. In v2 an absent orientation must keep following the device.
-          for (const shape of ["wide", "tall"]) {
-            const layout = v.v === 2 ? v[shape] : v;
-            if (isObject(layout)) (out[k] ||= { v: 2 })[shape] = TitleLayout.normalize(layout);
-          }
-        }
-      }
-    }
-    return out;
+  function snapshot() {
+    const defaults = AppearanceStudio.DEFAULTS, out = {};
+    for (const k of AppearanceStudio.VISUAL_KEYS) out[k] = store.get(k, defaults[k]);
+    return AppearanceStudio.normalizeSnapshot(out);
   }
-  function snapshot() { const out = {}; for (const k of VISUAL_KEYS) out[k] = store.get(k, DEFAULTS[k]); return normalizeSnapshot(out); }
   let hooks = {}, ui = null, previewPage = "home", previewShape = "desktop", scope = "global", selectedProfile = "", activePreset = "";
-  let muted = false, pending = 0, last = snapshot(), previewSceneKey = "";
+  let muted = false, pending = 0, last = typeof AppearanceStudio === "undefined" ? undefined : snapshot(), previewSceneKey = "";
   const undoStack = [], sceneListeners = [];
   let photoRows = [], photoGeneration = 0, photoPanelVisible = false;
   function say(message) { if (ui) ui.status.textContent = message; }
   function invoke(name, ...args) { try { if (typeof hooks[name] === "function") return hooks[name](...args); } catch (e) { Log.warn("ui", "Appearance " + name + ": " + e.message); say("Your appearance is saved; the scene preview could not refresh. Try another scene."); } }
-  function scene() { const mode = store.get("homeScene", "static"), motion = store.get("backgroundMotion", "ambient"); return { mode: ENUMS.homeScene.includes(mode) ? mode : DEFAULTS.homeScene, motion: motion === "ambient" ? "ambient" : "still" }; }
-  function homeCamera() { const value = store.get("homeCamera", "side"); return ENUMS.homeCamera.includes(value) ? value : "side"; }
+  function scene() {
+    const mode = store.get("homeScene", "static"), motion = store.get("backgroundMotion", "ambient");
+    const enums = AppearanceStudio.ENUMS, defaults = AppearanceStudio.DEFAULTS;
+    return { mode: enums.homeScene.includes(mode) ? mode : defaults.homeScene, motion: motion === "ambient" ? "ambient" : "still" };
+  }
+  function homeCamera() { const value = store.get("homeCamera", "side"); return AppearanceStudio.ENUMS.homeCamera.includes(value) ? value : "side"; }
   function setHomeCamera(value) { const next = snapshot(); next.homeCamera = value; return applySnapshot(next); }
   function effectiveSceneMotion() {
     const s = scene();
@@ -119,7 +73,7 @@ const AppearanceStudioBody = (function () {
     sceneChanged();
   }
   function keysFor(chosenScope) {
-    if (chosenScope !== "screen") return VISUAL_KEYS;
+    if (chosenScope !== "screen") return AppearanceStudio.VISUAL_KEYS;
     const id = profileTarget;
     if (id === "trackdesigner") return ["lookDesigner"];
     return SCREEN_KEYS[regionalLooks[id] || id] || [];
@@ -131,7 +85,7 @@ const AppearanceStudioBody = (function () {
     return profileTarget === "home" ? "home-style" : profileTarget;
   }
   function applySnapshot(value, options = {}) {
-    const next = normalizeSnapshot(value), before = snapshot(), keys = keysFor(options.scope || "global");
+    const next = AppearanceStudio.normalizeSnapshot(value), before = snapshot(), keys = keysFor(options.scope || "global");
     if (options.scope === "screen" && (next.screenPlacement || before.screenPlacement)) {
       const screens = { ...(before.screenPlacement && before.screenPlacement.screens) };
       const id = placementTarget();
@@ -163,9 +117,9 @@ const AppearanceStudioBody = (function () {
   }
   function applyPreset(id, chosenScope = scope) {
     const p = PRESETS.find((v) => v.id === id); if (!p || layoutOnly(chosenScope) || (p.paletteOnly && chosenScope === "screen")) return false;
-    const current = snapshot(), next = Object.assign({}, p.paletteOnly ? current : DEFAULTS, p.values);
+    const current = snapshot(), next = Object.assign({}, p.paletteOnly ? current : AppearanceStudio.DEFAULTS, p.values);
     for (const key of PRESET_PRESERVE) next[key] = current[key];
-    for (const key in LOOKS) next[key] = p.values[key] ? Object.assign({}, current[key], p.values[key]) : current[key];
+    for (const key in AppearanceStudio.LOOKS) next[key] = p.values[key] ? Object.assign({}, current[key], p.values[key]) : current[key];
     const result = applySnapshot(next, { scope: chosenScope, render: false });
     activePreset = id; render(); say(p.name + " applied to " + (chosenScope === "screen" ? pageLabel() : "all visual settings") + (result.durable ? "." : " for this session; browser storage is unavailable.")); return true;
   }
@@ -175,13 +129,13 @@ const AppearanceStudioBody = (function () {
   }
   function durabilityNote(result) { return result.durable ? "." : " for this session; browser storage is unavailable."; }
   function undo() { const previous = undoStack.pop(); if (!previous) return false; activePreset = ""; const result = applySnapshot(previous, { history: false }); say("Previous visual settings restored" + durabilityNote(result)); return true; }
-  function reset(chosenScope = scope) { const result = applySnapshot(DEFAULTS, { scope: chosenScope, render: false }); activePreset = ""; render(); say((chosenScope === "screen" ? pageLabel() : "All visual settings") + " reset" + durabilityNote(result) + " Undo restores your previous choices."); }
+  function reset(chosenScope = scope) { const result = applySnapshot(AppearanceStudio.DEFAULTS, { scope: chosenScope, render: false }); activePreset = ""; render(); say((chosenScope === "screen" ? pageLabel() : "All visual settings") + " reset" + durabilityNote(result) + " Undo restores your previous choices."); }
   function normalizeProfiles(raw) {
     if (!Array.isArray(raw)) return [];
     const ids = new Set();
     return raw.slice(0, 12).filter((p) => isObject(p) && typeof p.id === "string" && /^[a-z0-9-]{1,64}$/i.test(p.id) && typeof p.name === "string" && p.name.trim() && !ids.has(p.id) && ids.add(p.id))
       .map((p) => {
-        const values = normalizeSnapshot(p.values);
+        const values = AppearanceStudio.normalizeSnapshot(p.values);
         // Profiles saved before layout capture leave these devices and screens as configured.
         for (const k of ["hudLayout", "dockLayout", "hudBtnShape", "screenPlacement"]) if (!Object.hasOwn(p.values || {}, k)) delete values[k];
         return { id: p.id, name: p.name.trim().slice(0, 40), values };
@@ -327,6 +281,7 @@ const AppearanceStudioBody = (function () {
     ui.photoNote.textContent = row.title + " chosen as your menu background.";
   }
   function initUI() {
+    if (last === undefined) last = snapshot();
     if (ui || typeof document === "undefined") return;
     const panel = document.getElementById("pm-panel-appearance"); if (!panel) return;
     Log.info("ui", "AppearanceStudio.initUI");
@@ -443,7 +398,7 @@ const AppearanceStudioBody = (function () {
     const own = (t) => studio.contains(t) && !(t.closest && t.closest("[data-studio-home]"));
     panel.addEventListener("input", (e) => { if (own(e.target)) return; clearTimeout(pending); pending = setTimeout(() => { const changed = remember(last); last = snapshot(); if (changed) render(); }, 350); });
     panel.addEventListener("click", (e) => { if (own(e.target)) return; queueMicrotask(() => { const changed = remember(last); last = snapshot(); if (changed) render(); }); });
-    if (store.subscribe) store.subscribe((change) => { if (!muted && VISUAL_KEYS.includes(change.key)) { clearTimeout(pending); pending = setTimeout(() => { const changed = remember(last); last = snapshot(); if (changed) render(); if (["homeScene", "homeCamera", "backgroundMotion", "motion"].includes(change.key)) sceneChanged(); }, 80); } });
+    if (store.subscribe) store.subscribe((change) => { if (!muted && AppearanceStudio.VISUAL_KEYS.includes(change.key)) { clearTimeout(pending); pending = setTimeout(() => { const changed = remember(last); last = snapshot(); if (changed) render(); if (["homeScene", "homeCamera", "backgroundMotion", "motion"].includes(change.key)) sceneChanged(); }, 80); } });
     if (typeof MutationObserver !== "undefined") {
       const settings = document.getElementById("pmsettings");
       let openGen = 0;
@@ -484,7 +439,18 @@ const AppearanceStudioBody = (function () {
   // SEPARATE must swap without opening APPEARANCE. afterShapeSwap clears undo + repaints.
   function afterShapeSwap() { undoStack.length = 0; render(); }
   const shapeNow = () => { const s = typeof document !== "undefined" && document.body ? document.body.getAttribute("data-shape") : null; return s === "tall" || s === "wide" ? s : null; };
-  return Object.freeze({ PROFILE_KEY, DEFAULTS, VISUAL_KEYS, SCREEN_KEYS, PRESETS, PRESET_PRESERVE, normalizeSnapshot, snapshot, scene, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
-    applySnapshot, applyPreset, undo, reset, profiles, normalizeProfiles, saveProfile, loadProfile, deleteProfile, shapeNow, attach, setPreviewFrame, notify: say, initUI, afterShapeSwap });
+  const api = { PROFILE_KEY };
+  for (const key of ["DEFAULTS", "VISUAL_KEYS"]) {
+    Object.defineProperty(api, key, { enumerable: true, get() { return AppearanceStudio[key]; } });
+  }
+  Object.assign(api, { SCREEN_KEYS, PRESETS, PRESET_PRESERVE });
+  for (const key of ["normalizeSnapshot"]) {
+    Object.defineProperty(api, key, { enumerable: true, get() { return AppearanceStudio[key]; } });
+  }
+  Object.assign(api, {
+    snapshot, scene, homeCamera, setHomeCamera, effectiveSceneMotion, setScene, onSceneChange,
+    applySnapshot, applyPreset, undo, reset, profiles, normalizeProfiles, saveProfile, loadProfile, deleteProfile, shapeNow, attach, setPreviewFrame, notify: say, initUI, afterShapeSwap,
+  });
+  return Object.freeze(api);
 })();
 Object.freeze(AppearanceStudioBody);

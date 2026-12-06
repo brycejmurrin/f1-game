@@ -222,6 +222,9 @@
     // (isUnfilterable) and then declares no comparison sampler for the depth32float map the lit program samples
     // with one: an invalid lit program, on every material. (The one-lamp L1 map carries the same exposure.)
     const _f32Filt = () => { try { return !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { return false; } };
+    // APEX shadowUhd (#7919 m6): tsl-lit.js compiles the extra PCF taps only when this is true.
+    // A phone, a tier below APEX, or an adapter that cannot filter float32 keeps today's taps. Sun map size is unchanged.
+    const shadowUhd = !isMobile && _f32Filt() && (() => { try { return GfxQuality.feature("shadowUhd") === true; } catch (_) { return false; } })();
     const _canCopy = () => typeof renderer.copyTextureToTexture === "function" && (isWebGPU ? _f32Filt() : seedUnpackCache());
     let csmCarsOn = false;
     const _disposeAll = (list) => { for (const rt of list) TLXUtil.safeDispose(rt); list.length = 0; };
@@ -1367,6 +1370,7 @@
       // UNIFORM at runtime so a later blocker failure degrades live.
       blockerTex: blockerRT ? blockerRT.texture : null,
       blockerSize: BLOCKER_SIZE,
+      shadowUhd,
       shadowBegin,
       castShadow: cast,
       castInstanced,
@@ -1391,5 +1395,24 @@
     };
   }
 
-  window.TLXShaders = Object.assign(window.TLXShaders || {}, { shadowSys, uboInstCap, sunMapSize, extrasTexFit, LIT_TEX });
+  // frame.lights slot -> track-set index. lampShadowIdx is a frame slot (lampShadowKeep);
+  // the idx tex stores track ids. Positions are copied verbatim. -1: tail, miss, or no set.
+  function lampTrackIndex(allLights, frameLights, frameSlot, tailStart) {
+    if (!(frameSlot >= 0) || !allLights || !frameLights) return -1;
+    if ((tailStart | 0) > 0 && frameSlot >= (tailStart | 0)) return -1;
+    const o = frameSlot * 15;
+    if (o + 2 >= frameLights.length) return -1;
+    const x = frameLights[o], y = frameLights[o + 1], z = frameLights[o + 2];
+    for (let p = 0; p < allLights.length; p += 15)
+      if (allLights[p] === x && allLights[p + 1] === y && allLights[p + 2] === z) return (p / 15) | 0;
+    return -1;
+  }
+  // Local slot of a track id in one chunk's index list (the fixed slot table). -1 if absent.
+  function chunkSlotFor(list, trackIdx) {
+    if (!(trackIdx >= 0) || !list) return -1;
+    for (let j = 0; j < list.length; j++) if ((list[j] | 0) === trackIdx) return j;
+    return -1;
+  }
+
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { shadowSys, uboInstCap, sunMapSize, extrasTexFit, LIT_TEX, lampTrackIndex, chunkSlotFor });
 })();
