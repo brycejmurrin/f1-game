@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant } from "../../tools/mcp/debug-chrome.mjs";
+import { chromeArgs, refusal, stop, owns, DEVICES, headlessGamePlan, discoveryFile, browserOccupant, launch, openDebugSession } from "../../tools/mcp/debug-chrome.mjs";
 import { readLock, lockPayload, reapStaleLock, CORRUPT_LOCK_STALE_MS } from "../../tools/mcp/job-admission.mjs";
 import { processBirth } from "../../tools/mcp/job-admission.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
@@ -237,6 +238,103 @@ test("debug-chrome start refuses while another holder has the lock or a browser 
     assert.equal(JSON.parse(nodeFs.readFileSync(marker)).cleanup.complete, true, "the occupancy reader records durable completion");
   } finally { nodeFs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Rows 4 and 5 (#8554): no real browser. A scripted spawn emits spawn or error on a later turn,
+// the same timing as node:child_process, so a missing error listener is an uncaught exception.
+function scriptedSpawn(failOn) {
+  const calls = [];
+  const spawnFn = (cmd, args, opts) => {
+    const child = new EventEmitter();
+    const rec = { cmd, args, opts, listened: false };
+    child.pid = 5000 + calls.length;
+    child.unref = () => { rec.unrefed = true; };
+    calls.push(rec);
+    process.nextTick(() => {
+      rec.listened = child.listenerCount("error") > 0;
+      if (cmd === failOn) child.emit("error", Object.assign(new Error(`spawn ${cmd} ENOENT`), { code: "ENOENT" }));
+      else child.emit("spawn");
+    });
+    return child;
+  };
+  return { calls, spawnFn };
+}
+const launched = (spawnFn) => (cmd, args, marker, log) => launch(cmd, args, marker, log, { spawnFn, open: () => 1 });
+async function settled(promise) {
+  let timer;
+  const hung = new Promise((resolve) => { timer = setTimeout(resolve, 1000, "hung"); });
+  try { return await Promise.race([promise.then(() => null, (e) => e), hung]); }
+  finally { clearTimeout(timer); }
+}
+
+test("with no Chromium found, start spawns no :3456 server", async () => {
+  const { calls, spawnFn } = scriptedSpawn("");
+  const err = await settled(openDebugSession({
+    env: {}, usable: () => false, fallback: () => undefined, serverUp: false, launchFn: launched(spawnFn),
+  }));
+  assert.equal(err && err.message, "no Chromium found; set CHROMIUM_PATH or run: npx playwright install chromium");
+  assert.deepEqual(calls, []);
+});
+
+test("a missing CHROMIUM_PATH refuses and does not spawn", async () => {
+  const { calls, spawnFn } = scriptedSpawn("/no/such/chromium");
+  const err = await settled(openDebugSession({
+    env: { CHROMIUM_PATH: "/no/such/chromium" },
+    usable: () => false,
+    fallback: () => { throw Error("lookup must not continue past a bad CHROMIUM_PATH"); },
+    serverUp: false,
+    launchFn: launched(spawnFn),
+  }));
+  assert.equal(err && err.message, "refusing to start: /no/such/chromium is not a Chromium binary");
+  assert.deepEqual(calls, []);
+});
+
+test("a Chromium spawn error refuses, handles the error event, and stops the server it started", async () => {
+  const bin = "/opt/chrome/chrome";
+  const { calls, spawnFn } = scriptedSpawn(bin);
+  const stopped = [];
+  let unhandled = null;
+  const trap = (e) => { unhandled = e; };
+  process.on("uncaughtException", trap);
+  let err;
+  try {
+    err = await settled(openDebugSession({
+      env: { CHROMIUM_PATH: bin },
+      usable: () => true,
+      fallback: () => undefined,
+      serverUp: false,
+      port: 9222,
+      launchFn: launched(spawnFn),
+      stopFn: async ({ pids }) => { stopped.push(pids.procs.map((p) => ({ role: p.role, pid: p.pid }))); },
+    }));
+    await new Promise((r) => setImmediate(r));
+  } finally { process.off("uncaughtException", trap); }
+  assert.equal(unhandled, null);
+  assert.equal(err && err.message, `refusing to start: spawn ${bin} ENOENT`);
+  assert.deepEqual(calls.map((c) => c.cmd), ["python3", bin]);
+  assert.equal(calls[0].args.join(" "), "-m http.server 3456 --bind 127.0.0.1");
+  assert.equal(calls[0].opts.detached, true);
+  assert.equal(calls[1].listened, true);
+  assert.equal(calls[0].unrefed, true);
+  assert.deepEqual(stopped, [[{ role: "server", pid: 5000 }]]);
+});
+
+test("a spawn error with the static server already up does not invent a server to stop", async () => {
+  const bin = "/opt/chrome/chrome";
+  const { calls, spawnFn } = scriptedSpawn(bin);
+  const stopped = [];
+  const err = await settled(openDebugSession({
+    env: { CHROMIUM_PATH: bin },
+    usable: () => true,
+    fallback: () => undefined,
+    serverUp: true,
+    launchFn: launched(spawnFn),
+    stopFn: async () => { stopped.push("stopped"); },
+  }));
+  assert.equal(err && err.message, `refusing to start: spawn ${bin} ENOENT`);
+  assert.deepEqual(calls.map((c) => c.cmd), [bin]);
+  assert.deepEqual(stopped, []);
+});
+
 test("apex_debug_chrome start takes the browser lock; status and stop stay tree", () => {
   const lock = nodePath.join(REPO, "scratch", "apex-browser.lock");
   nodeFs.mkdirSync(nodePath.dirname(lock), { recursive: true });
