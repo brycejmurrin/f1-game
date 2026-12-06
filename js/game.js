@@ -1025,7 +1025,7 @@ function fmtTime(t) {
   const cs = Math.round(t * 100), m = Math.floor(cs / 6000), s = (cs - m * 6000) / 100;
   return m + ":" + (s < 10 ? "0" : "") + s.toFixed(2);
 }
-function wrapS(s) { const L = track.total; s %= L; return s < 0 ? s + L : s; }
+function wrapS(s) { return TrackSpace.wrapS(track, s); }
 // Curated def.sectors splits when present; equal thirds only as fallback.
 function sectorAt(s) {
   const frac = wrapS(s) / track.total;

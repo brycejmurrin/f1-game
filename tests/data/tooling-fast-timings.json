@@ -801,6 +801,7 @@
     "tests/unit/track-zones.test.mjs": 130,
     "tests/unit/tracks-preview-cache.test.mjs": 1100,
     "tests/unit/trackside.test.mjs": 110,
+    "tests/unit/trackspace-wraps.test.mjs": 200,
     "tests/unit/traffic-arc-buckets.test.mjs": 250,
     "tests/unit/trail-brake-turnin.test.mjs": 14000,
     "tests/unit/transcripts-cli.test.mjs": 330,

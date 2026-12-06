@@ -30,6 +30,7 @@ function load(extra = {}) {
   const CamAvoid = { freeEye: (t, e) => e };
   const ctx = { Tracks, FlybySeq, CamAvoid, Log: { info() {} }, ...extra };
   vm.runInNewContext(
+    fs.readFileSync(path.join(ROOT, "js/track/core/space.js"), "utf8").replace(/^const\b/gm, "var") + "\n" +
     fs.readFileSync(path.join(ROOT, "js/camera/trackside.js"), "utf8") + "\nthis.exported = TracksideCams;",
     ctx, { filename: absSrc("js/camera/trackside.js") });
   vm.runInNewContext(

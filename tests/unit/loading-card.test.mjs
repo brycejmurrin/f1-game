@@ -697,7 +697,7 @@ function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = t
   };
   sb.window = sb;
   withM4(sb);
-  for (const f of ["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
+  for (const f of ["js/track/core/space.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
     vm.runInNewContext(read(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
   }
   const screen = sb.LoadingScreen.create({
