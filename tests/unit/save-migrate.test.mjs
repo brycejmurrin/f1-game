@@ -514,3 +514,14 @@ test("year and year0 clamp to the supported range instead of wrapping", () => {
   assert.equal("year0" in none, false, "an absent year0 stays absent (reads as 2026)");
   assert.equal("year0" in SM.migrateCareer({ v: 2, year0: "x" }), false, "a junk year0 is dropped");
 });
+
+// Recorded 2026-12-06 on tip c3f7fa75. The season-id filter keeps 48, drops 49 and a space.
+test("SEASON_ID_RE keeps a 48-character id and drops length 49 and a space", () => {
+  const SM = load();
+  const id48 = "A".repeat(48);
+  const id49 = "B".repeat(49);
+  const spaced = "has space";
+  assert.deepEqual([id48, id49, spaced].map((id) => SM.SEASON_ID_RE.test(id)), [true, false, false]);
+  assert.deepEqual([id48, id49, spaced].map((id) => SM.SEASON_FIELDS.you.clean(id)), [id48, undefined, undefined]);
+  assert.deepEqual([id48, id49, spaced].map((id) => SM.SEASON_FIELDS.lastFl.clean(id)), [id48, undefined, undefined]);
+});
