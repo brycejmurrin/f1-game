@@ -1,5 +1,13 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-05 — cursor/weekly-cup-767283: Weekly Cup tile, #8619
+
+`(tree) shellNodes` 2345 → **2350** (+5): the static `#mb-weekly` title tile in `#menu-retention` (button, svg, path,
+two spans). The shell rule keeps static screen ids in `index.html`, and the tip sat at the ceiling with no absorb.
+`(tree) eagerCodeBytes` 4017254 → **4020033** (+2779): the weekly plan, its `weekly.v1` record and the tile's click
+wiring. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--weekly-cup-767283.json`. Human step: `ratchet-raise`
+(shellNodes absorb is 0; this PR does not add the label).
+
 ## 2026-12-03 — cursor/apex-ux-integration-b8320a4: layout, session and restore fixes
 
 `css/carsetup.css lines` 2130 → **2165** (+35) for the compact Garage category picker and its sticky placement.

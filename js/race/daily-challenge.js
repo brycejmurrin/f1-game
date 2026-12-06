@@ -5,6 +5,8 @@ const DailyChallenge = (function () {
   const KEY = "daily.v1";   // store adds the apex26. prefix
   // EVENING RUN (#8619): the day's plan after dark, shorter, with its own store so daily.v1 never moves.
   const EVENING_KEY = "evening.v1", EVENING_TOD = ["dusk", "night"], EVENING_LAPS = 3;
+  // WEEKLY CUP (#8619): one plan per ISO week. The hash key is weekly:<yyyy>-W<ww>; weekly.v1 never shares a record with daily.v1.
+  const WEEKLY_KEY = "weekly.v1";
   const HISTORY_DAYS = 60;
   // Weighted to dry; the rest are game.js WEATHER chips. loadTrack lights night per circuit.
   const WEATHER = ["dry", "dry", "overcast", "wet", "rain", "fog"];
@@ -45,6 +47,48 @@ const DailyChallenge = (function () {
       seed: Hash32.mix(Hash32.fnv1a("daily:" + day + ":evening")) || 1, evening: true, laps: EVENING_LAPS };
   }
 
+  // The player's LOCAL calendar date, as the ISO week that contains it (Monday start, week 1 holds Jan 4).
+  function weekKey(d) {
+    const t = d || new Date();
+    const utc = new Date(Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()));
+    const dow = utc.getUTCDay() || 7;
+    utc.setUTCDate(utc.getUTCDate() + 4 - dow);
+    const year = utc.getUTCFullYear();
+    const week = Math.ceil((((utc.getTime() - Date.UTC(year, 0, 1)) / 86400000) + 1) / 7);
+    return year + "-W" + String(week).padStart(2, "0");
+  }
+  function asWeek(week) {
+    if (week == null || week instanceof Date) return weekKey(week || undefined);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(week)) {
+      const [y, m, dd] = week.split("-").map(Number);
+      return weekKey(new Date(y, m - 1, dd));
+    }
+    return week;
+  }
+  // Thursday of that ISO week, shifted, then read back as a local calendar date (same basis as weekKey).
+  function shiftWeek(week, delta) {
+    const m = /^(\d{4})-W(\d{2})$/.exec(week);
+    if (!m) return null;
+    const jan4 = new Date(Date.UTC(+m[1], 0, 4));
+    const dow = jan4.getUTCDay() || 7;
+    const th = new Date(jan4);
+    th.setUTCDate(jan4.getUTCDate() + (4 - dow) + (+m[2] - 1) * 7 + delta * 7);
+    return weekKey(new Date(th.getUTCFullYear(), th.getUTCMonth(), th.getUTCDate()));
+  }
+  function pickWeek(week, field, n) { return Hash32.mix(Hash32.fnv1a("weekly:" + week + ":" + field)) % n; }
+  function weeklyPlan(week = weekKey()) {
+    week = asWeek(week);
+    const pool = Tracks.SEASON;
+    const track = pool[pickWeek(week, "track", pool.length)];
+    return {
+      day: week, week, trackId: track.id, trackName: track.name || track.id,
+      weather: WEATHER[pickWeek(week, "wx", WEATHER.length)],
+      tod: TOD[pickWeek(week, "tod", TOD.length)],
+      seed: Hash32.mix(Hash32.fnv1a("weekly:" + week)) || 1,
+      weekly: true,
+    };
+  }
+
   // Apply one valid lap to the supplied save data. Persistence, badges and
   // the active session belong to record(); these rules mutate only d.
   function recordDay(d, day, lapTime, context) {
@@ -80,6 +124,28 @@ const DailyChallenge = (function () {
     return e;
   }
 
+  // The week's best and a window of week keys. Not recordDay: a week key is not a calendar date, and
+  // prevDay on it would throw. daily.v1 and evening.v1 stay on recordDay.
+  function recordWeek(d, week, lapTime, context) {
+    let newest = "";
+    for (const k of Object.keys(d.days)) if (k !== week && k > newest) newest = k;
+    const e = isObj(d.days[week]) ? d.days[week] : (d.days[week] = { best: null, laps: 0 });
+    const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    e.laps = (num(e.laps) || 0) + 1;
+    if (context != null) {
+      if (!isObj(e.classes)) e.classes = {};
+      const cls = isObj(e.classes[context]) ? e.classes[context] : { best: null, laps: 0 };
+      cls.laps = (num(cls.laps) || 0) + 1;
+      if (num(cls.best) == null || lapTime < cls.best) cls.best = +lapTime.toFixed(3);
+      e.classes[context] = cls;
+    }
+    if (num(e.best) == null || lapTime < e.best) e.best = +lapTime.toFixed(3);
+    const anchor = newest && newest < week ? newest : week;
+    const cut = shiftWeek(anchor, -HISTORY_DAYS);
+    if (cut) for (const k of Object.keys(d.days)) if (k < cut) delete d.days[k];
+    return e;
+  }
+
   function create(G) {
     Log.info("game", "DailyChallenge.create");
     const { store } = G;
@@ -95,12 +161,12 @@ const DailyChallenge = (function () {
     }
     function today() { const e = data().days[dayKey()]; return isObj(e) ? e : null; }
     function eveningToday() { const e = data(EVENING_KEY).days[dayKey()]; return isObj(e) ? e : null; }
-    const keyOf = (p) => (p && p.evening ? EVENING_KEY : KEY);
+    const keyOf = (p) => (p && p.weekly ? WEEKLY_KEY : p && p.evening ? EVENING_KEY : KEY);
 
     // Stage the plan as a TIME TRIAL without starting it: the picker's DAILY follows the select →
     // NEXT → RACE SETTINGS → RACE! contract; open() is the direct start (title door, hooks).
     function select(day, mode = "standard", variant) {
-      const p = variant === "evening" ? eveningPlan(day) : plan(day);
+      const p = variant === "weekly" ? weeklyPlan(day) : variant === "evening" ? eveningPlan(day) : plan(day);
       const idx = Tracks.LIST.findIndex((t) => t.id === p.trackId);
       if (idx < 0) return null;
       if (G.records) G.records.restoreDaily();
@@ -135,6 +201,11 @@ const DailyChallenge = (function () {
       if (!active || !(lapTime > 0) || !Number.isFinite(lapTime)) return null;
       const key = keyOf(active), d = data(key);
       const day = active.day;
+      if (key === WEEKLY_KEY) {
+        const e = recordWeek(d, active.week || day, lapTime, context);
+        store.set(WEEKLY_KEY, d);
+        return e;
+      }
       const e = recordDay(d, day, lapTime, context);
       if (key === KEY) store.set(KEY, d); else store.set(EVENING_KEY, d);
       if (key === KEY && typeof Badges !== "undefined") Badges.onStreak(d.streak.count);   // js/career/badges.js: the Daily streak only
@@ -151,8 +222,9 @@ const DailyChallenge = (function () {
       const medal = best != null && typeof Quali !== "undefined" && G.referencePole
         ? Quali.medalFor(best, G.referencePole("medal")) : null;
       const r = { day: p.day, track: p.trackId, trackName: p.trackName, weather: p.weather,
-        best, medal, streak: p.evening ? 0 : liveStreak(), class: p.class || "standard" };
+        best, medal, streak: p.evening || p.weekly ? 0 : liveStreak(), class: p.class || "standard" };
       if (p.evening) r.evening = true;   // ShareCode refuses it: a daily code would restage the plain Daily (#8619)
+      if (p.weekly) r.weekly = true;   // same refusal: a weekly result is not that day's Daily
       return r;
     }
 
@@ -161,7 +233,7 @@ const DailyChallenge = (function () {
       const p = active || plan(), result = shareResult();
       const context = G.records && G.records.key();
       const st = data(keyOf(p)).streak;
-      const parts = [(p.evening ? "APEX 26 EVENING RUN " : "APEX 26 DAILY ") + p.day, p.trackName.toUpperCase(),
+      const parts = [(p.weekly ? "APEX 26 WEEKLY CUP " : p.evening ? "APEX 26 EVENING RUN " : "APEX 26 DAILY ") + p.day, p.trackName.toUpperCase(),
         result.best != null ? G.fmtTime(result.best) : "NO LAP"];
       if (context) parts.push((p.class === "standard" ? "STANDARD CLASS " : "OPEN CLASS ") + Hash32.fnv1a(context).toString(16));
       // No medal passed: TODAY's, from today's class best. The stored ghost's medal
@@ -169,7 +241,7 @@ const DailyChallenge = (function () {
       // a later Daily on the same circuit and conditions read another day's GOLD.
       if (medal === undefined) medal = result.medal;
       if (medal) parts.push(medal.toUpperCase());
-      if (!p.evening && st.last === p.day && st.count > 0) parts.push("STREAK " + st.count);
+      if (!p.evening && !p.weekly && st.last === p.day && st.count > 0) parts.push("STREAK " + st.count);
       return parts.join(" · ");
     }
 
@@ -184,18 +256,20 @@ const DailyChallenge = (function () {
       if (medal === undefined) medal = result.medal;
       let link = null;
       // A daily share code restages the DAILY plan, not the evening one: the Evening Run card has no link.
-      if (!p.evening && typeof ShareCode !== "undefined" && ShareCode.encode) {
+      if (!p.evening && !p.weekly && typeof ShareCode !== "undefined" && ShareCode.encode) {
         const encoded = ShareCode.encode("daily", { ...result, medal });
         if (encoded.ok) link = encoded.url;
       }
-      return { model: ShareCardData.fromDaily(p, entry, medal, result.streak, { link }), name: (p.evening ? "evening-" : "daily-") + p.day, text: shareText(medal) };
+      const stem = p.weekly ? "weekly-" : p.evening ? "evening-" : "daily-";
+      return { model: ShareCardData.fromDaily(p, entry, medal, result.streak, { link }), name: stem + p.day, text: shareText(medal) };
     }
     async function shareCard(medal) {
       // ShareCard rides LAZY_RESULTS_SHEET (off the boot wall): load it before the first card.
       if (typeof ShareCard === "undefined" && typeof GameResults !== "undefined" && GameResults.ensureLoaded) await GameResults.ensureLoaded();
       if (typeof ShareCard === "undefined") throw new Error("Share cards are unavailable");
       const c = card(medal), blob = await ShareCard.render(c.model, "portrait");
-      return ShareCard.deliver(blob, "apex26-" + c.name + ".png", { title: active && active.evening ? "APEX 26 EVENING RUN" : "APEX 26 DAILY", text: c.text, url: c.model.link });
+      const title = active && active.weekly ? "APEX 26 WEEKLY CUP" : active && active.evening ? "APEX 26 EVENING RUN" : "APEX 26 DAILY";
+      return ShareCard.deliver(blob, "apex26-" + c.name + ".png", { title, text: c.text, url: c.model.link });
     }
 
     function stop() {
@@ -215,9 +289,9 @@ const DailyChallenge = (function () {
       return st.count > 0 && (st.last === day || st.last === prevDay(day)) ? st.count : 0;
     }
 
-    return { plan, eveningPlan, eveningToday, dayKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
+    return { plan, eveningPlan, weeklyPlan, eveningToday, dayKey, weekKey, select, open, record, shareResult, shareText, card, shareCard, stop, isActive, current, data, today, liveStreak };
   }
 
-  return { create, plan, eveningPlan, dayKey, prevDay, EVENING_KEY };
+  return { create, plan, eveningPlan, weeklyPlan, dayKey, weekKey, prevDay, EVENING_KEY, WEEKLY_KEY };
 })();
 Object.freeze(DailyChallenge);
