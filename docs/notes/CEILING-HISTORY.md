@@ -1,5 +1,8 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-06 — PR (cursor/designer-share-card-carve-0573fd): DesignerShareCard joins LAZY_EDITOR (#8338 row 2)
+
+`(tree) eagerCodeBytes` 4026050 → **4026151** (+101). The 640×360 card raster moves into lazy `js/editor/designer-share-card.js`, and the generated roster plus the `sw.js` editor list each carry that path. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--designer-share-card-carve-0573fd.json`.
 ## 2026-12-05 — PR #<n> (cursor/mesh-detail-subdivide-8ba486): MeshDetail.subdivide carve (#7926 m4d)
 
 `(tree) eagerCodeBytes` 4026017 → **4026191** (+174). `js/roster.js` is on the boot wall and gains the LAZY_TRACK_BUILD and TRACK_VM rows for the moved Loop / Butterfly module. Inside the 5000 B absorb.
