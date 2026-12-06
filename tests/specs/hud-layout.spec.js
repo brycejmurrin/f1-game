@@ -15,7 +15,8 @@
 // the notch is exactly where a 59px inset eats the width these rules assume.
 import { LANDSCAPE, PORTRAIT, W844 } from "../helpers/iphone15.mjs";
 import { pinPreviousLookHud } from "../helpers/look-pin.mjs";
-import { BRYCE_WINDOWS, openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
+import { openBrycePhone } from "../../tools/lib/bryce-phone.mjs";
+import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 import { test, expect } from "@playwright/test";
 import { BOOT_MS, awaitTrackBuild, bootApex, waitApex } from "../helpers/fixtures.js";
 import { awaitApexBoot } from "../helpers/await-track-build.js";

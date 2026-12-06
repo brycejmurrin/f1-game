@@ -1,9 +1,9 @@
 // @ts-check
-import { CONTRACT_WINDOWS } from "../helpers/iphone15.mjs";
+import { CONTRACT_WINDOWS, W844 } from "../helpers/iphone15.mjs";
 import { readFile } from "node:fs/promises";
 import { collectPageErrors } from "../helpers/fixtures.js";
 import { test, expect } from "@playwright/test";
-import { LANDSCAPE, BOOT_MS, boot, armRace, selectPartCategory, startCareer, goRacing } from "../helpers/career-boot.js";
+import { BOOT_MS, boot, armRace, selectPartCategory, startCareer, goRacing } from "../helpers/career-boot.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { readProfile } from "../../tools/lib/bryce-phone.mjs";
 
@@ -12,7 +12,7 @@ test.describe.configure({ mode: "parallel" });
 // Career shard: reliability / slots / modes screen / guide / settlement / facility / sponsors. Helpers: tests/helpers/career-boot.js
 
 test.describe.parallel("Career — the modes screen", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   test("the title button opens it, with or without a save", async ({ page }) => {
     await boot(page);
@@ -158,7 +158,7 @@ test.describe.parallel("Career — the modes screen", () => {
 // ── making and unmaking careers ──────────────────────────────────────────────
 
 test.describe.parallel("Career — new and deleted", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   const fillDriver = (page) => page.evaluate(() => {
     ["haas", "williams", "audi"].forEach((t, i) =>
@@ -254,7 +254,7 @@ test.describe.parallel("Career — new and deleted", () => {
 // agree with the rules it describes".
 
 test.describe.parallel("Career — the guide", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   test("the modes screen carries one per mode", async ({ page }) => {
     await boot(page);
@@ -338,7 +338,7 @@ test.describe.parallel("Career — the guide", () => {
 // actually applied.
 
 test.describe.parallel("Career — the settlement", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
   // A SEASON'S WORK DOES NOT FIT THE DEFAULT BUDGET, and that is a sizing fact
   // rather than a slow box: each test here boots, arms a real race through the
   // quali sheet, then simulates 24 rounds and a rollover. 120 s was never the
@@ -388,7 +388,7 @@ test.describe.parallel("Career — the settlement", () => {
 // ── extra funds ──────────────────────────────────────────────────────────────
 
 test.describe.parallel("Career — extra funds", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   test("off by default, and the grant adds exactly what it says", async ({ page }) => {
     await boot(page);
@@ -438,7 +438,7 @@ test.describe.parallel("Career — extra funds", () => {
 // ── the facility ─────────────────────────────────────────────────────────────
 
 test.describe.parallel("Career — the facility", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   test("each level permanently cuts what research costs", async ({ page }) => {
     await boot(page);
@@ -478,7 +478,7 @@ test.describe.parallel("Career — the facility", () => {
 // relationship the mode is built on was a static number.
 
 test.describe.parallel("Career — the hire's contract", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   test("it expires, and an empty seat blocks the weekend", async ({ page }) => {
     await boot(page);
@@ -558,7 +558,7 @@ test.describe.parallel("Career — the hire's contract", () => {
 // ── MY TEAM: sponsors ────────────────────────────────────────────────────────
 
 test.describe.parallel("Career — sponsors", () => {
-  test.use({ viewport: LANDSCAPE });
+  test.use({ viewport: W844 });
 
   test("MY TEAM has one and a driver career does not", async ({ page }) => {
     await boot(page);
@@ -638,7 +638,7 @@ const CR_LEFT_VIEWPORTS = [
   { name: "375x667", width: 375, height: 667 },
   { name: "390x844", width: 390, height: 844 },
   { name: "430x932", width: 430, height: 932 },
-  { name: "844x390", width: 844, height: 390 },
+  { name: "844x390", width: W844.width, height: W844.height },
   { name: "667x375", width: 667, height: 375 },
 ];
 

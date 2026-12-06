@@ -50,7 +50,8 @@ import fs from "node:fs";
 import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
-import { BRYCE_WINDOWS, readProfile } from "../../tools/lib/bryce-phone.mjs";
+import { readProfile } from "../../tools/lib/bryce-phone.mjs";
+import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 import { waitGarageSheet } from "../helpers/garage-sheet.js";
 
 const DESKTOP = { width: 1440, height: 900 };

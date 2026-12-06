@@ -1,13 +1,12 @@
 // @ts-check
 // Production acceptance must cross the line and use real controls. Missing
 // ceremony support fails; no capability skip or debug-seek proves acceptance.
-import { CONTRACT_WINDOWS } from "../helpers/iphone15.mjs";
+import { CONTRACT_WINDOWS, W844 } from "../helpers/iphone15.mjs";
 import { test, expect, BOOT_MS, RACE_BUILD_MS } from "../helpers/fixtures.js";
 import { startCareer, goRacing } from "../helpers/career-boot.js";
 import fs from "node:fs";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
-const LANDSCAPE = { width: 844, height: 390 };
 const WAIT = { polling: 100, timeout: BOOT_MS };
 const BUTTON = { cooldown: "#ceremony-cooldown-skip", parcFerme: "#ceremony-parc-skip", podium: "#ceremony-continue" };
 const NEXT = { cooldown: "parcFerme", parcFerme: "podium", podium: "results" };
@@ -210,7 +209,7 @@ test.afterEach(async ({ pageErrors, consoleLines }) => {
 });
 
 test.describe("results-flow — phone landscape acceptance", () => {
-  test.use(uiTestOptions({ touch: true, viewport: LANDSCAPE }));
+  test.use(uiTestOptions({ touch: true, viewport: W844 }));
   // Product timers consume 45+8+6 wall seconds in addition to boot/build.
   test.setTimeout(240_000);
 
@@ -237,7 +236,7 @@ test.describe("results-flow — phone landscape acceptance", () => {
       const box = await button.boundingBox();
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.y).toBeGreaterThanOrEqual(-0.5);
-      expect(box.y + box.height).toBeLessThanOrEqual(LANDSCAPE.height + 0.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(W844.height + 0.5);
     }
   });
 
@@ -325,7 +324,7 @@ test.describe("results-flow — phone landscape acceptance", () => {
 });
 
 test.describe("results-flow — reduced-motion phone", () => {
-  test.use({ ...uiTestOptions({ touch: true, viewport: LANDSCAPE }), reducedMotion: "reduce" });
+  test.use({ ...uiTestOptions({ touch: true, viewport: W844 }), reducedMotion: "reduce" });
   test.setTimeout(240_000);
 
   test("natural flag keeps a static phone park pose while the timer advances", async ({ page }) => {
