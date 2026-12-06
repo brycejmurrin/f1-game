@@ -451,9 +451,10 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// cloudsVol (#7919 m8a): TLX sky marches the existing deck. Listed, never below APEX or on a phone. Without the
-// flag the sky graph is today's (identical program text). The on march is seven steps centered on scale 0.42.
-// Nothing here is a GPU pixel check. Lighting and shadow coupling are m8b.
+// cloudsVol (#7919 m8a/m8b): TLX sky marches the existing deck. Listed, never below APEX or on a phone. Without
+// the flag the sky graph is today's (identical program text). The on march is seven steps centered on scale
+// 0.42. m8b lights each step (thickness, sunward Beer shadow) and reads the widened cloud cache. Nothing here
+// is a GPU pixel check.
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudsVol is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
@@ -522,7 +523,10 @@ test("cloudsVol off builds today's sky shader; on marches seven steps of the sam
   const body = volFnBody(on.wgsl);
   assert.equal(body.length > 0, true);
   assert.equal(hits(body, "< 7") + hits(body, "<7"), 1, "one loop, seven steps");
-  assert.equal(hits(body, "apexSkyFbm("), 2, "base coverage and the billow octave, inside the loop");
+  assert.equal(hits(body, "apexSkyFbm("), 4, "coverage, billow, thickness and the sunward sample, on a cache miss");
+  assert.equal(hits(body, "textureSample") > 0, true, "the march reads the cloud cache when the window holds");
+  assert.equal(hits(body, "exp(") > 0, true, "a sunward Beer shadow on each step");
+  assert.equal(hits(body.slice(0, 160), "vec4") > 0, true, "the march returns light and coverage");
   assert.equal(hits(body, "0.42") > 0, true, "the slab is centered on today's plane");
   assert.notEqual(code(on.wgsl), code(off.wgsl));
 });
