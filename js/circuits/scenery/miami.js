@@ -12,7 +12,7 @@
         bankedKerbStrip, marshalPost, gantry, anchor, addBox, addCyl,
         addCone, addFrustum, vadd, hash, onTrack, every, along, cityFront,
         runoffApron, modelGroup, overheadSpan, waterSurface, groundPatch, recordBarrier,
-        scaffoldStand, bleacher, acacia, circuitKit, ledFacadeBands, terrainYAt } = api;
+        scaffoldStand, bleacher, acacia, circuitKit, ledFacadeBands, terrainYAt, groundAt } = api;
 
       const { cx, cz, radius: rad } = lapBounds();
 
@@ -114,7 +114,7 @@
         let gMax = a.c[1], gMin = a.c[1];
         for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) {
           const q = vadd(vadd(a.c, a.r, i * size[0] / 2), a.t, j * size[2] / 2);
-          const ty = terrainYAt(q[0], q[2]);
+          const ty = groundAt(q[0], q[2]);
           if (typeof ty === "number" && isFinite(ty)) { gMax = Math.max(gMax, ty); gMin = Math.min(gMin, ty); }
         }
         const top = gMax + 0.06 - a.c[1], bot = gMin - 0.3 - a.c[1];   // slab faces, relative to the anchor
@@ -327,7 +327,7 @@
           const ex = Math.cos(ang) * (RA - 22), ez = Math.sin(ang) * (RB - 22);
           const hc = vadd(vadd(stadiumBase, t, ex), r, ez);
           // Seat hospitality cubes on terrain (ground-audit unsupported @295)
-          const ty = (typeof terrainYAt === "function" && terrainYAt(hc[0], hc[2]));
+          const ty = (typeof terrainYAt === "function" && terrainYAt(hc[0], hc[2]));   // raw on purpose / a probe, not a foot (#7874)
           const baseY = (ty != null ? ty : stadiumFloorY);
           addBox(out, [hc[0], baseY + 5.5, hc[2]], [15, 11, 15],
             (i % 2) ? TEAL : CORAL, null);
@@ -343,7 +343,7 @@
       {
         const a = anchor(K(0.008), 1, 148);
         const bv = [a.r, a.u, a.t];
-        const ty = (typeof terrainYAt === "function" && terrainYAt(a.c[0], a.c[2]));
+        const ty = (typeof terrainYAt === "function" && terrainYAt(a.c[0], a.c[2]));   // raw on purpose / a probe, not a foot (#7874)
         const base = [a.c[0], (ty != null ? ty : a.c[1]), a.c[2]];
         modelGroup("miami-hard-rock-neon", {
           center: vadd(base, a.u, 32), size: [20, 62, 20], basis: bv,
@@ -646,7 +646,7 @@
           const a = anchor(K(sf), side, 9.5);
           const bv = [a.r, a.u, a.t];
           if (onTrack(a.c[0], a.c[2], 4)) continue;
-          const ty = (typeof terrainYAt === "function" && terrainYAt(a.c[0], a.c[2]));
+          const ty = groundAt(a.c[0], a.c[2]);
           const base = [a.c[0], (ty != null ? ty : a.c[1]), a.c[2]];
           addBox(out, vadd(base, a.u, 0.3), [3.2, 0.55, 3.6], CONCRETE, bv);
           addBox(out, vadd(base, a.u, 1.1), [2.2, 1.4, 2.4], GREYWHITE, bv);
