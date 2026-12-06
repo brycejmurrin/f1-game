@@ -751,7 +751,7 @@ const RaceSettings = (function () {
     function stageDraft() {
       if (!netRoom) {
         const daily = isTimeTrial() && G.daily ? G.daily.current() : null;
-        const key = [G.flow, G.session, G.trackIdx, daily && (daily.evening ? daily.day + "e" : daily.day),
+        const key = [G.flow, G.session, G.trackIdx, daily && (daily.weekly ? daily.day + "w" : daily.evening ? daily.day + "e" : daily.day),
           G.season && G.season.round].join(":");
         if (key !== draftKey) {
           draftKey = key;
