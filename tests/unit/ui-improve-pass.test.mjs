@@ -175,6 +175,7 @@ function bootMenus(disk = {}, o = {}) {
     },
   });
   vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
+  vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
   vm.runInNewContext(src("js/ui/select-screen.js"), sb, { filename: absSrc("js/ui/select-screen.js") });
   if (o.practicePick || o.practicePickApi) {
     const api = o.practicePickApi || {};
@@ -2340,12 +2341,13 @@ test("title settings, pause standings, and career modes stay reachable", () => {
   assert.equal(decl(css("css/career.css"), '#quali .sheet[data-density="compact"] #q-foot', "display"), "grid");
   assert.equal(decl(css("css/career.css"), '#quali.q-done .sheet[data-density="compact"] #q-foot #q-go', "grid-column"), "1 / -1");
   const selectJs = code("js/ui/select-screen.js");
-  assert.match(selectJs, /b\.id\s*=\s*"sel-daily"/);
-  assert.match(selectJs, /selected\s*\?\s*"DAILY STANDARD"\s*:\s*"TODAY'S CHALLENGE"/,
+  const selectDailyJs = code("js/ui/select-daily.js");
+  assert.match(selectDailyJs, /b\.id\s*=\s*"sel-daily"/);
+  assert.match(selectDailyJs, /selected\s*\?\s*"DAILY STANDARD"\s*:\s*"TODAY'S CHALLENGE"/,
     "daily chip distinguishes the selected standard from the idle challenge action");
-  assert.match(selectJs, /firstChild\.nodeValue\s*=\s*"TODAY'S CHALLENGE · "/,
+  assert.match(selectDailyJs, /firstChild\.nodeValue\s*=\s*"TODAY'S CHALLENGE · "/,
     "choosing another circuit clears the selected Daily Standard chrome in place");
-  assert.match(selectJs, /bar\.insertBefore\(\s*b\s*,\s*bar\.firstChild\s*\)/,
+  assert.match(selectDailyJs, /bar\.insertBefore\(\s*b\s*,\s*bar\.firstChild\s*\)/,
     "TODAY leads the filter bar so a wrapping sheet paints it as the banner");
   assert.match(selectJs, /trackFilters[\s\S]*\["daily-open",\s*"DAILY OPEN"\]/,
     "DAILY OPEN participates in the same filter semantics as ALL / SEASON / CLASSICS");

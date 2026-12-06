@@ -31,6 +31,7 @@ import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
+import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
@@ -457,6 +458,7 @@ const CURSOR_ONLY = ["tools", "errors", "chat", "turns"];
 const CATALOG = [
   ...CLAUDE_CATALOG,
   ...HARNESS_CATALOG,
+  HARNESS_ISSUE,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -2813,10 +2815,11 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     if (gate) return gate;
     return claudeTools().handlers.apex_claude_agents(args, { signal });
   }
-  if (name === "apex_harness_sessions") {
+  if (name === "apex_harness_sessions" || name === "apex_harness_issue") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    return readHarnessSessions(args, { root: ROOT, signal, mock: mockMode() })
+    const read = name === "apex_harness_issue" ? readHarnessIssue : readHarnessSessions;
+    return read(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
 
@@ -2950,7 +2953,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
 const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer", "apex_sim_trace"]);
 const DESTRUCTIVE = new Set(["apex_job_cancel"]);
 // These tools can read an external provider API.
-const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions"]);
+const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue"]);
 function toolAnnotations(entry) {
   if (entry.annotations) return { title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "), ...entry.annotations };
   const readOnly = toolKind(entry) === "tree" && !NOT_READ_ONLY.has(entry.name);
@@ -3062,7 +3065,7 @@ function toolOutputSchema(entry) {
 // top level collapse to their type. apex_help {tool} returns the full text and schema. Validation always
 // uses the full CATALOG schema; only the published copy is compact.
 // Keep full help unchanged; discovery has a measured 55,000-byte total ceiling.
-const DESC_LONG = 400, DESC_KEEP = 230, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
+const DESC_LONG = 350, DESC_KEEP = 190, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
 function cutAt(text, max) {
   if (text.length <= max) return text;
   const head = text.slice(0, max);
@@ -3070,9 +3073,10 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
-  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth status, remembered cloud addresses and local session reads (no sends). apex_help {tool: "apex_claude_agents"}.';
-  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud agent status, sessions and transcript reads. apex_help {tool: "apex_cursor_agents"}.';
-  if (name === "apex_harness_sessions") return 'Tree — scoped vendor sessions and transcript pages. Start with {operation: "capabilities"}.';
+  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
+  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
+  if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
+  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;

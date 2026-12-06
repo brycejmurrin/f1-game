@@ -183,7 +183,7 @@ test("every launch kind renders, tags itself, and its sent text (minus LAUNCH:) 
   const t = renderBrief(KIND_SPECS.TASK).split("\n");
   assert.equal(lineOf(t.join("\n"), "OWNED:"), "OWNED: none");
   assert.deepEqual(t.filter((l) => /^(EVIDENCE|STATE|STOP AND TELL ME|SCOPE):/.test(l)).map((l) => l.split(":")[0]), ["STATE", "STOP AND TELL ME", "SCOPE"], "the optional fields print before SCOPE");
-  assert.equal(splitLaunch(t.join("\n")).brief.split("\n").at(-1), "SUBAGENTS: prior-art-scout, code-hunter per slice, finding-verifier", "SUBAGENTS: is the last line sent");
+  assert.equal(lineOf(splitLaunch(t.join("\n")).brief, "SUBAGENTS:"), "SUBAGENTS: prior-art-scout, code-hunter per slice, finding-verifier");
   assert.deepEqual(specProblems({ ...KIND_SPECS.TASK, readOnly: false }), ["owned must list the paths the worker may edit (owned: [] only with readOnly: true)"]);
   assert.deepEqual(specProblems({ ...SPEC, owned: [] }), ["owned must list the paths the worker may edit (owned: [] only with readOnly: true)"], "owned: [] without readOnly is still refused");
   assert.deepEqual(specProblems({ ...KIND_SPECS.TASK, slug: "Hunt Orch" }), ["a TASK needs a slug ([a-z0-9-]+) in slug or number"]);
@@ -225,6 +225,24 @@ test("report cadence: the default MESSAGE moments never ask for a merge; worker-
   assert.equal(lineOf(renderBrief({ ...SPEC, report: ["red tip"] }), "MESSAGE ME ONLY WHEN:"), `MESSAGE ME ONLY WHEN: red tip (send_message to ${ORCH_ADDRESS})`, "an explicit report list still wins");
   const wp = read("tools/ci/worker-prompt.md");
   assert.ok(!/at every\s+push/.test(wp), "worker-prompt has no 'at every push' report cadence");
+});
+
+test("render: the sent brief pastes each named subagent card's first report row once", () => {
+  const subagents = "`pr-reviewer`, surface-reviewer, worker, physics-contract-auditor, Explore, general-purpose, pr-reviewer again";
+  const { brief, launch } = splitLaunch(renderBrief({ ...SPEC, subagents }));
+  const lines = brief.split("\n");
+  assert.deepEqual(lines.slice(lines.indexOf(`SUBAGENTS: ${subagents}`) + 1), [
+    "  pr-reviewer — paste this first report row into its spawn prompt: REVIEW #<pr> @ <head sha> · files <n> · routed: <groups>; specs <k>",
+    "  surface-reviewer — paste this first report row into its spawn prompt: VERDICT OK|FIX — <why> | report: <path>",
+    "  worker — paste this first report row into its spawn prompt: WORKER <name>: DONE | PARTIAL | BLOCKED",
+    '  physics-contract-auditor — paste this first report row into its spawn prompt: SITE  file:line  symbol  column:AI-only|assist-gated|broadcast-only|surface|BLOCKER|unverified  in-table:yes|no  why: "<one clause under 140 chars>"',
+  ]);
+  assert.doesNotMatch(launch, /first report row/);
+  assert.deepEqual(lintBrief(brief), []);
+  const uncarded = "general-purpose, Explore";
+  assert.ok(splitLaunch(renderBrief({ ...SPEC, subagents: uncarded })).brief.endsWith(`\nSUBAGENTS: ${uncarded}`));
+  const annotated = renderBrief({ ...SPEC, subagents: "session-reader (worker status, then `finding-verifier`)" });
+  assert.deepEqual(annotated.split("\n").filter((line) => line.includes("first report row")).map((line) => line.trim().split(" — ")[0]), ["session-reader", "finding-verifier"]);
 });
 
 // ── launch provenance and lint (131 launches measured 2026-12-03) ──

@@ -1,5 +1,11 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-06 — PR #<n> (cursor/output-read-profile-path-54dd06): 8839 output_read profile + artifact.path
+
+`(tree) assertPins` 8520 → **8522** (+2). Deliberate raise past the absorb: unit tests for profile `output_read` and native compact `structuredContent.artifact.path`.
+`(tree) assertPinsAll` 10985 → **10987** (+2). Deliberate raise past the absorb: same two assertions in the tooling suite.
+Fragment: `ratchets.d/cursor--output-read-profile-path-54dd06.json`.
+
 ## 2026-12-06 — PR (cursor/designer-share-card-carve-0573fd): DesignerShareCard joins LAZY_EDITOR (#8338 row 2)
 
 `(tree) eagerCodeBytes` 4026050 → **4026151** (+101). The 640×360 card raster moves into lazy `js/editor/designer-share-card.js`, and the generated roster plus the `sw.js` editor list each carry that path. Inside the 5000 B absorb. Fragment: `ratchets.d/cursor--designer-share-card-carve-0573fd.json`.
