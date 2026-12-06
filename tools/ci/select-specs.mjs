@@ -1887,6 +1887,35 @@ export function select(changedRef, budgetMin = DEFAULT_BUDGET_MIN, opts = {}) {
   return r;
 }
 
+/** Point APEX_SPEC_TIMINGS at origin/bot/spec-timings when that ref is already
+ *  local, the same overlay ci-select-specs-step.sh exports after its fetch.
+ *  select-budget unions it; the committed file stays the floor. A missing ref,
+ *  a missing blob or bad JSON leaves the env unset. A value already set (the
+ *  CI step) is kept. megaShardPlan does not read this env (committed file
+ *  only). No fetch: a local plan uses the ref the caller already has. */
+export function applyBotSpecTimings({ root = ROOT, env = process.env, file } = {}) {
+  if (env.APEX_SPEC_TIMINGS) return "env";
+  // The bot branch accumulates every deploy run and is larger than Node's
+  // default 1 MiB execFileSync buffer (the committed file alone is ~0.8 MiB).
+  const git = (args) => execFileSync("git", args, {
+    cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+  });
+  let text;
+  try {
+    git(["rev-parse", "--verify", "--quiet", "origin/bot/spec-timings"]);
+    text = git(["show", "origin/bot/spec-timings:tests/data/spec-timings.json"]);
+  } catch {
+    return "committed";
+  }
+  try { JSON.parse(text); }
+  catch { return "committed"; }
+  const out = file || path.join(root, "artifacts", "bot-spec-timings.json");
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, text);
+  env.APEX_SPEC_TIMINGS = out;
+  return "overlay";
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const argv = process.argv.slice(2);
   const si = argv.indexOf("--since");
@@ -1935,6 +1964,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       }
     }
   }
+  const timingsSource = applyBotSpecTimings();
+  if (timingsSource === "overlay") console.error("timings: committed record + bot/spec-timings overlay");
+  else if (timingsSource === "committed") console.error("timings: bot/spec-timings unavailable; committed record only");
   const r = select(before, bi >= 0 ? Number(argv[bi + 1]) : DEFAULT_BUDGET_MIN,
     { failed, mustRun, overflowShards, overBudgetShards, staleFirst: argv.includes("--stale-first"), readyPr: argv.includes("--ready-pr"), files, history });
   if (argv.includes("--json")) { console.log(JSON.stringify(r, null, 2)); process.exit(0); }

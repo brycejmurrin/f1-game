@@ -369,6 +369,7 @@
     "tests/unit/incident-gate.test.mjs": 580,
     "tests/unit/init-owner-resize-observer.test.mjs": 100,
     "tests/unit/input-ghost.test.mjs": 3600,
+    "tests/unit/input-sample.test.mjs": 400,
     "tests/unit/inputs-hash.test.mjs": 2000,
     "tests/unit/install-chip-overlap.test.mjs": 120,
     "tests/unit/ios-input-zoom-w25e.test.mjs": 140,

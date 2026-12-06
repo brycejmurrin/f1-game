@@ -1193,7 +1193,7 @@ test("How to Play names every input and drops the retired screen-half lie", () =
   assert.doesNotMatch(htp, /SETTINGS[^<]{0,80}>\s*STEER\b/, "Help must not name the retired STEER door");
   assert.doesNotMatch(htp, /HALVES|TRACKSIDE|screen halves|tap left\/right/);
   const game = gameCode();
-  assert.match(game, /autoThrottle\(\s*\)\s*\?\s*1\s*:\s*Math\.max\(\s*0\s*,\s*Input\.throttleLevel\(\s*\)\s*\)/,
+  assert.match(game, /!inp\s*&&\s*autoThrottle\(\s*\)\s*\?\s*1\s*:\s*\(\s*drive\.throttleLevel\s*\?\?\s*1\s*\)/,
     "TOUCH auto-throttle must apply full pedal travel, not a 0 analog reading");
   assert.match(game, /steerMode\s*===\s*"tilt"\s*\|\|\s*!Input\.touchDrivingControls\(\s*\)/,
     "MANUAL gears are available with tilt or hardware controls");

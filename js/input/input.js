@@ -588,8 +588,8 @@ const Input = (function () {
     return tiltSteerVal;
   }
 
-  /* RAMPS ADVANCE PER PHYSICS STEP. game.js calls steer(stepDt) once per
-     fixed substep; every ramp below took its dt from the wall clock at call
+  /* RAMPS ADVANCE PER PHYSICS STEP. game.js calls sample(stepDt) once per
+     fixed substep and that calls Input.steer(stepDt) once; every ramp below took its dt from the wall clock at call
      time instead, so in a frame with two substeps the first got the whole
      frame's ramp and the second ~0 ms, and a 0-substep frame deferred it —
      the input timeline was quantised to RENDER frames, and "handling
@@ -2311,6 +2311,13 @@ const Input = (function () {
     return padBrakeVal;
   }
 
+  // Live device, NEUTRAL_INPUT's shape plus pedal levels. Readers are the exported
+  // Input methods, so a replaced throttle or steer (a tape, a harness) is what the car sees. steer(dt) runs once here.
+  function sample(stepDt) {
+    const thr = Input.throttleLevel();
+    return { steer: Input.steer(stepDt), throttle: Input.throttle(), brake: Input.braking(), throttleLevel: Math.max(0, thr), brakeLevel: Input.brakeLevel() };
+  }
+
   function consumeBoostToggle() {
     return boostTogglePending.shift() === 1;
   }
@@ -3017,6 +3024,7 @@ const Input = (function () {
     gyroRequestId: () => gyroRequestGeneration,
     calibrate,
     steer,
+    sample,
     throttle,
     braking,
     throttleLevel,
