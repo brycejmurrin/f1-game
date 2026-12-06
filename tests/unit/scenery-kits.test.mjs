@@ -14,7 +14,7 @@ const PRELOAD = {
   "js/track/scenery/nature.js": ["js/track/scenery/landforms.js"],
   "js/track/scenery/structures.js": ["js/track/scenery/stands.js"],
   "js/track/scenery/city.js": ["js/track/scenery/facade.js"],
-  "js/track/scenery/circuit-kit.js": ["js/track/scenery/landmark-kit.js"],
+  "js/track/scenery/circuit-kit.js": ["js/track/scenery/data.js", "js/track/scenery/geo-buffers.js", "js/track/scenery/models.js", "js/track/scenery/landmark-kit.js"],
 };
 function load(file, name, globals = {}) {
   const sandbox = { console, Math, Array, Object, Number, Map, Set, ...globals };

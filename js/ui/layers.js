@@ -18,9 +18,13 @@ window.UiLayers = (function () {
      and keeps the editable buttons outside its toolbar Tab-reachable; the thumb
      trainer's drill is pressed on race buttons outside its panel; the ceremony
      cooldown keeps the driving controls reachable. Pinned by
-     tests/unit/layer-flags-pin.test.mjs (was modal.js LAYER_SKIP, #7924 m7). */
+     tests/unit/layer-flags-pin.test.mjs (was modal.js LAYER_SKIP, #7924 m7).
+     Optional `focus` (a string names the landing control TopModal already
+     places — Screens.go does not move focus; a function is called on show),
+     `onOpen` (a function, on show) and `back` (the screen this one returns
+     to). Pinned by tests/unit/screens-go-pin.test.mjs (#7924 m8a). */
   const DEFS = [
-    { id: "overlay", gate: false },
+    { id: "overlay", gate: false, focus: "mb-career" },
     // Built on demand; owns focus and driving-key gating while pieces stay draggable.
     // TRANSIENT: absent until their lazy editor first opens; each builder sets its own
     // data-esc-close (tests/unit/menu-a11y-audit.test.mjs; the live door: appearance-orientation.spec.js).
@@ -49,10 +53,10 @@ window.UiLayers = (function () {
        shell marks data-esc="none"; KeyP / pad Start are refused in
        platform-session.js because those paths do not consult anyOpen(). */
     { id: "loading" },
-    { id: "pausemenu" },
+    { id: "pausemenu", focus: "pm-resume" },
     { id: "pmsettings" },
     { id: "bench" },
-    { id: "select" },
+    { id: "select", focus: "sel-go", back: "overlay" },
     { id: "season-setup" },
     { id: "career" },
     { id: "career-offers" },
@@ -64,7 +68,7 @@ window.UiLayers = (function () {
     { id: "duel-picker" },
     { id: "quali" },
     { id: "standings" },
-    { id: "results" },
+    { id: "results", focus: "res-menu", back: "overlay" },
     { id: "customize" },
     { id: "carsetup" },
     { id: "howtoplay" },
@@ -88,6 +92,7 @@ window.UiLayers = (function () {
   ];
 
   const LAYER_IDS = DEFS.map((d) => d.id);
+  const byId = new Map(DEFS.map((d) => [d.id, d]));
   const TRANSIENT_IDS = DEFS.filter((d) => d.transient).map((d) => d.id);
   const SELF_FOCUS_IDS = DEFS.filter((d) => d.selfFocus).map((d) => d.id);
 
@@ -403,6 +408,48 @@ window.UiLayers = (function () {
     try { Log.info("ui", `UiLayers.raceGetter ${raceGetter ? "on" : "off"}`); } catch (_) { /* Log absent in isolated VM */ }
   }
   function inRace() { return !!(raceGetter && raceGetter()); }
+
+  /* One writer for a screen's `hidden` flag (#7924 m8a). A boolean second
+     argument is that flag (true hides). An object may `hide` other ids
+     first (or after, when `hideAfter`) and then show this one. String
+     `focus` / `back` stay metadata: TopModal places the landing control,
+     and go() does not follow `back`. */
+  function go(id, opts) {
+    if (typeof opts === "boolean") opts = { hidden: opts };
+    else if (!opts) opts = {};
+    const def = byId.get(id);
+    const doc = typeof document !== "undefined" ? document : null;
+    if (!doc || typeof doc.getElementById !== "function") return null;
+    const el = doc.getElementById(id);
+    const hideIds = Array.isArray(opts.hide) ? opts.hide : null;
+    const hide = () => {
+      if (!hideIds) return;
+      for (let i = 0; i < hideIds.length; i++) {
+        const n = doc.getElementById(hideIds[i]);
+        if (n) n.hidden = true;
+      }
+    };
+    const self = () => {
+      if (!el) return;
+      el.hidden = opts.hidden != null ? !!opts.hidden : false;
+    };
+    if (opts.hideAfter) { self(); hide(); } else { hide(); self(); }
+    if (el && !el.hidden && def && opts.onOpen !== false && typeof def.onOpen === "function") def.onOpen(el, opts);
+    if (el && !el.hidden && def && opts.focus !== false && typeof def.focus === "function") def.focus(el, opts);
+    return el;
+  }
+  function row(id) {
+    const d = byId.get(id);
+    if (!d) return null;
+    return {
+      id: d.id,
+      focus: typeof d.focus === "string" ? d.focus : null,
+      back: typeof d.back === "string" ? d.back : null,
+      onOpen: typeof d.onOpen === "function",
+    };
+  }
+  // @ts-expect-error sibling global beside UiLayers; the DOM Window type has no slot for it (#7924)
+  window.Screens = { go, row };
 
   return { LAYER_IDS, TRANSIENT_IDS, SELF_FOCUS_IDS, top, anyOpen, navOpen, shown, inRace, setRaceGetter, trackDialog };
 })();

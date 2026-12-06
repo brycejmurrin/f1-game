@@ -77,9 +77,9 @@ test("rain knobs re-seed an arriving shower on a dry road, and leave a cleared w
   assert.equal(calls, 1, "standing water does not re-seed falling rain");
 });
 
-function bootTuner(weather = "wet", saved = null) {
+function bootTuner(weather = "wet", saved = null, extraDefs = []) {
   const defs = [...DEFS, { id: "perChunkLights", def: 0, min: 0, max: 1 },
-    { id: "roadChunkLamps", def: 1, min: 0, max: 1 }]
+    { id: "roadChunkLamps", def: 1, min: 0, max: 1 }, ...extraDefs]
     .map((d) => ({ ...d, group: "LAMPS", label: d.id, step: 0.1 }));
   defs.push({ id: "wetOverride", group: "Wet", label: "Wetness", fmt: "auto", def: -0.05, min: -0.05, max: 1, step: 0.005, help: "Negative uses weather." });
   const h = loadStore(weather, saved, defs), nodes = new Map(), storage = new Map();
@@ -613,4 +613,104 @@ test("#5066: LIGHTING DONE gives back VISUAL STUDIO (its tool page), never the H
   assert.equal(h.G.els.pmsettings.hidden, false);
   assert.equal(h.$("pm-panel-visual").hidden, false);
   assert.equal(h.$("pm-panel-display").hidden, true);
+});
+
+// Recorded against the storage read, then re-checked after gateNote started
+// reading G.envProbeOff / G.perChunkOff. The strings are the note suffixes
+// (fmtTune's number prefix stripped). Latch outranks the tier lines.
+const GATE_HELD = " · held after a display reset — set to 0 and back on to retry";
+const GATE_SHED2 = " · held off — this device is missing frames and the governor has shed two tiers; it returns on its own when frames recover";
+const GATE_CAP = " · capped at 0.3 while the governor has shed a tier (this device is missing frames)";
+const GATE_NEEDS = " · needs PER-CHUNK LAMPS above 0 to do anything";
+const noteSuffix = (text) => String(text).replace(/^[+-]?\d+(?:\.\d+)?/, "");
+
+test("gateNote latch on/off × tier 0/1/2 is unchanged when G matches storage", () => {
+  const h = bootTuner("wet", null, [{ id: "carEnvCube", def: 0, min: 0, max: 1 }]);
+  const want = [
+    ["perChunkLights", 0.5, false, 0, 0.5, ""],
+    ["perChunkLights", 0.5, false, 1, 0.5, GATE_CAP],
+    ["perChunkLights", 0.5, false, 2, 0.5, GATE_SHED2],
+    ["perChunkLights", 0.5, true, 0, 0.5, GATE_HELD],
+    ["perChunkLights", 0.5, true, 1, 0.5, GATE_HELD],
+    ["perChunkLights", 0.5, true, 2, 0.5, GATE_HELD],
+    ["roadChunkLamps", 1, false, 0, 0.5, ""],
+    ["roadChunkLamps", 1, false, 1, 0.5, ""],
+    ["roadChunkLamps", 1, false, 2, 0.5, GATE_SHED2],
+    ["roadChunkLamps", 1, true, 0, 0.5, GATE_HELD],
+    ["roadChunkLamps", 1, true, 1, 0.5, GATE_HELD],
+    ["roadChunkLamps", 1, true, 2, 0.5, GATE_HELD],
+    ["roadChunkLamps", 1, false, 0, 0, GATE_NEEDS],
+    ["carEnvCube", 1, false, 0, 0, ""],
+    ["carEnvCube", 1, false, 1, 0, ""],
+    ["carEnvCube", 1, false, 2, 0, ""],
+    ["carEnvCube", 1, true, 0, 0, GATE_HELD],
+    ["carEnvCube", 1, true, 1, 0, GATE_HELD],
+    ["carEnvCube", 1, true, 2, 0, GATE_HELD],
+    ["carEnvCube", 0, true, 1, 0, ""],
+  ];
+  const got = [];
+  for (const [id, value, latched, tier, pcl, note] of want) {
+    h.LT.perChunkLights = pcl;
+    h.LT[id] = value;
+    h.tier = tier;
+    if (latched) h.storage.set(id === "carEnvCube" ? "apex26.envProbeOff" : "apex26.perChunkOff", "1");
+    else h.storage.delete(id === "carEnvCube" ? "apex26.envProbeOff" : "apex26.perChunkOff");
+    if (id === "carEnvCube") { h.G.envProbeOff = latched; h.G.perChunkOff = false; h.storage.delete("apex26.perChunkOff"); }
+    else { h.G.perChunkOff = latched; h.G.envProbeOff = false; h.storage.delete("apex26.envProbeOff"); }
+    h.panel.refreshLightTunePanel();
+    const suffix = noteSuffix(h.$("lt-v-" + id).textContent);
+    got.push(suffix);
+    assert.equal(suffix, note, `${id} latch=${latched} tier=${tier} pcl=${pcl}`);
+  }
+  assert.deepEqual(got, want.map((row) => row[5]));
+});
+
+test("gateNote reads G latches and skips storage on that path", () => {
+  const h = bootTuner("wet", null, [{ id: "carEnvCube", def: 0, min: 0, max: 1 }]);
+  let reads = 0;
+  const getItem = h.ctx.localStorage.getItem;
+  h.ctx.localStorage.getItem = (key) => {
+    if (key === "apex26.perChunkOff" || key === "apex26.envProbeOff") reads += 1;
+    return getItem(key);
+  };
+  h.LT.perChunkLights = 0.5;
+  h.LT.roadChunkLamps = 1;
+  h.LT.carEnvCube = 1;
+  h.tier = 0;
+  h.storage.set("apex26.perChunkOff", "1");
+  h.storage.set("apex26.envProbeOff", "1");
+  h.G.perChunkOff = false;
+  h.G.envProbeOff = false;
+  h.panel.refreshLightTunePanel();
+  assert.equal(reads, 0, "a boolean on G is the latch; storage is not read");
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "");
+  assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), "");
+  h.G.perChunkOff = true;
+  h.G.envProbeOff = true;
+  h.panel.refreshLightTunePanel();
+  assert.equal(reads, 0);
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), GATE_HELD);
+  assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_HELD);
+  assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), GATE_HELD);
+});
+
+test("gateNote keeps the no-G and throwing-storage fallbacks", () => {
+  const h = bootTuner("wet", null, [{ id: "carEnvCube", def: 0, min: 0, max: 1 }]);
+  delete h.G.perChunkOff;
+  delete h.G.envProbeOff;
+  h.storage.set("apex26.perChunkOff", "1");
+  h.storage.set("apex26.envProbeOff", "1");
+  h.LT.perChunkLights = 0.5;
+  h.LT.carEnvCube = 1;
+  h.tier = 0;
+  h.panel.refreshLightTunePanel();
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), GATE_HELD, "no G boolean: storage still answers");
+  assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), GATE_HELD);
+  h.ctx.localStorage.getItem = () => { throw new Error("no storage"); };
+  h.panel.refreshLightTunePanel();
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "throwing storage reads as not latched");
+  assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), "");
+  h.tier = 2;
+  h.panel.refreshLightTunePanel();
+  assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_SHED2, "the tier lines still follow a failed storage read");
 });

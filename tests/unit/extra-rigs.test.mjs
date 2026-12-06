@@ -41,6 +41,7 @@ function loadExtraRigs() {
     Log: { info() {} },
   };
   vm.runInNewContext(
+    fs.readFileSync(path.join(root, "js/track/core/space.js"), "utf8").replace(/^const\b/gm, "var") + "\n" +
     fs.readFileSync(path.join(root, "js/camera/extra-rigs.js"), "utf8") +
       "\nthis.exported = ExtraRigs;",
     ctx, { filename: absSrc("js/camera/extra-rigs.js") });

@@ -260,12 +260,17 @@ test('shipped TLX and GLX native waiters resolve literal frame from their actual
   for (const [name, path] of [['tlx', '../../js/render/three/tlx.js'], ['glx', '../../js/render/glx/soft.js']]) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8');
     const helper = name === 'tlx'
-      ? source.match(/const _awaitFrame = \(ms\) => new Promise\(\(resolve\) => \{[\s\S]*?\n      \}\);/)[0]
+      ? source.match(/const _awaitFrame = \(ms\) => SoftWaiters\.awaitFrame\(_frameWaiters, ms\);/)[0]
       : source.match(/function _awaitFrame\(ms\) \{[\s\S]*?\n    \}/)[0];
-    const notification = source.match(/if \((?:painted && )?_frameWaiters.length\) _frameWaiters.splice\(0\).forEach\([^\n]+/)[0];
+    const notification = name === 'tlx'
+      ? source.match(/if \(painted && _frameWaiters\.length\) SoftWaiters\.drainFrame\(_frameWaiters\);/)[0]
+      : source.match(/if \((?:painted && )?_frameWaiters.length\) _frameWaiters.splice\(0\).forEach\([^\n]+/)[0];
     if (name === 'tlx') assert.match(notification, /painted &&/, 'TLX notification requires successful painting');
     const context = { setTimeout, clearTimeout };
-    runInNewContext('const _frameWaiters = []; let painted = true;\n' + helper + '\nthis.wait = _awaitFrame; this.notify = () => { ' + notification + ' };', context);
+    const prelude = name === 'tlx'
+      ? readFileSync(new URL('../../js/render/shared/soft-waiters.js', import.meta.url), 'utf8') + '\n'
+      : '';
+    runInNewContext(prelude + 'const _frameWaiters = []; let painted = true;\n' + helper + '\nthis.wait = _awaitFrame; this.notify = () => { ' + notification + ' };', context);
     const result = context.wait(1000);
     context.notify();
     assert.equal(await result, 'frame', name + ' actual native notification');

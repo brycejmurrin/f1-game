@@ -3,7 +3,7 @@
  * one drain() call instead of frame slices.
  *
  *   const d = await stintDrill();                 // boot, launch, round 1 on the decision card
- *   const r = d.play(["slower", "slower", "faster"]);   // three calls; returns the host's result
+ *   const r = d.play([{ fuel: -0.1, wear: 1, crossing: null }, …]);   // three predictions, null = no crossing
  *
  * Writer: `node tests/helpers/stint-drill-vm.mjs --write` plays every round once and writes each round's three
  * measured slopes into tests/data/learn-drill-refs.json "stint". */
@@ -38,12 +38,12 @@ export async function stintDrill() {
 if (isMain(import.meta.url) && process.argv.includes("--write")) {
   const d = await stintDrill();
   let res;
-  try { res = d.play(["faster", "faster", "faster"]); } finally { d.close(); }
-  const rounds = res.rounds.map((x) => ({ id: x.id, best: x.best, real: x.real, wear: x.wear, fuel: x.fuel }));
+  try { res = d.play(Array.from({ length: d.V.ROUNDS.length }, () => ({ fuel: 0, wear: 0, crossing: null }))); } finally { d.close(); }
+  const rounds = res.rounds.map((x) => ({ id: x.id, best: x.best, real: x.real, wear: x.wear, fuel: x.fuel, crossing: x.crossing }));
   writeRefs("stint", {
     how: "node tests/helpers/stint-drill-vm.mjs --write: the stint drill, one boot, one call per round; each round's REAL, WEAR-ONLY (tank held) and FUEL-ONLY (set frozen) branches run by DrillFork over the 10-lap stint",
-    metric: "least-squares slope of your car's lap times, s/lap, laps 2-10 of each branch (js/learn-drills/stint.js roundOf); a round is right when the pick names the REAL slope's sign",
-    rule: "medals count right calls: bronze 1, silver 2, gold 3; deterministic, so no noise band (#6559 decision 4)",
+    metric: "least-squares slope of your car's lap times, s/lap, laps 2-10 of each branch, and the lap where tyre loss overtakes fuel gain relative to lap 2",
+    rule: "bronze for the right signs, silver within 50% and two laps, gold within 25% and one lap, on every compound",
     rounds,
     tiers: { bronze: 1, silver: 2, gold: 3 },
   });

@@ -20,7 +20,7 @@ const trackIndex = (ref) => typeof ref === "number" ? ref : Tracks.LIST.findInde
 const finiteOrNil = (v) => v === undefined || v === null || (typeof v === "number" && isFinite(v));
 // update(NaN) wrote NaN into every car, and an infinite n never returned.
 const stepArgs = (dt, n) => [Number.isFinite(dt) && dt >= 0 ? dt : 1 / 60, Number.isFinite(n) && n >= 0 ? Math.floor(n) : 1];
-const simArgs = (dt, n) => ApexLobby.simSteps(...stepArgs(dt, n));   // whole 1/60 steps (apex-lobby.js), [d, n, capped]
+const simArgs = (dt, n) => ApexLobby.simSteps(...stepArgs(dt, n));   // PhysicsConsts.fixedStep via apex-lobby.js, [d, n, capped]
 // race({laps}): `3e9 | 0` went negative, `2**32 + 5 | 0` read 5; the game has no max, so a named one.
 const MAX_AGENT_LAPS = 200, agentLaps = (v) => Number.isFinite(v) && v >= 1 ? Math.min(Math.round(v), MAX_AGENT_LAPS) : null;
 const badArg = (hook, name, v, fix) => ({ ok: false, error: "bad_argument", why: hook + "(): " + name + " must be a finite number",

@@ -257,7 +257,7 @@ test("TLX displayed source generation rejects old async completion and follows n
     _displayCtx: { createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} },
     _unstrideIntoSoft: () => 64,
   };
-  vm.runInNewContext(`
+  vm.runInNewContext(read("js/render/shared/soft-waiters.js") + `
     let _softBlit = true, _softReadPending = false, _softReadQueued = null, _softReadEpoch = 0;
     let _softSubmittedGen = 0, _softShownGen = 0, _softBlitGen = 0, _softImg = null;
     let _softDarkRun = 0;
@@ -313,9 +313,9 @@ test("TLX post fallback invalidates reads and disposes the retained chain", () =
   assert.match(read("js/render/three/tsl-post.js"), /ctx\.trackMaterial\(m\)/);
 });
 
-test("TLX, WGX, and GLX remove timed-out software-present waiters", () => {
-  // GLX soft-present waiters live in js/render/glx/soft.js after the #1655 peel.
-  for (const file of ["js/render/three/tlx.js", "js/render/webgpu/wgx.js", "js/render/glx/soft.js"]) {
+test("TLX, WGX, and GLX remove timed-out software-present waiters", async () => {
+  // GLX and WGX still inline the waiter. TLX calls SoftWaiters.await.
+  for (const file of ["js/render/webgpu/wgx.js", "js/render/glx/soft.js"]) {
     const src = read(file);
     const at = src.indexOf("awaitSoftPresent(timeoutMs)");
     assert.ok(at >= 0, file + " exposes awaitSoftPresent");
@@ -325,6 +325,32 @@ test("TLX, WGX, and GLX remove timed-out software-present waiters", () => {
     assert.match(body, /_softPresentWaiters\.splice\(i, 1\)/);
     assert.match(body, /_softPresentWaiters\.push\(waiter\)/);
   }
+  const tlx = read("js/render/three/tlx.js");
+  const method = tlx.slice(tlx.indexOf("awaitSoftPresent(timeoutMs) {"), tlx.indexOf("invalidateSoftPresent()"));
+  const box = { setTimeout, clearTimeout };
+  vm.runInNewContext(read("js/render/shared/soft-waiters.js") + `
+    const _softPresentWaiters = [];
+    let _softBlit = true, _softBlitGen = 0, _displayCtx = {};
+    const api = { ${method} };
+    this.api = api;
+    this.list = _softPresentWaiters;
+  `, box, { filename: absSrc("js/render/shared/soft-waiters.js") });
+  let hits = 0;
+  const decoy = () => { hits++; return true; };
+  box.list.push(decoy);
+  const missed = box.api.awaitSoftPresent(20);
+  const queued = box.list.pop();
+  queued();
+  assert.equal(hits, 0, "the popped waiter is the live one, not the decoy");
+  await assert.rejects(missed, /awaitSoftPresent timeout after 20 ms/);
+  assert.equal(box.list.length, 1);
+  box.list[0]();
+  assert.equal(hits, 1, "indexOf -1 does not splice the decoy");
+  const live = box.api.awaitSoftPresent(20);
+  await assert.rejects(live, /awaitSoftPresent timeout after 20 ms/);
+  assert.equal(box.list.length, 1);
+  box.list[0]();
+  assert.equal(hits, 2, "a timeout removes only the waiter it queued");
 });
 
 test("GLX soft-present: _awaitFrame timeout guards indexOf === -1 (no splice(-1))", () => {
@@ -357,8 +383,8 @@ test("GLX soft-present: a timed-out waiter is really removed (the real soft.js, 
   assert.equal(h.reads(), 1);
   h.soft.blitIfDue();
   assert.equal(h.reads(), 1, "a satisfied waiter is gone too");
-  // TLX and WGX share the shape; their timeout must splice the waiter it pushed, guarded on a hit.
-  for (const file of ["js/render/three/tlx.js", "js/render/webgpu/wgx.js"]) {
+  // WGX still inlines the guarded splice. TLX's copy is SoftWaiters, run above.
+  for (const file of ["js/render/webgpu/wgx.js"]) {
     const src = read(file);
     const at = src.indexOf("awaitSoftPresent(timeoutMs)");
     assert.match(src.slice(at, at + 1600),
@@ -368,12 +394,27 @@ test("GLX soft-present: a timed-out waiter is really removed (the real soft.js, 
 });
 
 test("GLX/TLX re-queue waiters whose predicate has not fired", () => {
-  for (const file of ["js/render/glx/soft.js", "js/render/three/tlx.js", "js/render/webgpu/wgx.js"]) {
+  for (const file of ["js/render/glx/soft.js", "js/render/webgpu/wgx.js"]) {
     const src = read(file);
     assert.match(src, /const keep = \[\]/, file + " must keep waiters whose callback returns false");
     assert.match(src, /keep\.push\(ws\[i\]\)/);
   }
   const tlx = read("js/render/three/tlx.js");
+  const notify = tlx.slice(tlx.indexOf("function _softBlitNotify()"), tlx.indexOf("function _finishSoftBlitRead()"));
+  const box = {};
+  vm.runInNewContext(read("js/render/shared/soft-waiters.js") + `
+    const _softPresentWaiters = [];
+    let _softBlitGen = 0;
+    ${notify}
+    this.push = (fn) => _softPresentWaiters.push(fn);
+    this.go = () => { _softBlitNotify(); return { gen: _softBlitGen, n: _softPresentWaiters.length }; };
+  `, box, { filename: absSrc("js/render/shared/soft-waiters.js") });
+  box.push(() => false);
+  box.push(() => { throw new Error("harness"); });
+  box.push(() => true);
+  const got = box.go();
+  assert.equal(got.gen, 1);
+  assert.equal(got.n, 1);
   assert.match(tlx, /invalidateSoftPresent\(\) \{ _cancelSoftBlits\(\); \}/);
   const soft = read("js/render/glx/soft.js");
   const softAwait = soft.slice(soft.indexOf("function awaitSoftPresent"), soft.indexOf("function blitIfDue"));

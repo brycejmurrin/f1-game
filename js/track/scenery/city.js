@@ -32,37 +32,9 @@ const SceneryCity = (function () {
     Log.info("scenery", "scenery-city dress " + (def && def.id));
     const { WINTINTS, HOUSE_WALLS, HOUSE_ROOFS, MOTORHOME_BODY } = TrackSceneryData;
 
-    // sunk(): is a facade DETAIL box (pane, rail, mullion, neon trim) wholly
-    // underground — its whole top face (four corners + centre) under the
-    // rendered terrain? Buildings are anchored at ONE point, 0.3 m under the
-    // terrain at the footprint centre, so on a hillside (interlagos, imola,
-    // dijon, baku's old town: 10-30 m of fall across a block) the uphill
-    // side's lower storeys are inside the hill. The massing stays as it is —
-    // a block cut into a slope is what a hillside street looks like, and
-    // re-seating it at the uphill corner would float the downhill side up to
-    // 30 m — but the detail rows in there are invisible geometry: 1,700+ prims
-    // fleet-wide (tools/track/ground-audit.cjs `buried`, 2026-09-24). Emit
-    // nothing for them. `bb` is the [r,u,t] basis, `s` the size along it.
-    // A sample off the terrain mesh is not judged (as the audit); it takes at
-    // least two samples under the terrain and none above it to skip a prim.
-    const TOP_P = [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]];   // centre first: most panes exit there
-    const sunk = (o, bb, s) => {
-      const r = bb[0], u = bb[1], t = bb[2];
-      const hu = s[1] / 2;
-      const tx = o[0] + u[0] * hu, ty = o[1] + u[1] * hu, tz = o[2] + u[2] * hu;
-      let under = 0;
-      for (const k of TOP_P) {
-        const a = k[0] * s[0] / 2, c = k[1] * s[2] / 2;
-        const g = terrainYAt(tx + r[0] * a + t[0] * c, tz + r[2] * a + t[2] * c);
-        if (g == null) continue;
-        if (g <= ty + r[1] * a + t[1] * c) return false;
-        under++;
-      }
-      return under >= 2;
-    };
-    // A unit-box facade detail, skipped when sunk() says it is inside the hill.
+    // A unit-box facade detail, skipped when SceneryGuards.sunk says it is inside the hill.
     const detail = (spec, meta, opt) => {
-      if (sunk(spec.o, [spec.r, spec.u, spec.t], spec.s)) return 0;
+      if (SceneryGuards.sunk(spec.o, [spec.r, spec.u, spec.t], spec.s, terrainYAt)) return 0;
       const m = ((opt && opt.buf) || out)._mat || 0;
       return ctx.instance(matKey(m), spec, matBox(m), meta, opt);
     };
@@ -482,7 +454,7 @@ const SceneryCity = (function () {
               const thick = med ? 0.06 : 0.08;
               const sz = med ? dim(0.06, (sh / rowN) * 0.42, (faceW / cols) * 0.42) : dim(0.08, (sh / rowN) * 0.62, (faceW / cols) * 0.6);
               const pc = at(thick);
-              if (sunk(pc, b, sz)) continue;   // inside the hillside: invisible
+              if (SceneryGuards.sunk(pc, b, sz, terrainYAt)) continue;   // inside the hillside: invisible
               if (med) { out._mat = MAT.GLASS; addBox(out, pc, sz, medWin, b); out._mat = 0; }
               else { const t01 = 0.42 + ry01 * 0.16; glassBuf._mat = MAT.GLASS; addBox(glassBuf, pc, sz, [t01 * 0.40, t01 * 0.47, t01 * 0.62], b); glassBuf._mat = 0; }
             }

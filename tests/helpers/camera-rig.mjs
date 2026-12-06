@@ -13,7 +13,13 @@ export const CAM_FILES = ["js/camera/fov-mode.js",
   "js/camera/feel.js", "js/camera/extra-rigs.js", "js/camera/vantage-ride.js", "js/camera/vantage.js"];
 
 export function runFiles(ctx, files) {
-  for (const f of files) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  for (const f of files) {
+    let source = readFileSync(join(ROOT, f), "utf8");
+    // space.js is `const TrackSpace` at column 0. A later script in this context
+    // only sees it if the binding lands on the sandbox (var), the same as game-vm.
+    if (f === "js/track/core/space.js") source = source.replace(/^const\b/gm, "var");
+    vm.runInContext(source, ctx, { filename: absSrc(f) });
+  }
 }
 export function camTune(state) {
   return { get: () => 0, cornerLead: () => (state.lead == null ? null : state.lead), cornerHang: () => (state.hang == null ? null : state.hang),
@@ -80,7 +86,7 @@ export function loadRig(extraCtx, files) {
   const state = { hang: null, lead: null, fovAdd: 0 };
   const ctx = vm.createContext(Object.assign({ console, Math, Object, Array, Number, JSON, Float64Array,
     CamTune: camTune(state), Log: { info() {}, warn() {}, debug() {} } }, extraCtx || {}));
-  runFiles(ctx, ["js/core/mat4.js", "js/core/scopes.js"].concat(files || CAM_FILES));
+  runFiles(ctx, ["js/core/mat4.js", "js/core/scopes.js", "js/track/core/space.js"].concat(files || CAM_FILES));
   ctx.Tracks = synthTracks();
   // `files` may leave CamFeel out (a vantage-only solve has no easing and no lens shaping).
   const cams = vm.runInContext("GameCams", ctx), feel = vm.runInContext("typeof CamFeel === 'undefined' ? null : CamFeel", ctx);

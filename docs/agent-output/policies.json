@@ -2271,6 +2271,11 @@
       "presentation": "shared-levels",
       "preserve": "Meaningful nonempty-result check and exit"
     },
+    "tools/mcp/mcp-stdio-host.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/mcp/member-check.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

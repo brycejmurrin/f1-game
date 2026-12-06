@@ -7,6 +7,7 @@ import { nodeTest } from "./js-debugger-node.mjs";
 import { DEBUGGER_RESULT_BYTES } from "./js-debugger-workflow.mjs";
 import { recoveryDigest } from "./js-debugger-evidence.mjs";
 import { isMain } from "../lib/is-main.mjs";
+import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 
 const str = (description, maxLength = 4000) => ({ type: "string", minLength: 1, maxLength, description });
 const integer = (description, minimum = 1, maximum = 1000000) => ({ type: "integer", minimum, maximum, description });
@@ -236,23 +237,24 @@ export async function callTool(session, name, args = {}) {
     return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body, isError: true };
   }
 }
-const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 export async function handleRpc(session, msg) {
-  if (!msg || Array.isArray(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") return rpcError(null, -32600, "Invalid JSON-RPC request");
-  if (!Object.hasOwn(msg, "id")) return null;
-  const { id, method } = msg;
-  if (id !== null && typeof id !== "string" && !(typeof id === "number" && Number.isFinite(id))) return rpcError(null, -32600, "Invalid request id");
-  if (msg.params !== undefined && (!msg.params || typeof msg.params !== "object" || Array.isArray(msg.params))) return rpcError(id, -32602, "params must be an object");
-  const result = value => ({ jsonrpc: "2.0", id, result: value });
-  if (method === "initialize") return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
-    serverInfo: { name: "js-debugger-mcp", version: "0.1.0" },
-    instructions: "Local Chrome page debugger. ONE browser, parent-owned; attaches only, never launches. Use a dedicated debug profile. ONE-based source positions, ZERO-based frame index. Inspect pause.token after every control. debugger_run returns immediately; read operation status separately. debugger_profile start/stop/hitch for realtime CDP CPU/heap/rAF hitch on the attached page. Code evaluation can mutate the page. Detach before ending." });
-  if (method === "ping") return result({});
-  if (method === "tools/list") return result({ tools: TOOLS });
-  if (method === "tools/call" && Object.hasOwn(msg.params ?? {}, "arguments") &&
-      (!msg.params.arguments || typeof msg.params.arguments !== "object" || Array.isArray(msg.params.arguments))) return rpcError(id, -32602, "tools/call arguments must be an object");
-  if (method === "tools/call") return result(await callTool(session, msg.params?.name, msg.params?.arguments ?? {}));
-  return rpcError(id, -32601, "Method not found");
+  return handleStdioRpc(msg, {
+    invalidRequest: "Invalid JSON-RPC request",
+    invalidId: "Invalid request id",
+    invalidParams: "params must be an object",
+    methodNotFound: "Method not found",
+    order: "notify-first",
+    async respond({ method, params, result, error }) {
+      if (method === "initialize") return result({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
+        serverInfo: { name: "js-debugger-mcp", version: "0.1.0" },
+        instructions: "Local Chrome page debugger. ONE browser, parent-owned; attaches only, never launches. Use a dedicated debug profile. ONE-based source positions, ZERO-based frame index. Inspect pause.token after every control. debugger_run returns immediately; read operation status separately. debugger_profile start/stop/hitch for realtime CDP CPU/heap/rAF hitch on the attached page. Code evaluation can mutate the page. Detach before ending." });
+      if (method === "ping") return result({});
+      if (method === "tools/list") return result({ tools: TOOLS });
+      if (method === "tools/call" && Object.hasOwn(params ?? {}, "arguments") &&
+          (!params.arguments || typeof params.arguments !== "object" || Array.isArray(params.arguments))) return error(-32602, "tools/call arguments must be an object");
+      if (method === "tools/call") return result(await callTool(session, params?.name, params?.arguments ?? {}));
+    },
+  });
 }
 
 export async function serve() {
