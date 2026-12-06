@@ -726,6 +726,7 @@
     "tests/unit/group-junit-per-process.test.mjs",
     "tests/unit/guards-record.test.mjs",
     "tests/unit/harness-display.test.mjs",
+    "tests/unit/hazard-resolver.test.mjs",
     "// APEX HD delivery (#7919 C0): the one gate to assets/hd/ and the sw.js exclusions.",
     "tests/unit/hd-delivery.test.mjs",
     "// #6795 rows 4 and 6: OVERALL SPEED and CAR WEIGHT help lines in index.html. ~0.05 s.",
