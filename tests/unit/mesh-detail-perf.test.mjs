@@ -14,8 +14,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const MD = new Function(readFileSync(join(ROOT, "js/render/shared/mesh-detail-subdivide.js"), "utf8") + "\n" + readFileSync(join(ROOT, "js/render/shared/mesh-detail.js"), "utf8") + "; return MeshDetail;")();
 
 function uvSphere(nu, nv) {

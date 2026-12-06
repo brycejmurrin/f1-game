@@ -8,8 +8,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 function loadModels() {
   const sandbox = { console, Math, Array, Object, Number, Map, Set };
   sandbox.window = sandbox;

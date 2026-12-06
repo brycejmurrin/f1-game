@@ -23,15 +23,13 @@
 //
 // Imports from ./fixtures.js, NOT from @playwright/test, so a failure attaches
 // apex-state / apex-logs / page-console.
-import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, collectPageErrors, bootApex } from "../helpers/fixtures.js";
 
 // Circuits with `banked: true` (raised outer edge through the fast corners).
 const BANKED_TRACKS = ["zandvoort", "madrid"];
 
 async function startRace(page, id) {
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate((t) => window.__apex.race(t, "day", "dry"), id);
   await page.waitForFunction(() => window.__apex.info().track != null, null, { polling: 100, timeout: BOOT_MS });
   // info().track goes non-null as soon as the track OBJECT exists, which is before

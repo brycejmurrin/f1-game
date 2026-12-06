@@ -22,8 +22,8 @@
 // is 399px at 130 %" goes stale the moment the type scale is retuned, which is
 // exactly what the component restructure is about to do. Every check here is
 // relative or a containment test.
-import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
 import { LANDSCAPE, PORTRAIT, W844, HOUSE_PORTRAIT } from "../helpers/iphone15.mjs";
+import { BRYCE_WINDOWS } from "../helpers/title-fit.mjs";
 import { pinPreviousLookTitle } from "../helpers/look-pin.mjs";
 import { test, expect, BOOT_MS, collectPageErrors } from "../helpers/fixtures.js";
 import { readFileSync } from "node:fs";

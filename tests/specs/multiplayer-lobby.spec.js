@@ -26,7 +26,7 @@
 // lobbyFake(true) used to establish. The invite-link test keeps its two real
 // navigations: a link OPENING the game is its subject.
 
-import { sharedTest as test, test as touchTest, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { sharedTest as test, test as touchTest, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 import { lobbyReset } from "../helpers/shared-page.js";
 import { uiTestOptions } from "../../tools/lib/ui-device-profile.mjs";
 
@@ -210,8 +210,7 @@ test.describe("VS FRIEND lobby", () => {
       // no reload, so wire() never runs again and the link appears not to work.
       // A guest opening the link genuinely loads the page, so the test must too.
       await page.goto("about:blank");
-      await page.goto(url);
-      await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+      await bootApex(page, { url });
       await expect(page.locator("#vsfriend")).toBeVisible();
       await expect(page.locator("#vs-joining")).toBeVisible();
       await expect(page.locator("#vs-invite-in")).toHaveValue(code);

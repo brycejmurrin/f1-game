@@ -68,7 +68,7 @@ function report() {
 
   // A SPEC key is ingested ahead of EXACT, so an EXACT row naming one is shadowed.
   const registryExactShadowedBySpec = [];
-  for (const m of read("js/core/save-schema-registry.js").matchAll(/^\s*"([\w.]+)": entry\("[^"]*", "(json|raw)"/gm)) {
+  for (const m of read("js/core/save-schema-registry.js").matchAll(/^\s*"([\w.]+)": entry\((?:"[^"]*"|DEV_FLAG), "(json|raw)"/gm)) {
     if (byKey.has(m[1])) registryExactShadowedBySpec.push({ key: m[1], exactLane: m[2], specLane: byKey.get(m[1]).lane });
   }
   sortBy(registryExactShadowedBySpec, (r) => r.key);

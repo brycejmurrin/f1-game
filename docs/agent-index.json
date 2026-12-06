@@ -5148,6 +5148,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tlx-softblit.js",
+      "global": "TLXSoftBlit",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tlx-texpool.js",
       "global": "TLXTexPool",
       "roster": "DEFERRED:three"
@@ -5440,6 +5445,11 @@
     {
       "path": "js/track/scenery/nature.js",
       "global": "SceneryNature",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/pit-bays.js",
+      "global": "SceneryPitBays",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

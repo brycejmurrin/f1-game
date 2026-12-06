@@ -464,11 +464,21 @@
 
       // GN march steps, GL lamp slots: (16, GR_MAX_LIGHTS) is today's pass; raysHi (ULTRA+) builds a second one from
       // tsl-gi.js BUDGET with its own lamp arrays and the SAME scalar uniforms (tlx-post.js picks one per frame).
-      function makeGodray(GN, GL, key) {
+      function makeGodray(GN, GL, key, vol) {
       const grPos = Array.from({ length: GL }, () => new THREE.Vector3());
       const grCol = Array.from({ length: GL }, () => new THREE.Vector3());
       const grDir = Array.from({ length: GL }, () => new THREE.Vector3(0, -1, 0));
       const grGeo = Array.from({ length: GL }, () => new THREE.Vector4(1, 1, 0.8, 0));
+      // fogVol (#7919 m7): scene-fog extinction, and the far cascades past the near sun map. Absent when vol is
+      // false, so the off graph and its cache key are today's. Both marches share these uniforms.
+      const csmTex = vol && SHD.x && SHD.x.csmTex;
+      const c0 = csmTex && csmTex[0], c1 = csmTex && csmTex[1];
+      if (vol && !grU.fogDensity) { grU.fogDensity = uniform(0); grU.fogHeight = uniform(0); }
+      if (c0 && c1 && !grU.csmVP0) {
+        grU.csmVP0 = uniform(new THREE.Matrix4());
+        grU.csmVP1 = uniform(new THREE.Matrix4());
+        grU.csmOn = uniform(new THREE.Vector2());
+      }
       const lU = {
         lightPos: uniformArray(grPos), lightCol: uniformArray(grCol),
         lightDir: uniformArray(grDir), lightGeo: uniformArray(grGeo),
@@ -506,6 +516,12 @@
             const td = t0.add(stepLen.mul(float(i))).toVar();
             const p = ro.add(rd.mul(td)).toVar();
             trans.mulAssign(stepT);
+            // Scene fog on top of the shipped 0.010 haze. Density 0 (or the key off) multiplies by 1.
+            if (vol) {
+              const hAtten = select(grU.fogHeight.greaterThan(0.0),
+                exp(max(p.y.sub(grU.eye.y), float(0.0)).mul(grU.fogHeight).mul(-1.0)), float(1.0));
+              trans.mulAssign(exp(stepLen.mul(grU.fogDensity).mul(hAtten).mul(-1.0)));
+            }
             // SUN half: GLX/WGSL gate on uStr. Night haveGR is lampVol with
             // str=0 (moon-key sunDir.y ~0.97) — 16 shadow taps + gCloud FBM
             // were * 0. trans stays outside so lampAccum is bit-identical.
@@ -519,6 +535,31 @@
               .and(sc.z.lessThan(1.0)), () => {
               lit.assign(texture(SHD.sunTex, flipUV(sc.xy)).compare(sc.z.sub(0.002)));
             });
+            // Outside the near map, the far cascade then the nearer one (each compare is the near tap's bias).
+            if (c0 && c1) {
+              const outside = sc.x.lessThanEqual(0.0).or(sc.x.greaterThanEqual(1.0))
+                .or(sc.y.lessThanEqual(0.0)).or(sc.y.greaterThanEqual(1.0)).or(sc.z.greaterThanEqual(1.0));
+              If(outside, () => {
+                If(grU.csmOn.y.greaterThan(0.5), () => {
+                  const q = grU.csmVP1.mul(vec4(p, 1.0)).toVar();
+                  const s2 = q.xyz.div(q.w).mul(0.5).add(0.5).toVar();
+                  If(s2.x.greaterThan(0.0).and(s2.x.lessThan(1.0))
+                    .and(s2.y.greaterThan(0.0)).and(s2.y.lessThan(1.0))
+                    .and(s2.z.lessThan(1.0)), () => {
+                    lit.assign(texture(SHD.x.csmTex[1], flipUV(s2.xy)).compare(s2.z.sub(0.002)));
+                  });
+                });
+                If(grU.csmOn.x.greaterThan(0.5), () => {
+                  const q = grU.csmVP0.mul(vec4(p, 1.0)).toVar();
+                  const s2 = q.xyz.div(q.w).mul(0.5).add(0.5).toVar();
+                  If(s2.x.greaterThan(0.0).and(s2.x.lessThan(1.0))
+                    .and(s2.y.greaterThan(0.0)).and(s2.y.lessThan(1.0))
+                    .and(s2.z.lessThan(1.0)), () => {
+                    lit.assign(texture(SHD.x.csmTex[0], flipUV(s2.xy)).compare(s2.z.sub(0.002)));
+                  });
+                });
+              });
+            }
             // Shadowed step: 0 * cloud is 0 — skip the 3-octave FBM (bit-identical).
             If(lit.greaterThan(0.0), () => {
               lit.mulAssign(gCloud(p).mul(0.62).oneMinus());   // SOFT crepuscular bands
@@ -583,11 +624,12 @@
           sunTerm.assign(grU.sunColor.mul(accum).mul(phase).mul(grU.str));
           });
           return vec4(sunTerm.add(lampAccum), aoA);
-        })(), key),
+        })(), key + (vol ? "+fog" : "")),
       };
       }
-      godray = makeGodray(16, GR_MAX_LIGHTS, "tlx-post-godray");
-      if (HI && HI.raysHi && GIM) godrayHi = makeGodray(GIM.BUDGET.raySteps[1], GIM.BUDGET.rayLamps[1], "tlx-post-godray-hi");
+      const fogVol = !!ctx.fogVol;
+      godray = makeGodray(16, GR_MAX_LIGHTS, "tlx-post-godray", fogVol);
+      if (HI && HI.raysHi && GIM) godrayHi = makeGodray(GIM.BUDGET.raySteps[1], GIM.BUDGET.rayLamps[1], "tlx-post-godray-hi", fogVol);
     }
 
     const C = {

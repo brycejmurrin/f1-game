@@ -207,9 +207,9 @@
     const ATMO = !(ctx && ctx.atmo === false) && (() => {
       try { return typeof GfxQuality !== "undefined" && GfxQuality.feature("skyAtmo") === true; } catch (_) { return false; }
     })();
-    // APEX cloudsVol (#7919 m8a): the march below is built only when the key is on. Off (below APEX,
-    // a phone, GLX/WGX, a factory that never heard of the key) this branch is not built, so the sky
-    // graph stays today's. Lighting and shadow coupling are m8b and are not in this pass.
+    // APEX cloudsVol (#7919 m8a/m8b): the march below is built only when the key is on. Off (below
+    // APEX, a phone, GLX/WGX, a factory that never heard of the key) this branch is not built, so the
+    // sky graph stays today's. m8b lights each step and reads it from the cloud cache.
     const CLOUDS_VOL = (() => { try { return GfxQuality.feature("cloudsVol") === true; } catch (_) { return false; } })();
     // Seven steps, ends on today's plane. i = 3 of 0..6 is h = 0.42 (dir.xz / up * 0.42). The
     // half-width 0.12 puts the end samples at 0.30 and 0.54 in that same noise scale.
@@ -454,7 +454,10 @@
       const S = (ctx.cacheSize | 0) > 0 ? ctx.cacheSize | 0 : 768, U0 = 0.06, MARGIN = 0.5, N_BANDS = 16;
       const AB = 0.16 / 0.42;
       const R = 0.42 * Math.sqrt(1 - U0 * U0) / U0;
-      const W = (R + MARGIN) * (1 + 4 / S);   // + 2 texels for the bilinear edge
+      // cloudsVol (#7919 m8b): the slab's top sample is 0.54, outside the 0.42 window. Widen only
+      // while the march is built. Off, reach is R and W is today's number.
+      const reach = CLOUDS_VOL ? R * (VOL_MID + VOL_HALF) / VOL_MID : R;
+      const W = (reach + MARGIN) * (1 + 4 / S);   // + 2 texels for the bilinear edge
       const mkRT = () => {
         const rt = new THREE.RenderTarget(S, S, {
           type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false,
@@ -723,29 +726,67 @@
       return sumR.mul(bR).mul(pR).add(sumM.mul(AT.BM).mul(pM)).mul(AT.SUN);
     }).setLayout({ name: "apexSkyAtmo", type: "vec3", inputs: [{ name: "dIn", type: "vec3" }, { name: "sIn", type: "vec3" }] }) : null;
 
-    /* APEX cloudsVol (#7919 m8a): one layouted march, built only when CLOUDS_VOL is on. Seven samples
-     * of today's coverage field (drift1, covLo..0.84, billow, definition, firm edges) through a slab
-     * whose middle sample is today's plane (scale 0.42). The column average is what the sky mixes;
-     * the caller floors it with today's coverage so the horizon bank stays and no deck disappears.
-     * drift2 stays on the flat thickness sample. No per-step light and no cache bake (m8b). */
-    const cloudVol = CLOUDS_VOL ? Fn(([dirIn, upIn]) => {
+    /* APEX cloudsVol (#7919 m8a march, m8b light). One layouted march, built only when CLOUDS_VOL is
+     * on. Seven samples of today's coverage field through a slab whose middle sample is today's plane
+     * (scale 0.42). Each step takes its own thickness and a sunward Beer shadow, from the cloud cache
+     * when the window holds (the bake is widened to the slab) and from fbm on a miss. rgb is the
+     * density-weighted light; a is the column average. The caller floors that average with today's
+     * coverage so the horizon bank stays, and keeps the flat grade for the bank. */
+    const cloudVol = CLOUDS_VOL ? Fn(([dirIn, upIn, sdIn]) => {
       const dir = vec3(dirIn).toVar(), up = max(float(upIn), 0.012).toVar();
+      const sd = max(float(sdIn), 0.0);
       const fade = smoothstep(0.013, 0.05, up);
-      const acc = float(0.0).toVar();
+      const acc = float(0.0).toVar(), col = vec3(0.0).toVar();
+      const sl = pow(sd, 2.0);
+      const cloudTop = mix(vec3(0.58, 0.62, 0.70), vec3(1.0, 0.97, 0.91), sl).mul(D.topK).toVar();
+      cloudTop.assign(mix(cloudTop, cloudTop.mul(D.topTint), sl.mul(D.topWarm)));
+      cloudTop.assign(mix(cloudTop, vec3(0.62, 0.63, 0.65), D.overcast.mul(0.65)));
+      const useC = C ? D.cacheOn.greaterThan(0.5).and(up.greaterThanEqual(C.U0)).toVar() : null;
+      const tapAt = C ? (p) => C.tex.sample(p.mul(0.5 / C.W).add(0.5)).level(float(0.0)) : null;
       Loop({ start: int(0), end: int(VOL_N), type: "int", condition: "<" }, ({ i }) => {
         const t = float(i).div(VOL_N - 1);
         const h = float(VOL_MID).add(float(VOL_HALF).mul(t.mul(2.0).sub(1.0)));
-        const q1 = dir.xz.div(up).mul(h).add(D.drift1);
-        const f = fbm(q1);
+        const cpH = dir.xz.div(up).mul(h).toVar();
+        const q1 = cpH.add(D.drift1);
+        const sunOff = D.sunHn.mul(0.08);
+        const f = float(0.0).toVar(), billow = float(0.0).toVar();
+        const thickN = float(0.0).toVar(), fS = float(0.0).toVar();
+        if (C) {
+          If(useC, () => {
+            const t1 = tapAt(cpH.add(D.cD1)).toVar();
+            f.assign(t1.x); billow.assign(t1.y);
+            thickN.assign(tapAt(cpH.add(D.cD3)).z);
+            fS.assign(tapAt(cpH.add(D.cD1).add(sunOff)).x);
+          }).Else(() => {
+            f.assign(fbm(q1));
+            billow.assign(fbm(q1.mul(2.3).add(vec2(11.7, 4.3))));
+            thickN.assign(fbm(cpH.add(D.drift2).mul(0.55).add(D.thickOff)));
+            fS.assign(fbm(q1.add(sunOff)));
+          });
+        } else {
+          f.assign(fbm(q1));
+          billow.assign(fbm(q1.mul(2.3).add(vec2(11.7, 4.3))));
+          thickN.assign(fbm(cpH.add(D.drift2).mul(0.55).add(D.thickOff)));
+          fS.assign(fbm(q1.add(sunOff)));
+        }
         const dens = smoothstep(D.covLo, 0.84, f).mul(fade).toVar();
-        const billow = fbm(q1.mul(2.3).add(vec2(11.7, 4.3)));
         const defined = smoothstep(0.42, 0.80, f.mul(0.6).add(billow.mul(0.45))).mul(fade);
         dens.assign(mix(dens, max(dens, defined), D.defMix));
         dens.assign(mix(dens, smoothstep(0.18, 0.82, dens), D.cloudRich.mul(0.5)));
+        const thick = clamp(thickN.mul(2.0).sub(0.55), 0.0, 1.0);
+        const sh = exp(smoothstep(D.covLo, 0.84, fS).mul(-2.2)).mul(0.6).add(0.4);
+        const capf = clamp(thick.oneMinus().mul(0.75).add(0.18), 0.0, 1.0);
+        const stepLit = mix(D.cloudBot, cloudTop, capf).mul(mix(0.78, 1.12, t)).mul(sh).toVar();
+        stepLit.addAssign(D.silverCol.mul(pow(sd, 6.0).mul(thick.oneMinus()).mul(D.silverK)));
+        stepLit.mulAssign(mix(D.daytime.mul(0.65).add(0.35), float(1.0), D.nightSky));
+        col.addAssign(stepLit.mul(dens));
         acc.addAssign(dens);
       });
-      return acc.div(VOL_N);
-    }).setLayout({ name: "apexSkyCloudVol", type: "float", inputs: [{ name: "dirIn", type: "vec3" }, { name: "upIn", type: "float" }] }) : null;
+      return vec4(col.div(max(acc, 0.001)), acc.div(VOL_N));
+    }).setLayout({
+      name: "apexSkyCloudVol", type: "vec4",
+      inputs: [{ name: "dirIn", type: "vec3" }, { name: "upIn", type: "float" }, { name: "sdIn", type: "float" }],
+    }) : null;
 
     /* the fragment (SKY_VS ray math + SKY_FS in js/render/glx/shaders/glsl-sky.js) */
     const node = Fn(() => {
@@ -897,9 +938,15 @@
           // Firmer edges so cumulus look solid, not gauzy.
           cov.assign(mix(cov, smoothstep(0.18, 0.82, cov), cloudRich.mul(0.5)));
         });
-        // APEX cloudsVol: the column of the same field, floored by today's coverage (the bank lives
-        // there). Off, cloudVol is null and this assignment is not built.
-        if (CLOUDS_VOL) cov.assign(max(cloudVol(dir, up), cov));
+        // APEX cloudsVol: the column, floored by today's coverage (the bank lives there). The
+        // per-step colour replaces the flat grade in proportion to that column. Off, neither node is built.
+        const volCol = CLOUDS_VOL ? vec3(0.0).toVar() : null;
+        const volMean = CLOUDS_VOL ? float(0.0).toVar() : null;
+        if (CLOUDS_VOL) {
+          const vol = cloudVol(dir, up, sd).toVar();
+          volMean.assign(vol.w); volCol.assign(vol.xyz);
+          cov.assign(max(vol.w, cov));
+        }
         // cov == 0 (clear sky between clouds): the thickness FBM and the whole
         // lighting stack feed only mix(c, lit, 0) = c and a cityThick every
         // consumer multiplies by cityCov = 0 — skip it, as GLX SKY_FS does (#5777 R11).
@@ -957,6 +1004,8 @@
           // The cloud body follows the same authored twilight radiance ratio as
           // the grey gradient. Day/night stay unchanged; moon and flash follow.
           lit.mulAssign(mix(daytime.mul(0.65).add(0.35), float(1.0), D.nightSky));
+          // m8b: the bank keeps this flat grade. The column takes the per-step light and shadow.
+          if (CLOUDS_VOL) lit.assign(mix(lit, volCol, clamp(volMean.div(max(cov, 0.001)), 0.0, 1.0)));
           // Moon tints nearby clouds faintly blue-silver.
           If(U.moon.greaterThan(0.0), () => {
             const moonLit = U.moon.mul(cov).mul(thick.mul(0.6).oneMinus()).mul(0.18);
