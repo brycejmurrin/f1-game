@@ -9,12 +9,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // Load via a path relative to this file so docs-integrity / cross-file-paths
 // resolve to desktop/app-protocol.js (not a missing tests/unit sibling).
 const require = createRequire(import.meta.url);

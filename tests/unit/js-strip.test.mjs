@@ -6,11 +6,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 import { stripJs } from "../../tools/lib/js-strip.mjs";
 import { wallNow } from "../../tools/check/boot-wall.mjs";
 
 const acorn = createRequire(import.meta.url)("acorn");
-const ROOT = new URL("../../", import.meta.url);
 const tokens = (s) => [...acorn.tokenizer(s, { ecmaVersion: "latest", sourceType: "script", allowHashBang: true })]
   .map((t) => `${t.type.label}\u0000${t.value && typeof t.value === "object" ? `${t.value.pattern}/${t.value.flags}` : t.value ?? ""}`);
 
@@ -29,14 +30,14 @@ test("the shapes that trip a naive stripper keep their tokens", () => {
 test("every eager script: the same token stream, and the count sits between terser's and the raw size", async () => {
   const { files, bytes, codeBytes } = wallNow();
   for (const f of files) {
-    const src = fs.readFileSync(new URL(f, ROOT), "utf8");
+    const src = fs.readFileSync(join(ROOT, f), "utf8");
     assert.deepEqual(tokens(stripJs(src)), tokens(src), f);
   }
   assert.ok(codeBytes < bytes, `${codeBytes} < ${bytes}`);
   // terser (what Pages ships) also mangles local names, so it is smaller still; the gap is names, not comments.
   const { minifySource } = await import("../../tools/desktop/minify.mjs");
   let shipped = 0;
-  for (const f of files.slice(0, 40)) shipped += Buffer.byteLength((await minifySource(fs.readFileSync(new URL(f, ROOT), "utf8"), f)).code);
-  const ours = files.slice(0, 40).reduce((n, f) => n + Buffer.byteLength(stripJs(fs.readFileSync(new URL(f, ROOT), "utf8"))), 0);
+  for (const f of files.slice(0, 40)) shipped += Buffer.byteLength((await minifySource(fs.readFileSync(join(ROOT, f), "utf8"), f)).code);
+  const ours = files.slice(0, 40).reduce((n, f) => n + Buffer.byteLength(stripJs(fs.readFileSync(join(ROOT, f), "utf8"))), 0);
   assert.ok(ours >= shipped && ours <= shipped * 1.5, `stripped ${ours} vs terser ${shipped} on the first 40 eager scripts`);
 });

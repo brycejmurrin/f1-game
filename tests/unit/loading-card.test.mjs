@@ -402,7 +402,7 @@ test("busy(): the card over the scrim without a circuit, no timer, no skip, not 
     "race settings covers prep with the sheet on hardware; software GL still gets the prep scrim (sheetPrep) so progress is visible");
   assert.match(game, /body:yield/,
     "startRaceBody yields after the plate is up and before ensureAudio");
-  assert.match(game, /els\.overlay\.hidden = false; loadingScreen\.stop\(\); \}   \/\/ no vt: snapshot after hiding #carsetup is a black hold/,
+  assert.match(game, /Screens\.go\("overlay"\); loadingScreen\.stop\(\); \}   \/\/ no vt: snapshot after hiding #carsetup is a black hold/,
     "title return skips the view-transition snapshot and drops the Returning plate");
   assert.ok(/function openGarage\(from\) \{\s*loadingScreen\.stop\(\); garagePre\.markOpen\(from\);/.test(game),
     "opening the garage clears a stale busy plate that would sit above #carsetup");
@@ -697,7 +697,7 @@ function gridHarness({ grid = field(22, 11), speaking = () => false, radioOn = t
   };
   sb.window = sb;
   withM4(sb);
-  for (const f of ["js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
+  for (const f of ["js/track/core/space.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js", "js/race/radio-lines.js", "js/ui/loading-card.js", "js/ui/loading-screen.js"]) {
     vm.runInNewContext(read(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
   }
   const screen = sb.LoadingScreen.create({

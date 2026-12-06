@@ -10,6 +10,8 @@ const timeoutMs = 15_000;
 const maxResponseBytes = 2 * 1024 * 1024;
 const maxPageSize = 100;
 const maxCursorLength = 4_096;
+// Preserve interactive history and include saved non-interactive CLI and App Server sessions.
+const sourceKinds = ['cli', 'vscode', 'exec', 'appServer'];
 const safeId = /^[a-z0-9_-]{1,128}$/i;
 const knownStatuses = new Set(['notLoaded', 'idle', 'systemError', 'active']);
 const errorMessages = {
@@ -172,9 +174,10 @@ export async function readCodexSession({ root, operation, sessionId, limit = 20,
   try {
     await request('initialize', { clientInfo: { name: 'apex-harness', version: '1.0.0' } });
     send({ method: 'initialized' });
+    const scope = { cwd: checkout, currentAccountOnly: true, sourceKinds };
     if (operation === 'list') {
       const page = readPage(await request('thread/list', {
-        cwd: checkout, currentAccountOnly: true, limit, cursor,
+        ...scope, limit, cursor,
       }), limit);
       const items = page.data.filter(thread => typeof thread?.id === 'string' && safeId.test(thread.id)
         && canonicalPath(thread.cwd) === checkout).map(summarize);
@@ -184,8 +187,9 @@ export async function readCodexSession({ root, operation, sessionId, limit = 20,
     const { thread } = await request('thread/read', { threadId: sessionId, includeTurns: false }) ?? {};
     if (!thread || thread.id !== sessionId) return fail('invalid_response');
     if (canonicalPath(thread.cwd) !== checkout) return fail('session_out_of_scope');
-    const scope = { cwd: checkout, currentAccountOnly: true, includedThreadIds: [sessionId], limit: 1 };
-    const visible = async archived => readPage(await request('thread/list', { ...scope, archived }), 1).data
+    const visible = async archived => readPage(await request('thread/list', {
+      ...scope, includedThreadIds: [sessionId], limit: 1, archived,
+    }), 1).data
       .some(candidate => candidate?.id === sessionId && canonicalPath(candidate.cwd) === checkout);
     if (!(await visible(false)) && !(await visible(true))) return fail('session_not_found');
     if (operation === 'status') return { ok: true, source, session: summarize(thread) };

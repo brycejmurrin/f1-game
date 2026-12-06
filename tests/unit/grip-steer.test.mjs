@@ -8,11 +8,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/physics/grip-steer.js"), "utf8");
 // The real M4 (clamp / lerp / smoothEdge) and the real PhysicsConsts
 // (SLIP_VX_FLOOR; tyrePeakX is π/2 here: this VM has no TyreModel).

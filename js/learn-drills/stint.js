@@ -2,18 +2,15 @@
    lap time is the sum of two opposite trends: the fuel burns off and the car gets faster, the set wears and it gets
    slower. A lap time alone cannot tell them apart; three runs of the same stint can.
    THE GAME. A 10-lap stint from the lights on one compound, your car on the AI (Bryce's decision 3). Before the run
-   you call it: lap on lap, does this stint get FASTER or SLOWER? Then DrillFork (via SimDrill) runs THREE branches
+   you predict the fuel slope, tyre slope and lap where tyre loss overtakes fuel gain. DrillFork runs THREE branches
    from the same saved world: REAL (both curves), WEAR ONLY (DrillFork.freeze {fuel}: the pace held at the start
    tank) and FUEL ONLY (DrillFork.freeze {wear}: the set never wears). The two add up to REAL within ~0.05 s/lap. Each curve's slope is a least-squares fit over
    that branch's own lap times, so "fuel gave you −x s/lap, the soft cost +y s/lap" is measured, never a formula.
    Three rounds, one per compound: the fuel slope barely moves, the wear slope does (#6554 §3.2). The Hungaroring:
    its laps are clean and every round's net is clear of TIE (measured 2026-12-04: fuel −0.05..−0.10 s/lap, the set
    +0.20..+1.0; on Montreal or Albert Park every net sits within ±0.02 s/lap, a coin toss).
-   Score = rounds called right (0-3; the right call is the sign of the REAL branch's slope, a TIE either); medals bronze 1,
-   silver 2, gold 3. Deterministic (#6567, #7169): no "±" (decision 4). Refs: tests/data/learn-drill-refs.json
+   The medal is the lowest tier earned across the three compounds. Refs: tests/data/learn-drill-refs.json
    "stint" (tests/unit/drill-stint-vm.test.mjs).
-   NOT YET (#6554 §3.3-4): the two predict sliders and the crossing-lap strip (slope-error medals); this round is the
-   sign call on the shared two-button card (sim-drill.js), the reveal shows every measured slope.
    Writes to a car only in the round staging (park the player, fit the round's set) and the branch's own pit plan and
    freeze, set inside the branch (the next restore clears both). THE ARC NEVER REACHES THE DRIVER: no curvature, no
    racing line; the AI's own law drives. LAZY_LEARN: defined at eval when the registry is up. */
@@ -23,7 +20,9 @@ const StintDrill = (function () {
   const LAPS = 10;
   const FIT_FROM = 1;          // lapTimes index the slope fit starts at: index 0 is the lap out of the standing start
   const LAP_CAP_V = 38;        // m/s: a branch's seconds horizon is the stint at this floor speed (the AI laps at ~47)
-  const TIE = 0.02;            // s/lap: a net slope this flat names no side, so either call is right (vsc.js callOf's tie)
+  const TIE = 0.02;            // s/lap: a net slope this flat counts as level in the measured references
+  const MAX_SLOPE = 2;
+  const SLOPE_STEP = 0.05;
   const PARK_X = 20;
   // The parked player's input: no pedal at all. SimDrill.PARK holds the brake, and the brake at a standstill is
   // reverse: the parked car backed onto the road and the AI met it every lap (measured: minV 0 on 3 laps of 7).
@@ -35,6 +34,7 @@ const StintDrill = (function () {
   ]);
   const MEDALS = Object.freeze({ bronze: 1, silver: 2, gold: 3, goldClean: false });
   const BRANCHES = Object.freeze(["real", "wear", "fuel"]);   // wear = tank held (wear only); fuel = set frozen (fuel only)
+  const TIER_NAMES = Object.freeze(["NO MEDAL", "BRONZE", "SILVER", "GOLD"]);
 
   let run = null;
 
@@ -100,6 +100,110 @@ const StintDrill = (function () {
     return true;
   }
 
+  function slider(parent, name) {
+    const label = document.createElement("label");
+    label.style.cssText = "display:block;";
+    const readout = document.createElement("span");
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(-MAX_SLOPE);
+    input.max = String(MAX_SLOPE);
+    input.step = String(SLOPE_STEP);
+    input.value = "0";
+    input.style.cssText = "display:block;width:100%;height:44px;margin:0;accent-color:#75c6ff;";
+    input.setAttribute("aria-label", name);
+    const update = () => { readout.textContent = name + " " + sl(Number(input.value)); };
+    input.addEventListener("input", update);
+    update();
+    label.append(readout, input);
+    parent.appendChild(label);
+    return input;
+  }
+
+  /** The same lap strip shows the prediction choices and the measured reveal. */
+  function lapStrip(parent, name, select) {
+    const strip = document.createElement("div");
+    strip.setAttribute("role", "group");
+    strip.setAttribute("aria-label", name);
+    strip.style.cssText = "display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;margin:4px 0;";
+    const cells = new Map();
+    for (let n = 1; n <= LAPS + 1; n++) {
+      const lap = n <= LAPS ? n : null;
+      const cell = document.createElement(select ? "button" : "span");
+      cell.textContent = lap === null ? "NO CROSSING" : String(lap);
+      cell.style.cssText = "display:grid;place-items:center;border:1px solid #a2b8cc;border-radius:6px;color:#fff;" +
+        "background:#263744;padding:0;font:inherit;" + (lap === null ? "grid-column:1/-1;" : "");
+      const desc = lap === null ? "No crossing" : "Lap " + lap;
+      cell.setAttribute("aria-label", desc);
+      if (select) {
+        cell.type = "button";
+        cell.style.minHeight = "44px";
+        cell.setAttribute("aria-pressed", "false");
+        cell.addEventListener("click", () => select(lap));
+      }
+      cells.set(lap, cell);
+      strip.appendChild(cell);
+    }
+    parent.appendChild(strip);
+    return cells;
+  }
+
+  function predictionForm(box, submit) {
+    box.style.maxHeight = "calc(100dvh - 36px - env(safe-area-inset-top) - env(safe-area-inset-bottom))";
+    box.style.overflowY = "auto";
+    box.style.pointerEvents = "auto";
+    const form = document.createElement("form");
+    form.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px 14px;" +
+      "width:min(480px,calc(100vw - 64px));margin-top:8px;pointer-events:auto;";
+    const slopes = form.appendChild(document.createElement("div"));
+    const laps = form.appendChild(document.createElement("div"));
+    const fuel = slider(slopes, "Fuel effect"), wear = slider(slopes, "Tyre effect");
+    const prompt = laps.appendChild(document.createElement("div"));
+    prompt.textContent = "When does tyre loss overtake fuel gain?";
+    const reveal = form.appendChild(document.createElement("button"));
+    reveal.type = "submit";
+    reveal.textContent = "REVEAL";
+    reveal.disabled = true;
+    reveal.style.cssText = "grid-column:1/-1;min-height:44px;background:#1d4f91;color:#fff;border:1px solid #fff;border-radius:6px;font:inherit;";
+    let crossing;
+    const cells = lapStrip(laps, "Predict the crossing lap", (lap) => {
+      crossing = lap;
+      for (const [n, cell] of cells) {
+        cell.setAttribute("aria-pressed", String(n === lap));
+        cell.style.background = n === lap ? "#1d4f91" : "#263744";
+      }
+      reveal.disabled = false;
+    });
+    const submitPrediction = () => {
+      if (crossing !== undefined) submit({ fuel: Number(fuel.value), wear: Number(wear.value), crossing });
+    };
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submitPrediction();
+    });
+    form.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        cells.get(Number(e.key) || LAPS).click();
+      } else if (e.key === "Enter" && crossing !== undefined) {
+        e.preventDefault();
+        submitPrediction();
+      }
+      e.stopPropagation();
+    });
+    box.appendChild(form);
+    fuel.focus();
+  }
+
+  function measuredStrip(box, { crossing }) {
+    const cells = lapStrip(box, "Measured crossing lap");
+    const marker = cells.get(crossing);
+    marker.style.background = "#1d4f91";
+    marker.style.fontWeight = "700";
+    marker.setAttribute("aria-current", "true");
+  }
+
   /** Round k: the stint start (the drill's base world), the player parked, this round's fresh set on your car. */
   function startRound(k) {
     const r = run, G = r.G, sc = ROUNDS[k], you = youOf(G), p = G.player;
@@ -109,18 +213,16 @@ const StintDrill = (function () {
     p.speed = 0;
     G.tyres.fit(you, G.tyres.classRecord(sc.compound));
     r.F = r.sim.fork();
+    const fork = r.F;
     r.phase = "decide";
     SimDrill.panel({
       title: "ROUND " + (k + 1) + "/" + ROUNDS.length + " · " + sc.label + " · " + LAPS + "-LAP STINT",
       lines: [
         "A full tank and a fresh " + sc.label + " (" + (you.code || "your car") + ", the AI drives: you make the call).",
         "The fuel burns off (faster) while the set wears (slower).",
-        "Lap on lap, does this stint get FASTER or SLOWER?",
+        "Predict each effect in seconds per lap. Use lap 2 as the comparison point.",
       ],
-      buttons: [
-        { label: "FASTER", key: "f", side: "left", run: () => choose("faster") },
-        { label: "SLOWER", key: "s", side: "right", run: () => choose("slower") },
-      ],
+      mount: (box) => predictionForm(box, (prediction) => { if (run === r && r.F === fork) choose(prediction); }),
     });
   }
 
@@ -153,13 +255,42 @@ const StintDrill = (function () {
   function choose(pick) {
     const r = run;
     if (!r || r.phase !== "decide") return false;
+    if (!pick || ![pick.fuel, pick.wear].every((x) => Number.isFinite(x) && Math.abs(x) <= MAX_SLOPE)) return false;
+    if (pick.crossing !== null && (!Number.isInteger(pick.crossing) || pick.crossing < 1 || pick.crossing > LAPS)) return false;
     r.phase = "running";
-    r.picks[r.round] = pick;
+    r.picks[r.round] = { fuel: pick.fuel, wear: pick.wear, crossing: pick.crossing };
     const k = r.round;
-    SimDrill.panel({ title: "ROUND " + (k + 1) + " · YOU CALLED " + pick.toUpperCase(),
+    SimDrill.panel({ title: "ROUND " + (k + 1) + " · MEASURING YOUR STINT",
       lines: ["Running the stint three ways from the lights: real, tank held, set frozen…"] });
     r.sim.run(r.F, branches(r.G), (jobs) => roundDone(r, k, jobs));
     return true;
+  }
+
+  /** Compare the measured changes from lap 2; a lead must change sides to count as a crossing. */
+  function crossingLap(laps) {
+    const { fuel, wear } = laps;
+    const baseline = fuel[FIT_FROM] + wear[FIT_FROM];
+    let fuelLed = false;
+    for (let i = FIT_FROM + 1; i < fuel.length; i++) {
+      const wearMinusFuelGain = fuel[i] + wear[i] - baseline;
+      if (wearMinusFuelGain < -1e-9) fuelLed = true;
+      if (fuelLed && wearMinusFuelGain > 1e-9) return i + 1;
+    }
+    return null;
+  }
+
+  function predictionTier(pick, measured, crossing) {
+    if (!(pick.fuel < 0 && pick.wear > 0)) return 0;
+    // A nearest slider setting is as precise as the player can get, even if 25% is smaller than half a step.
+    const relativeError = (predicted, actual) => {
+      const error = Math.abs(predicted - actual);
+      return Math.sign(predicted) === Math.sign(actual) && error <= SLOPE_STEP / 2 + 1e-9 ? 0 : error / Math.abs(actual);
+    };
+    const error = Math.max(relativeError(pick.fuel, measured.fuel), relativeError(pick.wear, measured.wear));
+    const lapError = pick.crossing === crossing ? 0 : pick.crossing === null || crossing === null ? Infinity : Math.abs(pick.crossing - crossing);
+    if (error <= 0.25 && lapError <= 1) return MEDALS.gold;
+    if (error <= 0.5 && lapError <= 2) return MEDALS.silver;
+    return MEDALS.bronze;
   }
 
   /** Pure: one round from the three branches' lap times (laps 1..LAPS of each). */
@@ -167,7 +298,8 @@ const StintDrill = (function () {
     const s = {};
     for (const b of BRANCHES) s[b] = slope(laps[b].slice(FIT_FROM));
     const tie = Math.abs(s.real) < TIE, best = tie ? null : s.real > 0 ? "slower" : "faster";
-    return { id, pick, best, tie, right: tie || pick === best, real: +s.real.toFixed(3), wear: +s.wear.toFixed(3), fuel: +s.fuel.toFixed(3),
+    const crossing = crossingLap(laps);
+    return { id, pick, best, tie, crossing, tier: predictionTier(pick, s, crossing), real: +s.real.toFixed(3), wear: +s.wear.toFixed(3), fuel: +s.fuel.toFixed(3),
       laps: { real: laps.real.map((t) => +t.toFixed(3)), wear: laps.wear.map((t) => +t.toFixed(3)), fuel: laps.fuel.map((t) => +t.toFixed(3)) } };
   }
 
@@ -185,11 +317,16 @@ const StintDrill = (function () {
     r.phase = "result";
     const last = k === ROUNDS.length - 1, label = ROUNDS[k].label;
     SimDrill.panel({
-      title: "ROUND " + (k + 1) + ": " + (res.tie ? "TIE" : res.right ? "RIGHT CALL" : "WRONG CALL") + " · " + label + " " + sl(res.real),
+      title: "ROUND " + (k + 1) + " · " + label + " · " + TIER_NAMES[res.tier],
       lines: [
+        "Your estimates: fuel " + sl(res.pick.fuel) + ", tyre " + sl(res.pick.wear) + ", " +
+          (res.pick.crossing === null ? "no crossing." : "crossing on lap " + res.pick.crossing + "."),
         "Fuel alone (set frozen): " + sl(res.fuel) + ". The " + label + " alone (tank held): " + sl(res.wear) + ".",
-        "Together: " + sl(res.real) + ", lap " + (FIT_FROM + 1) + " to " + LAPS + ": " + (res.tie ? "the two curves cancel." : "the stint gets " + res.best.toUpperCase() + "."),
+        "Together: " + sl(res.real) + " over laps " + (FIT_FROM + 1) + "–" + LAPS + ".",
+        res.crossing === null ? "The measured effects did not cross after lap " + (FIT_FROM + 1) + "."
+          : "Tyre loss overtook fuel gain on lap " + res.crossing + ".",
       ],
+      mount: (box) => measuredStrip(box, res),
       buttons: [{ label: last ? "RESULT" : "NEXT ROUND", key: "enter", side: "right", run: () => next() }],
     });
   }
@@ -204,13 +341,13 @@ const StintDrill = (function () {
     return true;
   }
 
-  /** The drill's result from the rounds: measured slopes only, one verdict from them. */
+  /** The final tier is the tier the driver reached on every compound. */
   function score(results) {
-    const right = results.filter((x) => x.right).length;
-    const metrics = results.map((x) => [x.id.toUpperCase(), (x.right ? "✓ " : "✗ ") + "fuel " + sl(x.fuel) + " · tyre " + sl(x.wear), "net " + sl(x.real)]);
-    const verdict = right === results.length ? "Every call right: fuel pays back about the same on every set; the compound decides the wear."
-      : "Fuel makes every stint faster by about the same; the softer the set, the faster its wear wins. Read the tyre, not the tank.";
-    return { value: right, unit: "of " + results.length, better: "high", clean: true, metrics, verdict, rounds: results };
+    const tier = results.reduce((lowest, x) => Math.min(lowest, x.tier), MEDALS.gold);
+    const metrics = results.map((x) => [x.id.toUpperCase(), "fuel " + sl(x.fuel) + " · tyre " + sl(x.wear),
+      x.crossing === null ? "no crossing" : "crossing lap " + x.crossing]);
+    const verdict = "Your medal reflects your lowest-scoring compound. Compare your estimates with the measured fuel and tyre effects.";
+    return { value: tier, unit: "of " + MEDALS.gold, better: "high", clean: true, metrics, verdict, rounds: results };
   }
 
   function retry() {

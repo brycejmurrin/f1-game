@@ -1,0 +1,12 @@
+[Unit]
+Description=F1 Bahrain capture pilot worker
+
+[Service]
+WorkingDirectory=%h/f1-capture-pilot/f1-game
+Environment=APEX_MCP_HTTP_PORT=3713
+Environment=PATH=%h/f1-capture-pilot/node-v22.22.1-linux-x64/bin:/usr/bin:/bin
+ExecStart=%h/f1-capture-pilot/node-v22.22.1-linux-x64/bin/node tools/mcp/apex-tools-mcp.mjs serve-http
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

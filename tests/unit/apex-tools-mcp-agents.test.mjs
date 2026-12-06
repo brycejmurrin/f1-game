@@ -51,6 +51,58 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(write.result.isError, true);
 });
 
+test("Codex reads exec and interactive history within the current account and checkout", (t) => {
+  const dir = mkOutsideTemp("apex-codex-app-server-");
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, "codex-fixture");
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+const { createInterface } = require("node:readline");
+const root = process.cwd();
+const threads = [
+  { id: "interactive-fixture", source: "cli", cwd: root },
+  { id: "exec-fixture", source: "exec", cwd: root },
+  { id: "archived-fixture", source: "exec", cwd: root, archived: true },
+  { id: "other-account", source: "exec", cwd: root, otherAccount: true },
+  { id: "other-checkout", source: "exec", cwd: require("node:path").join(root, "tools") },
+];
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  let result = {};
+  if (method === "thread/list") {
+    const sources = params.sourceKinds || ["cli", "vscode"];
+    const data = threads.filter((thread) => sources.includes(thread.source) && params.cwd === thread.cwd
+      && (!params.currentAccountOnly || !thread.otherAccount) && Boolean(params.archived) === Boolean(thread.archived)
+      && (!params.includedThreadIds || params.includedThreadIds.includes(thread.id)));
+    result = { data, nextCursor: null };
+  } else if (method === "thread/read") {
+    result = { thread: threads.find((thread) => thread.id === params.threadId) };
+  } else if (method === "thread/items/list") {
+    result = { data: [{ turnId: "turn-fixture", item: { type: "userMessage",
+      content: [{ type: "text", text: "Saved exec prompt" }] } }], nextCursor: null };
+  }
+  process.stdout.write(JSON.stringify({ id, result }) + "\\n");
+});
+`, { mode: 0o700 });
+  const args = [
+    { operation: "list" },
+    { operation: "status", sessionId: "exec-fixture" },
+    { operation: "transcript", sessionId: "archived-fixture" },
+    { operation: "transcript", sessionId: "other-account" },
+    { operation: "transcript", sessionId: "other-checkout" },
+  ];
+  const replies = rpc(args.map((argument, id) => ({ jsonrpc: "2.0", id, method: "tools/call", params: {
+    name: "apex_harness_sessions", arguments: { provider: "codex-local", ...argument },
+  } })), { APEX_CODEX_BIN: bin, APEX_MCP_MOCK: "0" });
+  const [list, status, transcript, account, checkout] = args.map((_, id) =>
+    replies.find((reply) => reply.id === id)?.result.structuredContent);
+  assert.deepEqual(list.items.map((item) => item.id), ["interactive-fixture", "exec-fixture"]);
+  assert.equal(status.session.id, "exec-fixture");
+  assert.deepEqual(transcript.items, [{ role: "user", text: "Saved exec prompt", turnId: "turn-fixture" }]);
+  assert.equal(account.error, "session_not_found");
+  assert.equal(checkout.error, "session_out_of_scope");
+});
+
 test("Cursor session reads fence the GitHub scope and transcript snapshot", async (t) => {
   const root = mkOutsideTemp("apex-harness-origin-");
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

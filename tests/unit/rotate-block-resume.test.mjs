@@ -33,7 +33,8 @@ function rig({ pausedFirst }) {
     requestAnimationFrame: () => 0,
     rotateBlockMql: { matches: true }, state: "race", netPlay: { active: () => false },
     paused: pausedFirst, rotatePauseOnly: false, photoMode: false, garageReturn: "select",
-    els: { pausemenu, pmsettings: { hidden: true } }, calls,
+    els: { pausemenu, pmsettings: { hidden: true } },
+    Screens: { go(id, hidden) { if (id === "pausemenu") pausemenu.hidden = !!hidden; } }, calls,
   });
   vm.runInContext(`${symbolSource("function syncRotateBlocker(")}
 ${symbolSource("function racePortrait(").split("\n")[0]}   // a one-line declaration

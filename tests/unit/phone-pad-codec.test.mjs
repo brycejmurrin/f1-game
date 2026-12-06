@@ -95,6 +95,23 @@ test("a phone mirror edge decoded off the wire flips the game's mirror latch", (
   assert.equal(Input.consumeMirror(), false, "an edge, not a hold");
 });
 
+test("CAM hold is one number: the codec, input.js and mode-switch.js", () => {
+  const { Codec } = loadPhone();
+  const literal = (file, re) => {
+    const m = re.exec(read(file));
+    assert.ok(m, `${file} has the hold literal`);
+    return Number(m[1]);
+  };
+  assert.equal(Codec.CAM_MENU_HOLD_MS, 340);
+  assert.equal(literal("js/input/phone-pad-codec.js", /const CAM_MENU_HOLD_MS = (\d+);/), Codec.CAM_MENU_HOLD_MS);
+  // input.js is eager and the codec is lazy, so the literal stays and is pinned (REMOTE_HELD / HELD).
+  assert.equal(literal("js/input/input.js", /const CAM_MENU_HOLD_MS = (\d+);/), Codec.CAM_MENU_HOLD_MS);
+  // controller.html does not load mode-switch.js, so that literal stays too.
+  assert.equal(literal("js/camera/mode-switch.js", /const HOLD_MS = (\d+);/), Codec.CAM_MENU_HOLD_MS);
+  const { Page } = loadPhone();
+  assert.equal(Page.CAM_MENU_HOLD_MS, Codec.CAM_MENU_HOLD_MS);
+});
+
 test("HELD, DASH and the ack frame live in the codec; the page re-exports them", () => {
   const { Codec, Page } = loadPhone();
   const { Input } = bootInput();

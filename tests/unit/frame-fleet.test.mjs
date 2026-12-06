@@ -3,6 +3,7 @@
 // diff and the worst-frame summary. Hand-built fleets, no game VM, ~0.1 s.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { ROOT } from "../helpers/root.mjs";
 import * as FF from "../../tools/lib/frame-fleet.mjs";
 
 // A full single-circuit report frame, the shape frame-report.mjs --json prints.
@@ -142,8 +143,6 @@ test("frame-report --fleet whose every child fails exits non-zero and still prin
   const fs = await import("node:fs");
   const path = await import("node:path");
   const { spawnSync } = await import("node:child_process");
-  const { fileURLToPath } = await import("node:url");
-  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
   const dir = fs.mkdtempSync(path.join(ROOT, "artifacts", "frame-fleet-test-"));
   try {

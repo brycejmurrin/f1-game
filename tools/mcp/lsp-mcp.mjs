@@ -34,6 +34,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { isMain } from "../lib/is-main.mjs";
+import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 
 // espree / eslint-scope load on first use, not at module load: `npm ci` in session-start.sh rewrites
 // node_modules while the client starts this server, and `initialize` / `tools/list` need neither (#6867).
@@ -2851,24 +2852,24 @@ export async function callTool(lsp, name, a = {}, { prepare = () => lsp.prepare(
   } finally { if (!batch && name !== "lsp_script_edges") lsp.armIdle?.(); }
 }
 
-const rpcError = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 export async function handleRpc(lsp, msg) {
-  if (!msg || Array.isArray(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" ||
-    (Object.hasOwn(msg, "id") && !(msg.id === null || typeof msg.id === "string" || (typeof msg.id === "number" && Number.isFinite(msg.id)))) ||
-    (msg.params !== undefined && (!msg.params || typeof msg.params !== "object" || Array.isArray(msg.params)))) return rpcError(null, -32600, "Invalid JSON-RPC request");
-  if (!Object.hasOwn(msg, "id")) return null;
-  const { id, method } = msg, result = value => ({ jsonrpc: "2.0", id, result: value });
-  if (method === "initialize" && (msg.params?.protocolVersion !== undefined && typeof msg.params.protocolVersion !== "string")) return rpcError(id, -32602, "protocolVersion must be a string");
-  if (method === "initialize") return result({ protocolVersion: ["2024-11-05", "2025-03-26", "2025-06-18"].includes(msg.params?.protocolVersion) ? msg.params.protocolVersion : "2025-06-18", capabilities: { tools: {} },
-    serverInfo: { name: "apex-lsp", version: "0.1.0" },
-    instructions: "TypeScript-checker code intelligence for js/ (script-global IIFEs). Prefer lsp_definition / lsp_references over grep for a named symbol: `Name`, `Head.member` or `G.member`. Rows are tagged [def|export|alias|use]. ONE-based positions. First call ~1-2 s (project load), then tens of ms; tsc exits after 10 idle minutes and restarts on demand." });
-  if (method === "ping") return result({});
-  if (method === "tools/list") return result({ tools: TOOLS });
-  if (method === "tools/call") {
-    if (!msg.params || typeof msg.params.name !== "string" || (msg.params.arguments !== undefined && (!msg.params.arguments || typeof msg.params.arguments !== "object" || Array.isArray(msg.params.arguments)))) return rpcError(id, -32602, "tools/call needs name and object arguments");
-    return result(await callTool(lsp, msg.params.name, msg.params.arguments ?? {}));
-  }
-  return rpcError(id, -32601, "Method not found");
+  return handleStdioRpc(msg, {
+    invalidRequest: "Invalid JSON-RPC request",
+    methodNotFound: "Method not found",
+    order: "fold",
+    async respond({ method, params, result, error }) {
+      if (method === "initialize" && (params?.protocolVersion !== undefined && typeof params.protocolVersion !== "string")) return error(-32602, "protocolVersion must be a string");
+      if (method === "initialize") return result({ protocolVersion: ["2024-11-05", "2025-03-26", "2025-06-18"].includes(params?.protocolVersion) ? params.protocolVersion : "2025-06-18", capabilities: { tools: {} },
+        serverInfo: { name: "apex-lsp", version: "0.1.0" },
+        instructions: "TypeScript-checker code intelligence for js/ (script-global IIFEs). Prefer lsp_definition / lsp_references over grep for a named symbol: `Name`, `Head.member` or `G.member`. Rows are tagged [def|export|alias|use]. ONE-based positions. First call ~1-2 s (project load), then tens of ms; tsc exits after 10 idle minutes and restarts on demand." });
+      if (method === "ping") return result({});
+      if (method === "tools/list") return result({ tools: TOOLS });
+      if (method === "tools/call") {
+        if (!params || typeof params.name !== "string" || (params.arguments !== undefined && (!params.arguments || typeof params.arguments !== "object" || Array.isArray(params.arguments)))) return error(-32602, "tools/call needs name and object arguments");
+        return result(await callTool(lsp, params.name, params.arguments ?? {}));
+      }
+    },
+  });
 }
 
 // A long-lived server keeps the code it started with. After a pull, a sync or an edit of the tool, answers came

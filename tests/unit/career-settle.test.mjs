@@ -1798,3 +1798,71 @@ test("an alternate sponsor's ASK scales to its own catalog window (double 6 roun
   }
   assert.ok(seen > 0, "the double -> clean case was exercised");
 });
+
+// #7932 m8: pin today's outputs before the predicates share one definition.
+// classified: null+retired falls through to !retired; an explicit false does
+// not score; a classified retirement does. The race brief and the season goal
+// do not share a null rule (matePos null vs 0) — both columns are recorded.
+test("classified pin: null+retired / false / true+retired agree on Career.scored and SeasonCal.award", () => {
+  const { Career, SeasonCal } = load(4, true);
+  SeasonCal.engage("career");
+  const rows = [
+    ["null+retired", { classified: null, retired: true }, false, 0],
+    ["false", { classified: false, retired: false }, false, 0],
+    ["true+retired", { classified: true, retired: true }, true, 25],
+  ];
+  for (const [name, fields, scored, pts] of rows) {
+    const car = { driverId: "d0", code: "D0", team: { id: "t0" }, ...fields };
+    assert.equal(Career.scored(car), scored, name);
+    const season = { round: 0, pts: {}, teamPts: {}, driverCodes: {}, finishes: {}, roundPts: {} };
+    assert.equal(SeasonCal.award(season, [car]), "race", name);
+    assert.equal(season.pts.d0 || 0, pts, name + " points");
+    assert.equal(season.finishes.d0 ? season.finishes.d0[0] : 0, scored ? 1 : 0, name + " countback");
+  }
+});
+
+test("clean pin: one case per flag, on the brief and on the stored clean fact", () => {
+  const Career = load();
+  Career.start({ flavour: "driver", teamId: "haas", seat: 0, seed: 1 });
+  Career.engage(true);
+  const career = Career.data();
+  const rows = [
+    ["retired", { retired: true }, false],
+    ["dsq", { dsq: true }, false],
+    ["cuts", { cuts: 1 }, false],
+    ["penalty", { penalty: 5 }, false],
+    ["clear", {}, true],
+  ];
+  rows.forEach(([name, extra, want], i) => {
+    const player = { team: { id: "haas" }, retired: false, dsq: false, cuts: 0, penalty: 0, gridPos: 1, ...extra };
+    assert.equal(Career.objectiveMet({ type: "clean", value: 0 }, { player }), want, "brief " + name);
+    career.season.round = i + 1;
+    const res = Career.settleRound([player], player);
+    assert.ok(res, "settled " + name);
+    assert.equal(career.results.at(-1).clean, want, "stored " + name);
+  });
+});
+
+test("mate pin: goal met and the race brief, absent / matePos null / ahead / behind / tie", () => {
+  const Career = load();
+  const goal = Career.GOAL_KINDS.beatMate.met;
+  const brief = (mate, matePos) => Career.objectiveMet(
+    { type: "beatMate", value: 0 },
+    { pos: 5, pts: 0, player: {}, mate, matePos },
+  );
+  // goal column is GOAL_KINDS.beatMate.met; brief column is objectiveMet "beatMate".
+  // matePos null is met for the season goal and missed for a present race mate.
+  // matePos 0 is missed for both (it is not == null, and 5 < 0 is false).
+  const rows = [
+    ["absent", { pos: 5 }, null, 0, true, true],
+    ["matePos null", { pos: 5, matePos: null }, { id: "m" }, null, true, false],
+    ["ahead", { pos: 5, matePos: 8 }, { id: "m" }, 8, true, true],
+    ["behind", { pos: 5, matePos: 3 }, { id: "m" }, 3, false, false],
+    ["tie", { pos: 5, matePos: 5 }, { id: "m" }, 5, false, false],
+    ["matePos 0", { pos: 5, matePos: 0 }, { id: "m" }, 0, false, false],
+  ];
+  for (const [name, season, mate, matePos, wantGoal, wantBrief] of rows) {
+    assert.equal(goal(0, season), wantGoal, "goal " + name);
+    assert.equal(brief(mate, matePos), wantBrief, "brief " + name);
+  }
+});

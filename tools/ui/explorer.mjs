@@ -3,13 +3,14 @@
 // @skill survey-ui-matrix
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
+import { assertRepoOutput } from "../lib/output-paths.mjs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { chromiumArgsForBackend } from "../shot/probe-page.mjs";
 import { SCREENS } from "./menu-screens.mjs";
+import { loadDeferral } from "./flows/core.mjs";
 import { validateScenario } from "./explorer/core.mjs";
 import { MODE_TITLES, MISSIONS, MISSION_REPLAY_BOUNDS, missionBrief, missionReplayOutcome, missionReplayPlan, missionRunDirectory } from "./explorer/catalog.mjs";
 import { explore } from "./explorer/modes.mjs";
@@ -131,12 +132,9 @@ export function parseOptions(argv) {
   const sceneBackend = flag("--scene-backend", "webgl2");
   if (!["three", "webgl2"].includes(sceneBackend)) throw new Error("--scene-backend must be webgl2 or three");
   const output = flag("--out", null);
-  const outDir = path.resolve(output ?? (namedMission
+  const outDir = assertRepoOutput(ROOT, path.resolve(output ?? (namedMission
     ? path.join(missionRunDirectory(path.join(ROOT, "artifacts/ui-missions", mission)), "run")
-    : path.join(ROOT, "artifacts/ui-explorer")));
-  const relative = path.relative(ROOT, outDir);
-  const outside = relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative);
-  if (!outside && !/^(artifacts|scratch)([\\/]|$)/.test(relative)) throw new Error("Inside the repository, --out must be under artifacts/ or scratch/");
+    : path.join(ROOT, "artifacts/ui-explorer"))));
   return { command, file: positional[1] || flag("--scenario", null), help: f.has("--help"), list: f.has("--list"), modes: [...new Set(modes)], url, screen, selector, styles, viewports, roundTrip: f.has("--roundtrip"), audit,
     device, settingsFile, touch: f.has("--touch"), boot, safe, summary: f.has("--summary"), groupUnmapped: f.has("--group-unmapped"),
     outDir, maxShots: namedMission ? numeric("--max-shots", MISSION_REPLAY_BOUNDS.maxShots, MISSION_REPLAY_BOUNDS.minShots, MISSION_REPLAY_BOUNDS.maxShots, true) : numeric("--max-shots", 25, 0, 25, true),
@@ -146,10 +144,8 @@ export function parseOptions(argv) {
 }
 
 /** Retryable refusals exit 75 (EX_TEMPFAIL) so a batch can tell "try later" from a failed probe (1). */
+export { loadDeferral };
 export function deferral(reason) { return Object.assign(new Error(reason), { exitCode: 75 }); }
-export function loadDeferral(load = os.loadavg()[0]) {
-  return load >= 3 ? deferral("Browser deferred: load average is >=3; do not start another software-rendered run") : null;
-}
 
 function replayOutputOccupied(outDir) {
   return `Named replay output already exists: ${outDir}. Choose a fresh --out directory or request a new mission plan.`;

@@ -3,7 +3,7 @@
  * and below never load it; every eager seam that reads it keeps the ULTRA path while it is absent.
  *
  * What lives here (each eager seam is a `typeof GfxHi` guard or a gate that only an EXTREME boot opens):
- *   lightsHi  the 128-slot lit loop and the 48-lamp cells (LightBudget.setSlots / tlxSlots / bakeChunk,
+ *   lightsHi  the 128-slot lit loop and the 48-lamp cells (LightBudget.setSlots / LightBudget.tlxSlots / bakeChunk,
  *             FrameLights lampCap / tierShed / frame.chunkLampCap)
  *   hiKey     LampChunks' attenuation rank for a table baked above its CAP
  *   hd        Assets' 512 px material tier (packHd)
@@ -34,7 +34,7 @@ const GfxHi = (function () {
   // The slot count TLX compiles its lit loop with. webgpu = three's WebGPU backend: a 128-entry uniform
   // array sits far inside its uniform-buffer limits. Three's WebGL2 path keeps MAX (its fragment-uniform
   // floor is what broke iOS at 48; tsl-lit.js header).
-  function tlxSlots(webgpu) { return webgpu && hiBoot() ? HI_MAX : LightBudget.MAX; }
+  function hiSlots(webgpu) { return webgpu && hiBoot() ? HI_MAX : LightBudget.MAX; }
   // The frame-set ceiling now: the HI slots while they are compiled and lightsHi is live, else MAX.
   function frameMax() { return LightBudget.hiBuilt() && hiOn() ? LightBudget.slots() : LightBudget.MAX; }
   // The live per-cell cap: HI_CHUNK at full HI, CHUNK when shed, a slide between for `hiFrac` 0..1.
@@ -128,6 +128,6 @@ const GfxHi = (function () {
     };
   }
 
-  return { HI_CHUNK, hiOn, tlxSlots, frameMax, chunkFor, hiExtra, chunkCap, hiKey, hd, shadow };
+  return { HI_CHUNK, hiOn, hiSlots, frameMax, chunkFor, hiExtra, chunkCap, hiKey, hd, shadow };
 })();
 if (typeof window !== "undefined") window.GfxHi = GfxHi;

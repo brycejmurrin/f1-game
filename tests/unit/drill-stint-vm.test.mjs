@@ -5,8 +5,8 @@
  *   - the FUEL-ONLY branch (DrillFork.freeze {wear}) gets faster lap on lap and the WEAR-ONLY branch
  *     (DrillFork.freeze {fuel}) slower, on every compound;
  *   - additivity: the two single-curve slopes add up to the REAL branch's slope within ADD_TOL;
- *   - every round's right call matches tests/data/learn-drill-refs.json "stint", so the rounds still teach after a retune;
- *   - medals through learnMedals.v1: three right calls is gold under "stint|classic";
+ *   - every round's net direction matches tests/data/learn-drill-refs.json "stint", and its crossing is measured;
+ *   - predictions through the real card earn a medal in learnMedals.v1 under "stint|classic";
  *   - no freeze outlives its branch (DrillFork's restore thaws every car), and end() restores the player's settings.
  * The unfrozen model's byte-identity is tyre-model.test.mjs §3c (thaw is exact) plus physics-characterization in CI.
  *
@@ -25,6 +25,15 @@ before(async () => { d = await stintDrill(); });
 after(() => { if (d) d.close(); });
 
 const anyFrozen = () => d.G.cars.some((c) => vm.runInContext("TyreModel", d.g.ctx).frozen(c));
+const panel = () => d.g.ctx.document.getElementById("sim-drill");
+const children = (el) => el.children.flatMap((child) => [child, ...children(child)]);
+const named = (el, name) => children(el).find((child) => child.getAttribute("aria-label") === name);
+const inputEvent = (extra = {}) => ({ preventDefault() {}, stopPropagation() {}, ...extra });
+const predictions = [
+  { fuel: -0.10, wear: 1, crossing: null },
+  { fuel: -0.05, wear: 0.20, crossing: null },
+  { fuel: -0.05, wear: 0.20, crossing: null },
+];
 
 test("a 10-lap drill race with your car on the AI, the player's car parked, wear real", () => {
   const { G } = d;
@@ -32,14 +41,52 @@ test("a 10-lap drill race with your car on the AI, the player's car parked, wear
   assert.equal(G.cars.length, 2);
   assert.equal(G.frozen, true, "the live race is held while the drill decides");
   assert.equal(d.V.state().phase, "decide");
-  assert.equal(/FASTER[^]*SLOWER/.test(d.S.shown() || ""), true, "the decision card is up with FASTER and SLOWER");
+  assert.match(d.S.shown() || "", /Predict each effect/);
+  const form = children(panel()).find((el) => el.tagName === "FORM");
+  assert.equal(named(form, "Fuel effect").step, "0.05");
+  assert.equal(named(form, "Tyre effect").type, "range");
+  assert.equal(named(form, "Predict the crossing lap").children.length, 11);
+  assert.equal(children(form).find((el) => el.type === "submit").disabled, true);
+  form.dispatchEvent(inputEvent({ type: "submit" }));
+  assert.equal(d.V.state().phase, "decide", "choose a lap or no crossing before revealing");
+  assert.equal(d.V.choose({ fuel: 0, wear: 0 }), false, "an omitted crossing is not a prediction of no crossing");
+  const noCrossing = named(form, "No crossing");
+  noCrossing.click();
+  form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", target: noCrossing }));
+  assert.equal(d.V.state().phase, "running", "Enter reveals even with focus on the selected lap button");
+  assert.ok(d.retry(), "reset that prediction before simulating the full stint");
   assert.notEqual(d.before.tyreWear, "real", "the saved wear starts off real, or a stage() write would be invisible");
   assert.equal(G.raceTyreWear, "real");
   assert.equal(G.store.get("tyreWear", null), d.before.tyreWear, "stage() does not save tyre wear");
 });
 
-test("three rounds: fuel-only faster lap on lap, wear-only slower, the two add up, gold saved", () => {
-  res = d.play(refs.rounds.map((x) => x.best || "slower"));
+test("predict and reveal three measured rounds through the card, including the medal save", () => {
+  for (const pick of predictions) {
+    const form = children(panel()).find((el) => el.tagName === "FORM");
+    const fuel = named(form, "Fuel effect"), wear = named(form, "Tyre effect");
+    fuel.value = String(pick.fuel);
+    wear.value = String(pick.wear);
+    fuel.dispatchEvent({ type: "input" });
+    wear.dispatchEvent({ type: "input" });
+    assert.match(fuel.parentElement.children[0].textContent, /−0\./);
+    form.dispatchEvent(inputEvent({ type: "keydown", key: "0", target: wear }));
+    assert.equal(named(form, "Lap 10").getAttribute("aria-pressed"), "true", "0 selects lap 10");
+    const choice = named(form, pick.crossing === null ? "No crossing" : "Lap " + pick.crossing);
+    choice.click();
+    assert.equal(choice.getAttribute("aria-pressed"), "true");
+    assert.equal(named(form, "Lap 10").getAttribute("aria-pressed"), "false");
+    assert.equal(children(form).find((el) => el.type === "submit").disabled, false);
+    form.dispatchEvent(inputEvent({ type: "keydown", key: "Enter", target: wear }));
+    assert.equal(d.V.state().phase, "running");
+    const st = d.V.drain();
+    assert.equal(st.phase, "result");
+    const round = st.results[st.round];
+    const strip = named(panel(), "Measured crossing lap");
+    const marker = named(strip, round.crossing === null ? "No crossing" : "Lap " + round.crossing);
+    assert.equal(marker.getAttribute("aria-current"), "true");
+    children(panel()).find((el) => el.dataset.simKey === "enter").click();
+  }
+  res = d.G.drills().lastResult();
   assert.ok(res, "the host shows a result");
   assert.equal(res.rounds.length, 3);
   res.rounds.forEach((x, k) => {
@@ -52,7 +99,8 @@ test("three rounds: fuel-only faster lap on lap, wear-only slower, the two add u
     assert.ok(w[w.length - 1] > w[1], "wear only: the last lap is slower than lap 2: " + w.join(" "));
     assert.ok(Math.abs(x.real - (x.wear + x.fuel)) <= ADD_TOL, "additivity: real ≈ wear + fuel: " + why);
     assert.equal(x.best, refs.rounds[k].best, "round " + (k + 1) + " right call moved: " + why);
-    assert.equal(x.right, true);
+    assert.equal(x.crossing, null, "the measured Hungaroring curves have no crossing: " + why);
+    assert.deepEqual({ ...x.pick }, predictions[k], "the form submits the chosen slopes and lap");
   });
   assert.ok(res.rounds[0].wear > res.rounds[2].wear, "the soft's wear slope is steeper than the hard's");
   assert.equal(res.value, 3);
@@ -62,20 +110,32 @@ test("three rounds: fuel-only faster lap on lap, wear-only slower, the two add u
   assert.equal(anyFrozen(), false, "no freeze outlives its branch");
 });
 
-test("slope, roundOf and score are pure; a flat net is a tie either call wins", () => {
+test("measure the first crossing after a fuel lead and grade relative error and lap error", () => {
   const V = d.V;
   assert.equal(V.slope([1, 2, 3, 4]), 1);
   assert.equal(V.slope([5]), 0);
   assert.ok(Math.abs(V.slope([3, 2.5, 2, 1.5]) + 0.5) < 1e-12);
-  const laps = (a) => ({ real: a, wear: a, fuel: a });
-  const up = V.roundOf("x", "faster", laps([90, 90, 90.5, 91, 91.5]));
-  assert.equal(up.best, "slower");
-  assert.equal(up.right, false);
-  const flat = V.roundOf("x", "faster", laps([90, 90, 90.01, 90, 90.01]));
-  assert.equal(flat.tie, true);
-  assert.equal(flat.right, true);
-  const s = V.score([up, flat]);
-  assert.equal(s.value, 1);
+  const fuel = [90, 90, 89, 88, 87, 86, 85], wear = [90, 90, 90.4, 91.4, 93.4, 95.4, 97.4];
+  const laps = { real: [90, 90, 89.4, 89.4, 90.4, 91.4, 92.4], fuel, wear };
+  const wearSlope = V.slope(wear.slice(1));
+  const gold = V.roundOf("soft", { fuel: -1, wear: wearSlope, crossing: 6 }, laps);
+  assert.equal(gold.crossing, 5);
+  assert.equal(gold.tier, 3);
+  const silver = V.roundOf("soft", { fuel: -1.4, wear: wearSlope, crossing: 7 }, laps);
+  assert.equal(silver.tier, 2);
+  const bronze = V.roundOf("soft", { fuel: -1, wear: wearSlope, crossing: null }, laps);
+  assert.equal(bronze.tier, 1, "right signs but an incorrect crossing");
+  assert.equal(V.roundOf("soft", { fuel: 0.5, wear: wearSlope, crossing: 5 }, laps).tier, 0);
+
+  const alwaysWear = [90, 90, 92, 94, 96, 98, 100];
+  const noCrossing = V.roundOf("hard", { fuel: -1, wear: 2, crossing: null }, { ...laps, wear: alwaysWear });
+  assert.equal(noCrossing.crossing, null, "wear already leads from the baseline, so there is no observed crossing");
+  assert.equal(noCrossing.tier, 3);
+  const fine = V.roundOf("hard", { fuel: -0.05, wear: 2, crossing: null },
+    { ...laps, fuel: [90, 90, 89.926, 89.852, 89.778, 89.704, 89.630], wear: alwaysWear });
+  assert.equal(fine.tier, 3, "the closest setting earns gold at the slider's resolution");
+  const s = V.score([gold, silver, noCrossing]);
+  assert.equal(s.value, 2);
   assert.equal(s.better, "high");
   assert.ok(s.metrics.length <= 6);
   assert.deepEqual({ ...V.MEDALS }, { bronze: 1, silver: 2, gold: 3, goldClean: false });
@@ -86,6 +146,11 @@ test("end(): no freeze, no hold, no card; the player's tyre wear is restored", (
   const { G, g } = d;
   assert.ok(d.retry(), "RETRY");
   assert.equal(d.V.state().phase, "decide");
+  const oldForm = children(panel()).find((el) => el.tagName === "FORM");
+  named(oldForm, "No crossing").click();
+  assert.ok(d.retry(), "replace the old form");
+  oldForm.dispatchEvent(inputEvent({ type: "submit" }));
+  assert.equal(d.V.state().phase, "decide", "a detached form cannot submit into a new attempt");
   const end = g.apex.drillEnd();
   assert.equal(end.ok, true, JSON.stringify(end));
   assert.equal(G.frozen, false);

@@ -80,6 +80,112 @@ async function memoryUpstream(tools, callTool, listChanged=false){
 
 const probeTool={name:'probe',description:'Tree',inputSchema:{type:'object'}};
 
+test('gateway only clears a debug start lease for a confirmed pre-launch refusal', async () => {
+  const idle = {ok: true, out: {running: false}};
+  const refusal = {ok: false, error: 'debug_chrome_start_refused', out: {started: false}};
+  const uncertain = {ok: false, error: 'timeout'};
+  let startReply = refusal;
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: family === 'apex-tools'
+      ? ['apex_status','apex_debug_chrome'].map(name => ({...probeTool,name})) : [probeTool]}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (args.action === 'status') return mcpBody(idle);
+      return {...mcpBody(startReply), isError: true};
+    },
+  })});
+  const start = () => gateway.call({name:'apex_tools__apex_debug_chrome', arguments:{action:'start'}});
+  const status = async () => (await gateway.call({name:BROWSER_STATUS, arguments:{target:'apex'}})).structuredContent;
+  try {
+    assert.equal((await start()).isError,true);
+    assert.equal((await status()).owner,null);
+    startReply = uncertain;
+    assert.equal((await start()).isError,true);
+    assert.equal((await status()).owner.guard,'debug-chrome');
+  } finally { await gateway.close(); }
+});
+
+test('gateway exposes saved-output arguments as a flat object for hosted callers', async () => {
+  const inputSchema = {type:'object', required:['artifact'], additionalProperties:false,
+    properties:{artifact:{type:'string'},format:{type:'string',enum:['page','collection','original']}},
+    allOf:[{if:{properties:{format:{const:'original'}}},then:{required:['outputLevel']}}]};
+  const gateway = await createGateway({connect: async () => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools:[probeTool,{...probeTool,name:'output_read',inputSchema}]}),
+    callTool: async () => probeResult,
+  })});
+  try {
+    const catalog = await gateway.catalog();
+    for (const family of UPSTREAMS) {
+      const schema = catalog.get(family.replaceAll('-','_')+'__output_read').tool.inputSchema;
+      assert.equal(schema.allOf,undefined);
+      assert.deepEqual(schema.required,['artifact']);
+      assert.deepEqual(schema.properties,inputSchema.properties);
+    }
+    assert.equal(inputSchema.allOf.length,1,'upstream schema is preserved');
+    const browserStatus = async () => (await gateway.call({name:BROWSER_STATUS, arguments:{target:'playwright'}})).structuredContent;
+    await gateway.call({name:'playwright_official__probe'});
+    const owner = await browserStatus();
+    assert.equal(owner.owner.family,'playwright-official');
+    const output = await gateway.call({name:'chrome_devtools__output_read', arguments:{artifact:'saved'}});
+    assert.equal(output.isError,undefined);
+    assert.equal((await browserStatus()).ownerReceipt,owner.ownerReceipt);
+  } finally { await gateway.close(); }
+});
+
+test('gateway keeps a debug lease while direct Chrome status reports a live browser', async () => {
+  let running = false;
+  const forwarded = [];
+  const gateway = await createGateway({connect: async family => ({
+    ...mockUpstream(),
+    listTools: async () => ({tools: (family === 'apex-tools' ? ['apex_status','apex_debug_chrome']
+      : family === 'js-debugger' ? ['debugger_attach','debugger_detach','debugger_state'] : ['probe']).map(name => ({...probeTool,name}))}),
+    callTool: async ({name, arguments: args}) => {
+      if (name === 'apex_status') return mcpBody(idleApex);
+      if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running}});
+      if (name === 'debugger_state') return mcpBody({connected: running, paused: false, target: running ? {id:'page'} : null});
+      forwarded.push({name,args});
+      if (name === 'apex_debug_chrome' && args.action === 'start') running = true;
+      return probeResult;
+    },
+  })});
+  const call = (name, args = {}) => gateway.call({name,arguments:args});
+  const status = async () => (await call(BROWSER_STATUS,{target:'apex'})).structuredContent;
+  const start = ifOwner => call('apex_tools__apex_debug_chrome',{action:'start',ifOwner});
+  try {
+    const idle = await status();
+    assert.equal(idle.owner,null);
+    assert.equal((await start(idle.ownerReceipt)).isError,undefined);
+    assert.deepEqual(forwarded,[{name:'apex_debug_chrome',args:{action:'start'}}]);
+    const first = await status();
+    assert.notEqual(first.ownerReceipt,idle.ownerReceipt);
+    for (const receipt of [idle.ownerReceipt,first.ownerReceipt]) {
+      assert.equal((await start(receipt)).structuredContent.error,'ownership_changed');
+    }
+    assert.equal(forwarded.length,1,'rejected starts never reach Apex');
+    assert.equal(first.host.debugChromeUp,true);
+    assert.equal(first.blocker,'shared_debug_chrome');
+    assert.equal((await call(RELEASE,{ifOwner:first.ownerReceipt})).isError,true);
+    await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:first.ownerReceipt});
+    assert.deepEqual(forwarded.at(-1),{name:'debugger_attach',args:{targetId:'page'}});
+    const second = await status();
+    assert.notEqual(second.ownerReceipt,first.ownerReceipt);
+    assert.equal((await call('js_debugger__debugger_detach',{ifOwner:first.ownerReceipt})).isError,true);
+    await call('js_debugger__debugger_detach',{ifOwner:second.ownerReceipt});
+    const third = await status();
+    assert.equal((await call('apex_tools__apex_debug_chrome',{action:'stop',ifOwner:second.ownerReceipt})).isError,true);
+    await call('js_debugger__debugger_attach',{targetId:'page',ifOwner:third.ownerReceipt});
+    const orphan = await status();
+    running = false;
+    assert.equal((await call(RELEASE,{ifOwner:orphan.ownerReceipt})).isError,undefined);
+    assert.equal((await status()).debuggerAttached,false);
+    const callCount = forwarded.length;
+    assert.equal((await start(idle.ownerReceipt)).structuredContent.error,'ownership_changed');
+    assert.equal(forwarded.length,callCount,'the old idle receipt cannot start a browser after release');
+  } finally { await gateway.close(); }
+});
+
 test('gateway conditional browser release fences same-family ownership and debugger changes', async () => {
   let observations = 0, closes = 0;
   const makeGateway = () => createGateway({connect: async family => ({
@@ -1035,6 +1141,7 @@ test('Apex browser job and debug Chrome actions own the browser until observed c
         jobRunning = true; browserJob = {jobId, kind: args.kind};
         return mcpBody({ok: true, jobId, state: 'running'});
       }
+      if (name === 'apex_debug_chrome' && args.action === 'status') return mcpBody({ok: true, out: {running: debugUp, endpoint}});
       if (name === 'apex_debug_chrome') debugUp = args.action === 'start';
       return probeResult;
     },
@@ -1146,6 +1253,16 @@ test('independent browser wrappers atomically reserve one Apex slot until actual
     const successor = await openPeer('chrome-devtools');
     assert(!(await call(successor)).isError);
     assert.notEqual(JSON.parse(fs.readFileSync(lock, 'utf8')).token, previousOwner.token);
+    // release_browser (#8550) frees a DevTools lease while the wrapper keeps running, and the other wrapper takes over.
+    for (const peer of [playwright, successor]) {
+      assert((await peer.listTools()).tools.some(tool => tool.name === 'release_browser'), 'both wrappers advertise release_browser');
+    }
+    const handedBack = await call(successor, 'release_browser');
+    assert(!handedBack.isError);
+    assert.equal(handedBack.structuredContent.lock.held, false);
+    assert(!fs.existsSync(lock), 'release_browser unlinks the DevTools lease without the wrapper exiting');
+    assert(!(await call(playwright)).isError, 'the other wrapper reserves once the lock is free');
+    assert.equal(JSON.parse(fs.readFileSync(lock, 'utf8')).tool, 'playwright-official');
   } finally { await Promise.allSettled(peers.map(peer => peer.close())); }
 });
 
@@ -1160,7 +1277,7 @@ test('a second browser wrapper waits for a managed capture survivor and refuses 
   const dir = fixture(t);
   const lock = path.join(dir,'browser.lock');
   const stop = path.join(dir,'stop-survivor');
-  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/cli-args.mjs']) {
+  for (const name of ['tools/shot/capture-job.mjs','tools/mcp/job-admission.mjs','tools/lib/process-tree.mjs','tools/lib/proc-stat-reader.mjs','tools/lib/cli-args.mjs']) {
     fs.mkdirSync(path.dirname(path.join(dir,name)),{recursive:true});
     fs.copyFileSync(path.join(root,name),path.join(dir,name));
   }

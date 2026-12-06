@@ -1,6 +1,7 @@
 // Pin the geometry-buffer toolkit and the one typedRibbon (#7927 m3a, #7668 rows 6 and 19).
 // Passes on the tip (TrackModels holds the toolkit; build-worker.js holds typedRibbon) and after
-// the carve (TrackGeoBuffers holds both; TrackModels' export list is unchanged and forwards).
+// the carve (TrackGeoBuffers holds both; TrackModels forwards the toolkit). m3b adds
+// normaliseOverhead and pitClear to that export list (#7668 rows 11 and 8).
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -15,7 +16,8 @@ const TRACKS = "js/track/tracks.js";
 
 const EXPORTS = [
   "HI_NEAR", "cPost", "create", "drapeKit", "drapeQuantNormal", "lightMesh", "lightPrimitive",
-  "lightRecords", "propsHi", "scratch", "sealGeometry", "setDrapeCellTap", "validateGeometry", "wBeam",
+  "lightRecords", "normaliseOverhead", "pitClear", "propsHi", "scratch", "sealGeometry",
+  "setDrapeCellTap", "validateGeometry", "wBeam",
 ];
 
 function run(ctx, rel) {
