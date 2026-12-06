@@ -378,9 +378,11 @@
     }
     if (LAMPXX) {   // lampXP = (slot 0 frame.lights index, slot 1 index, slot 0 armed, slot 1 armed)
       U.lampXVP0 = uniform(new THREE.Matrix4()); U.lampXVP1 = uniform(new THREE.Matrix4());
-      U.lampXP = uniform(new THREE.Vector4(-1, -1, 0, 0));
+      U.lampXP = uniform(new THREE.Vector4(-1, -1, 0, 0)); U.lampXTrack = uniform(new THREE.Vector2(-1, -1));
       U.bakeShColX0 = uniform(new THREE.Vector3(0, 0, 0)); U.bakeShColX1 = uniform(new THREE.Vector3(0, 0, 0));
     }
+    // Track id of the mapped lamp. lampShadowIdx is a frame.lights slot; the per-chunk idx tex stores track ids.
+    if (lampShadowOn) U.lampShadowTrack = uniform(-1.0);
     const SHARED_UNIFORMS = !(ctx && ctx.sharedUniforms === false);
     if (SHARED_UNIFORMS) for (const k in U) U[k].setGroup(renderGroup);
 
@@ -538,6 +540,11 @@
           if (_lampOn) U.lampShadowVP.value.fromArray(SHD.S.lampLightVP);
           U.lampShadowOn.value = _lampOn ? 1 : 0;
           U.lampShadowIdx.value = SHD.S.lampIdx;
+          const _trackOf = (idx) => {
+            const fn = window.TLXShaders && window.TLXShaders.lampTrackIndex;
+            return fn ? fn(frame.allLights, frame.lights, idx, frame.tailStart | 0) : -1;
+          };
+          if (U.lampShadowTrack) U.lampShadowTrack.value = _trackOf(SHD.S.lampIdx);
           const _sc = typeof LampBake !== "undefined" ? LampBake.shadowCol(frame, _lampOn ? SHD.S.lampIdx : -1, _bakeShScr) : _bakeShScr;
           U.bakeShCol.value.set(_sc[0], _sc[1], _sc[2]);
           if (LAMPXX) {
@@ -546,6 +553,7 @@
             if (on0) U.lampXVP0.value.fromArray(a.lightVP);
             if (on1) U.lampXVP1.value.fromArray(b.lightVP);
             U.lampXP.value.set(a.idx, b.idx, on0 ? 1 : 0, on1 ? 1 : 0);
+            if (U.lampXTrack) U.lampXTrack.value.set(_trackOf(a.idx), _trackOf(b.idx));
             const hasLB = typeof LampBake !== "undefined";
             let c = hasLB ? LampBake.shadowCol(frame, on0 ? a.idx : -1, _bakeShScr) : _bakeShScr;
             U.bakeShColX0.value.set(c[0], c[1], c[2]);
@@ -2581,20 +2589,13 @@
               // far plane), 4-tap PCF at 1.5/512.
               const lampSh = float(1.0).toVar();
               const lampCarve = LAMPXX ? vec3(U.bakeShCol).toVar() : null;   // the mapped lamp's bake colour (extras: its own)
+              // Chunk path compares `row` to lampShadowTrack (the mapped lamp's track id). lampShadowIdx is a
+              // frame.lights slot (tlx-shadow.js lampShadowKeep). Off-chunk compares `i`; spill stays dark. Phones skip this.
+              const shHit = lampShadowOn ? ((frameU, trackU) => PC
+                ? select(grid, row.equal(trackU), PC.use.not().and(float(i).equal(frameU)))
+                : float(i).equal(frameU)) : null;
               if (lampShadowOn) {
-                // NoLl GATE — js/render/glx/shaders/glsl-lit.js: lampSh's only readers
-                // are the NoLl-scaled diffuse and the specular block already
-                // inside NoLl>0. A back-facing fragment paid 4 compare taps
-                // for a result multiplied by zero.
-                // NOT ON THE PER-CHUNK PATH. lampShadowIdx names a slot in the
-                // FRAME set (tlx-shadow.js: "frame.lights is re-sorted every
-                // frame; it names THIS frame's slot"), while `i` here indexes
-                // the chunk's slice of the TRACK set — the two numbering
-                // systems are unrelated, so the compare would shadow an
-                // arbitrary lamp. The mapped floodlight keeps its shadow on
-                // every non-chunked surface, which is where it was authored.
-                If(U.lampShadowOn.greaterThan(0.5).and(float(i).equal(U.lampShadowIdx)).and(NoLl.greaterThan(0.0))
-                   .and(PC ? PC.use.not() : float(1.0).greaterThan(0.5)), () => {
+                If(U.lampShadowOn.greaterThan(0.5).and(shHit(U.lampShadowIdx, U.lampShadowTrack)).and(NoLl.greaterThan(0.0)), () => {
                   const lpc = U.lampShadowVP.mul(vec4(wp, 1.0)).toVar();
                   If(lpc.w.greaterThan(0.0), () => {
                     const lps = lpc.xyz.div(lpc.w).mul(0.5).add(0.5).toVar();
@@ -2614,11 +2615,10 @@
               }
               // EXTREME: the two extra mapped lamps, same projection / bias / 4-tap PCF as the one above.
               if (LAMPXX) {
-                const xs = [[U.lampXVP0, U.lampXP.x, U.lampXP.z, U.bakeShColX0, SHX.lampTex[0]],
-                  [U.lampXVP1, U.lampXP.y, U.lampXP.w, U.bakeShColX1, SHX.lampTex[1]]];
-                for (const [xvp, xidx, xon, xcol, xtex] of xs) {
-                  If(xon.greaterThan(0.5).and(float(i).equal(xidx)).and(NoLl.greaterThan(0.0))
-                     .and(PC ? PC.use.not() : float(1.0).greaterThan(0.5)), () => {
+                const xs = [[U.lampXVP0, U.lampXP.x, U.lampXP.z, U.lampXTrack.x, U.bakeShColX0, SHX.lampTex[0]],
+                  [U.lampXVP1, U.lampXP.y, U.lampXP.w, U.lampXTrack.y, U.bakeShColX1, SHX.lampTex[1]]];
+                for (const [xvp, xidx, xon, xtrack, xcol, xtex] of xs) {
+                  If(xon.greaterThan(0.5).and(shHit(xidx, xtrack)).and(NoLl.greaterThan(0.0)), () => {
                     const lpc = xvp.mul(vec4(wp, 1.0)).toVar();
                     If(lpc.w.greaterThan(0.0), () => {
                       const lps = lpc.xyz.div(lpc.w).mul(0.5).add(0.5).toVar();

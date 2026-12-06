@@ -1391,5 +1391,24 @@
     };
   }
 
-  window.TLXShaders = Object.assign(window.TLXShaders || {}, { shadowSys, uboInstCap, sunMapSize, extrasTexFit, LIT_TEX });
+  // frame.lights slot -> track-set index. lampShadowIdx is a frame slot (lampShadowKeep);
+  // the idx tex stores track ids. Positions are copied verbatim. -1: tail, miss, or no set.
+  function lampTrackIndex(allLights, frameLights, frameSlot, tailStart) {
+    if (!(frameSlot >= 0) || !allLights || !frameLights) return -1;
+    if ((tailStart | 0) > 0 && frameSlot >= (tailStart | 0)) return -1;
+    const o = frameSlot * 15;
+    if (o + 2 >= frameLights.length) return -1;
+    const x = frameLights[o], y = frameLights[o + 1], z = frameLights[o + 2];
+    for (let p = 0; p < allLights.length; p += 15)
+      if (allLights[p] === x && allLights[p + 1] === y && allLights[p + 2] === z) return (p / 15) | 0;
+    return -1;
+  }
+  // Local slot of a track id in one chunk's index list (the fixed slot table). -1 if absent.
+  function chunkSlotFor(list, trackIdx) {
+    if (!(trackIdx >= 0) || !list) return -1;
+    for (let j = 0; j < list.length; j++) if ((list[j] | 0) === trackIdx) return j;
+    return -1;
+  }
+
+  window.TLXShaders = Object.assign(window.TLXShaders || {}, { shadowSys, uboInstCap, sunMapSize, extrasTexFit, LIT_TEX, lampTrackIndex, chunkSlotFor });
 })();
