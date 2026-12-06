@@ -222,6 +222,9 @@
     // (isUnfilterable) and then declares no comparison sampler for the depth32float map the lit program samples
     // with one: an invalid lit program, on every material. (The one-lamp L1 map carries the same exposure.)
     const _f32Filt = () => { try { return !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { return false; } };
+    // APEX shadowUhd (#7919 m6): tsl-lit.js compiles the extra PCF taps only when this is true.
+    // A phone, a tier below APEX, or an adapter that cannot filter float32 keeps today's taps. Sun map size is unchanged.
+    const shadowUhd = !isMobile && _f32Filt() && (() => { try { return GfxQuality.feature("shadowUhd") === true; } catch (_) { return false; } })();
     const _canCopy = () => typeof renderer.copyTextureToTexture === "function" && (isWebGPU ? _f32Filt() : seedUnpackCache());
     let csmCarsOn = false;
     const _disposeAll = (list) => { for (const rt of list) TLXUtil.safeDispose(rt); list.length = 0; };
@@ -1367,6 +1370,7 @@
       // UNIFORM at runtime so a later blocker failure degrades live.
       blockerTex: blockerRT ? blockerRT.texture : null,
       blockerSize: BLOCKER_SIZE,
+      shadowUhd,
       shadowBegin,
       castShadow: cast,
       castInstanced,
