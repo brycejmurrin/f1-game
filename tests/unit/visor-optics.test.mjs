@@ -1267,6 +1267,7 @@ test("real foliage index removes all hidden solar effects while preserving adjac
   const { V, ctx } = load();
   const geom = vm.runInContext(read("js/track/core/geom.js") + ";TrackGeom", ctx, { filename: absSrc("js/track/core/geom.js") });
   ctx.TrackGeom = geom;
+  vm.runInContext(read("js/track/scenery/geo-buffers.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/track/scenery/geo-buffers.js") });
   const models = vm.runInContext(read("js/track/scenery/models.js") + ";TrackModels", ctx, { filename: absSrc("js/track/scenery/models.js") });
   const records = [];
   models.lightPrimitive(records, { _mat: geom.MAT.FOLIAGE }, "cone", [[0, 0, -20], 4, 12, [.2, .4, .1], 7]);

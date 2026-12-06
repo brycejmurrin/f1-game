@@ -203,6 +203,7 @@
     "TrackDef",
     "TrackDesigner",
     "TrackFixes",
+    "TrackGeoBuffers",
     "TrackGraph",
     "TrackInsight",
     "TrackLights",

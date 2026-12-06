@@ -20,7 +20,10 @@ function sandbox(files, globals = {}) {
   sb.window = sb;
   vm.createContext(sb);
   seedLog(sb);
-  for (const f of ["js/core/mat4.js", "js/track/core/geom.js", "js/track/scenery/guards.js", ...files])
+  const list = ["js/core/mat4.js", "js/track/core/geom.js", "js/track/scenery/guards.js", ...files];
+  const modelsAt = list.indexOf("js/track/scenery/models.js");
+  if (modelsAt >= 0 && !list.includes("js/track/scenery/geo-buffers.js")) list.splice(modelsAt, 0, "js/track/scenery/geo-buffers.js");
+  for (const f of list)
     vm.runInContext(src(f).replace(/^const\b/gm, "var"), sb, { filename: absSrc(f) });
   return sb;
 }
