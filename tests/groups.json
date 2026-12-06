@@ -969,6 +969,7 @@
     "tests/unit/mesh-census.test.mjs",
     "// MeshDetail on a 150k-triangle output: CPU-time ceilings against an accidental O(n²). ~5 s.",
     "tests/unit/mesh-detail-perf.test.mjs",
+    "tests/unit/mesh-detail-subdivide-pin.test.mjs",
     "// MeshDetail (js/render/shared/mesh-detail.js): Loop/Butterfly subdivision with creases, bevel, crease normals, QEM simplify. ~1 s.",
     "tests/unit/mesh-detail.test.mjs",
     "tests/unit/metrics.test.mjs",

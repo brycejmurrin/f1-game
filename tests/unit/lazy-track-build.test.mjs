@@ -13,6 +13,7 @@ const M = require(join(ROOT, "tools/manifest.cjs"));
 const src = (f) => readFileSync(join(ROOT, f), "utf8");
 
 const TRACK_BUILD = [
+  "js/render/shared/mesh-detail-subdivide.js",
   "js/render/shared/mesh-detail.js",
   "js/track/scenery/graph.js",
   "js/track/scenery/geo-buffers.js",

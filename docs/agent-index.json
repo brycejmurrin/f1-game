@@ -5058,6 +5058,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/render/shared/mesh-detail-subdivide.js",
+      "global": "MeshDetailSubdivide",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/render/shared/mesh-detail.js",
       "global": "MeshDetail",
       "roster": "LAZY_TRACK_BUILD"
@@ -5611,6 +5616,11 @@
       "path": "js/ui/hud-layout-editor.js",
       "global": "HudLayoutEditor",
       "roster": "LAZY_UI_PRESETS"
+    },
+    {
+      "path": "js/ui/hud-layout-pack.js",
+      "global": "HudLayoutPack",
+      "roster": "tag"
     },
     {
       "path": "js/ui/hud-layout.js",

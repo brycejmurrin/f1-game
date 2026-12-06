@@ -124,6 +124,7 @@ const STAMPED_LAZY = [
   "js/race/",
   "js/render/glx/",
   "js/render/shared/gfx-hi.js",
+  "js/render/shared/mesh-detail-subdivide.js",
   "js/render/shared/mesh-detail.js",
   "js/render/shared/pack-decode.js",
   "js/render/shared/soft-waiters.js",
@@ -852,6 +853,7 @@ async function precacheAssetLists() {
     "js/race/driving-coach.js",
     "js/ui/hud-inputs.js",
     // LAZY_TRACK_BUILD — scenery toolkit behind ensureScenery / first Tracks.build
+    "js/render/shared/mesh-detail-subdivide.js",
     "js/render/shared/mesh-detail.js",
     "js/track/scenery/graph.js",
     "js/track/scenery/geo-buffers.js",
