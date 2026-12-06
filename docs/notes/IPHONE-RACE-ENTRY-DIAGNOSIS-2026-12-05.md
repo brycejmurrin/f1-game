@@ -23,7 +23,7 @@ These probes are **consistent with a long intro + `startRaceBody` before countdo
 
 2. **`hud: false`** — HUD elements are shown only after the same `setState("count")` block (`els.hud.hidden = false`, ~2712).
 
-3. **`track: null` in `__apex.info()`** — The race circuit is not committed until `loadTrack` inside `startRaceBody`. During intro and early `startRaceBody`, `track` can remain null even while work is in flight.
+3. **`track: null` in `__apex.info()`** — `info().track` is **null for the whole menu phase** even when a flyby world is loaded: it is set only when `AgentRace.raceOrCount(G)` is true (`js/agent/apex.js` ~345–351). So the Device Farm `{ track: null }` reading does **not** prove the circuit failed to build; use `__apex.menuPrep()`, loading phases, or `RaceEntryProfile` marks to see build progress.
 
 The harness stopped polling after **75 s** but the session **did** reach lights-out ~**100 s** after START — progress was slow, not permanently stuck.
 
@@ -44,13 +44,13 @@ Order of waits and spans (see `RaceEntryProfile` labels in `js/perf/race-entry-p
 
 ### Progress vs timeout verdict (each wait)
 
-| Mechanism | Cap | Ends on | Applies during 75 s `menu` wait? |
-|-----------|-----|---------|----------------------------------|
-| `prepStall` / `PREP_STALL_MS` (30 s no progress) | 30 s | **Throw** → `PREPARATION FAILED` (~3741, 3732) | Only inside `awaitIntroWarm` loops | No failure announced on Device Farm → either progress moved (`warmStage`, `progressN`, pack state) or those loops were not the whole 75 s |
-| `PREP_CEIL_MS` | 120 s | **Throw** | Same | Total tap→lights ~100 s **under** 120 s ceiling |
-| `lampBake` loop | 30 s | **Break** loop only (~3907) | During intro prepare | Completion with partial bake, not full abort |
-| `mirrorPrepare` timer | 30 s | **`finishPreparation(..., false, "timeout")`** (`mirror-pass.js` 534) | During **`state: "count"`** only | **Not** the 75 s menu window; runs at grid / lights |
-| `programWarm` inside mirror | — | **`gfx.warming()` clears** | Countdown phase | October ledger: long `mirrorPrepare` often **included** program warm wait |
+| Mechanism | Cap | Ends on | Menu-phase (75 s window)? | Verdict on Device Farm sample |
+|-----------|-----|---------|---------------------------|------------------------------|
+| `prepStall` / `PREP_STALL_MS` (30 s no progress) | 30 s | **Throw** → `PREPARATION FAILED` (~3741, 3732) | Only inside `awaitIntroWarm` loops | No prep failure announced → progress moved or other phases dominated wall time |
+| `PREP_CEIL_MS` | 120 s | **Throw** | Same loops | Tap→lights ~100 s **under** ceiling |
+| `lampBake` loop | 30 s | **Break** loop only (~3907) | During `introPrepare` | Partial bake allowed; not full abort |
+| `mirrorPrepare` timer | 30 s | **`finishPreparation(..., false, "timeout")`** (`mirror-pass.js` 534) | **No** — needs `state: "count"` | Not the menu wait |
+| `programWarm` inside mirror | — | **`gfx.warming()` clears** | **No** — countdown | October ledger: cost often **inside** `mirrorPrepare` at lights |
 
 **Conclusion:** The Device Farm window is **not** explained by `mirrorPrepare`'s 30 s safety timer alone (wrong lifecycle phase). It **is** consistent with **long but progressing** WebGPU `compileAsync` work in TLX (`warmStage` advances per stage in `runProgramWarmStages`, `js/render/three/tlx.js` ~3756+) stacked across sheet wait + intro prepare + flyby + early race build. That matches October iPhone 14 WebGPU cold entry **18–43 s** on older builds, here **~2–4×** longer on a colder / fuller pipeline scope—not proven as a single 30 s timeout stall.
 
@@ -95,7 +95,7 @@ Backend `three` on SwiftShader forces WebGL2; labels are **software GL**.
 
 On a fresh unit, `?apex=1`, same `raceGrid` pin, first race, START RACE:
 
-1. **Every 10 s until HUD visible:** `__apex.info()` (`state`, `warming`, `track`, `liveTicks`) and `__apex.menuPrep()` if available.
+1. **Every 10 s until HUD visible:** `__apex.info()` (`state`, `warming`, `liveTicks` — **`track` stays null on menu**), plus `__apex.menuPrep()` / loading `data-phase` when available.
 
 2. **Once at grid / on failure:**  
    - `__apex.raceEntryProfile()` (full marks + legs + `warmHistory`)  
