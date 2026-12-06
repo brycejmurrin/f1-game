@@ -8,6 +8,10 @@
 // layout-shift entries with no recent input, at the phone-windows.json
 // standalone cell (852×393, coarse pointer, its safe-area insets).
 //
+// The late write is data-home-rows="7" (js/ui/title-layout.js floorTier).
+// css/menu-destinations.css paints that 3-column grid at this window before
+// the attribute exists, so the write does not move the box.
+//
 // The observer is installed before navigation. Insets are set before goto so
 // they are part of the first layout, not a shift of their own. Nothing here
 // calls headless() or strips data-intro until after the sum is read: those
@@ -102,7 +106,7 @@ test("title layout-shift sum stays under 0.1 at the iPhone 15 landscape window",
 
     console.log("title-cls " + JSON.stringify({
       sum: Math.round(report.sum * 10000) / 10000,
-      n: report.n, floor: report.floor, tf: report.tf,
+      n: report.n, floor: report.floor, rows: report.rows, tf: report.tf,
       shape: report.shape, density: report.density, top: report.top,
     }));
     testInfo.annotations.push({ type: "cls", description: String(report.sum) });
@@ -111,7 +115,7 @@ test("title layout-shift sum stays under 0.1 at the iPhone 15 landscape window",
     expect(report.coarse, "the iPhone window is a coarse pointer").toBe(true);
     expect(report.vw).toBe(852);
     expect(report.vh).toBe(393);
-    expect(report.sum, `layout-shift sum ${report.sum} floor=${report.floor || "(unset)"} tf=${report.tf || "1"} ${JSON.stringify(report.top)}`).toBeLessThan(0.1);
+    expect(report.sum, `layout-shift sum ${report.sum} floor=${report.floor || "(unset)"} rows=${report.rows || "(unset)"} tf=${report.tf || "1"} ${JSON.stringify(report.top)}`).toBeLessThan(0.1);
   } finally {
     await page.evaluate(() => { try { window.__apex && window.__apex.headless(true); } catch (_) {} }).catch(() => {});
     await cdp.detach().catch(() => {});
