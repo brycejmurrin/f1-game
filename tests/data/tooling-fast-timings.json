@@ -192,6 +192,7 @@
     "tests/unit/css-prefers-cascade.test.mjs": 570,
     "tests/unit/css-token-adoption.test.mjs": 130,
     "tests/unit/css-tokens.test.mjs": 360,
+    "tests/unit/css-tyre-heat-guide-7923.test.mjs": 90,
     "tests/unit/ctx-lost-menu-restore.test.mjs": 300,
     "tests/unit/ctx-lost-notice-menu-exit.test.mjs": 110,
     "tests/unit/ctx-lost-notice.test.mjs": 4700,
