@@ -113,7 +113,9 @@ test("init config: low-risk defaults, release from apex-sha, no PII, URLs stripp
   assert.equal(o.environment, "production");
   assert.equal(o.release, "apex26@1f1a070");
   assert.equal(o.tracesSampleRate, 0);
-  assert.equal(o.sendDefaultPii, false);
+  assert.equal(o.dataCollection.userInfo, false);
+  assert.equal(o.dataCollection.cookies, false);
+  assert.equal(o.dataCollection.urlQueryParams, false);
   assert.equal(o.replaysSessionSampleRate, undefined);
   assert.equal(o.replaysOnErrorSampleRate, undefined);
   assert.equal(calls.tags["apex.build"], "1700");
