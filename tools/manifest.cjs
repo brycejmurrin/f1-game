@@ -405,6 +405,7 @@ const FULL = [
   "js/ui/hud-relative.js",   // opt-in RELATIVE box: road neighbours ±2, gaps, laps up/down — for GameHud
   "js/ui/hud-strategy.js",   // opt-in STRATEGY panel: tyre laps, pit loss, next stop, undercut cue — for GameHud
   "js/camera/cam-groups.js", // CamGroups: ONBOARD / COCKPIT_LAYOUT camera tables (hud-layout + hud.js read at eval)
+  "js/ui/hud-layout-pack.js", // HudLayoutPack: phone 150% dock packer (HudLayout destructures it at eval)
   "js/ui/hud-layout.js",     // per-element HUD move/size (profile x cockpit/other layouts); builds DISPLAY › HUD › MOVE & SIZE
   "js/ui/hud-elements.js",   // per-element HUD toggles (runtime checklist; body[data-hud-hide]); its rows derive from HudLayout.WIDGETS at eval
   "js/ui/title-layout.js",   // --tl-* tokens at eval (index.html painted the first answer); builds APPEARANCE › TITLE LAYOUT
@@ -724,6 +725,7 @@ const HARD_EDGES = [
   ["js/ui/setting-row.js", "js/ui/a11y-opts.js"],
   ["js/ui/title-fx.js", "js/ui/a11y-opts.js"],   // wires REDUCE MOTION through TitleFx.choice/setChoice
   ["js/core/store.js", "js/ui/hud-elements.js"],
+  ["js/ui/hud-layout-pack.js", "js/ui/hud-layout.js"], // HudLayout re-exports PACK_AIR / packPhoneRects at eval
   ["js/ui/hud-layout.js", "js/ui/hud-elements.js"], // ELEMENTS derives from HudLayout.WIDGETS at eval (#7924 m6)
   ["js/core/script-loader.js", "js/ui/hud-layout.js"], // saved HUD colors request their policy at eval
   ["js/core/store.js", "js/ui/hud-layout.js"],    // binds GameStore.store and applies the layout at eval
@@ -2356,6 +2358,7 @@ const FULL_TIERS = {
     "js/ui/hud-relative.js": "menu",
     "js/ui/hud-strategy.js": "menu",
     "js/camera/cam-groups.js": "race",
+    "js/ui/hud-layout-pack.js": "menu",
     "js/ui/hud-layout.js": "menu",
     "js/ui/title-layout.js": "menu",
     "js/ui/pause-opts.js": "menu",
