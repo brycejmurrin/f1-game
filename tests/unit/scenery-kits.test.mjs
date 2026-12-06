@@ -748,7 +748,7 @@ test("fence footings reach terrain or the universal floor without moving tilted 
   function fenceFixture(terrain, floorY) {
     const Geom = load("js/track/core/geom.js", "TrackGeom");
     const Structures = load("js/track/scenery/structures.js", "SceneryStructures", {
-      TrackSceneryData: {}, Tracks: { terrainY: () => terrain }, M4: { vadd: Geom.vadd },
+      TrackSceneryData: {}, M4: { vadd: Geom.vadd },
     });
     const u = [0.08, Math.sqrt(1 - 0.08 ** 2), 0], r = [u[1], -u[0], 0], t = [0, 0, 1];
     const records = [];
@@ -757,7 +757,7 @@ test("fence footings reach terrain or the universal floor without moving tilted 
       out: {}, track, def: {}, n: 100, ds: 1, hw: [], px: [], py: [], pz: [], MAT: {},
       kitOf: () => "chainlink", indexBarrier: () => {}, noteSpan: () => {},
       noteSuppressed: () => {}, onTrack: () => false,
-      anchor: () => ({ c: [0, 4, 0], r, u, t }), vadd: Geom.vadd,
+      terrainYAt: () => terrain, anchor: () => ({ c: [0, 4, 0], r, u, t }), vadd: Geom.vadd,
       instance: (key, placement, build) => {
         const ops = [];
         build({ cyl: (...args) => ops.push(["cyl", ...args]), box: (...args) => ops.push(["box", ...args]) });

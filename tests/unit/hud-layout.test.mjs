@@ -15,9 +15,10 @@ import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { stubHudLayout } from "../helpers/hud-layout-stub.mjs";
 
 const CAMG = fs.readFileSync(path.join(ROOT, "js/camera/cam-groups.js"), "utf8");
-// hud-layout reads CamGroups at eval (tools/manifest.cjs HARD_EDGES), so every
-// harness evaluates the two together, in load order.
-const SRC = CAMG + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
+const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
+// hud-layout reads CamGroups and HudLayoutPack at eval (tools/manifest.cjs HARD_EDGES), so every
+// harness evaluates them together, in load order.
+const SRC = CAMG + "\n" + PACK + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
 const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");

@@ -18,10 +18,10 @@ function boot(storage = new Map()) {
   sb.window = sb;
   const ctx = vm.createContext(sb);
   for (const f of ['js/core/mat4.js', 'js/input/tilt-roll.js', 'js/input/bindings.js', 'js/input/pad-menu.js', 'js/input/haptics.js', 'js/input/pedal-travel.js', 'js/input/hold-buttons.js', 'js/input/controller-profiles.js', 'js/input/input.js']) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
-  const Input = vm.runInContext('Input', ctx), Profiles = vm.runInContext('ControllerProfiles', ctx);
+  const Input = vm.runInContext('Input', ctx), Profiles = vm.runInContext('ControllerProfiles', ctx), InputBindings = vm.runInContext('InputBindings', ctx);
   Input.init(el());
   const drive = (pad) => { state.pads = [pad]; (listeners.gamepadconnected || []).forEach((fn) => fn({ gamepad: pad })); clock.t += 17; Input.poll(); };
-  return { Input, Profiles, drive, storage, clock, state, disconnect(p) {
+  return { Input, Profiles, InputBindings, drive, storage, clock, state, disconnect(p) {
     state.pads = state.pads.filter((device) => device !== p);
     listeners.gamepaddisconnected.forEach((fn) => fn({ gamepad: p }));
   } };
@@ -394,4 +394,42 @@ test('a pad slot saved as the string "7" is accepted by profiles and the axis ma
   const m = Input.getPadAxisMap();
   assert.equal(m.steer, 7, 'string "7" is coerced');
   assert.notEqual(m.throttle, 32); assert.notEqual(m.brake, -1);
+});
+
+test("padIndex agrees on numeric strings, negatives, NaN, floats and out of range", () => {
+  const { Profiles, InputBindings } = boot();
+  const viaClean = (v) => Profiles.clean({
+    devices: [{ id: "p", buttons: { gas: [v, null] } }],
+  }).devices[0].buttons.gas[0];
+  const cases = [
+    ["7", 7],
+    ["  7 ", 7],
+    ["08", 8],
+    ["+4", 4],
+    ["", null],
+    ["   ", null],
+    ["7.5", null],
+    ["32", null],
+    ["-1", null],
+    ["NaN", null],
+    [0, 0],
+    [31, 31],
+    [7.0, 7],
+    [32, null],
+    [-1, null],
+    [1.5, null],
+    [NaN, null],
+    [Infinity, null],
+    [-Infinity, null],
+    [null, null],
+    [undefined, null],
+    [true, null],
+  ];
+  for (const [v, expected] of cases) {
+    const label = typeof v === "number" && !Number.isFinite(v) ? String(v) : JSON.stringify(v);
+    assert.equal(InputBindings.padIndex(v), expected, `InputBindings.padIndex ${label}`);
+    assert.equal(Profiles.padIndex(v), expected, `ControllerProfiles.padIndex ${label}`);
+    assert.equal(viaClean(v), expected, `ControllerProfiles.clean ${label}`);
+  }
+  assert.equal(InputBindings.padIndex, Profiles.padIndex, "both entry points are the one function");
 });

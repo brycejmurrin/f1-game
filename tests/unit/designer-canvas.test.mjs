@@ -679,3 +679,82 @@ test("a resize re-fits the loop unless the player moved the view (clean-room 67)
   h.cv.resize();
   assert.equal(h.cv.view().scale, zoomed, "a zoomed view survives the resize");
 });
+
+// #8338 row 11 pin, recorded on the tip before the view-transform extraction.
+// A 100 m square, the published view (world → screen), and the insert the
+// canvas commits at that screen point (screen → world). Three zoom/pan states;
+// the third also sets a non-1 devicePixelRatio. The closing-edge midpoint
+// inserts at index 4. Numbers are the tip's — a transform edit has to match them.
+const VIEW_PIN = [
+  {
+    name: "fit", dpr: 1,
+    view: { scale: 3.28, cx: 50, cz: 50, w: 640, h: 400 },
+    backing: [640, 400],
+    screen: { x: 156, y: 200 },
+    cornerIndex: 0, insertIndex: 4, kind: "insert", back: [0, 50],
+  },
+  {
+    name: "zoom", dpr: 1,
+    view: { scale: 6.56, cx: 50, cz: 50, w: 640, h: 400 },
+    backing: [640, 400],
+    screen: { x: -8, y: 200 },
+    cornerIndex: 0, insertIndex: 4, kind: "insert", back: [0, 50],
+  },
+  {
+    name: "zoom-pan-dpr", dpr: 2,
+    view: { scale: 6.56, cx: 43.90243902439025, cz: 53.65853658536585, w: 640, h: 400 },
+    backing: [1280, 800],
+    screen: { x: 32, y: 176 },
+    cornerIndex: 0, insertIndex: 4, kind: "insert", back: [0, 50],
+  },
+];
+
+test("view transform: square-loop world to screen to world round trip and insert index (#8338)", () => {
+  const square = [[0, 0], [100, 0], [100, 100], [0, 100]];
+  const probe = [0, 50];
+  const states = [
+    { name: "fit", dpr: 1, zoom: 1, pan: null },
+    { name: "zoom", dpr: 1, zoom: 2, pan: null },
+    { name: "zoom-pan-dpr", dpr: 2, zoom: 2, pan: [40, -24] },
+  ];
+  const rows = [];
+  for (const st of states) {
+    const h = boot({}, square.map((p) => p.slice()));
+    h.ctx.devicePixelRatio = st.dpr;
+    h.cv.resize();
+    if (st.zoom !== 1) h.cv.zoom(st.zoom);
+    if (st.pan) {
+      const v = h.cv.view();
+      const a = { clientX: v.w / 2, clientY: v.h / 2 };
+      const b = { clientX: a.clientX + st.pan[0], clientY: a.clientY + st.pan[1] };
+      h.fire("pointerdown", a);
+      h.fire("pointermove", b);
+      h.fire("pointerup", b);
+    }
+    const view = plain(h.cv.view());
+    const screen = h.scr(probe);
+    const corner = h.scr(square[0]);
+    h.fire("pointerdown", corner, 1, { pointerType: "mouse" });
+    const cornerIndex = h.cv.selection().sel;
+    h.fire("pointerup", corner, 1, { pointerType: "mouse" });
+    h.fire("pointerdown", { clientX: screen.clientX, clientY: screen.clientY }, 1, { pointerType: "mouse" });
+    const insertIndex = h.cv.selection().sel;
+    h.fire("pointerup", { clientX: screen.clientX, clientY: screen.clientY }, 1, { pointerType: "mouse" });
+    const change = h.ev.changes.at(-1);
+    const back = change ? plain(change.pts[insertIndex]) : null;
+    rows.push({
+      name: st.name, dpr: st.dpr, view, backing: [h.canvas.width, h.canvas.height],
+      screen: { x: screen.clientX, y: screen.clientY },
+      cornerIndex, insertIndex, kind: change && change.kind, back,
+    });
+  }
+  assert.deepEqual(rows, VIEW_PIN);
+  for (const row of rows) {
+    const v = row.view, back = row.back;
+    const sx = (back[0] - v.cx) * v.scale + v.w / 2;
+    const sy = (back[1] - v.cz) * v.scale + v.h / 2;
+    assert.ok(Math.abs(sx - row.screen.x) < 1e-9 && Math.abs(sy - row.screen.y) < 1e-9, row.name + " round trip");
+    assert.equal(row.insertIndex, 4, row.name + " insert index");
+    assert.equal(row.backing[0], Math.round(640 * row.dpr));
+  }
+});

@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { loadCrests, paintAt } from "../../tools/car/crest-sweep.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
@@ -468,9 +470,10 @@ test("optional colour inheritance and palette selection stay accessible through 
   const dom = makeDom(), draft = { nose: "#ff0000" };
   const ctx = vm.createContext({ document: dom.document, d: draft, LIV_ROW_HINT: {},
     palRows: [], deps: [{ ctl: [1] }], surfaceControls: null, flushLivPreview() {} });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/livery-design-editor.js"), "utf8"), ctx, { filename: absSrc("js/garage/livery-design-editor.js") });
   const sheet = source("js/garage/setup-sheet.js");
-  vm.runInContext('let paletteKey = null; const paletteColours = () => ["#ff0000", "#00ff00"];'
-    + fnSource(sheet, "function attrIf(") + ";\n" + fnSource(sheet, "function propIf(") + ";\n"
+  vm.runInContext('const { attrIf, propIf } = GarageLiveryDesignEditor;\n'
+    + 'let paletteKey = null; const paletteColours = () => ["#ff0000", "#00ff00"];'
     + fnSource(sheet, "const refreshPalettes = (drag) => {")
     + ';\nfunction applyPreview(drag) { refreshPalettes(drag); }\n'
     + fnSource(sheet, "const colorRow = (label, key, allowNone) => {"), ctx);
@@ -640,6 +643,32 @@ test("a colour drag step writes nothing the editor already shows", async () => {
     await Promise.resolve(); await Promise.resolve();   // explain() runs a microtask later
   }
   assert.deepEqual(writes, [], "no DOM write on a colour-only drag step");
+});
+
+test("write-on-change performs no setAttribute or assignment when the value is unchanged", () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/livery-design-editor.js"), "utf8"), ctx, { filename: absSrc("js/garage/livery-design-editor.js") });
+  const { attrIf, propIf } = vm.runInContext("GarageLiveryDesignEditor", ctx);
+  let sets = 0;
+  const el = {
+    attrs: { "aria-pressed": "false" },
+    getAttribute(k) { return this.attrs[k]; },
+    setAttribute(k, v) { sets++; this.attrs[k] = v; },
+  };
+  attrIf(el, "aria-pressed", "false");
+  assert.equal(sets, 0, "unchanged attribute");
+  attrIf(el, "aria-pressed", "true");
+  assert.equal(sets, 1, "changed attribute");
+  let assigns = 0;
+  const box = { _disabled: false };
+  Object.defineProperty(box, "disabled", {
+    get() { return this._disabled; },
+    set(v) { assigns++; this._disabled = v; },
+  });
+  propIf(box, "disabled", false);
+  assert.equal(assigns, 0, "unchanged property");
+  propIf(box, "disabled", true);
+  assert.equal(assigns, 1, "changed property");
 });
 
 test("SWAP COLOURS on an unset-tint floor design keeps the design off the body colour (#6864 H1)", () => {

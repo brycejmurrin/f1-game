@@ -16,9 +16,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const tokens = fs.readFileSync(path.join(ROOT, "css/tokens.css"), "utf8");
 const responsive = fs.readFileSync(path.join(ROOT, "css/responsive.css"), "utf8");
 const scaleJs = fs.readFileSync(path.join(ROOT, "js/ui/scale.js"), "utf8");

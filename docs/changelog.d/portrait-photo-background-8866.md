@@ -1,0 +1,1 @@
+Fixed: On a portrait phone, Photo Studio's untouched frame follows the photo, so a tall capture or import sets the portrait title and a landscape photo still sets the landscape one. The portrait title shows that photo through a lighter wash instead of a near-black screen (#8866).

@@ -17,6 +17,7 @@ import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/hud-arrange.js"), "utf8");
 const EDITOR = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-editor.js"), "utf8");
 const DOCK = fs.readFileSync(path.join(ROOT, "js/ui/dock-layout.js"), "utf8");
+const PACK = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout-pack.js"), "utf8");
 const POLICY = fs.readFileSync(path.join(ROOT, "js/ui/hud-layout.js"), "utf8");
 const ROW = fs.readFileSync(path.join(ROOT, "js/ui/setting-row.js"), "utf8");
 
@@ -33,7 +34,7 @@ function visibilityPolicy(elements, stored = {}, rows = {}, environment = {}) {
   loadUiShape(ctx);
   // UiShape.phone() is HudLayout's phone test (#7924 m6): follow the HudElements stub's answer.
   if (elements && elements.phone) vm.runInContext('UiShape = Object.freeze(Object.assign({}, UiShape, { phone: () => HudElements.phone() }));', ctx);
-  vm.runInContext(POLICY.replace(/^const\b/gm, 'var'), ctx);
+  vm.runInContext((PACK + "\n" + POLICY).replace(/^const\b/gm, 'var'), ctx);
   return ctx.HudLayout;
 }
 

@@ -192,12 +192,15 @@ test("BACK asks Escape first: an inner handler that claims it keeps the screen; 
   const focused = { dispatchEvent(ev) { seen.push(ev.key); win.keydown(ev); if (env.claim) ev.preventDefault(); return !ev.defaultPrevented; } };
   const ctx = vm.createContext({
     location: { search: "", pathname: "/f1-game/", hash: "" }, history, URLSearchParams, KeyboardEvent,
-    document: { activeElement: focused },
+    document: { activeElement: focused, readyState: "loading", addEventListener() {} },
     UiLayers: { inRace: () => false, top: () => env.layer },
     TopModal: { escapeTop: () => { clicks.push("door"); return true; } },
     Log: { info() {} }, setTimeout() {},
     window: { addEventListener: (t, fn) => { win[t] = fn; } },
   });
+  ctx.window.UiLayers = ctx.UiLayers;
+  vm.runInContext(MODAL_SRC, ctx, { filename: absSrc("js/ui/modal.js") });
+  if (ctx.window.TopModal.escapeFirst) ctx.TopModal.escapeFirst = ctx.window.TopModal.escapeFirst;
   vm.runInContext(SRC + ";globalThis.DeepLink = DeepLink;", ctx, { filename: absSrc("js/ui/deep-link.js") });
   ctx.DeepLink.create({ els: { overlay: { hidden: false } }, $: () => null });
   const back = () => { history.state = { [ctx.DeepLink.BASE]: 1 }; win.popstate(); };
@@ -258,3 +261,136 @@ test("a section contents link scrolls in place and replaces the hash: no history
   const missing = link("#nowhere"); ctx.DeepLink.onSectionLink(missing);
   assert.equal(missing.defaultPrevented, false, "a link with no target falls back to the browser");
 });
+
+// PIN (tip f43a1452, before escapeFirst moved): one keydown-Escape table for the
+// three sources #7924 names, plus search-clear-before-BACK. Circuit search is the
+// real select-screen.js listener. Settings search is the real settings-search.js
+// listener. Touch BACK is deep-link's popstate. Keyboard is a keydown at the
+// field. Pad B is the two dispatches pad-menu.js uses: keydown at the field for
+// a non-dialog, and a cancel event on a wired dialog. A push "during" the
+// dispatch is a real key re-arming the sentinel; "after" is BACK re-arming once
+// the synthetic Escape (synthEsc) has finished.
+const SELECT_SRC = readFileSync(new URL("../../js/ui/select-screen.js", import.meta.url), "utf8");
+const SETTINGS_SEARCH_SRC = readFileSync(new URL("../../js/ui/settings-search.js", import.meta.url), "utf8");
+const MODAL_SRC = readFileSync(new URL("../../js/ui/modal.js", import.meta.url), "utf8");
+const CIRCUIT_ESC = (() => {
+  const mark = 'if (!t || t.id !== "sel-track-search" || !t.value) return;';
+  const at = SELECT_SRC.indexOf(mark);
+  const head = SELECT_SRC.lastIndexOf('window.addEventListener("keydown", (e) => {', at);
+  const tail = SELECT_SRC.indexOf("}, true);", at);
+  if (head < 0 || tail < 0) throw new Error("circuit search Escape listener moved");
+  return SELECT_SRC.slice(head, tail + "}, true);".length);
+})();
+
+const ESCAPE_ROWS = [
+  { id: "touch BACK, circuit search filled", source: "back", field: "circuit", value: "spa", trace: ["clear"], pushes: ["after"], valueAfter: "" },
+  { id: "touch BACK, circuit search empty", source: "back", field: "circuit", value: "", trace: ["door"], pushes: ["after"], valueAfter: "" },
+  { id: "touch BACK, settings search filled", source: "back", field: "settings", value: "aero", trace: ["clear"], pushes: ["after"], valueAfter: "" },
+  { id: "touch BACK, settings search empty", source: "back", field: "settings", value: "", trace: ["door"], pushes: ["after"], valueAfter: "" },
+  { id: "keyboard Escape, circuit search filled", source: "key", field: "circuit", value: "spa", trace: ["clear"], pushes: ["during"], valueAfter: "" },
+  { id: "keyboard Escape, circuit search empty", source: "key", field: "circuit", value: "", trace: ["door"], pushes: ["during"], valueAfter: "" },
+  { id: "keyboard Escape, settings search filled", source: "key", field: "settings", value: "aero", trace: ["clear"], pushes: ["during"], valueAfter: "" },
+  { id: "keyboard Escape, settings search empty", source: "key", field: "settings", value: "", trace: ["door"], pushes: ["during"], valueAfter: "" },
+  { id: "pad B key, circuit search filled", source: "pad-key", field: "circuit", value: "spa", trace: ["clear"], pushes: ["during"], valueAfter: "" },
+  { id: "pad B key, circuit search empty", source: "pad-key", field: "circuit", value: "", trace: ["door"], pushes: ["during"], valueAfter: "" },
+  { id: "pad B key, settings search filled", source: "pad-key", field: "settings", value: "aero", trace: ["clear"], pushes: ["during"], valueAfter: "" },
+  { id: "pad B key, settings search empty", source: "pad-key", field: "settings", value: "", trace: ["door"], pushes: ["during"], valueAfter: "" },
+  { id: "pad B cancel, circuit search stays (keydown-only clear)", source: "pad-cancel", field: "circuit", value: "spa", trace: ["door"], pushes: [], valueAfter: "spa" },
+  { id: "pad B cancel, circuit search empty", source: "pad-cancel", field: "circuit", value: "", trace: ["door"], pushes: [], valueAfter: "" },
+  { id: "pad B cancel, settings search filled", source: "pad-cancel", field: "settings", value: "aero", trace: ["clear"], pushes: [], valueAfter: "" },
+  { id: "pad B cancel, settings search empty", source: "pad-cancel", field: "settings", value: "", trace: ["door"], pushes: [], valueAfter: "" },
+];
+
+function runEscapeRow(row) {
+  const trace = [], pushes = [];
+  let inDispatch = false;
+  const history = {
+    state: null,
+    pushState(s) { pushes.push(inDispatch ? "during" : "after"); this.state = s; },
+    replaceState(s) { this.state = s; },
+  };
+  function bind(node) {
+    node._L = [];
+    node.addEventListener = (type, fn, opt) => {
+      node._L.push({ type, fn, capture: opt === true || !!(opt && opt.capture) });
+    };
+    node.dispatchEvent = (ev) => deliver(node, ev);
+    return node;
+  }
+  function deliver(target, ev) {
+    ev.target = target;
+    inDispatch = true;
+    try {
+      for (const node of [window, document, target]) {
+        for (const L of node._L) if (L.type === ev.type && L.capture) L.fn.call(node, ev);
+        if (ev._stop) return;
+      }
+      for (const L of target._L) if (L.type === ev.type && !L.capture) L.fn.call(target, ev);
+    } finally { inDispatch = false; }
+  }
+  function KeyEvent(type, init = {}) {
+    this.type = type;
+    this.defaultPrevented = false;
+    this._stop = false;
+    Object.assign(this, init);
+  }
+  KeyEvent.prototype.preventDefault = function () { this.defaultPrevented = true; };
+  KeyEvent.prototype.stopPropagation = function () { this._stop = true; };
+  const circuit = bind({ id: "sel-track-search", value: "", dataset: {}, closest: () => null });
+  const settings = bind({
+    id: "pm-find", value: "", dataset: {},
+    closest: (sel) => (sel === "[data-settings-search]" ? {} : null),
+    oninput() { trace.push("clear"); },
+  });
+  const door = { id: "sel-back", disabled: false, click() { trace.push("door"); } };
+  const layer = bind({
+    id: "select", tagName: "DIALOG", hidden: true, open: false, tabIndex: 0,
+    showModal() { this.open = true; }, close() { this.open = false; },
+    hasAttribute: () => false, setAttribute() {}, getAttribute: (k) => (k === "data-esc-close" ? "sel-back" : null),
+    contains: () => false, querySelectorAll: () => [],
+  });
+  const window = bind({});
+  const document = bind({
+    readyState: "loading", body: { hasAttribute: () => false }, activeElement: circuit,
+    getElementById: (id) => (id === "sel-back" ? door : null),
+    querySelectorAll: () => [],
+  });
+  const layers = { inRace: () => false, top: () => layer, trackDialog() {} };
+  const ctx = vm.createContext({
+    window, document, history, location: { search: "", pathname: "/", hash: "" },
+    URLSearchParams, KeyboardEvent: KeyEvent, Event: KeyEvent, Log: { info() {}, warn() {} },
+    setTimeout() {}, UiLayers: layers, applyTrackSearch() { trace.push("clear"); },
+    MutationObserver: function MutationObserver() {}, HTMLDialogElement: function HTMLDialogElement() {},
+  });
+  ctx.MutationObserver.prototype.observe = function () {};
+  ctx.window.UiLayers = layers;
+  vm.runInContext(CIRCUIT_ESC, ctx, { filename: absSrc("js/ui/select-screen.js") });
+  vm.runInContext(SETTINGS_SEARCH_SRC, ctx, { filename: absSrc("js/ui/settings-search.js") });
+  vm.runInContext(MODAL_SRC, ctx, { filename: absSrc("js/ui/modal.js") });
+  ctx.TopModal = ctx.window.TopModal;
+  ctx.window.TopModal.wire(layer);
+  ctx.document.addEventListener("keydown", ctx.TopModal.onEscape, true);
+  vm.runInContext(SRC + ";globalThis.DeepLink = DeepLink;", ctx, { filename: absSrc("js/ui/deep-link.js") });
+  ctx.DeepLink.create({ els: { overlay: { hidden: false } }, $: () => null });
+  pushes.length = 0;
+  const field = row.field === "settings" ? settings : circuit;
+  field.value = row.value;
+  document.activeElement = field;
+  // The sentinel is spent (a back already popped it). A real key re-arms during
+  // the event; BACK's synthetic Escape must not, so onBack re-arms once after.
+  history.state = { [ctx.DeepLink.BASE]: 1 };
+  if (row.source === "back") window._L.find((L) => L.type === "popstate").fn();
+  else if (row.source === "pad-cancel") layer.dispatchEvent(new ctx.Event("cancel", { cancelable: true }));
+  else {
+    const init = { key: "Escape", bubbles: true, cancelable: true };
+    if (row.source === "key") init.code = "Escape";
+    field.dispatchEvent(new ctx.KeyboardEvent("keydown", init));
+  }
+  return { trace: [...trace], pushes: [...pushes], value: field.value };
+}
+
+for (const row of ESCAPE_ROWS) {
+  test(`escape sources: ${row.id}`, () => {
+    assert.deepEqual(runEscapeRow(row), { trace: row.trace, pushes: row.pushes, value: row.valueAfter }, row.id);
+  });
+}

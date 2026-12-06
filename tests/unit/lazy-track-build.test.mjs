@@ -4,16 +4,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { symbolSource } from "../helpers/game-source.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const M = require(join(ROOT, "tools/manifest.cjs"));
 const src = (f) => readFileSync(join(ROOT, f), "utf8");
 
 const TRACK_BUILD = [
+  "js/render/shared/mesh-detail-subdivide.js",
   "js/render/shared/mesh-detail.js",
   "js/track/scenery/graph.js",
   "js/track/scenery/geo-buffers.js",

@@ -518,9 +518,10 @@ const ShareCode = (function () {
   }
 
   // KINDS / LAST_KEY / UNDO_KEY stay module-local (codec + undo bag).
+  // clock is the one lap formatter (m:ss.mmm). ShareCardData.lapTime reads it at call time.
   return {
     encode, decode, apply, undo, consumeHash, withoutShare, messageFor,
-    recordSession, lastSession, continueHint,
+    recordSession, lastSession, continueHint, clock,
   };
 })();
 Object.freeze(ShareCode);

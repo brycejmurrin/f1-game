@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 
 // LampChunks is the ONE home of per-chunk lamp selection (nearest-K whose
 // radius reaches the chunk AABB, capped by the 0..1 knob) shared by GLX and
@@ -11,7 +11,6 @@ import { createRequire } from "node:module";
 // renderers rely on: same (lights identity, knob) -> the SAME table object
 // (bake once), new lights array or moved knob -> a fresh bake.
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const MAN = require(join(ROOT, "tools/manifest.cjs"));
 const SRC_PATH = (MAN.PATHS && MAN.PATHS.LAMP_CHUNKS) || "js/render/shared/lamp-chunks.js";

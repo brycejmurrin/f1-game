@@ -125,6 +125,7 @@ test("folded pit roof preserves lane, bays, signs and lights with bounded closed
     const out = { pos: [], nrm: [], col: [], idx: [], mat: [] }, lamps = [];
     const result = SP.build({ track, out, rawBox: env.TrackGeom.addBox, rawEmit: env.TrackGeom.emit,
       upOf: env.TrackMesh.upOf, bankOffsetAt: env.TrackMesh.bankOffsetAt, curvature: curve,
+      terrainYAt: (x, z) => env.Tracks.terrainY(track, x, z),
       registerLamp: (lamp) => { lamps.push(lamp); return true; } });
     env.trim(0);
     return { track, out, lamps, result };

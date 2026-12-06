@@ -7,10 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { webcrypto } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const run = (ctx, f, tail = "") =>
   vm.runInContext(read(f).replace(/^const\b/gm, "var") + tail, ctx, { filename: absSrc(f) });

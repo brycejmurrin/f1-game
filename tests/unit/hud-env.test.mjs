@@ -58,7 +58,7 @@ test("rev does not move on a no-op; it moves when a value changes", () => {
 });
 
 test("the size variables have one reader: no hand parse left in the HudEnv call sites", () => {
-  const files = ["js/ui/hud.js", "js/ui/hud-layout.js", "js/ui/hud-relative.js", "js/ui/hud-minimap.js",
+  const files = ["js/ui/hud.js", "js/ui/hud-layout-pack.js", "js/ui/hud-layout.js", "js/ui/hud-relative.js", "js/ui/hud-minimap.js",
     "js/ui/title-layout.js", "js/ui/look-avail.js", "js/editor/designer.js", "js/garage/setup-sheet.js"];
   const hand = /getPropertyValue\(\s*["']--(?:hud|ui)-scale["']\s*\)|--ui-scale\\s\*:/;
   for (const f of files) assert.ok(!hand.test(read(f)), `${f} parses a size variable by hand; read UiScale.env()`);
