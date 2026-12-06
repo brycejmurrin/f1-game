@@ -8563,7 +8563,7 @@ function render(dt) {
 // HUD + minimap live in js/ui/hud.js (GameHud.create(G) below).
 
 // ---------- main loop ----------
-let physAcc = 0;                 // leftover sim time carried between frames
+let physAcc = 0;                 // leftover sim time the render alpha reads
 // When the local car's pose IS, on the frame clock: the end of the last physics
 // step. netPlay.tick runs BEFORE this frame's steps, so the pose it publishes is
 // last frame's — stamping it `now` made every rival draw us 16–33 ms (a metre or
@@ -8688,28 +8688,25 @@ function tickBody(now) {
   // the next frame; cap the substeps so a stall can't trigger a spiral of death.
   // Only where update() advances anyone — elsewhere it returns immediately.
   if (!frozen && track && (state === "race" || state === "count" || (state === "results" && RaceCeremony.get()?.playerDrives()))) {   // track: null mid stepped switch (K1)
-    physAcc += simTime;
-    let steps = 0;
     PerfSpans.begin("physics");
-    while (physAcc >= PHYS_DT && steps < 5) {
-      // snapshot each car's pre-step arc/lateral position so render can interpolate
-      // between the last two physics steps (snapshotting every step leaves rPrev*
-      // holding the state just before the final step taken this frame).
+    // PhysicsConsts.fixedStep owns the bank (cap 5, keep the sub-step remainder).
+    // The object is this frame's view of physAcc, the binding renderAlpha reads.
+    // Snapshot before each step so render interpolates the last two physics poses.
+    const physBank = { get acc() { return physAcc; }, set acc(v) { physAcc = v; } };
+    const stepped = PhysicsConsts.fixedStep(physBank, simTime, 5, (_i, last) => {
       for (let i = 0; i < cars.length; i++) {
         const c = cars[i]; c.rPrevS = c.s; c.rPrevX = c.x;
         c.rPrevPx = c.px; c.rPrevPz = c.pz;   // every car interpolates world px/pz
         c.rPrevYawVis = c.yawVis;             // orientation interpolates like position
         c.rPrevHead = c.head;                 // world heading interpolates like position too
       }
-      _audioParamStep = physAcc - PHYS_DT < PHYS_DT || steps === 4;   // this frame's last step
+      _audioParamStep = last;   // this frame's last step
       PerfSpans.begin("update"); update(PHYS_DT); PerfSpans.end("update");
-      physAcc -= PHYS_DT; steps++;
-    }
+    }, "keep");
     PerfSpans.end("physics");
     _audioParamStep = true;   // any other update() caller (the __apex step hooks) sets them
-    const dropped = steps === 5 && physAcc >= PHYS_DT ? physAcc - physAcc % PHYS_DT : 0;   // only what the line below drops; the sub-step remainder carries
-    PerfGov.recordSimulation(steps, dropped);
-    if (dropped) physAcc %= PHYS_DT;   // fell badly behind — drop the backlog, keep the sub-step remainder (a clean 5-step frame lost up to a step: Fix Your Timestep)
+    const dropped = stepped.dropped;   // whole steps past the cap; the sub-step remainder stays in physAcc
+    PerfGov.recordSimulation(stepped.steps, dropped);
     if ((state === "count" || state === "race") && typeof carDraw !== "undefined") carDraw.drainDeferredCarWarm(4, state === "count");   // rear grid atlases + casters, a budget a frame under the lights or after a green that skips them (go, goRolling; #5830); no CarDraw: results-cam.test
     if (state === "count" && !netStart && !(netPlay && netPlay.awaitingStart && netPlay.awaitingStart())) countT += startLights.countCredit(_dtMs / 1000, dt, dropped);   // solo lights on the wall clock, not the step cap (#1882)
     _poseAt = now - physAcc * 1000;   // the stepped pose lags this frame by the unspent remainder

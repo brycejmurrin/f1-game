@@ -121,7 +121,10 @@ test('online Photo camera input integrates while shared physics continues; solo 
       banner: { tick() {}, clear() {}, announce() {}, get t() { return 0; } }, feel: { shake: 0, camRoll: 0, hitStop: 0 },
       clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), updateHud() {},
       render: () => calls.render++, updatePhotoCam: () => calls.photo++, update: () => calls.physics++ };
-    vm.runInNewContext(tick + '\ntickBody(20);', sandbox);
+    sandbox.window = sandbox;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(src("js/physics/consts.js"), ctx, { filename: absSrc("js/physics/consts.js") });
+    vm.runInContext(tick + "\ntickBody(20);", ctx);
     assert.equal(calls.photo, photo ? 1 : 0, `${online ? 'online' : 'solo'} photo camera`);
     assert.equal(calls.render, 1);
     assert.equal(calls.physics, online ? 1 : 0, 'one player taking a photo cannot freeze a shared world');

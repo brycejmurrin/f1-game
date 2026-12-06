@@ -289,6 +289,41 @@ window.PhysicsConsts = {
 // `1 / 60` in seven places, which would have drifted apart the day a
 // higher-rate mode changed the loop's step.
 window.PhysicsConsts.FIXED_DT = 1 / 60;
+// One fixed-step bank for every caller: the rAF loop (tickBody, cap 5) and
+// __apex step()/act() (ApexLobby.simSteps, cap one simulated hour). `state.acc`
+// is that caller's leftover seconds; this function is the only writer, so the
+// two loops cannot grow a second copy of the count. `onStep(index, last)` runs
+// once per emitted FIXED_DT step (last is the step this call actually takes).
+// overCap, when more than maxSteps are due:
+//   "keep" — drop whole steps of backlog, keep the sub-step remainder (rAF
+//            spiral-of-death; Fix Your Timestep)
+//   "drop" — zero the bank (the agent hour cap; the cut time is not carried)
+// The count is floor(acc/FIXED_DT + 1e-9): a bank one ulp under a step still
+// fires, which is the rule step()/act() already used for a whole-second lump.
+window.PhysicsConsts.fixedStep = function fixedStep(state, dt, maxSteps, onStep, overCap) {
+  const DT = window.PhysicsConsts.FIXED_DT;
+  const cap = maxSteps > 0 ? Math.floor(maxSteps) : 0;
+  state.acc += dt;
+  let due = Math.floor(state.acc / DT + 1e-9);
+  if (due < 0) due = 0;
+  const steps = due > cap ? cap : due;
+  if (onStep) for (let i = 0; i < steps; i++) onStep(i, i === steps - 1);
+  state.acc -= steps * DT;
+  let dropped = 0;
+  let capped = false;
+  if (due > cap && state.acc >= DT) {
+    capped = true;
+    if (overCap === "drop") {
+      dropped = state.acc;
+      state.acc = 0;
+    } else {
+      dropped = state.acc - state.acc % DT;
+      state.acc %= DT;
+    }
+  } else if (state.acc < 0) state.acc = 0;
+  const alpha = state.acc <= 0 ? 0 : Math.min(1, state.acc / DT);
+  return { steps: steps, dt: DT, alpha: alpha, leftover: state.acc, dropped: dropped, capped: capped };
+};
 // The |vx| floor (m/s) under every slip angle: PlayerForces' atan2(vLat, vx)
 // and GripSteer's β read this ONE number so the assist's slip matches the model.
 window.PhysicsConsts.SLIP_VX_FLOOR = 4;

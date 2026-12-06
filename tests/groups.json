@@ -515,6 +515,7 @@
     "// Car part fit (tools/car/car-fit-audit.mjs): GAP / PENETRATION / ZFIGHT / OPEN on box",
     "// fixtures, the --base comparison, and the Fenced Halo brow fixture. VM, ~2 s.",
     "tests/unit/fit-audit-car.test.mjs",
+    "tests/unit/fixed-step.test.mjs",
     "tests/unit/fixture-consumer-audit.test.mjs",
     "// #7930 member 1 pins (#7506 phase 1): flag-level numeric-compare census, two-compound session table; pure text / one VM boot, < 5 s.",
     "tests/unit/flag-level-census.test.mjs",
