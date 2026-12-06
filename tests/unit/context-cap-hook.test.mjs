@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 const HOOK = path.join(ROOT, ".claude/hooks/context-cap.py");
 
 function transcript(dir, brief, ctxK) {
@@ -29,7 +30,7 @@ const SOFT_TAIL = "Over the soft cap: finish the current unit, push, hand off (s
 function run(dir, payload, env = {}) {
   const r = spawnSync("python3", [HOOK], {
     input: JSON.stringify(payload), encoding: "utf8",
-    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", ...env },
+    env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", ...env },
   });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
@@ -78,7 +79,7 @@ test("over the hard cap an Agent spawn is denied; create_session is not this hoo
 test("guard mode refuses malformed input while advisory mode stays silent", () => {
   for (const payload of ["not json", "[]", '{"tool_input":[]}', '{"tool_input":0}', '{"tool_input":""}']) {
     const go = (guard) => spawnSync("python3", [HOOK, ...(guard ? ["--guard"] : [])], { input: payload, encoding: "utf8",
-      env: { ...process.env, CLAUDE_PROJECT_DIR: ROOT, APEX_CTX_CAP: "" } });
+      env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: ROOT, APEX_CTX_CAP: "" } });
     const guarded = go(true); assert.equal(guarded.status, 2, payload + " " + guarded.stderr); assert.match(guarded.stderr, /BLOCKED/);
     const advisory = go(false); assert.equal(advisory.status, 0, advisory.stderr); assert.equal(advisory.stdout, "");
   }
@@ -89,7 +90,7 @@ test("--guard fails closed on a missing transcript, advises on a first turn with
   try {
     const g = (payload, env = {}) => {
       const r = spawnSync("python3", [HOOK, "--guard"], { input: JSON.stringify(payload), encoding: "utf8",
-        env: { ...process.env, CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", ...env } });
+        env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: dir, APEX_CTX_CAP: "", APEX_CTX_SOFT: "", APEX_CTX_HARD: "", ...env } });
       assert.equal(r.status, 0, r.stderr);
       if (!r.stdout.trim()) return "none";
       const o = JSON.parse(r.stdout).hookSpecificOutput;

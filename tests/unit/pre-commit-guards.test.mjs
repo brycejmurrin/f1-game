@@ -4,6 +4,7 @@
 // Throwaway repos under artifacts/; GIT_* scrubbed like the hook (#1807).
 // Run: node --test tests/unit/pre-commit-guards.test.mjs
 import "../helpers/git-fixture-env.mjs"; // FIRST: scrubs the GIT_DIR & co. a git hook exports (#1807)
+import { cleanEnv as stripRunnerEnv } from "../helpers/clean-env.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -39,7 +40,7 @@ const ID = {
 };
 
 function cleanEnv(extra = {}) {
-  const env = { ...process.env, ...ID, ...extra };
+  const env = { ...stripRunnerEnv(), ...ID, ...extra };
   for (const name of execFileSync("git", ["rev-parse", "--local-env-vars"], {
     cwd: ROOT,
     encoding: "utf8",
@@ -85,7 +86,7 @@ function spawnTests(files, cwd) {
   return spawnSync(process.execPath, ["--test", ...files], {
     cwd,
     encoding: "utf8",
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "NODE_TEST_CONTEXT")),
+    env: Object.fromEntries(Object.entries(stripRunnerEnv()).filter(([key]) => key !== "NODE_TEST_CONTEXT")),
   });
 }
 

@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { parse } from "yaml";
 import assert from "node:assert/strict";
 import { decide, latestPrRunId, prNumberOf } from "../../tools/ci/ci-rerun.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const run = (o = {}) => ({ id: 1, status: "completed", conclusion: "failure", event: "pull_request", head_sha: "aaaa1111", run_attempt: 1, pull_requests: [{ number: 7 }], ...o });
 
@@ -89,7 +90,7 @@ test("replaying a close leaves reopened CI alone and a current close cleans up o
     exec 3>&1
   `;
   const cancelled = (state, closed_at) => execFileSync("bash", ["-c", mock + job.steps[0].run], {
-    encoding: "utf8", env: { ...process.env, REPO: "owner/repo", BRANCH: "topic", HEAD_REPO: "owner/repo",
+    encoding: "utf8", env: { ...cleanEnv(), REPO: "owner/repo", BRANCH: "topic", HEAD_REPO: "owner/repo",
       HEAD_SHA: old.head_sha, PR: "7", CLOSED_AT: close, LIVE: JSON.stringify({ state, closed_at }),
       RUNS: JSON.stringify({ workflow_runs: runs }) },
   }).split("\n").filter(line => line.startsWith("api -X POST")).map(line => Number(line.split("/").at(-2)));
@@ -138,7 +139,7 @@ test("scheduled cleanup cancels only old empty queued attempts and rechecks afte
     exec 4<<<"first recheck"
   `;
   const post = execFileSync("bash", ["-c", mock + job.steps[0].run], {
-    encoding: "utf8", env: { ...process.env, REPO: "owner/repo" },
+    encoding: "utf8", env: { ...cleanEnv(), REPO: "owner/repo" },
   }).split("\n").filter((line) => line.startsWith("api "));
   assert.deepEqual(post, [
     "api --include -X POST repos/owner/repo/actions/runs/1/cancel",

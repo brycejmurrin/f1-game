@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HOOK = path.join(ROOT, ".claude/hooks/memory-sync.sh");
@@ -26,7 +27,7 @@ function rig() {
   const repo = path.join(main, ".claude/memory");
   const run = (mode, extraEnv = {}, input = "") => {
     const r = spawnSync("bash", [HOOK, mode], { input, encoding: "utf8",
-      env: { ...process.env, CLAUDE_PROJECT_DIR: main, CLAUDE_CONFIG_DIR: cfg, APEX_MEMORY_SYNC: "1", CLAUDE_CODE_REMOTE: "", ...extraEnv } });
+      env: { ...cleanEnv(), CLAUDE_PROJECT_DIR: main, CLAUDE_CONFIG_DIR: cfg, APEX_MEMORY_SYNC: "1", CLAUDE_CODE_REMOTE: "", ...extraEnv } });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
   };
