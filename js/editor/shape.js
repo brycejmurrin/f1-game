@@ -11,7 +11,7 @@ const TrackShape = (function () {
   "use strict";
   const TAU = Math.PI * 2;
   const hyp = Math.hypot;
-  const wrapI = (i, N) => ((i % N) + N) % N;
+  const wrapI = (i, N) => M4.wrapMod(i, N);
   const mod2pi = (a) => ((a % TAU) + TAU) % TAU;
   const wrapAngle = (a) => { a = mod2pi(a); return a > Math.PI ? a - TAU : a; };
 

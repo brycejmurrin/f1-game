@@ -13,7 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 function load() {
   const ctx = { console, Math, Object, Array, Map, Number };
   vm.createContext(ctx);
-  for (const f of ["js/editor/shape.js", "js/editor/zones.js"]) {
+  for (const f of ["js/core/mat4.js", "js/editor/shape.js", "js/editor/zones.js"]) {
     vm.runInContext(readFileSync(join(root, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
   }
   return { Z: ctx.TrackZones, S: ctx.TrackShape };
@@ -23,11 +23,11 @@ function square() {
   return [[0, 0], [100, 0], [100, 100], [0, 100]];
 }
 
-test("wrap01 and cumArc: closed polygon length, fraction folded into [0, 1)", () => {
-  const { Z } = load();
-  assert.equal(Z.wrap01(1.25), 0.25);
-  assert.equal(Z.wrap01(-0.25), 0.75);
-  assert.equal(Z.wrap01(1), 0);
+test("editor wrapping preserves lap seams, fractional indices and invalid inputs", () => {
+  const { Z, S } = load();
+  assert.deepEqual([1.25, -0.25, 1, -1, -0, Number.EPSILON / 2].map(Z.wrap01), [0.25, 0.75, 0, 0, 0, 0]);
+  assert.deepEqual([-0.5, -1, 4, -4, 4.5].map((i) => S.wrapI(i, 4)), [3.5, 3, 0, 0, 0.5]);
+  assert.deepEqual([Z.wrap01(undefined), Z.wrap01(Infinity), S.wrapI(0, 0), S.wrapI(NaN, 4)], [NaN, NaN, NaN, NaN]);
   const c = Z.cumArc(square());
   assert.equal(c.join(","), "0,100,200,300,400");
 });
