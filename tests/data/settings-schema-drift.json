@@ -158,7 +158,7 @@
   ],
   "callSiteDefaultMismatch": [
     {
-      "file": "js/ui/hud-layout.js",
+      "file": "js/ui/hud-layout-pack.js",
       "key": "hudScale",
       "literal": 100,
       "spec": null

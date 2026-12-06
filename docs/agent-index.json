@@ -5608,6 +5608,11 @@
       "roster": "LAZY_UI_PRESETS"
     },
     {
+      "path": "js/ui/hud-layout-pack.js",
+      "global": "HudLayoutPack",
+      "roster": "tag"
+    },
+    {
       "path": "js/ui/hud-layout.js",
       "global": "HudLayout",
       "roster": "tag"
