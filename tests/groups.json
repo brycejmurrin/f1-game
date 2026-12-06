@@ -1301,6 +1301,7 @@
     "tests/unit/scenery-city-structures-axes.test.mjs",
     "tests/unit/scenery-engine-order.test.mjs",
     "tests/unit/scenery-ground-at.test.mjs",
+    "tests/unit/scenery-guards-spot.test.mjs",
     "tests/unit/scenery-guards.test.mjs",
     "// #8030: a graph batch under MODEL_INST_MIN_SAVED folds back into the soup; meshCensus counts referenced verts without compacting. VM graph, < 1 s.",
     "tests/unit/scenery-inst-min-saving.test.mjs",

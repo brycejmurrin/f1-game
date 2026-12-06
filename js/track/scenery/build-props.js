@@ -528,7 +528,14 @@ const TrackBuildProps = (function () {
       terrainY: terrainYAt,
       // true = clear; false = on the road; "pit" = inside the pit complex, which
       // modelGroup records as superseded rather than as a required failure.
-      preflight: (bounds) => (!rejBox(bounds.center, bounds.size, bounds.basis) ? true : (guards.pitRejected() ? "pit" : false)),
+      // spotState owns the road/pit answer; this line only folds it back to the tri-state.
+      preflight: (bounds) => {
+        const spot = SceneryGuards.spotState({
+          center: bounds.center, size: bounds.size, basis: bounds.basis,
+          rejBox, pitRejected: () => guards.pitRejected(),
+        });
+        return !spot.road ? true : (spot.pit ? "pit" : false);
+      },
       // HEIGHT-BLIND: is (x, z) within `margin` of the road's edge, at any
       // height? groundPatch asks it per cell of a patch the road hit (#5080).
       onRoad: (x, z, margin) => onTrack(x, z, margin),
@@ -538,7 +545,11 @@ const TrackBuildProps = (function () {
       // chord, since they never pass the footprint guard.
       inPit: (k, side, dist, halfLat) => {
         const kk = M4.wrapIndex(k, n);
-        if (!inPitFootprint(kk, side * (hw[kk] + dist), halfLat)) return false;
+        const spot = SceneryGuards.spotState({
+          k: kk, lat: side * (hw[kk] + dist), halfLat, inPitFootprint,
+        });
+        if (!spot.pit) return false;
+        // The counter stays here: spotState only answers, it does not tally.
         _superseded.groundedSegments = (_superseded.groundedSegments || 0) + 1;
         return true;
       },
@@ -547,7 +558,11 @@ const TrackBuildProps = (function () {
         if (spec.supports === false) return true;
         const gap = spec.supportGap != null ? spec.supportGap : 1.5;
         const width = spec.supportWidth != null ? spec.supportWidth : 0.8;
-        const height = Math.max(1, spec.clearance || 5);
+        // Falsy clearance sizes the leg at CLEARANCE_BOX (5), not CLEARANCE_DEFAULT
+        // (5.5). overheadSpan rejects that spec before a span is emitted (#7668 row 11).
+        const height = Math.max(1, TrackModels.normaliseOverhead(spec, {
+          mode: "falsy", fallback: TrackSceneryData.CLEARANCE_BOX,
+        }).clearance);
         for (const side of [-1, 1]) {
           const o = side * (frame.hw + gap + width / 2);
           const c = [
@@ -591,7 +606,10 @@ const TrackBuildProps = (function () {
       models.overheadSpan = (spec) => {
         const s = spec || {}, f = frameAt(s.frac || 0);
         if (!f) return span(spec);
-        const height = 2 * Math.abs(f.c[1] - (surface.floorY || 0)) + 2 * Math.abs(s.clearance || 5) + 20;
+        const clearanceBox = TrackModels.normaliseOverhead(s, {
+          mode: "falsy", fallback: TrackSceneryData.CLEARANCE_BOX,
+        }).clearance;
+        const height = 2 * Math.abs(f.c[1] - (surface.floorY || 0)) + 2 * Math.abs(clearanceBox) + 20;
         return region.whole({ center: f.c, size: [Math.abs(s.span || f.hw * 2 + 6) + 2 * Math.abs(s.offset || 0), height, Math.abs(s.depth || 1.4) + 4], basis: [f.r, f.u, f.t] }, () => span(spec));
       };
     }
