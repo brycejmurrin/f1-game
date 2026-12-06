@@ -617,6 +617,7 @@
     "tests/unit/scene-live.test.mjs": 110,
     "tests/unit/scenery-api-contract.test.mjs": 9700,
     "tests/unit/scenery-engine-order.test.mjs": 2300,
+    "tests/unit/scenery-guards-spot.test.mjs": 4000,
     "tests/unit/scenery-guards.test.mjs": 68500,
     "tests/unit/scenery-kits.test.mjs": 1100,
     "tests/unit/scenery-paced-steps.test.mjs": 18000,
