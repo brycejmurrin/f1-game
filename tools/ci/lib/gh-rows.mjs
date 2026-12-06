@@ -1,12 +1,15 @@
 // gh-rows.mjs — the GitHub REST row helpers the CI tools share: label names, paginated lists, closing keywords, a
-// batch issue's members and the steward adoption line. Moved out of the retired dispatch.mjs (#6536), whose
-// Action (.github/workflows/dispatch.yml) was deleted; workers are launched by the orchestrator session now.
-// @doc Shared GitHub row helpers: labelsOf, paginated getAll, closingIssues, batchMembers, ADOPT_RE, RELEASE_RE.
+// batch issue's members, the steward adoption line, and the branch-PR list path. Moved out of the retired
+// dispatch.mjs (#6536), whose Action (.github/workflows/dispatch.yml) was deleted; workers are launched by the
+// orchestrator session now.
+// @doc Shared GitHub row helpers: labelsOf, getAll, closingIssues, batchMembers, branchPrPath, ADOPT_RE, RELEASE_RE.
 // @section runner
 // @skill steward
 //
-// Readers: tools/ci/ready-sweep.mjs, tools/ci/issue-labels.mjs, tools/ci/pr-board.mjs. Every function is pure except
-// getAll, which takes the GitHub client (tools/ci/github-api.mjs `api`) as an argument.
+// Readers: tools/ci/ready-sweep.mjs, tools/ci/issue-labels.mjs, tools/ci/pr-board.mjs, and the branch-PR lookups
+// (needs-sync, open-pr, prepush-live-run, queue-depth, remote-group, session-status, deploy).
+// pr-snapshot keeps its own copy: tools/lib cannot import this file (tools-lib-layering).
+// Every function is pure except getAll, which takes the GitHub client (tools/ci/github-api.mjs `api`) as an argument.
 import { REPO } from "../github-api.mjs";
 
 /** Rows per list page; a page shorter than this is the last one (GitHub REST pagination). */
@@ -68,6 +71,39 @@ export function batchMembers(body) {
   return [...new Set(sectionOf(body, "members").map((l) => /^[-*]\s+#(\d{1,6})\b/.exec(l)?.[1]).filter(Boolean).map(Number))];
 }
 const get = (api, p) => { const r = api(p); if (r.error) throw new Error(`${p}: ${r.error}`); return r.json; };
+/**
+ * The `pulls?…head=<owner>:<branch>…` list path (`GET /repos/{owner}/{repo}/pulls`).
+ * `order: "head"` emits `head` then `state` then `per_page` (needs-sync, queue-depth; pr-snapshot's own copy matches).
+ * `order: "state"` emits `state` then `head`, then `base` when given, then `per_page` (open-pr, prepush-live-run,
+ * remote-group, session-status, deploy). Omit `perPage` or `base` and that key is absent.
+ * `encodeHead: "pair"` percent-encodes `owner:branch` together (open-pr, prepush-live-run, remote-group,
+ * session-status); the default encodes the branch only, so the colon stays literal. Pure.
+ * https://docs.github.com/en/rest/pulls/pulls#list-pull-requests
+ * @param {string} branch
+ * @param {{ owner?: string, state?: string, perPage?: number, base?: string, order?: "head"|"state", encodeHead?: "branch"|"pair" }} [opts]
+ */
+export function branchPrPath(branch, {
+  owner = "brycejmurrin",
+  state = "open",
+  perPage,
+  base,
+  order = "head",
+  encodeHead = "branch",
+} = {}) {
+  if (order !== "head" && order !== "state") throw new Error(`branchPrPath: order ${order}`);
+  if (encodeHead !== "branch" && encodeHead !== "pair") throw new Error(`branchPrPath: encodeHead ${encodeHead}`);
+  if (base != null && order !== "state") throw new Error("branchPrPath: base follows a state-first head");
+  const head = encodeHead === "pair"
+    ? encodeURIComponent(`${owner}:${branch}`)
+    : `${owner}:${encodeURIComponent(branch)}`;
+  const parts = order === "state"
+    ? [["state", encodeURIComponent(state)], ["head", head]]
+    : [["head", head], ["state", encodeURIComponent(state)]];
+  if (base != null) parts.push(["base", encodeURIComponent(base)]);
+  if (perPage != null) parts.push(["per_page", String(perPage)]);
+  return `pulls?${parts.map(([k, v]) => `${k}=${v}`).join("&")}`;
+}
+
 /** Every row of a list endpoint: `per_page=100&page=N` until a short page (one page silently dropped the Board once the
  *  repo passed 100 open issues). `pick` maps a page body to its rows (check-runs wrap theirs).
  *  https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api */
