@@ -654,6 +654,7 @@
     "// D·W22a: gen-agent-index stable sort by id (localeCompare-free); shuffled input → byte-identical.",
     "tests/unit/gen-agent-index-order.test.mjs",
     "tests/unit/gen-arch-table.test.mjs",
+    "tests/unit/gen-lib-marked-eval.test.mjs",
     "tests/unit/gen-lib-run-main.test.mjs",
     "tests/unit/generated-docs.test.mjs",
     "// Geometry buffers and the one typedRibbon (#7927 m3a). VM, no browser.",
