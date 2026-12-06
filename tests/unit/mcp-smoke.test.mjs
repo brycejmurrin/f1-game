@@ -518,7 +518,7 @@ test("SIGTERM to the wrapper pid alone makes node exit (#8565 row 1)", { skip: !
         params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "1" } },
       })}\n`);
     });
-    const kids = fs.readFileSync(`/proc/${w.pid}/task/${w.pid}/children`, "utf8").trim().split(/\s+/).map(Number);
+    const kids = execFileSync("ps", ["--ppid", String(w.pid), "-o", "pid="], { encoding: "utf8" }).trim().split(/\s+/).map(Number);
     nodePid = kids.find((p) => /apex-tools-mcp\.mjs/.test(fs.readFileSync(`/proc/${p}/cmdline`, "utf8"))) || 0;
     assert.ok(nodePid, `node child of the wrapper (children: ${kids.join(",")})`);
     process.kill(w.pid, "SIGTERM");

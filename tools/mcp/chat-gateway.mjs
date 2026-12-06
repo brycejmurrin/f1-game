@@ -58,7 +58,8 @@ const MAX_STATUS_WAITS = 4;
 const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_survey', 'apex_hud_mock', 'apex_capture_set']);
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
   'apex_tools__apex_catalog', 'apex_tools__apex_help', 'apex_tools__apex_evidence_pack',
-  'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace']);
+  'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace',
+  'apex_tools__apex_harness_sessions']);
 
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');
