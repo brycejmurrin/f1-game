@@ -29,12 +29,12 @@ import {
 } from "../lib/harness.mjs";
 import {
   assertContainedPath,
+  assertRepoOutput,
   resolveRepoDefault,
 } from "../lib/output-paths.mjs";
-
 import { collectDesignTokens, collectAxe, tokenHTML } from "./design-evidence.mjs";
 import { execFileSync } from "node:child_process";
-import { menuReady } from "./menu-readiness.mjs";
+import { CSS_PLAY_DOOR_IDS, menuDoor, menuReady } from "./menu-readiness.mjs";
 import { brycePhone } from "../lib/bryce-phone.mjs";
 import { resolveUIProfile } from "../lib/ui-device-profile.mjs";
 const ROOT = pathFromModule(import.meta.url);
@@ -43,21 +43,29 @@ function pathFromModule(metaUrl) {
   return fileURLToPath(new URL("../..", metaUrl)).replace(/\/$/, "");
 }
 
-/** Title-path plus the common menus. Ids are a subset of layout-audit SCREENS. */
-export const SCREENS = {
-  title: { name: "Title / main menu", root: "#overlay", clicks: [] },
-  select: { name: "Circuit select", root: "#select", clicks: ["#mb-race"] },
-  garage: { name: "Garage", root: "#carsetup", clicks: ["#mb-garage"] },
-  settings: { name: "Settings", root: "#pmsettings", clicks: ["#mb-settings"] },
-  career: { name: "Career hub", root: "#career", clicks: ["#mb-career"] },
-  datahub: { name: "F1 data hub", root: "#datahub", clicks: ["#mb-data"] },
-  howtoplay: { name: "How to play", root: "#howtoplay", clicks: ["#mb-help"] },
-  vsfriend: { name: "VS friend lobby", root: "#vsfriend", clicks: ["#mb-vs"] },
-  pause: { name: "Pause menu", root: "#pausemenu", clicks: ["#pausebtn"], race: "monza" },
+/** Title-path plus the common menus. A named subset of menu-doors; ids stay a subset of layout-audit SCREENS. */
+const CSS_PLAY_OPEN = {
+  title: { name: "Title / main menu" },
+  select: { name: "Circuit select" },
+  garage: { name: "Garage" },
+  settings: { name: "Settings" },
+  career: { name: "Career hub" },
+  datahub: { name: "F1 data hub" },
+  howtoplay: { name: "How to play" },
+  vsfriend: { name: "VS friend lobby" },
+  pause: { name: "Pause menu", race: "monza" },
   // APEX_SURVEY_HUD=1: cockpit HUD without startRace / scenery warm (Wave 3 survey).
-  hud: { name: "Survey HUD (no race)", root: "#hud", clicks: [], surveyHud: true },
-  hudpause: { name: "Survey pause (no race)", root: "#pausemenu", clicks: ["#pausebtn"], surveyHud: true },
+  hud: { name: "Survey HUD (no race)", surveyHud: true },
+  hudpause: { name: "Survey pause (no race)", surveyHud: true },
 };
+export const SCREENS = Object.fromEntries(CSS_PLAY_DOOR_IDS.map((id) => {
+  const door = menuDoor(id);
+  const extra = CSS_PLAY_OPEN[id];
+  const row = { name: extra.name, root: door.root, clicks: door.firstClick ? [door.firstClick] : [] };
+  if (extra.race) row.race = extra.race;
+  if (extra.surveyHud) row.surveyHud = true;
+  return [id, row];
+}));
 
 const ALIASES = {
   overlay: "title",
@@ -339,17 +347,13 @@ export async function injectOverlay(page, css) {
   }, css);
 }
 
-function resolveOut(requested, screen) {
+export function resolveOut(requested, screen) {
   if (!requested) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     return resolveRepoDefault(ROOT, "artifacts", "css-play", `${screen}-${stamp}`);
   }
   const abs = isAbsolute(requested) ? requested : resolve(ROOT, requested);
-  try {
-    return assertContainedPath(resolve(ROOT, "artifacts"), abs, "out");
-  } catch {
-    return assertContainedPath(resolve(ROOT, "scratch"), abs, "out");
-  }
+  return assertRepoOutput(ROOT, abs);
 }
 
 async function waitOpen(page, root) {
