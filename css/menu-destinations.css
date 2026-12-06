@@ -378,8 +378,7 @@ body #overlay #menu-buttons #menu-secondary > .bigbtn {
   #overlay #menu-buttons .bigbtn { transition: none; }
   #overlay #menu-buttons .bigbtn:active { transform: var(--flat-none, skewX(-6deg)); }
 }
-/* ---------- PHONE LANDSCAPE HOME (#5199) ----------
-   One composition across densities, scenes and saved UI sizes. Career spans the menu. */
+/* PHONE LANDSCAPE HOME (#5199) #8619 */
 @media (max-height: 519px) and (min-aspect-ratio: 1/1) {
 body[data-shape="wide"]:not([hidden]) #overlay {
   /* WIDTH moves the SPLIT so the doors never cover the brand (#5150 rule 3):
@@ -428,10 +427,10 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn {
   line-height: 1.08; letter-spacing: 0; text-align: center;
   white-space: normal; text-wrap: balance; overflow-wrap: normal; hyphens: none; overflow: hidden;
 }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn > span { display: inline-flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; max-width: 100%; overflow: hidden; text-align: center; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width: var(--home-ico, .95em); height: var(--home-ico, .95em); }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn > span { display: inline-flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; max-width: 100%; overflow:hidden; text-align: center; }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width:var(--home-ico,.95em); height:var(--home-ico,.95em); }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #mb-career { --home-row: 37px; flex: none; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn { --home-row: 33px; --home-ico: .55em; letter-spacing: -.03em; white-space: nowrap; padding-inline: calc(var(--gap)/10); font-size: var(--home-sub, var(--fs-4)); min-height: calc(48.2px/var(--home-b,1)); } /* #8619 */
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn{--home-row:33px;--home-ico:.55em;letter-spacing:-.03em;white-space:nowrap;padding-inline:calc(var(--gap)/10);font-size:var(--home-sub,var(--fs-4));min-height:calc(48.2px/var(--home-b,1))}
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .mb-sub { display: none; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#mb-career, #menu-retention) .mb-sub {
   display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
