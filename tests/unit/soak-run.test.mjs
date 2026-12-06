@@ -133,6 +133,83 @@ for (const late of ["resolve", "reject"]) {
   });
 }
 
+// The shipped one-off rule is QUALIFYING (#6564). A player's startRace opens #quali; this scripted
+// start grids on team tier for the call and hands the rule back, the same bypass as __apex.race (#8812).
+function gridRule(G, rule) {
+  let grid = rule, sheet = false, seen = null;
+  Object.defineProperty(G, "raceGrid", { configurable: true, get: () => grid, set: (v) => { grid = v; } });
+  Object.defineProperty(G, "raceQuali", { configurable: true, get: () => grid === "quali" || grid === "rev10" });
+  G.session = "menu";
+  G.startRace = () => {
+    seen = grid;
+    if (grid === "quali" || grid === "rev10") { sheet = true; G.session = "quali"; G.state = "menu"; return false; }
+    G.state = "count"; G.session = "race";
+    return Promise.resolve();
+  };
+  return { sheet: () => sheet, seen: () => seen, grid: () => grid };
+}
+
+test("a quali rule grids this start on tier, reaches the race, and hands the rule back", async () => {
+  for (const rule of ["quali", "rev10"]) {
+    const { SoakRun, G } = rig();
+    const g = gridRule(G, rule);
+    assert.equal(await SoakRun.start({ minutes: 1 }), true, rule);
+    assert.equal(g.seen(), "tier", rule + " start grids on tier");
+    assert.equal(g.sheet(), false, rule + " does not open #quali");
+    assert.equal(G.state, "count", rule);
+    assert.equal(G.session, "race", rule);
+    assert.equal(g.grid(), rule, rule + " is restored once the start settles");
+  }
+});
+
+test("an explicit non-qualifying rule is kept, and a failed or thrown start still restores quali", async () => {
+  const kept = rig();
+  const random = gridRule(kept.G, "random");
+  assert.equal(await kept.SoakRun.start({ minutes: 1 }), true);
+  assert.equal(random.seen(), "random");
+  assert.equal(random.grid(), "random");
+  assert.equal(kept.G.session, "race");
+  for (const startRace of [
+    () => false,
+    () => Promise.resolve(false),
+    () => { throw new Error("race setup failed"); },
+    () => Promise.reject(new Error("race load failed")),
+  ]) {
+    const { SoakRun, G } = rig();
+    const g = gridRule(G, "quali");
+    const seen = [];
+    G.startRace = () => { seen.push(G.raceGrid); return startRace(); };
+    assert.equal(await SoakRun.start(), false);
+    assert.deepEqual(seen, ["tier"], "the failed start still grids on tier");
+    assert.equal(SoakRun.active(), false);
+    assert.equal(g.grid(), "quali", "the shipped rule is back after a failed start");
+    assert.notEqual(G.session, "quali");
+  }
+});
+
+test("a stopped start's late settle does not put quali back under a replacement that is still loading", async () => {
+  const { SoakRun, G } = rig();
+  let grid = "quali", seen = null;
+  Object.defineProperty(G, "raceGrid", { configurable: true, get: () => grid, set: (v) => { grid = v; } });
+  Object.defineProperty(G, "raceQuali", { configurable: true, get: () => grid === "quali" || grid === "rev10" });
+  const gate = Promise.withResolvers();
+  G.startRace = () => gate.promise;
+  const old = SoakRun.start();
+  SoakRun.stop();
+  let release;
+  G.startRace = () => new Promise((res) => { release = () => { seen = grid; G.state = "count"; G.session = "race"; res(); }; });
+  const second = SoakRun.start();
+  gate.resolve();
+  assert.equal(await old, false);
+  assert.equal(grid, "tier", "the replacement still owns the tier pin");
+  release();
+  assert.equal(await second, true);
+  assert.equal(seen, "tier");
+  assert.equal(G.state, "count");
+  assert.equal(G.session, "race");
+  assert.equal(grid, "quali");
+});
+
 test("an unsuccessful race entry releases the pending soak without touching the game", async () => {
   for (const startRace of [
     () => { throw new Error("race setup failed"); },

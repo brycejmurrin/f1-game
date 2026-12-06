@@ -105,6 +105,22 @@ const SoakRun = (function () {
 
   function log(msg) { try { Log.info("game", "SoakRun " + msg); } catch (_) { /* Log not loaded */ } }
 
+  // NO SHEET (#8812): the shipped rule is QUALIFYING, so a scripted start grids THIS start on team tier
+  // instead of opening #quali, then puts the rule back. Same bypass as __apex.race with no opts.grid (#6564).
+  // A newer start owns the restore: startRace reads the rule late, and a stopped start's settle must not
+  // put QUALIFYING back under a start that is still loading.
+  let _gridGen = 0, _gridHeld = null;
+  function pinGrid(G) {
+    const gen = ++_gridGen;
+    if (_gridHeld == null && G.raceQuali) { _gridHeld = G.raceGrid; G.raceGrid = "tier"; }
+    return gen;
+  }
+  function unpinGrid(G, gen) {
+    if (gen !== _gridGen) return;
+    const rule = _gridHeld; _gridHeld = null;
+    if (rule && G.raceGrid === "tier") G.raceGrid = rule;
+  }
+
   // A hidden or locked page is paused by game.js and cannot soak: end the run rather than leave input held.
   function onHidden() { if (typeof document !== "undefined" && document.hidden) finish("hidden"); }
 
@@ -165,13 +181,16 @@ const SoakRun = (function () {
     _last = { state: "starting", reason: "" };
     try { document.addEventListener("visibilitychange", onHidden); } catch (_) { /* no document */ }
     log("start " + (opts.track || TRACK_ID) + " " + (opts.weather || "wet") + " " + _run.minutes + " min");
-    let outcome;
+    let outcome, gen = 0;
     try {
+      gen = pinGrid(G);
       const request = G.startRace();
       outcome = await (request && request.outcome || request);
     } catch (_) {
       if (_run === run) finish("start-failed");
       return false;
+    } finally {
+      unpinGrid(G, gen);
     }
     if (_run !== run) return false;
     if (outcome === false || (outcome && outcome.kind && outcome.kind !== "committed")) {

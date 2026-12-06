@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 // The god-ray nearest-k lamp selection used to be one algorithm cloned into
@@ -18,7 +18,6 @@ import { absSrc } from "../helpers/abs-src.mjs";
 // never ran; this suite drives 10 lights over 5 moving-eye frames, including
 // the measured frame-4 failure pattern.
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SHARED = "js/render/shared/post-common.js";
 const BACKENDS = [
   "js/render/webgpu/wgx.js",

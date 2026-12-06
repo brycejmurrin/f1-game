@@ -108,6 +108,13 @@ const flavourIn = (f) => (f === "myteam" ? "myteam" : "driver");
 const slotKey = (f, i) => `career.${flavourIn(f)}.${i | 0}`;
 const slotIn = (i) => clamp(i | 0, 0, SLOTS - 1);
 const scored = (c) => (c.classified != null ? !!c.classified : !c.retired);
+// The round brief ("clean") and the stored clean fact. A zero cut or penalty
+// is clean; a retired or DSQ car is not.
+const cleanRace = (pl) => !pl.retired && !pl.dsq && !(pl.cuts | 0) && !(pl.penalty | 0);
+// Ahead of the team-mate. n is the season-goal rule (matePos == null is met).
+// The race brief passes n false: only a missing mate object is met, and
+// matePos null or 0 compares as a number. The two rules are pinned.
+const ahead = (pos, mp, n, mate) => (n ? mp == null : !mate) || pos < mp;
 let slotIdx = 0;
 let slotFlavour = "driver";
 let careerRevision = null;
@@ -640,7 +647,7 @@ const GOAL_KINDS = {
     // No value to derive: the benchmark is the other side of the garage, which
     // is what most of the per-round briefs already measure against.
     value: () => 0,
-    met: (v, r) => r.matePos == null || r.pos < r.matePos,
+    met: (v, r) => ahead(r.pos, r.matePos, /* nil */ true),
     label: () => "Finish the season ahead of your team-mate",
     now: () => {
       const me = myStandingRow(), mate = mateStandingRow();
@@ -1262,8 +1269,8 @@ function objectiveMet(o, ctx) {
   switch (o.type) {
     case "finish": return ctx.pos <= o.value;
     case "points": return ctx.pts >= o.value;
-    case "clean": return !ctx.player.retired && !ctx.player.dsq && !(ctx.player.cuts | 0) && !(ctx.player.penalty | 0);
-    case "beatMate": return !ctx.mate || ctx.pos < ctx.matePos;
+    case "clean": return cleanRace(ctx.player);
+    case "beatMate": return ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
     case "outQualMate": return !ctx.mate || (ctx.player.gridPos || 99) < (ctx.mate.gridPos || 99);
     default: return false;
   }
@@ -1358,7 +1365,7 @@ function settleRound(order, player, table = Teams.POINTS) {   // table: a shorte
   // "double" means both cars banked points — the same gate as matePrize.
   const matePts = mate && paid(mate) ? (table[order.indexOf(mate)] || 0) : 0;
   const dbl = career.flavour === "myteam" && pts > 0 && matePts > 0;
-  const cleanRun = !player.retired && !player.dsq && !(player.cuts | 0) && !(player.penalty | 0);
+  const cleanRun = cleanRace(player);
   career.results.push({ r: raced, p: pos, pts, obj: obj.done, dnf,
                         double: dbl, clean: cleanRun,
                         craft: Math.round(craft * 100) / 100 });

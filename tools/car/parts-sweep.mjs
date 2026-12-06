@@ -41,6 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { isMain } from "../lib/is-main.mjs";
+import { closestOnTri, visibleMask } from "./lib/fit-geom.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -294,48 +295,6 @@ const centroid = (T, t) => [
   (T.a[t * 9 + 1] + T.a[t * 9 + 4] + T.a[t * 9 + 7]) / 3,
   (T.a[t * 9 + 2] + T.a[t * 9 + 5] + T.a[t * 9 + 8]) / 3];
 
-// Closest point on a triangle (Ericson): barycentric region test with the three
-// edge segments as fallback. Point-to-TRIANGLE, not point-to-point — the latter
-// over-reports by roughly the vertex spacing, which here is the same order as
-// the 5 mm threshold, so it would flag healthy options and hide dead ones.
-function distPointTri(px, py, pz, T, t) {
-  const o = t * 9;
-  const ax = T.a[o], ay = T.a[o + 1], az = T.a[o + 2];
-  const bx = T.a[o + 3], by = T.a[o + 4], bz = T.a[o + 5];
-  const cx = T.a[o + 6], cy = T.a[o + 7], cz = T.a[o + 8];
-  const abx = bx - ax, aby = by - ay, abz = bz - az;
-  const acx = cx - ax, acy = cy - ay, acz = cz - az;
-  const apx = px - ax, apy = py - ay, apz = pz - az;
-  const d1 = abx * apx + aby * apy + abz * apz;
-  const d2 = acx * apx + acy * apy + acz * apz;
-  if (d1 <= 0 && d2 <= 0) return Math.hypot(apx, apy, apz);
-  const bpx = px - bx, bpy = py - by, bpz = pz - bz;
-  const d3 = abx * bpx + aby * bpy + abz * bpz;
-  const d4 = acx * bpx + acy * bpy + acz * bpz;
-  if (d3 >= 0 && d4 <= d3) return Math.hypot(bpx, bpy, bpz);
-  const cpx = px - cx, cpy = py - cy, cpz = pz - cz;
-  const d5 = abx * cpx + aby * cpy + abz * cpz;
-  const d6 = acx * cpx + acy * cpy + acz * cpz;
-  if (d6 >= 0 && d5 <= d6) return Math.hypot(cpx, cpy, cpz);
-  const vc = d1 * d4 - d3 * d2;
-  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
-    const v = d1 / (d1 - d3);
-    return Math.hypot(apx - abx * v, apy - aby * v, apz - abz * v);
-  }
-  const vb = d5 * d2 - d1 * d6;
-  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
-    const w = d2 / (d2 - d6);
-    return Math.hypot(apx - acx * w, apy - acy * w, apz - acz * w);
-  }
-  const va = d3 * d6 - d5 * d4;
-  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
-    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-    return Math.hypot(px - (bx + (cx - bx) * w), py - (by + (cy - by) * w), pz - (bz + (cz - bz) * w));
-  }
-  const den = 1 / (va + vb + vc), v = vb * den, w = vc * den;
-  return Math.hypot(px - (ax + abx * v + acx * w), py - (ay + aby * v + acy * w), pz - (az + abz * v + acz * w));
-}
-
 const CELL = 0.04;
 // Uniform grid over the mesh bbox with INTEGER cell keys in a CSR layout:
 // cellStart[c]..cellStart[c+1] indexes tris[], in triangle order, so the
@@ -387,6 +346,7 @@ function triGrid(T) {
     }
   return { start, tris, ix0, jy0, kz0, nx, ny, nz, cx, cy, cz, rad };
 }
+const _nearCp = [0, 0, 0, 0];
 function nearest(T, grid, px, py, pz, cap) {
   const ci = Math.floor(px / CELL) - grid.ix0, cj = Math.floor(py / CELL) - grid.jy0, ck = Math.floor(pz / CELL) - grid.kz0;
   const { start, tris, nx, ny, nz, cx, cy, cz, rad } = grid;
@@ -405,7 +365,7 @@ function nearest(T, grid, px, py, pz, cap) {
         const t = tris[q];
         const ex = px - cx[t], ey = py - cy[t], ez = pz - cz[t];
         if (Math.sqrt(ex * ex + ey * ey + ez * ez) - rad[t] >= best) continue;
-        const d = distPointTri(px, py, pz, T, t);
+        const d = closestOnTri(T, t, px, py, pz, _nearCp);
         if (d === 0) return { d, t };  // First exact hit wins the same strict-minimum tie.
         if (d < best) { best = d; bestT = t; }
       }
@@ -421,90 +381,16 @@ function nearest(T, grid, px, py, pz, cap) {
   return { d: best, t: bestT };
 }
 
-// ── visibility ─────────────────────────────────────────────────────────────
 // Which triangles a player can ever see. Without this a knob that only moves an
-// internal rib — a radiator core behind a closed cover, a chassis member under
-// the bodywork — measures exactly like one that reshapes the silhouette, and
-// gets waved through as OK.
-//
-// 14 orthographic depth buffers: the six axes plus the eight body diagonals.
-// The -Y view is not optional — the entire `floor` category is only ever seen
-// from below, and dropping it would bury every floor knob as INTERNAL. The mask
-// is deliberately coarse (192 px over a 5.8 m car is ~30 mm per pixel), so it
-// can wrongly bury a small surface glimpsed through a duct; that is why BOTH
-// dHaus and dHausVis are always printed and --novis exists.
-const VIS_N = 192;
-const VIS_EPS = 0.02;        // depth slack, ~0.7 px of the 30 mm pixel
-const VIS_DIRS = (() => {
-  const d = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) d.push([x, y, z]);
-  return d.map((v) => { const n = Math.hypot(v[0], v[1], v[2]); return [v[0] / n, v[1] / n, v[2] / n]; });
-})();
-
+// internal rib measures exactly like one that reshapes the silhouette. The mask
+// is the shared ortho raster's "sweep" resolution (192 px / 20 mm): coarse on
+// purpose, so a duct sliver can be buried — both dHaus and dHausVis are printed,
+// and --novis exists. Cached per mesh: a category sweep reuses the baseline.
 const _visCache = new WeakMap();
 export function visibleTris(mesh, T) {
   const hit = _visCache.get(mesh);
   if (hit) return hit;
-  const vis = new Uint8Array(T.n);
-  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < mesh.pos.length; i += 3) for (let k = 0; k < 3; k++) {
-    if (mesh.pos[i + k] < lo[k]) lo[k] = mesh.pos[i + k];
-    if (mesh.pos[i + k] > hi[k]) hi[k] = mesh.pos[i + k];
-  }
-  const R = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 0.5 + 0.05;
-  const c = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
-  const px = new Float64Array(T.n * 3), py = new Float64Array(T.n * 3), pz = new Float64Array(T.n * 3);
-  const buf = new Float64Array(VIS_N * VIS_N);
-  for (const w of VIS_DIRS) {
-    // Any vector not parallel to w gives a usable basis; +Y unless w IS +/-Y.
-    const up = Math.abs(w[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
-    const u = [up[1] * w[2] - up[2] * w[1], up[2] * w[0] - up[0] * w[2], up[0] * w[1] - up[1] * w[0]];
-    const un = Math.hypot(u[0], u[1], u[2]); u[0] /= un; u[1] /= un; u[2] /= un;
-    const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
-    const S = (VIS_N - 2) / (2 * R);
-    for (let t = 0; t < T.n; t++) for (let k = 0; k < 3; k++) {
-      const o = t * 9 + k * 3;
-      const dx = T.a[o] - c[0], dy = T.a[o + 1] - c[1], dz = T.a[o + 2] - c[2];
-      px[t * 3 + k] = (dx * u[0] + dy * u[1] + dz * u[2] + R) * S + 1;
-      py[t * 3 + k] = (dx * v[0] + dy * v[1] + dz * v[2] + R) * S + 1;
-      // Depth grows AWAY from the eye, and the eye sits at +w.
-      pz[t * 3 + k] = -(dx * w[0] + dy * w[1] + dz * w[2]);
-    }
-    buf.fill(Infinity);
-    for (let pass = 0; pass < 2; pass++) {
-      for (let t = 0; t < T.n; t++) {
-        if (pass === 1 && vis[t]) continue;
-        const o = t * 3;
-        const x0 = px[o], y0 = py[o], x1 = px[o + 1], y1 = py[o + 1], x2 = px[o + 2], y2 = py[o + 2];
-        const det = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
-        let any = false;
-        if (Math.abs(det) > 1e-9) {
-          const i0 = Math.max(0, Math.ceil(Math.min(x0, x1, x2))), i1 = Math.min(VIS_N - 1, Math.floor(Math.max(x0, x1, x2)));
-          const j0 = Math.max(0, Math.ceil(Math.min(y0, y1, y2))), j1 = Math.min(VIS_N - 1, Math.floor(Math.max(y0, y1, y2)));
-          for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-            const a = ((i - x0) * (y2 - y0) - (x2 - x0) * (j - y0)) / det;
-            const b = ((x1 - x0) * (j - y0) - (i - x0) * (y1 - y0)) / det;
-            if (a < 0 || b < 0 || a + b > 1) continue;
-            any = true;
-            const z = pz[o] + a * (pz[o + 1] - pz[o]) + b * (pz[o + 2] - pz[o]);
-            const idx = j * VIS_N + i;
-            if (pass === 0) { if (z < buf[idx]) buf[idx] = z; }
-            else if (z <= buf[idx] + VIS_EPS) { vis[t] = 1; i = i1 + 1; break; }
-          }
-        }
-        // A sliver thinner than a pixel covers no sample. Fall back to its
-        // centroid so thin trim (wing gurneys, brake-duct fins) is not
-        // classified as interior purely by rasterisation luck.
-        if (!any) {
-          const i = Math.round((x0 + x1 + x2) / 3), j = Math.round((y0 + y1 + y2) / 3);
-          if (i < 0 || j < 0 || i >= VIS_N || j >= VIS_N) continue;
-          const z = (pz[o] + pz[o + 1] + pz[o + 2]) / 3, idx = j * VIS_N + i;
-          if (pass === 0) { if (z < buf[idx]) buf[idx] = z; }
-          else if (z <= buf[idx] + VIS_EPS) vis[t] = 1;
-        }
-      }
-    }
-  }
+  const vis = visibleMask(mesh, T, "sweep");
   _visCache.set(mesh, vis);
   return vis;
 }

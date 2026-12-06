@@ -6,9 +6,8 @@
 
 const PhonePadPage = (function () {
   // The wire's bit sets are PhonePadCodec's; re-exported here so no caller changes name.
-  const { HELD, DASH } = PhonePadCodec;
+  const { HELD, DASH, CAM_MENU_HOLD_MS } = PhonePadCodec;
   const REPEAT_DELAY_MS = 380, REPEAT_RATE_MS = 110;
-  const CAM_MENU_HOLD_MS = 340;   // the game's CAM hold (js/camera/mode-switch.js HOLD_MS)
   const LATCH_KEY_PULSE_MS = 80;  // native keyboard/AT click (detail 0): bounded ON then OFF
 
   // PRESS MODE (#6365): one latch per toggle action (BOOST / OT / AERO), shared by its buttons. Its state is the
@@ -437,9 +436,7 @@ const PhonePadPage = (function () {
     };
     // A tick under the thumb on every press, where the phone can (Android;
     // iOS Safari has no vibrate and this is silent there).
-    const buzz = () => {
-      try { if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(8); } catch (e) { /* advisory */ }
-    };
+    const buzz = () => { InputHaptics.buzz(8); };
     // Fire k now, then keep firing at a keyboard's cadence until stop().
     function repeater(k) {
       let rep = null;
@@ -1699,6 +1696,6 @@ const PhonePadPage = (function () {
     return { get: () => normaliseLayout(cur), set, show, arrange, sizeBy: (id, f) => sizeBy(id, f, true) };
   }
 
-  return { HELD, DASH, paintHud, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout };
+  return { HELD, DASH, CAM_MENU_HOLD_MS, paintHud, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout };
 })();
 Object.freeze(PhonePadPage);

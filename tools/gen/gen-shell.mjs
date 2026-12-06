@@ -38,7 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { ROOT, isMain, firstDiff, ensureFile } from "./gen-lib.mjs";
+import { ROOT, isMain, firstDiff, ensureFile, spliceMarked } from "./gen-lib.mjs";
 import { TARGET as ROSTER_TARGET, generate as rosterGenerate, trackedInGit as rosterTracked } from "./gen-roster.mjs";
 
 const require = createRequire(import.meta.url);
@@ -60,12 +60,10 @@ export function digest(rel) {
 
 /** Replace the text between two marker lines, keeping the markers. */
 export function replaceMarked(text, open, close, body) {
-  const a = text.indexOf(open);
-  if (a < 0) throw new Error(`marker ${JSON.stringify(open)} not found`);
-  const b = text.indexOf(close, a + open.length);
-  if (b < 0) throw new Error(`closing marker ${JSON.stringify(close)} not found after ${JSON.stringify(open)}`);
-  const lineStart = text.lastIndexOf("\n", b) + 1;
-  return text.slice(0, a + open.length) + "\n" + body + text.slice(lineStart);
+  const spliced = spliceMarked(text, open, close, body, { tail: "at-line", searchFrom: "after-open" });
+  if (spliced.missing === "open") throw new Error(`marker ${JSON.stringify(open)} not found`);
+  if (spliced.missing === "close") throw new Error(`closing marker ${JSON.stringify(close)} not found after ${JSON.stringify(open)}`);
+  return spliced.text;
 }
 
 // ---------------------------------------------------------------------------

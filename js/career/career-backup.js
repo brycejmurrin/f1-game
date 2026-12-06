@@ -418,7 +418,6 @@ const CareerBackup = (function () {
   const EXTRA_MAX = 256 * 1024;      // serialised bytes, per small extra; Daily uses its schema + file cap
   const EXTRA_KEYS = Object.freeze(["season", "badges", "daily", "records"]);
   const DAY_RE = /^\d{4}-\d\d-\d\d$/;
-  const ID_RE = /^[A-Za-z0-9_.:-]{1,48}$/;
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
   function hostile() { const e = new Error("hostile"); e.hostile = true; return e; }
   // Every object the cleaners walk goes through here: an own "__proto__" (what
@@ -436,7 +435,7 @@ const CareerBackup = (function () {
   function classKey(k) {
     return k.length > 0 && k.length <= CLASS_KEY_MAX && k !== "__proto__" && k !== "constructor" && k !== "prototype";
   }
-  function idMap(raw, max, take, keyOk = (k) => ID_RE.test(k)) {
+  function idMap(raw, max, take, keyOk = (k) => SaveMigrate.SEASON_ID_RE.test(k)) {
     const out = {};
     const src = plain(raw);
     if (!src) return out;
@@ -465,7 +464,7 @@ const CareerBackup = (function () {
   function cleanSeasonConfig(raw) {
     const c = plain(raw);
     if (!c) return undefined;
-    const ids = (a) => (Array.isArray(a) ? a.filter((id, i) => typeof id === "string" && ID_RE.test(id) && a.indexOf(id) === i).slice(0, 64) : []);
+    const ids = (a) => (Array.isArray(a) ? a.filter((id, i) => typeof id === "string" && SaveMigrate.SEASON_ID_RE.test(id) && a.indexOf(id) === i).slice(0, 64) : []);
     const out = {};
     for (const [key, spec] of Object.entries(SaveMigrate.SEASON_CONFIG)) {
       out[key] = spec.ids ? ids(c[key]) : spec.opts.includes(c[key]) ? c[key] : spec.opts[0];
@@ -483,7 +482,7 @@ const CareerBackup = (function () {
     out.qualiOrder = Array.from(order, (row) => {
       const old = typeof row === "string", entry = old ? null : plain(row);
       const id = old ? row : entry && entry.id;
-      if (typeof id !== "string" || !ID_RE.test(id) || seen.has(id)) throw new Error("invalid qualifying driver");
+      if (typeof id !== "string" || !SaveMigrate.SEASON_ID_RE.test(id) || seen.has(id)) throw new Error("invalid qualifying driver");
       seen.add(id);
       if (old) return id;
       const cleaned = { id };
@@ -504,9 +503,9 @@ const CareerBackup = (function () {
       if (typeof raw[key] !== "string" || !valid(raw[key])) throw new Error("invalid qualifying stamp");
       out[key] = raw[key];
     };
-    stamp("qualiTrack", (v) => ID_RE.test(v));
+    stamp("qualiTrack", (v) => SaveMigrate.SEASON_ID_RE.test(v));
     stamp("qualiMode", (v) => /^(?:gp|season|career:(?:driver|myteam):[0-2])$/.test(v));
-    stamp("qualiSeat", (v) => { const ids = v.split("|"); return ids.length === 2 && ids.every((id) => ID_RE.test(id)); });
+    stamp("qualiSeat", (v) => { const ids = v.split("|"); return ids.length === 2 && ids.every((id) => SaveMigrate.SEASON_ID_RE.test(id)); });
   }
   function cleanSeason(raw) {
     const r = plain(raw);

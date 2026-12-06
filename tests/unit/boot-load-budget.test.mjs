@@ -17,12 +17,13 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { join } from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { load } from "../../tools/check/ratchets.mjs";
 import { eagerScriptsOf, wallNow } from "../../tools/check/boot-wall.mjs";
 
-const ROOT = new URL("../../", import.meta.url);
-const read = (p) => readFileSync(new URL(p, ROOT), "utf8");
+const read = (p) => readFileSync(join(ROOT, p), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
 
 // The two ceilings live in tests/data/ratchets.json `tree` (eagerScripts and eagerCodeBytes, slack 0) plus every

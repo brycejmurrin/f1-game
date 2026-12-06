@@ -7895,7 +7895,7 @@ test("SAVE SCREENSHOT on headed TLX reads #game inside the presenting task, and 
       NativeDownload: { viable: () => false }, readBackend: () => "three",
       setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].f = null; },
     });
-    vm.runInContext(waiters + "\nlet _softBlit = false, _softBlitGen = 0, painted = true;"
+    vm.runInContext(read("js/render/shared/soft-waiters.js") + "\n" + waiters + "\nlet _softBlit = false, _softBlitGen = 0, painted = true;"
       + "\nvar GLX = { softPresent: () => _softBlit, awaitSoftPresent: function (timeoutMs) { " + early[1] + " } };"
       + "\nthis.present = function () { " + wake[0] + " };\n" + fn + "\nsaveScreenshot();", ctx);
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));

@@ -2,6 +2,19 @@
 "use strict";
 
 const InputHaptics = (function () {
+  // Touch motor and the guarded buzz. Desktop Chrome has navigator.vibrate and
+  // nothing to buzz, so a touch point is required. Chrome throws if the page
+  // has never been interacted with; iOS Safari has no vibrate. One definition:
+  // the phone page calls these. A miss is silence.
+  function nav() { return typeof navigator !== "undefined" ? navigator : null; }
+  function navCanVibrate() {
+    const n = nav();
+    return !!(n && typeof n.vibrate === "function" && (n.maxTouchPoints || 0) > 0);
+  }
+  function buzz(ms) {
+    const n = nav();
+    try { if (n && typeof n.vibrate === "function") n.vibrate(ms); } catch (ex) { /* advisory */ }
+  }
   function create({ clamp, activePad, padConnected, remoteActive, remoteHaptics, now }) {
     let hapticScale = 1;
     function setHaptics(v) {
@@ -37,10 +50,9 @@ const InputHaptics = (function () {
     // gamepadconnected and apexhapticschange: a pad or phone can arrive later.
     function hapticsSupported() {
       if (remoteHaptics()) return true;  // the paired phone advertised a vibrator
-      const nav = typeof navigator !== "undefined" ? navigator : null;
       // navigator.vibrate exists in desktop Chrome too, where nothing buzzes: it
       // only counts on a touch device (a phone or tablet has the motor).
-      if (nav && typeof nav.vibrate === "function" && (nav.maxTouchPoints || 0) > 0) return true;
+      if (navCanVibrate()) return true;
       const pad = activePad();
       return !!(pad && (pad.vibrationActuator || (pad.hapticActuators && pad.hapticActuators.length)));   // the Firefox fallback rumble() uses too
     }
@@ -62,8 +74,7 @@ const InputHaptics = (function () {
     function primeHaptics() {
       if (hapticPrimed) return;
       hapticPrimed = true;
-      if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return;
-      try { navigator.vibrate(1); } catch (_) { /* advisory only */ }
+      buzz(1);
     }
 
     function vibrate(ms) {
@@ -74,8 +85,7 @@ const InputHaptics = (function () {
       // the host itself stays still while a remote pad owns the buzz.
       const remote = remoteHaptics();
       if (remote && remoteActive()) { try { remote(d); } catch (_) { /* the link's problem */ } return; }
-      if (typeof navigator === "undefined" || !navigator.vibrate) return;
-      try { navigator.vibrate(d); } catch (_) { /* advisory only */ }
+      buzz(d);
     }
     /* ONE EFFECT PER FRAME PER ACTUATOR — A MIXER, NOT A QUEUE OF RIVALS.
        An actuator plays one effect at a time and a new playEffect() PREEMPTS
@@ -225,6 +235,6 @@ const InputHaptics = (function () {
       triggerRumbleSupported, primeHaptics, vibrate, rumble, flush, scale: () => hapticScale };
   }
 
-  return { create };
+  return { create, navCanVibrate, buzz };
 })();
 Object.freeze(InputHaptics);

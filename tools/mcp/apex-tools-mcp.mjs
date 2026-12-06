@@ -51,6 +51,7 @@ import {
   HUD_DEVICE_ALIASES,
 } from "../lib/hud-survey-matrix.mjs";
 import { pathToFileURL } from "node:url";
+import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -3226,10 +3227,6 @@ async function cmdCall(name, argsJson) {
   return result.isError ? 1 : 0;
 }
 
-function rpcError(id, code, message) {
-  return { jsonrpc: "2.0", id, error: { code, message } };
-}
-
 let extrasInst = null;
 let uiToolsInst = null;
 let claudeToolsInst = null;
@@ -3321,81 +3318,62 @@ function readResource(uri) {
 /** tools/call requests still running, by JSON-RPC id, for notifications/cancelled. */
 const inflight = new Map();
 
-async function handleRpc(msg) {
-  // MCP 2025-06-18 removed JSON-RPC batching. Reject arrays and primitive
-  // envelopes without dereferencing them or terminating the shared server.
-  // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic
-  if (!isObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string" || !msg.method) {
-    return rpcError(null, -32600, "Invalid Request: expected a JSON-RPC 2.0 object; batches are not supported");
-  }
-  const hasId = Object.hasOwn(msg, "id");
-  const mid = hasId ? msg.id : null;
-  if (hasId && mid !== null && typeof mid !== "string" && !(typeof mid === "number" && Number.isFinite(mid))) {
-    return rpcError(null, -32600, "Invalid Request: id must be a string, number or null");
-  }
-  if (Object.hasOwn(msg, "params") && !isObject(msg.params)) return rpcError(mid, -32602, "params must be an object");
-  const method = msg.method;
-  if (!hasId) {
-    // notifications/cancelled: stop the call and send no response for it.
-    // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/cancellation
-    if (method === "notifications/cancelled" && isObject(msg.params)) {
-      const ctl = inflight.get(msg.params.requestId);
-      if (ctl) { log(`cancelled request ${msg.params.requestId}: ${msg.params.reason || "no reason"}`); ctl.abort(); }
-    }
-    return null;
-  }
-
-  if (method === "initialize") {
-    return {
-      jsonrpc: "2.0",
-      id: mid,
-      result: {
-        protocolVersion: PROTOCOL,
-        capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
-        serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: ROUTES,
-      },
-    };
-  }
-  if (method === "tools/list") {
-    return { jsonrpc: "2.0", id: mid, result: { tools: listTools() } };
-  }
-  if (method === "tools/call") {
-    const params = msg.params || {};
-    if (typeof params.name !== "string" || !params.name) return rpcError(mid, -32602, "tools/call needs a string name");
-    if (Object.hasOwn(params, "arguments") && !isObject(params.arguments)) return rpcError(mid, -32602, "tools/call arguments must be an object");
-    const ctl = new AbortController();
-    inflight.set(mid, ctl);
-    try {
-      const result = syncStructured(await dispatch(params.name, params.arguments ?? {}, { signal: ctl.signal }));
-      return ctl.signal.aborted ? null : { jsonrpc: "2.0", id: mid, result };
-    } catch (e) {
-      if (ctl.signal.aborted) return null;
-      return {
-        jsonrpc: "2.0",
-        id: mid,
-        error: { code: -32000, message: String(e.message || e).slice(0, 2000) },
-      };
-    } finally {
-      if (inflight.get(mid) === ctl) inflight.delete(mid);
-    }
-  }
-  if (method === "resources/list") {
-    return { jsonrpc: "2.0", id: mid, result: { resources: RESOURCES.map(({ read, ...r }) => r) } };
-  }
-  if (method === "resources/templates/list") {
-    return { jsonrpc: "2.0", id: mid, result: { resourceTemplates: RESOURCE_TEMPLATES } };
-  }
-  if (method === "resources/read") {
-    const content = readResource(msg.params && msg.params.uri);
-    // -32002 is 2025-06-18's resource-not-found code (2026-07-28 moves it to -32602).
-    if (!content) return rpcError(mid, -32002, `Resource not found: ${msg.params && msg.params.uri}. Index: apex://debug-hooks; all: resources/list.`);
-    return { jsonrpc: "2.0", id: mid, result: { contents: [content] } };
-  }
-  if (method === "ping") {
-    return { jsonrpc: "2.0", id: mid, result: {} };
-  }
-  return { jsonrpc: "2.0", id: mid, error: { code: -32601, message: `Method not found: ${method}` } };
+export async function handleRpc(msg) {
+  // Envelope, id, params and the unknown-method answer live in mcp-stdio-host.
+  // MCP 2025-06-18 removed JSON-RPC batching. Spec:
+  // https://modelcontextprotocol.io/specification/2025-06-18/basic
+  return handleStdioRpc(msg, {
+    invalidRequest: "Invalid Request: expected a JSON-RPC 2.0 object; batches are not supported",
+    invalidId: "Invalid Request: id must be a string, number or null",
+    invalidParams: "params must be an object",
+    methodNotFound: (method) => `Method not found: ${method}`,
+    rejectEmptyMethod: true,
+    order: "params-first",
+    async onNotification({ method, params }) {
+      // notifications/cancelled: stop the call and send no response for it.
+      // Spec: https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/cancellation
+      if (method === "notifications/cancelled" && isObject(params)) {
+        const ctl = inflight.get(params.requestId);
+        if (ctl) { log(`cancelled request ${params.requestId}: ${params.reason || "no reason"}`); ctl.abort(); }
+      }
+    },
+    async respond({ id, method, params, msg, result, error }) {
+      if (method === "initialize") {
+        return result({
+          protocolVersion: PROTOCOL,
+          capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
+          serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+          instructions: ROUTES,
+        });
+      }
+      if (method === "tools/list") return result({ tools: listTools() });
+      if (method === "tools/call") {
+        const call = params || {};
+        if (typeof call.name !== "string" || !call.name) return error(-32602, "tools/call needs a string name");
+        if (Object.hasOwn(call, "arguments") && !isObject(call.arguments)) return error(-32602, "tools/call arguments must be an object");
+        const ctl = new AbortController();
+        inflight.set(id, ctl);
+        try {
+          const body = syncStructured(await dispatch(call.name, call.arguments ?? {}, { signal: ctl.signal }));
+          return ctl.signal.aborted ? null : result(body);
+        } catch (e) {
+          if (ctl.signal.aborted) return null;
+          return error(-32000, String(e.message || e).slice(0, 2000));
+        } finally {
+          if (inflight.get(id) === ctl) inflight.delete(id);
+        }
+      }
+      if (method === "resources/list") return result({ resources: RESOURCES.map(({ read, ...r }) => r) });
+      if (method === "resources/templates/list") return result({ resourceTemplates: RESOURCE_TEMPLATES });
+      if (method === "resources/read") {
+        const content = readResource(msg.params && msg.params.uri);
+        // -32002 is 2025-06-18's resource-not-found code (2026-07-28 moves it to -32602).
+        if (!content) return error(-32002, `Resource not found: ${msg.params && msg.params.uri}. Index: apex://debug-hooks; all: resources/list.`);
+        return result({ contents: [content] });
+      }
+      if (method === "ping") return result({});
+    },
+  });
 }
 
 /** A host stops a server with a signal; Node's default action skips process.on("exit"), so every detached child

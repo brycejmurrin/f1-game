@@ -5,8 +5,8 @@
  * in js/input/input.js. This file pins the CURRENT winner of each chain so the later single ordered list
  * (#7509 Ph7) proves it kept the order. A failure here is a behaviour change, not a stale number.
  *
- *   1 steer          keyboard held > pad stick > phone
- *   2 steer          pad stick > phone stick (keyboard released)
+ *   1 steer          keyboard held wins over the pad and the phone
+ *   2 steer          phone stick > pad stick (keyboard released) — D3 A flip; was pad > phone
  *   3 throttle()     any one source is enough
  *   4 braking()      any one source is enough
  *   5 throttleLevel  keyboard (full) > phone > pad
@@ -54,24 +54,57 @@ const padTrig = (h, which, v) => { h.pad.axes[h.AX[which]] = v; h.pad.buttons[wh
 
 test("steer 1: a held keyboard key beats a deflected pad stick and a phone stick", () => {
   const h = boot(); h.connect();
-  padStick(h, 0.9); h.phone({ steer: -0.7 });
+  padStick(h, 0.9);
   const padOnly = h.Input.steer(0.016);
   assert.ok(padOnly > 0.3, "precondition: the pad stick steers right (" + padOnly + ")");
+  // The phone points the same way as the pad, so a left key is the only source
+  // that can go negative. (Both-active used to read as the pad here; that
+  // comparison is row 2, and it now belongs to the phone.)
+  h.phone({ steer: 0.7 });
   h.key("ArrowLeft", true);
-  for (let i = 0; i < 40; i++) { h.step(); h.phone({ steer: -0.7 }); }
-  assert.ok(h.Input.steer(0.016) < 0, "the held left key wins over the pad's right stick");
+  for (let i = 0; i < 40; i++) { h.step(); h.phone({ steer: 0.7 }); }
+  assert.ok(h.Input.steer(0.016) < 0, "the held left key wins over the pad and the phone");
   h.key("ArrowLeft", false);
 });
 
-test("steer 2: a pad stick beats a phone stick when no key is held", () => {
+test("steer 2: a phone stick beats a pad stick when no key is held", () => {
   const h = boot(); h.connect();
+  padStick(h, 0.9);
+  const padOnly = h.Input.steer(0.016);
+  assert.ok(padOnly > 0.3, "precondition: the pad stick alone steers right (" + padOnly + ")");
   h.phone({ steer: -0.8 });
-  const phoneOnly = h.Input.steer(0.016);
-  assert.ok(phoneOnly < -0.3, "precondition: the phone alone steers left (" + phoneOnly + ")");
-  padStick(h, 0.9); h.phone({ steer: -0.8 });
-  assert.ok(h.Input.steer(0.016) > 0.3, "the pad's right stick wins over the phone's left stick");
-  padStick(h, 0); h.phone({ steer: -0.8 });
-  assert.ok(h.Input.steer(0.016) < -0.3, "released, the phone steers again");
+  assert.ok(h.Input.steer(0.016) < -0.3, "the phone's left stick wins over the pad's right stick");
+  h.phone({});
+  assert.ok(h.Input.steer(0.016) > 0.3, "released, the pad steers again");
+});
+
+test("steer: a centered phone stick does not hide a deflected pad", () => {
+  const h = boot(); h.connect();
+  padStick(h, 0.9);
+  h.phone({ steer: 0 });
+  const rested = h.Input.steer(0.016);
+  assert.ok(rested > 0.3, "steer 0 is a present axis, and the pad still steers (" + rested + ")");
+  h.phone({ steer: -0.8 });
+  assert.ok(h.Input.steer(0.016) < -0.3, "past the 0.05 dead zone the phone takes the pad's slot");
+  padStick(h, 0);
+  h.phone({ steer: 0 });
+  assert.ok(Math.abs(h.Input.steer(0.016)) < 0.05, "with the pad quiet the resting phone still claims the wheel");
+});
+
+test("steer: a releasing key still beats an engaged phone while the pad is quiet", () => {
+  const h = boot();
+  h.key("ArrowRight", true);
+  let held = 0;
+  for (let i = 0; i < 80 && held <= 0.5; i++) held = h.Input.steer(0.016);
+  assert.ok(held > 0.5, "precondition: a held key is past half lock (" + held + ")");
+  h.key("ArrowRight", false);
+  h.phone({ steer: -0.8 });
+  const releasing = h.Input.steer(0.016);
+  assert.ok(releasing > 0.3, "the release ramp stays ahead of the phone (" + releasing + ")");
+  h.connect();
+  padStick(h, 0.9);
+  h.phone({ steer: -0.8 });
+  assert.ok(h.Input.steer(0.016) < -0.3, "with the pad also live, the phone takes the wheel from the ramp");
 });
 
 test("throttle 3 / brake 4: each of the three sources alone is enough", () => {

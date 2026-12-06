@@ -68,6 +68,7 @@ include those files in the same commit. For anything beyond docs, use
 | [DEBUG-HOOKS.md](DEBUG-HOOKS.md) | The `window.__apex` dev API (generated) and the agent world view. |
 | [EVIDENCE-STORAGE.md](EVIDENCE-STORAGE.md) / [evidence/historical-catalog.json](evidence/historical-catalog.json) | Publishing captures as release assets; the reviewed historical catalog. |
 | [agent-output/](agent-output/README.md) | Selectable tool output levels and saved evidence. |
+| [deployment/](deployment/) | User-service templates for the private F1 Cloud MCP capture pilot. |
 | [DESIGN-TOOLS.md](DESIGN-TOOLS.md) | Free design tooling: private MCP recovery, token/accessibility evidence, screenshot reviews, procedural room/glTF checks. |
 
 [WORKERS.md](WORKERS.md) is a retired stub (2026-11-03): the lane contract is skill `steward`.

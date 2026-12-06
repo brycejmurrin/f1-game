@@ -289,6 +289,55 @@ window.PhysicsConsts = {
 // `1 / 60` in seven places, which would have drifted apart the day a
 // higher-rate mode changed the loop's step.
 window.PhysicsConsts.FIXED_DT = 1 / 60;
+// One fixed-step bank for every caller: the rAF loop (tickBody, cap 5) and
+// __apex step()/act() (ApexLobby.simSteps, cap one simulated hour). `state.acc`
+// is that caller's leftover seconds; this function is the only writer, so the
+// two loops cannot grow a second copy of the count. `onStep(index, last)` runs
+// once per emitted FIXED_DT step (last is the step this call actually takes).
+// overCap, when more than maxSteps are due:
+//   "keep" — drop whole steps of backlog, keep the sub-step remainder (rAF
+//            spiral-of-death; Fix Your Timestep)
+//   "drop" — zero the bank (the agent hour cap; the cut time is not carried)
+// The count is floor(acc/FIXED_DT + 1e-9): a bank one ulp under a step still
+// fires, which is the rule step()/act() already used for a whole-second lump.
+// Past the cap, the dropped whole steps are (due - cap) and the kept fraction
+// is the part floor() did not count. A bulk subtract of only the steps we run
+// leaves that next step a hair under FIXED_DT, so `remainder >= FIXED_DT`
+// would keep it and the next frame would take it (the old while loop dropped it).
+window.PhysicsConsts.fixedStep = function fixedStep(state, dt, maxSteps, onStep, overCap) {
+  const DT = window.PhysicsConsts.FIXED_DT;
+  const cap = maxSteps > 0 ? Math.floor(maxSteps) : 0;
+  state.acc += dt;
+  const banked = state.acc;
+  let due = Math.floor(banked / DT + 1e-9);
+  if (due < 0) due = 0;
+  const steps = due > cap ? cap : due;
+  if (onStep) for (let i = 0; i < steps; i++) onStep(i, i === steps - 1);
+  let dropped = 0;
+  let capped = false;
+  if (due > cap) {
+    capped = true;
+    if (overCap === "drop") {
+      dropped = banked - steps * DT;
+      if (dropped < 0) dropped = 0;
+      state.acc = 0;
+    } else {
+      let fraction = banked - due * DT;
+      if (fraction < 0) fraction = 0;
+      dropped = (due - cap) * DT;
+      if (fraction >= DT) {
+        dropped += fraction - fraction % DT;
+        fraction %= DT;
+      }
+      state.acc = fraction;
+    }
+  } else {
+    state.acc = banked - steps * DT;
+    if (state.acc < 0) state.acc = 0;
+  }
+  const alpha = state.acc <= 0 ? 0 : Math.min(1, state.acc / DT);
+  return { steps: steps, dt: DT, alpha: alpha, leftover: state.acc, dropped: dropped, capped: capped };
+};
 // The |vx| floor (m/s) under every slip angle: PlayerForces' atan2(vLat, vx)
 // and GripSteer's β read this ONE number so the assist's slip matches the model.
 window.PhysicsConsts.SLIP_VX_FLOOR = 4;

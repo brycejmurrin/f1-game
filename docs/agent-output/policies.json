@@ -2081,6 +2081,11 @@
       "presentation": "native",
       "preserve": "Pinned native launch and JSON-RPC stdout; configured gateway controls tool-result presentation. Credentials come from the environment only and are never echoed; `status` prints set/NOT set, never values."
     },
+    "tools/mcp/capture-pilot.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Dedicated worker identity, durable capture job receipts and native PNG evidence."
+    },
     "tools/mcp/capture-set-evidence.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2285,6 +2290,11 @@
       "action": "artifact-first",
       "presentation": "shared-levels",
       "preserve": "Meaningful nonempty-result check and exit"
+    },
+    "tools/mcp/mcp-stdio-host.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
     },
     "tools/mcp/member-check.mjs": {
       "action": "no-direct-output",

@@ -283,10 +283,7 @@ const FlybySeq = (function () {
     return track._fbBounds;
   }
 
-  function wrapS(track, s) {
-    const total = track.total || 1;
-    return ((s % total) + total) % total;
-  }
+  const wrapS = (track, s) => TrackSpace.wrapS(track, s);
 
   /** Corner apexes as arc metres, from the same measurement the picker's map and
    *  the loading card's turn count use. Cached with the blockers, for the same

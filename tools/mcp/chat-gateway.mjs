@@ -14,18 +14,25 @@ import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema
   ErrorCode, McpError} from '@modelcontextprotocol/sdk/types.js';
 import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
 import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
+import {createCapturePilot} from './capture-pilot.mjs';
 import { isMain } from "../lib/is-main.mjs";
 
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
 export const RELEASE = 'f1_gateway_browser_release';
 export const BROWSER_STATUS = 'f1_gateway_browser_status';
 export const CONTRACT = 'f1_gateway_contract';
+const PILOT_HEALTH = 'f1_pilot_health';
 export const TIMING_META = 'apex/gateway-timing';
 export const OUTCOME_META = 'apex/gateway-outcome';
 const GATEWAY_INFO = {name: 'apex-chat-gateway', version: '1.0.0'};
 const BROWSER_TARGETS = {apex: 'apex-tools', playwright: 'playwright-official', devtools: 'chrome-devtools'};
 const READ_ONLY = {readOnlyHint: true, idempotentHint: true, openWorldHint: false};
 const OWNER_RECEIPT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const DEBUG_CHROME = 'apex_tools__apex_debug_chrome';
+const DEBUG_LEASE_TOOLS = new Set([
+  DEBUG_CHROME, 'js_debugger__debugger_attach',
+  'js_debugger__debugger_control', 'js_debugger__debugger_detach',
+]);
 const CATALOG_CHANGED = new Error('Upstream catalog changed during discovery');
 const CATALOG_NOTIFY_MS = 25;
 export const GATEWAY_TOOLS = new Map([
@@ -116,7 +123,13 @@ function captureStartDidNotLaunch(route, args, body) {
     (body?.reused === true || body?.requestState === 'not_started');
 }
 
+function isSavedOutput(name, schema) {
+  return /^_*output_read$/.test(name) && schema?.required?.includes('artifact') &&
+    schema.properties?.format?.enum?.includes('original');
+}
+
 function browserEffect(route, args) {
+  if (isSavedOutput(route.original, route.tool.inputSchema)) return null;
   if (route.upstream !== APEX) {
     return Object.hasOwn(EXTERNAL_BROWSER_ENDPOINTS, route.upstream) ? 'session' : null;
   }
@@ -173,8 +186,10 @@ function errorWithMeta(error, key, value) {
 export async function createGateway({
   root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'),
   connect, discoveryTimeoutMs = 20000, now = () => performance.now(),
+  captureWorkerUrl = process.env.APEX_CAPTURE_WORKER_URL,
 } = {}) {
   const clients = new Map(), listings = new Map();
+  const capturePilot = captureWorkerUrl ? createCapturePilot(captureWorkerUrl) : null;
   let queue = Promise.resolve(), lspQueue = Promise.resolve();
   let owner = null, ownerReceipt = randomUUID(), debugAttached = false, closed = false, waits = 0;
   let catalogNotifyTimer, downstreamInitialized = false;
@@ -268,7 +283,21 @@ export async function createGateway({
       for (const tool of list.tools) {
         const key = prefix + tool.name;
         if (routes.has(key)) throw new Error('Duplicate tool: ' + key);
-        routes.set(key, {upstream: name, original: tool.name, tool: {...tool, name: key}});
+        const exposed = {...tool, name: key};
+        // Connector argument projection needs a flat object. The saved-output
+        // wrapper still enforces its native per-format constraints on each call.
+        if (isSavedOutput(tool.name, tool.inputSchema) && tool.inputSchema.allOf) {
+          const {allOf: _formatConstraints, ...inputSchema} = tool.inputSchema;
+          exposed.inputSchema = inputSchema;
+        }
+        if (DEBUG_LEASE_TOOLS.has(key)) {
+          exposed.inputSchema = {...tool.inputSchema, properties: {...tool.inputSchema?.properties,
+            ifOwner: {type: 'string', pattern: OWNER_RECEIPT.source,
+              description: key === DEBUG_CHROME
+                ? 'Current unowned browser receipt for start, or current owned receipt after detach for stop.'
+                : 'Current browser ownership receipt. Refresh after attach or detach.'}}};
+        }
+        routes.set(key, {upstream: name, original: tool.name, tool: exposed});
       }
       cursor = list.nextCursor;
       if (cursor !== undefined && seen.has(cursor)) throw new Error('Repeated catalog cursor');
@@ -329,6 +358,12 @@ export async function createGateway({
       }
     }
     for (const [name, tool] of GATEWAY_TOOLS) routes.set(name, {tool});
+    if (capturePilot) {
+      for (const [name, tool] of capturePilot.tools) routes.set(name, {tool});
+      routes.set(PILOT_HEALTH, {tool: {name: PILOT_HEALTH,
+        description: 'Read debugger ownership and dedicated capture-worker readiness without starting a browser.',
+        inputSchema: {type: 'object', additionalProperties: false}, annotations: READ_ONLY}});
+    }
     return {routes, unavailable, catalogs};
   }
 
@@ -384,6 +419,20 @@ export async function createGateway({
     return summary && typeof body?.cleanupPending !== 'boolean' ? null : body;
   }
 
+  async function observeBrowserHost(lease) {
+    const status = await observeApex('apex_status');
+    if (lease?.guard !== 'debug-chrome' && status?.debugChrome?.up !== true) return status;
+    const direct = await observeApex('apex_debug_chrome', {action: 'status'});
+    if (direct?.ok !== true || typeof direct.out?.running !== 'boolean') {
+      throw new Error('Direct debug Chrome status is unavailable');
+    }
+    if (direct.out.running) {
+      return {...status, debugChrome: {...status?.debugChrome, up: true, endpoint: direct.out.endpoint}};
+    }
+    if (status?.debugChrome?.up !== false) throw new Error('Debug Chrome status disagrees with Apex');
+    return status;
+  }
+
   async function apexCleanup(lease, status) {
     const occupancy = apexOccupancy(status);
     if (occupancy.state !== 'clear' || lease?.guard !== 'job') return occupancy;
@@ -415,7 +464,7 @@ export async function createGateway({
     const target = BROWSER_TARGETS[args.target];
     let status, cleanup;
     try {
-      status = await observeApex('apex_status');
+      status = await observeBrowserHost(lease);
       cleanup = await apexCleanup(lease, status);
     } catch {
       cleanup = {state: 'unknown', reason: status ? 'job_unverified' : 'host_status_unverified'};
@@ -514,12 +563,31 @@ export async function createGateway({
       return {...structuredResult({ok: false, error: 'ownership_changed',
         message: 'Browser ownership changed. Read browser status for a fresh receipt.'}), isError: true};
     }
-    if (debugAttached) return textResult('Detach the JavaScript debugger before releasing its browser.', true);
+    if (debugAttached) {
+      // An exited debug browser can leave the gateway's attachment flag behind.
+      // Recover only a matching lease and independently prove both resources gone.
+      if (ifOwner === undefined || owner?.guard !== 'debug-chrome') {
+        return textResult('Detach the JavaScript debugger before releasing its browser.', true);
+      }
+      try {
+        const occupancy = await apexCleanup(owner, await observeBrowserHost(owner));
+        const route = await routeFor('js_debugger__debugger_state');
+        const result = await callLeaf(routeClient(route), route, {}, {timeout: discoveryTimeoutMs});
+        const state = resultBody(result);
+        if (occupancy.state !== 'clear' || result.isError || state?.connected !== false ||
+            state.paused !== false || state.target !== null) {
+          return textResult('Detach the JavaScript debugger before releasing its browser.', true);
+        }
+        setDebugAttached(false);
+      } catch {
+        return textResult('Debugger cleanup could not be verified. Ownership stays reserved.', true);
+      }
+    }
     if (owner) {
       const active = owner;
       if (active.guard) {
         try {
-          if ((await apexCleanup(active, await observeApex('apex_status'))).state !== 'clear') {
+          if ((await apexCleanup(active, await observeBrowserHost(active))).state !== 'clear') {
             return textResult('Apex still owns its browser or cleanup is unresolved. Stop the debug browser or finish/cancel the job before releasing.', true);
           }
         } catch { return textResult('Apex browser cleanup could not be verified. Ownership stays reserved.', true); }
@@ -538,7 +606,7 @@ export async function createGateway({
     if (owner.guard) {
       const current = owner;
       try {
-        const status = await observeApex('apex_status');
+        const status = await observeBrowserHost(current);
         if (usesSharedDebugChrome(current, route.upstream, status)) {
           return {allowed: true, attached: true};
         }
@@ -555,6 +623,21 @@ export async function createGateway({
   async function orderedCall(name, args, signal, timing) {
     signal?.throwIfAborted();
     if (name === RELEASE) return release(args);
+    if (DEBUG_LEASE_TOOLS.has(name) && Object.hasOwn(args, 'ifOwner')) {
+      const {ifOwner, ...forwarded} = args;
+      if (typeof ifOwner !== 'string' || !OWNER_RECEIPT.test(ifOwner)) {
+        throw new McpError(ErrorCode.InvalidParams, 'ifOwner must be a browser ownership receipt');
+      }
+      const startsChrome = name === DEBUG_CHROME && args.action === 'start';
+      const expectedOwner = startsChrome ? owner === null && !debugAttached : owner?.guard === 'debug-chrome';
+      if (ifOwner !== ownerReceipt || !expectedOwner) {
+        return {...structuredResult({ok: false, error: 'ownership_changed'}), isError: true};
+      }
+      if (name === DEBUG_CHROME && !startsChrome && (args.action !== 'stop' || debugAttached)) {
+        return textResult('Receipt-guarded stop requires a detached debugger on the owned browser.', true);
+      }
+      args = forwarded;
+    }
     const route = await measure(timing, 'discoveryMs', () => routeFor(name));
     if (name === 'apex_tools__apex_doctor' && args.hostToolNames !== undefined) {
       const body = await doctorWithCatalog(root, args);
@@ -588,7 +671,10 @@ export async function createGateway({
     const body = route.upstream === APEX ? resultBody(response) : null;
     if (attaching && response.isError) setDebugAttached(previouslyAttached);
     if (effect && route.upstream === APEX) {
-      if (preflightRefusal(response, body) || body?.mock === true || captureStartDidNotLaunch(route, args, body)) setOwner(prior);
+      const debugStartRefused = effect === 'debug-chrome' && response.isError &&
+        body?.error === 'debug_chrome_start_refused' && body?.out?.started === false;
+      if (preflightRefusal(response, body) || debugStartRefused || body?.mock === true ||
+          captureStartDidNotLaunch(route, args, body)) setOwner(prior);
       else if (typeof body?.jobId === 'string') setOwner({...owner, guard: 'job', jobId: body.jobId});
     }
     if (!response.isError && name === 'playwright_official__browser_close' && owner?.upstream === route.upstream) setOwner(null);
@@ -620,8 +706,28 @@ export async function createGateway({
     return result;
   }
 
+  async function pilotHealth(signal) {
+    const [debuggerWorker, captureWorker] = await Promise.allSettled([
+      browserStatus({target: 'apex'}, signal),
+      capturePilot.call('f1_pilot_capture_worker_status', {}, signal),
+    ]);
+    signal?.throwIfAborted();
+    const capture = captureWorker.status === 'fulfilled' ? resultBody(captureWorker.value) : null;
+    return structuredResult({
+      debugger: debuggerWorker.status === 'fulfilled' ? resultBody(debuggerWorker.value) : {readiness: 'unknown'},
+      capture: capture ? {readiness: capture.lock?.held === false && capture.browserJob === null ? 'ready' : 'blocked',
+        checkout: capture.server?.checkout, lock: capture.lock, browserJob: capture.browserJob}
+        : {readiness: 'unknown'},
+    });
+  }
+
   function dispatchRequest(request, signal, timing) {
     const {name, arguments: args = {}} = request;
+    if (capturePilot && name === PILOT_HEALTH) {
+      if (Object.keys(args).length) throw new McpError(ErrorCode.InvalidParams, 'Pilot health takes no arguments');
+      return pilotHealth(signal);
+    }
+    if (capturePilot?.tools.has(name)) return capturePilot.call(name, args, signal);
     if (name === BROWSER_STATUS || name === CONTRACT) {
       signal?.throwIfAborted();
       return name === BROWSER_STATUS ? browserStatus(args, signal) : gatewayContract(args, signal, timing);
@@ -699,7 +805,8 @@ export async function createGateway({
   server.setRequestHandler(ListResourceTemplatesRequestSchema, async (request, {signal}) =>
     (await upstream(APEX)).listResourceTemplates(request.params, {signal, timeout: discoveryTimeoutMs}));
   server.setRequestHandler(ReadResourceRequestSchema, async (request, {signal}) =>
-    (await upstream(APEX)).readResource(request.params, {signal, timeout: discoveryTimeoutMs}));
+    capturePilot?.ownsResource(request.params.uri) ? capturePilot.readResource(request.params.uri, signal) :
+      (await upstream(APEX)).readResource(request.params, {signal, timeout: discoveryTimeoutMs}));
   return {server, catalog: async () => (await catalogSnapshot()).routes, call, close: async () => {
     closed = true;
     clearTimeout(catalogNotifyTimer);

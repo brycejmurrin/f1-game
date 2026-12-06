@@ -509,7 +509,7 @@ function award(season, order, fastestId, run) {
     // the results sheet still showed their points. Only retirements score
     // nothing. The fastest-lap bonus follows the same rule (a runner at the
     // flag earns it) but skips a classified retirement.
-    const classified = c.classified != null ? !!c.classified : !c.retired;   // endRace sets it: a DNF past 90 % of the winner's laps is classified (FIA 2026 SR B2.5.5(b))
+    const classified = Career.scored(c);   // endRace sets it: a DNF past 90 % of the winner's laps is classified (FIA 2026 SR B2.5.5(b))
     let pts = classified ? (table[i] || 0) : 0;
     if (fl && classified && !c.retired && c.driverId === fastestId && i < Math.min(10, table.length)) { pts += 1; season.lastFl = fastestId; }
     const row = rp[c.driverId] || (rp[c.driverId] = []);

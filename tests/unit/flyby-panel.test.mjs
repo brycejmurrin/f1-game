@@ -488,7 +488,9 @@ function panelWith(saved) {
   const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console,
     Log: { info() {}, warn: (_t, m) => warned.push(String(m)) } };
   sb.window = sb;
-  vm.runInNewContext(read("js/camera/flyby-panel.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/camera/flyby-panel.js") });
+  vm.createContext(sb);
+  vm.runInContext(read("js/ui/dom.js").replace(/^const\b/m, "var"), sb, { filename: absSrc("js/ui/dom.js") });
+  vm.runInContext(read("js/camera/flyby-panel.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/camera/flyby-panel.js") });
   const map = new Map([["flybyShots", saved]]);
   const G = { $: () => ({ style: {}, dataset: {} }), els: {},
     store: { get: (k, d) => (map.has(k) ? map.get(k) : d), set: (k, v) => { map.set(k, v); return true; } } };
@@ -644,7 +646,7 @@ function deferredTool(kind) {
       },
     };
   }
-  const ids = new Map(["pmsettings", "pm-panel-visual", "pm-camtune", "pm-flyby"].map((id) => [id, element(id)]));
+  const ids = new Map(["pmsettings", "pm-panel-visual", "pm-camtune", "pm-flyby", "pm-lighting"].map((id) => [id, element(id)]));
   ids.set("pm-panel-display", element("pm-panel-display", true));
   const G = { state: "race", paused: true, $: (id) => ids.get(id) || null,
     els: { pmsettings: ids.get("pmsettings") }, store: { get: (_key, fallback) => fallback } };
@@ -654,7 +656,7 @@ function deferredTool(kind) {
   sb.document = { getElementById: G.$, createElement: () => ({ dataset: {}, remove() {} }),
     head: { appendChild(script) { scripts.push(script); requested.push(script.src.replace(/\?v=.*$/, "")); } } };
   vm.createContext(sb);
-  for (const file of ["js/core/script-loader.js", "js/camera/flyby-panel.js", "js/camera/cam-tuner-boot.js"])
+  for (const file of ["js/ui/dom.js", "js/core/script-loader.js", "js/camera/flyby-panel.js", "js/camera/cam-tuner-boot.js", "js/lighting/tuner-boot.js"])
     vm.runInContext(read(file).replace(/^const\b/gm, "var"), sb, { filename: absSrc(file) });
   function install(name, buttonId, openName, closeName) {
     sb[name] = { create() {
@@ -664,17 +666,18 @@ function deferredTool(kind) {
       return { [openName]: open, [closeName]: () => closed.push(name), isOpen: () => false };
     } };
   }
-  const camera = sb.CamTunerPanel.create(G), flyby = sb.FlybyPanel.create(G);
-  const panel = kind === "camera" ? camera : flyby;
-  const button = ids.get(kind === "camera" ? "pm-camtune" : "pm-flyby");
-  const open = () => kind === "camera" ? panel.openCamTuner() : panel.openFlyby();
-  const close = () => kind === "camera" ? panel.closeCamTuner(false) : panel.closeFlyby(false);
+  const camera = sb.CamTunerPanel.create(G), flyby = sb.FlybyPanel.create(G), lighting = sb.LightingTunerDoor.create(G);
+  const panel = kind === "camera" ? camera : kind === "lighting" ? lighting : flyby;
+  const button = ids.get(kind === "camera" ? "pm-camtune" : kind === "lighting" ? "pm-lighting" : "pm-flyby");
+  const open = () => kind === "camera" ? panel.openCamTuner() : kind === "lighting" ? button.onclick() : panel.openFlyby();
+  const close = () => kind === "camera" ? panel.closeCamTuner(false) : kind === "lighting" ? panel.closeLightTuner(false) : panel.closeFlyby(false);
   async function settle() { for (let i = 0; i < 24; i++) await Promise.resolve(); }
   async function deliver(fail = false) {
     await settle();
     for (const script of scripts.splice(0)) {
       if (fail) { script.onerror(); continue; }
       if (script.src.startsWith("js/camera/tuner-panel.js")) install("CamTunerEditor", "pm-camtune", "openCamTuner", "closeCamTuner");
+      else if (script.src.startsWith("js/lighting/tuner-panel.js")) install("TunerPanel", "pm-lighting", "openLightTuner", "closeLightTuner");
       else install("FlybyEditor", "pm-flyby", "openFlyby", "closeFlyby");
       script.onload();
     }
@@ -746,6 +749,83 @@ for (const kind of ["camera", "flyby"]) {
   });
 }
 
+
+for (const kind of ["camera", "flyby", "lighting"]) {
+  test(`${kind} door: Settings closing before ensure resolves never opens the panel`, async () => {
+    const h = deferredTool(kind);
+    h.button.onclick();
+    h.ids.get("pmsettings").hidden = true;
+    await h.deliver();
+    assert.equal(h.opened.length, 0, "a visit that left Settings does not reveal the panel");
+  });
+
+  test(`${kind} door: bind does not ensure, and one click fires ensure once`, async () => {
+    const h = deferredTool(kind);
+    assert.equal(h.requested.length, 0, "create/bind does not load the editor");
+    h.button.onclick();
+    await h.settle();
+    const once = h.requested.slice();
+    assert.equal(once.length, kind === "lighting" ? 1 : 2, "one click starts one ensure load");
+    await h.deliver();
+    assert.equal(h.opened.length, 1, "that one ensure opens the panel");
+    assert.deepEqual(h.requested, once, "opening does not start a second load");
+  });
+}
+
+test("LazyEditorDoor calls ensure once per open and drops the panel if Settings closes first", async () => {
+  const observers = new Set();
+  class Observer {
+    constructor(callback) { this.callback = callback; this.records = []; observers.add(this); }
+    observe() {}
+    disconnect() { this.records = []; }
+    takeRecords() { return this.records.splice(0); }
+  }
+  const nodes = new Map();
+  const make = (id) => {
+    let hidden = false;
+    const el = {
+      id, textContent: "OPEN",
+      closest: () => nodes.get("pm-panel-visual"),
+      get hidden() { return hidden; },
+      set hidden(next) {
+        if (hidden === !!next) return;
+        hidden = !!next;
+        for (const observer of observers) {
+          observer.records.push({ attributeName: "hidden" });
+          queueMicrotask(() => {
+            const records = observer.takeRecords();
+            if (records.length) observer.callback(records);
+          });
+        }
+      },
+    };
+    nodes.set(id, el);
+    return el;
+  };
+  for (const id of ["pmsettings", "pm-panel-visual", "pm-camtune"]) make(id);
+  const G = { state: "race", paused: true, $: (id) => nodes.get(id) || null };
+  const sb = { MutationObserver: Observer, Log: { warn() {} } };
+  sb.window = sb;
+  vm.createContext(sb);
+  vm.runInContext(read("js/ui/dom.js").replace(/^const\b/m, "var"), sb, { filename: absSrc("js/ui/dom.js") });
+  let fires = 0, opened = 0, release = () => {};
+  const ensure = () => {
+    fires += 1;
+    return new Promise((resolve) => { release = () => resolve({ openCamTuner() { opened += 1; } }); });
+  };
+  const door = sb.LazyEditorDoor.create({ G, button: "pm-camtune", ensure, method: "openCamTuner", settings: "pmsettings" });
+  assert.equal(fires, 0, "bind does not call ensure");
+  nodes.get("pm-camtune").onclick();
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.equal(fires, 1, "one UI open calls ensure once");
+  nodes.get("pmsettings").hidden = true;
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  release();
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  assert.equal(opened, 0, "Settings closed before ensure resolved");
+  assert.equal(fires, 1);
+  door.cancel();
+});
 
 test("the latest delayed tuner UI door owns the shared editor load", async () => {
   const h = deferredTool("camera");

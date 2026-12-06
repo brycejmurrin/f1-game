@@ -360,6 +360,8 @@ function highlightsRig({ sound = true } = {}) {
     banner: { tick() {}, clear() {}, announce() {}, get t() { return 0; } }, feel: { shake: 0, camRoll: 0, hitStop: 0 },
     renderAlpha: 0, clamp: (v, lo, hi) => Math.max(lo, Math.min(hi, v)), updateHud: noop, render: noop, update: noop, updatePhotoCam: noop,
   });
+  tickCtx.window = tickCtx;
+  vm.runInContext(src("js/physics/consts.js"), tickCtx, { filename: absSrc("js/physics/consts.js") });
   vm.runInContext(TICK, tickCtx, { filename: absSrc("js/game.js#tickBody") });
   let now = 0;
   const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 1000 / 60; tickCtx.tickBody(now); } };
