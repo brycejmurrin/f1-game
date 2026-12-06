@@ -71,6 +71,7 @@
     "tests/unit/apex-cam-fallback.test.mjs",
     "// apex_eval {vm:true} takes no browser lock and runs beside a live browser; apex_status names the subagent route (#5674).",
     "tests/unit/apex-eval-vm-lock.test.mjs",
+    "tests/unit/apex-events-names.test.mjs",
     "// #7605 (#7490 rows 20-22): stats() detached/self-stop, drill readOnly vs noTrackBuild, trackGeometry keep/kept.",
     "tests/unit/apex-hooks-n11.test.mjs",
     "// Cross-host .claude/memory CLI (list/show/retire); no assume-unchanged.",
