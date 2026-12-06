@@ -802,8 +802,8 @@
       // (sceneryLapMirror), so RS(s) = _sceneryShift − s and the line is at
       // s = _sceneryShift (the brands_hatch sl() idiom, inverted for the
       // mirror); at frac 0 both stood half a lap from the grid.
-      const SL = Math.round(api.def._sceneryShift * 1e4) / 1e4;
-      gantry(SL, 7.5, [0.12, 0.12, 0.16]);
+      const lineFrac = Math.round(TrackSpace.sceneryOriginDelta(api.def) * 1e4) / 1e4;
+      gantry(lineFrac, 7.5, [0.12, 0.12, 0.16]);
       gantry(0.5, 7.0, [0.12, 0.12, 0.16]);
       // The start-light cluster is an explicit safe overhead model, and it is
       // where js/race/start-lights.js hangs the countdown lamps (startLights):
@@ -811,7 +811,7 @@
       // all race long. 1.6 m deep so its grid face stands proud of the
       // gantry's 1.4 m beam it threads — at 0.9 the lamps sat inside the beam.
       overheadSpan({
-        id: "start-light-cluster", frac: SL, clearance: 6.9,
+        id: "start-light-cluster", frac: lineFrac, clearance: 6.9,
         thickness: 1.4, depth: 1.6, span: 4.5, startLights: true,
         color: [0.10, 0.10, 0.12], required: true, supports: false,
       });

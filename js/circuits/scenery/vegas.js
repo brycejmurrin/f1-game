@@ -169,8 +169,8 @@
 
       // RACING-frame helper. File s = 0 is the scenery origin
       // (sceneryStartFrac), not the start line — see gantry comment below.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
-      const sl = (f) => (((f + SL) % 1) + 1) % 1;
+      const shift = TrackSpace.sceneryOriginDelta(api.def);
+      const sl = (f) => (((f + Math.round((1 - shift) * 1e4) / 1e4) % 1) + 1) % 1;
 
       // The debris fence is the engine's (def.barrier.fence, #8183); no scenery fence runs here.
       guardrail(sl(0.080), sl(0.112), 1, 1.0, [0.80, 0.80, 0.84]);  // T3-T5 (racing 0.087-0.109): bare 0.16-0.21 landed on T1
