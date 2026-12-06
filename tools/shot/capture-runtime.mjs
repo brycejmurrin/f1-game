@@ -81,7 +81,8 @@ export async function captureOperation(context, name, capMs, run) {
   } catch (err) { timing.status = 'failed'; timing.error = err.message; throw err; }
   finally { clearTimeout(timer); timing.elapsedMs = Date.now() - startedEpochMs; }
 }
-export function captureContextOptions(opts) {
+/** Runtime browser-context options: the viewport, plus a compositor video when `compositorRecording` is set. Not `capture-options.mjs` `captureContextOptions` (viewport + deviceScaleFactor). */
+export function captureRuntimeContextOptions(opts) {
   if (!opts.compositorRecording) return { viewport: opts.viewport };
   return { viewport: opts.viewport, recordVideo: { dir: resolve(opts.out, 'compositor-video'), size: { width: 320, height: 180 } } };
 }
@@ -133,7 +134,7 @@ export async function withCapturePage(opts, run) {
     context.phase = "browser-launch";
     const browser = await launchChromium({ args: chromiumArgsForBackend(opts.backend), timeout: 60000 }); await checkActive();
     context.phase = "browser-context";
-    const contextOptions = captureContextOptions(opts);
+    const contextOptions = captureRuntimeContextOptions(opts);
     if (contextOptions.recordVideo) { mkdirSync(contextOptions.recordVideo.dir, { recursive: true }); context.compositorVideo = { ...contextOptions.recordVideo, purpose: 'headless compositor ticking; PNGs and game renderFrame are evidence', persistence: 'auxiliary video finalized by browser shutdown when possible' }; }
     const browserContext = await browser.newContext(contextOptions);
     if (contextOptions.recordVideo) registerTeardownResource({ close: () => browserContext.close(), force: () => {} });

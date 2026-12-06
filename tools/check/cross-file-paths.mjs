@@ -35,6 +35,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 import { isMain } from "../lib/is-main.mjs";
+import { each } from "./vm-filename-lint.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -45,15 +46,6 @@ const SCAN_DIRS = ["tests", "tools"];
 const EXTS = new Set([".js", ".mjs", ".cjs"]);
 // Playwright snapshot dirs and generated galleries hold no source.
 const SKIP_DIR = /(^|\/)(node_modules|galleries|.*\.spec\.js-snapshots)$/;
-
-const SKIP_KEYS = new Set(["loc", "range", "type", "parent", "start", "end"]);
-
-function each(node, fn) {
-  if (!node || typeof node !== "object") return;
-  if (Array.isArray(node)) { for (const n of node) each(n, fn); return; }
-  fn(node);
-  for (const k of Object.keys(node)) if (!SKIP_KEYS.has(k)) each(node[k], fn);
-}
 
 function* walk(dir) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
