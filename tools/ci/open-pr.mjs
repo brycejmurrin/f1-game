@@ -22,7 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
-import { getAll, labelsOf } from "./lib/gh-rows.mjs";
+import { branchPrPath, getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { bodyRefusal, labelRefusal, parseArgs, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
@@ -174,7 +174,7 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
     return 1;
   }
 
-  const found = call(`pulls?state=open&head=${encodeURIComponent(`${REPO.split("/")[0]}:${branch}`)}&per_page=10`);
+  const found = call(branchPrPath(branch, { owner: REPO.split("/")[0], perPage: 10, order: "state", encodeHead: "pair" }));
   if (found.error) { log(`open-pr: listing open PRs for ${branch} failed: ${found.error}`); return 3; }
   let pr = (found.json || [])[0];
   if (pr) log(`open-pr: #${pr.number} is already open for ${branch}: ${pr.html_url} (not duplicated)`);

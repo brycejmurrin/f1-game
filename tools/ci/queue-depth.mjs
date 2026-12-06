@@ -76,6 +76,7 @@ import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";   // githubToken + curl -K - (token on stdin) + 64 MB maxBuffer
+import { branchPrPath } from "./lib/gh-rows.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
@@ -341,7 +342,7 @@ export function pushTargets(text, current) {
  */
 export function pushStartsCi(branch, request = api) {
   if (branch === DEPLOY) return { ci: true, why: `${branch}: the deploy branch` };
-  const r = request(`pulls?head=${OWNER}:${encodeURIComponent(branch)}&state=open&per_page=10`);
+  const r = request(branchPrPath(branch, { owner: OWNER, perPage: 10 }));
   if (r.error || !Array.isArray(r.json)) return { ci: null, why: `${branch}: PR lookup failed (${r.error || "no array"})` };
   if (!r.json.length) return { ci: false, why: `${branch}: no open PR` };
   const live = r.json.find((p) => !p.draft) || r.json[0];

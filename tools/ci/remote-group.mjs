@@ -52,6 +52,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { request } from "./github-api.mjs";
+import { branchPrPath } from "./lib/gh-rows.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
 import { gitTry } from "../lib/git-run.mjs";
 import { defaultRemoteWorkers } from "../lib/browser-workers.mjs";
@@ -389,7 +390,7 @@ export const KNOWN_FLAGS = ["--shards", "--gl", "--workers", "--ref", "--no-wait
  *  the branch's browser-group.yml predates the input (a dispatch with an unknown input is a 422). */
 export function prInput(branch, { get = (q) => api("GET", q), show = (ref) => gitTry(["show", ref], { cwd: ROOT }) } = {}) {
   if (!/\bpr:\s*\n\s+description:/.test(String(show(`origin/${branch}:.github/workflows/${WORKFLOW}`) || ""))) return "";
-  const r = get(`pulls?state=open&head=${encodeURIComponent(`${REPO.split("/")[0]}:${branch}`)}&per_page=5`);
+  const r = get(branchPrPath(branch, { owner: REPO.split("/")[0], perPage: 5, order: "state", encodeHead: "pair" }));
   const n = Array.isArray(r?.json) && r.json.length === 1 ? r.json[0]?.number : null;
   return Number.isInteger(n) && n > 0 ? String(n) : "";
 }
