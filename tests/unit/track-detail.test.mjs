@@ -22,6 +22,9 @@
 //    wear the W-beam face (propsHi). The TLX crowd vertex stage: tests/unit/tlx-crowd-anim.test.mjs.
 //  * The pieces in isolation: normalize(), the crowd figure's triangle budget, the kerb profile's peak, and the
 //    far-terrain ring's seam (on floorY within D0 and at the rim, never below it).
+//  * #9055 shortcuts stay byte-exact: farTerrain's neighbour-bound shortcut against the same source with it cut out
+//    (the brute-force scan), and the centreline's per-def road-height memo (tracks.js heightMemo) against a fresh def,
+//    an in-place def.elevations edit included.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -155,10 +158,10 @@ if (process.argv.includes("--write")) {
 }
 
 // ---- the pieces, in a bare VM ---------------------------------------------------------------------------------
-function bare() {
+function bare(src) {
   const sb = { Math, Number, Array, Object, Float32Array, Float64Array, Uint8Array, String, Infinity, Log: { info() {}, warn() {} } };
   vm.createContext(sb);
-  vm.runInContext(readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8") + "\nthis.TrackDetail = TrackDetail;", sb);
+  vm.runInContext((src || readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8")) + "\nthis.TrackDetail = TrackDetail;", sb);
   return sb.TrackDetail;
 }
 
@@ -235,4 +238,46 @@ test("far terrain: on floorY within D0 of the road and at the rim, hills beyond,
   assert.equal(near, -1);
   T.def.street = true;
   assert.equal(TD.farTerrain(T, floor, []), null);
+});
+
+test("road heights: a rebuild reuses them exactly, and an edited def.elevations is not served stale", () => {
+  const { Tracks } = env();
+  const def = Tracks.LIST.find((d) => d.id === "spa");
+  assert.ok(def && def.elevations && def.elevations.length, "spa carries elevation windows");
+  const heights = (d) => Array.from(Tracks.buildCenterline(d).py);
+  const first = heights(def), again = heights(def), fresh = heights(Object.assign({}, def));
+  assert.deepEqual(again, first, "the memo hit is the first build's heights");
+  assert.deepEqual(fresh, first, "a fresh def object (memo miss) builds the same heights");
+  const saved = def.elevations;
+  try {
+    def.elevations = saved.map((e, i) => (i === 0 ? Object.assign({}, e, { rise: e.rise + 3 }) : e));
+    const edited = heights(def);
+    assert.notDeepEqual(edited, first, "the edit reaches the road");
+    assert.deepEqual(edited, heights(Object.assign({}, def)), "and matches a fresh build of the edited def");
+  } finally { def.elevations = saved; }
+  assert.deepEqual(heights(def), first, "restoring the def restores its heights");
+});
+
+test("far terrain: the neighbour-bound shortcut emits the brute-force scan's floor byte for byte", () => {
+  const src = readFileSync(path.join(ROOT, "js/track/scenery/detail.js"), "utf8");
+  const SHORTCUT = "if (l > FARD || h < NEAR)";
+  assert.equal(src.split(SHORTCUT).length, 2, "the shortcut line this test cuts out moved: update SHORTCUT");
+  const fast = bare(src), brute = bare(src.replace(SHORTCUT, "if (false)"));
+  // A wobbly closed loop off-centre in its floor: near, ramp and saturated vertices on every side.
+  const n = 900, T = { n, total: 0, px: [], py: [], pz: [], hw: [] };
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2, r = 900 + 260 * Math.sin(3 * a) + 90 * Math.cos(7 * a);
+    T.px.push(400 + r * Math.cos(a)); T.pz.push(-250 + 0.7 * r * Math.sin(a)); T.py.push(0); T.hw.push(6);
+  }
+  T.def = { id: "memo-fixture" };
+  T.surface = { outerW: 120, floorY: -1 };
+  const floor = { pos: [-3200, -1, -3000, 3600, -1, -3000, 3600, -1, 3300, -3200, -1, 3300], col: [0.3, 0.3, 0.2], mat: [4] };
+  for (const sources of [[], [{ xz: [2400, 1800, -2500, -2200] }]]) {
+    const a = fast.farTerrain(T, floor, sources), b = brute.farTerrain(T, floor, sources);
+    assert.ok(a && b);
+    for (const k of ["pos", "nrm", "col", "mat", "idx"]) assert.deepEqual(Array.from(a[k]), Array.from(b[k]), k);
+    let hills = 0;
+    for (let i = 1; i < a.pos.length; i += 3) if (a.pos[i] > -1) hills++;
+    assert.ok(hills > 100, "the fixture reaches the ramp and beyond");
+  }
 });

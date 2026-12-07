@@ -540,3 +540,16 @@ test("SEASON_ID_RE keeps a 48-character id and drops length 49 and a space", () 
   assert.deepEqual([id48, id49, spaced].map((id) => SM.SEASON_FIELDS.you.clean(id)), [id48, undefined, undefined]);
   assert.deepEqual([id48, id49, spaced].map((id) => SM.SEASON_FIELDS.lastFl.clean(id)), [id48, undefined, undefined]);
 });
+
+// #9049 A1: summed tallies cap like remapPoints, so a JSON round-trip cannot turn
+// Infinity into null and then 0; roster contract years clamp like cleanDeal's.
+test("#9049 A1 migrating twice across a JSON round-trip gives an equal save", () => {
+  const SM = load();
+  const m = SM.migrateCareer({ v: 2, history: [{ pts: 1e308, wins: 1e308 }, { pts: 1e308, wins: 1e308 }],
+    results: [{ r: 0, p: 1, pts: 1e308 }], roster: [{ salary: 1, left: 1e308 }] });
+  assert.equal(m.tally.pts, Number.MAX_VALUE);
+  assert.equal(m.tally.wins, Number.MAX_VALUE);
+  assert.equal(m.roster[0].left, SM.LIMITS.YEARS_MAX);
+  const json = JSON.stringify(m);
+  assert.equal(JSON.stringify(SM.migrateCareer(JSON.parse(json))), json);
+});

@@ -776,7 +776,7 @@
 #career-history .sheet:not([data-shape="tall"]),
 #career-guide .sheet:not([data-shape="tall"]),
 #quali .sheet:not([data-shape="tall"]) { --fit-at: 220px; }
-#cg-body { display: flex; flex-direction: column; gap: 4px; }
+#cg-body { display: flex; flex-direction: column; }
 /* Sections are a heading plus one card, and the heading owns the space above it
    — so the gap between a card and the NEXT heading is set once here rather than
    fought over by two margins. */

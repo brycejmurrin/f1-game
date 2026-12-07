@@ -32,7 +32,9 @@ const CareerBackup = (function () {
     return SaveMigrate.careerVersion(data.v);
   }
   function destinationVersionIssue(data) {
-    if (!isObj(data) || !Object.prototype.hasOwnProperty.call(data, "v")) return null;
+    // Career.blockedSlot calls a non-object slot "damaged" and keeps it on device: never overwrite it.
+    if (data != null && !isObj(data)) return "damaged-destination";
+    if (data == null || !Object.prototype.hasOwnProperty.call(data, "v")) return null;
     const v = versionOf(data);
     if (v === null) return "invalid-version";
     return v > SaveMigrate.CAREER_V ? "newer-version" : null;
@@ -907,6 +909,8 @@ const CareerBackup = (function () {
       }
       recordWrite(Career.slotKey(step.f, step.i), result);
       written.push(id);
+      // Quota refused it (ok, not durable): keep its sheets and stop, as restore-points does.
+      if (result.durable === false) break;
       // The slot is written: its sheets follow, the file's in, every other one out.
       // `applied` counts the file's keys; a removed leftover only reports a failed removal.
       const put = (k, v) => recordWrite(k, typeof s.write === "function" ? s.write(k, v) : { ok: true, durable: s.set(k, v) !== false }, v === undefined);

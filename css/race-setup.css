@@ -244,15 +244,6 @@
    colour (the rawColor ratchet). */
 .trb-custom { background: color-mix(in oklab, var(--gold) 14%, transparent); color: var(--gold); }
 .trb[data-stale] { background: color-mix(in oklab, var(--red) 16%, transparent); color: var(--red); }
-/* Section header inside the picker list (CURRENT SEASON / CLASSIC CIRCUITS).
-   Sticky so the group stays identifiable while the list scrolls under it. */
-.track-group-head {
-  position: sticky; top: 0; z-index: 1;
-  font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-5);
-  color: var(--dim); padding: 7px 12px 5px;
-  background: var(--surf-1);
-  border-bottom: 1px solid var(--card-line);
-}
 
 /* ---------- race settings ---------- */
 /* Race Setup owns its bounds and composition. Compact at 480 like its siblings
@@ -813,7 +804,6 @@ body:not(.desktop) #sel-preview-meta dt { font-size: var(--fs-micro); }
 body:not(.desktop) .track-row-meta,
 body:not(.desktop) .track-row-rec { font-size: var(--fs-micro); }
 body:not(.desktop) .trb { font-size: var(--fs-micro); }
-body:not(.desktop) .track-group-head { font-size: var(--fs-micro); }
 body:not(.desktop) .season-upcoming-head,
 body:not(.desktop) .sur-rnd,
 body:not(.desktop) .sur-country { font-size: var(--fs-micro); }

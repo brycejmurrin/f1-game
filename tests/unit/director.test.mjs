@@ -398,7 +398,7 @@ test("a side-of-the-bend flip mid-shot pans the TV eye: a few % of the flip a fr
 test("the director ticks after the physics step, on the pose the car is drawn at", () => {
   const game = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   const body = game.slice(game.indexOf("function tickBody("));
-  const step = body.indexOf("update(PHYS_DT)"), alpha = body.indexOf("renderAlpha = clamp(physAcc / PHYS_DT"),
+  const step = body.indexOf("PhysicsConsts.fixedStep("), alpha = body.indexOf("renderAlpha = clamp(physAcc / PHYS_DT"),
     tick = body.indexOf("director.tick(dt)");
   assert.ok(step > 0 && alpha > step, "fixture: the fixed-step loop, then renderAlpha");
   assert.ok(tick > alpha, "director.tick(dt) runs after the step and renderAlpha, not before the physics");

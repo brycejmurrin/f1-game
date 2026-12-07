@@ -333,7 +333,7 @@ to one logical stylesheet; extraction makes that relationship visible across
 its physical files:
 
 - `.pm-accent-swatches` / `.pm-look-h` / `.pm-pad-tools` / `.pm-replay-intro` — `settings` + `settings-controls`
-- `.season-upcoming-head` / `.sur-country` / `.sur-name` / `.sur-rnd` / `.track-group-head` / `.track-row-meta` / `.track-row-name` / `.track-row-rec` / `.trb` — `race-setup` + `select`
+- `.season-upcoming-head` / `.sur-country` / `.sur-name` / `.sur-rnd` / `.track-row-meta` / `.track-row-name` / `.track-row-rec` / `.trb` — `race-setup` + `select`
 
 **State classes** (`.active`, `.on`, `.armed`, `.desktop`, `.dim`, `.in-race`,
 `.p1`, `.you`) are shared by design and are listed here only so nobody mistakes
@@ -341,7 +341,7 @@ them for components; the test exempts this line from the file-set check.
 
 ## Dead classes
 
-- `track-group-head` styles the legacy circuit dividers. The current picker identifies each group in its filter toolbar.
+none
 
 ---
 

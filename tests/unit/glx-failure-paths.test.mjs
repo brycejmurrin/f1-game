@@ -178,3 +178,57 @@ test("GLX retries incomplete scene and multisample targets on the next render si
     assert.equal(h.GLX.msaa(), samples);
   }
 });
+
+// #9038: shadow setup() kept the texture + FBO of every incomplete target for the
+// context's life. Stub gl: the Nth checkFramebufferStatus answers incomplete.
+async function shadowSetup(incompleteFrom) {
+  const { default: fs } = await import("node:fs");
+  const { default: vm } = await import("node:vm");
+  const { seedLog } = await import("../helpers/seed-log.mjs");
+  const { absSrc } = await import("../helpers/abs-src.mjs");
+  const made = { tex: [], fbo: [] }, deleted = { tex: [], fbo: [] };
+  let status = 0;
+  const gl = new Proxy({
+    FRAMEBUFFER_COMPLETE: 0x8cd5,
+    createTexture: () => { const t = { tex: made.tex.length }; made.tex.push(t); return t; },
+    createFramebuffer: () => { const f = { fbo: made.fbo.length }; made.fbo.push(f); return f; },
+    deleteTexture: (t) => { deleted.tex.push(t); },
+    deleteFramebuffer: (f) => { deleted.fbo.push(f); },
+    checkFramebufferStatus: () => (++status >= incompleteFrom ? 0 : 0x8cd5),
+    createSampler: () => ({}),
+  }, { get: (t, k) => (k in t ? t[k] : (typeof k === "string" && /^[A-Z]/.test(k) ? 1 : () => {})) });
+  const ctx = vm.createContext({ console, Float32Array, Math, Object });
+  seedLog(ctx);
+  ctx.GLXShaders = { DEPTH_FS: "", POST_VS: "", BLOCKER_FS: "" };
+  const file = "js/render/glx/shadow.js";
+  vm.runInContext(fs.readFileSync(new URL("../../" + file, import.meta.url), "utf8") + "\n;globalThis.__S = GLXShadow;", ctx, { filename: absSrc(file) });
+  const noop = () => {};
+  const S = ctx.__S.init({ gl, IS_MOBILE: false, useProg: noop, bindVAO: noop, setBlend: noop, setDepthMask: noop,
+    setCull: noop, link: () => ({}), locs: () => ({}), ctxGone: () => false });
+  return { S, made, deleted };
+}
+
+test("shadow setup frees incomplete car, lamp and blocker targets (#9038)", async () => {
+  // Sun complete (status call 1), the three optional targets incomplete.
+  const { S, made, deleted } = await shadowSetup(2);
+  assert.equal(S.enabled, true);
+  assert.equal(made.tex.length, 4);
+  assert.deepEqual(deleted.tex, made.tex.slice(1), "car, lamp and blocker textures deleted");
+  assert.deepEqual(deleted.fbo, made.fbo.slice(1), "car, lamp and blocker FBOs deleted");
+  assert.equal(S.carTex, null); assert.equal(S.lampTex, null); assert.equal(S.blockerTex, null);
+  assert.equal(S.carEnabled || S.lampEnabled || S.pcssEnabled, false);
+});
+
+test("an incomplete sun map frees its FBO and keeps the texture as the god-ray stand-in (#9038)", async () => {
+  const { S, made, deleted } = await shadowSetup(1);
+  assert.equal(S.enabled, false);
+  assert.deepEqual(deleted.fbo, [made.fbo[0]], "the dead sun FBO is deleted");
+  assert.deepEqual(deleted.tex, [], "post.js binds S.mapTex as the sampler2DShadow stand-in, so it stays");
+  assert.equal(S.mapTex, made.tex[0]);
+});
+
+test("shadow setup with every target complete deletes nothing", async () => {
+  const { S, deleted } = await shadowSetup(Infinity);
+  assert.equal(S.enabled && S.carEnabled && S.lampEnabled && S.pcssEnabled, true);
+  assert.deepEqual(deleted, { tex: [], fbo: [] });
+});

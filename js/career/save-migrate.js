@@ -60,6 +60,9 @@ const SaveMigrate = (function () {
   // PAID_SPONSORS_MAX = CAL_MAX / min SPONSOR_KINDS.window.
   const BONUS_MAX = 24, YEARS_MAX = 3, BUDGET_LVL_MAX = 3, PAID_SPONSORS_MAX = 16.;
   const salaryIn = (v) => clampTo(finiteNumber(v), 0, SALARY_MAX);
+  const nonNeg = (v) => Math.max(0, finiteNumber(v));
+  // Capped like remapPoints: two 1e308 rows summed to Infinity, saved as null, read back 0.
+  const capAdd = (a, b) => Math.min(Number.MAX_VALUE, a + nonNeg(b));
   // Season years: 4 digits, the width sponsorPicks keys and the calendar carry.
   // 0 / junk answers 0 so the caller picks its default.
   const YEAR_MIN = 1950, YEAR_MAX = 9999;
@@ -127,7 +130,7 @@ const SaveMigrate = (function () {
   function cleanResult(row) {
     if ("r" in row) row.r = Math.max(0, Math.trunc(finiteNumber(row.r)));
     if ("p" in row) row.p = Math.max(0, Math.trunc(finiteNumber(row.p)));
-    if ("pts" in row) row.pts = Math.max(0, finiteNumber(row.pts));
+    if ("pts" in row) row.pts = nonNeg(row.pts);
     return row;
   }
 
@@ -142,9 +145,9 @@ const SaveMigrate = (function () {
     for (const h of Array.isArray(history) ? history : []) {
       if (!h || typeof h !== "object") continue;
       t.seasons++;
-      t.wins += Math.max(0, finiteNumber(h.wins));
-      t.podiums += Math.max(0, finiteNumber(h.podiums));
-      t.pts += Math.max(0, finiteNumber(h.pts));
+      t.wins = capAdd(t.wins, h.wins);
+      t.podiums = capAdd(t.podiums, h.podiums);
+      t.pts = capAdd(t.pts, h.pts);
       if (h.pos === 1) t.titles++;
       if (h.cPos === 1) t.cTitles++;
     }
@@ -153,7 +156,7 @@ const SaveMigrate = (function () {
   function cleanTally(t, history) {
     if (!t || typeof t !== "object" || Array.isArray(t)) return tallyOf(history);
     const out = {};
-    for (const k of TALLY_KEYS) out[k] = Math.max(0, finiteNumber(t[k]));
+    for (const k of TALLY_KEYS) out[k] = nonNeg(t[k]);
     // Races started in closed seasons, counted under each year's own calendar; absent on an older save.
     if (Number.isFinite(t.starts) && t.starts >= 0) out.starts = t.starts;
     return out;
@@ -404,7 +407,7 @@ const SaveMigrate = (function () {
     // career.money into NaN, saved as null and read back as 0.
     career.roster = Array.isArray(career.roster) ? rows(career.roster).map((d) => {
       d.salary = salaryIn(d.salary);
-      d.left = finiteNumber(d.left);
+      d.left = clampTo(Math.trunc(finiteNumber(d.left)), 0, YEARS_MAX);
       if (d.pending && typeof d.pending === "object" && !Array.isArray(d.pending)) d.pending.ask = salaryIn(d.pending.ask);
       else d.pending = null;
       return d;

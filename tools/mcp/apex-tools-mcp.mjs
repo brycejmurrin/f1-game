@@ -32,6 +32,7 @@ import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
+import { CLAUDE_CLOUD_CONTROL, controlClaudeCloud } from "./apex-claude-cloud-control.mjs";
 import { GROK_CONTROL, controlGrok } from "./apex-grok-control.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
@@ -469,6 +470,7 @@ const HUD_CELL_TIMEOUT_MS_PROP = { type: "integer", description: "Per-cell shot 
 const SURVEY_TRACK_LIST = { type: "array", minItems: 1, maxItems: MAX_SURVEY_TRACKS, items: { type: "string", maxLength: 40 } };
 const CATALOG = [
   ...CLAUDE_CATALOG,
+  CLAUDE_CLOUD_CONTROL,
   GROK_CONTROL,
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
@@ -2889,6 +2891,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return controlGrok(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
+  if (name === CLAUDE_CLOUD_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlClaudeCloud(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
   if (name === HARNESS_INBOX.name || name === "apex_harness_sessions" || name === "apex_harness_issue") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
@@ -3160,6 +3168,7 @@ function cutAt(text, max) {
 }
 function compactDescription(name, d) {
   if (name === "apex_claude_agents") return "Tree — Claude CLI sessions.";
+  if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
   if (name === GROK_CONTROL.name) return "Tree — Grok controls.";
   if (name === "apex_claude_auth") return 'Tree — Claude Code sign-in approval with an operator handoff.';
   if (name === "apex_harness_auth") return "Tree — check named credentials or start CLI sign-in.";
@@ -3257,7 +3266,9 @@ function listTools(compact = true) {
     // The generic CLI envelope ({ok, error, message, fix, out}, additionalProperties) says nothing a
     // client can use and was 9.5k of the listing on 24 tools; only a tool-specific shape is published.
     ...(toolOutputSchema(t) === CLI_RESULT_SCHEMA ? {} : { outputSchema: compactOutput(toolOutputSchema(t)) }),
-    annotations: toolAnnotations(t),
+    // annotations.title repeats Tool.title, which takes precedence; drop the copy as the output gateway does
+    // (Bryce 2026-10-20, withoutDefaultHints) so the listing keeps its discovery byte budget.
+    annotations: (({ title: _title, ...hints }) => hints)(toolAnnotations(t)),
   }) : ({
     name: t.name,
     title: toolAnnotations(t).title,
@@ -3362,12 +3373,14 @@ function extras() {
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
 // (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor reads stay read-only (2026-11-03).
-// apex_cursor_control and apex_grok_control are the writes: each scoped to this checkout's repository and its
-// dedicated host configuration, no delete, no account-wide cancel (docs/AGENT-SURFACE.md §Per vendor).
+// Cursor and Grok controls are scoped to this checkout's origin and dedicated host configuration.
+// Claude Cloud control uses a dedicated profile (Bryce, 2026-12-07, #9027; docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
   "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
-    "apex_grok_control: scoped Grok Cloud Agents control. apex_cursor_agents stays read-only. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
+    "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
+    "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
+    "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +

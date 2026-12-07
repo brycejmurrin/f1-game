@@ -468,11 +468,13 @@ function deleteSlot(flavour, i, expectedRevision, options) {
     for (const k of store.knownKeys()) if (k.startsWith(prefix)) store.set(k, undefined);
   }
   if (f === slotFlavour && n === slotIdx) {
-    career = null; calendarProtection = null; armRevision(); applyRegs(); identityChanged();
+    career = null; calendarProtection = null;
     // load() is pure (#7338 C), so the delete owns the repoint: the pointer names the slot
     // the next load() lands on, never the deleted one (other tabs and exports read it).
+    // slot() follows the pointer, and the revision is armed for that slot.
     const first = lastSave.durable && firstSaved();
-    if (first) store.set("careerSlot", `${first[0]}:${first[1]}`);
+    if (first) { store.set("careerSlot", `${first[0]}:${first[1]}`); slotFlavour = first[0]; slotIdx = first[1]; }
+    armRevision(); applyRegs(); identityChanged();
   }
   return Object.assign({}, lastSave);
 }
@@ -1271,7 +1273,8 @@ function objectiveMet(o, ctx) {
     case "finish": return !ctx.player.dsq && scored(ctx.player) && ctx.pos <= o.value;
     case "points": return ctx.pts >= o.value;
     case "clean": return cleanRace(ctx.player);
-    case "beatMate": return ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
+    // #9098: the same gate — a player out of the race only "beats" a mate who is also out.
+    case "beatMate": return !ctx.player.dsq && scored(ctx.player) && ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
     case "outQualMate": return !ctx.mate || (ctx.player.gridPos || 99) < (ctx.mate.gridPos || 99);
     default: return false;
   }
@@ -1698,7 +1701,8 @@ function tallyOf(c) {
 
 // Guarded like scoreRound: a refused save restores in place (season alias kept) (#4825).
 function rollover() {
-  if (!career || blocked() || stale()) {
+  // A partial season is never archived (__apex.careerRollover reaches here unguarded).
+  if (!career || blocked() || stale() || !seasonDone()) {
     if (career && stale()) {
       careerConflict = true;
       lastSave = { ok: false, durable: false, reason: "conflict" };

@@ -908,3 +908,16 @@ test("#6604: restore over a damaged slot skips the before-restore point and repo
   assert.ok((await p.list("driver", 0)).items.some((x) => x.summary.round === 4 && x.reason === "before-restore"));
   await h.store.mirrorFlush();
 });
+
+// #9049 D2: a point this build cannot read (written by a newer build, then a
+// downgrade) survives the next capture; it is only refused at restore.
+test("#9049 D2 a capture keeps a stored restore point from a newer build", async () => {
+  const h = boot(); await h.store.mirror.ready;
+  const p = points(h);
+  assert.ok((await p.capture("driver", 0, save(1), { reason: "round" })).durable);
+  const history = () => h.idb.dbs.get("apex26-restore-points").get("slots").get("driver.0").items;
+  const newer = JSON.stringify(Object.assign(save(2), { v: vm.runInContext("SaveMigrate.CAREER_V", h.c) + 1 }));
+  history()[0].json = newer;
+  assert.ok((await p.capture("driver", 0, save(3), { reason: "round" })).durable);
+  assert.deepEqual(history().map((x) => x.json === newer), [false, true]);
+});

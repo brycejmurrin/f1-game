@@ -284,6 +284,7 @@ const GLXBackend = (function () {
   const ZERO3 = [0, 0, 0];
   // begin() fallbacks (hoisted so begin() does not allocate).
   const REFL_SKY_HORIZON_DEF = [0.05, 0.06, 0.09], REFL_SKY_ZENITH_DEF = [0.02, 0.025, 0.05];
+  const PARTICLE_SUN_DEF = [1, 0.98, 0.9];   // drawParticles' sun fallback (#9038)
 
   function _clearUf(o) { for (const k in o) delete o[k]; }
   function _halfTex(w, h, data, nearest) {
@@ -453,9 +454,14 @@ const GLXBackend = (function () {
   // polygon offset disabled. resetDrawState() re-syncs to those from begin()
   // ONLY — present() does not call it, so a draw issued between present() and
   // the next begin() inherits whatever cull/mask/offset the frame left behind.
+  // _cullOn mirrors CULL_FACE so a pass can save it without a synchronous
+  // gl.getParameter round trip (#9038; same stall as gpu-timer.js). Every GLX
+  // toggle routes through setCull / resetDrawState to keep it true.
+  let _cullOn = false;   // the GL default until resetDrawState() enables it
   function setCull(on) {
     if (on) gl.enable(gl.CULL_FACE);
     else gl.disable(gl.CULL_FACE);
+    _cullOn = !!on;
   }
   function setAlphaWrite(on) {
     gl.colorMask(true, true, true, on);
@@ -487,7 +493,7 @@ const GLXBackend = (function () {
   function frontCCW() { if (_frontCW) { gl.frontFace(gl.CCW); _frontCW = false; } }
   function resetDrawState() {
     gl.frontFace(gl.CCW); _frontCW = false;
-    gl.enable(gl.CULL_FACE);
+    gl.enable(gl.CULL_FACE); _cullOn = true;
     gl.colorMask(true, true, true, true);
     gl.polygonOffset(0, 0);
     gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -798,6 +804,8 @@ const GLXBackend = (function () {
       IS_MOBILE,
       ctxGone,
       useProg, bindVAO, setBlend, setDepthMask, setCull, setPolyOffset,
+      // Tracked GL state, read instead of gl.getParameter (#9038).
+      activeProg: () => _activeProg, cullOn: () => _cullOn,
       compile, link, locs, beginLinks, resolveLinks,
       toF32, createMesh, litMaterial,
       // ARITY 3 ON PURPOSE — a REVERT, not an oversight (decision record).
@@ -2594,7 +2602,7 @@ const GLXBackend = (function () {
     gl.uniform3fv(particleU.uEye, frameEye);
     gl.uniform1f(particleU.uAdditive, additive ? 1 : 0);
     // Lit + fogged (PARTICLE_FS): the decals' frame light and the lit pass's fog.
-    gl.uniform3fv(particleU.uSunColor, frameDecalSun || frameSunColor || [1, 0.98, 0.9]);   // keyMul-scaled, as decals + TLX
+    gl.uniform3fv(particleU.uSunColor, frameDecalSun || frameSunColor || PARTICLE_SUN_DEF);   // keyMul-scaled, as decals + TLX
     gl.uniform3fv(particleU.uAmbSky, frameAmbSky);
     gl.uniform3fv(particleU.uAmbGround, frameAmbGround);
     gl.uniform3fv(particleU.uFogColor, _particleFog.color);
