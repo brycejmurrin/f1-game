@@ -298,6 +298,20 @@ const DataLive = (function () {
             stamp.textContent = "updated " + new Date(liveState.okAt)
               .toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           }
+        }).catch((err) => {
+          // A throw while painting (a malformed row after clear(dataEl)) left a blank panel and an unhandled rejection (#9045 C4).
+          Log.warn("data", "live refresh failed: " + (err && err.message || err));
+          if (myGen !== liveRefreshGen) return;
+          const old = dataEl.querySelector && dataEl.querySelector(".dh-error[data-refresh-error]");
+          if (old && old.parentNode) old.parentNode.removeChild(old);
+          const failure = el("div", "dh-error");
+          failure.setAttribute("role", "status");
+          failure.setAttribute("data-refresh-error", "");
+          failure.setAttribute("data-state", "failed");
+          failure.appendChild(el("div", "dh-error-msg", "Couldn't refresh live data. Try again."));
+          if (dataEl.firstChild) dataEl.insertBefore(failure, dataEl.firstChild);
+          else dataEl.appendChild(failure);
+          dataEl.setAttribute("data-state", "failed");
         }).finally(() => {
           dataEl.setAttribute("aria-busy", "false");
           refreshPromise = null;

@@ -194,6 +194,18 @@ test("session tools return directly to their caller and close invalidates page w
   assert.equal(nav.current(), "home");
 });
 
+test("#9045 R1: a direct open unwinds its own stack before Back closes the sheet", () => {
+  const { nav, dom } = boot({ ensure: () => Promise.resolve(true) });
+  dom.byId("pm-panel-controls").appendChild(dom.byId("pm-advanced"));
+  nav.showDirect("controls", false);
+  dom.byId("pm-advanced").onclick();
+  assert.equal(nav.current(), "advanced");
+  assert.equal(nav.back(), false, "Back from ADVANCED stays in the sheet");
+  assert.equal(nav.current(), "controls");
+  assert.equal(nav.back(), true, "Back from the direct page closes the sheet");
+  assert.equal(nav.current(), "home");
+});
+
 test("new destinations reveal only their own panel and normal Back returns home", () => {
   const { nav, dom } = boot({ ensure: () => Promise.resolve(true) });
   for (const id of ["graphics", "visual", "progress", "strategy", "review"]) {

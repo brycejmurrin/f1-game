@@ -1916,6 +1916,7 @@
         "tests/unit/livery-sanitiser-pin.test.mjs",
         "tests/unit/low-speed-lock.test.mjs",
         "tests/unit/menu-sheet-gate-marks.test.mjs",
+        "tests/unit/modal-missing-door.test.mjs",
         "tests/unit/onboard.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",

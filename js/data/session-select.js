@@ -204,8 +204,11 @@ const DataSessionSelect = (function () {
       }
 
       function awaitSelection(work) {
-        const pending = Promise.resolve(work).then(function () {
-          if (selectionPending === pending) selectionPending = null;
+        // Settle on a throw too: a rejected pick left ensureSession() rejecting until reload (#9045 C2).
+        const done = function () { if (selectionPending === pending) selectionPending = null; };
+        const pending = Promise.resolve(work).then(done, function (err) {
+          Log.warn("data", "session pick failed: " + (err && err.message || err));
+          done();
         });
         selectionPending = pending;
       }
