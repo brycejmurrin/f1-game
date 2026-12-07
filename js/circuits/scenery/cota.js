@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["cota"] =
   function (api) {
-      const { K, out, MAT, n, ds, hw, place, addBox, addPrism, addCyl, addCone, addFrustum, along, onTrack, anchor, vadd, hash, modelGroup, overheadSpan, groundPatch, waterSurface, grandstand, grandstandEx, spectatorHill, bleacher, scaffoldStand, terrace, acacia, plane, cameraTower, building, motorhome, billboard, marshalPost, fence, guardrail, tyreWall, wall, forestEdge, cityFront, backdrop, groundAt, seat, bakedModel } = api;
+      const { K, out, MAT, n, ds, hw, place, addBox, addPrism, addCyl, addCone, addFrustum, along, onTrack, anchor, vadd, hash, modelGroup, overheadSpan, groundPatch, waterSurface, grandstand, grandstandEx, spectatorHill, bleacher, scaffoldStand, terrace, acacia, plane, cameraTower, building, motorhome, billboard, marshalPost, fence, guardrail, tyreWall, wall, forestEdge, cityFront, backdrop, terrainYAt, groundAt, seat, bakedModel } = api;
 
       // -- Speckled crowd palette (casual Texan race-day colours) --
       const crowdCols = [
@@ -347,7 +347,9 @@
         // end would tilt the segment towards the wrong ground.
         const groundAtDist = (d) => {
           const e = anchor(K(sf), 1, d).c;
-          return groundAt(e[0], e[2], { fallback: e[1] });
+          // a probe, not a foot (#7874) — off-ribbon bank tilt uses ribbon Y when mesh misses.
+          const g = terrainYAt(e[0], e[2]);
+          return g == null ? e[1] : g;
         };
         const seg = len / 3;
         for (let j = -1; j <= 1; j++) {

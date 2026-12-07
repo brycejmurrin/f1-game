@@ -10,7 +10,7 @@
         addBox, addCyl, addCone, addFrustum, addPrism, anchor, vadd, building, tower, billboard,
         grandstand, grandstandEx, scaffoldStand, gantry, marshalPost, guardrail, tyreWall, wall, palm,
         cityFront, modelGroup, waterBand, onTrack, hash, every, circuitKit,
-        lampPost, seat, along, groundAt } = api;
+        lampPost, seat, along, terrainYAt } = api;
 
       // sl(f) lands at RACING frac f (brands_hatch idiom): authored s = 0 is the
       // scenery origin (the T27 hairpin, sceneryStartFrac), not the start line,
@@ -121,9 +121,17 @@
           spacing = 11;
           const p = anchor(k, side, gap);
           const b = [p.r, p.u, p.t];
-          const lo = groundAt(p.c[0], p.c[2], {
-            size: [0.7, spacing * 0.88], basis: b, pick: "lo",
-          });
+          // Raw on purpose: along() hits many off-mesh seaward pads — a miss only
+          // picks the inland void column; groundAt would tick groundFallback (#7874).
+          let lo = Infinity;
+          if (terrainYAt) {
+            for (const ox of [-0.35, 0, 0.35]) {
+              const x = p.c[0] + p.r[0] * ox + p.t[0] * ox * 0.5;
+              const z = p.c[2] + p.r[2] * ox + p.t[2] * ox * 0.5;
+              const y = terrainYAt(x, z);
+              if (y != null && y < lo) lo = y;
+            }
+          }
           const idx = fi - 1;
           if (Number.isFinite(lo)) {
             const gapM = p.c[1] - lo;
@@ -236,9 +244,14 @@
         const SEA_WALL = [0.78, 0.76, 0.70];
         const SEA_CAP  = [0.88, 0.86, 0.80];
         const seatRail = (k, side, dist, spacing, b, a) => {
-          const lo = groundAt(a.c[0], a.c[2], {
-            size: [0.5, spacing * 0.88], basis: b, pick: "lo",
-          });
+          // a probe, not a foot (#7874) — skip the footing when terrain is absent.
+          if (!terrainYAt) return;
+          let lo = Infinity;
+          for (const ox of [-0.2, 0, 0.2]) {
+            const x = a.c[0] + a.r[0] * ox, z = a.c[2] + a.r[2] * ox;
+            const y = terrainYAt(x, z);
+            if (y != null && y < lo) lo = y;
+          }
           if (!Number.isFinite(lo)) return;
           const gapM = a.c[1] - lo;
           if (gapM < 0.22 || gapM > 2.5) return;
