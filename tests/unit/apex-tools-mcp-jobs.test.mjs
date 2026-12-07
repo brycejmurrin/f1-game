@@ -6,9 +6,11 @@ import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
@@ -841,6 +843,111 @@ exec /bin/mv "$@"
     fs.writeFileSync(path.join(fake, insideRel), JSON.stringify({ ...report, pad: "0".repeat(5 * 1024 * 1024) }));
     assert.equal(withReport(insideRel).topFindings, undefined);
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
+});
+
+test("a one-shot survey keeps the shared browser lock across checkouts until cleanup is proven", async (t) => {
+  const extrasModule = new URL("../../tools/mcp/apex-extras.mjs", import.meta.url).href;
+  const admissionModule = new URL("../../tools/mcp/job-admission.mjs", import.meta.url).href;
+  const { createExtras } = await import(extrasModule);
+  const { lockPayload, readLock, reapStaleLock, writeLock } = await import(admissionModule);
+  const { alive } = await import("../../tools/lib/process-tree.mjs");
+  const args = { kind: "shot_survey", track: "monza" };
+  const body = (reply) => JSON.parse(reply.content[0].text);
+  const launchSurvey = `
+import { createExtras } from ${JSON.stringify(extrasModule)};
+import { lockPayload, writeLock } from ${JSON.stringify(admissionModule)};
+const lock = process.argv[1];
+const toolResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+const { handlers } = createExtras({
+  ROOT: process.cwd(), toolResult, refuse: (error, message) => toolResult({ ok: false, error, message }),
+  knownCircuits: () => ["monza"], assertSafeOut: (file) => file, mockMode: () => false, log() {},
+  captureLockPath: () => lock, acquireLock: (tool) => writeLock(lock, lockPayload(tool)), releaseLock() {},
+});
+console.log(handlers.apex_job_start(${JSON.stringify(args)}).content[0].text);
+`;
+  const until = async (ready, description) => {
+    for (let i = 0; i < 200; i++) {
+      if (ready()) return;
+      await delay(25);
+    }
+    throw new Error(`Timed out waiting for ${description}`);
+  };
+
+  for (const outcome of ["normal exit", "confirmed cancellation", "unverified supervisor loss"]) await t.test(outcome, async (t) => {
+    const dir = mkTmpDir("durable-browser-lock-");
+    const firstRoot = path.join(dir, "first");
+    const secondRoot = path.join(dir, "second");
+    const worker = path.join(firstRoot, "tools/shot/shot-survey.mjs");
+    const ready = path.join(firstRoot, "ready");
+    const finish = path.join(firstRoot, "finish");
+    const lock = path.join(dir, "browser.lock");
+    fs.mkdirSync(path.dirname(worker), { recursive: true });
+    fs.mkdirSync(secondRoot);
+    fs.writeFileSync(worker, `
+import fs from "node:fs";
+fs.writeFileSync("ready.tmp", JSON.stringify({ workerPid: process.pid, supervisorPid: process.ppid }));
+fs.renameSync("ready.tmp", "ready");
+const waiting = setInterval(() => { if (fs.existsSync("finish")) clearInterval(waiting); }, 25);
+setTimeout(() => process.exit(1), 20000).unref();
+`);
+    const listeners = new Set(process.listeners("exit"));
+    const claim = (tool) => {
+      reapStaleLock(lock);
+      return writeLock(lock, lockPayload(tool));
+    };
+    const first = createExtras(extrasCtx({ ROOT: firstRoot, captureLockPath: () => lock }).ctx);
+    const { ctx: secondContext } = extrasCtx({ ROOT: secondRoot, captureLockPath: () => lock,
+      acquireLock: (tool) => claim(tool) ? secondContext.refuse("lock_held") : null,
+      spawnJob() { throw new Error("unexpected survey launch"); },
+    });
+    const second = createExtras(secondContext);
+    let jobId, workerPid;
+    const status = () => first.handlers.apex_job_status({ jobId, wait: 5, detail: "summary" });
+    t.after(async () => {
+      fs.writeFileSync(finish, "");
+      if (jobId && outcome !== "unverified supervisor loss") await status();
+      if (workerPid) await until(() => !alive(workerPid), "fixture worker exit");
+      for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+    });
+    const launched = spawnSync(process.execPath, ["--input-type=module", "-e", launchSurvey, lock, "call"],
+      { cwd: firstRoot, encoding: "utf8", env: cleanEnv(), timeout: 10000 });
+    assert.equal(launched.status, 0, launched.error?.message || launched.stderr);
+    const started = JSON.parse(launched.stdout);
+    if (!started.ok) throw new Error(launched.stdout);
+    jobId = started.jobId;
+    await until(() => fs.existsSync(ready), "survey startup");
+    const identity = JSON.parse(fs.readFileSync(ready, "utf8"));
+    workerPid = identity.workerPid;
+
+    const active = first.runningBrowserJob();
+    const before = readLock(lock);
+    const refused = body(second.handlers.apex_job_start(args));
+    assert.deepEqual([active?.id, second.runningBrowserJob(), before.held, before.pid, active?.pid, refused.error],
+      [jobId, null, true, identity.supervisorPid, identity.supervisorPid, "lock_held"]);
+
+    if (outcome === "unverified supervisor loss") {
+      process.kill(active.pid, "SIGKILL");
+      await until(() => !alive(active.pid), "fixture supervisor exit");
+      const lost = readLock(lock);
+      const retry = body(second.handlers.apex_job_start(args));
+      assert.deepEqual([alive(workerPid), lost.held, lost.cleanupPending, lost.cleanup, retry.error],
+        [true, true, true, "unverified", "lock_held"]);
+      return;
+    }
+
+    let terminal;
+    if (outcome === "normal exit") {
+      fs.writeFileSync(finish, "");
+      const { state, exit } = body(await status());
+      terminal = [state, exit];
+    } else {
+      const { state, survivors } = body(await first.handlers.apex_job_cancel({ jobId }));
+      terminal = [state, survivors];
+    }
+    await until(() => !readLock(lock).held, "browser lock release");
+    assert.deepEqual([terminal, claim("fixture-next-survey")],
+      [outcome === "normal exit" ? ["done", 0] : ["cancelled", 0], null]);
+  });
 });
 
 // 2026-10-09: the async survey job carried only preset/fracs/tod/count, so cams (and cam/az/el/dist/h/side/hud/shots)
