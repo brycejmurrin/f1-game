@@ -11,13 +11,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { installSessionPins } from "../helpers/perf-session-pins.mjs";
 import {
   BUDGETS, MIN_STEADY_FRAMES, frameWindow, heapGrowth, judge, sessionReport,
 } from "../../tools/perf/session-budgets.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("the first frame crossing the race deadline closes the sample window", () => {
   let tick;
