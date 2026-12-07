@@ -1,5 +1,15 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-07 — PR #9002 (cursor/tuner-g-latches-7a7b): G envProbeOff/perChunkOff getters for lighting tuner (#7927 m4b)
+
+`js/game.js codeLines` 5580 → **5581** (+1). Deliberate raise past the absorb: read-only `envProbeOff` / `perChunkOff` getters on `G` for tuner `gateNote`.
+`js/game.js gMembers` 280 → **282** (+2). Deliberate raise past the absorb: same two façade getters.
+`js/game.js lines` 9720 → **9722** (+2). Deliberate raise past the absorb: same two façade getters.
+`(tree) assertPins` 8528 → **8529** (+1). Deliberate raise past the absorb: `light-store-perchunk-pin` pins both getters on `js/game.js`.
+`(tree) assertPinsAll` 11000 → **11001** (+1). Deliberate raise past the absorb: same pin.
+`(tree) eagerCodeBytes` 4020695 → **4020777** (+82). Deliberate raise past the absorb: the two getter lines in eager `js/game.js`.
+Fragment: `ratchets.d/cursor--tuner-g-latches-7a7b.json`.
+
 ## 2026-12-06 — PR #<n> (cursor/output-read-profile-path-54dd06): 8839 output_read profile + artifact.path
 
 `(tree) assertPins` 8520 → **8522** (+2). Deliberate raise past the absorb: unit tests for profile `output_read` and native compact `structuredContent.artifact.path`.
