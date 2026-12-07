@@ -12,6 +12,7 @@ import vm from "node:vm";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 
 const SPOTIFY = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
 
@@ -56,6 +57,7 @@ function loadSpotify(opts = {}) {
   }
   if (opts.globals) Object.assign(sandbox, opts.globals);
   sandbox.window = sandbox;
+  seedGameAudioSignalBridge(sandbox);
   const ctx = vm.createContext(sandbox);
   seedStore(ctx);
   vm.runInContext(SPOTIFY, ctx, { filename: absSrc("js/audio/spotify.js") });

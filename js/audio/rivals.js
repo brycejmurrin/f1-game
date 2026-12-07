@@ -34,10 +34,14 @@ var RivalAudio = (() => {
   // Binding cars to slots 0..3 on a phone made setRivals fall back to rank and
   // swap voices when two out-of-range cars traded places (BUGS M32). Cap the
   // car→slot map to the live engine count; pass-by whoosh still uses SLOTS.
+  function gameAudio() {
+    return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+  }
   function engineVoiceCap() {
     try {
-      if (typeof GameAudio !== "undefined" && GameAudio && typeof GameAudio.rivalVoiceCount === "function") {
-        const n = GameAudio.rivalVoiceCount() | 0;
+      const ga = gameAudio();
+      if (ga && typeof ga.rivalVoiceCount === "function") {
+        const n = ga.rivalVoiceCount() | 0;
         if (n > 0) return Math.min(SLOTS, n);
       }
     } catch (e) { /* stub / mid-teardown */ }
@@ -357,7 +361,8 @@ var RivalAudio = (() => {
      *  GameAudio.fieldContact; per-car cooldown and the 3-voice cap live there.
      *  Skips the player (CarSfx owns that path). Safe every frame. */
     function emitFieldSfx(player) {
-      if (!player || typeof GameAudio === "undefined" || !GameAudio.fieldContact) return;
+      const ga = gameAudio();
+      if (!player || !ga || !ga.fieldContact) return;
       const track = G.track, cars = G.cars;
       if (!track || !cars) return;
       let top;
@@ -377,7 +382,7 @@ var RivalAudio = (() => {
           if (!w) continue;
           wx = w[0]; wz = w[1];
         }
-        GameAudio.fieldContact("squeal", inten, wx, wz, i);
+        ga.fieldContact("squeal", inten, wx, wz, i);
       }
     }
 
