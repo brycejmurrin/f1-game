@@ -276,7 +276,10 @@ is a cache of it.
   final (§While workers run); when Bryce is away nothing blocks on him: the item goes on Needs and work continues;
   `AskUserQuestion` only while he is active in the session (Bryce, 2026-11-24 ~22:27Z: "always use ask user question
   tool to notify me if you need something"): 1-4 questions, each standing alone, your pick first and marked
-  "(Recommended)", never for status; his answer reaches the worker only as a reply on the
+  "(Recommended)", never for status; links first (D-066, Bryce 2026-12-07 ~19:00Z: "always give links before you
+  use ask user question tool and in it the answers should be done or later"): the chat message before the call lists
+  every item with its PR, issue or comment URL, and an ask for his own act (a label tap, a ready flip, a token)
+  offers exactly `Done` and `Later` (a choice between options keeps its options, links still first); his answer reaches the worker only as a reply on the
   PR or issue starting `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6, the one relay form).
 
 ## Cross-host requests
