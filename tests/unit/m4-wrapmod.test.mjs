@@ -22,6 +22,19 @@ test("M4.wrapMod truth table: negatives wrap up from the end, n wraps to 0, no r
   }
 });
 
+test("M4.wrapAngle (#7114): Object.is the replay-buf while-loop through ±3π", () => {
+  const TAU = Math.PI * 2;
+  const loop = (a) => {
+    let d = a;
+    while (d > Math.PI) d -= TAU;
+    while (d < -Math.PI) d += TAU;
+    return d;
+  };
+  for (const v of [-Math.PI * 3, -Math.PI, 0, Math.PI, Math.PI * 3, NaN]) {
+    assert.ok(Object.is(M4.wrapAngle(v), loop(v)), `wrapAngle(${v})`);
+  }
+});
+
 test("M4.wrapMod is Object.is the inline floor-mod it replaced (-0, NaN, Infinity included)", () => {
   for (const n of [1, 10, 5793.25]) {
     for (const v of [-1e7, -n - 0.25, -n, -1, -0, 0, 0.5, n - 1e-9, n, 2 * n + 3, NaN, Infinity, -Infinity]) {

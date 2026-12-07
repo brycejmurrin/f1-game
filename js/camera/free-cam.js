@@ -14,28 +14,27 @@ const WHEEL_STEP = 1.15;                           // one wheel notch of speed
 const SLIDER_MAX = 1000;
 const FOV_MIN = 20, FOV_MAX = 110;                 // photo mode's #pc-fov range
 
-const clamp = M4.clamp;   // js/core/mat4.js — the shared one
-const fin = (v) => typeof v === "number" && isFinite(v);
+const clamp = M4.clamp, num = M4.isNum;
 
 /** The SPEED slider is logarithmic: 0 -> 5 m/s, 1000 -> 200 m/s. A linear
  *  5-200 slider spends its first centimetre on everything that frames a car. */
 function speedFromSlider(v) {
-  const t = clamp(fin(+v) ? +v : 0, 0, SLIDER_MAX) / SLIDER_MAX;
+  const t = clamp(num(+v) ? +v : 0, 0, SLIDER_MAX) / SLIDER_MAX;
   return SPD_MIN * Math.pow(SPD_MAX / SPD_MIN, t);
 }
 function sliderFromSpeed(s) {
   const c = clampSpeed(s);
   return Math.round(SLIDER_MAX * Math.log(c / SPD_MIN) / Math.log(SPD_MAX / SPD_MIN));
 }
-function clampSpeed(s) { return clamp(fin(+s) ? +s : SPD_DEF, SPD_MIN, SPD_MAX); }
+function clampSpeed(s) { return clamp(num(+s) ? +s : SPD_DEF, SPD_MIN, SPD_MAX); }
 /** One wheel event: up (deltaY < 0) is faster. */
 function wheelSpeed(s, deltaY) {
   if (!deltaY) return clampSpeed(s);
   return clampSpeed(clampSpeed(s) * (deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP));
 }
 /** Roll in DEGREES, clamped to ±ROLL_MAX; anything unparseable is level. */
-function clampRoll(deg) { return clamp(fin(+deg) ? +deg : 0, -ROLL_MAX, ROLL_MAX); }
-function clampFov(f) { return clamp(fin(+f) ? +f : 60, FOV_MIN, FOV_MAX); }
+function clampRoll(deg) { return clamp(num(+deg) ? +deg : 0, -ROLL_MAX, ROLL_MAX); }
+function clampFov(f) { return clamp(num(+f) ? +f : 60, FOV_MIN, FOV_MAX); }
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const v3 = (a) => "[" + r2(a[0]) + "," + r2(a[1]) + "," + r2(a[2]) + "]";

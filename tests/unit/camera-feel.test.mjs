@@ -26,7 +26,7 @@ function straightFixture(curv) {
 function loadCamFeel(disk, extra) {
   const store = new Map(Object.entries(disk || {}));
   const ctx = {
-    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v), isNum: (v) => typeof v === "number" && isFinite(v) },
     GameStore: {
       store: {
         get(k, d) { return store.has(k) ? store.get(k) : d; },
