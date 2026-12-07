@@ -13,9 +13,30 @@
 # The commit gate is .githooks/pre-commit and the push rules .githooks/pre-push
 # for every host; this adapter's timeout in .cursor/hooks.json and
 # .codex/hooks.json is 30 s like Claude's.
+# afterShellExecution (command + output) appends node --test rows to the session
+# ledger (.cursor/hooks/stop-gate.py). beforeShellExecution denies a command that
+# touches a test file, or its production target, after that file has failed 3
+# times. A missing stop-gate.py (the adapter fixture copies this script alone)
+# skips the ledger; it never replaces a bash-guard denial.
 set -u
 DIR=$(cd "$(dirname "$0")/../.." && pwd)
 RAW=$(cat)
+# afterShellExecution carries the command's output. Record and return; the
+# command already finished, so this path does not deny.
+if printf '%s' "$RAW" | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+name=str(d.get("hook_event_name") or "")
+after=name=="afterShellExecution" or (name=="" and "output" in d and "command" in d and "tool_input" not in d)
+sys.exit(0 if after else 1)'; then
+  LEDGER_PY=$(cd "$(dirname "$0")" && pwd)/stop-gate.py
+  if [ -f "$LEDGER_PY" ]; then
+    printf '%s' "$RAW" | python3 "$LEDGER_PY" --record >/dev/null 2>&1 || true
+  fi
+  exit 0
+fi
 NORM=$(printf '%s' "$RAW" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
@@ -28,6 +49,10 @@ if [ -z "$NORM" ]; then   # an unreadable payload is a deny in both shapes, neve
   echo '{"permission": "deny", "user_message": "shell-guard: could not read the hook payload; the Bash guard did NOT run.", "agent_message": "shell-guard: could not read the hook payload; the Bash guard did NOT run."}'
   exit 2
 fi
+LEDGER_PY=$(cd "$(dirname "$0")" && pwd)/stop-gate.py
+if [ -f "$LEDGER_PY" ] && printf '%s' "$NORM" | grep -Eq 'ready_for_review|gh pr ready|draft'; then
+  printf '%s' "$NORM" | python3 "$LEDGER_PY" --note-command >/dev/null 2>&1 || true
+fi
 CURSOR=$(printf '%s' "$NORM" | grep -q '"_cursor": 1' && echo 1)
 # The command runs in the payload's cwd; the guard's /proc reads must too.
 CWD=$(printf '%s' "$NORM" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("cwd") or "")')
@@ -39,7 +64,29 @@ if [ "$RC" != 0 ] && [ "$RC" != 2 ]; then
   echo "shell-guard: bash-guard.sh failed (exit $RC); the Bash guard did not finish, so this command is refused." >>"$ERR"
   RC=2
 fi
+# A bash-guard denial stands. The ledger blocks only a command that guard allowed.
+if [ "$RC" != 2 ] && [ -f "${LEDGER_PY:-}" ]; then
+  if [ -n "${APEX_STATE_DIR:-}" ]; then
+    LEDGER_FILE="${APEX_LEDGER_PATH:-$APEX_STATE_DIR/test-ledger.jsonl}"
+  else
+    LEDGER_FILE="${APEX_LEDGER_PATH:-$DIR/.cursor/state/test-ledger.jsonl}"
+  fi
+  if [ -s "$LEDGER_FILE" ]; then
+    BLOCK=$(printf '%s' "$NORM" | python3 "$LEDGER_PY" --block-command)
+    BRC=$?
+    if [ "$BRC" != 0 ]; then
+      [ -n "$(printf '%s' "$BLOCK" | tr -d '[:space:]')" ] || BLOCK="stop BLOCKED; paste the failing assertion into not-run"
+      printf '%s\n' "$BLOCK" >"$ERR"
+      RC=2
+      OUT=""
+    fi
+  fi
+fi
 if [ "$CURSOR" != 1 ]; then
+  if [ "$RC" = 2 ] && [ -z "$OUT" ]; then
+    python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":sys.argv[1]}}))' "$(tr -d "\r" <"$ERR")"
+    exit 2
+  fi
   cat "$ERR" >&2
   [ -n "$OUT" ] && printf '%s\n' "$OUT"
   exit "$RC"
