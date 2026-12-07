@@ -473,7 +473,9 @@ through this server. What that means on this surface:
   `session/load` for the saved session, and send a follow-up. Count calls
   from the new prompt separately from history replayed during load.
 - `apex_cursor_control` manages Cursor Cloud agents in the checkout's exact
-  GitHub origin using the host's `CURSOR_API_KEY`. Use `start` with `prompt`
+  GitHub origin using the host's dedicated `APEX_CURSOR_WRITE_API_KEY`.
+  Bind an approved service-account key scoped to this repository. The tool
+  refuses the existing `CURSOR_API_KEY` read identity. Use `start` with `prompt`
   and an optional `ref` or caller-supplied `bc-<uuid>` as `sessionId`. Starts
   use a separate branch and leave pull request creation to the normal workflow.
   `followup` and `steer` take `sessionId` and `prompt`. Cursor can queue a

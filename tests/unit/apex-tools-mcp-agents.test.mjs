@@ -51,6 +51,16 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
   const run = { id: "run-fixture", agentId: AID };
   const agentPath = `/v1/agents/${AID}`;
   const runPath = `${agentPath}/runs/${run.id}`;
+  for (const [env, error] of [
+    [{ CURSOR_API_KEY: "fixture-read-key" }, "missing_credential"],
+    [{ CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: " fixture-read-key " }, "credential_scope_required"],
+  ]) {
+    const result = await controlCursor({ operation: "archive", sessionId: AID }, {
+      root, env, fetchImpl: async () => assert.fail("Cursor should not receive a request with the read key"),
+    });
+    assert.equal(result.error, error);
+  }
+  const env = { CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" };
   const cases = [
     ["start", { prompt: "fixture", sessionId: AID, ref: "topic" }, [], "/v1/agents",
       { agentId: AID, prompt: { text: "fixture" }, autoCreatePR: false, workOnCurrentBranch: false,
@@ -68,11 +78,11 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
   for (const [operation, args, reads, postPath, payload, reply, receipt] of cases) {
     const calls = [];
     const result = await controlCursor({ operation, ...args }, {
-      root, env: { CURSOR_API_KEY: "fixture-key" },
+      root, env,
       fetchImpl: async (url, options) => {
         assert.equal(url.origin, "https://api.cursor.com");
         assert.equal(options.redirect, "error");
-        assert.equal(options.headers.Authorization, "Bearer fixture-key");
+        assert.equal(options.headers.Authorization, "Bearer fixture-write-key");
         calls.push([options.method, url.pathname, options.body && JSON.parse(options.body)]);
         return Response.json(options.method === "POST" ? reply : url.pathname === runPath ? run : agent);
       },
@@ -87,7 +97,7 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
   ]) {
     const methods = [];
     const result = await controlCursor({ operation: "cancel", sessionId: AID, runId: run.id }, {
-      root, env: { CURSOR_API_KEY: "fixture-key" },
+      root, env,
       fetchImpl: async (url, options) => {
         methods.push(options.method);
         return Response.json(url.pathname === runPath ? { ...run, agentId: "another-agent" } : target);
@@ -99,7 +109,7 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
 
   let attempts = 0;
   const unknown = await controlCursor({ operation: "start", prompt: "fixture", sessionId: AID }, {
-    root, env: { CURSOR_API_KEY: "fixture-key" },
+    root, env,
     fetchImpl: async () => {
       attempts++;
       throw new Error("private provider data");
