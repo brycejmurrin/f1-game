@@ -1,0 +1,1 @@
+Fixed: How to Play shows the full PIT STOPS tab on phones and keeps CLOSE off the page content at large zoom.
