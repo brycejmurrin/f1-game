@@ -6,8 +6,9 @@ var GameAudio = (function () {
   // is still the title stub when a gesture already resumed a primer on it.
   let gesturePrimer = null;
   try {
-    if (typeof GameAudio !== "undefined" && GameAudio && GameAudio._stub && typeof GameAudio.context === "function") {
-      const primed = GameAudio.context();
+    const bootAudio = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    if (bootAudio && bootAudio._stub && typeof bootAudio.context === "function") {
+      const primed = bootAudio.context();
       if (primed && primed.state !== "closed") gesturePrimer = primed;
     }
   } catch (e) { gesturePrimer = null; }

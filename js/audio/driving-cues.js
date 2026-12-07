@@ -211,8 +211,9 @@ var DrivingCues = (function () {
         nextBrakeT -= dt;
         if (nextBrakeT <= 0) {
           nextBrakeT = PERIOD_LO + (PERIOD_HI - PERIOD_LO) * u;
-          if (RadioVoice.audioOn(G) && typeof GameAudio !== "undefined" && GameAudio.driveBrakeTone) {
-            GameAudio.driveBrakeTone(u);
+          const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+          if (RadioVoice.audioOn(G) && ga && ga.driveBrakeTone) {
+            ga.driveBrakeTone(u);
             brakeFired++;
           }
         }
@@ -243,8 +244,9 @@ var DrivingCues = (function () {
           lastCallSide = side;
           callArmed = false;
           callExitM = cornerExit(track, p.s, look * 0.85, nS, side);
-          if (RadioVoice.audioOn(G) && typeof GameAudio !== "undefined" && GameAudio.cornerCall) {
-            GameAudio.cornerCall(side > 0 ? "L" : "R");
+          const gaCorner = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+          if (RadioVoice.audioOn(G) && gaCorner && gaCorner.cornerCall) {
+            gaCorner.cornerCall(side > 0 ? "L" : "R");
             callFired++;
           }
         }
