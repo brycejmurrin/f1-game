@@ -7,7 +7,7 @@ import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid, extrasCtx } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { createHash } from "node:crypto";
@@ -75,6 +75,55 @@ test("capture-set retry planning suppresses active, successful and unresolved cl
   assert.equal(planCaptureSetRetry(report, { jobState: "failed" }).reason, "cleanup-unconfirmed");
   report.cells[2] = { ...report.cells[2], status: "skipped", error: "cleanup_incomplete" };
   assert.equal(planCaptureSetRetry(report, { jobState: "failed", cleanupComplete: true }).reason, "cleanup-incomplete");
+});
+
+test("job status waits for a terminal durable browser lock to clear", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { lockPayload } = await import("../../tools/mcp/job-admission.mjs");
+  const root = mkTmpDir("job-wait-cleanup-");
+  const kind = "shot_survey";
+  const jobId = jid(kind, 315);
+  const jobDir = "artifacts/logs/apex-jobs";
+  const lockFile = path.join(root, "browser.lock");
+  fs.mkdirSync(path.join(root, jobDir), { recursive: true });
+  fs.writeFileSync(path.join(root, jobDir, jobId + ".json"), JSON.stringify({
+    id: jobId, kind, state: "failed", exit: 1, browser: true, durableBrowserLock: true,
+    started: Date.now(), ended: Date.now(), log: path.join(jobDir, jobId + ".log"), argv: [],
+  }));
+  fs.writeFileSync(lockFile, JSON.stringify({
+    ...lockPayload("apex_job:shot_survey"),
+    durableJob: { id: jobId, kind },
+  }));
+
+  const listeners = new Set(process.listeners("exit"));
+  const { handlers } = createExtras(extrasCtx({ ROOT: root, captureLockPath: () => lockFile }).ctx);
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+  });
+  const status = { jobId, detail: "summary" };
+  const body = (reply) => JSON.parse(reply.content[0].text);
+  assert.equal(body(handlers.apex_job_status(status)).cleanupPending, true);
+
+  let settled = false;
+  const waiting = handlers.apex_job_status({ ...status, wait: 5 }).then((reply) => {
+    settled = true;
+    return body(reply);
+  });
+  await new Promise(setImmediate);
+  const settledWhileHeld = settled;
+  fs.unlinkSync(lockFile);
+  const result = await waiting;
+  assert.deepEqual([settledWhileHeld, result.state, result.cleanupPending, result.stillRunning],
+    [false, "failed", false, undefined]);
+});
+
+test("a clean capture-set worker exit is retryable once teardown is confirmed", () => {
+  const report = captureRetryReport();
+  const failed = report.cells.find(({ id }) => id === "other");
+  failed.error = "cell_worker_exited";
+  assert.deepEqual(planCaptureSetRetry(report, { jobState: "failed" }).retry.args.cells, retryCells.slice(1));
+  failed.cleanupComplete = false;
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed" }).reason, "cleanup-incomplete");
 });
 
 test("older capture-set reports need trusted recipe and cleanup evidence", () => {
