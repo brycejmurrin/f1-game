@@ -6,8 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const YAML = createRequire(import.meta.url)("yaml");
 const DIR = path.join(ROOT, ".github/workflows");
 const read = (f) => YAML.parse(fs.readFileSync(path.join(DIR, f), "utf8"));

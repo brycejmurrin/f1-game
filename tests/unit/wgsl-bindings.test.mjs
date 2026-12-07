@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import path from "node:path";
 
 // Every WGSL program may only name the resource bindings IT declares.
 //
@@ -35,10 +37,9 @@ import { absSrc } from "../helpers/abs-src.mjs";
 // which is a legitimate cross-reference in prose. A scan of the raw text
 // reports it and a reviewer learns to ignore this guard.
 
-const ROOT = new URL("../..", import.meta.url);
 const REQUIRE = (await import("node:module")).createRequire(import.meta.url);
 const P = REQUIRE("../../tools/manifest.cjs").PATHS;
-const CHUNKS_SOURCE = await readFile(new URL(P.WGSL_CHUNKS, ROOT), "utf8");
+const CHUNKS_SOURCE = await readFile(path.join(ROOT, P.WGSL_CHUNKS), "utf8");
 
 // Strip WGSL comments the way a parser does: block comments and line comments,
 // preserving newlines so reported line numbers stay true to the file.

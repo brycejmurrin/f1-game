@@ -21,8 +21,8 @@ import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(import.meta.dirname, "../..");
 function load(withShade, storage, search) {
   const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String,
                 Boolean, isFinite, isNaN, Map, Set, WeakMap, URLSearchParams };

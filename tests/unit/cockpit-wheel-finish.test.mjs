@@ -14,9 +14,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { carDrawVm } from "../helpers/car-draw-vm.mjs";
-
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function loadMesh() {
   const made = [], freed = [];

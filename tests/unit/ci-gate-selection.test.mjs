@@ -15,6 +15,7 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { draftFilter, DRAFT_SLICES } from "../../tools/ci/lib/draft-node-slices.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 test("every path a ci.yml change filter names still exists", () => {
   // The job filters are `grep -qE` alternations over the changed-file list, and
@@ -29,7 +30,7 @@ test("every path a ci.yml change filter names still exists", () => {
   // Only LITERAL branches are checked: a prefix like `js/render/` must be a real
   // directory, a `foo/bar.js$` a real file. Branches with character classes or
   // groups are left alone; they are patterns, not citations.
-  const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+
   const dead = [];
   let filters = 0, checked = 0;
   for (const m of ciWorkflow.matchAll(/grep -qE '\^\(([^']+)\)'/g)) {

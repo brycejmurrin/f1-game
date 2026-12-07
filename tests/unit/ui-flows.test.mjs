@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import {
   parseOptions, CHECKS, DOORS, classifyDoor, classifyFocus, classifyDoubletap, classifyEscape, classifyBack, classifyPersist,
   classifySearch, classifyRotate, classifyDpad, pageErrorRow, diffRows, environmentMismatch, toMarkdown, summarize, row,
@@ -11,7 +12,6 @@ import {
 } from "../../tools/ui/flows/core.mjs";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const parse = (argv) => parseOptions(argv, { root: ROOT });
 
 test("defaults: every check, 16 doors, 844x390 touch, artifacts/ui-flows", () => {

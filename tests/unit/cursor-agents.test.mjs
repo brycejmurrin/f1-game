@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import Ajv from "ajv";
+import { ROOT } from "../helpers/root.mjs";
 import {
   foldCallEvent,
   groupCalls,
@@ -1099,7 +1100,7 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
 const { createClaudeAgents, runClaude, validateClaudeRequest, RETIRED_VERBS, CLAUDE_OPTIONS } = await import("../../tools/ci/claude-agents.mjs");
 const { CLAUDE_CATALOG, createClaudeTools } = await import("../../tools/mcp/apex-claude-agents.mjs");
 const { fileURLToPath } = await import("node:url");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
 const ID = "cse_test123";
 function workspace(t) {
   const parent = path.join(ROOT, "artifacts", "claude-adapter-tests");

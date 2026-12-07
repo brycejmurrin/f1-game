@@ -8,8 +8,8 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
 const MANIFEST = require(join(ROOT, "tools/manifest.cjs"));
 

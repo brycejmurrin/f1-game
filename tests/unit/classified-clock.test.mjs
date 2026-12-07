@@ -8,8 +8,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url).pathname;
 function jsFiles(dir) {
   const out = [];
   for (const n of readdirSync(join(ROOT, dir))) {

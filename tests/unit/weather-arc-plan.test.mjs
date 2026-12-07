@@ -26,8 +26,8 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/weather-arc.js"), "utf8").replace(/^const\b/gm, "var");
 
 // A deterministic stand-in for Career.hash: a pure function of its arguments.
@@ -141,7 +141,6 @@ test("previewPlan is the plan planFor would draw, for any staged laps, and cache
     assert.deepEqual(plain(b.wa.planFor()), live, "and planFor's own memo is untouched by the previews");
   }
 });
-
 
 test("fresh-race arming from a live restart uses zero, while live retargets keep their clock", () => {
   const { G, wa } = boot({ raceT: 180, state: "race" });
