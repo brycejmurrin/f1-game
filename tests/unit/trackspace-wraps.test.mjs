@@ -34,6 +34,10 @@ function vantage(track, s) {
 function gameWrap(track, s) {
   const L = track.total; s %= L; return s < 0 ? s + L : s;
 }
+/** js/track/core/line.js private wrapS(L, s) before m2a — length scalar, not a track. */
+function lineLength(L, s) {
+  s %= L; if (s < 0) s += L; return s;
+}
 function oldCurrentId(G) {
   return G.track && G.track.def && G.track.def.id || G.track && G.track.id || G.store.get("trackId", null);
 }
@@ -110,6 +114,19 @@ test("TrackSpace.wrapS matches the play copies on a real lap; disagreements are 
   const lap = { total: 5793.25 }, s = 8.376071428571427;
   assert.equal(Object.is(TrackSpace.wrapS(lap, s), gameWrap(lap, s)), true);
   assert.equal(Object.is(TrackSpace.wrapS(lap, s), flyby(lap, s)), false);
+});
+
+test("line.js length-form wrapS matches TrackSpace.wrapS on built laps; s===L and negatives", () => {
+  const TrackSpace = loadTrackSpace();
+  for (const L of [5793.25, 1000]) {
+    const samples = [-5, -0, 0, L, L + 0.25, 2 * L + 1];
+    for (const s of samples) {
+      const got = TrackSpace.wrapS({ total: L }, s);
+      assert.equal(Object.is(got, lineLength(L, s)), true, `L=${L} s=${shown(s)}`);
+    }
+  }
+  assert.equal(read("js/track/core/line.js").includes("function wrapS"), false);
+  assert.ok(read("js/track/core/line.js").includes("TrackSpace.wrapS({ total: L }"));
 });
 
 test("camera wrap copies are one-line calls and game.js wrapS stays a one-line call", () => {
