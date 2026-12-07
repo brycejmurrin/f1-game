@@ -65,11 +65,141 @@ const ApexLobby = (function () {
   }
   // One step()/act() tick: render anchors first (the rAF loop snapshots them before each step), then update().
   function tick(G, d) {
+    noteTape(G);   // samples the pre-step input; a no-op unless simTape(true)
     AgentView.syncRenderAnchors(G.cars);
     // Detached call: as a method the frame reads "Object.update", and stack walks over game.js's update()
     // (tests/unit/rank-sort-alloc-vm.test.mjs) look for "at update (".
     const update = G.update; update(d);
     afterStep(G);
+  }
+
+  // RE-SIM REPLAY (#6860 phase 5, #7931 m7). The 20 s pose ring stays ReplayBuf.
+  // A full race is a SimState keyframe every 10 s plus one input per physics
+  // step. step()/act() already enter through tick(), so the tape is whatever
+  // those calls actually applied. resim() plays it back through simSteps(), the
+  // same fixed-step driver tickBody uses, one recorded step at a time.
+  // Recording allocates only while armed, so an ordinary step does not change
+  // the same-seed digest. Seek restores a keyframe; state no registered part
+  // owns still needs a reset() to the recorded seed before a from-start replay.
+  const KF_S = 10;
+  let rec = null, playing = false;
+  function copyInput(v) {
+    if (v == null) return null;
+    const o = {};
+    for (const k of Object.keys(v)) {
+      const x = v[k], t = typeof x;
+      if (x == null || t === "number" || t === "boolean" || t === "string") o[k] = x;
+    }
+    return o;
+  }
+  function takeFrame(G, i) {
+    return { i, t: G.raceT || 0, snap: SimState.capture(G) };
+  }
+  function noteTape(G) {
+    if (playing || !rec || !G) return;
+    const t = G.raceT || 0;
+    if (Number.isFinite(t) && t >= rec.nextT) {
+      rec.frames.push(takeFrame(G, rec.inputs.length));
+      rec.nextT = Math.floor(t / KF_S) * KF_S + KF_S;
+    }
+    rec.inputs.push(copyInput(G._testInput));
+  }
+  function bytesOf(v, seen) {
+    if (v == null) return 0;
+    const t = typeof v;
+    if (t === "number") return 8;
+    if (t === "boolean") return 1;
+    if (t === "string") return v.length * 2;
+    if (t !== "object") return 0;
+    if (seen.has(v)) return 0;
+    seen.add(v);
+    if (ArrayBuffer.isView(v)) return v.byteLength || 0;
+    let n = 0;
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) n += bytesOf(v[i], seen);
+      return n;
+    }
+    for (const k of Object.keys(v)) {
+      if (k === "refs") continue;   // live car identities, not bytes the tape stores
+      n += k.length * 2 + bytesOf(v[k], seen);
+    }
+    return n;
+  }
+  function lapsDone(G) {
+    let n = 0;
+    for (const c of (G && G.cars) || []) {
+      const d = (c.lap || 0) - 1;
+      if (d > n) n = d;
+    }
+    return n;
+  }
+  function armTape(G) {
+    if (!G || !G.cars || !G.cars.length) return { on: false };
+    let frame = null;
+    try { frame = takeFrame(G, 0); }   // SimState arrives with the race bundle
+    catch (e) { return { on: false }; }
+    const t = Number.isFinite(G.raceT) ? G.raceT : 0;
+    stepBank.acc = 0;   // the recording and the replay both start on a whole step
+    rec = { inputs: [], frames: [frame], nextT: Math.floor(t / KF_S) * KF_S + KF_S };
+    return { on: true, steps: 0, frames: 1 };
+  }
+  function stopTape(G) {
+    if (!rec) return { on: false };
+    const tape = rec;
+    rec = null;
+    // The keyframe aliases the live track and the car objects (SimState keeps
+    // those by identity). Count the copies the tape actually retains.
+    const seen = new Set();
+    if (G && G.track) seen.add(G.track);
+    for (const c of (G && G.cars) || []) seen.add(c);
+    let bytes = bytesOf(tape.inputs, seen);
+    for (const f of tape.frames) bytes += bytesOf(f.snap, seen);
+    const laps = lapsDone(G);
+    return {
+      v: 1, every: KF_S, dt: PhysicsConsts.FIXED_DT, on: false,
+      inputs: tape.inputs, frames: tape.frames, steps: tape.inputs.length,
+      laps, bytes, bytesPerLap: laps > 0 ? Math.round(bytes / laps) : bytes,
+    };
+  }
+  function tapeStatus() {
+    return rec ? { on: true, steps: rec.inputs.length, frames: rec.frames.length } : { on: false };
+  }
+  // fromT: race seconds. The latest keyframe at or before it is restored, then
+  // each later input is one simSteps(FIXED_DT) tick. Omit fromT to start at the
+  // opening keyframe. Returns null when the tape or SimState cannot restore.
+  function replayTape(G, tape, fromT) {
+    if (!tape || !tape.frames || !tape.frames.length || !G || !G.player) return null;
+    let at = tape.frames[0];
+    if (typeof fromT === "number") {
+      for (const f of tape.frames) if (f.t <= fromT + 1e-6) at = f;
+    }
+    const savedRec = rec, savedAcc = stepBank.acc, p = G.player;
+    const had = Object.prototype.hasOwnProperty.call(p, "_tapeIn"), old = p._tapeIn;
+    rec = null;
+    playing = true;
+    stepBank.acc = 0;
+    try {
+      if (!SimState.restore(at.snap, G)) return null;
+      // restore drops fields the keyframe did not store, so the override goes on after it.
+      // inputOf reads it for the local car; the façade's own input is left alone.
+      const dt = PhysicsConsts.FIXED_DT, inputs = tape.inputs || [];
+      let steps = 0;
+      for (let i = at.i | 0; i < inputs.length; i++) {
+        p._tapeIn = inputs[i];   // present even when null: that step recorded "live Input"
+        const r = simSteps(dt, 1);   // the shared driver, one recorded physics step
+        for (let k = 0; k < r[1]; k++) tick(G, r[0]);
+        steps++;
+      }
+      return { steps, from: at.i | 0, t: G.raceT || 0 };
+    } catch (e) {
+      return null;   // SimState is the race bundle's; a tape before it loads cannot restore
+    } finally {
+      playing = false;
+      rec = savedRec;
+      stepBank.acc = savedAcc;
+      if (had) p._tapeIn = old;
+      else delete p._tapeIn;
+    }
   }
 
   function hooks(G, deps) {
@@ -237,6 +367,16 @@ carInput(idx, input) {
     if (input == null) return { ok: true, cleared: true };
     return Object.assign({ ok: true }, c.netInput);
   },
+// simTape(true) starts a re-sim tape (keyframe now, then every 10 s, plus one
+// input per step()/act() tick). simTape(false) stops and returns it.
+// simTape() with no arg reads {on, steps, frames}. Off, step() is unchanged.
+simTape(on) {
+    if (on === true) return armTape(G);
+    if (on === false) return stopTape(G);
+    return tapeStatus();
+  },
+// resim(tape, fromT?) restores a keyframe and replays the tape through simSteps().
+resim(tape, fromT) { return replayTape(G, tape, fromT); },
     };
   }
 

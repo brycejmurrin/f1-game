@@ -25,7 +25,7 @@ var GameAudio = (function () {
       return prime(primer = new AC());
     } catch (e) { primer = primer && primer.state !== "closed" ? primer : null; return primer; }
   }
-  function noop() { return undefined; }
+  function noop() {}
   function noop0() { return 0; }
   function noopStr() { return ""; }
   function noopObj() { return {}; }
@@ -91,15 +91,15 @@ var DrivingCues = {
 };
 var RadioVoice = (function () {
   function inert() {
-    const no = () => false, nil = () => null, none = () => [];
+    const no=()=>!1, nil=()=>null, none=()=>[];
     return {
       say: no, stop: nil, halt: nil, flushDecoded: nil, unlock: nil, preview: no,
-      previewGeneration: () => 0, stopPreviewIfGeneration: no, sayPreRace: no,
+      previewGeneration: ()=>0, stopPreviewIfGeneration: no, sayPreRace: no,
       voiceList: none, recordedVoice: nil, recordedPack: nil, recordedVoices: none,
-      announcerPackOn: no, setRecordedVoice: no, tuneFor: nil, setTune: no,
-      setEnabled: nil, pack: null, volume: () => 0, setPackOn: nil, prepare: nil, soundOn: nil,
+      announcerPackOn: no, setRecordedVoice: no, tuneFor: nil, setTune: no, recordedOn: no,
+      setEnabled: nil, pack: null, volume: ()=>0, setPackOn: nil, prepare: nil, soundOn: nil,
       releaseRaceLoadGate: nil, packOn: no, busy: no, yieldToSpotter: no,
-      setVolume: (v) => v, available: no, debug: () => ({ available: false, enabled: false }),
+      setVolume: v => v, available: no, debug: () => ({ available: !1, enabled: !1 }),
     };
   }
   return {

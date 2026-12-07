@@ -969,9 +969,9 @@ const NEUTRAL_INPUT = Object.freeze({ steer: 0, throttle: false, brake: false })
 // drove itself into the next wall behind the pause card. Paused, it brakes.
 const PAUSED_NET_INPUT = Object.freeze({ steer: 0, throttle: false, throttleLevel: 0, brake: true });
 function inputOf(c) {
-  if (c.local && paused && netPlay.active()) return PAUSED_NET_INPUT;
-  if (c.local) return _testInput;              // null => live Input
-  return c.netInput || NEUTRAL_INPUT;
+  // A present _tapeIn (null included) is one re-sim step. Absent: _testInput, where null is live Input.
+  return (c.local ? (paused && netPlay.active() ? PAUSED_NET_INPUT : ("_tapeIn" in (c) ? c._tapeIn : _testInput))
+    : c.netInput || NEUTRAL_INPUT);
 }
 // The human AiBand catch-up (aiPace=catchup) bands toward — once per update().
 // Scripted mode ignores it. Recomputed once per update() rather than once per AI car. Scripted mode ignores it.

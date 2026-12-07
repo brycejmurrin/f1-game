@@ -10,8 +10,6 @@ const ctxOrNull = () => {
 };
 // LAZY_AGENT. Not SW-optional (V8 full-compiles install puts). Players on
 // github.io skip this; tests and localhost inject.
-const AGENT_FILES = ApexRoster.LAZY_AGENT;
-const AGENT_EDGES = ApexRoster.LAZY_EDGES;
 // LAZY_RACE — lighting presets, fetched at idle and again at a race start if that failed,
 // and the garage's Blender tables (js/garage/garage-data.js), each loaded by its own ensure.
 const isGarageData = (f) => /^js\/garage\/|^js\/data\/garage-/.test(f);   // incl. the optional authored entrance motion
@@ -20,46 +18,16 @@ const GARAGE_FILES = ApexRoster.LAZY_RACE.filter(isGarageData);
 // LAZY_RACE_SESSION — pit / radio / coach / reliability (~380 KB). Title boots
 // the stub; startRace awaits ensureRaceSession(); idle also prefetches so RACE!
 // does not pay the whole fetch on the critical path.
-const RACE_SESSION_FILES = ApexRoster.LAZY_RACE_SESSION || [];
-const RACE_SESSION_EDGES = ApexRoster.LAZY_RACE_SESSION_EDGES || [];
 let raceSessionLoad = null;
 // Every module of the group has its own stub (session-stub.js, all `_stub:true`),
 // so "this file landed" is "its global is no longer the stub". Probing ONE global
 // (PitLane) called a group whose later file failed complete: the retry saw the
 // real PitLane, loaded nothing, and the race ran on stub engineer / radio.
-const RACE_SESSION_READY = {
-  "js/fx/visor-optics.js": () => typeof VisorOptics !== "undefined" && typeof VisorOptics.bind === "function",
-  "js/input/touch-button-actions.js": () => typeof TouchButtonActions !== "undefined",
-  "js/data/garage-departure-motion.js": () => typeof GarageDepartureMotion !== "undefined",
-  "js/garage/departure-wheels.js": () => typeof GarageDepartureWheels !== "undefined",
-  "js/race/reliability.js": () => typeof Reliability !== "undefined" && !!Reliability && !Reliability._stub,
-  "js/core/sim-state.js": () => typeof SimState !== "undefined" && !!SimState,
-  "js/race/damage.js": () => typeof Damage !== "undefined" && !!Damage && !Damage._stub,
-  "js/race/damage-handling.js": () => typeof DamageHandling !== "undefined" && !!DamageHandling && !DamageHandling._stub,
-  "js/race/duel.js": () => typeof Duel !== "undefined" && !!Duel && !Duel._stub,
-  "js/race/session-records.js": () => typeof SessionRecords !== "undefined" && !!SessionRecords && !SessionRecords._stub,
-  "js/race/pit-geom.js": () => typeof PitGeom !== "undefined" && !!PitGeom,
-  "js/race/pit-lane.js": () => typeof PitLane !== "undefined" && !!PitLane && !PitLane._stub,
-  "js/race/engineer.js": () => typeof RaceEngineer !== "undefined" && !!RaceEngineer && !RaceEngineer._stub,
-  "js/race/radio-lines.js": () => typeof RadioLines !== "undefined" && !!RadioLines && !RadioLines._stub,
-  "js/race/race-facts.js": () => typeof RaceFacts !== "undefined" && !!RaceFacts && !RaceFacts._stub,
-  "js/race/spotter.js": () => typeof Spotter !== "undefined" && !!Spotter && !Spotter._stub,
-  "js/race/race-radio.js": () => typeof RaceRadio !== "undefined" && !!RaceRadio && !RaceRadio._stub,
-  "js/race/start-lights.js": () => typeof StartLights !== "undefined" && !!StartLights && !StartLights._stub,
-  "js/race/marshal-panels.js": () => typeof MarshalPanels !== "undefined" && !!MarshalPanels && !MarshalPanels._stub,
-  "js/race/flying-start.js": () => typeof FlyingStart !== "undefined" && !!FlyingStart && !FlyingStart._stub,
-  "js/race/jump-start-penalty.js": () => typeof JumpStartPenalty !== "undefined" && !!JumpStartPenalty && !JumpStartPenalty._stub,
-  "js/camera/extra-rigs.js": () => typeof ExtraRigs !== "undefined",
-  "js/camera/trackside.js": () => typeof TracksideCams !== "undefined",
-  "js/camera/cam-avoid.js": () => typeof CamAvoid !== "undefined",
-  "js/race/driving-coach.js": () => typeof DrivingCoachBody !== "undefined",   // the DrivingCoach façade creates it on its next call
-};
 // Files that evaluated for real, kept across a failed attempt (the BUNDLES `loaded`
 // idiom): a retry loads only the rest. The hook runs once, on the transition to complete.
-const raceSessionLoaded = new Set();
 let raceSessionHooked = false;
 function raceSessionReady() {
-  return RACE_SESSION_FILES.every((f) => raceSessionLoaded.has(f));
+  return rs.files.every((f) => rs.loaded.has(f));
 }
 // #4274 item 15: one preload for the wave, then one eval per task in edge order (it was one burst of evals).
 // One preload for a serial wave (#7415: audio too): a hint, the injects still fetch.
@@ -68,19 +36,19 @@ function preloadWave(pending) {
 }
 async function loadRaceSessionSerial(opts) {
   opts = { ...opts, generationScope: {} };   // #7415: one worker check per RUN, not per file
-  const files = RACE_SESSION_FILES;
+  const files = rs.files;
   const preds = new Map(files.map((f) => [f, []]));
-  for (const [a, b] of RACE_SESSION_EDGES) if (preds.has(a) && preds.has(b)) preds.get(b).push(a);
-  const pending = files.filter((f) => !raceSessionLoaded.has(f));
+  for (const [a, b] of rs.edges) if (preds.has(a) && preds.has(b)) preds.get(b).push(a);
+  const pending = files.filter((f) => !rs.loaded.has(f));
   preloadWave(pending);
   let first = true;
   while (pending.length) {
-    const i = pending.findIndex((f) => preds.get(f).every((p) => raceSessionLoaded.has(p) || !pending.includes(p)));
-    if (i < 0) return loadBackendScripts(pending, RACE_SESSION_EDGES, opts);   // a cycle: the bulk loader decides
+    const i = pending.findIndex((f) => preds.get(f).every((p) => rs.loaded.has(p) || !pending.includes(p)));
+    if (i < 0) return loadBackendScripts(pending, rs.edges, opts);   // a cycle: the bulk loader decides
     const src = pending.splice(i, 1)[0];
     if (!first) await audioYieldToMain("task");
     first = false;
-    if (!(await loadBackendScripts([src], RACE_SESSION_EDGES, opts))) return false;
+    if (!(await loadBackendScripts([src], rs.edges, opts))) return false;
   }
   return true;
 }
@@ -90,18 +58,18 @@ function bindRaceOptics() {
 }
 function ensureRaceSession() {
   if (raceSessionLoad) return raceSessionLoad;
-  if (!RACE_SESSION_FILES.length) return Promise.resolve(false);
+  if (!rs.files.length) return Promise.resolve(false);
   // Real before THIS loader ran anything (an eager shell / a spec that evaluated
   // the group itself): nothing to fetch and nobody to notify.
-  if (!raceSessionLoaded.size && RACE_SESSION_FILES.every((f) => !RACE_SESSION_READY[f] || RACE_SESSION_READY[f]())) {
+  if (!rs.loaded.size && rs.files.every((f) => !rs.ready[f] || rs.ready[f]())) {
     bindRaceOptics();
     raceSessionLoad = Promise.resolve(true);
     return raceSessionLoad;
   }
   raceSessionLoad = loadRaceSessionSerial({
-    strict: true, loaded: raceSessionLoaded,
+    strict: true, loaded: rs.loaded,
     onSlow: () => { if (typeof LoadingScreen !== "undefined" && LoadingScreen.slowNotice) LoadingScreen.slowNotice(); },   // #2625
-    ready: (src) => !RACE_SESSION_READY[src] || RACE_SESSION_READY[src](),
+    ready: (src) => !rs.ready[src] || rs.ready[src](),
   }).then((ok) => {
     if (!ok || !raceSessionReady()) {
       Log.warn("race", "the race-session bundle did not load");
@@ -134,6 +102,7 @@ function ensureRaceSession() {
 // every file to its global, `after` runs once on landing. A failed load warns, clears the memo; the next call retries.
 // `loaded` keeps evaluated consts across a failed attempt: reinjecting one throws "already declared".
 const bundle = (key, log, what, ready, after) => ({ key, log, what, ready, after, files: ApexRoster[key] || [], loaded: new Set(), load: null });
+const row = (key, edges, ready) => ({ key, files: ApexRoster[key] || [], edges: ApexRoster[edges] || [], loaded: new Set(), ready: ready || {} });
 const BUNDLES = {
   // LAZY_CAREER — no boot stub: every consumer is typeof-guarded or reached through Career.era(). Kicked at idle and
   // at the career door, awaited at a career race entry; on landing Career.applyRegs() runs again (engage() may be first).
@@ -195,7 +164,74 @@ const BUNDLES = {
   decalCache: bundle("LAZY_DECAL_CACHE", "gfx", "the deferred livery atlas upgrade", {
     "js/car/decal-cache.js": () => typeof DecalCache !== "undefined",
   }),
+  // Hand doors: the loaded set and ready map live on the row. The ensure* below keeps its own order.
+  raceSession: row("LAZY_RACE_SESSION", "LAZY_RACE_SESSION_EDGES", {
+    "js/fx/visor-optics.js": () => typeof VisorOptics !== "undefined" && typeof VisorOptics.bind === "function",
+    "js/input/touch-button-actions.js": () => typeof TouchButtonActions !== "undefined",
+    "js/data/garage-departure-motion.js": () => typeof GarageDepartureMotion !== "undefined",
+    "js/garage/departure-wheels.js": () => typeof GarageDepartureWheels !== "undefined",
+    "js/race/reliability.js": () => typeof Reliability !== "undefined" && !!Reliability && !Reliability._stub,
+    "js/core/sim-state.js": () => typeof SimState !== "undefined" && !!SimState,
+    "js/race/damage.js": () => typeof Damage !== "undefined" && !!Damage && !Damage._stub,
+    "js/race/damage-handling.js": () => typeof DamageHandling !== "undefined" && !!DamageHandling && !DamageHandling._stub,
+    "js/race/duel.js": () => typeof Duel !== "undefined" && !!Duel && !Duel._stub,
+    "js/race/session-records.js": () => typeof SessionRecords !== "undefined" && !!SessionRecords && !SessionRecords._stub,
+    "js/race/pit-geom.js": () => typeof PitGeom !== "undefined" && !!PitGeom,
+    "js/race/pit-lane.js": () => typeof PitLane !== "undefined" && !!PitLane && !PitLane._stub,
+    "js/race/engineer.js": () => typeof RaceEngineer !== "undefined" && !!RaceEngineer && !RaceEngineer._stub,
+    "js/race/radio-lines.js": () => typeof RadioLines !== "undefined" && !!RadioLines && !RadioLines._stub,
+    "js/race/race-facts.js": () => typeof RaceFacts !== "undefined" && !!RaceFacts && !RaceFacts._stub,
+    "js/race/spotter.js": () => typeof Spotter !== "undefined" && !!Spotter && !Spotter._stub,
+    "js/race/race-radio.js": () => typeof RaceRadio !== "undefined" && !!RaceRadio && !RaceRadio._stub,
+    "js/race/start-lights.js": () => typeof StartLights !== "undefined" && !!StartLights && !StartLights._stub,
+    "js/race/marshal-panels.js": () => typeof MarshalPanels !== "undefined" && !!MarshalPanels && !MarshalPanels._stub,
+    "js/race/flying-start.js": () => typeof FlyingStart !== "undefined" && !!FlyingStart && !FlyingStart._stub,
+    "js/race/jump-start-penalty.js": () => typeof JumpStartPenalty !== "undefined" && !!JumpStartPenalty && !JumpStartPenalty._stub,
+    "js/camera/extra-rigs.js": () => typeof ExtraRigs !== "undefined",
+    "js/camera/trackside.js": () => typeof TracksideCams !== "undefined",
+    "js/camera/cam-avoid.js": () => typeof CamAvoid !== "undefined",
+    "js/race/driving-coach.js": () => typeof DrivingCoachBody !== "undefined",   // the DrivingCoach façade creates it on its next call
+  }),
+  trackBuild: row("LAZY_TRACK_BUILD", "LAZY_TRACK_BUILD_EDGES", {
+    "js/track/scenery/build-props.js": () => TrackBuildProps,
+    "js/track/scenery/models.js": () => TrackModels,
+    "js/track/core/hidden-faces.js": () => TrackHiddenFaces,
+    "js/track/scenery/graph.js": () => TrackGraph,
+    "js/camera/flyby-seq.js": () => FlybySeq,
+    "js/track/core/terrain-query.js": () => TrackTerrainQuery,
+    "js/track/core/build-run.js": () => TrackBuildRun,
+    "js/track/core/start-line.js": () => TrackStartLine,
+  }),
+  net: row("LAZY_NET", "LAZY_NET_EDGES", {
+    "js/net/bytes.js": () => typeof NetBytes !== "undefined",
+    "js/net/nostr.js": () => typeof NetNostr !== "undefined",
+    "js/net/rendezvous.js": () => typeof NetRendezvous !== "undefined",
+    "js/net/sdp.js": () => typeof NetSdp !== "undefined",
+    "js/net/qr.js": () => typeof NetQr !== "undefined",
+    "js/net/scan.js": () => typeof NetScan !== "undefined",
+    "js/net/ice.js": () => typeof NetIce !== "undefined",
+    "js/net/interp.js": () => typeof NetInterp !== "undefined",
+    "js/net/transport.js": () => typeof NetTransport !== "undefined",
+    "js/net/transport-rtc.js": () => typeof NetRtc !== "undefined",
+    "js/net/handshake.js": () => typeof NetHandshake !== "undefined",
+    "js/net/lobby-codes.js": () => typeof LobbyCodes !== "undefined",
+    "js/net/snapshot.js": () => typeof NetSnapshot !== "undefined",
+    "js/net/session.js": () => typeof NetSession !== "undefined",
+    "js/net/quali-wire.js": () => typeof QualiWire !== "undefined",
+    "js/net/strategy-wire.js": () => typeof StrategyWire !== "undefined",
+    "js/net/netplay.js": () => typeof NetPlay !== "undefined",
+    "js/net/lobby.js": () => typeof NetLobby !== "undefined",
+    "js/input/phone-pad-codec.js": () => typeof PhonePadCodec !== "undefined",
+    "js/input/phone-pad-page.js": () => typeof PhonePadPage !== "undefined",
+    "js/input/phone-pad.js": () => typeof PhonePad !== "undefined",
+    "js/net/phone-pairing-ui.js": () => typeof PhonePairingUI !== "undefined",
+  }),
+  audio: row("LAZY_AUDIO", "LAZY_AUDIO_EDGES"),
+  agent: row("LAZY_AGENT", "LAZY_EDGES"),
+  perf: row("LAZY_PERF", "LAZY_PERF_EDGES"),
 };
+const rs = BUNDLES.raceSession, tb = BUNDLES.trackBuild, nt = BUNDLES.net, au = BUNDLES.audio, ag = BUNDLES.agent, pf = BUNDLES.perf;
+const AUDIO_FILES = au.files, AGENT_FILES = ag.files, agentScriptsLoaded = ag.loaded;
 const fileReady = (b, src) => !!b.ready[src]?.();
 const bundleResident = (b) => b.files.every((f) => fileReady(b, f));
 /** One load attempt of a table bundle (no memo); `opts` adds onSlow / cacheBust, or narrows `files`. */
@@ -206,7 +242,7 @@ function loadBundle(b, opts, files) {
 /** The memoised door of one BUNDLES entry: true once every file's global is real, false (and retryable) on a miss. */
 function ensureBundle(id) {
   const b = BUNDLES[id];
-  if (!b) return Promise.resolve(false);
+  if (!b || !b.log) return Promise.resolve(false);
   if (b.load) return b.load;
   if (!b.files.length) return Promise.resolve(true);   // nothing to load in this build: never holds a door
   // Real before THIS loader ran anything (eager shell, game-vm): nothing to fetch, nothing to re-run.
@@ -322,46 +358,33 @@ function fetchScenery(id) {
 // hidden-faces, build-props). Title boots without them; every path that reaches Tracks.build
 // awaits ensureScenery first (UI Start Race, __apex.race, quick race,
 // multiplayer, track switch, garage/home world, replay, idle prefetch).
-const TRACK_BUILD_FILES = ApexRoster.LAZY_TRACK_BUILD || [];
-const TRACK_BUILD_EDGES = ApexRoster.LAZY_TRACK_BUILD_EDGES || [];
-const trackBuildLoaded = new Set();
 let trackBuildLoad = null;
 // A miss fails this load. FlybySeq is on the bundle (#7965): the frame loop
 // calls it the moment a track is up, so a half-loaded toolkit must not report ready.
 // TrackTerrainQuery / TrackBuildRun / TrackStartLine: Tracks.terrainY / Tracks.build / Tracks.buildSteps forward to them at call time (#7927, #8656); __apex's
 // sync loadTrack mid-load threw "TrackTerrainQuery is not defined" (train #8601 career.spec).
 // Each probe names its global bare: an unevaluated script's const is a ReferenceError, which isUp() reads as false.
-const TRACK_BUILD_READY = {
-  "js/track/scenery/build-props.js": () => TrackBuildProps,
-  "js/track/scenery/models.js": () => TrackModels,
-  "js/track/core/hidden-faces.js": () => TrackHiddenFaces,
-  "js/track/scenery/graph.js": () => TrackGraph,
-  "js/camera/flyby-seq.js": () => FlybySeq,
-  "js/track/core/terrain-query.js": () => TrackTerrainQuery,
-  "js/track/core/build-run.js": () => TrackBuildRun,
-  "js/track/core/start-line.js": () => TrackStartLine,
-};
-const isUp = (s) => { try { return !TRACK_BUILD_READY[s] || TRACK_BUILD_READY[s](); } catch { return false; } };
+const isUp = (s) => { try { return !tb.ready[s] || tb.ready[s](); } catch { return false; } };
 // Not resident while this bundle's own load still has files outstanding: scripts evaluate in arrival order,
 // so the probed globals can all be up while an unprobed sibling (nature, stands, …) has not run yet.
 function trackBuildResident() {
-  if (trackBuildLoad && TRACK_BUILD_FILES.some((f) => !trackBuildLoaded.has(f))) return false;
-  return Object.keys(TRACK_BUILD_READY).every(isUp);
+  if (trackBuildLoad && tb.files.some((f) => !tb.loaded.has(f))) return false;
+  return Object.keys(tb.ready).every(isUp);
 }
 function ensureTrackBuild() {
-  if (trackBuildResident() && (!TRACK_BUILD_FILES.length || TRACK_BUILD_FILES.every((f) => trackBuildLoaded.has(f)))) {
+  if (trackBuildResident() && (!tb.files.length || tb.files.every((f) => tb.loaded.has(f)))) {
     return Promise.resolve(true);
   }
   if (trackBuildLoad) return trackBuildLoad;
-  if (!TRACK_BUILD_FILES.length) return Promise.resolve(trackBuildResident());
+  if (!tb.files.length) return Promise.resolve(trackBuildResident());
   // Eager shell / TRACK_VM / a game-vm that already evaluated the group: nothing
   // to fetch. Mark every file loaded so a later reinject skip stays honest.
-  if (trackBuildResident() && !trackBuildLoaded.size) {
-    for (const f of TRACK_BUILD_FILES) trackBuildLoaded.add(f);
+  if (trackBuildResident() && !tb.loaded.size) {
+    for (const f of tb.files) tb.loaded.add(f);
     return Promise.resolve(true);
   }
-  trackBuildLoad = loadBackendScripts(TRACK_BUILD_FILES, TRACK_BUILD_EDGES, {
-    strict: true, loaded: trackBuildLoaded,
+  trackBuildLoad = loadBackendScripts(tb.files, tb.edges, {
+    strict: true, loaded: tb.loaded,
     ready: isUp,
   }).then((ok) => {
     if (!ok || !trackBuildResident()) {
@@ -465,46 +488,19 @@ function ensureDataHub(opts) {
 
 // LAZY_NET (tools/manifest.cjs) — the 241 KB WebRTC stack: loaded by VS FRIEND and, at
 // boot, with the agent surface (js/agent/apex.js reads the net globals and drives the specs).
-const NET_FILES = ApexRoster.LAZY_NET;
-const NET_EDGES = ApexRoster.LAZY_NET_EDGES;
 let netLoad = null;
 // Every net file declares a script-level `const`, so re-injecting one that already
 // evaluated throws "Identifier has already been declared" (13 SyntaxErrors and the
 // red overlay on a VS FRIEND retry). Same cure as the data hub: remember what
 // landed, and only START a dependent once its predecessors really evaluated.
-const netScriptsLoaded = new Set();
-const NET_READY = {
-  "js/net/bytes.js": () => typeof NetBytes !== "undefined",
-  "js/net/nostr.js": () => typeof NetNostr !== "undefined",
-  "js/net/rendezvous.js": () => typeof NetRendezvous !== "undefined",
-  "js/net/sdp.js": () => typeof NetSdp !== "undefined",
-  "js/net/qr.js": () => typeof NetQr !== "undefined",
-  "js/net/scan.js": () => typeof NetScan !== "undefined",
-  "js/net/ice.js": () => typeof NetIce !== "undefined",
-  "js/net/interp.js": () => typeof NetInterp !== "undefined",
-  "js/net/transport.js": () => typeof NetTransport !== "undefined",
-  "js/net/transport-rtc.js": () => typeof NetRtc !== "undefined",
-  "js/net/handshake.js": () => typeof NetHandshake !== "undefined",
-  "js/net/lobby-codes.js": () => typeof LobbyCodes !== "undefined",
-  "js/net/snapshot.js": () => typeof NetSnapshot !== "undefined",
-  "js/net/session.js": () => typeof NetSession !== "undefined",
-  "js/net/quali-wire.js": () => typeof QualiWire !== "undefined",
-  "js/net/strategy-wire.js": () => typeof StrategyWire !== "undefined",
-  "js/net/netplay.js": () => typeof NetPlay !== "undefined",
-  "js/net/lobby.js": () => typeof NetLobby !== "undefined",
-  "js/input/phone-pad-codec.js": () => typeof PhonePadCodec !== "undefined",
-  "js/input/phone-pad-page.js": () => typeof PhonePadPage !== "undefined",
-  "js/input/phone-pad.js": () => typeof PhonePad !== "undefined",
-  "js/net/phone-pairing-ui.js": () => typeof PhonePairingUI !== "undefined",
-};
 // The network pair is built ONCE: a retry after wire() threw re-wires the same lobby
 // instead of running NetPlay.create / NetLobby.create again over the globals (#7599).
 let netLobbyMade = null;
 function ensureNet() {
   if (netLoad) return netLoad;
-  netLoad = loadBackendScripts(NET_FILES, NET_EDGES, {
-    strict: true, loaded: netScriptsLoaded,
-    ready: (src) => !NET_READY[src] || NET_READY[src](),
+  netLoad = loadBackendScripts(nt.files, nt.edges, {
+    strict: true, loaded: nt.loaded,
+    ready: (src) => !nt.ready[src] || nt.ready[src](),
   }).then((complete) => {
     // A failed group may leave a binding in its temporal dead zone, where even
     // typeof throws: only probe the globals after a complete load.
@@ -536,8 +532,6 @@ function ensureNet() {
 // LAZY_AUDIO (tools/manifest.cjs) — ~449 KB WebAudio engine + panel/voice.
 // Title boots the stub; real modules reinject via top-level `var` and
 // onAudioReady recreates panel/voice/announcer instances.
-const AUDIO_FILES = ApexRoster.LAZY_AUDIO || [];
-const AUDIO_EDGES = ApexRoster.LAZY_AUDIO_EDGES || [];
 let audioLoad = null;
 // GameAudio turns real the moment engine.js evaluates — files ahead of panel.js
 // and onAudioReady, where AudioPanel.create restores the saved mixer. Anything
@@ -546,11 +540,10 @@ let audioLoad = null;
 // master and levels (the setters clamp to 0..1) as soon as the engine lands.
 let audioRestored = false;
 let audioStub = null;   // the title stub, captured before reinjection replaces it
-// Which files landed (the raceSessionLoaded idiom): GameAudio turns real the moment
+// Which files landed (the rs.loaded idiom): GameAudio turns real the moment
 // engine.js evaluates, so testing that one global called a group whose panel.js /
 // announcer.js failed complete, and the retry never loaded them. A file counts as
 // landed when its global is defined and no longer the title stub's value.
-const audioScriptsLoaded = new Set();
 let audioHooked = false;
 let audioStubVals = null;
 const AUDIO_GLOBAL = {
@@ -632,20 +625,20 @@ function audioMark(name) {
 /** Load LAZY_AUDIO one file at a time with a main-thread yield between each
  *  eval. Parallel inject left 19 scripts competing in one LOAF on phones. */
 async function loadAudioSerial(skipLeadingYield) {
-  const preds = new Map(AUDIO_FILES.map((f) => [f, []]));
-  for (const [a, b] of (AUDIO_EDGES || [])) {
+  const preds = new Map(au.files.map((f) => [f, []]));
+  for (const [a, b] of (au.edges || [])) {
     if (preds.has(a) && preds.has(b)) preds.get(b).push(a);
   }
-  const pending = new Set(AUDIO_FILES.filter((f) => !audioScriptsLoaded.has(f)));
+  const pending = new Set(au.files.filter((f) => !au.loaded.has(f)));
   const readyFn = (src) => { restoreOnEngine(); return audioFileLanded(src); };
   const hot = () => settingsUiHot();
   preloadWave([...pending]);   // #7415: fetch the wave at once; one worker check per RUN
-  const o = { strict: true, loaded: audioScriptsLoaded, ready: readyFn, generationScope: {} };
+  const o = { strict: true, loaded: au.loaded, ready: readyFn, generationScope: {} };
   while (pending.size) {
-    const ready = [...pending].filter((f) => preds.get(f).every((p) => audioScriptsLoaded.has(p)));
+    const ready = [...pending].filter((f) => preds.get(f).every((p) => au.loaded.has(p)));
     if (!ready.length) {
       // Cycle or missing edge: fall back to the bulk loader for what remains.
-      return loadScripts([...pending], AUDIO_EDGES, o);
+      return loadScripts([...pending], au.edges, o);
     }
     // ensureAudio already paint-yielded; only yield between later chunks (Settings hub).
     if (!skipLeadingYield) await audioYieldToMain(hot() ? "paint" : "task");
@@ -663,7 +656,7 @@ async function loadAudioSerial(skipLeadingYield) {
  *  sliders from store before the MUSIC page is read). Always-serial for every
  *  multi-file ensureAudio raced AudioPanel.create and left HTML defaults 5/10. */
 async function loadBackendScripts(files, edges, opts) {
-  if (files === AUDIO_FILES && settingsUiHot()) {
+  if (files === au.files && settingsUiHot()) {
     audioMark("apex:settings:audio-deferred");
     await audioYieldToMain("paint");
     await audioYieldToMain("task");
@@ -685,8 +678,8 @@ function prefetchAudio() {
   // entry; its SRI check runs on the bytes, not the cache key. The body is read:
   // an unobserved, unread fetch may be terminated (https://fetch.spec.whatwg.org/#garbage-collection).
   if (audioIsGameVm() || audioLoad || typeof fetch !== "function") return;
-  for (let i = 0; i < AUDIO_FILES.length; i++) {
-    const src = AUDIO_FILES[i];
+  for (let i = 0; i < au.files.length; i++) {
+    const src = au.files[i];
     if (audioPrefetched.has(src)) continue;
     audioPrefetched.add(src);
     // The key inject() will ask for (content hash when deployed), so the prefetch is the hit.
@@ -793,17 +786,17 @@ function audioReadyOnce(key, fn) {
 }
 function ensureAudio() {
   if (audioLoad) return audioLoad;
-  if (!AUDIO_FILES.length) return Promise.resolve(false);
+  if (!au.files.length) return Promise.resolve(false);
   // Real before THIS loader ran anything (a spec / eager shell evaluated it):
   // nothing to fetch and no hook to run, as before.
-  if (!audioScriptsLoaded.size && typeof GameAudio !== "undefined" && GameAudio && !GameAudio._stub) {
+  if (!au.loaded.size && typeof GameAudio !== "undefined" && GameAudio && !GameAudio._stub) {
     audioLoad = Promise.resolve(true);
     return audioLoad;
   }
   if (!audioStubVals) {   // once: a retry must not mistake a half-loaded real module for the stub
     audioStub = typeof GameAudio !== "undefined" ? GameAudio : null;
     audioStubVals = {};
-    for (const f of AUDIO_FILES) if (AUDIO_GLOBAL[f]) audioStubVals[f] = AUDIO_GLOBAL[f]();
+    for (const f of au.files) if (AUDIO_GLOBAL[f]) audioStubVals[f] = AUDIO_GLOBAL[f]();
   }
   // Approach (b): yield AFTER the title tap so the menu transition paints
   // before LAZY_AUDIO script eval lands on the main thread, then yield again
@@ -815,11 +808,11 @@ function ensureAudio() {
   // paint yields keep the Settings hub interactive instead of one 3–4 s LOAF.
   audioLoad = (async () => {
     await audioYieldToMain("paint");
-    const ok = await loadBackendScripts(AUDIO_FILES, AUDIO_EDGES, {
-      strict: true, loaded: audioScriptsLoaded,
+    const ok = await loadBackendScripts(AUDIO_FILES, au.edges, {
+      strict: true, loaded: au.loaded,
       ready: (src) => { restoreOnEngine(); return audioFileLanded(src); },
     });
-    if (!ok || AUDIO_FILES.some((f) => !audioScriptsLoaded.has(f)) || typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
+    if (!ok || au.files.some((f) => !au.loaded.has(f)) || typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
       Log.warn("audio", "the audio bundle did not load — sound stays silent");
       audioLoadFailed();
       return false;
@@ -865,7 +858,7 @@ function ensureAudio() {
 }
 // SettingsNav's MUSIC & SOUND gate: GameAudio turns real before onAudioReady wires the rows.
 // Real before this loader ran (ensureAudio's early return): no hook to wait for.
-ensureAudio.ready = () => audioHooked || (!audioScriptsLoaded.size && globalThis.GameAudio?._stub === false);
+ensureAudio.ready = () => audioHooked || (!au.loaded.size && globalThis.GameAudio?._stub === false);
 
 function wantAgentSurface() {
   if (typeof window !== "undefined" && window.__TEST_MODE) return true;
@@ -882,7 +875,6 @@ function wantAgentSurface() {
 let _agentLoad = null;
 // Files that evaluated, kept across a failed attempt so a retry never re-injects a
 // script-level const (the BUNDLES `loaded` idiom).
-const agentScriptsLoaded = new Set();
 // bindAgent latches once __apex exists (it no-ops while ApexApi is absent): a retry after a failed pass must not rebuild ApexApi and overwrite window.__apex.
 let agentBound = false;
 function loadAgentSurface() {
@@ -898,7 +890,7 @@ function loadAgentSurface() {
     const realOk = await ensureRealRace();
     // __apex.settingsFile / garageFile and the specs' SettingsExport.applySettings answer synchronously.
     await ensureSavesData();
-    const agentOk = await loadBackendScripts(AGENT_FILES, AGENT_EDGES, { strict: true, loaded: agentScriptsLoaded });
+    const agentOk = await loadBackendScripts(ag.files, ag.edges, { strict: true, loaded: ag.loaded });
     // FAIL SOFT. A refused file (SRI: a stale shell's ?v= key answered with a newer
     // deploy's bytes, 2026-11-02) still lets later files evaluate, so ApexApi.create
     // throws "AgentRaster is not defined". Unguarded, that rejected this memo for the
@@ -975,7 +967,6 @@ function bootDevPanels() {
 // the bundle lands at idle (its settings doors mount on their own timers), or
 // at once when BenchRun's multi-reload plan is waiting to resume.
 let _perfLoad = null, _perfBind = null;
-const perfLoaded = new Set();
 function perfResumePending() {
   try {
     const s = typeof GameStore !== "undefined" && GameStore.store;
@@ -984,9 +975,8 @@ function perfResumePending() {
 }
 function ensurePerfRig() {
   if (_perfLoad) return _perfLoad;
-  const files = (typeof ApexRoster !== "undefined" && ApexRoster.LAZY_PERF) || [];
-  if (!files.length) return Promise.resolve(false);
-  _perfLoad = loadBackendScripts(files, ApexRoster.LAZY_PERF_EDGES || [], { strict: true, loaded: perfLoaded }).then((ok) => {
+  if (!pf.files.length) return Promise.resolve(false);
+  _perfLoad = loadBackendScripts(pf.files, pf.edges, { strict: true, loaded: pf.loaded }).then((ok) => {
     bindPerfRig();
     try { if (typeof PerfGov !== "undefined" && PerfGov.resyncDrift) PerfGov.resyncDrift(); } catch (_) { /* governor absent */ }
     if (ok === false) _perfLoad = null;   // #5555: a dropped fetch is retried by the next ask, not latched
@@ -1221,7 +1211,7 @@ function watchRouteCss() {
   return mo;
 }
 watchRouteCss();
-// After every const above (loadBackendScripts reads AUDIO_FILES): a flag-gated inject, never awaited.
+// After every const above (loadBackendScripts reads au.files): a flag-gated inject, never awaited.
 bootDevPanels();
 mountBridgeLinkDoor();
 // need(names) (#6609 step 6): a mode's `needs` ("door:net", "P2:circuit", or a bare name) → the existing door, all

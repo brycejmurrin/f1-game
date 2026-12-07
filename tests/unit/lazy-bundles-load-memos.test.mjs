@@ -21,7 +21,7 @@ const NET = ["js/net/netplay.js"];
 const SESSION = ["js/race/reliability.js"];   // a READY-probed file: an unknown one counts as already real
 const AGENT = ["js/agent/apex.js"];
 
-function world({ load, globals = {}, deps = {} }) {
+function world({ load, globals = {}, deps = {}, roster = {} }) {
   const clock = { t: 1000 };
   const listeners = [];
   const ctx = vm.createContext({
@@ -32,7 +32,9 @@ function world({ load, globals = {}, deps = {} }) {
       LAZY_AUDIO: AUDIO, LAZY_AUDIO_EDGES: [],
       LAZY_TRACK_BUILD: [], LAZY_TRACK_BUILD_EDGES: [],
       LAZY_DATA: [], LAZY_DATA_EDGES: [], LAZY_NET: NET, LAZY_NET_EDGES: [],
+      LAZY_PERF: [], LAZY_PERF_EDGES: [],
       SCENERY_DIR: "js/circuits/scenery",
+      ...roster,
     },
     performance: { now: () => clock.t, mark() {} },
     localStorage: { getItem() { return null; } },
@@ -135,4 +137,97 @@ test("a rejected loader leaves no unhandled rejection from any load memo (row 39
     await turns(10);
     process.off("unhandledRejection", onUnhandled);
   }
+});
+
+// #7151 / #6482 row 7: each bundle's ready(src) answer. The fold into BUNDLES must
+// keep these cells. A missing ready callback is the answer for agent and perf.
+test("each bundle's ready(src) answer stays on the table", async () => {
+  const grab = (match) => {
+    let opts = null;
+    const load = (files, _e, o) => {
+      if (!opts && files && files[0] === match) opts = o;
+      return Promise.resolve(false);
+    };
+    return { load, opts: () => opts };
+  };
+  const bit = (v) => !!v;
+  const rows = [];
+
+  {
+    const g = grab(SESSION[0]);
+    const w = world({ load: g.load });
+    await w.lb.ensureRaceSession();
+    const ready = g.opts().ready;
+    rows.push(["race", "absent", ready(SESSION[0])]);
+    w.ctx.Reliability = { _stub: true };
+    rows.push(["race", "stub", ready(SESSION[0])]);
+    w.ctx.Reliability = {};
+    rows.push(["race", "real", ready(SESSION[0])]);
+    rows.push(["race", "unlisted", ready("unlisted-src")]);
+  }
+  {
+    const src = "js/track/scenery/build-props.js";
+    const g = grab(src);
+    const w = world({ load: g.load, roster: { LAZY_TRACK_BUILD: [src] } });
+    delete w.ctx.TrackBuildProps;
+    await w.lb.ensureTrackBuild();
+    const ready = g.opts().ready;
+    rows.push(["track", "absent", ready(src)]);
+    w.ctx.TrackBuildProps = {};
+    rows.push(["track", "real", bit(ready(src))]);
+    rows.push(["track", "unlisted", ready("unlisted-src")]);
+  }
+  {
+    const g = grab(NET[0]);
+    const w = world({ load: g.load });
+    await w.lb.ensureNet();
+    const ready = g.opts().ready;
+    rows.push(["net", "absent", ready(NET[0])]);
+    w.ctx.NetPlay = {};
+    rows.push(["net", "real", ready(NET[0])]);
+    rows.push(["net", "unlisted", ready("unlisted-src")]);
+  }
+  {
+    const g = grab(AUDIO[0]);
+    const w = world({ load: g.load, globals: { GameAudio: { _stub: true, init() {} } } });
+    await w.lb.ensureAudio();
+    const ready = g.opts().ready;
+    rows.push(["audio", "absent", ready(AUDIO[0])]);
+    w.ctx.GameAudioSignal = {};
+    rows.push(["audio", "real", bit(ready(AUDIO[0]))]);
+    rows.push(["audio", "engine-stub", bit(ready("js/audio/engine.js"))]);
+    rows.push(["audio", "unlisted", ready("audio-unlisted-src")]);
+  }
+  {
+    const g = grab(AGENT[0]);
+    const w = world({ load: g.load, deps: { bindAgent() {} } });
+    await w.lb.loadAgentSurface();
+    rows.push(["agent", "ready-callback", g.opts().ready === undefined]);
+  }
+  {
+    const src = "js/perf/bench-run.js";
+    const g = grab(src);
+    const w = world({ load: g.load, roster: { LAZY_PERF: [src] } });
+    await w.lb.ensurePerfRig();
+    rows.push(["perf", "ready-callback", g.opts().ready === undefined]);
+  }
+
+  assert.deepEqual(rows, [
+    ["race", "absent", false],
+    ["race", "stub", false],
+    ["race", "real", true],
+    ["race", "unlisted", true],
+    ["track", "absent", false],
+    ["track", "real", true],
+    ["track", "unlisted", true],
+    ["net", "absent", false],
+    ["net", "real", true],
+    ["net", "unlisted", true],
+    ["audio", "absent", false],
+    ["audio", "real", true],
+    ["audio", "engine-stub", false],
+    ["audio", "unlisted", true],
+    ["agent", "ready-callback", true],
+    ["perf", "ready-callback", true],
+  ]);
 });

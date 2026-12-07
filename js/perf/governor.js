@@ -846,6 +846,8 @@ return {
       return !!(s && (s.softwareGL || s.softAdapter));
     } catch (_) { return false; }
   },
+  // Boolean, never throws, false when the renderer handle is absent (#7112 item 2).
+  isSoftware() { return this.softwareRaster() === true; },
   // Full-frame GLX soft readback + pack scratch readPixels stall SwiftShader for
   // seconds while these menu/race-entry sheets are up (#3589 garage; live
   // race-settings flyby + #loading entry on tip 775097e). Matches loop-health
