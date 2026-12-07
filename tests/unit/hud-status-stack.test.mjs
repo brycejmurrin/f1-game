@@ -14,7 +14,8 @@ import { analyzeOverlap, overlapArea } from "../../tools/lib/hud-geometry.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 
 const CSS = fs.readFileSync(path.join(ROOT, "css/hud.css"), "utf8");
-const HUD_JS = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8");
+const HUD_JS = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8")
+  + "\n" + fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
 
 const box = (key, role, x, y, w, h, round = false) => ({
   key, role, visible: true, exists: true,

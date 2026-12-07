@@ -2326,6 +2326,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/mcp/npx-pin.sh": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Keep stdout clean for JSON-RPC"
+    },
     "tools/mcp/output-level-mcp.mjs": {
       "action": "targeted-summary",
       "presentation": "shared-levels",

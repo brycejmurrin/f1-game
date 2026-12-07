@@ -56,6 +56,34 @@ Evidence from fresh containers (platform `env_manager_log`, UTC):
 environment, its Cursor shell-guard case let `config-ok` through and failed (1 of 10). It now pins the
 role off, as the file's other guard cases already do.
 
+## Update 2026-12-07: account w-i (W and I again)
+
+On account `w-i`, W and I resolve again; H and Full Access do not exist there (#9062 adds per-account roles).
+Asked by Bryce 2026-12-07 ~18:10Z ("investigate and fix all and cleanup our environment"). Changed on I, on his
+approval card:
+
+- Setup script: it now installs the Codex (`npm i -g @openai/codex`), Grok (`x.ai/cli/install.sh`) and Cursor
+  (`cursor.com/install`) CLIs, each step allowed to fail on its own line. Then it runs the `npm ci` and
+  `ensure-built` step. The script ran clean from the checkout's parent in this container. It is unproven on a
+  fresh I container until the next session starts there.
+- Variables removed: `FLEET_A_OAUTH_TOKEN`, `APEX_A_RELAY_URL` and `APEX_A_RELAY_TOKEN` (account-A relay, unused).
+- `tools/ci/vendor-doctor.mjs`: Grok 1.0.x prints "You are using XAI_API_KEY" when signed in by key. The
+  environments hold the key as `GROK_API_KEY`, so the doctor passes it to the CLI as `XAI_API_KEY`.
+
+Findings (vendor-doctor, 2026-12-07 ~18:20Z; installed codex-cli 0.174.0, grok 1.0.104, cursor-agent
+2026.12.04):
+
+| vendor | state | fix |
+|---|---|---|
+| Cursor | `CURSOR_API_KEY` answers 401 | Bryce replaces the key |
+| Codex | CLI present, not signed in | `OPENAI_API_KEY`, or `APEX_CODEX_AUTH_JSON_B64` + `APEX_CODEX_HOME` |
+| Grok | key 200, CLI signed in | add `XAI_API_KEY` (the CLI's own name) to drop the alias |
+| Claude Managed Agents | no `ANTHROPIC_API_KEY` / `APEX_CLAUDE_AGENT_ID` | only if wanted |
+
+The `cursor.com/install` script also links `~/.local/bin/agent` to Cursor's CLI. Grok Build 1.0.x has no
+`cloud` subcommand, so the `grok-cloud` provider of `apex_harness_sessions` (which expects 2.x
+`grok cloud list --format json`) reports a version error.
+
 The tables and evidence below record the 2026-12-01 W and I environments.
 
 ## The roles
