@@ -32,7 +32,8 @@ on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.
 above still holds: never `land`, `priority` or `ratchet-raise` by `gh api`. Never a token read or a browser.
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
-`subscribe_github_pr` (the PR). A CI notification is not a new task. A red on its own head: fix it, at most
+`subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
+A CI notification is not a new task. A red on its own head: fix it, at most
 2 fix pushes. When draft CI is green: run `node tools/ci/closing-refs.mjs --pr <n>` and
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
