@@ -559,6 +559,7 @@ test(`rollover restores the season when durable storage refuses the winter write
   Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
   Career.engage(true);
   const career = Career.data();
+  career.season.round = Career.roundsTotal();   // rollover() archives only a finished season (#9049 B1)
   const year = career.year;
   const money = career.money;
   assert.equal(Career.rollover(), null, "refused winter must not report success");
@@ -578,6 +579,7 @@ test("a throw mid-winter restores the pre-rollover career instead of leaving it 
   Career.engage(true);
   const career = Career.data();
   career.results.push({ r: 0, p: 3, pts: 15, obj: false, dnf: null });
+  career.season.round = Career.roundsTotal();
   const before = JSON.stringify({ year: career.year, results: career.results, offers: career.offers, round: career.season.round });
   const seasonRef = career.season;
   assert.equal(Career.rollover(), null, "a thrown winter must not report success");
@@ -1898,4 +1900,19 @@ test("mate pin: goal met and the race brief, absent / matePos null / ahead / beh
     assert.equal(goal(0, season), wantGoal, "goal " + name);
     assert.equal(brief(mate, matePos), wantBrief, "brief " + name);
   }
+});
+
+// #9049 B1: __apex.careerRollover reaches rollover() unguarded; a season still
+// in progress is never archived (no history row, no year bump).
+test("#9049 B1 rollover refuses a season still in progress", () => {
+  const Career = load(24);
+  Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
+  Career.engage(true);
+  const career = Career.data();
+  career.season.round = 3;
+  const year = career.year, archived = career.history.length;
+  assert.equal(Career.rollover(), null);
+  assert.equal(career.year, year);
+  assert.equal(career.history.length, archived);
+  assert.equal(Career.conflicted(), false, "a refused partial season is not a conflict");
 });
