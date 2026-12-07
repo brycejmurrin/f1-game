@@ -246,6 +246,7 @@
     "TLXMatPack",
     "TLXXr",
     "PackDecode",
+    "PngStripCore",
     "DecalCache",
     "MeshDetailSubdivide"
   ],

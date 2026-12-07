@@ -86,7 +86,8 @@ function assetLoader(overrides = {}, { gfxHi = false } = {}) {
   vm.createContext(sandbox);
   seedLog(sandbox);
   if (gfxHi) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/gfx-hi.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/gfx-hi.js") });
-  // PackDecode (LAZY_PACK_DECODE, #8014 m2) resident, as after its door resolved on the page.
+  // PngStripCore then PackDecode (LAZY_PACK_DECODE, #8014 m2, #7926 m11) resident, as after the door.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/strip.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/strip.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/assets.js") });
   return sandbox.Assets;
@@ -950,9 +951,12 @@ async function tlxPackRig(mock, { nullAsync = false, ls = {} } = {}) {
   const lit = { setMaterialMaps: (m) => calls.bound.push(m) };
   const twoD = class { constructor(w, h) { this.w = w; this.h = h; }
     getContext() { const w = this.w, h = this.h; return { clearRect() {}, drawImage() {}, getImageData: () => ({ data: new Uint8Array(w * h * 4).fill(201) }) }; } };
+  const latchLs = { getItem: (k) => (k in ls ? ls[k] : null) };
+  const latchBox = {};
+  seedTlxUtil(latchBox, latchLs);
   // eslint-disable-next-line no-new-func
-  const M = new Function("Assets", "localStorage", "OffscreenCanvas", `"use strict";\n${SRC}\nreturn TLXMatPack;`)(
-    A, { getItem: (k) => (k in ls ? ls[k] : null) }, twoD);   // TLXUtil: the real one, seeded above
+  const M = new Function("Assets", "localStorage", "OffscreenCanvas", "TLXUtil", `"use strict";\n${SRC}\nreturn TLXMatPack;`)(
+    A, latchLs, twoD, latchBox.TLXUtil);
   const gfx = M.create({ THREE, arrayNearest: false, anisotropy: () => 1, lit: () => lit });
   const place = gfx.maps;
   return { gfx, calls, place: { albedo: place.albedo, normal: place.normal } };

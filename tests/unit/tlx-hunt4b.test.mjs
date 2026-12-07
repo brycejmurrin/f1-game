@@ -34,7 +34,8 @@ globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {
 if (!globalThis.localStorage) globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 const TSL = THREE.TSL;
-for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
+seedTlxUtil();
+for (const f of ["js/render/three/tlx-util.js", "js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/render/shared/post-common.js",
   "js/render/three/tsl-viewport.js", "js/render/three/tsl-chunks.js", "js/render/three/tsl-lit.js",
   "js/render/three/tsl-aa.js", "js/render/three/tsl-gi.js", "js/render/three/tsl-post.js", "js/render/three/tlx-post-discard.js", "js/render/three/tlx-post.js",
   "js/render/three/tlx-shadow-math.js", "js/render/three/tlx-shadow.js"])
@@ -46,6 +47,7 @@ function packer(ls = {}, constructors = {}) {
   const sb = { window: {}, localStorage: { getItem: (k) => (k in ls ? ls[k] : null) }, Frustum: {},
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Math, ...constructors };
   vm.createContext(sb);
+  seedTlxUtil(sb, sb.localStorage);
   vm.runInContext(CHUNKED, sb, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sb.window.TLXShaders;
 }
@@ -151,6 +153,7 @@ test("A-W2: padded WebGL2 normals allocate only final storage and preserve narro
     }
     const sb = { window: {}, localStorage: { getItem: () => null }, Frustum: {},
       Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array: CountedInt16Array, Int32Array, Math };
+    seedTlxUtil(sb, sb.localStorage);
     vm.runInNewContext(CHUNKED, sb, { filename: absSrc("js/render/three/tlx-chunked.js") });
     const p = sb.window.TLXShaders;
     const narrow = packer({ "apex26.tlxPad4": "0" }).packAttr(THREE, src, src.length, 3, "unit", false);
@@ -252,7 +255,10 @@ async function mirrorRig(t, ls = {}) {
   await renderer.init();
   t.after(() => renderer.dispose());
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera();
-  const mk = new Function("THREE", "TSL", "localStorage", "hooks", "renderer", "scene", `"use strict";
+  const latchLs = { getItem: (k) => (k in ls ? ls[k] : null) };
+  const latchBox = {};
+  seedTlxUtil(latchBox, latchLs);
+  const mk = new Function("THREE", "TSL", "localStorage", "TLXUtil", "hooks", "renderer", "scene", `"use strict";
     ${MIRROR}
     let mirRT = null, mirCam = null, _mirRect = null, _mirActive = false, _warmPending = null, _mirRenders = 0;
     let _mirReleaseWait = null, _mirReady = false, _mirFreeze = false, _litSharedFor = null;
@@ -276,7 +282,7 @@ async function mirrorRig(t, ls = {}) {
     return { backend, prepareMirrorTarget, rt: () => mirRT, cam: () => mirCam, rect(r) { _mirRect = r; }, release: backend.releaseMirror,
       busy(active, warm) { _mirActive = active; _warmPending = warm; }, rendered() { _mirRenders++; }, renders: () => _mirRenders,
       glass(lod = Infinity) { _mt.glassDrawn(); _mt.noteGlass(lod, lod < Infinity); } };`);
-  const M = mk(THREE, TSL, { getItem: (k) => (k in ls ? ls[k] : null) }, hooks, renderer, scene);
+  const M = mk(THREE, TSL, latchLs, latchBox.TLXUtil, hooks, renderer, scene);
   // One mirror frame: mirrorBegin's prepareMirrorTarget(w, h), then mirrorEnd's render into the target.
   const frame = (w, h) => {
     M.prepareMirrorTarget(w, h);
@@ -440,7 +446,7 @@ test("A-H5: tlx.js wiring — the glass latch in drawMirrorGlass, mirrorState re
   assert.match(TLX, /_mirGlass\+\+;\s*_mt\.glassDrawn\(\);/);
   assert.match(TLX, /recCulled: _mirRecCulled,\s*\.\.\._mt\.mipState\(mirRT\) \};/);
   assert.match(TLX, /_mt\.noteGlass\(l, !!\(pa && ua\)\);/);
-  assert.match(MIR_SRC, /localStorage\.getItem\("apex26\.tlxMirMips"\)/);
+  assert.match(MIR_SRC, /TLXUtil\.parseMirMips\(/);
 });
 
 // ── A-P1 ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -837,7 +843,10 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
   // One real caster in castScene (the grid's casters are there when the warm runs).
   const VPm = new Float32Array(new THREE.Matrix4().elements);
   shadowSys.shadowBegin(VPm); shadowSys.castShadow({ geo: g }, new Float32Array(new THREE.Matrix4().elements)); shadowSys.shadowEnd();
-  const mk = new Function("THREE", "TSL", "renderer", "scene", "camera", "lit", "post", "shadowSys", "localStorage", "Log", "SOFT", "NOENV", `"use strict";
+  const latchLs = { getItem: (k) => (k in ls ? ls[k] : null) };
+  const latchBox = {};
+  seedTlxUtil(latchBox, latchLs);
+  const mk = new Function("THREE", "TSL", "renderer", "scene", "camera", "lit", "post", "shadowSys", "localStorage", "TLXUtil", "Log", "SOFT", "NOENV", `"use strict";
     ${MIRROR}
     let mirRT = null, mirCam = null, _mirRect = null, _mirUsed = false, _glassProbeGeo = null;
     const W = 320, H = 180, presentW = 320, presentH = 180, wantSpatialUpscale = () => false;
@@ -858,7 +867,7 @@ async function warmRig(t, { ls = {}, soft = false, noEnv = false } = {}) {
     ${tslice("      let _ssrMrt = null, _ssrMrtV = null;", "      let _poolNow = ")}
     ${tslice("      // A-W1 (perf hunt 4): THE DRAW WARM.", "      const ENV_PROBE_TRIES")}
     return { startProgramWarm, pending: () => _warmPending, stages: _warmStages, history: _warmHistory, mrtNode: _ssrMrtNode, mirRT: () => mirRT };`);
-  const W1 = mk(THREE, TSL, renderer, scene, camera, lit, post, shadowSys, { getItem: (k) => (k in ls ? ls[k] : null) },
+  const W1 = mk(THREE, TSL, renderer, scene, camera, lit, post, shadowSys, latchLs, latchBox.TLXUtil,
     globalThis.Log, soft, noEnv);
   const calls = [];
   // r187 scissors a bound target by the TARGET's scissorTest (Renderer._renderScene); the backend's updateScissor
@@ -1300,7 +1309,7 @@ test("scene11: the WebGPU leg keeps its rg11b10 phone default (vendored patch 18
 test("scene11: the probe is read before the bloom knob, and no post reader samples scene alpha", () => {
   const post = read("js/render/three/tlx-post.js");
   assert.ok(post.includes("const r11Renderable = bloom11 && hdr && THREE.UnsignedInt101111Type != null && THREE.RGBFormat != null;"), "the probe is its own const");
-  assert.ok(post.indexOf("const r11Renderable") < post.indexOf('localStorage.getItem("apex26.tlxBloom11")'), "the probe is read before the bloom knob can clear it");
+  assert.ok(post.indexOf("const r11Renderable") < post.indexOf('latchOn("apex26.tlxBloom11")'), "the probe is read before the bloom knob can clear it");
   const tslPost = read("js/render/three/tsl-post.js");
   assert.ok(!/sceneT\.sample\([^)]*\)\)?\.[aw]\b/.test(tslPost) && !/\bscn\.[aw]\b/.test(tslPost), "scene alpha is never read: RGB-only storage is lossless for the composite");
 });

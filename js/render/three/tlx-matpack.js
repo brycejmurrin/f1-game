@@ -110,7 +110,7 @@ const TLXMatPack = (function () {
     // instead of 34 blocking readPixels — WGX's path (wgx.js createTextureArray; 126 ms mid-race on the macOS
     // census). apex26.tlxPackAsync=0 is the kill switch back to readbackTextureLayers.
     let _packAsync = true;
-    try { _packAsync = localStorage.getItem("apex26.tlxPackAsync") !== "0"; } catch (_) { /* no storage: async */ }
+    _packAsync = TLXUtil.latchOn("apex26.tlxPackAsync");
     let _matBindGen = 0;
     let _matRequested = new Set();
 

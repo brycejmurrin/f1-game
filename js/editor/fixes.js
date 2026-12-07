@@ -23,9 +23,8 @@ const TrackFixes = (function () {
   const REPEAT = { crossing: 4, clearance: 3, fold: 4 };            // several crossings in one round; one try for the rest
 
   const q = CustomTracks.q;
-  const wrap01 = (v) => M4.wrapMod(v, 1);
   const lattice = (pts) => pts.map((p) => [q(p[0]), q(p[1])]);
-  const km = (m) => (m / 1000).toFixed(2) + " km";
+  const km = (m) => DesignerProfile.fmtKm(m);
   const LIM = () => (typeof TrackValidate !== "undefined" && TrackValidate.LIMITS) || {
     lenMin: 2500, lenMax: 7000, lenAmber: 3500, rMin: 9, kinkMin: 7, bridgeSep: 7,
     ptsMin: CustomTracks.LIMITS.ptsMin,
@@ -55,13 +54,13 @@ const TrackFixes = (function () {
 
   /** Every zone list through one fraction map (the designer's zoneMap shapes). */
   function mapZones(d, at) {
-    const pt = (key) => (z) => (z && Number.isFinite(z[key]) ? Object.assign({}, z, { [key]: wrap01(at(z[key])) }) : z);
+    const pt = (key) => (z) => (z && Number.isFinite(z[key]) ? Object.assign({}, z, { [key]: M4.wrapMod(at(z[key]), 1) }) : z);
     const range = (z) => {
       if (!z || !Number.isFinite(z.s0) || !Number.isFinite(z.s1)) return z;
       // 0→1 is the whole lap, not two coincident point anchors. Moving the
       // start or remapping surviving controls must retain that width everywhere.
       if (z.s0 === 0 && z.s1 === 1) return Object.assign({}, z);
-      return Object.assign({}, z, { s0: wrap01(at(z.s0)), s1: wrap01(at(z.s1)) });
+      return Object.assign({}, z, { s0: M4.wrapMod(at(z.s0), 1), s1: M4.wrapMod(at(z.s1), 1) });
     };
     const each = (list, fn) => (Array.isArray(list) ? list.map(fn) : list);
     const out = { hwZones: each(d.hwZones, range), bankZones: each(d.bankZones, pt("frac")), elevations: each(d.elevations, pt("s")), bridges: each(d.bridges, pt("s")) };
@@ -77,7 +76,7 @@ const TrackFixes = (function () {
     if (!(LO > 0 && LN > 0)) return d;
     const A = pairs.map(([o, n]) => [cO[o], cN[n]]).concat([[LO, LN]]);
     const at = (f) => {
-      const x = wrap01(f) * LO;
+      const x = M4.wrapMod(f, 1) * LO;
       let k = 0;
       while (k < A.length - 2 && x >= A[k + 1][0]) k++;
       const span = A[k + 1][0] - A[k][0];
@@ -142,7 +141,7 @@ const TrackFixes = (function () {
    *  the one nearest the built node at s (exact when the tr is known). skip0:
    *  never point 0. */
   function nearestCtrl(pts, tr, s, skip0) {
-    const N = pts.length, c = cum(pts), L = c[N], Lb = tr ? tr.total : L, x = wrap01(s / Lb) * L;
+    const N = pts.length, c = cum(pts), L = c[N], Lb = tr ? tr.total : L, x = M4.wrapMod(s / Lb, 1) * L;
     const arcD = (i) => { const v = Math.abs(c[i] - x) % L; return Math.min(v, L - v); };
     let target = null;
     if (tr && tr.px && tr.n) { const k = ((Math.round(s / (tr.total / tr.n)) % tr.n) + tr.n) % tr.n; target = [tr.px[k], tr.pz[k]]; }
@@ -356,14 +355,14 @@ const TrackFixes = (function () {
     if (bridges.length >= zonesCap()) return null;
     for (const b of bridges) {
       if (!b || !Number.isFinite(b.s)) continue;
-      const sb = wrap01(b.s) * L, h = +b.halfM || 0;
+      const sb = M4.wrapMod(b.s, 1) * L, h = +b.halfM || 0;
       if (circ(sb, issue.s, L) < h || circ(sb, s2, L) < h) return null;   // already bridged here: not a second deck
     }
     // Lift the road farther from the line, so the grid stays flat.
     const up = circ(s2, 0, L) > circ(issue.s, 0, L) ? s2 : issue.s;
     const out = clone(d);
     out.pts = lattice(out.pts);
-    out.bridges = bridges.map((b) => Object.assign({}, b)).concat([{ s: wrap01(up / L), halfM: BRIDGE.halfM, rise: BRIDGE.rise }]);
+    out.bridges = bridges.map((b) => Object.assign({}, b)).concat([{ s: M4.wrapMod(up / L, 1), halfM: BRIDGE.halfM, rise: BRIDGE.rise }]);
     return { design: out, msg: "Added a bridge at " + km(up) };
   }
   /** The pit complex's reach past the road edge (validate.js's pitReach). */

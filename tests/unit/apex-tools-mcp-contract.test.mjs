@@ -124,8 +124,8 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
   assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_evidence_compare", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
-  assert.deepEqual(destructive, ["apex_cursor_control", "apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_cursor_control", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
+  assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_job_cancel"]);
+  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_cursor_control", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
   for (const n of ["apex_cursor_control", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
@@ -870,6 +870,33 @@ test("evidence bundle export refuses a symlinked output root", async () => {
   const result = await pack({ sources: [{ ...capture, version: versionOf(bytes) }], exportBundle: true, contactSheet: false });
   assert.equal(result.structuredContent.error, "evidence_bundle_failed");
   assert.deepEqual(fs.readdirSync(sibling), []);
+});
+
+test("issue workflow uses scoped public GitHub REST when gh is missing", async (t) => {
+  const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
+  const repo = "brycejmurrin/f1-game";
+  const url = `https://github.com/${repo}/issues/8679`;
+  const issue = { number: 8679, html_url: url, state: "open", title: "Example", body: "Public issue" };
+  const bin = mkTmpDir("missing-gh-");
+  const curl = path.join(bin, "curl");
+  const priorPath = process.env.PATH;
+  process.env.PATH = bin;
+  t.after(() => {
+    if (priorPath === undefined) delete process.env.PATH;
+    else process.env.PATH = priorPath;
+  });
+  const setReply = (reply) => fs.writeFileSync(curl, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "--disable" || args.at(-1) !== "https://api.github.com/repos/${repo}/issues/8679") process.exit(1);
+console.log(${JSON.stringify(JSON.stringify(reply))});
+`, { mode: 0o755 });
+  const deps = { root: ROOT, origin: async () => repo };
+  setReply(issue);
+  const result = await readHarnessIssue({ issueNumber: 8679 }, deps);
+  assert.equal(result.issue.url, url);
+  assert.equal(result.issue.state, "open");
+  setReply({ ...issue, pull_request: {} });
+  assert.equal((await readHarnessIssue({ issueNumber: 8679 }, deps)).error, "not_issue");
 });
 
 test("issue workflow checks scoped transcript pages and returns counts without transcript text", async () => {

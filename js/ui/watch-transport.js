@@ -91,19 +91,26 @@ const WatchTransport = (function () {
         marks.appendChild(m);
       });
       track.appendChild(marks);
-      const seek = node("input", "seek"); seek.type = "range"; seek.min = String(t0); seek.max = String(duration); seek.step = "0.1";
+      // Keep a decisecond grid for native keyboard steps. Map its outer values
+      // back to the exact recording bounds when the trace cuts between steps.
+      const seek = node("input", "seek"); seek.type = "range";
+      seek.min = String(Math.floor(t0 * 10) / 10);
+      seek.max = String(Math.ceil(duration * 10) / 10);
+      seek.step = "0.1";
+      const readSeek = () => Math.max(t0, Math.min(duration, Number(seek.value)));
       seek.setAttribute("aria-label", "Race replay timeline");
       // A drag fires `input` far faster than the screen refreshes, and replay.seek() poses 22 cars and
       // snaps the camera: the clock text follows every event, the seek itself runs once per frame
       // with the latest value (a browser without rAF seeks at once).
       seek.addEventListener("input", () => {
-        scrubbing = true; refs.time.textContent = clock(+seek.value);
-        pendingSeek = +seek.value;
+        const target = readSeek();
+        scrubbing = true; refs.time.textContent = clock(target);
+        pendingSeek = target;
         if (typeof requestAnimationFrame !== "function") { flushSeek(); return; }
         if (!seekFrame) seekFrame = requestAnimationFrame(flushSeek);
       });
       seek.addEventListener("change", () => {
-        const target = +seek.value;
+        const target = readSeek();
         // Release may follow the scrub frame, or arrive before it. Playback
         // may also have advanced since that frame posed the field.
         const alreadyPosed = scrubbing && pendingSeek == null && replay.isPausedAt?.(target);
@@ -193,7 +200,14 @@ const WatchTransport = (function () {
       // and painted the button in the pressed red while paused.
       setText(refs.play, s.paused ? "▶︎" : "❚❚");
       setAttr(refs.play, "aria-label", s.paused ? "Play replay" : "Pause replay");
-      if (!scrubbing) setVal(refs.seek, String(Math.round(s.T * 10) / 10));   // the input's step is 0.1: an unrounded T never equals the value it reads back   // the clock text stays clamped at 0:00 before lights-out
+      if (!scrubbing) {
+        const start = Math.min(0, desc.startT || 0);
+        // Replay status rounds T to centiseconds. Use the same precision when
+        // showing an endpoint, then compare a value the range can store.
+        const value = s.T <= +start.toFixed(2) ? refs.seek.min
+          : s.T >= +s.duration.toFixed(2) ? refs.seek.max : String(Math.round(s.T * 10) / 10);
+        setVal(refs.seek, value);
+      }
       // The timeline's spoken value follows the clock only while a reader is not
       // sitting on it during playback: a focused range whose valuetext changes
       // every second is read every second. Paused, scrubbing or elsewhere: live.

@@ -1031,13 +1031,13 @@ const DEFERRED = {
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
     "js/render/three/tsl-post.js",
     "js/render/three/tsl-aa.js",   // TLXAA: TRAA / supersample / HDR-out maths (desktop tiers)
+    "js/render/three/tlx-util.js",   // TLXUtil: eval-time latch reads in chunked (tlxPack / tlxPad4) and call-time reads in shadow, post-discard, matpack, mirror
     "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
     "js/render/three/tlx-post-discard.js",   // TLXShaders.postDiscard: read when postChain() builds a chain, not at eval
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
-    "js/render/three/tlx-util.js",
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
@@ -1543,6 +1543,7 @@ const LAZY_GFX_HI_EDGES = [];
 // stateless PNG inflate / unfilter the pack strips decode through. Assets._decodeStrip awaits the `packDecode` door
 // (LazyBundles BUNDLES) before its first strip; absent or failed, that strip decodes ImageBitmaps as before.
 const LAZY_PACK_DECODE = [
+  "js/render/shared/strip.js", // PngStripCore: the one pack-strip reader (#7926 m11); before pack-decode.js
   "js/render/shared/pack-decode.js", // PackDecode: inflate + PNG unfilter, call time only (no eval-time reads)
 ];
 const LAZY_PACK_DECODE_EDGES = [];
@@ -1683,6 +1684,7 @@ const TRACK_WORKER_EXTRA = [
   "js/render/shared/assets.js",
   "js/render/shared/frustum.js",
   "js/render/shared/chunk-bins.js",
+  "js/render/three/tlx-util.js", // chunked reads tlxPack / tlxPad4 through TLXUtil at eval
   "js/render/three/tlx-chunked.js",
 ];
 
@@ -1768,6 +1770,11 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-chunked.js", "js/render/three/tlx.js"],  // TLX.create invokes TLXShaders.chunked
   ["js/render/three/tsl-post.js", "js/render/three/tlx-post.js"], // postChain invokes TLXShaders.post
   ["js/render/three/tlx-post.js", "js/render/three/tlx.js"],     // TLX.create invokes TLXShaders.postChain
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-chunked.js"], // chunked reads tlxPack / tlxPad4 at eval
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-shadow.js"],   // shadowSys reads latches through TLXUtil
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-post-discard.js"], // postDiscard reads its latch through TLXUtil
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-matpack.js"],  // matpack reads tlxPackAsync through TLXUtil
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-mirror.js"],   // mirror reads its latches through TLXUtil
   ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
@@ -2093,7 +2100,7 @@ const GROUP_TIERS = {
   "DEFERRED.webgl2": { tier: "boot", where: "page" },
   "DEFERRED.webgpu": { tier: "boot", where: "page" },
   // tlx-chunked.js is also in TRACK_WORKER_EXTRA, so it runs on the page AND in the build worker.
-  "DEFERRED.three": { tier: "boot", where: "page", files: { "js/render/three/tlx-chunked.js": "both" } },
+  "DEFERRED.three": { tier: "boot", where: "page", files: { "js/render/three/tlx-util.js": "both", "js/render/three/tlx-chunked.js": "both" } },
   LAZY_LEARN: { tier: "menu", where: "page" },
   LAZY_DRILL_FORK: { tier: "race", where: "page" },
   LAZY_DEBRIS: { tier: "race", where: "page" },

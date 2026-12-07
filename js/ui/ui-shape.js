@@ -45,5 +45,5 @@ window.UiShape = (function () {
   /** A short landscape screen, height <= 519 px and at least square (TitleLayout's phone-wide menu column, #7923):
    *  the one MediaQueryList, captured at load, so a caller can listen for its change. */
   const shortLandscapeMedia = media("(max-height: 519px) and (min-aspect-ratio: 1/1)") || null;
-  return { viewport, shortSide, phone, phoneUi, coarsePointer, portraitNarrow, orientation, orientationMedia, sheetShape, shortLandscapeMedia };
+  return { media, viewport, shortSide, phone, phoneUi, coarsePointer, portraitNarrow, orientation, orientationMedia, sheetShape, shortLandscapeMedia };
 })();

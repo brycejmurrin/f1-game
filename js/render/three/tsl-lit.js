@@ -96,12 +96,8 @@
     // every octave but one, i.e. a difference of unrelated values, not a slope.
     // The per-octave weights below match the old perturbation's RMS (measured
     // over 4e5 samples), so the relief keeps its amplitude; the pattern changes.
-    const ROAD_NORMAL_V2 = (() => {
-      try { return localStorage.getItem("apex26.tlxRoadNormalV2") !== "0"; } catch (_) { return true; }
-    })();
-    const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && (() => {
-      try { return localStorage.getItem("apex26.tlxSharedTex") !== "0"; } catch (_) { return true; }
-    })();
+    const ROAD_NORMAL_V2 = TLXUtil.latchOn("apex26.tlxRoadNormalV2");
+    const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && TLXUtil.latchOn("apex26.tlxSharedTex");
     // ONE base node per shadow map; the PCF taps are its .sample() clones. With
     // vendor patch 10 the clones share the base's flipY uniform, so a map's 4-8
     // taps cost one per-object update on three's WebGL2 backend, not one each.

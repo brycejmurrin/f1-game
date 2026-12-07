@@ -52,20 +52,26 @@ var CrowdAudio = (function () {
   let _orig = null;
   let idled = false;             // audio idle (#5053): bed + cheers unplugged from the bus
 
+  function gameAudio() {
+    return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+  }
   function context() {
     if (host && typeof host.context === "function") return host.context();
-    if (typeof GameAudio !== "undefined" && GameAudio && GameAudio.context) return GameAudio.context();
+    const ga = gameAudio();
+    if (ga && ga.context) return ga.context();
     return null;
   }
   function sfxBus() {
     if (host && typeof host.bus === "function") return host.bus();
-    if (typeof GameAudio !== "undefined" && GameAudio && GameAudio.sfxBus) return GameAudio.sfxBus();
+    const ga = gameAudio();
+    if (ga && ga.sfxBus) return ga.sfxBus();
     return null;
   }
   function sfxOk() {
     if (host && typeof host.sfxOk === "function") return !!host.sfxOk();
-    if (typeof GameAudio === "undefined" || !GameAudio) return false;
-    if (typeof GameAudio.enabled === "function" && !GameAudio.enabled()) return false;
+    const ga = gameAudio();
+    if (!ga) return false;
+    if (typeof ga.enabled === "function" && !ga.enabled()) return false;
     return !!sfxOn && !!context();
   }
   function now() {
@@ -386,7 +392,8 @@ var CrowdAudio = (function () {
   }
 
   function wrapGameAudio() {
-    if (wrapped || typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) return;
+    const ga = gameAudio();
+    if (wrapped || !ga || ga._stub) return;
     if (GameAudio._crowdWrapped) { wrapped = true; return; }
     _orig = {
       setEngine: GameAudio.setEngine,

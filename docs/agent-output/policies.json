@@ -2031,6 +2031,11 @@
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
     },
+    "tools/mcp/apex-harness-inbox.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped bus comments, stable cursor and malformed-message diagnostics."
+    },
     "tools/mcp/apex-harness-issue.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

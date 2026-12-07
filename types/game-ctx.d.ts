@@ -690,6 +690,8 @@ interface GameCtx {
   photoAlt: number;
   photoVertT: number;
   _ltStore: LightProfiles;
+  readonly envProbeOff: boolean;
+  readonly perChunkOff: boolean;
   readonly photoCam: PhotoCam;
   readonly photoKeys: PhotoKeys;
   readonly photoMouse: PhotoMouse;

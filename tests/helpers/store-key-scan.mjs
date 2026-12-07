@@ -66,3 +66,18 @@ export function lsWrappers(ast) {
   });
   return wrappers;
 }
+
+/** TLX apex26.tlx* pins read through TLXUtil (#7151 row 6): latchOn("apex26.foo") and friends. */
+const TLX_LATCH_READ_RX = /\bTLXUtil\.(?:latchOn|latchUnless1|latchTri|storageGet)\(\s*(["'`])(apex26\.[A-Za-z0-9_.\-]+)\1/g;
+
+export function tlxLatchSites(src, file) {
+  const out = [];
+  src.split("\n").forEach((ln, i) => {
+    TLX_LATCH_READ_RX.lastIndex = 0;
+    let m;
+    while ((m = TLX_LATCH_READ_RX.exec(ln))) {
+      out.push({ key: m[2].replace(/^apex26\./, ""), lane: "ls", op: "getItem", at: `${file}:${i + 1}`, extra: "", proof: "TLXUtil" });
+    }
+  });
+  return out;
+}

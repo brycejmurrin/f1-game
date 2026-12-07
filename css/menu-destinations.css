@@ -14,6 +14,7 @@
 #menu-buttons > .menu-destination .mb-sub {
   max-width: 100%; overflow: hidden; text-overflow: ellipsis;
 }
+#overlay #menu-buttons #menu-retention .mb-sub{-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;white-space:normal;letter-spacing:-.04em;overflow:hidden}
 :where(body[data-density="compact"]) #menu-buttons > .menu-destination .mb-sub { display: none; }
 :where(body[data-shape="wide"][data-density="compact"]) #menu-buttons > .menu-destination > .bigbtn {
   display: flex; align-items: center; justify-content: center; gap: .4em;
@@ -56,7 +57,6 @@
 /* grid-column/row + align-self for this sel already live in menus.css
    (title-home-scene-prepaint pin); restating them here was cascade-dead. */
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary { width: 100%; min-height: 0; }
-:where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-retention .mb-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: block; }
 :where(body[data-shape="wide"][data-density="compact"]) #overlay #menu-secondary > .bigbtn {
   display: inline-flex; justify-content: center; align-items: center; gap: calc(var(--gap)/8);
   font-size: clamp(calc(.7rem * var(--arrange-text-size, 1)), calc(1.6*var(--vwz) * var(--arrange-text-size, 1)), var(--fs-micro)); line-height: 1.05; text-align: center; font-style: normal; font-weight: 700;
@@ -90,7 +90,7 @@ body #overlay #menu-buttons .bigbtn > span { align-items: center; text-align: ce
 body #overlay #menu-buttons :is(#menu-retention, #menu-explore, #menu-create, #menu-secondary) > .bigbtn { flex: 1 1 5.5rem; width: auto; }
 body #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width: .8em; height: .8em; }
 body #overlay #menu-buttons .mb-sub { display: none; }
-body #overlay #menu-buttons :is(#mb-career, #menu-retention) .mb-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#overlay #menu-buttons #mb-career .mb-sub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body:not([data-density="compact"]) #overlay #menu-buttons #mb-career .mb-sub { white-space: normal; text-wrap: balance; }
 body #overlay #menu-buttons #menu-secondary > .bigbtn { font-size: var(--fs-micro); min-height: max(44px, var(--tap-paint)); font-weight: 700; overflow-wrap: anywhere; /* #3304 */ }
 body #overlay #menu-buttons :is(#menu-create, #menu-secondary) .btn-ico { display: none; }
@@ -430,12 +430,13 @@ body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn {
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .bigbtn > span { display: inline-flex; flex-direction: column; align-items: center; gap: 0; min-width: 0; max-width: 100%; overflow:hidden; text-align: center; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .btn-ico { flex: none; margin: 0; width:var(--home-ico,.95em); height:var(--home-ico,.95em); }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #mb-career { --home-row: 37px; flex: none; }
-body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn{--home-row:33px;--home-ico:.30em;--home-sub:calc(12px/var(--home-b,1));letter-spacing:-.03em;white-space:nowrap;padding-inline:calc(var(--gap)/10);font-size:var(--home-sub);min-height:calc(48.2px/var(--home-b,1))}
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .bigbtn{--home-row:33px;--home-ico:.30em;--home-sub:calc(12px/var(--home-b,1));letter-spacing:-.03em;white-space:normal;padding-inline:calc(var(--gap)/10);font-size:var(--home-sub);min-height:calc(48.2px/var(--home-b,1))}
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons .mb-sub { display: none; }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons :is(#mb-career, #menu-retention) .mb-sub {
   display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   font-size: max(calc(var(--fs-micro) * .62 * var(--ui-compact-text, 1)), var(--home-sub, 0em)); line-height: 1.1; letter-spacing: .06em;
 }
+body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-retention .mb-sub{display:-webkit-box}
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-create .bigbtn { font-size: calc(var(--fs-micro) * .74 * var(--ui-compact-text, 1)); padding-inline: calc(var(--gap) / 3); }
 body[data-shape="wide"]:not([hidden]) #overlay #menu-buttons #menu-secondary .bigbtn {
   --home-row: 28px; font-size: calc(var(--fs-micro) * .64 * var(--ui-compact-text, 1)); line-height: 1.05;

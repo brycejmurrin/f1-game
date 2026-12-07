@@ -80,6 +80,9 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
   background and prints `wait: node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '`
   and `then: node tools/ci/tooling-fast.mjs --last`. Run the `wait:` line as ONE background task, then end the turn or
   do other work; never a hand-written `until …; sleep` loop, never `kill -0 $(pgrep …)` (`bash-guard.sh` refuses it).
+  **Cursor / Codex (no task-end wake):** block on the log in ONE foreground call, never `sleep N && tail`:
+  `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9` (exit 0 = verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
+  That --log-matches regex is only for the floor log (artifacts/logs/<floor>.log), whose verdict lines look like "= tooling-fast passed" or "= bg …". node tools/ci/verify-change.mjs --fast --json prints a pretty-printed JSON object whose key is "verdict": (quotes around the name), which matches neither ^= (tooling-fast|bg) nor a bare verdict:. For a JSON log use --log-matches <log> '"verdict"'; or drop --json and wait for ^verdict:. If you already Read the log and the verdict is there, do not start a 9-minute wait.
   The PR's tiers prove the rest. Then ONE push per verified batch: a push over a live run cancels it and a killed job
   runs no `if: always()` step, so its failures are lost.
 - Never push while a CI run on your head is still running: batch every fix of the round, wait for that run to finish,
@@ -148,9 +151,11 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
    skipped — Bryce's own land at <ISO>` with that event as evidence. A `ready_for_review` event never counts: GitHub
    records no app on it even when an agent flipped (#6420, `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`
    gap 8). An agent-made flip or label never skips it, and a `lane:cursor` PR never skips it (a gh write reads as his).
-2. `unsubscribe_pr_activity` FIRST (your own ready flip and label would wake you), then
-   `node tools/ci/ship-pr.mjs --pr <n> --apply` (wraps `ready-gate.mjs`; on exit 0 it makes both calls of 3 itself;
-   a ready PR only gets the label; Hand-off `owner:` only, else refused; refused and a push is needed: re-subscribe first). Without `--apply` it prints the two calls:
+2. **Claude cloud:** `unsubscribe_pr_activity` FIRST (your own ready flip and label would wake you), then
+   `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed` (wraps `ready-gate.mjs`; exit 0 makes both calls of 3; a ready PR only gets the label;
+   the Hand-off `owner:` must name this session, else refused; refused and a push is needed: re-subscribe first).
+   **Cursor, Codex, Grok:** run `node tools/ci/ship-pr.mjs --pr <n>` WITHOUT `--apply`. Exit 0 = the gate passed; it prints the two calls. `--apply` always refuses
+   off Claude ("not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset)"): do not retry it, make the two calls yourself (3), then unsubscribe the PR watches per [`references/vendors.md`](references/vendors.md).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
 4. Refresh the Hand-off block (`owner: landing <host>:<id> until <ISO UTC>`, at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1); on any later wake,
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409).

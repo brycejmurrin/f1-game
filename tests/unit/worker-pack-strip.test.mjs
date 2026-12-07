@@ -25,6 +25,7 @@ const sharp = require("sharp");
 const PACK = path.join(ROOT, "assets", "pack");
 const WORKER = "js/workers/bitmap-decode-worker.js";
 const CLIENT = "js/workers/bitmap-decode-client.js";
+const STRIP = "js/render/shared/strip.js";
 
 const manifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
 
@@ -38,6 +39,7 @@ function workerCtx(extra = {}) {
     ...extra,
   });
   ctx.self = ctx;
+  ctx.importScripts = () => { vm.runInContext(read(STRIP), ctx, { filename: absSrc(STRIP) }); };
   vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });
   return { ctx, posted };
 }
@@ -177,6 +179,7 @@ async function loadAssets(BitmapDecode) {
   vm.createContext(sandbox);
   const { seedLog } = await import("../helpers/seed-log.mjs");
   seedLog(sandbox);
+  vm.runInContext(read(STRIP), sandbox, { filename: absSrc(STRIP) });
   vm.runInContext(read("js/render/shared/pack-decode.js"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });   // LAZY_PACK_DECODE, resident
   vm.runInContext(read("js/render/shared/assets.js"), sandbox, { filename: absSrc("js/render/shared/assets.js") });
   sandbox.Assets.init({ createTextureArray(size, images) { uploads.push(images); return { size }; }, setMaterialMaps() {}, freeTexture() {} });

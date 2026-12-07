@@ -211,6 +211,59 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(write.result.isError, true);
 });
 
+test("harness readiness separates configuration from a scoped provider check", async (t) => {
+  const root = mkOutsideTemp("apex-harness-readiness-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", ["-C", root, "config", "--local", "remote.origin.url", "git@github.com:apex/example.git"]);
+  const args = { operation: "capabilities", provider: "cursor-cloud" };
+  const env = { CURSOR_API_KEY: "fixture" };
+  const noFetch = () => { assert.fail("Configuration and missing credentials require no provider request."); };
+  const configured = await readHarnessSessions(args, { root, env, fetchImpl: noFetch });
+  assert.deepEqual(configured.providers[0].readiness, { check: "configuration", state: "unchecked" });
+  const dry = await readHarnessSessions({ ...args, probe: true, dryRun: true }, { root, env, fetchImpl: noFetch });
+  assert.deepEqual(dry, configured);
+  const missing = await readHarnessSessions({ ...args, probe: true }, { root, env: {}, fetchImpl: noFetch });
+  assert.deepEqual(missing.providers[0].readiness, { check: "scoped_list", state: "missing_credential", error: "missing_credential" });
+  const local = await readHarnessSessions({ ...args, provider: "claude-local", probe: true }, {
+    root, env: {}, fetchImpl: noFetch, loadClaudeLocalSdk: async () => undefined,
+  });
+  assert.deepEqual(local.providers[0].readiness, { check: "scoped_list", state: "runtime_unavailable", error: "provider_unavailable" });
+  const noProvider = await readHarnessSessions({ operation: "capabilities", probe: true }, { root, env, fetchImpl: noFetch });
+  assert.equal(noProvider.error, "bad_args");
+  const wrongOperation = await readHarnessSessions({ ...args, operation: "list", probe: true }, { root, env, fetchImpl: noFetch });
+  assert.equal(wrongOperation.error, "bad_args");
+
+  const check = async (load) => {
+    const result = await readHarnessSessions({ ...args, probe: true }, {
+      root, env, fetchImpl(url, options) {
+        assert.equal(options.method, "GET");
+        assert.equal(url.origin, "https://api.cursor.com");
+        assert.equal(url.pathname, "/v1/agents");
+        assert.equal(url.searchParams.get("limit"), "1");
+        return load();
+      },
+    });
+    assert.equal(result.ok, true);
+    return result.providers[0].readiness;
+  };
+  const successful = async (body, state, visibleSessions, hasMore) => {
+    assert.deepEqual(await check(() => Response.json(body)), { check: "scoped_list", state, visibleSessions, hasMore });
+  };
+  await successful({ items: [] }, "empty", 0, false);
+  await successful({ items: [{ id: AID, repos: [{ url: "https://github.com/other/example" }] }], nextCursor: "next" }, "empty_page", 0, true);
+  await successful({ items: [{ id: AID, repos: [{ url: "https://github.com/apex/example" }] }] }, "ready", 1, false);
+  assert.deepEqual(await check(() => Response.json({})), { check: "scoped_list", state: "read_failed", error: "provider_error" });
+  for (const [status, state, error] of [[401, "auth_denied", "provider_auth_failed"], [403, "access_denied", "provider_access_denied"],
+    [429, "rate_limited", "rate_limited"]]) {
+    assert.deepEqual(await check(() => new Response("provider-private detail", { status })), { check: "scoped_list", state, error });
+  }
+  for (const [message, state] of [["Proxy response (403) !== 200 when HTTP Tunneling", "egress_blocked"], ["TLS connection failed", "transport_error"]]) {
+    assert.deepEqual(await check(() => { throw new TypeError("fetch failed", { cause: new Error(message) }); }),
+      { check: "scoped_list", state, error: state });
+  }
+});
+
 test("Codex reads exec and interactive history within the current account and checkout", (t) => {
   const dir = mkOutsideTemp("apex-codex-app-server-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -286,19 +339,79 @@ test("Cursor session reads fence the GitHub scope and transcript snapshot", asyn
   const read = (args) => readHarnessSessions({ provider: "cursor-cloud", ...args }, context);
   const list = await read({ operation: "list", limit: 2 });
   assert.deepEqual(list.items.map((row) => row.id), [AID]);
+  assert.equal(list.items[0].latestRunId, "run-5");
   assert.equal(list.nextCursor, "native-page");
   const transcript = { operation: "transcript", sessionId: AID, limit: 1 };
   assert.equal((await read(transcript)).error, "session_out_of_scope");
   assert.equal(streamReads, 0);
   agent = owned;
+  assert.equal((await read({ operation: "status", sessionId: AID })).session.latestRunId, "run-5");
   const first = await read(transcript);
   assert.deepEqual(first.items, [{ role: "user", text: "one" }]);
   assert.equal(first.untrustedData, true);
+  assert.deepEqual(first.transcriptCompleteness, { state: "partial", reason: "unterminated" });
   const next = await read({ ...transcript, cursor: first.nextCursor });
   assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
   assert.equal(next.nextCursor, null);
   input = "changed";
   assert.equal((await read({ ...transcript, cursor: first.nextCursor })).error, "stale_cursor");
+});
+
+test("Cursor returns bounded partial transcripts and preserves finished replay", { timeout: 12_000 }, async (t) => {
+  const root = mkOutsideTemp("apex-cursor-partial-transcript-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", ["-C", root, "config", "--local", "remote.origin.url", "git@github.com:apex/example.git"]);
+  const agent = { id: AID, repos: [{ url: "https://github.com/apex/example" }], latestRunId: "run-5" };
+  const frame = (event, data) => `event: ${event}\r\ndata: ${JSON.stringify(data)}\r\n\r\n`;
+  const observed = frame("user", { text: "one" }) +
+    frame("tool_call", { callId: "call-1", name: "mcp", args: { toolName: "apex_status" }, status: "running" }) +
+    frame("assistant", { text: "token=fixture-secret-is-redacted" });
+  const terminal = frame("interaction_update", { type: "turn-ended" }) +
+    frame("result", { runId: agent.latestRunId, status: "FINISHED" }) + frame("done", {});
+  const run = (body, args = {}, signal) => readHarnessSessions({
+    operation: "transcript", provider: "cursor-cloud", sessionId: AID, limit: 1, ...args,
+  }, {
+    root, signal, env: { CURSOR_API_KEY: "fixture" },
+    fetchImpl: async (url) => url.pathname.endsWith("/stream") ? new Response(body()) : Response.json(agent),
+  });
+  const encoder = new TextEncoder();
+  let cancelled = 0;
+  const stalled = () => new ReadableStream({
+    start(controller) {
+      controller.enqueue(encoder.encode(observed + 'event: user\r\ndata: {"text":"unfinished frame"}\r\n'));
+    },
+    cancel() { cancelled++; },
+  });
+  const abort = new AbortController();
+  const cancelledRead = run(() => {
+    setImmediate(() => abort.abort());
+    return stalled();
+  }, {}, abort.signal);
+  const deadlineRead = run(stalled, { limit: 2 });
+  const cappedRead = run(() => observed + "x".repeat(8 * 1024 * 1024), { limit: 2 });
+  const [deadline, capped, cancelledResult] = await Promise.all([deadlineRead, cappedRead, cancelledRead]);
+  for (const [snapshot, reason] of [[deadline, "deadline"], [capped, "byte_limit"]]) {
+    assert.equal(snapshot.ok, true);
+    assert.deepEqual(snapshot.transcriptCompleteness, { state: "partial", reason });
+    assert.deepEqual(snapshot.items, [{ role: "user", text: "one" }, { role: "assistant", text: "token=<redacted>" }]);
+    assert.equal(snapshot.evidence.turns[0].status, "unknown");
+    assert.equal(snapshot.evidence.turns[0].toolCoverage, "partial");
+    assert.equal(snapshot.evidence.turns[0].toolActivity, "observed");
+    assert.deepEqual(snapshot.evidence.turns[0].toolCalls, [{ id: "call-1", name: "apex_status", status: "unknown" }]);
+  }
+  assert.equal(cancelledResult.error, "cancelled");
+  assert.equal(cancelled, 2);
+
+  const finished = () => observed + terminal;
+  const first = await run(finished);
+  assert.deepEqual(first.transcriptCompleteness, { state: "complete" });
+  assert.equal(first.evidence.turns[0].status, "completed");
+  const next = await run(finished, { cursor: first.nextCursor });
+  assert.deepEqual(next.transcriptCompleteness, { state: "complete" });
+  assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
+  assert.deepEqual(next.evidence, first.evidence);
+  assert.equal(next.nextCursor, null);
 });
 
 test("Claude Managed Agents scopes GETs by agent and paginates only visible events", async () => {
@@ -700,6 +813,72 @@ test("withCursorVerdict turns the CLI's typed lines and exit codes into verdicts
   ({ b } = await out({ ok: false, error: "timeout", message: "stopped after 75 s", exit: 1, stdout: "partial" }));
   assert.equal(b.error, "timeout");
   assert.equal(b.stdout, "partial");
+});
+
+test("legacy Cursor reads return usable agent and run IDs with typed provider failures", async (t) => {
+  const root = mkOutsideTemp("apex-cursor-read-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", ["-C", root, "config", "--local", "remote.origin.url", "git@github.com:apex/example.git"]);
+  const runId = `run_${"a".repeat(65)}`;
+  const agent = { id: AID, status: "IDLE", latestRunId: runId, repos: [{ url: "https://github.com/apex/example" }] };
+  const run = { id: runId, agentId: AID, status: "FINISHED", durationMs: 60000 };
+  const routes = {
+    "/v1/agents": { items: [agent] },
+    [`/v1/agents/${AID}`]: agent,
+    [`/v1/agents/${AID}/runs`]: { items: [run] },
+    [`/v1/agents/${AID}/runs/${runId}`]: run,
+  };
+  const preload = path.join(root, "cursor-fetch.mjs");
+  fs.writeFileSync(preload, `
+    const routes = ${JSON.stringify(routes)};
+    globalThis.fetch = async (input) => {
+      const url = new URL(input);
+      if (url.origin !== "https://api.cursor.com") throw new Error("Unexpected fixture origin");
+      if (process.env.APEX_TEST_CURSOR_CONNECT) throw new TypeError("fetch failed", { cause: new Error("proxy CONNECT returned 403") });
+      const status = Number(process.env.APEX_TEST_CURSOR_STATUS);
+      if (status) return Response.json({ error: { message: "private provider details" } }, { status });
+      if (process.env.APEX_TEST_CURSOR_EMPTY && url.pathname === "/v1/agents") return Response.json({ items: [] });
+      return Response.json(routes[url.pathname]);
+    };
+  `);
+  const env = { APEX_MCP_MOCK: "0", CURSOR_API_KEY: "fixture", NODE_OPTIONS: `--import=${preload}` };
+  const legacy = (verb, args = {}, overrides = {}) => cursorBody(callCli("apex_cursor_agents", { verb, ...args }, { ...env, ...overrides }));
+  const status = legacy("status", { id: AID });
+  assert.equal(status.ok, true);
+  assert.equal(status.out.scope, "credential");
+  assert.deepEqual(status.out.session, { id: AID, status: "IDLE", latestRunId: runId });
+  assert.ok(status.out.lines[0].includes(`AGENT ${AID} IDLE run=${runId}`));
+  const list = legacy("list");
+  assert.deepEqual(list.out.items, [status.out.session]);
+  assert.equal(list.out.verdict, "AGENT");
+  assert.ok(list.out.lines.length === 1);
+  const empty = legacy("list", {}, { APEX_TEST_CURSOR_EMPTY: "1" });
+  assert.deepEqual(empty.out, { verdict: null, lines: [], scope: "credential", items: [] });
+  assert.ok(cursorArgv({ verb: "transcript", id: AID, options: { run: runId } }).includes(runId));
+  const shared = await readHarnessSessions({
+    provider: "cursor-cloud", operation: "transcript", sessionId: status.out.session.id, runId: status.out.session.latestRunId,
+  }, {
+    root, env,
+    fetchImpl: async (url) => url.pathname.endsWith("/stream")
+      ? new Response('event: user\ndata: {"text":"saved prompt"}\n\n')
+      : Response.json(routes[url.pathname]),
+  });
+  assert.equal(shared.runId, runId);
+  assert.deepEqual(shared.items, [{ role: "user", text: "saved prompt" }]);
+  const denied = legacy("status", { id: AID }, { APEX_TEST_CURSOR_STATUS: "403" });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.error, "provider_access_denied");
+  assert.deepEqual(denied.out.providerError, { code: "provider_access_denied", status: 403, message: "Cursor returned HTTP 403." });
+  assert.ok(!JSON.stringify(denied).includes("private provider details"));
+  const limited = legacy("list", {}, { APEX_TEST_CURSOR_STATUS: "429" });
+  assert.equal(limited.error, "rate_limited");
+  assert.equal(limited.out.providerError.status, 429);
+  const blocked = legacy("list", {}, { APEX_TEST_CURSOR_CONNECT: "1" });
+  assert.equal(blocked.error, "egress_blocked");
+  const unconfigured = legacy("list", {}, { CURSOR_API_KEY: "" });
+  assert.equal(unconfigured.error, "no_key");
+  assert.equal(unconfigured.out.providerError.code, "missing_credential");
 });
 
 test("apex_cursor_agents is read-only and open-world (reads of a remote API), and runs nothing in mock mode", () => {

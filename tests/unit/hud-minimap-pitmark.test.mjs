@@ -184,6 +184,35 @@ test("toggling colourblind cues rebuilds the background without a layout or trac
   assert.deepEqual(h.canvases.at(-1).log.filter((e) => e[0] === "stroke").map((e) => e.at(-1).dash), [[], [], []]);
 });
 
+test("the pit approach arc ends at the peel-off and the highlighted marker stays", () => {
+  const h = minimap();
+  const { G, map, targetLog } = h;
+  const sIn = 1030, entryRoadM = 70, sA = sIn - entryRoadM;
+  G.timeTrial = false;
+  G.track.pit = { sA, sIn, sB: 200, entryRoadM };
+  G.pits = { worthStopping: () => true, toEntry: (car) => sIn - car.s, cueM: 550 };
+
+  function drawAt(s) {
+    G.player.s = s;
+    targetLog.length = 0;
+    map.draw();
+    return {
+      segments: targetLog.filter(([kind]) => kind === "lineTo").length,
+      marker: targetLog.find(([kind, canvas]) => kind === "drawImage" && canvas !== h.canvases[0] &&
+        canvas.log.some(([op, text]) => op === "fillText" && text === "P")),
+    };
+  }
+
+  const before = drawAt(sA - 200);
+  assert.equal(before.segments, 2, "the approach still highlights the two steps to the peel-off");
+  assert.ok(before.marker, "the highlighted P is drawn over the map");
+
+  const after = drawAt(sA + 50);
+  assert.equal(after.segments, 0, "between the peel-off and timing line the arc must stop");
+  assert.deepEqual(after.marker, before.marker, "the same highlighted P remains in place");
+  assert.equal(drawAt(sA).segments, 0, "the approach ends at the peel-off");
+});
+
 test("minimap color previews redraw course lines and keep car marker edits off the background cache", () => {
   const h = minimap(false, [{ a: 0.25, b: 0.5 }], false, null, true);
   h.G.track.pit = { entryRoadM: 10, sA: 100, sB: 300, sIn: 150 };

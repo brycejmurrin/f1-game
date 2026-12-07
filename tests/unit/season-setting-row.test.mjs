@@ -108,6 +108,16 @@ test("season setup: the six weekend rules are SettingRows, in today's order", ()
   }
 });
 
+test("season setup: a calendar chip handler after close does not read draft.trackIds", () => {
+  const { ui, $ } = load();
+  ui.open();
+  const shuffle = $("ss-presets").querySelectorAll(".sel-chip")[1];
+  assert.equal(shuffle.textContent, "SHUFFLE");
+  const stale = shuffle.onclick;
+  ui.close();
+  assert.doesNotThrow(() => stale());
+});
+
 test("season setup: stepping a row writes the typed value, not the select's string", () => {
   const { ui, $, G } = load();
   ui.open();

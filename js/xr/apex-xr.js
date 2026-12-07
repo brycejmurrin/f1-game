@@ -82,7 +82,7 @@ const ApexXR = (function () {
   /** Capability probe. A stored apex26.xrCaps answer is adopted WITHOUT asking navigator.xr
    *  (#4324 / #5417: the ask bars the bfcache), synchronously, so XrSession is seeded before
    *  XrUi.mount looks; `force` asks anyway. The live ask is XrBoot.probeCaps (one cache,
-   *  one timeout). The inline ask runs only when that eager owner is absent. */
+   *  one timeout). Without that owner, detect reads the latch only. */
   async function detect(force) {
     if (_detecting) return _detecting;
     _detecting = (async () => {
@@ -115,12 +115,6 @@ const ApexXR = (function () {
           // probeCaps stores a live yes/no. "no navigator.xr" is a definite no it does not store.
           if (!caps.xr) storeCaps(false);
         }
-      } else if (!adopted && caps.xr && navigator.xr && navigator.xr.isSessionSupported) {
-        try {
-          const vr = !!(await navigator.xr.isSessionSupported("immersive-vr"));
-          caps.vr = vr;
-          storeCaps(vr);
-        } catch (_) { known = false; /* keep caps.vr from syncCapsFromCache */ }
       } else if (!adopted) {
         caps.vr = false;
         // Only "no navigator.xr" is a definite no. An xr object without isSessionSupported answers nothing

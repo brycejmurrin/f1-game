@@ -186,7 +186,7 @@ const CareerBackup = (function () {
         let data = null;
         if (raw != null) {
           // Deep clone so the envelope never holds the store cache object.
-          const clone = JSON.parse(JSON.stringify(raw));
+          const clone = SaveMigrate.cloneJson(raw);
           data = migrate(clone) || clone;
           if (f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = data.myTeamIdentity ? CareerTeamIdentity.sanitize(data.myTeamIdentity) : CareerTeamIdentity.capture(store());
         }
@@ -204,14 +204,14 @@ const CareerBackup = (function () {
     const extras = {};
     if (!s) return extras;
     const season = s.get("season", null);
-    if (season != null) extras.season = JSON.parse(JSON.stringify(season));
+    if (season != null) extras.season = SaveMigrate.cloneJson(season);
     const badges = s.get("badges", null);
-    if (badges != null) extras.badges = JSON.parse(JSON.stringify(badges));
+    if (badges != null) extras.badges = SaveMigrate.cloneJson(badges);
     const daily = s.get("daily.v1", null);
-    if (daily != null) extras.daily = JSON.parse(JSON.stringify(daily));
+    if (daily != null) extras.daily = SaveMigrate.cloneJson(daily);
     // Optional records book (not yet a first-class store key): pass through if present.
     const records = s.get("records", null);
-    if (records != null) extras.records = JSON.parse(JSON.stringify(records));
+    if (records != null) extras.records = SaveMigrate.cloneJson(records);
     return extras;
   }
 
@@ -677,7 +677,7 @@ const CareerBackup = (function () {
     if (!prepared && undoRequired(s, key)) return { ok: false, durable: false, reason: "undo-required" };
     let value = null;
     if (data != null) {
-      const clone = JSON.parse(JSON.stringify(data));
+      const clone = SaveMigrate.cloneJson(data);
       const migrated = prepared ? clone : migrate(clone);
       if (!migrated) return { ok: false, durable: false, reason: "migrate-failed" };
       value = migrated;
@@ -864,7 +864,7 @@ const CareerBackup = (function () {
       // after earlier destination slots have already been replaced.
       let data;
       try {
-        data = migrate(JSON.parse(JSON.stringify(row.data)));
+        data = migrate(SaveMigrate.cloneJson(row.data));
         if (data && f === "myteam" && typeof CareerTeamIdentity !== "undefined") data.myTeamIdentity = CareerTeamIdentity.sanitize(data.myTeamIdentity || envelope.myTeam || CareerTeamIdentity.capture(s));
       } catch (_) { data = null; }
       if (!data) { reject(id, "migrate-failed"); continue; }

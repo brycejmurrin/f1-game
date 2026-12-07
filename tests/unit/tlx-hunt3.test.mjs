@@ -27,6 +27,8 @@ import { ROOT, read } from "../helpers/root.mjs";
 
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
+// Latch readers close over the realm that evaluated TLXUtil, not a new Function's localStorage parameter.
+function latchUtil(ls) { return seedTlxUtil({ localStorage: ls }, ls); }
 
 
 
@@ -540,13 +542,14 @@ test("R6: the pool root's children are exactly this pass's acquired wrappers; th
   assert.match(decl, /function _poolShow\(\)/, "the R6 block moved — check this test, not the code");
   const acq = fnSource(TLX, "function acquireMesh(geo, matrixArr, material, rec) {");
   const parenting = acq.slice(acq.indexOf("        if (_r6) {"), acq.indexOf("        return m;"));
-  const mk = new Function("THREE", "scene", "localStorage", `"use strict";
+  const mk = new Function("THREE", "scene", "localStorage", "TLXUtil", `"use strict";
     const meshPool = []; let _poolBatch = 0;
     ${decl}
     function acquire(m) { m.visible = true; ${parenting} return m; }
     return { poolRoot, begin(kind) { _poolBatch++; _kidsBegin(kind === "mir" ? _kidsMir : _kidsMain); },
       acquire, show: _poolShow, meshPool };`);
-  const P = mk(THREE, scene, { getItem: () => null });
+  const lsOn = { getItem: () => null };
+  const P = mk(THREE, scene, lsOn, latchUtil(lsOn));
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
   const mat = new THREE.MeshBasicNodeMaterial();
@@ -573,7 +576,8 @@ test("R6: the pool root's children are exactly this pass's acquired wrappers; th
   assert.equal(draws(), 11);
   // The A/B handle restores the hide loop over wrappers parented to the scene.
   const scene2 = new THREE.Scene(); scene2.matrixWorldAutoUpdate = false;
-  const Q = mk(THREE, scene2, { getItem: (k) => (k === "apex26.tlxPoolRoot" ? "0" : null) });
+  const lsOff = { getItem: (k) => (k === "apex26.tlxPoolRoot" ? "0" : null) };
+  const Q = mk(THREE, scene2, lsOff, latchUtil(lsOff));
   const w2 = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(g, mat); m.frustumCulled = false; Q.meshPool.push(m); return m; });
   Q.begin("main"); for (const m of w2) { m.__tlxBatch = 1; Q.acquire(m); } Q.show();
   assert.equal(scene2.children.length, 4, "tlxPoolRoot=0: wrappers in the scene as before");
@@ -593,8 +597,11 @@ test("R5: apex26.tlxSkyCache512 is off by default, '1' = mobileTier only, 'all' 
   const at = TLX.indexOf("      const _skyCacheSize = (function () {");
   assert.ok(at > 0, "the knob moved — check this test, not the code");
   const iife = TLX.slice(at + "      const _skyCacheSize = ".length, TLX.indexOf("})();", at) + 4);
-  const size = (v, mobileTier) => new Function("localStorage", "mobileTier", `"use strict"; return ${iife};`)(
-    { getItem: (k) => (k === "apex26.tlxSkyCache512" ? v : null) }, mobileTier);
+  const size = (v, mobileTier) => {
+    const ls = { getItem: (k) => (k === "apex26.tlxSkyCache512" ? v : null) };
+    return new Function("localStorage", "mobileTier", "TLXUtil", `"use strict"; return ${iife};`)(
+      ls, mobileTier, latchUtil(ls));
+  };
   assert.equal(size(null, true), 0, "unset: tsl-sky's own 768 — on a phone too");
   assert.equal(size("1", false), 0, "'1' leaves desktop alone");
   assert.equal(size("1", true), 512);
@@ -628,7 +635,7 @@ async function r1Rig(t, ls = {}) {
   const env = { soft: false };
   assert.match(R1, /function _coAppend\(geo, w, opts\)/, "the R1 block moved — check this test, not the code");
   assert.match(H1_USAGE, /^      let _instUsage = THREE\.StreamDrawUsage;[\s\S]*const _instUsageOf = /, "the A-H1 knob moved — check this test, not the code");
-  const mk = new Function("THREE", "TSL", "scene", "renderer", "camera", "localStorage", "lit", "env", `"use strict";
+  const mk = new Function("THREE", "TSL", "scene", "renderer", "camera", "localStorage", "lit", "env", "TLXUtil", `"use strict";
     const _instRegistry = [], drawList = []; drawList.n = 0;
     const _instRootOn = false, instRoot = null, _instAdd = (m) => scene.add(m), _instRemove = (m) => scene.remove(m), _instShow = () => {};   // #3104 F3 helpers: the scene.add arm
     const unlitMat = new THREE.MeshBasicNodeMaterial(), _drawMatMode = 0, vizMat = null;
@@ -658,7 +665,8 @@ async function r1Rig(t, ls = {}) {
       aiMesh: _aiMesh, aiOf: _aiOf, aiOn: _aiInst, unlitMat, warm: _coWarm,
       show() { for (let i = 0; i < drawList.n; i++) { const r = drawList[i]; if (!r.instanced) continue;
         const b = r.instanced; b.imesh.count = b.visible; b.imesh.material = r.mat; b.imesh.userData.tlxEmissive = r.em; b.imesh.visible = true; } } };`);
-  const R = mk(THREE, TSL, scene, renderer, camera, { getItem: (k) => (k in ls ? ls[k] : null) }, lit, env);
+  const lsObj = { getItem: (k) => (k in ls ? ls[k] : null) };
+  const R = mk(THREE, TSL, scene, renderer, camera, lsObj, lit, env, latchUtil(lsObj));
   return { fg, renderer, scene, camera, R, env, lit };
 }
 // A wheel-like geometry and car-basis matrices: game.js basisMat is a reflection (det -1).
