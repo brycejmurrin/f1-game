@@ -15,20 +15,37 @@
 "use strict";
 
 const FieldLod = (function () {
+  // LodLadder.car when this file loads after quality-preset.js (the page: boot, then the race
+  // bundle). A realm with no GfxQuality (a unit that loads this file alone) keeps the same literal.
+  function carM(key, fallback) {
+    try {
+      const v = GfxQuality.LodLadder.car[key];
+      if (typeof v === "number") return v;
+    } catch (_) { /* no ladder in this realm */ }
+    return fallback;
+  }
   const T = Object.freeze({
-    WHEEL_EXTRAS_M: 50,   // beyond: drop spin discs; keep the fixed disc/caliper + compound stripe (open-rim fill) until NO_DECAL_M
-    FLAPS_M: 80,          // MOVING active-aero flaps within (was 150); beyond, one static set (never none)
-    FLAME_M: 60,          // throttle-lift exhaust flame within (was ungated)
-    NO_DECAL_M: 120,      // beyond: no livery decal (body + the 4 rotating wheels). Past here rivals
+    WHEEL_EXTRAS_M: carM("wheel", 50),   // beyond: drop spin discs; keep the fixed disc/caliper + compound stripe (open-rim fill) until NO_DECAL_M
+    FLAPS_M: carM("flaps", 80),          // MOVING active-aero flaps within (was 150); beyond, one static set (never none)
+    FLAME_M: carM("flame", 60),          // throttle-lift exhaust flame within (was ungated)
+    NO_DECAL_M: carM("decal", 120),      // beyond: no livery decal (body + the 4 rotating wheels). Past here rivals
                           // also draw ONE shared low-poly body mesh (CarDraw.sharedRivalBodyMesh),
                           // not a per-seat teamBodyMesh — pre-building a whole car per rival cost
                           // ~5 s of CPU at track build (game-vm).
-    FAR_BODY_M: 250,      // beyond: the shared body is the decimated silhouette (<= ~1.5k tris, CarGeometry.decimate)
-    SHADOW_CAST_M: 50,   // sun / lamp shadow-map caster within (blob shadow unchanged)
-    MIRROR_CARS: 6,       // nearest rivals the rear-view mirror / PiP redraws
-    LEGACY_FLAPS_M: 150,  // the off-switch's flap gate
+    FAR_BODY_M: carM("far", 250),      // beyond: the shared body is the decimated silhouette (<= ~1.5k tris, CarGeometry.decimate)
+    SHADOW_CAST_M: carM("shadow", 50),   // sun / lamp shadow-map caster within (blob shadow unchanged)
+    MIRROR_CARS: carM("mirror", 6),       // nearest rivals the rear-view mirror / PiP redraws
+    LEGACY_FLAPS_M: 150,  // the off-switch's flap gate (not a ladder cut)
   });
   const sq = (m) => m * m;
+  // Squared metres for a LodLadder.car key (car-draw's lodDrop). ring / flare are draw cuts, not T rows.
+  // The ladder is frozen at boot, so the first read of a key is the one the frame loop keeps.
+  const _m2 = {};
+  function m2(key) {
+    if (Object.prototype.hasOwnProperty.call(_m2, key)) return _m2[key];
+    const fb = key === "flame" ? T.FLAME_M : key === "decal" ? T.NO_DECAL_M : key === "ring" ? 40 : key === "flare" ? 240 : 0;
+    return (_m2[key] = sq(carM(key, fb)));
+  }
   let on = true;
   let reach = 1, rk2 = 1;   // desktop ULTRA: every cut sits 2x further out
 
@@ -154,15 +171,15 @@ const FieldLod = (function () {
     return {
       tier: t, body: true, cheapBody: !isPlayer && on && t >= 2, decal: t < 2, wheels: true,
       fixedWheels: keepFixed,
-      spinDisc: !lite && (isPlayer || dist2 < sq(120)),
-      // Near (tier 0): compound within 60 m (long-lens near can sit past 50 m).
+      spinDisc: !lite && (isPlayer || dist2 < sq(T.NO_DECAL_M)),
+      // Near (tier 0): compound within FLAME_M (60 m; long-lens near can sit past 50 m).
       // Lite (tier 1): always — the open-rim sidewall cue at mid range.
-      compound: keepFixed && (isPlayer || t > 0 || dist2 < sq(60)),
+      compound: keepFixed && (isPlayer || t > 0 || dist2 < sq(T.FLAME_M)),
       flaps: isPlayer || dist2 < sq(flapsM()), flapSet: true,   // flaps: can MOVE; the set: always drawn
       flame: isPlayer || flame(dist2),
       castsShadow: isPlayer || castsShadow(dist2),
     };
   }
-  return { T, init, setEnabled, updateModelBudget, get on() { return on; }, d2, lensK2, tier, farBody, farWheels, wheelsLite, flapsM, flame, castsShadow, mirrorCap, nearest, parts };
+  return { T, m2, init, setEnabled, updateModelBudget, get on() { return on; }, d2, lensK2, tier, farBody, farWheels, wheelsLite, flapsM, flame, castsShadow, mirrorCap, nearest, parts };
 })();
 Object.freeze(FieldLod);
