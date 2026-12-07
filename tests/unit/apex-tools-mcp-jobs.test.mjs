@@ -863,6 +863,32 @@ test("typed shot_survey jobs carry the requested camera into the CLI plan", () =
   assert.deepEqual(JSON.parse(dryRun.stdout).shots.map(({ frac, cam }) => [frac, cam]), [[0.2, "park"], [0.315, "park"]]);
 });
 
+test("typed shot_survey jobs validate their plan before launch", () => {
+  const survey = { kind: "shot_survey", track: "portimao", dryRun: true };
+  const invalidPlans = [
+    [{ preset: "unknown" }, /preset must be/],
+    [{ preset: "constructor" }, /preset must be/],
+    [{ fracs: [1.2] }, /fracs must be numbers in 0\.\.1/],
+    [{ tracks: "monza" }, /exactly one of track or tracks/],
+    [{ count: 0, fracs: [0.2] }, /count must be a positive integer/],
+    [{ select: ["missing"] }, /select/i],
+  ];
+  const rejections = invalidPlans.map(([args, reason]) => {
+    const result = JSON.parse(callCli("apex_job_start", { ...survey, ...args }).stdout);
+    return { args, error: result.error, mismatch: reason.test(result.message) ? null : result.message };
+  });
+
+  const valid = JSON.parse(callCli("apex_job_start", {
+    kind: "shot_survey", tracks: "portimao, monza", preset: "custom", fracs: [0.2], dryRun: true,
+  }).stdout);
+  const tracks = valid.argv?.[valid.argv.indexOf("--tracks") + 1];
+  assert.deepEqual({ rejections, ok: valid.ok, tracks }, {
+    rejections: invalidPlans.map(([args]) => ({ args, error: "bad_args", mismatch: null })),
+    ok: true,
+    tracks: "portimao,monza",
+  });
+});
+
 // 2026-10-07 (#1192): apex_hud_shot / apex_hud_survey outlast the host's
 // ~60–120 s MCP call, so they default to hud_* jobs. Those kinds run only the
 // argv the server built and pinned — never one a JSON caller supplies.
