@@ -30,8 +30,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // mat4.js declares `const M4` at script top level, which lands in the context's
 // global LEXICAL scope rather than on the global object — read it back by name.

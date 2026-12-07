@@ -8,8 +8,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function domWith(gcs) {
   const ctx = vm.createContext({ document: { documentElement: { id: "root" } } });

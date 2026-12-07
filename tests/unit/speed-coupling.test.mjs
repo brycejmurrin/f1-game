@@ -14,10 +14,10 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const DT = 1 / 60;
 const SEED = 42;
 const COAST = 6; // PhysicsConsts.COAST_DRAG (aeroX=0 on the pin)

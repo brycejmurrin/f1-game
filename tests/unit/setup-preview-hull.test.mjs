@@ -24,8 +24,8 @@ import vm from "node:vm";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 // Every optional livery colour the editor exposes (js/career/custom-team.js CZ_LIV_FIELDS)...
 const OPTIONAL = ["stripe", "noseStripe", "accent", "nose", "pod", "wing",
