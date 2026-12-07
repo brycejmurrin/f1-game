@@ -444,7 +444,7 @@ through this server. What that means on this surface:
   (a local address book whose state is missing, empty, or populated),
   `local-list` (CLI active sessions, with completed background sessions when
   `all` is set), and `local-logs` (background sessions). Use
-  `apex_harness_sessions` for exact-checkout Claude history and Managed Agents. The
+  `apex_harness_sessions` for exact-checkout Claude history. The
   `followup` (a `claude -p --cloud` send), `remember` and `transcript` (the PTY
   export scraper `tools/ci/claude-transcript.py`) verbs left; the adapter names
   the retirement so a caller gets the reason, never a send.
@@ -497,12 +497,11 @@ through this server. What that means on this surface:
   0.3.337). Install it where the MCP process can resolve it and give that
   process access to its own Claude Code history. It lists saved sessions for
   the exact checkout, reads their text turns, and reports live status as
-  unknown. Claude Managed Agents uses a dedicated project
-  key (`ANTHROPIC_API_KEY`) and `APEX_CLAUDE_AGENT_ID`. Credentials are host
+  unknown. Credentials are host
   configuration. Reads can overlap browser work. A page can contain fewer rows
   than requested after filtering.
   Follow `nextCursor` while it is present, including after an empty page. The
-  local and managed Claude readers scan ahead over filtered events within a
+  local Claude reader scans ahead over filtered events within a
   bounded request. Cursor status and list expose `latestRunId` when available.
   Transcript responses mark their completeness, including partial active
   streams. Pass an explicit Cursor

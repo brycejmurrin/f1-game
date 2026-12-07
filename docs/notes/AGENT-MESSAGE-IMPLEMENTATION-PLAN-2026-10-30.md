@@ -1,5 +1,7 @@
 # Agent messaging: APIs, triggers and staged setup
 
+> Superseded 2026-12-07: Managed Agents removed (#9105).
+
 Proposal researched 2026-10-30 UTC for #4387; expands
 [the feasibility study](AGENT-MESSAGE-HOSTING-2026-10-30.md). Not an adopted
 coordination rule, deployed service, permission grant or provider delivery claim.

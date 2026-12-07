@@ -10,16 +10,14 @@ import { claudeLocalCapability, readClaudeLocalSession } from "./apex-harness-cl
 
 const git = promisify(execFile);
 const CURSOR_SOURCE = "cursor-cloud-api";
-const CLAUDE_SOURCE = "claude-managed-api";
 const MAX_PAGE = 25;
 const CURSOR_ACTIVE_STREAM_BUDGET_MS = 5_000;
 const CURSOR_FINISHED_STREAM_BUDGET_MS = 15_000;
 const CURSOR_STREAM_MAX_BYTES = 8 * 1024 * 1024;
-export const providers = ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-managed", "claude-local"];
+export const providers = ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"];
 const operations = ["capabilities", "list", "status", "transcript"];
 const cursorAgentId = /^bc-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const resourceId = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
-const claudeAgentId = /^agent_[a-z0-9]{1,150}$/i;
 
 export const HARNESS_CATALOG = [{
   name: "apex_harness_sessions", week: 6, kind: "tree",
@@ -52,8 +50,6 @@ export function safeText(value, max = 1800) {
 }
 
 function capabilities(env) {
-  const managedKey = Boolean(env.ANTHROPIC_API_KEY);
-  const managedScope = claudeAgentId.test(env.APEX_CLAUDE_AGENT_ID || "");
   const grokLocal = grokLocalCapability(env);
   const claudeLocal = claudeLocalCapability();
   return [
@@ -62,8 +58,6 @@ function capabilities(env) {
     { provider: "grok-cloud", source: "grok-build-cloud", scope: "exact GitHub origin", requires: ["Grok Build CLI 2.x and an authenticated cloud account"], listPagination: false },
     { ...grokLocal, readiness: { check: "configuration", state: grokLocal.configured ? "unchecked" : "scope_required" } },
     { provider: "codex-local", source: "codex-app-server", scope: "exact local checkout", requires: ["Codex CLI with App Server"] },
-    { provider: "claude-managed", source: CLAUDE_SOURCE, configured: managedKey && managedScope, scope: "configured Managed Agent", requires: ["ANTHROPIC_API_KEY", "APEX_CLAUDE_AGENT_ID"],
-      readiness: { check: "configuration", state: !managedKey ? "missing_credential" : managedScope ? "unchecked" : "scope_required" } },
     { ...claudeLocal, readiness: { check: "configuration", state: claudeLocal.configured ? "unchecked" : "runtime_unavailable" } },
   ].map((row) => ({ readiness: { check: "configuration", state: "unchecked" }, ...row }));
 }
@@ -376,52 +370,9 @@ async function readCursor({ root, operation, sessionId, runId: requestedRunId, l
     { runId, untrustedData: true, transcriptCompleteness, evidence });
 }
 
-const claudeSummary = (row) => ({ id: row.id, title: safeText(row.title, 250), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at });
-
-function claudeMessages(events) {
-  return events.flatMap((event) => {
-    const role = { "user.message": "user", "agent.message": "assistant" }[event?.type];
-    if (!role || !Array.isArray(event.content)) return [];
-    const text = event.content.filter((block) => block?.type === "text" && typeof block.text === "string").map((block) => block.text).join("\n");
-    return text ? [{ role, text }] : [];
-  });
-}
-
-async function readClaude({ operation, sessionId, limit, cursor, signal, env, fetchImpl }) {
-  const source = CLAUDE_SOURCE;
-  if (!env.ANTHROPIC_API_KEY) return fail("missing_credential", "Configure a Claude Managed Agents project key on the MCP host.", source);
-  const agentId = env.APEX_CLAUDE_AGENT_ID;
-  if (!claudeAgentId.test(agentId || "")) return fail("scope_required", "Configure APEX_CLAUDE_AGENT_ID for a dedicated F1 Managed Agent.", source);
-  const read = remoteReader("https://api.anthropic.com", {
-    "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2026-10-21", "anthropic-beta": "managed-agents-2026-04-01",
-  }, fetchImpl, signal);
-  if (operation === "list") {
-    const list = providerList(await read("/v1/sessions", { agent_id: agentId, limit, page: cursor }), "data", "next_page");
-    return page(source, list.items.filter((row) => row?.agent?.id === agentId).slice(0, limit).map(claudeSummary), list.cursor);
-  }
-  if (!resourceId.test(sessionId) || !sessionId.startsWith("session_")) return fail("bad_args", "Claude Managed Agents requires a session_ ID.", source);
-  const route = `/v1/sessions/${sessionId}`;
-  const session = await read(route);
-  if (session?.id !== sessionId || session.agent?.id !== agentId) return fail("session_out_of_scope", "The session is outside the configured F1 Managed Agent.", source);
-  if (operation === "status") return summarize(source, claudeSummary(session));
-  const seen = new Set();
-  let next = cursor;
-  // A managed event page can contain only thinking or lifecycle events.
-  for (let pages = 1; pages <= 8; pages++) {
-    seen.add(next);
-    const body = await read(`${route}/events`, { limit, page: next, order: "asc" });
-    const items = claudeMessages(body.data).slice(0, limit);
-    next = body.next_page || null;
-    if (next && (typeof next !== "string" || next.length > 1024 || seen.has(next))) {
-      return fail("provider_error", "Claude returned an invalid events continuation.", source);
-    }
-    if (items.length || !next || pages === 8) return page(source, items, next);
-  }
-}
-
 const readers = { "cursor-cloud": readCursor, "grok-cloud": readGrokSession,
   "grok-local": (options) => readGrokLocalSession({ ...options, readOrigin }), "codex-local": readCodexSession,
-  "claude-managed": readClaude, "claude-local": readClaudeLocalSession };
+  "claude-local": readClaudeLocalSession };
 
 export async function readHarnessSessions(args, context = {}) {
   const { root, signal, mock, env = process.env, fetchImpl = fetch, loadClaudeLocalSdk } = context;

@@ -1276,7 +1276,7 @@ test("MCP descriptor is compact and exposes honest read-only hints", async () =>
   assert.deepEqual(caps.retired, ["followup", "remember", "transcript"]);
   assert.equal(caps.cloud.followup, "not_implemented");
   assert.deepEqual(caps.history, { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-local" }, scope: "exact local checkout" });
-  assert.deepEqual(caps.managed, { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-managed" }, scope: "configured Managed Agent" });
+  assert.equal(caps.managed, undefined);
   assert.equal(caps.local.listScope, "active_cli_sessions");
   assert.equal(caps.local.logsScope, "local_background_sessions");
 });

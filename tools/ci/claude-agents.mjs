@@ -54,7 +54,6 @@ const capabilities = () => ({
   cloud: { list: "known_references_only", discover: "interactive claude --teleport", followup: "not_implemented", attach: "not_implemented", launch: "not_implemented", transcript: "not_implemented", usage: "not_implemented" },
   local: { list: true, logs: true, launch: false, listScope: "active_cli_sessions", logsScope: "local_background_sessions" },
   history: { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-local" }, scope: "exact local checkout" },
-  managed: { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-managed" }, scope: "configured Managed Agent" },
   auth: "Uses the CLI login on the MCP server host; credentials never belong in tool arguments.",
 });
 
@@ -124,7 +123,7 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       if (verb === "capabilities") return capabilities();
       if (verb === "list") {
         const { registryState, sessions } = readRegistry();
-        return { ok: true, source: "local_reference_registry", live: false, registryState, total: sessions.length, sessions: sessions.slice(0, o.limit), truncated: sessions.length > o.limit, hint: "For Claude Code cloud sessions, use the interactive claude --teleport picker. For Claude Managed Agents, use apex_harness_sessions with provider claude-managed." };
+        return { ok: true, source: "local_reference_registry", live: false, registryState, total: sessions.length, sessions: sessions.slice(0, o.limit), truncated: sessions.length > o.limit, hint: "For Claude Code cloud sessions, use the interactive claude --teleport picker." };
       }
       const argv = verb === "auth" ? ["auth", "status"] : verb === "local-list" ? ["agents", "--json", ...(o.all ? ["--all"] : [])] : ["logs", r.id];
       const result = await run(argv, { cwd: root, signal });
