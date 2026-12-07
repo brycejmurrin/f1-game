@@ -428,7 +428,8 @@ adds raised the roster again. Use `tools/list` or `apex_help` for the live count
 Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **no
 agent session starts, messages, steers or deletes another agent through his
 personal Cursor, Codex or Claude login**. `apex_cursor_control` is the exception:
-a dedicated repository-scoped write key, and it refuses `CURSOR_API_KEY`.
+a dedicated repository-scoped write key. It rejects keys that match default
+or named harness read credentials.
 Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the durable coordination record.
