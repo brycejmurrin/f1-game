@@ -1,6 +1,6 @@
 /** @doc Resolve host-configured harness account aliases without exposing credentials. */
-import { lstatSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { lstatSync, mkdirSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 
 const alias = /^[a-z][a-z0-9-]{0,31}$/;
 export const ACCOUNT_SCHEMA = { type: "string", maxLength: 32, pattern: alias.source };
@@ -17,8 +17,8 @@ const invalid = () => failure("account_config_invalid", "Check the host's APEX_H
 
 function validEntry(provider, entry) {
   if (!record(entry)) return false;
-  if (provider === "claude-code" || provider === "cursor-cli" || (provider === "grok-cloud" && Object.hasOwn(entry, "profileDir"))) {
-    return Object.keys(entry).length === 1 && typeof entry.profileDir === "string" && isAbsolute(entry.profileDir);
+  if (provider === "claude-code" || provider === "cursor-cli" || (provider === "grok-cloud" && (Object.hasOwn(entry, "profileDir") || Object.hasOwn(entry, "profile")))) {
+    return Object.keys(entry).length === 1 && (entry.profile === "managed" || (typeof entry.profileDir === "string" && isAbsolute(entry.profileDir)));
   }
   if (typeof entry.keyEnv !== "string" || entry.keyEnv.length > 80 || !keyEnvs[provider].test(entry.keyEnv)) return false;
   if (provider !== "claude-managed") return Object.keys(entry).length === 1;
@@ -32,6 +32,33 @@ function privateProfile(profileDir) {
   } catch {
     return false;
   }
+}
+
+export function harnessAuthDirectory(env) {
+  const root = env.APEX_HARNESS_AUTH_DIR || env.APEX_CLAUDE_AUTH_DIR;
+  return typeof root === "string" && isAbsolute(root) && privateProfile(root) ? root : null;
+}
+
+function managedProfile(env, provider, account, initializeProfile) {
+  let directory = harnessAuthDirectory(env);
+  if (!directory) return failure("approval_disabled", "Configure APEX_HARNESS_AUTH_DIR as a private host directory.");
+  for (const part of ["profiles", provider, account]) {
+    directory = join(directory, part);
+    try {
+      if (initializeProfile) {
+        try { mkdirSync(directory, { mode: 0o700 }); }
+        catch (error) { if (error.code !== "EEXIST") throw error; }
+      }
+      const info = lstatSync(directory);
+      if (info.isDirectory() && info.uid === process.getuid() && (info.mode & 0o077) === 0) continue;
+    } catch (error) {
+      if (!initializeProfile && error.code === "ENOENT") {
+        return failure("account_profile_uninitialized", "Start sign-in to initialize this account's private profile.");
+      }
+    }
+    return failure("account_profile_required", "The managed profile path must contain only private directories owned by the MCP user.");
+  }
+  return { ok: true, profileDir: directory };
 }
 
 export function harnessAccounts(env) {
@@ -51,7 +78,7 @@ export function harnessAccounts(env) {
   }
 }
 
-export function selectHarnessAccount(config, provider, account, env) {
+export function selectHarnessAccount(config, provider, account, env, { initializeProfile = false } = {}) {
   if (typeof account !== "string" || !alias.test(account) || !providers.includes(provider)) {
     return failure("bad_args", "Choose a valid account alias and an account-aware provider.");
   }
@@ -60,7 +87,8 @@ export function selectHarnessAccount(config, provider, account, env) {
   if (!accounts || !Object.hasOwn(accounts, account)) {
     return failure("account_not_found", "Choose a configured account alias for this provider.");
   }
-  const { keyEnv, agentId, profileDir } = accounts[account];
+  const { keyEnv, agentId, profileDir, profile } = accounts[account];
+  if (profile === "managed") return managedProfile(env, provider, account, initializeProfile);
   if (profileDir) {
     return privateProfile(profileDir) ? { ok: true, profileDir }
       : failure("account_profile_required", "The selected account needs a private CLI profile owned by the MCP user.");

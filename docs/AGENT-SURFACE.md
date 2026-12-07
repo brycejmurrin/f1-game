@@ -524,12 +524,12 @@ through this server. What that means on this surface:
     },
     "grok-cloud": {
       "work": {"keyEnv": "GROK_API_TOKEN_WORK"},
-      "personal": {"profileDir": "/srv/apex/grok-personal"}
+      "personal": {"profile": "managed"}
     },
     "claude-managed": {
       "work": {"keyEnv": "ANTHROPIC_API_KEY_WORK", "agentId": "agent_example"}
     },
-    "claude-code": {"work": {"profileDir": "/srv/apex/claude-work"}},
+    "claude-code": {"work": {"profile": "managed"}},
     "cursor-cli": {"work": {"profileDir": "/srv/apex/cursor-work"}}
   }
   ```
@@ -567,15 +567,20 @@ through this server. What that means on this surface:
 
   Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
   to check a configured alias. A key binding is checked against the Cursor Cloud
-  Agents identity endpoint. A missing key returns its binding name. An agent
-  whose own executor needs a key can request a Vault-backed binding through
-  its Cloud Environment. Cursor CLI sign-in uses its private `cursor-cli`
-  profile. Cursor Cloud Agents reads use the separate `cursor-cloud` API key.
+  Agents identity endpoint. A missing or rejected key returns its binding name
+  and the Cursor API keys page for `cursor-cloud` accounts. An agent whose own
+  executor needs a key can request a Vault-backed binding through its Cloud
+  Environment. Cursor CLI sign-in uses its private `cursor-cli` profile.
+  Cursor Cloud Agents reads use the `cursor-cloud` API key.
 
   For link sign-in, set `APEX_HARNESS_AUTH_DIR` to a short absolute directory
   owned by the MCP user with mode `0700`. `APEX_CLAUDE_AUTH_DIR` remains an
   alias. Use a dedicated account and a persistent MCP server, then call the
   shared tool with `operation: "begin"`. An authenticated profile is reused.
+  Aliases configured with `{"profile":"managed"}` initialize their own private
+  directory under `profiles/<provider>/<account>` in that auth directory on
+  the first sign-in. Status checks leave missing directories alone. An explicit
+  `profileDir` still points to an existing dedicated profile.
   Grok uses `grok login --device-auth`. Cursor CLI uses `agent login` with its
   own configuration directory, owner-only file storage, and browser launch
   disabled. Set `APEX_GROK_BIN` or `APEX_CURSOR_BIN` when the installed CLI

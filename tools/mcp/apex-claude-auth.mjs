@@ -1,11 +1,11 @@
 /** @doc Check named harness credentials and start isolated Claude, Grok or Cursor CLI approvals. */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, lstatSync, unlinkSync } from "node:fs";
+import { chmodSync, unlinkSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import path from "node:path";
 import { runClaude } from "../ci/claude-agents.mjs";
-import { ACCOUNT_SCHEMA, harnessAccounts, harnessCliEnv, selectHarnessAccount } from "./apex-harness-accounts.mjs";
+import { ACCOUNT_SCHEMA, harnessAccounts, harnessAuthDirectory, harnessCliEnv, selectHarnessAccount } from "./apex-harness-accounts.mjs";
 
 const REQUEST_ID_SCHEMA = { type: "string", pattern: "^[a-f0-9]{24}$" };
 const requestPattern = new RegExp(REQUEST_ID_SCHEMA.pattern);
@@ -35,14 +35,10 @@ export const HARNESS_AUTH_CATALOG = {
 };
 
 function socketPath(env, id) {
-  const directory = env.APEX_HARNESS_AUTH_DIR || env.APEX_CLAUDE_AUTH_DIR;
-  if (!requestPattern.test(id) || typeof directory !== "string" || !path.isAbsolute(directory)) return null;
-  try {
-    const info = lstatSync(directory);
-    const socket = path.join(directory, `${id}.sock`);
-    if (info.isDirectory() && info.uid === process.getuid() && (info.mode & 0o077) === 0 && Buffer.byteLength(socket) < 100) return socket;
-  } catch { /* host setup is incomplete */ }
-  return null;
+  const directory = harnessAuthDirectory(env);
+  if (!requestPattern.test(id) || !directory) return null;
+  const socket = path.join(directory, `${id}.sock`);
+  return Buffer.byteLength(socket) < 100 ? socket : null;
 }
 
 function snapshot(request) {
@@ -213,6 +209,11 @@ async function checkKey(key, fetchImpl, signal) {
   } catch { return "auth_unavailable"; }
 }
 
+function keySetup(provider, keyEnv) {
+  return { keyEnv, setup: "vault-runtime-variable",
+    ...(provider === "cursor-cloud" && { setupUrl: "https://cursor.com/dashboard/api" }) };
+}
+
 export function createHarnessApproval({ env = process.env, mock = () => false, fetchImpl = fetch } = {}) {
   const requests = new Map();
   const handle = async (args, { signal } = {}) => {
@@ -225,9 +226,12 @@ export function createHarnessApproval({ env = process.env, mock = () => false, f
     }
     if (dryRun || mock()) return { ok: true, dryRun: true, provider, account, operation };
     const config = harnessAccounts(env);
-    const selected = selectHarnessAccount(config, provider, account, env);
+    const selected = selectHarnessAccount(config, provider, account, env, { initializeProfile: operation === "begin" });
     if (!selected.ok && selected.error === "missing_credential" && !requestId) {
-      return { ok: true, provider, account, method: "api-key", status: "credential_required", keyEnv: config.registry[provider][account].keyEnv };
+      return { ok: true, provider, account, method: "api-key", status: "credential_required", ...keySetup(provider, config.registry[provider][account].keyEnv) };
+    }
+    if (!selected.ok && selected.error === "account_profile_uninitialized" && !requestId) {
+      return { ok: true, provider, account, method: cliAuth(provider, env).method, status: "login_required" };
     }
     if (!selected.ok) return selected;
     const profile = selected.profileDir;
@@ -236,7 +240,11 @@ export function createHarnessApproval({ env = process.env, mock = () => false, f
       return request?.provider === provider && request.account === account && request.profile === profile ? snapshot(request)
         : fail("request_not_found", "No approval request for this provider and account on this MCP process.");
     }
-    if (selected.key) return { ok: true, provider, account, method: "api-key", status: await checkKey(selected.key, fetchImpl, signal) };
+    if (selected.key) {
+      const status = await checkKey(selected.key, fetchImpl, signal);
+      return { ok: true, provider, account, method: "api-key", status,
+        ...(status === "credential_rejected" && keySetup(provider, config.registry[provider][account].keyEnv)) };
+    }
     const cliEnv = harnessCliEnv(env, provider, profile);
     const { method } = cliAuth(provider, cliEnv);
     const status = await authStatus(provider, cliEnv, profile, signal);

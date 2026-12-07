@@ -18,12 +18,12 @@ import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
 
-test("named Grok and Cursor CLI approvals complete through browser links, separate from Cursor API keys", async (t) => {
+test("Grok and Cursor approvals initialize private profiles and keep Cursor API keys separate", async (t) => {
   const root = mkOutsideTemp("apex-auth-");
-  const grok = path.join(root, "grok");
-  const cursor = path.join(root, "cursor");
+  const profileRoot = path.join(root, "profiles");
+  const grok = path.join(profileRoot, "grok-cloud", "b");
+  const cursor = path.join(profileRoot, "cursor-cli", "b");
   const bin = path.join(root, "fixture");
-  for (const profile of [grok, cursor]) fs.mkdirSync(profile, { mode: 0o700 });
   fs.writeFileSync(bin, `#!${process.execPath}
 const fs = require("node:fs");
 const grok = Boolean(process.env.GROK_HOME);
@@ -44,7 +44,8 @@ const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterva
   const inputs = [];
   const env = { ...cleanEnv(), APEX_GROK_BIN: bin, APEX_CURSOR_BIN: bin, APEX_HARNESS_AUTH_DIR: root,
     CURSOR_API_KEY: "cursor-fixture-a", CURSOR_API_KEY_B: "", GROK_API_TOKEN: "grok-fixture", APEX_CLAUDE_AUTH_CODE: "approval-fixture",
-    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "grok-cloud": { b: { profileDir: grok } }, "cursor-cli": { b: { profileDir: cursor } },
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "grok-cloud": { b: { profile: "managed" } }, "cursor-cli": { b: { profile: "managed" } },
+      "claude-code": { work: { profile: "managed" } },
       "cursor-cloud": { a: { keyEnv: "CURSOR_API_KEY" }, b: { keyEnv: "CURSOR_API_KEY_B" } } }) };
   const auth = createHarnessApproval({ env, fetchImpl: async (url, init) => {
     inputs.push({ url, auth: init.headers.Authorization, redirect: init.redirect });
@@ -52,12 +53,17 @@ const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterva
   } });
   t.after(() => { auth.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const check = (provider, account = "b", requestId) => auth.handle({ provider, account, operation: "status", ...(requestId && { requestId }) });
+  assert.equal((await check("grok-cloud")).status, "login_required");
+  assert.equal(fs.existsSync(profileRoot), false, "status does not create profile directories");
   const waiting = await Promise.all(["grok-cloud", "cursor-cli"].map(provider => auth.handle({ provider, account: "b", operation: "begin" })));
+  for (const profile of [grok, cursor]) assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
   assert.deepEqual(waiting.map(({ status, method }) => [status, method]), [["waiting", "device-link"], ["waiting", "browser-link"]]);
   assert.ok(waiting.every(({ approvalUrl, operatorCommand }) => new URL(approvalUrl).origin === "https://cursor.com" && operatorCommand === undefined));
   assert.equal((await check("cursor-cli", "b", waiting[0].requestId)).error, "request_not_found");
   assert.equal((await check("cursor-cloud", "a")).status, "authenticated");
-  assert.equal((await check("cursor-cloud")).keyEnv, "CURSOR_API_KEY_B");
+  const missing = await check("cursor-cloud");
+  assert.deepEqual([missing.status, missing.keyEnv, missing.setup, missing.setupUrl],
+    ["credential_required", "CURSOR_API_KEY_B", "vault-runtime-variable", "https://cursor.com/dashboard/api"]);
   assert.deepEqual(inputs, [{ url: "https://api.cursor.com/v1/me", auth: "Bearer cursor-fixture-a", redirect: "error" }]);
   fs.writeFileSync(path.join(grok, "signed-in"), "yes");
   fs.writeFileSync(path.join(cursor, "signed-in"), "yes");
@@ -69,6 +75,11 @@ const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterva
   }
   assert.deepEqual(completed.map(({ status }) => status), ["authenticated", "authenticated"]);
   assert.equal((await auth.handle({ provider: "grok-cloud", account: "b", operation: "begin" })).status, "authenticated");
+  const external = path.join(root, "outside-managed-root");
+  fs.mkdirSync(external, { mode: 0o700 });
+  fs.symlinkSync(external, path.join(profileRoot, "claude-code"));
+  assert.equal((await auth.handle({ provider: "claude-code", account: "work", operation: "begin" })).error, "account_profile_required");
+  assert.equal(fs.existsSync(path.join(external, "work")), false);
 });
 
 test("Claude approval accepts a code over the private socket and scopes status to its alias", async (t) => {
