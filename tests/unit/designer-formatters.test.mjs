@@ -14,6 +14,7 @@ import vm from "node:vm";
 import { ROOT, read } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
+import { bootEditor, read as readEditor } from "../helpers/editor-vm.mjs";
 
 const src = (rel) => read(path.join(ROOT, rel));
 const evalFn = (body, ctx) => vm.runInContext("(" + body + "\n)", ctx || vm.createContext({ Math, isFinite }), { filename: "designer-formatters:snippet" });
@@ -82,5 +83,16 @@ test("designer.js and profile.js share one fmtKm", () => {
     const want = (metres / 1000).toFixed(2) + " km";
     assert.equal(ctx.DesignerProfile.fmtKm(metres), want);
     assert.equal(fmtKm(metres), want);
+  }
+});
+
+test("fixes.js and profile.js share one fmtKm", () => {
+  const B = bootEditor();
+  vm.runInContext(readEditor("js/editor/profile.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/profile.js") });
+  vm.runInContext(readEditor("js/editor/fixes.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/fixes.js") });
+  const km = evalFn(arrow("js/editor/fixes.js", "km"), B.ctx);
+  for (const metres of [0, 2500, 10000, 4123.456]) {
+    const want = B.ctx.DesignerProfile.fmtKm(metres);
+    assert.equal(km(metres), want, "TrackFixes km " + metres);
   }
 });
