@@ -477,11 +477,6 @@ body.photo-mode:not(.pc-nopanel) #lighting-inner[data-density="compact"] .lt-hel
   padding-top: calc(var(--gap) / 3); border-top: 1px solid var(--card-line);
 }
 #fb-rows .fb-group:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
-/* EIGHT chips share the rail, so each is ~42px and "landmark1" is one
-   unbreakable 54px word: `white-space: normal` above wraps at spaces and there
-   are none, so it overflowed its pill and printed over its neighbour. Measured
-   at 960x540; the base rule is right for the other two panels' shorter labels. */
-#fb-shots .lt-tab { overflow-wrap: anywhere; }
 /* SIX OPS, ONE ROW. As a wrapping flex row these took THREE rows (138 px) in a
    docked panel whose height is the viewport's: at 960x540 and 844x390 that
    pushed the shot's own controls down past the footer, which then painted over
@@ -1359,9 +1354,10 @@ body:has(> #garrival:not([hidden])) #overlay { opacity: 0; pointer-events: none;
 #camtune-inner #ct-copy-from {
   min-height: var(--tap-paint);
 }
-#camtune-inner #ct-modes .lt-tab {
-  min-width: var(--tap-paint);
-}
+#ct-modes.lt-tabs,#fb-shots.lt-tabs{display:flex;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;touch-action:manipulation;scrollbar-width:none}
+#camtune-inner #ct-modes .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
+#fb-shots.lt-tabs .lt-tab{min-width:var(--tap-paint);white-space:nowrap;flex:0 0 auto}
+#camtune-inner #ct-presets{--balance-basis:3.25rem;--balance-min:3rem}
 
 /* ---------- UI Fit r7: camera tuner rail-off portrait (#camtune only) ----------
    Compact rail-off is a 2-col grid that never PLACES #ct-previews; the unplaced
