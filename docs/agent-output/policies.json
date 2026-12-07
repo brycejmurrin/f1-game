@@ -2026,6 +2026,11 @@
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
     },
+    "tools/mcp/apex-harness-accounts.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Account aliases and readiness, provider-specific secret bindings and private profile paths. Discovery returns aliases without binding values."
+    },
     "tools/mcp/apex-harness-inbox.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

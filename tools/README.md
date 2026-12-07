@@ -604,6 +604,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-evidence-compare.mjs** | Compare two saved, version-pinned job PNGs without opening a browser. | — |
 | **mcp/apex-evidence-pack.mjs** | Assemble saved job evidence links, exact read arguments and an optional contact sheet. | — |
 | **mcp/apex-extras.mjs** | Handlers for apex_track (track session), apex_job_* (background CLIs), apex_profile and apex_ui_fit / apex_ui_shot. | check-changes |
+| **mcp/apex-harness-accounts.mjs** | Resolve host-configured harness account aliases without exposing credentials. | — |
 | **mcp/apex-harness-claude-local.mjs** | Read local Claude Code sessions and paginated transcript text through the public Agent SDK. | — |
 | **mcp/apex-harness-codex.mjs** | Read checkout-scoped Codex sessions through the local App Server. | — |
 | **mcp/apex-harness-grok-local.mjs** | Replay host-registered Grok CLI headless streams without resuming a session. | — |

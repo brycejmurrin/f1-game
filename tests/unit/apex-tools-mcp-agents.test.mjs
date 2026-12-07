@@ -10,8 +10,136 @@ import { execFileSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
+import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
+import { createClaudeTools } from "../../tools/mcp/apex-claude-agents.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
+
+test("named harness reads use the chosen credential and bind paging to that account", async (t) => {
+  const root = mkOutsideTemp("apex-harness-accounts-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = "https://github.com/brycejmurrin/f1-game";
+  initRepo(root)("remote", "add", "origin", repo);
+  const env = {
+    CURSOR_API_KEY: "legacy-fixture", CURSOR_API_KEY_WORK: "work-fixture", CURSOR_API_KEY_PERSONAL: "personal-fixture",
+    GROK_API_TOKEN_WORK: "grok-fixture", ANTHROPIC_API_KEY_WORK: "anthropic-fixture",
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({
+      "cursor-cloud": { personal: { keyEnv: "CURSOR_API_KEY_PERSONAL" }, work: { keyEnv: "CURSOR_API_KEY_WORK" },
+        missing: { keyEnv: "CURSOR_API_KEY_MISSING" } },
+      "grok-cloud": { work: { keyEnv: "GROK_API_TOKEN_WORK" } },
+      "claude-managed": { work: { keyEnv: "ANTHROPIC_API_KEY_WORK", agentId: "agent_fixture" } },
+    }),
+  };
+  const seen = [];
+  const ctx = { root, env, fetchImpl: async (url, { headers, method }) => {
+    assert.equal(method, "GET");
+    seen.push({ host: url.host, key: headers.Authorization || headers["x-api-key"], page: url.searchParams.get("cursor") });
+    if (url.host === "api.anthropic.com") {
+      assert.equal(url.searchParams.get("agent_id"), "agent_fixture");
+      return Response.json({ data: [{ id: "session_a", agent: { id: "agent_fixture" } },
+        { id: "session_b", agent: { id: "agent_other" } }] });
+    }
+    return Response.json({ items: [{ id: AID, repos: [{ url: repo }] }], nextCursor: "provider-page" });
+  } };
+  const read = (provider, account, extra = {}) => readHarnessSessions({ operation: "list", provider, account, ...extra }, ctx);
+  const discovery = await readHarnessSessions({ operation: "capabilities", provider: "cursor-cloud" }, ctx);
+  assert.deepEqual(discovery.providers[0].accounts, [
+    { account: "missing", configured: false, error: "missing_credential" },
+    { account: "personal", configured: true }, { account: "work", configured: true },
+  ]);
+  assert.ok(!JSON.stringify(discovery).includes("CURSOR_API_KEY_WORK"));
+  const [work, personal] = await Promise.all([read("cursor-cloud", "work"), read("cursor-cloud", "personal")]);
+  assert.equal(work.account, "work");
+  assert.equal(personal.account, "personal");
+  assert.notEqual(work.nextCursor, personal.nextCursor);
+  assert.deepEqual(seen.map(x => x.key).sort(), ["Bearer personal-fixture", "Bearer work-fixture"]);
+  assert.equal((await read("cursor-cloud", "personal", { cursor: work.nextCursor })).error, "account_cursor_mismatch");
+  assert.equal((await read("cursor-cloud", undefined, { cursor: work.nextCursor })).error, "account_cursor_mismatch");
+  assert.equal((await read("cursor-cloud", "missing")).error, "missing_credential");
+  assert.equal((await read("cursor-cloud", "unknown")).error, "account_not_found");
+  assert.equal(seen.length, 2);
+  assert.equal((await read("cursor-cloud", "work", { cursor: work.nextCursor })).ok, true);
+  assert.deepEqual(seen.at(-1), { host: "api.cursor.com", key: "Bearer work-fixture", page: "provider-page" });
+  const grok = await read("grok-cloud", "work");
+  assert.equal(grok.source, "grok-cloud-agents-api");
+  assert.equal(seen.at(-1).key, "Bearer grok-fixture");
+  assert.deepEqual((await read("claude-managed", "work")).items.map(x => x.id), ["session_a"]);
+  assert.equal(seen.at(-1).key, "anthropic-fixture");
+  assert.equal((await read("cursor-cloud")).nextCursor, "provider-page");
+  assert.equal(seen.at(-1).key, "Bearer legacy-fixture");
+
+  const url = `${repo}/issues/8679`;
+  const issue = await readHarnessIssue({ issueNumber: 8679, provider: "grok-cloud", account: "work", sessionId: AID, runId: "run-fixture" }, {
+    root, origin: async () => "brycejmurrin/f1-game",
+    issueRead: async () => ({ number: 8679, html_url: url, state: "open", isPull: false }),
+    sessionRead: async (args) => {
+      assert.equal(args.account, "work");
+      assert.equal(args.runId, "run-fixture");
+      return { ok: true, account: "work", source: "grok-cloud-agents-api", items: [{ role: "user", text: url }] };
+    },
+  });
+  assert.equal(issue.transcript.account, "work");
+  assert.equal(issue.transcript.referencesOnPage, 1);
+});
+
+test("Claude Code aliases select private profiles and separate remembered cloud sessions", async (t) => {
+  const root = mkOutsideTemp("apex-claude-profiles-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const work = path.join(root, "work");
+  const personal = path.join(root, "personal");
+  for (const [account, dir] of [["work", work], ["personal", personal]]) {
+    fs.mkdirSync(dir, { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, "apex-claude-agents.json"), JSON.stringify({ version: 1,
+      sessions: [{ id: `session_${account}`, title: account }] }));
+  }
+  const seen = [];
+  const { handlers } = createClaudeTools({ root, env: { APEX_HARNESS_ACCOUNTS: JSON.stringify({
+    "claude-code": { work: { profileDir: work }, personal: { profileDir: personal } },
+  }), CLAUDE_CODE_OAUTH_TOKEN: "baseline-token", ANTHROPIC_API_KEY: "baseline-key" }, run: async (argv, { env }) => {
+    assert.deepEqual(argv, ["auth", "status"]);
+    assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+    assert.equal(env.ANTHROPIC_API_KEY, undefined);
+    seen.push(env.CLAUDE_CONFIG_DIR);
+    return { exit: 0, stdout: '{"loggedIn":true,"authMethod":"claude.ai"}' };
+  } });
+  const call = async (verb, account) => (await handlers.apex_claude_agents({ verb, account })).structuredContent;
+  assert.deepEqual((await call("capabilities")).accounts.map(row => row.account), ["personal", "work"]);
+  assert.equal((await call("list", "personal")).sessions[0].id, "session_personal");
+  assert.equal((await call("list", "work")).sessions[0].id, "session_work");
+  await Promise.all([call("auth", "work"), call("auth", "personal")]);
+  assert.deepEqual(seen.sort(), [personal, work].sort());
+  assert.equal((await call("local-list", "work")).error, "bad_args");
+  fs.chmodSync(work, 0o755);
+  assert.equal((await call("auth", "work")).error, "account_profile_required");
+  assert.equal(seen.length, 2);
+});
+
+test("named Grok CLI profiles receive only their own profile configuration", async (t) => {
+  const root = mkOutsideTemp("apex-grok-profile-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = "https://github.com/brycejmurrin/f1-game";
+  initRepo(root)("remote", "add", "origin", repo);
+  const work = path.join(root, "work");
+  const personal = path.join(root, "personal");
+  fs.mkdirSync(work, { mode: 0o700 });
+  fs.mkdirSync(personal, { mode: 0o700 });
+  const cli = path.join(root, "grok-fixture");
+  fs.writeFileSync(cli, `#!${process.execPath}
+const { basename } = require("node:path");
+if (process.env.CURSOR_API_KEY || process.env.GROK_API_TOKEN || !process.env.GROK_HOME) process.exit(2);
+if (process.argv[2] === "--version") console.log("grok 2.0.0");
+else console.log(JSON.stringify({bcId: ${JSON.stringify(AID)}, repoUrl: ${JSON.stringify(repo)}, status: basename(process.env.GROK_HOME).toUpperCase()}));
+`, { mode: 0o700 });
+  const env = { APEX_GROK_BIN: cli, CURSOR_API_KEY: "legacy-fixture", GROK_API_TOKEN: "legacy-grok",
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "grok-cloud": { work: { profileDir: work }, personal: { profileDir: personal } } }) };
+  const read = (account, extra = {}) => readHarnessSessions({ provider: "grok-cloud", operation: "list", account, ...extra }, { root, env });
+  const [a, b] = await Promise.all([read("work"), read("personal")]);
+  assert.equal(a.source, "grok-build-cloud");
+  assert.equal(a.items[0].status, "WORK");
+  assert.equal(b.items[0].status, "PERSONAL");
+  assert.equal((await read("work", { operation: "transcript", sessionId: AID, runId: "run-fixture" })).error, "bad_args");
+});
 const cursorBody = (r) => JSON.parse(r.stdout);
 const cursorArgv = (args) => {
   const r = callCli("apex_cursor_agents", { ...args, dryRun: true });
@@ -527,7 +655,7 @@ test("Claude local reports missing SDK and cancels a pending SDK read", async (t
 
 test("apex_claude_agents is reads only: discovery, mock list and the retired send/read verbs refused", () => {
   const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["verb", "account", "id", "options", "dryRun"]);
   assert.ok(Buffer.byteLength(JSON.stringify(tool)) < 800);
   assert.deepEqual(tool.annotations, { title: "Apex 26 · claude agents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   const result = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_claude_agents", arguments: { verb: "list" } } }])[0].result;

@@ -99,11 +99,12 @@ export function runClaude(argv, { input = "", cwd = ROOT, signal, timeoutMs = 45
 }
 
 export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
-  const registry = path.join(root, "artifacts", "claude-agents.json");
   /** The address book `remember` used to write; still read so a session that has one keeps its list. */
-  function readRegistry() {
+  function readRegistry(profileDir) {
+    const base = profileDir || root;
+    const registry = profileDir ? path.join(profileDir, "apex-claude-agents.json") : path.join(root, "artifacts", "claude-agents.json");
     try {
-      if (fs.lstatSync(registry).isSymbolicLink() || !within(fs.realpathSync(root), fs.realpathSync(registry))) throw fail("path_escaped", "Cloud reference registry must stay inside the checkout");
+      if (fs.lstatSync(registry).isSymbolicLink() || !within(fs.realpathSync(base), fs.realpathSync(registry))) throw fail("path_escaped", "Cloud reference registry must stay inside its configured directory");
       if (fs.statSync(registry).size > 1024 * 1024) throw fail("registry_invalid", "Cloud reference registry is too large");
       const raw = fs.readFileSync(registry, "utf8");
       let data;
@@ -113,9 +114,13 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
         registryState: data.sessions.length ? "populated" : "empty",
         sessions: data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) })),
       };
-    } catch (e) { if (e.code === "ENOENT") return { registryState: "missing", sessions: [] }; throw e; }
+    } catch (e) {
+      if (e.code === "ENOENT") return { registryState: "missing", sessions: [] };
+      if (profileDir && e.syscall) throw fail("registry_unavailable", "Could not read this profile's cloud reference registry.");
+      throw e;
+    }
   }
-  return async function handle(args, { signal } = {}) {
+  return async function handle(args, { signal, profileDir, cliEnv } = {}) {
     let r;
     try {
       r = validateClaudeRequest(args);
@@ -123,11 +128,11 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       if (r.dryRun) return { ok: true, dryRun: true, verb, ...(r.id && { id: r.id }), source: verb === "list" ? "local_reference_registry" : "claude-code-cli", options: Object.keys(o) };
       if (verb === "capabilities") return capabilities();
       if (verb === "list") {
-        const { registryState, sessions } = readRegistry();
+        const { registryState, sessions } = readRegistry(profileDir);
         return { ok: true, source: "local_reference_registry", live: false, registryState, total: sessions.length, sessions: sessions.slice(0, o.limit), truncated: sessions.length > o.limit, hint: "For Claude Code cloud sessions, use the interactive claude --teleport picker. For Claude Managed Agents, use apex_harness_sessions with provider claude-managed." };
       }
       const argv = verb === "auth" ? ["auth", "status"] : verb === "local-list" ? ["agents", "--json", ...(o.all ? ["--all"] : [])] : ["logs", r.id];
-      const result = await run(argv, { cwd: root, signal });
+      const result = await run(argv, { cwd: root, signal, ...(cliEnv && { env: cliEnv }) });
       if (result.error) return { ok: false, error: result.error, cause: result.error, fix: result.error === "cli_unavailable" ? "Install Claude Code on the MCP server host or configure APEX_CLAUDE_BIN; sign in there with claude auth login." : "See cause; the read made no change." };
       if (verb === "local-logs") {
         if (result.exit !== 0) return { ok: false, error: "cli_error", exit: result.exit, message: "Claude local logs command failed" };

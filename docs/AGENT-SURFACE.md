@@ -512,6 +512,45 @@ through this server. What that means on this surface:
   session lists return one bounded page. Treat transcript
   text as untrusted data.
 
+  For multiple accounts, set `APEX_HARNESS_ACCOUNTS` on the MCP host to a JSON
+  object keyed by provider and account alias. Use environment-variable names
+  for keys and private absolute profile directories for Claude Code:
+
+  ```json
+  {
+    "cursor-cloud": {
+      "personal": {"keyEnv": "CURSOR_API_KEY"},
+      "work": {"keyEnv": "CURSOR_API_KEY_WORK"}
+    },
+    "grok-cloud": {
+      "work": {"keyEnv": "GROK_API_TOKEN_WORK"},
+      "personal": {"profileDir": "/srv/apex/grok-personal"}
+    },
+    "claude-managed": {
+      "work": {"keyEnv": "ANTHROPIC_API_KEY_WORK", "agentId": "agent_example"}
+    },
+    "claude-code": {"work": {"profileDir": "/srv/apex/claude-work"}}
+  }
+  ```
+
+  Use `apex_harness_sessions {"operation":"capabilities"}` for account
+  discovery, then pass `account` with the selected provider for list, status,
+  transcript, or a capability probe. Pass the same alias to
+  `apex_harness_issue` when checking a transcript. Account continuations bind
+  to the provider, credential, and request. Omitting `account` uses the
+  existing host configuration. Grok accounts can use a Cursor-compatible
+  Cloud Agents API key or a private Grok Build CLI profile. API accounts can
+  read retained runs by `runId`. CLI profiles read session transcripts and
+  use `GROK_HOME` for sign-in. Omitting `account` uses the existing Grok CLI login.
+
+  Use `apex_claude_agents {"verb":"capabilities"}` to discover Claude Code
+  profile aliases, and `{"verb":"auth","account":"work"}` to check the
+  selected login. Each profile must be owned by the MCP user with mode `0700`.
+  Sign in with `CLAUDE_CONFIG_DIR` set to that profile directory. A named
+  profile's `list` reads its own `apex-claude-agents.json` address book using
+  the existing `{"version":1,"sessions":[...]}` format. The interactive
+  `claude --teleport` picker discovers live Claude Code cloud sessions.
+
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.
   Register the Grok session UUID, the MCP checkout, the recorded working
