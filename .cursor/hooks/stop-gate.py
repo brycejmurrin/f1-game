@@ -159,20 +159,6 @@ def cached_body():
     return body
 
 
-def enrich_open_pull(data):
-    """The pulls list endpoint omits changed_files; fetch the single-PR view when needed."""
-    if not isinstance(data, dict):
-        return data
-    num = data.get("number")
-    if num is None or isinstance(data.get("changed_files"), int):
-        return data
-    detail = gh_api(
-        "repos/brycejmurrin/f1-game/pulls/%s" % num,
-        "{changed_files,draft,body,sha:.head.sha,number}",
-    )
-    return detail if isinstance(detail, dict) else data
-
-
 def fetch_pr_body():
     if offline() or cached_body() is not None:
         return
@@ -182,10 +168,10 @@ def fetch_pr_body():
         if sha:
             cache_body(sha, "")
         return
-    data = enrich_open_pull(gh_api(
+    data = gh_api(
         "repos/brycejmurrin/f1-game/pulls?head=brycejmurrin:%s&state=open" % branch,
         ".[0] | {changed_files,draft,body,sha:.head.sha,number}",
-    ))
+    )
     if not isinstance(data, dict):
         if sha:
             cache_body(sha, "")
@@ -616,10 +602,10 @@ def pr_snapshot():
     sha = git_out("rev-parse", "HEAD")
     if not branch or branch == "HEAD":
         return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
-    data = enrich_open_pull(gh_api(
+    data = gh_api(
         "repos/brycejmurrin/f1-game/pulls?head=brycejmurrin:%s&state=open" % branch,
         ".[0] | {changed_files,draft,body,sha:.head.sha,number}",
-    ))
+    )
     if not isinstance(data, dict):
         if sha:
             cache_body(sha, "")
