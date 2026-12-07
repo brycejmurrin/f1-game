@@ -125,7 +125,12 @@ const ShareCardChips = (function () {
         b.onclick = () => { if (size !== id) { size = id; draw(); } };
         sizes.appendChild(b);
       }
+      // Escape/CLOSE can land while a share or save is pending: close once, and the
+      // pending handler skips its post-await work (one resolve, focus, revoke timer).
+      let closed = false;
       function close() {
+        if (closed) return;
+        closed = true;
         drawing++;
         if (dlg.open && typeof dlg.close === "function") dlg.close();
         dlg.remove();
@@ -140,17 +145,20 @@ const ShareCardChips = (function () {
         try {
           const result = await ShareCard.deliver(blob, fileName(),
             { title: "APEX 26", text: typeof text === "function" ? text() : text || model.title, url: model.link, retry: true });
+          if (closed) return;
           if (result === "blocked") { status.textContent = "Tap SHARE again to open the share sheet."; return; }
           if (result === "cancelled") { status.textContent = "Share cancelled."; return; }
           // No share sheet opened, deliver() only downloaded: keep the preview and say
           // so, like SAVE IMAGE, instead of closing as if it shared (#8328 row 2).
-          if (result === "downloaded") {
+          if (result === "downloaded" || result === "fallback") {
             outcome = "saved";
-            status.textContent = "No share sheet here — saved " + fileName() + " instead.";
+            status.textContent = (result === "fallback" ? "Sharing failed — saved " : "No share sheet here — saved ")
+              + fileName() + " instead.";
             return;
           }
           outcome = result; close();
         } catch (error) {
+          if (closed) return;
           Log.warn("ui", "share card share failed: " + (error && error.message));
           status.textContent = "Sharing failed — use SAVE IMAGE instead.";
         } finally { if (mine === drawing && dlg.isConnected) busy(false); }
@@ -162,6 +170,7 @@ const ShareCardChips = (function () {
         try {
           await ShareCard.download(blob, fileName());
           outcome = "saved";
+          if (closed) return;
           status.textContent = "Saved " + fileName() + ".";
         } catch (error) {
           Log.warn("ui", "share card save failed: " + (error && error.message));

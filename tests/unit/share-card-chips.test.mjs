@@ -110,3 +110,22 @@ test("#7715: a failed redraw drops the previous size's blob, so SAVE does not do
   await h.nodes["scp-save"].onclick(); await tick();
   assert.equal(h.calls.download, 0, "no stale image is saved under the new size's file name");
 });
+
+test("#9141 R3: Escape during a pending share closes once — one resolve, one focus, one revoke timer", async () => {
+  const h = harness();
+  let focused = 0;
+  h.sb.document.activeElement = { isConnected: true, focus() { focused++; } };
+  const timers = [];
+  h.sb.setTimeout = (fn, ms) => { timers.push(ms); return 0; };
+  let resolved = 0;
+  const done = h.chips.preview(model, "n", "t").then((v) => { resolved++; return v; });
+  h.api.renders.shift()(); await tick();
+  let finish; h.api.deliverGate = () => new Promise((r) => { finish = r; });
+  h.nodes["scp-share"].onclick(); await tick();
+  h.nodes["scp-close"].onclick();          // Escape/CLOSE while the share sheet is up
+  finish("shared"); await tick(); await tick();
+  assert.equal(await done, "cancelled");
+  assert.equal(resolved, 1);
+  assert.equal(focused, 1, "focus returns once");
+  assert.equal(timers.filter((ms) => ms === 30000).length, 1, "one object-URL revoke timer");
+});
