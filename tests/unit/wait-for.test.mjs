@@ -212,11 +212,37 @@ test("--merged <sha>: parsed, polled no faster than 30 s, judged through the dep
 
 test("waiterCommand prints the ONE background waiter line, repo-relative, regex single-quoted (#8052 R1)", async () => {
   const { waiterCommand } = await import("../../tools/ci/wait-for.mjs");
-  const line = waiterCommand(path.join(REPO_ROOT, "artifacts/logs/floor-x.log"), "^= ");
-  assert.equal(line, "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
-  assert.equal(waiterCommand("a.log", "it's"), "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches a.log 'it'\\''s'");
-  assert.equal(waiterCommand("my logs/x.log", "^= "), "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches 'my logs/x.log' '^= '");
+  const prev = process.env.CURSOR_AGENT;
+  delete process.env.CURSOR_AGENT;
+  try {
+    const line = waiterCommand(path.join(REPO_ROOT, "artifacts/logs/floor-x.log"), "^= ");
+    assert.equal(line, "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches artifacts/logs/floor-x.log '^= '");
+    assert.equal(waiterCommand("a.log", "it's"), "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches a.log 'it'\\''s'");
+    assert.equal(waiterCommand("my logs/x.log", "^= "), "node tools/ci/wait-for.mjs --background --timeout 45 --log-matches 'my logs/x.log' '^= '");
+  } finally {
+    if (prev === undefined) delete process.env.CURSOR_AGENT;
+    else process.env.CURSOR_AGENT = prev;
+  }
   // The printed line parses: it is a command wait-for itself accepts.
   const p = parseArgs(["--background", "--timeout", "45", "--log-matches", "artifacts/logs/floor-x.log", "^= "]);
   assert.deepEqual([p.background, p.conds[0].kind], [true, "log"]);
+});
+
+test("waiterCommand under CURSOR_AGENT prints the 9-minute foreground form and says exit 124", async () => {
+  const { waiterCommand } = await import("../../tools/ci/wait-for.mjs");
+  const prev = process.env.CURSOR_AGENT;
+  process.env.CURSOR_AGENT = "1";
+  try {
+    const line = waiterCommand(path.join(REPO_ROOT, "artifacts/logs/floor-x.log"), "^= ");
+    assert.equal(line, "node tools/ci/wait-for.mjs --log-matches artifacts/logs/floor-x.log '^= ' --timeout 9 # exit 124: run once more, then report");
+    assert.equal(waiterCommand("a.log", "it's"), "node tools/ci/wait-for.mjs --log-matches a.log 'it'\\''s' --timeout 9 # exit 124: run once more, then report");
+    const cmd = line.split(" # ")[0];
+    assert.equal(cmd, "node tools/ci/wait-for.mjs --log-matches artifacts/logs/floor-x.log '^= ' --timeout 9");
+    const p = parseArgs(["--log-matches", "artifacts/logs/floor-x.log", "^= ", "--timeout", "9"]);
+    assert.equal(p.background, false);
+    assert.equal(p.timeoutMin, 9);
+  } finally {
+    if (prev === undefined) delete process.env.CURSOR_AGENT;
+    else process.env.CURSOR_AGENT = prev;
+  }
 });
