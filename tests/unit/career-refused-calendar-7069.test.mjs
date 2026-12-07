@@ -64,6 +64,7 @@ test("row 10: Race starts keeps each closed season's own calendar length", () =>
   const { Career, ctx } = boot();
   const c = Career.data();
   c.results = [{ p: 1 }, { p: 2 }, { p: 3 }, { p: 4 }];   // a 4-round season
+  c.season.round = Career.roundsTotal();   // rollover() archives only a finished season (#9049 B1)
   Career.rollover();
   assert.equal(Career.data().tally.seasons, 1);
   assert.equal(Career.tallyOf(Career.data()).starts, 4);
