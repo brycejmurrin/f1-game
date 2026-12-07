@@ -127,7 +127,7 @@ const Tracks = (function () {
     const dress = TrackSpace.sceneryOriginDelta(def);
     const bridges = def.bridges, elevs = def.elevations;
     // #9055: a rebuild of this def from the same raw heights reuses the finished ones (each bump below is O(n): spa ~11 ms).
-    const hSig = JSON.stringify([n, total, dress, px[0], pz[0], def.reverse, bridges, elevs, def.undulate]);
+    const hSig = JSON.stringify([def.id, def.path?.pts?.length, n, total, dress, px[0], pz[0], def.reverse, bridges, elevs, def.undulate]);
     const hm = heightMemo.get(def), hit = !!hm && hm.sig === hSig && hm.path === def.path && hm.raw.every((v, k) => v === py[k]);
     const raw = hit ? null : py.slice();
     if (hit) py.set(hm.py);
