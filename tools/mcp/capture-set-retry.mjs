@@ -2,7 +2,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { captureSetRecipe, captureSetRecipeArgs, planCaptureSet } from "./capture-set-plan.mjs";
 
-const RETRYABLE_FAILURES = new Set(["cell_timeout", "cell_process_failed", "cell_evidence_unverified"]);
+const RETRYABLE_FAILURES = new Set(["cell_timeout", "cell_process_failed", "cell_evidence_unverified", "cell_worker_exited"]);
 const TERMINAL_CELL_STATES = new Set(["verified", "failed", "skipped"]);
 
 function isRetryable({ status, error }) {

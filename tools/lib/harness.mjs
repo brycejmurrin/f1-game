@@ -50,6 +50,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromiumPath, normalizeBrowserFlavor, resolveChromium } from "./chromium-path.mjs";
 import { ensureBuilt } from "../gen/ensure-built.mjs";
+import { jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "../mcp/job-admission.mjs";
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -372,13 +373,40 @@ function killGroup(child, kill = process.kill.bind(process)) {
 const browserLaunches = new WeakMap();
 export const chromiumLaunchInfo = (browser) => browserLaunches.get(browser) || null;
 const browserOwners = new WeakMap();
+const captureSetProofMode = process.send && process.env.APEX_CAPTURE_SET_CELL_PROOF;
+const captureSetOwned = ["warm", "cold"].includes(captureSetProofMode) ? [] : null;
+
+export async function captureSetBrowserCleanupVerified() {
+  if (!captureSetOwned || (captureSetProofMode === "cold" && !captureSetOwned.length)) return false;
+  const snapshots = captureSetOwned.flatMap(({ acquired, closing }) => [acquired, closing]);
+  const deadline = performance.now() + 1000;
+  do {
+    const processes = snapshots.map(jobCleanupProcesses);
+    if (processes.some((state) => !state || state.unknown.length)) return false;
+    if (processes.every(({ owned }) => !owned.length)) return true;
+    await sleep(50);
+  } while (performance.now() < deadline);
+  return false;
+}
+
+// Cold tools have no cell IPC contract. A clean Node drain seals its owned
+// browsers after their normal finally blocks. A signal or early exit has no seal.
+if (captureSetProofMode === "cold") {
+  process.once("beforeExit", async () => {
+    const verified = await captureSetBrowserCleanupVerified();
+    if (process.connected) process.send({ captureSetCleanupVerified: verified },
+      () => { if (process.connected) process.disconnect(); });
+  });
+}
 
 /** Register ownership before connect, and retain it through graceful/forced close. */
 function ownBrowserServer(owner, { entry = null, closeTimeoutMs = 5000,
-  kill = process.kill.bind(process) } = {}) {
+  kill = process.kill.bind(process), cleanupProof } = {}) {
   const existing = browserOwners.get(owner);
   if (existing) return existing;
   const child = owner.process();
+  const birth = cleanupProof ? processBirth(child.pid) : null;
+  if (cleanupProof) cleanupProof.acquired = snapshotJobProcessTree(child.pid, birth);
   let browserClose = null, closing = null, attached = null;
   const force = () => {
     killGroup(child, kill);
@@ -386,10 +414,15 @@ function ownBrowserServer(owner, { entry = null, closeTimeoutMs = 5000,
     // handle permits synchronous group cleanup in an exit handler.
     try { Promise.resolve(owner.kill?.()).catch(() => {}); } catch {}
   };
-  const close = (...args) => closing ||= boundedClose(async () => {
-    try { if (browserClose) await browserClose(...args); }
-    finally { await owner.close(); }
-  }, force, closeTimeoutMs).finally(() => resources.delete(entry));
+  const close = (...args) => {
+    if (closing) return closing;
+    if (cleanupProof) cleanupProof.closing = snapshotJobProcessTree(child.pid, birth);
+    closing = boundedClose(async () => {
+      try { if (browserClose) await browserClose(...args); }
+      finally { await owner.close(); }
+    }, force, closeTimeoutMs).finally(() => resources.delete(entry));
+    return closing;
+  };
   entry ||= {};
   entry.close = close; entry.force = force;
   track(entry);
@@ -441,6 +474,9 @@ export async function launchChromium(opts = {}, {
   const launchEnv = launchOptions.env ? { ...launchOptions.env } : process.env;
   clearDeadDisplay({ headed, env: launchEnv });
   if (launchOptions.env) launchOptions.env = launchEnv;
+  // Leave the attempt unverified if Playwright fails before returning an owner.
+  const cleanupProof = captureSetOwned && {};
+  if (cleanupProof) captureSetOwned.push(cleanupProof);
   const owner = await chromium.launchServer({
     ...(exe ? { executablePath: exe } : {}),
     // We own SIGINT/SIGTERM/SIGHUP (see file header): playwright's handlers close
@@ -451,7 +487,7 @@ export async function launchChromium(opts = {}, {
     ...launchOptions,
     host: "127.0.0.1",
   });
-  const control = ownBrowserServer(owner, { closeTimeoutMs, kill });
+  const control = ownBrowserServer(owner, { closeTimeoutMs, kill, cleanupProof });
   onPhase?.("browser-launch", "completed");
   let browser;
   if (startedEpoch !== shutdownEpoch) { await control.close().catch(() => {}); throw new Error("browser acquisition interrupted by shutdown"); }
