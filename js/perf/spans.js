@@ -34,9 +34,12 @@
 const PerfSpans = (() => {
   "use strict";
 
-  const RING = 512;       // samples kept per span (~8.5 s at 60 fps)
-  const LOAF_CAP = 32;    // long-animation-frame entries kept
-  const LOAF_SCRIPTS = 4; // scripts kept per entry (the longest)
+  const r2=n=>n==null||!isFinite(+n)?null:Math.round(+n*100)/100,
+    pct=(s,q)=>s.length?s[Math.min(s.length-1,Math.max(0,Math.ceil(q*s.length)-1))]:null;
+
+  const RING = 512; // span ring (~8.5 s @ 60 Hz)
+  const LOAF_CAP = 32; // LoAF entries kept
+  const LOAF_SCRIPTS = 4; // longest scripts per LoAF
   const TRACK_COLOR = { frame: "primary", input: "secondary", physics: "tertiary-dark", update: "tertiary-light", ai: "tertiary", "car.brake": "warning", "car.long": "warning", "car.lat": "warning", "car.bike": "warning", "car.adv": "warning", collide: "warning", camera: "secondary-light", audio: "primary-light", render: "primary-dark", present: "primary-dark", hud: "secondary-dark" };
   const PHASES = ["frame", "input", "physics", "update", "ai", "car.brake", "car.long", "car.lat", "car.bike", "car.adv", "collide", "audio", "camera", "render", "present", "hud"];
   const ACCUM = { update: 1, "car.brake": 1, "car.long": 1, "car.lat": 1, "car.bike": 1, "car.adv": 1 };
@@ -171,11 +174,6 @@ const PerfSpans = (() => {
       return out;
     }
 
-    function pct(sorted, q) {
-      if (!sorted.length) return 0;
-      const i = Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1));
-      return sorted[i];
-    }
     const r3 = (x) => Math.round(x * 1000) / 1000;
 
     function stats() {
@@ -183,7 +181,7 @@ const PerfSpans = (() => {
       for (const name of Object.keys(spans)) {
         const s = spans[name];
         if (!s.count) continue;   // preallocated, never ran
-        const a = Array.from(s.n < RING ? s.buf.subarray(0, s.n) : s.buf).sort((x, y) => x - y);
+        const a = Array.from(s.n < RING ? s.buf.subarray(0, s.n) : s.buf).sort((x,y)=>x-y);
         out[name] = { n: s.count, window: s.n, p50: r3(pct(a, 0.5)), p95: r3(pct(a, 0.95)), p99: r3(pct(a, 0.99)), max: r3(s.max), mean: r3(s.count ? s.sum / s.count : 0) };
       }
       return out;
@@ -205,12 +203,13 @@ const PerfSpans = (() => {
     }
     return {
       create,
-      begin, end, reset, stats, phases: PHASES.slice(),
-      isOn: () => on,
-      on: setOn,
+      begin, end, reset, stats, phases:PHASES,
+      isOn:()=>on,
+      on:setOn,
       measure: (v) => { if (v !== undefined) { measure = !!v; if (!measure) clearMeasured(); } return measure; },
       loaf: () => ({ supported: loafSupported, entries: loafEntries() }),
-      report: () => ({ on, measure, unit: "ms", ring: RING, spans: stats(), loaf: { supported: loafSupported, entries: loafEntries() } }),
+      report: () => ({ on, measure, ring: RING, spans: stats(), loaf: { supported: loafSupported, entries: loafEntries() } }),
+      r2,pct,
     };
   }
   return create();

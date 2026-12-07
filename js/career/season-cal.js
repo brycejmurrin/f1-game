@@ -339,7 +339,7 @@ function load() {
   const rawIds = raw && raw.config && Array.isArray(raw.config.trackIds) ? raw.config.trackIds : null;
   // resume repairs in place. Never repair the store cache: a second menu load
   // must still see the original calendar, including this build's unknown ids.
-  const copy = raw && typeof raw === "object" ? JSON.parse(JSON.stringify(raw)) : raw;
+  const copy = raw && typeof raw === "object" ? SaveMigrate.cloneJson(raw) : raw;
   const season = resume(copy);
   armRevision(season);
   // Reading never writes (#7338 C): boot's migrate-and-save (game.js, after
