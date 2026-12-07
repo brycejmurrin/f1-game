@@ -116,7 +116,7 @@ const BUNDLES = {
   }),
   // REAL RACE (#4978 row 6): the Data Hub's JUMP IN / WATCH / HIGHLIGHTS engine. game.js holds the FULL RealRace stub;
   // the first call after this lands creates RealRaceBody once. The hub awaits it; the agent surface loads it for specs.
-  realRace: bundle("LAZY_REAL_RACE", "data", "the real-race bundle", {
+  realRace: bundle("LAZY_REAL_RACE", "data", "real-race bundle", {
     "js/race/tv-graphics.js": () => typeof TvGraphics !== "undefined",
     "js/race/replay-broadcast.js": () => typeof ReplayBroadcast !== "undefined",
     "js/ui/watch-transport.js": () => typeof WatchTransport !== "undefined",
@@ -126,12 +126,12 @@ const BUNDLES = {
   }),
   // DEBRIS (LAZY_DEBRIS, #8255): DebrisWorld's pools. DebrisWorld._load ensures it beside the Rapier import; a miss
   // fails that load, so debris stays off (retryable like a Rapier failure).
-  debrisPools: bundle("LAZY_DEBRIS", "game", "the debris pools", {
+  debrisPools: bundle("LAZY_DEBRIS", "game", "debris pools", {
     "js/physics/debris-pools.js": () => typeof DebrisPools !== "undefined",
   }),
   // DATA (LAZY_DATA): the Jolpica/OpenF1 hub, 154 KB behind ONE menu button; nothing outside reads a Data* global. hub.js
   // calls Data*.create() at EVAL time, so the roster's edges land every tab first. Its door is ensureDataHub.
-  data: bundle("LAZY_DATA", "data", "the data hub bundle", {
+  data: bundle("LAZY_DATA", "data", "data hub", {
     "js/data/api-transport.js": () => typeof F1Transport !== "undefined",
     "js/data/tab-utils.js": () => typeof DataTabUtils !== "undefined",
     "js/data/telemetry-context.js": () => typeof DataTelemetryContext !== "undefined",
@@ -156,13 +156,13 @@ const BUNDLES = {
   }),
   // PACK DECODE (LAZY_PACK_DECODE, #8014 m2): the material strips' PNG inflate / unfilter. Assets._decodeStrip awaits
   // this door (through LazyBundles.live()) before a strip; a miss decodes that strip with ImageBitmaps and retries next.
-  packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode module", {
-    "js/render/shared/png-strip.js": () => typeof PngStripCore !== "undefined",
+  packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode", {
+    "js/render/shared/png-strip.js": () => { try { return PngStripCore; } catch { return false; } },
     "js/render/shared/pack-decode.js": () => typeof PackDecode !== "undefined",
   }),
   // DEFERRED 2048 LIVERY ATLAS (LAZY_DECAL_CACHE, #8015 m1): car-draw's stub schedulePlayerHiRes opens this door on the
   // first desktop ask and draws the preview until it lands; a miss asks again after a pause.
-  decalCache: bundle("LAZY_DECAL_CACHE", "gfx", "the deferred livery atlas upgrade", {
+  decalCache: bundle("LAZY_DECAL_CACHE", "gfx", "livery atlases", {
     "js/car/decal-cache.js": () => typeof DecalCache !== "undefined",
   }),
   // Hand doors: the loaded set and ready map live on the row. The ensure* below keeps its own order.
@@ -507,7 +507,7 @@ function ensureNet() {
     // typeof throws: only probe the globals after a complete load.
     if (!complete || typeof NetPlay === "undefined" || typeof NetLobby === "undefined") {
       // The only place a miss shows: keep the stubs (solo stays playable), null the memo to retry.
-      Log.warn("net", "the multiplayer bundle did not load — VS FRIEND unavailable");
+      Log.warn("net", "the multiplayer bundle did not load");
       netLoad = null;
       return false;
     }
@@ -814,7 +814,7 @@ function ensureAudio() {
       ready: (src) => { restoreOnEngine(); return audioFileLanded(src); },
     });
     if (!ok || au.files.some((f) => !au.loaded.has(f)) || typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
-      Log.warn("audio", "the audio bundle did not load — sound stays silent");
+      Log.warn("audio", "the audio bundle did not load");
       audioLoadFailed();
       return false;
     }
@@ -904,7 +904,7 @@ function loadAgentSurface() {
     // Memoised on the promise, but a FAILED load must not latch for the session:
     // METRICS / the flyby panel ask again on their next open.
     if (netOk === false || realOk === false || !agentOk || !bound) {
-      Log.warn("game", "the agent surface did not fully load — a later ask retries");
+      Log.warn("game", "the agent surface did not fully load");
       _agentLoad = null;
     }
   })().catch((e) => {
