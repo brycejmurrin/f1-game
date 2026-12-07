@@ -334,11 +334,12 @@ function occupancyRefuse() {
       bg.browserRunning.length ? "test-bg" : null,
       pw.suite ? "`playwright test`" : null,
       pw.hostBrowser ? "Playwright MCP browser (`browser_*`)" : null,
+      pw.browserUse ? "browser-use's own Chromium (`browser_exec`)" : null,
     ].filter(Boolean).join(" + ");
     return refuse(
       "playwright_live",
       `${who || "A Playwright process"} is live.`,
-      "Wait for test-bg (`node tools/ci/test-bg.mjs --status`) or close the host MCP browser (`browser_close`) before apex_* browser tools.",
+      "Wait for test-bg (`node tools/ci/test-bg.mjs --status`) or close the host MCP browser (`browser_close`) before apex_* browser tools; browser-use's own Chromium exits with its server (or start apex_debug_chrome first so browser_exec attaches to that one).",
     );
   }
   return null;
