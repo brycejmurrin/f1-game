@@ -1,1 +1,1 @@
-Fixed: On Settings home, the last door tiles (including Screen Layouts and About & Credits) scroll fully above the BACK footer on portrait phones and desktop layouts.
+Fixed: In Settings, moving keyboard or controller focus to the last row now scrolls it clear of the bottom edge instead of leaving it flush against it.

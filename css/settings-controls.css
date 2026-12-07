@@ -191,8 +191,8 @@
 #pm-panel-controls { padding-bottom: var(--tap); }
 #pm-settings-body {
   padding-bottom: calc(var(--tap) + var(--pad));
-  /* .pane only sets scroll-padding-block: var(--gap); the sticky foot is ~--tap
-     tall — match end padding so max scroll and focus scroll clear BACK. */
+  /* .pane only sets scroll-padding-block: var(--gap); match the end pad so a
+     focused last row scrolls clear of the bottom edge, not flush to it (#8977). */
   scroll-padding-bottom: calc(var(--tap) + var(--pad));
 }
 /* The dialog already hides overflow (dialog-platform.css). Nested groups
