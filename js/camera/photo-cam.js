@@ -403,7 +403,7 @@ $("pc-restore").onclick = () => setPhotoUiHidden(false);
 $("pc-fov").oninput = (e) => {
   // As FreeCam.clampFov: never 0/NaN.
   const v = +e.target.value;
-  photoCam.fov = M4.isNum(v) ? M4.clamp(v, 20, 110) : 60;
+  photoCam.fov = M4.isNum(v) ? M4.clamp(v, CamTune.FOV_MIN, CamTune.FOV_MAX) : 60;
 };
 
 const camera = { updatePhotoCam, enterPhotoMode, exitPhotoMode, setPadInput, setRemoteCameraInput, freeCam,
