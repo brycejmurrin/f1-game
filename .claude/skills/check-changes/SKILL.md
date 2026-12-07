@@ -1,6 +1,6 @@
 ---
 name: check-changes
-description: "Use when asked did I break anything, which tests a change needs, pre-push checks, track edits, a cache version bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
+description: "Use when asked did I break anything or a test fails again locally, which tests a change needs, pre-push checks, track edits, a cache version bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
 ---
 
 # Validate changes before committing/pushing
@@ -67,6 +67,13 @@ The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extension
   (a whole group is Bryce's opt-in), the rest named not-run: `references/engine-physics.md`.
 
 Full wrap map (every `apex_*`, never-wrap): `docs/AGENT-SURFACE.md`.
+
+## A test fails twice
+
+The same test file red after your own edit: read the FIRST failure (AGENTS.md rule 1) and check the brief's OWNED tests and FORBIDDEN list. A failure like `X is not defined`
+in a test that loads production files through a VM loader means the loader's stub list is missing the new global (note N2). Third red run of the
+same file: STOP. Do not edit production code to silence a test the brief forbids; never widen a tolerance (rule 9). Push what is verified, list the test, its
+assertion line and the loader under **Not run**, write `next: BLOCKED — <test>` in the Hand-off and end.
 
 ## Output and reading budget
 

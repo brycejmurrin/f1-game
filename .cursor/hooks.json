@@ -4,11 +4,18 @@
     "beforeShellExecution": [
       { "command": "bash .cursor/hooks/shell-guard.sh", "timeout": 30, "failClosed": true }
     ],
-    "preToolUse": [
-      { "command": "bash .cursor/hooks/edit-guard.sh", "timeout": 30, "failClosed": true }
+    "afterShellExecution": [
+      { "command": "bash .cursor/hooks/shell-guard.sh", "timeout": 15, "failClosed": false }
     ],
-    "beforeMCPExecution": [
-      { "command": "bash .cursor/hooks/mcp-guard.sh", "timeout": 10, "failClosed": true }
+    "preToolUse": [
+      { "command": "bash .cursor/hooks/edit-guard.sh", "timeout": 30, "failClosed": true },
+      { "command": "bash .cursor/hooks/mcp-guard.sh", "timeout": 10, "failClosed": true, "matcher": "^MCP:" }
+    ],
+    "afterAgentResponse": [
+      { "command": "bash .cursor/hooks/stop-gate.sh --note-claim", "timeout": 10, "failClosed": false }
+    ],
+    "stop": [
+      { "command": "bash .cursor/hooks/stop-gate.sh", "timeout": 30, "failClosed": false, "loop_limit": 3 }
     ]
   }
 }

@@ -50,11 +50,19 @@ export function guardOwnerOnly(pyText) {
   return new Set([...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]));
 }
 
-/** This session as the steward owner string (`cloud:session_…`), or null off a cloud session. */
+/** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
+const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** This session as the steward owner string (`cloud:session_…` or `cursor:bc-…`), or null off a cloud session.
+ *  Claude cloud sets `CLAUDE_CODE_REMOTE_SESSION_ID`. Cursor cloud does not: it sets `CURSOR_AGENT` and
+ *  `CURSOR_CONVERSATION_ID` to the agent id. A desktop Cursor process can set `CURSOR_AGENT` without that id. */
 export function sessionOwner(env = process.env) {
   const id = env.CLAUDE_CODE_REMOTE_SESSION_ID || "";
-  if (!id) return null;
-  return `cloud:${id.replace(/^cse_/, "session_")}`;
+  if (id) return `cloud:${id.replace(/^cse_/, "session_")}`;
+  const cursor = String(env.CURSOR_CONVERSATION_ID || "");
+  const agent = String(env.CURSOR_AGENT || "");
+  if (agent && agent !== "0" && agent !== "false" && CURSOR_CLOUD_ID.test(cursor)) return `cursor:${cursor}`;
+  return null;
 }
 
 /** argv → { values: {flag: value}, flags: Set, seq, error }. A value flag takes the NEXT token verbatim (a Plan line

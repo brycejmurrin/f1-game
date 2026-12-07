@@ -15,13 +15,12 @@ function fmtTune(d, v) {
   const s = v.toFixed(Math.min(dec, 5));
   return (d.fmt === "signed" && v > 0 ? "+" + s : s) + gateNote(d, v);
 }
-// G owns these latches (seeded from the same keys). A facade without the
-// boolean, or storage that throws, keeps the old fallback.
-function latchHeld(prop, key) {
+// G owns envProbeOff / perChunkOff (game.js boot reads the same apex26.* keys once).
+function latchHeld(prop) {
   try {
     if (G && Object.prototype.hasOwnProperty.call(G, prop) && typeof G[prop] === "boolean") return G[prop];
-  } catch (_) { /* getter threw: storage may still know */ }
-  try { return localStorage.getItem(key) === "1"; } catch (_) { return false; }
+  } catch (_) { /* getter threw: treat as not latched */ }
+  return false;
 }
 function gateNote(d, v) {
   // Both LAMPS chunk knobs answer here. They share every gate, so a note on
@@ -31,11 +30,11 @@ function gateNote(d, v) {
   // ENV REFLECTION carries the same latch shape (apex26.envProbeOff, written on
   // a visible context loss) and the same 0-and-back-on reset in setLightTune.
   if (d.id === "carEnvCube" && v > 0) {
-    return latchHeld("envProbeOff", "apex26.envProbeOff") ? " · held after a display reset — set to 0 and back on to retry" : "";
+    return latchHeld("envProbeOff") ? " · held after a display reset — set to 0 and back on to retry" : "";
   }
   if (!isChunk || !(v > 0)) return "";
   // No backend note: GLX, TLX and WGX all bind per-chunk lamps.
-  if (latchHeld("perChunkOff", "apex26.perChunkOff")) return " · held after a display reset — set to 0 and back on to retry";
+  if (latchHeld("perChunkOff")) return " · held after a display reset — set to 0 and back on to retry";
   const tier = (typeof PerfGov !== "undefined" && PerfGov.autoShed) ? PerfGov.autoShed() : 0;
   if (tier >= 2) return " · held off — this device is missing frames and the governor has shed two tiers; it returns on its own when frames recover";
   if (tier >= 1 && d.id === "perChunkLights" && v > 0.3) return " · capped at 0.3 while the governor has shed a tier (this device is missing frames)";

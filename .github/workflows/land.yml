@@ -796,6 +796,8 @@ jobs:
           # status text names none (CI review 2026-12-03b #4), so it cannot outlive the train it was written under.
           train_seen=false
           WAIT_ON=""
+          TRAIN_PULLS=""
+          EXCLUDE_WHY=""
           train_in_flight() {
             local t
             if [ "$train_seen" = false ]; then
@@ -804,6 +806,7 @@ jobs:
               t=""
               pulls=$(gh api --paginate --method GET "repos/$R/pulls" -f state=open -f base="$DEPLOY_BRANCH" -F per_page=100 2>/dev/null | jq -cs 'add // []' 2>/dev/null) || pulls=""
               if [ -n "$pulls" ]; then
+                TRAIN_PULLS=$pulls
                 t=$(jq -r --arg repo "$R" '
                   map(select(.draft == false and (.head.ref // "" | startswith("train/")) and .head.repo.full_name == $repo
                     and ([.labels[].name] | index("train") != null and index("land") != null and index("hold") == null)))
@@ -993,6 +996,30 @@ jobs:
                 continue
               fi
             fi
+            # F1c: a car the newest open train left out (alone in a red train, or a plan: drop) gets that reason
+            # on its gate instead of the generic park. Reads TRAIN_PULLS from train_in_flight; no extra pulls call.
+            exclude_why() {
+              EXCLUDE_WHY=""
+              [ -n "${TRAIN_PULLS:-}" ] || return 0
+              local body line why in=false
+              body=$(jq -r '[ .[] | select((.head.ref // "") | startswith("train/")) ] | sort_by(.number) | reverse | .[0].body // ""' <<<"$TRAIN_PULLS" 2>/dev/null) || return 0
+              [ -n "$body" ] || return 0
+              while IFS= read -r line; do
+                case "$line" in
+                  "## Not in this train") in=true; continue ;;
+                  "## "*) if [ "$in" = true ]; then break; fi ;;
+                esac
+                if [ "$in" != true ]; then continue; fi
+                case "$line" in
+                  "- #$1: "*)
+                    why=${line#"- #$1: "}
+                    if [ "$why" = "alone in a red train at this head" ] || printf '%s' "$why" | grep -Eq '(^|; )plan:'; then
+                      EXCLUDE_WHY=$why
+                    fi
+                    ;;
+                esac
+              done <<<"$body"
+            }
             ok=true
             WROTE=""
             case "$code" in
@@ -1011,11 +1038,23 @@ jobs:
                       && train_in_flight && [ -n "$WAIT_ON" ]; then
                    # No arm and no retry: the train's merge (Pages, push) or its close (sweep) re-gates this PR.
                    echo "PR #$n: $WAIT_ON in flight"
-                   write_gate "$head" in_progress "" "= merge-gate waiting — a train is in flight; this PR boards the next train" "$line"$'\n\n'"$out" || ok=false
+                   exclude_why "$n"
+                   if [ -n "$EXCLUDE_WHY" ]; then
+                     write_gate "$head" in_progress "" "= merge-gate excluded — ${EXCLUDE_WHY}; a new head re-boards it" "$line"$'\n\n'"$out" || ok=false
+                   else
+                     write_gate "$head" in_progress "" "= merge-gate waiting — a train is in flight; this PR boards the next train" "$line"$'\n\n'"$out" || ok=false
+                   fi
                  elif ! jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null && [ "$(jq -r '.fixer // false' <<<"$t")" != true ] \
                       && ! train_idle "$cisha" "$head"; then
                    # TRAIN FIRST: no arm and no retry; KICK builds the train now, the sweep re-gates for the fallback.
-                   write_gate "$head" in_progress "" "= merge-gate waiting — no train open; this PR boards the next train (arms alone in ${IDLE_LEFT} min)" "$line"$'\n\n'"$out" || ok=false
+                   # A car the newest open train already left out (alone in a red train, or a plan: drop) keeps that
+                   # reason instead of the generic park. train_in_flight already filled TRAIN_PULLS.
+                   exclude_why "$n"
+                   if [ -n "$EXCLUDE_WHY" ]; then
+                     write_gate "$head" in_progress "" "= merge-gate excluded — ${EXCLUDE_WHY}; a new head re-boards it" "$line"$'\n\n'"$out" || ok=false
+                   else
+                     write_gate "$head" in_progress "" "= merge-gate waiting — no train open; this PR boards the next train (arms alone in ${IDLE_LEFT} min)" "$line"$'\n\n'"$out" || ok=false
+                   fi
                    KICK=true
                  elif write_gate "$head" completed success "$line" "$out"; then
                    # ONE arm per run, in resolve's order: the first pass wins; the merge it makes moves the tip.

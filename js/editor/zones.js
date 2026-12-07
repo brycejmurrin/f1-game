@@ -12,7 +12,6 @@ const TrackZones = (function () {
   // hwZones to the engine's index fractions; the rest are read as arc
   // fractions of the built lap). bankZones are { frac, angleDeg, widthM },
   // elevations / bridges { s, … }, hwZones { s0, s1, … } — sanitize's shapes.
-  const wrap01 = (v) => M4.wrapMod(v, 1);
   function cumArc(pts) {
     const c = [0];
     for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; c.push(c[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
@@ -24,7 +23,7 @@ const TrackZones = (function () {
    *  flip swaps the ends (REVERSE). angleDeg is never touched: its SIGN is not
    *  the camber side (mesh.js reads that off curvature), a negative is adverse. */
   function zoneMap(d, at, flip) {
-    const pt = (key) => (z) => { const f = at(z[key], "p"); return f == null ? null : Object.assign({}, z, { [key]: wrap01(f) }); };
+    const pt = (key) => (z) => { const f = at(z[key], "p"); return f == null ? null : Object.assign({}, z, { [key]: M4.wrapMod(f, 1) }); };
     const range = (z) => {
       // Full-lap width has no movable endpoints; retain its storage sentinel.
       if (z.s0 === 0 && z.s1 === 1) return Object.assign({}, z);
@@ -34,7 +33,7 @@ const TrackZones = (function () {
       if (b == null) b = at(z.s1, "s1");
       if (a == null || b == null) return null;
       if (flip) { const t = a; a = b; b = t; }
-      return Object.assign({}, z, { s0: wrap01(a), s1: wrap01(b) });
+      return Object.assign({}, z, { s0: M4.wrapMod(a, 1), s1: M4.wrapMod(b, 1) });
     };
     const each = (list, fn) => (Array.isArray(list) ? list : []).map(fn).filter(Boolean);
     // Authored scenery props (slice H) are arc-fraction keyed like elevations —
@@ -117,7 +116,7 @@ const TrackZones = (function () {
       if (l2 > 0) tp = Math.min(1 - 1e-6, Math.max(1e-6, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
     }
     const at = (f, role) => {
-      const x = wrap01(f) * LO;
+      const x = M4.wrapMod(f, 1) * LO;
       let k = 0;
       while (k < A.length - 2 && x > A[k + 1][0]) k++;
       if (ins && k === gap) {
@@ -154,6 +153,6 @@ const TrackZones = (function () {
     return typeof ElevPresets !== "undefined" ? ElevPresets.sanitize(newPts, next) : next;
   }
 
-  return Object.freeze({ wrap01, cumArc, withZones, remapZones });
+  return Object.freeze({ wrap01: (v) => M4.wrapMod(v, 1), cumArc, withZones, remapZones });
 })();
 Object.freeze(TrackZones);

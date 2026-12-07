@@ -56,7 +56,8 @@ const CANON = [
   ["merge commits only", /Merge commits only, never squash\s+or rebase/i, "AGENTS.md"],
   // 2026-11-18 (owner request): workers never cancel; the orchestrator's CI acts live in skill steward §CI.
   ["never cancel", /WORKERS NEVER CANCEL AN ACTIONS RUN/, "AGENTS.md"],
-  ["commit in two calls", /Commit in two calls: stage in its own command/, "AGENTS.md"],
+  // 2026-12-07 (CS-C): rule 12 no longer repeats loop steps 4–5; the loop block is the home.
+  ["commit in two calls", /# 4\. stage in its own call/, "AGENTS.md"],
   ["push without a pipe", /no output pipe/i, "AGENTS.md"],
   // 2026-11-11 (decision 5, #5429): one reading of check-ins — event-driven, one fallback when the subscription is refused.
   ["no timers", /No timed\s+check-ins while it works/i, "AGENTS.md"],

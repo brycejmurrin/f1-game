@@ -20,6 +20,7 @@ import { profileOptionProblem } from "../perf/lib.mjs";
 import { captureIdentity, sourceIdentity, surveyGlEnvironment } from "../lib/survey-scenarios.mjs";
 import { loadSurveyDesigns } from "../lib/custom-survey-locations.mjs";
 import {
+  SURVEY_PRESET_KEYS,
   estimateSurveyMs,
   pngBytesProblem,
   surveyTerminalState,
@@ -491,22 +492,30 @@ export function createExtras(ctx) {
         return { argv: nodeArgv("shot/capture-job.mjs", ...placement, out, ...settings), requestInputs: [...placement, ...settings] };
       }
       case "shot_survey": {
+        const preset = String(a.preset || "scenery");
+        const label = String(a.label || "survey");
+        const planArgs = { ...pickPlanArgs(a), ...a.planArgs };
+        const fracs = a.fracs?.length ? a.fracs : undefined;
         let tracks, designsAbs;
         try {
           surveyBackend(a.backend);
+          if ((a.track != null) === (a.tracks != null)) throw new Error("pass exactly one of track or tracks");
+          if (preset !== "custom" && !SURVEY_PRESET_KEYS.includes(preset)) {
+            throw new Error(`preset must be custom or one of ${SURVEY_PRESET_KEYS.join(", ")}`);
+          }
+          if (a.count != null && (!Number.isInteger(a.count) || a.count < 1)) throw new Error("count must be a positive integer");
           const loaded = a.designs ? loadDesigns(a.designs) : null;
-          const custom = loaded?.designs;
+          const customDesigns = loaded?.designs;
           designsAbs = loaded?.abs;
           tracks = normalizeSurveyTracks({
             track: a.track,
-            tracks: a.tracks == null ? undefined : (Array.isArray(a.tracks) ? a.tracks : String(a.tracks).split(",")),
-          }).map((id) => custom?.locations.has(id) ? id : needTrack(id));
+            tracks: typeof a.tracks === "string" ? a.tracks.split(",").map((id) => id.trim()).filter(Boolean) : a.tracks,
+          }).map((id) => customDesigns?.locations.has(id) ? id : needTrack(id));
+          prepareSurveyPlans({ ...planArgs, preset, label, tod: a.tod, count: a.count, fracs, select: a.select, customDesigns }, tracks);
         } catch (e) {
           if (e.refuse) throw e;
-          throw Object.assign(new Error("tracks"), { refuse: refuse("bad_args", String(e.message || e), "shot_survey needs track or tracks.") });
+          throw Object.assign(new Error("shot_survey plan"), { refuse: refuse("bad_args", String(e.message || e), "Check the track selector and shot survey settings.") });
         }
-        const preset = String(a.preset || "scenery");
-        const label = String(a.label || "survey");
         const out = assertSafeOut(a.out || (tracks.length === 1
           ? `artifacts/track-survey/${tracks[0]}-${label}`
           : `artifacts/track-survey/${tracks.join("-")}-${label}`));
@@ -527,8 +536,8 @@ export function createExtras(ctx) {
           ...(a.backend ? ["--backend", a.backend] : []),
           ...(a.tod ? ["--tod", String(a.tod)] : []),
           ...(a.count != null ? ["--count", String(a.count)] : []),
-          ...(Array.isArray(a.fracs) && a.fracs.length ? ["--fracs", a.fracs.join(",")] : []),
-          ...(a.planArgs && Object.keys(a.planArgs).length ? ["--plan-json", JSON.stringify(a.planArgs)] : []),
+          ...(fracs ? ["--fracs", fracs.join(",")] : []),
+          ...(Object.keys(planArgs).length ? ["--plan-json", JSON.stringify(planArgs)] : []),
         );
         return { argv };
       }

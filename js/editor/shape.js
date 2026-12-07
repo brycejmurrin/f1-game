@@ -11,13 +11,12 @@ const TrackShape = (function () {
   "use strict";
   const TAU = Math.PI * 2;
   const hyp = Math.hypot;
-  const wrapI = (i, N) => M4.wrapMod(i, N);
   const mod2pi = (a) => ((a % TAU) + TAU) % TAU;
   const wrapAngle = (a) => { a = mod2pi(a); return a > Math.PI ? a - TAU : a; };
 
   /** Heading at control point i by centred difference over the closed loop. */
   function heading(pts, i) {
-    const N = pts.length, a = pts[wrapI(i - 1, N)], b = pts[wrapI(i + 1, N)];
+    const N = pts.length, a = pts[M4.wrapMod(i - 1, N)], b = pts[M4.wrapMod(i + 1, N)];
     return Math.atan2(b[0] - a[0], b[1] - a[1]);
   }
   function polyLen(pts, closed = true) {
@@ -214,7 +213,7 @@ const TrackShape = (function () {
     const N = pts.length, out = [];
     const cr = (p0, p1, p2, p3, t) => { const t2 = t * t, t3 = t2 * t; return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3); };
     for (let i = 0; i < N; i++) {
-      const a = pts[wrapI(i - 1, N)], b = pts[i], c = pts[wrapI(i + 1, N)], d = pts[wrapI(i + 2, N)];
+      const a = pts[M4.wrapMod(i - 1, N)], b = pts[i], c = pts[M4.wrapMod(i + 1, N)], d = pts[M4.wrapMod(i + 2, N)];
       for (let j = 0; j < sub; j++) { const t = j / sub; out.push([cr(a[0], b[0], c[0], d[0], t), cr(a[1], b[1], c[1], d[1], t)]); }
     }
     return out;
@@ -226,7 +225,7 @@ const TrackShape = (function () {
     return area2 < 1e-9 ? Infinity : (ab * bc * ca) / (2 * area2);
   }
   /** Rotate so index j becomes 0. */
-  function rotate(pts, j) { j = wrapI(j, pts.length); return pts.slice(j).concat(pts.slice(0, j)); }
+  function rotate(pts, j) { j = M4.wrapMod(j, pts.length); return pts.slice(j).concat(pts.slice(0, j)); }
   /** Nearest point on the closed polyline to (x, z): { i, f, x, z, d, s } with s the arc from index 0. */
   function project(pts, x, z) {
     const N = pts.length;
@@ -361,7 +360,7 @@ const TrackShape = (function () {
     return false;
   }
 
-  return { wrapI, mod2pi, wrapAngle, heading, polyLen, centroid, signedArea, straightPts, arcPts, arcSteps, clothoidPts, dubins, dubinsWords, dubinsSample,
+  return { wrapI: M4.wrapMod, mod2pi, wrapAngle, heading, polyLen, centroid, signedArea, straightPts, arcPts, arcSteps, clothoidPts, dubins, dubinsWords, dubinsSample,
     rdp, resample, catmull, menger, rotate, project, enforceSpacing, convexHull, segIntersect, crossings, clearance, rng, spanIndices, inSpan };
 })();
 Object.freeze(TrackShape);

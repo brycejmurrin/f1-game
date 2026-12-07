@@ -5,7 +5,7 @@ Summary: On the phone tier the scaled buffer is the canvas and the browser does 
 Kind: measurement · Re-measure-by: 2026-12-20
 
 Rendering lane, branch `claude/render-sharpness-parity-1118`. Path: TLX on three's WebGPU backend, phone tier
-(D-013). Follows [RENDER-FRAME-COST-2026-11-18](RENDER-FRAME-COST-2026-11-18.md).
+(D-013). Follows [RENDER-FRAME-COST-2026-11-18](../../notes/RENDER-FRAME-COST-2026-11-18.md).
 
 **Evidence class.** The trace is code-read by two independent readers. Sizes and pass counts are counts and
 carry to a phone. Every picture and metric below is **software pixels** (Dawn over Lavapipe; the compositor is

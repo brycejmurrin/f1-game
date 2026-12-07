@@ -60,7 +60,7 @@ const SaveFile = (function () {
     }
     return groups;
   }
-  const clone = (d) => JSON.parse(JSON.stringify(d));
+  const clone = (d) => SaveMigrate.cloneJson(d);
   const LADDER = Object.freeze({
     career: { v: () => SaveMigrate.CAREER_V, up: (d, v) => (isObj(d) ? SaveMigrate.migrateCareer(Object.assign(clone(d), { v })) : null) },
     settings: { v: () => 1, up: (d) => settingsGroups(d) },
