@@ -24,7 +24,9 @@ function boot({ ensureNet = () => Promise.resolve(true), top = () => null, racin
     $: (id) => btns[id] || (btns[id] = { id, addEventListener() {} }),
   };
   const ctx = vm.createContext({
-    Log: { info() {}, warn() {} }, Promise, GameAudio: { uiSelect() {} }, 
+    Log: { info() {}, warn() {} }, Promise, GameAudio: { uiSelect() {} },
+    // Screens.go (js/ui/layers.js, #7924 m8a): the one hidden writer, over G.els here.
+    Screens: { go(id, o) { if (typeof o === "boolean") { G.els[id].hidden = o; return; } for (const h of (o && o.hide) || []) G.els[h].hidden = true; G.els[id].hidden = false; } },
     UiLayers: { inRace: () => racing, top: () => top() },
     GhostShare: { consumeHash: async () => { if (!hash.on) return null; log.consumed++; return { ok: true, track: "monza" }; } },
     DailyChallenge: { dayKey: () => "2026-10-10" }, Tracks: { LIST: [{ id: "monza" }] },
