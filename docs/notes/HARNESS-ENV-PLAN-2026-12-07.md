@@ -67,7 +67,7 @@ Reader = the line on `ae551598` that reads the name. "no reader" = no code reads
 | `GROK_API_KEY` | I | `tools/ci/vendor-doctor.mjs:34` (second name after `XAI_API_KEY`) | keep on I; not on W (D4) |
 | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | I | `tools/mcp/browserstack-mcp.sh:53,58`, `tools/mcp/mcp-smoke.mjs:161` | D9: the `browserstack` MCP server fails to connect in W for want of them |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | I (set), W (platform placeholders) | only `AWS_DEFAULT_REGION` by name, `tools/perf/devicefarm-iphone.mjs:45`; the `aws` CLI it spawns (`:53-55`) reads the keys, and no setup script installs `aws` | drop from I unless the Device Farm lane is live (D9); W: nothing to do |
-| `GH_TOKEN` | W | `tools/ci/github-token.mjs:42`, the `gh` CLI; the proxy overrides it (above) | drop from W (D1) |
+| `GH_TOKEN` | W | `tools/ci/github-token.mjs:42`, the `gh` CLI; the proxy overrides it (above) | replace the PAT with a non-secret placeholder (D1): `gh` refuses to start with no token, and the proxy ignores its value |
 | `GITHUB_TOKEN` | nowhere | `tools/ci/github-token.mjs:42` (fallback) | leave unset |
 
 Names waiting on PRs (none is set anywhere today):
@@ -121,7 +121,7 @@ goes to #9101 as one comment (A4).
 | # | act | Done when |
 |---|---|---|
 | B1 | Answer D1–D9 on this PR with `decision:` comments | each decision has his comment |
-| B2 | If D1 = drop: W → Edit → remove `GH_TOKEN`; then revoke that PAT at GitHub → Settings → Developer settings → Fine-grained tokens (skip the revoke if it is the same token as the `LAND_TOKEN` repository secret) | `get_environment` in a W session lists no `GH_TOKEN`; A1's proof run passes |
+| B2 | If D1 = b or c: W → Edit → set `GH_TOKEN` to a non-secret placeholder such as `proxy-supplies-auth` (do not delete the variable: `gh` will not start without one); then revoke that PAT at GitHub → Settings → Developer settings → Fine-grained tokens (skip the revoke if it is the same token as the `LAND_TOKEN` repository secret) | a fresh W session's `GH_TOKEN` is the placeholder and `gh api user` still answers; A1's proof run passes |
 | B3 | If D2 = add: set `APEX_ACCOUNT=fullaccess-h` on H and Full Access | A7's session reads it in both lists |
 | B4 | Cursor: wait for the weekly reset, or add prepaid credit for API launches | a launch through #8973's tool returns an agent id, not a balance refusal |
 | B5 | After #8973 merges: mint a repository-scoped Cursor write key; save as `APEX_CURSOR_WRITE_API_KEY` on I | fresh I session: the lifecycle tool's dry run reports the write binding configured |
@@ -155,7 +155,7 @@ Answer each on the PR as `decision: D<n> <option>`. The six questions the ENV W 
 
 | # | question | options | pick |
 |---|---|---|---|
-| D1 | W's `GH_TOKEN` (your fine-grained PAT) | a: keep · b: drop from W · c: drop and revoke the PAT | **c**. The proxy authenticates every GitHub call, so nothing uses it; it is an owner token in plain text that a tool bypassing the proxy could use as you |
+| D1 | W's `GH_TOKEN` (your fine-grained PAT) | a: keep · b: swap the PAT for a placeholder on W · c: swap and revoke the PAT | **c**. Measured by the ENV W session at 20:05Z: `gh api user` works with a dummy `GH_TOKEN`, and `gh` refuses to start with none. The proxy authenticates every GitHub call, so nothing uses it; it is an owner token in plain text that a tool bypassing the proxy could use as you |
 | D2 | `APEX_ACCOUNT` | a: keep on W and I only · b: also set it on H and Full Access · c: remove it | **b**. W needs it (without it a W session resolves Full Access); H and Full Access work by the default today, and naming the account makes that explicit |
 | D3 | Cursor key on workers | a: main key · b: `_B` key · c: none | **c**. Workers launch nothing; both keys live on I |
 | D4 | Grok on workers | a: key + CLI on W · b: none | **b**. Same reason; Grok cloud work goes through Cursor agents anyway |
