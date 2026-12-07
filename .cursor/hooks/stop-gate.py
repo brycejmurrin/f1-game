@@ -612,12 +612,19 @@ def pr_snapshot():
         return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
     head = data.get("sha") or sha
     cache_body(head, data.get("body") or "")
+    changed = data.get("changed_files")
+    number = data.get("number")
+    if not isinstance(changed, int) or changed <= 0:
+        if number:
+            resolved = gh_api("repos/brycejmurrin/f1-game/pulls/%s" % number, ".changed_files")
+            if isinstance(resolved, int):
+                changed = resolved
     runs = gh_api(
         "repos/brycejmurrin/f1-game/actions/workflows/ci.yml/runs?head_sha=%s&per_page=8" % head,
         "[.workflow_runs[] | {status,conclusion,event}]",
     )
     return {
-        "changed_files": data.get("changed_files"),
+        "changed_files": changed,
         "draft": data.get("draft"),
         "sha": head,
         "ci_runs": runs if isinstance(runs, list) else None,
