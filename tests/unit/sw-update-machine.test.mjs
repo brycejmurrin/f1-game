@@ -103,7 +103,7 @@ test("an unchanged sw.js installs the new build when the chip is ready, not afte
 });
 
 // #9136 M1: the boot guard's version.json read is bounded. An answer that lands past its
-// 3 s deadline (here: a race already running) never reloads and never reports guardOk,
+// 3.5 s deadline (here: a race already running) never reloads and never reports guardOk,
 // so UpdateCheck's failed-read backoff offers the chip instead; an answer in time still
 // reloads once per build (apex26.shellReloadedTo).
 function guardPage({ answer, timers }) {
@@ -131,9 +131,9 @@ const newer = { ok: true, json: async () => ({ build: N + 1 }) };
 test("a version.json answer past the guard's deadline does not reload a race in progress (#9136 M1)", async () => {
   const answer = deferredAnswer(), timers = [];
   const page = guardPage({ answer, timers });
-  const deadline = timers.find((t) => t.ms === 3000);
-  assert.ok(deadline, "the guard arms a 3 s deadline on its read");
-  deadline.f();                        // the read stalls past 3 s; the player is racing by now
+  const deadline = timers.find((t) => t.ms === 3500);
+  assert.ok(deadline, "the guard arms a 3.5 s deadline on its read");
+  deadline.f();                        // the read stalls past 3.5 s; the player is racing by now
   answer.resolve(newer);
   await flush();
   assert.deepEqual(page.replaced, [], "no location.replace mid-race");
@@ -157,5 +157,5 @@ test("an answer in time still reloads once per build before the menu (#9136 M1)"
   await flush();
   assert.deepEqual(page.replaced, ["/?b=" + (N + 1)]);
   assert.equal(page.session.get("apex26.shellReloadedTo"), String(N + 1));
-  assert.equal(timers.find((t) => t.ms === 3000).cleared, true, "the settled read clears its deadline");
+  assert.equal(timers.find((t) => t.ms === 3500).cleared, true, "the settled read clears its deadline");
 });
