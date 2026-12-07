@@ -6,7 +6,7 @@
 var DrivingCues = (function () {
   "use strict";
 
-  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60;
+  const FIXED_DT = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.FIXED_DT) || 1 / 60, PC = PhysicsConsts;
   const LOOK_LO = 0.9, LOOK_HI = 2.0;
   const K_CALL = 0.012;          // |k| above this is a corner worth calling
   const CALL_COOLDOWN_M = 80;    // metres of arc between calls
@@ -181,16 +181,16 @@ var DrivingCues = (function () {
       const dt = lastMs ? Math.min(0.1, (now - lastMs) / 1000) : FIXED_DT;
       lastMs = now;
 
-      const PC = (typeof PhysicsConsts !== "undefined") ? PhysicsConsts : {};
       const estimate = conditionAware && typeof BrakeCue !== "undefined" && BrakeCue.conditionCapacity
         ? BrakeCue.conditionCapacity(p, PC, capacity, dt) : null;
-      const lat = estimate ? estimate.lat : PC.LAT_MAX || 22, brake = estimate ? estimate.brake : PC.BRAKE || 22, df = (estimate && estimate.df) || 0;
-      const vt = (G.vTop ? G.vTop() : 0) || (PC.VMAX || 72);
-      const lookLo = 28 * Math.max(vt / (PC.VMAX || 72), 0.05);
+      const lat = estimate ? estimate.lat : PC.LAT_MAX, brake = estimate ? estimate.brake : PC.BRAKE, df = (estimate && estimate.df) || 0;
+      const vRef = PC.VMAX;
+      const vt = (G.vTop ? G.vTop() : 0) || vRef;
+      const lookLo = 28 * Math.max(vt / vRef, 0.05);
       const lookHi = Math.max(lookLo, vt * vt / (2 * Math.max(brake, 1)));
       // Condition-aware, the lookahead keeps its SECONDS of warning before the braking point: a
       // wet stop is longer by BRAKE/brake, so the same lookSec would see the corner that much later.
-      const reach = estimate ? (PC.BRAKE || 22) / Math.max(brake, 1) : 1;
+      const reach = estimate ? PC.BRAKE / Math.max(brake, 1) : 1;
       const look = clamp(Math.abs(p.speed) * cfg.lookSec * reach, lookLo, lookHi);
       const L = track.total || 1;
       const nS = clamp(Math.round(look / 30), 4, 16);

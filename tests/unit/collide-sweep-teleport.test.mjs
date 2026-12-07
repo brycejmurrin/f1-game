@@ -147,6 +147,13 @@ test("bucketed sweep is bit-identical to the all-pairs walk on crowded fields (s
   assert.ok(contacts > 0, "anti-vacuity: the packs made contact");
 });
 
+test("#7125 tow/blocker budgets are read from PhysicsConsts (34 / 4 / 2.2 / 22)", () => {
+  assert.equal(PhysicsConsts.TOW_RANGE, 34);
+  assert.equal(PhysicsConsts.TOW_HALF_W, 4);
+  assert.equal(PhysicsConsts.BLOCKER_HALF_W, 2.2);
+  assert.equal(PhysicsConsts.BRAKE, 22);
+});
+
 test("a tunnelling pair at the end of a 16-car order, across the lap seam, is still swept", () => {
   for (const broadphase of [true, false]) {
     const { collision, G } = setupAB(broadphase), cars = [];
