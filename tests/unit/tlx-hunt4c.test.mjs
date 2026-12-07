@@ -19,6 +19,7 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
 
@@ -256,7 +257,7 @@ test("A-H4: freeInstanced / a geometry swap drop the attribute caster's render o
   assert.equal(d2, 1);
   assert.equal(h.caster(b), null, "gone from castScene");
   assert.equal(b._shCasterArr, null, "C5: never pack into a freed caster");
-  assert.match(SHADOW, /let casterAttr = true;\s*try \{ casterAttr = localStorage\.getItem\("apex26\.tlxCasterAttr"\) !== "0"; \}/);
+  assert.match(SHADOW, /let casterAttr = true;\s*casterAttr = TLXUtil\.latchOn\("apex26\.tlxCasterAttr"\);/);
   assert.equal((SHADOW.match(/apex26\.tlxCasterAttr/g) || []).length, 3, "read in one place (+ two comments)");
 });
 
@@ -294,7 +295,7 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
   const VPm = new Float32Array(new THREE.Matrix4().elements);
   shadowSys.shadowBegin(VPm); shadowSys.castShadow({ geo: g }, new Float32Array(new THREE.Matrix4().elements)); shadowSys.shadowEnd();
   const GameStore = { store: { get: (k, d) => (k in store ? store[k] : d), raw: () => null } };
-  const mk = new Function("THREE", "TSL", "renderer", "scene", "camera", "lit", "post", "shadowSys", "localStorage", "Log", "SOFT", "GameStore", `"use strict";
+  const mk = new Function("THREE", "TSL", "renderer", "scene", "camera", "lit", "post", "shadowSys", "localStorage", "Log", "SOFT", "GameStore", "TLXUtil", `"use strict";
     ${MIRROR}
     let mirRT = null, mirCam = null, _mirRect = null, _mirUsed = false, _glassProbeGeo = null, _mirDead = false;
     const W = 320, H = 180, presentW = 320, presentH = 180, wantSpatialUpscale = () => false;
@@ -331,8 +332,9 @@ async function mirrorWarmRig(t, { ls = {}, store = {}, soft = false } = {}) {
     return { mirrorBegin, present, request: () => { _warmRequested = true; _warmAttempts = 0; }, pending: () => _warmPending,
       warming: () => !!_warmPending, stages: _warmStages, mirRT: () => mirRT, mirUsed: () => _mirUsed,
       owed: () => _mirWarmOwed, lazyOn: _mirWarmLazy, swapPost: next => { post = next; } };`);
-  const R = mk(THREE, TSL, renderer, scene, camera, lit, post, shadowSys, { getItem: (k) => (k in ls ? ls[k] : null) },
-    globalThis.Log, soft, GameStore);
+  const storage = { getItem: (k) => (k in ls ? ls[k] : null) };
+  const R = mk(THREE, TSL, renderer, scene, camera, lit, post, shadowSys, storage,
+    globalThis.Log, soft, GameStore, seedTlxUtil({ localStorage: storage }, storage));
   // Every compileAsync and render, with the target it ran against.
   const compiles = [], draws = [];
   const c0 = renderer.compileAsync.bind(renderer), r0 = renderer.render.bind(renderer);
@@ -528,8 +530,8 @@ test("B-F3.1: tlx.js wiring — mirrorBegin's gate after the in-flight refusal, 
   assert.ok(mb.indexOf("mirrorWarmGate()") < mb.indexOf("prepareMirrorTarget(w, h)"));
   assert.match(TLX, /\n\s*if \(!_warmPending && !_deviceLost\) \{ if \(_warmRequested\) startProgramWarm\(opts\); else if \(_mirWarmReq\) startMirrorWarm\(opts\); else if \(_rigWarm\) startRigWarm\(\); \}\n\s*if \(_warmPending\) return;/,
     "present() starts it where it starts the entry warm, and paints nothing while it runs");
-  assert.match(TLX, /let _mirWarmLazy = false;\s*try \{ _mirWarmLazy = localStorage\.getItem\("apex26\.tlxMirWarmLazy"\) === "1"; \}/, "opt-in: unset is the eager stage");
-  assert.equal((TLX.match(/localStorage\.getItem\("apex26\.tlxMirWarmLazy"\)/g) || []).length, 1, "read once");
+  assert.match(TLX, /let _mirWarmLazy = false;\s*_mirWarmLazy = TLXUtil\.latchUnless1\("apex26\.tlxMirWarmLazy"\);/, "opt-in: unset is the eager stage");
+  assert.equal((TLX.match(/TLXUtil\.latchUnless1\("apex26\.tlxMirWarmLazy"\)/g) || []).length, 1, "read once");
   assert.match(read("js/render/three/tlx-debug.js"), /mirrorDeferred: S\._warmStages\.mirrorDeferred, mirrorLazy: S\._warmStages\.mirrorLazy/, "memState().warm reports both");   // __tlx lives in tlx-debug.js (#6821)
   // The mirror stage is ONE function shared by every warm (no drift between the eager, the deferred and the
   // rig warm's menu-path compiles).

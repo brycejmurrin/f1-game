@@ -18,6 +18,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 
 const read = (rel) => fs.readFileSync(new URL(`../../${rel}`, import.meta.url), "utf8");
 
@@ -38,6 +39,7 @@ function boot(opt = {}) {
   const ls = opt.lampStatic ? (k) => (k === "apex26.tlxLampStatic" ? "1" : null) : () => null;
   const ctx = vm.createContext({ window: {}, localStorage: { getItem: ls }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+  seedTlxUtil(ctx, ctx.localStorage);
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile: false, softwareGL: false });
@@ -109,6 +111,7 @@ function bootWgpu(isMobile) {
     render() {}, autoClear: true };
   const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+  seedTlxUtil(ctx, ctx.localStorage);
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile, softwareGL: false });
@@ -268,6 +271,7 @@ function webkitSwitch({ ua, pin = null, ls = {} }) {
   // The sniff lives in the GLX facade (#7434): evaluate it under this UA, as the shell does before tlx.js.
   const ctx = vm.createContext({ ua, GLX: facade(ua), _glPin: pin,
     localStorage: { getItem: (k) => (k in local ? local[k] : null), setItem: (k, v) => { local[k] = String(v); } } });
+  seedTlxUtil(ctx, ctx.localStorage);
   vm.runInContext(src.slice(from, end) + "\n globalThis.r = { isWebKit, _webkitStayGL, _latchWebKitGL };", ctx, { filename: absSrc("js/render/three/tlx.js") });
   return { local, ...ctx.r };
 }
@@ -321,6 +325,7 @@ function bootGL({ isMobile, bound = true, gl: glOn = true } = {}) {
     getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true };
   const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
     Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+  seedTlxUtil(ctx, ctx.localStorage);
   vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
   vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
   const sys = ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => !!renderer.backend?.isWebGPUBackend, isMobile, softwareGL: false });
@@ -361,6 +366,7 @@ test("A-P2W: on WebGPU every shadow map hints its unread R8 colour discard (vend
     const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true };
     const ctx = vm.createContext({ window: {}, localStorage: { getItem: (k) => (k === "apex26.tlxTagDiscard" ? ls : null) }, Log: { warn() {} },
       Float32Array, Math, Array, Object, WeakMap, Map, Set, Number });
+    seedTlxUtil(ctx, ctx.localStorage);
     vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
     vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
     // mk() swallows writes, so RenderTarget alone is a recording object (unknown members still mk()).

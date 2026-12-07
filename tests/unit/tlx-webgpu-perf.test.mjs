@@ -20,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { vendorModule, bindImports } from "../helpers/vendor-class.mjs";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -139,6 +140,7 @@ function chunkedSys(over = {}) {
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Array, Map, Math };
   vm.createContext(sandbox);
   seedLog(sandbox);
+  seedTlxUtil(sandbox, sandbox.localStorage);
   vm.runInContext(read("js/render/shared/chunk-bins.js").replace(/^const\b/gm, "var"), sandbox, { filename: absSrc("js/render/shared/chunk-bins.js") });
   vm.runInContext(read("js/render/three/tlx-chunked.js"), sandbox, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sandbox.window.TLXShaders.chunked(THREE, { isWebGPU: () => true, releaseGeometry() {}, ...over });

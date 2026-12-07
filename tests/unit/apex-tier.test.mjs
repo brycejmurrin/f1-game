@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -583,9 +584,11 @@ test("shadowUhd on the shadow system requires float32-filterable and stays off o
   const boot = ({ mobile = false, filt = false, feature = null } = {}) => {
     const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true,
       hasFeature: (n) => filt && n === "float32-filterable" };
-    const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
+    const ls = { getItem: () => null };
+    const ctx = vm.createContext({ window: {}, localStorage: ls, Log: { warn() {} },
       Float32Array, Math, Array, Object, WeakMap, Map, Set, Number,
       ...(feature == null ? {} : { GfxQuality: { feature: (n) => feature && n === "shadowUhd" } }) });
+    seedTlxUtil(ctx, ls);
     vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
     vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
     return ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => true, isMobile: mobile, softwareGL: false });
