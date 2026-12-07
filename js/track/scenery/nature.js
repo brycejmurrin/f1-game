@@ -157,7 +157,9 @@ const SceneryNature = (function () {
     // trunks stand closer than TREE_GAP. Still far below any deliberate copse
     // spacing.
     const TREE_GAP = 1.0;
-    const planted = new Map();   // 1 m cell -> [[x, z], …]
+    const planted = new Map();   // 1 m cell (cellKey) -> [[x, z], …]
+    // Numeric cell keys, as build-props.js cellMap: 9 template strings per tree query cost ~4 VM ms a spa build (#9055).
+    const cellKey = (cx, cz) => cx * 100003 + cz;
     // LAYERED-BANK SLOT. spectatorHill is called in layered pairs (a tall pale
     // cut and a short red one over the same span at the same gap); the slot is
     // what keeps the two apart. It counts CALLS, not heights: a hash of
@@ -170,12 +172,12 @@ const SceneryNature = (function () {
     const spotOccupied = (x, z, reserve = true) => {
       const cx = Math.floor(x / TREE_GAP), cz = Math.floor(z / TREE_GAP);
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        const cell = planted.get(`${cx + i}|${cz + j}`);
+        const cell = planted.get(cellKey(cx + i, cz + j));
         if (cell) for (const q of cell)
           if (Math.hypot(q[0] - x, q[1] - z) < TREE_GAP) return true;
       }
       if (!reserve) return false;
-      const key = `${cx}|${cz}`;
+      const key = cellKey(cx, cz);
       if (!planted.has(key)) planted.set(key, []);
       planted.get(key).push([x, z]);
       return false;
@@ -187,7 +189,7 @@ const SceneryNature = (function () {
     const pineFacetsNear = (x, z, reach) => {
       const res = [], cx = Math.floor(x / PINE_CELL), cz = Math.floor(z / PINE_CELL);
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        const cell = pineFacetGrid.get(`${cx + i}|${cz + j}`);
+        const cell = pineFacetGrid.get(cellKey(cx + i, cz + j));
         if (cell) for (const q of cell)
           if (Math.hypot(q.x - x, q.z - z) < q.reach + reach) res.push(q.facets);
       }
@@ -198,7 +200,7 @@ const SceneryNature = (function () {
     // (or of the opposite one), so |nx_G -+ nx_F| <= 0.0447 and a binary-searched window of a neighbour's
     // facets holds every candidate. The exact test still decides (A·H15, tests/unit/track-build-load.test.mjs).
     const pineFacetsAdd = (x, z, reach, facets) => {
-      const key = `${Math.floor(x / PINE_CELL)}|${Math.floor(z / PINE_CELL)}`;
+      const key = cellKey(Math.floor(x / PINE_CELL), Math.floor(z / PINE_CELL));
       if (!pineFacetGrid.has(key)) pineFacetGrid.set(key, []);
       // A NaN facet never clashes (each comparison with it is false) and would break the sort the search needs.
       const sorted = facets.filter((F) => F.every(Number.isFinite)).sort((A, B) => A[0] - B[0]), flat = new Float64Array(sorted.length * 4);
@@ -1396,34 +1398,33 @@ const SceneryNature = (function () {
         const a = anchor(k, side, gap);
         const b = [a.r, a.u, a.t];
         const ac = vadd(a.c, a.t, sShift);   // layer nudge, along the road
+        // #2204 — Fit each tread to the neighbour bisector (shorten inside,
+        // lengthen outside) without clamping to `spacing`, then cap at the
+        // curvature-scaled arc so a hairpin fold cannot stretch a tread
+        // across the apex. The neighbours and κ do not depend on the row (#9055).
+        const nodes = Math.max(1, Math.round(spacing / ds));
+        const prev = anchor((k - nodes + n) % n, side, gap);
+        const next = anchor((k + nodes) % n, side, gap);
+        const e1x = a.c[0] - prev.c[0], e1z = a.c[2] - prev.c[2];
+        const e2x = next.c[0] - a.c[0], e2z = next.c[2] - a.c[2];
+        const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
+        const κ = Math.atan2(e1x * e2z - e1z * e2x, e1x * e2x + e1z * e2z) / ((l1 + l2) / 2);
+        // #4967 / #7639: this κ is NEGATIVE on a left turn and x is +right, so
+        // the outside of a bend is κ·x < 0 and its arc is `1 − κ0·x`, not
+        // `1 + κ·x` (which cut outside treads short). κ is measured on the
+        // anchor curve (offset xA); back it out to the centreline's first.
+        const xA = side * (hw[k] + gap);
+        const κ0 = κ / Math.max(0.05, 1 + κ * xA);
         let previousRow = false;
         for (let r = 0; r < rows; r++) {
           const back = r * depth, up = r * rise;
           // Terrace tread: a wide flat step. Guarded — a bank creeping toward
           // the tarmac must be dropped, not left overhanging the road.
           const tc = vadd(vadd(ac, a.u, up + rise * 0.5), a.r, side * back);
-          // #2204 — Fit each tread to the neighbour bisector (shorten inside,
-          // lengthen outside) without clamping to `spacing`, then cap at the
-          // curvature-scaled arc so a hairpin fold cannot stretch a tread
-          // across the apex.
-          const nodes = Math.max(1, Math.round(spacing / ds));
-          const prev = anchor((k - nodes + n) % n, side, gap);
-          const next = anchor((k + nodes) % n, side, gap);
-          const e1x = a.c[0] - prev.c[0], e1z = a.c[2] - prev.c[2];
-          const e2x = next.c[0] - a.c[0], e2z = next.c[2] - a.c[2];
-          const l1 = Math.hypot(e1x, e1z) || 1, l2 = Math.hypot(e2x, e2z) || 1;
-          const κ = Math.atan2(e1x * e2z - e1z * e2x, e1x * e2x + e1z * e2z) / ((l1 + l2) / 2);
-          // #4967 / #7639: this κ is NEGATIVE on a left turn and x is +right, so
-          // the outside of a bend is κ·x < 0 and its arc is `1 − κ0·x`, not
-          // `1 + κ·x` (which cut outside treads short). κ is measured on the
-          // anchor curve (offset xA); back it out to the centreline's first.
-          const xA = side * (hw[k] + gap);
-          const κ0 = κ / Math.max(0.05, 1 + κ * xA);
           const x = side * (hw[k] + gap + back);
           const curveCap = spacing * Math.min(1.85, Math.max(0.15, 1 - κ0 * x));
           let treadSpan = curveCap;
-          for (const dk of [-nodes, nodes]) {
-            const q = anchor((k + dk + n) % n, side, gap);
+          for (const q of [prev, next]) {   // anchor(k ∓ nodes): the same frames
             const qc = vadd(vadd(vadd(q.c, q.t, sShift), q.u, up + rise * 0.5), q.r, side * back);
             const delta = [qc[0] - tc[0], qc[1] - tc[1], qc[2] - tc[2]];
             const d = Math.hypot(delta[0], delta[1], delta[2]);

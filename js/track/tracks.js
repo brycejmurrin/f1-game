@@ -24,6 +24,7 @@ const Tracks = (function () {
 
   // Adopted or explicitly primed centrelines serve the picker and garage; TrackMaps caches finished maps.
   const previewCL = new Map();
+  const heightMemo = new WeakMap();   // def → its finished road heights (buildCenterlineFresh, #9055)
   function previewKey(def) {
     if (!def?.id) return null;
     const n = def.path?.pts?.length || def.points?.length || 0;
@@ -123,17 +124,21 @@ const Tracks = (function () {
       hw[k] = lerp(dhw[di], dhw[di + 1], f);
       bank[k] = lerp(dbank[di], dbank[di + 1], f);
     }
-    if (def.path && def.id && hasRealElevation(def.id)) surveyHeights(def, px, py, pz, n);
     const dress = TrackSpace.sceneryOriginDelta(def);
-    const bridges = def.bridges;
+    const bridges = def.bridges, elevs = def.elevations;
+    // #9055: a rebuild of this def from the same raw heights reuses the finished ones (each bump below is O(n): spa ~11 ms).
+    const hSig = JSON.stringify([def.id, def.path?.pts?.length, n, total, dress, px[0], pz[0], def.reverse, bridges, elevs, def.undulate]);
+    const hm = heightMemo.get(def), hit = !!hm && hm.sig === hSig && hm.path === def.path && hm.raw.every((v, k) => v === py[k]);
+    const raw = hit ? null : py.slice();
+    if (hit) py.set(hm.py);
+    if (!hit && def.path && def.id && hasRealElevation(def.id)) surveyHeights(def, px, py, pz, n);
     // TrackSpace.bumpWindow — the same window TrackSurface.profile carves the terrain with.
-    if (bridges) for (const b of bridges) TrackSpace.bumpWindow(py, b.s + dress, b.halfM, b.rise, ds, total, 1);
+    if (!hit && bridges) for (const b of bridges) TrackSpace.bumpWindow(py, b.s + dress, b.halfM, b.rise, ds, total, 1);
     // elevation changes — terrain follows road (unlike BRIDGES where gY stays flat)
-    const elevs = def.elevations;
-    if (elevs) for (const e of elevs) TrackSpace.bumpWindow(py, e.s + dress, e.halfM, e.rise, ds, total, 1);
+    if (!hit && elevs) for (const e of elevs) TrackSpace.bumpWindow(py, e.s + dress, e.halfM, e.rise, ds, total, 1);
     // Custom designs opt into this seeded ripple to preserve their road and ghosts.
     // Shipped circuits use the surveyed or authored road heights above.
-    if (def.undulate === true) {
+    if (!hit && def.undulate === true) {
       let lo = Infinity, hi = -Infinity;
       for (let k = 0; k < n; k++) { if (py[k] < lo) lo = py[k]; if (py[k] > hi) hi = py[k]; }
       const relief = hi - lo;
@@ -157,6 +162,7 @@ const Tracks = (function () {
         py[k] += (v / norm) * amp;
       }
     }
+    if (!hit) heightMemo.set(def, { sig: hSig, path: def.path, raw, py: py.slice() });
 
     // tangents by central difference (wrap), then right + banking
     for (let k = 0; k < n; k++) {
