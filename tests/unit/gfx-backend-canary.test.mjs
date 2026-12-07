@@ -47,7 +47,7 @@ import { bootRendererBoot } from "../helpers/renderer-boot-vm.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { seedTlxUtil, withTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -3663,8 +3663,8 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // …and the escape hatch is OPT-IN. A pin that defaulted true would strip the
   // instanced scenery from every real GPU (48 % of all prop geometry) while
   // reading as a diagnostic switch.
-  assert.match(src, /_skipBatchesPin\s*=\s*\(function \(\) \{[\s\S]{0,200}?localStorage\.getItem\("apex26\.tlxSkipBatches"\)\s*===\s*"1"[\s\S]{0,120}?catch \(_\) \{ return false; \}/,
-    "apex26.tlxSkipBatches must be an explicit opt-in that defaults FALSE, including when storage throws");
+  assert.match(src, /_skipBatchesPin\s*=\s*\(function \(\) \{[\s\S]{0,120}?TLXUtil\.latchUnless1\("apex26\.tlxSkipBatches"\)/,
+    "apex26.tlxSkipBatches must be an explicit opt-in that defaults FALSE (latchUnless1 via TLXUtil.storageGet)");
   assert.match(fnBody(src, "isWebGPU"), /renderer\.backend[\s\S]*isWebGPUBackend/,
     "isWebGPU() must read the BOUND backend, not the adapter sniff");
   // softOutRT may early-return or ternary, but the gate must still be softGpu()
@@ -3715,7 +3715,7 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // switch that puts it back. softContent() must always take a part name —
   // a bare softContent() would force all the gates together and a timeout
   // would not say which path did it.
-  assert.match(src, /apex26\.tlxForceHw/,
+  assert.match(src, /TLXUtil\.parseForceHw\(\)/,
     "the per-gate hardware-path switch must stay reachable from a software run");
   // _softAdapter must classify the ADAPTER. Headless is a presentation fact —
   // headless Chromium on a real GPU is hardware — and putting it here made the
@@ -3862,7 +3862,7 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
     "the CPU mirrors must not be freed while the env probe still has passes to compile");
   assert.doesNotMatch(src, /_envGaveUp\s*\|\|\s*!envRT/,
     "a failed env-target allocation must not free the chunk mirrors");
-  assert.match(src, /_chunkRelOptIn[\s\S]{0,200}apex26\.tlxChunkRelease"\)\s*===\s*"1"[\s\S]{0,80}return false/,
+  assert.match(src, /_chunkRelOptIn[\s\S]{0,120}TLXUtil\.latchUnless1\("apex26\.tlxChunkRelease"\)/,
     "and the chunk-release override must default OFF, reachable only by an explicit opt-in");
   // Nulling is what shipped and rendered; assigning a zero-length array instead
   // is the ONLY delta between gpu-census run 26 on macos-latest/Metal (8x
@@ -5887,12 +5887,8 @@ test("TLX binds on a phone by default, declines only on apex26.tlxMobile=0 with 
 
   // 3. The gate is an opt-OUT: only an explicit "0" declines; blocked storage
   //    falls to the chosen default (TLX), and the old opt-in is gone.
-  const optOut = tlx.match(/const _mobileOptOut = \(function \(\) \{[\s\S]*?\}\)\(\);/);
-  assert.ok(optOut, "the apex26.tlxMobile opt-out is gone");
-  assert.match(optOut[0], /localStorage\.getItem\("apex26\.tlxMobile"\) === "0"/,
-    "phones bind TLX unless the key is explicitly \"0\" — the owner's 2026-09-02 decision");
-  assert.match(optOut[0], /catch \(_\) \{ return false; \}/,
-    "blocked storage must fall to the chosen default (TLX), not decline");
+  const optOut = tlx.match(/const _mobileOptOut = TLXUtil\.storageGet\("apex26\.tlxMobile"\) === "0";/);
+  assert.ok(optOut, "the apex26.tlxMobile opt-out route is gone");
   assert.doesNotMatch(tlx, /_mobileOptIn/, "the old default-decline opt-in must not linger beside the opt-out");
   // The risk is still said out loud on every phone bind.
   assert.match(tlx, /if \(isMobile\) Log\.warn\("gfx", "TLX on a phone/, "a phone bind must log the memory risk");
@@ -5938,6 +5934,7 @@ test("the attribute packer proves its precondition instead of assuming it", () =
   const packer = (ls = {}, throws = false) => {
     const sb = { window: {}, Frustum: {}, Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Math,
       localStorage: { getItem: (k) => { if (throws) throw new Error("blocked"); return k in ls ? ls[k] : null; } } };
+    withTlxUtil(sb);
     vm.createContext(sb);
     vm.runInContext(readFile("js/render/three/tlx-chunked.js"), sb, { filename: absSrc("js/render/three/tlx-chunked.js") });
     return sb.window.TLXShaders;
@@ -7146,7 +7143,7 @@ test("lamp static map: car-only rebuilds copy the static props depth and draw th
   // reads per call (census 289: 2 s of WebGL2 spike frames inside lampCarsBegin).
   // C1 (TLX-PERF-HUNT 2026-10-11): AUTO is on for both backends; on WebGL2 it stays on only
   // when seedUnpackCache() filled three's UNPACK_* cache with writes (no sync getParameter).
-  assert.match(sh, /let lampStaticOn = true, lampStaticForced = false;/, "the depth copy defaults on (C1)");
+  assert.match(sh, /let \{ on: lampStaticOn, forced: lampStaticForced \} = TLXUtil\.parseLampStatic\(\);/, "the depth copy defaults on (C1) via parseLampStatic AUTO");
   assert.match(sh, /if \(lampStaticOn && !isWebGPU && !seedUnpackCache\(\) && !lampStaticForced\) lampStaticOn = false;/,
     "three's WebGL2 backend takes the copy only once the UNPACK_* cache is seeded (the census-289 getParameter spike)");
   // The car-only pass: copy first, then draw onto the copied depth with the clear off,

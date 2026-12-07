@@ -7,13 +7,25 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { tlxUtil } from "../helpers/tlx-util-vm.mjs";
 
 const rel = "js/render/three/tlx-mirror.js";
 const SRC = fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8");
 // This realm (deepEqual on its arrays), the file's absolute name (coverage, breakpoints), the store and flags as args.
-const FACTORY = vm.runInThisContext("(function (localStorage, DevFlags) {" + SRC + "\nreturn TLXMirror;\n})",
+const FACTORY = vm.runInThisContext("(function (localStorage, DevFlags, TLXUtil) {" + SRC + "\nreturn TLXMirror;\n})",
   { filename: fileURLToPath(new URL("../../" + rel, import.meta.url)) });
-const load = (ls = {}, DevFlags) => FACTORY({ getItem: (k) => (k in ls ? ls[k] : null) }, DevFlags);
+const utilForLs = (ls) => {
+  const storageGet = (k) => (k in ls ? ls[k] : null);
+  return {
+    parseMirMips(defaultCap) {
+      let mipCap = defaultCap, mipPinned = false;
+      const v = storageGet("apex26.tlxMirMips");
+      if (v !== null && v !== "" && +v >= 0) { mipCap = Math.floor(+v); mipPinned = true; }
+      return { mipCap, mipPinned };
+    },
+  };
+};
+const load = (ls = {}, DevFlags) => FACTORY({ getItem: (k) => (k in ls ? ls[k] : null) }, DevFlags, utilForLs(ls));
 const rig = ({ ls, rect = null, view = [1280, 720], post = null, gl = null, DevFlags } = {}) => {
   const st = { rect, view };
   const m = load(ls, DevFlags).create({ THREE: {}, TSL: { mrt: () => ({}) }, renderer: { setMRT() {}, backend: gl ? { gl } : {} },

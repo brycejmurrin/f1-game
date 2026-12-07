@@ -175,7 +175,7 @@ function postChain(webgpu) {
   const bag = () => new Proxy({}, { get: (t, k) => (typeof k !== "string" ? undefined : (t[k] ||= { value: { set() {}, fromArray() {} } })) });
   const waterUV = uv => uv;
   const TS = { post: () => ({ composite: { mat: {}, U: bag(), tex: {} }, fxaa: { waterUV } }) };
-  const sb = { TLXShaders: TS, document: { createElement: () => ({ getContext: () => null }) }, Log: { info() {}, warn() {} }, performance: { now: () => 0 } };
+  const sb = { TLXShaders: TS, TLXUtil: seedTlxUtil(), document: { createElement: () => ({ getContext: () => null }) }, Log: { info() {}, warn() {} }, performance: { now: () => 0 } };
   if (webgpu) {
     TS.gi = { gfxEnv: (e) => e, buildPlan: () => ({ gtao: true }), anyBuilt: (p) => !!(p && p.gtao), livePlan: (p) => p, gfxFeature: () => true };
     sb.TLXAA = { taa: (_T, _TSL, ctx) => {
