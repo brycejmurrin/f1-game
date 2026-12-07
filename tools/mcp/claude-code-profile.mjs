@@ -45,7 +45,9 @@ async function main(args) {
     return fail("Use an interactive private terminal for this operation.");
   }
   const config = harnessAccounts(process.env);
-  const selected = selectHarnessAccount(config, "claude-code", account, process.env);
+  const selected = selectHarnessAccount(config, "claude-code", account, process.env, {
+    initializeProfile: operation === "login",
+  });
   if (!selected.ok) return fail(selected.message);
 
   const env = harnessCliEnv(process.env, "claude-code", selected.profileDir);

@@ -158,6 +158,10 @@ const profile = grok ? process.env.GROK_HOME : process.env.CURSOR_CONFIG_DIR;
 if (!profile || process.env.CURSOR_API_KEY || process.env.CURSOR_API_KEY_B || process.env.GROK_API_TOKEN || process.env.APEX_CLAUDE_AUTH_CODE) process.exit(2);
 if (!grok && (process.env.XDG_CONFIG_HOME !== profile || process.env.NO_OPEN_BROWSER !== "1" || process.env.AGENT_CLI_CREDENTIAL_STORE !== "file")) process.exit(3);
 const verb = process.argv[2];
+if (grok && verb === "--version") {
+  console.log("grok 2.0.13");
+  process.exit(0);
+}
 if (["whoami", "status"].includes(verb)) {
   const signedIn = fs.existsSync("signed-in");
   console.log(grok ? JSON.stringify({ isAuthenticated: signedIn }) : signedIn ? "Logged in as fixture" : "Not logged in");
@@ -207,6 +211,28 @@ const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterva
   fs.symlinkSync(external, path.join(profileRoot, "claude-code"));
   assert.equal((await auth.handle({ provider: "claude-code", account: "work", operation: "begin" })).error, "account_profile_required");
   assert.equal(fs.existsSync(path.join(external, "work")), false);
+});
+
+test("named Grok auth checks stop before Cloud commands on Build 1.x", async (t) => {
+  const root = mkOutsideTemp("apex-grok-auth-v1-");
+  const binary = path.join(root, "grok-fixture");
+  const calls = path.join(root, "calls");
+  fs.writeFileSync(binary, `#!${process.execPath}
+require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.argv[2] === "--version") console.log("grok 1.0.104");
+else process.exit(1);
+`, { mode: 0o700 });
+  const env = { ...cleanEnv(), APEX_GROK_BIN: binary,
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "grok-cloud": { work: { profileDir: root } } }) };
+  const auth = createHarnessApproval({ env });
+  t.after(() => { auth.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  for (const operation of ["status", "begin"]) {
+    const result = await auth.handle({ provider: "grok-cloud", account: "work", operation });
+    assert.equal(result.status, "unsupported");
+    assert.match(result.next, /Grok Build 2\.x/);
+    assert.equal(result.requestId, undefined);
+  }
+  assert.equal(fs.readFileSync(calls, "utf8"), '["--version"]\n["--version"]\n');
 });
 
 test("Claude approval accepts a code over the private socket and scopes status to its alias", async (t) => {
@@ -364,10 +390,19 @@ test("Claude profile setup uses only the selected profile and requires a termina
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, "claude-fixture");
   fs.writeFileSync(bin, `#!${process.execPath}
+const fs = require("node:fs");
 if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY_B || process.env.CLAUDE_CODE_OAUTH_TOKEN) process.exit(2);
-if (process.argv.slice(2).join(" ") !== "auth status --json" || !process.env.CLAUDE_CONFIG_DIR) process.exit(3);
-console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "operator@example.test" }));
+if (!process.env.CLAUDE_CONFIG_DIR) process.exit(3);
+const command = process.argv.slice(2).join(" ");
+if (command === "auth login --claudeai") {
+  fs.writeFileSync("signed-in", "yes");
+  process.exit(0);
+}
+if (command !== "auth status --json") process.exit(3);
+const loggedIn = fs.existsSync("signed-in");
+console.log(JSON.stringify({ loggedIn, authMethod: "claude.ai", email: "operator@example.test" }));
 `, { mode: 0o700 });
+  fs.writeFileSync(path.join(root, "signed-in"), "yes");
   const env = { ...cleanEnv(), APEX_CLAUDE_BIN: bin, ANTHROPIC_API_KEY: "fixture-a", ANTHROPIC_API_KEY_B: "fixture-b",
     CLAUDE_CODE_OAUTH_TOKEN: "fixture-token", APEX_HARNESS_ACCOUNTS: JSON.stringify({ "claude-code": { work: { profileDir: root } } }) };
   const command = path.join(ROOT, "tools/mcp/claude-code-profile.mjs");
@@ -377,6 +412,20 @@ console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "op
   const login = spawnSync(process.execPath, [command, "login", "work"], { env, encoding: "utf8" });
   assert.equal(login.status, 1);
   assert.match(login.stderr, /interactive private terminal/);
+
+  const managed = { ...env, APEX_HARNESS_AUTH_DIR: root,
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "claude-code": { work: { profile: "managed" } } }) };
+  const before = spawnSync(process.execPath, [command, "status", "work"], { env: managed, encoding: "utf8" });
+  assert.match(before.stderr, /initialize this account/);
+  const profile = path.join(root, "profiles", "claude-code", "work");
+  assert.equal(fs.existsSync(profile), false);
+  const tty = "data:text/javascript," + encodeURIComponent(
+    'for (const stream of [process.stdin, process.stdout]) Object.defineProperty(stream, "isTTY", { value: true });');
+  const firstLogin = spawnSync(process.execPath, ["--import", tty, command, "login", "work"],
+    { env: managed, encoding: "utf8" });
+  assert.equal(firstLogin.status, 0, firstLogin.stderr);
+  assert.equal(fs.statSync(profile).mode & 0o777, 0o700);
+  assert.equal(fs.readFileSync(path.join(profile, "signed-in"), "utf8"), "yes");
 });
 
 test("named Grok CLI profiles receive only their own profile configuration", async (t) => {

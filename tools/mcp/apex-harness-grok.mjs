@@ -13,6 +13,11 @@ const MAX_CALLS_PER_TURN = 12;
 const STREAM_METADATA = new Set(["available_commands", "text", "thought", "usage", "end"]);
 const run = promisify(execFile);
 
+export function grokBuildMajor(output) {
+  const version = /^grok\s+(\d+)\.\d+\.\d+\b/i.exec(output.trim());
+  return version ? Number(version[1]) : null;
+}
+
 function failure(error, message) {
   return { ok: false, error, message, source: SOURCE };
 }
@@ -353,14 +358,14 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
   try {
     const version = await run(binary, ["--version"], options);
     // Older builds may interpret an unrecognized cloud subcommand as a prompt.
-    const major = /^grok\s+(\d+)\.\d+\.\d+\b/i.exec(version.stdout.trim());
-    if (major?.[1] === "1") {
+    const major = grokBuildMajor(version.stdout);
+    if (major === 1) {
       return {
         ...failure("provider_unsupported", "Grok Build 1.x has no Cloud session commands."),
         next: "Use Grok Build 2.x on the MCP host for Cloud sessions, or grok-local for registered local sessions.",
       };
     }
-    if (!major || Number(major[1]) < 2) {
+    if (major === null || major < 2) {
       return failure("provider_version", "Grok Cloud reads require Grok Build 2.0 or later.");
     }
 
