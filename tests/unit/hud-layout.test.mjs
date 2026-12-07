@@ -87,8 +87,9 @@ test("broadcast layout probe waits for paint, camera and published tower height,
   assert.ok(queries > 0, "sync predicate reads layout");
   // fitHud re-publishes --hud-top-h AFTER writing --hud-z-top so a zoom cap
   // in the same pass cannot leave the wait 0.1px behind.
-  const hud = fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8");
-  const fit = hud.slice(hud.indexOf("function fitHud("), hud.indexOf("function paintInstruments"));
+  const fitSrc = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
+  const fitAt = fitSrc.indexOf("function fitPass(");
+  const fit = fitSrc.slice(fitAt, fitSrc.indexOf("\n    return { fitPass };", fitAt));
   const zTop = fit.indexOf('set("--hud-z-top"');
   const republish = fit.indexOf('hStyle(root, "--hud-top-h"', zTop);
   assert.ok(zTop >= 0 && republish > zTop, "--hud-top-h must be published after the top zoom cap");
@@ -2119,8 +2120,8 @@ test("the factory phone seed keeps the screen-fit caps; a player's own placement
   assert.equal(capManual(piece()), false, "automatic: measured");
   assert.equal(capManual(piece("data-hl-user", "data-hl-seed")), false, "the factory seed: measured");
   assert.equal(capManual(piece("data-hl-user")), true, "the player's own placement: left out");
-  const fit = hud.slice(hud.indexOf("function fitHud()"));
-  assert.equal(fit.split("capManual(").length - 1, 8, "the eight cap-measurement sites");
+  const fitSites = fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8");
+  assert.equal(fitSites.split("capManual(").length - 1, 8, "the eight cap-measurement sites");
   // …and paints it at its band's capped zoom: only a non-seed placement takes the raw --hud-scale.
   const rules = cssRules(CSS);
   assert.equal(decl(rules, "[data-hl][data-hl-v4]", "--hud-z"), "var(--hl-z-seed, var(--hud-scale)) !important");
