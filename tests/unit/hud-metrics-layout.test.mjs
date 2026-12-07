@@ -198,8 +198,8 @@ test("HUD layout options live in a full-width pause submenu", () => {
 });
 
 test("a hidden HUD does not keep measuring or painting the map", () => {
-  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
-  const fit = hud.slice(hud.indexOf("function fitHud"), hud.indexOf("function updateHud"));
+  const fitSrc = fs.readFileSync(path.join(root, "js/ui/hud-fit.js"), "utf8");   // fitHud lives in HudFit (#7923 m2b)
+  const fit = fitSrc.slice(fitSrc.indexOf("function fitHud"), fitSrc.indexOf("let _fitCanon"));
   assert.match(fit, /classList.contains\("hud-hidden"\)/);
   const mmSrc = fs.readFileSync(path.join(root, "js/ui/hud-minimap.js"), "utf8");   // #1656: the minimap's own file
   const start = mmSrc.indexOf("function drawMinimap");

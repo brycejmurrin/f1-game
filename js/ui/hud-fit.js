@@ -13,6 +13,10 @@ const HudFit = (function () {
     const setDockRW = deps.setDockRW, mirrorClear = deps.mirrorClear;
     const announceLane = deps.announceLane, radioTopSlot = deps.radioTopSlot;
     const radioPaintedCollapse = deps.radioPaintedCollapse, dropLaneRects = deps.dropLaneRects;
+    const _rx = deps._rx, syncComputedRootVars = deps.syncComputedRootVars, manualHud = deps.manualHud;
+    const _boostOnRightHalf = deps._boostOnRightHalf, _hudRectsHit = deps._hudRectsHit, radioPaintedKey = deps.radioPaintedKey;
+    const phonePaintedClash = deps.phonePaintedClash, gapPaintedDrop = deps.gapPaintedDrop, gapMirrorDrop = deps.gapMirrorDrop;
+    const nudgeAero = deps.nudgeAero;
     // The lab rect cache and the limits-left restack belong to this pass.
     let _fitRectReuse = false;
     try { _fitRectReuse = !!new URLSearchParams(location.search).get("lab")?.split(",").includes("hudRectReuse"); } catch (_) { /* no URL in the VM */ }
@@ -573,8 +577,8 @@ const HudFit = (function () {
       root.style.setProperty(prop, String(Math.max(floor, q)));
     }
   };
-  if (canon) { set("--hud-z-top", capTop, scale); set("--hud-z-bot", capBot, scale); fitLets._fitCanon = { top: capTop, bot: capBot, topMax }; return true; }
-  capTop = fitLets._fitCanon.top; topMax = fitLets._fitCanon.topMax; capBot = Math.min(fitLets._fitCanon.bot, capPortrait);
+  if (canon) { set("--hud-z-top", capTop, scale); set("--hud-z-bot", capBot, scale); _fitCanon = { top: capTop, bot: capBot, topMax }; return true; }
+  capTop = _fitCanon.top; topMax = _fitCanon.topMax; capBot = Math.min(_fitCanon.bot, capPortrait);
   if (retry) { if (++fitLets._fitRetry <= 30) { fitLets._fitKey = ""; fitLets._fitPending = true; } } else fitLets._fitRetry = 0;   // pending: the dock cap is not in yet
   set("--hud-z-top", capTop, scale);
   set("--hud-z-bot", capBot, scale);
@@ -790,7 +794,254 @@ const HudFit = (function () {
     if (line !== fitLets._fitTrace) { fitLets._fitTrace = line; Log.debug("ui", line); }
   }
 }
-    return { fitPass };
+// THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
+const FIT_SETTLE_MS = 400, FIT_SKIP_MAX = 9, _fitSeen = new WeakSet(), _fitSize = new WeakMap();
+let _fitObs = null, _fitObsDirty = true, _fitAt = 0, _fitSkips = 0;
+const _fitNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
+function fitWatch() {
+  if (typeof ResizeObserver !== "function" || !document.querySelectorAll) return;
+  if (!_fitObs) _fitObs = new ResizeObserver((entries) => {
+    const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
+    for (const e of entries) {
+      const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
+      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) settling ? setTimeout(() => _fitObsDirty = !0, FIT_SETTLE_MS) : _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
+      _fitSize.set(e.target, s);
+    }
+  });
+  for (const el of document.querySelectorAll("#hud > *, #hud-dock > *, .dock > *, [data-hl]")) if (!_fitSeen.has(el)) { _fitSeen.add(el); _fitObs.observe(el); }
+}
+function fitBoxesSettled() { return !!_fitObs && !_fitObsDirty && ++_fitSkips <= FIT_SKIP_MAX; }
+// _fitStamped: a stamp is published and no clash has voided it since.
+// _fitClashRun: consecutive same-key ticks that re-opened the fit for a clash.
+let _fitStamped = false, _fitClashRun = 0;
+// The post-write clash probe's skip key (#2240): what decides a clash, read without layout.
+let _stampKey = "", _stampWait = 0;
+// The same bound for the stamp probe (#7239): a clash it cannot clear on key `_stampClashKey` re-ran up to 8 passes
+// of rect reads every 10 Hz tick. After FIT_CLASH_TRIES probes on one key it waits out the 3 s backstop like fitHud.
+let _stampClashKey = "", _stampClashRun = 0;
+const FIT_CLASH_TRIES = 5;
+// Track visibility and width changes of moved pieces. AERO counts down and changes mode all lap:
+// keyed on `hidden` alone it widened past the screen edge after the fit and
+// stayed there until the 3 s same-key re-measure (hud-survey 1280x720 cockpit:
+// aero right edge 1297 of 1280). textContent costs no layout; a length that
+// changes re-fits once, and the countdown only does so when a digit rolls over.
+// A chip css/track-detail.css hides (touch cockpit strip: body[data-hl-set=cockpit]:not(.desktop),
+// not player-placed) counts as hidden too: its ERS glyph / AERO countdown re-ran the full fit
+// ~0.5/s for a box nobody sees (perf hunt 8). Mirrors that selector without a layout read.
+const _HL_CSS_HID = new Set(["hud-energy", "hud-tyre", "hud-ot", "hud-aero", "hud-bb"]);
+function hlKey() {
+  const strip = typeof document !== "undefined" && document.body?.dataset?.hlSet === "cockpit" && !Dom.isDesktop();
+  let k = "";
+  for (let i = 0; i < _hlEls.length; i++) {
+    const el = _hlEls[i];
+    if (el.hidden || (strip && _HL_CSS_HID.has(el.id) && !el.hasAttribute?.("data-hl-user"))) k += "h";
+    // #hud-speed-n reserves three tabular digits for the whole 0–999 range. Only the unit can resize the plate.
+    else if (el.id === "hud-speed" && el.lastElementChild) k += "s" + el.lastElementChild.textContent + ",";
+    else k += "v" + (el.textContent || "").length + ",";
+  }
+  return k;
+}
+let _fitClearSeq = 0, _hlEls = [];   // the stamp's sequence; the data-hl list hlKey keys on (re-read per full fit)
+/** Phone-only: after REL/sectors/announce land, re-fit rows and publish stamp. */
+function phoneFitStampSync(scale, force) {
+  if (Dom.isDesktop()) return;
+  const root = document.documentElement;
+  const DOCK_AIR = 12;
+  if (!fitLets._hudTop) {
+    fitLets._hudTop = document.querySelector(".hud-top");
+    fitLets._hudBottom = document.querySelector(".hud-bottom");
+  }
+  pickDocks();
+  let sarPx = null;   // --sar is constant for one call: read once, not per clash pass
+  const bumpDock = () => {
+    const boost = _boostOnRightHalf();
+    if (!boost) return false;
+    const br = boost.getBoundingClientRect();
+    if (!(br.width && br.height)) return false;
+    const probe = els.hudSectors || fitLets._hudTop || els.minimap;
+    const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
+    const live = probe && probe.currentCSSZoom > 0 ? probe.currentCSSZoom : zTop;
+    const z = Math.min(zTop, live) || 1;
+    if (sarPx === null) sarPx = Dom.safeInsets(root).r;
+    const midCap = Math.max(0, (vpW() / 2) / z - 10 - sarPx / z);
+    const need = Math.min(
+      Math.max(0, (vpW() - br.left) / z - 10 - sarPx / z + DOCK_AIR / z),
+      midCap
+    );
+    setDockRW(root, need);
+    if (els.hudSectors) void els.hudSectors.offsetHeight;
+    if (fitLets._dockR) void fitLets._dockR.offsetHeight;
+    return true;
+  };
+  const shrinkSectors = () => {
+    const secEl = els.hudSectors;
+    const boost = _boostOnRightHalf();
+    if (!secEl || manualHud(secEl) || secEl.hidden || !boost) return false;
+    const br = boost.getBoundingClientRect();
+    const secR = secEl.getBoundingClientRect();
+    if (!secR.width || !_hudRectsHit(secR, br)) return false;
+    const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
+    const live = secEl.currentCSSZoom > 0 ? secEl.currentCSSZoom : zTop;
+    const z = Math.min(zTop, live) || 1;
+    const worst = secR.right - (br.left - DOCK_AIR);
+    if (!(worst > 0.5)) return false;
+    const curW = secR.width / z;
+    secEl.style.maxWidth = Math.max(48, curW - worst / z).toFixed(1) + "px";
+    void secEl.offsetHeight;
+    return true;
+  };
+  // REL's own tick already re-fit it if its key moved; fitRows writes then reads,
+  // so an unconditional call here forced a layout every phone tick (#2151).
+  dep.HudRelative?.refit?.(force) || dep.HudRelative?.fitRows?.();
+  // A steady tick (nothing that places a readout moved since the last clear verdict) skips the
+  // probe: its rect reads were one forced layout per tick after this tick's writes (#2240). Any key
+  // change, a forced sync, a voided stamp or the 3 s backstop probes as before.
+  const sk = radioPaintedKey(root) + "|" + fitLets._fitKey + "|" + (dep.HudRelative?.fitKey?.() || "")
+    + "|" + (els.hudSectors ? (els.hudSectors.hidden ? "h" : "v") : "-");
+  if (!force && _fitStamped && !fitLets._fitPending && sk === _stampKey && --_stampWait > 0) return;
+  // A clash that outlived FIT_CLASH_TRIES probes on this key: the stamp stays voided, the verdict and gapMir stand.
+  if (!force && !fitLets._fitPending && sk === _stampClashKey && _stampClashRun > FIT_CLASH_TRIES && --_stampWait > 0) return;
+  if (els.aero && els.aero.style.left) { els.aero.style.left = ""; els.aero.style.position = ""; }   // a stale #3272 nudge: the probe re-applies it
+  // One probe per pass: the verdict after the last pass feeds the stamp below.
+  if (root.dataset && "gapMir" in root.dataset) delete root.dataset.gapMir;   // re-derived by the probe below
+  let clash = phonePaintedClash();
+  for (let pass = 0; pass < 8 && clash; pass++, clash = phonePaintedClash()) {
+    if (gapPaintedDrop() || gapMirrorDrop()) continue;
+    dep.HudRelative?.fitRows?.();
+    bumpDock();
+    shrinkSectors();
+    nudgeAero((els.aero && els.aero.currentCSSZoom) || scale || 1);
+  }
+  // A custom property written on <html> invalidates style for the whole tree and
+  // wakes sheet-shape's watchScale observer, so the 10 Hz tick must not rewrite
+  // it while nothing changed. A new stamp means "a clash cleared" (or a probe
+  // asked via syncPhoneFit, whose waiters need a fresh value each call).
+  if (!clash && !fitLets._fitPending) {
+    if (force || !_fitStamped) {
+      _fitClearSeq = (_fitClearSeq + 1) | 0;
+      hStyle(root, "--hud-fit-stamp", String(_fitClearSeq));
+      _fitStamped = true;
+    }
+  } else { hStyle(root, "--hud-fit-stamp", ""); _fitStamped = false; }
+  _stampKey = clash ? "" : sk;
+  if (!clash) { _stampClashKey = ""; _stampClashRun = 0; }
+  else if (sk === _stampClashKey) _stampClashRun++;
+  else { _stampClashKey = sk; _stampClashRun = 1; }
+  _stampWait = 30;
+}
+function fitHud() {
+  // Cinematic HUD: OFF and "any open .screen" hide #hud via display:none.
+  // Measuring then is a forced reflow on a 0×0 box (~10 Hz) that cannot
+  // change a cap — skip until the HUD is visible again (className is in
+  // the fit key, so the next tick re-fits).
+  if (document.body.classList.contains("hud-hidden")) return;
+  const root = document.documentElement;
+  // INLINE first (the player moved HUD SIZE), else the COMPUTED value — not a
+  // bare `|| 1`. The coarse-pointer default lives in the stylesheet, not in
+  // root.style, so the inline read is empty until the slider is touched: a bare
+  // fallback reports 1 while the HUD renders at whatever `@media (pointer:
+  // coarse)` says, and every `cap < scale` comparison below is then judged
+  // against the wrong number. Harmless while that default IS 1 (which
+  // tests/unit/scale-defaults.test.mjs pins), and exactly the defect that sized
+  // the dock cap 25% small when --hud-btn-scale grew a ratio — same shape, same
+  // fix. typeof-guarded for the mini-dom VM, as the btnScale read is.
+  // Both computed-root reads, once, behind a layout-free key — see
+  // _cssRootKey above for why they could not stay where they were.
+  syncComputedRootVars();
+  const scale = UiScale.env().hud || fitLets._cssScale;
+  // body.className is part of the key: cycling STEERING MODE re-parents the
+  // dock groups (layoutDocks), so the tallest column's height changes while
+  // viewport and scale do not — without it the key holds the stale dock cap for
+  // the whole 3 s backoff (measured: the steer-cycling audit cells clipped at
+  // 150% while the plain hud cell, same everything, was clean). Every mode
+  // flip toggles a body class (manual / steer-buttons / steer-touch), so the
+  // class string is exactly the re-fit trigger needed, read without layout.
+  // The gap chip's TEXT is part of the key: its width follows the live gap
+  // string ("+2.1s" -> "+14.6s" is ~15px at 150%), and with only the 3 s
+  // same-key re-measure a mid-window growth overlapped the POS tile until
+  // the next forced read (seen on a phone at HUD 152%). textContent.length
+  // is layout-free; a length change re-fits on the next tick.
+  const gapLen = (els.gapA ? els.gapA.textContent.length : 0) * 100 +
+    (els.gapB ? els.gapB.textContent.length : 0);
+  // The sector box grows from bare padding to three rows the first time
+  // HudReadouts.sectors builds its rows, and --hud-sec-h (the offset the track-limits chip hangs
+  // off) is measured from it. Nothing else in this key moves at that moment, so
+  // without the row count the published height stayed at the empty box's for
+  // the whole 3 s same-key backoff. childElementCount costs no layout.
+  const secRows = els.hudSectors ? els.hudSectors.childElementCount : 0;
+  const placedSectors = manualHud(els.hudSectors);
+  // BUTTON SIZE is independent, including its unset CSS default.
+  const mult = fitLets._cssMult;
+  const btnScale = +root.style.getPropertyValue("--hud-btn-scale") || mult;
+  // DELTA unhides inside the centred tower mid-race (first valid best lap, or a
+  // ghost in TT): it widens the tower, so it is part of the key, not left to the
+  // 3 s same-key re-measure with the tower painted over the gap strip.
+  // A MOVED piece that unhides is the same case for HudLayout.fit's on-screen
+  // clamp, which skips whatever has no box: with CORNERS (energy/tyre x-34) at
+  // 1280x720 TYRES unhid after the fit and ended at x -92 for good (survey
+  // 2026-10-04). So each data-hl element's `hidden` is in the key — a list
+  // re-read only on a full fit (HudLayout.apply invalidates it), a flag read
+  // per tick, no layout.
+  // Which dock buttons are showing is part of the key: showTouchControls hides/unhides BOOST, OT, AERO
+  // and the shifts after the first fit, and a taller column under a stale cap overflowed the top.
+  let dockSig = "";
+  for (const b of dockButtons()) dockSig += b.hidden ? "0" : "1";   // the list is cached; per tick only `.hidden`
+  const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
+  const tail = "|" + document.body.className;
+  const sameKey = head + hlKey() + tail === fitLets._fitKey;
+  if (sameKey && fitLets._fitWait === 1 && fitBoxesSettled()) fitLets._fitWait = 31;   // backstop due, nothing resized: wait another 3 s
+  if (sameKey && --fitLets._fitWait > 0) { if (_fitObs && !_fitObsDirty) { _fitClashRun = 0; return; } // settled: no gBCR / getComputedStyle this backoff
+    // Same-key backoff must not lock a short --dock-r-w while wrap-reverse
+    // still crawls BOOST left under load (CI oversize APEX_WORKERS=2:
+    // #hud-sectors+btn-boost after the wait already saw clearance).
+    let clash = false, boost;
+    if (!placedSectors && !Dom.isDesktop() && els.hudSectors && !els.hudSectors.hidden) {
+      const s = els.hudSectors.getBoundingClientRect();
+      boost = _boostOnRightHalf();
+      const b = boost ? boost.getBoundingClientRect() : null;
+      // Only a RIGHT-half BOOST can clash with the sectors plate's dock inset.
+      if (b && b.width && s.width && s.right > b.left - 8 && s.left < b.right + 8
+          && s.top < b.bottom && b.top < s.bottom) clash = true;
+      else {
+        const ann = typeof document !== "undefined" ? document.getElementById("announce") : null;
+        if (ann && !manualHud(ann) && !ann.hidden && !ann.hasAttribute("data-lane-collapsed")) {
+          const a = ann.getBoundingClientRect();
+          if (a.width > 0 && s.width && s.left < a.right - 0.5 && a.left < s.right - 0.5
+              && s.top < a.bottom - 0.5 && a.top < s.bottom - 0.5) clash = true;
+        }
+      }
+    }
+    if (!clash && phonePaintedClash(boost)) clash = true;
+    if (!clash) { _fitClashRun = 0; return; }
+    // A clash the fit cannot resolve (REL x BRAKE when hud-relative's cap guard
+    // refuses, S3 x BOOST at high HUD SIZE) re-opened the full fit, up to 8
+    // passes of layout reads, on every 10 Hz tick. A few tries per key, then the
+    // 3 s cadence; a changed key (below) starts over.
+    if (++_fitClashRun > FIT_CLASH_TRIES) return;
+    fitLets._fitWait = 0;
+  }
+  _hlEls = document.querySelectorAll ? document.querySelectorAll("[data-hl]") : [];
+  const key = head + hlKey() + tail;
+  // A CHANGED key (resize / hud-scale) re-fits at the next tick; the counter
+  // only paces the same-key safety re-measure: 30 ticks at the ~10 Hz HUD
+  // tick ≈ 3 s between forced layout reads while nothing changed.
+  if (key !== fitLets._fitKey) _fitClashRun = 0;
+  fitLets._fitKey = key; fitLets._fitWait = 30; _stampKey = ""; _stampWait = 0;   // a full fit ran: the next stamp tick probes (once, for a held clash)
+  fitLets._fitPending = false;
+  fitWatch(); _fitObsDirty = false; _fitAt = _fitNow(); _fitSkips = 0;
+  // CAPS AT A CANONICAL ZOOM, LENGTHS AT THE PAINTED ONE (#2882, #2941). Font metrics
+  // quantize with zoom, so caps read at the zoom on screen were path-dependent (844x390:
+  // 0.95 from HUD 100, 0.94 from 200). The cap pass reads both bands at zoom 1: one cap
+  // per viewport, min(scale, cap) monotonic. The paint pass re-measures under it, so
+  // --hud-top-h is the painted tower (667x375: 48 px painted vs 46.4 published).
+  const zWas = [root.style.getPropertyValue("--hud-z-top"), root.style.getPropertyValue("--hud-z-bot")];
+  _fitCanon = null;
+  if (fitPass(true, scale, btnScale, placedSectors)) fitPass(false, scale, btnScale, placedSectors);
+  else ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
+}
+let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
+    // invalidateFit voids a published stamp; the next phoneFitStampSync re-publishes it.
+    return { fitHud, phoneFitStampSync, voidStamp: () => { _fitStamped = false; } };
   }
 
   return { create };
