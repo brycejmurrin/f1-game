@@ -406,6 +406,7 @@ var CrowdAudio = (function () {
 
   const crowdHooks = {
     order: 20,
+    bindHost(h) { bindHost(h); },   // GameAudio.registerLayer hands over the engine's AudioHost record
     idle(on) { idle(on); },
     before: {
       sfxEnabled(b) { sfxOn = !!b; },
@@ -425,12 +426,7 @@ var CrowdAudio = (function () {
     if (ga && !ga._stub && typeof ga.registerLayer === "function") wrapped = true;
   }
 
-  // Host from GameAudioSignal.create (may run before this file evaluates —
-  // signal.js stashes lastHost for us).
-  if (typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lastHost) {
-    try { bindHost(GameAudioSignal.lastHost()); } catch (e) { /* */ }
-  }
-  wrapGameAudio();
+  wrapGameAudio();   // registerLayer (or the stub queue, adopted at engine eval) binds the host
 
   function inspect() {
     return {

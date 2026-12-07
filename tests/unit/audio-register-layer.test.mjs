@@ -227,3 +227,13 @@ test("AudioHost: the record follows the live context, buses, sfx switch and ctxG
   assert.equal(host.context(), A.context());
   assert.ok(host.ctxGen() > gen0, "ctxGen advances through the record");
 });
+
+test("AudioHost: registerLayer hands the record to a layer that takes one (replaces signal.js lastHost)", () => {
+  const seen = {};
+  const { A, v } = boot({ seen });
+  const got = [];
+  A.registerLayer("crowd", { order: 20, bindHost(h) { got.push(h); } });
+  assert.equal(got.length, 1);
+  assert.equal(got[0], seen.GameAudioSignal, "the same record the factories got");
+  assert.equal(typeof v.GameAudioSignal.lastHost, "undefined", "no lastHost stash left");
+});

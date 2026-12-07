@@ -208,6 +208,8 @@ var GameAudio = (function () {
     let at = -1;
     for (let i = 0; i < regLayers.length; i++) if (regLayers[i].name === name) { at = i; break; }
     if (at >= 0) regLayers[at] = row; else regLayers.push(row);
+    // AudioHost (#7407 item 1): a layer that takes the record gets it here (replaces signal.js's lastHost stash).
+    if (typeof hooks.bindHost === "function") try { hooks.bindHost(host); } catch (e) { /* a layer must not break the engine */ }
     regLayers.sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return true;
   }
@@ -419,7 +421,7 @@ var GameAudio = (function () {
     setVoiceFocusSpan: (owner, start, end, context) => setVoiceFocusSpan(owner, start, end, context),
   };
   const signal = GameAudioSignal.create(host);
-  function attachCrowd() {   // crowd binds the engine's record (not only signal.js's lastHost stash)
+  function attachCrowd() {   // re-binds the engine's record before the re-attach (rebuild / startEngineGraph)
     if (typeof CrowdAudio === "undefined" || !CrowdAudio.attach) return;
     try { if (CrowdAudio.bindHost) CrowdAudio.bindHost(host); CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
   }
