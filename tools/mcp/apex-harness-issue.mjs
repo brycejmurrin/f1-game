@@ -20,13 +20,31 @@ export const HARNESS_ISSUE = {
 const fail = (error, message) => ({ ok: false, error, message });
 const exec = promisify(execFile);
 
-async function getIssue(number, { root, signal }) {
+export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer = 512 * 1024 }) {
   // Pin both GitHub host and repository even when gh is configured for multiple hosts.
   const { stdout } = await exec("gh", ["api", "--hostname", "github.com", "--method", "GET",
-    `repos/${REPO}/issues/${number}`, "--jq",
-    "{number,state,title,body,html_url,updated_at,isPull:(.pull_request != null)}"],
-  { cwd: root, signal, timeout: 12_000, maxBuffer: 512 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+    `repos/${REPO}/issues/${endpoint}`, "--jq", jq],
+  { cwd: root, signal, timeout: 12_000, maxBuffer, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
   return JSON.parse(stdout);
+}
+
+function getIssue(number, options) {
+  return readHarnessGithub(number, { ...options,
+    jq: "{number,state,title,body,html_url,updated_at,isPull:(.pull_request != null)}" });
+}
+
+function issueToolReceipts(evidence, issueNumber) {
+  const turns = evidence?.turns ?? [];
+  const calls = turns.flatMap(turn => (turn.mcpTools ?? turn.toolCalls ?? [])
+    .filter(call => /(?:^|__)apex_harness_issue$/.test(call.name ?? call.tool ?? ""))
+    .map(call => {
+      const exactIssueRead = call.status === "succeeded" && call.issue?.ok === true &&
+        call.issue.issueNumber === issueNumber && call.issue.state === "open";
+      return { turnId: turn.turnId ?? null, id: call.id ?? null, status: call.status, exactIssueRead };
+    }));
+  const complete = !evidence?.truncated && turns.length > 0 && turns.every(turn => turn.toolCoverage === "complete");
+  return { scope: evidence?.scope ?? null, calls,
+    activity: calls.length ? "observed" : complete ? "none" : "unknown" };
 }
 
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
@@ -48,7 +66,8 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     }
     if (issue.state !== "open") return fail("issue_closed", "This workflow requires an open issue.");
     const body = safeText(issue.body, 4001);
-    const result = { ok: true, untrustedData: true, issue: {
+    const result = { ok: true, untrustedData: true,
+      evidence: { issueRead: { source: "github.com", issueNumber, status: "succeeded" } }, issue: {
       number: issueNumber, url, state: issue.state, title: safeText(issue.title, 250), updatedAt: issue.updated_at,
       bodyExcerpt: body.slice(0, 4000), bodyTruncated: body.length > 4000,
     } };
@@ -61,9 +80,12 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     const link = String.raw`https://github\.com/${REPO}/issues/${issueNumber}(?=[?#]|${boundary})`;
     const reference = new RegExp(`${prefix}(?:${link}|${REPO}#${issueNumber}${boundary})`, "i");
     const matched = page.items.filter(row => reference.test(row.text));
+    result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length };
+    result.evidence.providerToolReceipt = issueToolReceipts(page.evidence, issueNumber);
     return { ...result, transcript: { provider, sessionId, source: page.source, rowsChecked: page.items.length,
       referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor,
-      ...(page.runId && { runId: page.runId }), evidence: page.evidence } };
+      ...(page.runId && { runId: page.runId }), evidence: page.evidence,
+      ...(page.transcriptCompleteness !== undefined && { transcriptCompleteness: page.transcriptCompleteness }) } };
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The issue check was cancelled.");
     if (deadline.aborted || error.killed) return fail("timeout", "The issue read timed out.");

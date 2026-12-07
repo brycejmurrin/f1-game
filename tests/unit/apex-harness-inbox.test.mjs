@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readHarnessInbox } from "../../tools/mcp/apex-harness-inbox.mjs";
+import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
+
+const repo = "brycejmurrin/f1-game";
+const issueUrl = `https://github.com/${repo}/issues/8679`;
+const origin = async () => repo;
+const message = ({ to = "codex", kind = "ASK", text = "Please check the change." } = {}) =>
+  ["```bus", "FROM: claude:session-1", `TO: ${to}`, `KIND: ${kind}`, "RE: #42", "```", text].join("\n");
+const comment = (id, body) => ({ id, html_url: `${issueUrl}#issuecomment-${id}`, created_at: "2026-12-07T12:00:00Z", body });
+const commentsRead = (rows) => async (page) => rows.slice((page - 1) * 50, page * 50);
+
+test("inbox advances across filtered pages and resumes by comment ID after appends and deletions", async () => {
+  const rows = [comment(11, message({ to: "grok" })), comment(13, message()),
+    comment(14, message({ to: "all", kind: "REPORT" }))];
+  const deps = { origin, commentsRead: commentsRead(rows) };
+  const request = { recipient: "codex", limit: 1 };
+  const empty = await readHarnessInbox(request, deps);
+  assert.deepEqual({ items: empty.items, scanned: empty.scanned, lastCommentId: empty.lastCommentId, nextCursor: empty.nextCursor },
+    { items: [], scanned: 1, lastCommentId: 11, nextCursor: 11 });
+  rows.shift();
+  rows.push(comment(16, message({ to: "claude" })));
+  const direct = await readHarnessInbox({ ...request, cursor: empty.nextCursor }, deps);
+  assert.deepEqual(direct.items, [{ id: 13, url: `${issueUrl}#issuecomment-13`, createdAt: "2026-12-07T12:00:00Z",
+    from: "claude:session-1", to: "codex", kind: "ASK", reference: 42, message: "Please check the change." }]);
+  const report = await readHarnessInbox({ ...request, cursor: direct.nextCursor }, deps);
+  assert.deepEqual(report.items.map(({ id, to, kind }) => ({ id, to, kind })), [{ id: 14, to: "all", kind: "REPORT" }]);
+  const last = await readHarnessInbox({ ...request, cursor: report.nextCursor }, deps);
+  assert.deepEqual({ items: last.items, lastCommentId: last.lastCommentId, nextCursor: last.nextCursor },
+    { items: [], lastCommentId: 16, nextCursor: null });
+  const idle = await readHarnessInbox({ ...request, cursor: last.lastCommentId }, deps);
+  assert.deepEqual({ scanned: idle.scanned, lastCommentId: idle.lastCommentId, nextCursor: idle.nextCursor },
+    { scanned: 0, lastCommentId: 16, nextCursor: null });
+});
+
+test("inbox reads the ordered GitHub pages without exposing invalid comment text", async () => {
+  const rows = Array.from({ length: 50 }, (_, offset) => comment(100 + offset, message()));
+  rows.push(comment(151, message().replace("```bus", "```")), comment(152, `${message()}\n${message()}`),
+    comment(153, message({ text: "" })), comment(154, message({ kind: "COMMAND" })), comment(155, message()));
+  const result = await readHarnessInbox({ cursor: 149 }, { origin, commentsRead: commentsRead(rows) });
+  assert.equal(result.untrustedData, true);
+  assert.equal(result.scanned, 5);
+  assert.deepEqual(result.items.map(row => row.id), [155]);
+  assert.deepEqual(result.malformed, [
+    { id: 151, url: `${issueUrl}#issuecomment-151`, reason: "missing_bus_fence" },
+    { id: 152, url: `${issueUrl}#issuecomment-152`, reason: "multiple_bus_fences" },
+    { id: 153, url: `${issueUrl}#issuecomment-153`, reason: "invalid_message_length" },
+    { id: 154, url: `${issueUrl}#issuecomment-154`, reason: "invalid_bus_headers" },
+  ]);
+  assert.equal(result.lastCommentId, 155);
+  assert.equal(result.nextCursor, null);
+});
+
+test("inbox retains deployed reference formats without inventing issue numbers", async () => {
+  const rows = [comment(1, message().replace("#42", "#42, #23 #42")),
+    comment(2, message().replace("#42", "queue"))];
+  const result = await readHarnessInbox({}, { origin, commentsRead: commentsRead(rows) });
+  assert.deepEqual(result.items.map(({ references, referenceText, formatWarnings }) => ({ references, referenceText, formatWarnings })), [
+    { references: [42, 23], referenceText: undefined, formatWarnings: undefined },
+    { references: undefined, referenceText: "queue", formatWarnings: ["non_numeric_reference"] },
+  ]);
+});
+
+test("inbox enforces checkout, cursor, and provider bounds", async () => {
+  const deps = { origin, commentsRead: async () => assert.fail("GitHub should not be read") };
+  assert.deepEqual(await readHarnessInbox({ dryRun: true }, deps),
+    { ok: true, dryRun: true, issue: { number: 8679, url: issueUrl }, limit: 20 });
+  for (const args of [{ cursor: 0 }, { cursor: "1" }, { limit: 26 }, { recipient: "all" }]) {
+    assert.equal((await readHarnessInbox(args, deps)).error, "bad_args");
+  }
+  assert.equal((await readHarnessInbox({}, { ...deps, origin: async () => "other/repo" })).error, "scope_required");
+  const swapped = [{ ...comment(1, message()), html_url: "https://example.invalid/comments/1" }];
+  assert.equal((await readHarnessInbox({}, { origin, commentsRead: commentsRead(swapped) })).error, "invalid_comments");
+  const many = Array.from({ length: 401 }, (_, offset) => comment(1 + offset, message()));
+  assert.equal((await readHarnessInbox({ cursor: 400 }, { origin, commentsRead: commentsRead(many) })).error, "scan_limit");
+  const edge = await readHarnessInbox({ cursor: 399 }, { origin, commentsRead: commentsRead(many) });
+  assert.deepEqual({ scanned: edge.scanned, nextCursor: edge.nextCursor, scanLimitReached: edge.scanLimitReached },
+    { scanned: 1, nextCursor: 400, scanLimitReached: true });
+});
+
+test("issue evidence distinguishes a live read, a text reference, and provider receipts", async () => {
+  const deps = { origin, issueRead: async () => ({ number: 8679, html_url: issueUrl, isPull: false, state: "open" }) };
+  const query = { issueNumber: 8679 };
+  const read = await readHarnessIssue(query, deps);
+  assert.deepEqual(read.evidence, { issueRead: { source: "github.com", issueNumber: 8679, status: "succeeded" } });
+  const args = { ...query, provider: "grok-local", sessionId: "example" };
+  const transcript = { ok: true, source: "fixture", nextCursor: null, items: [{ role: "user", text: issueUrl }] };
+  const textOnly = await readHarnessIssue(args, { ...deps, sessionRead: async () => transcript });
+  assert.deepEqual(textOnly.evidence.transcriptReference, { source: "fixture", rowsChecked: 1, referencesOnPage: 1 });
+  assert.deepEqual(textOnly.evidence.providerToolReceipt, { scope: null, calls: [], activity: "unknown" });
+  const issue = { ok: true, issueNumber: 8679, state: "open" };
+  const tool = "mcp__apex__apex_harness_issue";
+  const evidence = { scope: "session", turns: [{ turnId: "turn-1", toolCoverage: "complete", mcpTools: [
+    { id: "failed", tool, status: "failed", issue },
+    { id: "unknown-issue", tool, status: "succeeded" },
+    { id: "other-issue", tool, status: "succeeded", issue: { ...issue, issueNumber: 42 } },
+    { id: "exact", tool, status: "succeeded", issue },
+  ] }] };
+  const transcriptCompleteness = { state: "partial", reason: "provider limit" };
+  const result = await readHarnessIssue(args, { ...deps, sessionRead: async () => ({
+    ...transcript, items: [], evidence, transcriptCompleteness,
+  }) });
+  assert.equal(result.evidence.transcriptReference.referencesOnPage, 0);
+  assert.deepEqual(result.evidence.providerToolReceipt, { scope: "session", activity: "observed", calls: [
+    { turnId: "turn-1", id: "failed", status: "failed", exactIssueRead: false },
+    { turnId: "turn-1", id: "unknown-issue", status: "succeeded", exactIssueRead: false },
+    { turnId: "turn-1", id: "other-issue", status: "succeeded", exactIssueRead: false },
+    { turnId: "turn-1", id: "exact", status: "succeeded", exactIssueRead: true },
+  ] });
+  assert.deepEqual(result.transcript.evidence, evidence);
+  assert.deepEqual(result.transcript.transcriptCompleteness, transcriptCompleteness);
+});
