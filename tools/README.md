@@ -702,6 +702,7 @@ Container bootstrap: browsers and the Cursor Cloud install.
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **env/apex-lightsail-preflight.py** | Check pinned SSH access through managed Tailscale and the two Apex worker revisions from a Cloud executor. | mcp-probe |
 | **env/apex-memory.mjs** | List, show, and retire `.claude/memory` topic files from any host; no assume-unchanged. | agent-config |
 | **env/chat-mcp-service.mjs** | Idempotent private tunnel startup, bounded restart supervision and environment readiness diagnostics. | mcp-probe |
 | **env/cloud-agent-install.sh** | Cursor Cloud dashboard `install`: best-effort mesa/vulkan/xvfb, then `install-browsers.sh`, then the MCP clones. | check-changes |
