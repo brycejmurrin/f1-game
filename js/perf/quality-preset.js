@@ -27,9 +27,9 @@ const PRESETS = [
   { id: "low",    label: "LOW",    tier: 4, mobileHigh: !1 },
   { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: !1 },
   { id: "high",   label: "HIGH",   tier: 0, mobileHigh: !1 },   // !1 is false; pays the eager wall for fogVol
-  { id: "ultra",  label: "ULTRA",  tier: 0, mobileHigh: true  },
-  { id: "extreme", label: "EXTREME", tier: 0, mobileHigh: true },
-  { id: "apex", label: "APEX", tier: 0, mobileHigh: true },
+  { id: "ultra",  label: "ULTRA",  tier: 0, mobileHigh: !0 },
+  { id: "extreme", label: "EXTREME", tier: 0, mobileHigh: !0 },
+  { id: "apex", label: "APEX", tier: 0, mobileHigh: !0 },
 ];
 // DESKTOP DETAIL (docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md): 0 = HIGH and below, and every phone; 1 = ULTRA;
 // 2 = EXTREME. A BOOT-TIME value (the flip reloads). FEATURES maps each extra to the level that turns it on;
@@ -39,14 +39,15 @@ const PRESETS = [
 // rival reach × as FieldLod.init reads it), the band names LodSelect will pick (#6547 §2.2), and the build-time
 // scenery flags a track build reads (FEATURES level; phone: a phone may opt in, one Graphics details row each).
 // DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES are DERIVED from it;
-// tests/unit/quality-preset-phone.test.mjs pins each to its pre-table literal. Data only: no consumer reads bands or reach yet.
+// tests/unit/quality-preset-phone.test.mjs pins each to its pre-table literal.
 const F = Object.freeze;
 const LodLadder = F({
   bands: F(["hero", "near", "mid", "far", "sil", "cull"]),
   tiers: F([["low", 0, 1], ["medium", 0, 1], ["high", 0, 1], ["ultra", 1, 2], ["extreme", 2, 2]].map(([id, detail, reach]) => F({ id, detail, reach }))),
-  scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map((name) => F({ name, level: 2, phone: true }))),
+  scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map(name => F({ name, level: 2, phone: !0 }))),
+  nearM: F([40, 45, 45]),
 });
-const DETAIL = Object.fromEntries(LodLadder.tiers.filter((t) => t.detail).map((t) => [t.id, t.detail]));
+const DETAIL = Object.fromEntries(LodLadder.tiers.filter(t => t.detail).map(t => [t.id, t.detail]));
 const FEATURES = F({
   mirrorHi: 1, ssaoHi: 1, raysHi: 1, superSample: 1, liveryHi: 1, meshHi: 1,
   csm: 2, lampShadows: 2, traa: 2, gtao: 2, ssgi: 2, ssrHi: 2, hdrOut: 2, lightsHi: 2, skyAtmo: 2,
@@ -208,7 +209,7 @@ function gfxButton() {
   return typeof document !== "undefined" ? document.getElementById("pm-gfx") : null;
 }
 
-function presetById(id) { return PRESETS.find((p) => p.id === id) || null; }
+function presetById(id) { return PRESETS.find(p => p.id === id) || null; }
 
 function current() { return presetById(curId) || PRESETS[2]; }
 
@@ -292,7 +293,7 @@ function label() { return `GRAPHICS: ${current().label}`; }
 // ULTRA stays in the list but disabled, with PHONE_ULTRA_NOTE so the cap is
 // visible in the row (SettingRow's third tuple slot).
 function gfxValues(note) {
-  return PRESETS.map((p) => {
+  return PRESETS.map(p => {
     let text = p.label;
     const phoneBlocked = isMobile && p.mobileHigh;
     if (phoneBlocked) text += PHONE_ULTRA_NOTE;
@@ -381,8 +382,8 @@ function set(id, opts = {}) {
 
 function cycle() {
   // Skip phone-blocked ULTRA so the one-button fallback matches SettingRow.
-  const live = PRESETS.filter((p) => !(isMobile && p.mobileHigh) && !(p.id === "apex" && apexBlocked()));
-  const i = live.findIndex((p) => p.id === shownId());
+  const live = PRESETS.filter(p => !(isMobile && p.mobileHigh) && !(p.id === "apex" && apexBlocked()));
+  const i = live.findIndex(p => p.id === shownId());
   return set(live[(i + 1) % live.length].id);
 }
 

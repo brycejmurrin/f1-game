@@ -92,7 +92,7 @@ const TrackDetail = (function () {
     }
   }
   // Seats past this lateral reach (metres beyond the road edge) keep today's box.
-  const CROWD_NEAR_M = 45;
+  const CROWD_NEAR_M = LADDER && LADDER.nearM ? LADDER.nearM[1] : 45;
 
   // ---- farTerrain: a heightfield ring in place of the flat floor slab --------------------------------------------
   // The floor (TrackMesh.buildFloor) is a flat quad at surface.floorY; the terrain ribbon's outer rail lands on
