@@ -7,8 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { startReportServer } from "../../tools/mcp/report-server.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 function fixture() {
   mkdirSync(join(ROOT, "scratch"), { recursive: true });

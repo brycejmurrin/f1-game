@@ -11,8 +11,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function make(uploads, wind, opts = {}) {
   const rng = makeRng(0xd117);
@@ -225,7 +224,6 @@ test("clear() disposes the pool and flare latch so draw cannot resurrect them", 
   P.rainUpdate(0.016, [0, 5, 0], true); P.draw();
   assert.ok(uploads.length > 0, "rain still draws after a pool clear");
 });
-
 
 test("one-frame flares refresh additive data while clean rain reuses alpha", () => {
   const uploads = [], P = make(uploads), eye = [100, 5, -30];

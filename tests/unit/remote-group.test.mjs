@@ -12,9 +12,9 @@ import { spawnSync } from "node:child_process";
 import YAML from "yaml";
 import { browserGroups, planMatrix, parseWorkers, resolveWorkers, pickRun, failLines, groupVerdict, SHARD_CHOICES, WORKFLOW, USAGE,
   groupFiles, expectedSec, shardPlan, runShardArgs, liveRun, MAX_PIECES, SPEC_RE, fetchOrigin, ownerWriteGate, OWNER_OPT_IN, GROUP_LANES, withLanes, groupLanes, MAX_GROUP_LANES } from "../../tools/ci/remote-group.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SCRIPTS = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts;
 const YML = fs.readFileSync(path.join(ROOT, ".github/workflows", WORKFLOW), "utf8");
 

@@ -28,8 +28,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 // 2026-12-03 #7910 (TecPro follow-up): spa 382665 -> 384722 (+0.54 %), monza 287154 -> 287895,
 // shanghai 246297 -> 246868 take kit.tyre "tecpro" (their scenery tyre walls draw TecPro blocks,

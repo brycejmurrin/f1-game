@@ -14,8 +14,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FILE = "js/ui/pause-opts.js";
 const SRC = fs.readFileSync(path.join(ROOT, FILE), "utf8").replace(/^const\b/gm, "var");
 const SHELL = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -710,7 +710,6 @@ test("CSS: each new LAYOUT and every lookPause knob has a rule in the pause bloc
   assert.match(COMP, /:root\[data-look-pause-style="outline"\] #pausemenu \.sheet-body\.stack > button:is\([^)]*\):not\(#pm-resume\):not\(\.armed\)/);
 });
 
-
 test("dialog backdrop animations respect the explicit in-game reduced-motion preference", () => {
   const rules = cssRules(fs.readFileSync(path.join(ROOT, "css/dialog-platform.css"), "utf8"));
   const animated = rules.filter(r => r.selector.includes("::backdrop") && r.decls.has("animation"));
@@ -719,7 +718,6 @@ test("dialog backdrop animations respect the explicit in-game reduced-motion pre
     "normal-motion dialogs retain their entrance animation; the in-game motion override excludes backdrops too");
   assert.ok(animated[0].context.some(c => c.includes("prefers-reduced-motion: no-preference")));
 });
-
 
 test("secondary PAUSE wires once and preserves trusted gesture metadata for the modal shield", () => {
   const registered = [], seen = []; let block = false;

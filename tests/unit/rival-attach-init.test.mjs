@@ -16,8 +16,8 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const fakeAudio = require("./fake-audio-vm.cjs");
 
@@ -239,7 +239,6 @@ test("RivalAudio.detach disconnects every voice node from the bus", () => {
     assert.equal(v.src.connectedTo.length, 0, "…and the source");
   }
 });
-
 
 test("Rivals switch and zero level mute both engine and pass-by without another frame", () => {
   const { A, RivalAudio } = boot();

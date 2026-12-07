@@ -17,11 +17,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const { buildContext } = require(path.join(ROOT, "tools", "lib", "track-build-vm.cjs"));
-const read = (f) => readFileSync(path.join(ROOT, f), "utf8");
 
 const FULL = "silverstone", CORRIDOR = "albert_park", LEFT = "bahrain", STREET = "monaco";
 const ctxOnce = (() => { let c = null; return () => (c || (c = buildContext())); })();

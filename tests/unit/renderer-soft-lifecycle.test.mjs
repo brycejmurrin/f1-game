@@ -12,11 +12,9 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { glxSoftHarness } from "../helpers/glx-soft-harness.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function postHarness(factoryThrows = false) {
   const made = { targets: [], data: [], depth: [], materials: [] };

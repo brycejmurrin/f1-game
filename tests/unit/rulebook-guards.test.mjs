@@ -13,8 +13,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 /** Every file a session loads as instructions or memory. Symlinks (.agents/skills mirrors .claude/skills) are skipped. */
 function instructionFiles() {

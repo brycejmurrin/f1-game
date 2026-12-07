@@ -8,9 +8,9 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const F = ["js", "a.js"].join("/"); // built, so the path scan sees no repo path
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function scratch() {
   fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });

@@ -8,8 +8,8 @@ import path from "path";
 import vm from "vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const require = createRequire(import.meta.url);
 const src = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 
@@ -247,7 +247,6 @@ test("startRaceBody locks the career brief only once the session loaded, no conf
   r = await runStartRaceBody();
   assert.equal(r.v, "built"); assert.equal(r.season.startedRound, r.season.round, "a race that reaches makeCars locks the brief");
 });
-
 
 test("optional garage exterior coalesces loading and retries without holding a race-session promise", async () => {
   const manifest = require("../../tools/manifest.cjs"), files = manifest.LAZY_GARAGE_EXTERIOR;

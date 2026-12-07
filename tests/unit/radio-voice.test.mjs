@@ -30,6 +30,7 @@ import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { announceLife } from "../helpers/announce-life.mjs";
+import { ROOT } from "../helpers/root.mjs";
 // VM timers are UNREF'd: they still fire while a test awaits, but a cue the
 // module schedules seconds ahead no longer holds the process open after the
 // last assertion (measured 2026-09-24: this file sat idle for most of its run).
@@ -38,7 +39,6 @@ const unrefTimeout = (fn, ms, ...a) => { const t = setTimeout(fn, ms, ...a); t.u
 // tick): a test lets that task run before it looks at what was spoken.
 const flush = () => new Promise((r) => setTimeout(r, 5));
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
 
 /** A speechSynthesis stub that records every call, in order. */
@@ -1233,7 +1233,6 @@ test("mute invalidates squelch for accepted speech still waiting on its lead", (
   assert.equal(v.say("TYRES AT 50%", 3, "info"), true); advance(1400);
   assert.equal(sources.length, 1, "fresh positive-volume speech can arm its frame");
 });
-
 
 test("selective focus follows actual audible synth start and rejects stale mute/context callbacks", (t) => {
   const { v, ctx, G, synth, advance } = squelchClock(); t.after(() => v.stop());
