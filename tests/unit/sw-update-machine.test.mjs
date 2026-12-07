@@ -101,3 +101,61 @@ test("an unchanged sw.js installs the new build when the chip is ready, not afte
     assert.equal(ev.at(-1), `lazy load served by W2(sw.js?v=${N + 1})`);
   }
 });
+
+// #9136 M1: the boot guard's version.json read is bounded. An answer that lands past its
+// 3 s deadline (here: a race already running) never reloads and never reports guardOk,
+// so UpdateCheck's failed-read backoff offers the chip instead; an answer in time still
+// reloads once per build (apex26.shellReloadedTo).
+function guardPage({ answer, timers }) {
+  const replaced = [];
+  const session = new Map();
+  const ctx = vm.createContext({
+    URL, URLSearchParams, Promise, Date, AbortController,
+    document: { readyState: "complete", querySelector: (s) => (s.includes("apex-build") ? { content: String(N) } : null) },
+    location: { search: "", pathname: "/", hash: "", replace: (u) => replaced.push(u) },
+    history: { state: null, replaceState() {} },
+    navigator: {},
+    sessionStorage: { getItem: (k) => (session.has(k) ? session.get(k) : null), setItem: (k, v) => session.set(k, String(v)) },
+    fetch: () => answer.promise,   // ignores the abort signal: the deadline must hold anyway
+    setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; },
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].cleared = true; },
+    setInterval: () => 0, clearInterval() {},
+  });
+  ctx.window = ctx;
+  vm.runInContext(GUARD, ctx, { filename: absSrc("index.html") });
+  return { ctx, replaced, session };
+}
+const deferredAnswer = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+const newer = { ok: true, json: async () => ({ build: N + 1 }) };
+
+test("a version.json answer past the guard's deadline does not reload a race in progress (#9136 M1)", async () => {
+  const answer = deferredAnswer(), timers = [];
+  const page = guardPage({ answer, timers });
+  const deadline = timers.find((t) => t.ms === 3000);
+  assert.ok(deadline, "the guard arms a 3 s deadline on its read");
+  deadline.f();                        // the read stalls past 3 s; the player is racing by now
+  answer.resolve(newer);
+  await flush();
+  assert.deepEqual(page.replaced, [], "no location.replace mid-race");
+  assert.equal(page.ctx.__apexGuardOk, undefined, "guardOk unset: UpdateCheck's backoff re-reads and offers the chip");
+  // The chip path: a race-state UpdateCheck finds the build ready but keeps the chip hidden until the menus.
+  vm.runInContext(UPDATE_CHECK + ";globalThis.UpdateCheck = UpdateCheck;", page.ctx, { filename: absSrc("js/ui/update-check.js") });
+  const chip = { hidden: true, textContent: "", setAttribute() {} };
+  let state = "race";
+  const uc = page.ctx.UpdateCheck.create({ booted: N, state: () => state, chip: () => chip, fetch: async () => newer });
+  assert.equal(await uc.check(true), true, "the newer build is marked ready");
+  assert.equal(chip.hidden, true, "no chip mid-race");
+  state = "menu"; uc.render();
+  assert.equal(chip.hidden, false, "the chip offers it in the menus");
+  uc.stop();
+});
+
+test("an answer in time still reloads once per build before the menu (#9136 M1)", async () => {
+  const answer = deferredAnswer(), timers = [];
+  const page = guardPage({ answer, timers });
+  answer.resolve(newer);
+  await flush();
+  assert.deepEqual(page.replaced, ["/?b=" + (N + 1)]);
+  assert.equal(page.session.get("apex26.shellReloadedTo"), String(N + 1));
+  assert.equal(timers.find((t) => t.ms === 3000).cleared, true, "the settled read clears its deadline");
+});
