@@ -1,0 +1,56 @@
+/* #8977 items 3–6 — career-lane sticky .sheet-foot scroll reserves (css/career.css,
+   css/career-experience.css, season-ui ensureRouteCss). */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
+const careerCss = fs.readFileSync(path.join(ROOT, "css/career.css"), "utf8");
+const careerXCss = fs.readFileSync(path.join(ROOT, "css/career-experience.css"), "utf8");
+const careerRules = cssRules(careerCss);
+const careerXRules = cssRules(careerXCss);
+const seasonUi = fs.readFileSync(path.join(ROOT, "js/career/season-ui.js"), "utf8");
+
+const PAD = "calc(var(--tap) + var(--pad))";
+const PAD_SAFE = "calc(var(--tap) + var(--pad) + var(--safe-b))";
+
+test("stacked career body reserves foot + safe-b (slot picker RECOVER SLOT 3)", () => {
+  const body = '#cr-inner:not([data-pair="on"]) > #cr-body';
+  assert.equal(decl(careerRules, body, "padding-bottom"), PAD_SAFE);
+  assert.equal(decl(careerRules, body, "scroll-padding-bottom"), PAD_SAFE);
+});
+
+test("paired hub panes reserve foot height (calendar R13–R16, contract row)", () => {
+  const pair = '#cr-inner[data-pair="on"] #cr-left, #cr-inner[data-pair="on"] #cr-right';
+  assert.equal(decl(careerRules, pair, "padding-bottom"), PAD);
+  assert.equal(decl(careerRules, pair, "scroll-padding-bottom"), PAD);
+});
+
+test("Customise Season scroll regions override to tap+pad when career.css loads", () => {
+  assert.match(seasonUi, /LazyBundles\.ensureRouteCss\("career"\)/,
+    "SeasonUI.open must load career.css so #ss-inner footer pins apply");
+  const stacked = '#ss-inner:not([data-pair="on"]) > #ss-body';
+  const paired = '#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool)';
+  assert.equal(decl(careerRules, stacked, "padding-bottom"), PAD);
+  assert.equal(decl(careerRules, paired, "scroll-padding-bottom"), PAD);
+});
+
+test("career guide body and compact jump chips clear BACK (QUALIFYING, UPGRADING)", () => {
+  assert.equal(decl(careerRules, "#career-guide .sheet-body", "padding-bottom"), PAD_SAFE);
+  const chip = '#career-guide .sheet[data-density="compact"] > #cg-contents a';
+  assert.equal(decl(careerRules, chip, "white-space"), "nowrap");
+  assert.equal(decl(careerRules, chip, "flex"), "0 0 auto");
+});
+
+test("hub experience calendar grid pads past the foot", () => {
+  assert.match(decl(careerXRules, "[data-career-part=\"calendar\"]", "padding") || "",
+    /var\(--tap\)/, "calendar grid bottom pad includes --tap");
+});
+
+test("footer block stays career-lane scoped", () => {
+  assert.match(careerCss, /#8977 sticky \.sheet-foot/);
+  assert.doesNotMatch(careerCss, /#pmsettings|#race-settings|#howtoplay|#photo-studio/);
+});
