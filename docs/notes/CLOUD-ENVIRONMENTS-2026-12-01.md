@@ -6,6 +6,15 @@ Kind: how-to · Re-measure-by: 2027-03-01
 
 Asked by Bryce 2026-12-01 ~05:10Z: record the environment setup in the repo so later sessions know it exists.
 
+## Update 2026-12-07: both accounts in one file
+
+The two tables below belong to two different Claude accounts, and each account's ids are "not found" on the
+other. Bryce, 2026-12-07 ~17:05Z: "let's have it mention both depending on which Claude account".
+`tests/data/fleet-roles.json` now lists each account under `accounts` (`fullaccess-h`, the `default`, and `w-i`),
+and `tools/ci/lib/roles.mjs` picks one: `--account <key>`, else `APEX_ACCOUNT`, else the account whose ids include
+`APEX_ORCH_ENV` (I sets it to its own id), else the default. That day an orchestrator in I read the old flat file,
+launched into Full Access and got "not found" six times, then launched six hunters into W.
+
 ## Update 2026-12-03: H and Full Access
 
 Bryce started an orchestrator from his phone on 2026-12-03 07:11Z. On that account the W and I ids
