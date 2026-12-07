@@ -2,6 +2,7 @@
 /* AI-only reachable passing lanes. Read-only traffic inputs, no randomness. */
 "use strict";
 const AiCorridor = (function () {
+  const R = PhysicsConsts.VMAX;
   // Restrict to the lateral overlap interval, then find the exact extrema
   // of longitudinal displacement under bounded observed acceleration. This
   // catches a rival accelerating into the lane without padding every gap.
@@ -47,7 +48,7 @@ const AiCorridor = (function () {
     out.seconds = seconds;
     const reach = Math.max(car.speed, 10) * 1.5;
     const blockerSpeed = snap(blocker, "_snapSpeed", blocker.speed);
-    const passT = Math.min(8, ((ctx.blockerGap || 0) + 6.3) / Math.max((ctx.freeSpeed || car.speed) - (ctx.blockerVmax || blockerSpeed), (ctx.vTop || 72) / 72));
+    const passT = Math.min(8, ((ctx.blockerGap || 0) + 6.3) / Math.max((ctx.freeSpeed || car.speed) - (ctx.blockerVmax || blockerSpeed), (ctx.vTop || R) / R));
     const ownAccel = acceleration(car.corridorAccel);
     // FAR-CAR EARLY-OUT (#7931 m8), before the `%` wrap and the snapAccel lookup. Both accelerations are clamped to
     // [-40, 20], so |accel| <= 60: then |gap| - travel and |s2| - travel2 both exceed 5.2 m (crossPossible false)

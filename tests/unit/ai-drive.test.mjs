@@ -23,6 +23,7 @@ function load() {
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   }
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-start.js"), "utf8"), ctx, { filename: absSrc("js/physics/ai-start.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx, { filename: absSrc("js/race/sporting-regs.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/physics/ai-drive.js"), "utf8"), ctx,
     { filename: absSrc("js/physics/ai-drive.js") });
   S = vm.runInContext("AiStart", ctx);
@@ -2120,6 +2121,23 @@ test("AI wing grip: AiDrive.aeroGrip spans PhysicsConsts.AI_WING_GRIP about the 
   assert.equal(A.aeroGrip(0), 1 - 0.5 * K, "wing 0 loses the other half");
   assert.equal(A.lateralScale(0, 1, 1, 1, 72, 1), A.aeroGrip(1), "lateralScale reads it");
   assert.equal(A.lateralScales(0, 0, 1, 1, 72, 1, {}).lat, A.aeroGrip(0), "lateralScales reads it");
+});
+
+// #7125: bit-equality pins for vTopRef / pullReachM before any const consolidation drifts.
+test("#7125 vTop ref and pullReachM match PhysicsConsts.VMAX", () => {
+  const vmax = PhysicsConsts.VMAX;
+  assert.equal(A.pullReachM(0), A.pullReachM(vmax));
+  assert.equal(A.pullReachM(vmax), 34);
+  assert.equal(A.pullReachM(vmax * 0.44), 16);
+  assert.ok(A.pullReachM(vmax * 0.7) > 16 && A.pullReachM(vmax * 0.7) < 34);
+});
+
+test("#7125 in-pits answers match SportingRegs.inPit", () => {
+  const ctx2 = vm.createContext({ console });
+  vm.runInContext(readFileSync(join(ROOT, "js/race/sporting-regs.js"), "utf8"), ctx2, { filename: absSrc("js/race/sporting-regs.js") });
+  const regInPit = vm.runInContext("SportingRegs.inPit", ctx2);
+  for (const c of [{}, { pitState: "none" }, { pitState: "box" }, { pitState: "entry" }])
+    assert.equal(regInPit(c), !!(c.pitState && c.pitState !== "none"), JSON.stringify(c));
 });
 
 test("clean-room 40: hazardSide commits to the side the car is on, else the roomier side; hazardHead follows it", () => {

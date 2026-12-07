@@ -170,7 +170,7 @@ test("tick ON: paused, off-race and finished cars are silent", () => {
 });
 
 test("BrakeCue.urgencyOf and DrivingCues.urgencyOf are the same function of their inputs", () => {
-  const cx = { window: {}, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 0 } };
+  const cx = { window: { PhysicsConsts }, PhysicsConsts, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, performance: { now: () => 0 } };
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/audio/driving-cues.js"), "utf8"), cx, { filename: absSrc("js/audio/driving-cues.js") });
   const DC = vm.runInNewContext("DrivingCues", cx);
   let checked = 0;
@@ -180,6 +180,13 @@ test("BrakeCue.urgencyOf and DrivingCues.urgencyOf are the same function of thei
       checked++;
     }
   assert.ok(checked > 500);
+});
+
+test("#7125 empty PhysicsConsts fallbacks (PC_LAT/BRAKE/VMAX) are unchanged", () => {
+  const capped = BrakeCue.conditionCapacity({}, {}, {}, 1);
+  assert.equal(capped.lat, 22);
+  assert.equal(capped.brake, 22);
+  assert.equal(capped.df, 0);
 });
 
 test("#2177: condition-aware, the wet lookahead keeps its seconds of warning (BRAKE/brake longer)", () => {
