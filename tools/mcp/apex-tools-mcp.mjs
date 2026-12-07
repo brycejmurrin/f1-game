@@ -26,6 +26,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
+import { MAX_SURVEY_TRACKS } from "../lib/track-shot-survey.mjs";
 import { AGENT_FRAME_COMMANDS } from "../shot/agent.mjs";
 import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
@@ -459,6 +460,7 @@ const CURSOR_ONLY = ["tools", "errors", "chat", "turns"];
 /** Shared HUD shot/survey cell deadline; full prose lives in apex_help. */
 const HUD_CELL_TIMEOUT_MS_PROP = { type: "integer", description: "Per-cell shot timeout ms (10k..600k); default by viewport×dpr area." };
 
+const SURVEY_TRACK_LIST = { type: "array", minItems: 1, maxItems: MAX_SURVEY_TRACKS, items: { type: "string", maxLength: 40 } };
 const CATALOG = [
   ...CLAUDE_CATALOG,
   ...HARNESS_CATALOG,
@@ -639,15 +641,12 @@ const CATALOG = [
         angles: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", enum: ["overview","reverse","overhead","entry","apex","exit"] } },
         weathers: { type: "array", minItems: 1, maxItems: 5, items: { type: "string", enum: ["dry","wet","rain","overcast","fog"] } },
         profile: { type: "string", enum: ["preview","comparison"] },
-        seed: { type: "integer", minimum: 0 },
+        seed: { type: "integer", minimum: 0, maximum: 4294967295 },
         camera: { type: "object", additionalProperties: false, properties: { fov: {type:"number",minimum:10,maximum:120}, h:{type:"number"}, dist:{type:"number"}, az:{type:"number"}, el:{type:"number"} } },
         track: { type: "string", description: "Circuit id (or use tracks[])." },
         reports: { type: "array", minItems: 1, maxItems: 12, items: { type: "string" }, description: "Existing findings.json paths under artifacts/ or scratch/. Builds one portable HTML gallery without starting a browser; preserves custom track identities." },
         tracks: {
-          type: "array",
-          items: { type: "string" },
-          minItems: 1,
-          maxItems: 12,
+          ...SURVEY_TRACK_LIST,
           description: "Queue several circuits sequentially (one lock). Implies async job by default.",
         },
         preset: {
@@ -701,7 +700,7 @@ const CATALOG = [
         async: { type: "boolean", description: "true=jobId via shot_survey; legacy false=sync; named/profile/seed/resume surveys always use jobs for reproducible capture." },
         gl: { type: "string", enum: ["llvmpipe", "swiftshader"], description: "Software GL stack. llvmpipe needs /dev/dri (CI only); use swiftshader in a cloud container." },
         closeSession: { type: "boolean", description: "Free browser lock when done (default true; sync path)." },
-        keepSession: { type: "boolean", description: "When true, leave session open (implies closeSession false)." },
+        keepSession: { type: "boolean", description: "Leave the session open after a synchronous survey (implies closeSession false)." },
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         image: { type: "boolean", description: "Attach panel JPEG thumbnail (default true; sync path)." },
         dryRun: { type: "boolean" },
@@ -1045,7 +1044,13 @@ const CATALOG = [
         profile: { type: "string", enum: ["preview", "comparison"] },
         seed: { type: "integer", minimum: 0, maximum: 4294967295 },
         track: { type: "string", description: "survey_track / shot_survey: circuit id." },
-        tracks: { type: "string", description: "shot_survey: comma-separated circuit ids (sequential)." },
+        tracks: {
+          anyOf: [
+            { type: "string", maxLength: 4096, description: "shot_survey: comma-separated circuit ids (sequential)." },
+            SURVEY_TRACK_LIST,
+          ],
+          description: "shot_survey: up to 12 circuit ids. memory_census: array of up to 4 circuit ids.",
+        },
         preset: { type: "string", description: "shot_survey: quick|dual_lite|night_pass|scenery|full|lap|dual|inspect|custom." },
         label: { type: "string", description: "shot_survey: shot name prefix." },
         out: { type: "string", description: "shot_survey: output dir under artifacts/ or scratch/." },
@@ -1305,7 +1310,7 @@ Object.assign(schemaFor('apex_catalog').properties, DISCOVERY_SCHEMA);
 Object.assign(schemaFor('apex_job_start').properties, CAR_FILTER_SCHEMA);
 // Diagnostic-specific constraints remain enforced by diagnosticPlan; retain
 // broader existing shot/profile job properties and admit their new typed keys.
-for (const key of ['tracks', 'visits', 'backend', 'mode', 'cycles', 'settle', 'warm', 'maxGrowthMb', 'seed', 'cam', 'mobile', 'realLink', 'lite', 'iphone']) {
+for (const key of ['visits', 'backend', 'mode', 'cycles', 'settle', 'warm', 'maxGrowthMb', 'seed', 'cam', 'mobile', 'realLink', 'lite', 'iphone']) {
   const props = schemaFor('apex_job_start').properties;
   const spec = DIAGNOSTICS_TOOL.inputSchema.properties[key];
   if (!props[key]) props[key] = spec;
@@ -1337,7 +1342,6 @@ bound('apex_job_start', 'track', { pattern: '^(?:[a-z0-9_]{2,40}|custom-[a-f0-9]
 bound('apex_shot_survey', 'locations', { maxItems: 32 });
 bound('apex_shot_survey', 'select', { maxItems: 32 });
 bound('apex_job_start', 'select', { maxItems: 32 });
-bound("apex_shot_survey", "tracks", { maxItems: 12 });
 bound("apex_shot_survey", "count", { type: "integer", minimum: 1, maximum: 32 });
 bound("apex_shot_survey", "fracs", { maxItems: 32 });
 bound("apex_shot_survey", "shots", { maxItems: 32 });
@@ -1495,6 +1499,9 @@ function validateArgs(tool, args) {
   }
   if (tool.name === "apex_shot_survey" && ["track", "tracks", "reports"].filter(key => Object.hasOwn(args, key)).length !== 1) {
     badArgs("apex_shot_survey needs exactly one of track, tracks or reports", 'Pass {"track":"spa"}, {"tracks":["spa","monza"]} or {"reports":["artifacts/track-survey/spa/findings.json"]}.');
+  }
+  if (tool.name === "apex_job_start" && args.kind === "memory_census" && args.tracks !== undefined) {
+    validateValue(args.tracks, DIAGNOSTICS_TOOL.inputSchema.properties.tracks, "tracks");
   }
   // These values reach CLI parsers as positional names or option values.
   // shell:false prevents shell injection; it does not prevent flag injection.
@@ -3176,6 +3183,9 @@ function denseSchema(t) {
 function publishedInputSchema(t) {
   if (t.name === "apex_hud_survey") return compactSchema(t.inputSchema, 0, true);
   const schema = denseSchema(t);
+  if (t.name === "apex_shot_survey" || t.name === "apex_job_start") {
+    for (const field of ["tracks", "seed"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field]);
+  }
   if (t.name === "apex_sim_trace") {
     for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);
   }
