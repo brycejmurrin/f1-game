@@ -31,7 +31,6 @@ const F1API = (function () {
   // a 31st race or driver is never cut off silently.
   const JOLPICA_LIMIT = 100;
   const JOLPICA_MAX_PAGES = 10;
-  let latestSessionKey = null;
   const sessionDates = {};              // sessionKey -> date_start ISO (seen sessions)
   const meetingDates = {};              // meetingKey -> date_start ISO (seen meetings)
   const { request, cancelAll, cacheEntryT, staleMark, staleSince, forget } = F1Transport.create(OPENF1, TTL_HISTORIC);
@@ -191,12 +190,10 @@ const F1API = (function () {
   }
 
   function sessionTtl(sessionKey) {
-    // The known-latest session is always treated as live.
-    if (sessionKey === latestSessionKey) return TTL_LATEST;
     // A session we've seen that started comfortably in the past is frozen — its
-    // data never changes, so cache it for a week. This does not depend on
-    // latestSession() having run first (a latestSessionKey guard leaves every
-    // session on the 10 min TTL while that key is null).
+    // data never changes, so cache it for a week, even when it is still the
+    // latest session: that holds all off-season, and its multi-MB seeds must
+    // not refetch every 10 min for months (#9044 C6).
     // The TTL is capped at the time since the freeze instant: freshness is
     // judged against it (age < ttl), so an entry written BEFORE the freeze
     // (an empty mid-race classification) reads stale and is refetched once,
@@ -206,7 +203,7 @@ const F1API = (function () {
       const sinceFrozen = Date.now() - (Date.parse(ds) + SESSION_FROZEN_MS);
       if (isFinite(sinceFrozen) && sinceFrozen > 0) return Math.max(TTL_LATEST, Math.min(TTL_HISTORIC, sinceFrozen));
     }
-    // Unknown recency: stay conservative so genuinely-live data still refreshes.
+    // Unknown or recent start (the live session included): stay conservative so live data still refreshes.
     return TTL_LATEST;
   }
 
@@ -242,7 +239,6 @@ const F1API = (function () {
       const a = arr(list);
       if (!a.length) return null;
       const s = mapSession(a[a.length - 1]);
-      if (s.sessionKey !== null) latestSessionKey = s.sessionKey;
       return s;
     });
   }
@@ -252,7 +248,10 @@ const F1API = (function () {
     // encodeURIComponent(null) is the string "null" — refuse that URL and fall
     // back to the clock season so a cold picker never hits ?year=null.
     const y = (year == null || year === "") ? season() : year;
-    return request(OPENF1 + "/meetings?year=" + encodeURIComponent(y), TTL_SCHEDULE).then(function (list) {
+    const url = OPENF1 + "/meetings?year=" + encodeURIComponent(y);
+    return request(url, TTL_SCHEDULE).then(function (list) {
+      // An empty year changes the day OpenF1 publishes it: never keep it (as schedule(), #9044 C5).
+      if (!arr(list).length) forget(url);
       return arr(list).map(function (m) {
         m = m || {};
         const out = {
