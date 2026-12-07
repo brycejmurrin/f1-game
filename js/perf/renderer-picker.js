@@ -868,7 +868,8 @@ function initPresentControls() {
 // fills it only for localhost / ?apex / devApi), so the full snapshot is dev-only; a player gets the
 // subset the picker can read without it: bound backend + its own state, stored pick, the warn/error log.
 function playerDiag() {
-  const safe = (fn) => { try { return fn(); } catch (e) { return { error: String((e && e.message) || e) }; } };
+  // error-object: a throw is {error}, never PerfSpans.safe's fallback; an undefined result stays undefined.
+  const safe = (fn) => PerfSpans.safeError(fn);
   return {
     when: new Date().toISOString(),
     ua: safe(() => navigator.userAgent),
