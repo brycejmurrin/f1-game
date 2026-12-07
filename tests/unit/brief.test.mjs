@@ -7,7 +7,7 @@ import path from "node:path";
 import { main, withHold, renderBrief, lintBrief, specProblems, predictSteps, duplicates, isLive, sessionTag, splitLaunch, DEFAULT_REPORT, ORCH_ADDRESS, ORCH_ISSUE, fetchBoardTexts, COUNT_FIRST,
   adoptLine, countFirstLine, scopePaths, COUNT_FIRST_GREP, COUNT_FIRST_MIXED,
   BRIEF_HEADER, STEWARD_LINE, SURVEY_LINE, isSurvey, specWarnings, parseAskAt, stampAskAt, mergedRefs, fetchMerged, refsIssue, resolveRecipient } from "../../tools/ci/brief.mjs";
-import { loadRoles, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
+import { loadRoles, pickAccount, resolveRole, findEnvLiterals, parseOrchestratorBlocks, newestBlock, reapActs, isArchived, freshRootNeed, lineageLine, lineageSessions, FRESH_ROOT_AT } from "../../tools/ci/lib/roles.mjs";
 import { launchableReady } from "../../tools/ci/ready-sweep.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { ADOPT_RE } from "../../tools/ci/lib/gh-rows.mjs";
@@ -422,6 +422,30 @@ test("roles: every role has a name and an env id; lookup by role or by display n
   assert.equal(resolveRole(roles.worker.name, roles).role, "worker", "an environment's display name resolves to its role");
   assert.equal(resolveRole(roles.worker.id, roles), null);
   assert.equal(resolveRole("nobody", roles), null);
+});
+
+test("roles per Claude account: explicit key, APEX_ACCOUNT, APEX_ORCH_ENV match, then default; each account has both roles", () => {
+  const j = JSON.parse(read("tests/data/fleet-roles.json"));
+  const keys = Object.keys(j.accounts);
+  assert.ok(keys.length >= 2, "both accounts are listed");
+  assert.ok(j.accounts[j.default], "default names an account");
+  const ids = new Set();
+  for (const k of keys) {
+    const r = j.accounts[k].roles;
+    for (const role of ["worker", "orchestrator"]) {
+      assert.equal(findEnvLiterals(r[role]?.id).length, 1, `${k}.${role}.id is an env id`);
+      assert.ok(!ids.has(r[role].id), `${k}.${role}.id is not shared with another row`);
+      ids.add(r[role].id);
+    }
+  }
+  const [a, b] = keys;
+  assert.deepEqual(pickAccount(j, { account: b, env: { APEX_ACCOUNT: a } }), { key: b, why: "--account" });
+  assert.deepEqual(pickAccount(j, { env: { APEX_ACCOUNT: b, APEX_ORCH_ENV: j.accounts[a].roles.orchestrator.id } }), { key: b, why: "APEX_ACCOUNT" });
+  assert.deepEqual(pickAccount(j, { env: { APEX_ORCH_ENV: j.accounts[b].roles.orchestrator.id } }), { key: b, why: "APEX_ORCH_ENV" });
+  assert.deepEqual(pickAccount(j, { env: { APEX_ORCH_ENV: FAKE_ID } }), { key: j.default, why: "default" });
+  assert.throws(() => pickAccount(j, { account: "nobody", env: {} }), /not in tests\/data\/fleet-roles.json/);
+  assert.equal(pickAccount({ roles: {} }, { env: {} }), null, "a flat file has no accounts");
+  assert.equal(loadRoles(undefined, { account: b, env: {} }).worker.id, j.accounts[b].roles.worker.id);
 });
 
 test("guard: no literal env id anywhere in .claude/skills/**", () => {

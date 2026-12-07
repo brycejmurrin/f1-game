@@ -46,7 +46,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
   `land.yml`, every host's hooks and settings) needs Bryce's own tap (#5455); `ci.yml`, `pick-tests`, `preflip-probe`
   and the other `tools/ci/` files are routine. The gate cannot tell you from the worker: this half is a rule, not a check.
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints its
-  id; roles live in `tests/data/fleet-roles.json`, never as an id in a skill or brief), permission_mode `auto`; the orchestrator stays in auto too. A `plan` or `default` child stalls on an unanswered prompt (retro).
+  id for this session's Claude account, picked from `APEX_ORCH_ENV`; a `create_session` "not found" means the other account: rerun with the `--account` it names; roles live in `tests/data/fleet-roles.json`, never as an id in a skill or brief), permission_mode `auto`; the orchestrator stays in auto too. A `plan` or `default` child stalls on an unanswered prompt (retro).
 - One Claude Link window per wave: ONE hands-off bridge `drive` run (#6425) for every pending device check, one ask to
   Bryce (~35 of his 115 prompts on 2026-11-24 were link plumbing). Bryce, 2026-11-24 ~21:50Z, "I want to use Claude
   connect for any phone checks", and ~00:44Z next day, "I can't leave my game session on phone to come back and tell

@@ -5,7 +5,7 @@
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>] [--allow-merged]
-//   node tools/ci/brief.mjs role <role>          (the environment id to pass to create_session; tests/data/fleet-roles.json)
+//   node tools/ci/brief.mjs role <role> [--account <key>]   (the environment id to pass to create_session; tests/data/fleet-roles.json, per Claude account)
 //   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
 //   node tools/ci/brief.mjs lineage --sessions <list_sessions mine:true> [--blocks <comments.json|txt>] [--json]
@@ -82,11 +82,11 @@ import { listOpenPulls } from "./closing-refs.mjs";
 import { api as ghApi } from "./github-api.mjs";
 import { boardHold, BOARD } from "./prepush-live-run.mjs";
 import { closingIssues } from "./lib/gh-rows.mjs";
-import { findEnvLiterals, resolveRole, loadRoles, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
+import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -543,10 +543,13 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
   }
   if (cmd === "role") {
     let r;
-    try { r = resolveRole(rest[0], loadRoles()); } catch (e) { log(`= brief cannot-judge — fleet roles: ${e.message}`); return 3; }
+    let acct;
+    try { acct = loadAccount(undefined, { account: flag(rest, "--account") || "" }); r = resolveRole(rest[0], acct.roles); } catch (e) { log(`= brief cannot-judge — fleet roles: ${e.message}`); return 3; }
     if (!r) { log(`= brief role-unknown — "${rest[0] ?? ""}" (name a role from tests/data/fleet-roles.json)`); return rest[0] ? 1 : 2; }
     log(`${r.id}`);
-    log(`= brief role ${r.role} — environment "${r.name}", permission_mode ${r.permissionMode}`);
+    const others = acct.key ? accountKeys().filter((k) => k !== acct.key) : [];
+    log(`= brief role ${r.role} — environment "${r.name}", permission_mode ${r.permissionMode}` +
+      (acct.key ? ` — account ${acct.key} (${acct.why})${others.length ? `; create_session "not found": rerun with --account ${others.join(" | ")}` : ""}` : ""));
     return 0;
   }
   if (cmd === "reap") {
