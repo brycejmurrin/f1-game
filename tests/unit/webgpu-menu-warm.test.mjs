@@ -13,6 +13,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
 
 const TLX = read("js/render/three/tlx.js");
@@ -199,8 +200,9 @@ test("warmPlusOn is on for WebGPU only when where===menu (source behaviour)", ()
 
 /** Lift the REAL warm-gate block out of tlx.js — from `let _warmPlus = null;`
  *  through the end of `const warmPlusOn = () => {...};` — and evaluate it with
- *  the free names it closes over (renderer, localStorage, RaceEntryProfile)
- *  injected. A local copy of the gate would test the copy, not the gate. */
+ *  the free names it closes over (renderer, TLXUtil, RaceEntryProfile)
+ *  injected. tlx.js reads the latch after tlx-util.js. A local copy of the
+ *  gate would test the copy, not the gate. */
 const WARM_BLOCK = (() => {
   const a = TLX.indexOf("let _warmPlus = null;");
   const w = TLX.indexOf("const warmPlusOn = () => {", a);
@@ -214,10 +216,11 @@ const WARM_BLOCK = (() => {
 function liftWarm({ backend = null, stored = null, profile } = {}) {
   const renderer = backend ? { backend: { isWebGLBackend: backend === "webgl" } } : null;
   const localStorage = { getItem: (k) => (k === "apex26.tlxWarmPlus" ? stored : null) };
+  const TLXUtil = seedTlxUtil({ localStorage }, localStorage);
   // eslint-disable-next-line no-new-func
-  return new Function("renderer", "localStorage", "RaceEntryProfile",
+  return new Function("renderer", "localStorage", "RaceEntryProfile", "TLXUtil",
     `"use strict";${WARM_BLOCK}\nreturn { warmPlusOn, _resolveWarmWhere, setWhere: (w) => { _warmWhere = w; } };`,
-  )(renderer, localStorage, profile);
+  )(renderer, localStorage, profile, TLXUtil);
 }
 
 test("warmPlusOn evaluates: WebGL always; WebGPU menu yes / race no", () => {
