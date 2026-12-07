@@ -286,8 +286,12 @@ test("music still ducks through the existing soundtrack subscriber", async () =>
 
 test("selective focus routes engine/rivals/reverb separately from critical tyre and brake cues", async () => {
   const { GameAudio: A, gains, counts, contexts, release, vctx } = boot();
+  // Engine-note panners are built by rivals.js. Keep that pool, and spy only
+  // the pass-by attach so this harness still records the focus-bus dest.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/audio/rivals.js") });
+  const voices = vm.runInContext("RivalAudio.engineVoices", vctx);
   let passByDest;
-  vctx.RivalAudio = { attach: (_ctx, dest) => { passByDest = dest; } };
+  vctx.RivalAudio = { attach: (_ctx, dest) => { passByDest = dest; }, engineVoices: voices };
   A.init(); A.setRadioFocusDb(8); await release(); A.startEngine();
   const [master, critical, focus] = gains;
   assert.ok(focus.connections.includes(master)); assert.ok(critical.connections.includes(master));

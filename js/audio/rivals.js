@@ -1,6 +1,8 @@
 "use strict";
-/* RivalAudio — the field around you, reduced to the player's TRACK frame for
- * js/audio/engine.js, which owns the sound and deliberately does no track maths.
+/* RivalAudio — the field around you, reduced to the player's TRACK frame.
+ * The collector still does the track maths. The sound of that field — the
+ * rival engine-note pool and the field-contact pool — lives here too.
+ * GameAudio keeps the flat names (setRivals, fieldContact) and forwards.
  *
  * Track frame on purpose: `c.x` is already lateral metres (+right) and `c.s`
  * arc metres, so "alongside on your left" needs no heading convention to get
@@ -16,11 +18,15 @@
  * when they were side by side. Now a voice is reassigned only when a car
  * leaves the nearest SLOTS and another takes its place.
  *
- * PASS-BY POOL. engine.js owns the rival ENGINE note (forbidden here). This
- * module owns the whoosh of a car going past: a fixed SLOTS loop of noise →
+ * PASS-BY POOL. The whoosh of a car going past: a fixed SLOTS loop of noise →
  * lowpass → gain → stereo panner, built once in attach() and aimed every
  * collect() with setTargetAtTime. No node is created on the hot path. Steal
  * by distance — the same slot binding as the collector.
+ *
+ * ENGINE-NOTE POOL + FIELD-CONTACT POOL (engineVoices). Built from
+ * GameAudio.startEngine, started and torn down with that graph. Contact
+ * voices are mobile 2 / desktop 3; engine notes are mobile 2 / desktop 4.
+ * GameAudio still owns the player engine, the buses, and aimGain / env.
  */
 var RivalAudio = (() => {
   const SLOTS = 4;
@@ -396,9 +402,402 @@ var RivalAudio = (() => {
     return best;
   }
 
+  // ── rival engine notes + field contact (owned here; GameAudio forwards) ──
+  // Caps: engine notes 4 desktop / 2 mobile; contact one-shots 3 desktop / 2 mobile.
+  const CONTACT_VOICES_DESKTOP = 3, CONTACT_VOICES_MOBILE = 2;
+  const CONTACT_COOLDOWN = 0.25;
+  const CONTACT_RANGE = 120;
+  const CONTACT_REF = 8;
+  let contactVoices = [];
+  const _contactCdKeys = new Int32Array(24);
+  const _contactCdUntil = new Float64Array(24);
+  let _contactCdN = 0;
+  let fieldArmedFlag = false;
+  let contactFired = 0, contactDeniedCd = 0, contactDeniedCap = 0, contactDeniedGate = 0;
+
+  const RIVAL_VOICES_DESKTOP = 4, RIVAL_VOICES_MOBILE = 2;
+  let RIVAL_VOICES = RIVAL_VOICES_DESKTOP;
+  const RIVAL_RANGE = 150;
+  const RIVAL_REF = 6;
+  const RIVAL_DETUNE = Object.freeze([-22, -8, 9, 24].map((c) => Math.pow(2, c / 1200)));
+  const PAN_MAKEUP = Math.SQRT2;
+  let rivalPeak = 0.28;
+  let rivalVoices = [];
+  const RIVAL_EPS_GAIN = 0.03, RIVAL_EPS_RATE = 0.004;
+  const _rivalRow = [];
+  const RIVAL_REV_NET_TAU = 0.048;
+  const _rivalRevSm = [];
+  let _rivalRevSmT = 0;
+  let _rivalPanExternal = null;
+  let poolHost = null;
+
+  function bind(host) { poolHost = host; }
+  function H() { return poolHost; }
+
+  function rivalPanPlayerFrame(lat, arc) {
+    return 0.85 * Math.max(-1, Math.min(1, lat / Math.max(3, Math.abs(arc) + 3)));
+  }
+  function rivalPanFromCamera(basis, wx, wz) {
+    const dx = wx - basis.x, dz = wz - basis.z;
+    const lat = dx * basis.rightX + dz * basis.rightZ;
+    const arc = dx * basis.fwdX + dz * basis.fwdZ;
+    return rivalPanPlayerFrame(lat, arc);
+  }
+  function rivalSmoothedRev(vi, raw, net, key, dt) {
+    let s = _rivalRevSm[vi];
+    if (!s) s = _rivalRevSm[vi] = { key: null, a: raw, b: raw };
+    const k = key != null ? key : vi;
+    if (k !== s.key) { s.key = k; s.a = raw; s.b = raw; return raw; }
+    if (!net) return raw;
+    const alpha = 1 - Math.exp(-dt / RIVAL_REV_NET_TAU);
+    s.a += alpha * (raw - s.a);
+    s.b += alpha * (s.a - s.b);
+    return s.b;
+  }
+
+  function buildRivals() {
+    const h = H();
+    if (!h) return;
+    const ctx = h.ctx();
+    if (!ctx) return;
+    const usingSamples = h.usingSamples();
+    const focusBus = h.focusBus();
+    const revSend = h.revSend();
+    rivalPeak = usingSamples ? 0.28 : 0.055;
+    RIVAL_VOICES = h.lowPower() ? RIVAL_VOICES_MOBILE : RIVAL_VOICES_DESKTOP;
+    rivalVoices = [];
+    _rivalRevSm.length = 0;
+    _rivalRevSmT = 0;
+    if (!ctx.createStereoPanner) return;
+    const engBuf = h.engBuf();
+    const engLoop = h.engLoop();
+    for (let i = 0; i < RIVAL_VOICES; i++) {
+      const filt = ctx.createBiquadFilter();
+      filt.type = "lowpass"; filt.frequency.value = 2000;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      const pan = ctx.createStereoPanner(); pan.pan.value = 0;
+      filt.connect(gain).connect(pan).connect(focusBus);
+      if (revSend) pan.connect(revSend);
+      const v = { filt, gain, pan, detune: RIVAL_DETUNE[i % RIVAL_DETUNE.length],
+                  src: null, oscs: null, start: null, stop: null, setPitch: null };
+      if (usingSamples) {
+        const src = ctx.createBufferSource();
+        src.buffer = engBuf; src.loop = true;
+        const li = engLoop;
+        src.loopStart = li.start; src.loopEnd = li.end;
+        src.playbackRate.value = 0.4;
+        src.connect(filt);
+        const off = li.start + (li.end - li.start) * (i / RIVAL_VOICES);
+        v.src = src;
+        v.start = () => src.start(0, off);
+        v.stop = (t) => src.stop(t);
+        v.setPitch = (t, rev01, mul) => {
+          const tune = h.tune();
+          const rate = h.baseRate(Math.pow(rev01, tune.curve)) * tune.pitch * mul;
+          if (Math.abs((src.playbackRate._apexRate ?? -1) - rate) > RIVAL_EPS_RATE) {
+            src.playbackRate.setTargetAtTime(rate, t, 0.06);
+            src.playbackRate._apexRate = rate;
+          }
+        };
+      } else {
+        const a = ctx.createOscillator(), b = ctx.createOscillator();
+        a.type = "sawtooth"; b.type = "sawtooth";
+        a.frequency.value = 160; b.frequency.value = 160;
+        b.detune.value = 14;
+        a.connect(filt); b.connect(filt);
+        v.oscs = [a, b];
+        v.start = () => { a.start(); b.start(); };
+        v.stop = (t) => { a.stop(t); b.stop(t); };
+        v.setPitch = (t, rev01, mul) => {
+          const tune = h.tune();
+          const f = h.synthHz(Math.pow(rev01, tune.curve)) * tune.pitch * mul;
+          if (Math.abs((a.frequency._apexHz ?? -1) - f) > 0.5) {
+            a.frequency.setTargetAtTime(f, t, 0.06);
+            b.frequency.setTargetAtTime(f, t, 0.06);
+            a.frequency._apexHz = f;
+          }
+        };
+      }
+      rivalVoices.push(v);
+    }
+  }
+  function startRivals() { for (const v of rivalVoices) v.start(); }
+  function stopRivals(t0) {
+    for (const v of rivalVoices) {
+      try { v.gain.gain.setTargetAtTime(0, t0, 0.06); v.stop(t0 + 0.35); } catch (e) { /* already stopped */ }
+    }
+  }
+  function buryRivals(dead) {
+    for (const v of rivalVoices) dead.push(v.filt, v.gain, v.pan);
+    rivalVoices = [];
+    _rivalRevSm.length = 0;
+    _rivalRevSmT = 0;
+    _rivalPanExternal = null;
+  }
+
+  function buildContacts() {
+    const h = H();
+    if (!h) return;
+    const ctx = h.ctx();
+    contactVoices = [];
+    _contactCdN = 0;
+    contactFired = contactDeniedCd = contactDeniedCap = contactDeniedGate = 0;
+    if (!ctx || !ctx.createStereoPanner || !h.sfxOk()) return;
+    const sfxBus = h.sfxBus();
+    const nContact = h.lowPower() ? CONTACT_VOICES_MOBILE : CONTACT_VOICES_DESKTOP;
+    for (let ci = 0; ci < nContact; ci++) {
+      const cOsc = ctx.createOscillator();
+      cOsc.type = "sawtooth"; cOsc.frequency.value = 120;
+      const cFilt = ctx.createBiquadFilter();
+      cFilt.type = "bandpass"; cFilt.frequency.value = 900; cFilt.Q.value = 1.2;
+      const cGain = ctx.createGain(); cGain.gain.value = 0;
+      const cPan = ctx.createStereoPanner(); cPan.pan.value = 0;
+      cOsc.connect(cFilt).connect(cGain).connect(cPan).connect(sfxBus);
+      contactVoices.push({ osc: cOsc, filt: cFilt, gain: cGain, pan: cPan, freeAt: 0 });
+      cOsc.start(0);
+    }
+  }
+  function stopContacts(t0) {
+    for (const v of contactVoices) {
+      try { v.gain.gain.setTargetAtTime(0, t0, 0.04); v.osc.stop(t0 + 0.35); } catch (e) { /* already stopped */ }
+    }
+  }
+  function buryContacts(dead) {
+    for (const v of contactVoices) dead.push(v.filt, v.gain, v.pan);
+    contactVoices = [];
+    fieldArmedFlag = false;
+    _contactCdN = 0;
+  }
+
+  function silenceIfMuted(mix) {
+    const h = H();
+    if (mix > 0 || !h || !h.ctx()) return;
+    const t = h.now();
+    for (const v of rivalVoices) h.aimGain(v.gain, 0, t, 0.04);
+    for (const v of contactVoices) {
+      if (v.player) continue;
+      v.gain.gain.cancelScheduledValues(t);
+      v.gain.gain.setTargetAtTime(0, t, 0.04);
+    }
+  }
+
+  function setEngineRivals(list) {
+    const h = H();
+    if (!h) return;
+    h.setSpray(sprayAhead(list));
+    if (!h.engineOn() || !rivalVoices.length) return;
+    fieldArmedFlag = true;
+    const t = h.now();
+    const dt = _rivalRevSmT > 0 ? Math.min(0.05, t - _rivalRevSmT) : 1 / 60;
+    _rivalRevSmT = t;
+    const basis = typeof GameCams !== "undefined" && GameCams.getListenerBasis ? GameCams.getListenerBasis() : null;
+    const panExternal = !!(basis && basis.external);
+    if (_rivalPanExternal !== null && panExternal !== _rivalPanExternal) {
+      for (let i = 0; i < rivalVoices.length; i++) {
+        if (rivalVoices[i].pan && rivalVoices[i].pan.pan) rivalVoices[i].pan.pan._apexPanTgt = undefined;
+      }
+    }
+    _rivalPanExternal = panExternal;
+    const tune = h.tune();
+    const layers = h.layers();
+    const camMix = h.camMix();
+    const ENGINE_VOICES = h.engineVoices();
+    const n = layers.rivals && list ? Math.min(list.length, rivalVoices.length) : 0;
+    for (let i = 0; i < rivalVoices.length; i++) _rivalRow[i] = -1;
+    let unvoiced = 0;
+    for (let k = 0; k < n; k++) {
+      const sl = list[k].slot;
+      if (Number.isInteger(sl) && sl >= 0 && sl < rivalVoices.length && _rivalRow[sl] < 0) {
+        _rivalRow[sl] = k;
+      } else if (!Number.isInteger(sl) || sl < 0) {
+        if (_rivalRow[k] < 0) _rivalRow[k] = k; else unvoiced |= 1 << k;
+      } else {
+        unvoiced |= 1 << k;
+      }
+    }
+    for (let k = 0, free = 0; unvoiced && k < n; k++) {
+      if (!(unvoiced & (1 << k))) continue;
+      while (free < rivalVoices.length && _rivalRow[free] >= 0) free++;
+      if (free >= rivalVoices.length) break;
+      _rivalRow[free] = k;
+    }
+    for (let i = 0; i < rivalVoices.length; i++) {
+      const v = rivalVoices[i];
+      if (_rivalRow[i] < 0) { h.aimGain(v.gain, 0, t, 0.12); continue; }
+      const r = list[_rivalRow[i]];
+      const lat = +r.lat || 0, arc = +r.arc || 0;
+      const dist = Math.hypot(lat, arc);
+      if (!(dist < RIVAL_RANGE)) { h.aimGain(v.gain, 0, t, 0.12); continue; }
+      let pan;
+      if (panExternal && basis && r.wx != null && r.wz != null) pan = rivalPanFromCamera(basis, r.wx, r.wz);
+      else pan = rivalPanPlayerFrame(lat, arc);
+      const _pp = v.pan.pan._apexPanTgt;
+      if (_pp === undefined || Math.abs(_pp - pan) >= 0.004) {
+        v.pan.pan.setTargetAtTime(pan, t, 0.06); v.pan.pan._apexPanTgt = pan;
+      }
+      const near = RIVAL_REF / (RIVAL_REF + 1.15 * Math.max(0, dist - RIVAL_REF));
+      const behind = arc < 0 ? 0.78 : 1;
+      const rv = (r.voice && ENGINE_VOICES[r.voice]) || ENGINE_VOICES["default"];
+      h.aimGainRel(v.gain, PAN_MAKEUP * rivalPeak * tune.rivals * camMix.rivals * near * behind * (0.55 + 0.45 * h.clamp01(r.rev)), t, 0.10, RIVAL_EPS_GAIN);
+      const cut = Math.max(700, Math.min(12000,
+        12000 * Math.pow(RIVAL_REF / Math.max(dist, RIVAL_REF), 0.35) * rv.cutTrim));
+      if (Math.abs((v.filt.frequency._apexCut ?? -1) - cut) > 60) {
+        v.filt.frequency.setTargetAtTime(cut, t, 0.12);
+        v.filt.frequency._apexCut = cut;
+      }
+      const closing = Math.max(-90, Math.min(90, +r.approach || 0));
+      const dop = Math.max(0.80, Math.min(1.25, 343 / (343 - closing)));
+      const rawRev = h.clamp01(r.rev);
+      const rev01 = rivalSmoothedRev(i, rawRev, !!r.net, r.key, dt);
+      v.setPitch(t, rev01, dop * v.detune * rv.rateTrim);
+    }
+  }
+
+  function contactCdHit(key, t) {
+    if (key == null || key < 0) return false;
+    for (let i = 0; i < _contactCdN; i++) {
+      if (_contactCdKeys[i] === key) return _contactCdUntil[i] > t;
+    }
+    return false;
+  }
+  function contactCdMark(key, t) {
+    if (key == null || key < 0) return;
+    const until = t + CONTACT_COOLDOWN;
+    for (let i = 0; i < _contactCdN; i++) {
+      if (_contactCdKeys[i] === key) { _contactCdUntil[i] = until; return; }
+    }
+    if (_contactCdN < _contactCdKeys.length) {
+      _contactCdKeys[_contactCdN] = key; _contactCdUntil[_contactCdN] = until; _contactCdN++;
+      return;
+    }
+    let oldest = 0;
+    for (let i = 1; i < _contactCdN; i++) if (_contactCdUntil[i] < _contactCdUntil[oldest]) oldest = i;
+    _contactCdKeys[oldest] = key; _contactCdUntil[oldest] = until;
+  }
+  function scheduleContact(kind, impact, pan, near, player) {
+    const h = H();
+    if (!h || !h.sfxOk() || !h.engineOn() || !contactVoices.length) {
+      if (!player) contactDeniedGate++;
+      return false;
+    }
+    const tune = h.tune();
+    const layers = h.layers();
+    if (!player && (!fieldArmedFlag || !layers.rivals || !(tune.rivals > 0))) { contactDeniedGate++; return false; }
+    const t = h.now();
+    let v = null;
+    for (let i = 0; i < contactVoices.length; i++) {
+      if (contactVoices[i].freeAt <= t) { v = contactVoices[i]; break; }
+    }
+    if (!v) { contactDeniedCap++; return false; }
+    const k = h.clamp01(impact != null ? impact : 0.5);
+    const kd = kind || "bump";
+    let peak, attack, decay, freq, q, fType;
+    if (kd === "scrape") {
+      peak = 0.10 + 0.16 * k; attack = 0.02; decay = 0.18 + 0.12 * k;
+      freq = 2400; q = 1.2; fType = "bandpass";
+    } else if (kd === "squeal") {
+      peak = 0.08 + 0.14 * k; attack = 0.01; decay = 0.12 + 0.10 * k;
+      freq = 1800 + 600 * k; q = 6; fType = "bandpass";
+    } else {
+      peak = 0.16 + 0.22 * k; attack = 0.005; decay = 0.14 + 0.12 * k;
+      freq = 420 + 180 * k; q = 0.9; fType = "lowpass";
+    }
+    peak *= h.clamp01(near != null ? near : 1) * 0.9 * (player ? 1 : tune.rivals);
+    v.player = !!player;
+    if (!(peak > 0.001)) return false;
+    v.filt.type = fType;
+    v.filt.Q.value = q;
+    v.filt.frequency.cancelScheduledValues(t);
+    v.filt.frequency.setValueAtTime(freq, t);
+    v.osc.type = kd === "squeal" ? "triangle" : kd === "scrape" ? "sawtooth" : "sine";
+    v.osc.frequency.cancelScheduledValues(t);
+    v.osc.frequency.setValueAtTime(kd === "bump" ? Math.max(55, freq * 0.35) : freq * 0.55, t);
+    const panClamped = Math.max(-1, Math.min(1, pan));
+    v.pan.pan.cancelScheduledValues(t);
+    v.pan.pan.setValueAtTime(panClamped, t);
+    h.env(v.gain, t, peak, attack, decay);
+    v.freeAt = t + attack + decay + 0.05;
+    contactFired++;
+    return true;
+  }
+  function fieldContact(kind, impact, wx, wz, carKey) {
+    const h = H();
+    if (!h || !h.sfxOk() || !h.engineOn() || !fieldArmedFlag || !contactVoices.length) {
+      contactDeniedGate++; return false;
+    }
+    const t = h.now();
+    const key = carKey | 0;
+    if (contactCdHit(key, t)) { contactDeniedCd++; return false; }
+    let pan = 0, dist = CONTACT_REF;
+    const basis = typeof GameCams !== "undefined" && GameCams.getListenerBasis
+      ? GameCams.getListenerBasis() : null;
+    if (basis && wx != null && wz != null && isFinite(+wx) && isFinite(+wz)) {
+      const dx = +wx - basis.x, dz = +wz - basis.z;
+      dist = Math.hypot(dx, dz);
+      const lat = dx * basis.rightX + dz * basis.rightZ;
+      const arc = dx * basis.fwdX + dz * basis.fwdZ;
+      pan = rivalPanPlayerFrame(lat, arc);
+    }
+    if (!(dist < CONTACT_RANGE)) { contactDeniedGate++; return false; }
+    const near = CONTACT_REF / (CONTACT_REF + 1.15 * Math.max(0, dist - CONTACT_REF));
+    if (!scheduleContact(kind, impact, pan, near, false)) return false;
+    contactCdMark(key, t);
+    return true;
+  }
+  function fieldContactState() {
+    const h = H();
+    const t = h ? h.now() : 0;
+    return {
+      armed: fieldArmedFlag,
+      voices: contactVoices.length,
+      live: contactVoices.filter((v) => v.freeAt > t).length,
+      fired: contactFired,
+      deniedCd: contactDeniedCd,
+      deniedCap: contactDeniedCap,
+      deniedGate: contactDeniedGate,
+      cooldown: CONTACT_COOLDOWN,
+    };
+  }
+  function contactPoolPans() {
+    const h = H();
+    const t = h ? h.now() : 0;
+    return contactVoices.filter((v) => v.freeAt > t).map((v) => +v.pan.pan.value.toFixed(4));
+  }
+  function rivalState() {
+    return rivalVoices.map((v) => ({
+      gain: +v.gain.gain.value.toFixed(5),
+      pan: +v.pan.pan.value.toFixed(4),
+      rate: v.src ? +v.src.playbackRate.value.toFixed(4) : 0,
+      hz: v.oscs ? +v.oscs[0].frequency.value.toFixed(2) : 0,
+      cut: Math.round(v.filt.frequency.value),
+    }));
+  }
+
+  const engineVoices = {
+    bind,
+    buildRivals,
+    startRivals,
+    stopRivals,
+    buryRivals,
+    buildContacts,
+    stopContacts,
+    buryContacts,
+    silenceIfMuted,
+    setRivals: setEngineRivals,
+    scheduleContact,
+    fieldContact,
+    fieldContactState,
+    contactPoolPans,
+    rivalState,
+    voiceCount: () => RIVAL_VOICES,
+    hasVoices: () => rivalVoices.length > 0,
+    fieldArmed: () => fieldArmedFlag,
+    setFieldArmed: (v) => { fieldArmedFlag = !!v; },
+  };
+
   if (pending && pending.ctx) {
     try { if (pending.mix != null) setMix(pending.mix); attach(pending.ctx, pending.dest); } catch (e) { /* stub dest already gone */ }
   }
 
-  return { create, attach, detach, silence, setMix, sprayAhead, passByVoices, idle };
+  return { create, attach, detach, silence, setMix, sprayAhead, passByVoices, idle, engineVoices };
 })();
