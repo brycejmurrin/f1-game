@@ -28,7 +28,7 @@ const cell = (name, w) => ({ name, w: w.width, h: w.height, insets: { ...w.inset
 const ROWS6 = [1, 4, 4, 4, 4, 4], ROWS7 = [1, 4, 3, 3, 3, 3, 4], ROWS8 = [1, 4, 2, 2, 2, 3, 3, 4];
 export const GEOS = [
   { ...cell("852x393-standalone", BRYCE_WINDOWS.standalone), rows: ROWS7, freshRows: ROWS7, floor: true },
-  { ...cell(`${BRYCE_WINDOWS.safari.width}x${BRYCE_WINDOWS.safari.height}-safari`, BRYCE_WINDOWS.safari), rows: ROWS7, freshRows: ROWS7, floor: true },
+  { ...cell(`${BRYCE_WINDOWS.safari.width}x${BRYCE_WINDOWS.safari.height}-safari`, BRYCE_WINDOWS.safari), rows: ROWS7, freshRows: ROWS6, floor: true },
   { ...cell("844x390", BRYCE_WINDOWS.w844), rows: ROWS7, freshRows: ROWS7, floor: true },
   { name: "932x430", w: 932, h: 430, insets: { top: 0, left: 59, bottom: 21, right: 59 }, rows: ROWS8, freshRows: ROWS7, floor: true },
 ];

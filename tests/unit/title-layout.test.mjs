@@ -1036,7 +1036,7 @@ test("a second fit() with an unchanged key does 0 layout reads; a request or doo
 // 852x283 tab fit no row tier at the floor, so floorTier wrote data-home-floor=off and fit() shrank the doors to
 // 25.5-29.6 px. A cluster with no tier at the floor now keeps --tf AT the floor, picks the shortest tier whose labels
 // fit across, and fit() neither shrinks it nor pulls it up by the doors below its fold.
-function floorRig({ rowH, clipAt = null, innerH = 283, layout = "grid", size = 120, baseRows = 8, tightSave = 0 }) {
+function floorRig({ rowH, clipAt = null, innerH = 283, layout = "grid", size = 120, baseRows = 8 }) {
   const media = (q) => ({ matches: /pointer: coarse|max-height: 519px/.test(q), addEventListener() {}, removeEventListener() {} });
   const stored = { titleLayout: { v: 2, wide: { btns: { x: 0, y: 0, size, width: 0 }, title: { x: 0, y: 0, size: 100 }, art: { x: 0, y: 0, size: 100 }, layout, side: "auto" } } };
   const { dom, M, ctx } = boot(stored, { editor: true, viewport: { matchMedia: media, innerWidth: 852, innerHeight: innerH } });
@@ -1047,11 +1047,9 @@ function floorRig({ rowH, clipAt = null, innerH = 283, layout = "grid", size = 1
   ov.getBoundingClientRect = () => rect(0, 0, 852, innerH);
   const rows = () => ({ "7": 7, "6": 6 })[mb.getAttribute("data-home-rows")] || baseRows;
   const tf = () => parseFloat(mb.style.getPropertyValue("--tf")) || 1;
-  // A tight tier gives back `tightSave` px of gap and padding per row; its doors keep their height.
-  const rowAt = () => rowH - (mb.hasAttribute("data-home-tight") ? tightSave : 0);
   // The cluster's painted height is its rows at the fit's zoom; a scroller's rect is its clipped box.
-  mb.getBoundingClientRect = () => { const h = rows() * rowAt() * tf(); return rect(400, 0, 300, mb.getAttribute("data-home-floor") === "scroll" ? Math.min(h, availH) : h); };
-  door.getBoundingClientRect = () => rect(400, rows() * rowAt() * tf() - 44, 100, 44);   // the last row's door
+  mb.getBoundingClientRect = () => { const h = rows() * rowH * tf(); return rect(400, 0, 300, mb.getAttribute("data-home-floor") === "scroll" ? Math.min(h, availH) : h); };
+  door.getBoundingClientRect = () => rect(400, rows() * rowH * tf() - 44, 100, 44);   // the last row's door
   Object.defineProperty(door, "clientWidth", { get: () => 100, configurable: true });
   Object.defineProperty(door, "scrollWidth", { get: () => (clipAt && mb.getAttribute("data-home-rows") === clipAt ? 120 : 100), configurable: true });
   door.querySelectorAll = () => [];
@@ -1098,30 +1096,17 @@ test("touch floor: a cluster that fits at the floor keeps the shrink between flo
   assert.ok(6 * 50 * tf <= availH, "and the cluster fits the box");
 });
 
-// #9089: the 852x368 Safari tab settled on 4 columns (data-home-rows=6) because 7 rows of 3 did not fit at the
-// 44 px floor. Here "" is the 852 window's 3-column grid (7 rows, the min-width 800 media rule) and every row is
-// 52 px: 364 px overflows the tab's 348 px box but fits 393's 373. The tight 7 gives back 4 px a row (336 px).
-test("touch floor: the 852x368 Safari tab keeps 852x393's 3 columns through the tight 7-row tier, doors at 44 px (#9089)", () => {
-  const tab = floorRig({ rowH: 52, innerH: 368, size: 100, baseRows: 7, tightSave: 4 });
-  assert.equal(tab.mb.getAttribute("data-home-rows"), "7", "7 rows of 3 columns, not 6 rows of 4");
-  assert.ok(tab.mb.hasAttribute("data-home-tight"), "packed tight");
+// #9089: at the 852x368 Safari tab the home doors take 4 columns (data-home-rows=6), and that is the answer, not a
+// bug. Measured in Chromium on 2026-12-07 (fresh profile, insets L59 B21): the overlay box is 339 px and 7 rows of 3
+// need 355 px; a tighter 7-row tier (gaps 2 px, the Career sub-line hidden) still needed 346.5 px, because every door
+// is held at the 44.2 px touch floor and only the gaps could give. 3 columns there would cost a door under 44 px or a
+// shorter Continue row. Here the 852 window's 3-column grid is "" (7 rows), every row 52 px: 364 px fits 393's
+// 373 px box but not the tab's 348.
+test("touch floor: the 852x368 Safari tab takes 6 rows of 4 at the floor; 852x393 keeps 3 columns (#9089)", () => {
+  const tab = floorRig({ rowH: 52, innerH: 368, size: 100, baseRows: 7 });
+  assert.equal(tab.mb.getAttribute("data-home-rows"), "6", "6 rows of 4 columns");
   assert.equal(tab.mb.getAttribute("data-home-floor"), null, "neither scrolls nor gives up the floor");
   assert.equal(tab.mb.style.getPropertyValue("--tf"), "", "no shrink: every door paints at or above 44 px");
-  const iphone = floorRig({ rowH: 52, innerH: 393, size: 100, baseRows: 7, tightSave: 4 });
+  const iphone = floorRig({ rowH: 52, innerH: 393, size: 100, baseRows: 7 });
   assert.equal(iphone.mb.getAttribute("data-home-rows"), null, "852x393 keeps its untiered 3 columns");
-  assert.ok(!iphone.mb.hasAttribute("data-home-tight"), "and its gaps");
-});
-
-test("touch floor: a 368 tab the tight tier cannot fit still falls back to 6 rows of 4 (#9089)", () => {
-  const { mb } = floorRig({ rowH: 52, innerH: 368, size: 100, baseRows: 7, tightSave: 1 });
-  assert.equal(mb.getAttribute("data-home-rows"), "6");
-  assert.ok(!mb.hasAttribute("data-home-tight"), "a refused tier leaves no tight attribute behind");
-});
-
-test("touch floor: the 852x283 scroll path never takes the tight tier, even when it is shorter (#9089 review F2)", () => {
-  // 7 tight rows x 48 = 336 would beat 6 x 60 = 360 on height; the scroll tier stays the shortest untight one.
-  const { mb } = floorRig({ rowH: 60, tightSave: 12 });
-  assert.equal(mb.getAttribute("data-home-floor"), "scroll");
-  assert.equal(mb.getAttribute("data-home-rows"), "6");
-  assert.ok(!mb.hasAttribute("data-home-tight"));
 });
