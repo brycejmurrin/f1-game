@@ -440,6 +440,35 @@ const CircuitKit = (function () {
     };
   }
 
-  return { create, farHill };
+  // Heading a few nodes ahead, for ridge() angles. All three circuits look
+  // ahead 4 nodes. Donington and Mosport call (k) and sample side 1, dist 0.
+  // Okayama calls (k, side, dist) and samples there. Not a key of create():
+  // same reason as farHill.
+  function headingAt(tune) {
+    const anchor = tune.anchor, n = tune.n;
+    return function (k, side, dist) {
+      const s = side === undefined ? 1 : side;
+      const d = dist === undefined ? 0 : dist;
+      const a = anchor(k, s, d).c;
+      const b = anchor((k + 4) % n, s, d).c;
+      return Math.atan2(b[0] - a[0], b[2] - a[2]);
+    };
+  }
+
+  // Parallel ridge. Donington and Mosport are the same spelling: skip when
+  // onTrack within 10 m, seat with groundAt's anchor fallback, sink 0.35*h,
+  // heading from headingAt(k) (the centreline), not the ridge's side.
+  // Okayama has no slopeRidge. Not a key of create().
+  function slopeRidge(tune) {
+    return function (k, side, dist, len, w, h, col) {
+      const a = tune.anchor(k, side, dist);
+      const x = a.c[0], z = a.c[2];
+      if (tune.onTrack(x, z, 10)) return;
+      const gy = tune.groundAt(x, z, { fallback: a.c[1] }); // a.c[1] off the ribbon (#7292)
+      tune.ridge(x, z, gy - h * 0.35, tune.headingAt(k), len, w, h, col);
+    };
+  }
+
+  return { create, farHill, headingAt, slopeRidge };
 })();
 Object.freeze(CircuitKit);

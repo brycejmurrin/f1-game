@@ -23,6 +23,7 @@ const fail = (error, message) => ({ ok: false, error, message });
 const exec = promisify(execFile);
 
 export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer = 512 * 1024 }) {
+  const singleIssue = /^\d+$/.test(String(endpoint));
   // Pin both GitHub host and repository even when gh is configured for multiple hosts.
   try {
     const { stdout } = await exec("gh", ["api", "--hostname", "github.com", "--method", "GET",
@@ -30,23 +31,26 @@ export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer 
     { cwd: root, signal, timeout: 12_000, maxBuffer, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
     return JSON.parse(stdout);
   } catch (error) {
-    if (error.code !== "ENOENT" || !/^\d+$/.test(String(endpoint))) throw error;
+    const commentPage = /^\d+\/comments\?per_page=[1-9]\d?&page=[1-9]\d*$/.test(String(endpoint));
+    if (error.code !== "ENOENT" || (!singleIssue && !commentPage)) throw error;
   }
 
-  // Minimal gateway hosts can read public issues without a GitHub CLI or token.
+  // Minimal gateway hosts can read public issues and comment pages without gh.
   const { stdout } = await exec("curl", ["--disable", "--fail", "--silent", "--show-error",
     "--header", "Accept: application/vnd.github+json",
     "--header", "X-GitHub-Api-Version: 2022-11-28", urlFor(`issues/${endpoint}`)],
   { cwd: root, signal, timeout: 12_000, maxBuffer });
-  const issue = JSON.parse(stdout);
+  const data = JSON.parse(stdout);
+  // The inbox validates the page and parses only its comment fields.
+  if (!singleIssue) return data;
   return {
-    number: issue.number,
-    state: issue.state,
-    title: issue.title,
-    body: issue.body,
-    html_url: issue.html_url,
-    updated_at: issue.updated_at,
-    isPull: issue.pull_request != null,
+    number: data.number,
+    state: data.state,
+    title: data.title,
+    body: data.body,
+    html_url: data.html_url,
+    updated_at: data.updated_at,
+    isPull: data.pull_request != null,
   };
 }
 

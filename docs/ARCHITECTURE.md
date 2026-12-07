@@ -285,6 +285,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `post-fx-opts.js` | `PostFxOpts` | tag | Post-processing settings. iPhone starts with ambient occlusion off. |
 | `hud-minimap.js` | `HudMinimap` | tag | HUD MINIMAP: the in-race track map on #minimap (js/ui/hud.js's GameHud owns the tick and calls draw()). |
 | `hud-radio-lane.js` | `HudRadioLane` | tag | HUD RADIO LANE: where the radio card (#announce) sits during a race — the top-row slot right of the tower, the top-right corner by CAM, or the dock lane… |
+| `hud-fit.js` | `HudFit` | tag | Wide HUD fit pass: canonical caps and the painted measure for the in-race HUD. |
 | `hud.js` | `GameHud` | tag | in-race HUD + minimap for js/game.js. |
 | `results-story.js` | `ResultsStory` | tag | ResultsStory: a short classification reveal from the SAME canonical verdict and points rules as GameResults. |
 | `results-boot.js` | `GameResults` | tag | results sheet boot stub (FULL). |

@@ -263,16 +263,17 @@ export function createExtras(ctx) {
     const profile = args.profile || (args.location || args.locations ? 'preview' : 'comparison');
     const backend = surveyBackend(args.backend);
     const asJob = !!(args.location || args.locations || args.designs || args.profile || args.seed != null || args.resume) || shouldSurveyAsync(args, plan, tracks.length);
+    const closeSession = asJob || (args.closeSession !== false && !args.keepSession);
 
     if (args.dryRun) {
       return toolResult({
         ok: true, dryRun: true, track: tracks[0], tracks, out: outRoot, ...plan,
-        // Every option the real run reads, so a dry run shows what would happen (and a test can see an option is wired).
+        // The job runner always closes its own browser session.
         ...(args.locations && tracks.length > 1 ? { plans: Object.fromEntries(plans) } : {}),
-        options: { profile, backend, seed: args.seed ?? 2391, panel: wantPanel, index: wantIndex, resume, gl: args.gl ?? null, async: args.async ?? null, closeSession: args.closeSession !== false && !args.keepSession, keepSession: !!args.keepSession },
+        options: { profile, backend, seed: args.seed ?? 2391, panel: wantPanel, index: wantIndex, resume, gl: args.gl ?? null, async: args.async ?? null, closeSession, keepSession: !closeSession },
         estimateMs, asyncDefault: asJob, resume,
         hint: asJob
-          ? "Long/multi-track: omit async:false to get a jobId via shot_survey; watch apex_job_status."
+          ? "This plan runs as a background job; watch apex_job_status."
           : "Sync path: one track-session boot, then each shot (~10–25 s), sheet + index + findings.json.",
       });
     }
@@ -320,7 +321,7 @@ export function createExtras(ctx) {
         return { send: (cmd, timeoutMs) => sessSend(cmd, timeoutMs, signal), boot: sess && sess.boot, record: sess && sess.boot };
       },
       async close({ documentLost } = {}) {
-        if (!documentLost && (args.keepSession || args.closeSession === false)) return;
+        if (!documentLost && !closeSession) return;
         if (sess) await handleTrack({ op: "close" });
         if (sess?.closing) await sess.closing;
       },
@@ -336,6 +337,7 @@ export function createExtras(ctx) {
       const compareIndex = run.compareIndex;
       writeSurveyProgress(outRoot, {
         state: surveyTerminalState(trackResults, run.hardFail), tracks, estimateMs, compareIndex,
+        ...(run.cleanupError && { cleanupError: run.cleanupError }),
         trackResults: trackResults.map((t) => ({ track: t.track, captured: t.captured, failed: t.failed, unattempted: t.unattempted?.length, error: t.error })),
       });
 
@@ -354,17 +356,19 @@ export function createExtras(ctx) {
         captured,
         failed,
         unattempted: trackResults.reduce((n, t) => n + (t.unattempted?.length || 0), 0),
+        ...(run.cleanupError && { cleanupError: run.cleanupError }),
         trackResults,
         compareIndex,
         panel: panelPng,
         indexHtml: compareIndex || trackResults[0]?.indexHtml,
-        hint: failed
+        hint: run.cleanupError ? "Check browser teardown with apex_status before retrying."
+          : failed
           ? "Retry with resume:true to skip finished cells, or apex_job_start {kind:\"shot_survey\"}."
           : "Gallery: open index.html; findings.json flags low_spread/near_blank cells.",
-      }, { isError: captured === 0 });
+      }, { isError: captured === 0 || Boolean(run.cleanupError) });
       return withImage(result, panelPng, args.image !== false);
     } finally {
-      if (sess && !args.keepSession && args.closeSession !== false) {
+      if (sess && closeSession) {
         await handleTrack({ op: "close" });
       }
     }
@@ -670,10 +674,12 @@ export function createExtras(ctx) {
   // cancellation does not mean its descendants have finished shutting down.
   const managedCaptureCleanup = (j) => j.captureLeaseToken && captureLockPath
     ? captureBrowserLeaseStatus(captureLockPath(), j.id, j.captureLeaseToken) : null;
+  const managedCaptureSet = (j) => j.kind === "capture_set" && Boolean(j.captureLeaseToken && captureLockPath);
   const cleanupPending = (j, capture = managedCaptureCleanup(j)) => {
     const cleanup = jobCleanupStatus(jobCancelPath(j.id));
     return cleanup === "pending" || (cleanup === null && j.state === "cancelled") ||
-      capture === "pending" || capture === "unverified";
+      capture === "pending" || capture === "unverified" ||
+      (managedCaptureSet(j) && capture === null && ["done", "failed", "cancelled"].includes(j.state));
   };
   const ownerGone = (owner) => jobOwnerGone(owner, processBirth);
   const takeAdmission = () => {
@@ -688,14 +694,14 @@ export function createExtras(ctx) {
       catch (error) { log(`durable browser lock reconciliation failed: ${error.message}`); }
       return;
     }
-    if (jobs.get(j.id) !== j) return;
-    if (j.captureLeaseToken && captureLockPath) {
+    if (j.captureLeaseToken && captureLockPath && (managedCaptureSet(j) || jobs.get(j.id) === j)) {
       // The gated supervisor owns this lease. The common reaper keeps it
       // visible to other providers until the recorded identities clear.
       try { reapCaptureBrowserLease(captureLockPath(), j.id, j.captureLeaseToken); }
       catch (error) { log(`capture lease reconciliation failed: ${error.message}`); }
       return;
     }
+    if (jobs.get(j.id) !== j) return;
     if (!cleanupPending(j)) {
       if (j.cleanupWatcher) { clearInterval(j.cleanupWatcher); j.cleanupWatcher = null; }
       j.lockReleased = true; releaseLock(); return;
@@ -1105,7 +1111,12 @@ export function createExtras(ctx) {
   }
   function captureSetRetry(job) {
     if (job.kind !== "capture_set") return refuse("bad_args", "Retry plans require a capture-set job.", "Pass the jobId from apex_capture_set.");
-    const { state, cleanupPending: pending = false } = jobView(job);
+    const { state, cleanupPending: pending = false, cleanupVerified } = jobView(job);
+    const cancelled = state === "cancelled" && !pending && !managedCaptureSet(job) ? readCancellation(job.id)?.cleanup : null;
+    const candidates = jobCleanupProcesses(cancelled);
+    const recordedRoot = candidates && cancelled.identities?.find(({ pid }) => pid === (job.child?.pid || job.pid));
+    const cleanupComplete = cleanupVerified || (cancelled?.complete === true && candidates?.owned.length === 0 &&
+      candidates.unknown.length === 0 && compareJobBirth(recordedRoot?.birth, job.birth) === "same");
     let out, originalArgs;
     if (state !== "running" && state !== "starting") {
       try {
@@ -1117,9 +1128,13 @@ export function createExtras(ctx) {
         }
       } catch { /* An older or incomplete job may have no usable recipe. */ }
     }
-    const retryPlan = planCaptureSetRetry(out, { jobState: state, cleanupPending: pending, originalArgs });
+    const cells = captureSetCells(job, out, undefined, true);
+    // Modern receipts must agree with the canonical file before a retry uses
+    // their failed or preserved cells. Older stdout-only jobs use legacy checks.
+    const retryPlan = out?.version === 1 && !pending && !cells.length
+      ? { retry: null, preserved: [], reason: "report-inconsistent" }
+      : planCaptureSetRetry(out, { jobState: state, cleanupPending: pending, cleanupComplete: cleanupComplete || undefined, originalArgs });
     if (retryPlan.preserved.length) {
-      const cells = captureSetCells(job, out);
       retryPlan.preserved = retryPlan.preserved.map(({ id }) => {
         const cell = cells.find(candidate => candidate.id === id);
         const image = cell && captureSetPng(job, out, cell);
@@ -1261,8 +1276,6 @@ export function createExtras(ctx) {
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
     const browser = apexJobUsesBrowser(kind);
-    // A capture set can report incomplete cleanup even after an ordinary exit.
-    // Transfer survey locks here while other job kinds keep their own cleanup rules.
     const durableBrowserLock = kind === "shot_survey" && Boolean(captureLockPath);
     if (browser !== (plan.browser !== false)) {
       return refuse("job_browser_policy_mismatch", `Job plan and gateway admission disagree for ${kind}.`, "Check the Apex job browser policy before retrying.");
@@ -1367,7 +1380,7 @@ export function createExtras(ctx) {
     }
     try {
       const env = { ...process.env, ...plan.env };
-      if (kind === "capture_shot" && captureLockPath) {
+      if ((kind === "capture_shot" || kind === "capture_set") && captureLockPath) {
         captureLease = prepareCaptureBrowserLease(captureLockPath(), id);
         if (!captureLease) throw new Error("could not prepare the owned capture browser lease");
         env.APEX_CAPTURE_LEASE_FILE = captureLease.file;
@@ -1377,13 +1390,15 @@ export function createExtras(ctx) {
       const exitFile = jobExitPath(id);
       const script = [
         'if read -r gate && [ "$gate" = go ] && [ ! -e "$APEX_JOB_CANCEL_FILE" ]; then "$@"; c=$?',
-        'elif [ -n "$APEX_JOB_GATE_MANIFEST" ] && [ -f "$APEX_JOB_GATE_MANIFEST" ]; then c=125; else exit 125; fi',
+        'elif [ -n "$APEX_JOB_GATE_MANIFEST" ] && [ -f "$APEX_JOB_GATE_MANIFEST" ]; then ' +
+          'if [ -n "$APEX_CAPTURE_SET_GATE_REPORT" ]; then "$1" "$2" --gate-aborted; fi; c=125; else exit 125; fi',
         'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
         'exit "$c"',
       ].join("; ");
       child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
         { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id),
-          APEX_JOB_GATE_MANIFEST: durableBrowserLock ? jobManifestPath(id) : "" },
+          APEX_JOB_GATE_MANIFEST: durableBrowserLock || (kind === "capture_set" && captureLease) ? jobManifestPath(id) : "",
+          APEX_CAPTURE_SET_GATE_REPORT: kind === "capture_set" && captureLease ? "1" : "" },
           stdio: ["pipe", logFd, errFd] });
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
@@ -1549,7 +1564,8 @@ export function createExtras(ctx) {
       }
       // Advisory summary states already mean an owner is gone. Full callers
       // recover the old verdict when formatting their final status reply.
-      if (!job || job[STATUS_NEEDS_DETAIL] || !jobActive(job)) {
+      if (!job || job[STATUS_NEEDS_DETAIL] ||
+          (job.state !== "starting" && job.state !== "running" && !jobCleanupView(job).pending)) {
         for (const waiter of watcher.waiters) waiter.finish();
       }
     } catch (error) {
@@ -1669,10 +1685,20 @@ export function createExtras(ctx) {
       reconcileCancellation(j);
       const cancellation = readCancellation(j.id);
       const cleanup = cancellation?.cleanup;
+      if (managedCaptureSet(j)) {
+        // Let the coordinator stop its current cell and confirm teardown. An
+        // outer snapshot can miss children that fork or detach during it.
+        const deadline = performance.now() + 20000;
+        while (performance.now() < deadline) {
+          const proof = managedCaptureCleanup(j);
+          if (proof === "clear" || (proof === "unverified" && !alive(j.pid))) break;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+      }
       const candidates = jobCleanupProcesses(cleanup);
       if (!candidates) return unknownCleanup();
       const { owned, unknown } = candidates;
-      if (j.captureLeaseToken && captureLockPath && cleanup.identities?.length && unknown.length === 0) {
+      if (j.kind === "capture_shot" && j.captureLeaseToken && captureLockPath && cleanup.identities?.length && unknown.length === 0) {
         const lease = { id: j.id, token: j.captureLeaseToken, file: path.resolve(captureLockPath()) };
         // A concurrent worker receipt remains independent. Never certify
         // unknown identities or reparented children using an empty snapshot.
@@ -1691,7 +1717,10 @@ export function createExtras(ctx) {
       writeJobManifest(j);
       if (survivors === 0) releaseJobLock(j);
     } else if (j.state === "cancelled") survivors = 0;
-    return toolResult({ ok: survivors == null || survivors === 0, ...jobView(j), survivors });
+    const view = jobView(j);
+    const cleanupUnverified = managedCaptureSet(j) && view.cleanupPending;
+    return toolResult({ ok: !cleanupUnverified && (survivors == null || survivors === 0), ...view, survivors,
+      ...(cleanupUnverified && { error: "job_cleanup_unverified" }) });
   }
   process.on("exit", () => {
     // Durable jobs outlive one-shot `call`; only the long-lived serve process reaps them.
@@ -1700,7 +1729,7 @@ export function createExtras(ctx) {
         const cancelled = readCancellation(j.id);
         if (cancelled !== null || j.state === "cancelled") {
           for (const pid of jobCleanupProcesses(cancelled?.cleanup)?.owned || []) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
-        } else {
+        } else if (!managedCaptureSet(j) || (alive(j.pid) && compareJobBirth(j.birth, processBirth(j.pid)) === "same")) {
           try { process.kill(-j.child.pid, "SIGKILL"); } catch { /* gone */ }
         }
       }

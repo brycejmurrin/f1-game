@@ -8016,11 +8016,13 @@ test("COPY DIAG copies a real payload when __apex is null, and prefers __apex.di
   const run = async (apex) => {
     const btn = { textContent: "COPY DIAG" };
     const written = [];
+    const PerfSpans = vm.runInNewContext(read("js/perf/spans.js") + ";PerfSpans", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/spans.js") });
     const ctx = vm.createContext({
       __apex: apex, btn, window: {},navigator: { userAgent: "UA" },
       GLX: { backendState: () => ({ api: "webgl2" }) }, Log: { records: () => [{ level: "warn", msg: "w" }] },
       ApexClipboard: { write: (t) => { written.push(t); return Promise.resolve(true); } },
       liveBackend: () => "three", unavailableDiagnostics: () => JSON.stringify({ renderer: { stored: null } }),
+      PerfSpans,
       setTimeout() {},
     });
     vm.runInContext(fn + "\ncopyDiag(btn);", ctx, { filename: absSrc("js/perf/renderer-picker.js") });

@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["watkins_glen"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat,
-        pine, tree, bush, ridge, grandstandEx, spectatorHill, sponsorHoarding,
+        pine, tree, bush, ridge, landmarkKit, grandstandEx, spectatorHill, sponsorHoarding,
         broadcastCompound, gantry, marshalPost, waterBand, groundAt, foundation,
         indexSolid, fence, guardrail, tyreWall, groundPatch, modelGroup,
         addBox, addCyl, addFrustum, forestEdge, bakedModel } = api;
@@ -389,24 +389,23 @@
       waterBand(0.11, 0.23, -1, 280, 480, 20, [0.15, 0.28, 0.38], { id: "glen-seneca-lake" });
       const lakeC = anchor(K(0.17), -1, 380).c;
       const lakeAng = Math.atan2(lakeC[2] - cz, lakeC[0] - cx);
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [120, 50, 120, 32, 16, 8, [0.20, 0.36, 0.18]],
-        [210, 40, 165, 44, 26, 14, [0.24, 0.32, 0.17]],
-        [340, 30, 230, 62, 44, 24, [0.28, 0.32, 0.24]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 34, skirt: 32,
+        hash, onTrack, ridge,
+        skip: (a, extra) => {
           if (extra < 300) {   // rings 1-2 would rise out of the water
             let d = Math.abs(a - lakeAng) % 6.2832;
             if (d > 3.1416) d = 6.2832 - d;
-            if (d < 0.85) continue;
+            if (d < 0.85) return true;
           }
-          const r = rad + extra + h * 34;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+          return false;
+        },
+        rings: [
+          [120, 50, 120, 32, 16, 8, [0.20, 0.36, 0.18]],
+          [210, 40, 165, 44, 26, 14, [0.24, 0.32, 0.17]],
+          [340, 30, 230, 62, 44, 24, [0.28, 0.32, 0.24]],
+        ],
+      });
 
       {
         const deck = 6.4, RED = [0.48, 0.19, 0.15], SHINGLE = [0.34, 0.30, 0.28];

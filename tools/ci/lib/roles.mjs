@@ -29,10 +29,43 @@ export const ENV_LITERAL_RE = /\benv_[A-Za-z0-9]{20,}\b/g;
 export const SESSION_RE = /^session_[A-Za-z0-9]+$/;
 export const TRIGGER_RE = /^trig_[A-Za-z0-9]+$/;
 
-/** The roles table from tests/data/fleet-roles.json (or `file`). */
-export function loadRoles(file = ROLES_FILE) {
+/** Which account's roles to use (2026-12-07, Bryce: "mention both depending on which Claude account"). Each Claude
+ *  account has its own environments, and an id from the other is "not found". Order: an explicit key, APEX_ACCOUNT,
+ *  the account one of whose ids equals APEX_ORCH_ENV (the orchestrator environment sets it to its own id), the file's
+ *  `default`. Returns { key, why } or null when the file has no `accounts`. Pure (env passed in). */
+export function pickAccount(j, { account = "", env = {} } = {}) {
+  const accts = j?.accounts;
+  if (!accts) return null;
+  const keys = Object.keys(accts);
+  for (const [k, why] of [[account, "--account"], [env.APEX_ACCOUNT, "APEX_ACCOUNT"]]) {
+    if (!k) continue;
+    if (!accts[k]) throw new Error(`account "${k}" (${why}) is not in tests/data/fleet-roles.json (${keys.join(" | ")})`);
+    return { key: k, why };
+  }
+  const orch = String(env.APEX_ORCH_ENV || "");
+  const hit = orch && keys.find((k) => Object.values(accts[k].roles || {}).some((r) => r.id === orch));
+  if (hit) return { key: hit, why: "APEX_ORCH_ENV" };
+  return { key: accts[j.default] ? j.default : keys[0], why: "default" };
+}
+
+/** The roles table of one account from tests/data/fleet-roles.json (or `file`); `opts` as pickAccount, env defaults
+ *  to process.env. A file with a flat `roles` (no `accounts`) is read as is. */
+export function loadRoles(file = ROLES_FILE, opts = {}) {
+  return loadAccount(file, opts).roles;
+}
+
+/** { key, why, label, roles } for the picked account; key null for a flat file. */
+export function loadAccount(file = ROLES_FILE, { account = "", env = process.env } = {}) {
   const j = JSON.parse(fs.readFileSync(file, "utf8"));
-  return j.roles || {};
+  const pick = pickAccount(j, { account, env });
+  if (!pick) return { key: null, why: "flat", label: "", roles: j.roles || {} };
+  const a = j.accounts[pick.key];
+  return { ...pick, label: a.label || "", roles: a.roles || {} };
+}
+
+/** Every account key in the file, for a hint line. */
+export function accountKeys(file = ROLES_FILE) {
+  return Object.keys(JSON.parse(fs.readFileSync(file, "utf8")).accounts || {});
 }
 
 /** Every env-id literal in a text, once each, in order. Pure. */

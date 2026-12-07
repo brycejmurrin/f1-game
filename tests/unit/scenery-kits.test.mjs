@@ -115,6 +115,13 @@ const LANDMARK_SPECS = {
     p0: [1, 2, 3], p1: [1, 6, 3], thick: 0.28,
     color: [0.3, 0.3, 0.34], offset: 0.06, radial: [0, 0, 1],
   },
+  ridgeRing: {
+    cx: 0, cz: 0, rad: 100, pyMin: 1, jitter: 30, skirt: 32,
+    hash: (n) => ((n % 5) + 5) % 5 / 5,
+    onTrack: () => false,
+    ridge: () => true,
+    rings: [[120, 2, 90, 25, 10, 5, [0.16, 0.36, 0.20]]],
+  },
 };
 
 test("LandmarkKit emits every finite form only into the caller stage", () => {
@@ -239,6 +246,86 @@ test("LandmarkKit wheelStrut matches the hand-rolled ferris member (#7874 m3)", 
   assert.equal(kit.wheelStrut({}, { ...spec, radial: [1, 0] }), false);
 });
 
+// Far-horizon ridge ring (#7874 m3): the loop thirteen circuits copied.
+// Angles stay 6.2832 / 1.5708, hash runs before skip and onTrack, and a
+// ridge that returns false stops the ring the way the other kit primitives do.
+test("LandmarkKit ridgeRing matches the copied far-hill loop (#7874 m3)", () => {
+  const { kit } = landmarkHarness();
+  const pure = (n) => ((n * 17) % 100) / 100;
+  const hashed = [];
+  const seen = [];
+  const hash = (n) => { hashed.push(n); return pure(n); };
+  const onTrack = (x, z) => z < 0;
+  const ridge = (...args) => { seen.push(args); return true; };
+  const rings = [[120, 4, 90, 25, 10, 5.5, [0.16, 0.36, 0.20]]];
+  const spec = {
+    cx: 10, cz: -4, rad: 100, pyMin: 2, jitter: 30, skirt: 32,
+    hash, onTrack, ridge, rings,
+  };
+  assert.equal(kit.ridgeRing({ id: "out" }, spec), true);
+
+  const expectHash = [];
+  const expectRidge = [];
+  for (const [extra, count, len, w, hMin, hVar, col] of rings) {
+    for (let i = 0; i < count; i++) {
+      const a = i / count * 6.2832, h = pure(i * 7 + extra);
+      expectHash.push(i * 7 + extra);
+      const r = 100 + extra + h * 30;
+      const tx = 10 + Math.cos(a) * r, tz = -4 + Math.sin(a) * r;
+      if (tz < 0) continue;
+      expectRidge.push([tx, tz, 2, a + 1.5708, len, w, hMin + h * hVar, col]);
+    }
+  }
+  assert.deepEqual(hashed, expectHash, "hash runs for every sample, including ones onTrack drops");
+  assert.deepEqual(seen, expectRidge);
+  assert.ok(expectRidge.length > 0 && expectRidge.length < 4, "onTrack dropped at least one sample");
+
+  hashed.length = 0;
+  seen.length = 0;
+  const lakeAng = 1.2;
+  const skip = (a, extra) => {
+    if (extra < 300) {
+      let d = Math.abs(a - lakeAng) % 6.2832;
+      if (d > 3.1416) d = 6.2832 - d;
+      if (d < 0.85) return true;
+    }
+    return false;
+  };
+  assert.equal(kit.ridgeRing({}, { ...spec, onTrack: () => false, skip }), true);
+  const glen = [];
+  const glenHash = [];
+  for (const [extra, count, len, w, hMin, hVar, col] of rings) {
+    for (let i = 0; i < count; i++) {
+      const a = i / count * 6.2832, h = pure(i * 7 + extra);
+      glenHash.push(i * 7 + extra);
+      if (skip(a, extra)) continue;
+      const r = 100 + extra + h * 30;
+      const tx = 10 + Math.cos(a) * r, tz = -4 + Math.sin(a) * r;
+      glen.push([tx, tz, 2, a + 1.5708, len, w, hMin + h * hVar, col]);
+    }
+  }
+  assert.deepEqual(hashed, glenHash, "skip runs after hash");
+  assert.deepEqual(seen, glen);
+  assert.ok(glen.length < 4, "the lake gap dropped a sample");
+
+  let calls = 0;
+  assert.equal(kit.ridgeRing({}, {
+    ...spec, onTrack: () => false, skip: undefined,
+    ridge: () => { calls++; return false; },
+  }), false);
+  assert.equal(calls, 1, "a false ridge stops the ring");
+
+  assert.equal(kit.ridgeRing(null, spec), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, jitter: 0 }), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, skirt: NaN }), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, skip: true }), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, ridge: null }), false);
+  assert.equal(kit.ridgeRing({}, {
+    ...spec, rings: [[120, 81, 90, 25, 10, 5, [0, 0, 0]]],
+  }), false);
+  assert.equal(calls, 1, "a rejected spec emits nothing");
+});
+
 test("LandmarkKit uses a prism for sawtooth roofs", () => {
   const { emitted, kit } = landmarkHarness();
 
@@ -315,6 +402,9 @@ test("LandmarkKit caps worst-case bounded emission", () => {
 
 test("LandmarkKit stops and reports primitive callback failures", () => {
   for (const method of Object.keys(LANDMARK_SPECS)) {
+    // ridgeRing emits through spec.ridge, not box/prism/cylinder. The pin
+    // above checks that a false ridge stops it.
+    if (method === "ridgeRing") continue;
     let calls = 0;
     const fail = () => {
       calls++;
@@ -1491,6 +1581,94 @@ test("CircuitKit uses LandmarkKit helpers directly (#7151 C4)", () => {
   assert.ok(api.trackSigns({ id: "t-signs", frac: 0.5, side: 1, gap: 4, count: 8, required: true }));
   assert.ok(seen.count > 0 && seen.vector > 0, `LandmarkKit hooks used (vector=${seen.vector} count=${seen.count})`);
   assert.equal(api.finiteVector, undefined, "CircuitKit does not re-export a finiteVector wrapper");
+});
+
+test("CircuitKit.headingAt and slopeRidge keep each circuit formula (#7151 C5c)", () => {
+  const CircuitKit = load(P.CIRCUIT_KIT, "CircuitKit");
+  const n = 16;
+  // A curve, not a pure translation: the same side/dist on both samples would
+  // cancel, and the placed heading would match the centreline by accident.
+  const anchor = (k, side, dist) => ({
+    c: [k * 8 + side * (dist + 1), side * 0.25, k * k * 0.1 * side + dist],
+  });
+  const centre = (k) => {
+    const a = anchor(k, 1, 0).c;
+    const b = anchor((k + 4) % n, 1, 0).c;
+    return Math.atan2(b[0] - a[0], b[2] - a[2]);
+  };
+  const placed = (k, side, dist) => {
+    const a = anchor(k, side, dist).c;
+    const b = anchor((k + 4) % n, side, dist).c;
+    return Math.atan2(b[0] - a[0], b[2] - a[2]);
+  };
+  const heading = CircuitKit.headingAt({ anchor, n });
+  const samples = [];
+  for (let k = 0; k < n; k++) {
+    samples.push([heading(k), centre(k), heading(k, -1, 14), placed(k, -1, 14)]);
+  }
+  const calls = [];
+  const lay = CircuitKit.slopeRidge({
+    anchor,
+    onTrack: (x, z, pad) => {
+      calls.push(["on", x, z, pad]);
+      return x < 0;
+    },
+    groundAt: (x, z, opts) => {
+      calls.push(["gy", x, z, opts.fallback]);
+      return 8;
+    },
+    ridge: (...args) => { calls.push(["ridge", args]); },
+    headingAt: heading,
+  });
+  lay(3, -1, 20, 60, 16, 4, [0.1, 0.2, 0.3]);
+  lay(0, -1, 30, 50, 12, 6, [9, 9, 9]);
+  const a = anchor(3, -1, 20);
+  const skipped = anchor(0, -1, 30);
+  const scenery = (id) => fs.readFileSync(path.join(ROOT, "js/circuits/scenery", id + ".js"), "utf8");
+  const adopted = ["donington", "mosport", "okayama"].map((id) => {
+    const text = scenery(id);
+    return {
+      id,
+      heading: text.includes("CircuitKit.headingAt("),
+      privateHeading: /const headingAt\s*=/.test(text),
+      slope: text.includes("CircuitKit.slopeRidge("),
+      privateSlope: /const slopeRidge\s*=/.test(text),
+    };
+  });
+  assert.deepEqual({
+    statics: Object.keys(CircuitKit).sort(),
+    formula: [
+      { id: "donington", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "mosport", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "okayama", sample: "placed", side: "argument", dist: "argument", step: 4, slopeRidge: false },
+    ],
+    centrelineMatches: samples.every((row) => row[0] === row[1]),
+    placedMatches: samples.every((row) => row[2] === row[3]),
+    placedDiffers: samples.some((row) => row[2] !== row[0]),
+    calls,
+    adopted,
+  }, {
+    statics: ["create", "farHill", "headingAt", "slopeRidge"],
+    formula: [
+      { id: "donington", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "mosport", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "okayama", sample: "placed", side: "argument", dist: "argument", step: 4, slopeRidge: false },
+    ],
+    centrelineMatches: true,
+    placedMatches: true,
+    placedDiffers: true,
+    calls: [
+      ["on", a.c[0], a.c[2], 10],
+      ["gy", a.c[0], a.c[2], a.c[1]],
+      ["ridge", [a.c[0], a.c[2], 8 - 4 * 0.35, heading(3), 60, 16, 4, [0.1, 0.2, 0.3]]],
+      ["on", skipped.c[0], skipped.c[2], 10],
+    ],
+    adopted: [
+      { id: "donington", heading: true, privateHeading: false, slope: true, privateSlope: false },
+      { id: "mosport", heading: true, privateHeading: false, slope: true, privateSlope: false },
+      { id: "okayama", heading: true, privateHeading: false, slope: false, privateSlope: false },
+    ],
+  });
 });
 
 test("facade detail boxes carry the material register they were called under (H27 siblings)", () => {

@@ -85,6 +85,20 @@ test("isolated Playwright MCP Chromium is busy only under the live server's proc
   assert.equal(scan(owned, helper, parent.replace(" S ", " Z ")).busy, false);
 });
 
+test("browser-use's own Chromium is busy; the uvx server and the debug Chromium it attaches to are not", async () => {
+  const { classifyPlaywrightLine, scanPlaywrightLines } = await import("../../tools/ci/playwright-occupancy.mjs");
+  const own = "900 1 S /opt/pw-browsers/chromium-1243/chrome-linux64/chrome --headless=new --user-data-dir=/run/user/0/bu-default-chromium.chromium --remote-debugging-port=0";
+  assert.equal(classifyPlaywrightLine(own)?.kind, "browserUse");
+  assert.equal(classifyPlaywrightLine("901 1 S /usr/bin/chromium --user-data-dir=/tmp/browser-use-chrome-x1y2")?.kind, "browserUse");
+  assert.equal(classifyPlaywrightLine("672 1 S uvx --python 3.12 browser-use@latest --cli-mcp"), null, "the idle server is not a browser");
+  assert.equal(classifyPlaywrightLine("700 1 S /opt/chrome-linux64/chrome --user-data-dir=/home/user/f1-game/scratch/debug-chrome/profile --remote-debugging-port=9222"), null,
+    "the debug Chromium is counted by apex_status's debug_chrome_up, not here");
+  const scan = scanPlaywrightLines(own);
+  assert.equal(scan.browserUse, true);
+  assert.equal(scan.busy, true);
+  assert.deepEqual(scan.pids, [900]);
+});
+
 test("browser tool target=deploy → local_only", () => {
   const r = callCli("apex_eval", { track: "monza", expr: "a.info()", target: "deploy", dryRun: true });
   assert.equal(r.status, 1, r.stderr);

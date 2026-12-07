@@ -393,12 +393,17 @@ test('saved native receipt verification recomputes checkout, freshness and compl
   const expectedCheckout = 'a'.repeat(40);
   const now = Date.now();
   const status = {ok:true, server:{version:'1.19.0', checkout:expectedCheckout, stale:false}};
+  const inputSchema = {type:'object', properties:{
+    tracks:{type:'array', maxItems:12, items:{type:'string'}},
+    cam:{type:'string', enum:['orbit','park'], default:'park'},
+  }};
   const gateway = await createGateway({connect:async family=>({
     ...mockUpstream(),
-    listTools:async()=>({tools:family==='apex-tools' ? [{...probeTool,name:'apex_status'}] : [probeTool]}),
+    listTools:async()=>({tools:family==='apex-tools' ? [{...probeTool,name:'apex_status',inputSchema}] : [probeTool]}),
     callTool:async()=>mcpBody(status),
   })});
   const receipt = (await gateway.call({name:CONTRACT,arguments:{includeDigests:true}})).structuredContent;
+  const tools = [...(await gateway.catalog()).values()].map(({tool})=>tool);
   await gateway.close();
   assert.equal(receipt.apexBinding, 'same_client');
   const {digestFormat, schemaDigests, toolCount} = receipt;
@@ -407,8 +412,34 @@ test('saved native receipt verification recomputes checkout, freshness and compl
     verifyNativeGatewayReceipt(candidate, {expectedCheckout:sha, expectedCatalog:expected,
       requiredFamilies:['gateway', ...UPSTREAMS], now});
   assert.equal(check(receipt).verdict, 'full');
+  assert.equal(check(receipt, tools).verdict, 'full');
+  assert.equal(check(receipt, {tools}).verdict, 'full');
   assert.deepEqual(check(receipt, schemaDigests.map(({name})=>name)).issues,
     [{severity:'partial',code:'expected_schema_digests_missing'}]);
+  const statusName = 'apex_tools__apex_status';
+  const mixed = check(receipt, tools.map(tool=>tool.name === statusName ? tool : tool.name));
+  assert.equal(mixed.verdict, 'partial');
+  assert.equal(mixed.comparison.mode, 'partial_schemas');
+  assert.equal(mixed.comparison.schemasCompared, 1);
+  assert.deepEqual(mixed.issues, [{severity:'partial',code:'expected_schema_digests_partial'}]);
+  for (const change of [
+    properties=>{properties.tracks.maxItems = 4;},
+    properties=>{properties.cam.enum = ['orbit'];},
+    properties=>{properties.cam.default = 'orbit';},
+  ]) {
+    const altered = structuredClone(tools);
+    const schema = altered.find(({name})=>name === statusName).inputSchema;
+    change(schema.properties);
+    const drift = check(receipt, {tools:altered});
+    assert.equal(drift.verdict, 'fail');
+    assert.deepEqual(drift.comparison.schemaChanges.rows,
+      [{name:statusName,gateway:inputSchemaDigest(inputSchema),host:inputSchemaDigest(schema)}]);
+  }
+  for (const invalid of [null, [], {type:'array'}, {}]) {
+    assert.throws(()=>check(receipt, [{name:statusName,inputSchema:invalid}]), /inputSchema must be an object schema/);
+  }
+  assert.throws(()=>check(receipt, [...tools, {name:'mcp__codex_apps__f1_cloud_mcp_1_19_' + statusName,inputSchema}]),
+    /Duplicate host tool name/);
   assert.deepEqual(check(receipt, expectedCatalog, 'b'.repeat(40)).issues,
     [{severity:'fail',code:'checkout_mismatch'}]);
   assert.deepEqual(check({...receipt,apex:{...receipt.apex,stale:true}}).issues,
@@ -439,6 +470,9 @@ test('saved native receipt verification recomputes checkout, freshness and compl
   const cli = checkCli(expectedCatalog);
   assert.equal(cli.status, 0, cli.stderr);
   assert.equal(JSON.parse(cli.stdout).verdict, 'full');
+  const rawCli = checkCli({tools});
+  assert.equal(rawCli.status, 0, rawCli.stderr);
+  assert.equal(JSON.parse(rawCli.stdout).verdict, 'full');
   const partialCli = checkCli(schemaDigests.map(({name})=>name));
   assert.equal(partialCli.status, 2, partialCli.stderr);
   assert.equal(JSON.parse(partialCli.stdout).verdict, 'partial');

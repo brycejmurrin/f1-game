@@ -336,6 +336,8 @@ for (const tier of ["high", "low"]) {
       checked++;
     }
     assert.ok(checked > 0, "some layer was compared");
-    assert.ok(rgb.length < fs.statSync(path.join(PACK, v.normal)).size, "RGB is the smaller file");
+    const onDisk = fs.readFileSync(path.join(PACK, v.normal));
+    assert.equal(colourType(onDisk), 2, "shipped normal strip is RGB (colour type 2)");
+    assert.ok(onDisk.equals(rgb), "re-encoding the shipped strip is idempotent");
   });
 }
