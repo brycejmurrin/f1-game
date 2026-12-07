@@ -107,3 +107,60 @@ test("fog in-scatter sun colour is capped (divided by max(1, brightest channel))
   };
   for (const [f, re] of Object.entries(want)) assert.match(strip(read(f)), re, f + ": fogSun cap declaration");
 });
+
+// #9061 (hunt #9054 rows 14, 15): the day-storm sky darkening is guarded like the night
+// branch, and a storm weather fade keeps the lightning base (_ltBase) in place instead of
+// minting an object + two arrays per frame. bootAtm keeps G and the Atmosphere for tick().
+function bootAtm({ tod = "day", weather = "storm", palette = BRIGHT } = {}) {
+  const sandbox = {
+    Math: Object.assign(Object.create(Math), { random: () => 0.5 }), console,
+    LampBake: { prebake: () => null, budget: () => 0, forTrack: () => null },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    window: {}, document: { getElementById: () => null },
+  };
+  vm.createContext(sandbox);
+  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/lighting/knobs.js", "js/lighting/atmosphere.js"])
+    vm.runInContext(read(f), sandbox, { filename: absSrc(f) });
+  vm.runInContext("LightTune = { LT: LightKnobs.LT, TUNE_DEFS: LightKnobs.TUNE_DEFS, buildTrackLights: () => [] };", sandbox);
+  const wet = weather === "rain" || weather === "storm";
+  const G = {
+    clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    satAdjust: (c) => c, isRaining: () => wet, isWetRoad: () => wet, isFloodActiveSession: () => false,
+    _nightAmbientBand: () => 0, applyLightTune: () => {},
+    frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5], fogDensity: 0.0016 },
+    frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
+    gfx: null, state: "menu", raceTimeOfDay: tod, raceWeather: weather,
+    track: { def: { id: "testtrack", night: false, palette } },
+  };
+  return { G, atm: vm.runInContext("Atmosphere", sandbox).create(G) };
+}
+
+test("day storm with no zenith/horizon in the sky does not throw (row 15)", () => {
+  for (const tod of ["default", "day"]) {
+    const { G, atm } = bootAtm({ tod });
+    delete G.frameSky.zenith; delete G.frameSky.horizon;
+    const pal = { ...BRIGHT }; delete pal.zenith; delete pal.horizon;
+    G.track.def.palette = pal;
+    assert.doesNotThrow(() => atm.applyRaceSettings(), `${tod} storm with a sky that has no zenith/horizon`);
+  }
+});
+
+test("a storm weather fade keeps _ltBase and its arrays in place, on the blended look (row 14)", () => {
+  const { G, atm } = bootAtm({ weather: "rain" });
+  atm.applyRaceSettings();
+  assert.ok(G._ltBase, "fixture: a wet race arms the lightning base");
+  G.raceWeather = "storm";
+  atm.applyRaceSettings(25);
+  assert.ok(atm.wxBlend(), "fixture: the re-apply starts a fade");
+  const base = G._ltBase, sky = base.ambientSky, grd = base.ambientGround;
+  for (let i = 0; i < 30; i++) {
+    atm.tick(1 / 60);
+    assert.equal(G._ltBase, base, `frame ${i}: _ltBase is the same object`);
+    assert.equal(G._ltBase.ambientSky, sky, `frame ${i}: ambientSky array reused`);
+    assert.equal(G._ltBase.ambientGround, grd, `frame ${i}: ambientGround array reused`);
+    assert.notEqual(sky, G.frame.ambientSky, "the base never aliases the live frame vector");
+    assert.deepEqual([...sky], [...G.frame.ambientSky], "base tracks the blended ambient sky");
+    assert.deepEqual([...grd], [...G.frame.ambientGround], "base tracks the blended ambient ground");
+    assert.equal(base.exposure, G.frame.exposure != null ? G.frame.exposure : 1.0);
+  }
+});

@@ -6,7 +6,8 @@ session, plus the tree checks skills route to by name (`apex_help {tool}` is the
 full text `tools/list` shortens; `apex_garage`, `apex_track` and `apex_shot_survey`
 are sessions over one CLI each; `apex_job_*` run the minutes-long ones in the
 background). A CLI that already prints JSON is not wrapped (2026-11-03 reset,
-§Wrap map). Vendor reads stay read-only; `apex_cursor_control` is the one scoped write (§Per vendor).
+§Wrap map). Vendor reads stay read-only; `apex_cursor_control` and `apex_claude_cloud_control` are the two scoped
+writes (§Per vendor).
 
 ```
 need → skill (when / don'ts)
@@ -394,6 +395,7 @@ adds raised the roster again. Use `tools/list` or `apex_help` for the live count
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_claude_cloud_control` | `mcp/apex-claude-cloud-control.mjs` | tree | steward |
 | `apex_claude_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
 | `apex_harness_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
@@ -429,9 +431,12 @@ personal Cursor, Codex or Claude login**. `apex_cursor_control` is the exception
 a dedicated repository-scoped write key, and it refuses `CURSOR_API_KEY`.
 Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
-GitHub (the PR body, labels and comments) is the only bus between sessions; a
-Claude session reaches its own children through the host's session tools, never
-through this server. What that means on this surface:
+GitHub (the PR body, labels and comments) is the durable coordination record.
+A Claude session reaches its own children through the host's session tools.
+**Exception** (Bryce, 2026-12-07, relayed on PR #9027): `apex_claude_cloud_control`
+may start and message F1 Claude Code cloud sessions, only through a dedicated
+account's private CLI profile (`APEX_CLAUDE_CLOUD_PROFILE_DIR`), never Bryce's
+personal login. Apart from these two exceptions, every vendor tool stays reads only. What that means on this surface:
 
 - `apex_cursor_agents` is **reads only**: `list`, `status`, `wait`, `usage`,
   `artifacts`, `artifact`, `transcript`, `call`, `digest`, `allowed`. List and
@@ -447,10 +452,21 @@ through this server. What that means on this surface:
   (a local address book whose state is missing, empty, or populated),
   `local-list` (CLI active sessions, with completed background sessions when
   `all` is set), and `local-logs` (background sessions). Use
-  `apex_harness_sessions` for exact-checkout Claude history and Managed Agents. The
+  `apex_harness_sessions` for exact-checkout Claude history. The
   `followup` (a `claude -p --cloud` send), `remember` and `transcript` (the PTY
   export scraper `tools/ci/claude-transcript.py`) verbs left; the adapter names
   the retirement so a caller gets the reason, never a send.
+- `apex_claude_cloud_control` wraps `claude --cloud` and the headless follow-up
+  command. It uses the dedicated account signed in under the host-owned,
+  private `APEX_CLAUDE_CLOUD_PROFILE_DIR`. Launch needs a clean F1 checkout
+  tracking its published branch. Set `APEX_CLAUDE_CLOUD_CHECKOUT` when the
+  service uses a separate launch checkout. Launch also needs util-linux
+  `script` because Claude requires a terminal. The tool records launched IDs
+  in the private profile. The operator can register additional F1 Claude
+  session IDs with `APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS`. `list` returns those
+  references. `followup` and `steer` both queue a message for a registered
+  session. Open a conversation using the Claude CLI's interactive
+  `--teleport` command.
 - `apex_harness_inbox` reads the orchestrator bus on F1 issue #8679.
   Specify `recipient` to see messages for that harness and for `all`.
   Follow `nextCursor` even when a page contains no matching messages. The
@@ -515,12 +531,11 @@ through this server. What that means on this surface:
   0.3.337). Install it where the MCP process can resolve it and give that
   process access to its own Claude Code history. It lists saved sessions for
   the exact checkout, reads their text turns, and reports live status as
-  unknown. Claude Managed Agents uses a dedicated project
-  key (`ANTHROPIC_API_KEY`) and `APEX_CLAUDE_AGENT_ID`. Credentials are host
+  unknown. Credentials are host
   configuration. Reads can overlap browser work. A page can contain fewer rows
   than requested after filtering.
   Follow `nextCursor` while it is present, including after an empty page. The
-  local and managed Claude readers scan ahead over filtered events within a
+  local Claude reader scans ahead over filtered events within a
   bounded request. Cursor status and list expose `latestRunId` when available.
   Transcript responses mark their completeness, including partial active
   streams. For a Cursor session whose latest run stream expired, the reader
@@ -545,9 +560,6 @@ through this server. What that means on this surface:
     "grok-cloud": {
       "work": {"keyEnv": "GROK_API_TOKEN_WORK"},
       "personal": {"profile": "managed"}
-    },
-    "claude-managed": {
-      "work": {"keyEnv": "ANTHROPIC_API_KEY_WORK", "agentId": "agent_example"}
     },
     "claude-code": {"work": {"profile": "managed"}},
     "cursor-cli": {"work": {"profileDir": "/srv/apex/cursor-work"}}
@@ -578,8 +590,7 @@ through this server. What that means on this surface:
   node tools/mcp/claude-code-profile.mjs sessions work
   ```
 
-  The picker uses the alias's subscription login. Workspace API keys go in
-  `claude-managed` entries if you also use Managed Agents. A named profile's
+  The picker uses the alias's subscription login. A named profile's
   MCP `list` reads its `apex-claude-agents.json` address book, using the existing
   `{"version":1,"sessions":[...]}` format, and the private
   `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
@@ -819,7 +830,7 @@ These stay CLI-only on purpose. The MCP must refuse if asked to grow them.
 | `report-server.mjs` | Binds `0.0.0.0` | skill **mcp-probe** |
 | `cdmcp-*` / `mcp-cli.mjs` / `chrome-devtools-mcp.sh` / `probe-mcp.py` | Other catalogs / daemons | **mcp-probe** |
 | a TinyFish proxy or `tinyfish_*` bridge | Egress-blocked in-container; the in-repo wrapper never answered and left 2026-11-03. Keys never belong in the tree | **deploy-research** (host fetch / WebFetch / the hosted connector) |
-| `cursor-agents.mjs launch\|followup\|cancel\|archive\|delete`, `claude -p --cloud`, any Codex Cloud control | Acts through Bryce's personal login (§Per vendor); the CLI subcommands are his shell's, never an agent's | GitHub: the PR body, labels and comments |
+| `cursor-agents.mjs launch\|followup\|cancel\|archive\|delete`, a raw `claude -p --cloud`, any Codex Cloud control | Acts through Bryce's personal login (§Per vendor); the CLI subcommands are his shell's, never an agent's | GitHub: the PR body, labels and comments; for F1 Claude sessions, `apex_claude_cloud_control` (dedicated profile) |
 | github.io / `target=deploy` | Pages is never reached from `apex_*` or a container browser | **deploy-research** |
 
 ## How to call (Cloud)

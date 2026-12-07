@@ -1059,25 +1059,31 @@ const TrackBuildProps = (function () {
       massGrid = cellMap(MASS_CELL);
       for (let i = 0; i < masses.length; i++) massGridInsert(i);
     };
+    // massBlocked's query box, read by ONE massHit closure: a closure and 5 arrays per call and candidate were
+    // ~25 VM ms a 3-build okayama profile (#9055). Same SAT, same order: the axes are q.ax, q.az, m.ax, m.az.
+    const mq = { c: null, ax: null, az: null, hw: 0, hd: 0 };
+    const satApart = (x, z, dx, dz, m) => {
+      const L = Math.hypot(x, z) || 1;
+      const ux = x / L, uz = z / L, ax = mq.ax, az = mq.az;
+      const p1 = mq.hw * Math.abs(ax[0] * ux + ax[2] * uz) + mq.hd * Math.abs(az[0] * ux + az[2] * uz);
+      const p2 = m.hw * Math.abs(m.ax[0] * ux + m.ax[2] * uz) + m.hd * Math.abs(m.az[0] * ux + m.az[2] * uz);
+      return Math.abs(dx * ux + dz * uz) > p1 + p2;
+    };
+    const massHit = (mi) => {
+      const m = masses[mi], c = mq.c;
+      const dx = c[0] - m.c[0], dz = c[2] - m.c[2];
+      if (dx * dx + dz * dz > (mq.hw + mq.hd + m.r) * (mq.hw + mq.hd + m.r)) return false;
+      return !(satApart(mq.ax[0], mq.ax[2], dx, dz, m) || satApart(mq.az[0], mq.az[2], dx, dz, m) ||
+        satApart(m.ax[0], m.ax[2], dx, dz, m) || satApart(m.az[0], m.az[2], dx, dz, m));
+    };
     const massBlocked = (c, w, d, b, shrink) => {
       const ax = b[0], az = b[2];
       const hw1 = w / 2 * (shrink || 1), hd1 = d / 2 * (shrink || 1);
       if (!massGrid) buildMassGrid();
       if (!massGrid.size) return false;
       const reach = hw1 + hd1;
-      return massGrid.forRect(c[0] - reach, c[2] - reach, c[0] + reach, c[2] + reach, (mi) => {
-        const m = masses[mi];
-        const dx = c[0] - m.c[0], dz = c[2] - m.c[2];
-        if (dx * dx + dz * dz > (hw1 + hd1 + m.r) * (hw1 + hd1 + m.r)) return false;
-        for (const A of [[ax[0], ax[2]], [az[0], az[2]], [m.ax[0], m.ax[2]], [m.az[0], m.az[2]]]) {
-          const L = Math.hypot(A[0], A[1]) || 1;
-          const ux = A[0] / L, uz = A[1] / L;
-          const p1 = hw1 * Math.abs(ax[0] * ux + ax[2] * uz) + hd1 * Math.abs(az[0] * ux + az[2] * uz);
-          const p2 = m.hw * Math.abs(m.ax[0] * ux + m.ax[2] * uz) + m.hd * Math.abs(m.az[0] * ux + m.az[2] * uz);
-          if (Math.abs(dx * ux + dz * uz) > p1 + p2) return false;
-        }
-        return true;
-      });
+      mq.c = c; mq.ax = ax; mq.az = az; mq.hw = hw1; mq.hd = hd1;
+      return massGrid.forRect(c[0] - reach, c[2] - reach, c[0] + reach, c[2] + reach, massHit);
     };
     const massAdd = (c, w, d, b) => {
       const i = masses.length;

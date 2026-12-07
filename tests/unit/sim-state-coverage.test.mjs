@@ -68,7 +68,7 @@ const KNOWN_UNOWNED = {
   ],
   "js/physics/debris-pools.js": [
     "_cap", "_carForce", "_cnx", "_cnz", "_furn", "_furnHandles", "_furnS", "_furnSortedFor", "_furnSortedN",
-    "_marbleCap", "_marbles", "_panelHandles", "_panels", "_slots", "_spallCool", "n", "sourcedTotal"
+    "_marbleCap", "_marbles", "_panelHandles", "_panels", "_slots", "_spallCool", "sourcedTotal"
   ],
   "js/physics/collide.js": [
     "_arcL", "_arcNB", "_arcWidth", "_colCbLast", "_colCbRub", "_colShifted", "_colTouched", "motion",
@@ -86,7 +86,7 @@ const KNOWN_UNOWNED = {
   "js/physics/ai-band.js": ["_mode"],
   "js/physics/aero-zones.js": ["zones"],
 };
-const UNOWNED_CEILING = 165;   // lower it when an entry goes; never raise it
+const UNOWNED_CEILING = 164;   // lower it when an entry goes; never raise it
 
 function walkNodes(node, visit, parent) {
   if (!node || typeof node.type !== "string") return;

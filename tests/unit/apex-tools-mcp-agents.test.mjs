@@ -10,12 +10,74 @@ import { execFileSync, spawnSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
+import { providers, readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { createClaudeTools } from "../../tools/mcp/apex-claude-agents.mjs";
 import { createClaudeApproval, createHarnessApproval, submitClaudeApproval } from "../../tools/mcp/apex-claude-auth.mjs";
-import { initRepo } from "../helpers/git-fixture-env.mjs";
+import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
+import { controlClaudeCloud } from "../../tools/mcp/apex-claude-cloud-control.mjs";
 import { controlCursor } from "../../tools/mcp/apex-cursor-control.mjs";
+
+test("Claude Code cloud control scopes launch and queued messages to the dedicated CLI profile", async (t) => {
+  const base = mkOutsideTemp("apex-claude-cloud-");
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, "checkout");
+  const stored = path.join(base, "published.git");
+  const profile = fs.mkdirSync(path.join(base, "profile"), { mode: 0o700, recursive: true });
+  const remote = "https://github.com/brycejmurrin/f1-game.git";
+  fs.mkdirSync(root);
+  fs.mkdirSync(stored);
+  const git = initRepo(root, { branch: "main" });
+  gitIn(stored)("init", "-q", "--bare");
+  git("remote", "add", "origin", remote);
+  git("config", `url.${stored}.insteadOf`, remote);
+  git("commit", "-q", "--allow-empty", "-m", "Published fixture");
+  git("push", "-q", "-u", "origin", "main");
+  const sessionId = "session_fixture";
+  const approvedId = "cse_adopted";
+  const env = {
+    APEX_CLAUDE_CLOUD_PROFILE_DIR: profile, APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS: approvedId,
+    ANTHROPIC_API_KEY: "api-key-fixture", CLAUDE_CODE_OAUTH_TOKEN: "oauth-fixture",
+  };
+  const calls = [];
+  let identity = { loggedIn: true, authMethod: "claude.ai" };
+  let wrongReceipt = false;
+  const send = (args, extra = {}) => controlClaudeCloud(args, { root, env, ...extra, run: async (argv, opts) => {
+    calls.push({ argv, ...opts });
+    assert.equal(opts.env.CLAUDE_CONFIG_DIR, profile);
+    assert.equal(opts.env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(opts.env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+    if (argv[0] === "auth") return { exit: 0, stdout: JSON.stringify(identity) };
+    if (opts.executable === "script") return {
+      exit: 0, stdout: `Created cloud session: Fixture\nView: https://claude.ai/code/${sessionId}?from=cli\n`,
+    };
+    return { exit: 0, stdout: JSON.stringify({ ok: true, session_id: wrongReceipt ? "session_wrong" : argv.at(-1) }) };
+  } });
+
+  const prompt = 'Apex fixture "; $(unexpected)\nsecond line';
+  assert.equal((await send({ operation: "start", prompt, dryRun: true }, { env: {} })).dryRun, true);
+  assert.equal((await send({ operation: "start", prompt: sessionId })).error, "bad_args");
+  assert.equal((await send({ operation: "followup", sessionId, prompt })).error, "session_out_of_scope");
+  assert.equal(calls.length, 0);
+  identity = { loggedIn: true, authMethod: "oauth_token" };
+  assert.equal((await send({ operation: "followup", sessionId: approvedId, prompt })).error, "profile_auth_required");
+  identity = { loggedIn: true, authMethod: "claude.ai" };
+  const started = await send({ operation: "start", prompt });
+  assert.equal(started.sessionId, sessionId);
+  assert.equal(started.branch, "main");
+  assert.equal(calls.at(-1).executable, "script");
+  assert.equal(calls.at(-1).env.APEX_CLAUDE_PTY_PROMPT, prompt);
+  assert.ok(calls.at(-1).argv.every((arg) => !arg.includes(prompt)));
+  assert.deepEqual((await send({ operation: "list" })).items.map((row) => row.id), [approvedId, sessionId]);
+  assert.equal((await send({ operation: "followup", sessionId, prompt })).delivery, "queued");
+  assert.equal(calls.at(-1).input, prompt);
+  assert.deepEqual(calls.at(-1).argv.slice(-5), ["--print", "--output-format", "json", "--cloud", sessionId]);
+  wrongReceipt = true;
+  assert.equal((await send({ operation: "steer", sessionId, prompt })).error, "outcome_unknown");
+  fs.writeFileSync(path.join(root, "local-only.txt"), "private local changes");
+  assert.equal((await send({ operation: "start", prompt })).error, "checkout_not_ready");
+  assert.equal(calls.filter(({ executable }) => executable === "script").length, 1);
+});
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
 
@@ -138,23 +200,17 @@ test("named harness reads use the chosen credential and bind paging to that acco
   initRepo(root)("remote", "add", "origin", repo);
   const env = {
     CURSOR_API_KEY: "legacy-fixture", CURSOR_API_KEY_WORK: "work-fixture", CURSOR_API_KEY_PERSONAL: "personal-fixture",
-    GROK_API_TOKEN_WORK: "grok-fixture", ANTHROPIC_API_KEY_WORK: "anthropic-fixture",
+    GROK_API_TOKEN_WORK: "grok-fixture",
     APEX_HARNESS_ACCOUNTS: JSON.stringify({
       "cursor-cloud": { personal: { keyEnv: "CURSOR_API_KEY_PERSONAL" }, work: { keyEnv: "CURSOR_API_KEY_WORK" },
         missing: { keyEnv: "CURSOR_API_KEY_MISSING" } },
       "grok-cloud": { work: { keyEnv: "GROK_API_TOKEN_WORK" } },
-      "claude-managed": { work: { keyEnv: "ANTHROPIC_API_KEY_WORK", agentId: "agent_fixture" } },
     }),
   };
   const seen = [];
   const ctx = { root, env, fetchImpl: async (url, { headers, method }) => {
     assert.equal(method, "GET");
-    seen.push({ host: url.host, key: headers.Authorization || headers["x-api-key"], page: url.searchParams.get("cursor") });
-    if (url.host === "api.anthropic.com") {
-      assert.equal(url.searchParams.get("agent_id"), "agent_fixture");
-      return Response.json({ data: [{ id: "session_a", agent: { id: "agent_fixture" } },
-        { id: "session_b", agent: { id: "agent_other" } }] });
-    }
+    seen.push({ host: url.host, key: headers.Authorization, page: url.searchParams.get("cursor") });
     return Response.json({ items: [{ id: AID, repos: [{ url: repo }] }], nextCursor: "provider-page" });
   } };
   const read = (provider, account, extra = {}) => readHarnessSessions({ operation: "list", provider, account, ...extra }, ctx);
@@ -179,8 +235,7 @@ test("named harness reads use the chosen credential and bind paging to that acco
   const grok = await read("grok-cloud", "work");
   assert.equal(grok.source, "grok-cloud-agents-api");
   assert.equal(seen.at(-1).key, "Bearer grok-fixture");
-  assert.deepEqual((await read("claude-managed", "work")).items.map(x => x.id), ["session_a"]);
-  assert.equal(seen.at(-1).key, "anthropic-fixture");
+  assert.equal((await read("claude-managed", "work")).error, "bad_args");
   assert.equal((await read("cursor-cloud")).nextCursor, "provider-page");
   assert.equal(seen.at(-1).key, "Bearer legacy-fixture");
 
@@ -473,7 +528,7 @@ test("apex_harness_sessions advertises reads in MCP and validates selection befo
   assert.equal(tool.annotations.readOnlyHint, true);
   assert.equal(tool.annotations.openWorldHint, true);
   assert.deepEqual(tool.inputSchema.properties.operation.enum, ["capabilities", "list", "status", "transcript"]);
-  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-managed", "claude-local"]);
+  assert.deepEqual(capabilities.result.structuredContent.providers.map((row) => row.provider), ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"]);
   const claudeLocal = capabilities.result.structuredContent.providers.find((row) => row.provider === "claude-local");
   assert.equal(claudeLocal.source, "claude-agent-sdk");
   assert.equal(claudeLocal.scope, "exact local checkout");
@@ -721,67 +776,11 @@ test("Cursor returns bounded partial transcripts and preserves finished replay",
   assert.equal(next.nextCursor, null);
 });
 
-test("Claude Managed Agents scopes GETs by agent and paginates only visible events", async () => {
-  const sessionId = "session_fixture";
-  const agentId = "agent_fixture";
-  const owned = { id: sessionId, agent: { id: agentId }, status: "idle" };
-  let session = { ...owned, agent: { id: "agent_other" } };
-  let eventReads = 0;
-  const fetchImpl = async (url, options) => {
-    assert.equal(options.method, "GET");
-    assert.equal(url.origin, "https://api.anthropic.com");
-    assert.equal(options.headers["anthropic-beta"], "managed-agents-2026-04-01");
-    if (url.pathname === "/v1/sessions") {
-      assert.equal(url.searchParams.get("agent_id"), agentId);
-      return Response.json({ data: [owned, { ...session, id: "session_other" }], next_page: "list-next" });
-    }
-    if (!url.pathname.endsWith("/events")) return Response.json(session);
-    eventReads++;
-    if (url.searchParams.get("page") === "event-current") return Response.json({
-      data: [{ type: "agent.thinking" }], next_page: "event-visible",
-    });
-    assert.equal(url.searchParams.get("page"), "event-visible");
-    return Response.json({ data: [
-      { type: "agent.thinking", content: [{ type: "text", text: "internal" }] },
-      { type: "agent.message", content: [{ type: "text", text: "visible" }] },
-    ], next_page: "event-next" });
-  };
-  const config = { env: { ANTHROPIC_API_KEY: "fixture", APEX_CLAUDE_AGENT_ID: agentId }, fetchImpl };
-  const read = (args) => readHarnessSessions({ provider: "claude-managed", ...args }, config);
-  const list = await read({ operation: "list" });
-  assert.deepEqual(list.items.map((row) => row.id), [sessionId]);
-  assert.equal(list.nextCursor, "list-next");
-  assert.equal((await read({ operation: "transcript", sessionId })).error, "session_out_of_scope");
-  assert.equal(eventReads, 0);
-  session = owned;
-  const transcript = await read({ operation: "transcript", sessionId, cursor: "event-current" });
-  assert.deepEqual(transcript.items, [{ role: "assistant", text: "visible" }]);
-  assert.equal(transcript.nextCursor, "event-next");
-  assert.equal(eventReads, 2);
-  assert.deepEqual(transcript.evidence, { scope: "page", turns: [] });
-  assert.equal(transcript.untrustedData, true);
-});
-
-test("Claude Managed Agents bounds empty-page scanning and rejects a cyclic continuation", async () => {
-  const agentId = "agent_fixture";
-  const sessionId = "session_fixture";
-  let eventReads = 0;
-  let cyclic = false;
-  const fetchImpl = async (url) => {
-    if (!url.pathname.endsWith("/events")) return Response.json({ id: sessionId, agent: { id: agentId } });
-    eventReads++;
-    return Response.json({ data: [], next_page: cyclic ? url.searchParams.get("page") : String(eventReads) });
-  };
-  const config = { env: { ANTHROPIC_API_KEY: "fixture", APEX_CLAUDE_AGENT_ID: agentId }, fetchImpl };
-  const args = { provider: "claude-managed", operation: "transcript", sessionId };
-  const page = await readHarnessSessions(args, config);
-  assert.deepEqual(page.items, []);
-  assert.equal(eventReads, 8);
-  assert.equal(page.nextCursor, "8");
-  cyclic = true;
-  const next = await readHarnessSessions({ ...args, cursor: page.nextCursor }, config);
-  assert.equal(next.error, "provider_error");
-  assert.equal(eventReads, 9);
+test("harness providers: Claude Code only, no hosted-agent API (#9105)", async () => {
+  assert.deepEqual(providers, ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-local"]);
+  const fetchImpl = async () => assert.fail("capabilities reads no provider");
+  const caps = await readHarnessSessions({ operation: "capabilities" }, { env: {}, fetchImpl });
+  assert.equal(caps.providers.some((row) => /managed|anthropic/i.test(JSON.stringify(row))), false);
 });
 
 test("Claude local SDK reads enforce the checkout before status, transcript, and every list page", async (t) => {
@@ -996,7 +995,8 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
   const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ["verb", "account", "id", "options", "dryRun"]);
   assert.ok(Buffer.byteLength(JSON.stringify(tool)) < 800);
-  assert.deepEqual(tool.annotations, { title: "Apex 26 · claude agents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  assert.equal(tool.title, "Apex 26 · claude agents");
+  assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   const result = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_claude_agents", arguments: { verb: "list" } } }])[0].result;
   assert.equal(result.structuredContent.dryRun, true, "mock mode answers without the CLI");
   assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
@@ -1197,7 +1197,8 @@ test("apex_cursor_agents is read-only and open-world (reads of a remote API), an
   const src = fs.readFileSync(MCP, "utf8");
   assert.ok(/name: "apex_cursor_agents",\s*week: 6,\s*kind: "tree"/.test(src), "no browser lock");
   const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_cursor_agents");
-  assert.deepEqual(listed.annotations, { title: "Apex 26 · cursor agents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+  assert.equal(listed.title, "Apex 26 · cursor agents");
+  assert.deepEqual(listed.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
 });
 
 test("the apex_cursor_agents pin refuses --wait, dump, a verb outside the catalog and any other script", async () => {

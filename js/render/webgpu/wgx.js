@@ -672,17 +672,33 @@ const WGX = (function () {
         }
       }
       _markGlxBound();
-      let skipped = false;
-      try {
-        sessionStorage.setItem("apex26.gfxClaimFail", "1");
-        skipped = sessionStorage.getItem("apex26.gfxClaimFail") === "1";
-      } catch (_) { /* no sessionStorage */ }
+      const how = _surrenderTab();
       try {
         Log.warn("gfx", "WGX " + why + " — keeping WEBGPU pick" +
-          (skipped ? ", this tab falls back to WebGL2" : " (could not arm session skip; not reloading)"));
+          (how ? ", this tab falls back to WebGL2 (" + how + ")" : " (could not arm a skip or the canary; not reloading)"));
       } catch (_) { /* harness */ }
-      if (skipped) { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ } try { location.reload(); } catch (_) { /* no location */ } }
-      else { try { localStorage.setItem("apex26.gfxBackendProbe", "webgpu"); } catch (_) { /* RESET door */ } }
+    }
+    // Hand this tab to GLX by reload. The session skip is the first choice; when
+    // sessionStorage refuses it, the boot canary does the same job (renderer-boot
+    // boots WebGL2 for a load that finds it armed), so the reload is still safe.
+    // Staying on a lost WGX left a race in progress on a dead canvas (#9038 row 2).
+    // Only with BOTH stores blocked is there no safe reload; RESET is the way back.
+    function _surrenderTab() {
+      let how = "";
+      try {
+        sessionStorage.setItem("apex26.gfxClaimFail", "1");
+        if (sessionStorage.getItem("apex26.gfxClaimFail") === "1") how = "session skip";
+      } catch (_) { /* no sessionStorage: arm the canary below */ }
+      if (!how) {
+        try {
+          localStorage.setItem("apex26.gfxBackendProbe", "webgpu");
+          if (localStorage.getItem("apex26.gfxBackendProbe") === "webgpu") how = "boot canary";
+        } catch (_) { /* both stores blocked: next boot has no canary */ }
+      }
+      if (!how) return "";
+      try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage: the reload still runs; the menu just cannot explain it */ }
+      try { location.reload(); } catch (_) { /* no location */ }
+      return how;
     }
     function _outputBlackSurrender() {
       _wgxEscalate("runtime output black (GPU drew nothing)");
@@ -763,15 +779,7 @@ const WGX = (function () {
       try { localStorage.setItem("apex26.gfxWgxFail", where + " threw: " + ((e && e.message) || e)); } catch (_) { /* blocked storage */ }
       try { localStorage.removeItem("apex26.gfxBackendProbe"); } catch (_) { /* blocked storage */ }
       _markGlxBound();
-      let skipped = false;
-      try {
-        sessionStorage.setItem("apex26.gfxClaimFail", "1");
-        skipped = sessionStorage.getItem("apex26.gfxClaimFail") === "1";
-      } catch (_) { /* no sessionStorage: re-arm the canary below */ }
-      if (skipped) { try { sessionStorage.setItem("apex26.ctxLostNotice", "1"); } catch (_) { /* blocked storage */ } try { location.reload(); } catch (_) { /* harness */ } }
-      else {
-        try { localStorage.setItem("apex26.gfxBackendProbe", "webgpu"); } catch (_) { /* next boot has no canary; RESET is the way back */ }
-      }
+      _surrenderTab();
     }
     function _lostDetail(info) {
       let d = "";
@@ -2342,10 +2350,19 @@ const WGX = (function () {
     // Back off 1 s → 30 s over consecutive failures AT THE SAME SIZE, and stop
     // after TARGET_RETRY_MAX of them (the previous set keeps rendering); a new
     // size starts the count again, and a success clears it (_swapTargets).
-    const TARGET_RETRY_MAX = 8, TARGET_RETRY_CAP_MS = 30000;
+    // WITH NO SET AT ALL (the first allocation, or a shrink that freed first)
+    // there is no previous set to keep rendering: begin() returns false before
+    // any strike/heal path, so the canvas stayed black for ever (#9038 row 1).
+    // TARGET_DARK_MAX failures (~3 s of backoff) escalate down the ladder like
+    // a device loss; `force` because capture mode must not freeze a dead canvas.
+    const TARGET_RETRY_MAX = 8, TARGET_RETRY_CAP_MS = 30000, TARGET_DARK_MAX = 3;
     function _targetFailed(w, h) {
       _targetFails = (_targetRetryW === w && _targetRetryH === h) ? _targetFails + 1 : 1;
       _targetRetryW = w; _targetRetryH = h;
+      if (!sceneView && _targetFails >= TARGET_DARK_MAX) {
+        _wgxEscalate("target alloc " + w + "x" + h + " failed " + _targetFails + " times with no set to draw", true);
+        return;
+      }
       if (_targetFails >= TARGET_RETRY_MAX) {
         _targetRetryAt = Infinity;
         Log.warn("gfx", "WGX target realloc " + w + "x" + h + " failed " + _targetFails + " times — keeping the previous set until the size changes");
@@ -4359,8 +4376,18 @@ const WGX = (function () {
       if (!cap) return;
       const req = _capReq; _capReq = null;
       const { buf, bpr, w, h } = cap;
+      // #9038: one failure route for every exit. A throw inside the success
+      // handler (getMappedRange, the allocation, the swizzle) or from the sync
+      // mapAsync call used to leave req unsettled for ever and buf alive;
+      // _capReq is already null, so a later loss could not reject it either.
+      const fail = function (e) {
+        try { buf.destroy(); } catch (_) { /* device dying */ }
+        req.reject(e);
+      };
       const finish = function () {
-        buf.mapAsync(GPUMapMode.READ).then(function () {
+        let mapped;
+        try { mapped = buf.mapAsync(GPUMapMode.READ); } catch (e) { fail(e); return; }
+        mapped.then(function () {
           const src = new Uint8Array(buf.getMappedRange());
           const out = new Uint8ClampedArray(w * h * 4);
           const bgra = !!cap.bgra;
@@ -4376,10 +4403,7 @@ const WGX = (function () {
           }
           try { buf.unmap(); buf.destroy(); } catch (_) { /* device dying */ }
           req.resolve({ width: w, height: h, data: out });
-        }, function (e) {
-          try { buf.destroy(); } catch (_) { /* device dying */ }
-          req.reject(e);
-        });
+        }).catch(fail);
       };
       try {
         device.queue.onSubmittedWorkDone().then(finish, finish);

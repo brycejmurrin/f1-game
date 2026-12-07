@@ -17,6 +17,7 @@ const SoftWaiters = (function () {
   /** Wake `waiters` with gen+1. Returns the new generation. */
   function notify(waiters, gen) {
     const next = (gen | 0) + 1;
+    if (!waiters.length) return next;   // no garbage on the common empty present (#9038)
     const keep = [];
     const ws = waiters.splice(0);
     for (let i = 0; i < ws.length; i++) {

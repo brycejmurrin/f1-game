@@ -1016,6 +1016,8 @@ const smp2 = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 // ---------- helpers ----------
 const clamp = M4.clamp, lerp = M4.lerp;   // shared scalar helpers (js/core/mat4.js) — ALIASED, not called through M4, so every hot-path site keeps its old call shape
 const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
+const _dampK = new Map();   // damp() at a LITERAL per-step rate: 1 - exp(-l * PHYS_DT) memoised per rate, the same expression (bit-identical, #9052)
+const dampS = (c, t, l, dt) => lerp(c, t, dt !== PHYS_DT ? 1 - Math.exp(-l * dt) : (_dampK.get(l) ?? _dampK.set(l, 1 - Math.exp(-l * dt)).get(l)));
 // HUD clock: two decimals and "-" when empty. Dom.fmtLap (three decimals,
 // timing-sheet style) is the other formatter on purpose; do not merge them.
 function fmtTime(t) {
@@ -5364,7 +5366,7 @@ function updateCar(c, dt, ranked) {
   WallClamp.apply(c, _wallCtx);
   Damage.observe(c, dt, vT);   // damage record (js/race/damage.js); read by the HUD and opt-in DamageHandling
   c.brakeDemand = braking ? brakeLvl : 0; c.throttleDemand = onThrottle && !braking ? throttleLvl : 0; c.steerCommand = steer;
-  c.steerVis = damp(c.steerVis, steer, 10, dt);
+  c.steerVis = dampS(c.steerVis, steer, 10, dt);
   // Visual nose yaw. The player uses its REAL heading relative to the track
   // tangent, so the body visibly points where the car is actually aimed (turn-in,
   // understeer, a slide) instead of just echoing the stick. AI cars have no world
@@ -5390,7 +5392,7 @@ function updateCar(c, dt, ranked) {
   // Keep the deploy-side player-heading guard: for the player with a real
   // world heading, c.yawVis was already set to psi above — don't re-damp it
   // toward the road (that re-orients the driver to the arc). AI/no-head damp.
-  if (!(c.human && c.head != null)) c.yawVis = damp(c.yawVis, yawTarget, 6, dt);
+  if (!(c.human && c.head != null)) c.yawVis = dampS(c.yawVis, yawTarget, 6, dt);
   // Chassis pitch/roll/heave (brake dive, throttle squat, cornering lean, kerb
   // bob) now live in the C2 visual-suspension springs (js/physics/body-attitude.js),
   // advanced per car in the render loop from axEstSm/speed/yawRateCur/kCur +
@@ -5672,7 +5674,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
     const launch = c.launchOn ? AiStart.launchMul(raceT - launchT0, c.launch) : 1;
     if (c.launchOn && AiStart.launchDone(raceT - launchT0, c.launch)) { c.launchOn = false; c.calmUntil = launchT0 + AiStart.startCalmS(); }
     const a = (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu * (state === "race" ? 1 : 0);
-    if (!c.human) c.accSm = damp(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
+    if (!c.human) c.accSm = dampS(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
     // A ceiling that drops under the car (VSC vmax cut, limiter downshift) bleeds
     // at coast drag rather than scrubbing up to 25 m/s in one step.
     c.speed = c.speed > accelCeil ? Math.max(accelCeil, c.speed - COAST_DRAG * dt)
@@ -5784,7 +5786,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // grip + speed, but you can stay on it. Distinct from going off into grass.
   // Speed cut follows kerbGripSm (λ=12), not raw onKerb — that flag flickers ~20 Hz.
   // It fades in below vStd 10: flat, it beat drive from rest (#6481).
-  c.kerbGripSm = damp(c.kerbGripSm ?? 1, c.onKerb ? 0.7 : 1, 12, dt);
+  c.kerbGripSm = dampS(c.kerbGripSm ?? 1, c.onKerb ? 0.7 : 1, 12, dt);
   if (c.kerbGripSm < 0.999) { const v = Math.abs(c.speed); c.speed = Math.sign(c.speed) * Math.max(0, v - 6 * (1 - c.kerbGripSm) / 0.3 * Math.min(1, vStd(v) / 10) * dt); }
   if (c.onKerb && c.isPlayer) c.kerbCueT = KERB_CUE_HOLD;
   // The raw onKerb flag is a floor-indexed per-node lookup (TrackMesh.onKerb)
@@ -5801,7 +5803,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
 
   // Signed observed acceleration, including braking/grass, for AI lane
   // prediction. Keep the existing engine-pull accSm contract separate.
-  c.corridorAccel = damp(c.corridorAccel || 0, (c.speed - longitudinalSpeed) / Math.max(dt, 1e-6), 6, dt);
+  c.corridorAccel = dampS(c.corridorAccel || 0, (c.speed - longitudinalSpeed) / Math.max(dt, 1e-6), 6, dt);
   S.deploy = deploy; S.surfaceMu = surfaceMu; S.brakeDecel = brakeDecel; S.onThrottle = onThrottle;
 }
 function updateCarLateral(c, dt, ranked, S) {
@@ -5836,7 +5838,7 @@ function updateCarLateral(c, dt, ranked, S) {
     // the long corners). Damped, so a pass or a defence is one coherent line
     // change from entry to exit rather than a sideways push on the racing line.
     const famWant = c.passOf ? (c.passSide * -(kA >= 0 ? 1 : -1) > 0 ? 1 : -1) : (c.defendSide ? 1 : 0);
-    c.aiFam = damp(c.aiFam || 0, famWant, 1.5, dt);
+    c.aiFam = dampS(c.aiFam || 0, famWant, 1.5, dt);
     const lead = clamp(c.speed * 0.3, 8, 25);
     const follow = AiDrive.lineFollow(!!track.street, AiDrive.houseStyle(c.team, c.seat, c.houseStats).hold);
     const laneX = c.lane * (hw - 1.2);
@@ -6229,7 +6231,7 @@ function updateCarBicycle(c, dt, ranked, S) {
       : (onThrottle
           ? (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu
           : -COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0)));
-    c.axEstSm = damp(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
+    c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
     const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG, -0.16, 0.18);
     const loadF = FRONT_WEIGHT + wt, loadR = (1 - FRONT_WEIGHT) - wt;
     // --- road-surface grip modifiers ---
@@ -6242,7 +6244,7 @@ function updateCarBicycle(c, dt, ranked, S) {
     Tracks.sample(track, wrapS(c.s + 12), smp2);
     const kv = ((smp2.t[1] || 0) - slopeSin) / 12;
     const vtRaw = clamp(kv * c.speed * c.speed / 9.8, -0.20, 0.20);
-    c.vertLoad = damp(c.vertLoad ?? vtRaw, vtRaw, 4, dt);
+    c.vertLoad = dampS(c.vertLoad ?? vtRaw, vtRaw, 4, dt);
     const vertLoad = c.vertLoad;
     // PlayerForces (js/physics/player-forces.js): combined slip → axle µ →
     // soft tyre Fy → yaw/vLat/head. Explicit ctx bag — no new G members.
@@ -6553,8 +6555,8 @@ function updateCarAdvance(c, dt, ranked, S) {
     // ...and NOT GAINING (#6546 P3): a car pulling away across the grass from rest is under
     // the gate for seconds while it climbs, and was teleported to x = 0. ~1 s EMA of the vStd gain
     // rate, each tick's rate clamped so a teleport (rescue, reset) is not read as a surge.
-    const vs = vStd(c.speed), gs = _beachGain.get(c) || { v: vs, a: 0 }; _beachGain.set(c, gs);
-    if (dt > 0) gs.a = damp(gs.a, clamp((vs - gs.v) / dt, -20, 20), 1, dt); gs.v = vs;
+    const vs = vStd(c.speed); let gs = _beachGain.get(c); if (!gs) _beachGain.set(c, gs = { v: vs, a: 0 });   // set once, not every step (#9052)
+    if (dt > 0) gs.a = dampS(gs.a, clamp((vs - gs.v) / dt, -20, 20), 1, dt); gs.v = vs;
     const beached = beachedAt(c) && gs.a < 1;
     // A car serving a stop is not stuck: it is held in its box at 0 with the
     // throttle down (touch auto-gas holds it for you), and creep-in plus the
@@ -6768,8 +6770,8 @@ function coast(c, dt) {
   Tracks.sample(track, c.s, smp);
   const kA = Tracks.curvature(track, wrapS(c.s + 30));
   // Finished cars cruise the inside line (-sign(k)), same convention as the AI.
-  c.x = onLane ? damp(c.x, pits.laneX(c, smp.hw, c.x), 3, dt)
-               : damp(c.x, clamp(-kA * 130, -0.5, 0.5) * smp.hw, 2, dt);
+  c.x = onLane ? dampS(c.x, pits.laneX(c, smp.hw, c.x), 3, dt)
+               : dampS(c.x, clamp(-kA * 130, -0.5, 0.5) * smp.hw, 2, dt);
   // Finished cars are kinematic in (s, x). Mirror world metres or renderPosOf
   // keeps the last racing px/pz and the mesh freezes on the line while s walks
   // away (~2 s until results). Heading follows the road — nothing steers.
@@ -8565,6 +8567,13 @@ function render(dt) {
 
 // ---------- main loop ----------
 let physAcc = 0;                 // leftover sim time the render alpha reads
+const _physBank = { get acc() { return physAcc; }, set acc(v) { physAcc = v; } };   // fixedStep's view of physAcc (one object, not one a frame)
+// tickBody's fixed step. Render interpolates the last two poses and every rPrev* reader is render-time: only the LAST step snapshots (#9052).
+function physStep(_i, last) {
+  if (last) for (let i = 0; i < cars.length; i++) { const c = cars[i]; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevYawVis = c.yawVis; c.rPrevHead = c.head; }
+  _audioParamStep = last;   // this frame's last step
+  PerfSpans.begin("update"); update(PHYS_DT); PerfSpans.end("update");
+}
 // When the local car's pose IS, on the frame clock: the end of the last physics
 // step. netPlay.tick runs BEFORE this frame's steps, so the pose it publishes is
 // last frame's — stamping it `now` made every rival draw us 16–33 ms (a metre or
@@ -8690,20 +8699,8 @@ function tickBody(now) {
   // Only where update() advances anyone — elsewhere it returns immediately.
   if (!frozen && track && (state === "race" || state === "count" || (state === "results" && RaceCeremony.get()?.playerDrives()))) {   // track: null mid stepped switch (K1)
     PerfSpans.begin("physics");
-    // PhysicsConsts.fixedStep owns the bank (cap 5, keep the sub-step remainder).
-    // The object is this frame's view of physAcc, the binding renderAlpha reads.
-    // Snapshot before each step so render interpolates the last two physics poses.
-    const physBank = { get acc() { return physAcc; }, set acc(v) { physAcc = v; } };
-    const stepped = PhysicsConsts.fixedStep(physBank, simTime, 5, (_i, last) => {
-      for (let i = 0; i < cars.length; i++) {
-        const c = cars[i]; c.rPrevS = c.s; c.rPrevX = c.x;
-        c.rPrevPx = c.px; c.rPrevPz = c.pz;   // every car interpolates world px/pz
-        c.rPrevYawVis = c.yawVis;             // orientation interpolates like position
-        c.rPrevHead = c.head;                 // world heading interpolates like position too
-      }
-      _audioParamStep = last;   // this frame's last step
-      PerfSpans.begin("update"); update(PHYS_DT); PerfSpans.end("update");
-    }, "keep");
+    // PhysicsConsts.fixedStep owns the bank (cap 5, keep the sub-step remainder); _physBank and physStep are module scope (#9052).
+    const stepped = PhysicsConsts.fixedStep(_physBank, simTime, 5, physStep, "keep");
     PerfSpans.end("physics");
     _audioParamStep = true;   // any other update() caller (the __apex step hooks) sets them
     const dropped = stepped.dropped;   // whole steps past the cap; the sub-step remainder stays in physAcc

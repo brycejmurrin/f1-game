@@ -178,6 +178,7 @@ function load(gl, frame, over) {
     setPolyOffset: () => {}, toF32: (a) => (a instanceof Float32Array ? a : new Float32Array(a)),
     createMesh: (d) => ({ plain: true, data: d }), litMaterial: () => 1,
     invalidateVAO: () => {}, unbindVAOIf: () => {}, ctxGone: () => false, post: { mirror: { active: () => false } },
+    activeProg: () => null, cullOn: () => true,
   }, over || null));
 }
 
@@ -355,6 +356,9 @@ test("the occlusion pass restores EVERY piece of context state it touched", () =
     setBlend: (on) => { rec.__state.blend = !!on; },
     setDepthMask: (on) => { rec.__state.depthMask = !!on; },
     setCull: (on) => { rec.__state.cull = !!on; },
+    // GLX's tracked state (glx.js _activeProg / _cullOn), answered from the same snapshot.
+    activeProg: () => rec.__state.program || null,
+    cullOn: () => rec.__state.cull !== false,
   });
   const mesh = C.createChunkedMesh(grid(6, 400), 72);
   C.occlusionCull(true);
@@ -367,6 +371,21 @@ test("the occlusion pass restores EVERY piece of context state it touched", () =
     "the occlusion pass leaked context state: " + JSON.stringify(changed));
 });
 
+
+test("the occlusion pass saves program and cull from GLX's tracked state, not gl.getParameter (#9038)", () => {
+  // An uncached getParameter is a synchronous GPU-process round trip (gpu-timer.js
+  // documents the same stall). The pass reads core.activeProg() / core.cullOn().
+  const { gl, C, mesh } = setup();
+  let reads = 0;
+  gl.getParameter = () => { reads++; return null; };
+  C.occlusionCull(true);
+  C.drawChunked(mesh, null, {});
+  C.occlusionPass();
+  C.drawChunked(mesh, null, {});
+  C.occlusionPass();
+  assert.ok(gl._boxDraws > 0, "the pass must have run");
+  assert.equal(reads, 0, "occlusionPass called gl.getParameter " + reads + " times");
+});
 
 test("occlusion setup releases shaders and owns only complete draw resources", () => {
   const gl = makeGL();
@@ -466,8 +485,7 @@ test("occlusion setup invalidates the core VAO cache after direct bindings", asy
 for (const enabled of [true, false]) test(`proxy queries restore culling ${enabled} after a thrown draw`, () => {
   const frame = { viewProj: WIDE_VP, eye: [-10, 10, -10], cullDist: 0 };
   const gl = makeGL(); let cull = enabled; const seen = [];
-  gl.getParameter = (p) => p === gl.CULL_FACE ? cull : null;
-  const C = load(gl, frame, { setCull(on) { cull = on; seen.push(on); } });
+  const C = load(gl, frame, { setCull(on) { cull = on; seen.push(on); }, cullOn: () => cull });
   const mesh = C.createChunkedMesh(grid(6, 400), 72);
   C.occlusionCull(true); C.drawChunked(mesh, null, {});
   cull = enabled; seen.length = 0;

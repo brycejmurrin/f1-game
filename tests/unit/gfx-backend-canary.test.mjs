@@ -838,7 +838,8 @@ test("a refused WGX/TLX create does not persist WEBGL2 over the user's pick", ()
     "visible device.lost climbs the ladder through forced _wgxEscalate");
   assert.match(fnBody(wgx, "_wgxEscalate"), /_lost\s*=\s*true;\s*_rejectCapture\([^;]*;\s*_healReset\(\)/,
     "loss escalation rejects queued capture before recovery bookkeeping");
-  assert.match(fnBody(wgx, "_wgxEscalate"), /apex26\.gfxClaimFail/, "the last rung surrenders the tab to GLX via the claim-fail latch");
+  assert.match(fnBody(wgx, "_wgxEscalate"), /_surrenderTab\(\)/, "the last rung surrenders the tab to GLX");
+  assert.match(fnBody(wgx, "_surrenderTab"), /apex26\.gfxClaimFail/, "the surrender goes through the claim-fail latch first (#9038)");
   assert.doesNotMatch(lossBody, /setItem\(\s*"apex26\.gfxBackend"\s*,\s*"webgl2"\s*\)/);
   assert.match(wgx, /\bWGX_LITE\b/);
   assert.match(wgx, /\bIS_WEBKIT\b/);
