@@ -200,7 +200,7 @@ const TrackBuildClient = (function () {
           if (m.type === "built" && Array.isArray(m.models) && worker === _w) for (const id of m.models) _workerModels.add(id);
           const lack = m.type === "built" ? missingModels(p.def, m.models) : [];
           if (lack.length) Log.warn("track", `build worker: ${m.id} built without ${lack.length} of its baked models the page holds (${lack.join(", ")}) — building in steps instead`);
-          else if (m.type === "built" && (isLive(p.live))) answer = m;
+          else if (m.type === "built") { if (isLive(p.live)) answer = m; }   // not live: the caller moved on, silently
           else Log.warn("track", "build worker failed: " + m.message);
         }
       } catch (err) { Log.warn("track", "build worker: reply unusable (" + (err && err.message) + ") — building in steps instead"); }
@@ -438,9 +438,10 @@ const TrackBuildClient = (function () {
       for (const k of Object.keys(m)) {
         const tok = m[k];
         m[k] = swap(tok);
-        if (!k.endsWith("Chunked") || !m[k] || !tok || typeof tok.__rec !== "number") continue;
-        const h = m[k], base = k.slice(0, -"Chunked".length);
-        if (h.chunks && h.chunks.length) continue;
+        if (!m[k] || !tok || typeof tok.__rec !== "number" || recs[tok.__rec].op !== "chunked") continue;
+        // A ribbon (`<key>Chunked`) or props/glass (the chunked handle under its own key, tracks.js chunkedOrPlain).
+        const h = m[k], ribbon = k.endsWith("Chunked"), base = ribbon ? k.slice(0, -"Chunked".length) : k;
+        if ((h.chunks && h.chunks.length) || (!ribbon && h.chunks == null)) continue;
         if (h.chunks == null) m[base] = h;
         else {
           m[base] = gfx.createMesh(stampKeep([recs[tok.__rec].args[0]])[0]);
@@ -449,7 +450,7 @@ const TrackBuildClient = (function () {
           // free it later. Remove it from our ledger before releasing it.
           if (gfx.freeChunkedMesh) { real[tok.__rec] = null; gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
         }
-        m[k] = null;
+        if (ribbon) m[k] = null;
       }
       // The worker built against its own def copy; carry back what the build
       // derived onto it (build-worker.js), as a main-thread build would leave it.
