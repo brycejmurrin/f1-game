@@ -263,16 +263,17 @@ export function createExtras(ctx) {
     const profile = args.profile || (args.location || args.locations ? 'preview' : 'comparison');
     const backend = surveyBackend(args.backend);
     const asJob = !!(args.location || args.locations || args.designs || args.profile || args.seed != null || args.resume) || shouldSurveyAsync(args, plan, tracks.length);
+    const closeSession = asJob || (args.closeSession !== false && !args.keepSession);
 
     if (args.dryRun) {
       return toolResult({
         ok: true, dryRun: true, track: tracks[0], tracks, out: outRoot, ...plan,
-        // Every option the real run reads, so a dry run shows what would happen (and a test can see an option is wired).
+        // The job runner always closes its own browser session.
         ...(args.locations && tracks.length > 1 ? { plans: Object.fromEntries(plans) } : {}),
-        options: { profile, backend, seed: args.seed ?? 2391, panel: wantPanel, index: wantIndex, resume, gl: args.gl ?? null, async: args.async ?? null, closeSession: args.closeSession !== false && !args.keepSession, keepSession: !!args.keepSession },
+        options: { profile, backend, seed: args.seed ?? 2391, panel: wantPanel, index: wantIndex, resume, gl: args.gl ?? null, async: args.async ?? null, closeSession, keepSession: !closeSession },
         estimateMs, asyncDefault: asJob, resume,
         hint: asJob
-          ? "Long/multi-track: omit async:false to get a jobId via shot_survey; watch apex_job_status."
+          ? "This plan runs as a background job; watch apex_job_status."
           : "Sync path: one track-session boot, then each shot (~10–25 s), sheet + index + findings.json.",
       });
     }
@@ -320,7 +321,7 @@ export function createExtras(ctx) {
         return { send: (cmd, timeoutMs) => sessSend(cmd, timeoutMs, signal), boot: sess && sess.boot, record: sess && sess.boot };
       },
       async close({ documentLost } = {}) {
-        if (!documentLost && (args.keepSession || args.closeSession === false)) return;
+        if (!documentLost && !closeSession) return;
         if (sess) await handleTrack({ op: "close" });
         if (sess?.closing) await sess.closing;
       },
@@ -336,6 +337,7 @@ export function createExtras(ctx) {
       const compareIndex = run.compareIndex;
       writeSurveyProgress(outRoot, {
         state: surveyTerminalState(trackResults, run.hardFail), tracks, estimateMs, compareIndex,
+        ...(run.cleanupError && { cleanupError: run.cleanupError }),
         trackResults: trackResults.map((t) => ({ track: t.track, captured: t.captured, failed: t.failed, unattempted: t.unattempted?.length, error: t.error })),
       });
 
@@ -354,17 +356,19 @@ export function createExtras(ctx) {
         captured,
         failed,
         unattempted: trackResults.reduce((n, t) => n + (t.unattempted?.length || 0), 0),
+        ...(run.cleanupError && { cleanupError: run.cleanupError }),
         trackResults,
         compareIndex,
         panel: panelPng,
         indexHtml: compareIndex || trackResults[0]?.indexHtml,
-        hint: failed
+        hint: run.cleanupError ? "Check browser teardown with apex_status before retrying."
+          : failed
           ? "Retry with resume:true to skip finished cells, or apex_job_start {kind:\"shot_survey\"}."
           : "Gallery: open index.html; findings.json flags low_spread/near_blank cells.",
-      }, { isError: captured === 0 });
+      }, { isError: captured === 0 || Boolean(run.cleanupError) });
       return withImage(result, panelPng, args.image !== false);
     } finally {
-      if (sess && !args.keepSession && args.closeSession !== false) {
+      if (sess && closeSession) {
         await handleTrack({ op: "close" });
       }
     }

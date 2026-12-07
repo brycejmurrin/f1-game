@@ -9,7 +9,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { CONTRACT, createGateway } from "../../tools/mcp/chat-gateway.mjs";
+import { inputSchemaDigest } from "../../tools/mcp/doctor-catalog.mjs";
 import { ROOT, MCP, rpc, callCli, callTools, jid } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -116,6 +119,85 @@ test("parity and survey reject missing or conflicting selectors before dispatch"
     assert.equal(result.body.error, "bad_args");
     assert.match(result.body.message, cases[i][2]);
   }
+});
+
+test("the gateway advertises and plans five typed survey tracks without widening memory census", async t => {
+  const upstream = new Client({ name: "survey-schema-upstream", version: "1" });
+  const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];
+  await upstream.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } }));
+  const gateway = await createGateway({
+    captureWorkerUrl: "",
+    connect: async family => family === "apex-tools" ? upstream : { listTools: async () => ({ tools: [] }), close: async () => {} },
+  });
+  const client = new Client({ name: "survey-schema-client", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => { await client.close(); await gateway.close(); await gateway.server.close(); });
+  await gateway.server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  const routes = (await client.listTools()).tools;
+  const jobName = "apex_tools__apex_job_start";
+  const survey = routes.find(tool => tool.name === "apex_tools__apex_shot_survey").inputSchema;
+  const job = routes.find(tool => tool.name === jobName).inputSchema;
+  const surveyTracks = job.properties.tracks.anyOf.find(branch => branch.type === "array");
+  assert.equal(surveyTracks.maxItems, 12);
+  assert.equal(surveyTracks.maxItems, survey.properties.tracks.maxItems);
+  assert.equal(survey.properties.seed.maximum, 4294967295);
+  assert.equal(job.properties.seed.maximum, survey.properties.seed.maximum);
+
+  const tracks = ["portimao", "monza", "spa", "bahrain", "suzuka"];
+  const run = async (kind, value) => (await client.callTool({
+    name: jobName, arguments: { kind, tracks: value, dryRun: true, outputLevel: "full" },
+  })).structuredContent;
+  for (const selector of [tracks, tracks.join(",")]) {
+    const plan = await run("shot_survey", selector);
+    assert.equal(plan.ok, true, JSON.stringify(plan));
+    assert.equal(plan.argv[plan.argv.indexOf("--tracks") + 1], tracks.join(","));
+  }
+  assert.equal((await run("shot_survey", Array(13).fill("monza"))).error, "bad_args");
+  assert.equal((await run("memory_census", tracks.slice(0, 4))).ok, true);
+  const census = await run("memory_census", tracks);
+  assert.equal(census.error, "bad_args");
+  assert.match(census.message, /tracks must have 1\.\.4 items/);
+
+  const hostSchemaDigests = routes.map(({ name, inputSchema }) => ({ name, digest: inputSchemaDigest(inputSchema) }));
+  const compare = async digests => (await client.callTool({
+    name: CONTRACT, arguments: { hostSchemaDigests: digests },
+  })).structuredContent.comparison;
+  const matched = await compare(hostSchemaDigests);
+  assert.equal(matched.verdict, "match");
+  assert.equal(matched.schemasCompared, routes.length);
+  for (const change of [
+    properties => { properties.tracks.anyOf.find(branch => branch.type === "array").maxItems = 4; },
+    properties => { properties.gl.enum.pop(); },
+    properties => { properties.gl.default = "swiftshader"; },
+  ]) {
+    const changed = structuredClone(job);
+    change(changed.properties);
+    const host = inputSchemaDigest(changed);
+    const drift = await compare(hostSchemaDigests.map(row => row.name === jobName ? { name: jobName, digest: host } : row));
+    assert.equal(drift.verdict, "drift");
+    assert.deepEqual(drift.missingFromGateway.rows, []);
+    assert.deepEqual(drift.missingFromHost.rows, []);
+    assert.deepEqual(drift.schemaChanges.rows, [{ name: jobName, gateway: inputSchemaDigest(job), host }]);
+  }
+});
+
+test("survey dry-run reports effective session cleanup and rejects out-of-range seeds", () => {
+  const base = { track: "portimao", preset: "custom", fracs: [0.2], async: false, dryRun: true };
+  const results = callTools([
+    ["apex_shot_survey", { ...base, profile: "preview", keepSession: true }],
+    ["apex_shot_survey", { ...base, keepSession: true }],
+    ["apex_shot_survey", { ...base, closeSession: false }],
+    ["apex_shot_survey", { ...base, seed: 4294967295 }],
+    ["apex_shot_survey", { ...base, seed: 4294967296 }],
+  ]).map(result => result.body);
+  const [job, syncKeep, syncNoClose, maxSeed, invalidSeed] = results;
+  assert.deepEqual([job.asyncDefault, job.options.closeSession, job.options.keepSession], [true, true, false]);
+  assert.deepEqual([syncKeep.asyncDefault, syncKeep.options.closeSession, syncKeep.options.keepSession], [false, false, true]);
+  assert.deepEqual([syncNoClose.asyncDefault, syncNoClose.options.closeSession, syncNoClose.options.keepSession], [false, false, true]);
+  assert.equal(maxSeed.options.seed, 4294967295);
+  assert.equal(invalidSeed.error, "bad_args");
 });
 
 test("apex_ui_fit / apex_ui_shot refuse an id the audit does not know instead of ok:true, out:null", () => {
@@ -451,7 +533,7 @@ const ARG_BASES = {
   apex_frame_report: [{ track: "monza" }],
   apex_hud_shot: [{ track: "monza" }],
   apex_hud_survey: [{}],
-  apex_shot_survey: [{ track: "monza" }],
+  apex_shot_survey: [{ track: "monza" }, { track: "monza", async: false }],
   apex_ui_fit: [{ screen: "title" }],
   apex_ui_shot: [{ screen: "title" }],
   apex_unit_test: [{ file: "tests/unit/a11y-pwa-pass.test.mjs" }],
@@ -460,7 +542,7 @@ const ARG_BASES = {
   apex_pick_tests: [{}],
   apex_viewer: [{}],
   apex_garage: [{ op: "open", team: "ferrari" }, { op: "team", team: "mercedes" }, { op: "design" }, { op: "design", design: { stripe: "#ffffff" } }, { op: "shot" }, { op: "sheet" }],   // each op reads its own keys; base only with a design
-  apex_track: [{ op: "survey", track: "monza" }, { op: "shot" }, { op: "eval" }],
+  apex_track: [{ op: "survey", track: "monza" }, { op: "survey", track: "monza", count: 1 }, { op: "shot" }, { op: "eval" }],
   apex_job_start: ["shot_survey", "flicker_gate", "livery_contrast", "survey_track", "graph_parity_all", "ui_matrix"].map((kind) => ({ kind, track: "monza" })),
 };
 const ARG_EXEMPT = {

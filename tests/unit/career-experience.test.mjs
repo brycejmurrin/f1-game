@@ -24,7 +24,7 @@ function predicateSrc(src) {
     if (i < 0) throw new Error("missing " + decl);
     return src.slice(i, src.indexOf("\n", i));
   };
-  return line("const cleanRace = ") + "\n" + line("const ahead = ");
+  return line("const scored = ") + "\n" + line("const cleanRace = ") + "\n" + line("const ahead = ");
 }
 
 test("career garage decoration is gated by live flow, not a loaded save", () => {

@@ -62,4 +62,29 @@ function buildSurveyGallery(outDir, meta = {}) {
   return { file, entries, html };
 }
 
-module.exports = { galleryEntries, buildSurveyGallery, escapeHtml };
+async function writeSurveyPanel(shots, png, cols = 0) {
+  if (!shots.length) throw new Error("no shots yet");
+  const destination = path.resolve(png);
+  if (shots.some((shot) => path.resolve(shot.png) === destination)) {
+    throw new Error("panel destination would overwrite a capture");
+  }
+  const sharp = require("sharp");
+  const cell = 360, first = await sharp(shots[0].png).metadata();
+  const ch = Math.round(cell * first.height / first.width), pad = 10, labelHeight = 18;
+  const columns = cols || Math.min(shots.length, Math.max(1, Math.round(Math.sqrt(shots.length * 1.6))));
+  const rows = Math.ceil(shots.length / columns);
+  const width = columns * (cell + pad) + pad, height = rows * (ch + labelHeight + pad) + pad;
+  const images = [], labels = [];
+  for (const [i, shot] of shots.entries()) {
+    const x = pad + (i % columns) * (cell + pad);
+    const y = pad + Math.floor(i / columns) * (ch + labelHeight + pad);
+    images.push({ input: await sharp(shot.png).resize(cell, ch, { fit: "fill" }).toBuffer(), left: x, top: y });
+    const label = escapeHtml(`${shot.name} · ${shot.track} ${shot.frac} ${shot.cam} ${shot.tod}`);
+    labels.push(`<text x="${x}" y="${y + ch + 13}" fill="#e6e9ef" font-family="monospace" font-size="11">${label}</text>`);
+  }
+  images.push({ input: Buffer.from(`<svg width="${width}" height="${height}">${labels.join("")}</svg>`), left: 0, top: 0 });
+  await sharp({ create: { width, height, channels: 3, background: "#14161c" } }).composite(images).png().toFile(png);
+  return { png, n: shots.length };
+}
+
+module.exports = { galleryEntries, buildSurveyGallery, writeSurveyPanel, escapeHtml };

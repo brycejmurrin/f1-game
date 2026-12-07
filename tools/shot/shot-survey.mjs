@@ -160,7 +160,12 @@ function runSession(track, outDir) {
       '--output-root', outRoot, ...(designsFile ? ['--designs', path.resolve(ROOT, designsFile)] : []),
     ], { cwd: ROOT, env: sessionEnv(), stdio: ["pipe", "pipe", "pipe"] });
     const state = { buf: "", pending: new Map(), seq: 0, ready: false, track, out: outDir };
-    const fail = (e) => { stopSessionChild(child, state).then(() => reject(e), reject); };
+    const fail = (error) => {
+      stopSessionChild(child, state).then(
+        () => reject(error),
+        (cleanupError) => reject(Object.assign(error, { cleanupError })),
+      );
+    };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d) => {
       state.buf += d;
@@ -232,20 +237,21 @@ const run = await runSurvey({
   tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, backend, seed, source,
   gpu: sessionEnv().APEX_GPU, coldSessions: has("--cold-sessions"), estimateMs,
 }, host);
-const { trackResults, hardFail, compareIndex } = run;
+const { trackResults, hardFail, compareIndex, cleanupError } = run;
 
 writeSurveyProgress(outRoot, {
   state: surveyTerminalState(trackResults, hardFail), tracks, trackResults: trackResults.map((t) => ({
     track: t.track, captured: t.captured, failed: t.failed, unattempted: t.unattempted?.length, error: t.error,
   })),
-  compareIndex, estimateMs,
+  compareIndex, estimateMs, cleanupError,
 });
 
 const summary = {
   ok: !hardFail && trackResults.every((t) => !t.error && (t.captured > 0 || t.skipped)),
   tracks, out: outRoot, preset: plan.preset, label: plan.label, source, profile, backend, seed,
-  estimateMs, compareIndex, trackResults,
-  hint: hardFail
+  estimateMs, compareIndex, trackResults, cleanupError,
+  hint: cleanupError ? "Confirm browser teardown before retrying. Check progress.json / findings.json."
+    : hardFail
     ? "Retry with --resume to skip finished cells; check progress.json / findings.json."
     : "Open index.html (or per-track galleries); watch progress.json during long runs.",
 };
