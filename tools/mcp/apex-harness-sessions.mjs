@@ -72,12 +72,14 @@ const readinessByError = {
   missing_credential: "missing_credential", provider_auth_required: "missing_credential",
   scope_required: "scope_required", repository_unavailable: "scope_required", invalid_checkout: "scope_required",
   provider_unavailable: "runtime_unavailable", provider_version: "runtime_unavailable", cli_unavailable: "runtime_unavailable",
+  provider_unsupported: "unsupported",
   provider_auth_failed: "auth_denied", provider_access_denied: "access_denied", egress_blocked: "egress_blocked",
   transport_error: "transport_error", timeout: "timeout", rate_limited: "rate_limited", cancelled: "cancelled",
 };
 
 function listReadiness(result) {
-  if (!result.ok) return { check: "scoped_list", state: readinessByError[result.error] ?? "read_failed", error: result.error };
+  if (!result.ok) return { check: "scoped_list", state: readinessByError[result.error] ?? "read_failed", error: result.error,
+    ...(result.error === "provider_unsupported" && { next: result.next }) };
   const visibleSessions = result.items.length;
   const hasMore = Boolean(result.nextCursor);
   return { check: "scoped_list", state: visibleSessions ? "ready" : hasMore ? "empty_page" : "empty",

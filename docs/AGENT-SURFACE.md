@@ -629,11 +629,27 @@ To check hosted activation, save the native `f1_gateway_contract {includeDigests
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
+Add `--harness-readiness` when validating a hosted install that needs GitHub issue and inbox access. It reads issue #8679, scans one inbox comment, and checks harness capability discovery. Use `--harness-provider cursor-cloud` to also verify a single repository-scoped provider read. An authorized empty result passes. The report uses bounded status codes and omits comments, transcripts, and credentials. The hosted session and the attached ChatGPT App have separate catalogs, so run `f1_gateway_contract` through the App to check its binding.
+
+For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
 Use `lsp_query_batch` to group up to six small definition, reference, caller, outline, symbol or hover queries. Each row takes `id`, `tool` and `args`. Results preserve order, identify per-query errors and flag truncated replies. The batch shares one compiler refresh. Full `lsp_script_edges` scans run independently of compiler requests.
 
 `lsp_diagnostics_change` plans checks for changed JavaScript and direct dependents declared in the current manifest. The plan records the HEAD revision used for comparison. Add `dryRun:false` to run up to eight candidates. `budgetMs` limits when new checks can start, and the result identifies omitted work.
+
+#### Fresh Codex Cloud executor check for Apex Lightsail
+
+Compare the running executor's source configuration version with the latest publication and check managed Tailscale readiness in Cloud Environment status. Run the SSH preflight with the expected full deploy SHA for each worker.
+
+```sh
+python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --capture-sha "$CAPTURE_SHA"
+```
+
+The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
+
+Verify the App attachment by dry-running `apex_shot_survey` with `track: "portimao"`, `preset: "custom"`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
 
 Pins the wrap always applies (you cannot override them):
 

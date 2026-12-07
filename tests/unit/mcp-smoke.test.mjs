@@ -96,6 +96,58 @@ test("hosted canary rejects an Apex restart between the probe and the contract",
   assert.deepEqual(result.activation.issues, [{severity: "fail", code: "apex_probe_connection_changed"}]);
 });
 
+test("opt-in harness canary verifies live reads and scoped provider access without returning payloads", async () => {
+  const issueRoute = "apex_tools__apex_harness_issue";
+  const inboxRoute = "apex_tools__apex_harness_inbox";
+  const sessionsRoute = "apex_tools__apex_harness_sessions";
+  const outcomes = [];
+  for (const scenario of ["configuration", "provider_empty", "missing_inbox", "missing_cli", "dry_run", "denied"]) {
+    const {tools, receipt} = hostedCanaryFixture();
+    const paths = scenario === "missing_inbox" ? [issueRoute, sessionsRoute] : [issueRoute, inboxRoute, sessionsRoute];
+    tools.push(...paths.map(name => ({name, inputSchema: {type: "object", properties: {}}})));
+    const calls = [];
+    const client = {
+      listTools: async () => ({tools}),
+      callTool: async ({name, arguments: args}, _schema, options) => {
+        if (name === "f1_gateway_contract") {
+          const native = receipt();
+          native.families.find(family => family.name === "apex-tools").count += paths.length;
+          return {structuredContent: native};
+        }
+        if (CANARY_CALLS.has(name)) return {structuredContent: CANARY_CALLS.get(name).body};
+        calls.push([name, args, options.timeout]);
+        if (name === issueRoute) return {structuredContent: {ok: true, issue: {number: 8679, state: "open", body: "private fixture"},
+          evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}}};
+        if (name === inboxRoute) {
+          const body = {ok: true, issue: {number: 8679}};
+          if (scenario === "missing_cli") return {isError: true, structuredContent: {ok: false, error: "cli_unavailable", message: "private fixture"}};
+          if (scenario === "dry_run") return {structuredContent: {...body, dryRun: true}};
+          return {structuredContent: {...body, untrustedData: true, scanned: 1, items: [{message: "private fixture"}], malformed: []}};
+        }
+        const readiness = args.probe
+          ? {check: "scoped_list", state: scenario === "denied" ? "auth_denied" : "empty"}
+          : {check: "configuration", state: "unchecked"};
+        return {structuredContent: {ok: true, operations: ["capabilities"], providers: [{provider: "cursor-cloud", readiness}]}};
+      },
+    };
+    const provider = ["provider_empty", "denied"].includes(scenario) ? "cursor-cloud" : undefined;
+    const report = await checkHostedCanary(client, CANARY_HEAD, {checkHarness: !provider, harnessProvider: provider});
+    const expectedCalls = paths.map(name => [name, name === issueRoute ? {issueNumber: 8679} :
+      name === inboxRoute ? {limit: 1} : {operation: "capabilities", ...(provider && {provider, probe: true})}, 45000]);
+    assert.deepEqual(calls, expectedCalls);
+    assert.equal(JSON.stringify(report).includes("private fixture"), false);
+    outcomes.push([report.ok, ...report.probes.slice(-3).map(({status, reason}) => reason ?? status)]);
+  }
+  assert.deepEqual(outcomes, [
+    [true, "pass", "pass", "pass"],
+    [true, "pass", "pass", "pass"],
+    [false, "pass", "unavailable", "pass"],
+    [false, "pass", "cli_unavailable", "pass"],
+    [false, "pass", "unexpected_response", "pass"],
+    [false, "pass", "pass", "auth_denied"],
+  ]);
+});
+
 test("hosted canary verifies capture worker identity and reports occupancy separately", async () => {
   const worker = "f1_pilot_capture_worker_status";
   const head = "b".repeat(40);
