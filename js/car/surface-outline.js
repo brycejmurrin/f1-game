@@ -56,11 +56,14 @@ const GarageSurfaceOutline = (() => {
           const colors = Object.assign({}, liv, { [next]: color });
           // AI preview tier bounds this explicit-click work to 512px wide.
           const canvas = LiveryTex.buildAtlas(team.id, colors, number, false, false);
-          return { width: canvas.width, height: canvas.height,
-            data: canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data };
+          try {
+            return { width: canvas.width, height: canvas.height,
+              data: canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data };
+          } finally { if (LiveryTex.releaseAtlas) LiveryTex.releaseAtlas(canvas, false); }
         };
-        // getImageData copies before the second call: mobile atlases reuse a
-        // scratch canvas. No source bitmap or canvas is retained by the mask.
+        // getImageData copies before the release and the second call: mobile
+        // atlases reuse a scratch canvas (releaseAtlas leaves it alone); a fresh
+        // desktop canvas drops its ~1.3 MB backing store now, not at GC.
         const a = probe([0.12, 0.16, 0.20]), b = probe([0.22, 0.26, 0.30]);
         if (a.width !== b.width || a.height !== b.height) return false;
         const regions = REGIONS.map((key) => LiveryTex.REGIONS[key]).filter(Boolean);

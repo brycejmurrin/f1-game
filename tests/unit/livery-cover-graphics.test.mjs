@@ -260,3 +260,38 @@ test("inspection probes do not mutate the draft, survive scratch canvas reuse, a
   atlas.buildAtlas=()=>{throw Error("tainted canvas");};
   assert.equal(api.set("spineTint",team,liv,7),false);assert.equal(api.active(),null);
 });
+
+// #9143 R7: a fresh desktop probe canvas drops its backing store at once, not at GC.
+test("each surface-outline probe atlas is released after its pixels are read", () => {
+  const w = 16, h = 16, released = [];
+  const atlas = {
+    SIZE: w, SIZE_H: h, REGIONS: { crest: { x: 2, y: 2, w: 11, h: 11 } }, fillInert: () => false,
+    buildAtlas(team, colors) {
+      // A fresh canvas per build, as the desktop tier makes.
+      const raster = new Uint8ClampedArray(w * h * 4);
+      for (let y = 4; y <= 10; y++) for (let x = 4; x <= 10; x++) {
+        const i = (y * w + x) * 4; for (let c = 0; c < 3; c++) raster[i + c] = Math.round(colors.spineTint[c] * 255); raster[i + 3] = 255;
+      }
+      const cv = { width: w, height: h, getContext: () => ({ getImageData: () => ({ data: raster }) }) };
+      return cv;
+    },
+    releaseAtlas(canvas, pinned) { released.push({ canvas, pinned, width: canvas.width }); },
+  };
+  const doc = { createElement: () => { const cv = { width: 0, height: 0 }; cv.getContext = () => ({
+    createImageData: (a, b) => ({ data: new Uint8ClampedArray(a * b * 4) }), putImageData() {},
+  }); return cv; } };
+  const src = "js/car/surface-outline.js";
+  const outline = vm.runInNewContext(fs.readFileSync(path.join(ROOT, src), "utf8") + ";GarageSurfaceOutline", { LiveryTex: atlas, document: doc }, { filename: absSrc(src) });
+  const api = outline.create({ createTexture: () => ({}), freeTexture() {}, drawDecal() {} });
+  assert.equal(api.set("spineTint", { id: "t" }, { spineTint: [1, 0, 0] }, 7), true);
+  assert.equal(released.length, 2, "two probes per set(), two releases");
+  assert.notEqual(released[0].canvas, released[1].canvas);
+  for (const r of released) { assert.equal(r.pinned, false); assert.equal(r.width, w, "released after the read, not before"); }
+
+  // A read that throws still releases its canvas.
+  released.length = 0;
+  const build = atlas.buildAtlas;
+  atlas.buildAtlas = (...a) => { const cv = build(...a); cv.getContext = () => ({ getImageData: () => { throw new Error("tainted"); } }); return cv; };
+  assert.equal(api.set("spineTint", { id: "t" }, { spineTint: [1, 0, 0] }, 7), false);
+  assert.equal(released.length, 1);
+});
