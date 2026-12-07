@@ -3,7 +3,8 @@
  * 1. Every manifest LAZY_* group is claimed by a BUNDLES descriptor or sits on HAND_WRITTEN, a shrink-only list
  *    of groups still loaded by a hand-written ensure* (or outside lazy-bundles.js). Moving one onto the table
  *    deletes its line here; a new LAZY_* group must pick a side.
- * 2. A descriptor's ready map covers exactly its roster files (one probe per file, none stale).
+ * 2. A bundle() descriptor's ready map covers exactly its roster files. A hand row (no log) keeps the
+ *    probes it already had: every ready key is a roster file, and an unlisted file stays unprobed.
  * 3. ensureBundle: memoised on the promise, a failure clears the memo, resident groups fetch nothing.
  * 4. need(names): each name (bare or phase-prefixed) reaches its door; an unknown name or a rejected door is false.
  *
@@ -22,9 +23,9 @@ const bundlesSrc = readFileSync(new URL("../../js/core/lazy-bundles.js", import.
 
 // Shrink-only: delete a line when its group moves onto BUNDLES; never add one (a new group joins the table).
 const HAND_WRITTEN = [
-  "LAZY_AGENT", "LAZY_AUDIO", "LAZY_CAM_EDITOR", "LAZY_CAREER_UI", "LAZY_CIRCUIT", "LAZY_DEV", "LAZY_DRILL_FORK",
-  "LAZY_EDITOR", "LAZY_GARAGE_EXTERIOR", "LAZY_GFX_HI", "LAZY_LEARN", "LAZY_NET", "LAZY_PERF", "LAZY_RACE",
-  "LAZY_RACE_SESSION", "LAZY_RESULTS_SHEET", "LAZY_SAVES_DATA", "LAZY_SCENERY", "LAZY_TRACK_BUILD", "LAZY_UI_PRESETS",
+  "LAZY_CAM_EDITOR", "LAZY_CAREER_UI", "LAZY_CIRCUIT", "LAZY_DEV", "LAZY_DRILL_FORK",
+  "LAZY_EDITOR", "LAZY_GARAGE_EXTERIOR", "LAZY_GFX_HI", "LAZY_LEARN", "LAZY_RACE",
+  "LAZY_RESULTS_SHEET", "LAZY_SAVES_DATA", "LAZY_SCENERY", "LAZY_UI_PRESETS",
   "LAZY_WORKER", "LAZY_XR",
 ];
 const HAND_WRITTEN_MAX = 22;
@@ -62,15 +63,30 @@ test("every manifest LAZY_* group is on the BUNDLES table or the shrink-only han
   assert.deepEqual(claimed.filter((k) => HAND_WRITTEN.includes(k)), [], "a table group is not also hand-written");
   assert.deepEqual([...claimed, ...HAND_WRITTEN].sort(), groups, "each group claimed exactly once, none stale");
   assert.ok(HAND_WRITTEN.length <= HAND_WRITTEN_MAX, "HAND_WRITTEN only shrinks");
-  assert.deepEqual(Object.keys(lb.BUNDLES).sort(), ["career", "data", "debrisPools", "decalCache", "packDecode", "realRace"], "#7492 P7's first three, then #8014 m2's packDecode, #8015 m1's decalCache and LAZY_DEBRIS (#8255)");
+  assert.deepEqual(Object.keys(lb.BUNDLES).sort(), [
+    "agent", "audio", "career", "data", "debrisPools", "decalCache", "net", "packDecode", "perf", "raceSession", "realRace", "trackBuild",
+  ], "#7492 P7, packDecode, decalCache, debris, plus the six hand rows (#6482 row 7)");
+  assert.deepEqual(Object.keys(lb.BUNDLES).filter((id) => !lb.BUNDLES[id].log).sort(),
+    ["agent", "audio", "net", "perf", "raceSession", "trackBuild"], "hand rows carry loaded/ready only");
 });
 
 test("each descriptor's ready map is exactly its roster files", () => {
   const { lb } = world({ roster: manifest });
   for (const [id, b] of Object.entries(lb.BUNDLES)) {
     assert.ok(b.files.length, `${id}: ${b.key} is in the manifest`);
-    assert.deepEqual(Object.keys(b.ready).sort(), [...manifest[b.key]].sort(), `${id}: one probe per file`);
+    const files = [...manifest[b.key]].sort();
+    if (b.log) {
+      assert.deepEqual(Object.keys(b.ready).sort(), files, `${id}: one probe per file`);
+    } else {
+      // A hand row keeps the probes it already had. An unlisted file stays "no probe" (ready).
+      assert.deepEqual([...b.files], [...manifest[b.key]], `${id}: roster files`);
+      const known = new Set(files);
+      const stale = Object.keys(b.ready).filter((k) => !known.has(k));
+      assert.deepEqual(stale, [], `${id}: stale ready key`);
+      assert.equal(typeof b.loaded.add, "function", `${id}: loaded set`);
+    }
   }
+  assert.equal(lb.BUNDLES.agent.edges, manifest.LAZY_EDGES, "agent edges stay LAZY_EDGES");
 });
 
 test("ensureBundle: memoised, retried after a failure, and a resident group fetches nothing", async () => {
