@@ -155,6 +155,9 @@ test("real results of the fast tree tools conform to their advertised outputSche
     ["apex_status", {}], ["apex_doctor", {}], ["apex_pick_tests", {}], ["apex_select_specs", { since: "HEAD~1" }],
     ["apex_bump_cache_check", {}], ["apex_job_status", {}], ["apex_sim_trace", { op: "record", dryRun: true }],
     ["apex_track_model_usage", { track: "monza", limit: 2 }],
+    // The race-HUD pair's real result builder (hudResult), fed the mock CLI summary: a cell with no error must
+    // omit `error` rather than send null (outputSchema types it string; null was MCP -32602 on async:false).
+    ["apex_hud_shot", { cam: "chase", async: false }], ["apex_hud_survey", { matrix: "leads", async: false }],
   ];
   const results = rpc(calls.map(([name, args], i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name, arguments: args } })));
   for (const [i, [name]] of calls.entries()) {
@@ -162,6 +165,9 @@ test("real results of the fast tree tools conform to their advertised outputSche
     assert.ok(r.structuredContent && typeof r.structuredContent === "object", `${name}: structuredContent present`);
     assert.deepEqual(validate(r.structuredContent, schemaOf(name), name, []), [], `${name} conforms to its outputSchema`);
   }
+  const hudShot = results.find((m) => m.id === 10 + calls.findIndex(([n]) => n === "apex_hud_shot")).result.structuredContent;
+  assert.ok(!Object.hasOwn(hudShot, "error"), "apex_hud_shot omits error when the cell has none (never error:null)");
+  assert.ok(typeof hudShot.shot === "string" && hudShot.findings.length > 0, "the sync result still carries the shot and findings");
   for (const t of listed.filter((x) => x.outputSchema)) {
     assert.equal(t.outputSchema.additionalProperties, true, `${t.name}: a CLI may grow a key before the schema does`);
     assert.equal(t.outputSchema.required, undefined, `${t.name}: refusal and dryRun bodies share the tool, so nothing is required`);

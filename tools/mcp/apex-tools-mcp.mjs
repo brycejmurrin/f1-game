@@ -1773,7 +1773,9 @@ function hudResult(name, result, args = {}) {
   let structured, text, links;
   if (name === "apex_hud_shot") {
     const c = sum.cells[0] || {};
-    structured = { ...base, cell: c.id, shot: c.shot || null, lit: c.lit, state: c.state, error: c.error || null,
+    // `error` is typed string in HUD_RESULT_SCHEMA: omit it when the cell has none. A literal `error: null` fails
+    // the published outputSchema, so the sync (async:false) call came back as MCP -32602 with the PNG already written.
+    structured = { ...base, cell: c.id, shot: c.shot || null, lit: c.lit, state: c.state, ...(c.error ? { error: String(c.error) } : {}),
       findings: c.findings || [], measurements: c.measurements || [] };
     const fs1 = structured.findings;
     text = `${c.id}: ${fs1.length} finding(s)${c.error ? ` — cell error: ${c.error}` : ""}${c.shot ? ` — shot ${c.shot}` : ""}\n` + fs1.slice(0, 20).map(line).join("\n");
