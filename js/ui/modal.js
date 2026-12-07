@@ -176,9 +176,10 @@ window.TopModal = (function () {
   // A named door wins over data-esc="none" (as in wire()'s cancel handler): #results is
   // "none" until the TT Garage route is offered, then names res-garage (#8169). No door
   // => getElementById(null) is null => nothing is pressed, the gate still swallows Escape.
+  // A missing named door hides the layer, as cancel does (#9045 R2).
   function pressDoor(layer) {
-    const btn = document.getElementById(layer.getAttribute("data-esc-close"));
-    if (btn && !btn.disabled) btn.click();    // only click when the control can run
+    const via = layer.getAttribute("data-esc-close"), btn = via && document.getElementById(via);
+    if (btn) { if (!btn.disabled) btn.click(); } else if (via) layer.hidden = true;
   }
 
   // Dock edit (dock-layout.js) is no layer but ends on Escape. synthEsc marks the

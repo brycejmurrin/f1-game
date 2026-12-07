@@ -1119,3 +1119,16 @@ test("an OpenF1 404 'No results found' is held for 10 min at most, even under a 
   await t.request(url, week);
   assert.equal(calls, 2, "past the cap it asks again instead of serving [] for a week");
 });
+
+// #9045 C4: a feed row that throws while LIVE paints (after clear(dataEl)) left a
+// blank panel and an unhandled rejection. The refresh must end on the error card.
+test("a LIVE paint that throws on a malformed row shows the refresh error card", async () => {
+  const h = harness();
+  h.api.weather = () => Promise.resolve({ get airT() { throw new Error("malformed weather row"); } });
+  h.DataHub.open("live"); await h.drain(); await h.flush();
+  const card = h.content().querySelector(".dh-error");
+  assert.ok(card, "the panel shows an error card, not a blank body");
+  assert.match(card.textContent, /Couldn't refresh live data/);
+  assert.equal(card.getAttribute("data-state"), "failed");
+  h.DataHub.close();
+});
