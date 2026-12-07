@@ -131,18 +131,24 @@ const TrackDetail = (function () {
     const outerW = track.surface && track.surface.outerW > 0 ? track.surface.outerW : 120;
     const D0 = outerW + FAR.D0_EXTRA;
     // Distance from each grid vertex to the nearest centreline node (every 2nd node: 8 m, far below a 50 m cell).
-    const n = track.n, px = track.px, pz = track.pz;
-    const dist = new Float64Array(V * V);
+    // dist is read only as smooth((dist - D0) / RAMP), 0 under D0 and 1 past D0 + RAMP. A distance moves at most a
+    // grid step between neighbours, so a bound from the left / lower vertex that lands a whole metre past either
+    // edge decides that vertex without its scan: ~70 % of the grid lies past the ramp (#9055).
+    const n = track.n, px = track.px, pz = track.pz, NEAR = D0 - 1, FARD = D0 + FAR.RAMP + 1;
+    const dist = new Float64Array(V * V), lo = new Float64Array(V * V), hi = new Float64Array(V * V);
     for (let j = 0; j < V; j++) {
       const z = z0 + j * dz;
       for (let i = 0; i < V; i++) {
-        const x = x0 + i * dx;
+        const x = x0 + i * dx, at = j * V + i;
+        const l = Math.max(i ? lo[at - 1] - dx : 0, j ? lo[at - V] - dz : 0);
+        const h = Math.min(i ? hi[at - 1] + dx : Infinity, j ? hi[at - V] + dz : Infinity);
+        if (l > FARD || h < NEAR) { lo[at] = l; hi[at] = h; dist[at] = l > FARD ? Infinity : 0; continue; }
         let best = Infinity;
         for (let k = 0; k < n; k += 2) {
           const ex = px[k] - x, ez = pz[k] - z, d2 = ex * ex + ez * ez;
           if (d2 < best) best = d2;
         }
-        dist[j * V + i] = Math.sqrt(best);
+        dist[at] = lo[at] = hi[at] = Math.sqrt(best);
       }
     }
     // Occupied cells: anything placed out there stood on the flat floor, so the ground under it stays flat.
