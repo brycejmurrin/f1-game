@@ -255,3 +255,23 @@ test("an SRI probe that hangs counts as transient after the deadline: the load s
   assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], [], r.opts), false, "the load settles");
   assert.equal(r.appended.length, 3, "a hung probe retries like a stalled connection");
 });
+
+// #9137 M2: a rate limit (429) or request timeout (408) is transient, not a permanent 4xx.
+test("an SRI load whose probe meets 429 or 408 retries and loads", async () => {
+  for (const status of [429, 408]) {
+    const r = sriRig(async () => ({ ok: false, status }));
+    r.ctx.document.head.appendChild = (el) => { r.appended.push(el); queueMicrotask(() => (r.appended.length === 1 ? el.onerror() : el.onload())); };
+    assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], []), true, status + " is transient");
+    assert.deepEqual(r.appended.map((el) => el.src), ["x.js?v=t", "x.js?v=t&retry=1"]);
+    assert.equal(r.probes.length, 1);
+  }
+});
+
+test("a load that ignores retry (deferInjectRetry) makes no SRI probe fetch", async () => {
+  for (const o of [{ strict: true, loaded: new Set() }, { transientRetry: false }]) {
+    const r = sriRig(async () => ({ ok: false, status: 503 }));
+    assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], [], o), false);
+    assert.equal(r.appended.length, 1);
+    assert.deepEqual(r.probes, [], "no body downloaded and hashed only to be discarded");
+  }
+});

@@ -56,12 +56,30 @@ test("a late load that lands before the retry is already counted as evaluated", 
   assert.equal(r.scripts.length, 1);
 });
 
-test("a stranded fetch still silent after one more deadline gets a second tag", async () => {
+// #9137 M1: a copy still silent after the second deadline may yet evaluate, so
+// the retry fails (bounded wait) instead of adding a second tag that would redeclare.
+test("a stranded fetch still silent after one more deadline fails without a second tag", async () => {
+  const r = rig();
+  let evals = 0;
+  const o = { ...opts, ready: () => { evals++; return true; } };
+  assert.equal(await r.api.create().load(["hung.js"], [], o), false);
+  assert.equal(await r.api.create().load(["hung.js"], [], o), false, "the wait is bounded: the retry settles");
+  assert.equal(r.scripts.length, 1, "no second <script> while the first can still evaluate");
+  r.scripts[0].onload();   // the hung CDN finally answers
+  assert.equal(await r.api.create().load(["hung.js"], [], o), true);
+  assert.equal(r.scripts.length, 1, "one tag in total");
+  assert.equal(evals, 1, "the file evaluated once");
+});
+
+test("a stranded fetch that errors after the second deadline frees the next retry", async () => {
   const r = rig();
   assert.equal(await r.api.create().load(["dead.js"], [], opts), false);
+  assert.equal(await r.api.create().load(["dead.js"], [], opts), false);
+  r.scripts[0].onerror();   // the browser gives up on the first fetch
+  await new Promise((res) => setImmediate(res));
   const retry = r.api.create().load(["dead.js"], [], opts);
-  await new Promise((res) => setTimeout(res, 70));
-  assert.equal(r.scripts.length, 2, "the wait is bounded: a dead fetch does not block the door for good");
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.scripts.length, 2, "a settled copy no longer blocks the door");
   r.scripts[1].onload();
   assert.equal(await retry, true);
 });
