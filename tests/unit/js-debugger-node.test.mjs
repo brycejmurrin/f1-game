@@ -358,6 +358,52 @@ test("#8554 row 3a: a pause requested by debugger_control is attributed to that 
   }
 });
 
+test("#8554 row 6: a failed child attach releases waitForDebugger instead of stalling to timeoutMs", async () => {
+  const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+  const realOpen = Cdp.open.bind(Cdp);
+  let opens = 0;
+  const open = async url => {
+    opens++;
+    if (opens === 1) return realOpen(url);
+    throw new Error("CDP open failed (test stub)");
+  };
+  const started = Date.now();
+  const run = (await nodeTest({
+    file: `${FX}/spawner.fixture.mjs`, children: true, timeoutMs: 8000,
+    probes: [{ file: `${FX}/lib.fixture.cjs`, line: 4, expression: "x" }],
+  }, { open })).runs[0];
+  assert.ok(Date.now() - started < 6000, `expected a fast fail, took ${Date.now() - started} ms`);
+  assert.equal(run.timedOut, false, JSON.stringify(run));
+  assert.equal(run.processes.length, 1);
+  assert.match(run.processes[0].error, /CDP open failed/);
+});
+
+test("#8554 row 6: instrument() failure on an auto-attached child still releases waitForDebugger", async () => {
+  const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+  const realOpen = Cdp.open.bind(Cdp);
+  let opens = 0;
+  const open = async url => {
+    opens++;
+    const cdp = await realOpen(url);
+    if (opens > 1) {
+      const send = cdp.send.bind(cdp);
+      cdp.send = async (method, ...args) => {
+        if (method === "Runtime.enable") throw new Error("instrument failed (test stub)");
+        return send(method, ...args);
+      };
+    }
+    return cdp;
+  };
+  const started = Date.now();
+  const run = (await nodeTest({
+    file: `${FX}/spawner.fixture.mjs`, children: true, timeoutMs: 8000,
+    probes: [{ file: `${FX}/lib.fixture.cjs`, line: 4, expression: "x" }],
+  }, { open })).runs[0];
+  assert.ok(Date.now() - started < 6000, `expected a fast fail, took ${Date.now() - started} ms`);
+  assert.equal(run.timedOut, false, JSON.stringify(run));
+  assert.match(run.processes[0].error, /instrument failed/);
+});
+
 test("#8554 row 1: a cancel that times out on a Node target explains the Node dispatch limit", async () => {
   const timeout = Error("Runtime.terminateExecution response timed out; execution may still be active");
   const fake = type => ({ target: { type }, pause: null, toolBusy: false, control: async () => { throw timeout; } });

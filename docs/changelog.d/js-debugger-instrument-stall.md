@@ -1,0 +1,1 @@
+Fixed: debugger_node_test no longer leaves auto-attached Node children blocked in inspector.waitForDebugger() when CDP open or instrument() fails; the runner releases or kills them and records the error (#8554).
