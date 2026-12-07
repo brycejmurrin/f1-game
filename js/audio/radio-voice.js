@@ -411,11 +411,11 @@ var RadioVoice = (function () {
   }
   function inert() {
     return Object.freeze({
-      say: () => false, sayPreRace: () => false, stop: stopBattleEarcons, halt: stopBattleEarcons, flushDecoded: () => {}, unlock: () => {}, preview: () => false, pack: null, volume: () => 0,
-      setPackOn: () => {}, packOn: () => false, prepare: () => {}, soundOn: () => {}, busy: () => false, yieldToSpotter: () => false,
+      say: () => !1, sayPreRace: () => !1, stop: stopBattleEarcons, halt: stopBattleEarcons, flushDecoded: () => {}, unlock: () => {}, preview: () => !1, pack: null, volume: () => 0,
+      setPackOn: () => {}, packOn: () => !1, prepare: () => {}, soundOn: () => {}, busy: () => !1, yieldToSpotter: () => !1,
       voiceList: () => [], tuneFor: (sp) => Object.assign(toneFor(sp, null), { name: "" }), setTune: () => false,
       recordedVoice: (sp) => PACK_VOICE[sp], recordedPack: (sp) => PACK_VOICE[sp], recordedVoices: () => [], setRecordedVoice: () => false,
-      announcerPackOn: () => false,
+      announcerPackOn: () => !1, recordedOn: () => !1,
       setEnabled: () => {}, setVolume: (v) => v, available: () => false,
       debug: () => ({ available: false, enabled: false, voices: 0, last: null, asked: 0, started: 0, squelch: null }),
     });
@@ -1076,7 +1076,7 @@ var RadioVoice = (function () {
       sayPreRace: (msg, life, lead) => (say(msg, life, "race", lead, true) ? last.leadMs / 1000 + last.secs : false),
       /** The installed voices a channel may be given, as plain rows for a <select>. */
       voiceList: (speaker) => voicesFor(!!REMOTE_OK[speaker]).map((v) => ({ name: v.name, lang: v.lang })),
-      recordedVoice, recordedPack, recordedVoices, announcerPackOn,
+      recordedVoice, recordedPack, recordedVoices, announcerPackOn, recordedOn: packFor,
       setRecordedVoice(speaker, id) {
         if (!recordedVoices(speaker).some((v) => v.id === id)) return false;
         if (G.announcer && G.announcer.stop) G.announcer.stop();
