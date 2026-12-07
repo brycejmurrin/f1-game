@@ -57,6 +57,13 @@ const TrackGraph = (function () {
     Log.info("track", "graph create");
     ctx = ctx || {};
     const raw = ctx.raw || null;
+    // #6547 step 5. Optional band lists. Nothing in a circuit build passes
+    // ctx.lod, and a meta.lod kind with no list stays one batch (today).
+    const lodKinds = new Map();
+    if (ctx.lod) for (const k of Object.keys(ctx.lod)) {
+      const bands = ctx.lod[k];
+      if (Array.isArray(bands) && bands.length) lodKinds.set(k, bands);
+    }
 
     const models = new Map();   // key -> { key, ops, geo, verts, aabb }
     const nodes = [];
@@ -541,9 +548,18 @@ const TrackGraph = (function () {
     //
     // A withheld-triangle node is neither a batch nor something to bake, so it
     // leaves BOTH lists here — it is already in the soup.
+    // A meta.lod kind names a ctx.lod list. No list (every circuit today) is
+    // the null band: one group, and the batch object grows no `band` field.
+    function bandsOf(node) {
+      const kind = node.meta && node.meta.lod;
+      if (typeof kind !== "string" || !kind) return null;
+      const bands = lodKinds.get(kind);
+      return bands && bands.length ? bands : null;
+    }
+
     function batches(opts) {
       const instancedOnly = !!(opts && opts.instancedOnly);
-      const byPart = new Map();   // canonical record (a model, or one part of a mixed one) -> variant -> nodes
+      const byPart = new Map();   // part -> variant -> band -> nodes (null band = undeclared)
       const bakeOnly = [];
       for (const node of nodes) {
         const m = models.get(node.model);
@@ -553,18 +569,25 @@ const TrackGraph = (function () {
         const nonUniformXZ = !!s && __M.abs(__M.abs(s[0]) - __M.abs(s[2])) > 1e-9;
         if (!node.full || (m.hasRadial && nonUniformXZ)) { bakeOnly.push(node); continue; }
         const variant = variantOf(node);
+        const declared = bandsOf(node);
+        const nBand = declared ? declared.length : 1;
         const split = splitOf(m);
         for (const part of split ? [split.colored, split.fixed] : [m]) {
           let variants = byPart.get(part);
           if (!variants) byPart.set(part, (variants = new Map()));
-          let list = variants.get(variant);
-          if (!list) variants.set(variant, (list = []));
-          list.push(node);
+          let byBand = variants.get(variant);
+          if (!byBand) variants.set(variant, (byBand = new Map()));
+          for (let bi = 0; bi < nBand; bi++) {
+            const band = declared ? declared[bi] : null;
+            let list = byBand.get(band);
+            if (!list) byBand.set(band, (list = []));
+            list.push(node);
+          }
         }
       }
 
       const out = [];
-      for (const [part, variants] of byPart) for (const [variant, list] of variants) {
+      for (const [part, variants] of byPart) for (const [variant, byBand] of variants) for (const [band, list] of byBand) {
         const count = list.length;
         const matrices = new Float32Array(count * 16);
         const colors = part.nodeColored ? new Float32Array(count * 3) : null;
@@ -585,12 +608,15 @@ const TrackGraph = (function () {
             colors[i * 3] = c[0]; colors[i * 3 + 1] = c[1]; colors[i * 3 + 2] = c[2];
           }
         }
-        out.push({ model: part.key, variant, geo: part.geoFor(variant), verts: part.verts, count, matrices, colors });
+        const rec = { model: part.key, variant, geo: part.geoFor(variant), verts: part.verts, count, matrices, colors };
+        if (band != null) rec.band = band;
+        out.push(rec);
       }
       meshBatches(out);   // in BOTH sets: a mesh placement is recorded only when its triangles were withheld
       // Deterministic order: a backend uploading these must not have its draw
-      // list reshuffle between builds of the same track.
-      out.sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : (a.variant || 0) - (b.variant || 0)));
+      // list reshuffle between builds of the same track. An absent band sorts
+      // as "" so an undeclared kind keeps today's (model, variant) order.
+      out.sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : (a.variant || 0) - (b.variant || 0) || ((a.band || "") < (b.band || "") ? -1 : (a.band || "") > (b.band || "") ? 1 : 0)));
       return { batches: out, bakeOnly };
     }
 
