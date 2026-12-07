@@ -11,11 +11,12 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 function loadSight() {
-  const ctx = vm.createContext({ Math, Float32Array, Int32Array, Uint8Array, Map, Set, Array, Object, Number, console });
+  const ctx = withM4(vm.createContext({ Math, Float32Array, Int32Array, Uint8Array, Map, Set, Array, Object, Number, console }));
   vm.runInContext(read("js/camera/flyby-sight.js") + "\nthis.FlybySight = FlybySight;", ctx, { filename: absSrc("js/camera/flyby-sight.js") });
   return ctx.FlybySight;
 }

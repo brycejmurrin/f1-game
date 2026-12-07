@@ -282,6 +282,62 @@ test("pages persist and URL metricsPage is session-only", () => {
   assert.equal(pinned.disk.get("apex26.metricsPage"), "car", "URL page must not write storage");
 });
 
+test("METRICS choice settings pin table (#6863 item 7)", () => {
+  const rows = [
+  {
+    key: "apex26.metricsPage", def: "gov", cycle: ["gov", "car", "phys", "log"], urlWant: "log",
+    read: (M) => M.page(), set: (M, v) => M.setPage(v), next: (M) => M.nextPage(1),
+    url: "?metricsPage=log", stored: "car",
+  },
+  {
+    key: "apex26.metricsPos", def: "auto", cycle: ["auto", "left", "right"], urlWant: "left",
+    read: (M) => M.pos(), set: (M, v) => M.setPos(v), next: (M) => M.nextPos(1),
+    url: "?metricsPos=left", stored: "right",
+  },
+  {
+    key: "apex26.metricsSize", def: "s", cycle: ["s", "m", "l"], urlWant: "m",
+    read: (M) => M.size(), set: (M, v) => M.setSize(v), next: (M) => M.nextSize(1),
+    url: "?metricsSize=m", stored: "l",
+  },
+  {
+    key: "apex26.metricsLogNs", def: "*",
+    cycle: ["*", "track", "gfx", "game", "scenery", "car", "ui", "input", "net", "data", "audio", "assets"],
+    urlWant: "track",
+    read: (M) => M.logNs(), set: (M, v) => M.setLogNs(v), next: (M) => M.nextLogNs(1),
+    url: "?metricsLog=track", stored: "game",
+  },
+  {
+    key: "apex26.metricsLogLvl", def: "warn", cycle: ["warn", "info", "debug"], urlWant: "info",
+    read: (M) => M.logLvl(), set: (M, v) => M.setLogLvl(v), next: (M) => M.nextLogLvl(1),
+    url: "?metricsLvl=info", stored: "debug",
+  }];
+  for (const row of rows) {
+    const corrupt = load({ store: { [row.key]: "not-a-valid-choice" } });
+    assert.equal(row.read(corrupt.M), row.def, `${row.key} corrupt storage falls back`);
+    assert.equal(row.set(corrupt.M, "not-a-valid-choice"), row.def,
+      `${row.key} set rejects unknown labels`);
+    const cycled = load({ store: { [row.key]: "not-a-valid-choice" } });
+    assert.equal(row.next(cycled.M), row.cycle[1],
+      `${row.key} next after corrupt starts from the fallback index`);
+  }
+  for (const row of rows) {
+    const { M, disk } = load({});
+    assert.equal(row.read(M), row.def, `${row.key} default`);
+    let cur = row.def;
+    for (let step = 0; step < row.cycle.length; step++) {
+      const want = row.cycle[(step + 1) % row.cycle.length];
+      assert.equal(row.next(M), want, `${row.key} forward cycle step ${step}`);
+      assert.equal(disk.get(row.key), want, `${row.key} persists on next`);
+      cur = want;
+    }
+    assert.equal(row.set(M, "not-a-valid-choice"), cur, `${row.key} set keeps value when invalid`);
+    const pinned = load({ store: { [row.key]: row.stored }, search: row.url });
+    assert.equal(row.read(pinned.M), row.urlWant, `${row.key} URL overrides storage for the session`);
+    row.set(pinned.M, row.def);
+    assert.equal(pinned.disk.get(row.key), row.stored, `${row.key} URL session must not write storage`);
+  }
+});
+
 test("a painted HUD 0 does not wipe probe ground speed", () => {
   const { M } = load({
     document: { getElementById: (id) => id === "hud-speed-n" ? { textContent: "0" } : null },

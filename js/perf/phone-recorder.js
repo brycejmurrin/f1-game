@@ -61,7 +61,7 @@ const PhoneRecorder = (function () {
     if (typeof GameStore !== "undefined") w.GameStore = GameStore;
     return w;
   }
-  function safe(fn, dflt) { try { const v = fn(); return v === undefined ? dflt : v; } catch (_) { return dflt; } }
+  const safe = PerfSpans.safe;
 
   // Numeric leaves of a small object (depth <= 2), flattened as "a" / "a.b".
   // memState() is version-dependent, so the recorder copies numbers, not names.

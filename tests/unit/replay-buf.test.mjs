@@ -13,6 +13,7 @@ import { createRequire } from "node:module";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, settle: vmSettle } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
@@ -28,7 +29,7 @@ function boot(document, extras = {}) {
     document, ...extras,
   };
   sb.window = sb;
-  const ctx = vm.createContext(sb);
+  const ctx = withM4(vm.createContext(sb));
   // The scrub's pose schema lives in CarFields.SNAPSHOT.POSE (#7931 m5); it loads standalone.
   vm.runInContext(src("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });
   vm.runInContext(src("js/camera/replay-buf.js"), ctx, { filename: absSrc("js/camera/replay-buf.js") });
@@ -858,6 +859,7 @@ test("ring byte accounting includes Float64 timestamps and separates fixed typed
   const allocations = [];
   const tracked = Type => class extends Type { constructor(...args) { super(...args); allocations.push(this); } };
   const R = boot(undefined, { Float32Array: tracked(Float32Array), Float64Array: tracked(Float64Array), Uint8Array: tracked(Uint8Array) });
+  allocations.length = 0;   // mat4.js allocates pooled buffers at eval — not part of the ring
   const G = { cars: cars(24), raceTime: 0 };
   const r = R.create(G); r.reset(G.cars);
   assert.equal(R.frameBytes(24), 8 + 24 * (9 * 4 + 5 + 1) + 1, "timestamp + 9 floats + 4 cue bytes + the stop byte + status per car + break");
@@ -1200,6 +1202,18 @@ test("window() hands out one scratch result, refilled with the live window on ea
 
 // #8343 row 7: sample stored a non-finite raceT; the next finite sample read it as a
 // rewind (time < newest) and cleared the whole ring.
+test("replay-buf M4.clamp and wrapDelta keep the old Math.max/min copies", () => {
+  const ctx = withM4(vm.createContext({ Math }));
+  const { clamp, wrapDelta } = vm.runInContext("M4", ctx);
+  const nest = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  for (const v of [NaN, Infinity, -Infinity, -1, 0, 0.5, 1, 2, 24, 25]) {
+    assert.equal(clamp(v, 0, 1), nest(v, 0, 1), `unit 0..1 v=${v}`);
+    assert.equal(clamp(v | 0, 1, 24), nest(v | 0, 1, 24), `MAX_CARS v=${v}`);
+  }
+  const oldDelta = (d) => { let x = d; while (x > Math.PI) x -= 2 * Math.PI; while (x < -Math.PI) x += 2 * Math.PI; return x; };
+  for (const d of [-4, -Math.PI, -3, 0, 3, Math.PI, 4]) assert.equal(wrapDelta(d, 2 * Math.PI), oldDelta(d), `wrapDelta d=${d}`);
+});
+
 test("#8343 a non-finite raceT is refused and does not clear the ring", () => {
   const R = boot(), field = cars(2), api = R.create({ cars: field, netPlay: { active: () => false } });
   api.reset(field);

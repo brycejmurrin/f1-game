@@ -66,14 +66,14 @@ const CamComfort = (function () {
     const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
     if (!d || !s || typeof s.get !== "function") return d ? d.def : 1;
     const v = s.get(id, d.def);
-    return typeof v === "number" && isFinite(v) ? Math.max(d.min, Math.min(d.max, Math.round(v))) : d.def;
+    return M4.isNum(v) ? M4.clamp(Math.round(v), d.min, d.max) : d.def;
   }
 
   function fxSet(store, id, value) {
     const d = FX_BY_ID[id];
     const s = store || (typeof GameStore !== "undefined" ? GameStore.store : null);
-    if (!d || !s || typeof s.set !== "function" || typeof value !== "number" || !isFinite(value)) return false;
-    return s.set(id, Math.max(d.min, Math.min(d.max, Math.round(value)))) !== false;
+    if (!d || !s || typeof s.set !== "function" || !M4.isNum(value)) return false;
+    return s.set(id, M4.clamp(Math.round(value), d.min, d.max)) !== false;
   }
 
   function fxValues(store) {

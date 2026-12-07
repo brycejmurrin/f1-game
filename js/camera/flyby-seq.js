@@ -37,6 +37,7 @@
  * framing a shot properly.
  */
 const FlybySeq = (function () {
+  const clamp = M4.clamp;
 
   // The grid, from js/track/core/mesh.js gridSlot(): pole sits POLE_BACK metres
   // before the line and the rows are GRID_SPACING apart. Duplicated as named
@@ -311,7 +312,7 @@ const FlybySeq = (function () {
     else if (n === "late") i = roleCorner(track, cs, Math.floor(cs.length * 0.78));
     else if (n === "slowest" || n === "fastest") i = extremeCorner(track, cs, n === "slowest");
     else if (n === "lore") { const L = loreCorner(track, cs), slow = extremeCorner(track, cs, true); i = L >= 0 && track._fbFilmable[L] ? L : slow; }
-    else i = Math.min(Math.max(1, n | 0), cs.length) - 1;
+    else i = clamp(n | 0, 1, cs.length) - 1;
     return i;
   }
 
@@ -568,8 +569,8 @@ const FlybySeq = (function () {
       // start line and 55 m up — off-centre and above the horizon of a low shot.
       const dR = pose.distR === undefined ? 1.4 : pose.distR;
       const yR = pose.yR === undefined ? 0.5 : pose.yR;
-      const d = dR > 0 ? Math.max(C_DMIN, Math.min(C_DMAX, dR * b.rad)) : 0;
-      const h = yR > 0 ? Math.max(C_HMIN, Math.min(C_HMAX, yR * b.rad)) : yR * b.rad;
+      const d = dR > 0 ? clamp(dR * b.rad, C_DMIN, C_DMAX) : 0;
+      const h = yR > 0 ? clamp(yR * b.rad, C_HMIN, C_HMAX) : yR * b.rad;
       const a = b.face + (pose.bear || 0);
       out[0] = b.x + Math.cos(a) * d;
       out[1] = b.y + h + (pose.y || 0);
@@ -679,7 +680,7 @@ const FlybySeq = (function () {
     const b = bounds(track);
     const d = Math.hypot(p[0] - b.x, p[2] - b.z);
     if (d < C_DMIN || d > C_DMAX) return null;
-    const dy = p[1] - b.y, h = Math.max(C_HMIN, Math.min(C_HMAX, dy));
+    const dy = p[1] - b.y, h = clamp(dy, C_HMIN, C_HMAX);
     const pose = { at: "centre", bear: r5(wrapAng(Math.atan2(p[2] - b.z, p[0] - b.x) - b.face)),
       distR: r5(d / b.rad), yR: r5(h / b.rad) };
     if (Math.abs(dy - h) > 0.005) pose.y = r2(dy - h);   // the part the clamp cannot carry
@@ -701,7 +702,7 @@ const FlybySeq = (function () {
   function landmarkPose(track, p, rank) {
     const lm = landmarks(track);
     if (!lm.length) return null;
-    const i = Math.max(0, Math.min(rank | 0, lm.length - 1)), r = lm[i];
+    const i = clamp(rank | 0, 0, lm.length - 1), r = lm[i];
     const d = Math.hypot(p[0] - r.x, p[2] - r.z);
     const bear = d > 1e-6 ? wrapAng(Math.atan2(p[2] - r.z, p[0] - r.x) - lmFace(track, r)) : 0;
     // lmDist() inverted: past the reach cap a world metre is four authored ones.
@@ -807,7 +808,7 @@ const FlybySeq = (function () {
   const DEFAULT = FlybyShotsData.DEFAULT;
   const GRID_SHOTS = Object.freeze(DEFAULT.filter((shot) => /^grid/.test(shot.id || "")));
   function gridProgress(lightsLit) {
-    const lit = Math.max(1, Math.min(3, lightsLit | 0));
+    const lit = clamp(lightsLit | 0, 1, 3);
     return (lit - 0.5) / 3;
   }
   /* Lights 1-3 film the flyby's own grid shots (G.flybyShots, withoutSlot'd) at
@@ -860,7 +861,7 @@ const FlybySeq = (function () {
         typeof TrackLine === "undefined" || !TrackLine.at) return null;
     const apexV = DrivingLine.speedAt(apexS);
     if (!(apexV > 0)) return null;
-    let s = apexS + (Math.max(0, Math.min(1, t)) - 0.5) * apexV * Math.max(0, seconds || 0);
+    let s = apexS + (clamp(t, 0, 1) - 0.5) * apexV * Math.max(0, seconds || 0);
     s %= track.total; if (s < 0) s += track.total;
     const line = TrackLine.at(track, s), v = DrivingLine.speedAt(s);
     return placeHero(track, s, line && isFinite(line.x) ? line.x : 0, v > 0 ? v : apexV);
@@ -878,7 +879,7 @@ const FlybySeq = (function () {
   function rollHero(track, t, cars) {
     if (cars !== undefined) setHeroCars(cars);
     if (!_hero || !track || !track.pit || !isFinite(track.pit.sOut) || typeof TrackLine === "undefined" || typeof Tracks === "undefined") return null;
-    const s = wrapS(track, track.pit.sOut - 30 + 58 * Math.max(0, Math.min(1, t)));
+    const s = wrapS(track, track.pit.sOut - 30 + 58 * clamp(t, 0, 1));
     const lane = Tracks.pitLaneAt ? Tracks.pitLaneAt(track, s) : null;
     return placeHero(track, s, lane && isFinite(lane.centre) ? lane.centre : 0, 22);
   }
@@ -949,13 +950,13 @@ const FlybySeq = (function () {
     let total = 0;
     for (let i = 0; i < list.length; i++) total += list[i].dur || 0;
     if (!(total > 0)) total = 1;
-    let at = Math.max(0, Math.min(1, +u || 0)) * total, idx = 0, acc = 0;
+    let at = clamp(+u || 0, 0, 1) * total, idx = 0, acc = 0;
     for (; idx < list.length - 1; idx++) {
       if (at < acc + (list[idx].dur || 0)) break;
       acc += list[idx].dur || 0;
     }
     const dur = list[idx].dur || 1;
-    return { index: idx, id: list[idx].id || String(idx), t: Math.max(0, Math.min(1, (at - acc) / dur)), total };
+    return { index: idx, id: list[idx].id || String(idx), t: clamp((at - acc) / dur, 0, 1), total };
   }
   /** Progress through `list` at the midpoint of `turn-first`. Hidden picker
    *  presents (game.js flybyProgress while `_menuGate.warm`) use this instead
@@ -1276,7 +1277,7 @@ const FlybySeq = (function () {
       const l = Math.hypot(dx, dy, dz) || 1;
       dx /= l; dy /= l; dz /= l;
       if (j) {
-        const a = Math.acos(Math.max(-1, Math.min(1, dx * px + dy * py + dz * pz)));
+        const a = Math.acos(clamp(dx * px + dy * py + dz * pz, -1, 1));
         if (a > peak) peak = a;
         const m = Math.hypot(_pe[0] - ex, _pe[1] - ey, _pe[2] - ez) / l;
         if (m > para) para = m;
@@ -1320,7 +1321,7 @@ const FlybySeq = (function () {
   }
   function swayAt(shot, t, reduced) {
     if (reduced || !(shot && shot.sway > 0)) return 0;
-    return shot.sway * Math.sin(Math.max(0, Math.min(1, t)) * Math.PI * 2);
+    return shot.sway * Math.sin(clamp(t, 0, 1) * Math.PI * 2);
   }
   let _dipTimer = 0;
   let _loadingEl = null, _sectorsMilli = NaN;
@@ -1634,12 +1635,12 @@ const FlybySeq = (function () {
   const W_HIGH = [30 * Math.PI / 180, 36 * Math.PI / 180], W_AIM = 15 * Math.PI / 180;
   function centreD(track, p) {
     const b = bounds(track), dR = p.distR === undefined ? 1.4 : p.distR;
-    return dR > 0 ? Math.max(C_DMIN, Math.min(C_DMAX, dR * b.rad)) : 0;
+    return dR > 0 ? clamp(dR * b.rad, C_DMIN, C_DMAX) : 0;
   }
   function crestY(track, p, ang) {
     if (p.at !== "centre") return 0;
     const b = bounds(track), yR = p.yR === undefined ? 0.5 : p.yR;
-    const h = yR > 0 ? Math.max(C_HMIN, Math.min(C_HMAX, yR * b.rad)) : yR * b.rad;
+    const h = yR > 0 ? clamp(yR * b.rad, C_HMIN, C_HMAX) : yR * b.rad;
     return Math.max(0, centreD(track, p) * Math.tan(ang || W_CREST) - h - (p.y || 0));
   }
   /** What a raised (W_HIGH) framing pays for the lap it lets out of frame: the
@@ -1711,7 +1712,7 @@ const FlybySeq = (function () {
       // off a barrier), a step up.
       // Then the same a little up or down the road: an angled stand's
       // axis-aligned box can reach across the tarmac for 30 m (Suzuka's).
-      const cap = (x) => Math.max(-ROAD_X, Math.min(ROAD_X, x));
+      const cap = (x) => clamp(x, -ROAD_X, ROAD_X);
       for (const ds of R_SLIDE) {
         tier++;
         for (const dy of [0, 1.5]) for (const dx of [0, null, 2.5, -2.5, 5, -5]) {

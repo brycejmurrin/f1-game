@@ -121,13 +121,12 @@
           spacing = 11;
           const p = anchor(k, side, gap);
           const b = [p.r, p.u, p.t];
-          // Raw on purpose: along() hits many off-mesh seaward pads — a miss only
-          // picks the inland void column; groundAt would tick groundFallback (#7874).
           let lo = Infinity;
           if (terrainYAt) {
             for (const ox of [-0.35, 0, 0.35]) {
               const x = p.c[0] + p.r[0] * ox + p.t[0] * ox * 0.5;
               const z = p.c[2] + p.r[2] * ox + p.t[2] * ox * 0.5;
+              // raw on purpose / a probe, not a foot (#7874) — seaward min-probe; groundAt would tick groundFallback.
               const y = terrainYAt(x, z);
               if (y != null && y < lo) lo = y;
             }
@@ -244,11 +243,11 @@
         const SEA_WALL = [0.78, 0.76, 0.70];
         const SEA_CAP  = [0.88, 0.86, 0.80];
         const seatRail = (k, side, dist, spacing, b, a) => {
-          // a probe, not a foot (#7874) — skip the footing when terrain is absent.
           if (!terrainYAt) return;
           let lo = Infinity;
           for (const ox of [-0.2, 0, 0.2]) {
             const x = a.c[0] + a.r[0] * ox, z = a.c[2] + a.r[2] * ox;
+            // raw on purpose / a probe, not a foot (#7874) — skip footing when terrain is absent.
             const y = terrainYAt(x, z);
             if (y != null && y < lo) lo = y;
           }

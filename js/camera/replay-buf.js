@@ -4,6 +4,7 @@
  * Scrubbing leaves network authority, classification and saved ghosts alone. */
 "use strict";
 const ReplayBuf = (function () {
+  const clamp = M4.clamp, wrapDelta = M4.wrapDelta;
   // Audio presentation only: live retirement/classification remains authoritative.
   const audioStatus = new WeakMap();
   function audioRetired(car) {
@@ -39,7 +40,7 @@ const ReplayBuf = (function () {
   }
   /** Largest frame count that fits under MAX_BYTES for nCars (≤ MAX_FRAMES). */
   function capacityFor(nCars) {
-    const n = Math.max(1, Math.min(MAX_CARS, nCars | 0));
+    const n = clamp(nCars | 0, 1, MAX_CARS);
     let frames = MAX_FRAMES;
     while (frames > 8 && !budgetOk(n, frames)) frames = (frames * 3 / 4) | 0;
     return frames;
@@ -54,16 +55,14 @@ const ReplayBuf = (function () {
     for (let i = 0; i < FLOATS; i++) out[i] = a[i] + (b[i] - a[i]) * u;
     if (L > 0) {
       let ds = b[0] - a[0];
-      if (ds > L * 0.5) ds -= L; else if (ds < -L * 0.5) ds += L;   // M4.wrapDelta, inlined: the ring is dependency-free
+      if (ds > L * 0.5) ds -= L; else if (ds < -L * 0.5) ds += L;
       let s = a[0] + ds * u;
       if (s < 0) s += L; else if (s >= L) s -= L;
       out[0] = s;
     }
     // Heading (2) and mesh yaw (8), without allocating per sampled car.
     for (let i = 2; i <= 8; i += 6) {
-      let delta = b[i] - a[i];
-      while (delta > Math.PI) delta -= 2 * Math.PI;
-      while (delta < -Math.PI) delta += 2 * Math.PI;
+      const delta = wrapDelta(b[i] - a[i], 2 * Math.PI);
       out[i] = a[i] + delta * u;
     }
     return out;
@@ -96,7 +95,7 @@ const ReplayBuf = (function () {
     let prevStatus = null, sheetBusy = false, sheetGeneration = 0, sheetCancelled = false;
 
     function alloc(n) {
-      nCars = Math.max(1, Math.min(MAX_CARS, n | 0));
+      nCars = clamp(n | 0, 1, MAX_CARS);
       cap = capacityFor(nCars);
       times = new Float64Array(cap);
       data = new Float32Array(cap * nCars * FLOATS);
@@ -153,9 +152,9 @@ const ReplayBuf = (function () {
       data[o + 7] = poseValue(c.steer, po, 7);
       data[o + 8] = poseValue(c.yawVis, po, 8);
       const q = slot * AUXN;
-      for (let k = 0; k < AUX.length; k++) aux[q + k] = Math.round(Math.max(0, Math.min(1, +c[AUX[k]] || 0)) * 255);
+      for (let k = 0; k < AUX.length; k++) aux[q + k] = Math.round(clamp(+c[AUX[k]] || 0, 0, 1) * 255);
       const stop = c.pitState === "box" ? (G.pits && G.pits.stopAnim ? G.pits.stopAnim(c).u : 0) : -1;
-      aux[q + BOX] = stop >= 0 ? 1 + Math.round(Math.min(1, stop) * 254) : 0;
+      aux[q + BOX] = stop >= 0 ? 1 + Math.round(clamp(stop, 0, 1) * 254) : 0;
       status[slot] = (c.retired ? 1 : 0) | (c.finished ? 2 : 0);
     }
     function readCar(out, frame, i) {
@@ -225,7 +224,7 @@ const ReplayBuf = (function () {
       // NaN survives the clamp below and would pose every car at NaN (hunt #5694 B10).
       if (!count || !Number.isFinite(t)) return null;
       const w = windowInfo();
-      const tt = Math.max(w.t0, Math.min(w.t1, t));
+      const tt = clamp(t, w.t0, w.t1);
       let i0 = frameIndexAt(tt);
       if (i0 < 0) i0 = head;
       let i1 = i0, u = 0;
@@ -431,7 +430,7 @@ const ReplayBuf = (function () {
       const tag = tags[tagIndex], w = windowInfo();
       if (!tag || tag.t < w.t0 || tag.t > w.t1 || w.t1 - w.t0 < 2 / HZ) return false;
       flushScrubInput();
-      const moment = Math.max(w.t0, Math.min(w.t1, tag.t));
+      const moment = clamp(tag.t, w.t0, w.t1);
       const times = [Math.max(w.t0, moment - 1), moment, Math.min(w.t1, moment + 1)];
       const photoPose = () => G.photoCam ? JSON.stringify([G.photoCam.pos, G.photoCam.yaw, G.photoCam.pitch, G.photoCam.fov]) : null;
       const debugPose = () => G.dbgCam ? JSON.stringify([G.dbgCam.eye, G.dbgCam.target, G.dbgCam.fov, G.dbgCam.roll]) : null;
@@ -604,7 +603,7 @@ const ReplayBuf = (function () {
       // A finger on the slider owns its value until the coalesced apply lands.
       if (scrub && w.t1 > w.t0 && scrubInputU === null) {
         const u = (scrubT - w.t0) / (w.t1 - w.t0);
-        put(scrub, "value", String(Math.round(Math.max(0, Math.min(1, u)) * 1000)));
+        put(scrub, "value", String(Math.round(clamp(u, 0, 1) * 1000)));
       }
       put(label, "textContent", scrubT.toFixed(3) + "s");
       put(prevFrame, "disabled", sheetBusy || adjacentFrame(scrubT, -1) === null);
