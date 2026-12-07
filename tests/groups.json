@@ -1295,6 +1295,8 @@
     "// PERF-HUNT-2 S8: caution/coach/radio once per frame (_audioParamStep + G._s8Stamp).",
     "tests/unit/s8-once-per-frame.test.mjs",
     "tests/unit/safe-box-tokens.test.mjs",
+    "// The three safe() policies: {error} vs a passed fallback vs PerfSpans.safe's undefined substitution.",
+    "tests/unit/safe-helper-policy.test.mjs",
     "tests/unit/safe-insets-reader.test.mjs",
     "// safety-bans-hook: the four shared safety bans (hand ratchet raise, another branch's",
     "// ratchets.d fragment, a push over a foreign pusher, pkill -f) through the Claude and",

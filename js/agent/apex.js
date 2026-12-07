@@ -2208,7 +2208,7 @@ const api = {
   //   __apex.diag({download:false}) // log only
   diag(opts) {
     const o = opts || {};
-    const safe = (fn, fallback) => { try { return fn(); } catch (e) { return fallback !== undefined ? fallback : { error: String((e && e.message) || e) }; } };
+    /* fallback-or-error: a passed fallback wins, else {error}; an undefined result stays (PerfSpans.safe would substitute the fallback) */ const safe = (fn, fallback) => PerfSpans.safeOr(fn, fallback);
     let glInfo = { error: "no canvas" }, glProbe = null;
     safe(() => {
       // A canvas keeps its first context type for life: a GL sniff on a #game that TLX/WGX
