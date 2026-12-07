@@ -5623,6 +5623,11 @@
       "roster": "tag"
     },
     {
+      "path": "js/ui/hud-fit.js",
+      "global": "HudFit",
+      "roster": "tag"
+    },
+    {
       "path": "js/ui/hud-inputs.js",
       "global": "HudInputs",
       "roster": "LAZY_RACE_SESSION"

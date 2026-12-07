@@ -221,6 +221,7 @@ test("the HUD hides eligible garage work during a friend race and restores it wh
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });   // GameHud builds its sector painter from it (#6500)
   loadDom(sb);
   vm.runInNewContext(src("js/race/race-control.js"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });
   const hud = vm.runInNewContext(src("js/ui/hud.js") + ";GameHud", sb, { filename: absSrc("js/ui/hud.js") }).create(G);
   const tick = () => hud.updateHud(true);
   tick();
