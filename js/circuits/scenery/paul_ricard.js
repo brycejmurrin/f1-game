@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["paul_ricard"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, ds, pyMin, hash, every, along, anchor, vadd, onTrack,
-        pine, tree, bush, ridge, building, spectatorHill,
+        pine, tree, bush, ridge, landmarkKit, building, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, modelGroup, prop,
         cameraTower, sponsorHoarding, signBoard, groundUnder, terrainYAt, groundAt, recordBarrier,
@@ -366,19 +366,15 @@
       // roof. Width is set well past height (slope ~0.2-0.3) and the rings fade
       // toward the haze colour with distance, so the massif reads as a low pale
       // swell. A taper in the primitive itself is engine work (DEFERRED).
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [140, 40, 150, 110, 7, 4, [0.43, 0.43, 0.33]],
-        [250, 32, 210, 170, 14, 8, [0.56, 0.55, 0.47]],
-        [400, 24, 280, 260, 26, 14, [0.70, 0.69, 0.62]],   // pale limestone ridge
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 36;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 34)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 36, skirt: 34,
+        hash, onTrack, ridge,
+        rings: [
+          [140, 40, 150, 110, 7, 4, [0.43, 0.43, 0.33]],
+          [250, 32, 210, 170, 14, 8, [0.56, 0.55, 0.47]],
+          [400, 24, 280, 260, 26, 14, [0.70, 0.69, 0.62]],   // pale limestone ridge
+        ],
+      });
 
       // The aerodrome stands along the Mistral straight (brief: hangars 0.40-0.45,
       // runway parallel to the straight), not bunched at the chicane. AP is the
