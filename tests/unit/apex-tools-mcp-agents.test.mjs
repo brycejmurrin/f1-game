@@ -129,6 +129,59 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
     ok: false, source: "cursor-cloud-api", operation: "start", sessionId: AID, error: "usage_limit_exceeded",
     message: "Cursor refused the request because its usage balance is exhausted.",
   });
+  assert.equal(JSON.stringify(exhausted).includes("private billing detail"), false);
+  assert.equal(JSON.stringify(unknown).includes("private provider data"), false);
+});
+
+test("Cursor lifecycle refuses account-wide writes and never returns a credential", async (t) => {
+  const root = mkOutsideTemp("apex-cursor-control-scope-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  const env = { CURSOR_API_KEY: "fixture-read-key", APEX_CURSOR_WRITE_API_KEY: "fixture-write-key" };
+  const noFetch = async () => assert.fail("Cursor should not be contacted");
+  const bare = await controlCursor({ operation: "archive", sessionId: AID }, { root, env, fetchImpl: noFetch });
+  assert.equal(bare.error, "scope_required");
+  execFileSync("git", ["-C", root, "remote", "add", "origin", "git@github.com:example/apex.git"]);
+  for (const args of [
+    { operation: "delete", sessionId: AID },
+    { operation: "cancel", sessionId: AID },
+    { operation: "archive" },
+    { operation: "start", prompt: "fixture", repository: "other/repo" },
+  ]) {
+    const result = await controlCursor(args, { root, env, fetchImpl: noFetch });
+    assert.equal(result.error, "bad_args", JSON.stringify(args));
+    assert.equal(JSON.stringify(result).includes("fixture-write-key"), false);
+    assert.equal(JSON.stringify(result).includes("fixture-read-key"), false);
+  }
+  const methods = [];
+  const fetchImpl = async (_url, options) => {
+    methods.push(options.method);
+    assert.equal(options.method, "GET");
+    return Response.json({ id: AID, repos: [{ url: "https://github.com/other/repo" }] });
+  };
+  const foreign = await controlCursor({ operation: "archive", sessionId: AID }, { root, env, fetchImpl });
+  assert.equal(foreign.error, "session_out_of_scope");
+  const emptyRepos = await controlCursor({ operation: "cancel", sessionId: AID, runId: "run-fixture" }, {
+    root, env,
+    fetchImpl: async (_url, options) => {
+      methods.push(options.method);
+      assert.equal(options.method, "GET");
+      return Response.json({ id: AID, repos: [] });
+    },
+  });
+  assert.equal(emptyRepos.error, "session_out_of_scope");
+  assert.deepEqual(methods, ["GET", "GET"]);
+  for (const result of [bare, foreign, emptyRepos]) {
+    const text = JSON.stringify(result);
+    assert.equal(text.includes("fixture-write-key"), false);
+    assert.equal(text.includes("fixture-read-key"), false);
+  }
+  const instructions = rpc([{ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+    protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" },
+  } }])[0].result.instructions;
+  assert.match(instructions, /apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel/);
+  assert.match(instructions, /apex_cursor_agents stays read-only/);
+  assert.doesNotMatch(instructions, /Neither sends, launches or steers/);
 });
 
 test("apex_harness_sessions advertises reads in MCP and validates selection before doing work", () => {

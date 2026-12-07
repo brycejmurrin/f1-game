@@ -3312,12 +3312,13 @@ function extras() {
 
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
-// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor tools are reads only (2026-11-03): no agent
-// session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
+// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor reads stay read-only (2026-11-03).
+// apex_cursor_control is the one write: this checkout's GitHub origin, no delete, no account-wide cancel
+// (docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR — scoped reads: apex_harness_sessions; Cursor Cloud writes: apex_cursor_control. " +
-    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
+  "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
+    "apex_cursor_agents stays read-only. GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +

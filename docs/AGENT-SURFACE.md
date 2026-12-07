@@ -6,7 +6,7 @@ session, plus the tree checks skills route to by name (`apex_help {tool}` is the
 full text `tools/list` shortens; `apex_garage`, `apex_track` and `apex_shot_survey`
 are sessions over one CLI each; `apex_job_*` run the minutes-long ones in the
 background). A CLI that already prints JSON is not wrapped (2026-11-03 reset,
-§Wrap map); vendor tools are reads only (§Per vendor).
+§Wrap map). Vendor reads stay read-only; `apex_cursor_control` is the one scoped write (§Per vendor).
 
 ```
 need → skill (when / don'ts)
@@ -426,7 +426,9 @@ table is the current roster; use `tools/list` for current counts.
 
 Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **no
 agent session starts, messages, steers or deletes another agent through his
-personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
+personal Cursor, Codex or Claude login**. `apex_cursor_control` is the exception:
+a dedicated repository-scoped write key, and it refuses `CURSOR_API_KEY`.
+Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the only bus between sessions; a
 Claude session reaches its own children through the host's session tools, never
@@ -482,8 +484,11 @@ through this server. What that means on this surface:
   steer when no run accepts it, so check the returned `delivery`. `cancel`
   takes `sessionId` and `runId`. `archive` and `unarchive` take `sessionId`.
   `dryRun` validates input and resolves the local repository without reaching
-  Cursor. If a write reports `outcome_unknown`, check the returned agent ID
-  and its runs before retrying.
+  Cursor. There is no delete operation and no account-wide cancel. A missing
+  GitHub origin, an agent whose repos are not exactly that origin, or a run
+  from another session is refused before any write. Results never include
+  either API key. If a write reports `outcome_unknown`, check the returned
+  agent ID and its runs before retrying.
 - `apex_harness_sessions` provides `capabilities`, `list`, `status`, and
   `transcript` through one schema. Cursor Cloud uses `CURSOR_API_KEY` and Grok
   Build Cloud uses its authenticated host CLI (2.x). Both scope sessions to the
