@@ -63,7 +63,10 @@ const ShareCard = (function () {
         ctx.lineJoin = "round"; ctx.moveTo(op.points[0], op.points[1]);
         for (let i = 2; i < op.points.length; i += 2) ctx.lineTo(op.points[i], op.points[i + 1]);
         ctx.stroke();
-      } else if (op.op === "qr") paintQr(ctx, op);
+      } else if (op.op === "qr") {
+        // Tag a QR failure so render() drops only the QR, never masks another paint bug.
+        try { paintQr(ctx, op); } catch (error) { throw Object.assign(error, { code: "qr" }); }
+      }
     }
   }
 
@@ -122,7 +125,7 @@ const ShareCard = (function () {
       };
       const draw = () => paint(ctx, ShareCardLayout.layout(model, specName || "portrait", measure));
       try { draw(); } catch (error) {
-        if (!(model && model.link)) throw error;
+        if (!(model && model.link) || !error || error.code !== "qr") throw error;
         noQr(error); draw();   // the layout's background rect repaints over the partial card
       }
       return await encode(canvas, opts.maxBytes > 0 ? opts.maxBytes : MAX_BYTES);

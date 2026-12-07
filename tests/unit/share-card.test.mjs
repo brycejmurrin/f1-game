@@ -503,3 +503,14 @@ test("#9141 R2: a QR that cannot paint (link too long) repaints the card without
   assert.equal(blob.type, "image/png");
   assert.match(warned[0][1], /QR dropped: Share link cannot fit/);
 });
+
+test("#9141 R2: a non-QR paint failure on a linked card still fails (only QR errors drop the QR)", async () => {
+  const { sb, warned } = renderSandbox({
+    ShareCardLayout: { SPECS: { square: { width: 10, height: 10 } }, layout: () => { throw new Error("layout bug"); } },
+  });
+  for (const f of ["js/net/qr.js", "js/share/share-card.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
+  const card = vm.runInContext("ShareCard", sb);
+  await assert.rejects(card.render({ title: "D", rows: [], link: "https://example.test/#x" }, "square"), /layout bug/);
+  assert.equal(warned.length, 0, "no misleading 'QR dropped' warning");
+});

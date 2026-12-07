@@ -129,3 +129,15 @@ test("#9141 R3: Escape during a pending share closes once — one resolve, one f
   assert.equal(focused, 1, "focus returns once");
   assert.equal(timers.filter((ms) => ms === 30000).length, 1, "one object-URL revoke timer");
 });
+
+test("#9141 R4: a SHARE that failed and saved instead says so, stays open, and resolves saved", async () => {
+  const h = harness();
+  const done = h.chips.preview(model, "n", "t");
+  h.api.renders.shift()(); await tick();
+  h.api.deliverGate = () => Promise.resolve("fallback");
+  await h.nodes["scp-share"].onclick();
+  assert.equal(h.nodes["scp-status"].textContent, "Sharing failed — saved apex26-n.png instead.");
+  assert.equal(h.nodes["share-card-preview"].isConnected, true, "the sheet stays open after a fallback save");
+  h.nodes["scp-close"].onclick();
+  assert.equal(await done, "saved");
+});
