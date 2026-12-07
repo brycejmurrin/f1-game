@@ -9,7 +9,70 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
+import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
+import { controlClaudeCloud } from "../../tools/mcp/apex-claude-cloud-control.mjs";
+
+test("Claude Code cloud control scopes launch and queued messages to the dedicated CLI profile", async (t) => {
+  const base = mkOutsideTemp("apex-claude-cloud-");
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const root = path.join(base, "checkout");
+  const stored = path.join(base, "published.git");
+  const profile = fs.mkdirSync(path.join(base, "profile"), { mode: 0o700, recursive: true });
+  const remote = "https://github.com/brycejmurrin/f1-game.git";
+  fs.mkdirSync(root);
+  fs.mkdirSync(stored);
+  const git = initRepo(root, { branch: "main" });
+  gitIn(stored)("init", "-q", "--bare");
+  git("remote", "add", "origin", remote);
+  git("config", `url.${stored}.insteadOf`, remote);
+  git("commit", "-q", "--allow-empty", "-m", "Published fixture");
+  git("push", "-q", "-u", "origin", "main");
+  const sessionId = "session_fixture";
+  const approvedId = "cse_adopted";
+  const env = {
+    APEX_CLAUDE_CLOUD_PROFILE_DIR: profile, APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS: approvedId,
+    ANTHROPIC_API_KEY: "api-key-fixture", CLAUDE_CODE_OAUTH_TOKEN: "oauth-fixture",
+  };
+  const calls = [];
+  let identity = { loggedIn: true, authMethod: "claude.ai" };
+  let wrongReceipt = false;
+  const send = (args, extra = {}) => controlClaudeCloud(args, { root, env, ...extra, run: async (argv, opts) => {
+    calls.push({ argv, ...opts });
+    assert.equal(opts.env.CLAUDE_CONFIG_DIR, profile);
+    assert.equal(opts.env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(opts.env.CLAUDE_CODE_OAUTH_TOKEN, undefined);
+    if (argv[0] === "auth") return { exit: 0, stdout: JSON.stringify(identity) };
+    if (opts.executable === "script") return {
+      exit: 0, stdout: `Created cloud session: Fixture\nView: https://claude.ai/code/${sessionId}?from=cli\n`,
+    };
+    return { exit: 0, stdout: JSON.stringify({ ok: true, session_id: wrongReceipt ? "session_wrong" : argv.at(-1) }) };
+  } });
+
+  const prompt = 'Apex fixture "; $(unexpected)\nsecond line';
+  assert.equal((await send({ operation: "start", prompt, dryRun: true }, { env: {} })).dryRun, true);
+  assert.equal((await send({ operation: "start", prompt: sessionId })).error, "bad_args");
+  assert.equal((await send({ operation: "followup", sessionId, prompt })).error, "session_out_of_scope");
+  assert.equal(calls.length, 0);
+  identity = { loggedIn: true, authMethod: "oauth_token" };
+  assert.equal((await send({ operation: "followup", sessionId: approvedId, prompt })).error, "profile_auth_required");
+  identity = { loggedIn: true, authMethod: "claude.ai" };
+  const started = await send({ operation: "start", prompt });
+  assert.equal(started.sessionId, sessionId);
+  assert.equal(started.branch, "main");
+  assert.equal(calls.at(-1).executable, "script");
+  assert.equal(calls.at(-1).env.APEX_CLAUDE_PTY_PROMPT, prompt);
+  assert.ok(calls.at(-1).argv.every((arg) => !arg.includes(prompt)));
+  assert.deepEqual((await send({ operation: "list" })).items.map((row) => row.id), [approvedId, sessionId]);
+  assert.equal((await send({ operation: "followup", sessionId, prompt })).delivery, "queued");
+  assert.equal(calls.at(-1).input, prompt);
+  assert.deepEqual(calls.at(-1).argv.slice(-5), ["--print", "--output-format", "json", "--cloud", sessionId]);
+  wrongReceipt = true;
+  assert.equal((await send({ operation: "steer", sessionId, prompt })).error, "outcome_unknown");
+  fs.writeFileSync(path.join(root, "local-only.txt"), "private local changes");
+  assert.equal((await send({ operation: "start", prompt })).error, "checkout_not_ready");
+  assert.equal(calls.filter(({ executable }) => executable === "script").length, 1);
+});
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
 const cursorBody = (r) => JSON.parse(r.stdout);

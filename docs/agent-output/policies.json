@@ -2026,6 +2026,11 @@
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
     },
+    "tools/mcp/apex-claude-cloud-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Registered session references, CLI launch receipts, and queued or uncertain follow-up outcomes."
+    },
     "tools/mcp/apex-harness-issue.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

@@ -396,6 +396,7 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_claude_cloud_control` | `mcp/apex-claude-cloud-control.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
@@ -425,9 +426,9 @@ Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **
 agent session starts, messages, steers or deletes another agent through his
 personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
-GitHub (the PR body, labels and comments) is the only bus between sessions; a
-Claude session reaches its own children through the host's session tools, never
-through this server. What that means on this surface:
+GitHub (the PR body, labels and comments) is the durable coordination record.
+A Claude session reaches its own children through the host's session tools.
+The dedicated F1 control below is configured separately. What that means on this surface:
 
 - `apex_cursor_agents` is **reads only**: `list`, `status`, `wait`, `usage`,
   `artifacts`, `artifact`, `transcript`, `call`, `digest`, `allowed`. The write
@@ -441,6 +442,17 @@ through this server. What that means on this surface:
   `followup` (a `claude -p --cloud` send), `remember` and `transcript` (the PTY
   export scraper `tools/ci/claude-transcript.py`) verbs left; the adapter names
   the retirement so a caller gets the reason, never a send.
+- `apex_claude_cloud_control` wraps `claude --cloud` and the headless follow-up
+  command. It uses the dedicated account signed in under the host-owned,
+  private `APEX_CLAUDE_CLOUD_PROFILE_DIR`. Launch needs a clean F1 checkout
+  tracking its published branch. Set `APEX_CLAUDE_CLOUD_CHECKOUT` when the
+  service uses a separate launch checkout. Launch also needs util-linux
+  `script` because Claude requires a terminal. The tool records launched IDs
+  in the private profile. The operator can register additional F1 Claude
+  session IDs with `APEX_CLAUDE_CLOUD_ALLOWED_SESSIONS`. `list` returns those
+  references. `followup` and `steer` both queue a message for a registered
+  session. Open a conversation using the Claude CLI's interactive
+  `--teleport` command.
 - `apex_harness_issue` reads one open issue from this F1 GitHub repository. The
   host needs a GitHub CLI login with issue read access. Start an issue review
   with `{"issueNumber":8679}`. The result includes the canonical URL and a
