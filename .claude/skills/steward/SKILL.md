@@ -80,6 +80,8 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
   background and prints `wait: node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '`
   and `then: node tools/ci/tooling-fast.mjs --last`. Run the `wait:` line as ONE background task, then end the turn or
   do other work; never a hand-written `until …; sleep` loop, never `kill -0 $(pgrep …)` (`bash-guard.sh` refuses it).
+  **Cursor / Codex (no task-end wake):** block on the log in ONE foreground call, never `sleep N && tail`:
+  `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9` (exit 0 = verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
   The PR's tiers prove the rest. Then ONE push per verified batch: a push over a live run cancels it and a killed job
   runs no `if: always()` step, so its failures are lost.
 - Never push while a CI run on your head is still running: batch every fix of the round, wait for that run to finish,
