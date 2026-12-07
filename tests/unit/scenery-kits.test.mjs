@@ -115,6 +115,13 @@ const LANDMARK_SPECS = {
     p0: [1, 2, 3], p1: [1, 6, 3], thick: 0.28,
     color: [0.3, 0.3, 0.34], offset: 0.06, radial: [0, 0, 1],
   },
+  ridgeRing: {
+    cx: 0, cz: 0, rad: 100, pyMin: 1, jitter: 30, skirt: 32,
+    hash: (n) => ((n % 5) + 5) % 5 / 5,
+    onTrack: () => false,
+    ridge: () => true,
+    rings: [[120, 2, 90, 25, 10, 5, [0.16, 0.36, 0.20]]],
+  },
 };
 
 test("LandmarkKit emits every finite form only into the caller stage", () => {
@@ -239,6 +246,86 @@ test("LandmarkKit wheelStrut matches the hand-rolled ferris member (#7874 m3)", 
   assert.equal(kit.wheelStrut({}, { ...spec, radial: [1, 0] }), false);
 });
 
+// Far-horizon ridge ring (#7874 m3): the loop thirteen circuits copied.
+// Angles stay 6.2832 / 1.5708, hash runs before skip and onTrack, and a
+// ridge that returns false stops the ring the way the other kit primitives do.
+test("LandmarkKit ridgeRing matches the copied far-hill loop (#7874 m3)", () => {
+  const { kit } = landmarkHarness();
+  const pure = (n) => ((n * 17) % 100) / 100;
+  const hashed = [];
+  const seen = [];
+  const hash = (n) => { hashed.push(n); return pure(n); };
+  const onTrack = (x, z) => z < 0;
+  const ridge = (...args) => { seen.push(args); return true; };
+  const rings = [[120, 4, 90, 25, 10, 5.5, [0.16, 0.36, 0.20]]];
+  const spec = {
+    cx: 10, cz: -4, rad: 100, pyMin: 2, jitter: 30, skirt: 32,
+    hash, onTrack, ridge, rings,
+  };
+  assert.equal(kit.ridgeRing({ id: "out" }, spec), true);
+
+  const expectHash = [];
+  const expectRidge = [];
+  for (const [extra, count, len, w, hMin, hVar, col] of rings) {
+    for (let i = 0; i < count; i++) {
+      const a = i / count * 6.2832, h = pure(i * 7 + extra);
+      expectHash.push(i * 7 + extra);
+      const r = 100 + extra + h * 30;
+      const tx = 10 + Math.cos(a) * r, tz = -4 + Math.sin(a) * r;
+      if (tz < 0) continue;
+      expectRidge.push([tx, tz, 2, a + 1.5708, len, w, hMin + h * hVar, col]);
+    }
+  }
+  assert.deepEqual(hashed, expectHash, "hash runs for every sample, including ones onTrack drops");
+  assert.deepEqual(seen, expectRidge);
+  assert.ok(expectRidge.length > 0 && expectRidge.length < 4, "onTrack dropped at least one sample");
+
+  hashed.length = 0;
+  seen.length = 0;
+  const lakeAng = 1.2;
+  const skip = (a, extra) => {
+    if (extra < 300) {
+      let d = Math.abs(a - lakeAng) % 6.2832;
+      if (d > 3.1416) d = 6.2832 - d;
+      if (d < 0.85) return true;
+    }
+    return false;
+  };
+  assert.equal(kit.ridgeRing({}, { ...spec, onTrack: () => false, skip }), true);
+  const glen = [];
+  const glenHash = [];
+  for (const [extra, count, len, w, hMin, hVar, col] of rings) {
+    for (let i = 0; i < count; i++) {
+      const a = i / count * 6.2832, h = pure(i * 7 + extra);
+      glenHash.push(i * 7 + extra);
+      if (skip(a, extra)) continue;
+      const r = 100 + extra + h * 30;
+      const tx = 10 + Math.cos(a) * r, tz = -4 + Math.sin(a) * r;
+      glen.push([tx, tz, 2, a + 1.5708, len, w, hMin + h * hVar, col]);
+    }
+  }
+  assert.deepEqual(hashed, glenHash, "skip runs after hash");
+  assert.deepEqual(seen, glen);
+  assert.ok(glen.length < 4, "the lake gap dropped a sample");
+
+  let calls = 0;
+  assert.equal(kit.ridgeRing({}, {
+    ...spec, onTrack: () => false, skip: undefined,
+    ridge: () => { calls++; return false; },
+  }), false);
+  assert.equal(calls, 1, "a false ridge stops the ring");
+
+  assert.equal(kit.ridgeRing(null, spec), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, jitter: 0 }), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, skirt: NaN }), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, skip: true }), false);
+  assert.equal(kit.ridgeRing({}, { ...spec, ridge: null }), false);
+  assert.equal(kit.ridgeRing({}, {
+    ...spec, rings: [[120, 81, 90, 25, 10, 5, [0, 0, 0]]],
+  }), false);
+  assert.equal(calls, 1, "a rejected spec emits nothing");
+});
+
 test("LandmarkKit uses a prism for sawtooth roofs", () => {
   const { emitted, kit } = landmarkHarness();
 
@@ -315,6 +402,9 @@ test("LandmarkKit caps worst-case bounded emission", () => {
 
 test("LandmarkKit stops and reports primitive callback failures", () => {
   for (const method of Object.keys(LANDMARK_SPECS)) {
+    // ridgeRing emits through spec.ridge, not box/prism/cylinder. The pin
+    // above checks that a false ridge stops it.
+    if (method === "ridgeRing") continue;
     let calls = 0;
     const fail = () => {
       calls++;

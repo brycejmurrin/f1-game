@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["sochi"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack,
-        tree, bush, hedge, ridge, building, grandstandEx,
+        tree, bush, hedge, ridge, landmarkKit, building, grandstandEx,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         cameraTower, sponsorHoarding, signBoard, cypress, groundAt,
@@ -450,19 +450,15 @@
       // the last, long enough (count * len > the ring circumference) that the
       // inland horizon closes instead of reading as separate boxes (survey D5).
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [150, 22, 170, 50, 22, 14, [0.20, 0.36, 0.20]],
-        [300, 22, 420, 90, 80, 50, [0.30, 0.38, 0.38]],
-        [480, 18, 560, 130, 160, 110, [0.52, 0.58, 0.64]],   // high hazed Caucasus
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 36;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 34)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 36, skirt: 34,
+        hash, onTrack, ridge,
+        rings: [
+          [150, 22, 170, 50, 22, 14, [0.20, 0.36, 0.20]],
+          [300, 22, 420, 90, 80, 50, [0.30, 0.38, 0.38]],
+          [480, 18, 560, 130, 160, 110, [0.52, 0.58, 0.64]],   // high hazed Caucasus
+        ],
+      });
 
       {
         let i = 0;
