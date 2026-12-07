@@ -1271,7 +1271,8 @@ function objectiveMet(o, ctx) {
     case "finish": return !ctx.player.dsq && scored(ctx.player) && ctx.pos <= o.value;
     case "points": return ctx.pts >= o.value;
     case "clean": return cleanRace(ctx.player);
-    case "beatMate": return ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
+    // #9098: the same gate — a player out of the race only "beats" a mate who is also out.
+    case "beatMate": return !ctx.player.dsq && scored(ctx.player) && ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
     case "outQualMate": return !ctx.mate || (ctx.player.gridPos || 99) < (ctx.mate.gridPos || 99);
     default: return false;
   }

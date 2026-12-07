@@ -295,6 +295,36 @@ for (const [label, fields, met] of [
   });
 }
 
+// #9098: "beat your team-mate" read only the two order slots, so a player out of
+// the race "beat" a mate who was also out (both retired, or a DSQ mate appended
+// after the retirements) and collected OBJ_BONUS.
+for (const [label, fields, mateFields, met] of [
+  ["a classified finisher ahead of a finishing mate", {}, {}, true],
+  ["an unclassified DNF ahead of a retired mate", { retired: true, dnf: "engine" }, { retired: true, dnf: "gearbox" }, false],
+  ["a retired player ahead of a DSQ mate", { retired: true, dnf: "engine" }, { dsq: "one dry compound", classified: false }, false],
+]) {
+  test(`the beatMate brief: ${label}: met=${met}`, () => {
+    let Career, idx = -1;
+    for (let seed = 0; seed < 200 && idx < 0; seed++) {
+      Career = load(4);
+      Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed });
+      Career.engage(true);
+      idx = Career.objectiveChoices(0).findIndex((o) => o.type === "beatMate");
+    }
+    assert.ok(idx >= 0, "some seed offers the beatMate brief at round 0");
+    assert.equal(Career.chooseObjective(idx), true);
+    assert.equal(Career.objective().type, "beatMate");
+    Career.data().season.round = 1;
+    const mk = (id, extra) => ({ team: { id }, retired: false, cuts: 0, penalty: 0, gridPos: 5, ...extra });
+    const player = mk("haas", fields);
+    const mate = mk("haas", mateFields);
+    const order = [mk("custom"), mk("custom"), player, mate];
+    const res = Career.settleRound(order, player);
+    assert.ok(res.pos < res.matePos, "the player's order slot is ahead of the mate's");
+    assert.equal(res.obj.done, met);
+  });
+}
+
 test("MY TEAM: a retired team-mate earns no matePrize (#4576)", () => {
   const { res } = settle(true);
   assert.equal(res.matePos, 5, "classified P5 in the order");

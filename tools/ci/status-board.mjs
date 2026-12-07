@@ -527,15 +527,19 @@ export function freeStaleClaims(batches = [], claimRows = []) {
 /** The rotation thresholds: skill handoff (Orchestrator ending) and lib/roles.mjs FRESH_ROOT_AT. */
 export const ROTATE_AT = 700000; // D-060
 
+/** spawnSync's default 1 MiB maxBuffer overflowed (ENOBUFS) on compare responses over a 100-merge day (#9072). */
+export const GH_MAX_BUFFER = 64 * 1024 * 1024;
 /** One `gh api` GET: the parsed JSON, or `{error}` (first stderr line) when it failed; collect() records each error. */
 export const ghGet = (p) => {
-  try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 })); }
+  try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000, maxBuffer: GH_MAX_BUFFER })); }
   catch (e) { return { error: String(e?.stderr || e?.message || "gh failed").trim().split("\n")[0].slice(0, 160) || "gh failed" }; }
 };
 /** A failed read from ghGet (or an injected gh): null, or an object whose only key is `error`. */
 const failed = (r) => r == null || (typeof r === "object" && !Array.isArray(r) && typeof r.error === "string" && Object.keys(r).length === 1);
 const mtimeOf = (file) => { try { return fs.statSync(file).mtimeMs; } catch { return null; } };
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return fallback; } };
+/** A saved list: a bare array, or the `{data: [...]}` / `{sessions: [...]}` wrapper list_sessions returns (#9072; brief.mjs unwraps the same). */
+export const rowsOf = (j) => Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : Array.isArray(j?.sessions) ? j.sessions : [];
 
 /** Everything the page shows, from --dir and GitHub GETs (`gh` is injectable). Rewrites try-cache.json. */
 export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
@@ -543,8 +547,8 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   const gh = (p) => { const r = rawGh(p); if (!failed(r)) return r; errors.push(`${p.split("?")[0]}: ${r?.error || "no response"}`); return null; };
   const state = JSON.parse(fs.readFileSync(path.join(dir, "state.json"), "utf8"));
   const board = readJson(path.join(dir, "pr-board.json"), {}).rows || [];
-  const sessions = readJson(path.join(dir, "sessions.json"), []);
-  const costs = readJson(path.join(dir, "costs.json"), []);
+  const sessions = rowsOf(readJson(path.join(dir, "sessions.json"), []));
+  const costs = rowsOf(readJson(path.join(dir, "costs.json"), []));
   const tipRun = gh(`repos/${REPO}/actions/workflows/pages.yml/runs?branch=${BRANCH}&per_page=1`)?.workflow_runs?.[0] || null;
   const since = new Date(now - 24 * 3600e3).toISOString().slice(0, 19) + "Z";
   const merged = (gh(`search/issues?q=${encodeURIComponent(`repo:${REPO} is:pr is:merged merged:>=${since}`)}&sort=updated&per_page=100`)?.items || [])
@@ -586,7 +590,8 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
       c = cache[m.n] = { mergeSha: prj?.merge_commit_sha || null, files, entries, live: false };
     }
     if (!c.live && c.mergeSha && deployedSha) {
-      const cmp = gh(`repos/${REPO}/compare/${c.mergeSha}...${deployedSha}`);
+      // per_page=1: only `status` is read; the full commit list is what overflowed the buffer (#9072).
+      const cmp = gh(`repos/${REPO}/compare/${c.mergeSha}...${deployedSha}?per_page=1`);
       c.live = !!cmp && (cmp.status === "ahead" || cmp.status === "identical");
     }
     if (c.entries.length) tries.push({ ...m, ...c, where: whereOf(c.files) }); else quietMerges++;
@@ -595,7 +600,7 @@ export function collect(dir, { gh: rawGh = ghGet, now = Date.now() } = {}) {
   const quarantine = readJson(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "tests", "data", "flaky-quarantine.json"), {}).quarantine || [];
   const inputs = [...["state.json", "sessions.json", "pr-board.json"].map((name) => ({ name, at: mtimeOf(path.join(dir, name)) })),
     { name: "GitHub", at: now, error: errors.length ? `${errors.length} GET${errors.length === 1 ? "" : "s"} failed: ${errors.slice(0, 2).join("; ")}${errors.length > 2 ? "; …" : ""}` : "" }];
-  return { state, board, sessions, costs: Array.isArray(costs) ? costs : costs?.data || [], merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine, inputs };
+  return { state, board, sessions, costs, merged, batches, tries, quietMerges, tipRun, deployedSha, since, now, quarantine, inputs };
 }
 
 export function main(argv) {
