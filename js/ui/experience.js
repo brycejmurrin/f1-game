@@ -196,7 +196,7 @@ const UiExperience = (function () {
     const uncoverGarage = () => coveredGarage?.removeAttribute("data-photo-cover");
     const unhide = () => {
       for (const e of callers) e.hidden = false;
-      if (callers.length) G.$("pausemenu").hidden = true;
+      if (callers.length) Screens.go("pausemenu", true);
     };
     const restore = () => {
       if (source === "race" || source === "watch") deps.setPaused(wasPaused, "photo-done");
@@ -205,7 +205,7 @@ const UiExperience = (function () {
     };
     coveredGarage?.setAttribute("data-photo-cover", "");
     for (const e of callers) e.hidden = true;
-    if (["race", "watch"].includes(source)) { deps.setPaused(true, "photo-studio"); G.$("pausemenu").hidden = true; }
+    if (["race", "watch"].includes(source)) { deps.setPaused(true, "photo-studio"); Screens.go("pausemenu", true); }
     const team = Teams.LIST[G.teamIdx];
     const title = source === "home" || source === "garage" ? team.name : G.track && G.track.def.name;
     const subtitle = source === "home" || source === "garage" ? "GARAGE · " + team.name : "LAP " + Math.max(1, ((G.player && G.player.lap) || 1));
