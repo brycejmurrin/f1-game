@@ -264,3 +264,76 @@ test("daemon invalid port is rejected before a browser can start", () => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /port must be between/);
 });
+
+test("Lightsail preflight pins both offered keys before authentication and removes its identity", (t) => {
+  const directory = fixture(t);
+  const trace = path.join(directory, "trace");
+  const script = path.join(ROOT, "tools/env/apex-lightsail-preflight.py");
+  const gatewaySha = "a".repeat(40);
+  const captureSha = "b".repeat(40);
+  const gatewayPin = `SHA256:${"a".repeat(43)}`;
+  const capturePin = `SHA256:${"b".repeat(43)}`;
+  const body = `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const args = process.argv.slice(2);
+if (process.env.APEX_SSH_PRIVATE_KEY) process.exit(98);
+if (path.basename(process.argv[1]).startsWith("ssh-keygen")) {
+  const file = args[args.indexOf("-f") + 1];
+  if (args.includes("-y")) {
+    const key = fs.readFileSync(file, "utf8");
+    if ((fs.statSync(file).mode & 0o777) !== 0o600 || !key.includes("\\nfixture\\n")) process.exit(99);
+  } else {
+    const host = fs.readFileSync(file, "utf8");
+    const pin = host.endsWith(".2") ? ${JSON.stringify(capturePin)} : ${JSON.stringify(gatewayPin)};
+    console.log("256 " + pin + " " + host + " (ED25519)");
+  }
+} else {
+  const host = args.find((arg) => arg.startsWith("ubuntu@")).split("@")[1];
+  const file = args.find((arg) => arg.startsWith("UserKnownHostsFile=")).split("=")[1];
+  if (args.includes("StrictHostKeyChecking=accept-new")) {
+    if (args.includes("-i") || !args.includes("PubkeyAuthentication=no")) process.exit(97);
+    fs.writeFileSync(file, host);
+    fs.appendFileSync(process.env.FIXTURE_TRACE, "offer " + host + "\\n");
+    process.exit(255);
+  }
+  const identity = args[args.indexOf("-i") + 1];
+  if (!args.includes("StrictHostKeyChecking=yes") || !fs.existsSync(identity)) process.exit(96);
+  fs.appendFileSync(process.env.FIXTURE_TRACE, "auth " + host + " " + identity + "\\n");
+  const capture = host.endsWith(".2");
+  console.log(["worker.test", host, "/srv/apex", capture ? ${JSON.stringify(captureSha)} : ${JSON.stringify(gatewaySha)},
+    "clean", capture ? "held" : "clear", capture ? "1" : "0"].join("\\n"));
+}
+`;
+  for (const binary of ["ssh", "ssh-keygen"]) {
+    const fixture = path.join(directory, `${binary}.cjs`);
+    fs.writeFileSync(fixture, body, { mode: 0o700 });
+    fs.symlinkSync(fixture, path.join(directory, binary));
+  }
+  const invoke = (overrides = {}) => {
+    fs.writeFileSync(trace, "");
+    const env = { ...cleanEnv(), PATH: `${directory}${path.delimiter}${process.env.PATH}`, FIXTURE_TRACE: trace,
+      APEX_SSH_PRIVATE_KEY: "-----BEGIN OPENSSH PRIVATE KEY----- fixture -----END OPENSSH PRIVATE KEY-----",
+      APEX_SSH_USER: "ubuntu", APEX_GATEWAY_HOST: "100.64.0.1", APEX_CAPTURE_HOST: "100.64.0.2",
+      APEX_GATEWAY_ED25519_SHA256: gatewayPin, APEX_CAPTURE_ED25519_SHA256: capturePin, ...overrides };
+    const run = spawnSync("python3", [script, "--gateway-sha", gatewaySha, "--capture-sha", captureSha],
+      { env, encoding: "utf8", timeout: 10_000 });
+    assert.ifError(run.error);
+    assert.equal(run.stderr, "");
+    return { status: run.status, receipt: JSON.parse(run.stdout), trace: fs.readFileSync(trace, "utf8").trim().split("\n") };
+  };
+
+  const ready = invoke();
+  assert.equal(ready.status, 0, JSON.stringify(ready.receipt));
+  assert.deepEqual(ready.receipt.workers.map(({ state, checkoutBrowserLockPresent, browserProcesses }) =>
+    [state, checkoutBrowserLockPresent, browserProcesses]), [["ready", false, 0], ["ready", true, 1]]);
+  for (const recorded of ready.trace.filter((line) => line.startsWith("auth "))) {
+    assert.equal(fs.existsSync(recorded.split(" ")[2]), false);
+  }
+
+  const mismatch = invoke({ APEX_GATEWAY_ED25519_SHA256: capturePin });
+  assert.equal(mismatch.status, 1);
+  assert.deepEqual(mismatch.receipt.workers.map(({ state }) => state), ["host_key_mismatch", "ready"]);
+  assert.equal(mismatch.trace.some((line) => line.startsWith("auth 100.64.0.1 ")), false);
+  assert.ok(mismatch.trace.some((line) => line.startsWith("auth 100.64.0.2 ")));
+});

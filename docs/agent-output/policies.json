@@ -1161,6 +1161,11 @@
       "presentation": "native",
       "preserve": "@c4"
     },
+    "tools/env/apex-lightsail-preflight.py": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Worker readiness JSON, distinct SSH and service outcomes, and exit codes. Keep credentials and raw SSH diagnostics out of output."
+    },
     "tools/env/apex-memory.mjs": {
       "action": "keep-native",
       "presentation": "native",

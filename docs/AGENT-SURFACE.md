@@ -639,6 +639,18 @@ Use `lsp_query_batch` to group up to six small definition, reference, caller, ou
 
 `lsp_diagnostics_change` plans checks for changed JavaScript and direct dependents declared in the current manifest. The plan records the HEAD revision used for comparison. Add `dryRun:false` to run up to eight candidates. `budgetMs` limits when new checks can start, and the result identifies omitted work.
 
+#### Fresh Codex Cloud executor check for Apex Lightsail
+
+Compare the running executor's source configuration version with the latest publication and check managed Tailscale readiness in Cloud Environment status. Run the SSH preflight with the expected full deploy SHA for each worker.
+
+```sh
+python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --capture-sha "$CAPTURE_SHA"
+```
+
+The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
+
+Verify the App attachment by dry-running `apex_shot_survey` with `track: "portimao"`, `preset: "custom"`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
+
 Pins the wrap always applies (you cannot override them):
 
 - `apex_doctor` → `--tree --json` (diagnostics only; never installs or launches)
