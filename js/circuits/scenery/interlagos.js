@@ -66,7 +66,7 @@
               const w = 5 + hash(k * 9 + c) * 2.6, d = 5 + hash(k * 13 + r) * 2.4;
               const base = vadd(ra.c, a.t, off);
               // The hillside changes height along each row as well as between rows.
-              const ground = terrainYAt(base[0], base[2]) ?? base[1];
+              const ground = terrainYAt(base[0], base[2]) ?? base[1];   // raw on purpose: hillside foot; groundAt ticks 6 fallbacks > cap 0 (#7874)
               const rise = Math.max(0, ground - base[1]);
               base[1] += rise;
               stage._mat = MAT.CONCRETE;
@@ -611,7 +611,7 @@
         const RA = 150, RB = 180, C = 32;
         // The ellipse crosses the terrain ribbon. Its uncovered cells sit on
         // the rendered world floor and count toward the reservoir level too.
-        const basinY = (x, z) => terrainYAt(x, z) ?? track.surface.floorY;
+        const basinY = (x, z) => terrainYAt(x, z) ?? track.surface.floorY;   // raw on purpose: reservoir basin probe, not a foot (#7874)
         const ys = [];
         for (let x = LCX - RA; x < LCX + RA; x += C) {
           for (let z = LCZ - RB; z < LCZ + RB; z += C) {
@@ -902,7 +902,7 @@
           if (blocksOrbitView(side, d, k)) continue;
           const p = anchor(k, side, d);
           if (onTrack(p.c[0], p.c[2], 8)) continue;
-          const gy = terrainYAt(p.c[0], p.c[2]);
+          const gy = terrainYAt(p.c[0], p.c[2]);   // raw on purpose: 80–95 m feet; groundAt ticks 6 fallbacks > cap 0 (#7874)
           if (gy == null || !isFinite(gy)) continue;
           const r = hash(k * 93 + side);
           // Subtropical Atlantic-forest mix, no conifers (survey 2026-10-05:
