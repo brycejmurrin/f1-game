@@ -165,6 +165,23 @@ Answer each on the PR as `decision: D<n> <option>`. The six questions the ENV W 
 | D8 | Vendor keys as plain variables on I (`CURSOR_API_KEY`, `GROK_API_KEY`, `APEX_AGENT_WEBHOOK_AUTH`, the new ones) | a: leave as variables · b: move to the environment's network secrets (the proxy injects them; the variable becomes a dummy) after #8973 and #9101 land · c: move now | **b**. A variable is readable by every tool in the session; moving now would collide with two PRs that change how the keys are read |
 | D9 | `BROWSERSTACK_*` and `AWS_*` on I | a: leave · b: drop `AWS_*`, keep BrowserStack on I · c: drop both · d: copy BrowserStack to W so workers' `browserstack` MCP connects | **b**. No setup script installs `aws`; BrowserStack is a device-check tool the orchestrator can run, and workers do not start browsers on devices |
 
+## Decisions taken (2026-12-07 20:12Z)
+
+Bryce answered all nine at 12:12 PM PT ("Maybe now / Do all"), relayed by the orchestrator on PR #9110 (comment
+7494665561): every pick. A relay picks among the posted options; an act only his own tap makes still waits for it.
+
+| # | taken | who applies it |
+|---|---|---|
+| D1 | c: swap W's PAT for a placeholder, revoke the PAT | the ENV W session (`update_environment` on W, his approval card); the revoke is Bryce's own act on github.com |
+| D2 | b: `APEX_ACCOUNT` also on H and Full Access | a session on account `fullaccess-h`, or Bryce in Settings |
+| D3 | c: no Cursor key on workers | no change |
+| D4 | b: no Grok on workers | no change |
+| D5 | c: Codex key later | no change |
+| D6 | a: label proof run | the ENV W session, after D1 |
+| D7 | a: #9106 first | orchestrator (`config-ok` on #9106); #9101's owner drops Managed Agents at its sync |
+| D8 | b: keys to network secrets later | after #8973 and #9101 merge |
+| D9 | b: drop `AWS_*` on I, keep BrowserStack | orchestrator; reported applied on I at 20:14Z |
+
 ## Not done here
 
 - No environment was changed and no credential was requested.
