@@ -12,12 +12,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = new URL("../../", import.meta.url);
-const read = (rel) => readFileSync(new URL(rel, ROOT), "utf8");
+import { read } from "../helpers/root.mjs";
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
 const BODY = ["js/race/tv-graphics.js", "js/race/replay-broadcast.js", "js/ui/watch-transport.js", "js/race/real-replay.js", "js/race/real-race-pace.js", "js/race/real-race.js"];
 

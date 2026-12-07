@@ -15,18 +15,13 @@
 import { careerSlots } from "../helpers/career-slots.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => readFileSync(join(ROOT, p), "utf8");
+import { read } from "../helpers/root.mjs";
 // The VM realm has its own Array/Object prototypes: compare by value.
 const J = (v) => JSON.parse(JSON.stringify(v));
 const deq = (a, b, msg) => assert.deepEqual(J(a), J(b), msg);

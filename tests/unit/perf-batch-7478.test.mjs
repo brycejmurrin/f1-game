@@ -7,16 +7,13 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { read } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PARTICLES = readFileSync(join(ROOT, "js/fx/particles.js"), "utf8");
+const PARTICLES = read("js/fx/particles.js");
 
 function rainFillBody(src) {
   const i = src.indexOf("function rainFill(");
@@ -94,7 +91,7 @@ function wind() {
   seedLog(ctx);
   ctx.window = ctx;
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/core/hash32.js", "js/race/wind.js"]) {
-    vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
   return vm.runInContext("Wind", ctx);
 }

@@ -4,9 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 // Behaviour, not source: SOUND OFF suspends the (fake) context and a later tap does not wake it;
 // SFX OFF builds no engine graph and SFX ON builds it. Game VM + tests/unit/fake-audio-vm.cjs.
