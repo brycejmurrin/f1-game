@@ -38,7 +38,7 @@ import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captu
   captureExtension, applyCaptureProfile } from "./capture-options.mjs";
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from "./capture-diagnostics.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
-import { loadAllModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
+import { loadAllModels, loadPlayerModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -83,13 +83,13 @@ async function withRendering(fn) {
   let failure;
   let lost = false;
   try {
-    previous = await page.evaluate(() => {
+    previous = await page.evaluate((startRendering) => {
       const a = window.__apex;
       if (typeof a?.headless !== "function") return null;
       const before = a.headless();
-      a.headless(false);
+      if (startRendering) a.headless(false);
       return { before };
-    });
+    }, backend !== "webgl2");
     if (previous) result = await fn();
     else lost = true;
   } catch (error) {
@@ -119,7 +119,19 @@ async function closeSession() {
 
 async function buildTrack(id) {
   const t0 = Date.now();
-  await page.evaluate((t) => window.__apex.race(t), id);
+  if (backend === "webgl2") {
+    // Match single-frame capture on software GL. Preloading the whole pack
+    // and presenting frames during race entry compete with track construction.
+    await loadPlayerModels(page, id, { log: console.error });
+    await page.evaluate(async (t) => {
+      const apex = window.__apex;
+      apex.headless(true);
+      await apex.race(t);
+      apex.freeze(true);
+    }, id);
+  } else {
+    await page.evaluate((t) => window.__apex.race(t), id);
+  }
   await page.waitForFunction((t) => window.__apex.info().track === t, id, { timeout: TRACK_MS, polling: 100 });
   track = id;
   return Date.now() - t0;
@@ -155,6 +167,7 @@ async function captureShot(op) {
   }
   const frame = await mutateCaptureScene(page, (o) => {
     const a = window.__apex;
+    a.headless(false);
     a.go(); a.park(o.frac); a.freeze(true);
     if (a.setTimeOfDay && a.setTimeOfDay() !== o.tod) a.setTimeOfDay(o.tod);
     if (o.weather && a.weather && a.weather() !== o.weather) a.weather(o.weather);
@@ -180,13 +193,14 @@ async function captureShot(op) {
     return { track: a.info().track, dbgCamActive: !!(vs && vs.dbgCamActive) || !!(cs && cs.debug), camState: cs };
   }, args);
   const sceneDone = performance.now();
-  const readiness = await awaitCaptureReady(page, { timeoutMs: PRESENT_MS });
+  const pauseRender = backend === "webgl2";
+  const readiness = await awaitCaptureReady(page, { timeoutMs: PRESENT_MS, pauseRender });
   const readyDone = performance.now();
   const png = join(outDir, `${name}.${captureExtension(options)}`);
   const { scope, ...imageOptions } = captureScreenshotOptions(options);
   const cap = scope === "page" || args.hud
     ? await screenshotPresentedCanvas(page, { ...imageOptions, skipAwait: true, forceCdp: true, pauseRender: true, clip: { x: 0, y: 0, ...page.viewportSize() }, timeout: 60000 })
-    : await screenshotPresentedCanvas(page, { ...imageOptions, skipAwait: true, timeout: 60000 });
+    : await screenshotPresentedCanvas(page, { ...imageOptions, skipAwait: true, pauseRender, timeout: 60000 });
   const imageDone = performance.now();
   const pixels = await pixelEvidence(cap.buf);
   if (!pixels.meaningful) throw new Error(`frame scene evidence is ${pixels.classification}`);
@@ -345,8 +359,8 @@ async function sessionRenderer() {
     readyDocument = documentVersion;
     await page.evaluate(() => window.__apex.agentHelp());
     await applyCaptureProfile(page, options);
-    // Models resident BEFORE the build, so scenery's bakedModel() emits (shot.mjs).
-    await loadAllModels(page);
+    // Keep the established whole-pack behavior for the default renderer.
+    if (backend !== "webgl2") await loadAllModels(page);
     const buildMs = await buildTrack(id);
     await page.evaluate(() => window.__apex.headless(true));
     const captureState = await sessionCaptureState(id);
