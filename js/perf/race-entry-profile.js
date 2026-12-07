@@ -114,9 +114,8 @@ const RaceEntryProfile = (() => {
   }
 
   function softwareRaster() {
-    try {
-      return typeof PerfGov !== "undefined" && !!(PerfGov.softwareRaster && PerfGov.softwareRaster());
-    } catch (_) { return false; }
+    try { return typeof PerfGov !== "undefined" && PerfGov.isSoftware(); }
+    catch (_) { return false; }
   }
 
   function armIntroBudget(tag) {
