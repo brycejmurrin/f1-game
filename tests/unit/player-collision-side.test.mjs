@@ -89,6 +89,8 @@ function boot({ engine = true } = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"),
     vctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(ENGINE_SRC, vctx, { filename: absSrc("js/audio/engine.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8").replace(/^const\b/gm, "var"),
+    vctx, { filename: absSrc("js/audio/rivals.js") });
   const GameAudio = vm.runInContext("GameAudio", vctx);
   GameAudio.init();
   GameAudio.setEnabled(true);
