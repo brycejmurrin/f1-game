@@ -602,6 +602,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 |---|---|---|
 | **mcp/apex-claude-agents.mjs** | Existing-server Claude tool descriptor and handler (reads only); no separate server or credential store. | — |
 | **mcp/apex-claude-auth.mjs** | Check named harness credentials and start isolated Claude, Grok or Cursor CLI approvals. | — |
+| **mcp/apex-claude-cloud-control.mjs** | Launch and message scoped Claude Code cloud sessions through the native CLI. | — |
 | **mcp/apex-cursor-control.mjs** | Manage repository-scoped Cursor Cloud agents and runs. | — |
 | **mcp/apex-evidence-compare.mjs** | Compare two saved, version-pinned job PNGs without opening a browser. | — |
 | **mcp/apex-evidence-pack.mjs** | Assemble saved job evidence links, exact read arguments and an optional contact sheet. | — |
