@@ -82,6 +82,7 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
   do other work; never a hand-written `until …; sleep` loop, never `kill -0 $(pgrep …)` (`bash-guard.sh` refuses it).
   **Cursor / Codex (no task-end wake):** block on the log in ONE foreground call, never `sleep N && tail`:
   `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9` (exit 0 = verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
+  That --log-matches regex is only for the floor log (artifacts/logs/<floor>.log), whose verdict lines look like "= tooling-fast passed" or "= bg …". node tools/ci/verify-change.mjs --fast --json prints a pretty-printed JSON object whose key is "verdict": (quotes around the name), which matches neither ^= (tooling-fast|bg) nor a bare verdict:. For a JSON log use --log-matches <log> '"verdict"'; or drop --json and wait for ^verdict:. If you already Read the log and the verdict is there, do not start a 9-minute wait.
   The PR's tiers prove the rest. Then ONE push per verified batch: a push over a live run cancels it and a killed job
   runs no `if: always()` step, so its failures are lost.
 - Never push while a CI run on your head is still running: batch every fix of the round, wait for that run to finish,
