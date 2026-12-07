@@ -246,21 +246,6 @@
    shown) but the tile has no room for them; the hero caption shows them. */
 #sel-tracks .trb { display: none; }
 #sel-tracks .track-row-rec { flex: none; font-size: var(--fs-micro); }
-#sel-tracks .track-group-head {
-  position: static; flex: 0 0 auto;
-  writing-mode: vertical-rl;
-  display: flex; align-items: center;
-  /* Short CLASSICS / SEASON / MINE text — a 1.9-chip cap clipped CLASSICS
-     on a ~500 sheet that is not yet compact (apex11). */
-  max-height: none;
-  overflow: visible;
-  padding: 0 calc(var(--gap) * 0.15);
-  border-bottom: none;
-  border-right: 1px solid var(--card-line);
-  background: none;
-  letter-spacing: 0;
-  white-space: nowrap;
-}
 /* FAVOURITE CIRCUITS: a ♥ in the tile's own padding corner (★ is the TT
    record). A pseudo-element on [data-fav] only, so a strip with no favourites
    paints exactly as it always has — position: relative included. */
@@ -353,10 +338,6 @@
   padding-block: calc(var(--gap) * 0.2);
 }
 #sel-inner[data-density="compact"] #sel-tracks .track-row-meta { width: calc(var(--chip-h) * 1.2); }
-/* No tracking and no cap in compact: CLASSICS needed 64px against a 1.2-chip
-   divider and lost its last letters (fit-audit 852x393; 52px on a mouse, where
-   --chip-h is smaller). Untracked it is 57px, inside the strip's own height. */
-#sel-inner[data-density="compact"] #sel-tracks .track-group-head { display: none; }
 #sel-inner[data-density="compact"] #sel-tracks { padding-block: calc(var(--gap) * 0.2); }
 #sel-inner[data-density="compact"] #sel-shelf { gap: calc(var(--gap) * 0.35); }
 
@@ -391,7 +372,7 @@
 }
 :root[data-look-select-rows="2"] #sel-tracks { grid-template-rows: repeat(2, auto); }
 :root[data-look-select-rows="3"] #sel-tracks { grid-template-rows: repeat(3, auto); }
-:root[data-look-select-rows] #sel-tracks > :is(.track-group-head, #sel-track-empty) { grid-row: 1 / -1; max-height: none; }
+:root[data-look-select-rows] #sel-tracks > #sel-track-empty { grid-row: 1 / -1; max-height: none; }
 /* Explicit flags-only also hides the names of circuits with shared flags. */
 :root[data-look-select-names="hide"] #sel-tracks .track-row-name { display: none; }
 /* STRIP POSITION: #sel-body is a flex column of shelf then hero, so order
@@ -587,7 +568,7 @@
 :root[data-look-select-rows] #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-tracks {
   display: flex; grid-template-rows: none;
 }
-:root[data-look-select-rows] #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-tracks > :is(.track-group-head, #sel-track-empty) { grid-row: auto; }
+:root[data-look-select-rows] #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-tracks > #sel-track-empty { grid-row: auto; }
 #sel-inner[data-density="compact"]:not([data-shape="tall"]) #sel-track-preview {
   grid-template-columns: minmax(0, 1fr);
   /* ONE row: the still is the whole section; the numbers are positioned over
@@ -673,9 +654,7 @@
   }
   #sel-inner #sel-car small { white-space: normal; overflow-wrap: anywhere; }
   /* ~500 width is often still data-density=normal (--compact-at is a HEIGHT
-     floor). Hide the vertical CLASSICS/SEASON divider the chip already names,
-     and let the stats values wrap instead of TURNS 1.. / 3.04… */
-  #sel-tracks .track-group-head { display: none; }
+     floor). Let the stats values wrap instead of TURNS 1.. / 3.04… */
   #sel-inner #sel-preview-meta dd {
     white-space: normal; overflow-wrap: anywhere;
     overflow: visible; text-overflow: unset;

@@ -341,9 +341,8 @@ html[data-home-live] :where(body[data-shape="tall"]) #overlay #menu-buttons {
 }
 /* Compact-wide: subgrid secondary; #menu-buttons scrolls (not display:contents). */
 html[data-home-scene] :where(body[data-shape="wide"][data-density="compact"]) #overlay {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
   grid-template-rows: minmax(0, 1fr);
-  align-content: stretch; align-items: stretch;
+  align-items: stretch;
   row-gap: calc(var(--gap) * 0.15); column-gap: var(--gap);
   overflow-x: hidden;
 }
