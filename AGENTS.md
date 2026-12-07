@@ -103,12 +103,11 @@ reports after (tick a Plan line, re-request a gate, close a duplicate, archive a
 it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs
 failed jobs or dispatches with `gh api` REST, each act logged (skill `steward` §CI, D-064).
 Dispatch: the orchestrator session launches workers (skill `dispatcher`); a launched session loads skill `steward` §Lane (labels).
-Worker grant (Bryce, decision: Grok Bot chat 2026-11-30 9:16 PM PT): a launched worker may, with `gh api` REST (D-063), claim its issue (`claimed` + one comment) and
-on its own PR set `lane:*`, `needs-owner`, `needs-decision`, and `land` once ready-gate exits 0; nothing Bryce set (D-062). Codex flips ready and adds `land` after `ship-pr` exits 0 when its thread has ended (D-065).
+Worker grant (Bryce, Grok Bot 2026-11-30): workers may `gh api` REST (D-063) claim (`claimed` + comment) and on their PR set `lane:*`, `needs-owner`, `needs-decision`, `land` once ready-gate exits 0; not Bryce-set labels (D-062). Codex adds `land` after `ship-pr` when its thread ended (D-065).
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
-(`.claude/agents/`) isolate noisy work; CLI wraps `apex_*`: `docs/AGENT-SURFACE.md`. A JS symbol → MCP `apex-lsp`,
+(`.claude/agents/`; Cursor `.cursor/agents/` — `pre-push-checker`, `test-triage`) isolate noisy work; CLI wraps `apex_*`: `docs/AGENT-SURFACE.md`. A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`; a refusal is the rule. Decisions:
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.
 
