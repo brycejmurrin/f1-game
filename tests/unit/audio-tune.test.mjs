@@ -107,7 +107,7 @@ function boot(opts) {
       ? { isMobile: true, mobileTier: false }
       : opts && opts.mobile ? { isMobile: true, mobileTier: true } : undefined,
     Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, Promise, Date, Error,
-    parseFloat, parseInt, isFinite, Float32Array,
+    parseFloat, parseInt, isFinite, Float32Array, Int32Array, Float64Array,
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
     // stopEngine defers its disconnects behind setTimeout; a harness that
@@ -126,6 +126,10 @@ function boot(opts) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/core/mat4.js") });
   if (opts && opts.realErs) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/ers-layer.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/audio/ers-layer.js") });
   vm.runInContext(SRC, vctx, { filename: absSrc("js/audio/engine.js") });
+  // Engine-note and contact pools now live in rivals.js. This harness does not
+  // attach the pass-by whoosh (idleRig and the spray test re-load the real module).
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/audio/rivals.js") });
+  vm.runInContext("RivalAudio.attach = function(){}; RivalAudio.setMix = function(){};", vctx);
   const GameAudio = vm.runInContext("GameAudio", vctx);
   // The crackle scheduler is TIME-driven: it fires when ctx.currentTime passes
   // the next due moment, so a harness with a frozen clock would see one burst
