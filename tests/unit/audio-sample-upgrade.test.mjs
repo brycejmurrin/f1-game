@@ -76,7 +76,7 @@ function boot(extra = {}) {
   vm.runInContext(SRC, vctx, { filename: absSrc("js/audio/engine.js") });
   const GameAudio = vm.runInContext("GameAudio", vctx);
   const release = async () => { for (const r of held.splice(0)) r(); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
-  return { GameAudio, counts, release, ctx, Signal: vm.runInContext("GameAudioSignal", vctx) };
+  return { GameAudio, counts, release, ctx, vctx, Signal: vm.runInContext("GameAudioSignal", vctx) };
 }
 
 test("an engine started on the synth voice upgrades to the samples once they decode", async () => {
@@ -368,7 +368,7 @@ test("the engine sample keeps only its loop window: same samples, loop length an
   }
   const fullBuf = { sampleRate: SR, length: N, duration: N / SR, numberOfChannels: 1, getChannelData: () => full };
   const made = [], srcs = [];
-  const { GameAudio, release, Signal } = boot({ ctx: {
+  const { GameAudio, release, Signal, vctx } = boot({ ctx: {
     decodeAudioData: (ab, res) => res(fullBuf),
     createBuffer: (ch, len, sr) => {
       const d = Array.from({ length: ch }, () => new Float32Array(len));
@@ -380,6 +380,10 @@ test("the engine sample keeps only its loop window: same samples, loop length an
     createStereoPanner: () => Object.assign(node({}, "pan"), { pan: { value: 0, setTargetAtTime() {} } }),
   } });
   GameAudio.init(); await release();
+  // The rival offsets live on the pool in rivals.js. Load it after init so
+  // startEngine builds those voices; leave pass-by attach out of this graph.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8").replace(/^const\b/gm, "var"), vctx, { filename: absSrc("js/audio/rivals.js") });
+  vm.runInContext("RivalAudio.attach = function(){}; RivalAudio.setMix = function(){};", vctx);
   const li = Signal.findStableLoop(fullBuf);
   assert.ok(li.start >= 1.5, `precondition: the stable window sits mid-buffer (start ${li.start})`);
   GameAudio.startEngine();

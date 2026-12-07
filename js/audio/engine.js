@@ -62,31 +62,10 @@ var GameAudio = (function () {
   let pitGunFired = 0, surfSched = 0;
   let pitLimLvl = 0;                                          // 0..1 from setCarSfx; applied in setEngine
 
-  // FIELD CONTACT (Radio r9): positional bump / scrape / squeal for AI & rivals,
-  // and optional player collision pan (collision() side ≠ 0). Cap CONTACT_VOICES;
-  // per-car cooldown ≥250 ms; pooled oscillators — no per-fire BufferSource alloc.
-  const CONTACT_VOICES_DESKTOP = 3, CONTACT_VOICES_MOBILE = 2;
-  const CONTACT_COOLDOWN = 0.25;
-  const CONTACT_RANGE = 120;
-  const CONTACT_REF = 8;
-  let contactVoices = [];   // { src, filt, gain, pan, freeAt }
-  const _contactCdKeys = new Int32Array(24);
-  const _contactCdUntil = new Float64Array(24);
-  let _contactCdN = 0;
-  let fieldArmed = false;   // true only while setRivals runs (race); false on grid/pause/stop
-  let contactFired = 0, contactDeniedCd = 0, contactDeniedCap = 0, contactDeniedGate = 0;
+  // Field-contact pool and the rival engine-note pool live on RivalAudio.engineVoices.
+  // collision() still latches the player's pan here.
   let _lastPlayerContactPan = 0;
 
-  // RIVAL ENGINES. The game had no opponent audio at all and no panner anywhere
-  // in the graph, so a car alongside was silent and the only cue you had for it
-  // was the mirror. This is the one audio layer that changes how the game PLAYS
-  // rather than how it sounds.
-  //
-  // A small fixed POOL, not a voice per car: 21 rivals cannot each have an
-  // engine, and the ones that matter are the handful you can nearly touch.
-  // game.js hands over the nearest few already reduced to track-frame numbers
-  // (lateral metres, arc metres, rev, closing speed) — the audio module does no
-  // track maths, which is also why this needs no heading convention to be right.
   // CIRCUIT REVERB. There was no ConvolverNode anywhere: every circuit sounded
   // like an anechoic chamber, so Monaco between the barriers and Spa in the
   // trees were acoustically identical. The impulse responses are GENERATED, not
@@ -128,34 +107,6 @@ var GameAudio = (function () {
   function lowPower() {
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
   }
-  // Two voices still give a LEFT and a RIGHT — the pan is what carries "someone
-  // is alongside", and the nearest two are the ones a driver reacts to. Four
-  // remains the desktop budget.
-  const RIVAL_VOICES_DESKTOP = 4, RIVAL_VOICES_MOBILE = 2;
-  let RIVAL_VOICES = RIVAL_VOICES_DESKTOP;
-  // Audible radius. 70 m was chosen to bound the work, but the inverse-distance
-  // law below is already inaudible well before its own edge, so the only thing
-  // 70 bought was a POP: a car materialising mid-straight as it crossed the line.
-  // 150 m fades in instead, and costs nothing — the four voices exist either way.
-  const RIVAL_RANGE = 150;        // metres of arc beyond which a rival is inaudible
-  const RIVAL_REF = 6;            // metres inside which a rival is at full level
-  // Four sources sharing one buffer at one rate are one source four times as
-  // loud: phase-coherent copies SUM instead of thickening. A few cents apart
-  // each (and started at different points in the loop, below) is what makes
-  // four cars sound like four cars. Cents -> ratio, fixed per slot.
-  const RIVAL_DETUNE = Object.freeze([-22, -8, 9, 24].map((c) => Math.pow(2, c / 1200)));
-  // A StereoPanner is EQUAL POWER: at pan 0 each channel gets cos(PI/4) = 0.707,
-  // so a mono source routed through one is 3 dB under the same source wired
-  // straight to the bus — which is exactly how the player's own engine is wired.
-  // Rivals were paying that tax and nothing else was. sqrt(2) pays it back, and
-  // being pan-independent it does not disturb the pan law itself.
-  const PAN_MAKEUP = Math.SQRT2;
-  // Peak rival level, set per CORE at startEngine. Sawtooth oscillators are far
-  // hotter than the recording, which is why the player's own synth fallback runs
-  // at roughly a fifth of the sample core's level (0.145 vs 0.76 at full song);
-  // rivals have to pay the same discount or the fallback puts the field louder
-  // than the car you are sitting in.
-  let rivalPeak = 0.28;
 
   // CAMERA MIX. Onboard you hear the engine and your own air; from a TV camera
   // you are a spectator, so your car sits back, the field comes forward and the
@@ -173,9 +124,6 @@ var GameAudio = (function () {
     rival: "tv", pitwall: "tv", drone: "tv", tv: "tv",
   });
   let camMix = CAM_MIX.chase, camKind = "chase";
-  let rivalVoices = [];           // { filt, gain, pan, detune, start, stop, setPitch }
-  // Rival voice settle floors (#5052): gain 3 % (~0.26 dB), rate 0.004 (~7 cents).
-  const RIVAL_EPS_GAIN = 0.03, RIVAL_EPS_RATE = 0.004;
 
   const { ENGINE_VOICES, TUNE_DEF, TUNE_RANGE, LAYER_DEF, SOUND_PROFILES } = GameAudioToneModel;
   let voice = ENGINE_VOICES["default"];
@@ -400,6 +348,27 @@ var GameAudio = (function () {
   // These services are functions so a rebuild never leaves a module holding the old context.
   const signal = GameAudioSignal.create({ context: () => ctx, bus: () => sfxBus, sfxOk, oneShotOk, now });
   const { env, blip, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise } = signal;
+  // Rival engine notes and field contact: RivalAudio.engineVoices. Bound on each
+  // call so a later eval of rivals.js (the tune harness, a lazy load) wins.
+  let _poolHost = null;
+  function poolHost() {
+    if (_poolHost) return _poolHost;
+    _poolHost = {
+      ctx: () => ctx, sfxBus: () => sfxBus, focusBus: () => focusBus, revSend: () => revSend,
+      engineOn: () => engineOn, sfxOk, now, lowPower,
+      usingSamples: () => usingSamples, engBuf: () => engBuf, engLoop: () => engLoop,
+      tune: () => tune, layers: () => layers, camMix: () => camMix, engineVoices: () => ENGINE_VOICES,
+      aimGain, aimGainRel, env, clamp01, baseRate, synthHz,
+      setSpray: (n) => { sprayAhead = n; },
+    };
+    return _poolHost;
+  }
+  function ev() {
+    const RA = globalThis.RivalAudio;
+    if (!RA || !RA.engineVoices || !RA.engineVoices.bind) return null;
+    RA.engineVoices.bind(poolHost());
+    return RA.engineVoices;
+  }
   const { detectPeriod, findStableLoop } = GameAudioSignal;
   const soundtrack = GameAudioSoundtrack.create({
     context: () => ctx, master: () => master, enabled, engineRunning: () => engineOn,
@@ -899,7 +868,8 @@ var GameAudio = (function () {
                             // survive and centroidHz() would read a dead node (latent: only
                             // tests/tools call centroidHz() today, not the game loop)
     // stopEngineGraph is inlined above, so clear its per-graph state here (#8567 m1).
-    lastGearSeen = NaN; kerbLive = false; fieldArmed = false;
+    lastGearSeen = NaN; kerbLive = false;
+    { const p = ev(); if (p) p.setFieldArmed(false); }
     // No new context: keep the race's intent so the next successful init() rebuilds the engine.
     if (!createCtx()) { if (wasEngine) engineWanted = true; return; }
     reapplyContextState();
@@ -1241,80 +1211,9 @@ var GameAudio = (function () {
       applyVenue();
     }
 
-    // Rival voices. Cheap on purpose — one looping source through a lowpass,
-    // a gain and a panner each. They share engBuf with the player's own voice,
-    // so they cost no extra fetch, decode or memory.
-    // Rival voices, on WHICHEVER core is running, not only `if (usingSamples)`:
-    // the one situation where you most need to know a car is beside you — the
-    // recording failed to load and the whole mix is the fallback — must not be
-    // the one where the field goes silent. Every layer degrades to the synth.
-    //
-    // The tail (lowpass -> gain -> panner -> bus, plus the reverb send) is the
-    // same either way; only the HEAD and how you pitch it differ, so each voice
-    // carries its own start/stop/setPitch and setRivals never asks which core
-    // it is talking to. The closures are built once here, not per frame.
-    rivalPeak = usingSamples ? 0.28 : 0.055;
-    RIVAL_VOICES = lowPower() ? RIVAL_VOICES_MOBILE : RIVAL_VOICES_DESKTOP;
-    rivalVoices = [];
-    _rivalRevSm.length = 0;
-    _rivalRevSmT = 0;
-    if (ctx.createStereoPanner) {
-      for (let i = 0; i < RIVAL_VOICES; i++) {
-        const filt = ctx.createBiquadFilter();
-        filt.type = "lowpass"; filt.frequency.value = 2000;
-        const gain = ctx.createGain(); gain.gain.value = 0;
-        const pan = ctx.createStereoPanner(); pan.pan.value = 0;
-        filt.connect(gain).connect(pan).connect(focusBus);
-        if (revSend) pan.connect(revSend);   // a rival in a tunnel echoes too
-        const v = { filt, gain, pan, detune: RIVAL_DETUNE[i % RIVAL_DETUNE.length],
-                    src: null, oscs: null, start: null, stop: null, setPitch: null };
-        if (usingSamples) {
-          const src = ctx.createBufferSource();
-          src.buffer = engBuf; src.loop = true;
-          const li = engLoop;
-          src.loopStart = li.start; src.loopEnd = li.end;
-          src.playbackRate.value = 0.4;
-          src.connect(filt);
-          // Start each voice a different fraction of the way into the loop, so
-          // the four are decorrelated from the first sample rather than drifting
-          // apart over seconds as their detune ratios do the work alone.
-          const off = li.start + (li.end - li.start) * (i / RIVAL_VOICES);
-          v.src = src;
-          v.start = () => src.start(0, off);
-          v.stop = (t) => src.stop(t);
-          v.setPitch = (t, rev01, mul) => {
-            // mul carries Doppler, the slot's detune and THEIR maker's trim; the curve and
-            // the PITCH/IDLE/REV RANGE trims are the player's own, so the same car sounds the same.
-            const rate = baseRate(Math.pow(rev01, tune.curve)) * tune.pitch * mul;
-            if (Math.abs((src.playbackRate._apexRate ?? -1) - rate) > RIVAL_EPS_RATE) {
-              src.playbackRate.setTargetAtTime(rate, t, 0.06);
-              src.playbackRate._apexRate = rate;
-            }
-          };
-        } else {
-          // Two saws a hair apart — the same shape the player's own fallback
-          // uses, and the cheapest thing that is not a buzz.
-          const a = ctx.createOscillator(), b = ctx.createOscillator();
-          a.type = "sawtooth"; b.type = "sawtooth";
-          a.frequency.value = 160; b.frequency.value = 160;
-          b.detune.value = 14;                 // ~1.008x, the fallback's spread
-          a.connect(filt); b.connect(filt);
-          v.oscs = [a, b];
-          v.start = () => { a.start(); b.start(); };
-          v.stop = (t) => { a.stop(t); b.stop(t); };
-          v.setPitch = (t, rev01, mul) => {
-            // The player's synth curve and trims, as the sample branch does.
-            const f = synthHz(Math.pow(rev01, tune.curve)) * tune.pitch * mul;
-            if (Math.abs((a.frequency._apexHz ?? -1) - f) > 0.5) {
-              a.frequency.setTargetAtTime(f, t, 0.06);
-              b.frequency.setTargetAtTime(f, t, 0.06);
-              a.frequency._apexHz = f;
-            }
-          };
-        }
-        rivalVoices.push(v);
-      }
-    }
+    // Rival engine notes: same point in the graph as before (after the reverb
+    // send, before the turbo whine) so create order stays put. Owned by rivals.js.
+    { const p = ev(); if (p) p.buildRivals(); }
 
     // turbo whine: faint high sine riding above the core
     whineOsc = ctx.createOscillator();
@@ -1459,7 +1358,7 @@ var GameAudio = (function () {
     else { engA.start(); engB.start(); engC.start(); }
     whineOsc.start();
     if (subOctOsc) subOctOsc.start();
-    for (const v of rivalVoices) v.start();
+    { const p = ev(); if (p) p.startRivals(); }
     harvSrc.start();
     lfo.start();
     skidLfo.start();
@@ -1470,27 +1369,9 @@ var GameAudio = (function () {
     spraySrc.start();
     windSrc.start();
     brakeSrc.start();
-    // FIELD CONTACT pool (Radio r9): osc + filter + gain + panner.
-    // Oscillators (not looping BufferSources) so the six harvest/skid/scrub/
-    // surface/wind/brake loop contract stays intact. Built once at startEngine;
-    // fieldContact only schedules envelopes. Mobile 2 / desktop 3.
-    contactVoices = [];
-    _contactCdN = 0;
-    contactFired = contactDeniedCd = contactDeniedCap = contactDeniedGate = 0;
-    if (ctx.createStereoPanner && sfxOk()) {
-      const nContact = lowPower() ? CONTACT_VOICES_MOBILE : CONTACT_VOICES_DESKTOP;
-      for (let ci = 0; ci < nContact; ci++) {
-        const cOsc = ctx.createOscillator();
-        cOsc.type = "sawtooth"; cOsc.frequency.value = 120;
-        const cFilt = ctx.createBiquadFilter();
-        cFilt.type = "bandpass"; cFilt.frequency.value = 900; cFilt.Q.value = 1.2;
-        const cGain = ctx.createGain(); cGain.gain.value = 0;
-        const cPan = ctx.createStereoPanner(); cPan.pan.value = 0;
-        cOsc.connect(cFilt).connect(cGain).connect(cPan).connect(sfxBus);
-        contactVoices.push({ osc: cOsc, filt: cFilt, gain: cGain, pan: cPan, freeAt: 0 });
-        cOsc.start(0);
-      }
-    }
+    // Field-contact pool: after the looping beds, oscillators not BufferSources.
+    // Mobile 2 / desktop 3. Owned by rivals.js.
+    { const p = ev(); if (p) p.buildContacts(); }
 
     lastSpeed = 0;
     lastEngT = 0;
@@ -1603,10 +1484,7 @@ var GameAudio = (function () {
     stopAt(brakeSrc, t0 + 0.35);
     stopAt(whineOsc, t0 + 0.35);
     stopAt(subOctOsc, t0 + 0.35);
-    for (const v of rivalVoices) { try { v.gain.gain.setTargetAtTime(0, t0, 0.06); v.stop(t0 + 0.35); } catch (e) { /* already stopped */ } }
-    for (const v of contactVoices) {
-      try { v.gain.gain.setTargetAtTime(0, t0, 0.04); stopAt(v.osc, t0 + 0.35); } catch (e) { /* already stopped */ }
-    }
+    { const p = ev(); if (p) { p.stopRivals(t0); p.stopContacts(t0); } }
     stopAt(harvSrc, t0 + 0.35);
     stopAt(windSrc, t0 + 0.35);
     stopAt(lfo, t0 + 0.35);
@@ -1642,8 +1520,7 @@ var GameAudio = (function () {
                   deadIdleGain, deadLimGain, deadLimPitch, deadGravGain, brakeFilter, brakeGain,
                   revSend, convolver, revReturn, deadPitLim, deadCylCut, scrubFilter, scrubGain, lockFilter, lockGain,
                   surfFilter, surfGain, kerbFilter, kerbGain, sprayFilter, sprayGain];
-    for (const v of rivalVoices) { dead.push(v.filt, v.gain, v.pan); }
-    for (const v of contactVoices) { dead.push(v.filt, v.gain, v.pan); }
+    { const p = ev(); if (p) { p.buryRivals(dead); p.buryContacts(dead); } }
     queueDying(dead);
     engFilter = engGain = whineGain = harvFilter = harvGain = skidFilter = skidGain = skidLfo = skidLfoGain = lfoG = null;
     voiceFormant = windFilter = windGain = tiltEq = null;
@@ -1653,10 +1530,6 @@ var GameAudio = (function () {
     revFlare = 0; pitLimLvl = 0;
     subOctOsc = subOctGain = null;
     convolver = revSend = revReturn = null;
-    rivalVoices = [];
-    contactVoices = [];
-    fieldArmed = false;
-    _contactCdN = 0;
     idleGainRamped = false;
     rateFresh = false;
     lastGearSeen = NaN;
@@ -2183,7 +2056,7 @@ var GameAudio = (function () {
   // at LIGHTS OUT. Stationary (speed 0) keeps wind and whine gated. game.js
   // calls this on the countdown return; `_audioParamStep` still gates it.
   function setGridIdle(player, opts) {
-    fieldArmed = false;   // countdown: field contact SFX stay silent (intentional)
+    { const p = ev(); if (p) p.setFieldArmed(false); }   // countdown: field contact stays silent
     const o = opts || {};
     if (!player || o.soundOn === false || o.step === false) return;
     const idle = (typeof PhysicsConsts !== "undefined" && PhysicsConsts.IDLE_RPM) || 5000;
@@ -2617,165 +2490,12 @@ var GameAudio = (function () {
     return key;
   }
 
-  /* setRivals(list) — the field around you.
-   * Each entry: { lat, arc, wx?, wz?, rev, approach, voice, slot, net?, key? }
-   *   lat      metres to the RIGHT of the player (negative = your left)
-   *   arc      metres AHEAD of the player (negative = behind)
-   *   wx, wz   rival world position (optional; camera-relative pan when external)
-   *   rev      0..1, their engine speed
-   *   approach metres/second of LINE-OF-SIGHT closing (positive = coming at
-   *            you; 0 when level with you — js/audio/rivals.js)
-   *   voice    their power unit (ENGINE_VOICES key)
-   *   slot     which of the RIVAL_VOICES plays them, bound to the car
-   * Sorted nearest-first by js/audio/rivals.js; anything past RIVAL_VOICES is dropped.
-   *
-   * Safe to call every frame, and safe to call with [] — an empty list is how
-   * the field goes quiet when you drive away from it.
-   */
-    // Which rival row each voice plays this call (-1 = none). A row's `slot` is
-  // the voice RivalAudio bound to that CAR, so a rank swap moves no voice;
-  // a row without one (an older caller) falls back to its rank. A row whose
-  // slot is out of range (RivalAudio still collects 4; mobile only builds 2
-  // engine voices) or already taken gets the first free voice — never the
-  // rank index `k`, which reintroduced the voice-swap BUGS M32 was about.
-  const _rivalRow = [];
-  // VS FRIEND net snapshots step speed/gear ~10 Hz; solo AI revs every physics tick.
-  // Two cascaded poles (~48 ms each) on net-owned rows only — peak frame jump < 25 Hz
-  // on a ~175 Hz pitch step without lagging local AI downshifts.
-  const RIVAL_REV_NET_TAU = 0.048;
-  const _rivalRevSm = [];
-  let _rivalRevSmT = 0;
-  let _rivalPanExternal = null;
-  function rivalPanPlayerFrame(lat, arc) {
-    return 0.85 * Math.max(-1, Math.min(1, lat / Math.max(3, Math.abs(arc) + 3)));
-  }
-  function rivalPanFromCamera(basis, wx, wz) {
-    const dx = wx - basis.x, dz = wz - basis.z;
-    const lat = dx * basis.rightX + dz * basis.rightZ;
-    const arc = dx * basis.fwdX + dz * basis.fwdZ;
-    return rivalPanPlayerFrame(lat, arc);
-  }
-  function rivalSmoothedRev(vi, raw, net, key, dt) {
-    let s = _rivalRevSm[vi];
-    if (!s) s = _rivalRevSm[vi] = { key: null, a: raw, b: raw };
-    const k = key != null ? key : vi;
-    if (k !== s.key) { s.key = k; s.a = raw; s.b = raw; return raw; }
-    if (!net) return raw;
-    const alpha = 1 - Math.exp(-dt / RIVAL_REV_NET_TAU);
-    s.a += alpha * (raw - s.a);
-    s.b += alpha * (s.a - s.b);
-    return s.b;
-  }
+  /* setRivals(list) — forwarded to RivalAudio.engineVoices. The row shape
+   * (lat, arc, wx, wz, rev, approach, voice, slot, net, key) is unchanged. */
   function setRivals(list) {
-    // Race (and instant-replay scrub) call this; countdown uses setGridIdle instead.
-    // Arm field contact only while the engine graph is live — stopEngine already
-    // clears fieldArmed; a post-stop setRivals([]) (scrub exit) must not re-arm.
-    // Spray wake: nearest rival ahead within 40 m → 0..1 (RivalAudio owns the
-    // geometry; engine only stores the scalar for setEngine's wet spray bed).
-    sprayAhead = (typeof RivalAudio !== "undefined" && RivalAudio.sprayAhead)
-      ? RivalAudio.sprayAhead(list) : 0;
-    if (!engineOn || !rivalVoices.length) return;
-    fieldArmed = true;
-    const t = now();
-    const dt = _rivalRevSmT > 0 ? Math.min(0.05, t - _rivalRevSmT) : 1 / 60;
-    _rivalRevSmT = t;
-    const basis = typeof GameCams !== "undefined" && GameCams.getListenerBasis ? GameCams.getListenerBasis() : null;
-    const panExternal = !!(basis && basis.external);
-    if (_rivalPanExternal !== null && panExternal !== _rivalPanExternal) {
-      for (let i = 0; i < rivalVoices.length; i++) {
-        if (rivalVoices[i].pan && rivalVoices[i].pan.pan) rivalVoices[i].pan.pan._apexPanTgt = undefined;
-      }
-    }
-    _rivalPanExternal = panExternal;
-    const n = layers.rivals && list ? Math.min(list.length, rivalVoices.length) : 0;
-    for (let i = 0; i < rivalVoices.length; i++) _rivalRow[i] = -1;
-    let unvoiced = 0;
-    for (let k = 0; k < n; k++) {
-      const sl = list[k].slot;
-      if (Number.isInteger(sl) && sl >= 0 && sl < rivalVoices.length && _rivalRow[sl] < 0) {
-        _rivalRow[sl] = k;
-      } else if (!Number.isInteger(sl) || sl < 0) {
-        // Legacy caller with no slot: keep the old rank fallback.
-        if (_rivalRow[k] < 0) _rivalRow[k] = k; else unvoiced |= 1 << k;
-      } else {
-        unvoiced |= 1 << k;
-      }
-    }
-    for (let k = 0, free = 0; unvoiced && k < n; k++) {
-      if (!(unvoiced & (1 << k))) continue;
-      while (free < rivalVoices.length && _rivalRow[free] >= 0) free++;
-      if (free >= rivalVoices.length) break;
-      _rivalRow[free] = k;
-    }
-    for (let i = 0; i < rivalVoices.length; i++) {
-      const v = rivalVoices[i];
-      if (_rivalRow[i] < 0) { aimGain(v.gain, 0, t, 0.12); continue; }
-      const r = list[_rivalRow[i]];
-      const lat = +r.lat || 0, arc = +r.arc || 0;
-      const dist = Math.hypot(lat, arc);
-      if (!(dist < RIVAL_RANGE)) { aimGain(v.gain, 0, t, 0.12); continue; }
-
-      // PAN by the angle, not by the lateral offset alone: a car two metres to
-      // your right is hard right when it is alongside and dead ahead when it is
-      // fifty metres up the road. Dividing by the arc distance is that angle,
-      // near enough, and it keeps the image from flicking side to side as a
-      // distant car weaves.
-      // ...and never FULLY hard: at ±1 a car alongside disappears from one ear
-      // entirely, which on headphones reads as detached from the scene rather
-      // than beside you. 0.85 keeps a little of it in the far ear, which is
-      // what having two of them is for.
-      let pan;
-      if (panExternal && basis && r.wx != null && r.wz != null) pan = rivalPanFromCamera(basis, r.wx, r.wz);
-      else pan = rivalPanPlayerFrame(lat, arc);
-      // Same threshold, same reason (see aimGain): exact inequality against a
-      // continuously varying angle re-scheduled the pan every physics step.
-      // 0.004 of the -1..1 image is inaudible and well under the 0.06 s tau.
-      const _pp = v.pan.pan._apexPanTgt;
-      if (_pp === undefined || Math.abs(_pp - pan) >= 0.004) {
-        v.pan.pan.setTargetAtTime(pan, t, 0.06); v.pan.pan._apexPanTgt = pan;
-      }
-
-      // LEVEL. The first cut put a rival 5 m away at gain 0.040 against the
-      // player's own engine at ~0.54 — 22 dB down, which is not "present but
-      // not distracting", it is inaudible, and the player said so.
-      //
-      // Inverse-distance now, the model games actually use, rather than a
-      // squared linear fade: full level inside REF metres, then falling as
-      // ref/(ref + rolloff*(d - ref)), which is loud when a car is on top of
-      // you and still there at forty. Peak is ~0.28, about 6 dB under the
-      // player's own engine at speed — you should hear a car alongside as a
-      // car alongside, not as a rumour.
-      const near = RIVAL_REF / (RIVAL_REF + 1.15 * Math.max(0, dist - RIVAL_REF));
-      const behind = arc < 0 ? 0.78 : 1;   // your own engine is between you and it
-      const rv = (r.voice && ENGINE_VOICES[r.voice]) || ENGINE_VOICES["default"];
-      aimGainRel(v.gain, PAN_MAKEUP * rivalPeak * tune.rivals * camMix.rivals * near * behind * (0.55 + 0.45 * clamp01(r.rev)), t, 0.10, RIVAL_EPS_GAIN);
-
-      // Air absorbs the top end with distance, which is most of why a far car
-      // reads as far rather than merely quiet. A POWER LAW, not a scale of the
-      // level curve: `near` falls off fast enough that reusing it shut a car at
-      // twenty metres down to a muffle it has no business being at. Real air
-      // absorption is a few dB per hundred metres at 4 kHz, so the exponent is
-      // small and the near field stays open.
-      const cut = Math.max(700, Math.min(12000,
-        12000 * Math.pow(RIVAL_REF / Math.max(dist, RIVAL_REF), 0.35) * rv.cutTrim));
-      if (Math.abs((v.filt.frequency._apexCut ?? -1) - cut) > 60) {
-        v.filt.frequency.setTargetAtTime(cut, t, 0.12);
-        v.filt.frequency._apexCut = cut;
-      }
-
-      // DOPPLER. Their pitch from their own revs, shifted by how fast the gap is
-      // closing — the rise as a car comes past you is the cue.
-      // The textbook stationary-observer form, 343/(343 - v), not its first-order
-      // expansion 1 + v/343: they agree to a few cents at pit speed and diverge
-      // where the effect actually matters, which is a car arriving at 300 km/h.
-      // The ratio clamp is the real guard — the approach figure comes from two
-      // speeds sampled a frame apart and one bad frame must not chirp.
-      const closing = Math.max(-90, Math.min(90, +r.approach || 0));
-      const dop = Math.max(0.80, Math.min(1.25, 343 / (343 - closing)));
-      const rawRev = clamp01(r.rev);
-      const rev01 = rivalSmoothedRev(i, rawRev, !!r.net, r.key, dt);
-      v.setPitch(t, rev01, dop * v.detune * rv.rateTrim);   // their manufacturer's note, not yours
-    }
+    const p = ev();
+    if (p) return p.setRivals(list);
+    sprayAhead = 0;
   }
 
   function applyRivalMix() {
@@ -2784,14 +2504,8 @@ var GameAudio = (function () {
       if (RivalAudio.setMix) RivalAudio.setMix(mix);
       else if (RivalAudio._pendingAttach) RivalAudio._pendingAttach.mix = mix;
     }
-    if (mix > 0 || !ctx) return;
-    const t = now();
-    for (const v of rivalVoices) aimGain(v.gain, 0, t, 0.04);
-    for (const v of contactVoices) {
-      if (v.player) continue;
-      v.gain.gain.cancelScheduledValues(t);
-      v.gain.gain.setTargetAtTime(0, t, 0.04);
-    }
+    const p = ev();
+    if (p) p.silenceIfMuted(mix);
   }
 
   function setLayer(name, on) {
@@ -2836,7 +2550,8 @@ var GameAudio = (function () {
   function collision(impact, scrape, side) {
     const k = clamp01(impact != null ? impact : 0.6);
     const panSide = side == null || side === 0 ? 0 : Math.max(-1, Math.min(1, +side));
-    if (panSide !== 0 && scheduleContactVoice(scrape ? "scrape" : "bump", k, panSide, 1, true)) {
+    const pool = ev();
+    if (panSide !== 0 && pool && pool.scheduleContact(scrape ? "scrape" : "bump", k, panSide, 1, true)) {
       _lastPlayerContactPan = panSide;
       return;
     }
@@ -2846,110 +2561,15 @@ var GameAudio = (function () {
     if (k > 0.6) blip(70, "sine", 0.3 * (k - 0.6) / 0.4, 0.004, 0.3, 40);   // the bang under a real hit
   }
 
-  // ── FIELD CONTACT (Radio r9) ───────────────────────────────────────────
-  // Positional one-shots for rival–rival / wall / slide; pooled at startEngine.
-  // scheduleContactVoice() only schedules pan + filter + gain (no per-fire alloc).
-  function contactCdHit(key, t) {
-    if (key == null || key < 0) return false;
-    for (let i = 0; i < _contactCdN; i++) {
-      if (_contactCdKeys[i] === key) return _contactCdUntil[i] > t;
-    }
-    return false;
-  }
-  function contactCdMark(key, t) {
-    if (key == null || key < 0) return;
-    const until = t + CONTACT_COOLDOWN;
-    for (let i = 0; i < _contactCdN; i++) {
-      if (_contactCdKeys[i] === key) { _contactCdUntil[i] = until; return; }
-    }
-    if (_contactCdN < _contactCdKeys.length) {
-      _contactCdKeys[_contactCdN] = key; _contactCdUntil[_contactCdN] = until; _contactCdN++;
-      return;
-    }
-    let oldest = 0;
-    for (let i = 1; i < _contactCdN; i++) if (_contactCdUntil[i] < _contactCdUntil[oldest]) oldest = i;
-    _contactCdKeys[oldest] = key; _contactCdUntil[oldest] = until;
-  }
-  /** Shared pool schedule. `near` is 0..1 distance gain; `player` skips fieldArmed/range. */
-  function scheduleContactVoice(kind, impact, pan, near, player) {
-    if (!sfxOk() || !engineOn || !contactVoices.length) {
-      if (!player) contactDeniedGate++;
-      return false;
-    }
-    if (!player && (!fieldArmed || !layers.rivals || !(tune.rivals > 0))) { contactDeniedGate++; return false; }
-    const t = now();
-    let v = null;
-    for (let i = 0; i < contactVoices.length; i++) {
-      if (contactVoices[i].freeAt <= t) { v = contactVoices[i]; break; }
-    }
-    if (!v) { contactDeniedCap++; return false; }
-    const k = clamp01(impact != null ? impact : 0.5);
-    const kd = kind || "bump";
-    let peak, attack, decay, freq, q, fType;
-    if (kd === "scrape") {
-      peak = 0.10 + 0.16 * k; attack = 0.02; decay = 0.18 + 0.12 * k;
-      freq = 2400; q = 1.2; fType = "bandpass";
-    } else if (kd === "squeal") {
-      peak = 0.08 + 0.14 * k; attack = 0.01; decay = 0.12 + 0.10 * k;
-      freq = 1800 + 600 * k; q = 6; fType = "bandpass";
-    } else {
-      peak = 0.16 + 0.22 * k; attack = 0.005; decay = 0.14 + 0.12 * k;
-      freq = 420 + 180 * k; q = 0.9; fType = "lowpass";
-    }
-    peak *= clamp01(near != null ? near : 1) * 0.9 * (player ? 1 : tune.rivals);
-    v.player = !!player;
-    if (!(peak > 0.001)) return false;
-    v.filt.type = fType;
-    v.filt.Q.value = q;
-    v.filt.frequency.cancelScheduledValues(t);
-    v.filt.frequency.setValueAtTime(freq, t);
-    v.osc.type = kd === "squeal" ? "triangle" : kd === "scrape" ? "sawtooth" : "sine";
-    v.osc.frequency.cancelScheduledValues(t);
-    v.osc.frequency.setValueAtTime(kd === "bump" ? Math.max(55, freq * 0.35) : freq * 0.55, t);
-    const panClamped = Math.max(-1, Math.min(1, pan));
-    v.pan.pan.cancelScheduledValues(t);
-    v.pan.pan.setValueAtTime(panClamped, t);
-    env(v.gain, t, peak, attack, decay);
-    v.freeAt = t + attack + decay + 0.05;
-    contactFired++;
-    return true;
-  }
-  /** kind: "bump" | "scrape" | "squeal". impact 0..1. wx/wz world metres. carKey for cooldown. */
   function fieldContact(kind, impact, wx, wz, carKey) {
-    if (!sfxOk() || !engineOn || !fieldArmed || !contactVoices.length) {
-      contactDeniedGate++; return false;
-    }
-    const t = now();
-    const key = carKey | 0;
-    if (contactCdHit(key, t)) { contactDeniedCd++; return false; }
-    let pan = 0, dist = CONTACT_REF;
-    const basis = typeof GameCams !== "undefined" && GameCams.getListenerBasis
-      ? GameCams.getListenerBasis() : null;
-    if (basis && wx != null && wz != null && isFinite(+wx) && isFinite(+wz)) {
-      const dx = +wx - basis.x, dz = +wz - basis.z;
-      dist = Math.hypot(dx, dz);
-      const lat = dx * basis.rightX + dz * basis.rightZ;
-      const arc = dx * basis.fwdX + dz * basis.fwdZ;
-      pan = rivalPanPlayerFrame(lat, arc);
-    }
-    if (!(dist < CONTACT_RANGE)) { contactDeniedGate++; return false; }
-    const near = CONTACT_REF / (CONTACT_REF + 1.15 * Math.max(0, dist - CONTACT_REF));
-    if (!scheduleContactVoice(kind, impact, pan, near, false)) return false;
-    contactCdMark(key, t);
-    return true;
+    const p = ev();
+    return p ? p.fieldContact(kind, impact, wx, wz, carKey) : false;
   }
   function fieldContactState() {
-    return {
-      armed: fieldArmed,
-      voices: contactVoices.length,
-      live: contactVoices.filter((v) => v.freeAt > now()).length,
-      fired: contactFired,
-      deniedCd: contactDeniedCd,
-      deniedCap: contactDeniedCap,
-      deniedGate: contactDeniedGate,
-      cooldown: CONTACT_COOLDOWN,
-    };
+    const p = ev();
+    return p ? p.fieldContactState() : { armed: false, voices: 0, live: 0, fired: 0, deniedCd: 0, deniedCap: 0, deniedGate: 0, cooldown: 0.25 };
   }
+
   function offtrack() {
     noise(0.14, 0.14, 480);
     blip(95, "square", 0.14, 0.01, 0.1, 60);
@@ -3046,9 +2666,10 @@ var GameAudio = (function () {
     if (sfxEnabled && engineWanted && !engineOn) {
       startEngineGraph();
       // The teardown below cleared fieldArmed; a race that was armed stays armed (setRivals's gate).
-      if (engineOn && sfxOffArmed && rivalVoices.length) fieldArmed = true;
+      const p = ev();
+      if (engineOn && sfxOffArmed && p && p.hasVoices()) p.setFieldArmed(true);
       sfxOffArmed = false;
-    } else if (!sfxEnabled && engineOn) { engineWanted = true; sfxOffArmed = fieldArmed; stopEngineGraph(); }
+    } else if (!sfxEnabled && engineOn) { engineWanted = true; const p = ev(); sfxOffArmed = p ? p.fieldArmed() : false; stopEngineGraph(); }
     // setEngine() owns the rev-keyed music duck and stops running the instant
     // SFX go off (sfxOk()), so release it here the way stopEngine() does.
     // musicGain hangs off master, not sfxBus: without this the music stayed up
@@ -3135,8 +2756,8 @@ var GameAudio = (function () {
     fieldContactState,
     lastPlayerContactPan() { return +_lastPlayerContactPan.toFixed(4); },
     contactPoolPans() {
-      const t = now();
-      return contactVoices.filter((v) => v.freeAt > t).map((v) => +v.pan.pan.value.toFixed(4));
+      const p = ev();
+      return p ? p.contactPoolPans() : [];
     },
     setVenue,
     venue() { return { name: venueName, level: revReturn ? +revReturn.gain.value.toFixed(4) : 0, decay: venue.decay }; },
@@ -3145,18 +2766,8 @@ var GameAudio = (function () {
     /** How many rival ENGINE voices this context builds (2 on mobile, 4 else).
      *  RivalAudio caps its car→slot binding to this so a phone never assigns
      *  slot 2/3 that setRivals cannot honour without swapping on rank changes. */
-    rivalVoiceCount() { return RIVAL_VOICES; },
-    rivalState() {
-      return rivalVoices.map((v) => ({
-        gain: +v.gain.gain.value.toFixed(5),
-        pan: +v.pan.pan.value.toFixed(4),
-        // One of the two, by core: `rate` is the sample voice's playbackRate,
-        // `hz` the synth voice's fundamental. The other reads 0.
-        rate: v.src ? +v.src.playbackRate.value.toFixed(4) : 0,
-        hz: v.oscs ? +v.oscs[0].frequency.value.toFixed(2) : 0,
-        cut: Math.round(v.filt.frequency.value),
-      }));
-    },
+    rivalVoiceCount() { const p = ev(); return p ? p.voiceCount() : (lowPower() ? 2 : 4); },
+    rivalState() { const p = ev(); return p ? p.rivalState() : []; },
     tune() { return Object.assign({}, tune); },
     tuneRange() { return JSON.parse(JSON.stringify(TUNE_RANGE)); },
     tuneDefaults() { return Object.assign({}, TUNE_DEF); },
