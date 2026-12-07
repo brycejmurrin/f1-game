@@ -335,6 +335,7 @@ export function createExtras(ctx) {
       const compareIndex = run.compareIndex;
       writeSurveyProgress(outRoot, {
         state: surveyTerminalState(trackResults, run.hardFail), tracks, estimateMs, compareIndex,
+        ...(run.cleanupError && { cleanupError: run.cleanupError }),
         trackResults: trackResults.map((t) => ({ track: t.track, captured: t.captured, failed: t.failed, unattempted: t.unattempted?.length, error: t.error })),
       });
 
@@ -353,14 +354,16 @@ export function createExtras(ctx) {
         captured,
         failed,
         unattempted: trackResults.reduce((n, t) => n + (t.unattempted?.length || 0), 0),
+        ...(run.cleanupError && { cleanupError: run.cleanupError }),
         trackResults,
         compareIndex,
         panel: panelPng,
         indexHtml: compareIndex || trackResults[0]?.indexHtml,
-        hint: failed
+        hint: run.cleanupError ? "Check browser teardown with apex_status before retrying."
+          : failed
           ? "Retry with resume:true to skip finished cells, or apex_job_start {kind:\"shot_survey\"}."
           : "Gallery: open index.html; findings.json flags low_spread/near_blank cells.",
-      }, { isError: captured === 0 });
+      }, { isError: captured === 0 || Boolean(run.cleanupError) });
       return withImage(result, panelPng, args.image !== false);
     } finally {
       if (sess && !args.keepSession && args.closeSession !== false) {
