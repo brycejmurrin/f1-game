@@ -229,15 +229,17 @@ const SceneryIdentity = (function () {
       const strutCol = opts.strutCol || [0.08, 0.09, 0.12];
       const b = basis || [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
       const r = b[0], u = b[1], f = b[2];
-      // Support feet at the four corners — full-box guard.
+      // Support feet at the four corners — full-box guard, all checked before any emits.
+      const feet = [];
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         const foot = vadd(vadd(c, r, sx * w * 0.42), f, sz * depth * 0.42);
         if (rejBox(foot, [2.2, peakH * 0.4, 2.2], b)) {
           ctx.noteSuppressed("gridshellCanopy", `gridshellCanopy foot SUPPRESSED`);
           return;
         }
-        addCyl(out, foot, 0.5, peakH * 0.45, strutCol, 5, b);
+        feet.push(foot);
       }
+      for (const foot of feet) addCyl(out, foot, 0.5, peakH * 0.45, strutCol, 5, b);
       for (let j = 0; j <= rows; j++) {
         const zt = j / rows - 0.5;
         let prev = null;
