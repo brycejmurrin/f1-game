@@ -13,10 +13,63 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { createClaudeTools } from "../../tools/mcp/apex-claude-agents.mjs";
-import { createClaudeApproval, submitClaudeApproval } from "../../tools/mcp/apex-claude-auth.mjs";
+import { createClaudeApproval, createHarnessApproval, submitClaudeApproval } from "../../tools/mcp/apex-claude-auth.mjs";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
+
+test("named Grok and Cursor CLI approvals complete through browser links, separate from Cursor API keys", async (t) => {
+  const root = mkOutsideTemp("apex-auth-");
+  const grok = path.join(root, "grok");
+  const cursor = path.join(root, "cursor");
+  const bin = path.join(root, "fixture");
+  for (const profile of [grok, cursor]) fs.mkdirSync(profile, { mode: 0o700 });
+  fs.writeFileSync(bin, `#!${process.execPath}
+const fs = require("node:fs");
+const grok = Boolean(process.env.GROK_HOME);
+const profile = grok ? process.env.GROK_HOME : process.env.CURSOR_CONFIG_DIR;
+if (!profile || process.env.CURSOR_API_KEY || process.env.CURSOR_API_KEY_B || process.env.GROK_API_TOKEN || process.env.APEX_CLAUDE_AUTH_CODE) process.exit(2);
+if (!grok && (process.env.XDG_CONFIG_HOME !== profile || process.env.NO_OPEN_BROWSER !== "1" || process.env.AGENT_CLI_CREDENTIAL_STORE !== "file")) process.exit(3);
+const verb = process.argv[2];
+if (["whoami", "status"].includes(verb)) {
+  const signedIn = fs.existsSync("signed-in");
+  console.log(grok ? JSON.stringify({ isAuthenticated: signedIn }) : signedIn ? "Logged in as fixture" : "Not logged in");
+  process.exit(signedIn ? 0 : 1);
+}
+if (verb !== "login" || (grok && process.argv[3] !== "--device-auth")) process.exit(4);
+const target = "/loginDeepControl?mode=login&redirectTarget=cli&challenge=fixture&uuid=fixture";
+console.error(grok ? "https://cursor.com/api/auth/login?redirect_uri=" + encodeURIComponent(target + "&surface=grok-build") : "https://cursor.com" + target);
+const timer = setInterval(() => { if (fs.existsSync("signed-in")) { clearInterval(timer); process.exit(0); } }, 25);
+`, { mode: 0o700 });
+  const inputs = [];
+  const env = { ...cleanEnv(), APEX_GROK_BIN: bin, APEX_CURSOR_BIN: bin, APEX_HARNESS_AUTH_DIR: root,
+    CURSOR_API_KEY: "cursor-fixture-a", CURSOR_API_KEY_B: "", GROK_API_TOKEN: "grok-fixture", APEX_CLAUDE_AUTH_CODE: "approval-fixture",
+    APEX_HARNESS_ACCOUNTS: JSON.stringify({ "grok-cloud": { b: { profileDir: grok } }, "cursor-cli": { b: { profileDir: cursor } },
+      "cursor-cloud": { a: { keyEnv: "CURSOR_API_KEY" }, b: { keyEnv: "CURSOR_API_KEY_B" } } }) };
+  const auth = createHarnessApproval({ env, fetchImpl: async (url, init) => {
+    inputs.push({ url, auth: init.headers.Authorization, redirect: init.redirect });
+    return new Response(null, { status: 200 });
+  } });
+  t.after(() => { auth.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const check = (provider, account = "b", requestId) => auth.handle({ provider, account, operation: "status", ...(requestId && { requestId }) });
+  const waiting = await Promise.all(["grok-cloud", "cursor-cli"].map(provider => auth.handle({ provider, account: "b", operation: "begin" })));
+  assert.deepEqual(waiting.map(({ status, method }) => [status, method]), [["waiting", "device-link"], ["waiting", "browser-link"]]);
+  assert.ok(waiting.every(({ approvalUrl, operatorCommand }) => new URL(approvalUrl).origin === "https://cursor.com" && operatorCommand === undefined));
+  assert.equal((await check("cursor-cli", "b", waiting[0].requestId)).error, "request_not_found");
+  assert.equal((await check("cursor-cloud", "a")).status, "authenticated");
+  assert.equal((await check("cursor-cloud")).keyEnv, "CURSOR_API_KEY_B");
+  assert.deepEqual(inputs, [{ url: "https://api.cursor.com/v1/me", auth: "Bearer cursor-fixture-a", redirect: "error" }]);
+  fs.writeFileSync(path.join(grok, "signed-in"), "yes");
+  fs.writeFileSync(path.join(cursor, "signed-in"), "yes");
+  let completed;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    completed = await Promise.all(waiting.map(({ provider, requestId }) => check(provider, "b", requestId)));
+    if (completed.every(({ status }) => status === "authenticated")) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.deepEqual(completed.map(({ status }) => status), ["authenticated", "authenticated"]);
+  assert.equal((await auth.handle({ provider: "grok-cloud", account: "b", operation: "begin" })).status, "authenticated");
+});
 
 test("Claude approval accepts a code over the private socket and scopes status to its alias", async (t) => {
   const root = mkOutsideTemp("apex-auth-");

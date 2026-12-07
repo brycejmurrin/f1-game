@@ -10,14 +10,14 @@ const keyEnvs = {
   "grok-cloud": /^GROK_API_TOKEN(?:_[A-Z0-9_]+)?$/,
   "claude-managed": /^ANTHROPIC_API_KEY(?:_[A-Z0-9_]+)?$/,
 };
-const providers = [...Object.keys(keyEnvs), "claude-code"];
+const providers = [...Object.keys(keyEnvs), "claude-code", "cursor-cli"];
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const failure = (error, message) => ({ ok: false, error, message });
 const invalid = () => failure("account_config_invalid", "Check the host's APEX_HARNESS_ACCOUNTS configuration.");
 
 function validEntry(provider, entry) {
   if (!record(entry)) return false;
-  if (provider === "claude-code" || (provider === "grok-cloud" && Object.hasOwn(entry, "profileDir"))) {
+  if (provider === "claude-code" || provider === "cursor-cli" || (provider === "grok-cloud" && Object.hasOwn(entry, "profileDir"))) {
     return Object.keys(entry).length === 1 && typeof entry.profileDir === "string" && isAbsolute(entry.profileDir);
   }
   if (typeof entry.keyEnv !== "string" || entry.keyEnv.length > 80 || !keyEnvs[provider].test(entry.keyEnv)) return false;
@@ -80,8 +80,10 @@ export function listHarnessAccounts(config, provider, env) {
 
 export function harnessCliEnv(env, provider, profileDir) {
   const runtime = Object.fromEntries(Object.entries(env).filter(([name]) =>
-    /^(?:PATH|HOME|USER|LOGNAME|LANG|LC_[A-Z_]+|TZ|TMPDIR|APEX_(?:CLAUDE|GROK)_BIN|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|NODE_USE_ENV_PROXY)$/i.test(name)
+    /^(?:PATH|HOME|USER|LOGNAME|LANG|LC_[A-Z_]+|TZ|TMPDIR|APEX_(?:CLAUDE|GROK|CURSOR)_BIN|SSL_CERT_FILE|SSL_CERT_DIR|NODE_EXTRA_CA_CERTS|NODE_USE_ENV_PROXY)$/i.test(name)
     || /^(?:HTTPS?_PROXY|NO_PROXY|ALL_PROXY)$/i.test(name)));
-  return provider === "grok-cloud" ? { ...runtime, GROK_HOME: profileDir }
-    : { ...runtime, CLAUDE_CONFIG_DIR: profileDir, ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+  if (provider === "grok-cloud") return { ...runtime, GROK_HOME: profileDir };
+  if (provider === "cursor-cli") return { ...runtime, CURSOR_CONFIG_DIR: profileDir, XDG_CONFIG_HOME: profileDir,
+    AGENT_CLI_CREDENTIAL_STORE: "file", NO_OPEN_BROWSER: "1" };
+  return { ...runtime, CLAUDE_CONFIG_DIR: profileDir, ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
 }

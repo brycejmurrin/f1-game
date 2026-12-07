@@ -2009,7 +2009,7 @@
     "tools/mcp/apex-claude-auth.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
-      "preserve": "Alias-scoped approval link and status; the one-time code is received only through a private local socket"
+      "preserve": "Provider and alias scoped credential status and approval links; Claude codes use a private local socket"
     },
     "tools/mcp/apex-evidence-compare.mjs": {
       "action": "no-direct-output",

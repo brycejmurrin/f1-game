@@ -1,4 +1,4 @@
-/** @doc Start Claude Code approval and poll it while the operator submits the code over a private local socket. */
+/** @doc Check named harness credentials and start isolated Claude, Grok or Cursor CLI approvals. */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, lstatSync, unlinkSync } from "node:fs";
@@ -14,6 +14,7 @@ const codePattern = /^[A-Za-z0-9._~+/#=-]{12,1024}$/;
 const duration = 10 * 60_000;
 const fail = (error, message) => ({ ok: false, error, message });
 const active = (request) => ["starting", "waiting", "verifying"].includes(request.status);
+const authProviders = ["claude-code", "grok-cloud", "cursor-cli", "cursor-cloud"];
 
 export const CLAUDE_AUTH_CATALOG = {
   name: "apex_claude_auth", week: 6, kind: "tree",
@@ -24,8 +25,17 @@ export const CLAUDE_AUTH_CATALOG = {
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 };
 
+export const HARNESS_AUTH_CATALOG = {
+  ...CLAUDE_AUTH_CATALOG,
+  name: "apex_harness_auth",
+  description: "Tree — check or begin auth by provider and account. Claude uses private code submission; Grok and Cursor CLI use browser approval. Cursor Cloud API credentials are host bindings. Use status with the request ID to poll an approval.",
+  inputSchema: { ...CLAUDE_AUTH_CATALOG.inputSchema, properties: {
+    ...CLAUDE_AUTH_CATALOG.inputSchema.properties, provider: { type: "string", enum: authProviders },
+  }, required: ["operation", "provider", "account"] },
+};
+
 function socketPath(env, id) {
-  const directory = env.APEX_CLAUDE_AUTH_DIR;
+  const directory = env.APEX_HARNESS_AUTH_DIR || env.APEX_CLAUDE_AUTH_DIR;
   if (!requestPattern.test(id) || typeof directory !== "string" || !path.isAbsolute(directory)) return null;
   try {
     const info = lstatSync(directory);
@@ -36,22 +46,64 @@ function socketPath(env, id) {
 }
 
 function snapshot(request) {
-  return { ok: true, account: request.account, requestId: request.id, status: request.status, expiresAt: new Date(request.deadline).toISOString() };
+  return { ok: true, provider: request.provider, account: request.account, method: request.method, requestId: request.id,
+    status: request.status, expiresAt: new Date(request.deadline).toISOString() };
 }
 
-async function authStatus(env, cwd, signal) {
-  const result = await runClaude(["auth", "status", "--json"], { env, cwd, signal, timeoutMs: 15_000 });
-  if (result.error) return null;
+function cliAuth(provider, env) {
+  if (provider === "grok-cloud") return { bin: env.APEX_GROK_BIN || "grok", verify: ["whoami", "--format", "json"],
+    login: ["login", "--device-auth"], method: "device-link" };
+  if (provider === "cursor-cli") return { bin: env.APEX_CURSOR_BIN || "agent", verify: ["status"], login: ["login"], method: "browser-link" };
+  return { bin: env.APEX_CLAUDE_BIN || "claude", verify: ["auth", "status", "--json"], method: "operator-code" };
+}
+
+async function authStatus(provider, env, cwd, signal) {
+  const cli = cliAuth(provider, env);
+  const result = await runClaude(cli.verify, { env, cwd, signal, executable: cli.bin, timeoutMs: 15_000 });
+  if (result.error) return result.error === "cli_unavailable" ? "cli_unavailable" : "auth_unavailable";
+  if (provider === "cursor-cli") {
+    const output = `${result.stdout}\n${result.stderr}`;
+    if (result.exit === 0 && /(?:^|\n)\s*(?:[✔✓]\s*)?(?:Logged in as\b|Authenticated\b)/i.test(output)) return "authenticated";
+    return /\b(?:not logged in|not authenticated|login required)\b/i.test(output) ? "login_required" : "auth_unavailable";
+  }
   try {
     const data = JSON.parse(result.stdout);
-    return typeof data?.loggedIn === "boolean" && (!data.loggedIn || result.exit === 0) ? data : null;
-  } catch { return null; }
+    if (provider === "grok-cloud") {
+      if (data?.isAuthenticated === false) return "login_required";
+      return data?.isAuthenticated === true && result.exit === 0 ? "authenticated" : "auth_unavailable";
+    }
+    if (data?.loggedIn === false) return "login_required";
+    if (data?.loggedIn && result.exit === 0) return data.authMethod === "claude.ai" ? "authenticated" : "profile_in_use";
+  } catch { /* the CLI did not identify the account */ }
+  return "auth_unavailable";
+}
+
+function approvalUrl(provider, output) {
+  for (const match of output.matchAll(/https:\/\/[^\s\x07\x1b<>"']{1,2500}(?=[\s\x07\x1b])/g)) {
+    try {
+      const url = new URL(match[0]);
+      if (url.username || url.password || url.hash || !url.search) continue;
+      if (provider === "claude-code") {
+        if (url.origin === "https://claude.ai" && url.pathname === "/oauth/authorize") return match[0];
+        continue;
+      }
+      if (url.origin !== "https://cursor.com") continue;
+      const target = url.pathname === "/api/auth/login" ? url.searchParams.get("redirect_uri") : null;
+      const redirect = target?.startsWith("/loginDeepControl?") ? new URL(target, url.origin) : url;
+      const surface = redirect.searchParams.get("surface");
+      if (redirect.pathname !== "/loginDeepControl" || redirect.searchParams.get("mode") !== "login"
+          || redirect.searchParams.get("redirectTarget") !== "cli" || !redirect.searchParams.get("challenge") || !redirect.searchParams.get("uuid")) continue;
+      if (provider === "cursor-cli" ? surface !== "grok-build" : surface === "grok-build") return match[0];
+    } catch { /* ignore unrecognized output */ }
+  }
+  return null;
 }
 
 function startApproval(request, { cliEnv, profile, socket, signal }) {
   return new Promise((resolve) => {
     let child, startupTimer, expiryTimer, checking = false, bound = false;
-    let startupOutput = "";
+    const cli = cliAuth(request.provider, cliEnv);
+    const startupOutput = { stdout: "", stderr: "" };
     let answerSent = false;
     const answer = (result) => {
       if (answerSent) return;
@@ -61,11 +113,11 @@ function startApproval(request, { cliEnv, profile, socket, signal }) {
       resolve(result);
     };
     const dispose = () => {
-      server.close();
+      server?.close();
       if (bound) {
         try { unlinkSync(socket); } catch { /* the server removed its socket */ }
       }
-      child?.stdin.destroy();
+      child?.stdin?.destroy();
       if (child?.pid && child.exitCode === null) {
         try { process.kill(-child.pid, "SIGTERM"); } catch { /* process already exited */ }
       }
@@ -77,11 +129,11 @@ function startApproval(request, { cliEnv, profile, socket, signal }) {
       process.removeListener("exit", dispose);
       dispose();
       delete request.cancel;
-      answer(fail("approval_unavailable", "Claude Code did not start an approval request."));
+      answer(fail("approval_unavailable", "The provider CLI did not start an approval request."));
     };
     const abort = () => stop("failed");
     request.cancel = abort;
-    const server = createServer((conn) => {
+    const server = socket ? createServer((conn) => {
       conn.setEncoding("utf8");
       conn.setTimeout(5000, () => conn.destroy());
       conn.on("error", () => {});
@@ -97,82 +149,124 @@ function startApproval(request, { cliEnv, profile, socket, signal }) {
         child.stdin.write(`${code}\n`, (error) => { if (error) stop("failed"); });
         conn.end("accepted\n");
       });
-    });
-    server.maxConnections = 4;
-    server.on("error", () => stop("failed"));
+    }) : null;
+    if (server) {
+      server.maxConnections = 4;
+      server.on("error", () => stop("failed"));
+    }
     process.once("exit", dispose);
     startupTimer = setTimeout(abort, 15_000);
     expiryTimer = setTimeout(() => stop("expired"), duration);
     signal?.addEventListener("abort", abort, { once: true });
     if (signal?.aborted) return abort();
-    server.listen(socket, () => {
-      bound = true;
+    const launch = () => {
       if (!active(request)) return dispose();
-      try { chmodSync(socket, 0o600); } catch { return stop("failed"); }
-      child = spawn("script", ["-q", "-e", "-E", "never", "-c", 'exec "$APEX_PRIVATE_CLAUDE_BIN" auth login --claudeai', "/dev/null"], {
-        cwd: profile, detached: true, env: { ...cliEnv, SHELL: "/bin/sh", BROWSER: "/bin/false", APEX_PRIVATE_CLAUDE_BIN: cliEnv.APEX_CLAUDE_BIN || "claude" },
-        stdio: ["pipe", "pipe", "ignore"],
-      });
-      child.stdin.on("error", () => stop("failed"));
+      const options = { cwd: profile, detached: true, env: cliEnv, stdio: ["ignore", "pipe", "pipe"] };
+      child = socket
+        ? spawn("script", ["-q", "-e", "-E", "never", "-c", 'exec "$APEX_PRIVATE_CLAUDE_BIN" auth login --claudeai', "/dev/null"], {
+          ...options, env: { ...cliEnv, SHELL: "/bin/sh", BROWSER: "/bin/false", APEX_PRIVATE_CLAUDE_BIN: cli.bin }, stdio: ["pipe", "pipe", "pipe"],
+        })
+        : spawn(cli.bin, cli.login, options);
+      child.stdin?.on("error", () => stop("failed"));
       child.once("error", () => stop("failed"));
-      child.stdout.setEncoding("utf8");
-      child.stdout.on("data", (text) => {
-        if (request.status !== "starting") return;
-        startupOutput += text;
-        if (startupOutput.length > 16_384) return stop("failed");
-        const url = /https:\/\/claude\.ai\/oauth\/authorize\?[A-Za-z0-9._~%=&+/-]{1,2000}(?=[\s\x07\x1b])/.exec(startupOutput)?.[0];
-        if (!url) return;
-        startupOutput = "";
-        request.status = "waiting";
-        answer({ ...snapshot(request), approvalUrl: url, operatorCommand: `node tools/mcp/claude-code-profile.mjs approve ${request.id}` });
-      });
+      for (const stream of ["stdout", "stderr"]) {
+        child[stream].setEncoding("utf8");
+        child[stream].on("data", (text) => {
+          if (request.status !== "starting") return;
+          startupOutput[stream] += text;
+          if (startupOutput[stream].length > 16_384) return stop("failed");
+          const url = approvalUrl(request.provider, startupOutput[stream]);
+          if (!url) return;
+          startupOutput.stdout = startupOutput.stderr = "";
+          request.status = "waiting";
+          answer({ ...snapshot(request), approvalUrl: url,
+            ...(socket && { operatorCommand: `node tools/mcp/claude-code-profile.mjs approve ${request.id}` }) });
+        });
+      }
       child.once("close", async (exit) => {
         if (!active(request) || checking) return;
-        if (exit !== 0 || request.status !== "verifying") return stop("failed");
+        if (exit !== 0 || (socket ? request.status !== "verifying" : request.status !== "waiting")) return stop("failed");
         checking = true;
-        const verified = await authStatus(cliEnv, profile);
-        stop(verified?.loggedIn && verified.authMethod === "claude.ai" ? "authenticated" : "failed");
+        request.status = "verifying";
+        const verified = await authStatus(request.provider, cliEnv, profile);
+        stop(verified === "authenticated" ? "authenticated" : "failed");
       });
+    };
+    if (!server) return launch();
+    server.listen(socket, () => {
+      bound = true;
+      try { chmodSync(socket, 0o600); } catch { return stop("failed"); }
+      launch();
     });
   });
 }
 
-export function createClaudeApproval({ env = process.env, mock = () => false } = {}) {
+async function checkKey(key, fetchImpl, signal) {
+  const timeout = AbortSignal.timeout(10_000);
+  try {
+    const response = await fetchImpl("https://api.cursor.com/v1/me", {
+      headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    await response.body?.cancel();
+    if (response.ok) return "authenticated";
+    return [401, 403].includes(response.status) ? "credential_rejected" : "auth_unavailable";
+  } catch { return "auth_unavailable"; }
+}
+
+export function createHarnessApproval({ env = process.env, mock = () => false, fetchImpl = fetch } = {}) {
   const requests = new Map();
   const handle = async (args, { signal } = {}) => {
-    const { operation, account, requestId, dryRun } = args;
-    if (Object.keys(args).some((key) => !["operation", "account", "requestId", "dryRun"].includes(key)) || !["begin", "status"].includes(operation)
+    const { operation, provider, account, requestId, dryRun } = args;
+    if (Object.keys(args).some((key) => !["operation", "provider", "account", "requestId", "dryRun"].includes(key)) || !["begin", "status"].includes(operation)
+        || !authProviders.includes(provider)
         || typeof account !== "string" || !accountPattern.test(account) || (dryRun !== undefined && typeof dryRun !== "boolean")
-        || (operation === "begin" ? requestId !== undefined : typeof requestId !== "string" || !requestPattern.test(requestId))) {
-      return fail("bad_args", "Choose a Claude account and pass a request ID only when checking status.");
+        || (requestId !== undefined && (operation !== "status" || typeof requestId !== "string" || !requestPattern.test(requestId)))) {
+      return fail("bad_args", "Choose a provider and account, and pass a request ID only when checking status.");
     }
-    if (dryRun || mock()) return { ok: true, dryRun: true, account, operation };
-    const selected = selectHarnessAccount(harnessAccounts(env), "claude-code", account, env);
+    if (dryRun || mock()) return { ok: true, dryRun: true, provider, account, operation };
+    const config = harnessAccounts(env);
+    const selected = selectHarnessAccount(config, provider, account, env);
+    if (!selected.ok && selected.error === "missing_credential" && !requestId) {
+      return { ok: true, provider, account, method: "api-key", status: "credential_required", keyEnv: config.registry[provider][account].keyEnv };
+    }
     if (!selected.ok) return selected;
     const profile = selected.profileDir;
-    if (operation === "status") {
+    if (requestId) {
       const request = requests.get(requestId);
-      return request?.account === account && request.profile === profile ? snapshot(request) : fail("request_not_found", "No approval request for this account on this MCP process.");
+      return request?.provider === provider && request.account === account && request.profile === profile ? snapshot(request)
+        : fail("request_not_found", "No approval request for this provider and account on this MCP process.");
     }
+    if (selected.key) return { ok: true, provider, account, method: "api-key", status: await checkKey(selected.key, fetchImpl, signal) };
+    const cliEnv = harnessCliEnv(env, provider, profile);
+    const { method } = cliAuth(provider, cliEnv);
+    const status = await authStatus(provider, cliEnv, profile, signal);
+    if (operation === "status" || status !== "login_required") return { ok: true, provider, account, method, status };
     const id = randomBytes(12).toString("hex");
     const socket = socketPath(env, id);
-    if (!socket) return fail("approval_disabled", "Configure APEX_CLAUDE_AUTH_DIR as a private host directory to enable approval.");
-    const cliEnv = harnessCliEnv(env, "claude-code", profile);
-    const signedIn = await authStatus(cliEnv, profile, signal);
-    if (!signedIn) return fail("auth_unavailable", "Could not verify the selected CLI profile.");
-    if (signedIn.loggedIn) return signedIn.authMethod === "claude.ai" ? { ok: true, account, status: "authenticated" }
-      : fail("profile_in_use", "The selected profile already uses another sign-in method.");
+    if (!socket) return fail("approval_disabled", "Configure APEX_HARNESS_AUTH_DIR as a private host directory to enable approval.");
     const now = Date.now();
     for (const request of requests.values()) if (!active(request) && request.deadline + duration < now) requests.delete(request.id);
     if ([...requests.values()].some((request) => request.profile === profile && active(request))) {
       return fail("approval_pending", "This profile already has a pending request.");
     }
     if (requests.size >= 64 || [...requests.values()].filter(active).length >= 8) return fail("approval_limit", "Too many recent approval requests.");
-    const request = { account, id, profile, status: "starting", deadline: now + duration };
+    const request = { provider, account, id, profile, method, status: "starting", deadline: now + duration };
     requests.set(id, request);
-    return startApproval(request, { cliEnv, profile, socket, signal });
+    return startApproval(request, { cliEnv, profile, socket: method === "operator-code" ? socket : null, signal });
   };
   return { handle, close: () => { for (const request of requests.values()) request.cancel?.(); } };
+}
+
+export function createClaudeApproval(options, shared = createHarnessApproval(options)) {
+  return { close: shared.close, handle: async (args, context) => {
+    if (Object.hasOwn(args, "provider") || (args.operation === "status" && args.requestId === undefined)) {
+      return fail("bad_args", "Choose a Claude account and include its request ID when checking approval status.");
+    }
+    const { provider, method, ...body } = await shared.handle({ ...args, provider: "claude-code" }, context);
+    if (body.status === "profile_in_use") return fail("profile_in_use", "The selected profile already uses another sign-in method.");
+    if (["cli_unavailable", "auth_unavailable"].includes(body.status)) return fail("auth_unavailable", "Could not verify the selected CLI profile.");
+    return body;
+  } };
 }
 
 export async function submitClaudeApproval(id, code, env = process.env) {

@@ -395,6 +395,7 @@ adds raised the roster again. Use `tools/list` or `apex_help` for the live count
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
 | `apex_claude_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
+| `apex_harness_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_inbox` | `mcp/apex-harness-inbox.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
@@ -528,7 +529,8 @@ through this server. What that means on this surface:
     "claude-managed": {
       "work": {"keyEnv": "ANTHROPIC_API_KEY_WORK", "agentId": "agent_example"}
     },
-    "claude-code": {"work": {"profileDir": "/srv/apex/claude-work"}}
+    "claude-code": {"work": {"profileDir": "/srv/apex/claude-work"}},
+    "cursor-cli": {"work": {"profileDir": "/srv/apex/cursor-work"}}
   }
   ```
 
@@ -563,21 +565,28 @@ through this server. What that means on this surface:
   `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
   references. Use the picker to see live cloud history and open a transcript.
 
-  For agent-initiated sign-in, the MCP host operator can set
-  `APEX_CLAUDE_AUTH_DIR` to a short absolute directory owned by the MCP user
-  with mode `0700`. Use a dedicated account alias and a persistent MCP server.
-  Call `apex_claude_auth` with `{"operation":"begin","account":"work"}`.
-  The result contains a Claude approval URL, a request ID and an operator
-  command. Approve the link and run the command on the MCP host. It accepts
-  the code at a hidden prompt or from a temporary `APEX_CLAUDE_AUTH_CODE`
-  secret on that same host. Remove the temporary binding after use.
+  Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
+  to check a configured alias. A key binding is checked against the Cursor Cloud
+  Agents identity endpoint. A missing key returns its binding name. An agent
+  whose own executor needs a key can request a Vault-backed binding through
+  its Cloud Environment. Cursor CLI sign-in uses its private `cursor-cli`
+  profile. Cursor Cloud Agents reads use the separate `cursor-cloud` API key.
 
-  Poll with `{"operation":"status","account":"work","requestId":"…"}`.
-  Approval requests expire after ten minutes and are scoped to the same
-  account and MCP process. An already signed-in profile returns
-  `authenticated` without starting a new request. A code belongs in the
-  private handoff. An agent whose own executor needs a separate API key can
-  request a Vault-backed binding through that executor's Cloud Environment.
+  For link sign-in, set `APEX_HARNESS_AUTH_DIR` to a short absolute directory
+  owned by the MCP user with mode `0700`. `APEX_CLAUDE_AUTH_DIR` remains an
+  alias. Use a dedicated account and a persistent MCP server, then call the
+  shared tool with `operation: "begin"`. An authenticated profile is reused.
+  Grok uses `grok login --device-auth`. Cursor CLI uses `agent login` with its
+  own configuration directory, owner-only file storage, and browser launch
+  disabled. Set `APEX_GROK_BIN` or `APEX_CURSOR_BIN` when the installed CLI
+  is outside `PATH`. Browser approval completes those requests in the provider
+  CLI. For Claude, the response also includes the private operator command.
+  Run that command on the MCP host and enter the code at its hidden prompt
+  or bind it temporarily as `APEX_CLAUDE_AUTH_CODE`. Remove that binding after use.
+
+  To poll, send `operation: "status"` with the same provider, account, and
+  `requestId`. Requests expire after ten minutes and stay within one MCP
+  process. The existing `apex_claude_auth` tool remains available for Claude.
 
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.
