@@ -1031,13 +1031,13 @@ const DEFERRED = {
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
     "js/render/three/tsl-post.js",
     "js/render/three/tsl-aa.js",   // TLXAA: TRAA / supersample / HDR-out maths (desktop tiers)
-    "js/render/three/tlx-util.js",           // TLXUtil: eval-time latches for chunked/post/shadow/matpack/mirror (#7151)
     "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
     "js/render/three/tlx-post-discard.js",   // TLXShaders.postDiscard: read when postChain() builds a chain, not at eval
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
+    "js/render/three/tlx-util.js",
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
@@ -1768,12 +1768,7 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-chunked.js", "js/render/three/tlx.js"],  // TLX.create invokes TLXShaders.chunked
   ["js/render/three/tsl-post.js", "js/render/three/tlx-post.js"], // postChain invokes TLXShaders.post
   ["js/render/three/tlx-post.js", "js/render/three/tlx.js"],     // TLX.create invokes TLXShaders.postChain
-  ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js + chunked/shadow/… read TLXUtil at eval
-  ["js/render/three/tlx-util.js", "js/render/three/tlx-chunked.js"],
-  ["js/render/three/tlx-util.js", "js/render/three/tlx-shadow.js"],
-  ["js/render/three/tlx-util.js", "js/render/three/tlx-post-discard.js"],
-  ["js/render/three/tlx-util.js", "js/render/three/tlx-matpack.js"],
-  ["js/render/three/tlx-util.js", "js/render/three/tlx-mirror.js"],
+  ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
   ["js/render/shared/soft-waiters.js", "js/render/three/tlx-softblit.js"], // notify / await at call time

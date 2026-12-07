@@ -29,7 +29,7 @@
   // Off-switch AND the A/B handle: apex26.tlxPack="0" keeps every attribute
   // Float32 and every absent one its own array — the pre-pack behaviour, on
   // the same build, so a look regression can be attributed rather than argued.
-  const packOn = TLXUtil.latchOn("apex26.tlxPack");
+  const packOn = (function () { try { return localStorage.getItem("apex26.tlxPack") !== "0"; } catch (_) { return true; } })();
   const packStats = { on: packOn, small: 0, wide: 0, zero: 0, savedMB: 0,
     // WHICH kind refused to quantise, how many vertices it cost, and the worst
     // value that pushed it out of range. "29 stayed wide" is not actionable;
@@ -128,7 +128,7 @@
   // has only 2-/4-wide 8/16-bit formats; an undefined fmt24 (the
   // tools/gfx/tlx-pack-check.cjs lift) keeps the raw pack.
   // apex26.tlxPad4="0" restores the narrow strides.
-  const pad4On = TLXUtil.latchOn("apex26.tlxPad4");
+  const pad4On = (function () { try { return localStorage.getItem("apex26.tlxPad4") !== "0"; } catch (_) { return true; } })();
   packStats.pad4On = pad4On;
   function _fromHalf(h) {
     const s = (h & 0x8000) ? -1 : 1, e = (h >> 10) & 0x1f, m = h & 0x3ff;
