@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
 const TOKEN_KEY = "apex26.spotify.token";
@@ -92,6 +93,7 @@ function load(fetchImpl, opts = {}) {
   };
   sandbox.window = sandbox;
   Object.assign(sandbox, opts.globals || {});   // e.g. a fake GameAudio that records setMusicBackend
+  seedGameAudioSignalBridge(sandbox);
   const ctx = vm.createContext(sandbox);
   seedStore(ctx);   // spotify.js keeps its keys through GameStore.store's raw lane, over the fake localStorage above
   vm.runInContext(SRC, ctx, { filename: absSrc("js/audio/spotify.js") });

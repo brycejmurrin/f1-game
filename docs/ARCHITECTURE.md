@@ -141,7 +141,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
-| `pack-decode.js` | `PackDecode` | LAZY_PACK_DECODE | PackDecode: the material strips' own bytes, no GPU (#8014 m2, #7489 P9b). |
+| `strip.js` | `PngStripCore` | LAZY_PACK_DECODE | PngStripCore: the one pack-strip PNG reader (#7926 m11, #8341 row 6). |
+| `pack-decode.js` | `PackDecode` | LAZY_PACK_DECODE | PackDecode: the page side of the one pack-strip reader (#7926 m11). |
 
 **`js/perf/`**
 
@@ -763,13 +764,13 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-gi.js` | `TLXShaders` | DEFERRED:three | TLXShaders.gi: the desktop-tier screen-space passes of the TLX backend (GTAO, SSGI, DoF, motion blur) and their tier plan. |
 | `tsl-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.post: the TSL post-chain shaders for the TLX backend (M8). |
 | `tsl-aa.js` | `TLXAA` | DEFERRED:three | TLXAA: the desktop-tier anti-aliasing and output maths for TLX (docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md, features traa / superSample / ss2x / hdrOut). |
+| `tlx-util.js` | `TLXUtil` | DEFERRED:three | TLXUtil: module-level helpers carved out of tlx.js (#6821, #6607 row 8): pumpAnimation (three's rAF pump), texStandIn (the 1x1 canvas a released texture… |
 | `tlx-shadow-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.csmMath: the pure maths of the GRAPHICS: EXTREME shadow extras (far sun cascades and extra lamp maps), carved out of tlx-shadow.js (#7926 m4). |
 | `tlx-shadow.js` | `TLXShaders` | DEFERRED:three | TLXShaders.shadowSys: the three-map shadow subsystem for the TLX backend (M4). |
 | `tlx-chunked.js` | `TLXShaders` | DEFERRED:three | TLXShaders.chunked: the chunked-mesh subsystem for the TLX backend (M7). |
 | `tlx-post-discard.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postDiscard: the scene target's store DISCARDS, carved verbatim out of tlx-post.js (#7926 m4): the depth (A-P1), the ssrTag (A-P2) and the velocity… |
 | `tlx-post.js` | `TLXShaders` | DEFERRED:three | TLXShaders.postChain: the post-processing ORCHESTRATION for the TLX backend (M8). |
 | `tlx-mem.js` | `TLXShaders` | DEFERRED:three | TLXShaders.memCensus: the texture / render-target / buffer byte census for the TLX backend, the three-path answer to GLX.texCensus() (glx.js). |
-| `tlx-util.js` | `TLXUtil` | DEFERRED:three | TLXUtil: module-level helpers carved out of tlx.js (#6821, #6607 row 8): pumpAnimation (three's rAF pump), texStandIn (the 1x1 canvas a released texture… |
 | `tlx-texpool.js` | `TLXTexPool` | DEFERRED:three | TLXTexPool: the retired-texture pool carved out of tlx.js (#6821, #6479 row 10). |
 | `tlx-mirror.js` | `TLXMirror` | DEFERRED:three | TLXMirror: the rear-view mirror TARGET carved out of tlx.js (#7875 PR B, #7335 P3): the render target's shape (A·W14: the scene pass's attachment list, so the… |
 | `tlx-matpack.js` | `TLXMatPack` | DEFERRED:three | TLXMatPack: the baked PBR material pack carved out of tlx.js (#7875 PR B2, #7335 P3): the 1×1×17 placeholder arrays tsl-lit binds at factory time, the layer… |

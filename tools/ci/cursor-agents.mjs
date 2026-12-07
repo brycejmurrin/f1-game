@@ -48,6 +48,28 @@ export { errorHead, parseSse };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const BASE = "https://api.cursor.com";
 const DEFAULT_DIR = path.join(ROOT, "artifacts", "cursor-dumps");
+const RUN_ID = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
+
+class CursorRequestError extends Error {
+  constructor(message, status, cause) {
+    super(message, { cause });
+    this.status = status;
+  }
+}
+
+function cursorReadFailure(error) {
+  if (!(error instanceof CursorRequestError)) return null;
+  const status = error.status;
+  if (status) {
+    const code = { 401: "provider_auth_failed", 403: "provider_access_denied", 404: "session_not_found", 410: "transcript_expired", 429: "rate_limited" }[status] || "provider_error";
+    return { code, status, message: `Cursor returned HTTP ${status}.` };
+  }
+  const cause = error.cause;
+  const proxyDenied = /\b(?:proxy|CONNECT)\b.*\b403\b/i.test(String(cause?.cause?.message || cause?.message || ""));
+  if (proxyDenied) return { code: "egress_blocked", message: "The proxy denied access to Cursor." };
+  if (cause?.name === "TimeoutError") return { code: "timeout", message: "The Cursor request timed out." };
+  return { code: "transport_error", message: "Could not reach Cursor." };
+}
 
 /** Injectable clock: tests replace `sleep` and `now` so no wall time passes. */
 export const clock = { sleep: (ms) => new Promise((r) => setTimeout(r, ms)), now: () => Date.now() };
@@ -67,27 +89,43 @@ export function retryAfterMs(headerValue, attempt, now = Date.now()) {
 /** One API call. GETs retry 429/5xx; a write retries 429 only (the request was not processed), plus 5xx when `retry5xx` (idempotent create). */
 async function api(route, { accept = "application/json", tries = 6, method = "GET", body, retry5xx = false, signal } = {}) {
   const key = process.env.CURSOR_API_KEY;
+  const mcpRead = process.env.APEX_CURSOR_MCP === "1" && method === "GET";
   if (!key) {
     console.log("BLOCKED no CURSOR_API_KEY in the environment");
+    if (mcpRead) console.log(JSON.stringify({
+      providerError: { code: "missing_credential", message: "No CURSOR_API_KEY in the environment." },
+    }));
     process.exit(2);
   }
   const headers = { Authorization: `Bearer ${key}`, Accept: accept };
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  let status;
   for (let a = 0; a < tries; a++) {
-    const r = await fetch(BASE + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+    let r;
+    try {
+      r = await fetch(BASE + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+    } catch (cause) {
+      // Preserve the original exception for native CLI/SDK callers. Only the
+      // MCP wrapper emits the sanitized network classification.
+      if (!mcpRead) throw cause;
+      throw new CursorRequestError("Could not reach Cursor.", undefined, cause);
+    }
+    status = r.status;
     const again = r.status === 429 || (r.status >= 500 && (method === "GET" || retry5xx));
-    if (again) {
+    // Return the provider verdict immediately to MCP callers instead of
+    // letting the native CLI's backoff consume the whole tool deadline.
+    if (again && !mcpRead) {
       await sleep(r.status === 429 ? retryAfterMs(r.headers.get("retry-after"), a, clock.now()) : retryAfterMs(null, a));
       continue;
     }
     return r;
   }
-  throw new Error(`${route}: still failing after ${tries} tries`);
+  throw new CursorRequestError(`${route}: still failing after ${tries} tries`, status);
 }
 
 const json = async (route) => {
   const r = await api(route);
-  if (!r.ok) throw new Error(`${route}: HTTP ${r.status}`);
+  if (!r.ok) throw new CursorRequestError(`${route}: HTTP ${r.status}`, r.status);
   return r.json();
 };
 
@@ -551,7 +589,7 @@ async function apiError(r) {
 const envNamesNote = (envVars, mcpServers) =>
   `${envVars && Object.keys(envVars).length ? ` envNames=${Object.keys(envVars).join(",")}` : ""}${mcpServers?.envRefs?.length ? ` mcpEnvRefs=${mcpServers.envRefs.join(",")}` : ""}`;
 
-const fail = (e, what) => new Error(`${what}: HTTP ${e.status} ${e.code}${e.message ? ` — ${e.message.slice(0, 200)}` : ""}`);
+const fail = (e, what) => new CursorRequestError(`${what}: HTTP ${e.status} ${e.code}${e.message ? ` — ${e.message.slice(0, 200)}` : ""}`, e.status);
 
 /** Launch one agent. Records the id BEFORE the request so a crash mid-flight still leaves it manageable; a failed create un-records it. */
 export async function launchAgent(opts, { file = allowFile() } = {}) {
@@ -665,6 +703,29 @@ export async function listAgents(limit, { prUrl, includeArchived } = {}) {
     if (!cursor || !(d.items || []).length) break;
   }
   return out.slice(0, limit);
+}
+
+/** Machine-readable identifiers shared with the Apex Cursor transcript reader. */
+function cursorSessionRef(agent) {
+  if (typeof agent?.id !== "string" || !AGENT_ID.test(agent.id)) return null;
+  const latestRunId = agent.latestRunId;
+  return {
+    id: agent.id,
+    status: typeof agent.status === "string" && /^[A-Z_]{1,32}$/.test(agent.status) ? agent.status : null,
+    latestRunId: typeof latestRunId === "string" && RUN_ID.test(latestRunId) ? latestRunId : null,
+  };
+}
+
+async function statusAgent(id) {
+  const [agent, result] = await Promise.all([json(`/v1/agents/${id}`), json(`/v1/agents/${id}/runs`)]);
+  const session = cursorSessionRef(agent);
+  if (process.env.APEX_CURSOR_MCP === "1" && session?.id.toLowerCase() !== id.toLowerCase()) {
+    throw new Error("Cursor did not return the requested agent ID.");
+  }
+  const runs = result.items || [];
+  const durationMs = runs.reduce((sum, run) => sum + (run.durationMs || 0), 0);
+  const line = `AGENT ${agent.id} ${agent.status} run=${agent.latestRunId} runs=${runs.length} durMin=${Math.round(durationMs / 60000)} last=${runs[0]?.status || "-"}`;
+  return { line, session };
 }
 
 // Streams are retained 24 h (`X-Cursor-Stream-Retention-Seconds: 86400`). Measured 2026-10-20 on 45 fleet runs: all 43
@@ -840,17 +901,20 @@ async function main() {
   const dir = path.resolve(flag(rest, "--dir", DEFAULT_DIR));
   if (cmd === "list") {
     const opts = { prUrl: flag(rest, "--pr"), includeArchived: has(rest, "--include-archived") };
-    for (const a of await listAgents(Number(flag(rest, "--limit", 20)), opts)) {
+    const agents = await listAgents(Number(flag(rest, "--limit", 20)), opts);
+    for (const a of agents) {
       const repo = (a.repos?.[0]?.url || "-").split("/").pop();
       console.log(`AGENT ${a.id} ${a.status} ${repo} ${a.updatedAt} "${(a.name || "").slice(0, 40)}"`);
     }
+    if (process.env.APEX_CURSOR_MCP === "1") console.log(JSON.stringify({
+      scope: "credential", items: agents.map(cursorSessionRef).filter(Boolean),
+    }));
   } else if (cmd === "status") {
     const id = rest[0];
     if (!id) throw new Error("status <agent-id>");
-    const [a, runs] = await Promise.all([json(`/v1/agents/${id}`), json(`/v1/agents/${id}/runs`)]);
-    const r = runs.items || [];
-    const dur = r.reduce((s, x) => s + (x.durationMs || 0), 0);
-    console.log(`AGENT ${a.id} ${a.status} run=${a.latestRunId} runs=${r.length} durMin=${Math.round(dur / 60000)} last=${r[0]?.status || "-"}`);
+    const { line, session } = await statusAgent(id);
+    console.log(line);
+    if (process.env.APEX_CURSOR_MCP === "1") console.log(JSON.stringify({ scope: "credential", session }));
   } else if (cmd === "dump") {
     const ids = rest.filter((x) => !x.startsWith("--") && x !== flag(rest, "--dir") && x !== flag(rest, "--limit"));
     const agents = ids.length ? ids : (await listAgents(Number(flag(rest, "--limit", 20)))).map((a) => a.id);
@@ -941,6 +1005,13 @@ async function main() {
 
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((e) => {
+    const diagnostic = process.env.APEX_CURSOR_MCP === "1" && cursorReadFailure(e);
+    if (diagnostic) {
+      console.log(`ERROR ${diagnostic.message}`);
+      console.log(JSON.stringify({ providerError: diagnostic }));
+      process.exitCode = 1;
+      return;
+    }
     console.log(e instanceof Refused ? e.message : `ERROR ${e.message}`);
     process.exit(e instanceof Refused ? 3 : 1);
   });

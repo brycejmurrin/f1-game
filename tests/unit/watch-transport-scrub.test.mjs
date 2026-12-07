@@ -8,15 +8,29 @@ import vm from "node:vm";
 
 function element(tag) {
   const listeners = {}, attrs = {};
+  let value = "", rangeWrites = 0;
   return { tagName: tag.toUpperCase(), dataset: {}, children: [], style: {}, hidden: false,
     classList: { add() {}, remove() {} },
+    get value() { return value; },
+    set value(raw) {
+      value = String(raw);
+      if (this.type !== "range") return;
+      rangeWrites++;
+      // A native range snaps to steps measured from min, within its bounds.
+      const min = +this.min, max = +this.max, step = +this.step;
+      const clamped = Math.min(max, Math.max(min, Number(raw)));
+      const last = Math.floor((max - min) / step + 1e-9);
+      const index = Math.min(last, Math.round((clamped - min) / step));
+      value = index === 0 ? this.min : String(Number((min + index * step).toFixed(12)));
+    },
+    get rangeWrites() { return rangeWrites; },
     appendChild(n) { this.children.push(n); n.parentNode = this; return n; },
     remove() { if (this.parentNode) this.parentNode.children = this.parentNode.children.filter((n) => n !== this); },
     setAttribute(k, v) { attrs[k] = v; }, getAttribute(k) { return k in attrs ? attrs[k] : null; },
     addEventListener(k, fn) { listeners[k] = fn; }, dispatch(k) { if (listeners[k]) listeners[k](); } };
 }
 
-function setup({ raf, events = [], startT }) {
+function setup({ raf, events = [], startT, duration = 100 }) {
   const body = element("body"), frames = [], cancelled = [];
   const sandbox = { document: { body, createElement: element, activeElement: null }, RealReplay: { LEAD_S: 8 } };
   if (raf) {
@@ -26,8 +40,8 @@ function setup({ raf, events = [], startT }) {
   const ctx = vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(new URL("../../js/ui/watch-transport.js", import.meta.url), "utf8"), ctx);
   const W = vm.runInContext("WatchTransport", ctx);
-  const seeks = [], actions = [], state = { T: 0, duration: 100, paused: true, speed: 1, follow: "AAA", broadcast: { auto: true, locked: false, manual: false } };
-  const api = { describe: () => ({ name: "GP", startT, drivers: [{ code: "AAA", name: "Alpha" }], events, speeds: [1] }), status: () => state,
+  const seeks = [], actions = [], state = { T: 0, duration, paused: true, speed: 1, follow: "AAA", broadcast: { auto: true, locked: false, manual: false } };
+  const api = { describe: () => ({ name: "GP", startT, drivers: [{ code: "AAA", name: "Alpha" }], events, speeds: [1] }), status: () => ({ ...state, T: +state.T.toFixed(2) }),
     isPausedAt: (t) => state.paused && state.T === t,
     setPaused() {}, setSpeed() {}, follow() {},
     setLocked(v) { actions.push(["lock", v]); state.broadcast.locked = v; },
@@ -205,6 +219,37 @@ test("the timeline reaches footage before lights-out (#2202)", () => {
   assert.equal(seek.value, "-10", "the slider is not clamped at 0");
   t.ui.stop();
   assert.equal(setup({ raf: false }).find("seek").min, "0", "no pre-start footage: the timeline starts at 0");
+});
+
+test("WATCH scrubs reach both fractional recording endpoints exactly once", () => {
+  const startT = Math.fround(-5.03), duration = Math.fround(299.94);
+  const t = setup({ raf: true, startT, duration });
+  const seek = t.find("seek");
+  assert.equal(seek.step, "0.1");
+  for (const [bound, time] of [["min", startT], ["max", duration]]) {
+    seek.value = seek[bound];
+    seek.dispatch("input");
+    t.flush();
+    seek.dispatch("change");
+    assert.equal(t.seeks.at(-1), time, `the ${bound} position reaches the exact recording time`);
+    assert.equal(seek.value, seek[bound], `pausing at ${bound} keeps the thumb at the endpoint`);
+  }
+  assert.deepEqual(t.seeks, [startT, duration]);
+  t.ui.stop();
+});
+
+test("WATCH paused paint avoids repeated writes on a fractional timeline", () => {
+  const t = setup({ raf: false, startT: -5.03, duration: 299.94 });
+  const seek = t.find("seek");
+  t.state.T = 12.33;
+  t.ui.paint();
+  const writes = seek.rangeWrites;
+  for (let i = 0; i < 100; i++) t.ui.tick(0.1);
+  assert.equal(seek.rangeWrites, writes, "an unchanged replay time writes no slider value");
+  t.state.T = 12.41;
+  t.ui.paint();
+  assert.equal(seek.rangeWrites, writes + 1, "a new tenth of a second still moves the slider");
+  t.ui.stop();
 });
 
 

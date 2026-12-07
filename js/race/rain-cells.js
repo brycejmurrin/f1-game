@@ -64,14 +64,13 @@ const RainCells = (function () {
   function strength(cell, frac, t) {
     if (!cell) return 1;
     if (t >= cell.life) return 0;
-    const smooth = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
     let edge = 1;
     if (cell.h < 0.5) {
       let d = frac - (cell.c0 + cell.v * t / cell.total);
       d -= Math.round(d);
-      edge = smooth((cell.h - Math.abs(d)) / Math.max(0.001, Math.min(0.02, cell.h * 0.2)));
+      edge = M4.smoothstep((cell.h - Math.abs(d)) / Math.max(0.001, Math.min(0.02, cell.h * 0.2)));
     }
-    return edge * smooth((cell.life - t) / Math.max(1, Math.min(10, cell.life * 0.1)));
+    return edge * M4.smoothstep((cell.life - t) / Math.max(1, Math.min(10, cell.life * 0.1)));
   }
 
   /** The instants in (0, min(T, life)) at which `frac` enters or leaves the cell, ascending. The window's

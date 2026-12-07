@@ -24,7 +24,7 @@ const TrackFixes = (function () {
 
   const q = CustomTracks.q;
   const lattice = (pts) => pts.map((p) => [q(p[0]), q(p[1])]);
-  const km = (m) => (m / 1000).toFixed(2) + " km";
+  const km = (m) => DesignerProfile.fmtKm(m);
   const LIM = () => (typeof TrackValidate !== "undefined" && TrackValidate.LIMITS) || {
     lenMin: 2500, lenMax: 7000, lenAmber: 3500, rMin: 9, kinkMin: 7, bridgeSep: 7,
     ptsMin: CustomTracks.LIMITS.ptsMin,

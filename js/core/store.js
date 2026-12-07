@@ -793,9 +793,8 @@ const GameStore = (function () {
         let landed = true;
         try { if (tombstone) localStorage.removeItem(row.k); else localStorage.setItem(row.k, row.v); } catch (e) { landed = false; }
         if (!landed) {
-          if (!newer) continue;             // still no room: the mirror keeps it for next time
-          // Still no room, but the session must run on the newer value, not the
-          // stale disk copy: serve it from the cache; the row stays lsOk:false.
+          // Serve the mirror from cache while disk is missing or stale. Keep
+          // the durable row unchanged so another boot can restore it to disk.
           try { store._cache.set(row.k, tombstone ? undefined : parseStored(row.v, row.k)); } catch (e) { continue; }
           _restoredSession.add(row.k);
         } else {
@@ -830,7 +829,7 @@ const GameStore = (function () {
         for (let i = 0; i < restored.length; i++) store._notify({
           key: restoredKeys[i], fullKey: restored[i], foreign: true, clear: false, restored: true,
         });
-        // Every row is already back on disk before notifications begin. The
+        // Every restored row is available to the session before notifications begin. The
         // batch event lets owners reconcile related keys atomically — notably a
         // career slot and the careerSlot pointer that selects it — rather than
         // trying to infer completeness from IndexedDB's key order.

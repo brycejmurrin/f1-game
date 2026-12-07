@@ -411,3 +411,34 @@ test("5d. owner-only and orchestrator-only labels are matched case-insensitively
   got.push(`land → ${run("gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Land'", {}, WORKER).status}`); want.push("land → 0");
   assert.deepEqual(got, want);
 });
+
+// 6. A CI wait is subscribe_github_ci, then the turn ends. A long sleep, and a loop whose body polls, are refused.
+//    `wait <pid>` and `tail --pid` stay. Text that only mentions a loop is data.
+test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", () => {
+  const POLL = /poll loop — subscribe_github_ci/;
+  for (const cmd of ["sleep 20", "sleep 20.0", "sleep 20s", "  sleep 30", "command sleep 25", "FOO=1 sleep 20"]) refused(cmd, POLL);
+  for (const cmd of ["sleep 19", "sleep 5", "sleep 0", "sleep 19.9"]) allowed(cmd);
+  for (const cmd of [
+    "while true; do sleep 1; done",
+    "while true; do node tools/ci/ci-watch.mjs --sha abc --once; done",
+    "for i in 1 2; do gh api repos/a/b/actions/runs/1; done",
+    "until false; do gh run view 1; done",
+    "while true; do node tools/ci/wait-for.mjs; done",
+    "bash -c 'while true; do sleep 1; done'",
+    "bash <<'EOF'\nwhile true; do sleep 1; done\nEOF",
+  ]) refused(cmd, POLL);
+  for (const cmd of [
+    "wait 12345",
+    "tail --pid=12345 -f /dev/null",
+    "tail --pid 12345 -f /dev/null",
+    "echo 'sleep 30'",
+    "echo 'while true; do sleep 1; done'",
+    "cat > notes <<'EOF'\nsleep 30\nwhile true; do gh api repos/a/b; done\nEOF",
+    "node tools/ci/ci-watch.mjs --sha abc --once",
+    "gh api repos/a/b/pulls/1",
+    "gh run view 1",
+    "node tools/ci/wait-for.mjs",
+    "if true; then sleep 5; fi",
+  ]) allowed(cmd);
+  refused("if true; then sleep 25; fi", POLL);
+});

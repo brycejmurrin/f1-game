@@ -10,8 +10,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
-
-
+import { tlxUtil } from "../helpers/tlx-util-vm.mjs";
 
 const rel = "js/render/three/tlx-matpack.js";
 const SRC = fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -19,8 +18,7 @@ const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.core.min.js")).href);
 
 const FACTORY = vm.runInThisContext("(function (localStorage, TLXUtil) {" + SRC + "\nreturn TLXMatPack;\n})", { filename: path.join(ROOT, rel) });
-const util = { safeDispose: (...xs) => { for (const x of xs) if (x && x.dispose) x.dispose(); } };
-const load = () => FACTORY({ getItem: () => null }, util);
+const load = () => FACTORY({ getItem: () => null }, tlxUtil());
 const rig = ({ arrayNearest = false, lit = undefined, three = THREE } = {}) => {
   const st = { bound: [], lit: lit === undefined ? null : lit };
   if (lit === undefined) st.lit = { setMaterialMaps: (m) => st.bound.push(m), uniforms: { matTexScale: { array: new Float32Array([0, 2, 0, 1.5]) } } };

@@ -329,8 +329,12 @@ var GameAudioSignal = (function () {
     if (o.relFloor != null && target !== 0 && d <= Math.max(1e-4, Math.abs(target) * o.relFloor)) return true;
     return false;
   }
+  /** Live GameAudio handle, or null. Read at each call — never cache across stub→real swap. */
+  function audio() {
+    return typeof GameAudio !== "undefined" && GameAudio ? GameAudio : null;
+  }
   return {
-    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim,
+    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim, audio,
     blipFireTotal() { return blipFireTotal; },
     lastHost() { return lastHostRef; },
   };

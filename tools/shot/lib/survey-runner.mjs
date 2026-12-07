@@ -89,6 +89,11 @@ export function prepareSurveyPlans(args, tracks) {
   return buildSurveyPlans(disambiguateSurveyArgs(args), tracks);
 }
 
+export function surveyBackend(value = "three") {
+  if (value !== "three" && value !== "webgl2") throw new Error("survey backend must be three or webgl2");
+  return value;
+}
+
 /** The request both transports turn flags / tool args into, before a browser starts. */
 export function normalizeSurveyRequest(input = {}) {
   const tracks = normalizeSurveyTracks({
@@ -106,6 +111,7 @@ export function normalizeSurveyRequest(input = {}) {
   delete planArgs.closeSession;
   delete planArgs.image;
   delete planArgs.gl;
+  delete planArgs.backend;
   const plans = prepareSurveyPlans(planArgs, tracks);
   const profile = input.profile || (input.location || input.locations ? "preview" : "comparison");
   return {
@@ -113,6 +119,7 @@ export function normalizeSurveyRequest(input = {}) {
     planArgs,
     plans,
     profile,
+    backend: surveyBackend(input.backend),
     seed: input.seed == null ? 2391 : Number(input.seed),
     resume: !!input.resume,
     wantPanel: input.panel !== false && input.noPanel !== true,
@@ -149,11 +156,12 @@ export function canonicalSurveyOutput(outDir) {
  */
 export async function runSurvey(spec, host) {
   const {
-    tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, seed, source, gpu,
+    tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, backend = "three", seed, source, gpu,
     coldSessions = false,
   } = spec;
   const trackResults = [];
   let hardFail = false;
+  let documentLost = false;
   const log = host.log || (() => {});
   try {
     for (let ti = 0; ti < tracks.length; ti++) {
@@ -164,13 +172,15 @@ export async function runSurvey(spec, host) {
       fs.mkdirSync(outDir, { recursive: true });
       const identityContext = {
         extension: profile === "preview" ? "jpg" : "png",
-        identities: Object.fromEntries(plan.shots.map((s) => [s.name, captureIdentity({ source, track, shot: s, profile, seed, gpu })])),
+        identities: Object.fromEntries(plan.shots.map((s) => [s.name, captureIdentity({
+          source, track, shot: s, profile, seed, gpu, ...(backend === "three" ? {} : { backend }),
+        })])),
       };
       const { pending, resumed, invalid } = filterResumeShots(outDir, plan.shots, resume, identityContext);
       for (const bad of invalid) log(`shot-survey: ${track}/${bad.name}.${identityContext.extension} is not a valid image (${bad.reason}); recapturing\n`);
       const invalidNames = new Set(invalid.map((b) => b.name));
       for (const s of pending) {
-        if (!invalidNames.has(s.name) && fs.existsSync(path.join(outDir, `${s.name}.${identityContext.extension}`))) {
+        if (!documentLost && !invalidNames.has(s.name) && fs.existsSync(path.join(outDir, `${s.name}.${identityContext.extension}`))) {
           throw new Error("Existing capture does not match this plan/revision; choose a new output directory: " + s.name);
         }
       }
@@ -180,14 +190,24 @@ export async function runSurvey(spec, host) {
       });
       const captured = resumed.map((s) => ({ ...s, track, flags: scoreShotFindings(s) }));
       const failed = [];
+      const unattempted = [];
       let panelPng = null;
       const existingPanel = path.join(outDir, `${plan.sheetName}.png`);
       if (fs.existsSync(existingPanel)) panelPng = existingPanel;
       try {
-        if (pending.length) {
-          const session = await host.sessionFor(track, outDir);
+        let session;
+        let trackError;
+        if (pending.length && !documentLost) {
+          try { session = await host.sessionFor(track, outDir); }
+          catch (error) {
+            if (error.code !== "game_document_lost") throw error;
+            documentLost = true;
+            trackError = error.message;
+          }
+        }
+        if (session) {
           fs.writeFileSync(path.join(outDir, "session.json"), JSON.stringify({
-            source, profile, seed, ...(session.record || session.boot || {}),
+            source, profile, backend, seed, ...(session.record || session.boot || {}),
           }, null, 2));
           for (let si = 0; si < pending.length; si++) {
             const s = pending[si];
@@ -202,24 +222,30 @@ export async function runSurvey(spec, host) {
                 h: s.h, side: s.side, tod: s.tod, weather: s.weather, hud: s.hud,
               });
             } catch (e) {
-              failed.push({ ...s, track, error: String(e.message || e) });
-              continue;
+              reply = { ok: false, error: String(e.message || e), code: e.code };
             }
             if (reply.ok) {
               if (host.onShot) host.onShot();
               const row = { ...s, track: reply.track || track, png: reply.png, spread: reply.spread, kb: reply.kb, timings: reply.timings };
               if (reply.png) {
                 fs.writeFileSync(reply.png + ".capture.json", JSON.stringify({
-                  identity: identityContext.identities[s.name], source, profile, seed,
+                  identity: identityContext.identities[s.name], source, profile, backend, seed,
                   job: { ...s, track }, timings: reply.timings, frame: reply.frame,
                   state: { plugin: { renderer: session.boot && session.boot.diagnostics } },
                 }, null, 2));
               }
               row.flags = scoreShotFindings(row);
               captured.push(row);
-            } else failed.push({ ...s, track, error: reply.error || "shot failed" });
+            } else {
+              failed.push({ ...s, track, error: reply.error || "shot failed", code: reply.code });
+              if (reply.code === "game_document_lost") {
+                documentLost = true;
+                unattempted.push(...pending.slice(si + 1));
+                break;
+              }
+            }
           }
-          if (wantPanel && captured.length) {
+          if (!documentLost && wantPanel && captured.length) {
             try {
               const sh = await session.send({ sheet: plan.sheetName, cols: plan.cols || 0 });
               if (sh.ok) panelPng = sh.png;
@@ -227,7 +253,7 @@ export async function runSurvey(spec, host) {
               log(`[shot-survey] panel failed: ${e.message}\n`);
             }
           }
-        }
+        } else if (documentLost) unattempted.push(...pending);
         let indexHtml = null;
         if (wantIndex && captured.length) {
           indexHtml = buildSurveyGallery(outDir, {
@@ -235,27 +261,30 @@ export async function runSurvey(spec, host) {
           }).file;
         }
         const findings = writeSurveyFindings(outDir, {
-          ok: failed.length === 0 && captured.length > 0, failed: failed.length, failures: failed,
+          ok: !trackError && !unattempted.length && failed.length === 0 && captured.length > 0,
+          failed: failed.length, failures: failed, error: trackError, unattempted: unattempted.length ? unattempted : undefined,
           track: captured[0]?.track || track, label: plan.label, preset: plan.preset, shots: captured, panelPng, indexHtml,
         });
         trackResults.push({
           track: captured[0]?.track || track, out: outDir, captured: captured.length, failed: failed.length,
           panel: panelPng, indexHtml, shots: captured, findings: findings.file, findingsSummary: findings.findings,
           failures: failed.length ? failed : undefined,
+          unattempted: unattempted.length ? unattempted : undefined,
+          error: trackError,
           relIndex: indexHtml ? path.relative(outRoot, indexHtml) : `${track}/index.html`,
         });
-        if (!captured.length || failed.length) hardFail = true;
+        if (!captured.length || failed.length || unattempted.length || trackError) hardFail = true;
       } catch (e) {
         hardFail = true;
         trackResults.push({ track, out: outDir, error: String(e.message || e) });
         log(`[shot-survey] ${track}: ${e.message || e}\n`);
         if (host.close) await host.close();
       } finally {
-        if (coldSessions && host.close) await host.close();
+        if (coldSessions && !documentLost && host.close) await host.close();
       }
     }
   } finally {
-    if (host.close) await host.close();
+    if (host.close) await host.close({ documentLost });
   }
 
   let compareIndex = null;

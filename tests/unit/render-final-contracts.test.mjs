@@ -43,7 +43,15 @@ test('tier-4 recovery keeps inverse projection current through ordinary camera s
     assert.equal(G.lens.near, .3);
   } finally { game.close(); }
 });
-function ctx(values, code) { const c = vm.createContext({ TLXUtil: seedTlxUtil(), ...values }); vm.runInContext(code, c); return c; }
+function ctx(values, code) {
+  // storageGet/latchOn close over the realm that evaluated TLXUtil. Bind that realm to this
+  // sandbox's localStorage so apex26.tlxMaterialDetail (and the other pins) see the rig, not the process.
+  const storage = values && values.localStorage;
+  const util = storage != null ? seedTlxUtil({ localStorage: storage }, storage) : seedTlxUtil();
+  const c = vm.createContext({ ...values, TLXUtil: util });
+  vm.runInContext(code, c);
+  return c;
+}
 
 test('tier 4 keeps the main camera view and inverse projection current across lens changes', () => {
   const game = read('js/game.js');

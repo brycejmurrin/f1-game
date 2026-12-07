@@ -480,8 +480,9 @@ window.SpotifyMusic = (function () {
     setStatus("connecting", "Loading the Spotify player…");
     return loadSdk().then(() => {
       if (gen !== sessionGen || mode() !== "browser") return;
-      if (typeof GameAudio !== "undefined" && GameAudio.volumes) {
-        try { vol = GameAudio.volumes().music; } catch (e) { /* keep the default volume if GameAudio is not ready yet */ }
+      const gaVol = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+      if (gaVol && gaVol.volumes) {
+        try { vol = gaVol.volumes().music; } catch (e) { /* keep the default volume if GameAudio is not ready yet */ }
       }
       player = new Spotify.Player({
         name: "Apex 26",
@@ -1020,16 +1021,18 @@ window.SpotifyMusic = (function () {
   // Guarded on the global AND the method: this file must survive being loaded
   // next to an older js/audio/engine.js that has no backend hook at all.
   function setBackend(b) {
-    if (typeof GameAudio === "undefined" || !GameAudio.setMusicBackend) return;
-    try { GameAudio.setMusicBackend(b); } catch (e) { /* a broken GameAudio must not take Spotify down */ }
+    const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    if (!ga || !ga.setMusicBackend) return;
+    try { ga.setMusicBackend(b); } catch (e) { /* a broken GameAudio must not take Spotify down */ }
   }
   // While ANOTHER app owns the music, the game's own audio has to mix rather
   // than interrupt — on iOS the default "playback" session is exclusive, so the
   // first engine sound or UI tick paused Spotify the moment you switched to the
   // game. Only remote mode needs this: in browser mode the SDK's audio is ours.
   function syncSession() {
-    if (typeof GameAudio === "undefined" || !GameAudio.setSessionType) return;
-    try { GameAudio.setSessionType(mode() === "remote" && GameAudio.musicBackend() ? "ambient" : "playback"); }
+    const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    if (!ga || !ga.setSessionType) return;
+    try { ga.setSessionType(mode() === "remote" && ga.musicBackend() ? "ambient" : "playback"); }
     catch (e) { /* a broken GameAudio must not take Spotify down */ }
   }
   function installBackend() { setBackend(BACKEND); syncSession(); }
@@ -1043,8 +1046,8 @@ window.SpotifyMusic = (function () {
     return false;
   }
   function sourceActive() {
-    return typeof GameAudio !== "undefined" && GameAudio.musicBackend
-      ? GameAudio.musicBackend() === BACKEND : false;
+    const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    return ga && ga.musicBackend ? ga.musicBackend() === BACKEND : false;
   }
   function removeBackend() { setBackend(null); syncSession(); }
 

@@ -266,7 +266,7 @@ const TrackLine = (function () {
       c.apexStep += d; c.apexIn += d; c.apexOut += d; c.entryStep += d; c.exitStep += d;
     }
     track.lineCorners = corners.map((c) => ({
-      s0: wrapS(L, (start + c.entryStep) * ds), sApex: wrapS(L, (start + c.apexStep) * ds), s1: wrapS(L, (start + c.exitStep) * ds),
+      s0: TrackSpace.wrapS({ total: L }, (start + c.entryStep) * ds), sApex: TrackSpace.wrapS({ total: L }, (start + c.apexStep) * ds), s1: TrackSpace.wrapS({ total: L }, (start + c.exitStep) * ds),
       k: c.kMax * c.sgn, inside: c.inside, len: (c.i1 - c.i0 + 1) * ds,
     }));
     if (!corners.length) {
@@ -384,10 +384,10 @@ const TrackLine = (function () {
     for (const h of list) {
       if (!h || !Number.isFinite(h.turn)) continue;
       const ti = ((Math.round(h.turn) - 1) % turns.length + turns.length) % turns.length;
-      const sT = wrapS(L, (((turns[ti] % 1) + 1) % 1) * L);
+      const sT = TrackSpace.wrapS({ total: L }, (((turns[ti] % 1) + 1) % 1) * L);
       let best = null, bd = Infinity;
       for (const c of corners) {
-        const sA = wrapS(L, (start + c.apexStep) * ds);
+        const sA = TrackSpace.wrapS({ total: L }, (start + c.apexStep) * ds);
         let d = Math.abs(sA - sT); if (d > L / 2) d = L - d;
         if (d < bd) { bd = d; best = c; }
       }
@@ -574,7 +574,7 @@ const TrackLine = (function () {
       const a = sorted[ci], b = sorted[(ci + 1) % m];
       if (Math.sign(a.k) === Math.sign(b.k) || Math.abs(a.k) > kLim || Math.abs(b.k) > kLim) continue;
       // b's entry lies inside a's window (wrap-aware): the line shares a knot between them
-      if (wrapS(L, b.s0 - a.s0) < wrapS(L, a.s1 - a.s0)) { out.add(a); out.add(b); }
+      if (TrackSpace.wrapS({ total: L }, b.s0 - a.s0) < TrackSpace.wrapS({ total: L }, a.s1 - a.s0)) { out.add(a); out.add(b); }
     }
     return out;
   }
@@ -673,10 +673,10 @@ const TrackLine = (function () {
       let straight = c.s0 - prev.s1;
       if (straight < 0) straight = ci === 0 && prev.s1 >= prev.s0 ? straight + L : 0;
       if (sorted.length === 1) straight = L - (c.s1 - c.s0);
-      const iMid = Math.floor(wrapS(L, c.s0 - ZONE_M / 2) / L * n) % n;
+      const iMid = Math.floor(TrackSpace.wrapS({ total: L }, c.s0 - ZONE_M / 2) / L * n) % n;
       const width = clamp((hw[iMid] - 4) / 2.5, 0, 1);
       const qc = clamp((straight - 60) / 390, 0, 1) * width;
-      const i0 = Math.floor(wrapS(L, c.s0 - ZONE_M) / L * n), i1 = Math.floor(c.s0 / L * n);
+      const i0 = Math.floor(TrackSpace.wrapS({ total: L }, c.s0 - ZONE_M) / L * n), i1 = Math.floor(c.s0 / L * n);
       for (let i = i0; i <= i0 + ((i1 - i0 + n) % n); i++) { const idx = ((i % n) + n) % n; if (qc > q[idx]) q[idx] = qc; }
     }
     // metres to the next turn-in, walking backwards from each corner's s0
@@ -701,8 +701,6 @@ const TrackLine = (function () {
     return _atk;
   }
 
-  function wrapS(L, s) { s %= L; if (s < 0) s += L; return s; }
-
   const _out = { x: 0, w: 0 };
   _out.w = 0.5; _out.w = 0;   // born a Double field: a 0 literal is a Smi, and the first fractional lineW split the map mid-race (PERF-HUNT-5)
   // O(1) index + lerp, same math as TrackSpline.curvature. Returns a shared object.
@@ -713,7 +711,7 @@ const TrackLine = (function () {
     if (!ln) { _out.x = 0; _out.w = 0; return _out; }
     const n = track.n, L = track.total;
     if (!(n > 0) || !(L > 0) || !isFinite(s)) { _out.x = 0; _out.w = 0; return _out; }
-    s %= L; if (s < 0) s += L;
+    s = TrackSpace.wrapS({ total: L }, s);
     const fi = s / L * n;
     const i = Math.floor(fi) % n, j = (i + 1) % n, f = fi - Math.floor(fi);
     let xv = lerp(ln[i], ln[j], f);

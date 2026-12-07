@@ -168,7 +168,7 @@ export function trainResult(body) {
     const failed = cleanFailed(j.failed);
     const cause = RED_CAUSES.has(j.cause) ? { cause: j.cause, sig: SPEC_SIG.has(j.cause) ? cleanFailed(j.sig) : cleanSig(j.sig) } : {};
     const units = cleanSig(j.units);
-    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...(units.length ? { units } : {}), ...cause };
+    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...(units.length ? { units } : {}), ...cause, ...(j.tipRed === true ? { tipRed: true } : {}) };
   } catch { return null; }
 }
 
@@ -435,17 +435,49 @@ export function carVerdict(v, head = "") {
   return bad.length ? { ok: false, why: bad.map((k) => `${k}: ${String(v.rows?.[k]?.evidence || "missing").slice(0, 120)}`).join("; ") } : { ok: true, why: "" };
 }
 
+/** This red train's first recorded spec also failed the previous red train, and the two car sets share no PR.
+ *  That is a tip-wide spec (it stranded #8887 and #8896), not a car that must sit out until its head changes. Pure. */
+export function tipWideSpecRed(train, prev) {
+  if (!train || !prev) return false;
+  if ((train.outcome && train.outcome !== "red") || (prev.outcome && prev.outcome !== "red")) return false;
+  if (train.cause || prev.cause) return false;
+  const spec = cleanFailed(train.failed)[0] || "";
+  if (!spec || !cleanFailed(prev.failed).includes(spec)) return false;
+  const ids = (t) => new Set((t.cars || []).map((c) => Number(c.pr)));
+  const a = ids(train), b = ids(prev);
+  if (!a.size || !b.size) return false;
+  for (const n of a) if (b.has(n)) return false;
+  return true;
+}
+
+/** A red close whose first spec also failed the previous red train on a disjoint car set: `tipRed`, so the cars are
+ *  not added to the "alone in a red train" exclude set. Outcome stays red (the run was red). Pure. */
+export function applyTipWide(d, { failed = [], cars = [], prev = null } = {}) {
+  if (!d || d.outcome !== "red" || d.cause || d.tipRed) return d;
+  if (!tipWideSpecRed({ outcome: "red", failed, cars }, prev)) return d;
+  return { ...d, tipRed: true };
+}
+
 /** Closed trains ({cars, outcome, closed, cause?}) → the next train's cap on the red train's own cars (`suspects`), and
  *  the cars left out. The newest red or stale close decides; a merged train after it ends a bisect only by carrying a
  *  suspect. A red with a recorded `cause` (NOT THE CARS' RED: tip-carried, stale baseline) is no car red: it
- *  ends a bisect like a stale close and halves nothing. Cars outside `suspects` board at full size (planTrain). Pure. */
+ *  ends a bisect like a stale close and halves nothing. A tip-wide spec red (`tipRed`, or the same first spec on the
+ *  previous red train with a disjoint car set) is not added to `exclude`. Cars outside `suspects` board at full size
+ *  (planTrain). Pure. */
 export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max = TRAIN_MAX } = {}) {
   // GitHub lists pulls by last update; edits to an older train can move it ahead of a later closure.
   const recent = (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
   const exclude = new Set();
   const carRed = (t) => t.outcome === "red" && !t.cause;
-  for (const t of recent) if (carRed(t) && t.cars.length === 1) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
+  const reds = recent.filter(carRed);
+  const skip = new Set();
+  for (let i = 0; i < reds.length; i++) {
+    if (reds[i].tipRed) skip.add(reds[i]);
+    const prev = reds[i + 1];
+    if (prev && tipWideSpecRed(reds[i], prev)) { skip.add(reds[i]); skip.add(prev); }
+  }
+  for (const t of recent) if (carRed(t) && t.cars.length === 1 && !skip.has(t)) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
   // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A MERGED train ends it only
   // when it carried one of the red train's cars (the bisect half went green: the rest ride at full size, as before). A
   // merged train with none of them (a stacked train rebuilt on the tip, `rebased`, or one promoted from a stack) proves
@@ -890,14 +922,25 @@ const SCREEN_WHY_MAX = 200;
 /** A verdict's why as plain one-line text: it lands in the train PR body beside the manifest marker. Pure. */
 const plainWhy = (w) => String(w ?? "").replace(/[<>`\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, SCREEN_WHY_MAX);
 
-/** Parse a screen file's text. `{tip, skip?, cars:[{pr, head, ok, why}]}`, or null when it is not a valid screen. Pure. */
+/** Parse a screen file's text. `{tip, skip?, cars:[{pr, head, ok, why}]}`, plus `stack`, `rebase`, or a late-car
+ *  `join` / `next` (onto the open train). null when it is not a valid screen. Pure. */
 export function readScreen(text) {
   let j;
   try { j = JSON.parse(String(text ?? "")); } catch { return null; }
   const tip = String(j?.tip || "").toLowerCase();
   if (j?.skip) return { tip: SHA.test(tip) ? tip : "", skip: plainWhy(j.skip) || "skipped", cars: [] };
   if (!SHA.test(tip) || !Array.isArray(j.cars)) return null;
-  let stack = null, rebase = "";
+  let stack = null, rebase = "", join = "", next = "", onto = null;
+  // #8583 A5: newcomers measured on the stacked fold. `join` rebuilds N+1; `next` is the fold after it.
+  if (j.join != null || j.next != null) {
+    if (j.stack != null || j.rebase != null || (j.join != null && j.next != null)) return null;
+    const pr = Number(j.onto?.pr), head = String(j.onto?.head || "").toLowerCase();
+    if (!Number.isInteger(pr) || pr < 1 || !SHA.test(head)) return null;
+    join = j.join != null ? (parseStackRef(j.join)?.ref || "") : "";
+    next = j.next != null ? (parseStackRef(j.next)?.ref || "") : "";
+    if ((j.join != null && !join) || (j.next != null && !next)) return null;
+    onto = { pr, head };
+  }
   if (j.rebase != null) {
     rebase = parseStackRef(j.rebase)?.ref || "";
     if (!rebase || j.stack != null) return null;
@@ -913,7 +956,9 @@ export function readScreen(text) {
     if (!Number.isInteger(pr) || pr < 1 || !SHA.test(head) || typeof c.ok !== "boolean") return null;
     cars.push({ pr, head, ok: c.ok, why: plainWhy(c.why) });
   }
-  return stack ? { tip, skip: "", cars, stack } : rebase ? { tip, skip: "", cars, rebase } : { tip, skip: "", cars };
+  const base = { tip, skip: "", cars };
+  if (onto) return { ...base, ...(join ? { join } : {}), ...(next ? { next } : {}), onto };
+  return stack ? { ...base, stack } : rebase ? { ...base, rebase } : base;
 }
 
 /** The build's accept: only a car the screen measured green at this very head rides. Pure. */
@@ -1127,7 +1172,7 @@ export function pastTrains(rows) {
     const m = trainManifest(p.body), r = trainResult(p.body);
     const redTests = p.merged_at ? [] : [...(r?.failed || []), ...(r?.units || [])];
     return m && { cars: m.cars, base: m.base, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
-      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}) };
+      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}), ...(!p.merged_at && r?.tipRed ? { tipRed: true } : {}) };
   }).filter(Boolean);
 }
 
@@ -1629,7 +1674,11 @@ export function baseRunStep({ request, train, base, specs, now, runFailed, log }
  * runs no CI and holds no runner, and land.yml still sees ONE open train (resolve, T3 and the retry budget are
  * unchanged). Its manifest is the fold itself (readStack: one merge-train car commit per car on the first-parent line
  * down to N's head), so nothing else has to be stored. On a later build:
- *   N still running, N+1 intact              → wait;
+ *   N still running, N+1 intact, no new car  → wait;
+ *   N still running, a car went green after N+1 was built, and N+1's selected browser
+ *     legs have not started (#8583 A5)       → restack N+1 so that car boards it (no third train, #6584);
+ *   N still running, that car, and those legs have started
+ *                                            → wait, and the car boards the next fold (the run is not cancelled);
  *   N still running, an N+1 car moved/held   → restack the rest on N's head (the moved car rides a later train);
  *   N merged (its head is on the tip)        → promote: open N+1's `train/*` PR from the very fold. Its base, N's head,
  *                                              is on the deploy branch, so the gate's verifyTrain proves it as usual;
@@ -1675,11 +1724,25 @@ export function readStack({ base, head, prs, refOf = () => "", git }) {
   return { base, head, cars };
 }
 
+/** A selected browser leg has left the queue. Queued, waiting and skipped legs have not, so the run can still be
+ *  replaced. `Selected specs (verdict)` is the roll-up, not a leg. Pure. */
+export function selectedLegsStarted(jobs) {
+  for (const j of jobs || []) {
+    const name = String(j?.name || "");
+    if (!name.startsWith("Selected specs (change-aware gate)")) continue;
+    const status = String(j?.status || ""), conclusion = String(j?.conclusion || "");
+    if (conclusion === "skipped" || status === "queued" || status === "waiting") continue;
+    if (j?.started_at || status === "in_progress" || status === "completed") return true;
+  }
+  return false;
+}
+
 /** What the build does with a stacked train (the table in the WHY above). `stack` { base, cars }; `running` the open
  *  train still running, null when none; `onTip` whether `stack.base` is on the deploy branch (the train under it
  *  merged); `cars` Map(pr → pulls/<n> row); `bad` Map(pr → why) for cars whose own trusted rows fail (read only when
- *  no train runs). → { act: "wait" | "restack" | "drop" | "promote" | "rebase", keep, why }. Pure. */
-export function stackPlan({ stack, running, onTip, cars, bad = new Map() }) {
+ *  no train runs). `extra` is screen-acceptable cars that went green after the stack was built; `legsStarted` is
+ *  whether that stack's selected browser legs have left the queue (#8583 A5). → { act, keep, why, next? }. Pure. */
+export function stackPlan({ stack, running, onTip, cars, bad = new Map(), extra = [], legsStarted = false }) {
   const off = (c) => {
     const p = cars.get(c.pr);
     if (!p) return "unreadable";
@@ -1691,15 +1754,69 @@ export function stackPlan({ stack, running, onTip, cars, bad = new Map() }) {
   };
   const out = [], keep = [];
   for (const c of stack.cars) { const w = off(c); if (w) out.push(`#${c.pr} ${w}`); else keep.push(c); }
+  // A late car joins only an intact stack. A moved or held car still restacks without it (that path is unchanged).
+  const join = [];
+  if (!out.length) {
+    const seen = new Set(keep.map((c) => c.pr));
+    for (const c of extra || []) {
+      const pr = Number(c?.pr), head = String(c?.head || "").toLowerCase();
+      if (!Number.isInteger(pr) || pr < 1 || !SHA.test(head) || seen.has(pr)) continue;
+      seen.add(pr);
+      join.push({ pr, head, ref: String(c?.ref || "") });
+    }
+  }
   if (running) {
     const head = String(running.head?.sha || "").toLowerCase();
     if (head !== stack.base) return { act: "drop", keep: [], why: `its base ${stack.base.slice(0, 8)} is not the head of open train #${running.number}` };
+    if (!out.length && join.length && !legsStarted && keep.length + join.length <= TRAIN_MAX) return { act: "restack", keep: [...keep, ...join], why: `green after the stack was built: ${join.map((c) => `#${c.pr}`).join(",")}` };
+    if (!out.length && join.length) return { act: "wait", keep, next: join, why: `stacked on train #${running.number}, still running; ${join.map((c) => `#${c.pr}`).join(",")} ${join.length === 1 ? "boards" : "board"} the next fold` };
     if (!out.length) return { act: "wait", keep, why: `stacked on train #${running.number}, still running` };
     return { act: keep.length ? "restack" : "drop", keep, why: out.join(", ") };
   }
   if (onTip && !out.length) return { act: "promote", keep, why: "the train under it merged" };
   if (!keep.length) return { act: "drop", keep, why: out.join(", ") || "no car left" };
   return { act: "rebase", keep, why: onTip ? `the train under it merged, but ${out.join(", ")}` : `the train under it closed unmerged (red, stale or by hand)${out.length ? `; ${out.join(", ")}` : ""}` };
+}
+
+/** carCandidates' "alone in a red train" skip, or a screen/gate drop whose reason is the plan row. */
+export function isExcludeWhy(why) {
+  const w = String(why || "");
+  return w === "alone in a red train at this head" || /(^|;\s*)plan:/.test(w);
+}
+/** What the left-out PR does next. Pure. */
+export function excludeStep(why) {
+  if (String(why || "") === "alone in a red train at this head") return "push a new head; this head stays off the train";
+  if (/(^|;\s*)plan:/.test(String(why || ""))) return "close the open Plan item other than land:";
+  return "a new head re-boards it";
+}
+/** Pending `gate` description for a left-out car (land.yml posts the same text). Pure. */
+export const excludeStatus = (why) => `= merge-gate excluded — ${why}; a new head re-boards it`;
+/** One comment line per left-out car. Pure. */
+export const excludeComment = (pr, train, why) => `merge-train: #${pr} left out of train #${train} — ${why}. Next: ${excludeStep(why)}.`;
+
+/** Post the honest pending gate and ONE comment per head for cars the new train left out (F1c). A comment whose
+ *  body already names this head is not posted again. Statuses are newest-wins, so they are posted every time. */
+export function postExclusions({ request, train, dropped = [], log = () => {} }) {
+  for (const d of dropped || []) {
+    if (!isExcludeWhy(d.why)) continue;
+    let head = String(d.head || "");
+    if (!head) {
+      const p = request(`pulls/${d.pr}`);
+      head = String(p?.json?.head?.sha || "");
+    }
+    if (head) {
+      const r = request(`statuses/${head}`, { method: "POST", body: { state: "pending", context: "gate", description: excludeStatus(d.why).slice(0, 140) } });
+      if (r?.error) log(`  (excluded status on #${d.pr} not posted: ${r.error})`);
+    }
+    const line = excludeComment(d.pr, train, d.why);
+    const marker = head ? `<!-- excluded-head ${head} -->` : "";
+    const prev = request(`issues/${d.pr}/comments?per_page=100`);
+    const list = Array.isArray(prev?.json) ? prev.json : [];
+    if (marker && list.some((c) => String(c?.body || "").includes(marker))) continue;
+    const note = marker ? `${line}\n\n${marker}` : line;
+    const c = request(`issues/${d.pr}/comments`, { method: "POST", body: { body: `${note}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+    if (c?.error) log(`  (excluded comment on #${d.pr} not posted: ${c.error})`);
+  }
 }
 
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
@@ -1878,6 +1995,76 @@ function rebaseWaitSince({ request, git, x }) {
   return Number(String(git(["log", "-1", "--format=%ct", x.sha]).stdout || "").trim()) * 1000;
 }
 
+/** Jobs of the newest ci.yml run on `sha`. No run → { jobs: [] }. Unreadable → { error }. */
+function ciJobs(request, sha) {
+  const wr = request(`actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=20`);
+  if (wr.error) return { error: wr.error };
+  const list = (wr.json?.workflow_runs || []).filter((r) => r && Number.isFinite(Number(r.id)));
+  if (!list.length) return { jobs: [] };
+  const run = list.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a));
+  const jobs = request(`actions/runs/${run.id}/jobs?per_page=100`);
+  if (jobs.error) return { error: jobs.error };
+  return { jobs: Array.isArray(jobs.json?.jobs) ? jobs.json.jobs : [] };
+}
+
+/** A ready `land` car that is in neither train N nor the stacked ref. Pure. */
+function lateCandidate(rows, running, stackPrs) {
+  const under = new Set([...(trainManifest(running?.body)?.cars || []).map((c) => c.pr), ...(stackPrs || [])]);
+  return carCandidates(rows).cars.some((c) => !under.has(c.pr));
+}
+
+/** planTrain's `onto` for a fold on the stacked head: N's cars and the stack's cars are already aboard. */
+function joinOnto({ running, stack, stackHead }) {
+  const head = String(stackHead || "").toLowerCase();
+  if (!SHA.test(head)) return null;
+  const aboard = [], seen = new Set();
+  for (const c of [...(trainManifest(running?.body)?.cars || []), ...(stack?.cars || [])]) {
+    const pr = Number(c?.pr), h = String(c?.head || "").toLowerCase();
+    if (!Number.isInteger(pr) || pr < 1 || !SHA.test(h) || seen.has(pr)) continue;
+    seen.add(pr);
+    aboard.push({ pr, head: h, ref: String(c.ref || "") });
+  }
+  if (!aboard.length) return null;
+  return { number: running.number, head: { sha: head }, body: renderManifest({ base: head, cars: aboard }) };
+}
+
+/** While N runs and the stack is intact, fold screen-acceptable late cars into it (#8583 A5). null: nothing new,
+ *  the caller waits as before. Selected legs that have started are not cancelled; those cars are the next fold. */
+async function absorbLate({ request, cwd, log, running, now, x, stack, cars, spec, screenFile, carGate }) {
+  if (screenFile == null || !running) return null;
+  let text = null;
+  try { text = fs.readFileSync(screenFile, "utf8"); } catch { return null; }
+  const s = readScreen(text);
+  const ref = s?.join || s?.next;
+  if (!s || !ref || ref !== x.ref || s.onto?.pr !== running.number || s.onto?.head !== x.base || s.tip !== x.sha) return null;
+  const onto = joinOnto({ running, stack, stackHead: x.sha });
+  if (!onto) return null;
+  const plan = await planTrain({ request, cwd, now, log, onto, carGate, bisect: false, acceptFor: () => screenAccept(s) });
+  if (plan.error) { log(`  (late car not folded: ${plan.error})`); return null; }
+  const who = (cs) => cs.map((c) => `#${c.pr}`).join(",");
+  const waiting = (tail) => ({ code: 0, msg: `= merge-train waiting — train #${running.number} is still running; ${who(stack.cars)} stacked on it (${x.ref}${spec ? `, speculative #${spec.number}` : ""}); ${tail}` });
+  if (plan.lane) return waiting(`#${plan.lane} boards the next fold (a broad car rides alone)`);
+  if (!plan.cars.length) return null;
+  const jr = ciJobs(request, x.sha);
+  const legs = Boolean(jr.error) || selectedLegsStarted(jr.jobs);
+  const decision = stackPlan({ stack, running, onTip: false, cars, extra: plan.cars, legsStarted: legs || stack.cars.length + plan.cars.length > TRAIN_MAX });
+  if (decision.act === "wait" && decision.next?.length) return waiting(`${who(decision.next)} ${decision.next.length === 1 ? "boards" : "board"} the next fold (${legs || jr.error ? "selected legs have started" : "the stack is full"})`);
+  if (decision.act !== "restack" || decision.keep.length <= stack.cars.length) return null;
+  const git = gitIn(cwd);
+  const f = foldCars({ base: x.base, cars: decision.keep, cwd, git });
+  if (f.error || f.cars.length <= stack.cars.length) return null;
+  const refNew = stackRef(x.base, f.cars);
+  const push = git(["push", "--quiet", "origin", `${f.head}:refs/heads/${refNew}`], { timeout: 300_000 });
+  if (push.status !== 0) return { code: 0, msg: stackSkipped(`push ${refNew}: ${String(push.stderr || "").trim().split("\n")[0]}`) };
+  if (spec) closeSpec(request, log, spec, `the stack was restacked (${decision.why})`);
+  if (refNew !== x.ref) {
+    const d = request(`git/refs/heads/${x.ref}`, { method: "DELETE" });
+    if (d.error) log(`  (old stack ${x.ref} not deleted: ${d.error})`);
+  }
+  openSpec({ request, cwd, now, log, running, x: { sha: f.head, base: x.base }, cars: f.cars });
+  return { code: 0, msg: `= merge-train restacked ${who(f.cars)} on train #${running.number} (${decision.why})` };
+}
+
 /** Why the screen file is not the due rebase's (the artifact the error line names). Pure. */
 function screenMiss(s, screenFile, ref, tip) {
   if (!s) return `no valid screen verdict at ${screenFile || "(no path)"}`;
@@ -1928,7 +2115,11 @@ async function stackStep({ request, cwd, log, running, now, carGate = null, open
     }
     accept = screenAccept(s);
   }
-  if (plan.act === "wait") return { code: 0, msg: `= merge-train waiting — train #${running.number} is still running; ${names(stack.cars)} stacked on it (${x.ref}${spec ? `, speculative #${spec.number}` : ""})` };
+  if (plan.act === "wait") {
+    const late = await absorbLate({ request, cwd, log, running, now, x, stack, cars: sr.cars, spec, screenFile, carGate });
+    if (late) return late;
+    return { code: 0, msg: `= merge-train waiting — train #${running.number} is still running; ${names(stack.cars)} stacked on it (${x.ref}${spec ? `, speculative #${spec.number}` : ""})` };
+  }
   if (spec && plan.act !== "promote") closeSpec(request, log, spec, `the stack was ${plan.act === "drop" ? "dropped" : plan.act === "restack" ? "restacked" : "rebased onto the tip"} (${plan.why})`);
   if (plan.act === "drop") { del(x); log(`= merge-train dropped ${x.ref}: ${plan.why}`); return null; }
   if (plan.act === "restack") {
@@ -1968,6 +2159,7 @@ async function stackStep({ request, cwd, log, running, now, carGate = null, open
   if (closed.error) log(`  (closed trains unread: ${closed.error}; no failed specs carried)`);
   const o = openTrain({ request, cwd, now, head, base, cars: kept, dropped, rebased, note, failed });
   if (o.error) return { code: 1, msg: `= merge-train error — ${o.error}` };
+  postExclusions({ request, train: o.number, dropped, log });
   del(x);
   return { code: 0, msg: `= merge-train opened #${o.number} — ${plan.act === "promote" ? "promoted" : rebased ? "rebased" : "rebuilt"} ${names(kept)} (${plan.why})` };
 }
@@ -2194,7 +2386,12 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
         // The base carries it: no car's red, and its specs do not ride on (each later train would re-dispatch them).
         if (b.cause) { d = redOnRedTip(d, null, b.cause); failed = []; baseRed = b.cause; }
       }
-      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.outcome === "red" && seen.units?.length ? { units: seen.units } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
+      if (d.outcome === "red" && m) {
+        const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
+        const prev = closed.error ? null : pastTrains(closed.rows).filter((x) => x.outcome === "red" && !x.cause).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
+        d = applyTipWide(d, { failed, cars: m.cars, prev });
+      }
+      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.outcome === "red" && seen.units?.length ? { units: seen.units } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}), ...(d.tipRed ? { tipRed: true } : {}) })} -->`;
       for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? `${BISECT_NEXT}; a car alone in a red train waits for a new head.` : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
@@ -2209,8 +2406,11 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       }
       if (d.outcome === "red" && m?.cars?.length) { // CULPRIT COMMENT (#8075 row 6): each car hears the first failure
         const first = firstFailure({ request, sha: t.head.sha, ciRun, failed, jobLog, gateWhy: g.why });
+        const again = d.tipRed
+          ? "The same spec failed the previous red train on other cars, so this head is not left out of the next train."
+          : `${BISECT_NEXT}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`;
         for (const c of m.cars) {
-          const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. ${BISECT_NEXT}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+          const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. ${again}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
           if (r.error) log(`  (culprit comment on #${c.pr} not posted: ${r.error})`);
         }
       }
@@ -2250,6 +2450,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
   if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars`); return 0; }
   const o = openTrain({ request, cwd, now, head: plan.head, base: plan.tip, cars: plan.cars, dropped: plan.dropped, failed: plan.failed });
   if (o.error) { log(`= merge-train error — ${o.error}`); return 1; }
+  postExclusions({ request, train: o.number, dropped: plan.dropped, log });
   log(`= merge-train opened #${o.number} — ${line}`);
   return 0;
 }
@@ -2327,13 +2528,26 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   // FALLBACK: refs unreadable → never stack this run (one open train: skip as before; none: screen onto the tip).
   if (ls.error) { log(stackSkipped(ls.error)); if (live.length) return skip(`train #${live[0].number} is open (stacked refs unreadable)`); }
   let due = null; // #6652 nit 2: a stacked train whose rebase onto the tip is due (no train open): screen THAT fold
+  let late = null; // #8583 A5: a green car that missed the stack, measured while N is still running
   if (!ls.error && ls.refs.length) {
     const stacked = `train ${ls.refs[0].prs.map((n) => `#${n}`).join(",")} is stacked${trains.length ? ` on #${trains[0].number}` : ""}: the build promotes, restacks or rebases it`;
-    if (live.length) return skip(stacked);
-    const [x] = pickStacks(ls.refs);
-    const sr = await readStackState({ request, git: gitIn(cwd), x, running: null, carGate });
-    if (sr.degraded || sr.invalid || sr.plan.act !== "rebase") return skip(sr.degraded || sr.invalid ? `${stacked} (${sr.degraded || sr.invalid})` : stacked);
-    due = { x, ...sr };
+    if (live.length) {
+      const runHead = String(live[0].head?.sha || "").toLowerCase();
+      const [x] = pickStacks(ls.refs, runHead);
+      if (x?.base === runHead && lateCandidate(open.rows, live[0], x.prs)) {
+        const sr = await readStackState({ request, git: gitIn(cwd), x, running: live[0], carGate });
+        if (!sr.degraded && !sr.invalid && sr.plan.act === "wait") {
+          const jr = ciJobs(request, x.sha);
+          late = { x, sr, started: Boolean(jr.error) || selectedLegsStarted(jr.jobs), stacked };
+        }
+      }
+      if (!late) return skip(stacked);
+    } else {
+      const [x] = pickStacks(ls.refs);
+      const sr = await readStackState({ request, git: gitIn(cwd), x, running: null, carGate });
+      if (sr.degraded || sr.invalid || sr.plan.act !== "rebase") return skip(sr.degraded || sr.invalid ? `${stacked} (${sr.degraded || sr.invalid})` : stacked);
+      due = { x, ...sr };
+    }
   }
   const onto = live[0] || null;
   const gate = check ? null : await import("./merge-gate.mjs");
@@ -2348,6 +2562,23 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   const boundOf = bound || (gate ? (p, o) => gate.retestBound(p, o) : null);
   const line = limitMs ?? gate?.RETEST_REFUSE_MS ?? null;
   const retestFor = (tip, stackedOn = null) => (boundOf && Number.isFinite(line) ? retestBudget({ base: tip, newer: screenTipSide({ base: tip, onto: stackedOn, git: gitIn(cwd) }), cwd, bound: boundOf, limitMs: line, log }) : null);
+  if (late) { // newcomers on the stacked head. Legs that have not started rebuild N+1; started legs are left running.
+    const ontoJoin = joinOnto({ running: live[0], stack: late.sr.stack, stackHead: late.x.sha });
+    if (!ontoJoin) return skip(late.stacked);
+    const lateVerdicts = [];
+    let lateSf = null;
+    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin) })).accept });
+    lateSf?.cleanup();
+    const lateCars = latePlan?.cars || [];
+    if (latePlan?.error || (!lateCars.length && !latePlan?.lane)) return skip(late.stacked);
+    const full = late.sr.stack.cars.length + lateCars.length > max;
+    const hold = late.started || Boolean(latePlan.lane) || full || !lateCars.length;
+    write({ tip: late.x.sha, onto: { pr: live[0].number, head: late.x.base }, cars: lateVerdicts, ...(hold ? { next: late.x.ref } : { join: late.x.ref }) });
+    const ids = (lateCars.length ? lateCars.map((c) => `#${c.pr}`) : [`#${latePlan.lane}`]).join(",");
+    const why = late.started ? "selected legs have started" : latePlan.lane ? "a broad car rides alone" : full ? "the stack is full" : "selected legs have not started";
+    log(`= merge-train screen — ${ids} ${hold ? "boards the next fold" : "joins the stacked train"} (${why})`);
+    return 0;
+  }
   if (due) { // the cars the build's rebase keeps, folded onto the tip in order, each cumulative fold screened
     sf = screenFold({ tip: due.tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(due.tip) });
     const f = foldCars({ base: due.tip, cars: due.plan.keep, cwd, accept: sf.accept });

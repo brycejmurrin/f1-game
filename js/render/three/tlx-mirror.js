@@ -82,10 +82,7 @@ const TLXMirror = (function () {
     // and glassLod keeps the session max; unbounded (a triangle straddling the
     // eye plane, no CPU arrays) latches the full chain as before; tlxMirMips=0 is the A/B.
     let mipCap = 3, mipPinned = false, glassSeen = false, glassLod = -Infinity, glassInf = 0;
-    try {
-      const v = localStorage.getItem("apex26.tlxMirMips");
-      if (v !== null && v !== "" && +v >= 0) { mipCap = Math.floor(+v); mipPinned = true; }
-    } catch (_) { /* no storage: the default cap */ }
+    ({ mipCap, mipPinned } = TLXUtil.parseMirMips(mipCap));
     const full = (w, h) => Math.floor(Math.log2(Math.max(w, h, 1))) + 1;
     const mipFull = () => glassSeen && !mipPinned && !(glassLod < Infinity);
     function levels(w, h) {

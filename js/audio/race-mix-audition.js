@@ -15,7 +15,8 @@ const RaceMixAudition = (() => {
   }
   function start(options) {
     stop();
-    const o = options || {}, audio = o.audio || (typeof GameAudio !== "undefined" ? GameAudio : null);
+    const o = options || {};
+    const audio = o.audio || (typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null);
     const store = o.store || (typeof GameStore !== "undefined" ? GameStore.store : null);
     const soundOn = o.soundOn || (() => !!audio && audio.enabled());
     if (!audio || audio._stub || !audio.enabled() || !soundOn()) return false;

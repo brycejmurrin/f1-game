@@ -10,8 +10,9 @@
 # this with NO matcher (DAD's review of #3575) and the filter is here:
 #   - read-only tools (Read, Grep, Glob, LS, Task, Web*) and Shell (beforeShellExecution →
 #     shell-guard.sh) pass untouched;
-#   - an MCP call (`MCP:<tool>`: in a cloud agent MCP calls reach preToolUse, not
-#     beforeMCPExecution, which cloud agents do not run) goes to the GitHub table,
+#   - an MCP call (`MCP:<tool>`: cloud agents do not run beforeMCPExecution, so
+#     mcp-guard.sh is registered on preToolUse; this script still forwards
+#     `MCP:<tool>` to it) goes to the GitHub table,
 #     .claude/hooks/github-mcp-guard.sh, through mcp-guard.sh;
 #   - Delete is judged by path alone (a generated file is refused);
 #   - any other tool whose input carries a path, a body or a write shape (code_edit,
@@ -24,7 +25,8 @@
 set -u
 DIR=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$DIR" || { echo '{"permission": "deny", "user_message": "edit-guard: cannot enter the project directory."}'; exit 2; }
-NORM=$(python3 -c '
+RAW=$(cat)
+NORM=$(printf '%s' "$RAW" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
 tool = str(d.get("tool_name") or "")
@@ -65,6 +67,10 @@ elif body:
 else:
     out["tool_name"] = "Unknown"   # a shape this adapter does not read (code_edit, a diff): never judged as an empty Write
 print(json.dumps(out))') || NORM=""
+LEDGER_PY="$DIR/.cursor/hooks/stop-gate.py"
+if [ -f "$LEDGER_PY" ] && printf '%s' "$RAW" | grep -Eq 'ready_for_review|ManagePullRequest|"draft"'; then
+  printf '%s' "$RAW" | python3 "$LEDGER_PY" --note-tool >/dev/null 2>&1 || true
+fi
 answer() { python3 -c 'import json,sys; m=sys.argv[2]; print(json.dumps({"permission": sys.argv[1], **({"user_message": m, "agent_message": m} if m else {})}))' "$1" "${2:-}"; }
 if [ -z "$NORM" ]; then   # registered failClosed: an unreadable payload must not pass as an allow
   answer deny "edit-guard: could not read this tool payload, so the edit guard could not run."; exit 2
@@ -88,5 +94,20 @@ ERR=$(printf '%s' "$NORM" | CLAUDE_PROJECT_DIR="$DIR" bash "$DIR/.claude/hooks/p
 if [ "$RC" = 2 ]; then answer deny "$ERR"; exit 2; fi
 if [ "$RC" != 0 ]; then   # a crashed guard is a deny, not a pass (failClosed)
   answer deny "edit-guard: the edit guard failed (exit $RC): ${ERR:-no output}"; exit 2
+fi
+if [ -f "$LEDGER_PY" ]; then
+  if [ -n "${APEX_STATE_DIR:-}" ]; then
+    LEDGER_FILE="${APEX_LEDGER_PATH:-$APEX_STATE_DIR/test-ledger.jsonl}"
+  else
+    LEDGER_FILE="${APEX_LEDGER_PATH:-$DIR/.cursor/state/test-ledger.jsonl}"
+  fi
+  if [ -s "$LEDGER_FILE" ]; then
+    BLOCK=$(python3 "$LEDGER_PY" --block-path "$FILE")
+    BRC=$?
+    if [ "$BRC" != 0 ]; then
+      [ -n "$(printf '%s' "$BLOCK" | tr -d '[:space:]')" ] || BLOCK="stop BLOCKED; paste the failing assertion into not-run"
+      answer deny "$BLOCK"; exit 2
+    fi
+  fi
 fi
 answer allow

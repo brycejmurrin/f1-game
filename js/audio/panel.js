@@ -269,13 +269,15 @@ var AudioPanel = (() => {
         bus(annOn()),
         ["val", label(COMM_VALUES, commNow())],
       ]);
-      const prof = (typeof GameAudio !== "undefined" && GameAudio.profile) ? GameAudio.profile() : "team";
+      const gaProf = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+      const prof = (gaProf && gaProf.profile) ? gaProf.profile() : "team";
       Dom.paintFold($("as-engine-sum"), [
         ["k", "ENGINE TONE"],
         ["val", (prof || "team").toUpperCase()],
       ]);
-      const counts = (typeof GameAudio !== "undefined" && GameAudio.sourceCounts)
-        ? GameAudio.sourceCounts() : { user: 0 };
+      const gaCounts = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+      const counts = (gaCounts && gaCounts.sourceCounts)
+        ? gaCounts.sourceCounts() : { user: 0 };
       const n = counts.user || 0;
       Dom.paintFold($("as-tracks-sum"), n
         ? [["k", "YOUR TRACKS"], ["val", String(n)]]
@@ -295,7 +297,8 @@ var AudioPanel = (() => {
     const MASTER_HINT = "Master sound is off — MASTER SOUND ON, at the top of this page, turns it on.";
     function srcOn() {
       if (spotify()?.sourceActive()) return "spotify";
-      return typeof GameAudio !== "undefined" && GameAudio.musicSource ? GameAudio.musicSource() : musicSrc;
+      const gaSrc = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+      return gaSrc && gaSrc.musicSource ? gaSrc.musicSource() : musicSrc;
     }
     function syncMusicSrcRow() {
       const counts = GameAudio.sourceCounts ? GameAudio.sourceCounts() : { builtin: 0, user: 0 };
