@@ -32,6 +32,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const SRC = fs.readFileSync(new URL("../../js/game.js", import.meta.url), "utf8");
 
@@ -106,7 +107,7 @@ test("the cinematic's render numbers live in one place, as numbers", () => {
   // Evaluated, not grepped: an unexported FAR leaves dbgCam.far undefined, which
   // makes the projection matrix NaN and the preview a black frame — a regex on
   // the export list would not have caught that.
-  const sb = { Math, JSON, Object, Array, Number, String, isFinite, console };
+  const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, console });
   sb.window = sb;
   const asVar = (rel) => fs.readFileSync(new URL(rel, import.meta.url), "utf8").replace(/^const\b/gm, "var");
   vm.runInNewContext(asVar("../../js/camera/flyby-shots-data.js") + "\n" + asVar("../../js/camera/flyby-seq.js"), sb, { filename: absSrc("js/camera/flyby-seq.js") });

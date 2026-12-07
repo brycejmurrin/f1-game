@@ -27,6 +27,7 @@
  * broadcast column, never a force on any car.
  */
 const FlybySight = (function () {
+  const clamp = M4.clamp;
 
   const TREEISH = /tree|pine|palm|cypress|acacia|broadleaf|conifer/i;
 
@@ -41,7 +42,7 @@ const FlybySight = (function () {
         // A trunk you cannot see through and a canopy you mostly cannot. Where
         // the canopy starts is a per-species judgement: a stone pine is an
         // umbrella on a bare stem, a palm a tuft on a pole.
-        const y0 = p.y - p.h / 2, tw = Math.max(0.35, Math.min(p.w, p.d) * 0.12);
+        const y0 = p.y - p.h / 2, md = Math.min(p.w, p.d), tw = clamp(md * 0.12, 0.35, md);
         const c0 = /stonePine|palm/.test(p.kind) ? 0.6 : /cypress/.test(p.kind) ? 0.1 : 0.35;
         out.push(Object.assign({}, base, { x: p.x, y: y0 + p.h * c0 / 2 + 0.1, z: p.z, w: tw, h: p.h * c0 + 0.2, d: tw, op: 1, part: "trunk" }));
         out.push(Object.assign({}, base, { x: p.x, y: y0 + p.h * (1 + c0) / 2, z: p.z, w: p.w * 0.85, h: p.h * (1 - c0), d: p.d * 0.85,
@@ -279,7 +280,7 @@ const FlybySight = (function () {
         T -= take;
       }
     }
-    const N = Math.min(30, Math.max(6, Math.ceil(L / 20)));
+    const N = clamp(Math.ceil(L / 20), 6, 30);
     for (let i = 1; i < N && T > 0; i++) {
       const t = (i / N) * L, y = eye[1] + _d[1] * t;
       if (t > L - 2) break;
@@ -335,7 +336,7 @@ const FlybySight = (function () {
           if (dist - b._r > NEAR_M) continue;
           if (dist > b._r) {
             const cosA = (vx * cam.f[0] + vy * cam.f[1] + vz * cam.f[2]) / dist;
-            if (Math.acos(Math.max(-1, Math.min(1, cosA))) - Math.asin(Math.min(1, b._r / dist)) > cam.halfDiag) continue;
+            if (Math.acos(clamp(cosA, -1, 1)) - Math.asin(clamp(b._r / dist, -1, 1)) > cam.halfDiag) continue;
           }
           if (inBox(e, b, 0) || (skip && skip(b))) continue;
           near.push(b);
@@ -488,7 +489,7 @@ const FlybySight = (function () {
       if (!q) return null;
       if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y;
     }
-    const c = (v) => Math.max(-1, Math.min(1, v));
+    const c = (v) => clamp(v, -1, 1);
     return Math.max(0, (c(x1) - c(x0)) * (c(y1) - c(y0)) / 4) * BOX_FILL;
   }
 
@@ -595,7 +596,7 @@ const FlybySight = (function () {
     if (!inF) cost += 40;
     else cost += Math.max(0, Math.min(thirdsDist(cx, cy), Math.hypot(cx, cy) / Math.SQRT2) - 0.12) * 40;
     // Looking down with the horizon above the top edge: "a kerb from above".
-    const pitch = Math.asin(Math.max(-1, Math.min(1, cam.f[1])));
+    const pitch = Math.asin(clamp(cam.f[1], -1, 1));
     const steep = pitch < -STEEP && 0.5 + Math.tan(pitch) / cam.tanY / 2 < 0;
     if (steep) cost += 25;
     // A landmark a few per cent of the frame is not a landmark shot (the
