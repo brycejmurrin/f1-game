@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -22,8 +23,12 @@ function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = 
   ctx.window = ctx;
   for (const f of [
     "js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js",
-    "js/car/parts.js", "js/career/regulations.js", "js/career/career-planning.js",
+    "js/car/parts.js", "js/career/regulations.js",
   ]) {
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  }
+  seedSaveMigrate(ctx);
+  for (const f of ["js/career/career-planning.js"]) {
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   }
   const career = {
