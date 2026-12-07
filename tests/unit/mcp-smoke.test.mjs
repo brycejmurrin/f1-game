@@ -96,6 +96,47 @@ test("hosted canary rejects an Apex restart between the probe and the contract",
   assert.deepEqual(result.activation.issues, [{severity: "fail", code: "apex_probe_connection_changed"}]);
 });
 
+test("hosted canary verifies capture worker identity and reports occupancy separately", async () => {
+  const worker = "f1_pilot_capture_worker_status";
+  const head = "b".repeat(40);
+  const outcomes = [];
+  for (const scenario of ["not_checked", "route_unavailable", "request_failed", "unexpected_response",
+    "checkout_mismatch", "freshness_unverified", "occupied", "idle"]) {
+    const { tools, receipt } = hostedCanaryFixture();
+    if (scenario !== "route_unavailable") tools.push({ name: worker, inputSchema: { type: "object" } });
+    const calls = [];
+    const client = {
+      listTools: async () => ({ tools }),
+      callTool: async ({ name, arguments: args }) => {
+        if (name === "f1_gateway_contract") {
+          const native = receipt();
+          if (scenario !== "route_unavailable") native.families.find(({ name }) => name === "gateway").count++;
+          return { structuredContent: native };
+        }
+        if (name !== worker) return { structuredContent: CANARY_CALLS.get(name).body };
+        calls.push(args);
+        if (scenario === "request_failed") throw new Error("private route detail");
+        const checkout = scenario === "unexpected_response" ? "private identity" : scenario === "checkout_mismatch" ? CANARY_HEAD : head;
+        return { structuredContent: { ok: true, lock: { held: scenario === "occupied" }, browserJob: null,
+          server: { checkout, startedAt: CANARY_START, stale: scenario === "freshness_unverified" } } };
+      },
+    };
+    const result = await checkHostedCanary(client, CANARY_HEAD, scenario === "not_checked" ? {} : { expectedCaptureCheckout: head });
+    const { status, reason, occupied } = result.captureActivation;
+    outcomes.push([result.ok, status, reason ?? occupied ?? null, calls, JSON.stringify(result).includes("private")]);
+  }
+  assert.deepEqual(outcomes, [
+    [true, "not_checked", null, [], false],
+    [false, "fail", "route_unavailable", [], false],
+    [false, "fail", "request_failed", [{}], false],
+    [false, "fail", "unexpected_response", [{}], false],
+    [false, "fail", "checkout_mismatch", [{}], false],
+    [false, "fail", "freshness_unverified", [{}], false],
+    [true, "pass", true, [{}], false],
+    [true, "pass", false, [{}], false],
+  ]);
+});
+
 test("hosted canary bounds a stalled initialized notification and releases its session", async t => {
   const server = new Server({name: "canary-stall", version: "1"}, {capabilities: {tools: {}}});
   const transport = new StreamableHTTPServerTransport({sessionIdGenerator: randomUUID, enableJsonResponse: true});
