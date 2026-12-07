@@ -25,10 +25,10 @@ function boot(globals = {}, perfTier = 0) {
   };
   sb.window = sb;
   const ctx = vm.createContext(sb);
+  vm.runInContext(src("js/core/mat4.js"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(src("js/camera/results-cam.js"), ctx, { filename: absSrc("js/camera/results-cam.js") });
   vm.runInContext(src("js/race/car-fields.js"), ctx, { filename: absSrc("js/race/car-fields.js") });   // ReplayBuf's pose schema (#7931 m5)
   vm.runInContext(src("js/camera/replay-buf.js"), ctx, { filename: absSrc("js/camera/replay-buf.js") });
-  vm.runInContext(src("js/core/mat4.js"), ctx, { filename: absSrc("js/core/mat4.js") });
   const R = vm.runInContext("ResultsCam", ctx);
   return { ...R, ReplayBuf: vm.runInContext("ReplayBuf", ctx), M4: vm.runInContext("M4", ctx) };
 }
@@ -325,6 +325,7 @@ function highlightsRig({ sound = true } = {}) {
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } }, PerfGov: { tier: () => 0 } };
   sb.window = sb;
   const camCtx = vm.createContext(sb);
+  vm.runInContext(src("js/core/mat4.js"), camCtx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(src("js/camera/results-cam.js"), camCtx, { filename: absSrc("js/camera/results-cam.js") });
   vm.runInContext(src("js/race/car-fields.js"), camCtx, { filename: absSrc("js/race/car-fields.js") });   // ReplayBuf's pose schema (#7931 m5)
   vm.runInContext(src("js/camera/replay-buf.js"), camCtx, { filename: absSrc("js/camera/replay-buf.js") });
