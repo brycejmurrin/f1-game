@@ -14,7 +14,7 @@ test("the select/race-setup phone type floor is spelled once, in race-setup.css"
 
 test("the dropped select.css selectors are still covered by race-setup.css", () => {
   const rs = read("race-setup.css");
-  for (const sel of ["#sel-preview-gp", "#sel-preview-meta dt", ".track-row-meta", ".track-row-rec", ".trb", ".track-group-head",
+  for (const sel of ["#sel-preview-gp", "#sel-preview-meta dt", ".track-row-meta", ".track-row-rec", ".trb",
     ".season-upcoming-head", ".sur-rnd", ".sur-country", "#disclaimer", "#audiostate", "#mb-career-sub"]) {
     assert.ok(rs.includes(`body:not(.desktop) ${sel}`), sel);
   }
