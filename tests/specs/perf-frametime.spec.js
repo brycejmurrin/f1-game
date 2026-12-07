@@ -8,8 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 import { test, expect, awaitTrackBuild, bootApex } from "../helpers/fixtures.js";
+import { ROOT } from "../helpers/root.mjs";
 import { pinFactorySeat } from "../helpers/factory-seat.js";
 import {
   SCENARIO,
@@ -24,7 +24,6 @@ import {
 } from "../helpers/perf-frametime.mjs";
 import { blessing } from "../helpers/baseline-blessing.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const UPDATING = !!process.env.APEX_UPDATE_BASELINE;
 const ARTIFACT_DIR = path.join(ROOT, "artifacts", "perf-frametime");
 

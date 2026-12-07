@@ -7,9 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const DIR = path.join(ROOT, "js/circuits/scenery");
 // A terrainYAt(...) call (one level of nested parens) followed by + or -.
 const BARE = /terrainYAt\((?:[^()]|\([^()]*\))*\)\s*[-+]/;
