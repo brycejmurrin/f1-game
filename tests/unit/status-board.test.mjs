@@ -3,7 +3,7 @@
 // renderBoard takes a hand-built model.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { admitOf, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
+import { GH_MAX_BUFFER, admitOf, collect, costOf, dedupeTries, esc, freeStaleClaims, inputsLine, isRed, launchVerdict, mergeRate, orchHealth, parseChangelog, renderBoard, roleOf, rowsOf, safeUrl, spendByRole, spendRoleOf, spendRows, whereOf } from "../../tools/ci/status-board.mjs";
 
 test("roleOf maps launch tags and titles to roles", () => {
   const cases = [
@@ -178,6 +178,40 @@ test("#8022 m-a/m-b: collect() records failed GETs, prints input ages and frees 
     assert.match(line, /^Inputs: state\.json 3 min ago · sessions\.json missing · pr-board\.json missing · GitHub read now \(\d+ GETs failed: repos\/brycejmurrin\/f1-game\/actions\/workflows\/pages\.yml\/runs: HTTP 502/);
     assert.ok(renderBoard(m).includes(line), "the footer prints the inputs line");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#9072: collect() unwraps a list_sessions {data} sessions.json and asks compare for one commit", async () => {
+  const fs = await import("node:fs"); const path = await import("node:path");
+  const { mkTmpDir } = await import("../helpers/tmp-dir.mjs");
+  const dir = mkTmpDir("status-board-");
+  try {
+    fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify({ orchestrator: "session_o" }));
+    fs.writeFileSync(path.join(dir, "sessions.json"), JSON.stringify({ data: [{ id: "session_o", title: "orchestrator", status_bucket: "working" }, { id: "session_w", title: "ISSUE 1", tags: ["apex:issue-1"] }], has_more: false }));
+    fs.writeFileSync(path.join(dir, "costs.json"), JSON.stringify({ data: [{ id: "session_old", cost: 1 }] }));
+    const asked = [];
+    const gh = (p) => { asked.push(p);
+      return p.includes("is%3Amerged") ? { items: [{ number: 7, title: "m", pull_request: { merged_at: "2026-12-04T08:00:00Z" } }] }
+        : p.includes("status=success") ? { workflow_runs: [{ head_sha: "dep" }] }
+        : p.endsWith("/pulls/7") ? { merge_commit_sha: "m7" }
+        : p.includes("/pulls/7/files") ? [{ filename: "js/core/log.js", status: "modified" }]
+        : p.includes("/compare/") ? { status: "ahead" }
+        : { error: "HTTP 404" }; };
+    const m = collect(dir, { gh, now: NOW });
+    assert.deepEqual(m.sessions.map((x) => x.id), ["session_o", "session_w"]);
+    assert.deepEqual(m.costs.map((x) => x.id), ["session_old"]);
+    assert.doesNotThrow(() => renderBoard(m), "the page renders from the wrapper (was: sessions.map is not a function)");
+    assert.deepEqual(asked.filter((p) => p.includes("/compare/")), ["repos/brycejmurrin/f1-game/compare/m7...dep?per_page=1"]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("#9072: rowsOf accepts a bare array and both wrappers; ghGet's buffer clears a 100-merge compare", () => {
+  const rows = [{ id: "a" }];
+  assert.deepEqual(rowsOf(rows), rows);
+  assert.deepEqual(rowsOf({ data: rows }), rows);
+  assert.deepEqual(rowsOf({ sessions: rows }), rows);
+  assert.deepEqual(rowsOf({}), []);
+  assert.deepEqual(rowsOf(null), []);
+  assert.ok(GH_MAX_BUFFER >= 32 * 1024 * 1024, "well above spawnSync's 1 MiB default");
 });
 
 // Spend by role (#1780 c7405520684 rank 9).
