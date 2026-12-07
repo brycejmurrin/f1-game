@@ -148,9 +148,11 @@ Report to the session `node tools/ci/brief.mjs send orchestrator "<msg>"` resolv
    skipped — Bryce's own land at <ISO>` with that event as evidence. A `ready_for_review` event never counts: GitHub
    records no app on it even when an agent flipped (#6420, `docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md`
    gap 8). An agent-made flip or label never skips it, and a `lane:cursor` PR never skips it (a gh write reads as his).
-2. `unsubscribe_pr_activity` FIRST (your own ready flip and label would wake you), then
-   `node tools/ci/ship-pr.mjs --pr <n> --apply` (wraps `ready-gate.mjs`; on exit 0 it makes both calls of 3 itself;
-   a ready PR only gets the label; Hand-off `owner:` only, else refused; refused and a push is needed: re-subscribe first). Without `--apply` it prints the two calls:
+2. **Claude cloud:** `unsubscribe_pr_activity` FIRST (your own ready flip and label would wake you), then
+   `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed` (wraps `ready-gate.mjs`; exit 0 makes both calls of 3; a ready PR only gets the label;
+   the Hand-off `owner:` must name this session, else refused; refused and a push is needed: re-subscribe first).
+   **Cursor, Codex, Grok:** run `node tools/ci/ship-pr.mjs --pr <n>` WITHOUT `--apply`. Exit 0 = the gate passed; it prints the two calls. `--apply` always refuses
+   off Claude ("not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset)"): do not retry it, make the two calls yourself (3), then unsubscribe the PR watches per [`references/vendors.md`](references/vendors.md).
 3. `gh api -X POST repos/{o}/{r}/pulls/<n>/ccr/ready_for_review`, then add `land` (the §Lane 1 one-label call).
 4. Refresh the Hand-off block (`owner: landing <host>:<id> until <ISO UTC>`, at most 4 h ahead like any lease and renewed the same way; past it `child-health` flags a red gate or CI as `LAND-RED`), send the orchestrator `UNOWNED #<n> <head7>` (the brief's `land added` report: the PR sentinel watches it, #8019 C1); on any later wake,
    `unsubscribe_pr_activity`, and end: no re-subscribe (wake turns were 19% of worker cost, retro 2026-11-25). Report "land requested on #<n>"; write "landed" or "merged" only after reading `merged_at` back (#7409).
