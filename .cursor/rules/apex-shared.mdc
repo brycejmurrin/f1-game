@@ -6,11 +6,12 @@ alwaysApply: true
 # Apex 26 — Cursor entry
 
 - **Rules:** root `AGENTS.md` (canonical); `CLAUDE.md` only imports it. Coordination: AGENTS.md §Coordination. Path rules: edit `.claude/rules/*.md`, then `npm run gen` (never hand-edit generated `.mdc` twins).
-- **Skills / subagents:** `.claude/skills/*/SKILL.md` and `.claude/agents/*.md` (shared). Codex: `.agents/skills/<name>` via `bash tools/env/mirror-skills.sh` — lockstep, never fork. No `.cursor/skills/` or `.cursor/agents/` unless Cursor-only.
+- **Skills:** `.claude/skills/*/SKILL.md` only (Cursor loads this tree). Never fork into `.cursor/skills/`. Codex mirror: `.agents/skills/<name>` via `bash tools/env/mirror-skills.sh` — lockstep.
+- **Subagents:** `.claude/agents/*.md` — spawn with Task `subagent_type` matching the card `name` (Explore, verify-agent, code-hunter, deploy-research, gardener, …). Never fork into `.cursor/agents/` unless Cursor-only. Roster: `.claude/agents/README.md`.
 - **Route:** deploy/`version.json` → `deploy-research`; pre-push → `verify-agent` (`--base <ref>`); live canvas → `mcp-probe`; host browser → `playwright-official`; bloat → `slim-bloat` / `code-hunter` (focus dead-code). No `mcp-probe` for version.json.
-- **MCP:** six servers in `.mcp.json` / `.cursor/mcp.json` (`apex-tools`, `playwright-official`, `chrome-devtools`, `js-debugger`, `apex-lsp`, `browserstack`); plugins → `mcpPluginServerAllowlist`. Catalog does **not** auto-load — `tools/mcp/apex-tools-mcp.sh call`, `tools/mcp/chrome-devtools-mcp.sh`, `probe-mcp.py chrome-start` (CLI-only). Map: `docs/AGENT-SURFACE.md`.
+- **MCP:** six servers in `.mcp.json` / `.cursor/mcp.json` (`apex-tools`, `playwright-official`, `chrome-devtools`, `js-debugger`, `apex-lsp`, `browserstack`); plugins → `mcpPluginServerAllowlist`. Catalog does **not** auto-load on Cloud — enable all six at launch; CLI fallbacks: `tools/mcp/apex-tools-mcp.sh call`, `tools/mcp/chrome-devtools-mcp.sh`, `probe-mcp.py chrome-start`. Map: `docs/AGENT-SURFACE.md`.
 - **Cursor Cloud:** `composer-2.5` for routine jobs; `grok-4.7` for hard jobs only
   (the Cursor slug DAD confirmed in its models list, #7854); never `default`
-  or Auto. Namespaces: `cursor*` plus six repo servers after Bootstrap §3; bare `cursor*` only → CLI fallbacks, re-Save when `environment-info` shows nameless `bash` rows. For subscriptions and drafter/steward endings, follow `.claude/skills/steward/references/vendors.md`; discover the actual host tools before calling them.
+  or Auto. Namespaces: `cursor*` plus six repo servers after Bootstrap §3; bare `cursor*` only → CLI fallbacks, re-Save when `environment-info` shows nameless `bash` rows. Env `start` runs `node tools/serve.mjs` on :3456. For subscriptions and drafter/steward endings, follow `.claude/skills/steward/references/vendors.md`; discover the actual host tools before calling them.
 - **PR lifecycle and native PR tools:** `.claude/skills/steward/references/vendors.md`.
 - **Token hygiene:** one skill per task; prefer `__apex` / `verify-track` / `test:tooling-fast` before screenshots or browser groups. Bootstrap / Cloud MCP: `docs/AGENT-SURFACE.md` §Bootstrap.

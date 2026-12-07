@@ -7,7 +7,7 @@ WebGL2, with a WebGL2 fallback. `CLAUDE.md` imports this file. Cursor and Codex 
 
 ## The loop — every change, in order
 ```sh
-python3 -m http.server -b 127.0.0.1 3456  # serve (npx serve leaks fds)
+node tools/serve.mjs                      # :3456 (not npx serve)
 node tools/ci/pick-tests.mjs                # 1. which groups this change needs (they run on the PR)
 #                                             2. make ALL edits, then verify ONCE (rule 2)
 node tools/ci/tooling-fast.mjs --changed --jobs=3 --quiet --bg   # 3. the local floor (rule 3), then its `wait:` line; a circuit: tools/track/verify-track.cjs <id>
@@ -51,8 +51,8 @@ do instead).
     done on a red: a red on your head is work now. A session ends when it adds `land`.
 
 ## Seeing the game (cheapest first)
-1. `__apex` JSON hooks (`info/probe/physState/world/scene/field`); reference `docs/DEBUG-HOOKS.md`, manifest
-   `__apex.agentHelp()`, shell `node tools/shot/agent.mjs <track> <cmd>`; skill `agent-view`.
+1. `__apex` (`world`/`field`/`scene`; browser `info`/`probe`); `docs/DEBUG-HOOKS.md`,
+   `node tools/shot/agent.mjs <track> <cmd>`; skill `agent-view` / `apex_eval {vm:true}`.
 2. `render({what:"view"|"map"|"circuit"|"car"})`: the character raster of the scene.
 3. A DOM/a11y snapshot for menus and HUD; a pixel screenshot is sign-off only, never an assertion.
 

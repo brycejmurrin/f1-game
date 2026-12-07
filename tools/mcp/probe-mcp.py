@@ -4,13 +4,12 @@
 """probe-mcp — CLI passthrough for EVERY Chrome DevTools MCP tool.
 
 NOT MCP-ATTACHED (removed from .mcp.json / .cursor/mcp.json 2026-09). The
-attached servers are apex-tools, playwright-official and chrome-devtools; this
-file stays a CLI because its `chrome-start` daemon + `call` auto-routing has no
-equivalent elsewhere. The tinyfish_* half left on 2026-11-03 with
-tools/mcp/tinyfish-mcp.sh (container egress blocked agent.tinyfish.ai, so it
-never answered here) — live Pages checks go through the deploy-research
-subagent (host fetch / WebFetch). `serve` still speaks stdio MCP for a host
-that wants to attach it by hand. Prefix:
+repo catalog's six stdio servers are apex-tools, playwright-official,
+chrome-devtools, js-debugger, apex-lsp, and browserstack; this file stays a
+CLI because its `chrome-start` daemon + `call` auto-routing has no equivalent
+elsewhere. Live Pages checks go through the deploy-research subagent (host
+fetch / WebFetch), not a tinyfish wrapper. `serve` still speaks stdio MCP for
+a host that wants to attach chrome_* by hand. Prefix:
 
   chrome_<tool>     → tools/mcp/chrome-devtools-mcp.sh  (stdio, SwiftShader)
 
