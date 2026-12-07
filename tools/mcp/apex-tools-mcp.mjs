@@ -3180,7 +3180,8 @@ function denseSchema(t) {
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
-  if (t.name === "apex_hud_survey" || t.name === HARNESS_INBOX.name || t.name === "apex_harness_sessions") {
+  // Keep the full property prose and bounds in apex_help for these tools.
+  if (t.name === "apex_hud_survey" || t.name === "apex_garage" || t.name === HARNESS_INBOX.name || t.name === "apex_harness_sessions") {
     return compactSchema(t.inputSchema, 0, true);
   }
   const schema = denseSchema(t);
