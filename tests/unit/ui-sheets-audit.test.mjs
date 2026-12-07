@@ -39,6 +39,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
+import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // gfx-quality.js persists through GameStore.store's raw lane
 import { ROOT, read } from "../helpers/root.mjs";
 
@@ -622,6 +623,7 @@ function bootAudio({ soundOn, musicEnabled, followPause = false }) {
     clearInterval: (id) => timers.delete(id),
   });
   sb.window = sb;
+  seedGameAudioSignalBridge(sb);
   const ctx = vm.createContext(sb);
   seedLog(ctx);
   // The panel's picks are setting rows (js/ui/setting-row.js): load the real

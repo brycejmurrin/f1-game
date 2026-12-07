@@ -394,7 +394,7 @@ const FlybySeq = (function () {
       Tracks.sample(track, wrapS(track, s + d), _tA);
       const a = Math.atan2(_tA.t[2], _tA.t[0]);
       if (prev !== null) {
-        const x = Math.atan2(Math.sin(a - prev), Math.cos(a - prev));
+        const x = M4.wrapAngle(a - prev);
         net += x; swept += Math.abs(x);
       }
       prev = a;
@@ -628,8 +628,6 @@ const FlybySeq = (function () {
   const _inv = [0, 0, 0];
   const r2 = (n) => Math.round(n * 100) / 100;
   const r5 = (n) => Math.round(n * 1e5) / 1e5;
-  function wrapAng(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
-
   /** Arc distance from `s` to the nearest corner apex, signed along the lap. */
   function nearestCorner(track, s) {
     cornerS(track, 1);                           // fills track._fbCorners
@@ -681,7 +679,7 @@ const FlybySeq = (function () {
     const d = Math.hypot(p[0] - b.x, p[2] - b.z);
     if (d < C_DMIN || d > C_DMAX) return null;
     const dy = p[1] - b.y, h = clamp(dy, C_HMIN, C_HMAX);
-    const pose = { at: "centre", bear: r5(wrapAng(Math.atan2(p[2] - b.z, p[0] - b.x) - b.face)),
+    const pose = { at: "centre", bear: r5(M4.wrapAngle(Math.atan2(p[2] - b.z, p[0] - b.x) - b.face)),
       distR: r5(d / b.rad), yR: r5(h / b.rad) };
     if (Math.abs(dy - h) > 0.005) pose.y = r2(dy - h);   // the part the clamp cannot carry
     return pose;
@@ -704,7 +702,7 @@ const FlybySeq = (function () {
     if (!lm.length) return null;
     const i = clamp(rank | 0, 0, lm.length - 1), r = lm[i];
     const d = Math.hypot(p[0] - r.x, p[2] - r.z);
-    const bear = d > 1e-6 ? wrapAng(Math.atan2(p[2] - r.z, p[0] - r.x) - lmFace(track, r)) : 0;
+    const bear = d > 1e-6 ? M4.wrapAngle(Math.atan2(p[2] - r.z, p[0] - r.x) - lmFace(track, r)) : 0;
     // lmDist() inverted: past the reach cap a world metre is four authored ones.
     const cap = Math.max(LM_REACH_MIN, lmNear(track, r) + LM_REACH);
     const da = d <= cap ? d : cap + (d - cap) * 4;

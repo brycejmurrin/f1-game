@@ -65,6 +65,9 @@
     "js/race/rain-cells.js": {
       "export": "RainCells",
       "globals": {
+        "M4": [
+          "smoothstep"
+        ],
         "Math": [
           "abs",
           "ceil",

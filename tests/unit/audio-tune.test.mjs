@@ -2999,3 +2999,25 @@ test("synth rivals follow the player's PITCH trim (#7717)", () => {
   const want = base * (95 + 0.6 * 700 * 2) / (95 + 0.6 * 700 * X.tune().revRange);
   assert.ok(Math.abs(Z.rivalState()[0].hz / want - 1) < 0.01, "and the REV RANGE trim, like the player's synth");
 });
+
+test("GameAudioSignal.audio() reads the live global at call time", () => {
+  const signalSrc = fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8");
+  function bootSignal(setup) {
+    const sb = { Math, Object, WeakMap };
+    sb.window = sb;
+    const v = vm.createContext(sb);
+    vm.runInContext(signalSrc, v, { filename: absSrc("js/audio/signal.js") });
+    if (setup) vm.runInContext(setup, v, { filename: absSrc("js/audio/signal.js") });
+    return { audio: vm.runInContext("GameAudioSignal.audio", v, { filename: absSrc("js/audio/signal.js") }), v };
+  }
+  assert.equal(bootSignal().audio(), null, "GameAudio absent");
+  const stub = bootSignal("GameAudio = { _stub: true, profile: () => 'stub' };");
+  assert.equal(stub.audio()._stub, true);
+  assert.equal(stub.audio().profile(), "stub");
+  const real = bootSignal("GameAudio = { profile: () => 'real' };");
+  assert.equal(real.audio().profile(), "real");
+  const swapped = bootSignal("GameAudio = { tag: 'a' };");
+  assert.equal(swapped.audio().tag, "a");
+  vm.runInContext("GameAudio = { tag: 'b' };", swapped.v, { filename: absSrc("js/audio/signal.js") });
+  assert.equal(swapped.audio().tag, "b", "replacement visible on next call, not cached");
+});

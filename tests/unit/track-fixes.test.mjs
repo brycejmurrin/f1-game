@@ -15,6 +15,7 @@ import { bootEditor, ellipse, design, read, plain } from "../helpers/editor-vm.m
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const B = bootEditor();
+vm.runInContext(read("js/editor/profile.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/profile.js") });
 vm.runInContext(read("js/editor/fixes.js").replace(/^const\b/gm, "var"), B.ctx, { filename: absSrc("js/editor/fixes.js") });
 const { V, S, TR } = B, F = B.ctx.TrackFixes;
 const q = (v) => Math.round(v * 4) / 4;

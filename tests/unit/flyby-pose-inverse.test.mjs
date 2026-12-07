@@ -9,9 +9,13 @@ import { test } from "node:test";
 import assert from "node:assert";
 import path from "node:path";
 import { createRequire } from "node:module";
+import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const require = createRequire(import.meta.url);
+const M4 = vm.runInContext("M4", withM4(vm.createContext({})));
+const flybyAtan2Wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const { createGame } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
 
 const TOL = 0.25;   // metres: poses are rounded to the centimetre, r vectors are lerped
@@ -96,4 +100,31 @@ test("poseFromWorld round-trips every anchor kind on a built circuit", async () 
     assert.strictEqual(JSON.stringify(JSON.parse(json)), json);
     assert.ok(!/NaN|null/.test(json), json);
   } finally { g.close(); }
+});
+
+test("flyby pose bearings (#7114): M4.wrapAngle matches atan2 wrap on call-site ranges", () => {
+  const r5 = (n) => Math.round(n * 1e5) / 1e5;
+  const eq = (wrapped, legacy, label) => {
+    assert.ok(
+      Object.is(wrapped, legacy) || Math.abs(wrapped - legacy) < 1e-14,
+      `${label}: ${wrapped} vs ${legacy}`,
+    );
+    assert.equal(r5(wrapped), r5(legacy), `${label} after r5`);
+  };
+  // centre / landmark: difference of two atan2 headings in [-π, π] → [-2π, 2π].
+  for (let i = 0; i <= 48; i++) {
+    for (let j = 0; j <= 48; j++) {
+      const a = -Math.PI + (i / 48) * (2 * Math.PI);
+      const b = -Math.PI + (j / 48) * (2 * Math.PI);
+      const diff = a - b;
+      eq(M4.wrapAngle(diff), flybyAtan2Wrap(diff), `heading diff ${diff}`);
+    }
+  }
+  // cornerTurn: incremental tangent-heading steps (one wrapDelta fold covers [-2π, 2π]).
+  let prev = Math.atan2(Math.sin(-0.9), Math.cos(-0.9));
+  for (let k = 0; k < 21; k++) {
+    const a = Math.atan2(Math.sin(-0.9 + k * 0.08), Math.cos(-0.9 + k * 0.08));
+    eq(M4.wrapAngle(a - prev), flybyAtan2Wrap(a - prev), `corner step ${k}`);
+    prev = a;
+  }
 });
