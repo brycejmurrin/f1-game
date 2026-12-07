@@ -8,12 +8,13 @@ import "../helpers/git-fixture-env.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { EventEmitter } from "node:events";
-import { execFileSync } from "node:child_process";
+import { EventEmitter, once } from "node:events";
+import { execFileSync, spawn } from "node:child_process";
 import vm from "node:vm";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "../helpers/root.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 
 const harnessPath = join(ROOT, "tools/lib/harness.mjs");
 
@@ -207,6 +208,58 @@ test("owned BrowserServer returns Browser API, preserves close options and repor
   assert.deepEqual(f.calls.find(([name]) => name === "browser.close"), ["browser.close", { reason: "unit test finished" }]);
   assert.equal(f.calls.filter(([name]) => name === "owner.close").length, 1);
   assert.equal(f.calls.filter(([name]) => name === "process.kill").length, 0);
+});
+
+test("managed capture-cell proof rejects a detached survivor even after clean BrowserServer shutdown", async (t) => {
+  const { alive } = await import("../../tools/lib/process-tree.mjs");
+  const childSource = `
+import { spawn } from "node:child_process";
+if (process.argv[1] === "leak") {
+  const survivor = spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], { detached: true, stdio: "ignore" });
+  survivor.unref();
+  process.send(survivor.pid);
+} else process.send(null);
+setTimeout(() => {}, 15000);
+`;
+  const captureSource = `
+import { EventEmitter, once } from "node:events";
+import { spawn } from "node:child_process";
+import { launchChromium, captureSetBrowserCleanupVerified } from ${JSON.stringify(pathToFileURL(harnessPath).href)};
+const ownerProcess = spawn(process.execPath, ["--input-type=module", "-e", ${JSON.stringify(childSource)}, process.argv[1]],
+  { detached: true, stdio: ["ignore", "ignore", "inherit", "ipc"] });
+const exited = once(ownerProcess, "exit");
+const [survivor] = await once(ownerProcess, "message");
+process.send({ survivor });
+const browser = new EventEmitter();
+browser.close = async () => {};
+const owner = { process: () => ownerProcess, wsEndpoint: () => "ws://127.0.0.1/fixture",
+  async close() { ownerProcess.kill("SIGTERM"); await exited; }, async kill() {} };
+await launchChromium({ executablePath: "/fixture/chrome" }, {
+  chromium: { launchServer: async () => owner, connect: async () => browser }, kill() {},
+});
+await browser.close();
+if (process.env.APEX_CAPTURE_SET_CELL_PROOF === "warm") {
+  process.send({ captureSetCleanupVerified: await captureSetBrowserCleanupVerified() });
+}
+`;
+  for (const mode of ["cold", "warm"]) for (const leak of [false, true]) {
+    await t.test(`${mode}: ${leak ? "detached survivor" : "all identities exited"}`, async (t) => {
+      const proc = spawn(process.execPath, ["--input-type=module", "-e", captureSource, leak ? "leak" : "clean"], {
+        cwd: ROOT, stdio: ["ignore", "ignore", "pipe", "ipc"], env: cleanEnv({ APEX_CAPTURE_SET_CELL_PROOF: mode }),
+      });
+      const messages = [];
+      let errors = "";
+      proc.stderr.on("data", (chunk) => { errors += chunk; });
+      proc.on("message", (value) => { messages.push(value); });
+      t.after(() => {
+        const child = messages.find((m) => m.survivor)?.survivor;
+        if (child && alive(child)) process.kill(child, "SIGTERM");
+      });
+      assert.equal((await once(proc, "close"))[0], 0, errors);
+      assert.equal(messages.find((m) => "captureSetCleanupVerified" in m)?.captureSetCleanupVerified, !leak);
+      if (leak) assert.ok(alive(messages.find((m) => m.survivor).survivor));
+    });
+  }
 });
 
 test("hung direct Browser.close and shutdown retain the owned group until bounded force", async () => {

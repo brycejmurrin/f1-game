@@ -28,6 +28,7 @@
     "apex_harness_sessions",
     "apex_harness_issue",
     "apex_harness_inbox",
+    "apex_cursor_control",
     "apex_garage_plan",
     "apex_capture_set",
     "apex_ui_mission_plan",

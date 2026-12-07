@@ -12,7 +12,7 @@
 
     function* buildSteps() {
       const { K, lapBounds, out, MAT, n, ds, pyMin, prop, every,
-        onTrack, hash, pine, tree, bush, hedge, ridge, building, motorhome, tower,
+        onTrack, hash, pine, tree, bush, hedge, ridge, landmarkKit, building, motorhome, tower,
         cypress, stonePine, tieredBowl,
         grandstandEx, spectatorHill, broadcastCompound, billboard, gantry, marshalPost,
         wall, fence, guardrail, tyreWall,
@@ -694,19 +694,15 @@
 
       const { cx, cz, radius: rad } = lapBounds();
       // [extraRadius, count, ridgeLen, ridgeW, hMin, hVar, colour]
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [120, 62, 90, 25, 10, 5.5, [0.16, 0.36, 0.20]],   // near treeline, dense
-        [185, 52, 108, 28, 12, 6.5, [0.13, 0.33, 0.17]],  // mid forest band
-        [260, 44, 128, 32, 14, 7.5, [0.11, 0.30, 0.15]],  // far hazed forest
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 28;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 30)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 28, skirt: 30,
+        hash, onTrack, ridge,
+        rings: [
+          [120, 62, 90, 25, 10, 5.5, [0.16, 0.36, 0.20]],   // near treeline, dense
+          [185, 52, 108, 28, 12, 6.5, [0.13, 0.33, 0.17]],  // mid forest band
+          [260, 44, 128, 32, 14, 7.5, [0.11, 0.30, 0.15]],  // far hazed forest
+        ],
+      });
 
       {
         // Near ring — warmer green (80–110 m out)

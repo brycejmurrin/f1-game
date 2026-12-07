@@ -99,6 +99,7 @@ function bootFlipHarness(o = {}) {
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });   // GameHud builds its sector painter from it (#6500)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });   // fitPass (#7923 m2a)
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   vm.runInNewContext(src("js/race/overtake-mode.js"), sb, { filename: absSrc("js/race/overtake-mode.js") });
 
@@ -257,8 +258,9 @@ test("fitHud: two back-to-back fits with unchanged inputs publish identical zTop
 });
 
 test("fitHud measures top-band intrinsics from the published --hud-z-top, not currentCSSZoom", () => {
-  const hud = read("js/ui/hud.js");
-  const fit = hud.slice(hud.indexOf("function fitHud("), hud.indexOf("function paintInstruments"));
+  const fitSrc = read("js/ui/hud-fit.js");
+  const fitAt = fitSrc.indexOf("function fitPass(");
+  const fit = fitSrc.slice(fitAt, fitSrc.indexOf("\n    return { fitPass };", fitAt));
   assert.match(fit, /\bconst zTopPub\b/,
     "fitHud must name zTopPub as the published top-zoom measurement source");
   assert.match(fit, /wide\(els\.minimap,\s*zTopPub\)/,
@@ -303,7 +305,7 @@ test("fitHud: larger HUD SIZE never paints a smaller top band on the same phone 
     assert.ok(painted[i].w + 1e-6 >= painted[i - 1].w,
       "HUD SIZE " + painted[i - 1].scale + " -> " + painted[i].scale + " shrank the tower: " + JSON.stringify(painted));
   }
-  assert.match(read("js/ui/hud.js"), /Math\.ceil\(cap \* 100/,
+  assert.match(read("js/ui/hud-fit.js"), /Math\.ceil\(cap \* 100/,
     "top/bot caps ceil onto a 0.01 grid so cross-scale noise cannot undercut");
 });
 
@@ -615,6 +617,7 @@ function bootOrderHarness({ events = true } = {}) {
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });   // GameHud builds its sector painter from it (#6500)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });   // fitPass (#7923 m2a)
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   vm.runInNewContext(src("js/race/overtake-mode.js"), sb, { filename: absSrc("js/race/overtake-mode.js") });
   const $ = (id) => dom.document.getElementById(id);
@@ -717,18 +720,23 @@ test("HUD viewport cache: a resize re-fits from the new size, and fit results ma
 
 
 test("publishing a changed top-control zoom requests one subsequent full fit", () => {
-  const source = read("js/ui/hud.js");
-  const start = source.indexOf('  set("--hud-z-dock", capDock, Math.max(btnFloor, btnScale));');
-  const end = source.indexOf("  // Publish --dock-r-w in the FINAL", start);
-  const publish = source.slice(start, end);
+  const hud = read("js/ui/hud.js");
+  const fitSrc = read("js/ui/hud-fit.js");
+  const start = fitSrc.indexOf('  set("--hud-z-dock", capDock, Math.max(btnFloor, btnScale));');
+  const end = fitSrc.indexOf("  // Publish --dock-r-w in the FINAL", start);
+  const publish = fitSrc.slice(start, end);
   assert.ok(start >= 0 && end > start);
   for (const [before, requested, cap, expected] of [
     [3, 3, 1.25, true], [1.25, 3, 1.25, false], [3, 3, 2, false],
     [1.25, 3, Infinity, true], [1.25, 3, 1.2504, false], [1.6, 3, 1.8, true],
   ]) {
     let painted = String(before);
-    const ctx = vm.createContext({ Math, zDockPub: before, btnFloor: 1, btnScale: requested, capDock: cap,
-      _fitKey: "settled", _fitWait: 30, _fitPending: false,
+    // fitPass writes the shared lets through `fitLets`; phoneFitStampSync still reads the bare names.
+    const fitLets = { _fitKey: "settled", _fitWait: 30, _fitPending: false };
+    const ctx = vm.createContext({ Math, zDockPub: before, btnFloor: 1, btnScale: requested, capDock: cap, fitLets,
+      get _fitKey() { return fitLets._fitKey; }, set _fitKey(v) { fitLets._fitKey = v; },
+      get _fitWait() { return fitLets._fitWait; }, set _fitWait(v) { fitLets._fitWait = v; },
+      get _fitPending() { return fitLets._fitPending; }, set _fitPending(v) { fitLets._fitPending = v; },
       root: { style: { getPropertyValue: () => painted } },
       set(prop, value, base) { painted = value >= base ? "" : String(Math.max(.4, Math.round(value * 1000) / 1000)); },
     });
@@ -737,8 +745,8 @@ test("publishing a changed top-control zoom requests one subsequent full fit", (
     assert.equal(ctx._fitKey, expected ? "" : "settled", `published top zoom ${before} → ${painted || requested}`);
     assert.equal(ctx._fitWait, expected ? 0 : 30, "unchanged clamped zoom keeps steady-state backoff");
     assert.equal(ctx._fitPending, expected, "changed effective zoom keeps the full fit pending");
-    const stampStart = source.indexOf("function phoneFitStampSync(");
-    const stampEnd = source.indexOf("\nfunction fitHud()", stampStart);
+    const stampStart = hud.indexOf("function phoneFitStampSync(");
+    const stampEnd = hud.indexOf("\nfunction fitHud()", stampStart);
     assert.ok(stampStart >= 0 && stampEnd > stampStart);
     const styles = new Map();
     Object.assign(ctx, {
@@ -748,7 +756,7 @@ test("publishing a changed top-control zoom requests one subsequent full fit", (
       _stampClashKey: "", _stampClashRun: 0, FIT_CLASH_TRIES: 5,
       hStyle(root, key, value) { styles.set(key, value); },
     });
-    vm.runInContext(source.slice(stampStart, stampEnd), ctx);
+    vm.runInContext(hud.slice(stampStart, stampEnd), ctx);
     vm.runInContext("phoneFitStampSync(1)", ctx);
     assert.equal(styles.get("--hud-fit-stamp"), expected ? "" : "1",
       "clash-free geometry cannot publish settled while a full fit is pending");

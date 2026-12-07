@@ -315,6 +315,14 @@ const F1Transport = (function () {
       return err;
     }
 
+    // A lane still inside a server's Retry-After window longer than a tab waits.
+    function pausedError(url, waitMs) {
+      const err = new Error("HTTP 429 for " + url);
+      err.status = 429;
+      err.retryAfterMs = waitMs;
+      return err;
+    }
+
     // Single attempt: status/error handling only. Retries live in request(), where
     // the backoff sleep happens OUTSIDE the provider's queue slot — inside it, one
     // 429 stalled every other endpoint behind up to ~75 s of pure sleeping
@@ -399,9 +407,11 @@ const F1Transport = (function () {
         const wait = lane.pauseUntil - effects.now();
         // Check and start in one callback: headers can arrive between any two
         // Promise reactions, including after a pacing reservation wakes.
-        // Browser timers overflow above the signed 32-bit delay range.
-        // Keep the server deadline, but revisit it in cancellable chunks.
-        if (wait > 0) return waitForRequest(Math.min(wait, RETRY_AFTER_MAX_MS), url).then(startAfterProviderGate);
+        // A server window past the ceiling fails this call fast with the same
+        // 429 shape the first call got (stale cache if any) — no fetch inside
+        // the window, and no spinner held for minutes outside the deadline (#9044 C1).
+        if (wait > RETRY_AFTER_MAX_MS) throw pausedError(url, wait);
+        if (wait > 0) return waitForRequest(wait, url).then(startAfterProviderGate);
         const work = fetchOnce(url, lane);
         const release = function () { lane.active.delete(owned); };
         const owned = work.then(release, release);

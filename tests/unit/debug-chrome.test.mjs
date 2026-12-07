@@ -91,6 +91,29 @@ test("browser-use discovery file: Chrome's port + path format, removed only whil
   assert.equal(runningEndpoint({ pids: null }), null);
 });
 
+test("browser-use discovery lock: SingletonLock names our Chrome, never clobbers a live browser's, unlinks only ours", async () => {
+  const { claimLock, releaseLock, removeDiscovery } = await import("../../tools/mcp/debug-chrome.mjs");
+  const { readlinkSync, symlinkSync, existsSync, lstatSync, writeFileSync } = await import("node:fs");
+  const path = await import("node:path");
+  const dir = mkTmpDir("dc-lock-"), f = path.join(dir, "DevToolsActivePort"), lock = path.join(dir, "SingletonLock");
+  const has = () => { try { lstatSync(lock); return true; } catch { return false; } };
+  // No lock: link one in Chrome's `<host>-<pid>` form (browser-use reads the pid after the last "-").
+  assert.equal(claimLock(4242, f, { host: "box-1", alive: () => true }), true);
+  assert.equal(readlinkSync(lock), "box-1-4242");
+  // A live browser's lock stays; a dead holder's is replaced.
+  assert.equal(claimLock(5151, f, { host: "box-1", alive: () => true }), false);
+  assert.equal(readlinkSync(lock), "box-1-4242");
+  assert.equal(claimLock(5151, f, { host: "box-1", alive: () => false }), true);
+  assert.equal(readlinkSync(lock), "box-1-5151");
+  // Release only while it still names our pid; removeDiscovery releases it beside the port file.
+  assert.equal(releaseLock(4242, f), false); assert.ok(has());
+  writeFileSync(f, "9222\n/devtools/browser/x\n");
+  assert.equal(removeDiscovery(9222, f, 5151), true);
+  assert.ok(!has() && !existsSync(f));
+  symlinkSync("elsewhere-77", lock);
+  assert.equal(releaseLock(5151, f), false); assert.ok(has(), "another browser's lock stays");
+});
+
 // ── One browser at a time (W25): the lock carries its holder's start time, reaping is race-safe, and
 // apex_debug_chrome start honours the lock and running browser jobs. Node processes only; nothing is launched.
 const tmpDir = (prefix) => { nodeFs.mkdirSync(nodePath.join(REPO, "artifacts"), { recursive: true }); return nodeFs.mkdtempSync(nodePath.join(REPO, "artifacts", prefix)); };

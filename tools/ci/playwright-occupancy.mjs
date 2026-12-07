@@ -4,17 +4,21 @@
  * Classify process-table lines for Playwright occupancy.
  *
  * Matches a live `playwright test` suite, a host `@playwright/mcp` server, or
- * Chromium with a managed profile or an isolated profile under the MCP's process tree. Does NOT match
+ * Chromium with a managed profile or an isolated profile under the MCP's process tree, or the browser-use
+ * plugin MCP's own Chromium (`browserUse`: it launches one when no local browser is attachable). Does NOT match
  * Cursor's exec-daemon `--mcp-config {"playwright":...}` JSON (that line is
  * not a live Playwright process).
  */
 export function emptyPlaywright() {
-  return { live: false, busy: false, suite: false, hostMcp: false, hostBrowser: false, pids: [] };
+  return { live: false, busy: false, suite: false, hostMcp: false, hostBrowser: false, browserUse: false, pids: [] };
 }
 
 export const PLAYWRIGHT_PS_COLUMNS = "pid,ppid,stat,args";
 const chromiumExecutable = /^(?:chrome|chromium|chromium-browser|chrome-headless-shell|headless_shell)$/i;
 const isolatedProfile = /(?:^|\s)--user-data-dir=\S*[/\\]playwright_chromium(?:dev)?_profile-/;
+// browser-use's own Chromium: `<runtime>/bu[-<name>].chromium` (local.py `_own_chromium_dir`) or a
+// `browser-use-chrome-` temp profile. Not the debug Chromium it attaches to (that one is debug-chrome's).
+const browserUseProfile = /(?:^|\s)--user-data-dir=\S*[/\\](?:bu(?:-[\w.-]+)?\.chromium|browser-use-chrome-)/;
 
 function processRow(line) {
   // Legacy canned tables have only pid,args. One live snapshot includes ancestry and process state.
@@ -40,7 +44,10 @@ function classifyProcess({ pid, args: text, exe }) {
   // --executable-path …/chrome-linux/chrome --output-dir …/playwright-mcp`,
   // which carries both tokens as arguments, and read as a live browser it
   // refused every apex_* browser tool for the whole session (2026-10-05).
-  if (chromiumExecutable.test(exe)) return /[./]playwright-mcp/.test(text) ? { kind: "hostBrowser", pid } : null;
+  if (chromiumExecutable.test(exe)) {
+    if (/[./]playwright-mcp/.test(text)) return { kind: "hostBrowser", pid };
+    return browserUseProfile.test(text) ? { kind: "browserUse", pid } : null;
+  }
   if (/@playwright\/mcp/.test(text) || /\bplaywright-mcp\b/.test(text)) {
     return { kind: "hostMcp", pid };
   }
@@ -77,6 +84,7 @@ export function scanPlaywrightLines(stdout) {
     if (hit.kind === "suite") out.suite = true;
     if (hit.kind === "hostMcp") out.hostMcp = true;
     if (hit.kind === "hostBrowser") out.hostBrowser = true;
+    if (hit.kind === "browserUse") out.browserUse = true;
   }
   out.live = out.pids.length > 0;
   // BUSY is what a browser tool has to wait for: a running suite, or a host
@@ -86,7 +94,7 @@ export function scanPlaywrightLines(stdout) {
   // session, so treating it as occupancy refused every apex_* browser tool,
   // always (measured 2026-09-10: apex_garage open → playwright_live with the
   // server idle). It stays reported (`hostMcp`) and is not a refusal.
-  out.busy = out.suite || out.hostBrowser;
+  out.busy = out.suite || out.hostBrowser || out.browserUse;
   return out;
 }
 
@@ -99,6 +107,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(JSON.stringify(scanPlaywrightLines(ps)));
   } else {
     console.log("usage: node tools/ci/playwright-occupancy.mjs --scan\n"
-      + "  Prints {live,busy,suite,hostMcp,hostBrowser,pids} for the process table as JSON (busy = a suite or a host browser).");
+      + "  Prints {live,busy,suite,hostMcp,hostBrowser,browserUse,pids} for the process table as JSON (busy = a suite, a host browser or browser-use's own Chromium).");
   }
 }

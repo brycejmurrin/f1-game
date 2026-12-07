@@ -427,6 +427,7 @@ const FULL = [
   "js/xr/xr-boot.js",
   "js/ui/hud-minimap.js",    // HudMinimap: the #minimap track map GameHud draws each HUD tick (#1656)
   "js/ui/hud-radio-lane.js", // HudRadioLane: the radio card's top slot, corner and dock lane GameHud places (#3261)
+  "js/ui/hud-fit.js",     // HudFit: wide fit pass (GameHud.create calls HudFit.create)
   "js/ui/hud.js",
   "js/ui/results-story.js",
   "js/ui/results-boot.js", // GameResults stub; sheet body is LAZY_RESULTS_SHEET
@@ -733,6 +734,7 @@ const HARD_EDGES = [
   ["js/core/store.js", "js/ui/hud-layout.js"],    // binds GameStore.store and applies the layout at eval
   ["js/ui/setting-row.js", "js/ui/hud-layout.js"], // builds the HUD editor when the document is already ready
   ["js/camera/cam-groups.js", "js/ui/hud-layout.js"], // camSet reads CamGroups.COCKPIT_LAYOUT at eval
+  ["js/ui/hud-fit.js", "js/ui/hud.js"],        // GameHud.create calls HudFit.create
   ["js/camera/cam-groups.js", "js/ui/hud.js"],      // ONBOARD_IDS = CamGroups.ONBOARD at eval
   ["js/ui/hud-tyres.js", "js/ui/hud.js"],
   ["js/ui/hud-skin.js", "js/ui/hud.js"],            // updateHud calls HudSkin.skinAccent (call time; ordered with its peers)
@@ -2393,6 +2395,7 @@ const FULL_TIERS = {
     "js/xr/xr-boot.js": "menu",
     "js/ui/hud-minimap.js": "menu",
     "js/ui/hud-radio-lane.js": "menu",
+    "js/ui/hud-fit.js": "menu",
     "js/ui/hud.js": "menu",
     "js/ui/results-story.js": "race",
     "js/ui/results-boot.js": "race",

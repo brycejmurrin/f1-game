@@ -943,6 +943,8 @@ declare const CareerScreen: GameModuleFactory;
 declare const SeasonUI: GameModuleFactory;
 declare const DebrisWorld: GameModuleFactory;
 declare const GameHud: GameModuleFactory;
+// js/ui/hud-fit.js: GameHud.create builds the wide fit pass from the same ctx (#7923 m2a).
+declare const HudFit: GameModuleFactory;
 // js/ui/hud-minimap.js: GameHud.create builds it from the same ctx (#1656).
 declare const HudMinimap: GameModuleFactory;
 // js/ui/hud-radio-lane.js: GameHud.create builds it from the same ctx (#3261).

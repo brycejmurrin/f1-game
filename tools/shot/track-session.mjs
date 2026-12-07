@@ -39,7 +39,7 @@ import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captu
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from "./capture-diagnostics.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
 import { loadAllModels, loadPlayerModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
-import { escapeHtml } from "../lib/screenshot-gallery.cjs";
+import { writeSurveyPanel } from "./shot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const options = parseCaptureOptions(process.argv.slice(2));
@@ -236,24 +236,8 @@ const pngOf = (ref) => {
   return p;
 };
 
-async function sheet(name, cols) {
-  if (!shots.length) throw new Error("no shots yet");
-  const cell = 360, first = await sharp(shots[0].png).metadata();
-  const ch = Math.round(cell * first.height / first.width), PAD = 10, LAB = 18;
-  const n = cols || Math.min(shots.length, Math.max(1, Math.round(Math.sqrt(shots.length * 1.6))));
-  const rows = Math.ceil(shots.length / n);
-  const W = n * (cell + PAD) + PAD, H = rows * (ch + LAB + PAD) + PAD;
-  const esc = escapeHtml;
-  const comp = [], svg = [];
-  for (let i = 0; i < shots.length; i++) {
-    const s = shots[i], x = PAD + (i % n) * (cell + PAD), y = PAD + ((i / n) | 0) * (ch + LAB + PAD);
-    comp.push({ input: await sharp(s.png).resize(cell, ch, { fit: "fill" }).toBuffer(), left: x, top: y });
-    svg.push(`<text x="${x}" y="${y + ch + 13}" fill="#e6e9ef" font-family="monospace" font-size="11">${esc(`${s.name} · ${s.track} ${s.frac} ${s.cam} ${s.tod}`)}</text>`);
-  }
-  comp.push({ input: Buffer.from(`<svg width="${W}" height="${H}">${svg.join("")}</svg>`), left: 0, top: 0 });
-  const file = join(outDir, `${name}.png`);
-  await sharp({ create: { width: W, height: H, channels: 3, background: "#14161c" } }).composite(comp).png().toFile(file);
-  return { png: file, n: shots.length };
+function sheet(name, cols) {
+  return writeSurveyPanel(shots, join(outDir, `${name}.png`), cols);
 }
 
 async function diff(a, b) {

@@ -44,6 +44,8 @@
    Storage contract (screenPlacement, profiles): docs/notes/SCREEN-LOOKS-STORAGE.md. */
 const SettingsExport = (function () {
   "use strict";
+  // DEPS (#7923 m8): optional siblings (null = absent), read at call time.
+  const dep=Object.freeze({get AppearanceStudio(){return typeof AppearanceStudio!="undefined"?AppearanceStudio:null},get ControllerProfiles(){return typeof ControllerProfiles!="undefined"?ControllerProfiles:null},get DockLayout(){return typeof DockLayout!="undefined"?DockLayout:null},get GameAudio(){return typeof GameAudio!="undefined"?GameAudio:null},get GfxQuality(){return typeof GfxQuality!="undefined"?GfxQuality:null},get HudElements(){return typeof HudElements!="undefined"?HudElements:null},get Input(){return typeof Input!="undefined"?Input:null},get LazyBundles(){return typeof LazyBundles!="undefined"?LazyBundles:null},get Liveries(){return typeof Liveries!="undefined"?Liveries:null},get PedalTravel(){return typeof PedalTravel!="undefined"?PedalTravel:null},get PostFxOpts(){return typeof PostFxOpts!="undefined"?PostFxOpts:null},get RaceSettings(){return typeof RaceSettings!="undefined"?RaceSettings:null},get SaveSchemaRegistry(){return typeof SaveSchemaRegistry!="undefined"?SaveSchemaRegistry:null},get ScreenRegions(){return typeof ScreenRegions!="undefined"?ScreenRegions:null},get SetupPresets(){return typeof SetupPresets!="undefined"?SetupPresets:null},get SetupTune(){return typeof SetupTune!="undefined"?SetupTune:null},get Teams(){return typeof Teams!="undefined"?Teams:null},get UiScale(){return typeof UiScale!="undefined"?UiScale:null}});
 
 const FORMAT = "apex26-settings-v1";
 
@@ -148,7 +150,7 @@ const SPEC = [
   { k: "pauseDim", lane: "json", group: "appearance", def: "full", src: "js/ui/pause-opts.js PAUSE MENU › BACKGROUND (full | soft | off)", oneOf: ["full", "soft", "off"] },
   { k: "pauseConfirm", lane: "json", group: "appearance", def: "on", src: "js/ui/pause-opts.js PAUSE MENU › CONFIRM QUIT (on | off; two presses on QUIT / RESTART)", oneOf: ["on", "off"] },
   { k: "screenPlacement", lane: "json", group: "appearance", def: null, src: "js/ui/screen-placement.js (explicit viewport-relative regions by orientation)",
-    normalize: v => normalizePlacement(v, typeof ScreenRegions === "undefined" ? null : ScreenRegions) },
+    normalize: v => normalizePlacement(v, dep.ScreenRegions) },
   { k: "titleLayout", lane: "json", group: "appearance", def: null, src: "js/ui/title-layout.js TITLE LAYOUT (null = shipped; else {v:2, wide, tall}, one {btns,title,art,layout,side} per shape — a missing shape is shipped; a v1 object is both)" },
   { k: "lookPause", lane: "json", group: "appearance", def: null, src: "js/ui/screen-looks.js PAUSE MENU buttons & card (null = shipped; else {knob: value} for the knobs off their defaults — ScreenLooks.normalize validates)" },
   { k: "lookDatahub", lane: "json", group: "appearance", def: null, src: "js/ui/screen-looks.js DATA HUB (null = shipped; else {knob: value} for the knobs off their defaults — ScreenLooks.normalize validates)" },
@@ -159,19 +161,19 @@ const SPEC = [
   { k: "lookPopups", lane: "json", group: "appearance", def: null, src: "js/ui/screen-looks.js POPUPS (null = shipped; else {knob: value} for the knobs off their defaults — ScreenLooks.normalize validates)" },
   { k: "lookDesigner", lane: "json", group: "appearance", def: null, src: "js/ui/screen-looks.js TRACK DESIGNER (null = shipped; else {knob: value} for the knobs off their defaults — ScreenLooks.normalize validates)" },
   { k: "layoutPreset", lane: "json", group: "appearance", def: null, src: "js/ui/layout-presets.js LAYOUT PRESET (null = none recorded; the last preset applied — it reads CUSTOM once the knobs above no longer match it)", oneOf: ["shipped", "thumb", "compact", "big"] },
-  { k: "resMode", lane: "json", group: "display", def: (G) => (typeof UiScale !== "undefined" && UiScale.defaultResMode ? UiScale.defaultResMode() : "auto"), src: "js/ui/scale.js (HIGH on iPhone, AUTO otherwise)", perDevice: true },
+  { k: "resMode", lane: "json", group: "display", def: (G) => (dep.UiScale && dep.UiScale.defaultResMode ? dep.UiScale.defaultResMode() : "auto"), src: "js/ui/scale.js (HIGH on iPhone, AUTO otherwise)", perDevice: true },
   { k: "resSchema", lane: "json", group: "display", def: 1, info: true, src: "js/ui/scale.js RES_SCHEMA (migration version — boot writes the current one, so never a change)" },
   { k: "spatialUpscale", lane: "raw", group: "display", def: "0", src: "js/ui/scale.js + GLX/WGX/TLX SGSR (UPSCALING-2026-09 §6–7; OFF by default)" },
   { k: "occlusionCull", lane: "raw", group: "display", def: "0", src: "js/ui/scale.js OCCLUSION row + GLX hardware depth queries (js/render/glx/chunked.js; GLX only, OFF by default)" },
   { k: "buildWorker", lane: "raw", group: "display", def: "1", src: "js/track/build-client.js BUILD IN BACKGROUND (unset = ON when multi-core; \"0\"/\"1\" force)", oneOf: ["0", "1"], perDevice: true },
   { k: "portraitOk", lane: "raw", group: "display", def: "0", src: "js/game.js RACE IN PORTRAIT (\"1\" = race upright, else the rotate blocker)", oneOf: ["0", "1"], scope: ["ui"] },
   { k: "debris", lane: "raw", group: "display", def: "0", src: "js/ui/post-fx-opts.js (PostFxOpts.debris) + js/physics/debris-world.js create() (only \"1\" is on)" },
-  { k: "gfxSsao", lane: "raw", group: "display", def: () => typeof PostFxOpts !== "undefined" && !PostFxOpts.defaultSsao() ? "0" : "1", perDevice: true, src: "js/ui/post-fx-opts.js AMBIENT OCCLUSION (only \"0\" is off; game.js zeroes po.ssao + po.contact)", oneOf: ["0", "1"] },
+  { k: "gfxSsao", lane: "raw", group: "display", def: () => dep.PostFxOpts && !dep.PostFxOpts.defaultSsao() ? "0" : "1", perDevice: true, src: "js/ui/post-fx-opts.js AMBIENT OCCLUSION (only \"0\" is off; game.js zeroes po.ssao + po.contact)", oneOf: ["0", "1"] },
   { k: "gfxGodrays", lane: "raw", group: "display", def: "1", src: "js/ui/post-fx-opts.js GOD-RAYS (only \"0\" is off; game.js zeroes po.godray + po.lampVol)", oneOf: ["0", "1"] },
   { k: "gfxPhoneFeatureOverrides", lane: "json", group: "display", def: {}, whole: true, perDevice: true, src: "js/ui/desktop-graphics.js phone detail choices" },
   { k: "desktopFpsTarget", lane: "raw", group: "display", def: "display", oneOf: ["display", "60", "120"], perDevice: true, src: "js/perf/render-rate.js desktop race frame rate" },
   { k: "gfxFeatureOverrides", lane: "json", group: "display", def: {}, whole: true, perDevice: true, src: "js/ui/desktop-graphics.js per-effect choices" },
-  { k: "gfxPreset", lane: "json", group: "display", def: (G) => (typeof GfxQuality !== "undefined" && GfxQuality.defaultId) ? GfxQuality.defaultId(!!(G && G.gfx && G.gfx.isMobile)) : "high", src: "js/perf/quality-preset.js defaultId", perDevice: true },
+  { k: "gfxPreset", lane: "json", group: "display", def: (G) => (dep.GfxQuality && dep.GfxQuality.defaultId) ? dep.GfxQuality.defaultId(!!(G && G.gfx && G.gfx.isMobile)) : "high", src: "js/perf/quality-preset.js defaultId", perDevice: true },
   { k: "gfxApex", lane: "json", group: "display", def: false, perDevice: true, src: "js/perf/quality-preset.js APEX = gfxPreset extreme + this flag" },
   { k: "gfxHigh", lane: "raw", group: "display", def: null, src: "js/perf/quality-preset.js (legacy mobile tier)" },
   { k: "gfxBackend", lane: "raw", group: "display", def: null, src: "js/perf/renderer-picker.js + js/render/renderer-boot.js (unset = TLX when a GPU adapter resolves, else GLX — skips three.webgpu)", deviceBound: true },
@@ -187,7 +189,7 @@ const SPEC = [
   { k: "hudMetricsLayout", lane: "json", group: "hud", def: "full", src: "js/game.js" },
   { k: "hudMapVis", lane: "json", group: "hud", def: "on", src: "js/game.js" },
   { k: "hudGapsVis", lane: "json", group: "hud", def: "on", src: "js/game.js" },
-  { k: "hudElements", lane: "json", group: "hud", def: () => typeof HudElements !== "undefined" ? HudElements.defaults() : {}, src: "js/ui/hud-elements.js visibility and panel layouts", perDevice: true, whole: true },
+  { k: "hudElements", lane: "json", group: "hud", def: () => dep.HudElements ? dep.HudElements.defaults() : {}, src: "js/ui/hud-elements.js visibility and panel layouts", perDevice: true, whole: true },
   { k: "hudLayout", lane: "json", group: "hud", def: null, deviceBound: true, src: "js/ui/hud-layout.js MOVE & SIZE (null = shipped; else {v:4, standard?, minimal?, broadcast?}, each {cockpit, helmet, other} of {id: {x, y, s}} with optional width/minHeight in viewport shares and textSize in percent on text panels; offsets are finite and size positive finite, without visual bounds. Missing elements in saved layouts use automatic placement)" },
   { k: "hudIslandLayout", lane: "json", group: "hud", def: "off", deviceBound: true, oneOf: ["off", "safe", "iphone15", "iphone15-shared", "island-left", "island-right"], src: "js/ui/dock-layout.js phone edge layout preset" },
   { k: "hudCutoutGuide", lane: "json", group: "hud", def: "iphone15", deviceBound: true, oneOf: CUTOUT_GUIDES.map(([id]) => id), src: "js/ui/dock-layout.js editor cutout guide" },
@@ -250,9 +252,9 @@ const SPEC = [
   { k: "dockLayout", lane: "json", group: "driving", def: null, src: "js/ui/dock-layout.js (touch control placement, spacing, layout, sizes and shapes by steering scheme)", whole: true,
     normalize: v => {
       if (v === null) return null;
-      if (typeof DockLayout === "undefined" || !isObj(v) || Object.hasOwn(v, "v") || !DockLayout.SCHEMES.some(k => isObj(v[k]))) return undefined;
-      const clean = DockLayout.normalize(v);
-      return !clean.byIsland && DockLayout.SCHEMES.every(k => DockLayout.isIdentity(clean[k])) ? null : clean;
+      if (!dep.DockLayout || !isObj(v) || Object.hasOwn(v, "v") || !dep.DockLayout.SCHEMES.some(k => isObj(v[k]))) return undefined;
+      const clean = dep.DockLayout.normalize(v);
+      return !clean.byIsland && dep.DockLayout.SCHEMES.every(k => dep.DockLayout.isIdentity(clean[k])) ? null : clean;
     }, scope: ["input"] },
   // PER-DEVICE STEERING (js/input/steer-tuning.js). Each defaults to the notch
   // that reproduces exactly what shipped, so an absent key is a no-op.
@@ -277,16 +279,16 @@ const SPEC = [
   { k: "padAxes", lane: "json", group: "driving", def: null, src: "js/ui/key-binds.js wheel wizard (axis indices + signs)", scope: ["input"] },
   { k: "padProfiles", lane: "json", group: "driving", def: { v: 1, devices: [], legacyClaimed: false }, src: "js/input/controller-profiles.js",
     normalize: (v) => {
-      if (typeof ControllerProfiles === "undefined" || !isObj(v) || ("v" in v && v.v !== 1)
+      if (!dep.ControllerProfiles || !isObj(v) || ("v" in v && v.v !== 1)
           || (!("devices" in v) && !("legacyClaimed" in v))
-          || ("devices" in v && (!Array.isArray(v.devices) || v.devices.length > ControllerProfiles.MAX))
+          || ("devices" in v && (!Array.isArray(v.devices) || v.devices.length > dep.ControllerProfiles.MAX))
           || ("v" in v && !Array.isArray(v.devices))
           || ("legacyClaimed" in v && typeof v.legacyClaimed !== "boolean")) return undefined;
       // CHANGED files carry only object fields off their defaults. Merge those
       // defaults; full legacy v1 maps still let clean infer legacyClaimed.
       const raw = Object.assign({ v: 1, devices: [], legacyClaimed: false }, v);
       if (v.v === 1 && !("legacyClaimed" in v)) delete raw.legacyClaimed;
-      const clean = ControllerProfiles.clean(raw);
+      const clean = dep.ControllerProfiles.clean(raw);
       return clean.devices.length === raw.devices.length ? clean : undefined;
     }, scope: ["input"] },
   { k: "conditionCues", lane: "json", group: "driving", def: true, src: "js/ui/condition-cue-controls.js", scope: ["aids"] },
@@ -340,7 +342,7 @@ const SPEC = [
   { k: "appearanceShapes", lane: "json", group: "appearance", def: null, src: "js/ui/layout-presets.js PORTRAIT & LANDSCAPE",
     normalize: (v) => v === null ? null : v && typeof v === "object" && v.v === 2 && v.mode === "separate"
       ? { v: 2, mode: "separate", live: v.live === "wide" || v.live === "tall" ? v.live : null, park: v.park && typeof v.park === "object" && !Array.isArray(v.park) ? v.park : null } : undefined },
-  { k: "appearanceProfiles", lane: "json", group: "appearance", def: [], src: "js/ui/appearance-studio.js", normalize: (v) => Array.isArray(v) ? (!v.length ? [] : typeof AppearanceStudio !== "undefined" ? AppearanceStudio.normalizeProfiles(v) : undefined) : undefined },
+  { k: "appearanceProfiles", lane: "json", group: "appearance", def: [], src: "js/ui/appearance-studio.js", normalize: (v) => Array.isArray(v) ? (!v.length ? [] : dep.AppearanceStudio ? dep.AppearanceStudio.normalizeProfiles(v) : undefined) : undefined },
   // `oneOf`: the file is player input and game.js reads DIFF[difficulty] — a
   // string the ladder does not name is skipped here rather than stored.
   { k: "difficulty", lane: "json", group: "driving", def: "hard", src: "js/game.js", oneOf: ["easy", "normal", "hard"] },
@@ -352,11 +354,11 @@ const SPEC = [
   { k: "throttleLatch", lane: "json", group: "driving", def: false, src: "js/game.js", scope: ["input"] },
   { k: "pedalSlide", lane: "json", group: "driving", def: "instant", oneOf: ["instant", "ease"], src: "js/input/steer-tuning.js PEDAL SLIDE row → Input.setPedalSlide (#5996)", scope: ["input"] },
   { k: "touchButtonProfiles", lane: "json", group: "driving", def: null, perDevice: true, whole: true, src: "js/input/pedal-travel.js",
-    normalize: v => v === null ? null : typeof PedalTravel !== "undefined" ? PedalTravel.normalizeProfiles(v) : undefined, scope: ["input"] },
+    normalize: v => v === null ? null : dep.PedalTravel ? dep.PedalTravel.normalizeProfiles(v) : undefined, scope: ["input"] },
   { k: "phoneButtonProfiles", lane: "json", group: "driving", def: { v: 1, buttons: {} }, perDevice: true, whole: true, src: "js/input/pedal-travel.js",
-    normalize: v => v === null ? null : typeof PedalTravel !== "undefined" ? PedalTravel.normalizeProfiles(v, true) : undefined },
+    normalize: v => v === null ? null : dep.PedalTravel ? dep.PedalTravel.normalizeProfiles(v, true) : undefined },
   { k: "controlButtonPresets", lane: "json", group: "controls", def: null, freeShape: true, whole: true, src: "js/input/controller-profiles.js",
-    normalize: v => v === null ? null : typeof ControllerProfiles !== "undefined" ? ControllerProfiles.normalizeButtonPresets(v) : undefined },
+    normalize: v => v === null ? null : dep.ControllerProfiles ? dep.ControllerProfiles.normalizeButtonPresets(v) : undefined },
   { k: "tyreWear", lane: "json", group: "driving", def: "real", src: "js/game.js" },
   { k: "dirtyAir", lane: "json", group: "driving", def: "classic", oneOf: ["off", "classic", "cfd"], src: "js/game.js PhysicsConsts.DirtyAir" },
   { k: "wind", lane: "json", group: "driving", def: "real", oneOf: ["off", "real"], src: "js/race/race-settings.js WIND row → Wind.setLevel" },
@@ -379,7 +381,7 @@ const SPEC = [
   // PRE-RACE MEMORY. Both unset until used: the race sheet saves a draft only
   // when a solo one-off GP STARTs, and the list exists only once a circuit is
   // starred. Their readers validate every field, so a file cannot poison them.
-  { k: "raceDraft", lane: "json", group: "driving", def: () => typeof RaceSettings !== "undefined" ? RaceSettings.DEFAULT_DRAFT : { weather: "storm", tod: "dusk", mixed: true, laps: "3" }, src: "js/race/race-settings.js solo Grand Prix draft", whole: true, nullable: true },
+  { k: "raceDraft", lane: "json", group: "driving", def: () => dep.RaceSettings ? dep.RaceSettings.DEFAULT_DRAFT : { weather: "storm", tod: "dusk", mixed: true, laps: "3" }, src: "js/race/race-settings.js solo Grand Prix draft", whole: true, nullable: true },
   { k: "favTracks", lane: "json", group: "driving", def: null, src: "js/ui/select-screen.js FAVOURITE CIRCUITS (null = none; else an array of track ids)" },
   // STEERING (js/input/steer-tuning.js applySteerTuning)
   { k: "preset", lane: "json", group: "steering", def: "standard", src: "js/input/steer-tuning.js",
@@ -405,8 +407,8 @@ const SPEC = [
   { k: "raceLine", lane: "json", group: "steering", def: 0, src: "js/input/steer-tuning.js", scope: ["aids"] },
   { k: "steerSchema", lane: "json", group: "steering", def: 1, info: true, src: "js/input/steer-tuning.js STEER_SCHEMA (migration version — boot writes the current one, so never a change)" },
   // CONTROLS (js/input/input.js tables, js/ui/key-binds.js)
-  { k: "keys", lane: "json", group: "controls", def: null, src: "js/input/input.js KEY_ACTIONS", changed: () => !(typeof Input !== "undefined" && Input.keysAreDefault && Input.keysAreDefault()) },
-  { k: "pad", lane: "json", group: "controls", def: null, src: "js/input/input.js PAD_ACTIONS", changed: () => !(typeof Input !== "undefined" && Input.padsAreDefault && Input.padsAreDefault()) },
+  { k: "keys", lane: "json", group: "controls", def: null, src: "js/input/input.js KEY_ACTIONS", changed: () => !(dep.Input && dep.Input.keysAreDefault && dep.Input.keysAreDefault()) },
+  { k: "pad", lane: "json", group: "controls", def: null, src: "js/input/input.js PAD_ACTIONS", changed: () => !(dep.Input && dep.Input.padsAreDefault && dep.Input.padsAreDefault()) },
   // METRICS PANEL (js/perf/metrics-overlay.js)
   // noImport: a per-device diagnostic. ON loads the whole agent surface at every boot (#5032), so a
   // friend's file must not switch it on; it is exported for context and never written back.
@@ -418,8 +420,8 @@ const SPEC = [
   { k: "metricsLogLvl", lane: "raw", group: "metrics", def: "warn", src: "js/perf/metrics-overlay.js" },
 ];
 
-if (typeof SaveSchemaRegistry !== "undefined" && SaveSchemaRegistry.ingestSettingsSpec) {
-  SaveSchemaRegistry.ingestSettingsSpec(SPEC);
+if (dep.SaveSchemaRegistry && dep.SaveSchemaRegistry.ingestSettingsSpec) {
+  dep.SaveSchemaRegistry.ingestSettingsSpec(SPEC);
 }
 
 
@@ -461,7 +463,8 @@ function normalizePlacement(raw, registry) {
 const isObj = M4.isObj;
 /** GameAudio's default table, or undefined while only the stub's empty answer is there. */
 function engineTable(fn) {
-  const t = typeof GameAudio !== "undefined" && typeof GameAudio[fn] === "function" ? GameAudio[fn]() : null;
+  const ga = dep.GameAudio;
+  const t = ga && typeof ga[fn] === "function" ? ga[fn]() : null;
   return isObj(t) && Object.keys(t).length ? t : undefined;
 }
 
@@ -518,14 +521,14 @@ const CAREER_BAG_KEYS_MAX = 79;         // 6 slots, the live pointer, 12 setup s
 const GARAGE_KEYS_MAX = 64;             // entries per parts sheet
 // FIELDS PER LIVERY follow the schema: Liveries.FIELDS had 62 rows against a literal 64, so the next slices' fields
 // would have been dropped silently on import. The margin keeps a hostile file bounded without a cap to maintain.
-const liveryKeysMax = () => (typeof Liveries !== "undefined" && Liveries.FIELDS ? Liveries.FIELDS.length : GARAGE_KEYS_MAX) + 32;
+const liveryKeysMax = () => (dep.Liveries && dep.Liveries.FIELDS ? dep.Liveries.FIELDS.length : GARAGE_KEYS_MAX) + 32;
 // ENUM-TYPED FIELDS INDEX PLAIN OBJECTS (Car3D finOf / FINISH_SURFACE, LiveryTex NUM_FONTS), so a
 // kept "constructor" resolves to an inherited function and throws in every build of that team.
 // The three the garage offers as pills are checked against the tables that drive those pills
 // (an unknown id is dropped, and the livery falls back to its default); any other string is only
 // refused when it names an Object.prototype member. Teams.liveryEnumOk is the same rule for MY TEAM.
 function liveryEnumOk(k, v) {
-  if (typeof Teams !== "undefined" && Teams.liveryEnumOk) return Teams.liveryEnumOk(k, v);
+  if (dep.Teams && dep.Teams.liveryEnumOk) return dep.Teams.liveryEnumOk(k, v);
   return typeof v === "string" && !(v in Object.prototype);
 }
 // A livery must carry the two things every consumer reads unconditionally: an
@@ -571,15 +574,15 @@ function validSetupContext(v) {
 function garageValue(k, v) {
   if (v === undefined || v === null) return undefined;
   if (k.indexOf("setupPresets.") === 0) {
-    if (typeof SetupPresets === "undefined" || typeof SetupTune === "undefined" || !isObj(v) || v.v !== 1
-        || !Array.isArray(v.items) || v.items.length > SetupPresets.MAX
+    if (!dep.SetupPresets || !dep.SetupTune || !isObj(v) || v.v !== 1
+        || !Array.isArray(v.items) || v.items.length > dep.SetupPresets.MAX
         || Object.keys(v).some((key) => key !== "v" && key !== "items")) return undefined;
     if (v.items.some((row) => !isObj(row) || typeof row.name !== "string" || row.name.trim().length > 32
         || !(row.trackId === null || typeof row.trackId === "string" && row.trackId.length <= 128) || !Number.isFinite(row.at)
         || Object.keys(row).some((key) => !["id", "name", "tune", "trackId", "at", "context"].includes(key)) || !validSetupContext(row.context)
-        || !isObj(row.tune) || Object.keys(row.tune).length !== SetupTune.FIELDS.length
-        || Object.keys(row.tune).some((field) => !SetupTune.FIELDS.includes(field)))) return undefined;
-    const clean = SetupPresets.normalize(v);
+        || !isObj(row.tune) || Object.keys(row.tune).length !== dep.SetupTune.FIELDS.length
+        || Object.keys(row.tune).some((field) => !dep.SetupTune.FIELDS.includes(field)))) return undefined;
+    const clean = dep.SetupPresets.normalize(v);
     return clean.items.length === v.items.length ? clean : undefined;
   }
   if (k.indexOf("livery.custom.") === 0) {
@@ -622,7 +625,7 @@ function garageValue(k, v) {
     const ok = v && typeof v === "object" && !Array.isArray(v)
       && Array.isArray(v.drivers) && v.drivers.length > 0;
     if (!ok) return undefined;
-    return typeof Teams !== "undefined" && Teams.sanitizeCustom ? Teams.sanitizeCustom(v) : v;
+    return dep.Teams && dep.Teams.sanitizeCustom ? dep.Teams.sanitizeCustom(v) : v;
   }
   if (k === "customLogo") {
     if (typeof v !== "string") return undefined;
@@ -671,7 +674,7 @@ function made() {
 function ready() {
   if (bodyApi()) { made(); return Promise.resolve(true); }
   if (_asking) return _asking;
-  const lb = typeof LazyBundles !== "undefined" && LazyBundles.live ? LazyBundles.live() : null;
+  const lb = dep.LazyBundles && dep.LazyBundles.live ? dep.LazyBundles.live() : null;
   if (!lb || !lb.ensureSavesData) return Promise.resolve(false);
   _asking = Promise.resolve(lb.ensureSavesData()).then(() => { _asking = null; return !!made(); },
     (e) => { _asking = null; Log.warn("ui", "the saves-and-data body did not load: " + (e && e.message || e)); return false; });

@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["magny_cours"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, ds, hw, pyMin, hash, every, along, anchor, vadd, onTrack,
-        pine, tree, bush, hedge, ridge, building, grandstandEx, spectatorHill,
+        pine, tree, bush, hedge, ridge, landmarkKit, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost,
         fence, guardrail, tyreWall, groundPatch, modelGroup, seat, terrainYAt, groundAt,
         cameraTower, sponsorHoarding, signBoard,
@@ -526,19 +526,15 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [120, 48, 150, 40, 10, 5, [0.20, 0.40, 0.20]],
-        [220, 38, 200, 54, 16, 8, [0.17, 0.35, 0.18]],
-        [360, 26, 260, 70, 26, 14, [0.24, 0.34, 0.26]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 34;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 34, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [120, 48, 150, 40, 10, 5, [0.20, 0.40, 0.20]],
+          [220, 38, 200, 54, 16, 8, [0.17, 0.35, 0.18]],
+          [360, 26, 260, 70, 26, 14, [0.24, 0.34, 0.26]],
+        ],
+      });
 
       {
         const a = anchor(K(0.34), 1, 58);

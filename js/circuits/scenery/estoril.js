@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["estoril"] =
   function (api) {
-      const { K, groundAt, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat, bush, ridge, mountain, grandstandEx, spectatorHill, sponsorHoarding,
+      const { K, groundAt, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat, bush, ridge, landmarkKit, mountain, grandstandEx, spectatorHill, sponsorHoarding,
         broadcastCompound, billboard, gantry, marshalPost,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         addBox, addCyl, addFrustum, cameraTower, acacia, circuitKit } = api;
@@ -277,19 +277,15 @@
       // with the Malveira ridge between. What you really can see from the
       // track is hills in every direction. No lighthouse either; see
       // `estoril-deposito` below.
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [120, 42, 130, 42, 14, 8, [0.24, 0.34, 0.19]],
-        [220, 32, 180, 58, 26, 16, [0.26, 0.31, 0.21]],
-        [360, 24, 240, 76, 48, 28, [0.36, 0.38, 0.36]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 32;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 32, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [120, 42, 130, 42, 14, 8, [0.24, 0.34, 0.19]],
+          [220, 32, 180, 58, 26, 16, [0.26, 0.31, 0.21]],
+          [360, 24, 240, 76, 48, 28, [0.36, 0.38, 0.36]],
+        ],
+      });
       // ── SERRA DE SINTRA ──────────────────────────────────────────────────
       // What actually closes the skyline here, and the reason the plateau is
       // called one. Cruz Alta (528 m) is at 38.7878 N 9.4283 W: 5.09 km from

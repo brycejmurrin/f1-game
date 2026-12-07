@@ -2016,6 +2016,11 @@
       "presentation": "native",
       "preserve": "Ordered evidence, pinned original reads, contact sheet previews, export receipts and offline verification verdicts"
     },
+    "tools/mcp/apex-cursor-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped Cursor agent and run identifiers, delivery receipts, and uncertain write outcomes."
+    },
     "tools/mcp/apex-extras.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
@@ -2330,6 +2335,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
+    },
+    "tools/mcp/npx-pin.sh": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Keep stdout clean for JSON-RPC"
     },
     "tools/mcp/output-level-mcp.mjs": {
       "action": "targeted-summary",

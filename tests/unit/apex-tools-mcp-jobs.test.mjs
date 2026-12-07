@@ -6,9 +6,11 @@ import assert from "node:assert/strict";
 import { spawnSync, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT, MCP, rpc, callCli, callTools, extrasCtx, jid } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { captureIdentity } from "../../tools/lib/survey-scenarios.mjs";
 import { describeJobDiagnosis } from "../../tools/mcp/apex-job-diagnosis.mjs";
@@ -843,6 +845,231 @@ exec /bin/mv "$@"
   } finally { fs.rmSync(fake, { recursive: true, force: true }); }
 });
 
+test("a one-shot survey keeps the shared browser lock across checkouts until cleanup is proven", async (t) => {
+  const extrasModule = new URL("../../tools/mcp/apex-extras.mjs", import.meta.url).href;
+  const admissionModule = new URL("../../tools/mcp/job-admission.mjs", import.meta.url).href;
+  const { createExtras } = await import(extrasModule);
+  const { lockPayload, readLock, reapStaleLock, writeLock } = await import(admissionModule);
+  const { alive } = await import("../../tools/lib/process-tree.mjs");
+  const args = { kind: "shot_survey", track: "monza" };
+  const body = (reply) => JSON.parse(reply.content[0].text);
+  const launchSurvey = `
+import { createExtras } from ${JSON.stringify(extrasModule)};
+import { lockPayload, writeLock } from ${JSON.stringify(admissionModule)};
+const lock = process.argv[1];
+const toolResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+const { handlers } = createExtras({
+  ROOT: process.cwd(), toolResult, refuse: (error, message) => toolResult({ ok: false, error, message }),
+  knownCircuits: () => ["monza"], assertSafeOut: (file) => file, mockMode: () => false, log() {},
+  captureLockPath: () => lock, acquireLock: (tool) => writeLock(lock, lockPayload(tool)), releaseLock() {},
+});
+console.log(handlers.apex_job_start(${JSON.stringify(args)}).content[0].text);
+`;
+  const until = async (ready, description) => {
+    for (let i = 0; i < 200; i++) {
+      if (ready()) return;
+      await delay(25);
+    }
+    throw new Error(`Timed out waiting for ${description}`);
+  };
+
+  for (const outcome of ["normal exit", "confirmed cancellation", "unverified supervisor loss"]) await t.test(outcome, async (t) => {
+    const dir = mkTmpDir("durable-browser-lock-");
+    const firstRoot = path.join(dir, "first");
+    const secondRoot = path.join(dir, "second");
+    const worker = path.join(firstRoot, "tools/shot/shot-survey.mjs");
+    const ready = path.join(firstRoot, "ready");
+    const finish = path.join(firstRoot, "finish");
+    const lock = path.join(dir, "browser.lock");
+    fs.mkdirSync(path.dirname(worker), { recursive: true });
+    fs.mkdirSync(secondRoot);
+    fs.writeFileSync(worker, `
+import fs from "node:fs";
+fs.writeFileSync("ready.tmp", JSON.stringify({ workerPid: process.pid, supervisorPid: process.ppid }));
+fs.renameSync("ready.tmp", "ready");
+const waiting = setInterval(() => { if (fs.existsSync("finish")) clearInterval(waiting); }, 25);
+setTimeout(() => process.exit(1), 20000).unref();
+`);
+    const listeners = new Set(process.listeners("exit"));
+    const claim = (tool) => {
+      reapStaleLock(lock);
+      return writeLock(lock, lockPayload(tool));
+    };
+    const first = createExtras(extrasCtx({ ROOT: firstRoot, captureLockPath: () => lock }).ctx);
+    const { ctx: secondContext } = extrasCtx({ ROOT: secondRoot, captureLockPath: () => lock,
+      acquireLock: (tool) => claim(tool) ? secondContext.refuse("lock_held") : null,
+      spawnJob() { throw new Error("unexpected survey launch"); },
+    });
+    const second = createExtras(secondContext);
+    let jobId, workerPid;
+    const status = () => first.handlers.apex_job_status({ jobId, wait: 5, detail: "summary" });
+    t.after(async () => {
+      fs.writeFileSync(finish, "");
+      if (jobId && outcome !== "unverified supervisor loss") await status();
+      if (workerPid) await until(() => !alive(workerPid), "fixture worker exit");
+      for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+    });
+    const launched = spawnSync(process.execPath, ["--input-type=module", "-e", launchSurvey, lock, "call"],
+      { cwd: firstRoot, encoding: "utf8", env: cleanEnv(), timeout: 10000 });
+    assert.equal(launched.status, 0, launched.error?.message || launched.stderr);
+    const started = JSON.parse(launched.stdout);
+    if (!started.ok) throw new Error(launched.stdout);
+    jobId = started.jobId;
+    await until(() => fs.existsSync(ready), "survey startup");
+    const identity = JSON.parse(fs.readFileSync(ready, "utf8"));
+    workerPid = identity.workerPid;
+
+    const active = first.runningBrowserJob();
+    const before = readLock(lock);
+    const refused = body(second.handlers.apex_job_start(args));
+    assert.deepEqual([active?.id, second.runningBrowserJob(), before.held, before.pid, active?.pid, refused.error],
+      [jobId, null, true, identity.supervisorPid, identity.supervisorPid, "lock_held"]);
+
+    if (outcome === "unverified supervisor loss") {
+      process.kill(active.pid, "SIGKILL");
+      await until(() => !alive(active.pid), "fixture supervisor exit");
+      const lost = readLock(lock);
+      const retry = body(second.handlers.apex_job_start(args));
+      assert.deepEqual([alive(workerPid), lost.held, lost.cleanupPending, lost.cleanup, retry.error],
+        [true, true, true, "unverified", "lock_held"]);
+      return;
+    }
+
+    let terminal;
+    if (outcome === "normal exit") {
+      fs.writeFileSync(finish, "");
+      const { state, exit } = body(await status());
+      terminal = [state, exit];
+    } else {
+      const { state, survivors } = body(await first.handlers.apex_job_cancel({ jobId }));
+      terminal = [state, survivors];
+    }
+    await until(() => !readLock(lock).held, "browser lock release");
+    assert.deepEqual([terminal, claim("fixture-next-survey")],
+      [outcome === "normal exit" ? ["done", 0] : ["cancelled", 0], null]);
+  });
+});
+
+test("a one-shot capture set releases a shared lease only on explicit teardown or gate abort", async (t) => {
+  const extrasModule = new URL("../../tools/mcp/apex-extras.mjs", import.meta.url).href;
+  const admissionModule = new URL("../../tools/mcp/job-admission.mjs", import.meta.url).href;
+  const workerModule = new URL("../../tools/shot/capture-set.mjs", import.meta.url);
+  const { createExtras } = await import(extrasModule);
+  const { lockPayload, readLock, reapStaleLock, writeLock } = await import(admissionModule);
+  const { alive } = await import("../../tools/lib/process-tree.mjs");
+  const args = { cells: [{ id: "title", surface: "menu", screen: "title" }] };
+  const body = (reply) => JSON.parse(reply.content[0].text);
+  const launch = `
+import { spawn } from "node:child_process";
+import { createExtras } from ${JSON.stringify(extrasModule)};
+import { lockPayload, writeLock } from ${JSON.stringify(admissionModule)};
+const lock = process.argv[1];
+const toolResult = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+const { handlers } = createExtras({
+  ROOT: process.cwd(), toolResult, refuse: (error, message) => toolResult({ ok: false, error, message }),
+  mockMode: () => false, log() {}, captureLockPath: () => lock,
+  assertSafeOut: (file) => file,
+  acquireLock: (tool) => writeLock(lock, lockPayload(tool)), releaseLock() {},
+  spawnJob(...spawnArgs) {
+    const child = spawn(...spawnArgs);
+    if (process.argv[3] === "gate-abort") {
+      const end = child.stdin.end.bind(child.stdin);
+      child.stdin.end = () => end();
+    }
+    return child;
+  },
+});
+console.log(handlers.apex_capture_set(${JSON.stringify(args)}).content[0].text);
+`;
+  const until = async (ready, description) => {
+    for (let i = 0; i < 200; i++) {
+      if (ready()) return;
+      await delay(25);
+    }
+    throw new Error(`Timed out waiting for ${description}`);
+  };
+  for (const [outcome, expectedExit, clear] of [
+    ["success", 0, true], ["clean-error", 1, true], ["incomplete", 0, false],
+    ["workload-125", 125, false], ["signal", 143, false], ["cancelled", null, true], ["gate-abort", 125, true],
+  ]) await t.test(outcome, async (t) => {
+    const dir = mkTmpDir("capture-set-lock-");
+    const firstRoot = path.join(dir, "first");
+    const secondRoot = path.join(dir, "second");
+    const worker = path.join(firstRoot, "tools/shot/capture-set.mjs");
+    const lock = path.join(dir, "browser.lock");
+    const ready = path.join(firstRoot, "ready");
+    const finish = path.join(firstRoot, "finish");
+    fs.mkdirSync(path.dirname(worker), { recursive: true });
+    fs.mkdirSync(secondRoot);
+    fs.writeFileSync(worker, `
+import fs from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
+import { captureBrowserLeaseFromEnv, readJobCancellation, recordCaptureSetBrowserCleanup } from ${JSON.stringify(admissionModule)};
+if (process.argv[2] === "--gate-aborted") {
+  process.argv[1] = ${JSON.stringify(workerModule.pathname)};
+  await import(${JSON.stringify(workerModule.href)});
+} else {
+  const outcome = ${JSON.stringify(outcome)};
+  const lease = captureBrowserLeaseFromEnv(process.env, "capture_set");
+  if (lease && !recordCaptureSetBrowserCleanup(lease, "started")) throw new Error("cannot write launch receipt");
+  fs.writeFileSync("ready.tmp", JSON.stringify({ pid: process.pid, supervisor: process.ppid }));
+  fs.renameSync("ready.tmp", "ready");
+  for (let i = 0; i < 200 && !fs.existsSync("finish") && readJobCancellation(process.env.APEX_JOB_CANCEL_FILE) === null; i++) await delay(25);
+  if (outcome === "signal") process.kill(process.pid, "SIGTERM");
+  if (lease && outcome !== "workload-125" && !recordCaptureSetBrowserCleanup(lease, outcome === "incomplete" ? "unknown" : "complete")) {
+    throw new Error("cannot write cleanup receipt");
+  }
+  if (outcome === "cancelled") {
+    const out = "artifacts/capture-sets/" + process.argv[2];
+    const cells = JSON.parse(process.argv[3]).cells.map((cell) => ({ ...cell, status: "failed", error: "cell_process_failed" }));
+    console.log(JSON.stringify({ state: "failed", out, report: out + "/capture-set.json", cells }));
+  }
+  process.exitCode = outcome === "workload-125" ? 125 : Number(outcome === "clean-error");
+}
+`);
+    const oldListeners = new Set(process.listeners("exit"));
+    t.after(async () => {
+      fs.writeFileSync(finish, "");
+      if (fs.existsSync(ready)) await until(() => !alive(JSON.parse(fs.readFileSync(ready)).pid), "fixture capture-set exit");
+      for (const listener of process.listeners("exit")) if (!oldListeners.has(listener)) process.off("exit", listener);
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const { handlers: owner } = createExtras(extrasCtx({ ROOT: firstRoot, captureLockPath: () => lock,
+      splitOut(text) { return { out: text.trim() ? JSON.parse(text) : null, rest: "" }; },
+    }).ctx);
+    const { ctx: peerContext } = extrasCtx({ ROOT: secondRoot, captureLockPath: () => lock, acquireLock(tool) {
+      reapStaleLock(lock);
+      return writeLock(lock, lockPayload(tool)) ? peerContext.refuse("lock_held") : null;
+    } });
+    const { handlers: peer } = createExtras(peerContext);
+    const launched = spawnSync(process.execPath, ["--input-type=module", "-e", launch, lock, "call", outcome],
+      { cwd: firstRoot, encoding: "utf8", env: cleanEnv(), timeout: 10000 });
+    assert.equal(launched.status, 0, launched.error?.message || launched.stderr);
+    const start = JSON.parse(launched.stdout);
+    assert.equal(start.state, "running", launched.stdout);
+    const status = () => body(owner.apex_job_status({ jobId: start.jobId, detail: "summary" }));
+    const supervisor = readLock(lock).pid;
+    assert.equal(readLock(lock).captureId ?? readLock(lock).captureLease?.id, start.jobId);
+    if (outcome !== "gate-abort") {
+      await until(() => fs.existsSync(ready), "capture-set start");
+      assert.equal(supervisor, JSON.parse(fs.readFileSync(ready)).supervisor);
+      assert.equal(body(peer.apex_capture_set(args)).error, "lock_held");
+    }
+    if (outcome === "cancelled") {
+      const cancelled = body(await owner.apex_job_cancel({ jobId: start.jobId }));
+      assert.deepEqual([cancelled.ok, cancelled.state, cancelled.survivors], [true, "cancelled", 0]);
+      const { retryPlan } = body(owner.apex_job_status({ jobId: start.jobId, detail: "retry" }));
+      assert.deepEqual(retryPlan.retry?.args.cells.map((cell) => cell.id), ["title"]);
+    } else fs.writeFileSync(finish, "");
+    await until(() => !alive(supervisor), "fixture capture-set shell exit");
+    const terminal = status();
+    assert.deepEqual([terminal.exit, terminal.cleanupPending, terminal.cleanupVerified === true, readLock(lock).held],
+      [expectedExit, !clear, clear, !clear]);
+    if (clear) assert.equal(peerContext.acquireLock("next-browser"), null);
+    else assert.equal(body(peer.apex_capture_set(args)).error, "lock_held");
+  });
+});
+
 // 2026-10-09: the async survey job carried only preset/fracs/tod/count, so cams (and cam/az/el/dist/h/side/hud/shots)
 // vanished: {cams:[orbit,eye]} came back orbit-only. shot-survey.mjs takes the rest as --plan-json.
 test("shot-survey --plan-json carries cams into the plan", () => {
@@ -1310,7 +1537,9 @@ test("capture-set partial durable job exposes exact native report and verified c
   report.cells[0].evidence.observed.team = "tampered";
   fs.writeFileSync(reportPath, JSON.stringify(report));
   assert.equal(readJobEvidence(captureUri("title")), null, "report and durable job result must agree");
-  assert.equal(body(evidenceIndex()).error, "job_evidence_unavailable");
+  assert.deepEqual([body(evidenceIndex()).error, planRetry()], [
+    "job_evidence_unavailable", { retry: null, preserved: [], reason: "report-inconsistent" },
+  ]);
 });
 
 test("capture checkpoints retain versioned cell reads after a worker exits before terminal stdout", async (t) => {

@@ -250,6 +250,30 @@
 /* SHORT SHEET: `--pair-compact: off` stacks this sheet so #cr-body is the
    scroller. Measured 852×393 @115%: pair-on left SLOT 3 and the guide CTAs
    ~83px past #cr-inner. */
+/* #8977 sticky .sheet-foot: last rows must scroll clear of BACK / MAIN MENU /
+   the hub CTA (+ safe-b on portrait). Same tap+pad reserve as Race Setup
+   (#9021) and Settings a11y pins — applied on each lane scroller, not
+   components.css (sibling lanes are disjoint). */
+#cr-inner:not([data-pair="on"]) > #cr-body {
+  padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b));
+  scroll-padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b));
+}
+#cr-inner[data-pair="on"] #cr-left,
+#cr-inner[data-pair="on"] #cr-right {
+  padding-bottom: calc(var(--tap) + var(--pad));
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
+/* Customise Season (#season-setup): career.css loads when SeasonUI opens
+   (season-ui.js ensureRouteCss) so these override race-setup.css's smaller
+   --pad-only end pad at 1280 @125% and 768 tablet. */
+#ss-inner:not([data-pair="on"]) > #ss-body {
+  padding-bottom: calc(var(--tap) + var(--pad));
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
+#ss-inner[data-pair="on"] :is(#ss-cal, #ss-pool) {
+  padding-bottom: calc(var(--tap) + var(--pad));
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
 /* Modes picker: DRIVER | MY TEAM side by side on any WIDE stacked sheet.
    Compact-wide used to stack (we hid the unused column) and wasted the
    axis there is plenty of; two-up + a two-line note clamp fits SLOT 1–3
@@ -1020,6 +1044,16 @@ body[data-density="compact"][data-shape="wide"] #results .sheet[data-density="co
 #career-guide .sheet[data-density="compact"]:not([data-shape="tall"]) > #cg-contents { display: none; }
 #career-guide .sheet[data-density="compact"] .cg-card { gap: calc(var(--gap) * 0.35); }
 #career-guide .sheet[data-density="compact"] .cg-p { line-height: 1.35; }
+/* #8977: career guide jump chips size to the label (How to Play / #9020). */
+#career-guide .sheet[data-density="compact"] > #cg-contents a {
+  flex: 0 0 auto; white-space: nowrap;
+  min-height: max(var(--tap-paint), 1lh);
+  padding-block: calc(var(--gap) * 0.1);
+}
+#career-guide .sheet-body {
+  padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b));
+  scroll-padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b));
+}
 /* BACK / DRIVE MY LAP / SIMULATE painted 285x26 on a landscape iPhone
    (734x343, layout-audit 2026-10-05): the screen's only actions on --tap-min.
    --tap-paint makes them 52 painted on touch (css/tokens.css); three columns,

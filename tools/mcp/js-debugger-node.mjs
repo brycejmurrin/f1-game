@@ -226,18 +226,37 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
   // Auto-attach: the bootloader appends one JSON line per new Node process, then blocks in
   // inspector.waitForDebugger() until instrument() releases it.
   let seen = 0, poller = null;
+  const releaseWaitingChild = async (row, cdp) => {
+    if (cdp && !cdp.closed) {
+      try { await cdp.send("Runtime.runIfWaitingForDebugger"); } catch {}
+      try { cdp.close(); } catch {}
+      return;
+    }
+    try { process.kill(row.pid, "SIGKILL"); } catch {}
+  };
+  const attaches = [];
   const attachChild = async row => {
     if (report.processes.length >= 16) return;
     report.processes.push({ pid: row.pid, ppid: row.ppid, argv: row.argv.map(a => relUrl(a.startsWith("/") ? pathToFileURL(a).href : a)) });
+    let cdp;
     try {
-      const cdp = await open(row.url); sockets.push(cdp);
+      cdp = await open(row.url); sockets.push(cdp);
       waits.push((await instrument(cdp, row.pid, report, opts, file, state)).done);
-    } catch (e) { report.processes.at(-1).error = clip(e.message, 200); }
+    } catch (e) {
+      report.processes.at(-1).error = clip(e.message, 200);
+      await releaseWaitingChild(row, cdp);
+      if (cdp) {
+        const i = sockets.indexOf(cdp);
+        if (i >= 0) sockets.splice(i, 1);
+      }
+    }
   };
   if (childLog) poller = setInterval(() => {
     let text; try { text = readFileSync(childLog, "utf8"); } catch { return; }
     const lines = text.split("\n").filter(Boolean);
-    for (; seen < lines.length; seen++) { try { attachChild(JSON.parse(lines[seen])); } catch {} }
+    for (; seen < lines.length; seen++) {
+      try { attaches.push(attachChild(JSON.parse(lines[seen]))); } catch {}
+    }
   }, 20);
   try {
     if (listening) {
@@ -246,7 +265,7 @@ async function runNodeFile(file, opts = {}, { spawnNode = spawn, open = Cdp.open
     }
     const { code, signal } = await exited;
     // Descendants normally exit first; give their sockets a moment to drain the exit hook.
-    await Promise.race([Promise.all(waits), new Promise(r => setTimeout(r, 1000))]);
+    await Promise.race([Promise.all([...waits, ...attaches]), new Promise(r => setTimeout(r, 1000))]);
     Object.assign(report, { exitCode: code, signal, timedOut, durationMs: Date.now() - started, summary: tapSummary(stdout) });
   } catch (e) {
     killTree();

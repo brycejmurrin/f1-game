@@ -1329,7 +1329,9 @@ test("memory-only requests deduplicate by policy and detach after cancellation",
 });
 
 
-test("a 30-day Retry-After date keeps its full pause using bounded cancellable timer chunks", async () => {
+test("a 30-day Retry-After date fails later calls fast with no fetch until the window ends (#9044 C1)", async () => {
+  // The lane keeps the server's full window (no request inside it), but a call
+  // past the 90 s ceiling rejects at the gate instead of spinning for minutes.
   const pauseMs = 30 * 24 * 60 * 60 * 1000;
   const h = overlapHarness(url => url === rawURL(1)
     ? { status: 429, retryAfter: new Date(1_000_000 + pauseMs).toUTCString(), delay: 0 }
@@ -1338,23 +1340,32 @@ test("a 30-day Retry-After date keeps its full pause using bounded cancellable t
   const failed = rawRequest(h, 1).catch(e => e), pending = rawRequest(h, 2).catch(e => e);
   await h.flush(); await h.advance(400);
   assert.equal((await failed).retryAfterMs, pauseMs);
-  const safeTimers = () => {
-    for (const timer of h.timers.values()) {
-      assert.ok(timer.at - h.now > 0 && timer.at - h.now <= 90000,
-        "every remaining pause chunk is finite, positive and below the platform timer limit");
-    }
-  };
-  safeTimers();
-  await h.advance(90000); safeTimers();
-  assert.equal(h.calls.length, 1, "the long window never becomes an overflowed immediate timer");
-  h.api.cancelAll(); assert.equal((await pending).cancelled, true);
+  const gated = await pending;
+  assert.equal(gated.status, 429, "the sibling fails with the first call's error shape");
+  assert.ok(gated.retryAfterMs > 90000 && gated.retryAfterMs <= pauseMs, "and reports the remaining window");
+  assert.equal(h.calls.length, 1, "no request is sent inside the window");
+  assert.equal(h.timers.size, 0, "nothing is left sleeping on the lane");
+  h.api.cancelAll();
+  const again = await rawRequest(h, 3).catch(e => e);
+  assert.equal(again.status, 429, "cancel/reopen retains the valid long server window");
+  assert.equal(h.calls.length, 1);
+  await h.advance(pauseMs - (h.now - 1_000_000));
+  await h.finish(rawRequest(h, 4));
+  assert.equal(h.calls.length, 2, "the lane opens once the window has passed");
+  assert.ok(h.calls[1].at >= 1_000_000 + pauseMs);
   assert.equal(h.timers.size, 0);
-  const reopened = rawRequest(h, 3); await h.flush(); safeTimers();
-  // Virtual time exercises every bounded chunk through the original deadline.
-  await h.advance(pauseMs - (h.now - 1_000_000) - 1); safeTimers();
-  assert.equal(h.calls.length, 1, "cancel/reopen retains the valid long server window");
-  await h.advance(1); await reopened;
-  assert.equal(h.calls[1].at, 1_000_000 + pauseMs);
+});
+
+test("a 300 s Retry-After rejects the next call within the attempt deadline (#9044 C1)", async () => {
+  const h = overlapHarness(url => url === rawURL(1)
+    ? { status: 429, retryAfter: "300", delay: 0 } : { delay: 0 });
+  const t0 = h.now;
+  const first = await h.finish(rawRequest(h, 1).catch(e => e));
+  assert.equal(first.status, 429);
+  const second = await h.finish(rawRequest(h, 2).catch(e => e));
+  assert.equal(second.status, 429, "the second call rejects instead of waiting out 300 s");
+  assert.ok(h.now - t0 <= 15000, "both settle within FETCH_TIMEOUT_MS of virtual time");
+  assert.equal(h.calls.length, 1, "and the second never reaches the provider inside the window");
   assert.equal(h.timers.size, 0);
 });
 
@@ -1621,4 +1632,60 @@ test("an empty calendar answer is not kept in the cache", async () => {
   assert.equal([...s.store.keys()].filter((k) => k.includes("2027.json")).length, 0, "no stored empty calendar");
   await s.api.schedule(2027);
   assert.equal(s.calls.length, 2, "the next load asks again");
+});
+
+test("an empty meetings(year) answer is not kept in the cache (#9044 C5)", async () => {
+  let published = false;
+  const store = new Map(), calls = [];
+  const context = vm.createContext({
+    fetch: async (url) => {
+      calls.push(url);
+      const body = published ? [{ meeting_key: 1300, meeting_name: "Australian Grand Prix", country_name: "Australia",
+        circuit_short_name: "Melbourne", date_start: "2027-03-14T04:00:00Z" }] : [];
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+    },
+    AbortController, Date,
+    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
+      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    setTimeout: (f) => setImmediate(f), clearTimeout() {},
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  assert.equal((await context.__api.meetings(2027)).length, 0);
+  assert.equal([...store.keys()].filter((k) => k.includes("meetings?year=2027")).length, 0, "no stored empty year");
+  published = true;
+  const list = await context.__api.meetings(2027);
+  assert.equal(calls.length, 2, "the next load asks again");
+  assert.equal(list.length, 1, "and sees the published calendar");
+});
+
+test("the latest session, once frozen, gets the historic TTL, not 10 min (#9044 C6)", async () => {
+  // latestSession() and the picker both name session 9999; it started 3 days ago.
+  let now = Date.parse("2026-12-10T12:00:00Z");
+  let fetches = 0;
+  const store = new Map();
+  class FakeDate extends Date { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
+  const session = { session_key: 9999, meeting_key: 1, session_name: "Race", session_type: "Race", date_start: "2026-12-07T12:00:00Z" };
+  const context = vm.createContext({
+    fetch: async (url) => {
+      let body = [];
+      if (/\/sessions\?/.test(url)) body = [session];
+      else if (/session_result/.test(url)) { fetches++; body = [{ position: 1, driver_number: 1 }]; }
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+    },
+    AbortController,
+    localStorage: { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
+      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    Date: FakeDate, setTimeout: (f) => setImmediate(f), clearTimeout() {},
+  });
+  seedLog(context);
+  vm.runInContext(apiSource + ";globalThis.__api=F1API", context, { filename: absSrc("js/data/api.js") });
+  const api = context.__api;
+  assert.equal((await api.latestSession()).sessionKey, 9999, "the key is the known-latest session");
+  await api.sessionsForMeeting(1);                 // the picker records date_start
+  await api.sessionResult(9999);
+  assert.equal(fetches, 1);
+  now += 2 * 3600e3;                               // well past the 10 min live TTL
+  await api.sessionResult(9999);
+  assert.equal(fetches, 1, "a frozen latest session is served from cache, not refetched every 10 min");
 });

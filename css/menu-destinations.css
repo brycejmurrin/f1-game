@@ -474,7 +474,7 @@ body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] #menu-explore
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] #mb-learn { grid-column: 1; }
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] #menu-create { grid-column: 2 / -1; }
 }
-@media (pointer: coarse) and (width: 852px) and (height: 393px) {
+@media (pointer: coarse) and (min-width: 800px) and (max-width: 899px) and (min-height: 360px) and (max-height: 420px) {
 body[data-shape="wide"] #overlay #menu-buttons:not([data-home-rows]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 }

@@ -128,7 +128,7 @@ test("the dock's tap rungs clear 44px at both width tiers", () => {
   assert.ok(!ov.some((r) => r.decls.has("--tap-btn")), "the BUTTON SIZE > 150 % PAUSE growth is gone");
   // …and fitHud's side cap still budgets the OLD --tap-hud footprint (PAUSE 44 x btn-z, CAM >= 76 x btn-z beside
   // it): a freed band grew the tower into the lifted sector plate at HUD 155 / BUTTON 245 (hud-layout, #5179).
-  assert.match(fs.readFileSync(path.join(ROOT, "js/ui/hud.js"), "utf8"), /pauseL = pR && pR\.width \? pR\.right - 44 \* bz : Infinity;[\s\S]{0,400}Math\.max\(76, r\.width\) \* bz/);
+  assert.match(fs.readFileSync(path.join(ROOT, "js/ui/hud-fit.js"), "utf8"), /pauseL = pR && pR\.width \? pR\.right - 44 \* bz : Infinity;[\s\S]{0,400}Math\.max\(76, r\.width\) \* bz/);
   // LEFT-HANDED: #dock-right paints on the left, so it is the dock TYRES hangs from; the fit picks docks by side.
   const hc = css("css/hud.css");
   assert.ok(hc.some((r) => /body\.mirror-controls:not\(\.desktop\) #dock-right/.test(r.selector) && r.decls.get("anchor-name") === "--apex-dock-left"), "mirror re-points the TYRES anchor");
@@ -221,7 +221,7 @@ test("the tallest dock column fits a 390px landscape phone at HUD SIZE 200 %, an
   // player set the two apart.
   // Against what the dock actually paints at: BUTTON SIZE floored at 1 (the tap
   // floor in css/touch-controls.css), or a cap between BUTTON SIZE and 1 is dropped.
-  assert.match(hud, /set\("--hud-z-dock", capDock, Math\.max\(btnFloor, btnScale\)\)/, "the dock cap is judged against the floored BUTTON SIZE (--hud-btn-floor, the 44px rung)");
+  assert.match(read("js/ui/hud-fit.js"), /set\("--hud-z-dock", capDock, Math\.max\(btnFloor, btnScale\)\)/, "the dock cap is judged against the floored BUTTON SIZE (--hud-btn-floor, the 44px rung)");
   assert.match(hud, /getPropertyValue\("--hud-btn-scale"\) \|\| mult/,
     "unset controls use a fixed default independent of HUD size");
   const capTilt = (H - 3 * air) / tallestTilt;
