@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
@@ -204,4 +204,20 @@ test("land-stall measure: the open list's train bodies decide the cars (no extra
   assert.equal(v.ok, true, v.error);
   assert.deepEqual(v.stalls.map((x) => x.line.split(":")[0]), ["LAND-STALL #3 unmoved 3h", "LAND-STALL #8500 unmoved 3h"]);
   assert.equal(seen.some((p) => /^pulls\/\d+$/.test(p)), false);
+});
+
+test("EXCLUDED: a land PR named in the newest train's dropped list for EXCLUDE_MIN prints that line", () => {
+  assert.equal(EXCLUDE_MIN, 30);
+  const why = "alone in a red train at this head";
+  const dropped = `## Not in this train\n\n- #3: ${why}\n## Notes\n- #9: ignored`;
+  const train = (age) => trainOf(9000, [], { created_at: ago(age), body: `${trainOf(9000, []).body}\n${dropped}` });
+  const hit = stalls({ open: [land(3, { updated_at: ago(5) }), train(40)], now: NOW });
+  assert.deepEqual(hit.filter((x) => x.kind === "excluded").map((x) => x.line), [`EXCLUDED #3 40m: ${why}`]);
+  assert.equal(hit.some((x) => x.line.startsWith("LAND-STALL #3 ")), false, "a fresh gate that was left out is EXCLUDED, not silence and not LAND-STALL");
+  assert.equal(footer(hit), "= land-stall 1 stall(s) (0 land unmoved, 0 clean-unarmed, 0 stale-gate, 1 excluded, trains ok, 0 queued)");
+  const young = stalls({ open: [land(3), train(10)], now: NOW });
+  assert.equal(young.some((x) => x.line.startsWith("EXCLUDED ")), false, "under EXCLUDE_MIN the drop is not a stall yet");
+  const replaced = stalls({ open: [land(3, { updated_at: ago(90) }), train(40)], now: NOW });
+  assert.equal(replaced.some((x) => x.line.startsWith("LAND-STALL #3 ")), false);
+  assert.equal(replaced.find((x) => x.kind === "excluded").line, `EXCLUDED #3 40m: ${why}`);
 });
