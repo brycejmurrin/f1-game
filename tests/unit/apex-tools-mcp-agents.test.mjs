@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
+import { controlCursor } from "../../tools/mcp/apex-cursor-control.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
 const cursorBody = (r) => JSON.parse(r.stdout);
@@ -23,6 +24,93 @@ const cursorBad = (args) => {
   assert.equal(cursorBody(r).error, "bad_args", JSON.stringify(args));
   return cursorBody(r);
 };
+
+test("Cursor lifecycle is discoverable as an external write and previews without a provider call", () => {
+  const name = "apex_cursor_control";
+  const replies = rpc([
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {
+      operation: "start", prompt: "fixture prompt", ref: "topic", dryRun: true,
+    } } },
+  ]);
+  const { annotations } = replies.find(({ id }) => id === 1).result.tools.find((tool) => tool.name === name);
+  assert.equal(annotations.readOnlyHint, false);
+  assert.equal(annotations.openWorldHint, true);
+  assert.equal(annotations.idempotentHint, false);
+  assert.deepEqual(replies.find(({ id }) => id === 2).result.structuredContent, {
+    ok: true, dryRun: true, source: "cursor-cloud-api", operation: "start", repository: "brycejmurrin/f1-game", ref: "topic",
+  });
+});
+
+test("Cursor lifecycle uses pinned routes and checks repository and run identity before writing", async (t) => {
+  const root = mkOutsideTemp("apex-cursor-control-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", ["-C", root, "remote", "add", "origin", "git@github.com:example/apex.git"]);
+  const agent = { id: AID, repos: [{ url: "https://github.com/example/apex" }] };
+  const run = { id: "run-fixture", agentId: AID };
+  const agentPath = `/v1/agents/${AID}`;
+  const runPath = `${agentPath}/runs/${run.id}`;
+  const cases = [
+    ["start", { prompt: "fixture", sessionId: AID, ref: "topic" }, [], "/v1/agents",
+      { agentId: AID, prompt: { text: "fixture" }, autoCreatePR: false, workOnCurrentBranch: false,
+        repos: [{ url: "https://github.com/example/apex", startingRef: "topic" }] }, { agent, run }, { runId: run.id }],
+    ["followup", { prompt: "fixture", sessionId: AID }, [agentPath], `${agentPath}/runs`,
+      { prompt: { text: "fixture" } }, { run }, { runId: run.id }],
+    ["steer", { prompt: "fixture", sessionId: AID }, [agentPath], `${agentPath}/runs`,
+      { prompt: { text: "fixture" }, delivery: "steer" }, { delivery: "steered", runId: run.id }, { delivery: "steered", runId: run.id }],
+    ["steer", { prompt: "fixture", sessionId: AID }, [agentPath], `${agentPath}/runs`,
+      { prompt: { text: "fixture" }, delivery: "steer" }, { delivery: "queued" }, { delivery: "queued" }],
+    ["cancel", { sessionId: AID, runId: run.id }, [agentPath, runPath], `${runPath}/cancel`,
+      undefined, { id: run.id }, { runId: run.id }],
+    ...["archive", "unarchive"].map((operation) => [operation, { sessionId: AID }, [agentPath], `${agentPath}/${operation}`, undefined, { id: AID }, {}]),
+  ];
+  for (const [operation, args, reads, postPath, payload, reply, receipt] of cases) {
+    const calls = [];
+    const result = await controlCursor({ operation, ...args }, {
+      root, env: { CURSOR_API_KEY: "fixture-key" },
+      fetchImpl: async (url, options) => {
+        assert.equal(url.origin, "https://api.cursor.com");
+        assert.equal(options.redirect, "error");
+        assert.equal(options.headers.Authorization, "Bearer fixture-key");
+        calls.push([options.method, url.pathname, options.body && JSON.parse(options.body)]);
+        return Response.json(options.method === "POST" ? reply : url.pathname === runPath ? run : agent);
+      },
+    });
+    assert.deepEqual(result, { ok: true, source: "cursor-cloud-api", operation, repository: "example/apex", sessionId: AID, ...receipt });
+    assert.deepEqual(calls, [...reads.map((route) => ["GET", route, undefined]), ["POST", postPath, payload]]);
+  }
+
+  for (const [target, error] of [
+    [{ ...agent, repos: [...agent.repos, { url: "https://github.com/other/apex" }] }, "session_out_of_scope"],
+    [agent, "run_out_of_scope"],
+  ]) {
+    const methods = [];
+    const result = await controlCursor({ operation: "cancel", sessionId: AID, runId: run.id }, {
+      root, env: { CURSOR_API_KEY: "fixture-key" },
+      fetchImpl: async (url, options) => {
+        methods.push(options.method);
+        return Response.json(url.pathname === runPath ? { ...run, agentId: "another-agent" } : target);
+      },
+    });
+    assert.equal(result.error, error);
+    assert.deepEqual(methods, error === "session_out_of_scope" ? ["GET"] : ["GET", "GET"]);
+  }
+
+  let attempts = 0;
+  const unknown = await controlCursor({ operation: "start", prompt: "fixture", sessionId: AID }, {
+    root, env: { CURSOR_API_KEY: "fixture-key" },
+    fetchImpl: async () => {
+      attempts++;
+      throw new Error("private provider data");
+    },
+  });
+  assert.deepEqual(unknown, {
+    ok: false, source: "cursor-cloud-api", operation: "start", sessionId: AID, error: "outcome_unknown",
+    message: "Cursor may have accepted the request. Check agent and run status before retrying.",
+  });
+  assert.equal(attempts, 1);
+});
 
 test("apex_harness_sessions advertises reads in MCP and validates selection before doing work", () => {
   const name = "apex_harness_sessions";

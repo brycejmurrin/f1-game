@@ -33,6 +33,7 @@ import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
+import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
@@ -463,6 +464,7 @@ const CATALOG = [
   ...CLAUDE_CATALOG,
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
+  CURSOR_CONTROL,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -2868,6 +2870,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return read(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
+  if (name === CURSOR_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlCursor(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
 
   const kind = toolKind(known);
   // The pinned VM routes stay local and take no browser lock or occupancy gate.
@@ -3128,6 +3136,7 @@ function compactDescription(name, d) {
   if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
   if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
   if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
+  if (name === CURSOR_CONTROL.name) return "Tree — scoped Cursor Cloud lifecycle.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3307,7 +3316,7 @@ function extras() {
 // session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR READS ONLY — scoped sessions across harnesses: apex_harness_sessions; Cursor CLI wrapper: apex_cursor_agents; Claude CLI wrapper: apex_claude_agents. " +
+  "VENDOR — scoped reads: apex_harness_sessions; Cursor Cloud writes: apex_cursor_control. " +
     "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +

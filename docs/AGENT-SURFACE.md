@@ -400,6 +400,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
+| `apex_cursor_control` | `mcp/apex-cursor-control.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_evidence_pack` | `mcp/apex-evidence-pack.mjs` | tree | check-changes |
@@ -471,6 +472,16 @@ through this server. What that means on this surface:
   issue read used `allow_once`. A new CLI process can initialize, call
   `session/load` for the saved session, and send a follow-up. Count calls
   from the new prompt separately from history replayed during load.
+- `apex_cursor_control` manages Cursor Cloud agents in the checkout's exact
+  GitHub origin using the host's `CURSOR_API_KEY`. Use `start` with `prompt`
+  and an optional `ref` or caller-supplied `bc-<uuid>` as `sessionId`. Starts
+  use a separate branch and leave pull request creation to the normal workflow.
+  `followup` and `steer` take `sessionId` and `prompt`. Cursor can queue a
+  steer when no run accepts it, so check the returned `delivery`. `cancel`
+  takes `sessionId` and `runId`. `archive` and `unarchive` take `sessionId`.
+  `dryRun` validates input and resolves the local repository without reaching
+  Cursor. If a write reports `outcome_unknown`, check the returned agent ID
+  and its runs before retrying.
 - `apex_harness_sessions` provides `capabilities`, `list`, `status`, and
   `transcript` through one schema. Cursor Cloud uses `CURSOR_API_KEY` and Grok
   Build Cloud uses its authenticated host CLI (2.x). Both scope sessions to the

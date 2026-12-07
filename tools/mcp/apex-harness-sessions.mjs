@@ -14,8 +14,8 @@ const CLAUDE_SOURCE = "claude-managed-api";
 const MAX_PAGE = 25;
 export const providers = ["cursor-cloud", "grok-cloud", "grok-local", "codex-local", "claude-managed", "claude-local"];
 const operations = ["capabilities", "list", "status", "transcript"];
-const cursorAgentId = /^bc-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const resourceId = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
+export const cursorAgentId = /^bc-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const resourceId = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
 const claudeAgentId = /^agent_[a-z0-9]{1,150}$/i;
 
 export const HARNESS_CATALOG = [{
@@ -81,7 +81,7 @@ class ProviderReadError extends Error {
   }
 }
 
-async function boundedBody(response, maxBytes) {
+export async function boundedBody(response, maxBytes) {
   if (!response.body) throw new ProviderReadError("provider_error", "The provider returned an empty response.");
   const decoder = new TextDecoder();
   let size = 0;
@@ -94,7 +94,7 @@ async function boundedBody(response, maxBytes) {
   return text + decoder.decode();
 }
 
-function remoteReader(base, headers, fetchImpl, signal) {
+export function remoteReader(base, headers, fetchImpl, signal) {
   return async (route, query = {}, { stream = false } = {}) => {
     const url = new URL(route, base);
     for (const [key, value] of Object.entries(query)) {
@@ -119,6 +119,11 @@ const cursorSummary = (row, repository) => ({
   id: row.id, title: safeText(row.name, 250), status: row.status,
   repository, createdAt: row.createdAt, updatedAt: row.updatedAt,
 });
+
+export function cursorInScope(row, repository) {
+  return Array.isArray(row?.repos) && row.repos.length > 0
+    && row.repos.every((repo) => githubRepository(repo?.url) === repository);
+}
 
 function cursorMessages(events) {
   const messages = [];
@@ -228,7 +233,7 @@ async function readCursor({ root, operation, sessionId, runId: requestedRunId, l
   const repository = await readOrigin(root, signal);
   if (!repository) return fail("scope_required", "A GitHub origin is required to scope Cursor Cloud reads.", source);
   const read = remoteReader("https://api.cursor.com", { Authorization: `Bearer ${env.CURSOR_API_KEY}` }, fetchImpl, signal);
-  const inScope = (row) => Array.isArray(row?.repos) && row.repos.length > 0 && row.repos.every((repo) => githubRepository(repo?.url) === repository);
+  const inScope = (row) => cursorInScope(row, repository);
   if (operation === "list") {
     const body = await read("/v1/agents", { limit, cursor });
     return page(source, (body.items || []).filter(inScope).slice(0, limit).map((row) => cursorSummary(row, repository)), body.nextCursor);
