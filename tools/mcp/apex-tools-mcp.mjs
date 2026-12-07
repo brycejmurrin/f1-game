@@ -2878,10 +2878,10 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     } catch (e) { return refusalOf(e); }
   }
 
-  if (name === "apex_claude_agents") {
+  if (name === "apex_claude_agents" || name === "apex_claude_auth" || name === "apex_harness_auth") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    return claudeTools().handlers.apex_claude_agents(args, { signal });
+    return claudeTools().handlers[name](args, { signal });
   }
   if (name === CLAUDE_CLOUD_CONTROL.name) {
     const gate = gateTreeArgs(args);
@@ -3161,11 +3161,21 @@ function cutAt(text, max) {
 function compactDescription(name, d) {
   if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
   if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
+  if (name === "apex_claude_auth") return 'Tree — Claude Code sign-in approval with an operator handoff.';
+  if (name === "apex_harness_auth") return "Tree — check named credentials or start CLI sign-in.";
   if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
   if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
   if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
   if (name === CURSOR_CONTROL.name) return "Tree — scoped Cursor Cloud lifecycle.";
+  if (name === "apex_pick_tests") return "Tree — choose test groups for a ref, staged changes or files. Skill: check-changes.";
+  if (name === "apex_select_specs") return "Tree — rank specs and find the cheapest floor. Skill: check-changes.";
+  if (name === "apex_verify_change_fast") return "Tree — run fast checks in the background and poll apex_job_status. Set sync:true to wait. Skill: check-changes.";
+  if (name === "apex_frame_report") return "Tree — flyby framing metrics and ASCII previews for one circuit in the Node VM. Skill: playwright-probe.";
+  if (name === "apex_track_model_usage") return "Tree — count circuit model requests and placements. Skill: scenery-dress.";
+  if (name === "apex_ui_diff") return "Tree — compare two saved UI inspections with matching viewports. Skill: ui-menu-a11y.";
+  if (name === "apex_ui_mission_plan") return "Tree — plan a named UI replay with evidence paths and limits. Skill: survey-ui-matrix.";
+  if (name === "apex_garage_plan") return "Tree — plan garage angles and timing. Skill: garage-parts-livery.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3316,6 +3326,10 @@ async function cmdCall(name, argsJson) {
     log(`args must be JSON: ${e.message}`);
     return 2;
   }
+  if ((name === "apex_claude_auth" || (name === "apex_harness_auth" && (args?.operation === "begin" || args?.requestId))) && !mockMode() && !args?.dryRun) {
+    process.stdout.write(JSON.stringify({ ok: false, error: "persistent_mcp_required", message: "Use a persistent MCP connection for sign-in approval." }) + "\n");
+    return 1;
+  }
   let result;
   try { result = await dispatch(name, args); }
   catch (e) {   // an unexpected throw is a failed call, not a stack trace
@@ -3356,7 +3370,7 @@ const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
   "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
     "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
-    "apex_cursor_agents stays read-only, as does apex_claude_agents. GitHub (PR body, labels, comments) is the bus.",
+    "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
@@ -3499,6 +3513,7 @@ function cmdServe() {
     garageClose("stdio closed");
     // An open apex_track session would otherwise keep the server alive, holding the browser lock.
     if (extrasInst) extrasInst.closeAll("stdio closed");
+    claudeToolsInst?.close();
     process.exitCode = 0;
   };
   rl.on("line", (line) => {

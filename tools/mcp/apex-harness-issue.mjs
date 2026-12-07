@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { REPO, urlFor } from "../ci/github-api.mjs";
 import { providers, readHarnessSessions, readOrigin, safeText } from "./apex-harness-sessions.mjs";
+import { ACCOUNT_SCHEMA } from "./apex-harness-accounts.mjs";
 
 export const HARNESS_ISSUE = {
   name: "apex_harness_issue", week: 6, kind: "tree",
@@ -10,9 +11,10 @@ export const HARNESS_ISSUE = {
   inputSchema: { type: "object", additionalProperties: false, required: ["issueNumber"], properties: {
     issueNumber: { type: "integer", minimum: 1, maximum: 2147483647 },
     provider: { type: "string", enum: providers },
+    account: ACCOUNT_SCHEMA,
     sessionId: { type: "string", minLength: 1, maxLength: 200 },
     runId: { type: "string", minLength: 1, maxLength: 200 },
-    cursor: { type: "string", minLength: 1, maxLength: 1024 },
+    cursor: { type: "string", minLength: 1, maxLength: 1152 },
     dryRun: { type: "boolean" },
   } },
 };
@@ -73,12 +75,13 @@ function issueToolReceipts(evidence, issueNumber) {
 
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
   sessionRead = readHarnessSessions } = {}) {
-  const { issueNumber, provider, sessionId, runId, cursor, dryRun } = args;
+  const { issueNumber, provider, account, sessionId, runId, cursor, dryRun } = args;
   if (!Number.isSafeInteger(issueNumber) || issueNumber < 1 || issueNumber > 2147483647 ||
       (provider !== undefined && !providers.includes(provider)) || Boolean(sessionId) !== Boolean(provider) ||
-      (runId !== undefined && (provider !== "cursor-cloud" || !sessionId || typeof runId !== "string" || !/^[a-z0-9_][a-z0-9_-]{0,199}$/i.test(runId))) ||
+      (account !== undefined && (!sessionId || typeof account !== "string" || !new RegExp(ACCOUNT_SCHEMA.pattern).test(account))) ||
+      (runId !== undefined && ((provider !== "cursor-cloud" && !(provider === "grok-cloud" && account !== undefined)) || !sessionId || typeof runId !== "string" || !/^[a-z0-9_][a-z0-9_-]{0,199}$/i.test(runId))) ||
       (cursor !== undefined && !sessionId)) return fail("bad_args", "Use an issue number, and supply provider and sessionId together for transcript checks.");
-  if (mock || dryRun) return { ok: true, dryRun: true, issueNumber };
+  if (mock || dryRun) return { ok: true, dryRun: true, issueNumber, ...(account !== undefined && { account }) };
   const deadline = AbortSignal.timeout(40_000);
   const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const url = `https://github.com/${REPO}/issues/${issueNumber}`;
@@ -96,7 +99,7 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
       bodyExcerpt: body.slice(0, 4000), bodyTruncated: body.length > 4000,
     } };
     if (!sessionId) return result;
-    const page = await sessionRead({ operation: "transcript", provider, sessionId, runId, cursor, limit: 10 }, { root, signal: bounded });
+    const page = await sessionRead({ operation: "transcript", provider, ...(account !== undefined && { account }), sessionId, runId, cursor, limit: 10 }, { root, signal: bounded });
     if (!page.ok) return page;
     // A bare #123 can refer to any repository. Accept only a qualified link or slug.
     const boundary = String.raw`(?=$|[\s<>"'\x60)\]}>]|[.,;:!?](?=$|[\s)"'\]}]))`;
@@ -106,7 +109,7 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     const matched = page.items.filter(row => reference.test(row.text));
     result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length };
     result.evidence.providerToolReceipt = issueToolReceipts(page.evidence, issueNumber);
-    return { ...result, transcript: { provider, sessionId, source: page.source, rowsChecked: page.items.length,
+    return { ...result, transcript: { provider, ...(page.account && { account: page.account }), sessionId, source: page.source, rowsChecked: page.items.length,
       referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor,
       ...(page.runId && { runId: page.runId }), evidence: page.evidence,
       ...(page.transcriptCompleteness !== undefined && { transcriptCompleteness: page.transcriptCompleteness }) } };

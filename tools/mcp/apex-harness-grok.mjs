@@ -26,8 +26,8 @@ function githubRepo(value) {
   return `https://github.com/${match[1].toLowerCase()}/${name.toLowerCase()}`;
 }
 
-function runOptions(root, signal, maxBuffer = 256 * 1024, timeout = 10_000) {
-  return { cwd: root, signal, maxBuffer, timeout, killSignal: "SIGKILL" };
+function runOptions(root, signal, maxBuffer = 256 * 1024, timeout = 10_000, env) {
+  return { cwd: root, signal, maxBuffer, timeout, killSignal: "SIGKILL", ...(env && { env }) };
 }
 
 function processFailure(error, signal) {
@@ -321,7 +321,7 @@ function transcriptPage(output, session, limit, cursor) {
   };
 }
 
-export async function readGrokSession({ root, operation, sessionId, limit = 20, cursor, signal }) {
+export async function readGrokSession({ root, operation, sessionId, limit = 20, cursor, signal, cliEnv }) {
   if (!["list", "status", "transcript"].includes(operation)) {
     return failure("invalid_operation", "Grok Cloud supports list, status, and transcript.");
   }
@@ -348,8 +348,8 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
   }
   if (!repository) return failure("repository_unavailable", "The MCP checkout has no supported GitHub origin.");
 
-  const binary = process.env.APEX_GROK_BIN || "grok";
-  const options = runOptions(root, signal);
+  const binary = (cliEnv ?? process.env).APEX_GROK_BIN || "grok";
+  const options = runOptions(root, signal, undefined, undefined, cliEnv);
   try {
     const version = await run(binary, ["--version"], options);
     // Older builds may interpret an unrecognized cloud subcommand as a prompt.
@@ -377,7 +377,7 @@ export async function readGrokSession({ root, operation, sessionId, limit = 20, 
     }
     if (operation === "status") return { ok: true, source: SOURCE, session };
 
-    const transcript = await run(binary, ["cloud", "transcript", sessionId, "--stdout"], runOptions(root, signal, MAX_TRANSCRIPT_BYTES, 25_000));
+    const transcript = await run(binary, ["cloud", "transcript", sessionId, "--stdout"], runOptions(root, signal, MAX_TRANSCRIPT_BYTES, 25_000, cliEnv));
     return transcriptPage(transcript.stdout, session, limit, cursor);
   } catch (error) {
     if (error instanceof SyntaxError) return failure("provider_output", "Grok Build returned malformed Cloud data.");
