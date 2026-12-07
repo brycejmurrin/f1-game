@@ -28,7 +28,7 @@ const BenchCapture = (function () {
   function r2(n) { return PerfSpans.r2(n); }
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const W = () => (typeof window !== "undefined" ? window : null);
-  function safe(fn, dflt) { try { const v = fn(); return v === undefined ? dflt : v; } catch (_) { return dflt; } }
+  const safe = PerfSpans.safe;
   // Strip query strings and hashes from anything that looks like a URL, and keep it short.
   function clean(s, n) { return String(s == null ? "" : s).replace(/(https?:\/\/[^\s?#)]*)[?#][^\s)]*/g, "$1").slice(0, n || CAP.msg); }
   function push(a, v, cap) { a.push(v); if (a.length > cap) a.shift(); }
