@@ -1,0 +1,1 @@
+Fixed: On Settings home, the last door tiles (including Screen Layouts and About & Credits) scroll fully above the BACK footer on portrait phones and desktop layouts.

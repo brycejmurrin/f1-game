@@ -207,6 +207,21 @@ body:not(.desktop) #pmsettings-inner:not([data-shape="tall"]) { --compact-at: 62
   min-height: var(--tap);
 }
 
+/* #8977: Settings door index — last hub tiles must scroll above BACK on
+   portrait 390×844 (safe-area insets) and desktop 1280×800. The index stays
+   overflow:visible (no second scroller). Pad the nav and match scroll-padding
+   on #pm-settings-body while home is open; reserve safe-b on tall phones. */
+#pm-settings-index {
+  padding-bottom: calc(var(--tap) + var(--pad));
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
+#pmsettings:has(#pm-settings-index:not([hidden])) #pm-settings-body {
+  scroll-padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b, 0));
+}
+#pmsettings:has(#pm-settings-index:not([hidden])) #pmsettings-inner > .sheet-foot {
+  min-height: var(--tap);
+}
+
 /* APPEARANCE — same setting-row chrome as the rest of SETTINGS; colour wells
    match MY TEAM / garage (floored chip height, plate-line border). The
    studio preview (js/ui/appearance-studio.js) is the only preview (#2846). */
