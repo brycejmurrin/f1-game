@@ -69,25 +69,10 @@ resolve_run_chrome() {
   node "$ROOT/tools/lib/chromium-path.mjs" --path --native
 }
 
-pin_in_npx_cache() {
-  local base="${MCP_NPM_PACKAGE%@*}"
-  local cache="${npm_config_cache:-$HOME/.npm}/_npx"
-  compgen -G "$cache/*/node_modules/$base" >/dev/null 2>&1
-}
-
 run_npx_pin() {
-  # Cold npx downloads at session start are what make Cursor's tools/list time
-  # out (host stderr 2026-11-18: "not in the npx cache"). Bound the download so
-  # we fail with a clear exit instead of hanging until the client kills us.
-  local timeout_s="${APEX_MCP_NPX_TIMEOUT_S:-45}"
-  if pin_in_npx_cache || [[ "$timeout_s" == "0" ]]; then
-    exec npx --yes --prefer-offline "$MCP_NPM_PACKAGE" "$@"
-  fi
-  echo "playwright-mcp: $MCP_NPM_PACKAGE not in npx cache; download bounded to ${timeout_s}s (APEX_MCP_NPX_TIMEOUT_S)" >&2
-  if command -v timeout >/dev/null 2>&1; then
-    exec timeout "$timeout_s" npx --yes --prefer-offline "$MCP_NPM_PACKAGE" "$@"
-  fi
-  exec npx --yes --prefer-offline "$MCP_NPM_PACKAGE" "$@"
+  # The cold-download bound lives in npx-pin.sh: it bounds the download only, never the server's life.
+  . "$ROOT/tools/mcp/npx-pin.sh"
+  exec_npx_pin playwright-mcp "$MCP_NPM_PACKAGE" "$@"
 }
 
 cmd_status() {

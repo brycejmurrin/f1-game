@@ -3,7 +3,7 @@
 // Usage: node tools/mcp/debug-chrome.mjs start [--port 9222] [--url <page>] [--webgpu] | status | stop
 // The debugger MCP never launches Chrome; the parent runs this, attaches, and stops it. Kills only its own PIDs.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,7 +80,10 @@ function liveRun() {
 }
 // browser-use (plugin MCP) finds a local browser only through DevToolsActivePort in a standard profile
 // dir; headless Chromium never writes one, so start writes it (Chrome's format: port, then the browser
-// target path) and stop removes it when it still names our port.
+// target path) and stop removes it when it still names our port. browser-use also reads the dir's
+// SingletonLock: with none it calls the file left over and launches its own Chromium beside ours (a second
+// browser, measured 2026-12-07), so start first links one naming our Chrome (`<host>-<pid>`, Chrome's form)
+// unless a live browser already holds it, and stop unlinks it only while it still names our pid.
 export function discoveryFile({ configHome = process.env.XDG_CONFIG_HOME, home = os.homedir() } = {}) {
   // XDG paths must be absolute. Respect a writable runtime config directory
   // instead of trying to create files in a sandbox's read-only home.
@@ -89,12 +92,31 @@ export function discoveryFile({ configHome = process.env.XDG_CONFIG_HOME, home =
 }
 const BU_DISCOVERY = discoveryFile();
 export const discoveryText = (port, wsUrl) => `${port}\n${new URL(wsUrl).pathname}\n`;
-async function writeDiscovery(port, file = BU_DISCOVERY) {
+const lockOf = file => path.join(path.dirname(file), "SingletonLock");
+const lockPid = target => Number(String(target).slice(String(target).lastIndexOf("-") + 1));
+// Link SingletonLock → `<host>-<pid>` before DevToolsActivePort is written (browser-use wants the file no older
+// than the lock). A lock naming a live process other than ours is a real browser's: left alone. → linked?
+export function claimLock(pid, file = BU_DISCOVERY, { host = os.hostname(), alive = processAlive } = {}) {
+  const lock = lockOf(file);
+  try {
+    const held = lockPid(readlinkSync(lock));
+    if (held !== pid && alive(held)) return false;
+    rmSync(lock, { force: true });
+  } catch (e) { if (e.code !== "ENOENT") return false; }
+  try { mkdirSync(path.dirname(lock), { recursive: true }); symlinkSync(`${host}-${pid}`, lock); return true; } catch { return false; }
+}
+export function releaseLock(pid, file = BU_DISCOVERY) {
+  try { if (lockPid(readlinkSync(lockOf(file))) === pid) { rmSync(lockOf(file), { force: true }); return true; } } catch {}
+  return false;
+}
+async function writeDiscovery(port, chromePid, file = BU_DISCOVERY) {
   const v = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(3000) })).json();
+  if (chromePid) claimLock(chromePid, file);
   mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, discoveryText(port, v.webSocketDebuggerUrl));
   return file;
 }
-export function removeDiscovery(port, file = BU_DISCOVERY) {
+export function removeDiscovery(port, file = BU_DISCOVERY, chromePid = null) {
+  if (chromePid) releaseLock(chromePid, file);
   try { if (readFileSync(file, "utf8").split("\n")[0] === String(port)) { rmSync(file, { force: true }); return true; } } catch {}
   return false;
 }
@@ -261,8 +283,11 @@ export async function main(args = process.argv.slice(2)) {
       viewport: vp, endpoint: `http://127.0.0.1:${p.port}`, procs: live, targets }, null, 2));
     return 0;
   }
+  // mcp-browser-guard asks this before a browser-use call: who holds the box's one browser (lock or browser job),
+  // judged with no lock-holder exemption. Prints the reason, exit 3 when occupied, 0 when free.
+  if (cmd === "occupant") { const why = browserOccupant({ ppid: -1 }); if (why) console.log(why); return why ? 3 : 0; }
   if (cmd === "_hold") { await hold(Number(args[1]), args[2]); return 0; }
-  if (cmd === "stop") { const port = readPids()?.port; const r = await stop(); rmSync(PID_FILE, { force: true }); if (port) r.discoveryRemoved = removeDiscovery(port); console.log(JSON.stringify(r, null, 2)); return 0; }
+  if (cmd === "stop") { const p = readPids(), port = p?.port, chromePid = p?.procs?.find(x => x.role === "chrome")?.pid; const r = await stop(); rmSync(PID_FILE, { force: true }); if (port) r.discoveryRemoved = removeDiscovery(port, BU_DISCOVERY, chromePid); console.log(JSON.stringify(r, null, 2)); return 0; }
   if (cmd === "start") {
     const port = Number(argOf(args, "--port", 9222)), url = argOf(args, "--url"), webgpu = args.includes("--webgpu"), headlessGame = args.includes("--headless-game"), device = argOf(args, "--device", "phone-landscape");
     if (!DEVICES[device]) throw Error(`--device must be ${Object.keys(DEVICES).join(" or ")}`);
@@ -293,7 +318,7 @@ export async function main(args = process.argv.slice(2)) {
         catch (e) { await stop(); rmSync(PID_FILE, { force: true }); throw refusalFrom(e); }
         procs.push({ role: "holder", ...holder });
         writeFileSync(PID_FILE, JSON.stringify({ port, device, startedAt: new Date().toISOString(), procs }, null, 2) + "\n");
-        const discovery = await writeDiscovery(port).then(f => f, e => `failed: ${e.message}`);
+        const discovery = await writeDiscovery(port, procs.find(x => x.role === "chrome")?.pid).then(f => f, e => `failed: ${e.message}`);
         let headless = null;
         if (headlessGame) { try { await runPlan(port, headlessGamePlan(url || `http://127.0.0.1:${SERVER_PORT}/`)); headless = true; } catch (e) { headless = `failed: ${e.message}`; } }
         const want = `${DEVICES[device].width}x${DEVICES[device].height}`; let vp = null;
@@ -308,10 +333,11 @@ export async function main(args = process.argv.slice(2)) {
   }
   console.log(`debug-chrome — own a headless Chromium for the js-debugger (a CLI, not an MCP tool; the debugger never launches Chrome)
   start [--port 9222] [--url http://127.0.0.1:3456/] [--webgpu] [--device phone-landscape|desktop] [--headless-game]   static server (3456) + Chromium; refuses beside a test run or at loadavg >= 3
-        phone-landscape = standard iPhone 15 full screen (${phone.width}x${phone.height} CSS px at ${BRYCE_DPR}x), touch + iPhone UA (mobile render tier); writes ~/.config/chromium/DevToolsActivePort so browser-use attaches;
+        phone-landscape = standard iPhone 15 full screen (${phone.width}x${phone.height} CSS px at ${BRYCE_DPR}x), touch + iPhone UA (mobile render tier); writes ~/.config/chromium/DevToolsActivePort (and links its SingletonLock) so browser-use attaches;
         js-debugger and apex_status pick the endpoint up from the pid file; playwright/devtools attach with APEX_PW_CDP / APEX_CDT_BROWSER_URL
   status                                                           chromeAlive, viewport (innerWidth x innerHeight), PIDs, page targets
-  stop                                                             kills exactly the PIDs in artifacts/debug-chrome/pids.json`);
+  stop                                                             kills exactly the PIDs in artifacts/debug-chrome/pids.json
+  occupant                                                         prints who holds the browser lock or runs a browser job; exit 3 when one does, 0 when free`);
   return cmd === "help" ? 0 : 1;
 }
 if (isMain(import.meta.url)) {

@@ -331,13 +331,23 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { cells: [] } },
       { tool_name: "mcp__apex-tools__apex_shot", agent_id: "a1", tool_input: "not json" },
       { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "start" } }, { tool_name: "mcp__plugin_browser-use_browser-use__x", agent_id: "a1" },
-      { tool_name: "mcp__browserstack__runBrowserLiveSession", agent_id: "a1" }])
+      { tool_name: "mcp__browserstack__runBrowserLiveSession", agent_id: "a1" },
+      // js-debugger calls that change the page or its probes: a forced GC, pause-on-exception, a logpoint clear
+      { tool_name: "mcp__js-debugger__debugger_instances", agent_id: "a1", tool_input: { expression: "AudioNode" } },
+      { tool_name: "mcp__js-debugger__debugger_exception_log", agent_id: "a1", tool_input: { action: "start" } },
+      { tool_name: "mcp__js-debugger__debugger_exception_log", agent_id: "a1", tool_input: "not json" },
+      { tool_name: "mcp__js-debugger__debugger_logpoint_read", agent_id: "a1", tool_input: { clear: true } }])
       assert.equal(mb(p).status, 2, JSON.stringify(p));
     for (const p of [{ tool_name: "mcp__playwright-official__browser_navigate" }, { tool_name: "mcp__js-debugger__debugger_state" },
       { tool_name: "mcp__apex-tools__apex_track_audit", agent_id: "a1" }, { tool_name: "mcp__apex-tools__apex_debug_chrome", agent_id: "a1", tool_input: { action: "status" } },
       { tool_name: "mcp__github__get_me", agent_id: "a1" }, { tool_name: "mcp__apex-tools__apex_eval", agent_id: "a1", tool_input: { expr: "1", vm: true } },
       { tool_name: "mcp__js-debugger__debugger_node_test", agent_id: "a1" }, { tool_name: "mcp__js-debugger__output_read", agent_id: "a1" },
       { tool_name: "mcp__js-debugger__debugger_wait", agent_id: "a1", tool_input: { operationId: 1 } },
+      // read-backs: listing an endpoint launches nothing; reading hits or an exception log changes nothing
+      { tool_name: "mcp__js-debugger__debugger_targets", agent_id: "a1", tool_input: {} },
+      { tool_name: "mcp__js-debugger__debugger_collect_status", agent_id: "a1", tool_input: { collectionId: "c1" } },
+      { tool_name: "mcp__js-debugger__debugger_exception_log", agent_id: "a1", tool_input: { action: "read" } },
+      { tool_name: "mcp__js-debugger__debugger_logpoint_read", agent_id: "a1", tool_input: { limit: 5 } },
       { tool_name: "mcp__apex-tools__apex_capture_set", agent_id: "a1", tool_input: { dryRun: true } },
       ...["vm_lifecycle", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"]
         .map((kind) => ({ tool_name: "mcp__apex-tools__apex_job_start", agent_id: "a1", tool_input: { kind } })),
@@ -346,6 +356,23 @@ test("mcp-browser-guard.sh: a subagent never drives a browser; the main session 
       { tool_name: "mcp__chrome-devtools__new_page", transcript_path: "/p/subagents/agent-x.jsonl" }])
       assert.equal(mb(p).status, 0, JSON.stringify(p));
     assert.equal(mb("junk").status, 2, "fail closed");
+    // browser-use from the main session asks debug-chrome.mjs `occupant` (exit 0 free, 3 held): a stub in the box
+    // answers from occupant.txt. No answer at all (the script missing) is a refusal (fail closed).
+    const bu = { tool_name: "mcp__plugin_browser-use_browser-use__browser_exec", tool_input: { code: "1" } };
+    assert.equal(mb(bu).status, 2, "no occupancy judge: fail closed");
+    fs.mkdirSync(path.join(box, "tools/mcp"), { recursive: true });
+    fs.writeFileSync(path.join(box, "tools/mcp/debug-chrome.mjs"), `import fs from "node:fs";
+const f = new URL("../../occupant.txt", import.meta.url);
+if (process.argv[2] === "occupant" && fs.existsSync(f)) { console.log(fs.readFileSync(f, "utf8").trim()); process.exit(3); }
+process.exit(process.argv[2] === "occupant" ? 0 : 1);
+`);
+    assert.equal(mb(bu).status, 0, "free box: browser-use may attach or launch");
+    fs.writeFileSync(path.join(box, "occupant.txt"), "browser job j-1 is running (pid 42)");
+    const held = mb(bu);
+    assert.equal(held.status, 2);
+    assert.equal(held.stderr, "BLOCKED: mcp__plugin_browser-use_browser-use__browser_exec would launch a second browser while browser job j-1 is running (pid 42). Wait for apex_job_status / the apex_* tool to finish (one browser at a time), then retry; to drive the shared debug Chromium, start it with apex_debug_chrome and browser-use attaches to it.\n");
+    assert.equal(mb({ tool_name: "mcp__js-debugger__debugger_attach" }).status, 0, "the occupancy check is browser-use's alone");
+    fs.rmSync(path.join(box, "occupant.txt"));
     // the settings matcher selects the browser tools and leaves the tree tools alone
     const settings = JSON.parse(fs.readFileSync(path.join(ROOT, ".claude/settings.json"), "utf8"));
     const g = settings.hooks.PreToolUse.find((x) => x.hooks.some((h) => h.command.includes("mcp-browser-guard.sh")));
