@@ -415,7 +415,8 @@ test("tools/list stays compact and apex_help returns the full text it shortens",
 });
 
 test("tools/list preserves every accepted top-level input for compact discovery tools", () => {
-  const names = ["apex_ui_inspect", "apex_ui_diff", "apex_ui_mission_plan", "apex_garage_plan", "apex_viewer"];
+  const names = ["apex_ui_inspect", "apex_ui_diff", "apex_ui_mission_plan", "apex_garage_plan", "apex_viewer",
+    "apex_garage", "apex_harness_sessions", "apex_harness_inbox"];
   const out = rpc([
     { jsonrpc: "2.0", id: "list", method: "tools/list" },
     ...names.flatMap((tool) => [
