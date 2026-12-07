@@ -23,7 +23,7 @@ import { REPO } from "../../tools/ci/github-api.mjs";
 import { planVerdict } from "../../tools/ci/ready-gate.mjs";
 import { tipDeletions, tipGone, targetSuspect, carTestMatch, MATCH_TIERS, lastClose, cleanSig } from "../../tools/ci/merge-train.mjs";
 import { pathListsFromSource, planTipCures } from "../../tools/lib/conflict-cure.mjs";
-import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX } from "../../tools/ci/merge-train.mjs";
+import { cleanFailed, carriedFailed, pastTrains, waitingRows, starvedPrs, carCandidates as cands8020, WAITING, STARVE_TRAINS, FAILED_MAX, tipWideSpecRed, applyTipWide, isExcludeWhy, excludeStep, excludeStatus, excludeComment, postExclusions } from "../../tools/ci/merge-train.mjs";
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const sha = (c) => c.repeat(40);
 // A log line's exact prefix (and suffix): equality on both ends, not a regex pin (#1682).
@@ -2320,4 +2320,67 @@ test("research-ci row 6: the fold's inlined tipGone is conflict-cure's planTipCu
   assert.deepEqual(tipGone({ conflicted, src, tipTracks }), ref);
   assert.deepEqual(ref, ["js/roster.js", "old/gone.js"], "BUILT and RETIRED untracked paths only; GENERATED, tracked and unlisted stay conflicts");
   assert.deepEqual(tipGone({ conflicted: ["package.json"], src: src.replace('"fx/kept.js"', '"package.json"'), tipTracks: () => false }), [], "never a partly authored file");
+});
+
+test("tip-wide spec red: two red trains with disjoint cars and the same spec are not excluded", () => {
+  const now = Date.parse("2026-11-18T12:00:00Z");
+  const spec = "tests/specs/menu-survey.spec.js";
+  const other = "tests/specs/smoke.spec.js";
+  const lone = (pr, head, closed, failed, extra = {}) => ({ cars: [{ pr, head: sha(head) }], outcome: "red", closed, failed, ...extra });
+  const a = lone(8887, "a", "2026-11-18T11:40:00Z", [spec]);
+  const b = lone(8896, "b", "2026-11-18T11:00:00Z", [spec]);
+  assert.equal(tipWideSpecRed(a, b), true);
+  assert.equal(trainHistory([a, b], { now }).exclude.size, 0, "the same spec on disjoint cars is the tip, not a car to leave out");
+  const overlap = trainHistory([
+    lone(1, "1", "2026-11-18T11:40:00Z", [spec]),
+    lone(1, "1", "2026-11-18T11:00:00Z", [spec]),
+  ], { now });
+  assert.equal(overlap.exclude.has(`1@${sha("1")}`), true, "the same car twice is still a car red");
+  const diff = trainHistory([
+    lone(8887, "a", "2026-11-18T11:40:00Z", [other]),
+    lone(8896, "b", "2026-11-18T11:00:00Z", [spec]),
+  ], { now });
+  assert.equal(diff.exclude.has(`8887@${sha("a")}`), true);
+  assert.equal(diff.exclude.has(`8896@${sha("b")}`), true, "a different spec still leaves both cars out");
+  const flagged = trainHistory([lone(3, "3", "2026-11-18T11:40:00Z", [other], { tipRed: true })], { now });
+  assert.equal(flagged.exclude.size, 0, "a recorded tipRed is not added to the exclude set");
+  const d = applyTipWide({ outcome: "red", why: "CI failure on the train head" }, { failed: [spec], cars: a.cars, prev: b });
+  assert.equal(d.tipRed, true);
+  assert.equal(d.outcome, "red");
+  assert.equal(applyTipWide({ outcome: "red", why: "x" }, { failed: [other], cars: a.cars, prev: b }).tipRed, undefined);
+});
+
+test("postExclusions: a left-out car gets one pending gate and one comment per head", () => {
+  const head = sha("e");
+  const why = "alone in a red train at this head";
+  const calls = [];
+  const request = (p, opts = {}) => {
+    calls.push([opts.method || "GET", p, opts.body || null]);
+    if (p === "pulls/7") return { json: { head: { sha: head } } };
+    if (String(p).startsWith("issues/7/comments")) return { json: [] };
+    return { json: {} };
+  };
+  postExclusions({ request, train: 42, dropped: [{ pr: 7, why }, { pr: 8, why: "conflicts in the fold" }] });
+  const posts = calls.filter((c) => c[0] === "POST");
+  assert.equal(posts.length, 2, "the conflicts drop is not an exclude why");
+  assert.equal(posts[0][1], `statuses/${head}`);
+  assert.deepEqual({ state: posts[0][2].state, context: posts[0][2].context, description: posts[0][2].description },
+    { state: "pending", context: "gate", description: excludeStatus(why) });
+  assert.equal(posts[1][2].body.split("\n")[0], excludeComment(7, 42, why));
+  assert.equal(excludeStep(why), "push a new head; this head stays off the train");
+  assert.equal(excludeStep("plan: an open item"), "close the open Plan item other than land:");
+  assert.equal(isExcludeWhy("ready; plan: still open"), true);
+  assert.equal(isExcludeWhy("conflicts in the fold"), false);
+  const again = [];
+  postExclusions({
+    request: (p, opts = {}) => {
+      again.push(opts.method || "GET");
+      if (p === "pulls/7") return { json: { head: { sha: head } } };
+      if (String(p).startsWith("issues/7/comments")) return { json: [{ body: `note\n<!-- excluded-head ${head} -->` }] };
+      return { json: {} };
+    },
+    train: 42,
+    dropped: [{ pr: 7, why: "plan: an open item" }],
+  });
+  assert.deepEqual(again.filter((m) => m === "POST"), ["POST"], "the status is refreshed; the comment for this head is not posted again");
 });

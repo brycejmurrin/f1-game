@@ -66,7 +66,8 @@ const SceneryNature = (function () {
     // road only; beyond TREE_HI_NEAR (and wherever the pack is absent or the guard refuses) the procedural tree
     // stands. Each LOD0 is under its species' procedural mean (docs/notes/TREE-BUDGET-2026-10-19.md: pine 36 <= 45,
     // tree 40 <= 51, palm 80 <= 156 triangles), so near trees get the baked silhouette at no triangle cost.
-    const TREE_HI_NEAR = 40;
+    let TREE_HI_NEAR = 40;
+    try { const n = GfxQuality.LodLadder.nearM; if (n) TREE_HI_NEAR = n[0]; } catch (_) {}
     const bakedTree = (id, k, side, dist, h) => {
       if (!DF.treesHi || dist > TREE_HI_NEAR || !ctx.bakedModel) return false;
       out._mat = MAT.FOLIAGE;   // the model carries its own WOOD/FOLIAGE + sway; this is the soft-prop identity

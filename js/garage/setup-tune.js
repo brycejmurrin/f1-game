@@ -168,6 +168,12 @@ const SetupTune = (function () {
   function aero(teamId) { return { rake: rake(teamId) }; }
   // One bounded experiment. Paired softening preserves the axle balance;
   // a rear-only reduction would reduce the aggregate acceleration channel.
+  function changed(a, b) {
+    return FIELDS.filter((f) => a[f] !== b[f]).map((field) => ({
+      field, label: RANGE[field].label, before: a[field], after: b[field], unit: RANGE[field].unit,
+    }));
+  }
+
   function experiment(symptom, tune) {
     const changes = symptom === "wide" ? { arbF: -1 }
       : symptom === "traction" ? { arbF: -1, arbR: -1 }
@@ -191,6 +197,6 @@ const SetupTune = (function () {
   }
 
   // BASE / DEFAULTS stay module-local — defaults() is the public works-sheet seam.
-  return { RANGE, FIELDS, BB_REF, keyFor, stamp, defaults, get, set, reset, isDefault, mods, rake, aero, brakeBias, bbScales, clampField, balance, axleGrip, experiment };
+  return { RANGE, FIELDS, BB_REF, keyFor, stamp, defaults, get, set, reset, isDefault, mods, rake, aero, brakeBias, bbScales, clampField, balance, axleGrip, changed, experiment };
 })();
 Object.freeze(SetupTune);

@@ -146,12 +146,11 @@ const Dom = (function () {
   // is not a positive finite number — null, a DNF, a string, 0 — returns
   // `empty`, which the caller chooses (results.js wants null so a missing cell
   // stays blank; telemetry.js wants "—").
-  function fmtLap(t, empty = null) {
-    if (typeof t !== "number" || !isFinite(t) || t <= 0) return empty;
-    const ms = Math.round(t * 1000), m = Math.floor(ms / 60000);   // round first: never "1:60.000"
-    const r = (ms - m * 60000) / 1000;
-    const secs = `${r < 10 ? "0" : ""}${r.toFixed(3)}`;
-    return m ? `${m}:${secs}` : r.toFixed(3);
+  function fmtLap(t, e = null, d = 3, m0 = false) {
+    if (typeof t !== "number" || !isFinite(t) || t <= 0) return e;
+    const k = 10 ** d, u = Math.round(t * k), m = Math.floor(u / 60 / k), r = (u - m * 60 * k) / k;
+    const s = (r < 10 ? "0" : "") + r.toFixed(d);
+    return m0 || m ? m + ":" + s : r.toFixed(d);
   }
 
   // A RACE-LENGTH clock: 1:32:14.530 past the hour, 59:59.999 under it (no

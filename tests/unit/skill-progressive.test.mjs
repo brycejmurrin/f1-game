@@ -516,13 +516,15 @@ test("every mcp__ tool an agent body names is in its tools: list", () => {
 test("do not grow a parallel Cursor skills or agents tree", () => {
   // Cursor loads .claude/skills and .claude/agents. A second tree under
   // .cursor/ is the drift this repo already paid for with CLAUDE.md vs AGENTS.md.
-  // Allowlist: a file that is explicitly Cursor-only may live there; none do.
-  for (const rel of [".cursor/skills", ".cursor/agents"]) {
-    assert.equal(
-      fs.existsSync(path.join(ROOT, rel)),
-      false,
-      `${rel} exists — keep skills/agents in .claude/ unless the file is Cursor-only`,
-    );
+  // Allowlist: explicitly Cursor-only subagents under .cursor/agents/ only.
+  assert.equal(fs.existsSync(path.join(ROOT, ".cursor/skills")), false,
+    ".cursor/skills exists — keep skills in .claude/");
+  const cursorAgents = path.join(ROOT, ".cursor/agents");
+  if (fs.existsSync(cursorAgents)) {
+    const allow = new Set(["pre-push-checker.md", "test-triage.md"]);
+    const extra = fs.readdirSync(cursorAgents).filter((f) => f.endsWith(".md") && !allow.has(f));
+    assert.deepEqual(extra, [],
+      `.cursor/agents allows only Cursor-only cards: ${[...allow].join(", ")}`);
   }
 });
 

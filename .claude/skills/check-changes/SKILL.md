@@ -1,6 +1,6 @@
 ---
 name: check-changes
-description: "Use when asked did I break anything, a test fails or fails again locally, which tests a change needs, pre-push checks, track edits, a cache version bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
+description: "Use when asked did I break anything or a test fails again locally, which tests a change needs, pre-push checks, track edits, a cache version bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
 ---
 
 # Validate changes before committing/pushing

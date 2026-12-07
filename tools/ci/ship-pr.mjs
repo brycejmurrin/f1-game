@@ -11,7 +11,7 @@
 // arms; land.yml's `gate` judges the PR. A push or Plan edit after the gate passed: re-run this command.
 // --apply is OWNER-ONLY (Bryce, 2026-12-01 ~20:40Z, #8078): its two writes pass neither bash-guard.py nor the
 // auto-mode classifier, so it first checks that the ```handoff `owner:` line names this session
-// (write-guard sessionOwner: `cloud:session_…`; a `landing` word before it is fine, `released` is not). Not the
+// (write-guard sessionOwner: `cloud:session_…` or `cursor:bc-…`; a `landing` word before it is fine, `released` is not). Not the
 // owner, off a cloud session, or no readable owner line: exit 1, nothing written, and the two `gh api` lines are
 // printed for the lease owner to run by hand. No orchestrator or host exception. It checks the NAME only, not the
 // lease's `until` time (a lapsed lease is renewed with gh-body first). A body with two ```handoff fences is refused:
@@ -99,7 +99,7 @@ export function leaseRefusal(pr, body, comments) {
 }
 
 /** --apply is owner-only: the refusal lines (the two manual `gh api` calls included) unless the Hand-off `owner:`
- *  line names `me` (sessionOwner: `cloud:session_…`) as a lease or `landing <me>`, else []. Pure. */
+ *  line names `me` (sessionOwner: `cloud:session_…` or `cursor:bc-…`) as a lease or `landing <me>`, else []. Pure. */
 export function applyOwnerRefusal(pr, body, me) {
   const { owner } = handoffLease(body);
   const word = leaseWord(owner);

@@ -4,6 +4,7 @@ const GameHud = (function () {
 
 const { IDLE_RPM, MAX_RPM } = PhysicsConsts;   // eval-time read: HARD_EDGES pins js/physics/consts.js first
 const clamp = M4.clamp;                       // shared scalar helper (js/core/mat4.js)
+const dep=Object.freeze({get AppearanceOpts(){return typeof AppearanceOpts!="undefined"?AppearanceOpts:null},get CamModes(){return typeof CamModes!="undefined"?CamModes:null},get HudElements(){return typeof HudElements!="undefined"?HudElements:null},get HudInputs(){return typeof HudInputs!="undefined"?HudInputs:null},get HudLayout(){return typeof HudLayout!="undefined"?HudLayout:null},get HudRelative(){return typeof HudRelative!="undefined"?HudRelative:null},get HudStrategy(){return typeof HudStrategy!="undefined"?HudStrategy:null},get I18n(){return typeof I18n!="undefined"?I18n:null}});/*7923 m8*/
 // REDUCED MOTION for the one HUD motion no stylesheet reaches — the canvas
 // minimap's armed pit-marker pulse. Share TitleFx's resolved accessibility
 // choice with game-world motion, including OFF overriding the OS.
@@ -75,10 +76,8 @@ const TYRE_WARN = 0.70;
 // Write-cached setters (Dom.writer, js/ui/dom.js, #7923): one set per GameHud, shared with sectors and the radio lane.
 const _w = Dom.writer(), { hText, hStyle, hUnstyle, hClass, hToggle, hAttr, hHidden, hData } = _w;
 /** Aria/prose through I18n when present; without it, fill {name} holes in the English default. */
-function hT(key, vars, def) {
-  if (typeof I18n !== "undefined") return I18n.t(key, vars, def);
-  return String(def).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? String(vars[n]) : m));
-}
+function hT(key, vars, def) { if (dep.I18n) return dep.I18n.t(key, vars, def);
+  return String(def).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? String(vars[n]) : m)); }
 function replayGhost() { return GhostShare.hasGuest() ? GhostShare : Ghost; }
 let _lastRank = 0, _posFlashT = 0;   // POS box flash state, ms left (see the tick)
 // Team colours are static — compute once per team, the minimap's idiom.
@@ -178,7 +177,7 @@ function syncHudLayoutClasses() {
   }
 }
 function syncHudCamClasses() {
-  const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : null;
+  const modes = dep.CamModes?.CAM_MODES || null;
   const modeId = (modes && modes[G.camMode]) ? modes[G.camMode].id : "chase";
   const prof = G.hudProfile || "standard";
   if (modeId !== _hudCamMode || prof !== _hudCamProf) {
@@ -190,7 +189,7 @@ function syncHudCamClasses() {
     body.classList.toggle("hud-prof-minimal", prof === "minimal");
     body.classList.toggle("hud-prof-broadcast", prof === "broadcast");
     // MOVE & SIZE keeps one layout for the cockpit cameras, one for the rest.
-    if (typeof HudLayout !== "undefined") HudLayout.setCam(modeId);
+    dep.HudLayout?.setCam?.(modeId);
   }
   // MAP/GAPS (and broadcast park) must re-run when only the setting
   // changes — camera+profile stay put, so the key above does not.
@@ -680,11 +679,11 @@ function phoneFitStampSync(scale, force) {
   };
   // REL's own tick already re-fit it if its key moved; fitRows writes then reads,
   // so an unconditional call here forced a layout every phone tick (#2151).
-  if (typeof HudRelative !== "undefined") { if (HudRelative.refit) HudRelative.refit(force); else if (HudRelative.fitRows) HudRelative.fitRows(); }
+  dep.HudRelative?.refit?.(force) || dep.HudRelative?.fitRows?.();
   // A steady tick (nothing that places a readout moved since the last clear verdict) skips the
   // probe: its rect reads were one forced layout per tick after this tick's writes (#2240). Any key
   // change, a forced sync, a voided stamp or the 3 s backstop probes as before.
-  const sk = radioPaintedKey(root) + "|" + _fitKey + "|" + (typeof HudRelative !== "undefined" && HudRelative.fitKey ? HudRelative.fitKey() : "")
+  const sk = radioPaintedKey(root) + "|" + _fitKey + "|" + (dep.HudRelative?.fitKey?.() || "")
     + "|" + (els.hudSectors ? (els.hudSectors.hidden ? "h" : "v") : "-");
   if (!force && _fitStamped && !_fitPending && sk === _stampKey && --_stampWait > 0) return;
   // A clash that outlived FIT_CLASH_TRIES probes on this key: the stamp stays voided, the verdict and gapMir stand.
@@ -695,7 +694,7 @@ function phoneFitStampSync(scale, force) {
   let clash = phonePaintedClash();
   for (let pass = 0; pass < 8 && clash; pass++, clash = phonePaintedClash()) {
     if (gapPaintedDrop() || gapMirrorDrop()) continue;
-    if (typeof HudRelative !== "undefined" && HudRelative.fitRows) HudRelative.fitRows();
+    dep.HudRelative?.fitRows?.();
     bumpDock();
     shrinkSectors();
     nudgeAero((els.aero && els.aero.currentCSSZoom) || scale || 1);
@@ -1187,7 +1186,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
       // measures from whichever is lower — the map/strip edge or the panel's bottom.
       const leftFilled = Math.max(leftBot, gmBot);
       const leftRoom = !(dockL && dockL.width && leftFilled + (8 + CHIP_H) * chromeZ > dockL.top);
-      limLeft = hitsRight && leftRoom && (typeof HudElements === "undefined" || HudElements.isOn("limits"));   // F-09: no re-stack for a chip the LIMITS toggle hides
+      limLeft = hitsRight && leftRoom && (!dep.HudElements || dep.HudElements.isOn("limits"));   // F-09: no re-stack for a chip the LIMITS toggle hides
       // LIMITS on the left lands under --hud-left-h; a dock-top TYRES still sits
       // in that slot at HUD ≤125% (phoneL survey: limits×tyre): stack it and re-publish so the chip hangs below.
       if (limLeft && tyreFree && !tyreStack && stackTyre(true)) {
@@ -1508,7 +1507,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
     }
   }
   // Refresh automatic pieces; manually owned geometry remains untouched. (mirrorClear runs once, at the end of the fit — F-15.)
-  if (typeof HudLayout !== "undefined") HudLayout.fit();
+  dep.HudLayout?.fit?.();
   // fit() can undo the dock inset; shrink the sector plate before any extra
   // inset widen (widening slides the plate left into #minimap).
   if (!Dom.isDesktop() && els.hudSectors && _dockR && !placedSectors) {
@@ -1593,7 +1592,7 @@ function fitPass(canon, scale, btnScale, placedSectors) {
   }
   radioPaintedCollapse(root, false);   // the remaining clearance reads flush the terminal collapse
   mirrorClear(root);
-  if (typeof HudLayout !== "undefined" && HudLayout.clearReadouts) HudLayout.clearReadouts();
+  dep.HudLayout?.clearReadouts?.();
   if (els.minimap) void els.minimap.offsetHeight;
   // FIT TRACER, off unless `?log=ui:debug`: one line per CHANGE of the published fit, so a phone's
   // flicker reads off the metrics overlay as a timeline instead of a guess.
@@ -1633,7 +1632,7 @@ function paintInstruments(player) {
   // pulse animation) every tick the needle hovered on the line, which is
   // exactly where a driver holding a gear sits. Enter at 92%, leave at 89%.
   _redline = player.rpm > MAX_RPM * (_redline ? 0.89 : 0.92);
-  if ((_tachOn = (typeof HudElements === "undefined" || HudElements.isOn("gear")) && !document.body.classList.contains("cockpit-cam"))) {
+  if ((_tachOn = (!dep.HudElements || dep.HudElements.isOn("gear")) && !document.body.classList.contains("cockpit-cam"))) {
     const rpmFrac = clamp((player.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
     const g = "" + player.gear;   // GEAR POP on a shift (not the first paint); none under Reduce Motion
     if (g !== _gearShown && _gearShown && !motionReduced()) hData(els.gear, "pop", (_popOdd = !_popOdd) ? "a" : "b");
@@ -1645,7 +1644,7 @@ function paintInstruments(player) {
     hToggle(els.tach, "redline", _redline);
   }
   _gearShown = "" + player.gear;   // tracked while hidden too: a gear change under cockpit-cam is no pop on the way out
-  if (typeof HudElements !== "undefined" && !HudElements.isOn("speed")) return;
+  if (dep.HudElements && !dep.HudElements.isOn("speed")) return;
   const kph = Math.max(0, G.dashKph(player.speed));   // SPEED UNITS is display-only (js/ui/appearance-opts.js); >= 0 like the wheel LCD (reverse read "-26")
   // One SPD plate (HudReadouts.spdPlate): same n + MPH|KPH as the wheel LCD.
   if (_ro && typeof _ro.spdPlate === "function") {
@@ -1653,7 +1652,7 @@ function paintInstruments(player) {
     hText(els.speed, "" + plate.n);
     hText(speedUnitEl(), plate.unit);
   } else {
-    hText(els.speed, "" + (typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(kph) : Math.round(kph)));
+    hText(els.speed, "" + (dep.AppearanceOpts ? dep.AppearanceOpts.speed(kph) : Math.round(kph)));
   }
 }
 
@@ -1705,7 +1704,7 @@ function speakHud(player, cars, timeTrial) {
 /** A piece HUD ELEMENTS turned off is display:none (body[data-hud-hide]): skip its per-tick JS (#7239).
  *  ARRANGE HUD lifts that hide and shows it as a ghost, so it paints while the editor is open. */
 function hudShown(id) {
-  return typeof HudElements === "undefined" || HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
+  return !dep.HudElements || dep.HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
 }
 function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
   // The touch dock and the pit actions remain operable when HIDE HUD is on.
@@ -1845,9 +1844,9 @@ function updateHud(force, dtMs) {
   if (!paint) {
     // Camera/profile classes are intentionally not painted while hidden. Use
     // their source state so an invisible mode change still clears input history.
-    const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : null;
+    const modes = dep.CamModes?.CAM_MODES || null;
     const modeId = modes && modes[G.camMode] ? modes[G.camMode].id : "chase";
-    if (typeof HudInputs !== "undefined") HudInputs.frame(G, player, dtMs, false,
+    dep.HudInputs?.frame?.(G, player, dtMs, false,
       G.hudProfile === "minimal" || !!BCAM_IDS[modeId] || document.body.classList.contains("bc-on"));
     if (_sec) _sec.decay(dtMs);
     if (tick) {
@@ -1879,7 +1878,7 @@ function updateHud(force, dtMs) {
   // they dirtied the tree and the fit's first rect / viewport read forced a
   // synchronous layout on every tick on a phone. Same writes, same frame.
   if (!tick) paintDash(player);
-  if (typeof HudInputs !== "undefined") HudInputs.frame(G, player, dtMs);
+  dep.HudInputs?.frame?.(G, player, dtMs);
   if (!tick) return;
   els.pos?.parentElement?.toggleAttribute?.("data-timing-trial", !!timeTrial);
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
@@ -1962,7 +1961,7 @@ function updateHud(force, dtMs) {
     // a percentage says how worn, only laps say whether it reaches the flag.
     // An attribute read by the bar's ::after (css/hud.css), not a new node.
     const left = tyres.lapsLeft ? tyres.lapsLeft(player) : null;
-    if (typeof HudStrategy !== "undefined" && (typeof HudElements === "undefined" || HudElements.isOn("strat"))) pitReadouts = { player, spent, left };
+    if (dep.HudStrategy && (!dep.HudElements || dep.HudElements.isOn("strat"))) pitReadouts = { player, spent, left };
     const bar = els.tyreFill && els.tyreFill.parentNode;
     if (bar && bar.dataset) {
       const txt = left == null || spent >= 1 ? "" : left < 0.5 ? "<1L" : Math.min(99, Math.round(left)) + "L";
@@ -2092,8 +2091,8 @@ function updateHud(force, dtMs) {
   // over SPEED/GEAR (phoneL broadcast @150%).
   radioPaintedCollapseTick(document.documentElement, force);
   if (_sec) _sec.paintDelta(player, timeTrial);
-  if (typeof HudRelative !== "undefined") HudRelative.tick(G, player);   // opt-in RELATIVE box (js/ui/hud-relative.js)
-  if (typeof HudStrategy !== "undefined") HudStrategy.tick(G, player, pitReadouts);   // opt-in STRATEGY panel (js/ui/hud-strategy.js)
+  dep.HudRelative?.tick?.(G, player);
+  dep.HudStrategy?.tick?.(G, player, pitReadouts);
   // Sector split display (top-right): HudReadouts.sectors paints the cached rows (#6500).
   if (els.hudSectors && _sec && _sec.paint(HUD_TICK_MS) && els.hudLimits) _limitsDots = els.hudLimits.querySelector("span");
   if (els.hudLimits) {
@@ -2179,7 +2178,7 @@ let _pitSideTrack = null, _pitSide = 1;
 function resetRace() {
   if (_sec) _sec.clearFlash();
   _pitSideTrack = null; _pitSide = 1;   // per race: left set, it pinned the last pit-cue circuit across races
-  if (typeof HudInputs !== "undefined" && HudInputs.reset) HudInputs.reset();
+  dep.HudInputs?.reset?.();
   if (typeof Captions !== "undefined") Captions.clear();   // the last spotter call: #captions sits outside #hud
   _lastRank = 0; _posFlashT = 0; if (els.pos) delete els.pos.dataset.delta;
   _gearShown = "";   // the grid's first gear: no pop
@@ -2220,7 +2219,7 @@ function invalidateFit() {
   radioTopSlot(root, document.body.classList.contains("hud-prof-broadcast"));
   radioPaintedCollapse(root);   // a collapse the fit just made must survive this re-pick
   mirrorClear(root);
-  if (typeof HudLayout !== "undefined" && HudLayout.clearReadouts) HudLayout.clearReadouts();
+  dep.HudLayout?.clearReadouts?.();
 }
 _invalidateFit = invalidateFit;
 // fonts-hud.css loads late (media="print" swap, index.html), so the first fit measured the gap spellings

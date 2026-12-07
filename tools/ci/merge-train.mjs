@@ -168,7 +168,7 @@ export function trainResult(body) {
     const failed = cleanFailed(j.failed);
     const cause = RED_CAUSES.has(j.cause) ? { cause: j.cause, sig: SPEC_SIG.has(j.cause) ? cleanFailed(j.sig) : cleanSig(j.sig) } : {};
     const units = cleanSig(j.units);
-    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...(units.length ? { units } : {}), ...cause };
+    return { outcome: j.outcome, why: String(j.why || ""), ...(failed.length ? { failed } : {}), ...(units.length ? { units } : {}), ...cause, ...(j.tipRed === true ? { tipRed: true } : {}) };
   } catch { return null; }
 }
 
@@ -435,17 +435,49 @@ export function carVerdict(v, head = "") {
   return bad.length ? { ok: false, why: bad.map((k) => `${k}: ${String(v.rows?.[k]?.evidence || "missing").slice(0, 120)}`).join("; ") } : { ok: true, why: "" };
 }
 
+/** This red train's first recorded spec also failed the previous red train, and the two car sets share no PR.
+ *  That is a tip-wide spec (it stranded #8887 and #8896), not a car that must sit out until its head changes. Pure. */
+export function tipWideSpecRed(train, prev) {
+  if (!train || !prev) return false;
+  if ((train.outcome && train.outcome !== "red") || (prev.outcome && prev.outcome !== "red")) return false;
+  if (train.cause || prev.cause) return false;
+  const spec = cleanFailed(train.failed)[0] || "";
+  if (!spec || !cleanFailed(prev.failed).includes(spec)) return false;
+  const ids = (t) => new Set((t.cars || []).map((c) => Number(c.pr)));
+  const a = ids(train), b = ids(prev);
+  if (!a.size || !b.size) return false;
+  for (const n of a) if (b.has(n)) return false;
+  return true;
+}
+
+/** A red close whose first spec also failed the previous red train on a disjoint car set: `tipRed`, so the cars are
+ *  not added to the "alone in a red train" exclude set. Outcome stays red (the run was red). Pure. */
+export function applyTipWide(d, { failed = [], cars = [], prev = null } = {}) {
+  if (!d || d.outcome !== "red" || d.cause || d.tipRed) return d;
+  if (!tipWideSpecRed({ outcome: "red", failed, cars }, prev)) return d;
+  return { ...d, tipRed: true };
+}
+
 /** Closed trains ({cars, outcome, closed, cause?}) → the next train's cap on the red train's own cars (`suspects`), and
  *  the cars left out. The newest red or stale close decides; a merged train after it ends a bisect only by carrying a
  *  suspect. A red with a recorded `cause` (NOT THE CARS' RED: tip-carried, stale baseline) is no car red: it
- *  ends a bisect like a stale close and halves nothing. Cars outside `suspects` board at full size (planTrain). Pure. */
+ *  ends a bisect like a stale close and halves nothing. A tip-wide spec red (`tipRed`, or the same first spec on the
+ *  previous red train with a disjoint car set) is not added to `exclude`. Cars outside `suspects` board at full size
+ *  (planTrain). Pure. */
 export function trainHistory(closed, { now = Date.now(), hours = HISTORY_H, max = TRAIN_MAX } = {}) {
   // GitHub lists pulls by last update; edits to an older train can move it ahead of a later closure.
   const recent = (closed || []).filter((t) => t && now - Date.parse(t.closed) <= hours * 3600_000)
     .sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed));
   const exclude = new Set();
   const carRed = (t) => t.outcome === "red" && !t.cause;
-  for (const t of recent) if (carRed(t) && t.cars.length === 1) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
+  const reds = recent.filter(carRed);
+  const skip = new Set();
+  for (let i = 0; i < reds.length; i++) {
+    if (reds[i].tipRed) skip.add(reds[i]);
+    const prev = reds[i + 1];
+    if (prev && tipWideSpecRed(reds[i], prev)) { skip.add(reds[i]); skip.add(prev); }
+  }
+  for (const t of recent) if (carRed(t) && t.cars.length === 1 && !skip.has(t)) exclude.add(`${t.cars[0].pr}@${t.cars[0].head}`);
   // A stale train ends the previous bisection. Keep exclusions tied to proven red car heads. A MERGED train ends it only
   // when it carried one of the red train's cars (the bisect half went green: the rest ride at full size, as before). A
   // merged train with none of them (a stacked train rebuilt on the tip, `rebased`, or one promoted from a stack) proves
@@ -1127,7 +1159,7 @@ export function pastTrains(rows) {
     const m = trainManifest(p.body), r = trainResult(p.body);
     const redTests = p.merged_at ? [] : [...(r?.failed || []), ...(r?.units || [])];
     return m && { cars: m.cars, base: m.base, closed: p.closed_at, rebased: Boolean(m.rebased), outcome: p.merged_at ? "merged" : r?.outcome || "red",
-      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}) };
+      failed: cleanFailed([...(m.failed || []), ...(r?.failed || [])]), ...(redTests.length ? { redTests } : {}), ...(!p.merged_at && r?.cause ? { cause: r.cause, sig: r.sig } : {}), ...(!p.merged_at && r?.tipRed ? { tipRed: true } : {}) };
   }).filter(Boolean);
 }
 
@@ -1702,6 +1734,47 @@ export function stackPlan({ stack, running, onTip, cars, bad = new Map() }) {
   return { act: "rebase", keep, why: onTip ? `the train under it merged, but ${out.join(", ")}` : `the train under it closed unmerged (red, stale or by hand)${out.length ? `; ${out.join(", ")}` : ""}` };
 }
 
+/** carCandidates' "alone in a red train" skip, or a screen/gate drop whose reason is the plan row. */
+export function isExcludeWhy(why) {
+  const w = String(why || "");
+  return w === "alone in a red train at this head" || /(^|;\s*)plan:/.test(w);
+}
+/** What the left-out PR does next. Pure. */
+export function excludeStep(why) {
+  if (String(why || "") === "alone in a red train at this head") return "push a new head; this head stays off the train";
+  if (/(^|;\s*)plan:/.test(String(why || ""))) return "close the open Plan item other than land:";
+  return "a new head re-boards it";
+}
+/** Pending `gate` description for a left-out car (land.yml posts the same text). Pure. */
+export const excludeStatus = (why) => `= merge-gate excluded — ${why}; a new head re-boards it`;
+/** One comment line per left-out car. Pure. */
+export const excludeComment = (pr, train, why) => `merge-train: #${pr} left out of train #${train} — ${why}. Next: ${excludeStep(why)}.`;
+
+/** Post the honest pending gate and ONE comment per head for cars the new train left out (F1c). A comment whose
+ *  body already names this head is not posted again. Statuses are newest-wins, so they are posted every time. */
+export function postExclusions({ request, train, dropped = [], log = () => {} }) {
+  for (const d of dropped || []) {
+    if (!isExcludeWhy(d.why)) continue;
+    let head = String(d.head || "");
+    if (!head) {
+      const p = request(`pulls/${d.pr}`);
+      head = String(p?.json?.head?.sha || "");
+    }
+    if (head) {
+      const r = request(`statuses/${head}`, { method: "POST", body: { state: "pending", context: "gate", description: excludeStatus(d.why).slice(0, 140) } });
+      if (r?.error) log(`  (excluded status on #${d.pr} not posted: ${r.error})`);
+    }
+    const line = excludeComment(d.pr, train, d.why);
+    const marker = head ? `<!-- excluded-head ${head} -->` : "";
+    const prev = request(`issues/${d.pr}/comments?per_page=100`);
+    const list = Array.isArray(prev?.json) ? prev.json : [];
+    if (marker && list.some((c) => String(c?.body || "").includes(marker))) continue;
+    const note = marker ? `${line}\n\n${marker}` : line;
+    const c = request(`issues/${d.pr}/comments`, { method: "POST", body: { body: `${note}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+    if (c?.error) log(`  (excluded comment on #${d.pr} not posted: ${c.error})`);
+  }
+}
+
 /** Push `head` as train/<stamp>-<cars> and open its PR with `land` + `train`; with `onto`, the SPECULATIVE stacked PR
  *  (train/<stamp>-<cars>-on<N>, `train` only, no `land`). → { number, ref } or { error }. */
 function openTrain({ request, cwd, now, head, base, cars, dropped = [], rebased = false, note = "", onto = 0, failed = [] }) {
@@ -1968,6 +2041,7 @@ async function stackStep({ request, cwd, log, running, now, carGate = null, open
   if (closed.error) log(`  (closed trains unread: ${closed.error}; no failed specs carried)`);
   const o = openTrain({ request, cwd, now, head, base, cars: kept, dropped, rebased, note, failed });
   if (o.error) return { code: 1, msg: `= merge-train error — ${o.error}` };
+  postExclusions({ request, train: o.number, dropped, log });
   del(x);
   return { code: 0, msg: `= merge-train opened #${o.number} — ${plan.act === "promote" ? "promoted" : rebased ? "rebased" : "rebuilt"} ${names(kept)} (${plan.why})` };
 }
@@ -2194,7 +2268,12 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
         // The base carries it: no car's red, and its specs do not ride on (each later train would re-dispatch them).
         if (b.cause) { d = redOnRedTip(d, null, b.cause); failed = []; baseRed = b.cause; }
       }
-      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.outcome === "red" && seen.units?.length ? { units: seen.units } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}) })} -->`;
+      if (d.outcome === "red" && m) {
+        const closed = listPulls(request, "closed", { since: now - HISTORY_H * 3600_000 });
+        const prev = closed.error ? null : pastTrains(closed.rows).filter((x) => x.outcome === "red" && !x.cause).sort((a, b) => Date.parse(b.closed) - Date.parse(a.closed))[0] || null;
+        d = applyTipWide(d, { failed, cars: m.cars, prev });
+      }
+      const body = `${t.body || ""}\n<!-- merge-train-result ${JSON.stringify({ outcome: d.outcome, why: d.why, ...(failed.length ? { failed } : {}), ...(d.outcome === "red" && seen.units?.length ? { units: seen.units } : {}), ...(d.cause ? { cause: d.cause, sig: d.sig } : {}), ...(d.tipRed ? { tipRed: true } : {}) })} -->`;
       for (const [p, b] of [[`pulls/${t.number}`, { body, state: "closed" }], [`issues/${t.number}/comments`, { body: `merge-train: closed (${d.outcome}) — ${d.why}. ${d.outcome === "red" ? `${BISECT_NEXT}; a car alone in a red train waits for a new head.` : d.tipRed ? "The tip was red on the train's base, so these cars are not suspects: the next train is rebuilt at full size once the tip is fixed." : d.cause ? "No car caused this red, so the next train is rebuilt at full size (no bisect)." : "The next train is rebuilt from the current state."}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` }]]) {
         const r = request(p, { method: p.endsWith("comments") ? "POST" : "PATCH", body: b });
         if (r.error) { log(`= merge-train error — ${p}: ${r.error}`); return 1; }
@@ -2209,8 +2288,11 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
       }
       if (d.outcome === "red" && m?.cars?.length) { // CULPRIT COMMENT (#8075 row 6): each car hears the first failure
         const first = firstFailure({ request, sha: t.head.sha, ciRun, failed, jobLog, gateWhy: g.why });
+        const again = d.tipRed
+          ? "The same spec failed the previous red train on other cars, so this head is not left out of the next train."
+          : `${BISECT_NEXT}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.`;
         for (const c of m.cars) {
-          const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. ${BISECT_NEXT}, so a car that did not cause it rides again unchanged; a car alone in a red train waits for a new head.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
+          const r = request(`issues/${c.pr}/comments`, { method: "POST", body: { body: `merge-train: train #${t.number} (${m.cars.length} car${m.cars.length > 1 ? "s" : ""}) closed red — ${d.why}.\n\nFirst failure: ${first}.\n\nThis PR rode it at \`${String(c.head).slice(0, 8)}\`. ${again}\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_` } });
           if (r.error) log(`  (culprit comment on #${c.pr} not posted: ${r.error})`);
         }
       }
@@ -2250,6 +2332,7 @@ export async function main(argv, { request = api, cwd = ROOT, log = console.log,
   if (!plan.enough) { log(`= merge-train idle — ${line}: too few cars`); return 0; }
   const o = openTrain({ request, cwd, now, head: plan.head, base: plan.tip, cars: plan.cars, dropped: plan.dropped, failed: plan.failed });
   if (o.error) { log(`= merge-train error — ${o.error}`); return 1; }
+  postExclusions({ request, train: o.number, dropped: plan.dropped, log });
   log(`= merge-train opened #${o.number} — ${line}`);
   return 0;
 }

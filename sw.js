@@ -128,6 +128,7 @@ const STAMPED_LAZY = [
   "js/render/shared/mesh-detail.js",
   "js/render/shared/pack-decode.js",
   "js/render/shared/soft-waiters.js",
+  "js/render/shared/strip.js",
   "js/render/three/",
   "js/render/webgpu/",
   "js/share/share-card-chips.js",
@@ -1144,6 +1145,7 @@ async function precacheAssetLists() {
     "js/car/car-hero.js",
     "js/render/three/tsl-surface.js",
     // LAZY_PACK_DECODE — the material strips' PNG inflate / unfilter, awaited by Assets before its first strip
+    "js/render/shared/strip.js",
     "js/render/shared/pack-decode.js",
     // LAZY_DECAL_CACHE — the deferred 2048 livery atlas upgrade, opened by car-draw's first desktop hi-res ask
     "js/car/decal-cache.js",
