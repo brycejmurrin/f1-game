@@ -10,7 +10,7 @@
         tree, bush, hedge, ridge, building, grandstandEx,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
-        cameraTower, sponsorHoarding, signBoard, cypress, terrainYAt,
+        cameraTower, sponsorHoarding, signBoard, cypress, groundAt,
         addBox, addCyl, addCone, addFrustum } = api;
 
       const LEAF = [0.20, 0.44, 0.20], LEAF_D = [0.15, 0.36, 0.18];
@@ -96,15 +96,12 @@
       // waterSurface sits at pyMin - 0.8, i.e. under the plaza ground 58-90 m
       // off the road (survey D2), and a groundPatch here is coplanar with the
       // Medals Plaza patch it overlaps. Seat a thin slab on the REAL terrain
-      // (terrainYAt, world XZ) at the highest of its corners and centre.
+      // (groundAt pick hi on the 70×90 m footprint) at real terrain under the pool.
       {
         const a = anchor(K(0.115), 1, 109);
-        let top = -Infinity;
-        for (const [dr, dt] of [[0, 0], [-35, -45], [35, -45], [-35, 45], [35, 45]]) {
-          const y = terrainYAt(a.c[0] + a.r[0] * dr + a.t[0] * dt, a.c[2] + a.r[2] * dr + a.t[2] * dt);
-          if (Number.isFinite(y)) top = Math.max(top, y);
-        }
-        if (top > -Infinity)
+        const b = [a.r, a.u, a.t];
+        const top = groundAt(a.c[0], a.c[2], { size: [70, 90], basis: b, pick: "hi" });
+        if (Number.isFinite(top))
           addBox(out, vadd(a.c, a.u, top - a.c[1] + 0.15), [70, 0.5, 90],
             [0.30, 0.48, 0.66], [a.r, a.u, a.t]);
       }

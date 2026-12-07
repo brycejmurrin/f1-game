@@ -9,7 +9,7 @@
       const { K, lapBounds, out, MAT, seat, pyMin, place, backdrop, addBox, addCyl,
         addFrustum, groundPatch, along, anchor, vadd, onTrack, building, tower, billboard, grandstandEx, marshalPost, gantry, palm, wall, guardrail, tyreWall, hash,
         cityFront, modelGroup, overheadSpan, waterSurface, circuitKit, landmarkKit, broadcastCompound, cameraTower,
-        bakedModel, terrainYAt, foundation } = api;
+        bakedModel, groundAt, foundation } = api;
 
       const ferrisWheel = (k, side, dist, radius) => {
         const a = anchor(k, side, dist);
@@ -86,11 +86,8 @@
         // stall line, up to 1.7 m under the verge rising behind it (ground-
         // audit buried, 117 prims). Lift the whole rig to the HIGHEST ground
         // under the lot and stand it on a plinth down to the lowest.
-        let hi = a0.c[1], lo = a0.c[1];
-        for (const fr of [-8, -4, 0, 4, 8]) for (const ft of [-0.5, 0, 0.5]) {
-          const q = vadd(vadd(a0.c, a0.r, fr), a0.t, ft * (len + 3)), g = terrainYAt(q[0], q[2]);
-          if (g != null) { hi = Math.max(hi, g); lo = Math.min(lo, g); }
-        }
+        const lotSz = [17, len + 3];
+        const hi = groundAt(a0.c[0], a0.c[2], { size: lotSz, basis: b, pick: "hi", fallback: a0.c[1] });
         const lift = hi - a0.c[1] > 0.03 ? hi - a0.c[1] + 0.02 : 0;
         const a = Object.assign({}, a0, { c: vadd(a0.c, a0.u, lift) });
         modelGroup(id, {
