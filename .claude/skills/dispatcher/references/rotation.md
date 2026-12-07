@@ -1,6 +1,6 @@
 # Orchestrator rotation at ~700k context
 
-For workers and PR hand-offs, skill [`handoff`](../handoff/SKILL.md) covers steps 1–4 and worker endings. This page is
+For workers and PR hand-offs, skill [`handoff`](../../handoff/SKILL.md) covers steps 1–4 and worker endings. This page is
 only the **Orchestrator at ~700k context** ending (D-060) (retro 2026-11-25: one orchestrator held 594M of 1,901M
 cache-read tokens; #8019: 7 of 7 rotations ran at 607–777k).
 

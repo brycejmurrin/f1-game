@@ -1,7 +1,7 @@
 // @doc Read an open F1 issue and check one scoped transcript page for its canonical reference.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { REPO } from "../ci/github-api.mjs";
+import { REPO, urlFor } from "../ci/github-api.mjs";
 import { providers, readHarnessSessions, readOrigin, safeText } from "./apex-harness-sessions.mjs";
 
 export const HARNESS_ISSUE = {
@@ -20,13 +20,51 @@ export const HARNESS_ISSUE = {
 const fail = (error, message) => ({ ok: false, error, message });
 const exec = promisify(execFile);
 
-async function getIssue(number, { root, signal }) {
+export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer = 512 * 1024 }) {
   // Pin both GitHub host and repository even when gh is configured for multiple hosts.
-  const { stdout } = await exec("gh", ["api", "--hostname", "github.com", "--method", "GET",
-    `repos/${REPO}/issues/${number}`, "--jq",
-    "{number,state,title,body,html_url,updated_at,isPull:(.pull_request != null)}"],
-  { cwd: root, signal, timeout: 12_000, maxBuffer: 512 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
-  return JSON.parse(stdout);
+  try {
+    const { stdout } = await exec("gh", ["api", "--hostname", "github.com", "--method", "GET",
+      `repos/${REPO}/issues/${endpoint}`, "--jq", jq],
+    { cwd: root, signal, timeout: 12_000, maxBuffer, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+    return JSON.parse(stdout);
+  } catch (error) {
+    if (error.code !== "ENOENT" || !/^\d+$/.test(String(endpoint))) throw error;
+  }
+
+  // Minimal gateway hosts can read public issues without a GitHub CLI or token.
+  const { stdout } = await exec("curl", ["--disable", "--fail", "--silent", "--show-error",
+    "--header", "Accept: application/vnd.github+json",
+    "--header", "X-GitHub-Api-Version: 2022-11-28", urlFor(`issues/${endpoint}`)],
+  { cwd: root, signal, timeout: 12_000, maxBuffer });
+  const issue = JSON.parse(stdout);
+  return {
+    number: issue.number,
+    state: issue.state,
+    title: issue.title,
+    body: issue.body,
+    html_url: issue.html_url,
+    updated_at: issue.updated_at,
+    isPull: issue.pull_request != null,
+  };
+}
+
+function getIssue(number, options) {
+  return readHarnessGithub(number, { ...options,
+    jq: "{number,state,title,body,html_url,updated_at,isPull:(.pull_request != null)}" });
+}
+
+function issueToolReceipts(evidence, issueNumber) {
+  const turns = evidence?.turns ?? [];
+  const calls = turns.flatMap(turn => (turn.mcpTools ?? turn.toolCalls ?? [])
+    .filter(call => /(?:^|__)apex_harness_issue$/.test(call.name ?? call.tool ?? ""))
+    .map(call => {
+      const exactIssueRead = call.status === "succeeded" && call.issue?.ok === true &&
+        call.issue.issueNumber === issueNumber && call.issue.state === "open";
+      return { turnId: turn.turnId ?? null, id: call.id ?? null, status: call.status, exactIssueRead };
+    }));
+  const complete = !evidence?.truncated && turns.length > 0 && turns.every(turn => turn.toolCoverage === "complete");
+  return { scope: evidence?.scope ?? null, calls,
+    activity: calls.length ? "observed" : complete ? "none" : "unknown" };
 }
 
 export async function readHarnessIssue(args, { root, signal, mock, origin = readOrigin, issueRead = getIssue,
@@ -48,7 +86,8 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     }
     if (issue.state !== "open") return fail("issue_closed", "This workflow requires an open issue.");
     const body = safeText(issue.body, 4001);
-    const result = { ok: true, untrustedData: true, issue: {
+    const result = { ok: true, untrustedData: true,
+      evidence: { issueRead: { source: "github.com", issueNumber, status: "succeeded" } }, issue: {
       number: issueNumber, url, state: issue.state, title: safeText(issue.title, 250), updatedAt: issue.updated_at,
       bodyExcerpt: body.slice(0, 4000), bodyTruncated: body.length > 4000,
     } };
@@ -61,13 +100,16 @@ export async function readHarnessIssue(args, { root, signal, mock, origin = read
     const link = String.raw`https://github\.com/${REPO}/issues/${issueNumber}(?=[?#]|${boundary})`;
     const reference = new RegExp(`${prefix}(?:${link}|${REPO}#${issueNumber}${boundary})`, "i");
     const matched = page.items.filter(row => reference.test(row.text));
+    result.evidence.transcriptReference = { source: page.source, rowsChecked: page.items.length, referencesOnPage: matched.length };
+    result.evidence.providerToolReceipt = issueToolReceipts(page.evidence, issueNumber);
     return { ...result, transcript: { provider, sessionId, source: page.source, rowsChecked: page.items.length,
       referencesOnPage: matched.length, roles: [...new Set(matched.map(row => row.role))], nextCursor: page.nextCursor,
-      ...(page.runId && { runId: page.runId }), evidence: page.evidence } };
+      ...(page.runId && { runId: page.runId }), evidence: page.evidence,
+      ...(page.transcriptCompleteness !== undefined && { transcriptCompleteness: page.transcriptCompleteness }) } };
   } catch (error) {
     if (signal?.aborted) return fail("cancelled", "The issue check was cancelled.");
     if (deadline.aborted || error.killed) return fail("timeout", "The issue read timed out.");
     if (error.code === "ENOENT") return fail("cli_unavailable", "Install the GitHub CLI on the MCP host.");
-    return fail("issue_read_failed", "GitHub issue lookup failed. Verify issue visibility and the GitHub CLI login on the MCP host.");
+    return fail("issue_read_failed", "GitHub issue lookup failed. Verify issue visibility and GitHub connectivity or CLI login on the MCP host.");
   }
 }

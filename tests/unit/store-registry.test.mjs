@@ -35,7 +35,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import * as espree from "espree";
-import { ROOT, jsFiles, walk, lsWrappers } from "../helpers/store-key-scan.mjs";
+import { ROOT, jsFiles, walk, lsWrappers, tlxLatchSites } from "../helpers/store-key-scan.mjs";
 
 const STORE_RX = /\b(store|G\.store|GameStore\.store|s|st|S|this\._store|_store)\.(get|set|write|raw|rawSet|rawDel)\(\s*(["'`])([A-Za-z0-9_.\-]+)\3\s*(?:,\s*([^)]{0,80}))?/g;
 const LS_RX = /localStorage\.(getItem|setItem|removeItem)\(\s*(["'`])(apex26\.[A-Za-z0-9_.\-]+)\2\s*(?:,\s*([^)]{0,60}))?/g;
@@ -172,7 +172,7 @@ function inventory(files = jsFiles()) {
   const recs = [];
   for (const f of files) {
     const src = fs.readFileSync(path.join(ROOT, f), "utf8");
-    recs.push(...indirectWriters(src, f), ...wrapperSites(src, f));
+    recs.push(...indirectWriters(src, f), ...wrapperSites(src, f), ...tlxLatchSites(src, f));
     src.split("\n").forEach((ln, i) => {
       let m;
       STORE_RX.lastIndex = 0;

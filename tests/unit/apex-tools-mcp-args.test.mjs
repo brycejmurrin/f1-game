@@ -27,6 +27,7 @@ const MIN_ARGS = {
   apex_claude_cloud_control: { operation: "list", dryRun: true },
   apex_harness_sessions: { operation: "capabilities" },
   apex_harness_issue: { issueNumber: 1, dryRun: true },
+  apex_harness_inbox: { dryRun: true },
   apex_select_specs: { since: "HEAD~1" },
   apex_graph_parity: { base: "HEAD~1", id: "monza" },
   apex_sim_trace: { op: "record", dryRun: true },

@@ -1,0 +1,1 @@
+Fixed: Season Setup no longer throws a trackIds error when a button is tapped after the screen closes.

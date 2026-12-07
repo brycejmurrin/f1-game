@@ -57,3 +57,45 @@ for (const vLat of [4, 12]) {
     assert.ok(fx.length <= 2, `collideFx fired ${fx.length - 1} times on the next step`);
   });
 }
+
+// #7151 row #7124 — collide yawMix tail: Hermite on t in (0, 1) after the two early returns.
+const YAW_LO = 20 * Math.PI / 180, YAW_HI = 60 * Math.PI / 180;
+const yawMixLegacyTail = (t) => t * t * (3 - 2 * t);
+const yawMixOld = (psi) => {
+  const a = psi < 0 ? -psi : psi;
+  if (!(a > YAW_LO)) return 0;
+  if (a >= YAW_HI) return 1;
+  return yawMixLegacyTail((a - YAW_LO) / (YAW_HI - YAW_LO));
+};
+
+test("collide yawMix is M4.smoothstep on its interior t (Object.is), via extentAngle / pairContact", () => {
+  const ctx = vm.createContext({ Math, Number, PhysicsConsts, Object, WeakMap,
+    Log: { info() {}, enabled: () => false }, Tracks: { wallAt: () => 100 },
+    IncidentSim: { owns: () => false, notifyCar() {} }, DebrisWorld: { active: () => false, carImpact() {} } });
+  for (const file of ["js/core/mat4.js", "js/physics/ai-start.js", "js/physics/ai-drive.js", "js/physics/contact-geometry.js", "js/physics/collide.js"])
+    vm.runInContext(readFileSync(join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
+  const M4 = vm.runInContext("M4", ctx);
+  const yawMixNew = (psi) => {
+    const a = psi < 0 ? -psi : psi;
+    if (!(a > YAW_LO)) return 0;
+    if (a >= YAW_HI) return 1;
+    return M4.smoothstep((a - YAW_LO) / (YAW_HI - YAW_LO));
+  };
+  for (const t of [1e-15, 0.35, 0.5, 1 - 1e-15, -0, 0, 1, NaN]) {
+    assert.ok(Object.is(M4.smoothstep(t), yawMixLegacyTail(t)), `yawMix tail t=${Object.is(t, -0) ? "-0" : t}`);
+  }
+  for (const psi of [-1, -0, 0, YAW_LO - 1e-9, YAW_LO, 0.52, YAW_HI - 1e-9, YAW_HI, 2, -0.9, NaN]) {
+    assert.ok(Object.is(yawMixOld(psi), yawMixNew(psi)), `yawMix psi=${psi}`);
+  }
+  const { s } = solver();
+  const track = { total: 6000 };
+  const humanYaw = (psi, prog = 100) => ({ id: "y", human: true, isPlayer: true, yawVis: psi, prog, s: prog, x: 0, speed: 20, vLat: 0, yawRateCur: 0 });
+  const ref = { id: "r", human: true, yawVis: 0, prog: 100.05, s: 100.05, x: 0, speed: 20, vLat: 0, yawRateCur: 0 };
+  s.resolveCollisions([], DT);
+  const before = s.pairContact(humanYaw(0.52), ref);
+  assert.ok(before, "yawed player contact exists");
+  const scale = yawMixNew(0.52);
+  assert.ok(scale > 0 && scale < 1, "blend interior");
+  assert.ok(Object.is(yawMixOld(0.52), scale));
+  void track;
+});

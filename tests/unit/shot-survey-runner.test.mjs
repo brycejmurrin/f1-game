@@ -25,14 +25,20 @@ import fs from "node:fs";
 import path from "node:path";
 export default function fakeHost({ outRoot }) {
   const failNames = (process.env.APEX_FAKE_FAIL || "").split(",").filter(Boolean);
+  let lost = false;
   return {
     async sessionFor(track, dir) {
       return {
         boot: { ready: true, diagnostics: { renderer: "test" } },
         record: { ready: true, reusedSession: false },
         async send(cmd) {
+          if (lost) throw new Error("an operation was sent after the game document was lost");
           if (cmd.sheet) return { ok: true, png: path.join(dir, cmd.sheet + ".png") };
           if (cmd.track) return { ok: true };
+          if (cmd.shot === process.env.APEX_FAKE_DOCUMENT_LOSS) {
+            lost = true;
+            return { ok: false, error: "Game document lost: first-frame timeout", code: "game_document_lost" };
+          }
           if (failNames.includes(cmd.shot)) return { ok: false, error: "injected failure" };
           const png = path.join(dir, cmd.shot + ".png");
           fs.writeFileSync(png, "png");
@@ -50,20 +56,20 @@ export default function fakeHost({ outRoot }) {
 const SPEC = { preset: "custom", fracs: [0.101, 0.104], cam: "orbit", label: "repro", panel: false, index: true };
 
 /** Run the REAL CLI (tools/shot/shot-survey.mjs) with the fake host injected; returns {status, outRoot}. */
-function runCli(root, name, { fail = [], fracs = SPEC.fracs } = {}) {
+function runCli(root, name, { fail = [], fracs = SPEC.fracs, loseDocumentAt = "" } = {}) {
   const outRoot = path.join(root, name);
   const hostFile = path.join(root, `${name}-host.mjs`);
   fs.writeFileSync(hostFile, FAKE_HOST_SRC);
-  const r = spawnSync(process.execPath, ["tools/shot/shot-survey.mjs", "--tracks", "monza", "--preset", "custom",
+  const r = spawnSync(process.execPath, ["tools/shot/shot-survey.mjs", "--tracks", "monza", "--preset", "custom", "--backend", "webgl2",
     "--fracs", fracs.join(","), "--plan-json", JSON.stringify({ cam: SPEC.cam }), "--label", SPEC.label, "--no-panel", "--out", outRoot], {
     cwd: ROOT, encoding: "utf8", timeout: 60000,
-    env: { ...cleanEnv(), APEX_SURVEY_HOST_MODULE: hostFile, APEX_FAKE_FAIL: fail.join(",") },
+    env: { ...cleanEnv(), APEX_SURVEY_HOST_MODULE: hostFile, APEX_FAKE_FAIL: fail.join(","), APEX_FAKE_DOCUMENT_LOSS: loseDocumentAt },
   });
   return { status: r.status, outRoot, stderr: r.stderr };
 }
 
 /** Run the REAL MCP handler (createExtras → apex_shot_survey) with the same fake host injected via ctx.surveyHost. */
-async function runMcp(root, name, { fail = [], fracs = SPEC.fracs } = {}) {
+async function runMcp(root, name, { fail = [], fracs = SPEC.fracs, loseDocumentAt = "" } = {}) {
   const outRoot = path.join(root, name);
   const hostFile = path.join(root, `${name}-host.mjs`);
   fs.writeFileSync(hostFile, FAKE_HOST_SRC);
@@ -74,16 +80,21 @@ async function runMcp(root, name, { fail = [], fracs = SPEC.fracs } = {}) {
   const refuse = (error, message, fix) => toolResult({ ok: false, error, message, fix }, { isError: true });
   const before = new Set(process.listeners("exit"));
   const prevFail = process.env.APEX_FAKE_FAIL;
+  const prevLoss = process.env.APEX_FAKE_DOCUMENT_LOSS;
   process.env.APEX_FAKE_FAIL = fail.join(",");
+  process.env.APEX_FAKE_DOCUMENT_LOSS = loseDocumentAt;
   try {
     const fake = (await import(`${hostFile}?${name}`)).default;
     const extras = createExtras({ ROOT, toolResult, refuse, acquireLock: () => null, releaseLock() {}, occupancyRefuse: () => null,
       assertSafeOut: (p) => p, knownCircuits: () => ["monza"], runSpawn: null, log() {}, mockMode: () => false,
       surveyHost: ({ outRoot: o }) => fake({ outRoot: o }) });
-    const res = await extras.handlers.apex_shot_survey({ track: "monza", ...SPEC, fracs, out: outRoot, async: false, image: false });
-    return { body: JSON.parse(res.content[0].text), outRoot };
+    const args = { track: "monza", ...SPEC, fracs, backend: "webgl2", out: outRoot, async: false, image: false };
+    const dry = await extras.handlers.apex_shot_survey({ ...args, dryRun: true });
+    const res = await extras.handlers.apex_shot_survey(args);
+    return { body: JSON.parse(res.content[0].text), dry: JSON.parse(dry.content[0].text), outRoot };
   } finally {
     if (prevFail === undefined) delete process.env.APEX_FAKE_FAIL; else process.env.APEX_FAKE_FAIL = prevFail;
+    if (prevLoss === undefined) delete process.env.APEX_FAKE_DOCUMENT_LOSS; else process.env.APEX_FAKE_DOCUMENT_LOSS = prevLoss;
     for (const l of process.listeners("exit")) if (!before.has(l)) process.removeListener("exit", l);
   }
 }
@@ -121,6 +132,11 @@ test("#1982: the real CLI and the real MCP handler produce the same survey manif
     assert.equal(c.status, 0, c.stderr);
     const m = await runMcp(root, "mcp");
     assert.equal(m.body.ok, true, JSON.stringify(m.body));
+    assert.equal(m.dry.options.backend, "webgl2");
+    for (const transport of [c, m]) {
+      const session = JSON.parse(fs.readFileSync(path.join(transport.outRoot, "session.json"), "utf8"));
+      assert.equal(session.backend, "webgl2");
+    }
     const a = canonicalSurveyOutput(c.outRoot);
     const b = canonicalSurveyOutput(m.outRoot);
     assert.deepEqual(a, b);
@@ -129,6 +145,27 @@ test("#1982: the real CLI and the real MCP handler produce the same survey manif
     assert.equal(new Set(a.srcs).size, 2);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a lost game document preserves earlier shots and records remaining cells as unattempted", async (t) => {
+  const fracs = [0.1, 0.2, 0.315];
+  const { plans } = normalizeSurveyRequest({ track: "monza", ...SPEC, fracs });
+  const [first, lost, remaining] = plans.get("monza").shots;
+  const root = fs.mkdtempSync(path.join(TMP_BASE, "apex-survey-document-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const options = { fracs, loseDocumentAt: lost.name };
+  const cli = runCli(root, "cli", options);
+  const mcp = await runMcp(root, "mcp", options);
+  assert.equal(cli.status, 1, cli.stderr);
+  assert.equal(mcp.body.ok, false);
+  assert.equal(mcp.body.unattempted, 1);
+  for (const { outRoot } of [cli, mcp]) {
+    const findings = JSON.parse(fs.readFileSync(path.join(outRoot, "findings.json"), "utf8"));
+    assert.equal(findings.failed, 1);
+    assert.deepEqual(findings.failures.map(({ name, error }) => [name, error]), [[lost.name, "Game document lost: first-frame timeout"]]);
+    assert.deepEqual(findings.shots.map(({ name }) => name), [first.name]);
+    assert.deepEqual(findings.unattempted.map(({ name }) => name), [remaining.name]);
   }
 });
 

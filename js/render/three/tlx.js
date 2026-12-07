@@ -200,9 +200,7 @@ const TLX = (function () {
       // DISPROVED live (docs/PERF-FINDINGS.md 2m). So phones are an OPT-OUT
       // (apex26.tlxMobile="0"), with the boot canary (gfxBackendProbe reverts
       // a load that never presented) and the RENDERER button as the way back.
-      const _mobileOptOut = (function () {
-        try { return localStorage.getItem("apex26.tlxMobile") === "0"; } catch (_) { return false; }
-      })();
+      const _mobileOptOut = TLXUtil.storageGet("apex26.tlxMobile") === "0";
       if (isMobile && _mobileOptOut) {
         return _fail("mobile: three declined by apex26.tlxMobile=0 (three retains ~54 MB of CPU geometry copies; remove the key to try it again)");
       }
@@ -243,9 +241,7 @@ const TLX = (function () {
       //                                     canvas. Third device.lost sets
       //                                     tlxAutoGL and reloads — never
       //                                     gfxClaimFail (that binds GLX).
-      const _glPin = (function () {
-        try { return localStorage.getItem("apex26.tlxForceGL"); } catch (_) { return null; }
-      })();
+      const _glPin = TLXUtil.storageGet("apex26.tlxForceGL");
       const _autoStayGL = (function () {
         try { return sessionStorage.getItem("apex26.tlxAutoGL") === "1"; } catch (_) { return false; }
       })();
@@ -263,12 +259,7 @@ const TLX = (function () {
       // unstamped (older) latch re-probes once, so a phone is never parked on the slower
       // WebGL2 leg for good by one bad boot (Bryce: "WebGL as a backup is slow").
       const _webkitKey = (ua.match(/Version\/[\d.]+|OS \d+[_\d]*/g) || []).join(",");
-      const _webkitStayGL = isWebKit && (function () {
-        try {
-          const m = /^(\d+)\|([^|]*)\|/.exec(localStorage.getItem("apex26.tlxWebKitGL") || "");
-          return !!m && Date.now() - +m[1] < 7 * 864e5 && m[2] === _webkitKey;
-        } catch (_) { return false; }
-      })();
+      const _webkitStayGL = isWebKit && TLXUtil.webkitGlLatchActive(_webkitKey, 7 * 864e5);
       const _latchWebKitGL = (why) => {
         if (!isWebKit || _glPin === "0" || _glPin === "1") return;
         try { localStorage.setItem("apex26.tlxWebKitGL", (Date.now() + "|" + _webkitKey + "|" + String(why)).slice(0, 200)); } catch (_) { /* the tab latch still holds */ }
@@ -780,14 +771,14 @@ const TLX = (function () {
       // software run exercise the REAL-GPU code path against the same Dawn, so
       // the defect is reproducible where it can be debugged.
       const _forceBatches = (function () {
-        try { return localStorage.getItem("apex26.tlxForceBatches") === "1"; } catch (_) { return false; }
+        return TLXUtil.latchUnless1("apex26.tlxForceBatches");
       })();
       // apex26.tlxSharedUniforms=0 — put tsl-lit's frame block back in three's
       // per-object group for an A/B. Default ON: every frame-level uniform
       // shares ONE buffer per program (tsl-lit.js SHARED_UNIFORMS) instead of a
       // clone per pooled mesh re-uploaded per draw. Dev pin, not a RESET key.
       const _sharedUniforms = (function () {
-        try { return localStorage.getItem("apex26.tlxSharedUniforms") !== "0"; } catch (_) { return true; }
+        return TLXUtil.latchOn("apex26.tlxSharedUniforms");
       })();
       // apex26.tlxSkipBatches=1 — the OTHER direction, and the one a real
       // device needed. `skipBatches()` sheds the instanced scenery on a
@@ -804,7 +795,7 @@ const TLX = (function () {
       // for the software side. Reported by backendState() so a screenshot
       // says which way it ran.
       const _skipBatchesPin = (function () {
-        try { return localStorage.getItem("apex26.tlxSkipBatches") === "1"; } catch (_) { return false; }
+        return TLXUtil.latchUnless1("apex26.tlxSkipBatches");
       })();
       // apex26.tlxForceHw — run the CONTENT paths a real GPU takes, on a
       // software adapter. The skips below are BUDGET guards for
@@ -825,16 +816,8 @@ const TLX = (function () {
       // reported by backendState() + the GOV `tlx` row:
       //   apex26.tlxArrayNearest=1  placeholders keep the pre-0a3f480
       //                             Nearest/Clamp state (textureLoad program)
-      const _arrayNearest = (function () {
-        try { return localStorage.getItem("apex26.tlxArrayNearest") === "1"; } catch (_) { return false; }
-      })();
-      const _forceHw = (function () {
-        let raw = "";
-        try { raw = localStorage.getItem("apex26.tlxForceHw") || ""; } catch (_) { raw = ""; }
-        const set = new Set(String(raw).split(",").map((p) => p.trim()).filter(Boolean));
-        const all = set.has("1") || set.has("all");
-        return { on: all || set.size > 0, has: (part) => all || set.has(part), named: (part) => set.has(part) };
-      })();
+      const _arrayNearest = TLXUtil.latchUnless1("apex26.tlxArrayNearest");
+      const _forceHw = TLXUtil.parseForceHw();
       // Content skips ask these, not softGpu()/softwareGL, so the switches reach them.
       // Which backend three ACTUALLY bound. `_softAdapter` is a fact about
       // navigator.gpu's adapter and is sniffed before the bind decision, so it
@@ -1255,7 +1238,7 @@ const TLX = (function () {
       // not the present size — the "upscale" below means that, SGSR or a plain
       // bilinear read (tlx-post.js decides from userSpatialUpscale).
       let fixedTargets = false;
-      try { fixedTargets = localStorage.getItem("apex26.tlxFixedTargets") === "1"; } catch (_) { /* no storage: off */ }
+      fixedTargets = TLXUtil.latchUnless1("apex26.tlxFixedTargets");
       function fixedActive() { return fixedTargets && !!(post && post.fixedOk && post.fixedOk()); }
       function wantSpatialUpscale() {
         if (fixedActive()) return W !== presentW || H !== presentH;
@@ -1418,7 +1401,7 @@ const TLX = (function () {
       // path, so the same mechanism is UNPROVEN here. The knob stands on the
       // measurement alone.
       const _shadowOff = (function () {
-        try { return localStorage.getItem("apex26.tlxShadowOff") === "1"; } catch (_) { return false; }
+        return TLXUtil.latchUnless1("apex26.tlxShadowOff");
       })();
       try {
         if (!_shadowOff && window.TLXShaders && TLXShaders.shadowSys) {
@@ -1572,7 +1555,7 @@ const TLX = (function () {
       // that shows the mirror at the lights, so the default player saves nothing and a chase player who switches
       // onboard mid-race would pay the stage as a pause; the eager stage stays the default until a census measures it.
       let _mirWarmLazy = false;
-      try { _mirWarmLazy = localStorage.getItem("apex26.tlxMirWarmLazy") === "1"; } catch (_) { /* no storage: eager */ }
+      _mirWarmLazy = TLXUtil.latchUnless1("apex26.tlxMirWarmLazy");
       let _mirWarmOwed = false, _mirWarmReq = false;
       function wantMirrorWarm() {
         _mirWarmOwed = false; _mirWarmReq = false; _warmStages.mirrorDeferred = false;
@@ -1787,7 +1770,7 @@ const TLX = (function () {
       // sky runs with a half-float post chain (the bake is an RGBA16F target);
       // software GL takes the fallback sky and never builds it.
       const _skyCacheOn = (function () {
-        try { return localStorage.getItem("apex26.tlxSkyCache") !== "0"; } catch (_) { return true; }
+        return TLXUtil.latchOn("apex26.tlxSkyCache");
       })() && !softContent("sky") && !!(post && post.hdrOk && post.hdrOk());
       // R5 (perf hunt 3): apex26.tlxSkyCache512 — a 512² cloud cache (2 x 2.1 MB
       // RGBA16F instead of 2 x 4.7 MB; a tile GPU loads + stores the whole target
@@ -1799,7 +1782,7 @@ const TLX = (function () {
       // floor on average, NOT measured on a frame yet.
       const _skyCacheSize = (function () {
         let v = "";
-        try { v = localStorage.getItem("apex26.tlxSkyCache512") || ""; } catch (_) { /* no storage: 768 */ }
+        v = TLXUtil.storageGet("apex26.tlxSkyCache512") || "";
         return (v === "all" || (v === "1" && mobileTier)) ? 512 : 0;   // 0: tsl-sky's own default (768)
       })();
       try {
@@ -2103,14 +2086,14 @@ const TLX = (function () {
       // same road in one pass draws whole rather than overwrite the slots' ranges before render().
       const SPLIT_TRIS = 1024, MIRROR_SECTION_TRIS = 128, SPLIT_MIN_IDX = 18000, SPLIT_SLOTS = 4;
       // apex26.tlxRoadSplit=0 pins the whole-lap draw; __tlx.roadSplit(on) flips it live and writes the pin.
-      let _roadSplitOn = (function () { try { return localStorage.getItem("apex26.tlxRoadSplit") !== "0"; } catch (_) { return true; } })();
+      let _roadSplitOn = TLXUtil.latchOn("apex26.tlxRoadSplit");
       // Visible chunks of one record share attributes and one material. One
       // concatenated index draws the same triangles (opaque depth test). The
       // mirror keeps its own slot so the two passes do not rebuild each other.
       // apex26.tlxChunkMerge=0 restores a draw per chunk. Values 1–4 stay the
       // build-time merge in tlx-chunked.js and leave this draw path on.
       let _chunkMerge = true;
-      try { _chunkMerge = localStorage.getItem("apex26.tlxChunkMerge") !== "0"; } catch (_) { /* on */ }
+      _chunkMerge = TLXUtil.latchOn("apex26.tlxChunkMerge");
       const _csmIndexSlot = isWebGPU() && labOn("csmIndexSlot");   // default off until hardware upload/memory A/B
       const _shMergeWrap = { __tlx: true, geo: null };   // castShadowChunked's merged caster (cast() reads .geo at once)
       // #5387: a chunked record's merge slot (and its wrapper) was made at its first 2+-chunk view, mid-lap. On a
@@ -2315,7 +2298,7 @@ const TLX = (function () {
       // apex26.tlxDynUsage=1 restores Dynamic on every one of them (the A/B handle).
       // NOT on an InstancedMesh (_instUsageOf): see there.
       let _instUsage = THREE.StreamDrawUsage;
-      try { if (localStorage.getItem("apex26.tlxDynUsage") === "1") _instUsage = THREE.DynamicDrawUsage; } catch (_) { /* no storage: stream */ }
+      if (TLXUtil.latchUnless1("apex26.tlxDynUsage")) _instUsage = THREE.DynamicDrawUsage;
       // An InstancedMesh KEEPS DynamicDrawUsage (blob / decal runs, the tlxCasterAttr=0 shadow casters, the
       // tlxAttrInst=0 batches): three relays its instanceMatrix into the buffer it draws once per FRAME per render
       // object (the BEFORE_FRAME node update, Instance.js), so a Stream one rewritten and drawn again by the same pass
@@ -2814,7 +2797,7 @@ const TLX = (function () {
       // added/removed events: nothing listens). The instanced registry and the
       // sky stay in `scene`. apex26.tlxPoolRoot=0 restores the hide loop.
       let _r6 = true;
-      try { _r6 = localStorage.getItem("apex26.tlxPoolRoot") !== "0"; } catch (_) { /* no storage: on */ }
+      _r6 = TLXUtil.latchOn("apex26.tlxPoolRoot");
       const poolRoot = new THREE.Object3D();
       poolRoot.matrixAutoUpdate = false; poolRoot.matrixWorldAutoUpdate = false;
       if (_r6) scene.add(poolRoot);
@@ -2991,7 +2974,7 @@ const TLX = (function () {
       // instance (R x R x W = W, the negation exact); r186's instance normal is the true inverse-transpose.
       // apex26.tlxCoalesce=0 restores the per-record draws.
       let _coOn = true;
-      try { _coOn = localStorage.getItem("apex26.tlxCoalesce") !== "0"; } catch (_) { /* no storage: on */ }
+      _coOn = TLXUtil.latchOn("apex26.tlxCoalesce");
       const CO_CAP = 128, CO_STRIDE = 19;   // instances per run (a ring colour peaks at 88); floats each: mat4 + tint
       const _coRuns = new Map();            // source geometry -> [run det > 0, run det < 0]
       const _coStat = { recs: 0, inst: 0, fall: 0 };   // lifetime counters (coState)
@@ -3013,7 +2996,7 @@ const TLX = (function () {
       // R8/A2 (perf hunt 3 §2-A2): the prop batches (createInstancedBatch and the mirror view _mirOf) on the
       // same instance step. apex26.tlxAttrInst=0 restores the padded InstancedMesh batches.
       let _aiInst = true;
-      try { _aiInst = localStorage.getItem("apex26.tlxAttrInst") !== "0"; } catch (_) { /* no storage: on */ }
+      _aiInst = TLXUtil.latchOn("apex26.tlxAttrInst");
       const _AI_ATTR = /^iM[0-3]$/;
       // A plain Mesh drawing `count` instances from iM0..3 over one instance-rate buffer of n mat4s. The buffer
       // is also its `instanceMatrix` — array, updateRanges, needsUpdate, count, setUsage: the surface every
@@ -3185,7 +3168,7 @@ const TLX = (function () {
         attrs: [["position", 3, 0], ["lineAcross", 1, 3], ["lineSpeed", 1, 4], ["lineZone", 1, 5], ["lineAlong", 1, 6]] };
       const glowStream = { geo: null, ib: null, cap: 0 };
       let _wrapPart = true;   // R9 A/B handle: apex26.tlxPartWrap=0 restores the copy into TLX's own array
-      try { _wrapPart = localStorage.getItem("apex26.tlxPartWrap") !== "0"; } catch (_) { /* no storage: wrap */ }
+      _wrapPart = TLXUtil.latchOn("apex26.tlxPartWrap");
       const PART_ATTRS = [["fxCorner", 2, 0], ["position", 3, 2], ["fxColor", 3, 5], ["fxSize", 1, 8], ["fxAlpha", 1, 9]];
       const _partEpochs = new WeakMap(); let _partEpoch = 0;
       const partStreams = [
@@ -3344,7 +3327,7 @@ const TLX = (function () {
       // already set; warm probes are reused until their stream geometry/material is released.
       // apex26.tlxWarmFx=0 is the A/B handle.
       let _warmFx = true;
-      try { _warmFx = localStorage.getItem("apex26.tlxWarmFx") !== "0"; } catch (_) { /* no storage: warm them */ }
+      _warmFx = TLXUtil.latchOn("apex26.tlxWarmFx");
       // Reuse warm-only render objects so their pipelines stay cached, without minting another listener per race.
       // Their geometry/material owns the probes. A release during compile waits until that compiler is done.
       const _warmProbes = new WeakMap();
@@ -3536,7 +3519,7 @@ const TLX = (function () {
       // 616 ms post / 115 ms shadow stalls). apex26.tlxWarmPlus=1/0 forces.
       let _warmPlus = null;
       let _warmWhere = "menu";   // menu | loading | race — set by warm(opts) / auto
-      try { const v = localStorage.getItem("apex26.tlxWarmPlus"); _warmPlus = v === "1" ? true : v === "0" ? false : null; } catch (_) { /* no storage: auto */ }
+      _warmPlus = TLXUtil.latchTri("apex26.tlxWarmPlus");
       function _resolveWarmWhere(opts) {
         if (opts && typeof opts.where === "string" && (opts.where === "menu" || opts.where === "loading" || opts.where === "race")) return opts.where;
         try {
@@ -3581,7 +3564,7 @@ const TLX = (function () {
       // on except on software adapters (SwiftShader CI pays nothing), "1" on,
       // "0" off.
       let _drawWarmKnob = null;
-      try { const v = localStorage.getItem("apex26.tlxDrawWarm"); _drawWarmKnob = v === "1" ? true : v === "0" ? false : null; } catch (_) { /* no storage: auto */ }
+      _drawWarmKnob = TLXUtil.latchTri("apex26.tlxDrawWarm");
       const drawWarmOn = () => (_drawWarmKnob !== null ? _drawWarmKnob : !(softGpu() || softwareGL));
       // One geometry per vertex layout among the scene's lit meshes: the layouts the casters draw (tlx-shadow probes).
       function casterSources() {
@@ -4617,7 +4600,7 @@ const TLX = (function () {
         return freed;
       }
       const _chunkRelOptIn = (function () {
-        try { return localStorage.getItem("apex26.tlxChunkRelease") === "1"; } catch (_) { return false; }
+        return TLXUtil.latchUnless1("apex26.tlxChunkRelease");
       })();
       let _mirrorSweepAt = 0, _carMirrorAt = 0;
       const _mirrorLedger = mirrorLedger();   // every attribute a mirror release nulled (LP-01 repair)
@@ -4774,7 +4757,7 @@ const TLX = (function () {
       // apex26.tlxMirrorSweep (see the static-sweep gates in present()): read
       // once here, not with a localStorage call on every present.
       let _mirrorSweepOptIn = false;
-      try { _mirrorSweepOptIn = localStorage.getItem("apex26.tlxMirrorSweep") === "1"; } catch (_) { /* no storage: off */ }
+      _mirrorSweepOptIn = TLXUtil.latchUnless1("apex26.tlxMirrorSweep");
       // The WebGL2 driver's texture ceiling is a device constant: ask once.
       let _glMaxDim = -1, _glMaxTries = 0;
       const cssSizeCache = CanvasCssSize.create(_layoutCanvas, { settleFrames: 30 });
@@ -5064,7 +5047,7 @@ const TLX = (function () {
       function materialArrayAnisotropy() {
         if (materialArrayDetail !== null) return materialArrayDetail;
         let requested = _detailOpt("anisotropy") ? 16 : 4;
-        try { if (requested === 4 && localStorage.getItem("apex26.tlxMaterialDetail") === "8") requested = 8; } catch (_) { /* baseline */ }
+        if (requested === 4 && TLXUtil.storageGet("apex26.tlxMaterialDetail") === "8") requested = 8;
         let cap = 1;
         try {
           const b = renderer.backend;

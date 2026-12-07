@@ -52,7 +52,9 @@ const clean = (s) => String(s).replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/
 const capabilities = () => ({
   ok: true, provider: "claude-code-cli", verbs: Object.keys(CLAUDE_OPTIONS), retired: RETIRED_VERBS,
   cloud: { list: "known_references_only", discover: "interactive claude --teleport", followup: "not_implemented", attach: "not_implemented", launch: "not_implemented", transcript: "not_implemented", usage: "not_implemented" },
-  local: { list: true, logs: true, launch: false },
+  local: { list: true, logs: true, launch: false, listScope: "active_cli_sessions", logsScope: "local_background_sessions" },
+  history: { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-local" }, scope: "exact local checkout" },
+  managed: { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-managed" }, scope: "configured Managed Agent" },
   auth: "Uses the CLI login on the MCP server host; credentials never belong in tool arguments.",
 });
 
@@ -103,10 +105,15 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
     try {
       if (fs.lstatSync(registry).isSymbolicLink() || !within(fs.realpathSync(root), fs.realpathSync(registry))) throw fail("path_escaped", "Cloud reference registry must stay inside the checkout");
       if (fs.statSync(registry).size > 1024 * 1024) throw fail("registry_invalid", "Cloud reference registry is too large");
-      const data = JSON.parse(fs.readFileSync(registry, "utf8"));
-      if (data.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length > 1000 || data.sessions.some((s) => !object(s) || !SESSION.test(s.id) || typeof s.title !== "string" || s.title.length > 160)) throw fail("registry_invalid", "Invalid cloud reference registry");
-      return { version: 1, sessions: data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) })) };
-    } catch (e) { if (e.code === "ENOENT") return { version: 1, sessions: [] }; throw e; }
+      const raw = fs.readFileSync(registry, "utf8");
+      let data;
+      try { data = JSON.parse(raw); } catch { throw fail("registry_invalid", "Cloud reference registry is not valid JSON"); }
+      if (!object(data) || data.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length > 1000 || data.sessions.some((s) => !object(s) || !SESSION.test(s.id) || typeof s.title !== "string" || s.title.length > 160)) throw fail("registry_invalid", "Invalid cloud reference registry");
+      return {
+        registryState: data.sessions.length ? "populated" : "empty",
+        sessions: data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) })),
+      };
+    } catch (e) { if (e.code === "ENOENT") return { registryState: "missing", sessions: [] }; throw e; }
   }
   return async function handle(args, { signal } = {}) {
     let r;
@@ -116,15 +123,15 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       if (r.dryRun) return { ok: true, dryRun: true, verb, ...(r.id && { id: r.id }), source: verb === "list" ? "local_reference_registry" : "claude-code-cli", options: Object.keys(o) };
       if (verb === "capabilities") return capabilities();
       if (verb === "list") {
-        const sessions = readRegistry().sessions;
-        return { ok: true, source: "local_reference_registry", live: false, total: sessions.length, sessions: sessions.slice(0, o.limit), truncated: sessions.length > o.limit, hint: "These are remembered addresses, not account inventory. Use claude --teleport interactively to discover cloud sessions." };
+        const { registryState, sessions } = readRegistry();
+        return { ok: true, source: "local_reference_registry", live: false, registryState, total: sessions.length, sessions: sessions.slice(0, o.limit), truncated: sessions.length > o.limit, hint: "For Claude Code cloud sessions, use the interactive claude --teleport picker. For Claude Managed Agents, use apex_harness_sessions with provider claude-managed." };
       }
       const argv = verb === "auth" ? ["auth", "status"] : verb === "local-list" ? ["agents", "--json", ...(o.all ? ["--all"] : [])] : ["logs", r.id];
       const result = await run(argv, { cwd: root, signal });
       if (result.error) return { ok: false, error: result.error, cause: result.error, fix: result.error === "cli_unavailable" ? "Install Claude Code on the MCP server host or configure APEX_CLAUDE_BIN; sign in there with claude auth login." : "See cause; the read made no change." };
       if (verb === "local-logs") {
         if (result.exit !== 0) return { ok: false, error: "cli_error", exit: result.exit, message: "Claude local logs command failed" };
-        return { ok: true, source: "local_cli_logs", id: r.id, text: clean(result.stdout).slice(-o.maxChars), truncated: result.stdout.length > o.maxChars, untrustedData: true };
+        return { ok: true, source: "local_cli_logs", scope: "local_background_sessions", id: r.id, text: clean(result.stdout).slice(-o.maxChars), truncated: result.stdout.length > o.maxChars, untrustedData: true };
       }
       let data;
       try { data = JSON.parse(result.stdout); } catch { return { ok: false, error: "invalid_cli_output", message: "Claude CLI did not return valid JSON" }; }
@@ -134,7 +141,7 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       }
       // local-list
       if (result.exit !== 0 || !Array.isArray(data)) throw fail("invalid_cli_output", "Local session list was not a successful JSON array");
-      return { ok: true, source: "local_cli_sessions", total: data.length, sessions: data.slice(0, o.limit).map((s) => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, kind: s.kind, startedAt: s.startedAt })), truncated: data.length > o.limit };
+      return { ok: true, source: "local_cli_sessions", scope: o.all ? "active_and_completed_background_sessions" : "active_cli_sessions", total: data.length, sessions: data.slice(0, o.limit).map((s) => ({ sessionId: s.sessionId, name: s.name, cwd: s.cwd, kind: s.kind, startedAt: s.startedAt })), truncated: data.length > o.limit };
     } catch (e) { return { ok: false, error: e.code || "adapter_error", message: clean(e.message).slice(0, 500), ...(e.fix && { fix: e.fix }) }; }
   };
 }

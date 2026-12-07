@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = fs.readFileSync(new URL("../../js/render/three/tlx-chunked.js", import.meta.url), "utf8");
@@ -36,6 +37,7 @@ function load() {
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Array, Map, Math };
   vm.createContext(sb);
   seedLog(sb);
+  seedTlxUtil(sb, sb.localStorage);
   vm.runInContext(CHUNK_BINS, sb, { filename: absSrc("js/render/shared/chunk-bins.js") });
   vm.runInContext(SRC, sb, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sb;

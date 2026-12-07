@@ -30,7 +30,7 @@
     // depthBegin sets on a single-sample target (A-P2W, discardHint).
     // apex26.tlxDepthDiscard="0" always keeps it.
     let _depthDiscard = true;
-    try { _depthDiscard = localStorage.getItem("apex26.tlxDepthDiscard") !== "0"; } catch (_) { /* no storage: on */ }
+    _depthDiscard = TLXUtil.latchOn("apex26.tlxDepthDiscard");
     let _depthKeep = true, _depthDiscards = 0, _invDepth = null;
     // A-P2 (phoneperf 2026-10-24): THE SSR TAG, DISCARDED THE SAME WAY. Attachment 1
     // (ssrTag) stays on every chain so a wet spell never reallocates the scene target

@@ -29,7 +29,7 @@ import {
   writeSurveyGalleryFromReports,
   writeSurveyProgress,
 } from "../lib/track-shot-survey.mjs";
-import { prepareSurveyPlans, runSurvey } from "../shot/lib/survey-runner.mjs";
+import { prepareSurveyPlans, runSurvey, surveyBackend } from "../shot/lib/survey-runner.mjs";
 
 const TRACK_TOOL = "tools/shot/track-session.mjs";
 const ID_RE = /^[a-z0-9_]{2,40}$/;
@@ -53,7 +53,7 @@ import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission,
   readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus, prepareCaptureBrowserLease,
   bindCaptureBrowserLease, captureBrowserLeaseStatus, forgetCaptureBrowserCleanup, reapCaptureBrowserLease, recordCaptureBrowserCleanup,
   captureRequestFiles, captureRequestRevision, readCaptureRequestOutcome, readCaptureRequestReservation,
-  validCaptureRequestId } from "./job-admission.mjs";
+  validCaptureRequestId, JOB_ID_RE, bindDurableBrowserJobLock, readLock, reapStaleLock } from "./job-admission.mjs";
 
 /** An MCP image block for a PNG: a 640-px JPEG thumbnail, so an agent sees the
  *  frame in the result instead of spending a Read on it. */
@@ -165,15 +165,20 @@ export function createExtras(ctx) {
   async function trackOpen(args, signal = null) {
     const track = needTrack(args.track || "monza");
     const out = assertSafeOut(args.out || `artifacts/track-session/${track}`);
-    const argv = nodeArgv("shot/track-session.mjs", "--serve", "--track", track, "--out", out);
+    const backend = surveyBackend(args.backend);
+    const argv = nodeArgv("shot/track-session.mjs", "--serve", "--track", track, "--out", out, "--backend", backend);
+    if (sess && args.backend && sess.backend !== backend) {
+      return refuse("track_backend_mismatch", `The open track session uses ${sess.backend}.`, "Close it before opening a session with a different renderer.");
+    }
     if (sess) return toolResult({ ok: true, op: "open", alreadyOpen: true, track: sess.track, hint: 'op "track" switches circuits; "close" ends the session.' });
     if (args.dryRun) return toolResult({ ok: true, dryRun: true, op: "open", argv });
     if (mockMode()) return toolResult({ ok: true, mock: true, op: "open", argv });
     if (signal?.aborted) return refuse("cancelled", "the client cancelled the track open", "Retry when ready.");
     const took = acquireLock("apex_track");
     if (took) return took;
-    const child = spawnChild(argv[0], argv.slice(1), { cwd: ROOT, env: surveyGlEnv(args), stdio: ["pipe", "pipe", "pipe"], detached: true });
-    const s = sess = { child, track, pending: new Map(), seq: 0, buf: "", started: Date.now(), shots: 0, exited: false, out };
+    const env = surveyGlEnv(args);
+    const child = spawnChild(argv[0], argv.slice(1), { cwd: ROOT, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    const s = sess = { child, track, backend, gpu: env.APEX_GPU, pending: new Map(), seq: 0, buf: "", started: Date.now(), shots: 0, exited: false, out };
     const onAbort = () => { if (sess === s) sessClose("cancelled open"); };
     signal?.addEventListener("abort", onAbort, { once: true });
     const ready = new Promise((resolve) => {
@@ -212,6 +217,7 @@ export function createExtras(ctx) {
     if (!r || !r.ready) {
       const why = sess === s ? sessClose("not ready") : null;
       if (s.closing) await s.closing;
+      if (r?.code === "game_document_lost") return refuse(r.code, r.error, "Start a new track session.");
       return refuse("track_boot_failed", `track session never became ready${r && r.error ? `: ${r.error}` : ""}`, "Check apex_status (load, orphan Chromium) and retry.", why);
     }
     return toolResult({ ok: true, op: "open", ...r, hint: "Now op shot / eval / track / sheet / diff; op close when done (the browser lock is held until then)." });
@@ -255,6 +261,7 @@ export function createExtras(ctx) {
     const resume = !!args.resume;
     const estimateMs = estimateSurveyMs(Math.max(...[...plans.values()].map(p => p.shots.length)), tracks.length);
     const profile = args.profile || (args.location || args.locations ? 'preview' : 'comparison');
+    const backend = surveyBackend(args.backend);
     const asJob = !!(args.location || args.locations || args.designs || args.profile || args.seed != null || args.resume) || shouldSurveyAsync(args, plan, tracks.length);
 
     if (args.dryRun) {
@@ -262,7 +269,7 @@ export function createExtras(ctx) {
         ok: true, dryRun: true, track: tracks[0], tracks, out: outRoot, ...plan,
         // Every option the real run reads, so a dry run shows what would happen (and a test can see an option is wired).
         ...(args.locations && tracks.length > 1 ? { plans: Object.fromEntries(plans) } : {}),
-        options: { profile, seed: args.seed ?? 2391, panel: wantPanel, index: wantIndex, resume, gl: args.gl ?? null, async: args.async ?? null, closeSession: args.closeSession !== false && !args.keepSession, keepSession: !!args.keepSession },
+        options: { profile, backend, seed: args.seed ?? 2391, panel: wantPanel, index: wantIndex, resume, gl: args.gl ?? null, async: args.async ?? null, closeSession: args.closeSession !== false && !args.keepSession, keepSession: !!args.keepSession },
         estimateMs, asyncDefault: asJob, resume,
         hint: asJob
           ? "Long/multi-track: omit async:false to get a jobId via shot_survey; watch apex_job_status."
@@ -272,7 +279,7 @@ export function createExtras(ctx) {
     if (mockMode()) {
       return toolResult({
         ok: true, mock: true, track: tracks[0], tracks, out: outRoot, ...plan, estimateMs, asyncDefault: asJob,
-        argv: nodeArgv("shot/shot-survey.mjs", "--tracks", tracks.join(","), "--preset", plan.preset, "--label", label, "--out", outRoot),
+        argv: nodeArgv("shot/shot-survey.mjs", "--tracks", tracks.join(","), "--preset", plan.preset, "--label", label, "--out", outRoot, "--backend", backend),
       });
     }
 
@@ -288,6 +295,7 @@ export function createExtras(ctx) {
         panel: wantPanel,
         index: wantIndex,
         gl: args.gl,
+        backend,
         tod: args.tod,
         count: args.count,
         fracs: args.fracs,
@@ -296,22 +304,23 @@ export function createExtras(ctx) {
       });
     }
 
+    const gpu = surveyGlEnv(args).APEX_GPU;
     const host = {
       log(line) { log(String(line).trim()); },
       onShot() { if (sess) sess.shots++; },
       async sessionFor(track, outDir) {
-        if (!sess || sess.track !== track || sess.out !== outDir) {
+        if (!sess || sess.track !== track || sess.out !== outDir || sess.backend !== backend || sess.gpu !== gpu) {
           if (sess) await handleTrack({ op: "close" });
           if (sess?.closing) await sess.closing;
-          const opened = await trackOpen({ track, out: outDir, gl: args.gl }, signal);
+          const opened = await trackOpen({ track, out: outDir, gl: args.gl, backend }, signal);
           const body = bodyOf(opened);
-          if (body.ok === false) throw new Error(body.error || "track session not ready");
+          if (body.ok === false) throw Object.assign(new Error(body.message || body.error || "track session not ready"), { code: body.error });
           if (sess) sess.boot = body;
         }
         return { send: (cmd, timeoutMs) => sessSend(cmd, timeoutMs, signal), boot: sess && sess.boot, record: sess && sess.boot };
       },
-      async close() {
-        if (args.keepSession || args.closeSession === false) return;
+      async close({ documentLost } = {}) {
+        if (!documentLost && (args.keepSession || args.closeSession === false)) return;
         if (sess) await handleTrack({ op: "close" });
         if (sess?.closing) await sess.closing;
       },
@@ -319,15 +328,15 @@ export function createExtras(ctx) {
     let run;
     try {
       run = await runSurvey({
-        tracks, plans, outRoot, resume, wantPanel, wantIndex, profile,
+        tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, backend,
         seed: args.seed == null ? 2391 : Number(args.seed),
-        source: sourceIdentity(ROOT), gpu: surveyGlEnv(args).APEX_GPU, estimateMs,
+        source: sourceIdentity(ROOT), gpu, estimateMs,
       }, ctx.surveyHost ? ctx.surveyHost({ outRoot, args }) : host);  // ctx.surveyHost: test seam, replaces the track-session host
       const trackResults = run.trackResults;
       const compareIndex = run.compareIndex;
       writeSurveyProgress(outRoot, {
         state: surveyTerminalState(trackResults, run.hardFail), tracks, estimateMs, compareIndex,
-        trackResults: trackResults.map((t) => ({ track: t.track, captured: t.captured, failed: t.failed, error: t.error })),
+        trackResults: trackResults.map((t) => ({ track: t.track, captured: t.captured, failed: t.failed, unattempted: t.unattempted?.length, error: t.error })),
       });
 
       const captured = trackResults.reduce((n, t) => n + (t.captured || 0), 0);
@@ -344,6 +353,7 @@ export function createExtras(ctx) {
         estimateMs,
         captured,
         failed,
+        unattempted: trackResults.reduce((n, t) => n + (t.unattempted?.length || 0), 0),
         trackResults,
         compareIndex,
         panel: panelPng,
@@ -488,6 +498,7 @@ export function createExtras(ctx) {
         const fracs = a.fracs?.length ? a.fracs : undefined;
         let tracks, designsAbs;
         try {
+          surveyBackend(a.backend);
           if ((a.track != null) === (a.tracks != null)) throw new Error("pass exactly one of track or tracks");
           if (preset !== "custom" && !SURVEY_PRESET_KEYS.includes(preset)) {
             throw new Error(`preset must be custom or one of ${SURVEY_PRESET_KEYS.join(", ")}`);
@@ -522,6 +533,7 @@ export function createExtras(ctx) {
           ...(a.panel === false ? ["--no-panel"] : []),
           ...(a.index === false ? ["--no-index"] : []),
           ...(a.gl ? ["--gl", String(a.gl)] : []),
+          ...(a.backend ? ["--backend", a.backend] : []),
           ...(a.tod ? ["--tod", String(a.tod)] : []),
           ...(a.count != null ? ["--count", String(a.count)] : []),
           ...(fracs ? ["--fracs", fracs.join(",")] : []),
@@ -634,6 +646,7 @@ export function createExtras(ctx) {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
         birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
         ...(j.captureLeaseToken && { captureLeaseToken: j.captureLeaseToken }),
+        ...(j.durableBrowserLock && { durableBrowserLock: true }),
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
       });
       return true;
@@ -669,7 +682,13 @@ export function createExtras(ctx) {
   };
   const jobActive = (j) => j.state === "starting" || j.state === "running" || cleanupPending(j);
   const releaseJobLock = (j) => {
-    if (!j.browser || j.lockReleased || jobs.get(j.id) !== j) return;
+    if (!j.browser || j.lockReleased) return;
+    if (j.durableBrowserLock && captureLockPath) {
+      try { reapStaleLock(captureLockPath(), { jobId: j.id }); }
+      catch (error) { log(`durable browser lock reconciliation failed: ${error.message}`); }
+      return;
+    }
+    if (jobs.get(j.id) !== j) return;
     if (j.captureLeaseToken && captureLockPath) {
       // The gated supervisor owns this lease. The common reaper keeps it
       // visible to other providers until the recorded identities clear.
@@ -760,6 +779,10 @@ export function createExtras(ctx) {
         const logAbs = confined(m.log) || "";
         const exitAbs = confined(jobExitPath(m.id));
         if (m.ended && Date.now() - m.ended > JOB_TTL_MS) {
+          if (m.durableBrowserLock && captureLockPath) {
+            const { info, reaped } = reapStaleLock(captureLockPath(), { jobId: m.id });
+            if (info.jobId === m.id && !reaped) continue;
+          }
           if (m.captureLeaseToken && captureLockPath) forgetCaptureBrowserCleanup(captureLockPath(), m.id, m.captureLeaseToken);
           for (const x of [mf, logAbs, confined(m.stderr), exitAbs, jobCancelPath(m.id)]) if (x) fs.rmSync(x, { force: true });
           continue;
@@ -980,8 +1003,10 @@ export function createExtras(ctx) {
     elapsedMs: (j.ended || Date.now()) - j.started, durable: true });
   function jobCleanupView(job) {
     const capture = managedCaptureCleanup(job);
-    const pending = cleanupPending(job, capture);
-    return { pending, verified: !pending && capture === "clear" && ["done", "failed", "cancelled"].includes(job.state) };
+    const terminal = ["done", "failed", "cancelled"].includes(job.state);
+    const lock = terminal && job.durableBrowserLock && captureLockPath ? readLock(captureLockPath()) : null;
+    const pending = cleanupPending(job, capture) || (lock?.jobId === job.id && lock.held);
+    return { pending, verified: !pending && capture === "clear" && terminal };
   }
   const jobView = (j) => {
     j = reconcileCancellation(j);
@@ -1236,6 +1261,9 @@ export function createExtras(ctx) {
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
     const browser = apexJobUsesBrowser(kind);
+    // A capture set can report incomplete cleanup even after an ordinary exit.
+    // Transfer survey locks here while other job kinds keep their own cleanup rules.
+    const durableBrowserLock = kind === "shot_survey" && Boolean(captureLockPath);
     if (browser !== (plan.browser !== false)) {
       return refuse("job_browser_policy_mismatch", `Job plan and gateway admission disagree for ${kind}.`, "Check the Apex job browser policy before retrying.");
     }
@@ -1348,14 +1376,14 @@ export function createExtras(ctx) {
       }
       const exitFile = jobExitPath(id);
       const script = [
-        'read -r gate || exit 125; [ "$gate" = go ] || exit 125',
-        '[ ! -e "$APEX_JOB_CANCEL_FILE" ] || exit 125',
-        '"$@"; c=$?',
+        'if read -r gate && [ "$gate" = go ] && [ ! -e "$APEX_JOB_CANCEL_FILE" ]; then "$@"; c=$?',
+        'elif [ -n "$APEX_JOB_GATE_MANIFEST" ] && [ -f "$APEX_JOB_GATE_MANIFEST" ]; then c=125; else exit 125; fi',
         'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
         'exit "$c"',
       ].join("; ");
       child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
-        { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id) },
+        { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id),
+          APEX_JOB_GATE_MANIFEST: durableBrowserLock ? jobManifestPath(id) : "" },
           stdio: ["pipe", logFd, errFd] });
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
@@ -1365,7 +1393,7 @@ export function createExtras(ctx) {
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
     const j = { id, kind, argv: plan.argv, browser, child, pid: child.pid, birth, exitReceipt: true, state: "running", exit: null, started, ended: null, log, err,
-      ...(captureLease && { captureLeaseToken: captureLease.token }) };
+      durableBrowserLock, ...(captureLease && { captureLeaseToken: captureLease.token }) };
     jobs.set(id, j);
     // The wrapper waits on stdin until running publication succeeds. If the
     // owner dies in the spawn/publication window, EOF prevents any workload.
@@ -1374,10 +1402,16 @@ export function createExtras(ctx) {
       try { published = bindCaptureLease(captureLease, j.pid, birth); }
       catch (error) { logLine(`capture lease publication failed: ${error.message}`); published = false; }
     }
+    if (published && durableBrowserLock) {
+      try {
+        published = bindDurableBrowserJobLock(captureLockPath(), { id, kind, pid: j.pid, birth,
+          exitFile: jobExitPath(id), cancelFile: jobCancelPath(id) });
+      } catch (error) { logLine(`durable browser lock publication failed: ${error.message}`); published = false; }
+    }
     if (!published) {
-      child.stdin?.on("error", () => {}); child.stdin?.end();
       jobs.delete(id);
       cleanupPrelaunch(); // the manifest, .log and .err this start created, then the browser lock (#8563 row 3)
+      child.stdin?.on("error", () => {}); child.stdin?.end();
       child.on("error", () => {});
       return startFailed("could not publish running job", "Check the job artifact directory, then retry.");
     }
@@ -1795,7 +1829,6 @@ export function createExtras(ctx) {
 }
 
 /** jobStart's id: kind, Date.now() base36, owner pid, 12 hex of a UUID. */
-const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
 /** Node-only apex_job_start kinds. The browser hook reads this literal; jobPlan stamps `browser` from it. */
 export const TREE_JOB_KINDS = ["vm_lifecycle", "frame_fleet", "parts_sweep", "livery_contrast", "verify_change_fast", "verify_all", "float_all", "graph_parity_all"];
 export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "capture_shot", "capture_set", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];

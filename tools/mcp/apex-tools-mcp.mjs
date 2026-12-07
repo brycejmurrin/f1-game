@@ -33,6 +33,7 @@ import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { CLAUDE_CLOUD_CONTROL, controlClaudeCloud } from "./apex-claude-cloud-control.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
+import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
@@ -273,11 +274,13 @@ function reapStaleLock() {
   reapLockFile(lockPath());
 }
 
-function captureCleanupProblem(lock) {
-  if (!lock?.captureId || !lock.cleanupPending) return null;
+function browserCleanupProblem(lock) {
+  const jobId = lock?.captureId || lock?.jobId;
+  if (!jobId || !lock.cleanupPending) return null;
   const unknown = lock.cleanup === "unverified";
-  return { ok: false, error: "lock_held", reason: unknown ? "capture_cleanup_unverified" : "capture_cleanup_pending",
-    jobId: lock.captureId, message: `Browser cleanup for ${lock.captureId} is ${unknown ? "unverified" : "still pending"}.`,
+  const kind = lock.captureId ? "capture" : "job";
+  return { ok: false, error: "lock_held", reason: `${kind}_cleanup_${unknown ? "unverified" : "pending"}`,
+    jobId, message: `Browser cleanup for ${jobId} is ${unknown ? "unverified" : "still pending"}.`,
     fix: unknown
       ? "Inspect apex_job_status for this job and have the host operator verify browser teardown before clearing its lease."
       : "Wait for the recorded browser processes to exit. Check apex_status before retrying." };
@@ -287,7 +290,7 @@ function occupancyRefuse() {
   reapStaleLock();
   const lock = lockInfo();
   if (lock.held) {
-    const cleanup = captureCleanupProblem(lock);
+    const cleanup = browserCleanupProblem(lock);
     if (cleanup) return toolResult(cleanup, { isError: true });
     return refuse(
       "lock_held",
@@ -296,7 +299,7 @@ function occupancyRefuse() {
       "Wait for the other apex_* browser tool to finish, or remove the lock if that PID is gone.",
     );
   }
-  // A one-shot `call` that started a browser job dies at once, so its lock reads stale while the job's Chromium runs.
+  // Legacy manifests can still identify a browser job without a transferred lock.
   const job = extras().runningBrowserJob();
   if (job) {
     return refuse(
@@ -408,7 +411,7 @@ function cursorAgentsArgv(args) {
     return v;
   };
   const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
-  const RUN = /^[A-Za-z0-9-]{4,60}$/;
+  const RUN = /^[A-Za-z0-9_-]{4,200}$/;
   if (verb === "list") {
     flag("--limit", cursorNum(o.limit ?? 20, "limit", 1, 200));
     if (o.pr != null) flag("--pr", pat(o.pr, PR_URL, "pr"));
@@ -465,6 +468,7 @@ const CATALOG = [
   CLAUDE_CLOUD_CONTROL,
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
+  HARNESS_INBOX,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -641,6 +645,7 @@ const CATALOG = [
         angles: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", enum: ["overview","reverse","overhead","entry","apex","exit"] } },
         weathers: { type: "array", minItems: 1, maxItems: 5, items: { type: "string", enum: ["dry","wet","rain","overcast","fog"] } },
         profile: { type: "string", enum: ["preview","comparison"] },
+        backend: { type: "string", enum: ["three", "webgl2"], description: "Pin the game renderer for survey captures (default three)." },
         seed: { type: "integer", minimum: 0 },
         camera: { type: "object", additionalProperties: false, properties: { fov: {type:"number",minimum:10,maximum:120}, h:{type:"number"}, dist:{type:"number"}, az:{type:"number"}, el:{type:"number"} } },
         track: { type: "string", description: "Circuit id (or use tracks[])." },
@@ -968,6 +973,7 @@ const CATALOG = [
       additionalProperties: false,
       properties: {
         op: { type: "string", enum: ["open", "shot", "eval", "track", "sheet", "diff", "status", "close", "survey"] },
+        backend: { type: "string", enum: ["three", "webgl2"], description: "Pin the renderer for open or survey (default three)." },
         track: { type: "string", description: "Circuit id (open; op track switches; survey requires)." },
         preset: { type: "string", enum: ["scenery", "lap", "dual", "inspect", "custom"] },
         label: { type: "string", pattern: "^[A-Za-z0-9._-]{1,80}$" },
@@ -2173,15 +2179,17 @@ export async function withCursorVerdict(pending) {
   const first = lines[0] || "";
   const verdict = /^([A-Z_]+)\b/.exec(first)?.[1] || null;
   if (body.out === null || body.out === undefined) body.out = { verdict, lines };
-  else body.out = { verdict, ...(typeof body.out === "object" ? body.out : { value: body.out }) };
+  else body.out = { verdict, ...(lines.length || body.out.scope === "credential" ? { lines } : {}),
+    ...(typeof body.out === "object" ? body.out : { value: body.out }) };
   if (body.exit === 0) {
     body.stdout = "";
   } else {
-    const why = { 1: verdict === "BUSY" || verdict === "NOT_CANCELLABLE" ? verdict.toLowerCase() : "cli_error", 2: "no_key", 3: verdict === "TWIN" ? "twin" : "refused", 124: "still_running" }[body.exit];
+    const diagnostic = body.out.providerError;
+    const why = { 1: diagnostic?.code || (verdict === "BUSY" || verdict === "NOT_CANCELLABLE" ? verdict.toLowerCase() : "cli_error"), 2: "no_key", 3: verdict === "TWIN" ? "twin" : "refused", 124: "still_running" }[body.exit];
     body.ok = false;
     body.error = why;
-    body.message = first.slice(0, 300) || `cursor-agents exited ${body.exit}`;
-    body.fix = { no_key: "Set CURSOR_API_KEY in this server's environment (never in Cursor environment secrets: it reaches every agent).", refused: "Only agents launched by this tool can be changed; check allowed.", twin: "Pass allowTwin, or use the existing agent.", still_running: "Call wait again to keep waiting.", busy: "Wait until the agent is IDLE, then retry.", not_cancellable: "The run already finished." }[why] || "See message.";
+    body.message = body.exit === 1 && diagnostic?.message ? diagnostic.message : first.slice(0, 300) || `cursor-agents exited ${body.exit}`;
+    body.fix = { no_key: "Set CURSOR_API_KEY in this server's environment (never in Cursor environment secrets: it reaches every agent).", refused: "Only agents launched by this tool can be changed; check allowed.", twin: "Pass allowTwin, or use the existing agent.", still_running: "Call wait again to keep waiting.", busy: "Wait until the agent is IDLE, then retry.", not_cancellable: "The run already finished.", provider_auth_failed: "Check the server's Cursor credential.", provider_access_denied: "Check the credential's access to this Cursor resource.", egress_blocked: "Check that the server can reach api.cursor.com through its configured proxy.", rate_limited: "Retry after the provider's rate limit clears." }[why] || "See message.";
     body.stdout = "";
   }
   result.content[0].text = JSON.stringify(body);
@@ -2206,7 +2214,7 @@ function mockSuccess(name, argv, env = {}) {
 
 export function statusNext(lock, playwright, loadavg, browserJob = null, { chromePort, testBg } = {}) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
-  const cleanup = captureCleanupProblem(lock);
+  const cleanup = browserCleanupProblem(lock);
   if (cleanup) return { action: "wait", tool: "apex_job_status", jobId: cleanup.jobId,
     reason: cleanup.message, code: cleanup.reason, hint: cleanup.fix };
   if (browserJob) {
@@ -2869,10 +2877,11 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return controlClaudeCloud(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
-  if (name === "apex_harness_sessions" || name === "apex_harness_issue") {
+  if (name === HARNESS_INBOX.name || name === "apex_harness_sessions" || name === "apex_harness_issue") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    const read = name === "apex_harness_issue" ? readHarnessIssue : readHarnessSessions;
+    const read = { [HARNESS_INBOX.name]: readHarnessInbox, apex_harness_issue: readHarnessIssue,
+      apex_harness_sessions: readHarnessSessions }[name];
     return read(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
@@ -2979,7 +2988,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (name === "apex_cursor_agents") {
     // Exits are verdicts, not crashes: 0 ok, 1 an API error or BUSY, 2 no key, 3 REFUSED, 124 still running.
     const ms = { wait: 75000, transcript: 115000, call: 115000 }[args.verb] ?? 60000;
-    return withCursorVerdict(runSpawn(argv, { timeoutMs: ms, allowExit: new Set([0, 1, 2, 3, 124]), env, signal }));
+    return withCursorVerdict(runSpawn(argv, { timeoutMs: ms, allowExit: new Set([0, 1, 2, 3, 124]), env: { ...env, APEX_CURSOR_MCP: "1" }, signal }));
   }
   const longTree = name === "apex_verify_change_fast" || name === "apex_graph_parity" || name === "apex_frame_report";
   // verify-change --fast runs the node suites serially; measured >180 s on a
@@ -3012,7 +3021,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
 const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer", "apex_sim_trace"]);
 const DESTRUCTIVE = new Set(["apex_job_cancel"]);
 // These tools can read an external provider API.
-const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue"]);
+const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue", HARNESS_INBOX.name]);
 function toolAnnotations(entry) {
   if (entry.annotations) return { title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "), ...entry.annotations };
   const readOnly = toolKind(entry) === "tree" && !NOT_READ_ONLY.has(entry.name);
@@ -3136,6 +3145,7 @@ function compactDescription(name, d) {
   if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
   if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
   if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
+  if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
   if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
@@ -3183,7 +3193,10 @@ function denseSchema(t) {
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
-  if (t.name === "apex_hud_survey") return compactSchema(t.inputSchema, 0, true);
+  // Keep the full property prose and bounds in apex_help for these tools.
+  if (t.name === "apex_hud_survey" || t.name === "apex_garage" || t.name === HARNESS_INBOX.name || t.name === "apex_harness_sessions") {
+    return compactSchema(t.inputSchema, 0, true);
+  }
   const schema = denseSchema(t);
   if (t.name === "apex_sim_trace") {
     for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);

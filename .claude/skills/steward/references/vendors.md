@@ -49,6 +49,19 @@ per push each, when the card exists on your branch. Gate order:
 edit, `npm run gen`, `tooling-fast --changed` once, commit, push. One more gate only when GitHub says
 CONFLICTING. Cursor's entry is `.cursor/rules/apex-shared.mdc`.
 
+Cursor / Codex (no task-end wake): block on the log in ONE foreground call, never `sleep N && tail`:
+`node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9` (exit 0 =
+verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
+That --log-matches regex is only for the floor log (artifacts/logs/<floor>.log), whose verdict lines look like
+"= tooling-fast passed" or "= bg …". node tools/ci/verify-change.mjs --fast --json prints a pretty-printed JSON
+object whose key is "verdict": (quotes around the name), which matches neither ^= (tooling-fast|bg) nor a bare
+verdict:. For a JSON log use --log-matches <log> '"verdict"'; or drop --json and wait for ^verdict:. If you already
+Read the log and the verdict is there, do not start a 9-minute wait.
+
+Never pass --force-clean-behind on a sync, including when a steer says "sync". Sync only through
+`node tools/ci/sync-pr.mjs <branch>` and only when `needs-sync` says so. If it reads `no` or exits 4, do not sync and
+do not add a force flag. A GitHub-dirty / criss-cross case still syncs with no force flag (denials.md row).
+
 Cursor loads `.claude/skills/` and `.claude/agents/` natively. It enforces a card's read-only status only through its
 own `readonly:` key, which our cards do not carry, so tell a reviewer subagent in its prompt not to edit. In a cloud
 agent the hooks `sessionStart` and the MCP ones do not fire; the shell, `preToolUse` and `subagentStart` hooks do.

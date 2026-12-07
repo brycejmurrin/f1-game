@@ -15,7 +15,7 @@ import {
   stuckGreen, retryAttempts, STUCK_GREEN_MIN, RETRY_MAX, isStackPr, strayTrainRefs, broadRetest, RETEST_BROAD,
   readScreen, screenAccept, screenFold, screenMain, soloLane, trainOnlyGate, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
-  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, trainInFlight, retestBudget, screenTipSide, planTrain,
+  STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, retestBudget, screenTipSide, planTrain,
   UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
@@ -773,6 +773,12 @@ test("#6584: stackPlan — wait on a running base, restack on a moved car, promo
   const cars = new Map([ok(3), ok(4)]);
   const running = { number: 100, head: { sha: sha("e") } };
   assert.equal(stackPlan({ stack, running, onTip: false, cars }).act, "wait");
+  // #8583 A5: a car that is green after the stack was built joins it, unless the stack's selected legs have started.
+  const late = { pr: 5, head: sha("5"), ref: "car-5" };
+  assert.deepEqual(stackPlan({ stack, running, onTip: false, cars, extra: [late] }),
+    { act: "restack", keep: [...stack.cars, late], why: "green after the stack was built: #5" });
+  assert.deepEqual(stackPlan({ stack, running, onTip: false, cars, extra: [late], legsStarted: true }),
+    { act: "wait", keep: stack.cars, next: [late], why: "stacked on train #100, still running; #5 boards the next fold" });
   assert.deepEqual(stackPlan({ stack, running: { number: 101, head: { sha: sha("f") } }, onTip: false, cars }),
     { act: "drop", keep: [], why: "its base eeeeeeee is not the head of open train #101" });
   const moved = new Map([ok(3, { head: { sha: sha("9") } }), ok(4)]);
@@ -947,7 +953,8 @@ test("#6584 + SPECULATIVE CI: N+1 stacked on N's head gets its CI as a no-land P
     const b = await f.build();
     assert.deepEqual(b.logs, [`= merge-train waiting — train #100 is still running; #3,#4 stacked on it (${ref}, speculative #200)`]);
     assert.equal(f.opened.length, 1, "waiting opens no second run for the same stacked ref");
-    // the screen of a run with a stack skips (the build, not the screen, moves it)
+    // an intact stack and no new land car: the screen still skips (the build, not the screen, moves it)
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [] };
     const so = path.join(f.root, "s.json");
     assert.equal(await screenMain({ out: so, request: f.request, cwd: f.dir, log: () => {}, check: () => assert.fail("no screen"), gen: () => assert.fail("no gen") }), 0);
     affix(readScreen(fs.readFileSync(so, "utf8")).skip, "train #3,#4 is stacked on #100");
@@ -970,6 +977,81 @@ test("#6584 + SPECULATIVE CI: N+1 stacked on N's head gets its CI as a no-land P
     // the next build sees #200 as the one running train
     const d = await f.build();
     assert.deepEqual(d.logs, [`= merge-train waiting — train #200 is still running; the screen was not stacked on its head ${head.slice(0, 8)}, nothing stacked`]);
+  } finally { f.rm(); }
+});
+
+test("#8583 A5: selectedLegsStarted is a selected browser leg that has left the queue", () => {
+  const leg = (status, extra = {}) => ({ name: "Selected specs (change-aware gate) (selected-1)", status, ...extra });
+  assert.equal(selectedLegsStarted([]), false);
+  assert.equal(selectedLegsStarted([leg("queued")]), false);
+  assert.equal(selectedLegsStarted([leg("waiting")]), false);
+  assert.equal(selectedLegsStarted([leg("completed", { conclusion: "skipped", started_at: "t" })]), false);
+  assert.equal(selectedLegsStarted([{ name: "Selected specs (verdict)", status: "in_progress", started_at: "t" }]), false);
+  assert.equal(selectedLegsStarted([{ name: "Structural guards (tooling B)", status: "in_progress", started_at: "t" }]), false);
+  assert.equal(selectedLegsStarted([leg("in_progress", { started_at: "t" })]), true);
+  assert.equal(selectedLegsStarted([leg("completed", { conclusion: "success", started_at: "t" })]), true);
+});
+
+// #8583 A5: N+1 is built from the cars that were green then. A car that goes green afterwards is invisible today
+// (stackPlan waits while the stack is intact; the screen skips). It must board N+1 when that stack's selected
+// browser legs have not started, and the next fold when they have — without a third train and without waiting
+// for both merges.
+test("#8583 A5: a car that goes green after N+1 is built boards N+1, or the next fold once selected legs have started", async () => {
+  const gate = () => ({ head: "", rows: Object.fromEntries(CAR_ROWS.map((k) => [k, { ok: true }])) });
+  const now = Date.parse("2026-11-25T12:00:00Z");
+  const screenOf = (f, logs = []) => screenMain({ out: f.screenFile, request: f.request, cwd: f.dir, log: (l) => logs.push(l), check: () => ({ ok: true }), gen: () => ({ ok: true }), carGate: gate });
+  const planOf = (f) => {
+    const [[, stackHead]] = f.stacks();
+    const onto = { number: 100, head: { sha: stackHead }, body: renderManifest({ base: stackHead, cars: [1, 2, 3, 4].map((pr) => ({ pr, head: f.heads[pr], ref: `car-${pr}` })) }) };
+    return planTrain({ request: f.request, cwd: f.dir, now, carGate: gate, onto, bisect: false, acceptFor: () => screenAccept(readScreen(fs.readFileSync(f.screenFile, "utf8"))) }).then((plan) => ({ plan, stackHead }));
+  };
+  // legs not started: #5 joins the stacked train while #100 is still running
+  let f = stackFixture();
+  try {
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [] };
+    f.state.jobs = [{ name: "Structural guards (tooling B)", status: "in_progress" }, { name: "Selected specs (change-aware gate) (selected-1)", status: "queued" }];
+    f.screen([3, 4]);
+    assert.equal((await f.build()).code, 0);
+    assert.equal(f.stacks()[0][0], `${STACK_PREFIX}${f.N.head}-3-4`);
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [{ name: "land" }] };
+    const slog = [];
+    assert.equal(await screenOf(f, slog), 0, slog.join("\n"));
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.equal(sc.join, f.stacks()[0][0], slog.join("\n"));
+    assert.equal(sc.cars.find((c) => c.pr === 5)?.ok, true);
+    const { plan } = await planOf(f);
+    assert.deepEqual(plan.cars.map((c) => c.pr), [5], "planTrain boards #5 on the stacked fold");
+    const b = await f.build();
+    assert.equal(b.code, 0, b.logs.join("\n"));
+    assert.equal(f.state.trainOpen, true, "N has not merged; #5 did not wait for both trains");
+    assert.equal(f.stacks().length, 1);
+    assert.equal(f.stacks()[0][0], `${STACK_PREFIX}${f.N.head}-3-4-5`, b.logs.join("\n"));
+    assert.equal(f.opened.filter((q) => q.state === "open").length, 1, "the rebuilt stack replaces its speculative PR; no third train");
+    assert.equal(f.opened.find((q) => q.state === "open").labels.some((l) => l.name === "land"), false);
+    assert.equal(b.logs.at(-1), "= merge-train restacked #3,#4,#5 on train #100 (green after the stack was built: #5)");
+  } finally { f.rm(); }
+  // legs have started: do not cancel them. planTrain still shows #5 boarding the next fold.
+  f = stackFixture();
+  try {
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [] };
+    f.screen([3, 4]);
+    assert.equal((await f.build()).code, 0);
+    const [[ref]] = f.stacks();
+    const spec = f.opened[0];
+    f.state.jobs = [{ name: "Selected specs (change-aware gate) (selected-1)", status: "in_progress", started_at: "2026-11-25T12:05:00Z" }];
+    f.state.pulls[5] = { ...f.state.pulls[5], labels: [{ name: "land" }] };
+    assert.equal(await screenOf(f), 0);
+    const sc = readScreen(fs.readFileSync(f.screenFile, "utf8"));
+    assert.equal(sc.next, ref);
+    assert.equal(sc.join, undefined);
+    const { plan } = await planOf(f);
+    assert.deepEqual(plan.cars.map((c) => c.pr), [5], "planTrain boards #5 on the next fold");
+    const b = await f.build();
+    assert.equal(b.code, 0, b.logs.join("\n"));
+    assert.equal(f.stacks()[0][0], ref, "N+1 is not rebuilt once its selected legs have started");
+    assert.equal(spec.state, "open");
+    assert.equal(f.opened.length, 1, "no third train PR");
+    assert.equal(b.logs.at(-1), `= merge-train waiting — train #100 is still running; #3,#4 stacked on it (${ref}, speculative #200); #5 boards the next fold (selected legs have started)`);
   } finally { f.rm(); }
 });
 

@@ -95,7 +95,9 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
   h.ctx.PerfGov = { autoShed: () => h.tier || 0 };
   h.ctx.setTimeout = () => 1; h.ctx.clearTimeout = () => {};
   h.ctx.ApexClipboard = { write: () => Promise.resolve(true) };
-  h.ctx.ltStore = h.store; h.ctx.LT = h.LT; h.ctx.gfx = { hasPerChunkLights: true }; h.ctx._perChunkOff = false;
+  h.ctx.ltStore = h.store; h.ctx.LT = h.LT; h.ctx.gfx = { hasPerChunkLights: true };
+  vm.runInContext("var _perChunkOff = false, _envProbeOff = false;", h.ctx,
+    { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") });
   // Exercise the real game setter's rising-edge latch clearing with the real store.
   vm.runInContext(read("js/race/light-tune-edit.js"), h.ctx, { filename: absSrc("js/race/light-tune-edit.js") });
   vm.runInContext(symbolSource("function setLightTune(id, v)"), h.ctx);
@@ -103,6 +105,14 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
     persistLightTune: h.store.persist, applyLightTune: h.store.apply,
     copyLightTune: h.store.copyToTracks, restoreLightTune: h.store.restore,
     setTimeOfDay: () => "dusk", weather: () => h.st.weather, gfx: h.ctx.gfx });
+  for (const prop of ["perChunkOff", "envProbeOff"]) {
+    const slot = prop === "perChunkOff" ? "_perChunkOff" : "_envProbeOff";
+    Object.defineProperty(h.G, prop, {
+      configurable: true, enumerable: true,
+      get() { return vm.runInContext(`!!${slot};`, h.ctx, { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") }); },
+      set(v) { vm.runInContext(`${slot} = ${v ? "true" : "false"};`, h.ctx, { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") }); },
+    });
+  }
   h.G._ltStore = h.store.profiles;
   vm.runInContext(read("js/lighting/tuner-panel.js"), h.ctx, { filename: absSrc("js/lighting/tuner-panel.js") });
   h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G);
@@ -238,21 +248,21 @@ test("lighting-3: chunk knob edits refresh dependent notes, clear latch on risin
   assert.doesNotMatch(h.$("lt-v-roadChunkLamps").textContent, /needs/);
   h.input("perChunkLights", 0);
   assert.match(h.$("lt-v-roadChunkLamps").textContent, /needs/);
-  h.ctx._perChunkOff = true; h.storage.set("apex26.perChunkOff", "1");
+  h.G.perChunkOff = true;
   h.input("perChunkLights", 0.5);
   assert.doesNotMatch(h.$("lt-v-roadChunkLamps").textContent, /held|needs/);
-  h.ctx._perChunkOff = true; h.storage.set("apex26.perChunkOff", "1");
+  h.G.perChunkOff = true;
   h.panel.refreshLightTunePanel();
   h.input("roadChunkLamps", 0); h.input("roadChunkLamps", 1);
   assert.doesNotMatch(h.$("lt-v-perChunkLights").textContent, /held/);
   // No backend note any more: GLX, TLX and WGX all bind per-chunk lamps, so the
   // latch outranks the governor tier and is the first gate a note can name.
   h.tier = 2; h.ctx.gfx.hasPerChunkLights = false;
-  h.storage.set("apex26.perChunkOff", "1");
+  h.G.perChunkOff = true;
   h.input("perChunkLights", 0.7);
   assert.doesNotMatch(h.$("lt-v-roadChunkLamps").textContent, /not supported/);
   assert.match(h.$("lt-v-roadChunkLamps").textContent, /display reset/);
-  h.storage.delete("apex26.perChunkOff");
+  h.G.perChunkOff = false;
   h.input("perChunkLights", 0.8);
   assert.match(h.$("lt-v-roadChunkLamps").textContent, /shed two tiers/);
   assert.equal(h.$("lt-in-perChunkLights").value, "0.8", "active input is not reset");
@@ -693,8 +703,14 @@ test("gateNote reads G latches and skips storage on that path", () => {
   assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), GATE_HELD);
 });
 
-test("gateNote keeps the no-G and throwing-storage fallbacks", () => {
+test("gateNote ignores storage and treats a missing or throwing G latch as off", () => {
   const h = bootTuner("wet", null, [{ id: "carEnvCube", def: 0, min: 0, max: 1 }]);
+  let reads = 0;
+  const getItem = h.ctx.localStorage.getItem;
+  h.ctx.localStorage.getItem = (key) => {
+    if (key === "apex26.perChunkOff" || key === "apex26.envProbeOff") reads += 1;
+    return getItem(key);
+  };
   delete h.G.perChunkOff;
   delete h.G.envProbeOff;
   h.storage.set("apex26.perChunkOff", "1");
@@ -703,13 +719,16 @@ test("gateNote keeps the no-G and throwing-storage fallbacks", () => {
   h.LT.carEnvCube = 1;
   h.tier = 0;
   h.panel.refreshLightTunePanel();
-  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), GATE_HELD, "no G boolean: storage still answers");
-  assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), GATE_HELD);
-  h.ctx.localStorage.getItem = () => { throw new Error("no storage"); };
-  h.panel.refreshLightTunePanel();
-  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "throwing storage reads as not latched");
+  assert.equal(reads, 0, "the tuner never reads apex26 latch keys");
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "without G booleans the note stays off");
   assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), "");
+  Object.defineProperty(h.G, "perChunkOff", { configurable: true, get() { throw new Error("getter blew"); } });
+  h.panel.refreshLightTunePanel();
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "a throwing getter reads as not latched");
+  delete h.G.perChunkOff;
+  h.G.perChunkOff = false;
   h.tier = 2;
   h.panel.refreshLightTunePanel();
-  assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_SHED2, "the tier lines still follow a failed storage read");
+  assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_SHED2, "governor notes still apply");
 });
+

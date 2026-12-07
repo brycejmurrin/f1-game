@@ -1095,6 +1095,20 @@ test("handback keeps wait's exit code: a cancelled last run is 1, and the digest
   }
 });
 
+test("Cursor gate cards in .cursor/agents allow shell and parent replay when readonly is unsafe", () => {
+  const dir = path.join(ROOT, ".cursor/agents");
+  const names = ["pre-push-checker.md", "test-triage.md"];
+  for (const f of names) {
+    const text = fs.readFileSync(path.join(dir, f), "utf8");
+    const fm = text.split("---\n")[1] || "";
+    assert.doesNotMatch(fm, /^readonly:\s*true/m, `${f}: readonly:true blocks shell on Cursor cloud Tasks`);
+    assert.match(text, /Parent when shell is refused/i, `${f}: parent replay instructions`);
+    assert.match(text, /Shell tool/i, `${f}: must name the Shell tool for gate steps`);
+  }
+  const triage = fs.readFileSync(path.join(dir, "test-triage.md"), "utf8");
+  assert.match(triage, /Could not find/, "test-triage ENV list names missing test path");
+});
+
 // Claude Code adapter contract (reads only since 2026-11-03): shares this registered agent-control suite.
 {
 const { createClaudeAgents, runClaude, validateClaudeRequest, RETIRED_VERBS, CLAUDE_OPTIONS } = await import("../../tools/ci/claude-agents.mjs");
@@ -1175,21 +1189,30 @@ test("auth drops account identity and credentials; logged-out status remains fai
 test("reference listing reads an existing address book, bounded and read-only, never a provider ownership claim", async (t) => {
   const root = workspace(t);
   const handle = createClaudeAgents({ root, run: () => assert.fail("registry does not call provider") });
-  assert.equal((await handle({ verb: "list" })).total, 0);
-  assert.equal(fs.existsSync(path.join(root, "artifacts")), false, "an empty list creates nothing");
+  const missing = await handle({ verb: "list" });
+  assert.equal(missing.total, 0);
+  assert.equal(missing.registryState, "missing");
+  assert.equal(fs.existsSync(path.join(root, "artifacts")), false, "a missing registry creates nothing");
   const file = path.join(root, "artifacts", "claude-agents.json");
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: [] }));
+  const empty = await handle({ verb: "list" });
+  assert.equal(empty.total, 0);
+  assert.equal(empty.registryState, "empty");
   fs.writeFileSync(file, JSON.stringify({ version: 1, sessions: [{ id: ID, title: "Garage", rememberedAt: "2026-10-31T00:00:00Z" }, { id: "cse_other", title: "Other" }] }));
   const before = fs.statSync(file);
   const r = await handle({ verb: "list", options: { limit: 1 } });
   assert.equal(r.source, "local_reference_registry");
   assert.equal(r.live, false);
+  assert.equal(r.registryState, "populated");
   assert.equal(r.sessions[0].id, ID);
   assert.equal(r.sessions[0].url, `https://claude.ai/code/${ID}`);
   assert.equal(r.truncated, true);
   assert.equal(fs.statSync(file).mtimeMs, before.mtimeMs, "list never writes the registry");
   fs.writeFileSync(file, JSON.stringify({ version: 2 }));
   assert.equal((await handle({ verb: "list" })).error, "registry_invalid");
+  fs.writeFileSync(file, "private malformed registry");
+  assert.deepEqual(await handle({ verb: "list" }), { ok: false, error: "registry_invalid", message: "Cloud reference registry is not valid JSON" });
 });
 
 test("a symlinked registry is refused as an escape", async (t) => {
@@ -1204,10 +1227,18 @@ test("a symlinked registry is refused as an escape", async (t) => {
 test("local sessions and logs retain their source, bounds and untrusted-data label", async () => {
   const list = await createClaudeAgents({ run: async (argv) => { assert.deepEqual(argv, ["agents", "--json", "--all"]); return { exit: 0, stdout: JSON.stringify([{ sessionId: "local1", name: "one", secret: "drop" }, { sessionId: "local2" }]) }; } })({ verb: "local-list", options: { all: true, limit: 1 } });
   assert.equal(list.source, "local_cli_sessions");
+  assert.equal(list.scope, "active_and_completed_background_sessions");
   assert.equal(list.truncated, true);
   assert.equal(list.sessions.length, 1);
   assert.ok(!JSON.stringify(list).includes("drop"));
+  const active = await createClaudeAgents({ run: async (argv) => {
+    assert.deepEqual(argv, ["agents", "--json"]);
+    return { exit: 0, stdout: "[]" };
+  } })({ verb: "local-list" });
+  assert.equal(active.scope, "active_cli_sessions");
+  assert.equal(active.total, 0);
   const logs = await createClaudeAgents({ run: async (argv) => { assert.deepEqual(argv, ["logs", "local1"]); return { exit: 0, stdout: "abcdefgh" }; } })({ verb: "local-logs", id: "local1", options: { maxChars: 3 } });
+  assert.equal(logs.scope, "local_background_sessions");
   assert.equal(logs.text, "fgh"); assert.equal(logs.truncated, true); assert.equal(logs.untrustedData, true);
 });
 
@@ -1244,6 +1275,10 @@ test("MCP descriptor is compact and exposes honest read-only hints", async () =>
   assert.deepEqual(caps.verbs, ["capabilities", "auth", "list", "local-list", "local-logs"]);
   assert.deepEqual(caps.retired, ["followup", "remember", "transcript"]);
   assert.equal(caps.cloud.followup, "not_implemented");
+  assert.deepEqual(caps.history, { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-local" }, scope: "exact local checkout" });
+  assert.deepEqual(caps.managed, { tool: "apex_harness_sessions", arguments: { operation: "list", provider: "claude-managed" }, scope: "configured Managed Agent" });
+  assert.equal(caps.local.listScope, "active_cli_sessions");
+  assert.equal(caps.local.logsScope, "local_background_sessions");
 });
 
 }
