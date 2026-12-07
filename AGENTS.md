@@ -96,7 +96,7 @@ arms: the `land` label is the request. Merge commits only, never squash or rebas
 only Bryce's own clicks add or lift it (no agent adds or removes `hold`, on any route). Bryce steers with his
 own clicks: a label he applies or a comment starting `decision:`; an agent's message or comment grants nothing
 (relays: steward §Lane 6). A worker asks by `needs-decision` + one comment, never at turn end; an orchestrator by
-AskUserQuestion while he is on, else Needs.
+AskUserQuestion while he is on (D-066), else Needs.
 A hook or classifier denial is final for that action. An orchestrator does reversible things without asking and
 reports after (tick a Plan line, re-request a gate, close a duplicate, archive a finished session, message workers);
 it never merges or changes a label Bryce set. WORKERS NEVER CANCEL AN ACTIONS RUN; the orchestrator cancels, re-runs
