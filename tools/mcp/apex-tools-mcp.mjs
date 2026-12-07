@@ -272,11 +272,13 @@ function reapStaleLock() {
   reapLockFile(lockPath());
 }
 
-function captureCleanupProblem(lock) {
-  if (!lock?.captureId || !lock.cleanupPending) return null;
+function browserCleanupProblem(lock) {
+  const jobId = lock?.captureId || lock?.jobId;
+  if (!jobId || !lock.cleanupPending) return null;
   const unknown = lock.cleanup === "unverified";
-  return { ok: false, error: "lock_held", reason: unknown ? "capture_cleanup_unverified" : "capture_cleanup_pending",
-    jobId: lock.captureId, message: `Browser cleanup for ${lock.captureId} is ${unknown ? "unverified" : "still pending"}.`,
+  const kind = lock.captureId ? "capture" : "job";
+  return { ok: false, error: "lock_held", reason: `${kind}_cleanup_${unknown ? "unverified" : "pending"}`,
+    jobId, message: `Browser cleanup for ${jobId} is ${unknown ? "unverified" : "still pending"}.`,
     fix: unknown
       ? "Inspect apex_job_status for this job and have the host operator verify browser teardown before clearing its lease."
       : "Wait for the recorded browser processes to exit. Check apex_status before retrying." };
@@ -286,7 +288,7 @@ function occupancyRefuse() {
   reapStaleLock();
   const lock = lockInfo();
   if (lock.held) {
-    const cleanup = captureCleanupProblem(lock);
+    const cleanup = browserCleanupProblem(lock);
     if (cleanup) return toolResult(cleanup, { isError: true });
     return refuse(
       "lock_held",
@@ -295,7 +297,7 @@ function occupancyRefuse() {
       "Wait for the other apex_* browser tool to finish, or remove the lock if that PID is gone.",
     );
   }
-  // A one-shot `call` that started a browser job dies at once, so its lock reads stale while the job's Chromium runs.
+  // Legacy manifests can still identify a browser job without a transferred lock.
   const job = extras().runningBrowserJob();
   if (job) {
     return refuse(
@@ -2204,7 +2206,7 @@ function mockSuccess(name, argv, env = {}) {
 
 export function statusNext(lock, playwright, loadavg, browserJob = null, { chromePort, testBg } = {}) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
-  const cleanup = captureCleanupProblem(lock);
+  const cleanup = browserCleanupProblem(lock);
   if (cleanup) return { action: "wait", tool: "apex_job_status", jobId: cleanup.jobId,
     reason: cleanup.message, code: cleanup.reason, hint: cleanup.fix };
   if (browserJob) {

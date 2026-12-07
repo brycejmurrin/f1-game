@@ -52,7 +52,7 @@ import { jobOwnerGone, publishJobFileOnce, publishJobManifest, takeJobAdmission,
   readJobExitReceipt, readJobCancellation, jobCleanupProcesses, jobCleanupStatus, prepareCaptureBrowserLease,
   bindCaptureBrowserLease, captureBrowserLeaseStatus, forgetCaptureBrowserCleanup, reapCaptureBrowserLease, recordCaptureBrowserCleanup,
   captureRequestFiles, captureRequestRevision, readCaptureRequestOutcome, readCaptureRequestReservation,
-  validCaptureRequestId } from "./job-admission.mjs";
+  validCaptureRequestId, JOB_ID_RE, bindDurableBrowserJobLock, readLock, reapStaleLock } from "./job-admission.mjs";
 
 /** An MCP image block for a PNG: a 640-px JPEG thumbnail, so an agent sees the
  *  frame in the result instead of spending a Read on it. */
@@ -625,6 +625,7 @@ export function createExtras(ctx) {
         id: j.id, kind: j.kind, state: j.state, exit: j.exit, pid: j.child?.pid || j.pid || null,
         birth: j.birth || null, exitReceipt: j.exitReceipt, browser: j.browser, started: j.started, ended: j.ended, argv: j.argv,
         ...(j.captureLeaseToken && { captureLeaseToken: j.captureLeaseToken }),
+        ...(j.durableBrowserLock && { durableBrowserLock: true }),
         log: path.relative(ROOT, j.log), stderr: path.relative(ROOT, j.err),
       });
       return true;
@@ -660,7 +661,13 @@ export function createExtras(ctx) {
   };
   const jobActive = (j) => j.state === "starting" || j.state === "running" || cleanupPending(j);
   const releaseJobLock = (j) => {
-    if (!j.browser || j.lockReleased || jobs.get(j.id) !== j) return;
+    if (!j.browser || j.lockReleased) return;
+    if (j.durableBrowserLock && captureLockPath) {
+      try { reapStaleLock(captureLockPath(), { jobId: j.id }); }
+      catch (error) { log(`durable browser lock reconciliation failed: ${error.message}`); }
+      return;
+    }
+    if (jobs.get(j.id) !== j) return;
     if (j.captureLeaseToken && captureLockPath) {
       // The gated supervisor owns this lease. The common reaper keeps it
       // visible to other providers until the recorded identities clear.
@@ -751,6 +758,10 @@ export function createExtras(ctx) {
         const logAbs = confined(m.log) || "";
         const exitAbs = confined(jobExitPath(m.id));
         if (m.ended && Date.now() - m.ended > JOB_TTL_MS) {
+          if (m.durableBrowserLock && captureLockPath) {
+            const { info, reaped } = reapStaleLock(captureLockPath(), { jobId: m.id });
+            if (info.jobId === m.id && !reaped) continue;
+          }
           if (m.captureLeaseToken && captureLockPath) forgetCaptureBrowserCleanup(captureLockPath(), m.id, m.captureLeaseToken);
           for (const x of [mf, logAbs, confined(m.stderr), exitAbs, jobCancelPath(m.id)]) if (x) fs.rmSync(x, { force: true });
           continue;
@@ -971,8 +982,10 @@ export function createExtras(ctx) {
     elapsedMs: (j.ended || Date.now()) - j.started, durable: true });
   function jobCleanupView(job) {
     const capture = managedCaptureCleanup(job);
-    const pending = cleanupPending(job, capture);
-    return { pending, verified: !pending && capture === "clear" && ["done", "failed", "cancelled"].includes(job.state) };
+    const terminal = ["done", "failed", "cancelled"].includes(job.state);
+    const lock = terminal && job.durableBrowserLock && captureLockPath ? readLock(captureLockPath()) : null;
+    const pending = cleanupPending(job, capture) || (lock?.jobId === job.id && lock.held);
+    return { pending, verified: !pending && capture === "clear" && terminal };
   }
   const jobView = (j) => {
     j = reconcileCancellation(j);
@@ -1227,6 +1240,9 @@ export function createExtras(ctx) {
     let plan;
     try { plan = jobPlan(kind, args); } catch (e) { if (e.refuse) return e.refuse; throw e; }
     const browser = apexJobUsesBrowser(kind);
+    // A capture set can report incomplete cleanup even after an ordinary exit.
+    // Transfer survey locks here while other job kinds keep their own cleanup rules.
+    const durableBrowserLock = kind === "shot_survey" && Boolean(captureLockPath);
     if (browser !== (plan.browser !== false)) {
       return refuse("job_browser_policy_mismatch", `Job plan and gateway admission disagree for ${kind}.`, "Check the Apex job browser policy before retrying.");
     }
@@ -1339,14 +1355,14 @@ export function createExtras(ctx) {
       }
       const exitFile = jobExitPath(id);
       const script = [
-        'read -r gate || exit 125; [ "$gate" = go ] || exit 125',
-        '[ ! -e "$APEX_JOB_CANCEL_FILE" ] || exit 125',
-        '"$@"; c=$?',
+        'if read -r gate && [ "$gate" = go ] && [ ! -e "$APEX_JOB_CANCEL_FILE" ]; then "$@"; c=$?',
+        'elif [ -n "$APEX_JOB_GATE_MANIFEST" ] && [ -f "$APEX_JOB_GATE_MANIFEST" ]; then c=125; else exit 125; fi',
         'receipt=$(mktemp "$APEX_JOB_EXIT_FILE.tmp.XXXXXXXX") && { printf %s "$c" > "$receipt" && mv -f "$receipt" "$APEX_JOB_EXIT_FILE" || rm -f "$receipt"; }',
         'exit "$c"',
       ].join("; ");
       child = spawnJob("/bin/sh", ["-c", script, "sh", ...plan.argv],
-        { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id) },
+        { cwd: ROOT, detached: true, env: { ...env, APEX_JOB_EXIT_FILE: exitFile, APEX_JOB_CANCEL_FILE: jobCancelPath(id),
+          APEX_JOB_GATE_MANIFEST: durableBrowserLock ? jobManifestPath(id) : "" },
           stdio: ["pipe", logFd, errFd] });
     } catch (e) { return spawnFailed(e); }
     // sh records the child's real exit code beside the log: a one-shot `call` parent dies before the exit handler below
@@ -1356,7 +1372,7 @@ export function createExtras(ctx) {
     // The launch identity: cancel signals this PID only while its start time still matches.
     const birth = processBirth(child.pid);
     const j = { id, kind, argv: plan.argv, browser, child, pid: child.pid, birth, exitReceipt: true, state: "running", exit: null, started, ended: null, log, err,
-      ...(captureLease && { captureLeaseToken: captureLease.token }) };
+      durableBrowserLock, ...(captureLease && { captureLeaseToken: captureLease.token }) };
     jobs.set(id, j);
     // The wrapper waits on stdin until running publication succeeds. If the
     // owner dies in the spawn/publication window, EOF prevents any workload.
@@ -1365,10 +1381,16 @@ export function createExtras(ctx) {
       try { published = bindCaptureLease(captureLease, j.pid, birth); }
       catch (error) { logLine(`capture lease publication failed: ${error.message}`); published = false; }
     }
+    if (published && durableBrowserLock) {
+      try {
+        published = bindDurableBrowserJobLock(captureLockPath(), { id, kind, pid: j.pid, birth,
+          exitFile: jobExitPath(id), cancelFile: jobCancelPath(id) });
+      } catch (error) { logLine(`durable browser lock publication failed: ${error.message}`); published = false; }
+    }
     if (!published) {
-      child.stdin?.on("error", () => {}); child.stdin?.end();
       jobs.delete(id);
       cleanupPrelaunch(); // the manifest, .log and .err this start created, then the browser lock (#8563 row 3)
+      child.stdin?.on("error", () => {}); child.stdin?.end();
       child.on("error", () => {});
       return startFailed("could not publish running job", "Check the job artifact directory, then retry.");
     }
@@ -1786,7 +1808,6 @@ export function createExtras(ctx) {
 }
 
 /** jobStart's id: kind, Date.now() base36, owner pid, 12 hex of a UUID. */
-const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
 /** Node-only apex_job_start kinds. The browser hook reads this literal; jobPlan stamps `browser` from it. */
 export const TREE_JOB_KINDS = ["vm_lifecycle", "frame_fleet", "parts_sweep", "livery_contrast", "verify_change_fast", "verify_all", "float_all", "graph_parity_all"];
 export const JOB_KINDS = [...DIAGNOSTIC_JOB_KINDS, "survey_track", "shot_survey", "capture_shot", "capture_set", "hud_shot", "hud_survey", "hud_mock", "profile", "ui_gallery", "ui_matrix", "flicker_gate", "frame_fleet", "parts_sweep", "livery_contrast", "verify_all", "float_all", "graph_parity_all", "verify_change_fast"];
