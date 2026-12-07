@@ -420,6 +420,26 @@ const CircuitKit = (function () {
     };
   }
 
-  return { create };
+  // Far-horizon mountain shared by the circuits that spell the same closure.
+  // The caller keeps rough, the forest tint and the ground rule (groundAt, or
+  // raw terrainYAt with a null fallback to the anchor height). Snowline stays
+  // 2: these backdrops are woodland and pasture, not alpine.
+  // Not a key of create(): that list is the nine facilities, and the scenery
+  // wrap shifts a facility spec's frac. This uses the caller's anchor and K,
+  // which are already wrapped.
+  function farHill(tune) {
+    const forest = tune.forest;
+    return function (frac, side, dist, w, h, dy) {
+      const a = tune.anchor(tune.K(frac), side, dist).c;
+      const y = tune.ground(a);
+      tune.mountain(a[0], a[2], y + dy, w, h, {
+        rough: tune.rough,
+        snowline: 2,
+        forest: [forest[0], forest[1], forest[2]],
+      });
+    };
+  }
+
+  return { create, farHill };
 })();
 Object.freeze(CircuitKit);
