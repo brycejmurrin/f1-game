@@ -136,8 +136,20 @@ function _writeWx(s) {
   }
   G.frame.skyZenith = G.frameSky.zenith; G.frame.skyHorizon = G.frameSky.horizon;
   _writeLt(s);
-  if (G._ltBase) G._ltBase = { ambientSky: G.frame.ambientSky.slice(), ambientGround: G.frame.ambientGround.slice(),
-                               exposure: G.frame.exposure != null ? G.frame.exposure : 1.0 };
+  // #9061: the lightning base follows the blend in place, not a new object + 2 slices a frame.
+  if (G._ltBase) G._ltBase = _ltBaseInto(G._ltBase, G.frame);
+}
+function _ltBaseInto(lb, f) {
+  lb.ambientSky = _copyInto(lb.ambientSky, f.ambientSky);
+  lb.ambientGround = _copyInto(lb.ambientGround, f.ambientGround);
+  lb.exposure = f.exposure != null ? f.exposure : 1.0;
+  return lb;
+}
+// dst refilled from src (a distinct array of src's length), else a fresh slice.
+function _copyInto(dst, src) {
+  if (!Array.isArray(dst) || dst === src || dst.length !== src.length) return src.slice();
+  for (let i = 0; i < src.length; i++) dst[i] = src[i];
+  return dst;
 }
 // The knobs that differ between the two ends, resolved once per fade: per frame
 // the walk visits only those (84 of 191 for dawn dry -> wet) by index, not the
@@ -516,8 +528,9 @@ function _applyRaceBody() {
         // STORM vs RAIN (survey: mean frame diff ~5/255): a storm deck is DARK slate, not
         // rain's light grey. Darken the deck (never below the day-storm luminance guard), cut ambient, thicken the haze.
         const _dk = (c) => c.map((v) => v * STORM_DECK_DARK);
-        G.frameSky.zenith = _dk(G.frameSky.zenith); G.frameSky.horizon = _dk(G.frameSky.horizon);
-        G.frame.skyZenith = G.frameSky.zenith; G.frame.skyHorizon = G.frameSky.horizon;
+        // Guarded like the night branch (#9061).
+        if (G.frameSky.zenith) G.frame.skyZenith = G.frameSky.zenith = _dk(G.frameSky.zenith);
+        if (G.frameSky.horizon) G.frame.skyHorizon = G.frameSky.horizon = _dk(G.frameSky.horizon);
         if (G.frame.fogColor) G.frame.fogColor = _dk(G.frame.fogColor);
         G.frame.sunColor = G.frame.sunColor.map((v) => v * _mute(0.50));
         G.frameSky.sunColor = G.frameSky.sunColor.map((v) => v * _mute(0.60));
