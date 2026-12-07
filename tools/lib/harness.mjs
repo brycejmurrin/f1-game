@@ -50,7 +50,7 @@ import { fileURLToPath } from "node:url";
 
 import { chromiumPath, normalizeBrowserFlavor, resolveChromium } from "./chromium-path.mjs";
 import { ensureBuilt } from "../gen/ensure-built.mjs";
-import { jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "../mcp/job-admission.mjs";
+import { jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "./process-tree.mjs";
 
 const require = createRequire(import.meta.url);
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));

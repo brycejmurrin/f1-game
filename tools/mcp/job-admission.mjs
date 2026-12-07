@@ -4,7 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { alive, processTree } from "../lib/process-tree.mjs";
+import { alive, cleanupSnapshot, compareJobBirth, inspectCleanup, processBirth, validBirth, validPid } from "../lib/process-tree.mjs";
+
+export { compareBirth, compareJobBirth, jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "../lib/process-tree.mjs";
 
 export function publishJobManifest(file, meta) {
   const temporary = `${file}.${randomUUID()}.tmp`;
@@ -50,61 +52,6 @@ export function readJobCancellation(file) {
     return marker?.state === "cancelled" ? marker : undefined;
   } catch (e) { return e.code === "ENOENT" && fd === undefined ? null : undefined; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
-}
-
-function cleanupSnapshot(cleanup) {
-  if (!Array.isArray(cleanup?.pids) || !cleanup.pids.every(validPid)) return null;
-  if (cleanup.identities != null && !Array.isArray(cleanup.identities)) return null;
-  const pids = new Set(cleanup.pids), births = new Map();
-  for (const identity of cleanup.identities || []) {
-    if (!pids.has(identity?.pid) || births.has(identity.pid)) return null;
-    births.set(identity.pid, identity.birth);
-  }
-  return { pids, births };
-}
-
-const validPid = (pid) => Number.isSafeInteger(pid) && pid > 0;
-const validBirth = (birth) => typeof birth === "string" && (
-  /^proc:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]+$/i.test(birth) ||
-  /^ps-utc-v1:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-3][0-9] (?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-6][0-9] [0-9]{4}$/.test(birth)
-);
-
-/** A malformed durable identity cannot authorize either process reuse or a signal. */
-export function compareJobBirth(recorded, current) {
-  return validBirth(recorded) && validBirth(current) ? compareBirth(recorded, current) : "unknown";
-}
-
-function inspectCleanup({ pids, births }, { isAlive = alive, birthOf = processBirth } = {}) {
-  const owned = [], unknown = [];
-  for (const pid of pids) {
-    if (!isAlive(pid)) continue;
-    const recorded = births.get(pid), current = birthOf(pid);
-    const comparison = compareJobBirth(recorded, current);
-    if (comparison === "same") owned.push(pid);
-    if (comparison === "unknown") unknown.push(pid);
-  }
-  return { owned, unknown };
-}
-
-export function jobCleanupProcesses(cleanup) {
-  const snapshot = cleanupSnapshot(cleanup);
-  return snapshot ? inspectCleanup(snapshot) : null;
-}
-
-/** Record an owned root before it can disappear and reparent descendants. */
-export function snapshotJobProcessTree(pid, birth) {
-  const deadline = performance.now() + 5000;
-  const sameRoot = () => alive(pid) && compareJobBirth(birth, processBirth(pid)) === "same";
-  if (!sameRoot()) return null;
-  try {
-    const pids = processTree(pid, { strict: true });
-    const identities = [];
-    for (const member of pids) {
-      if (performance.now() >= deadline) return null;
-      identities.push({ pid: member, birth: processBirth(member) });
-    }
-    return sameRoot() ? { pids, identities } : null;
-  } catch { return null; }
 }
 
 /** Observe a pending cancellation without sending signals. Completion is monotonic: after the
@@ -169,35 +116,6 @@ export function takeJobAdmission(dir, owner, processBirth) {
     return release;
   }
   return null;
-}
-
-// ── Process birth: /proc starttime + boot id (or a UTC ps lstart), so a recorded PID can be told from a reused one.
-/** A string naming the process's start, or null when it cannot be read (gone, or no procfs and no ps). */
-export function processBirth(pid) {
-  if (!Number.isInteger(Number(pid)) || Number(pid) <= 0) return null;
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    const start = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];
-    const boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-    if (start && boot) return `proc:${boot}:${start}`;
-  } catch { /* portable fallback below */ }
-  try {
-    const start = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], {
-      encoding: "utf8", timeout: 5000, env: { ...process.env, TZ: "UTC0", LC_ALL: "C", LANG: "C" },
-    }).trim();
-    // Version the canonical format: old ps records inherited TZ/locale, so a
-    // mismatch with them cannot prove that the original process has exited.
-    return start ? `ps-utc-v1:${start}` : null;
-  } catch { return null; }
-}
-
-const scheme = (birth) => String(birth).split(":", 1)[0];
-
-/** "same": recorded identity is this live process; "different": same scheme, other start (PID reused);
- *  "unknown": either side missing or the schemes differ, so nothing is proven. */
-export function compareBirth(recorded, current) {
-  if (!recorded || !current || scheme(recorded) !== scheme(current)) return "unknown";
-  return recorded === current ? "same" : "different";
 }
 
 // ── The one-browser lock (scratch/apex-browser.lock): owner stamp with start time, staleness, race-safe reaping.
