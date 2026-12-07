@@ -3139,6 +3139,8 @@ function compactDescription(name, d) {
   if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
   if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
+  if (name === "apex_select_specs") return "Tree — rank specs for a Git ref or named files and show the cheapest floor. Starts no tests. Skill: check-changes.";
+  if (name === "apex_verify_change_fast") return "Tree — run fast checks in the background and poll apex_job_status. Set sync:true to wait. Skill: check-changes.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
