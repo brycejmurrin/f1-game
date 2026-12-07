@@ -10,7 +10,21 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
-const load = () => vm.runInNewContext(SRC + "\n;BenchRun", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/bench-run.js") });
+const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
+function bootPerf(ctx) {
+  if (ctx.__perfSpansBooted) return;
+  vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  ctx.__perfSpansBooted = true;
+}
+function benchIn(ctx) {
+  vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  return vm.runInNewContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+}
+function benchInContext(ctx) {
+  bootPerf(ctx);
+  return vm.runInContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+}
+const load = () => benchIn({ performance: { now: () => 0 } });
 const J = (x) => JSON.parse(JSON.stringify(x));   // the VM's arrays and objects carry its realm's prototypes
 
 const leg = (api, p50s, extra) => Object.assign({ path: api, api, state: "done",
@@ -152,7 +166,7 @@ test("bench-run: wake lock is held while a plan runs, re-acquired on visible, re
     const ctx = { performance: { now: () => 0 }, navigator: { wakeLock }, setTimeout: () => 0, Log: { info: (_c, m) => calls.push(m) },
       localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } },
       location: { reload() {} }, document: { visibilityState: vis, addEventListener: (n, f) => { handlers[n] = f; }, getElementById: () => null, querySelectorAll: () => [] } };
-    const B = vm.runInNewContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+    const B = benchIn(ctx);
     return { B, ctx, handlers, calls };
   };
   const lockApi = () => { const s = { n: 0, released: 0, sentinels: [] };
@@ -178,8 +192,8 @@ test("bench-run: wake lock is held while a plan runs, re-acquired on visible, re
 
 test("bench-run: no wake lock API is silent; a refused request is logged and does not throw", async () => {
   const mk = (navigator) => { const logs = []; const store = {};
-    const B = vm.runInNewContext(SRC + "\n;BenchRun", { performance: { now: () => 0 }, navigator, Log: { info: (_c, m) => logs.push(m) },
-      localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem() {} } }, { filename: absSrc("js/perf/bench-run.js") });
+    const B = benchIn({ performance: { now: () => 0 }, navigator, Log: { info: (_c, m) => logs.push(m) },
+      localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem() {} } });
     return { B, logs }; };
   const none = mk({});
   await none.B.wake.acquire(); none.B.wake.release();
@@ -203,7 +217,7 @@ function quotaRun(quota, keys = {}) {
     rawSet: (k, v) => { try { localStorage.setItem(full(k), v); return true; } catch (_) { return false; } } };
   const ctx = { performance: { now: () => 0 }, setTimeout: () => 0, localStorage, GameStore: { store }, Log: { info: (_c, m) => logs.push(m) },
     location: { reload() { reloads.push(1); } } };
-  const B = vm.runInNewContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+  const B = benchIn(ctx);
   return { B, ls, reloads, logs };
 }
 
@@ -253,7 +267,7 @@ test("a graphics check survives the reload it initiated, and backgrounding a new
     const document = { hidden: false, getElementById: () => null, addEventListener: (type, fn) => { if (type === "visibilitychange") visibility.push(fn); } };
     const hide = () => { document.hidden = true; visibility.forEach(fn => fn()); };
     const ctx = { localStorage: ls, document, location: { reload: hide }, setTimeout: () => 0 };
-    const B = vm.runInNewContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+    const B = benchIn(ctx);
     B.create({ state: "menu" });
     return { B, hide };
   };
@@ -281,13 +295,14 @@ test("graphics check times 30 FPS draws on a 120 Hz display while the advanced r
       PerfGov: { autoRes: () => true, tierHold: () => false, setTierHold() {}, setAutoRes() {}, tier: () => 0 },
       RendererPicker: { liveThreeApi: () => "webgpu" },
     });
+    bootPerf(ctx);
     for (const module of ["render-rate", "gpu-test-run"]) {
       const source = "js/perf/" + module + ".js";
       vm.runInContext(readFileSync(absSrc(source), "utf8"), ctx, { filename: absSrc(source) });
     }
     const rate = vm.runInContext("RenderRate", ctx);
     rate.setMode("30");
-    const B = vm.runInContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+    const B = benchInContext(ctx);
     const plan = B.newPlan(id, {});
     plan.legs = plan.legs.slice(0, 1);
     plan.legs[0].state = "booting";
@@ -326,7 +341,8 @@ test("Graphics opens the real Benchmark dialog for arrangement without running a
   doc.getElementById = id => doc.querySelector("#" + id);
   const ctx = vm.createContext({document:doc, setTimeout(fn, ms){timers.set(ms,fn);},
     GameStore:{store:{raw(){return null;}, rawSet(...args){writes.push(args);}}}});
-  vm.runInContext(SRC + "\nBenchRun.create({});",ctx, { filename: absSrc("js/perf/bench-run.js") });
+  vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInContext(SRC + "\nBenchRun.create({});", ctx, { filename: absSrc("js/perf/bench-run.js") });
   timers.get(400)();
   panel.querySelector("#pm-bench-open").click();
   assert.equal(dialog.hidden,false);
@@ -347,7 +363,7 @@ test("bench-run never snapshots or restores the device-only bridge token (#6638)
       const document = { hidden: false, getElementById: () => null, addEventListener: (type, fn) => { if (type === "visibilitychange") visibility.push(fn); } };
       const ctx = vm.createContext({ localStorage: ls, document, location: { reload: () => { document.hidden = true; visibility.forEach(fn => fn()); } }, setTimeout: () => 0 });
       vm.runInContext(REG, ctx, { filename: absSrc("js/core/save-schema-registry.js") });
-      const B = vm.runInContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
+      const B = benchInContext(ctx);
       B.create({ state: "menu" });
       return { B, hide: () => ctx.location.reload() };
     };

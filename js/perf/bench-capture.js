@@ -25,7 +25,7 @@ const BenchCapture = (function () {
     "maxUniformBufferBindingSize", "maxComputeWorkgroupStorageSize", "maxColorAttachments", "maxSampledTexturesPerShaderStage",
     "maxVertexBuffers", "maxComputeInvocationsPerWorkgroup"];
 
-  const r2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
+  function r2(n) { return PerfSpans.r2(n); }
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const W = () => (typeof window !== "undefined" ? window : null);
   function safe(fn, dflt) { try { const v = fn(); return v === undefined ? dflt : v; } catch (_) { return dflt; } }

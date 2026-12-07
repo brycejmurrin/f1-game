@@ -47,8 +47,11 @@ function rig({ curveAt = null, k = 0.02, realRecorder = false, rafId } = {}) {
     PhoneRecorder: { start() { calls.recStart++; ctx.PhoneRecorder._on = true; return true; }, stop() { calls.recStop++; ctx.PhoneRecorder._on = false; }, isOn: () => !!ctx.PhoneRecorder._on },
   };
   if (realRecorder) {
+    const spans = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
     const src = readFileSync(join(ROOT, "js/perf/phone-recorder.js"), "utf8");
-    ctx.PhoneRecorder = vm.runInNewContext(src + "\n;PhoneRecorder", { performance: ctx.performance }, { filename: absSrc("js/perf/phone-recorder.js") });
+    const rec = { performance: ctx.performance };
+    vm.runInNewContext(spans, rec, { filename: absSrc("js/perf/spans.js") });
+    ctx.PhoneRecorder = vm.runInNewContext(src + "\n;PhoneRecorder", rec, { filename: absSrc("js/perf/phone-recorder.js") });
   }
   calls.hide = () => { ctx.document.hidden = true; calls.vis(); };
   const SoakRun = vm.runInNewContext(SRC + "\n;SoakRun", ctx);

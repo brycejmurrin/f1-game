@@ -15,6 +15,23 @@ const PerfSpans = vm.runInNewContext(src + ";PerfSpans", { performance: { now: (
 
 function fake() { let t = 0; const ps = PerfSpans.create(() => t); return { ps, tick: (d) => { t += d; } }; }
 
+test("PerfSpans.r2: two decimal places; null, NaN and non-finite → null", () => {
+  assert.equal(PerfSpans.r2(1.234), 1.23);
+  assert.equal(PerfSpans.r2(2.005), 2.01);
+  assert.equal(PerfSpans.r2(-0.006), -0.01);
+  assert.equal(PerfSpans.r2(null), null);
+  assert.equal(PerfSpans.r2(undefined), null);
+  assert.equal(PerfSpans.r2(NaN), null);
+  assert.equal(PerfSpans.r2("3.1"), 3.1);
+});
+
+test("PerfSpans.pct: nearest-rank on a sorted array; empty → null", () => {
+  const a = [16, 17, 18, 60];
+  assert.equal(PerfSpans.pct(a, 0.5), 17);
+  assert.equal(PerfSpans.pct(a, 0.99), 60);
+  assert.equal(PerfSpans.pct([], 0.5), null);
+});
+
 test("off by default: begin/end record nothing", () => {
   const { ps, tick } = fake();
   ps.begin("a"); tick(5); ps.end("a");
@@ -92,8 +109,8 @@ test("__apex.perf() on the booted game: ai/collide spans fill from step()", asyn
 
 test("measure(true) tags each phase with a detail.devtools track-entry; off emits nothing", () => {
   const calls = [];
-  const ctx = vm.runInNewContext(src + ";PerfSpans", { performance: { now: () => 0, measure: (n, o) => calls.push([n, o]) } });
-  let t = 0; const ps = ctx.create(() => t);
+  const PerfSpans = vm.runInNewContext(src + ";PerfSpans", { performance: { now: () => 0, measure: (n, o) => calls.push([n, o]) } });
+  let t = 0; const ps = PerfSpans.create(() => t);
   ps.on(true);
   ps.begin("audio"); t += 2; ps.end("audio");
   assert.equal(calls.length, 0, "measure is a separate opt-in");
@@ -111,8 +128,8 @@ test("measure(true) tags each phase with a detail.devtools track-entry; off emit
 });
 
 test("trace measures stay bounded without losing observer entries or unrelated timeline data", () => {
-  const ctx = vm.runInNewContext(src + ";PerfSpans", { performance }, { filename: absSrc("js/perf/spans.js") });
-  const ps = ctx.create();
+  const PerfSpans = vm.runInNewContext(src + ";PerfSpans", { performance }, { filename: absSrc("js/perf/spans.js") });
+  const ps = PerfSpans.create();
   const observer = new PerformanceObserver(() => {});
   observer.observe({ type: "measure" });
   const outside = "other:perf-spans-test", untouched = "apex:untouched-test";
@@ -142,8 +159,8 @@ test("trace measures stay bounded without losing observer entries or unrelated t
 });
 
 test("reset and disabling trace measures release partial batches without disabling span recording", () => {
-  const ctx = vm.runInNewContext(src + ";PerfSpans", { performance }, { filename: absSrc("js/perf/spans.js") });
-  const ps = ctx.create();
+  const PerfSpans = vm.runInNewContext(src + ";PerfSpans", { performance }, { filename: absSrc("js/perf/spans.js") });
+  const ps = PerfSpans.create();
   const names = ["reset-test", "toggle-test"];
   const emit = (name) => { ps.begin(name); ps.end(name); };
   try {
