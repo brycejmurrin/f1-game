@@ -601,6 +601,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **mcp/apex-claude-agents.mjs** | Existing-server Claude tool descriptor and handler (reads only); no separate server or credential store. | — |
+| **mcp/apex-cursor-control.mjs** | Manage repository-scoped Cursor Cloud agents and runs. | — |
 | **mcp/apex-evidence-compare.mjs** | Compare two saved, version-pinned job PNGs without opening a browser. | — |
 | **mcp/apex-evidence-pack.mjs** | Assemble saved job evidence links, exact read arguments and an optional contact sheet. | — |
 | **mcp/apex-extras.mjs** | Handlers for apex_track (track session), apex_job_* (background CLIs), apex_profile and apex_ui_fit / apex_ui_shot. | check-changes |
@@ -663,6 +664,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/mcp-smoke.mjs** | Pokes repo MCP wrappers (apex_status, chrome-devtools status, js-debugger/apex-lsp list-tools, probe help). No Chromium. | check-changes |
 | **mcp/mcp-stdio-host.mjs** | Validate-and-respond JSON-RPC envelope shared by the three JS MCP stdio servers. | — |
 | **mcp/member-check.mjs** | apex-lsp diag APX1/APX2: a call or read of a Module.member or factory-instance member nothing defines. | — |
+| **mcp/npx-pin.sh** | Sourced by the npx MCP launchers: exec a pinned package as the stdio server, bounding only a cold download. | mcp-probe |
 | **mcp/output-level-mcp.mjs** | Wrap a stdio MCP server with bounded output levels and saved-result retrieval. | — |
 | **mcp/output-level-mcp.sh** | Agent MCP entrypoint: compact by default; outputLevel diagnostic/full and saved-result retrieval for every tool. | check-changes |
 | **mcp/playwright-mcp.sh** | Official `@playwright/mcp@0.0.79` wrapper (help/status/run): the `playwright-official` stdio server. | survey-ui-matrix / css-play / mcp-probe |
@@ -702,6 +704,7 @@ Container bootstrap: browsers and the Cursor Cloud install.
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **env/apex-lightsail-preflight.py** | Check pinned SSH access through managed Tailscale and the two Apex worker revisions from a Cloud executor. | mcp-probe |
 | **env/apex-memory.mjs** | List, show, and retire `.claude/memory` topic files from any host; no assume-unchanged. | agent-config |
 | **env/chat-mcp-service.mjs** | Idempotent private tunnel startup, bounded restart supervision and environment readiness diagnostics. | mcp-probe |
 | **env/cloud-agent-install.sh** | Cursor Cloud dashboard `install`: best-effort mesa/vulkan/xvfb, then `install-browsers.sh`, then the MCP clones. | check-changes |

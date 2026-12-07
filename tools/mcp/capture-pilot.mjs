@@ -27,9 +27,12 @@ const TOOLS = new Map([
 
 const invalid = message => new McpError(ErrorCode.InvalidParams, message);
 
-export function createCapturePilot(endpoint) {
+export function createCapturePilot(endpoint, checkout = process.env.APEX_CAPTURE_WORKER_CHECKOUT || CHECKOUT) {
   if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/mcp$/.test(endpoint) || !URL.canParse(endpoint)) {
     throw new Error('APEX_CAPTURE_WORKER_URL must be a loopback HTTP /mcp URL with an explicit port');
+  }
+  if (!/^[0-9a-f]{40}$/.test(checkout)) {
+    throw new Error('APEX_CAPTURE_WORKER_CHECKOUT must be a full Git commit SHA');
   }
 
   async function rpc(method, params, signal) {
@@ -51,7 +54,7 @@ export function createCapturePilot(endpoint) {
   async function workerStatus(signal) {
     const result = await callApex('apex_status', {}, signal);
     const status = result.structuredContent;
-    if (result.isError || status?.ok !== true || status.server?.checkout !== CHECKOUT || status.server?.stale !== false) {
+    if (result.isError || status?.ok !== true || status.server?.checkout !== checkout || status.server?.stale !== false) {
       throw new Error('Capture worker checkout or server freshness could not be verified');
     }
     return result;

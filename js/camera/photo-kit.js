@@ -48,7 +48,7 @@ const PhotoKit = (function () {
       name: String(mark.name || ("Mark " + (list.length + 1))).slice(0, 40),
       eye: eye,
       target: target,
-      fov: clamp(fin(+mark.fov) ? +mark.fov : 60, 20, 110),
+      fov: clamp(fin(+mark.fov) ? +mark.fov : 60, CamTune.FOV_MIN, CamTune.FOV_MAX),
       roll: clamp(fin(+mark.roll) ? +mark.roll : 0, -45, 45),
       t: Date.now(),
     };

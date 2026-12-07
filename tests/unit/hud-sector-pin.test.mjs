@@ -38,7 +38,7 @@ function boot({ ghostAt = null } = {}) {
     setTimeout: () => 1, clearTimeout: () => {}, performance: { now: () => 1000 },
   };
   sb.window = sb;
-  for (const f of ["js/ui/live-region.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/race/race-control.js", "js/ui/hud-readouts.js", "js/ui/hud.js"]) {
+  for (const f of ["js/ui/live-region.js", "js/ui/hud-minimap.js", "js/ui/hud-radio-lane.js", "js/race/race-control.js", "js/ui/hud-readouts.js", "js/ui/hud-fit.js", "js/ui/hud.js"]) {
     loadDom(sb);
     vm.runInNewContext(src(f), sb, { filename: absSrc(f) });
   }

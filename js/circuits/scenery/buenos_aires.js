@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["buenos_aires"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack,
-        bush, ridge, building, grandstandEx, spectatorHill, terrace,
+        bush, ridge, landmarkKit, building, grandstandEx, spectatorHill, terrace,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         cameraTower, sponsorHoarding,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
@@ -211,18 +211,14 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [115, 34, 150, 34, 12, 5, [0.22, 0.44, 0.20]],
-        [210, 24, 200, 46, 15, 6, [0.19, 0.38, 0.19]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 30;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 30, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [115, 34, 150, 34, 12, 5, [0.22, 0.44, 0.20]],
+          [210, 24, 200, 46, 15, 6, [0.19, 0.38, 0.19]],
+        ],
+      });
       // Porteño apartment blocks — mid-rise, pale, densely packed.
       {
         const k = K(0.62);

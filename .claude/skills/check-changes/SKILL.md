@@ -53,7 +53,7 @@ Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/`
 never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`), arm the `wait:` line it prints, then
 `tooling-fast --last` (verdict and FAIL blocks; exit 0/1, 2 no log, 3 running). Other waits:
 `node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command:
-it ENDS at the verdict. Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
+it ENDS at the verdict. A Cursor worker never uses `--background`: run `node tools/ci/wait-for.mjs --log-matches <log> '<re>' --timeout 9` in the foreground (exit 124 means run once more, then report). Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
 (`= tooling-fast passed|failed (<n> files, <m> failed)`; a `test-bg` log's `= bg exit N`); never the process table.
 
 The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extensions; two calls: rule 12).

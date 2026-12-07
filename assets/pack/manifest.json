@@ -5,7 +5,7 @@
     "albedo": "mat-albedo-256.png",
     "normal": "mat-normal-256.png",
     "albedoMd5": "d7c21c5f34dc46cffd4f279654952a91",
-    "normalMd5": "95a9d4bd450f745d82a66f0eeef80148",
+    "normalMd5": "c1ded820ff510e762510a0772029dbaf",
     "layers": [
       {
         "mat": 1,
@@ -125,7 +125,7 @@
       "albedo": "mat-albedo-128.png",
       "normal": "mat-normal-128.png",
       "albedoMd5": "65e32c76512843491b211ffec92e65c9",
-      "normalMd5": "2793b6b4827222ef2a6d7f89862dfcb3",
+      "normalMd5": "11cc0d34fcdcd4e0781fd60cb99fa3aa",
       "layers": [
         {
           "mat": 1,
@@ -246,7 +246,7 @@
       "albedo": "mat-albedo-512.png",
       "normal": "mat-normal-512.png",
       "albedoMd5": "a8d34b61951fd78d9aa353f44f66c3bf",
-      "normalMd5": "790be64a3c6f61e001a2c70772e44cac",
+      "normalMd5": "a3c0654e3cb18c53bc4bf25ad47669f4",
       "layers": [
         {
           "mat": 1,

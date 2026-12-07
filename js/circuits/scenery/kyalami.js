@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["kyalami"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat,
-        tree, ridge, building, spectatorHill, sponsorHoarding,
+        tree, ridge, landmarkKit, building, spectatorHill, sponsorHoarding,
         broadcastCompound, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         addBox, addCyl, addFrustum, forestEdge,
@@ -365,19 +365,15 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [150, 40, 180, 50, 10, 6, [0.40, 0.38, 0.22]],
-        [280, 32, 250, 70, 20, 12, [0.34, 0.34, 0.24]],
-        [440, 24, 320, 92, 36, 20, [0.38, 0.40, 0.40]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 36;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 34)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 36, skirt: 34,
+        hash, onTrack, ridge,
+        rings: [
+          [150, 40, 180, 50, 10, 6, [0.40, 0.38, 0.22]],
+          [280, 32, 250, 70, 20, 12, [0.34, 0.34, 0.24]],
+          [440, 24, 320, 92, 36, 20, [0.38, 0.40, 0.40]],
+        ],
+      });
       for (const [ang, r, baseR, topR, h] of [
         [0.55, 1.00, 150, 78, 44], [0.86, 1.16, 118, 62, 34],
         [1.18, 0.94, 132, 68, 39], [1.62, 1.22,  96, 48, 28],

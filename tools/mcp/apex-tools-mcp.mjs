@@ -35,6 +35,7 @@ import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
+import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
@@ -334,11 +335,12 @@ function occupancyRefuse() {
       bg.browserRunning.length ? "test-bg" : null,
       pw.suite ? "`playwright test`" : null,
       pw.hostBrowser ? "Playwright MCP browser (`browser_*`)" : null,
+      pw.browserUse ? "browser-use's own Chromium (`browser_exec`)" : null,
     ].filter(Boolean).join(" + ");
     return refuse(
       "playwright_live",
       `${who || "A Playwright process"} is live.`,
-      "Wait for test-bg (`node tools/ci/test-bg.mjs --status`) or close the host MCP browser (`browser_close`) before apex_* browser tools.",
+      "Wait for test-bg (`node tools/ci/test-bg.mjs --status`) or close the host MCP browser (`browser_close`) before apex_* browser tools; browser-use's own Chromium exits with its server (or start apex_debug_chrome first so browser_exec attaches to that one).",
     );
   }
   return null;
@@ -469,6 +471,7 @@ const CATALOG = [
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
   HARNESS_INBOX,
+  CURSOR_CONTROL,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -1771,7 +1774,9 @@ function hudResult(name, result, args = {}) {
   let structured, text, links;
   if (name === "apex_hud_shot") {
     const c = sum.cells[0] || {};
-    structured = { ...base, cell: c.id, shot: c.shot || null, lit: c.lit, state: c.state, error: c.error || null,
+    // `error` is typed string in HUD_RESULT_SCHEMA: omit it when the cell has none. A literal `error: null` fails
+    // the published outputSchema, so the sync (async:false) call came back as MCP -32602 with the PNG already written.
+    structured = { ...base, cell: c.id, shot: c.shot || null, lit: c.lit, state: c.state, ...(c.error ? { error: String(c.error) } : {}),
       findings: c.findings || [], measurements: c.measurements || [] };
     const fs1 = structured.findings;
     text = `${c.id}: ${fs1.length} finding(s)${c.error ? ` — cell error: ${c.error}` : ""}${c.shot ? ` — shot ${c.shot}` : ""}\n` + fs1.slice(0, 20).map(line).join("\n");
@@ -2884,6 +2889,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     return read(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
+  if (name === CURSOR_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlCursor(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
 
   const kind = toolKind(known);
   // The pinned VM routes stay local and take no browser lock or occupancy gate.
@@ -3145,6 +3156,7 @@ function compactDescription(name, d) {
   if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
   if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
+  if (name === CURSOR_CONTROL.name) return "Tree — scoped Cursor Cloud lifecycle.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3326,12 +3338,13 @@ function extras() {
 
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
-// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor tools are reads only (2026-11-03): no agent
-// session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
+// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor reads stay read-only (2026-11-03).
+// apex_cursor_control is the one write: this checkout's GitHub origin, no delete, no account-wide cancel
+// (docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR READS ONLY — scoped sessions across harnesses: apex_harness_sessions; Cursor CLI wrapper: apex_cursor_agents; Claude CLI wrapper: apex_claude_agents. " +
-    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
+  "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
+    "apex_cursor_agents stays read-only. GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +

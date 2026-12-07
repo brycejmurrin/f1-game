@@ -58,6 +58,40 @@ function countingContext() {
   return { ctx, nodes, created: () => created, resetCreated: () => { created = 0; } };
 }
 
+function installLayerBus(ga) {
+  const reg = [];
+  function fire(phase, event, args) {
+    for (let i = 0; i < reg.length; i++) {
+      const bag = reg[i].hooks && reg[i].hooks[phase];
+      const fn = bag && bag[event];
+      if (typeof fn === "function") {
+        try { fn.apply(null, args || []); } catch (e) { /* a layer must not break the engine */ }
+      }
+    }
+  }
+  ga.registerLayer = (name, hooks) => {
+    const row = { name, hooks };
+    const i = reg.findIndex((r) => r.name === name);
+    if (i >= 0) reg[i] = row; else reg.push(row);
+    return true;
+  };
+  const bind = (method, event) => {
+    const orig = ga[method];
+    ga[method] = function () {
+      if (event === "sfxEnabled") fire("before", event, arguments);
+      const r = typeof orig === "function" ? orig.apply(this, arguments) : undefined;
+      fire("after", event, arguments);
+      return r;
+    };
+  };
+  bind("setEngine", "setEngine");
+  bind("stopEngine", "stop");
+  bind("setGridIdle", "gridIdle");
+  bind("startEngine", "start");
+  bind("setSfxEnabled", "sfxEnabled");
+  return ga;
+}
+
 function boot(opts) {
   const o = opts || {};
   const { ctx, nodes, created, resetCreated } = countingContext();
@@ -72,7 +106,7 @@ function boot(opts) {
     track: { total: 5000, props: o.props || [] },
     player: o.player || { s: 50, pos: 5, finished: false },
   };
-  const GameAudio = {
+  const GameAudio = installLayerBus({
     _stub: false,
     enabled: () => true,
     context: () => ctx,
@@ -83,7 +117,7 @@ function boot(opts) {
     setSfxEnabled(b) { sfxEnabled = !!b; return sfxEnabled; },
     finish() {},
     startEngine() {},
-  };
+  });
   const sb = {
     Math, console, Object, Array, Number, String, isFinite, Float32Array,
     GameAudio,
@@ -310,11 +344,11 @@ test("crowd reattaches after an AudioContext rebuild (startEngineGraph bypass)",
   const results = { hidden: true };
   const G = { state: "race", paused: false, photoMode: false, track: { total: 5000, props: [] },
     player: { s: 50, pos: 5, finished: false } };
-  const GameAudio = {
+  const GameAudio = installLayerBus({
     _stub: false, enabled: () => true,
     context: () => liveCtx, sfxBus: () => liveBus,
     setEngine() {}, stopEngine() {}, setGridIdle() {}, setSfxEnabled() {}, finish() {}, startEngine() {},
-  };
+  });
   const sb = { Math, console, Object, Array, Number, String, isFinite, Float32Array, GameAudio,
     document: { getElementById: (id) => (id === "results" ? results : null) } };
   sb.window = sb;

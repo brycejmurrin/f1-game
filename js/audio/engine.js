@@ -191,11 +191,72 @@ var GameAudio = (function () {
     } catch (e) { return true; }
   })();
   let layerIdleTimer = null;
+  // One registry. Crowd, ERS and rivals register hooks instead of replacing
+  // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers.
+  // A name replaces its previous hooks. order defaults: rivals 10, crowd 20, ers 30.
+  const LAYER_ORDER = { rivals: 10, crowd: 20, ers: 30 };
+  const LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
+  /**
+   * @typedef {{ order?: number, idle?: (on: boolean) => void, before?: Record<string, Function>, after?: Record<string, Function> }} AudioLayerHooks
+   * @type {{ name: string, order: number, hooks: AudioLayerHooks }[]}
+   */
+  const regLayers = [];
+  function registerLayer(name, hooks) {
+    if (typeof name !== "string" || !name || !hooks || typeof hooks !== "object") return false;
+    const order = typeof hooks.order === "number" ? hooks.order : (LAYER_ORDER[name] != null ? LAYER_ORDER[name] : 50);
+    const row = { name, order, hooks };
+    let at = -1;
+    for (let i = 0; i < regLayers.length; i++) if (regLayers[i].name === name) { at = i; break; }
+    if (at >= 0) regLayers[at] = row; else regLayers.push(row);
+    regLayers.sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return true;
+  }
+  function fireLayers(phase, event, args) {
+    for (let i = 0; i < regLayers.length; i++) {
+      const bag = regLayers[i].hooks && regLayers[i].hooks[phase];
+      const fn = bag && bag[event];
+      if (typeof fn !== "function") continue;
+      try { args ? fn.apply(null, args) : fn(); } catch (e) { /* a layer must not break the engine */ }
+    }
+  }
+  function callLayerIdle(name, mod, on) {
+    /** @type {((on: boolean) => void) | null} */
+    let fn = null;
+    for (let i = 0; i < regLayers.length; i++) {
+      if (regLayers[i].name !== name) continue;
+      const candidate = regLayers[i].hooks && regLayers[i].hooks.idle;
+      if (typeof candidate === "function") fn = candidate;
+      break;
+    }
+    try {
+      if (fn) fn(on);
+      else if (mod && typeof mod.idle === "function") mod.idle(on);
+    } catch (e) { /* stub / mid-teardown */ }
+  }
+  function layerMod(name) {
+    if (name === "rivals") return typeof RivalAudio !== "undefined" ? RivalAudio : null;
+    if (name === "crowd") return typeof CrowdAudio !== "undefined" ? CrowdAudio : null;
+    return typeof ErsLayer !== "undefined" ? ErsLayer : null;
+  }
   function idleLayers(on) {
-    const mods = [typeof RivalAudio !== "undefined" ? RivalAudio : null,
-      typeof CrowdAudio !== "undefined" ? CrowdAudio : null, typeof ErsLayer !== "undefined" ? ErsLayer : null];
-    for (const m of mods) {
-      try { if (m && typeof m.idle === "function") m.idle(on); } catch (e) { /* stub / mid-teardown */ }
+    callLayerIdle("rivals", layerMod("rivals"), on);
+    callLayerIdle("crowd", layerMod("crowd"), on);
+    callLayerIdle("ers", layerMod("ers"), on);
+  }
+  function adoptAudioLayers() {
+    // This IIFE has not assigned `var GameAudio` yet, so audio() is still the stub.
+    const ga = GameAudioSignal.audio();
+    const q = ga && ga._layerQueue;
+    if (q && q.length) {
+      for (let i = 0; i < q.length; i++) if (q[i] && q[i].hooks) registerLayer(q[i].name, q[i].hooks);
+      q.length = 0;
+    }
+    if (!LAYER_KEY) return;
+    const names = ["rivals", "crowd", "ers"];
+    for (let i = 0; i < names.length; i++) {
+      const mod = layerMod(names[i]);
+      const hooks = mod && mod[LAYER_KEY];
+      if (hooks && typeof hooks === "object") registerLayer(names[i], hooks);
     }
   }
   function scheduleLayerIdle() {
@@ -2685,6 +2746,27 @@ var GameAudio = (function () {
   let _onInterrupted = null;
   /** fn() when the platform interrupts the audio session (an iOS call, Siri). */
   function onInterrupted(fn) { _onInterrupted = typeof fn === "function" ? fn : null; }
+  // Public start/stop/setEngine/grid/sfx only. Internal calls keep the closures,
+  // which is what a replaced GameAudio.startEngine used to see.
+  function startEnginePublic() { startEngine(); fireLayers("after", "start"); }
+  function stopEnginePublic() { stopEngine(); fireLayers("after", "stop"); }
+  function setEnginePublic() {
+    const r = setEngine.apply(null, arguments);
+    fireLayers("after", "setEngine");
+    return r;
+  }
+  function setGridIdlePublic(player, opts) {
+    const r = setGridIdle(player, opts);
+    fireLayers("after", "gridIdle");
+    return r;
+  }
+  function setSfxEnabledPublic(b) {
+    fireLayers("before", "sfxEnabled", [b]);
+    const r = setSfxEnabled(b);
+    fireLayers("after", "sfxEnabled", [r]);
+    return r;
+  }
+  adoptAudioLayers();
   return {
     onInterrupted,
     init,
@@ -2712,12 +2794,13 @@ var GameAudio = (function () {
     enabled,
     initOffline,
     renderOffline,
-    startEngine,
-    stopEngine,
+    registerLayer,
+    startEngine: startEnginePublic,
+    stopEngine: stopEnginePublic,
     enginePlaybackGeneration: () => engineActionGeneration,
     stopEngineIfGeneration(generation) { if (generation !== engineActionGeneration) return false; setSkid(0); stopEngine(); return true; },
-    setEngine,
-    setGridIdle,
+    setEngine: setEnginePublic,
+    setGridIdle: setGridIdlePublic,
     feedReplayScrub,
     syncReplayRpms,
     resetReplayScrub,
@@ -2817,7 +2900,7 @@ var GameAudio = (function () {
     musicSource,
     sourceCounts,
     setSfxVolume,
-    setSfxEnabled,
+    setSfxEnabled: setSfxEnabledPublic,
     // Test hook: mix-duck latch under announcer/radio (Job 5). sfx is the
     // composed bus target; lin / attackTau / releaseTau are the ramp contract.
     mixDuck() { return mix.snapshot(); },
