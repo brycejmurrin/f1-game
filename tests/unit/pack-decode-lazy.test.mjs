@@ -26,7 +26,7 @@ const require = createRequire(import.meta.url);
 
 const MANIFEST = require("../../tools/manifest.cjs");
 const PACK = path.join(ROOT, "assets", "pack");
-const PD_REL = "js/render/shared/pack-decode.js", AS_REL = "js/render/shared/assets.js";
+const STRIP_REL = "js/render/shared/strip.js", PD_REL = "js/render/shared/pack-decode.js", AS_REL = "js/render/shared/assets.js";
 
 const MAT_N = +/const MAT_LAYERS = (\d+);/.exec(read(AS_REL))[1];
 const packManifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
@@ -38,6 +38,7 @@ const BEFORE_PIX = 1114112;
 
 function pdContext() {
   const ctx = vm.createContext({ Uint8Array, DataView, Promise, DecompressionStream, String, Error, Array, Math });
+  vm.runInContext(read(STRIP_REL), ctx, { filename: absSrc(STRIP_REL) });
   vm.runInContext(read(PD_REL), ctx, { filename: absSrc(PD_REL) });
   return vm.runInContext("PackDecode", ctx);
 }
@@ -68,11 +69,11 @@ test("PackDecode.stripBytes refuses what it cannot read (null: the caller decode
 });
 
 test("LAZY_PACK_DECODE: a lazy group, off the boot wall, rostered, and claimed by the packDecode door", () => {
-  assert.deepEqual(MANIFEST.LAZY_PACK_DECODE, [PD_REL]);
+  assert.deepEqual(MANIFEST.LAZY_PACK_DECODE, [STRIP_REL, PD_REL]);
   assert.deepEqual(MANIFEST.LAZY_PACK_DECODE_EDGES, []);
-  assert.ok(!MANIFEST.FULL.includes(PD_REL), "not on FULL");
-  assert.doesNotMatch(read("index.html"), /pack-decode\.js/, "no <script> tag on the boot wall");
-  assert.match(read("js/roster.js"), /LAZY_PACK_DECODE: \[\s*"js\/render\/shared\/pack-decode\.js"/, "rostered for the loader");
+  assert.ok(!MANIFEST.FULL.includes(PD_REL) && !MANIFEST.FULL.includes(STRIP_REL), "not on FULL");
+  assert.doesNotMatch(read("index.html"), /pack-decode\.js|shared\/strip\.js/, "no <script> tag on the boot wall");
+  assert.match(read("js/roster.js"), /LAZY_PACK_DECODE: \[\s*"js\/render\/shared\/strip\.js",\s*"js\/render\/shared\/pack-decode\.js"/, "rostered for the loader");
   assert.match(read("js/core/lazy-bundles.js"), /packDecode: bundle\("LAZY_PACK_DECODE"/, "a BUNDLES descriptor");
   assert.doesNotMatch(read(AS_REL), /function _inflate|function _unfilterRows/, "the reader left assets.js");
 });
@@ -114,6 +115,7 @@ test("Assets: a failed packDecode door decodes ImageBitmaps; the next load asks 
 
 test("Assets: a resolved packDecode door takes the bytes path, no ImageBitmap", async () => {
   const { A, calls, uploads } = assetsWithDoor(async (sb) => {
+    vm.runInContext(read(STRIP_REL), sb, { filename: absSrc(STRIP_REL) });
     vm.runInContext(read(PD_REL), sb, { filename: absSrc(PD_REL) });   // what the door's script tag does
     return true;
   });

@@ -79,8 +79,11 @@ test("each host's hook config points at an executable guard that exists", () => 
   assert.match(codex.hooks.PreToolUse[0].hooks[0].command, /\.codex\/hooks\/shell-guard\.sh/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.match(pkg.scripts.prepare || "", /git config core\.hooksPath \.githooks/, "npm install must activate .githooks");
-  assert.match(cursor.hooks.beforeMCPExecution[0].command, /\.cursor\/hooks\/mcp-guard\.sh/);
-  assert.equal(cursor.hooks.beforeMCPExecution[0].failClosed, true, "a crashed MCP guard must block, not pass");
+  const mcp = cursor.hooks.preToolUse.find((h) => String(h.command).includes("mcp-guard.sh"));
+  assert.ok(mcp, "mcp-guard runs on preToolUse; beforeMCPExecution does not run on cloud agents");
+  assert.equal(cursor.hooks.beforeMCPExecution, undefined);
+  assert.equal(mcp.failClosed, true, "a crashed MCP guard must block, not pass");
+  assert.equal(/\^MCP:/.test(mcp.matcher), true);
   for (const f of [".codex/hooks/shell-guard.sh", ".codex/hooks/mcp-guard.sh", ".cursor/hooks/shell-guard.sh", ".cursor/hooks/mcp-guard.sh",
     ".cursor/hooks/edit-guard.sh", ".githooks/pre-commit", ".githooks/pre-push", ".claude/hooks/bash-guard.sh", ".claude/hooks/github-mcp-guard.sh",
     ".claude/hooks/protect-files.sh", ".claude/hooks/mcp-browser-guard.sh"])
@@ -114,8 +117,14 @@ test("the three doors guard the same GitHub tool set", () => {
   const codexSh = fs.readFileSync(path.join(ROOT, ".codex/hooks/mcp-guard.sh"), "utf8");
   assert.deepEqual(ops(codexSh.match(/\(([a-z_|]+)\)", data\["tool_name"\]/)[1]), guarded, ".codex/hooks/mcp-guard.sh normaliser");
   assert.ok(guarded.includes("issue_write") && guarded.includes("disable_pr_auto_merge") && guarded.includes("update_pull_request_branch"));
-  // Cursor's door has no matcher: every MCP call reaches the table, and the table passes the rest
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/hooks.json"), "utf8")).hooks.beforeMCPExecution[0].matcher, undefined);
+  // Cursor's preToolUse matcher is the cloud spelling MCP:<tool>, not a GitHub-op allowlist,
+  // so every MCP call reaches the table and the table passes the rest.
+  const cursorDoor = JSON.parse(fs.readFileSync(path.join(ROOT, ".cursor/hooks.json"), "utf8")).hooks.preToolUse
+    .find((h) => h.command.includes("mcp-guard.sh"));
+  const doorRe = new RegExp(cursorDoor.matcher);
+  assert.equal(doorRe.test("MCP:merge_pull_request") && doorRe.test("MCP:pull_request_read"), true, cursorDoor.matcher);
+  assert.equal(doorRe.test("Read"), false);
+  assert.equal(cursorDoor.matcher.includes("merge_pull_request"), false);
 });
 
 const guard = (payload) => spawnSync("bash", [path.join(ROOT, ".cursor/hooks/shell-guard.sh")],
