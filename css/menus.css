@@ -111,10 +111,8 @@
    keeps the two 2-up columns on the same vertical tracks (measured 205 vs 203
    on 1280 before this). Color stays transparent on the red doors. */
 #menu-buttons :is(#menu-hero, #menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn { border-color: transparent; }
-/* width: 100% is REDUNDANT in the cascade (#menu-buttons .bigbtn at (1,1,0)
-   already wins it on every branch) and KEPT on purpose: tests/unit/title-menu-even
-   pins this exact declaration as the contract that 2-up cells fill, and
-   asserts `width: auto` never appears here. A pin is worth more than a line. */
+/* width: 100% is REDUNDANT in the cascade and KEPT: tests/unit/title-menu-even
+   pins it as the contract that 2-up cells fill (never `width: auto`). */
 #menu-buttons :is(#menu-primary, #menu-explore, #menu-secondary).balanced-row > .bigbtn { width: 100%; min-width: 0; }
 /* A DOOR IS NEVER NARROWER THAN ITS LONGEST WORD: min-content lets the balanced
    row wrap a door onto its own line instead of clipping its label. */
@@ -133,9 +131,9 @@
     white-space: normal; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.15;
   }
 }
-/* 844×390: ≤899 min-content wrapped RACE A FRIEND / dropped GARAGE (CI 37469163266).
-   #1537: wrap+balance (not nowrap) so RACE A FRIEN / PHOTO STUDI stay full. */
-@media (max-width: 899px) and (min-height: 370px) {
+/* 844×390, 852×368 (#9046): min-content dropped GARAGE (CI 37469163266); #1537 wrap+balance.
+   Under 360 floorTier scrolls the doors, so min-content holds. */
+@media (max-width: 899px) and (min-height: 360px) {
   #menu-buttons :is(#menu-primary, #menu-explore, #menu-secondary).balanced-row > .bigbtn { min-width: 0; }
   #menu-buttons #menu-primary.balanced-row > .bigbtn {
     white-space: normal; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.15;
