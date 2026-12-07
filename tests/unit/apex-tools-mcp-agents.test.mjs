@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
+import { controlClaudeManaged } from "../../tools/mcp/apex-claude-managed-control.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
 const cursorBody = (r) => JSON.parse(r.stdout);
@@ -184,7 +185,7 @@ test("Claude Managed Agents scopes GETs by agent and paginates only visible even
 
 test("Claude Managed Agents bounds empty-page scanning and rejects a cyclic continuation", async () => {
   const agentId = "agent_fixture";
-  const sessionId = "session_fixture";
+  const sessionId = "sesn_fixture";
   let eventReads = 0;
   let cyclic = false;
   const fetchImpl = async (url) => {
@@ -202,6 +203,82 @@ test("Claude Managed Agents bounds empty-page scanning and rejects a cyclic cont
   const next = await readHarnessSessions({ ...args, cursor: page.nextCursor }, config);
   assert.equal(next.error, "provider_error");
   assert.equal(eventReads, 9);
+});
+
+test("Claude Managed Agents lifecycle scopes writes and preserves event order", async (t) => {
+  const root = mkOutsideTemp("apex-claude-control-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  execFileSync("git", ["-C", root, "config", "remote.origin.url", "https://github.com/brycejmurrin/f1-game.git"]);
+  const env = {
+    ANTHROPIC_API_KEY: "read-fixture", APEX_CLAUDE_WRITE_API_KEY: "write-fixture",
+    APEX_CLAUDE_AGENT_ID: "agent_fixture", APEX_CLAUDE_ENVIRONMENT_ID: "env_fixture",
+  };
+  const sessionId = "sesn_fixture";
+  const resource = { type: "github_repository", url: "https://github.com/brycejmurrin/f1-game" };
+  const owned = {
+    id: sessionId, agent: { id: env.APEX_CLAUDE_AGENT_ID }, environment_id: env.APEX_CLAUDE_ENVIRONMENT_ID,
+    resources: [resource], status: "idle",
+  };
+  let current = owned;
+  let failure = null;
+  const posts = [];
+  const send = (args, overrides = {}) => controlClaudeManaged(args, {
+    root, env, ...overrides, fetchImpl: async (url, init) => {
+      assert.equal(url.origin, "https://api.anthropic.com");
+      assert.equal(init.headers["x-api-key"], env.APEX_CLAUDE_WRITE_API_KEY);
+      assert.equal(init.headers["anthropic-beta"], "managed-agents-2026-04-01");
+      if (init.method === "GET") {
+        assert.equal(url.pathname, `/v1/sessions/${sessionId}`);
+        return Response.json(current);
+      }
+      const body = init.body && JSON.parse(init.body);
+      posts.push({ path: url.pathname, body });
+      if (failure) return Response.json({}, { status: failure });
+      if (url.pathname.endsWith("/events")) {
+        return Response.json({ data: body.events.map(({ type }, i) => ({ type, id: `sevt_fixture${i}` })) });
+      }
+      return Response.json(url.pathname.endsWith("/archive") ? { ...owned, archived_at: "2026-12-07T00:00:00Z" } : owned);
+    },
+  });
+  const start = { operation: "start", prompt: "first" };
+  assert.equal((await send({ ...start, dryRun: true }, { env: {} })).dryRun, true);
+  assert.equal((await send({ ...start, ref: "main/../other" })).error, "bad_args");
+  assert.equal((await send(start, { env: { ...env, APEX_CLAUDE_WRITE_API_KEY: env.ANTHROPIC_API_KEY } })).error, "credential_scope_required");
+  assert.equal(posts.length, 0);
+  assert.equal((await send(start)).sessionId, sessionId);
+  assert.deepEqual(posts[0], { path: "/v1/sessions", body: {
+    agent: env.APEX_CLAUDE_AGENT_ID,
+    environment_id: env.APEX_CLAUDE_ENVIRONMENT_ID,
+    initial_events: [{ type: "user.message", content: [{ type: "text", text: "first" }] }],
+    resources: [{ ...resource, checkout: { type: "branch", name: "claude/f1-game-project-26h3ng" } }],
+  } });
+  assert.deepEqual((await send({ operation: "followup", sessionId, prompt: "next" })).eventIds, ["sevt_fixture0"]);
+  assert.deepEqual((await send({ operation: "steer", sessionId, prompt: "redirect" })).eventIds, ["sevt_fixture0", "sevt_fixture1"]);
+  assert.deepEqual(posts[2].body.events, [{ type: "user.interrupt" }, { type: "user.message", content: [{ type: "text", text: "redirect" }] }]);
+  const archive = { operation: "archive", sessionId };
+  current = { ...owned, status: "running" };
+  assert.equal((await send(archive)).error, "session_running");
+  assert.equal((await send({ operation: "cancel", sessionId })).ok, true);
+  assert.deepEqual(posts[3].body.events, [{ type: "user.interrupt" }]);
+  for (const foreign of [
+    { ...owned, agent: { id: "agent_other" } },
+    { ...owned, environment_id: "env_other" },
+    { ...owned, resources: [resource, { ...resource, url: "https://github.com/brycejmurrin/other" }] },
+  ]) {
+    current = foreign;
+    assert.equal((await send(archive)).error, "session_out_of_scope");
+  }
+  assert.equal(posts.length, 4);
+  current = owned;
+  failure = 503;
+  assert.equal((await send(archive)).error, "outcome_unknown");
+  failure = null;
+  assert.equal((await send(archive)).archived, true);
+  current = { ...owned, archived_at: "2026-12-07T00:00:00Z" };
+  assert.equal((await send(archive)).archived, true);
+  assert.equal((await send({ operation: "followup", sessionId, prompt: "no" })).error, "session_archived");
+  assert.equal(posts.length, 6);
 });
 
 test("Claude local SDK reads enforce the checkout before status, transcript, and every list page", async (t) => {

@@ -16,7 +16,12 @@ export const providers = ["cursor-cloud", "grok-cloud", "grok-local", "codex-loc
 const operations = ["capabilities", "list", "status", "transcript"];
 const cursorAgentId = /^bc-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const resourceId = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
-const claudeAgentId = /^agent_[a-z0-9]{1,150}$/i;
+export const claudeAgentId = /^agent_[a-z0-9]{1,150}$/i;
+export const claudeSessionId = /^(?:sesn|session)_[a-z0-9][a-z0-9_-]{0,150}$/i;
+
+export function claudeManagedHeaders(key) {
+  return { "x-api-key": key, "anthropic-version": "2026-10-21", "anthropic-beta": "managed-agents-2026-04-01" };
+}
 
 export const HARNESS_CATALOG = [{
   name: "apex_harness_sessions", week: 6, kind: "tree",
@@ -259,7 +264,10 @@ async function readCursor({ root, operation, sessionId, runId: requestedRunId, l
     { runId, untrustedData: true, evidence });
 }
 
-const claudeSummary = (row) => ({ id: row.id, title: safeText(row.title, 250), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at });
+const claudeSummary = (row) => ({
+  id: row.id, title: safeText(row.title, 250), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
+  ...(typeof row.archived_at === "string" ? { archivedAt: row.archived_at } : {}),
+});
 
 function claudeMessages(events) {
   return events.flatMap((event) => {
@@ -275,14 +283,12 @@ async function readClaude({ operation, sessionId, limit, cursor, signal, env, fe
   if (!env.ANTHROPIC_API_KEY) return fail("missing_credential", "Configure a Claude Managed Agents project key on the MCP host.", source);
   const agentId = env.APEX_CLAUDE_AGENT_ID;
   if (!claudeAgentId.test(agentId || "")) return fail("scope_required", "Configure APEX_CLAUDE_AGENT_ID for a dedicated F1 Managed Agent.", source);
-  const read = remoteReader("https://api.anthropic.com", {
-    "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2026-10-21", "anthropic-beta": "managed-agents-2026-04-01",
-  }, fetchImpl, signal);
+  const read = remoteReader("https://api.anthropic.com", claudeManagedHeaders(env.ANTHROPIC_API_KEY), fetchImpl, signal);
   if (operation === "list") {
     const body = await read("/v1/sessions", { agent_id: agentId, limit, page: cursor });
     return page(source, (body.data || []).filter((row) => row?.agent?.id === agentId).slice(0, limit).map(claudeSummary), body.next_page);
   }
-  if (!resourceId.test(sessionId) || !sessionId.startsWith("session_")) return fail("bad_args", "Claude Managed Agents requires a session_ ID.", source);
+  if (typeof sessionId !== "string" || !claudeSessionId.test(sessionId)) return fail("bad_args", "Use a Claude Managed Agents session ID returned by list.", source);
   const route = `/v1/sessions/${sessionId}`;
   const session = await read(route);
   if (session?.id !== sessionId || session.agent?.id !== agentId) return fail("session_out_of_scope", "The session is outside the configured F1 Managed Agent.", source);
@@ -301,6 +307,8 @@ async function readClaude({ operation, sessionId, limit, cursor, signal, env, fe
     if (items.length || !next || pages === 8) return page(source, items, next);
   }
 }
+
+export { boundedBody, githubRepository, remoteReader };
 
 const readers = { "cursor-cloud": readCursor, "grok-cloud": readGrokSession,
   "grok-local": (options) => readGrokLocalSession({ ...options, readOrigin }), "codex-local": readCodexSession,

@@ -398,6 +398,7 @@ table is the current roster; use `tools/list` for current counts.
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_claude_managed_control` | `mcp/apex-claude-managed-control.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
@@ -443,6 +444,15 @@ through this server. What that means on this surface:
   `followup` (a `claude -p --cloud` send), `remember` and `transcript` (the PTY
   export scraper `tools/ci/claude-transcript.py`) verbs left; the adapter names
   the retirement so a caller gets the reason, never a send.
+- `apex_claude_managed_control` uses a separate workspace API key bound as
+  `APEX_CLAUDE_WRITE_API_KEY`. Set `APEX_CLAUDE_AGENT_ID` and
+  `APEX_CLAUDE_ENVIRONMENT_ID` to the dedicated F1 agent and environment.
+  `start` mounts the F1 GitHub repository and queues its initial prompt.
+  `followup` queues a message, `steer` queues an interrupt followed by the new
+  message, `cancel` queues a turn interrupt, and `archive` archives a session
+  after it stops running. Use `apex_harness_sessions` with `claude-managed` for
+  status and transcripts. Set `dryRun:true` to check the request shape and
+  checkout. Check the provider state before retrying an uncertain write.
 - `apex_harness_issue` reads one open issue from this F1 GitHub repository. The
   host needs a GitHub CLI login with issue read access. Start an issue review
   with `{"issueNumber":8679}`. The result includes the canonical URL and a

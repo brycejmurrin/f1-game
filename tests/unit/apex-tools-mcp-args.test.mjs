@@ -24,6 +24,7 @@ const MIN_ARGS = {
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
   apex_cursor_agents: { verb: "digest" },
   apex_claude_agents: { verb: "capabilities" },
+  apex_claude_managed_control: { operation: "start", prompt: "Smoke plan", dryRun: true },
   apex_harness_sessions: { operation: "capabilities" },
   apex_harness_issue: { issueNumber: 1, dryRun: true },
   apex_select_specs: { since: "HEAD~1" },

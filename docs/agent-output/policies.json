@@ -2026,6 +2026,11 @@
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
     },
+    "tools/mcp/apex-claude-managed-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped Managed Agents session and event receipts, archive status, and uncertain write outcomes."
+    },
     "tools/mcp/apex-harness-issue.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
