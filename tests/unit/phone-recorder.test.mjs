@@ -29,12 +29,13 @@ function renderRate(mode) {
 
 const perfR2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
 const perfPct = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))] : null);
+const perfSafe = (fn, d) => { try { const v = fn(); return v === undefined ? d : v; } catch (_) { return d; } };
 
 function load(extra) {
   const { PerfSpans: perfStub, ...rest } = extra || {};
   const sandbox = Object.assign({ Math, JSON, Object, Array, String, Number, Date, Promise, Blob, File, Map, isFinite, setTimeout }, rest);
   sandbox.globalThis = sandbox;
-  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct }, perfStub || {});
+  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct, safe: perfSafe }, perfStub || {});
   vm.runInNewContext("const PerfSpans = __perfSpansStub;", sandbox, { filename: "vm-snippet:perf-spans-stub" });
   return vm.runInNewContext(SRC + "\n;PhoneRecorder", sandbox, { filename: absSrc("js/perf/phone-recorder.js") });
 }
