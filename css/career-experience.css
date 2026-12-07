@@ -30,7 +30,8 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
   gap: var(--gap);
-  padding: var(--gap) 0 var(--pad);
+  /* #8977 hub: R13–R16 and the contract row clear the sticky foot when scrolled. */
+  padding: var(--gap) 0 calc(var(--tap) + var(--pad));
   margin: 0;
   list-style: none;
   overflow: visible;
