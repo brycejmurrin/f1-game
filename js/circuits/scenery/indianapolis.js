@@ -8,7 +8,7 @@
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack, hw, tree, ridge, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
-        fence, guardrail, tyreWall, groundPatch, terrainYAt, modelGroup, waterSurface,
+        fence, guardrail, tyreWall, groundPatch, groundAt, modelGroup, waterSurface,
         floodMast, cameraTower, sponsorHoarding, signDigit, indexSolid,
         bleacher, scaffoldStand, seat, recordBarrier,
         addBox, addCyl, addFrustum } = api;
@@ -489,7 +489,7 @@
             const p = vadd(vadd(a.c, a.t, (i % 5 - 2) * 7), a.r, Math.floor(i / 5) * 8 - 2);
             if (onTrack(p[0], p[2], 10)) continue;
             // The asphalt follows the terrain beneath each parking space.
-            p[1] = terrainYAt(p[0], p[2]) ?? p[1];
+            p[1] = groundAt(p[0], p[2], { fallback: p[1] });
             seat.box(out, p, [2.0, 1.1, 4.2],
               h < 0.5 ? [0.15, 0.18, 0.35] : (h < 0.75 ? [0.72, 0.72, 0.74] : IMS_RED), b);
           }
