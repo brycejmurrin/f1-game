@@ -3247,7 +3247,9 @@ function listTools(compact = true) {
     // The generic CLI envelope ({ok, error, message, fix, out}, additionalProperties) says nothing a
     // client can use and was 9.5k of the listing on 24 tools; only a tool-specific shape is published.
     ...(toolOutputSchema(t) === CLI_RESULT_SCHEMA ? {} : { outputSchema: compactOutput(toolOutputSchema(t)) }),
-    annotations: toolAnnotations(t),
+    // annotations.title repeats Tool.title, which takes precedence; drop the copy as the output gateway does
+    // (Bryce 2026-10-20, withoutDefaultHints) so the listing keeps its discovery byte budget.
+    annotations: (({ title: _title, ...hints }) => hints)(toolAnnotations(t)),
   }) : ({
     name: t.name,
     title: toolAnnotations(t).title,
