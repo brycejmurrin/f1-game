@@ -111,10 +111,8 @@
    keeps the two 2-up columns on the same vertical tracks (measured 205 vs 203
    on 1280 before this). Color stays transparent on the red doors. */
 #menu-buttons :is(#menu-hero, #menu-retention, #menu-primary, #menu-garage, #menu-explore, #menu-create) .bigbtn { border-color: transparent; }
-/* width: 100% is REDUNDANT in the cascade (#menu-buttons .bigbtn at (1,1,0)
-   already wins it on every branch) and KEPT on purpose: tests/unit/title-menu-even
-   pins this exact declaration as the contract that 2-up cells fill, and
-   asserts `width: auto` never appears here. A pin is worth more than a line. */
+/* width: 100% is REDUNDANT in the cascade and KEPT: tests/unit/title-menu-even
+   pins it as the contract that 2-up cells fill (never `width: auto`). */
 #menu-buttons :is(#menu-primary, #menu-explore, #menu-secondary).balanced-row > .bigbtn { width: 100%; min-width: 0; }
 /* A DOOR IS NEVER NARROWER THAN ITS LONGEST WORD: min-content lets the balanced
    row wrap a door onto its own line instead of clipping its label. */
@@ -133,9 +131,9 @@
     white-space: normal; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.15;
   }
 }
-/* 844×390: ≤899 min-content wrapped RACE A FRIEND / dropped GARAGE (CI 37469163266).
-   #1537: wrap+balance (not nowrap) so RACE A FRIEN / PHOTO STUDI stay full. */
-@media (max-width: 899px) and (min-height: 370px) {
+/* 844×390, 852×368 (#9046): min-content dropped GARAGE (CI 37469163266); #1537 wrap+balance.
+   Under 360 floorTier scrolls the doors, so min-content holds. */
+@media (max-width: 899px) and (min-height: 360px) {
   #menu-buttons :is(#menu-primary, #menu-explore, #menu-secondary).balanced-row > .bigbtn { min-width: 0; }
   #menu-buttons #menu-primary.balanced-row > .bigbtn {
     white-space: normal; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.15;
@@ -447,25 +445,11 @@ html[data-home-live] :where(body[data-shape="tall"]) #menu-buttons {
      overflow-y:auto the other axis computes to auto (same trap as .pane). */
   padding-inline: var(--gap);
 }
-/* Portrait: give the button column the leftover row under the brand so the
-   max-height above is not "full viewport on top of the brand" (which would
-   overflow again with no parent scroller). auto / minmax(0,1fr) + stretch is
-   the flex/grid form of "brand sizes itself, buttons get the rest and scroll".
-   Uses body[data-shape="tall"] set by SheetShape classifyBody() from the
-   zoom-corrected viewport dimensions (innerWidth/Height ÷ --ui-scale), which
-   agrees with @media orientation in result but is combinable with data-density
-   in a single selector without a nested media query.
-   ALL tall, not only compact. A 393×844 phone is tall and still above
-   --compact-at (600), so the compact leftover-row never fired there —
-   CAREER + the 2×2 play doors filled the first screen and DATA HUB /
-   GARAGE / SETTINGS / HOW TO PLAY sat ~228px under the fold with no
-   working parent scroller (#overlay overflow-y is a dead letter under
-   zoom-on-children). */
+/* Tall portrait: brand row + 1fr door column scrolls (SheetShape data-shape=tall). */
 :where(body[data-shape="tall"]) #overlay {
   grid-template-rows: auto minmax(0, 1fr);
   align-content: stretch;
-  /* Brand/doors gap was clamp(20px, 4vh, 40px). Token gap is one door-gutter
-     instead of a third of a door, so more of the leftover row is doors. */
+  /* Title gap: one --gap gutter between brand and doors. */
   gap: var(--gap);
 }
 :where(body[data-shape="tall"]) #menu-brand { grid-row: 1; }
@@ -486,9 +470,7 @@ html[data-home-live] :where(body[data-shape="tall"]) #menu-buttons {
   align-content: center;
   align-content: safe center;
   padding-inline: var(--gap);
-  /* HOW TO PLAY / GARAGE sat under ANIMATE BACKGROUND at ~500px: the
-     leftover row clipped the last utility with no scroll padding. One
-     --tap clears the live-scene toggle; two chips get a second tap below. */
+  /* Last utilities clear ANIMATE BACKGROUND; one --tap (two when install chip shows). */
   padding-bottom: calc(var(--tap) + var(--gap));
   scroll-padding-bottom: calc(var(--tap) + var(--gap));
 }
@@ -517,19 +499,11 @@ body[data-shape="tall"]:has(> :where(#overlay) > #home-motion:not([hidden])):has
 /* Slightly tighter wordmark on tall so the leftover row starts higher.
    Doors and the disclaimer stay; only brand chrome shrinks. */
 :where(body[data-shape="tall"]) #title { font-size: clamp(30px, calc(8 * var(--vwz)), 72px); }
-/* THE BRAND BLOCK RIDES UP, so the drawing gets the height instead. Portrait
-   is the shape where the art has least room, and every unit the wordmark, the
-   sound button and the disclaimer give back at the top is a unit the cars gain
-   at the foot. The rule is one door-gutter of air between them, not two. */
+/* Tighten brand chrome on tall so the trail drawing keeps height. */
 :where(body[data-shape="tall"]) #title::after { margin: calc(var(--gap) * 0.28) 0 0; }
 :where(body[data-shape="tall"]) #menu-meta { margin-top: calc(var(--gap) * 0.42); gap: calc(var(--gap) / 4); }
-/* var(--sat) FIRST: this used to be a bare half-gap, which replaced #overlay's
-   --safe-t and put the wordmark under the status bar and the Dynamic Island on
-   every notched phone (measured on an iPhone, 2026-09-23: "APEX 26" painted
-   over the clock). */
+/* Top inset: max(--safe-t, sat+gap) — bare sat+gap put the wordmark under the island. */
 :where(body[data-shape="tall"]) #overlay {
-  /* Never less than --safe-t: a bare sat+gap pass put the wordmark under the
-     Dynamic Island when --gut was smaller than the token gutter. */
   padding-block-start: max(var(--safe-t), calc(var(--sat) + var(--gap) * 0.5));
 }
 /* Portrait Home reserves separate bands for brand, scrollable doors, and the car preview. */
@@ -866,4 +840,8 @@ html[data-home-live] :where(body[data-shape="wide"]:not([data-density="compact"]
   max-height: 100% !important; align-self: stretch !important; align-content: start !important; overflow: hidden auto;
   overscroll-behavior-y: contain;
 }
+
+/* #8977 Learn index: last doors clear BACK. */
+#learn > .sheet:not([data-lesson]) > .sheet-body{padding-bottom:calc(var(--tap)*2 + var(--pad));scroll-padding-bottom:calc(var(--tap)*2 + var(--pad) + var(--safe-b));}
+#learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot{position:sticky;bottom:0;z-index:2;padding-bottom:calc(var(--pad)*.22 + var(--safe-b));}
 }

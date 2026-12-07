@@ -200,6 +200,14 @@ const CarFields = (function () {
       ["penaltyWhy", null, NO, NO, NO], ["jumpStartFined", false, NO, NO, NO], ["offT", 0, 0, 0, NO],
       ["offCut", false, false, false, NO], ["hits", 0, NO, NO, NO], ["hitSev", 0, NO, NO, NO], ["wallHits", 0, NO, NO, NO],
       ["errCount", 0, NO, NO, U]]],
+    // AiPitWall.replan mutates the plan in place (seq, lapsAt, stints, stops, loadK) and never
+    // replaces c.pitPlan. gridUp writes planFor() or null after resetFor: CALLER, the value
+    // depends on tyre wear and the driver's hash. A rescue and a red flag are the same race
+    // (clearArm keeps the plan; a stop in flight is the scratch). An episode runs gridUp first,
+    // so this op must not wipe the plan that call just wrote. SNAPSHOT.DEEP still copies it,
+    // because replan rewrites the object a rewind has to put back.
+    ["pit strategy: newRace is CALLER (gridUp writes planFor or null); rescue, red flag and episode keep it", "race", [
+      ["pitPlan", CALLER, NO, NO, NO]]],
     // rescueLastT = raceT is the auto-rescue cooldown stamp, which only rescuePlayer knows.
     ["wrong-way, rescue, dig-out and wall timers; a rescue stamps rescueLastT itself", "incident", [
       ["wrongT", 0, 0, 0, NO], ["wrongWay", false, false, false, NO], ["rescueT", 0, 0, 0, NO],

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { readHarnessInbox } from "../../tools/mcp/apex-harness-inbox.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
+import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 
 const repo = "brycejmurrin/f1-game";
 const issueUrl = `https://github.com/${repo}/issues/8679`;
@@ -10,6 +13,38 @@ const message = ({ to = "codex", kind = "ASK", text = "Please check the change."
   ["```bus", "FROM: claude:session-1", `TO: ${to}`, `KIND: ${kind}`, "RE: #42", "```", text].join("\n");
 const comment = (id, body) => ({ id, html_url: `${issueUrl}#issuecomment-${id}`, created_at: "2026-12-07T12:00:00Z", body });
 const commentsRead = (rows) => async (page) => rows.slice((page - 1) * 50, page * 50);
+
+test("inbox reads the scoped public comments pages when gh is missing", async (t) => {
+  const bin = mkTmpDir("inbox-missing-gh-");
+  const priorPath = process.env.PATH;
+  process.env.PATH = bin;
+  t.after(() => {
+    if (priorPath === undefined) delete process.env.PATH;
+    else process.env.PATH = priorPath;
+  });
+  const endpoint = `https://api.github.com/repos/${repo}/issues/8679/comments?per_page=50&page=`;
+  const pages = {
+    [endpoint + "1"]: Array.from({ length: 50 }, (_, offset) => comment(offset + 1, message())),
+    [endpoint + "2"]: [
+      comment(51, message({ text: "x".repeat(4097) })),
+      { ...comment(52, message()), author_association: "OWNER" },
+    ],
+  };
+  writeFileSync(path.join(bin, "curl"), `#!${process.execPath}
+const args = process.argv.slice(2);
+const pages = ${JSON.stringify(pages)};
+if (args[0] !== "--disable" || !Object.hasOwn(pages, args.at(-1))) process.exit(1);
+console.log(JSON.stringify(pages[args.at(-1)]));
+`, { mode: 0o755 });
+
+  const result = await readHarnessInbox({ recipient: "codex", cursor: 50 }, { origin });
+  assert.equal(result.ok, true);
+  assert.equal(result.lastCommentId, 52);
+  assert.equal(result.scanned, 2);
+  assert.deepEqual(result.malformed, [{ id: 51, url: `${issueUrl}#issuecomment-51`, reason: "invalid_body" }]);
+  assert.deepEqual(result.items, [{ id: 52, url: `${issueUrl}#issuecomment-52`, createdAt: "2026-12-07T12:00:00Z",
+    from: "claude:session-1", to: "codex", kind: "ASK", reference: 42, message: "Please check the change." }]);
+});
 
 test("inbox advances across filtered pages and resumes by comment ID after appends and deletions", async () => {
   const rows = [comment(11, message({ to: "grok" })), comment(13, message()),

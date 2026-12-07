@@ -36,7 +36,11 @@ const PerfSpans = (() => {
 
   const r2=n=>n==null||!isFinite(+n)?null:Math.round(+n*100)/100,
     pct=(s,q)=>s.length?s[Math.min(s.length-1,Math.max(0,Math.ceil(q*s.length)-1))]:null,
-    safe=(f,d)=>{try{const v=f();return v===void 0?d:v}catch(_){return d}};
+    safe=(f,d)=>{try{const v=f();return v===void 0?d:v}catch(_){return d}},
+    // error-object (playerDiag): a throw is {error}. Unlike safe(), an undefined result stays undefined.
+    safeError=(f)=>{try{return f()}catch(e){return{error:String((e&&e.message)||e)}}},
+    // fallback-or-error (diag): a passed fallback wins, else {error}. Unlike safe(), an undefined result stays undefined.
+    safeOr=(f,d)=>{try{return f()}catch(e){return d!==void 0?d:{error:String((e&&e.message)||e)}}};
 
   const RING = 512; // span ring (~8.5 s @ 60 Hz)
   const LOAF_CAP = 32; // LoAF entries kept
@@ -210,7 +214,7 @@ const PerfSpans = (() => {
       measure: (v) => { if (v !== undefined) { measure = !!v; if (!measure) clearMeasured(); } return measure; },
       loaf: () => ({ supported: loafSupported, entries: loafEntries() }),
       report: () => ({ on, measure, ring: RING, spans: stats(), loaf: { supported: loafSupported, entries: loafEntries() } }),
-      r2,pct,safe,
+      r2,pct,safe,safeError,safeOr,
     };
   }
   return create();

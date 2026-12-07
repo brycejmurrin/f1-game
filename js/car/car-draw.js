@@ -1894,6 +1894,10 @@ const CarDraw = (function () {
     // spin discs, brake rings or far flares (those are Particles, which a second
     // camera would emit twice). All views read the same frame's private phases;
     // dt controls spin blur only, never the phase.
+    // lodDrop → LodLadder.car metres, squared once. A stub Parts (no LOD rows) uses the same keys.
+    const drop = (id, key) => (FieldLod.m2 || (k => k === "decal" ? 14400 : k === "flame" ? 3600 : k === "ring" ? 1600 : 57600))((Parts.LOD && Parts.LOD[id] && Parts.LOD[id].lodDrop) || key);
+    const compoundM2 = drop("compound", "flame"), spinM2 = drop("spin_disc", "decal");
+    const ringM2 = drop("brake_ring", "ring"), flareM2 = drop("brake_flare", "flare");
     function drawPlayerWheels(c, base, dt, opt, frontsOnly, fwdOffset, wScale, bare) {
       const far = !c.isPlayer && !bare && FieldLod.farWheels(c) ? getFarWheels() : null;
       const wm = far || (c.isPlayer ? getPlayerWheelMeshes(c) : getFieldWheelMeshes(c.team, c));
@@ -1931,27 +1935,22 @@ const CarDraw = (function () {
         const dx = base[12] - G.camEye[0], dy = base[13] - G.camEye[1], dz = base[14] - G.camEye[2];
         camD2 = dx * dx + dy * dy + dz * dz;
       }
-      // FIELD LOD: past FieldLod.T.WHEEL_EXTRAS_M (reference-lens metres: a
-      // long lens keeps them further out) a rival drops spin discs but KEEPS
-      // the fixed disc/caliper layer and compound stripe so open rims do not
-      // read hollow (tier 1). Past NO_DECAL_M (tier 2) / bare (mirror) it is
-      // rotating wheels only. The cut is the tier game.js kept on the car
-      // (c._lodTier, with FieldLod's hysteresis); a car with no tier yet
-      // (FieldLod off, tests) takes the plain table.
+      // FIELD LOD: past WHEEL_EXTRAS_M a rival drops spin discs but keeps the fixed disc and compound
+      // stripe (tier 1). Past NO_DECAL_M (tier 2) / bare it is rotating wheels only.
       const lodT = c._lodTier, haveTier = FieldLod.on && (lodT === 0 || lodT === 1 || lodT === 2);
       const lite = bare || (!c.isPlayer && (haveTier ? lodT >= 1 : FieldLod.wheelsLite(camD2, G.lens && G.lens.fovY)));
       // Drop fixed + compound only for bare (mirror) or far (tier 2). Lite
       // (tier 1) keeps them — matches FieldLod.parts().fixedWheels / .compound.
       const dropFixed = bare || (!c.isPlayer && haveTier && lodT >= 2);
       const tyreCol = !dropFixed && c.tyre && c.tyre.colour
-        && (c.isPlayer || lite || camD2 < 60 * 60) ? c.tyre.colour : null;
+        && (c.isPlayer || lite || camD2 < compoundM2) ? c.tyre.colour : null;
       // SPIN BLUR (CarMesh.getSpinDisc): how far the rim turns THIS frame. Past
       // ~0.6 rad the spokes start to strobe, by 1.8 rad they alias outright, so
       // the disc fades in over that band. Per frame on purpose: a low frame
       // rate aliases sooner, and the blur has to cover what the display shows.
-      // Within 120 m of a rival; the player always. Lite (tier ≥ 1) drops it.
+      // Within the spin_disc lodDrop (decal, 120 m); the player always. Lite (tier ≥ 1) drops it.
       let frontBlur = 0, rearBlur = 0;
-      if (!lite && camD2 < 120 * 120 && dt) {
+      if (!lite && camD2 < spinM2 && dt) {
         const spin = CarWheels.phaseStep(c.speed, dt, PhysicsConsts.WHEEL_R, c.wheelLock || 0);
         frontBlur = M4.clamp((Math.abs(spin.front) - 0.6) / 1.2, 0, 1);
         rearBlur = M4.clamp((Math.abs(spin.rear) - 0.6) / 1.2, 0, 1);
@@ -1963,7 +1962,7 @@ const CarDraw = (function () {
       // and after dark a braking zone lights up down the straight. Out to
       // 240 m; past that a 0.4 m disc is under a pixel.
       const heatF = c.brakeHeat || 0;
-      const flareA = !bare && !c.isPlayer && heatF > 0.15 && camD2 >= 40 * 40 && camD2 < 240 * 240 && typeof Particles !== "undefined"
+      const flareA = !bare && !c.isPlayer && heatF > 0.15 && camD2 >= ringM2 && camD2 < flareM2 && typeof Particles !== "undefined"
         ? (heatF - 0.15) / 0.85 * (opt && opt.emissive > 0 ? 0.9 : 0.3) : 0;
       for (let w = 0; w < WHEELS.length; w++) {
         const wd = WHEELS[w];
@@ -2008,7 +2007,7 @@ const CarDraw = (function () {
         // Hot brake discs: an emissive ring floating just off the outer wheel face,
         // ramping with the render-only brakeHeat (bright orange → blooms when hot).
         const heat = c.brakeHeat || 0;
-        const ringOk = heat > 0.05 && camD2 < 40 * 40;
+        const ringOk = heat > 0.05 && camD2 < ringM2;
         // The COMPOUND'S STRIPE on the sidewall (getCompoundRing): the record
         // the car runs on, so a fresh set reads as what it is the moment the
         // stop fits it. Opaque, queued with the fixed layers.

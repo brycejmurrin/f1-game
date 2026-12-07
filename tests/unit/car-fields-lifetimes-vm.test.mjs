@@ -220,6 +220,32 @@ test("table: one row per key, a known lifetime, a why on every row, the ops newR
   assert.throws(() => CF.resetFor({}, "restart"), /unknown op/, "an op the table does not define is an error, not a no-op");
 });
 
+// pitPlan (#7930 m6): replan() mutates the object, gridUp replaces it. newRace is CALLER so
+// resetFor does not invent a plan; rescue, redFlag and episode do not name the row.
+test("pitPlan is one RESETS row: newRace is CALLER, the other ops leave it, DEEP still captures it", () => {
+  const rows = CF.RESETS.filter((r) => r.key === "pitPlan");
+  assert.equal(rows.length, 1, "pitPlan is classified once in RESETS");
+  const r = rows[0];
+  assert.equal(r.life, "race");
+  assert.equal(r.ops.newRace, CF.CALLER, "newRace is CALLER: gridUp writes planFor() or null");
+  for (const op of ["rescue", "redFlag", "episode"]) {
+    assert.equal(Object.hasOwn(r.ops, op), false, `${op} keeps the same race's plan`);
+  }
+  assert.match(r.why, /CALLER/, "the why names the CALLER op");
+  const lists = ["DEEP", "STATE", "STATIC", "RUNTIME", "KEEP_FORWARD", "POSE"];
+  assert.deepEqual(lists.filter((k) => CF.SNAPSHOT[k].includes("pitPlan")), ["DEEP"],
+    "SNAPSHOT.DEEP still captures pitPlan, and no other snapshot list does");
+  const plan = { sentinel: true, lapsAt: [3], seq: ["medium", "hard"] };
+  const o = { pitPlan: plan };
+  for (const op of CF.OPS) {
+    assert.equal(CF.resetFor(o, op), o);
+    assert.equal(o.pitPlan, plan, `${op} left the plan object alone`);
+  }
+  assert.match(symbolSource("function gridUp("), /\bc\.pitPlan = /, "gridUp still writes the plan (the newRace CALLER)");
+  assert.doesNotMatch(symbolSource("function rescuePlayer("), /\bc\.pitPlan\s*=/);
+  assert.doesNotMatch(symbolSource("function redFlagRestart("), /\bc\.pitPlan\s*=/);
+});
+
 /** The JS literal the declare body writes for a table value. */
 const lit = (v) => (v === undefined ? "undefined" : Object.is(v, Infinity) ? "Infinity" : JSON.stringify(v));
 

@@ -272,6 +272,30 @@ test('capture pilot stays on its worker while the local browser queue is occupie
   }
 });
 
+test('capture pilot verifies an operator-pinned worker SHA', {timeout: 5000}, async (t) => {
+  const {createCapturePilot} = await import('../../tools/mcp/capture-pilot.mjs');
+  const checkout = '9201374e22c350a3cb019547c73c0afedbf5cee6';
+  let observed = {checkout: '5375bf6a6263a0717c0f0cd474df64ead173791d', stale: false};
+  const remote = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const {id} = JSON.parse(Buffer.concat(chunks));
+    res.writeHead(200, {'content-type': 'application/json'});
+    res.end(JSON.stringify({jsonrpc: '2.0', id, result: {structuredContent: {ok: true, server: observed}}}));
+  }).listen(0, '127.0.0.1');
+  t.after(() => remote.close());
+  await once(remote, 'listening');
+  const endpoint = `http://127.0.0.1:${remote.address().port}/mcp`;
+  assert.throws(() => createCapturePilot(endpoint, '9201374e'), /full Git commit SHA/);
+  const pilot = createCapturePilot(endpoint, checkout);
+  const status = () => pilot.call('f1_pilot_capture_worker_status', {});
+  await assert.rejects(status(), /checkout/);
+  observed = {checkout, stale: false};
+  assert.equal((await status()).structuredContent.server.checkout, checkout);
+  observed.stale = true;
+  await assert.rejects(status(), /freshness/);
+});
+
 test("a CLI that fails with its own {error, message, fix} has them lifted out of `out`", async () => {
   const { runSpawn } = await import("../../tools/mcp/apex-tools-mcp.mjs");
   const script = 'console.log(JSON.stringify({ ok: false, error: "BadArgumentError", message: "describe(id) needs an id", fix: "ids look like corner:T3" })); process.exit(2);';

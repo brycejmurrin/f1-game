@@ -46,7 +46,7 @@ restated rules drifted into three wordings and one contradicted the skill [14].
   `land.yml`, every host's hooks and settings) needs Bryce's own tap (#5455); `ci.yml`, `pick-tests`, `preflip-probe`
   and the other `tools/ci/` files are routine. The gate cannot tell you from the worker: this half is a rule, not a check.
 - Launch with `create_session` into the `worker` role's environment (`node tools/ci/brief.mjs role worker` prints its
-  id; roles live in `tests/data/fleet-roles.json`, never as an id in a skill or brief), permission_mode `auto`; the orchestrator stays in auto too. A `plan` or `default` child stalls on an unanswered prompt (retro).
+  id for this session's Claude account, picked from `APEX_ORCH_ENV`; a `create_session` "not found" means the other account: rerun with the `--account` it names; roles live in `tests/data/fleet-roles.json`, never as an id in a skill or brief), permission_mode `auto`; the orchestrator stays in auto too. A `plan` or `default` child stalls on an unanswered prompt (retro).
 - One Claude Link window per wave: ONE hands-off bridge `drive` run (#6425) for every pending device check, one ask to
   Bryce (~35 of his 115 prompts on 2026-11-24 were link plumbing). Bryce, 2026-11-24 ~21:50Z, "I want to use Claude
   connect for any phone checks", and ~00:44Z next day, "I can't leave my game session on phone to come back and tell
@@ -276,7 +276,10 @@ is a cache of it.
   final (§While workers run); when Bryce is away nothing blocks on him: the item goes on Needs and work continues;
   `AskUserQuestion` only while he is active in the session (Bryce, 2026-11-24 ~22:27Z: "always use ask user question
   tool to notify me if you need something"): 1-4 questions, each standing alone, your pick first and marked
-  "(Recommended)", never for status; his answer reaches the worker only as a reply on the
+  "(Recommended)", never for status; links first (D-066, Bryce 2026-12-07 ~19:00Z: "always give links before you
+  use ask user question tool and in it the answers should be done or later"): the chat message before the call lists
+  every item with its PR, issue or comment URL, and an ask for his own act (a label tap, a ready flip, a token)
+  offers exactly `Done` and `Later` (a choice between options keeps its options, links still first); his answer reaches the worker only as a reply on the
   PR or issue starting `Relayed decision (from Bryce, <time PT>): "<verbatim>"` (steward §Lane 6, the one relay form).
 
 ## Cross-host requests

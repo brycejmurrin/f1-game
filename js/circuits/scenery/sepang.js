@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["sepang"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack, px, pz,
-        palm, bush, ridge, building, grandstandEx, spectatorHill,
+        palm, bush, ridge, landmarkKit, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup, waterBand,
         sponsorHoarding, cameraTower, seat, groundAt, indexSolid,
@@ -415,19 +415,15 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [130, 50, 130, 34, 12, 4, [0.14, 0.36, 0.16]],   // plantation canopy wall
-        [220, 40, 170, 44, 16, 6, [0.12, 0.31, 0.15]],
-        [370, 26, 220, 70, 44, 26, [0.24, 0.34, 0.28]],  // limestone hills
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 32;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 32, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [130, 50, 130, 34, 12, 4, [0.14, 0.36, 0.16]],   // plantation canopy wall
+          [220, 40, 170, 44, 16, 6, [0.12, 0.31, 0.15]],
+          [370, 26, 220, 70, 44, 26, [0.24, 0.34, 0.28]],  // limestone hills
+        ],
+      });
       {
         // Outside the lap (-1): on the infield side (+1) it stood on the 0.464
         // carriageway at every gap tried, 120-280 m, so it never emitted.

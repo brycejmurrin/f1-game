@@ -4,7 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { alive } from "../lib/process-tree.mjs";
+import { alive, cleanupSnapshot, compareJobBirth, inspectCleanup, processBirth, validBirth, validPid } from "../lib/process-tree.mjs";
+
+export { compareBirth, compareJobBirth, jobCleanupProcesses, processBirth, snapshotJobProcessTree } from "../lib/process-tree.mjs";
 
 export function publishJobManifest(file, meta) {
   const temporary = `${file}.${randomUUID()}.tmp`;
@@ -50,45 +52,6 @@ export function readJobCancellation(file) {
     return marker?.state === "cancelled" ? marker : undefined;
   } catch (e) { return e.code === "ENOENT" && fd === undefined ? null : undefined; }
   finally { if (fd !== undefined) fs.closeSync(fd); }
-}
-
-function cleanupSnapshot(cleanup) {
-  if (!Array.isArray(cleanup?.pids) || !cleanup.pids.every(validPid)) return null;
-  if (cleanup.identities != null && !Array.isArray(cleanup.identities)) return null;
-  const pids = new Set(cleanup.pids), births = new Map();
-  for (const identity of cleanup.identities || []) {
-    if (!pids.has(identity?.pid) || births.has(identity.pid)) return null;
-    births.set(identity.pid, identity.birth);
-  }
-  return { pids, births };
-}
-
-const validPid = (pid) => Number.isSafeInteger(pid) && pid > 0;
-const validBirth = (birth) => typeof birth === "string" && (
-  /^proc:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]+$/i.test(birth) ||
-  /^ps-utc-v1:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [ 0-3][0-9] (?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-6][0-9] [0-9]{4}$/.test(birth)
-);
-
-/** A malformed durable identity cannot authorize either process reuse or a signal. */
-export function compareJobBirth(recorded, current) {
-  return validBirth(recorded) && validBirth(current) ? compareBirth(recorded, current) : "unknown";
-}
-
-function inspectCleanup({ pids, births }, { isAlive = alive, birthOf = processBirth } = {}) {
-  const owned = [], unknown = [];
-  for (const pid of pids) {
-    if (!isAlive(pid)) continue;
-    const recorded = births.get(pid), current = birthOf(pid);
-    const comparison = compareJobBirth(recorded, current);
-    if (comparison === "same") owned.push(pid);
-    if (comparison === "unknown") unknown.push(pid);
-  }
-  return { owned, unknown };
-}
-
-export function jobCleanupProcesses(cleanup) {
-  const snapshot = cleanupSnapshot(cleanup);
-  return snapshot ? inspectCleanup(snapshot) : null;
 }
 
 /** Observe a pending cancellation without sending signals. Completion is monotonic: after the
@@ -155,35 +118,6 @@ export function takeJobAdmission(dir, owner, processBirth) {
   return null;
 }
 
-// ── Process birth: /proc starttime + boot id (or a UTC ps lstart), so a recorded PID can be told from a reused one.
-/** A string naming the process's start, or null when it cannot be read (gone, or no procfs and no ps). */
-export function processBirth(pid) {
-  if (!Number.isInteger(Number(pid)) || Number(pid) <= 0) return null;
-  try {
-    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
-    const start = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];
-    const boot = fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-    if (start && boot) return `proc:${boot}:${start}`;
-  } catch { /* portable fallback below */ }
-  try {
-    const start = execFileSync("ps", ["-p", String(pid), "-o", "lstart="], {
-      encoding: "utf8", timeout: 5000, env: { ...process.env, TZ: "UTC0", LC_ALL: "C", LANG: "C" },
-    }).trim();
-    // Version the canonical format: old ps records inherited TZ/locale, so a
-    // mismatch with them cannot prove that the original process has exited.
-    return start ? `ps-utc-v1:${start}` : null;
-  } catch { return null; }
-}
-
-const scheme = (birth) => String(birth).split(":", 1)[0];
-
-/** "same": recorded identity is this live process; "different": same scheme, other start (PID reused);
- *  "unknown": either side missing or the schemes differ, so nothing is proven. */
-export function compareBirth(recorded, current) {
-  if (!recorded || !current || scheme(recorded) !== scheme(current)) return "unknown";
-  return recorded === current ? "same" : "different";
-}
-
 // ── The one-browser lock (scratch/apex-browser.lock): owner stamp with start time, staleness, race-safe reaping.
 const isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 
@@ -191,7 +125,6 @@ const isObject = (v) => v != null && typeof v === "object" && !Array.isArray(v);
 export const lockPayload = (tool, pid = process.pid) => ({ pid, birth: processBirth(pid), since: Date.now(), tool, token: randomUUID() });
 
 export const JOB_ID_RE = /^([a-z][a-z0-9_]{0,39})-([0-9a-z]{1,12})-([1-9][0-9]{0,9})-([0-9a-f]{12})$/;
-const CAPTURE_ID = /^capture_shot-[0-9a-z]{1,12}-[1-9][0-9]{0,9}-[0-9a-f]{12}$/;
 const LOCK_TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const CAPTURE_SOURCES = ["launch", "worker", "cancel"];
 const SMALL_JSON_MAX_BYTES = 64 * 1024;
@@ -247,15 +180,19 @@ export function readCaptureRequestOutcome(file, jobId) {
 }
 
 const captureReceiptPath = (lease, source) => `${lease.file}.${lease.token}.capture-${source}.json`;
+const captureKind = (id) => {
+  const match = typeof id === "string" && JOB_ID_RE.exec(id);
+  return match && match[0] === id && ["capture_shot", "capture_set"].includes(match[1]) ? match[1] : null;
+};
 const validCaptureLease = (lease) => typeof lease?.file === "string" && path.isAbsolute(lease.file) &&
-  typeof lease.id === "string" && CAPTURE_ID.test(lease.id) && typeof lease.token === "string" && LOCK_TOKEN.test(lease.token);
-const matchesCaptureLease = (record, lease) => record?.tool === "apex_job:capture_shot" &&
+  captureKind(lease.id) !== null && typeof lease.token === "string" && LOCK_TOKEN.exec(lease.token)?.[0] === lease.token;
+const matchesCaptureLease = (record, lease) => record?.tool === `apex_job:${captureKind(lease.id)}` &&
   record.captureId === lease.id && record.token === lease.token;
 
 export function prepareCaptureBrowserLease(file, id) {
   const record = readSmallJsonRecord(file);
   const lease = { file: path.resolve(file), id, token: record?.token };
-  if (!validCaptureLease(lease) || record.tool !== "apex_job:capture_shot" || record.pid !== process.pid ||
+  if (!validCaptureLease(lease) || record.tool !== `apex_job:${captureKind(id)}` || record.pid !== process.pid ||
       compareJobBirth(record.birth, processBirth(process.pid)) !== "same" || record.captureId !== undefined) return null;
   return lease;
 }
@@ -272,9 +209,9 @@ export function bindCaptureBrowserLease(lease, pid, birth) {
   return true;
 }
 
-export function captureBrowserLeaseFromEnv(env = process.env) {
+export function captureBrowserLeaseFromEnv(env = process.env, kind = "capture_shot") {
   const lease = { file: env.APEX_CAPTURE_LEASE_FILE, id: env.APEX_CAPTURE_LEASE_ID, token: env.APEX_CAPTURE_LEASE_TOKEN };
-  if (!validCaptureLease(lease)) return null;
+  if (!validCaptureLease(lease) || captureKind(lease.id) !== kind) return null;
   const raw = readSmallJsonRecord(lease.file);
   return matchesCaptureLease(raw, lease) && raw.pid === process.ppid &&
     compareJobBirth(raw.birth, processBirth(process.ppid)) === "same" ? lease : null;
@@ -292,7 +229,7 @@ function captureSnapshot(identities) {
 /** Worker and canceller have disjoint receipt names. The first committed
  * snapshot from each source is immutable and remains tied to the lock token. */
 export function recordCaptureBrowserCleanup(lease, source, receipt) {
-  if (!validCaptureLease(lease) || !CAPTURE_SOURCES.includes(source) ||
+  if (!validCaptureLease(lease) || captureKind(lease.id) !== "capture_shot" || !CAPTURE_SOURCES.includes(source) ||
       !matchesCaptureLease(readSmallJsonRecord(lease.file), lease)) return false;
   const state = receipt.state;
   if (source === "launch" && (receipt.identities?.length !== 1 || readCaptureReceipt(lease, "cancel") !== undefined)) return false;
@@ -325,8 +262,56 @@ function readCaptureReceipt(lease, source) {
   return source === "worker" && ["preboot", "unknown"].includes(receipt.state) ? receipt : null;
 }
 
-function captureCleanupInfo(lease, checks) {
+const sameIdentity = (left, right) => Boolean(left && right && left.pid === right.pid &&
+  compareJobBirth(left.birth, right.birth) === "same");
+
+function readCaptureSetReceipt(lease, source, states) {
+  const record = readSmallJsonRecord(captureReceiptPath(lease, source));
+  if (record === undefined) return undefined;
+  if (record?.version !== 2 || record.token !== lease.token || record.id !== lease.id || !states.includes(record.state) ||
+      !captureSnapshot([record.supervisor, record.coordinator])) return null;
+  return record;
+}
+
+/** A capture-set coordinator can attest for its own run only, while the bound
+ * shell is still its verified parent. The shell starts the separate gate
+ * reporter only when the workload never received its launch command. */
+export function recordCaptureSetBrowserCleanup(lease, state) {
+  if (!validCaptureLease(lease) || captureKind(lease.id) !== "capture_set") return false;
+  const raw = readSmallJsonRecord(lease.file);
+  const supervisor = { pid: process.ppid, birth: processBirth(process.ppid) };
+  const coordinator = { pid: process.pid, birth: processBirth(process.pid) };
+  if (!matchesCaptureLease(raw, lease) || !sameIdentity(raw, supervisor) ||
+      !alive(supervisor.pid) || !validBirth(coordinator.birth)) return false;
+  const launch = readCaptureSetReceipt(lease, "launch", ["started"]);
+  const gate = readCaptureSetReceipt(lease, "gate", ["aborted"]);
+  let source;
+  if (state === "aborted" && launch === undefined && gate === undefined) source = "gate";
+  if (state === "started" && launch === undefined && gate === undefined) source = "launch";
+  if (["complete", "unknown"].includes(state) && gate === undefined &&
+      sameIdentity(launch?.supervisor, supervisor) && sameIdentity(launch?.coordinator, coordinator)) source = "worker";
+  if (!source) return false;
+  return publishJobFileOnce(captureReceiptPath(lease, source), {
+    version: 2, id: lease.id, token: lease.token, state, supervisor, coordinator,
+  });
+}
+
+function captureSetCleanupInfo(lease, checks, owner) {
+  const launch = readCaptureSetReceipt(lease, "launch", ["started"]);
+  const gate = readCaptureSetReceipt(lease, "gate", ["aborted"]);
+  const worker = readCaptureSetReceipt(lease, "worker", ["complete", "unknown"]);
+  if (launch === null || gate === null || worker === null) return "unverified";
+  const terminal = gate && !launch && !worker ? gate : !gate && worker?.state === "complete" &&
+    sameIdentity(launch?.supervisor, worker.supervisor) && sameIdentity(launch?.coordinator, worker.coordinator) ? worker : null;
+  if (!terminal || (owner && !sameIdentity(terminal.supervisor, owner))) return "unverified";
+  const { owned, unknown } = inspectCleanup(captureSnapshot([terminal.supervisor, terminal.coordinator]), checks);
+  if (unknown.length) return "unverified";
+  return owned.length ? "pending" : "clear";
+}
+
+function captureCleanupInfo(lease, checks, owner) {
   if (!validCaptureLease(lease)) return "unverified";
+  if (captureKind(lease.id) === "capture_set") return captureSetCleanupInfo(lease, checks, owner);
   const launch = readCaptureReceipt(lease, "launch");
   const worker = readCaptureReceipt(lease, "worker");
   const cancel = readCaptureReceipt(lease, "cancel");
@@ -360,7 +345,8 @@ export function captureBrowserLeaseStatus(file, id, token) {
 export function forgetCaptureBrowserCleanup(file, id, token) {
   const lease = { file: path.resolve(file), id, token };
   if (!validCaptureLease(lease) || matchesCaptureLease(readSmallJsonRecord(lease.file), lease)) return;
-  for (const source of CAPTURE_SOURCES) fs.rmSync(captureReceiptPath(lease, source), { force: true });
+  const sources = captureKind(id) === "capture_set" ? ["gate", "launch", "worker"] : CAPTURE_SOURCES;
+  for (const source of sources) fs.rmSync(captureReceiptPath(lease, source), { force: true });
 }
 
 /** Only reap this job's matching shared lease, never another provider's. */
@@ -370,7 +356,7 @@ export function reapCaptureBrowserLease(file, id, token) {
 
 function durableJobReceiptDir(job, tool, token) {
   const match = typeof job?.id === "string" && JOB_ID_RE.exec(job.id);
-  if (!match || match[0] !== job.id || match[1] !== job.kind || job.kind === "capture_shot" ||
+  if (!match || match[0] !== job.id || match[1] !== job.kind || captureKind(job.id) ||
       tool !== `apex_job:${job.kind}` || typeof token !== "string" || LOCK_TOKEN.exec(token)?.[0] !== token) return null;
   const { id, exitFile, cancelFile } = job;
   if (typeof exitFile !== "string" || !path.isAbsolute(exitFile)) return null;
@@ -462,7 +448,7 @@ export function readLock(lockPath, { alive: isAlive = alive, birthOf = processBi
   }
   if (raw.captureId !== undefined) {
     const lease = { file: path.resolve(lockPath), id: raw.captureId, token: raw.token };
-    const cleanup = captureCleanupInfo(lease, { isAlive, birthOf });
+    const cleanup = captureCleanupInfo(lease, { isAlive, birthOf }, raw);
     if (cleanup !== "clear") return { ...held, cleanupPending: true, cleanup };
     return { held: false, stale: true, pid, text, captureLease: lease, ...(reused ? { reused: true } : {}) };
   }

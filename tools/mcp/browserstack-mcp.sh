@@ -89,16 +89,9 @@ cmd_run() {
   # Bounded wait for the SessionStart npm install + npx cache note (stderr only).
   . "$ROOT/tools/mcp/mcp-preflight.sh"
   mcp_preflight "${MCP_NPM_PACKAGE%@*}"
-  # Bound a cold npx download the same way as playwright / chrome-devtools so a
-  # missing pin cannot hang the MCP client until it kills the process.
-  local timeout_s="${APEX_MCP_NPX_TIMEOUT_S:-45}"
-  local base="${MCP_NPM_PACKAGE%@*}"
-  if ! compgen -G "${npm_config_cache:-$HOME/.npm}/_npx/*/node_modules/$base" >/dev/null 2>&1 \
-    && [[ "$timeout_s" != "0" ]] && command -v timeout >/dev/null 2>&1; then
-    echo "browserstack-mcp: $MCP_NPM_PACKAGE not in npx cache; download bounded to ${timeout_s}s" >&2
-    exec timeout "$timeout_s" npx --yes --prefer-offline "$MCP_NPM_PACKAGE" "$@"
-  fi
-  exec npx --yes --prefer-offline "$MCP_NPM_PACKAGE" "$@"
+  # The cold-download bound lives in npx-pin.sh: it bounds the download only, never the server's life.
+  . "$ROOT/tools/mcp/npx-pin.sh"
+  exec_npx_pin browserstack-mcp "$MCP_NPM_PACKAGE" "$@"
 }
 
 cmd="${1:-help}"

@@ -102,7 +102,8 @@ test("a forced LAYOUT name hides; AUTO and MAP/GAPS are untouched", () => {
 // never derives an inset from an element that has no box.
 test("MINIMAL drops widgets, and a hidden anchor cannot poison the fit", () => {
   const css = fs.readFileSync(path.join(root, "css/hud.css"), "utf8");
-  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
+  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8")
+    + "\n" + fs.readFileSync(path.join(root, "js/ui/hud-fit.js"), "utf8");
   // AERO and BRAKE BIAS hide through the one plain-display rule shared with the other hide reasons (F-13 slice 3).
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const sel of ["#hud-sectors", "#hud-box-best", "#hud-energy", "#hud-ot", "#hud-aero", "#hud-bb"])
@@ -123,7 +124,9 @@ test("MINIMAL drops widgets, and a hidden anchor cannot poison the fit", () => {
 // below a sector box that three configurations hide outright.
 test("dropped gaps and the limits chip ride measured offsets", () => {
   const css = fs.readFileSync(path.join(root, "css/hud.css"), "utf8");
-  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
+  const hudJs = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
+  const fitJs = fs.readFileSync(path.join(root, "js/ui/hud-fit.js"), "utf8");
+  const hud = hudJs + "\n" + fitJs;
   assert.match(css, /:root\[data-gap-drop\] \.hud-gaps \{\s*\n\s*top: calc\(8px \+ var\(--sat\) \/ var\(--hud-z\) \+ var\(--hud-top-h, var\(--hud-top-h-0\)\) \+ 4px\);/);
   assert.match(css, /var\(--hud-sec-h, 4\.8em\)/);
   assert.match(hud, /(?:setProperty\(|hStyle\(root, )"--hud-top-h"/);
@@ -163,8 +166,9 @@ test("dropped gaps and the limits chip ride measured offsets", () => {
   assert.match(hud, /if \(els\.minimap\) void els\.minimap\.offsetHeight/);
   // Painted announce collapse must be terminal in the fit: a trailing
   // radioTopSlot re-lit hud-radio-top and cleared data-lane-collapsed.
-  // fitHud runs its cap pass and its paint pass through fitPass: the fit is both.
-  const fitBody = hud.slice(hud.indexOf("function fitHud"), hud.indexOf("\nfunction ", hud.indexOf("function fitPass") + 1));
+  // fitPass owns the cap pass and the paint pass (#7923 m2a).
+  const fitAt = fitJs.indexOf("function fitPass(");
+  const fitBody = fitJs.slice(fitAt, fitJs.indexOf("\n    return { fitPass };", fitAt));
   const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root, false)");
   assert.ok(paintCollapse > 0, "fitHud runs the painted announce collapse");
   assert.equal(fitBody.indexOf("radioTopSlot(", paintCollapse), -1,

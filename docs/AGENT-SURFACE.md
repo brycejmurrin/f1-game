@@ -6,7 +6,8 @@ session, plus the tree checks skills route to by name (`apex_help {tool}` is the
 full text `tools/list` shortens; `apex_garage`, `apex_track` and `apex_shot_survey`
 are sessions over one CLI each; `apex_job_*` run the minutes-long ones in the
 background). A CLI that already prints JSON is not wrapped (2026-11-03 reset,
-§Wrap map); vendor tools are reads only, except `apex_claude_cloud_control` (§Per vendor).
+§Wrap map). Vendor reads stay read-only; `apex_cursor_control` and `apex_claude_cloud_control` are the two scoped
+writes (§Per vendor).
 
 ```
 need → skill (when / don'ts)
@@ -400,6 +401,7 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_inbox` | `mcp/apex-harness-inbox.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
+| `apex_cursor_control` | `mcp/apex-cursor-control.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_evidence_pack` | `mcp/apex-evidence-pack.mjs` | tree | check-changes |
@@ -425,14 +427,16 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 
 Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **no
 agent session starts, messages, steers or deletes another agent through his
-personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
+personal Cursor, Codex or Claude login**. `apex_cursor_control` is the exception:
+a dedicated repository-scoped write key, and it refuses `CURSOR_API_KEY`.
+Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the durable coordination record.
 A Claude session reaches its own children through the host's session tools.
 **Exception** (Bryce, 2026-12-07, relayed on PR #9027): `apex_claude_cloud_control`
 may start and message F1 Claude Code cloud sessions, only through a dedicated
 account's private CLI profile (`APEX_CLAUDE_CLOUD_PROFILE_DIR`), never Bryce's
-personal login. Every other vendor tool stays reads only. What that means on this surface:
+personal login. Apart from these two exceptions, every vendor tool stays reads only. What that means on this surface:
 
 - `apex_cursor_agents` is **reads only**: `list`, `status`, `wait`, `usage`,
   `artifacts`, `artifact`, `transcript`, `call`, `digest`, `allowed`. List and
@@ -499,6 +503,21 @@ personal login. Every other vendor tool stays reads only. What that means on thi
   issue read used `allow_once`. A new CLI process can initialize, call
   `session/load` for the saved session, and send a follow-up. Count calls
   from the new prompt separately from history replayed during load.
+- `apex_cursor_control` manages Cursor Cloud agents in the checkout's exact
+  GitHub origin using the host's dedicated `APEX_CURSOR_WRITE_API_KEY`.
+  Bind an approved service-account key scoped to this repository. The tool
+  refuses the existing `CURSOR_API_KEY` read identity. Use `start` with `prompt`
+  and an optional `ref` or caller-supplied `bc-<uuid>` as `sessionId`. Starts
+  use a separate branch and leave pull request creation to the normal workflow.
+  `followup` and `steer` take `sessionId` and `prompt`. Cursor can queue a
+  steer when no run accepts it, so check the returned `delivery`. `cancel`
+  takes `sessionId` and `runId`. `archive` and `unarchive` take `sessionId`.
+  `dryRun` validates input and resolves the local repository without reaching
+  Cursor. There is no delete operation and no account-wide cancel. A missing
+  GitHub origin, an agent whose repos are not exactly that origin, or a run
+  from another session is refused before any write. Results never include
+  either API key. If a write reports `outcome_unknown`, check the returned
+  agent ID and its runs before retrying.
 - `apex_harness_sessions` provides `capabilities`, `list`, `status`, and
   `transcript` through one schema. Capabilities reports configuration by
   default. Pass `probe:true` with one provider for a bounded scoped list check
@@ -626,11 +645,27 @@ To check hosted activation, save the native `f1_gateway_contract {includeDigests
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
+Add `--harness-readiness` when validating a hosted install that needs GitHub issue and inbox access. It reads issue #8679, scans one inbox comment, and checks harness capability discovery. Use `--harness-provider cursor-cloud` to also verify a single repository-scoped provider read. An authorized empty result passes. The report uses bounded status codes and omits comments, transcripts, and credentials. The hosted session and the attached ChatGPT App have separate catalogs, so run `f1_gateway_contract` through the App to check its binding.
+
+For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
 Use `lsp_query_batch` to group up to six small definition, reference, caller, outline, symbol or hover queries. Each row takes `id`, `tool` and `args`. Results preserve order, identify per-query errors and flag truncated replies. The batch shares one compiler refresh. Full `lsp_script_edges` scans run independently of compiler requests.
 
 `lsp_diagnostics_change` plans checks for changed JavaScript and direct dependents declared in the current manifest. The plan records the HEAD revision used for comparison. Add `dryRun:false` to run up to eight candidates. `budgetMs` limits when new checks can start, and the result identifies omitted work.
+
+#### Fresh Codex Cloud executor check for Apex Lightsail
+
+Compare the running executor's source configuration version with the latest publication and check managed Tailscale readiness in Cloud Environment status. Run the SSH preflight with the expected full deploy SHA for each worker.
+
+```sh
+python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --capture-sha "$CAPTURE_SHA"
+```
+
+The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
+
+Verify the App attachment by dry-running `apex_shot_survey` with `track: "portimao"`, `preset: "custom"`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
 
 Pins the wrap always applies (you cannot override them):
 

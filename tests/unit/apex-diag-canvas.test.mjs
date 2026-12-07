@@ -2,14 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 // B·P1 garage census (2026-10-20, gpu-census run 39403676222): __apex.diag() sniffed WebGL2 on
 // #game before TLX's lazy WebGPU configure, which bound the canvas for life; present() then hit
 // getContext("webgpu") === null and the page reloaded into WebGL2. COPY DIAG reaches the same path.
 function loadApex(extra) {
+  const PerfSpans = vm.runInNewContext(
+    fs.readFileSync(new URL("../../js/perf/spans.js", import.meta.url), "utf8") + ";PerfSpans",
+    { performance: { now: () => 0 } },
+    { filename: absSrc("js/perf/spans.js") });
   const context = vm.createContext(Object.assign({
     CamModes: { CAM_MODES: [{ id: "chase" }] }, LightTune: { TUNE_DEFS: [], LT: {} },
-    AgentView: { create: () => ({}) }, setTimeout: (f) => f(),
+    AgentView: { create: () => ({}) }, setTimeout: (f) => f(), PerfSpans,
   }, extra));
   vm.runInContext(fs.readFileSync(new URL("../../js/agent/apex-net.js", import.meta.url), "utf8"), context);
   for (const f of ["apex-cam.js", "apex-track.js", "apex-lobby.js"])

@@ -8,8 +8,9 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { assertContainedPath, assertOutputDir } from "../lib/output-paths.mjs";
-import { alive, killTreeAndWait, processTree } from "../lib/process-tree.mjs";
-import { compareJobBirth, jobCleanupProcesses, processBirth } from "../mcp/job-admission.mjs";
+import { killTreeAndWait, processTree } from "../lib/process-tree.mjs";
+import { captureBrowserLeaseFromEnv, jobCleanupProcesses, processBirth, readJobCancellation,
+  recordCaptureSetBrowserCleanup, snapshotJobProcessTree } from "../mcp/job-admission.mjs";
 import { CAPTURE_SET_BACKEND, CAPTURE_SET_GPU, CAPTURE_SET_SEED, CAPTURE_SET_VIEWPORT, captureSetRecipe,
   captureSetReportPath, groupCaptureSetCells, planCaptureSet, validCaptureSetSeed } from "../mcp/capture-set-plan.mjs";
 import { invoked, pixelEvidence } from "./capture-contract.mjs";
@@ -19,6 +20,7 @@ const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const VIEWPORT_NAME = "capture-1280x720";
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 const REPORT_NAME = "capture-set.json";
+const HARNESS = new URL("../lib/harness.mjs", import.meta.url).href;
 
 export function captureCellCommand(cell, dir, plan, root) {
   const node = (file, ...args) => [process.execPath, join(root, file), ...args];
@@ -38,7 +40,9 @@ async function captureMenuCell(screenId, dir) {
   const { getScreen, runMenuGallery } = await import("../ui/menu-capture.mjs");
   if (!["title", "settings"].includes(screenId)) throw new Error("Unknown capture-set menu.");
   const menu = await runMenuGallery({
-    screens: [getScreen(screenId)], viewports: [[VIEWPORT_NAME, { viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1 }]],
+    screens: [getScreen(screenId)], viewports: [[VIEWPORT_NAME, {
+      viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce",
+    }]],
     jobs: 1, force: true, requireReady: true, outDir: dir,
   });
   if (!menu.ok) {
@@ -131,41 +135,72 @@ export async function verifyCellEvidence(root, dir, cell, plan) {
     sha256: createHash("sha256").update(bytes).digest("hex"), observed };
 }
 
-async function runCellProcess(argv, dir, root, timeoutMs) {
+function cellProcessEnvironment(proof) {
+  const { APEX_CAPTURE_LEASE_FILE: _file, APEX_CAPTURE_LEASE_ID: _id, APEX_CAPTURE_LEASE_TOKEN: _token,
+    APEX_CAPTURE_SET_CELL_PROOF: _proof, ...env } = process.env;
+  return proof ? { ...env, APEX_CAPTURE_SET_CELL_PROOF: proof } : env;
+}
+
+async function runCellProcess(argv, dir, root, timeoutMs, { signal, managed } = {}) {
   const log = openSync(join(dir, "capture.log"), "wx");
   let child;
   try {
-    child = spawn(argv[0], argv.slice(1), { cwd: root, stdio: ["ignore", log, log] });
+    child = spawn(argv[0], [...(managed ? ["--import", HARNESS] : []), ...argv.slice(1)], {
+      cwd: root, stdio: ["ignore", log, log, ...(managed ? ["ipc"] : [])],
+      env: cellProcessEnvironment(managed && "cold"),
+    });
   } finally { closeSync(log); }
-  let cleanup, timer;
+  const birth = managed ? processBirth(child.pid) : null;
+  let cleanup, timer, stop, verified = false;
+  if (managed) child.on("message", (message) => { if (message?.captureSetCleanupVerified === true) verified = true; });
   const closed = once(child, "close");
-  const timedOut = new Promise((done, reject) => {
-    timer = setTimeout(() => {
-      cleanup = killTreeAndWait(processTree(child.pid));
+  const interrupted = new Promise((done, reject) => {
+    stop = () => {
+      if (cleanup) return;
+      cleanup = managed ? stopWarmTree(snapshotJobProcessTree(child.pid, birth))
+        : killTreeAndWait(processTree(child.pid)).then(({ survivors }) => survivors.length === 0);
       cleanup.then(() => done([null, null]), reject);
-    }, timeoutMs);
+    };
+    timer = setTimeout(stop, timeoutMs);
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
   });
   try {
-    const [exit, signal] = await Promise.race([closed, timedOut]);
+    const [exit, exitSignal] = await Promise.race([closed, interrupted]);
     if (cleanup) {
-      const { survivors } = await cleanup;
-      if (survivors.length) child.unref();
-      return { error: "cell_timeout", cleanupComplete: survivors.length === 0 };
+      const cleanupComplete = await cleanup && (!managed || verified);
+      if (!cleanupComplete) {
+        child.channel?.unref();
+        child.unref();
+      }
+      return { error: signal?.aborted ? "cell_cancelled" : "cell_timeout", cleanupComplete };
     }
-    if (exit !== 0) return { error: "cell_process_failed", exit, signal };
-    return {};
-  } finally { clearTimeout(timer); }
+    const proof = managed ? { cleanupComplete: verified && exitSignal === null } : {};
+    if (exit !== 0) return { error: "cell_process_failed", exit, signal: exitSignal, ...proof };
+    return proof;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
 }
 
-function beforeDeadline(work, timeoutMs) {
-  let timer;
-  const deadline = new Promise((done) => { timer = setTimeout(() => done(null), timeoutMs); });
-  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+function beforeDeadline(work, timeoutMs, signal) {
+  let timer, interrupt;
+  const deadline = new Promise((done) => {
+    interrupt = () => done(null);
+    timer = setTimeout(interrupt, timeoutMs);
+    signal?.addEventListener("abort", interrupt, { once: true });
+    if (signal?.aborted) interrupt();
+  });
+  return Promise.race([work, deadline]).finally(() => {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", interrupt);
+  });
 }
 
 // The same durable browser job owns this worker and its Chromium descendants.
 // One request at a time lets the parent enforce the current cell's budget.
-function openWarmProcess(root, logPath, seed, cell, cellDir, plan) {
+function openWarmProcess(root, logPath, seed, cell, cellDir, plan, { managed } = {}) {
   const args = cell.surface === "garage"
     ? [...captureCellCommand(cell, cellDir, plan, root).slice(1), "--serve-capture-cells"]
     : [ENTRY, "--serve-cells", String(seed)];
@@ -173,25 +208,10 @@ function openWarmProcess(root, logPath, seed, cell, cellDir, plan) {
   let child;
   try {
     child = spawn(process.execPath, args, {
-      cwd: root, stdio: ["ignore", log, log, "ipc"],
+      cwd: root, stdio: ["ignore", log, log, "ipc"], env: cellProcessEnvironment(managed && "warm"),
     });
   } finally { closeSync(log); }
-  return superviseWarmProcess(child);
-}
-
-function snapshotWarmTree(pid, birth) {
-  const budget = performance.now() + 5000;
-  const sameRoot = () => alive(pid) && compareJobBirth(birth, processBirth(pid)) === "same";
-  if (!sameRoot()) return null;
-  try {
-    const pids = processTree(pid, { strict: true });
-    const identities = [];
-    for (const member of pids) {
-      if (performance.now() >= budget) return null;
-      identities.push({ pid: member, birth: processBirth(member) });
-    }
-    return sameRoot() ? { pids, identities } : null;
-  } catch { return null; }
+  return superviseWarmProcess(child, { managed });
 }
 
 async function stopWarmTree(snapshot) {
@@ -202,7 +222,7 @@ async function stopWarmTree(snapshot) {
   return remaining.length === 0 && unknown.length === 0;
 }
 
-export function superviseWarmProcess(child) {
+export function superviseWarmProcess(child, { managed = false } = {}) {
   const birth = processBirth(child.pid);
   const exited = once(child, "close").then(([exit, signal]) => ({ exit, signal }),
     (error) => ({ message: error.message }));
@@ -210,15 +230,17 @@ export function superviseWarmProcess(child) {
   function close(force = false) {
     if (closing) return closing;
     closing = (async () => {
-      const before = snapshotWarmTree(child.pid, birth);
+      const before = snapshotJobProcessTree(child.pid, birth);
       if (!force) {
         let acknowledged = false;
-        const onMessage = (reply) => { if (reply?.closed === true) acknowledged = true; };
+        const onMessage = (reply) => {
+          if (reply?.closed === true && (!managed || reply.captureSetCleanupVerified === true)) acknowledged = true;
+        };
         child.on("message", onMessage);
         let result;
         try {
           if (child.connected) child.send({ close: true }, () => {});
-          result = await beforeDeadline(exited, 5000);
+          result = await beforeDeadline(exited, managed ? 7000 : 5000);
         } finally { child.off("message", onMessage); }
         if (result) {
           // An exit by itself cannot prove that a detached Chromium exited.
@@ -228,17 +250,17 @@ export function superviseWarmProcess(child) {
         }
       }
       // Capture any descendants created while a graceful shutdown was pending.
-      const current = force ? before : snapshotWarmTree(child.pid, birth);
+      const current = force ? before : snapshotJobProcessTree(child.pid, birth);
       const cleared = await stopWarmTree(current ?? before);
       if (!cleared) {
         child.channel?.unref();
         child.unref();
       }
-      return current !== null && cleared;
+      return !managed && current !== null && cleared;
     })();
     return closing;
   }
-  async function capture(cell, dir, timeoutMs) {
+  async function capture(cell, dir, timeoutMs, signal) {
     let onMessage;
     const response = new Promise((done) => {
       onMessage = (reply) => { if (reply?.id === cell.id) done(reply.status); };
@@ -251,9 +273,10 @@ export function superviseWarmProcess(child) {
     try {
       const result = await beforeDeadline(Promise.race([
         response, exited.then((status) => ({ error: "cell_worker_exited", ...status })),
-      ]), timeoutMs);
+      ]), timeoutMs, signal);
       if (result) return result;
-      return { error: "cell_timeout", cleanupComplete: await close(true) };
+      const cancelled = signal?.aborted;
+      return { error: cancelled ? "cell_cancelled" : "cell_timeout", cleanupComplete: await close(!cancelled && !managed) };
     } finally { child.off("message", onMessage); }
   }
   return { capture, close };
@@ -267,6 +290,7 @@ async function openWarmMenu() {
     const browser = await launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
     const context = await browser.newContext({
       viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1, colorScheme: "dark", serviceWorkers: "block",
+      reducedMotion: "reduce",
     });
     const page = await context.newPage();
     await bootPage(page, srv.url);
@@ -297,7 +321,8 @@ export async function openWarmRace(cell, dir, seed, openSession) {
 
 export async function serveCaptureWorker(openSession, validate = (_, dir) => assertOutputDir(dir, ROOT)) {
   if (!process.send) throw new Error("Capture-set warm workers require a parent IPC channel.");
-  let opening;
+  const managed = process.env.APEX_CAPTURE_SET_CELL_PROOF === "warm";
+  let opening, active;
   let closing = false;
   await new Promise((done, fail) => {
     async function close() {
@@ -305,11 +330,14 @@ export async function serveCaptureWorker(openSession, validate = (_, dir) => ass
       closing = true;
       process.off("message", onMessage);
       try {
+        if (managed) await active;
         const session = await opening?.catch(() => null);
         await session?.close();
         if (process.connected) {
+          const proof = managed
+            ? { captureSetCleanupVerified: await (await import("../lib/harness.mjs")).captureSetBrowserCleanupVerified() } : {};
           await new Promise((sent, reject) => {
-            process.send({ closed: true }, (error) => error ? reject(error) : sent());
+            process.send({ closed: true, ...proof }, (error) => error ? reject(error) : sent());
           });
         }
         done();
@@ -318,8 +346,7 @@ export async function serveCaptureWorker(openSession, validate = (_, dir) => ass
         if (process.connected) process.disconnect();
       }
     }
-    async function onMessage(request) {
-      if (request.close) return close();
+    async function capture(request) {
       const { cell, dir } = request;
       let status = {};
       try {
@@ -333,6 +360,10 @@ export async function serveCaptureWorker(openSession, validate = (_, dir) => ass
       }
       if (process.connected) process.send({ id: cell.id, status }, () => {});
     }
+    function onMessage(request) {
+      if (request.close) return close();
+      active = capture(request);
+    }
     process.on("message", onMessage);
     process.once("disconnect", close);
   });
@@ -344,7 +375,7 @@ const cellFailure = (code, error) => ({
 
 export async function runCaptureSet(root, id, plan, {
   runCell = runCellProcess, openWarm = runCell === runCellProcess ? openWarmProcess : null,
-  verify = verifyCellEvidence, now = () => performance.now(),
+  verify = verifyCellEvidence, now = () => performance.now(), signal, managed = false,
 } = {}) {
   const report = captureSetReportPath(id);
   const out = dirname(report);
@@ -370,8 +401,9 @@ export async function runCaptureSet(root, id, plan, {
       for (const cell of group) {
         const cellStart = now();
         const remaining = Math.floor(deadline - cellStart);
-        if (!cleanupComplete || remaining < 1) {
-          Object.assign(cell, { status: "skipped", error: cleanupComplete ? "set_timeout" : "cleanup_incomplete" });
+        if (!cleanupComplete || signal?.aborted || remaining < 1) {
+          Object.assign(cell, { status: "skipped", error: !cleanupComplete ? "cleanup_incomplete" :
+            signal?.aborted ? "cell_cancelled" : "set_timeout" });
           publish({ ...receipt, state: "running", plan, cells });
           continue;
         }
@@ -380,7 +412,7 @@ export async function runCaptureSet(root, id, plan, {
         const timeout = Math.min(remaining, cell.timeoutS * 1000);
         const cellDeadline = cellStart + timeout;
         const coldLog = relative(root, join(cellDir, "capture.log"));
-        const runCold = (budget) => runCell(captureCellCommand(cell, cellDir, plan, root), cellDir, root, budget);
+        const runCold = (budget) => runCell(captureCellCommand(cell, cellDir, plan, root), cellDir, root, budget, { signal, managed });
         let log = coldLog;
         cell.status = "capturing";
         publish({ ...receipt, state: "running", plan, cells });
@@ -389,10 +421,10 @@ export async function runCaptureSet(root, id, plan, {
           if (shared && !useColdGarage) {
             if (!warm) {
               warmLog = join(cellDir, garageGroup ? "warm-capture.log" : "capture.log");
-              warm = openWarm(root, warmLog, plan.seed, cell, cellDir, plan);
+              warm = openWarm(root, warmLog, plan.seed, cell, cellDir, plan, { managed });
             }
             log = relative(root, warmLog);
-            status = await warm.capture(cell, cellDir, timeout).catch((error) => cellFailure("cell_worker_exited", error));
+            status = await warm.capture(cell, cellDir, timeout, signal).catch((error) => cellFailure("cell_worker_exited", error));
             if (garageGroup && !status.error) {
               try { cell.evidence = await verify(root, cellDir, cell, plan); }
               catch (error) { status = cellFailure("cell_evidence_unverified", error); }
@@ -404,7 +436,7 @@ export async function runCaptureSet(root, id, plan, {
               if (garageGroup) {
                 useColdGarage = true;
                 const remainingCell = Math.floor(cellDeadline - now());
-                if (cleanupComplete && remainingCell > 0) {
+                if (cleanupComplete && !signal?.aborted && remainingCell > 0) {
                   log = coldLog;
                   status = await runCold(remainingCell);
                 }
@@ -413,9 +445,9 @@ export async function runCaptureSet(root, id, plan, {
           } else {
             status = await runCold(timeout);
           }
+          cleanupComplete &&= status.cleanupComplete !== false;
           if (status.error) {
             Object.assign(cell, status, { status: "failed", log });
-            cleanupComplete &&= status.cleanupComplete !== false;
           } else {
             cell.evidence ??= await verify(root, cellDir, cell, plan);
             cell.status = "verified";
@@ -426,7 +458,7 @@ export async function runCaptureSet(root, id, plan, {
         publish({ ...receipt, state: "running", plan, cells });
       }
     } finally {
-      if (warm) cleanupComplete &&= await warm.close().catch(() => false);
+      if (warm && !(await warm.close().catch(() => false))) cleanupComplete = false;
     }
   }
   const verified = cells.filter((cell) => cell.status === "verified").length;
@@ -453,8 +485,37 @@ async function main(argv) {
     const dir = assertOutputDir(third, ROOT);
     return captureMenuCell(second, dir);
   }
+  const lease = captureBrowserLeaseFromEnv(process.env, "capture_set");
+  if (process.env.APEX_CAPTURE_LEASE_FILE && !lease) throw new Error("The managed capture set has no matching browser lease.");
+  if (first === "--gate-aborted" && second === undefined) {
+    if (!lease || !recordCaptureSetBrowserCleanup(lease, "aborted")) throw new Error("Could not confirm the aborted capture-set gate.");
+    return;
+  }
   if (!first || !second || third !== undefined) throw new Error("Capture set needs a UUID and typed JSON.");
-  const result = await runCaptureSet(ROOT, first, planCaptureSet(JSON.parse(second)));
+  if (lease && !recordCaptureSetBrowserCleanup(lease, "started")) throw new Error("Could not record the capture-set coordinator.");
+  const cancellation = new AbortController();
+  let watch, running = false, result;
+  try {
+    const plan = planCaptureSet(JSON.parse(second));
+    if (lease) {
+      const cancelFile = process.env.APEX_JOB_CANCEL_FILE;
+      const observeCancel = () => { if (cancelFile && readJobCancellation(cancelFile) !== null) cancellation.abort(); };
+      observeCancel();
+      watch = setInterval(observeCancel, 100);
+      watch.unref();
+    }
+    running = true;
+    result = await runCaptureSet(ROOT, first, plan, { signal: cancellation.signal, managed: Boolean(lease) });
+  } finally {
+    clearInterval(watch);
+    if (lease) {
+      try {
+        if (!recordCaptureSetBrowserCleanup(lease, !running || result?.cleanupComplete === true ? "complete" : "unknown")) {
+          console.error("Could not publish the capture-set cleanup receipt.");
+        }
+      } catch (error) { console.error("Could not publish the capture-set cleanup receipt:", error.message); }
+    }
+  }
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = 1;
 }

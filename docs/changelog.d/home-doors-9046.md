@@ -1,0 +1,1 @@
+Fixed: In a landscape Safari tab on iPhone 15 (852×368) and on 844×390 phones, the title menu's door labels no longer push GARAGE off a row, and the doors start in the same 3-column grid as the Home Screen app (#9046).

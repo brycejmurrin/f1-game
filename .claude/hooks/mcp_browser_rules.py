@@ -3,7 +3,9 @@ apex-tools CLI `call`). Judged on the tool name AND its tool_input, so a tree-mo
 
   * playwright-official, chrome-devtools, browser-use, a browserstack live/automate/screenshot/scan session: browser;
   * js-debugger: browser, except the node-only and read-back tools (debugger_node_test, output_read,
-    debugger_logpoint_read, debugger_exception_log, debugger_instances, debugger_state, debugger_wait);
+    debugger_targets (lists an endpoint, launches nothing), debugger_state, debugger_wait, debugger_collect_status,
+    debugger_logpoint_read without clear, debugger_exception_log {action:"read"}). debugger_instances (forces a GC
+    in the page), exception_log start/clear/stop and a logpoint clear change the page or its probes: browser;
   * apex-tools: apex_eval {vm:true} and apex_agent {vm:true} are the Node VM; apex_debug_chrome status/stop/list/help
     reads; apex_job_start of a kind listed in TREE_JOB_KINDS (tools/mcp/apex-extras.mjs) is a tree job; output_read
     reads. The other browser wraps (shot, shot_survey, live capture_set, agent without vm, garage, hud_*, track,
@@ -15,8 +17,8 @@ import subprocess
 
 BROWSER_SERVERS = re.compile(r"^mcp__(playwright-official__|chrome-devtools__|plugin_browser-use)")
 BROWSERSTACK = re.compile(r"^mcp__browserstack__(run\w*Session|run\w*Tests\w*|take\w*Screenshot|startAccessibilityScan|runPercyScan)$")
-JS_DEBUGGER_TREE = {"debugger_node_test", "output_read", "debugger_logpoint_read", "debugger_exception_log",
-                    "debugger_instances", "debugger_state", "debugger_wait"}
+JS_DEBUGGER_TREE = {"debugger_node_test", "output_read", "debugger_targets", "debugger_state", "debugger_wait",
+                    "debugger_collect_status"}
 APEX_BROWSER = {"apex_eval", "apex_shot", "apex_shot_survey", "apex_agent", "apex_garage", "apex_hud_shot", "apex_hud_survey",
                 "apex_hud_mock", "apex_track", "apex_ui_fit", "apex_ui_shot", "apex_ui_inspect", "apex_profile",
                 "apex_debug_chrome", "apex_job_start", "apex_capture_set"}
@@ -85,12 +87,40 @@ def live_playwright_pid(root, proc_root="/proc"):
     return None
 
 
+def is_browser_use(name):
+    """True for a browser-use plugin MCP call: it attaches to a local browser or launches its own Chromium."""
+    return name.startswith("mcp__plugin_browser-use")
+
+
+def browser_occupant(root, timeout=10):
+    """Who holds the box's one browser (the apex browser lock or a running browser job), else None.
+
+    Asks tools/mcp/debug-chrome.mjs `occupant` (the same judge apex_debug_chrome start uses). Exit 0 is free, exit 3
+    names the holder; anything else is a failure the caller treats as occupied (fail closed).
+    """
+    try:
+        r = subprocess.run(["node", os.path.join(root, "tools/mcp/debug-chrome.mjs"), "occupant"], cwd=root,
+                           capture_output=True, text=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "the occupancy check could not run (" + e.__class__.__name__ + ")"
+    if r.returncode == 0:
+        return None
+    if r.returncode == 3:
+        return r.stdout.strip() or "the browser lock or a browser job"
+    return "the occupancy check failed (exit " + str(r.returncode) + ")"
+
+
 def is_browser_call(name, ti, root):
     """True when the MCP call `name` with input `ti` (a dict, or None when unreadable) starts or drives a browser."""
     if BROWSER_SERVERS.match(name) or BROWSERSTACK.match(name):
         return True
     if name.startswith("mcp__js-debugger__"):
-        return name.rsplit("__", 1)[-1] not in JS_DEBUGGER_TREE
+        tool = name.rsplit("__", 1)[-1]
+        if tool == "debugger_logpoint_read":
+            return not isinstance(ti, dict) or ti.get("clear") is True
+        if tool == "debugger_exception_log":
+            return not isinstance(ti, dict) or str(ti.get("action") or "") != "read"
+        return tool not in JS_DEBUGGER_TREE
     if not name.startswith("mcp__apex-tools__"):
         return False
     tool = name.rsplit("__", 1)[-1]

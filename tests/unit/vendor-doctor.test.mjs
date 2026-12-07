@@ -46,6 +46,22 @@ test("a signed-in CLI with a working key reports login, the key NAME and 200, ne
   assert.ok(!JSON.stringify(row).includes(SECRET), "the row never carries the key");
 });
 
+test("Grok reads the environment's GROK_API_KEY as XAI_API_KEY and counts API-key mode as signed in", async () => {
+  const env = { GROK_API_KEY: SECRET };
+  const seen = [];
+  const row = await checkVendor("grok", {
+    env, fetchImpl: null,
+    run: async (bin, argv, options) => {
+      seen.push(options.env.XAI_API_KEY);
+      return { code: 0, out: argv[0] === "--version" ? "grok 1.0.104 (c886b8920efa)" : "You are using XAI_API_KEY.\n\nDefault model: grok-4" };
+    },
+  });
+  assert.equal(row.login, true);
+  assert.deepEqual(seen, [SECRET, SECRET], "the CLI gets the key under the name it reads");
+  assert.equal(env.XAI_API_KEY, undefined, "the caller's environment is unchanged");
+  assert.ok(!JSON.stringify(row).includes(SECRET), "the row never carries the key");
+});
+
 test("a missing CLI names the install step; a signed-out CLI names the sign-in step", async () => {
   const missing = await checkVendor("codex", { env: {}, run: fakeRun({}), fetchImpl: null });
   assert.equal(missing.cli, null);

@@ -197,9 +197,9 @@ use `desert`, and all others use `permanent`. Unknown names resolve to
 `neutral`. Resolution is deterministic for the same definition, time, weather,
 and overrides.
 
-All LandmarkKit forms have signature `(stage, spec) -> boolean`. `spec` requires
-finite `center:[x,y,z]` and positive `size:[w,h,d]`; `color` and `basis` pass
-through to the primitive emitters.
+All LandmarkKit forms have signature `(stage, spec) -> boolean`. Box-built forms
+require finite `center:[x,y,z]` and positive `size:[w,h,d]`; `color` and `basis` pass
+through to the primitive emitters. `wheelStrut` and `ridgeRing` take the fields in the table.
 
 | LandmarkKit helper | Form and bounded options |
 |---|---|
@@ -213,6 +213,7 @@ through to the primitive emitters.
 | `farmstead(stage, spec)` | 1-4 `buildings` (barn specs, each with its own seated foot) sharing `basis`; all bodies (`mat`), then all roofs (`roofMat`), then doors/silos |
 | `silo(stage, spec)` | free-standing silo shaft at foot `center`, `radius`, `height`; the cone cap stays the caller's (no kit cone primitive) |
 | `wheelStrut(stage, spec)` | ferris-wheel lattice member: a box from `p0` to `p1`, square `thick`, `color`, shifted along `radial` by `offset` (`offset \|\| 0`). The face is the un-normalised cross of `radial` and the member axis |
+| `ridgeRing(stage, spec)` | far-horizon ridge ring. Each `rings` row is `[extra, count, len, w, hMin, hVar, col]` (1–8 rows, `count` 1–80). For `i` in `0…count-1`: `a = i / count * 6.2832`, `h = hash(i * 7 + extra)`, then optional `skip(a, extra)`, then `r = rad + extra + h * jitter` and `ridge` unless `onTrack(tx, tz, skirt)`. `cx`, `cz`, `rad`, `pyMin`, `jitter` and `skirt` are required (no defaults). `hash`, `onTrack` and `ridge` are the caller's |
 
 CircuitKit helpers accept a spec containing stable `id`, racing-lap `frac`,
 `side` (`-1` or `1`), and non-negative `gap`; `size:[w,h,d]`, `required`, and
@@ -239,6 +240,24 @@ or empty geometry, primitive/helper failure, exception, or exceeded vertex
 budget returns `false` and commits none of that model. Missing kit globals or
 dependencies also fail closed without preventing legacy scenery from building.
 Repeated loops are capped; no helper performs unbounded per-node emission.
+
+`CircuitKit.farHill`, `headingAt` and `slopeRidge` are factories on the global,
+not keys of `create()`. `create()` is the nine facilities, and the scenery
+wrap shifts a facility spec's `frac`. These close over the caller's `anchor`,
+which is already wrapped.
+
+`headingAt({ anchor, n })` returns `(k, side, dist) => radians`: the heading
+from `anchor(k, side, dist)` to the anchor four nodes ahead. An omitted `side`
+or `dist` is `1` or `0`, the centreline sample Donington and Mosport use.
+Okayama passes the ridge's own side and dist. The lookahead of 4 is the same
+on all three.
+
+`slopeRidge({ anchor, onTrack, groundAt, ridge, headingAt })` returns the
+Donington and Mosport ridge. Both copies were the same spelling: skip when
+`onTrack(x, z, 10)`, seat with `groundAt(x, z, { fallback: a.c[1] })`, sink
+the foot by `0.35 * h`, and take the heading from `headingAt(k)` (the
+centreline), not from the ridge's side and dist. Okayama has a `hill` helper
+and no `slopeRidge`.
 
 Default maximums are 50,000 vertices for a hero, 25,000 for a facility, and
 10,000 for repeated furniture in one sector. `raceControl` uses the hero
