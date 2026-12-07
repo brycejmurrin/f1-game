@@ -2031,6 +2031,11 @@
       "presentation": "native",
       "preserve": "Environment-scoped Grok session and run IDs, delivery receipts, and uncertain write outcomes."
     },
+    "tools/mcp/apex-harness-inbox.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped bus comments, stable cursor and malformed-message diagnostics."
+    },
     "tools/mcp/apex-harness-issue.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
