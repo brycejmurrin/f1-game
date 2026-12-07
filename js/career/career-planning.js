@@ -2,7 +2,7 @@
 const CareerPlanning = (function () {
   "use strict";
   const STAKE = 50;
-  const clone = (v) => v == null ? null : JSON.parse(JSON.stringify(v));
+  const clone = (v) => (v == null ? null : SaveMigrate.cloneJson(v));
   function missing(c, list) {
     const ids = c && c.season && c.season.calIds;
     const known = new Set(list.map((t) => t.id));

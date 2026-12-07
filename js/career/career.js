@@ -206,7 +206,7 @@ const blockedSlot = (f, i) => {
 const unsupportedSlot = (f, i) => blockedSlot(f, i) != null;
 const blockedReason = (f, i) => (blockedSlot(f, i) === "damaged" ? "damaged" : "newer-version");
 // #3559: only trust a string captured raw — null means cache-only (quota write-back failed).
-const readSlot = (f, i) => { const key = slotKey(f, i); let c = store.get(key, null); const pr = protectedRaw.get(key); if (typeof pr === "string" && store.raw && store.raw(key) === pr) c = JSON.parse(pr); return migrateCareer(c && JSON.parse(JSON.stringify(c))); };
+const readSlot = (f, i) => { const key = slotKey(f, i); let c = store.get(key, null); const pr = protectedRaw.get(key); if (typeof pr === "string" && store.raw && store.raw(key) === pr) c = JSON.parse(pr); return migrateCareer(c && SaveMigrate.cloneJson(c)); };
 
 if (store.subscribe) store.subscribe((change) => {
   // RETRY SAVE rewrites our own object: not a foreign change (#4823).
@@ -333,7 +333,7 @@ function save(options) {
 function saveStatus() { return Object.assign({}, lastSave); }
 const saveKept = () => lastSave.ok !== false && lastSave.durable !== false;
 // A decision is kept durably or restored in place (season alias kept) (#5657).
-const snap = () => JSON.parse(JSON.stringify(career));
+const snap = () => SaveMigrate.cloneJson(career);
 function commit(apply) { const before = snap(); apply(); return keep(before); }
 function keep(before) {
   save({ requireDurable: true });
@@ -1397,9 +1397,9 @@ function scoreRound(order, player, fastestId, run) {   // run: RaceControl.short
   // row AT the live round exists only in a corrupt save; a re-score of the finished round is
   // refused by settleRound's own check, and a race-stage gate in endRace keeps it unreachable.
   if (career.results.some((row) => row.r === career.season.round)) return null;
-  const original = JSON.parse(JSON.stringify(career));
+  const original = SaveMigrate.cloneJson(career);
   const seasonRef = career.season;
-  const staged = JSON.parse(JSON.stringify(seasonRef));
+  const staged = SaveMigrate.cloneJson(seasonRef);
   if (SeasonCal.award(staged, order, fastestId, run) !== "race") return null;
   if (careerConflict || stale()) {
     careerConflict = true;
@@ -1664,7 +1664,7 @@ function acceptOffer(i, reviewed) {
     career.owned = preview.owned.slice();
     career.fitted = Object.assign({}, preview.fitted);
   }
-  career.deal = JSON.parse(JSON.stringify(preview.deal));
+  career.deal = SaveMigrate.cloneJson(preview.deal);
   career.offers = [];
   if (!keep(before)) return null;
   Log.info("game", `Career.acceptOffer team=${team.id} years=${o.years}`);
@@ -1704,7 +1704,7 @@ function rollover() {
     }
     return null;
   }
-  const original = JSON.parse(JSON.stringify(career));
+  const original = SaveMigrate.cloneJson(career);
   const seasonRef = career.season;
   // A throw mid-winter (year bumped, results not reset) restores like a refused
   // save, so the next hub save cannot persist a half-rolled career (#7750).
@@ -1974,7 +1974,7 @@ function planning() {
           (store.raw && store.raw(liveSlotKey()) !== calendarProtection.raw) ||
           (typeof SaveMigrate !== "undefined" && career.v > SaveMigrate.CAREER_V)) return false;
       const original = career, protection = calendarProtection;
-      career = adoptCalendar(JSON.parse(JSON.stringify(career)), true);
+      career = adoptCalendar(SaveMigrate.cloneJson(career), true);
       // Adoption is accepted only after durable storage; refusal must not queue a session-only replacement.
       calendarProtection = null; save({ requireDurable: true });
       if (!lastSave.durable) { career = original; calendarProtection = protection; return false; }
