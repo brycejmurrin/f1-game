@@ -315,10 +315,9 @@ self.onmessage = async (e) => {
       };
       // buildCenterline wrote _sceneryShift onto THIS def copy only; the page adopts
       // the arrays without running it, so send the shift as the "built" reply does (#5081).
+      // No preview:true above, so the worker's preview cache never holds this
+      // centreline: transferring (detaching) its arrays strands nothing.
       const msg = { type: "preview", seq: m.seq, id: def.id, track, sceneryShift: def._sceneryShift };
-      // Transfer detaches the typed arrays — drop the worker-side preview cache
-      // so a later preview of the same id rebuilds instead of returning neutered buffers.
-      if (Tracks.forgetPreviewCenterline) Tracks.forgetPreviewCenterline(def.id);
       self.postMessage(msg, transferables(msg));
     }
   } catch (err) {

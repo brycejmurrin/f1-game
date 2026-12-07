@@ -298,3 +298,12 @@ test("montreal: no single build step running the pit complex or the hidden-face 
   assert.ok(best("classify") < PIECE_BUDGET_MS, "longest classify step (CPU ms) " + seen);
   assert.ok(best("pits") < PIECE_BUDGET_MS, "longest pit-complex step (CPU ms) " + seen);
 });
+
+test("a props/glass chunked upload that comes back empty (chunks:[]) falls back to createMesh (#9056)", () => {
+  const def = Tracks.LIST.find((d) => d.id === "monza");
+  const L = ledger({ createChunkedMesh: () => { const h = { kind: "empty", chunks: [] }; L.made.push(h); return h; } });
+  const t = Tracks.build(def, { gfx: L.gfx });
+  assert.equal(t.meshes.props.kind, "mesh", "props holds a plain mesh, not the failed upload");
+  assert.equal(t.meshes.glass.kind, "mesh", "glass holds a plain mesh, not the failed upload");
+  assert.ok(L.made.filter((h) => h.kind === "empty").every((h) => L.freed.includes(h)), "every empty handle is freed");
+});
