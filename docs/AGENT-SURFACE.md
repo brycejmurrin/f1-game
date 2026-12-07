@@ -370,9 +370,7 @@ pass-through wraps whose CLI already prints JSON — `apex_locations`
 `apex_diagnostics` (`perf/diagnostics.mjs`; its four job kinds stay on
 `apex_job_start`). The vendor tools kept their reads only (§Per vendor). Every
 wrap a skill names by name stayed (`grep -r apex_ .claude/skills`). Post-reset
-adds raised the roster again — the wrap table below is current (41 wraps as of
-2026-12); use `tools/list` / `apex_help` for live counts, not the historical
-34.
+adds raised the roster again. Use `tools/list` or `apex_help` for the live count.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |
@@ -397,6 +395,8 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_grok_control` | `mcp/apex-grok-control.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_claude_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
+| `apex_harness_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_inbox` | `mcp/apex-harness-inbox.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
@@ -524,7 +524,9 @@ through this server. What that means on this surface:
   local and managed Claude readers scan ahead over filtered events within a
   bounded request. Cursor status and list expose `latestRunId` when available.
   Transcript responses mark their completeness, including partial active
-  streams. Pass an explicit Cursor
+  streams. For a Cursor session whose latest run stream expired, the reader
+  can recover conversation text and marks it partial. That fallback has no
+  tool receipts or run attribution. Pass an explicit Cursor
   `runId` with either transcript tool to read an earlier retained stream.
   On a managed proxy, the MCP process must inherit the proxy settings and
   enable Node's environment-proxy support where required. Grok Build Cloud
@@ -544,6 +546,87 @@ through this server. What that means on this surface:
   run ID. `dryRun` validates the request and checkout without calling the
   provider. Continue to use `apex_harness_sessions` for CLI lists and
   transcripts with the intended CLI account signed in.
+
+  For multiple accounts, set `APEX_HARNESS_ACCOUNTS` on the MCP host to a JSON
+  object keyed by provider and account alias. Use environment-variable names
+  for keys and private absolute profile directories for Claude Code:
+
+  ```json
+  {
+    "cursor-cloud": {
+      "personal": {"keyEnv": "CURSOR_API_KEY"},
+      "work": {"keyEnv": "CURSOR_API_KEY_WORK"}
+    },
+    "grok-cloud": {
+      "work": {"keyEnv": "GROK_API_TOKEN_WORK"},
+      "personal": {"profile": "managed"}
+    },
+    "claude-managed": {
+      "work": {"keyEnv": "ANTHROPIC_API_KEY_WORK", "agentId": "agent_example"}
+    },
+    "claude-code": {"work": {"profile": "managed"}},
+    "cursor-cli": {"work": {"profileDir": "/srv/apex/cursor-work"}}
+  }
+  ```
+
+  Use `apex_harness_sessions {"operation":"capabilities"}` for account
+  discovery, then pass `account` with the selected provider for list, status,
+  transcript, or a capability probe. Pass the same alias to
+  `apex_harness_issue` when checking a transcript. Account continuations bind
+  to the provider, credential, and request. Omitting `account` uses the
+  existing host configuration. Grok accounts can use a Cursor-compatible
+  Cloud Agents API key or a private Grok Build CLI profile. API accounts can
+  read retained runs by `runId`. CLI profiles read session transcripts and
+  use `GROK_HOME` for sign-in. Omitting `account` uses the existing Grok CLI login.
+
+  Use `apex_claude_agents {"verb":"capabilities"}` to discover Claude Code
+  profile aliases, and `{"verb":"auth","account":"work"}` to check the
+  selected login. Each profile must be owned by the MCP user with mode `0700`.
+  In a private terminal on that host, run the login command for the alias.
+  Claude Code prints the approval link and accepts the one-time code at its
+  terminal prompt. The same helper checks the saved identity and opens the
+  live cloud session picker.
+
+  ```sh
+  node tools/mcp/claude-code-profile.mjs login work
+  node tools/mcp/claude-code-profile.mjs status work
+  node tools/mcp/claude-code-profile.mjs sessions work
+  ```
+
+  The picker uses the alias's subscription login. Workspace API keys go in
+  `claude-managed` entries if you also use Managed Agents. A named profile's
+  MCP `list` reads its `apex-claude-agents.json` address book, using the existing
+  `{"version":1,"sessions":[...]}` format, and the private
+  `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
+  references. Use the picker to see live cloud history and open a transcript.
+
+  Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
+  to check a configured alias. A key binding is checked against the Cursor Cloud
+  Agents identity endpoint. A missing or rejected key returns its binding name
+  and the Cursor API keys page for `cursor-cloud` accounts. An agent whose own
+  executor needs a key can request a Vault-backed binding through its Cloud
+  Environment. Cursor CLI sign-in uses its private `cursor-cli` profile.
+  Cursor Cloud Agents reads use the `cursor-cloud` API key.
+
+  For link sign-in, set `APEX_HARNESS_AUTH_DIR` to a short absolute directory
+  owned by the MCP user with mode `0700`. `APEX_CLAUDE_AUTH_DIR` remains an
+  alias. Use a dedicated account and a persistent MCP server, then call the
+  shared tool with `operation: "begin"`. An authenticated profile is reused.
+  Aliases configured with `{"profile":"managed"}` initialize their own private
+  directory under `profiles/<provider>/<account>` in that auth directory on
+  the first sign-in. Status checks leave missing directories alone. An explicit
+  `profileDir` still points to an existing dedicated profile.
+  Grok uses `grok login --device-auth`. Cursor CLI uses `agent login` with its
+  own configuration directory, owner-only file storage, and browser launch
+  disabled. Set `APEX_GROK_BIN` or `APEX_CURSOR_BIN` when the installed CLI
+  is outside `PATH`. Browser approval completes those requests in the provider
+  CLI. For Claude, the response also includes the private operator command.
+  Run that command on the MCP host and enter the code at its hidden prompt
+  or bind it temporarily as `APEX_CLAUDE_AUTH_CODE`. Remove that binding after use.
+
+  To poll, send `operation: "status"` with the same provider, account, and
+  `requestId`. Requests expire after ten minutes and stay within one MCP
+  process. The existing `apex_claude_auth` tool remains available for Claude.
 
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.
@@ -644,11 +727,27 @@ To check hosted activation, save the native `f1_gateway_contract {includeDigests
 
 For a hosted Streamable HTTP endpoint, run `node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout <full-sha>`. Set `APEX_HOSTED_CANARY_TOKEN` when the endpoint uses bearer authentication. One MCP session lists tools, calls Apex status, reads manifest edges and reads debugger session evidence. The JSON verdict includes each probe's outcome and verifies a native contract receipt against the catalog observed in that session. The three probes run without opening a browser or attaching the debugger.
 
+Add `--harness-readiness` when validating a hosted install that needs GitHub issue and inbox access. It reads issue #8679, scans one inbox comment, and checks harness capability discovery. Use `--harness-provider cursor-cloud` to also verify a single repository-scoped provider read. An authorized empty result passes. The report uses bounded status codes and omits comments, transcripts, and credentials. The hosted session and the attached ChatGPT App have separate catalogs, so run `f1_gateway_contract` through the App to check its binding.
+
+For repeatable Codex onboarding, run `bash tools/env/codex-setup.sh` from the new checkout to pin Node, install lockfile dependencies, and configure the repository hooks. Use `bash tools/env/install-browsers.sh --plan` to inspect browser and cache selection before installing. Then run `bash tools/env/ensure-mcp-ready.sh --strict` for the local wrappers and the hosted canary for the deployed service. Supply credentials through the environment's secret bindings. Cloud Tailscale enrollment and pinned SSH access to a worker are checked from the running executor, separately from these MCP probes.
+
 MCP SDK callers can set `apex/gateway-timing` to `true` in request metadata to see measured queue, discovery, admission and dispatch times. After a transport failure during dispatch, `apex/gateway-outcome` can report an unknown outcome so callers can check state before sending another command.
 
 Use `lsp_query_batch` to group up to six small definition, reference, caller, outline, symbol or hover queries. Each row takes `id`, `tool` and `args`. Results preserve order, identify per-query errors and flag truncated replies. The batch shares one compiler refresh. Full `lsp_script_edges` scans run independently of compiler requests.
 
 `lsp_diagnostics_change` plans checks for changed JavaScript and direct dependents declared in the current manifest. The plan records the HEAD revision used for comparison. Add `dryRun:false` to run up to eight candidates. `budgetMs` limits when new checks can start, and the result identifies omitted work.
+
+#### Fresh Codex Cloud executor check for Apex Lightsail
+
+Compare the running executor's source configuration version with the latest publication and check managed Tailscale readiness in Cloud Environment status. Run the SSH preflight with the expected full deploy SHA for each worker.
+
+```sh
+python3 tools/env/apex-lightsail-preflight.py --gateway-sha "$GATEWAY_SHA" --capture-sha "$CAPTURE_SHA"
+```
+
+The probe uses `APEX_SSH_USER`, `APEX_GATEWAY_HOST`, `APEX_CAPTURE_HOST`, `APEX_GATEWAY_ED25519_SHA256`, and `APEX_CAPTURE_ED25519_SHA256`. Use fingerprints verified independently in the instance consoles. The client authenticates with the Vault-backed `APEX_SSH_PRIVATE_KEY` binding or an authorized SSH agent. The JSON receipt reports each worker's checkout, default lock-file presence, and browser process count. Require a live Apex occupancy check before starting browser work.
+
+Verify the App attachment by dry-running `apex_shot_survey` with `track: "portimao"`, `preset: "custom"`, `fracs: [0.2, 0.315]`, `cam: "park"`, `backend: "webgl2"`, `gl: "swiftshader"`, `profile: "preview"` and `dryRun: true`. Confirm both fractions and the renderer settings in the returned plan.
 
 Pins the wrap always applies (you cannot override them):
 

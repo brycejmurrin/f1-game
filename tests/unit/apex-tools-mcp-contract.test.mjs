@@ -174,9 +174,9 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
   assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_grok_control", "apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_cursor_control", "apex_grok_control", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
+  assert.deepEqual(openWorld.sort(), ["apex_claude_auth", "apex_cursor_agents", "apex_cursor_control", "apex_grok_control", "apex_harness_auth", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
-  for (const n of ["apex_cursor_control", "apex_grok_control", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
+  for (const n of ["apex_claude_auth", "apex_cursor_control", "apex_grok_control", "apex_harness_auth", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
   assert.deepEqual(call.structuredContent, JSON.parse(call.content[0].text), "structuredContent mirrors the first text block");
 });
@@ -1003,6 +1003,33 @@ test("issue workflow checks scoped transcript pages and returns counts without t
     },
   });
   assert.equal(historical.transcript.runId, "older");
+});
+
+test("Grok Cloud reports unsupported for Build 1.x without calling a Cloud command", () => {
+  const dir = mkTmpDir("grok-cloud-v1-");
+  const binary = path.join(dir, "grok");
+  const calls = path.join(dir, "calls");
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.argv[2] === "--version") console.log("grok 1.0.104");
+else process.exit(1);
+`, { mode: 0o700 });
+  const invoke = (args) => {
+    const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(args)],
+      { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
+    assert.ifError(result.error);
+    return JSON.parse(result.stdout);
+  };
+  const list = invoke({ operation: "list", provider: "grok-cloud" });
+  assert.equal(list.ok, false);
+  assert.equal(list.error, "provider_unsupported");
+  assert.match(list.next, /Grok Build 2\.x/);
+  const capability = invoke({ operation: "capabilities", provider: "grok-cloud", probe: true });
+  assert.deepEqual(capability.providers[0].readiness, {
+    check: "scoped_list", state: "unsupported", error: list.error, next: list.next,
+  });
+  assert.equal(fs.readFileSync(calls, "utf8"), '["--version"]\n["--version"]\n');
 });
 
 test("Grok Cloud MCP transcript preserves bounded receipts and leaves historical claims unverified", () => {

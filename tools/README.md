@@ -601,11 +601,13 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **mcp/apex-claude-agents.mjs** | Existing-server Claude tool descriptor and handler (reads only); no separate server or credential store. | — |
+| **mcp/apex-claude-auth.mjs** | Check named harness credentials and start isolated Claude, Grok or Cursor CLI approvals. | — |
 | **mcp/apex-cursor-control.mjs** | Manage repository-scoped Cursor Cloud agents and runs. | — |
 | **mcp/apex-evidence-compare.mjs** | Compare two saved, version-pinned job PNGs without opening a browser. | — |
 | **mcp/apex-evidence-pack.mjs** | Assemble saved job evidence links, exact read arguments and an optional contact sheet. | — |
 | **mcp/apex-extras.mjs** | Handlers for apex_track (track session), apex_job_* (background CLIs), apex_profile and apex_ui_fit / apex_ui_shot. | check-changes |
 | **mcp/apex-grok-control.mjs** | Manage registered Grok cloud agents and runs in the Apex Cloud Agents environment. | — |
+| **mcp/apex-harness-accounts.mjs** | Resolve host-configured harness account aliases without exposing credentials. | — |
 | **mcp/apex-harness-claude-local.mjs** | Read local Claude Code sessions and paginated transcript text through the public Agent SDK. | — |
 | **mcp/apex-harness-codex.mjs** | Read checkout-scoped Codex sessions through the local App Server. | — |
 | **mcp/apex-harness-grok-local.mjs** | Replay host-registered Grok CLI headless streams without resuming a session. | — |
@@ -636,6 +638,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/check-chat-contract.mjs** | Check local stdio catalogs, saved native receipts, or read-only hosted MCP canaries. | mcp-probe |
 | **mcp/chrome-devtools-mcp.sh** | Wrapper for the local `scratch/chrome-devtools-mcp` clone: `clone`/`build`/`run`/`verify`/`status`/`help`. | mcp-probe |
 | **mcp/chrome-devtools-runtime.mjs** | Version gate for chrome-devtools-mcp: materialize the Apex 1.7.0 fixes; 1.11.0 passes unpatched; else fail closed. | — |
+| **mcp/claude-code-profile.mjs** | Open Claude Code sign-in or the cloud session picker in an operator's private terminal. | — |
 | **mcp/debug-chrome.mjs** | CLI + apex_debug_chrome: start/status/stop the shared headless Chromium (CDP 9222) that debug MCPs attach to. | — |
 | **mcp/diagnostics-tools.mjs** | Typed diagnostics job schema and plan for apex_job_start (the apex_diagnostics wrap left 2026-11-03). | renderer-debug / mcp-probe |
 | **mcp/doctor-catalog.mjs** | Doctor catalog: canonical F1 environment and plugin support. | — |
@@ -705,6 +708,7 @@ Container bootstrap: browsers and the Cursor Cloud install.
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **env/apex-lightsail-preflight.py** | Check pinned SSH access through managed Tailscale and the two Apex worker revisions from a Cloud executor. | mcp-probe |
 | **env/apex-memory.mjs** | List, show, and retire `.claude/memory` topic files from any host; no assume-unchanged. | agent-config |
 | **env/chat-mcp-service.mjs** | Idempotent private tunnel startup, bounded restart supervision and environment readiness diagnostics. | mcp-probe |
 | **env/cloud-agent-install.sh** | Cursor Cloud dashboard `install`: best-effort mesa/vulkan/xvfb, then `install-browsers.sh`, then the MCP clones. | check-changes |

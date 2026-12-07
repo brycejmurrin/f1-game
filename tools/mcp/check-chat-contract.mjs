@@ -9,6 +9,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
+import {providers as harnessProviders} from './apex-harness-sessions.mjs';
 import { isMain } from "../lib/is-main.mjs";
 import {DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
 export {normalizeHostName};
@@ -25,8 +26,11 @@ export function checkCatalog(tools,host=[]){
 const OFFLINE_FLAGS = ['--native-receipt', '--expected-checkout', '--expected-catalog'];
 const HOSTED_FLAGS = ['--hosted-canary', '--expected-checkout'];
 const CAPTURE_CHECKOUT_FLAG = '--expected-capture-checkout';
+const HARNESS_FLAG = '--harness-readiness';
+const HARNESS_PROVIDER_FLAG = '--harness-provider';
 const EXPECTED_CHECKOUT = /^[0-9a-f]{40}$/;
 const PROBE_TIMEOUT_MS = 10000;
+const HARNESS_TIMEOUT_MS = 45000;
 const SESSION_CLEANUP_MS = 2000;
 const MAX_CATALOG_PAGES = 8;
 const MAX_CATALOG_TOOLS = 512;
@@ -40,6 +44,45 @@ const CANARY_PROBES = [
   {name: 'js_debugger__debugger_state', args: {evidenceOnly: true},
     valid: body => body?.scope === 'debugger-session' && Array.isArray(body.evidenceReceipts)},
 ];
+const HARNESS_ISSUE = 8679;
+const HARNESS_ERRORS = new Set(['cli_unavailable', 'scope_required', 'issue_read_failed', 'inbox_read_failed', 'issue_closed',
+  'invalid_comments', 'scan_limit', 'timeout', 'cancelled']);
+const PROVIDER_ERRORS = new Set(['missing_credential', 'scope_required', 'runtime_unavailable', 'auth_denied', 'access_denied',
+  'egress_blocked', 'transport_error', 'timeout', 'rate_limited', 'cancelled', 'read_failed']);
+const PROVIDER_ACCESS = new Set(['ready', 'empty', 'empty_page']);
+const harnessCapabilities = body => body?.ok === true && Array.isArray(body.operations) &&
+  body.operations.includes('capabilities') && Array.isArray(body.providers) && body.providers.length > 0;
+
+function harnessProbes(provider) {
+  const providerArgs = provider ? {provider, probe: true} : {};
+  const readiness = body => Array.isArray(body?.providers)
+    ? body.providers.find(row => row?.provider === provider)?.readiness : undefined;
+  return [
+    {name: 'apex_tools__apex_harness_issue', args: {issueNumber: HARNESS_ISSUE}, timeout: HARNESS_TIMEOUT_MS,
+      failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
+      valid: body => {
+        const read = body?.evidence?.issueRead;
+        return body?.ok === true && body.issue?.number === HARNESS_ISSUE && body.issue.state === 'open' &&
+          read?.source === 'github.com' && read.issueNumber === HARNESS_ISSUE && read.status === 'succeeded';
+      }},
+    {name: 'apex_tools__apex_harness_inbox', args: {limit: 1}, timeout: HARNESS_TIMEOUT_MS,
+      failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
+      valid: body => body?.ok === true && body.untrustedData === true && body.issue?.number === HARNESS_ISSUE &&
+        Number.isInteger(body.scanned) && body.scanned >= 0 && body.scanned <= 1 &&
+        Array.isArray(body.items) && Array.isArray(body.malformed)},
+    {name: 'apex_tools__apex_harness_sessions', args: {operation: 'capabilities', ...providerArgs}, timeout: HARNESS_TIMEOUT_MS,
+      failure: body => {
+        const probe = readiness(body);
+        return probe?.check === 'scoped_list' && PROVIDER_ERRORS.has(probe.state) ? probe.state : null;
+      },
+      valid: body => {
+        if (!harnessCapabilities(body)) return false;
+        if (!provider) return true;
+        const probe = readiness(body);
+        return probe?.check === 'scoped_list' && PROVIDER_ACCESS.has(probe.state);
+      }},
+  ];
+}
 
 function namedFlags(argv, keys, optional = []) {
   const args = new Map();
@@ -81,8 +124,8 @@ async function canaryCatalog(client) {
   return tools;
 }
 
-function canaryBody(result) {
-  if (result.isError) return null;
+function canaryBody(result, includeError = false) {
+  if (result.isError && !includeError) return null;
   if (result.structuredContent) return result.structuredContent;
   const first = result.content?.[0];
   if (first?.type !== 'text') return null;
@@ -112,10 +155,13 @@ async function captureCanary(client, advertised, expectedCheckout) {
 }
 
 /** Run a fixed set of read-only probes through the same connected MCP client. */
-export async function checkHostedCanary(client, expectedCheckout, {expectedCaptureCheckout} = {}) {
+export async function checkHostedCanary(client, expectedCheckout, {expectedCaptureCheckout, checkHarness = false, harnessProvider} = {}) {
   if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
   if (expectedCaptureCheckout !== undefined && !EXPECTED_CHECKOUT.test(expectedCaptureCheckout)) {
     throw new Error('Expected capture checkout must be a full lowercase Git commit SHA');
+  }
+  if (harnessProvider !== undefined && !harnessProviders.includes(harnessProvider)) {
+    throw new Error('Choose a supported harness provider');
   }
   let tools;
   try { tools = await canaryCatalog(client); }
@@ -124,16 +170,18 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
   const entries = new Set(tools.map(tool => tool.name));
   const probes = [];
   let apexStartedAt;
-  for (const {name, args, valid} of CANARY_PROBES) {
+  const selectedProbes = checkHarness || harnessProvider
+    ? [...CANARY_PROBES, ...harnessProbes(harnessProvider)] : CANARY_PROBES;
+  for (const {name, args, valid, failure, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
     if (!entries.has(name)) {
       probes.push({name, status: 'unavailable'});
       continue;
     }
     const start = performance.now();
     try {
-      const result = await client.callTool({name, arguments: args}, undefined, {timeout: PROBE_TIMEOUT_MS});
-      const body = canaryBody(result);
-      let reason = result.isError ? 'tool_error' : valid(body) ? null : 'unexpected_response';
+      const result = await client.callTool({name, arguments: args}, undefined, {timeout});
+      const body = canaryBody(result, Boolean(failure));
+      let reason = failure?.(body) ?? (result.isError ? 'tool_error' : valid(body) ? null : 'unexpected_response');
       if (!reason && name === APEX_STATUS_PROBE) {
         const identity = body.server;
         if (identity?.checkout !== expectedCheckout) reason = 'apex_probe_checkout_mismatch';
@@ -167,12 +215,19 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
 }
 
 async function runHostedCanary(argv) {
-  const args = namedFlags(argv, HOSTED_FLAGS, [CAPTURE_CHECKOUT_FLAG]);
+  const flags = argv.filter(arg => arg !== HARNESS_FLAG);
+  const harnessFlagCount = argv.length - flags.length;
+  if (harnessFlagCount > 1) throw new Error('Supply --harness-readiness at most once');
+  const args = namedFlags(flags, HOSTED_FLAGS, [CAPTURE_CHECKOUT_FLAG, HARNESS_PROVIDER_FLAG]);
   const expectedCheckout = args.get('--expected-checkout');
   if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
   const expectedCaptureCheckout = args.get(CAPTURE_CHECKOUT_FLAG);
   if (expectedCaptureCheckout !== undefined && !EXPECTED_CHECKOUT.test(expectedCaptureCheckout)) {
     throw new Error('Expected capture checkout must be a full lowercase Git commit SHA');
+  }
+  const harnessProvider = args.get(HARNESS_PROVIDER_FLAG);
+  if (harnessProvider !== undefined && !harnessProviders.includes(harnessProvider)) {
+    throw new Error('Choose a supported harness provider');
   }
   const endpoint = URL.parse(args.get('--hosted-canary'));
   const local = ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint?.hostname);
@@ -193,7 +248,9 @@ async function runHostedCanary(argv) {
   try {
     await client.connect(transport, {timeout: PROBE_TIMEOUT_MS});
     clearTimeout(connectTimer);
-    return {...identity, checkedAt: new Date().toISOString(), ...await checkHostedCanary(client, expectedCheckout, {expectedCaptureCheckout})};
+    return {...identity, checkedAt: new Date().toISOString(), ...await checkHostedCanary(client, expectedCheckout, {
+      expectedCaptureCheckout, checkHarness: harnessFlagCount === 1, harnessProvider,
+    })};
   } catch {
     return {ok: false, ...identity, checkedAt: new Date().toISOString(), expectedCheckout, stage: 'connect',
       reason: 'connection_unverified', probes: []};
@@ -222,8 +279,9 @@ async function main(argv=process.argv.slice(2)){
       '       node tools/mcp/check-chat-contract.mjs --native-receipt receipt.json --expected-checkout SHA --expected-catalog catalog.json',
       'Save a native f1_gateway_contract {includeDigests:true} response. Compare it offline to expected route names and input-schema digests.',
       'Native receipt results are full (exit 0), partial (exit 2), or fail (exit 1). Receipts older than 10 minutes cannot pass fully.',
-      '       node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout SHA [--expected-capture-checkout SHA]',
+      '       node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout SHA [--expected-capture-checkout SHA] [--harness-readiness] [--harness-provider NAME]',
       'Run read-only Apex, LSP, and debugger probes on one hosted Streamable HTTP MCP session. Optional bearer token: APEX_HOSTED_CANARY_TOKEN.',
+      'Harness readiness reads issue #8679 and one inbox comment. A provider option also checks one scoped list for that provider.',
     ].join('\n'));
     return;
   }
