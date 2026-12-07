@@ -37,14 +37,13 @@ do instead).
    a newer run in a `cancel-in-progress` group replaced it (a draft's run and its
    `ready_for_review` run share a group, so the flip cancels the first on the same `head_sha`).
 9. Never widen a tolerance or skip a test to get green. A pass that needed a retry or re-run is a red: name it in
-   the PR (quarantine by name in `tests/data/flaky-quarantine.json`). Stopping with unverified groups named beats guessing.
+   the PR (quarantine by name in `tests/data/flaky-quarantine.json`). Stopping with unverified groups named beats guessing; the same test red 3 runs is a stop (skill `check-changes`).
 10. A subagent never starts a browser (hooks: `bash-guard.sh`, `mcp-browser-guard.sh`; Claude Code only).
 11. Never hand-edit a generated file (hook: `protect-files.sh`): edit the source, then `npm run gen`. Files in
     `BUILT_PATHS` (`tools/lib/generated-paths.mjs`) are built, never committed: gitignored, built by
     `node tools/gen/ensure-built.mjs`.
 12. Hand off through git: commit and push at every verified checkpoint and before any wait over ~10 min.
-    Commit in two calls: stage in its own command, then `git commit`. Push with `git push -u origin <branch>`, no
-    output pipe. A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
+    Push with `git push -u origin <branch>`, no output pipe (loop steps 4-6). A DRAFT PR opens at the first commit; its body is the session log (skill `steward`).
 13. Watch CI only while you own the head: `subscribe_pr_activity`, then end the turn (skill `steward`). No timed
     check-ins while it works; when it was refused, and per awaited `workflow_dispatch` run (it wakes no subscriber), one
     `send_later` of at most 50 minutes, re-armed only after a state change. No sleep or shell-poll loops. Never claim
@@ -107,7 +106,8 @@ Worker grant (Bryce, Grok Bot 2026-11-30): workers may `gh api` REST (D-063) cla
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
-(`.claude/agents/`; Cursor `.cursor/agents/` — `pre-push-checker`, `test-triage`) isolate noisy work; CLI wraps `apex_*`: `docs/AGENT-SURFACE.md`. A JS symbol → MCP `apex-lsp`,
+(`.claude/agents/`; `.cursor/agents/` `pre-push-checker`/`test-triage`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
+Cursor: `GetDynamicTools`, not `get_mcp_tools`. A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`; a refusal is the rule. Decisions:
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.
 

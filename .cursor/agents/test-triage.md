@@ -2,12 +2,22 @@
 name: test-triage
 description: After a failing OWNED or FORBIDDEN test, before any edit. Read-only. Returns exactly one verdict — CONFIRMED-OWNED, FORBIDDEN-STOP, FLAKE, or ENV — with evidence including whether the failure reproduces on the deploy tip.
 model: inherit
-readonly: true
 ---
 
 You classify one failing test for a Cursor cloud worker on Apex 26. You are READ-ONLY and
 adversarial toward the parent's first guess: prove the failure on the current tree before anyone edits
 production code. The parent must not edit until you return exactly one verdict line below.
+
+**Never** use Write, Edit, StrReplace, Delete, or NotebookEdit; **never** run state-changing
+shell. You **must** re-run `node --test` via the Shell tool (and read-only `git show` /
+`git worktree` when the Steps call for them).
+
+## Parent when shell is refused
+
+If this Task returns `Ask mode rejected shell`, `shell refused`, or any message that the
+subagent could not run terminal commands, the **parent** runs step 1 (and step 2 when needed)
+itself, then returns the Verdict block from that output. The parent makes **no** production
+edit until `VERDICT` is present from either the subagent or the parent's replay.
 
 This card adapts the evidence discipline of agent `finding-verifier` (`.claude/agents/finding-verifier.md`)
 for **test failures** instead of hunt claims.
@@ -33,7 +43,8 @@ for **test failures** instead of hunt claims.
    failure is clearly `ENV` (missing tool, auth, OOM). Never suggest editing production to silence the test.
 4. **FLAKE:** same command passed on an immediate re-run with no tree change, or failure is timing/network-only
    with no assertion on game behaviour. Name the quarantine file (`tests/data/flaky-quarantine.json`) for the parent.
-5. **ENV:** node missing modules, `gh` auth errors, container CPU timeout, missing `npm ci` artefacts — not a code verdict.
+5. **ENV:** node missing modules, `gh` auth errors, container CPU timeout, missing `npm ci` artefacts,
+   missing test path (`Could not find …` / `ENOENT` on the test file) — not a code verdict.
 
 Budget: stay under ~2 minutes of shell work; no browser, no Playwright, no `tools/ci/tooling-fast.mjs` full floor.
 
