@@ -1976,6 +1976,7 @@
         "tests/unit/audio-panel-boot.test.mjs",
         "tests/unit/audio-rebuild-contract.test.mjs",
         "tests/unit/audio-recovery.test.mjs",
+        "tests/unit/audio-register-layer.test.mjs",
         "tests/unit/audio-sample-upgrade.test.mjs",
         "tests/unit/audio-scope-once-vm.test.mjs",
         "tests/unit/audio-sound-button-parity.test.mjs",
