@@ -7,5 +7,17 @@
     "Missing or invalid policy fields fail closed. The spec still gets an isolated retrying shard while its exact-test policy is active.",
     "signature (optional; required on rows since 2026-10-26): a case-sensitive regex source starting with ^, matched against the retried attempt's first error line with ANSI codes and a leading 'Error: ' removed (flaky-policy.mjs errorLine). The row then exempts only that failure; the same test failing with any other message still blocks. Several rows may name one spec, one per exact title."
   ],
-  "quarantine": []
+  "quarantine": [
+    {
+      "spec": "tests/specs/perf-boost-press-pipelines-gl.spec.js",
+      "title": "TLX WebGL2: BOOST presses 2..N re-mint no BOOST pipelines and add no background ones",
+      "signature": "^Test timeout of 900000ms exceeded\\.$",
+      "owner": "brycejmurrin",
+      "since": "2026-12-07",
+      "evidence": "https://github.com/brycejmurrin/f1-game/actions/runs/46704449814/job/142849007460",
+      "expires": "2026-12-21",
+      "review": "Renewed 2026-12-07 (#8969 / DAD): delete was wrong — three cited cold legs (runs 46394479333, 46598826152, 46606192519) all predate the last hard fail train run 46704449814 (job 142849007460). No oversize-perf-boost-press-pipelines-gl cold pass found after that run in targeted reads. Exit unchanged: bound llvmpipe Wait-for-function waits (boost-press-census.mjs), then three cold CI passes without retry after the last failure, then remove; any further extension needs fresh failed-run evidence.",
+      "why": "Train CI run 46704449814 job 142849007460: oversize-perf-boost-press-pipelines-gl leg failed attempt 1 (~30.3 min selection step 17:49:46–18:20:04Z; failure artifacts uploaded). 7-day flake-tally: 2 hard fails, 0 flaky-passes, last seen run 46704449814. Prior cold jobs 142475343652 and 142500007371 completed before this fail."
+    }
+  ]
 }
