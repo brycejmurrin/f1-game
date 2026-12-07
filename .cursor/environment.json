@@ -1,13 +1,7 @@
 {
   "name": "Apex 26",
   "install": "bash tools/env/cloud-agent-install.sh && node tools/mcp/lsp-mcp.mjs --install-cloud-cwd-shim",
-  "terminals": [
-    {
-      "name": "Apex static server",
-      "command": "python3 -m http.server -b 127.0.0.1 3456",
-      "description": "Serves the working tree at http://127.0.0.1:3456/ for __apex probes and the browser MCPs (AGENTS.md loop step 0). Not a test run."
-    }
-  ],
+  "start": "node tools/serve.mjs --host 127.0.0.1 --port 3456",
   "mcpServerAllowlist": [
     {
       "name": "apex-tools",
