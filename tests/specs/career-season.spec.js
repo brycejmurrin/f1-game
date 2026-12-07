@@ -225,7 +225,11 @@ test.describe.parallel("Career — the rollover", () => {
     await boot(page);
     await startCareer(page);
     const years = await page.evaluate(() => {
-      for (let i = 0; i < 14; i++) window.__apex.careerRollover();
+      // rollover() archives only a finished season (#9049 B1); no race is loaded, so close it by hand.
+      for (let i = 0; i < 14; i++) {
+        window.__apex.career().season.round = window.__apex.careerState().rounds;
+        window.__apex.careerRollover();
+      }
       return window.__apex.career().history.map((h) => h.year);
     });
     expect(years.length).toBe(10);
@@ -248,6 +252,7 @@ test.describe.parallel("Career — the rollover", () => {
     // Team development halves every winter, so a big delta must shrink, not hold.
     const tdev = await page.evaluate(() => {
       window.__apex.career().tdev.mclaren = 8;
+      window.__apex.careerSim(24);   // rollover() archives only a finished season (#9049 B1)
       window.__apex.careerRollover();
       return window.__apex.career().tdev.mclaren || 0;
     });
@@ -259,8 +264,10 @@ test.describe.parallel("Career — the rollover", () => {
     await startCareer(page);
     // 0-2 swaps a year by design, so one winter can legitimately draw none.
     const seats = await page.evaluate(() => {
-      for (let i = 0; i < 8 && !Object.keys(window.__apex.career().seats).length; i++)
+      for (let i = 0; i < 8 && !Object.keys(window.__apex.career().seats).length; i++) {
+        window.__apex.career().season.round = window.__apex.careerState().rounds;   // finished season (#9049 B1)
         window.__apex.careerRollover();
+      }
       return window.__apex.career().seats;
     });
     const keys = Object.keys(seats);
