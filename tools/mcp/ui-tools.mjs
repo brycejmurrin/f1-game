@@ -143,15 +143,15 @@ export function createUITools(ctx) {
         if (args.roundtrip && !args.viewports) throw new Error('roundtrip requires viewports');
         const out = assertSafeOut(args.out || 'artifacts/ui-inspect');
         // explorer owns the shared lock itself; acquiring it in this parent
-        // would deadlock the child. Preflight occupancy also covers dry runs.
+        // would deadlock the child. dryRun returns the argv plan without occupancy.
         const argv = [process.execPath, path.join(ROOT, 'tools/ui/explorer.mjs'), 'inspect', '--screen', args.screen || 'title', '--out', out, '--summary'];
         for (const k of ['selector', 'styles']) if (args[k] != null) argv.push('--' + k + '=' + args[k]);
         if (args.viewports) argv.push('--viewports', args.viewports.map(v => `${v.width}x${v.height}`).join(','));
         if (args.boot) argv.push('--boot', `${args.boot.width}x${args.boot.height}`);
         if (args.safe) argv.push('--safe', args.safe.join(','));
         for (const k of ['touch', 'roundtrip']) if (args[k]) argv.push('--' + k);
-        if (!mockMode()) { const occupied = occupancyRefuse(); if (occupied) return occupied; }
         if (args.dryRun || mockMode()) return toolResult({ ok: true, dryRun: !!args.dryRun, mock: mockMode(), argv, lockOwner: 'tools/ui/explorer.mjs', timeoutMs: 180000 });
+        if (!mockMode()) { const occupied = occupancyRefuse(); if (occupied) return occupied; }
         const result = await runSpawn(argv, { timeoutMs: 180000, signal });
         const body = JSON.parse(result.content[0].text);
         if (!body.ok) return result;
