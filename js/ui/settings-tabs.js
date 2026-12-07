@@ -446,7 +446,8 @@ const SettingsNav = (function () {
 
     function back() {
       stopRestore();
-      if (current === "home" || direct) { generation++; if (current !== "home") fireLeave(current); direct = false; current = "home"; return true; }
+      // A direct open unwinds its stack first (#9045 R1).
+      if (current === "home" || (direct && !stack.length)) { generation++; if (current !== "home") fireLeave(current); direct = false; current = "home"; return true; }
       if (stack.length) {
         const parent = stack.pop();
         show(parent.page, false);

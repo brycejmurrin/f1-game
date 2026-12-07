@@ -327,6 +327,9 @@ const Tracks = (function () {
         track.meshes[key] = mesh && mesh.chunks == null ? mesh : G.createMesh(geo);
         track.meshes[key + "Chunked"] = null;
       };
+      // props/glass as buildRibbon: a failed upload (`chunks:[]`) → one plain mesh, while the source arrays survive.
+      const chunkedOrPlain = (geo, m = G.createChunkedMesh(geo, 72)) => !m || m.chunks == null || m.chunks.length || !geo.pos || !geo.idx
+        ? m : (G.freeChunkedMesh && G.freeChunkedMesh(m), G.createMesh(geo));
       const safe = (name, geo) => {
         const result = TrackModels.validateGeometry(geo);
         track.geometryDiagnostics.push(Object.assign({ name }, result));
@@ -399,7 +402,7 @@ const Tracks = (function () {
       let _unchunked = false;
       try { _unchunked = localStorage.getItem("apex26.propsUnchunked") === "1"; } catch (_) { /* no storage */ }
       track.meshes.props = (G.createChunkedMesh && !_unchunked)
-        ? G.createChunkedMesh(propsGeo, 72) : G.createMesh(propsGeo);
+        ? chunkedOrPlain(propsGeo) : G.createMesh(propsGeo);
       lap("props", "up"); yield track; _t = _now();
       track.meshes.propBatches = null;
       if (track.graph && G.createInstancedBatch) {
@@ -424,11 +427,10 @@ const Tracks = (function () {
       if (opts && opts.retainGraph === false) track.graph = null;
       const glassGeo = safe("glass", _props.glass);
       const waterGeo = safe("water", _props.water);
-      track.glassGeo = glassGeo;
-      track.waterGeo = waterGeo;
+      track.glassGeo = glassGeo; track.waterGeo = waterGeo;
       glassGeo._keepPositions = glassGeo._keepFullGeometry = keepGeometry;
       lap("glassWater", "geo"); yield track; _t = _now();
-      track.meshes.glass = G.createChunkedMesh ? G.createChunkedMesh(glassGeo, 72) : G.createMesh(glassGeo);
+      track.meshes.glass = G.createChunkedMesh ? chunkedOrPlain(glassGeo) : G.createMesh(glassGeo);
       track.meshes.water = G.createMesh(waterGeo);
       X && X.floor(floorGeo);   // farTerrain's deferred floor, inside the trim lap (its yield follows)
       // The gantry and the start-line decal (+ pit lane / boxes / grid paint): core/start-line.js (#7927 m1d).

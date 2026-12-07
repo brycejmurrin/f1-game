@@ -142,11 +142,12 @@ const DataResults = (function () {
         if (myGen !== bodyGen) return;
         paint(meta, both[0] || [], both[1] || [], slot);
         publish(both[0] && both[0].length ? "ready" : "empty");
-      }, function (err) {
+      }).catch(function (err) {
         // NOT the empty-tab copy. "Nothing published yet" and "OpenF1 rate-limited
         // that request" look identical to a player, and only one of them is worth
         // pressing the tab again for — api.js resolves the unpublished case with
-        // an empty list, so a REJECTION here always means the fetch itself failed.
+        // an empty list, so a REJECTION here means the fetch failed, or a malformed
+        // row threw in paint (#9045 C3: that left a cleared slot on "loading").
         if (myGen !== bodyGen) return;
         clear(slot);
         slot.appendChild(emptyMsg(FETCH_FAIL_MSG));

@@ -33,6 +33,7 @@ import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
 import { CLAUDE_CLOUD_CONTROL, controlClaudeCloud } from "./apex-claude-cloud-control.mjs";
+import { GROK_CONTROL, controlGrok } from "./apex-grok-control.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
@@ -470,6 +471,7 @@ const SURVEY_TRACK_LIST = { type: "array", minItems: 1, maxItems: MAX_SURVEY_TRA
 const CATALOG = [
   ...CLAUDE_CATALOG,
   CLAUDE_CLOUD_CONTROL,
+  GROK_CONTROL,
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
   HARNESS_INBOX,
@@ -2883,6 +2885,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     if (gate) return gate;
     return claudeTools().handlers[name](args, { signal });
   }
+  if (name === GROK_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlGrok(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
   if (name === CLAUDE_CLOUD_CONTROL.name) {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
@@ -3151,7 +3159,7 @@ function toolOutputSchema(entry) {
 // top level collapse to their type. apex_help {tool} returns the full text and schema. Validation always
 // uses the full CATALOG schema; only the published copy is compact.
 // Keep full help unchanged; discovery has a measured 55,000-byte total ceiling.
-const DESC_LONG = 350, DESC_KEEP = 190, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
+const DESC_LONG = 270, DESC_KEEP = 190, PROP_KEEP = 52, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
 function cutAt(text, max) {
   if (text.length <= max) return text;
   const head = text.slice(0, max);
@@ -3159,15 +3167,16 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
-  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
+  if (name === "apex_claude_agents") return "Tree — Claude CLI sessions.";
   if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
+  if (name === GROK_CONTROL.name) return "Tree — Grok controls.";
   if (name === "apex_claude_auth") return 'Tree — Claude Code sign-in approval with an operator handoff.';
   if (name === "apex_harness_auth") return "Tree — check named credentials or start CLI sign-in.";
-  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
-  if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
+  if (name === "apex_cursor_agents") return "Tree — Cursor Cloud reads.";
+  if (name === "apex_harness_issue") return "Tree — issue references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
-  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
-  if (name === CURSOR_CONTROL.name) return "Tree — scoped Cursor Cloud lifecycle.";
+  if (name === "apex_harness_sessions") return "Tree — sessions and transcripts.";
+  if (name === CURSOR_CONTROL.name) return "Tree — Cursor controls.";
   if (name === "apex_pick_tests") return "Tree — choose test groups for a ref, staged changes or files. Skill: check-changes.";
   if (name === "apex_select_specs") return "Tree — rank specs and find the cheapest floor. Skill: check-changes.";
   if (name === "apex_verify_change_fast") return "Tree — run fast checks in the background and poll apex_job_status. Set sync:true to wait. Skill: check-changes.";
@@ -3364,11 +3373,12 @@ function extras() {
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
 // (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor reads stay read-only (2026-11-03).
-// Two scoped writes: apex_cursor_control (this checkout's GitHub origin, no delete, no account-wide cancel) and
-// apex_claude_cloud_control (Bryce, 2026-12-07, PR #9027; dedicated profile) (docs/AGENT-SURFACE.md §Per vendor).
+// Cursor and Grok controls are scoped to this checkout's origin and dedicated host configuration.
+// Claude Cloud control uses a dedicated profile (Bryce, 2026-12-07, #9027; docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
   "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
+    "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
     "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
     "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +

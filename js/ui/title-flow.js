@@ -39,7 +39,7 @@ $("mb-race").onclick = () => {
   G.buildSelect();
   // Root VT: old title snapshot fades out before the select sheet fades in
   // (css/tokens.css ::view-transition-old/new(root)); do not overlap them.
-  vt(() => { els.overlay.hidden = true; els.select.hidden = false; });
+  vt(() => { Screens.go("select", { hide: ["overlay"] }); });
   if (G.soundOn) GameAudio.uiSelect();
   G.scheduleFlybyTrack(true);   // pre-build the saved pick while the picker is read
 };
@@ -72,7 +72,7 @@ function openTimeTrial(selectDaily, staged) {
     }
   }
   G.buildSelect();
-  vt(() => { els.overlay.hidden = true; els.select.hidden = false; });
+  vt(() => { Screens.go("select", { hide: ["overlay"] }); });
   if (G.soundOn) GameAudio.uiSelect();
   // Warm the selected circuit under the picker. Daily already pinned
   // track/weather/tod via select(); skipping the warm left START on a cold
@@ -110,7 +110,7 @@ async function consumeGhostHash() {
   });
   // TT challenge: circuit + conditions + ghost + target, staged by DeepLink (#6884 A3).
   if (shared && shared.ok) DeepLink.stageChallenge(G, shared, { today: DailyChallenge.dayKey(), restoreFreePlay: restoreFreePlaySelection,
-    open: () => { G.buildSelect(); vt(() => { els.overlay.hidden = true; els.select.hidden = false; }); G.scheduleFlybyTrack(true); } });
+    open: () => { G.buildSelect(); vt(() => { Screens.go("select", { hide: ["overlay"] }); }); G.scheduleFlybyTrack(true); } });
   // Setup / livery / daily envelopes on #share= — stage only, never startRace.
   if (typeof ShareCode !== "undefined" && titleLive()) {
     const started = { n: 0 };
@@ -128,7 +128,7 @@ async function consumeGhostHash() {
           G.flow = "gp"; G.session = "tt";
           G.daily.select(staged.day, staged.mode);
           G.buildSelect();
-          vt(() => { els.overlay.hidden = true; els.select.hidden = false; });
+          vt(() => { Screens.go("select", { hide: ["overlay"] }); });
           G.scheduleFlybyTrack(true);
         },
         // A card's lap link (#share=APXC1): today's Daily goes through openDaily;
@@ -171,7 +171,7 @@ $("mb-season").onclick = () => {
   }
   G.trackIdx = ti;
   G.buildSelect();
-  vt(() => { els.overlay.hidden = true; els.select.hidden = false; });
+  vt(() => { Screens.go("select", { hide: ["overlay"] }); });
   if (G.soundOn) GameAudio.uiSelect();
   G.scheduleFlybyTrack(true);   // pre-build the saved pick while the picker is read
 };
@@ -180,7 +180,7 @@ function openCareer() {
   G.flow = "career"; G.session = "race";
   deps.selectCareer();
   // vt: the same staggered root fade RACE / SEASON / GARAGE take off the title.
-  vt(() => { careerUi.openHub(); els.overlay.hidden = true; });
+  vt(() => { careerUi.openHub(); Screens.go("overlay", true); });
   if (G.soundOn) GameAudio.uiSelect();
   G.scheduleFlybyTrack(true);   // the hub's next round, pre-built behind it
 }
@@ -189,7 +189,7 @@ function openCareer() {
 // the picker's own handler calls openCareer() once a slot is taken.
 // Pass "title" so Esc/BACK returns here, never to the CAREER hub (U01).
 function openCareerSlots() {
-  vt(() => { careerUi.openSlots("title"); els.overlay.hidden = true; });
+  vt(() => { careerUi.openSlots("title"); Screens.go("overlay", true); });
   if (G.soundOn) GameAudio.uiSelect();
 }
 function refreshCareerButton() {
