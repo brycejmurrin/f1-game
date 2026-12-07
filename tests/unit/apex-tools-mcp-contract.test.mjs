@@ -124,11 +124,10 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
   assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_evidence_compare", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
-  // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
-  assert.deepEqual(destructive, ["apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "only external reads reach a network");
+  assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_job_cancel"]);
+  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_cursor_control", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
-  for (const n of ["apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
+  for (const n of ["apex_cursor_control", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
   assert.deepEqual(call.structuredContent, JSON.parse(call.content[0].text), "structuredContent mirrors the first text block");
 });

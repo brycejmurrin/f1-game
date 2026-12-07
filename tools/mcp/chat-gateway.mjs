@@ -747,6 +747,8 @@ export async function createGateway({
     if (name === 'apex_tools__apex_job_cancel') {
       return directCall(name, args, signal, timing);
     }
+    // Cursor Cloud runs have their own identity and do not use this gateway's browser.
+    if (name === 'apex_tools__apex_cursor_control') return directCall(name, args, signal, timing);
     // These observations do not touch the browser lease or diagnostic overlays.
     // Debugger collection control must remain reachable during a pending command.
     if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||
