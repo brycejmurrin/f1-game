@@ -38,7 +38,9 @@ async function captureMenuCell(screenId, dir) {
   const { getScreen, runMenuGallery } = await import("../ui/menu-capture.mjs");
   if (!["title", "settings"].includes(screenId)) throw new Error("Unknown capture-set menu.");
   const menu = await runMenuGallery({
-    screens: [getScreen(screenId)], viewports: [[VIEWPORT_NAME, { viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1 }]],
+    screens: [getScreen(screenId)], viewports: [[VIEWPORT_NAME, {
+      viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1, reducedMotion: "reduce",
+    }]],
     jobs: 1, force: true, requireReady: true, outDir: dir,
   });
   if (!menu.ok) {
@@ -267,6 +269,7 @@ async function openWarmMenu() {
     const browser = await launchChromium({ args: ["--use-angle=swiftshader", "--hide-scrollbars"] });
     const context = await browser.newContext({
       viewport: CAPTURE_SET_VIEWPORT, deviceScaleFactor: 1, colorScheme: "dark", serviceWorkers: "block",
+      reducedMotion: "reduce",
     });
     const page = await context.newPage();
     await bootPage(page, srv.url);
