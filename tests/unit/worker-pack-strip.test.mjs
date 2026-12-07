@@ -17,14 +17,15 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const sharp = require("sharp");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
 const PACK = path.join(ROOT, "assets", "pack");
 const WORKER = "js/workers/bitmap-decode-worker.js";
 const CLIENT = "js/workers/bitmap-decode-client.js";
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+
 const manifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
 
 // The worker in its own context; post() delivers to it, replies land in `posted`.

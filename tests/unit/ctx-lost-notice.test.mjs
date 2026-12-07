@@ -8,15 +8,13 @@ import { bootGlx } from "../helpers/glx-mock.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { createRequire } from "node:module";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 const ID = "monza", KEY = "apex26.ctxLostReloads";
 
 const TLX_FILE = { filename: absSrc("js/render/three/tlx.js") };
-
-const ROOT = join(import.meta.dirname, "..", "..");
-const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
 
 test("GLX arms apex26.ctxLostNotice before an automatic reload", () => {
   const h = bootGlx();

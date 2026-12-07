@@ -17,8 +17,8 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const MANIFEST = createRequire(import.meta.url)("../../tools/manifest.cjs");
 
 /** Rules as {line, ctx[], selector, body}; at-rule blocks other than the

@@ -27,8 +27,8 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const LOGO = "data:image/png;base64,AAAA";
 
 function boot(disk, state) {

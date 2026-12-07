@@ -19,8 +19,8 @@ import { writeFileSync } from "node:fs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = readFileSync(join(ROOT, "js/car/car3d.js"), "utf8");
 const BODY_SRC = readFileSync(join(ROOT, "js/car/car-body-geom.js"), "utf8");
 const GEOMETRY_SRC = readFileSync(join(ROOT, "js/car/car-geometry.js"), "utf8");
@@ -320,7 +320,6 @@ test("factory SIGNATURE wings stay heavier than a stripped low-drag kit", () => 
   assert.ok(factory("ferrari") > factory("haas"),
     "Maranello kit should out-triangle Kannapolis low-drag");
 });
-
 
 test("beam cross-section scales linearly on both axes in every orientation", () => {
   const ctx = vm.createContext({});

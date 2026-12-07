@@ -13,12 +13,13 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import path from "node:path";
 
-const ROOT = new URL("../../", import.meta.url);
 const WGX_CHUNKED_SOURCE = fs.readFileSync(
-  new URL("js/render/webgpu/wgx-chunked.js", ROOT), "utf8");
+  path.join(ROOT, "js/render/webgpu/wgx-chunked.js"), "utf8");
 const CHUNK_BINS_SOURCE = fs.readFileSync(
-  new URL("js/render/shared/chunk-bins.js", ROOT), "utf8").replace(/^const\b/gm, "var");
+  path.join(ROOT, "js/render/shared/chunk-bins.js"), "utf8").replace(/^const\b/gm, "var");
 
 /** Props/glass-sized grid: >2000 tris so createChunkedMesh does not bail early. */
 function fatGeo(cells = 50) {

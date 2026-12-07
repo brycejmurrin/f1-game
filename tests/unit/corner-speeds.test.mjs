@@ -11,12 +11,13 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { ROOT } from "../helpers/root.mjs";
 import {
   inWindow, turnNumbers, cornerSpeeds, rowsForRef, compareRefs, validateRefs, loadRefs, measure,
 } from "../../tools/check/corner-speeds.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+
 const REFS = loadRefs(path.join(ROOT, "tests/data/corner-speed-refs.json"));
 
 test("refs file validates: cited sources, Tn turns, spans in order, plausible km/h", () => {

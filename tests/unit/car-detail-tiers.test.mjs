@@ -14,8 +14,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadCarDetail, meshHealth } from "../helpers/car-detail-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DATA = join(ROOT, "tests/data/car-detail-tris.json");
 const { Car3D, Parts, CarGeometry, Helmets, CarHero } = loadCarDetail();
 // The race has the lazy MeshDetail kit by the time the cars build (heroCar bevels, the hero-mesh rival LODs).

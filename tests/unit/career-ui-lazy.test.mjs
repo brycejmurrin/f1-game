@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const src = (p) => readFileSync(join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
 test("CareerUI stub prefetches LAZY_CAREER_UI and defers #cr-garage until CareerScreen mounts", async () => {
@@ -197,7 +197,6 @@ test("a successful explicit Career hub request still supports a simulated season
   await opening;
   assert.deepEqual(h.opened, [["hub"]], "careerSim callers may reopen the hub before leaving race state");
 });
-
 
 test("career entry waits for writer readiness without blocking bundle loading", async () => {
   let resolveWriter;

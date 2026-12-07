@@ -7,8 +7,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { pickIds, CliArgError } from "../../tools/lib/cli-args.mjs";
 import { pickScreens, pickViewports, SCREENS, VIEWPORTS } from "../../tools/ui/menu-screens.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const run = (tool, ...args) => spawnSync(process.execPath, [`tools/ui/${tool}`, ...args],
   { cwd: ROOT, encoding: "utf8", timeout: 20000 });
 

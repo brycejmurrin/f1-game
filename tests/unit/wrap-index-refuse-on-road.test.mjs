@@ -11,10 +11,9 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => readFileSync(join(ROOT, f), "utf8");
 
 const ctx = vm.createContext({ Log: { info() {}, debug() {}, enabled: () => false } });
 for (const f of ["js/core/mat4.js", "js/track/scenery/guards.js"])

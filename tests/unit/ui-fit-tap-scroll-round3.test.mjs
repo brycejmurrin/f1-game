@@ -8,8 +8,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, decl, declares } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const rd = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 // CSS is read as RULES (tests/helpers/css-rules.mjs), not as text: a raw-file
 // regex also matched a commented-out rule and ran across rule boundaries.
