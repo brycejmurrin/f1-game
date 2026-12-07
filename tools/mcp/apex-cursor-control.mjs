@@ -120,7 +120,13 @@ export async function controlCursor(args, { root, signal, mock, env = process.en
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) {
-      await response.body?.cancel();
+      if (response.status === 400) {
+        const error = await boundedBody(response, 8192).then(JSON.parse).catch(() => null);
+        if (error?.code === "usage_limit_exceeded" || error?.error?.code === "usage_limit_exceeded") {
+          return fail("usage_limit_exceeded", "Cursor refused the request because its usage balance is exhausted.", { operation, sessionId });
+        }
+      }
+      if (!response.bodyUsed) await response.body?.cancel();
       if (response.status >= 500 || response.status === 408) return uncertain();
       const code = { 401: "provider_auth_failed", 403: "provider_auth_failed", 404: "session_not_found", 409: "provider_conflict", 429: "rate_limited" }[response.status] || "provider_error";
       return fail(code, `Cursor returned HTTP ${response.status}.`, { operation, sessionId });

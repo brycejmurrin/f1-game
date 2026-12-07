@@ -120,6 +120,15 @@ test("Cursor lifecycle uses pinned routes and checks repository and run identity
     message: "Cursor may have accepted the request. Check agent and run status before retrying.",
   });
   assert.equal(attempts, 1);
+
+  const exhausted = await controlCursor({ operation: "start", prompt: "fixture", sessionId: AID }, {
+    root, env,
+    fetchImpl: async () => Response.json({ code: "usage_limit_exceeded", message: "private billing detail" }, { status: 400 }),
+  });
+  assert.deepEqual(exhausted, {
+    ok: false, source: "cursor-cloud-api", operation: "start", sessionId: AID, error: "usage_limit_exceeded",
+    message: "Cursor refused the request because its usage balance is exhausted.",
+  });
 });
 
 test("apex_harness_sessions advertises reads in MCP and validates selection before doing work", () => {
