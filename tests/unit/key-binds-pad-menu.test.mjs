@@ -567,3 +567,211 @@ test("#8343 a consumed RT whose value reads NaN is released, so the next press d
   pad.press(7); h.tick();
   assert.equal(h.Input.throttleLevel(), 1, "a NaN release cleared the consumed index");
 });
+
+// #6482 rows 4 + 5, on the tip before the table: every edge action's current output.
+// One press yields one consume, then false. Paths the build does not have stay false.
+const EDGE_OUT = [
+  { id: "boost", consume: "consumeBoostToggle", key: "Space", pad: 2, remote: "boost", tap: "btn-boost" },
+  { id: "overtake", consume: "consumeOvertake", key: "KeyX", pad: 3, remote: "overtake", tap: "btn-ot" },
+  { id: "aero", consume: "consumeAeroToggle", key: "KeyZ", pad: 12, remote: "aero", tap: "btn-aero" },
+  { id: "shiftUp", consume: "consumeShiftUp", key: "KeyE", pad: 5, remote: "shiftUp", tap: "shift-up" },
+  { id: "shiftDown", consume: "consumeShiftDown", key: "KeyQ", pad: 4, remote: "shiftDown", tap: "shift-down" },
+  { id: "camera", consume: "consumeCameraCycle", key: "KeyC", pad: null, remote: "camera", tap: null },
+  { id: "cameraMenu", consume: "consumeCameraMenu", key: null, pad: null, remote: "cameraMenu", tap: null },
+  { id: "recover", consume: "consumeRecover", key: "KeyR", pad: 10, remote: "recover", tap: null },
+  { id: "radio", consume: "consumeRadio", key: "KeyT", pad: 13, remote: "radio", tap: null },
+  { id: "mirror", consume: "consumeMirror", key: "KeyM", pad: null, remote: "mirror", tap: null },
+];
+
+function once(Input, consume, label) {
+  assert.equal(Input[consume](), true, label);
+  assert.equal(Input[consume](), false, label + " is spent");
+}
+
+function clocked() {
+  const h = boot();
+  let t = 0;
+  h.sb.performance.now = () => t;
+  const tick = (ms = 16) => { t += ms; h.Input.poll(); };
+  return { h, tick };
+}
+
+// Tap buttons keep the element init() wired. The shared rig's getElementById
+// throws the node away, so this boot records listeners on a stable node.
+function tapBoot() {
+  const listeners = {};
+  const nodes = {};
+  const node = (id) => nodes[id] ||= {
+    id, disabled: false, hidden: false, dataset: {}, style: {}, _on: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, getAttribute() { return null; }, removeAttribute() {},
+    addEventListener(type, fn) { (this._on[type] ||= []).push(fn); },
+    removeEventListener() {},
+  };
+  const sb = {
+    Math, Object, Array, Number, isFinite, JSON, Map, Set, Date, String, RegExp,
+    performance: { now: () => 0 },
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
+    removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
+    navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: {
+      addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {},
+      getElementById: (id) => node(id), querySelector: () => node("q"), querySelectorAll: () => [],
+      hidden: false, activeElement: null,
+      dispatchEvent: () => true,
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+    },
+    UiLayers: { anyOpen: () => false, navOpen: () => false, top: () => null },
+  };
+  sb.Event = class { constructor(type, init) { this.type = type; Object.assign(this, init || {}); } };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  loadDom(ctx);
+  vm.runInContext(read("js/core/mat4.js"), ctx, { filename: absSrc("js/core/mat4.js") });
+  for (const f of ["js/input/controller-profiles.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const Input = vm.runInContext("Input", ctx);
+  Input.init(node("canvas"));
+  return { Input, tap(id) {
+    const e = { pointerType: "touch", button: 0, preventDefault() {}, stopPropagation() {} };
+    for (const fn of (node(id)._on.pointerdown || [])) fn(e);
+  } };
+}
+
+test("edge-action table: each source fires its consume once, then false", () => {
+  const keys = clocked();
+  for (const row of EDGE_OUT) {
+    if (!row.key) {
+      assert.equal(keys.h.Input[row.consume](), false, row.id + " has no key");
+      continue;
+    }
+    keys.h.key(row.key, true);
+    once(keys.h.Input, row.consume, "key " + row.id);
+    keys.h.key(row.key, false);
+  }
+
+  const pad = clocked();
+  const hw = fakePad(pad.h.sb, pad.h.fire);
+  pad.tick();
+  for (const row of EDGE_OUT) {
+    if (row.pad == null) continue;
+    hw.press(row.pad); pad.tick();
+    once(pad.h.Input, row.consume, "pad " + row.id);
+    hw.release(row.pad); pad.tick();
+    assert.equal(pad.h.Input[row.consume](), false, "pad release " + row.id);
+  }
+  hw.press(8); pad.tick();
+  assert.equal(pad.h.Input.consumeCameraCycle(), false, "CAM press waits");
+  hw.release(8); pad.tick(120);
+  once(pad.h.Input, "consumeCameraCycle", "CAM tap");
+  assert.equal(pad.h.Input.consumeCameraMenu(), false, "a tap is not the picker");
+  hw.press(8); pad.tick();
+  pad.tick(340);
+  once(pad.h.Input, "consumeCameraMenu", "CAM hold");
+  assert.equal(pad.h.Input.consumeCameraCycle(), false, "a hold does not also cycle");
+  hw.release(8); pad.tick();
+  const bound = pad.h.Input.setPadBinding("mirror", 0, 16);
+  assert.equal(bound.ok, true);
+  hw.press(16); pad.tick();
+  once(pad.h.Input, "consumeMirror", "pad mirror once bound");
+  hw.release(16); pad.tick();
+
+  const remote = boot();
+  for (const row of EDGE_OUT) {
+    assert.equal(remote.Input.remoteEvent(row.remote), true, "remote accepts " + row.id);
+    once(remote.Input, row.consume, "remote " + row.id);
+  }
+  assert.equal(remote.Input.remoteEvent("cameraMenu"), true);
+  assert.equal(remote.Input.consumeCameraCycle(), false, "cameraMenu is not the cycle");
+
+  const taps = tapBoot();
+  for (const row of EDGE_OUT) {
+    if (!row.tap) {
+      assert.equal(taps.Input[row.consume](), false, row.id + " has no tap");
+      continue;
+    }
+    taps.tap(row.tap);
+    once(taps.Input, row.consume, "tap " + row.id);
+  }
+  const again = tapBoot();
+  again.tap("btn-boost"); again.tap("btn-boost");
+  assert.equal(again.Input.consumeBoostToggle(), true, "two boost taps stay two");
+  assert.equal(again.Input.consumeBoostToggle(), true);
+  assert.equal(again.Input.consumeBoostToggle(), false);
+});
+
+test("release sites: menu and capture keep a throttle toggle; loss, takeover and a key do not", () => {
+  const menu = clocked();
+  const pad = fakePad(menu.h.sb, menu.h.fire);
+  menu.h.Input.setHoldMode({ throttle: "toggle", lookBack: "hold" });
+  menu.tick();
+  pad.press(7); menu.tick(); pad.release(7); menu.tick();
+  assert.equal(menu.h.Input.throttle(), true, "toggle is on");
+  menu.h.navOpen.on = true; menu.tick();
+  assert.equal(menu.h.Input.debugState().pad.throttle, false, "a menu drops the output");
+  assert.equal(menu.h.Input.debugState().pad.steer, 0);
+  assert.equal(menu.h.Input.debugState().pad.brake, false);
+  menu.h.navOpen.on = false; menu.tick();
+  assert.equal(menu.h.Input.throttle(), true, "the toggle survives the menu");
+
+  const cap = clocked();
+  const capPad = fakePad(cap.h.sb, cap.h.fire);
+  cap.h.Input.setHoldMode({ throttle: "toggle", lookBack: "hold" });
+  cap.tick();
+  capPad.pad.axes[2] = 0.9;
+  cap.tick();
+  const look = cap.h.Input.lookStick().x;
+  capPad.press(7); cap.tick(); capPad.release(7); cap.tick();
+  assert.equal(cap.h.Input.throttle(), true);
+  cap.h.Input.beginAxisCapture(() => {});
+  cap.tick();
+  assert.equal(cap.h.Input.debugState().pad.throttle, false, "capture drops the output");
+  assert.equal(cap.h.Input.lookStick().x, look, "capture leaves the look stick");
+  cap.h.Input.beginAxisCapture(null);
+  cap.tick();
+  assert.equal(cap.h.Input.throttle(), true, "the toggle survives capture");
+
+  const loss = clocked();
+  const lossPad = fakePad(loss.h.sb, loss.h.fire);
+  loss.h.Input.setHoldMode({ throttle: "toggle", lookBack: "hold" });
+  loss.tick();
+  lossPad.press(7); loss.tick(); lossPad.release(7); loss.tick();
+  loss.h.sb.navigator.getGamepads = () => [];
+  loss.tick();
+  const gone = loss.h.Input.debugState().pad;
+  assert.equal(gone.connected, false);
+  assert.equal(gone.steer, 0);
+  assert.equal(gone.throttle, false);
+  assert.equal(gone.brake, false);
+  loss.h.sb.navigator.getGamepads = () => [lossPad.pad];
+  loss.tick();
+  assert.equal(loss.h.Input.throttle(), false, "a lost pad clears the toggle");
+
+  const key = clocked();
+  const keyPad = fakePad(key.h.sb, key.h.fire);
+  key.h.Input.setHoldMode({ throttle: "toggle", lookBack: "hold" });
+  key.tick();
+  keyPad.pad.axes[0] = 1;
+  key.tick();
+  const steer = key.h.Input.debugState().pad.steer;
+  assert.equal(steer === 0, false, "the stick is deflected");
+  keyPad.press(7); key.tick(); keyPad.release(7); key.tick();
+  key.h.fire("keydown", { key: "x", code: "KeyX", repeat: false, isTrusted: true, preventDefault() {}, target: { tagName: "BODY" } });
+  assert.equal(key.h.Input.throttle(), false, "leaving the pad clears a throttle toggle");
+  assert.equal(key.h.Input.debugState().pad.steer, steer, "the key does not zero the stick");
+  assert.equal(key.h.Input.consumeOvertake(), true);
+
+  const take = clocked();
+  const a = rawPad({ index: 0 }), b = rawPad({ id: "DualSense Wireless Controller", index: 1 });
+  take.h.sb.navigator.getGamepads = () => [a, b];
+  take.h.fire("gamepadconnected", { gamepad: a });
+  take.h.fire("gamepadconnected", { gamepad: b });
+  take.h.Input.setHoldMode({ throttle: "toggle", lookBack: "hold" });
+  take.tick();
+  setBtn(a, 7, true); take.tick(); setBtn(a, 7, false); take.tick();
+  assert.equal(take.h.Input.throttle(), true);
+  setBtn(b, 3, true); take.tick();
+  assert.equal(take.h.Input.throttle(), false, "the pad that takes over does not inherit the toggle");
+  once(take.h.Input, "consumeOvertake", "takeover overtake");
+});
