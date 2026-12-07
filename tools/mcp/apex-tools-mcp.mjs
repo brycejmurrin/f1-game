@@ -31,6 +31,7 @@ import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
+import { GROK_CONTROL, controlGrok } from "./apex-grok-control.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
@@ -461,6 +462,7 @@ const HUD_CELL_TIMEOUT_MS_PROP = { type: "integer", description: "Per-cell shot 
 
 const CATALOG = [
   ...CLAUDE_CATALOG,
+  GROK_CONTROL,
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
   {
@@ -2863,6 +2865,12 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     if (gate) return gate;
     return claudeTools().handlers.apex_claude_agents(args, { signal });
   }
+  if (name === GROK_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlGrok(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
   if (name === "apex_harness_sessions" || name === "apex_harness_issue") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
@@ -3126,10 +3134,11 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
-  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
-  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
-  if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
-  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
+  if (name === "apex_claude_agents") return "Tree — Claude CLI sessions.";
+  if (name === GROK_CONTROL.name) return "Tree — Grok controls.";
+  if (name === "apex_cursor_agents") return "Tree — Cursor Cloud reads.";
+  if (name === "apex_harness_issue") return "Tree — issue references.";
+  if (name === "apex_harness_sessions") return "Tree — sessions and transcripts.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3305,12 +3314,11 @@ function extras() {
 
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
-// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor tools are reads only (2026-11-03): no agent
-// session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
+// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor writes require
+// dedicated host configuration (docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR READS ONLY — scoped sessions across harnesses: apex_harness_sessions; Cursor CLI wrapper: apex_cursor_agents; Claude CLI wrapper: apex_claude_agents. " +
-    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
+  "VENDOR — scoped reads: apex_harness_sessions, apex_cursor_agents, apex_claude_agents. Grok Cloud Agents control: apex_grok_control. GitHub carries project coordination.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +

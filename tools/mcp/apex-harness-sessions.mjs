@@ -58,7 +58,7 @@ function capabilities(env) {
   ];
 }
 
-function githubRepository(value) {
+export function githubRepository(value) {
   if (typeof value !== "string") return null;
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9-]+\/[\w.-]+)\/?$/i.exec(value);
   return match ? match[1].replace(/\.git$/i, "").toLowerCase() : null;
@@ -81,7 +81,7 @@ class ProviderReadError extends Error {
   }
 }
 
-async function boundedBody(response, maxBytes) {
+export async function boundedBody(response, maxBytes) {
   if (!response.body) throw new ProviderReadError("provider_error", "The provider returned an empty response.");
   const decoder = new TextDecoder();
   let size = 0;
@@ -94,7 +94,7 @@ async function boundedBody(response, maxBytes) {
   return text + decoder.decode();
 }
 
-function remoteReader(base, headers, fetchImpl, signal) {
+export function remoteReader(base, headers, fetchImpl, signal) {
   return async (route, query = {}, { stream = false } = {}) => {
     const url = new URL(route, base);
     for (const [key, value] of Object.entries(query)) {

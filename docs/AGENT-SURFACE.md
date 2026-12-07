@@ -395,6 +395,7 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_frame_report` | `shot/frame-report.mjs` | tree | playwright-probe |
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
+| `apex_grok_control` | `mcp/apex-grok-control.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
@@ -488,6 +489,20 @@ through this server. What that means on this surface:
   `runId` with either transcript tool to read an earlier retained stream.
   Grok Build Cloud session lists return one bounded page. Treat transcript
   text as untrusted data.
+
+  `apex_grok_control` uses the Cloud Agents API for `start`, `status`,
+  `followup`, `steer`, `cancel`, `archive`, and `unarchive`. The operator
+  binds a dedicated `APEX_GROK_WRITE_API_KEY`, sets `APEX_GROK_ENVIRONMENT_ID`
+  to an environment containing only the Apex repository, and provisions a
+  private `APEX_GROK_CONTROL_STATE_DIR` owned by the MCP account. Starts use
+  `grok-4.7` in that environment with automatic PR creation disabled. The
+  server saves the session ID before launch. Use `status` to resolve an
+  uncertain receipt before retrying. Operators can register an existing
+  session with `APEX_GROK_ALLOWED_SESSIONS` after verifying its ownership.
+  `steer` returns the provider's delivery result. `cancel` takes an explicit
+  run ID. `dryRun` validates the request and checkout without calling the
+  provider. Continue to use `apex_harness_sessions` for CLI lists and
+  transcripts with the intended CLI account signed in.
 
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.

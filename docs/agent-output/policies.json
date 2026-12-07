@@ -2026,6 +2026,11 @@
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
     },
+    "tools/mcp/apex-grok-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Environment-scoped Grok session and run IDs, delivery receipts, and uncertain write outcomes."
+    },
     "tools/mcp/apex-harness-issue.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

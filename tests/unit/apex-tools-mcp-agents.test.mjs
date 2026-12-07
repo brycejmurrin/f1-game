@@ -9,9 +9,74 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
+import { initRepo } from "../helpers/git-fixture-env.mjs";
+import { controlGrok } from "../../tools/mcp/apex-grok-control.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
+test("Grok control scopes provider mutations and retains ambiguous launches", async (t) => {
+  const root = mkOutsideTemp("apex-grok-control-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = "https://github.com/brycejmurrin/f1-game";
+  initRepo(root)("remote", "add", "origin", repo);
+  const environmentId = "11111111-2222-3333-4444-555555555555";
+  const rid = "run-12345678-2222-3333-4444-555555555555";
+  const env = { APEX_GROK_WRITE_API_KEY: "fixture-key", APEX_GROK_ENVIRONMENT_ID: environmentId, APEX_GROK_CONTROL_STATE_DIR: root };
+  const routes = [];
+  let agent;
+  let foreign = false;
+  let mixed = false;
+  let breakLaunch = false;
+  const fetchImpl = async (url, { method, body }) => {
+    routes.push(`${method} ${url.pathname}`);
+    if (url.pathname.startsWith("/v1/environments/")) {
+      const repos = [{ url: repo }, ...(mixed ? [{ url: "https://github.com/other/repo" }] : [])];
+      return Response.json({ id: environmentId, repos });
+    }
+    if (method === "POST" && url.pathname === "/v1/agents") {
+      const data = JSON.parse(body);
+      assert.deepEqual(data.env, { id: environmentId, type: "cloud" });
+      assert.equal(data.model.id, "grok-4.7");
+      assert.equal(data.autoCreatePR, false);
+      assert.equal(data.workOnCurrentBranch, false);
+      assert.equal(fs.readFileSync(path.join(root, data.agentId), "utf8"), environmentId);
+      agent = { id: data.agentId, env: { id: environmentId }, repos: [{ url: repo }], status: "ACTIVE", latestRunId: rid };
+      if (breakLaunch) throw new Error("connection lost");
+      return Response.json({ agent, run: { id: rid, agentId: agent.id } });
+    }
+    if (method === "GET" && url.pathname.endsWith(rid)) return Response.json({ id: rid, agentId: foreign ? AID : agent.id });
+    if (method === "GET") return Response.json(agent);
+    if (url.pathname.endsWith("/runs")) {
+      return Response.json(JSON.parse(body).delivery === "steer"
+        ? { delivery: "steered", runId: rid } : { run: { id: rid, agentId: agent.id } });
+    }
+    return Response.json({ id: url.pathname.endsWith("/cancel") ? rid : agent.id });
+  };
+  const c = (operation, args = {}) => controlGrok({ operation, ...args }, { root, env, fetchImpl });
+  assert.equal((await c("start", { prompt: "test", dryRun: true })).dryRun, true);
+  assert.equal((await c("archive", { sessionId: AID })).error, "unregistered_session");
+  assert.deepEqual(routes, []);
+  mixed = true;
+  assert.equal((await c("start", { prompt: "test" })).error, "environment_out_of_scope");
+  mixed = false;
+  const launch = await c("start", { prompt: "test" });
+  const { sessionId } = launch;
+  assert.equal(launch.runId, rid);
+  assert.equal((await c("status", { sessionId })).latestRunId, rid);
+  assert.equal((await c("followup", { sessionId, prompt: "test" })).runId, rid);
+  assert.equal((await c("steer", { sessionId, prompt: "test" })).delivery, "steered");
+  foreign = true;
+  assert.equal((await c("cancel", { sessionId, runId: rid })).error, "run_out_of_scope");
+  assert.ok(!routes.some((route) => route.endsWith("/cancel")));
+  foreign = false;
+  for (const op of ["cancel", "archive", "unarchive"]) {
+    assert.equal((await c(op, { sessionId, ...(op === "cancel" && { runId: rid }) })).ok, true);
+  }
+  breakLaunch = true;
+  const lost = await c("start", { prompt: "test" });
+  assert.equal(lost.error, "outcome_unknown");
+  assert.equal((await c("status", { sessionId: lost.sessionId })).ok, true);
+});
 const cursorBody = (r) => JSON.parse(r.stdout);
 const cursorArgv = (args) => {
   const r = callCli("apex_cursor_agents", { ...args, dryRun: true });
