@@ -951,6 +951,33 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   assert.equal(historical.transcript.runId, "older");
 });
 
+test("Grok Cloud reports unsupported for Build 1.x without calling a Cloud command", () => {
+  const dir = mkTmpDir("grok-cloud-v1-");
+  const binary = path.join(dir, "grok");
+  const calls = path.join(dir, "calls");
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.argv[2] === "--version") console.log("grok 1.0.104");
+else process.exit(1);
+`, { mode: 0o700 });
+  const invoke = (args) => {
+    const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(args)],
+      { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
+    assert.ifError(result.error);
+    return JSON.parse(result.stdout);
+  };
+  const list = invoke({ operation: "list", provider: "grok-cloud" });
+  assert.equal(list.ok, false);
+  assert.equal(list.error, "provider_unsupported");
+  assert.match(list.next, /Grok Build 2\.x/);
+  const capability = invoke({ operation: "capabilities", provider: "grok-cloud", probe: true });
+  assert.deepEqual(capability.providers[0].readiness, {
+    check: "scoped_list", state: "unsupported", error: list.error, next: list.next,
+  });
+  assert.equal(fs.readFileSync(calls, "utf8"), '["--version"]\n["--version"]\n');
+});
+
 test("Grok Cloud MCP transcript preserves bounded receipts and leaves historical claims unverified", () => {
   const dir = mkTmpDir("grok-cloud-mcp-");
   const binary = path.join(dir, "grok");
