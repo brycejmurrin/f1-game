@@ -14,8 +14,8 @@ import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { requireTool } from "../helpers/require-tool.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TOOL = path.join(ROOT, "tools/lighting/slider-effect.mjs");
 
 function run(args) {

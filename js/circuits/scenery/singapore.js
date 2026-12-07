@@ -11,7 +11,7 @@
               addPrism, addFrustum, addPyramid, grandstandEx, sponsorHoarding,
               gantry, marshalPost, palm, bush, ds, recordBarrier, seat,
               tyreWall, vadd, hash, cityFront, tower, modelGroup,
-              overheadSpan, waterBand, floodMastRing, circuitKit, pyMin,
+              overheadSpan, waterBand, floodMastRing, circuitKit, landmarkKit, pyMin,
               bakedModel } = api;
       // Landing a raw anchor() on a circuitKit structure (the pit-race-control
       // beacon below). `anchor` is NOT raw here: transformSceneryApi wraps every
@@ -678,22 +678,6 @@
             const foot = vadd(a.c, a.t, along);
             seat.box(stage, foot, [1.6, radius + 5, 1.6], STEEL, [a.r, a.u, a.t]);
           }
-          const strut = (p0, p1, thick, col, ax) => {
-            const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-            const len = Math.hypot(d[0], d[1], d[2]) || 1;
-            const axis = [d[0] / len, d[1] / len, d[2] / len];
-            const face = [
-              a.r[1] * axis[2] - a.r[2] * axis[1],
-              a.r[2] * axis[0] - a.r[0] * axis[2],
-              a.r[0] * axis[1] - a.r[1] * axis[0],
-            ];
-            const o = ax || 0;
-            addBox(stage,
-              [(p0[0] + p1[0]) / 2 + a.r[0] * o,
-               (p0[1] + p1[1]) / 2 + a.r[1] * o,
-               (p0[2] + p1[2]) / 2 + a.r[2] * o],
-              [thick, len, thick], col, [a.r, axis, face]);
-          };
           for (let i = 0; i < seg; i++) {
             const ang = (i / seg) * Math.PI * 2;
             rim.push(vadd(vadd(hub, a.t, Math.cos(ang) * radius), a.u, Math.sin(ang) * radius));
@@ -704,8 +688,15 @@
             const L = Math.hypot(d[0], d[1], d[2]) || 1;
             const root = [hub[0] + d[0] / L * HUB_R, hub[1] + d[1] / L * HUB_R,
                           hub[2] + d[2] / L * HUB_R];
-            strut(root, rim[i], 0.30, STEEL, i % 2 ? 0.06 : -0.06);
-            strut(rim[i], rim[(i + 1) % seg], 0.42, CYAN_RIM, i % 2 ? -0.06 : 0.06);
+            // Axis offset ±6 cm — landmarkKit.wheelStrut (structures.js ferris note).
+            landmarkKit.wheelStrut(stage, {
+              p0: root, p1: rim[i], thick: 0.30, color: STEEL,
+              offset: i % 2 ? 0.06 : -0.06, radial: a.r,
+            });
+            landmarkKit.wheelStrut(stage, {
+              p0: rim[i], p1: rim[(i + 1) % seg], thick: 0.42, color: CYAN_RIM,
+              offset: i % 2 ? -0.06 : 0.06, radial: a.r,
+            });
             const cabCol = i % 2 ? CYAN_RIM : [0.85, 0.90, 1.00];
             addBox(stage, vadd(rim[i], a.u, -1.3), [2.6, 2.4, 2.6], cabCol, [a.r, a.u, a.t]);
           }
@@ -802,8 +793,8 @@
       // (sceneryLapMirror), so RS(s) = _sceneryShift − s and the line is at
       // s = _sceneryShift (the brands_hatch sl() idiom, inverted for the
       // mirror); at frac 0 both stood half a lap from the grid.
-      const SL = Math.round(api.def._sceneryShift * 1e4) / 1e4;
-      gantry(SL, 7.5, [0.12, 0.12, 0.16]);
+      const lineFrac = Math.round(TrackSpace.sceneryOriginDelta(api.def) * 1e4) / 1e4;
+      gantry(lineFrac, 7.5, [0.12, 0.12, 0.16]);
       gantry(0.5, 7.0, [0.12, 0.12, 0.16]);
       // The start-light cluster is an explicit safe overhead model, and it is
       // where js/race/start-lights.js hangs the countdown lamps (startLights):
@@ -811,7 +802,7 @@
       // all race long. 1.6 m deep so its grid face stands proud of the
       // gantry's 1.4 m beam it threads — at 0.9 the lamps sat inside the beam.
       overheadSpan({
-        id: "start-light-cluster", frac: SL, clearance: 6.9,
+        id: "start-light-cluster", frac: lineFrac, clearance: 6.9,
         thickness: 1.4, depth: 1.6, span: 4.5, startLights: true,
         color: [0.10, 0.10, 0.12], required: true, supports: false,
       });

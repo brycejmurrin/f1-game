@@ -11,6 +11,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-capture.js"), "utf8");
 const RUN = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
+const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
 const J = (x) => JSON.parse(JSON.stringify(x));
 function load(extra) {
   const store = new Map();
@@ -19,6 +20,7 @@ function load(extra) {
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     setInterval: () => 1, clearInterval: () => {},
   }, extra);
+  vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   const B = vm.runInNewContext(SRC + "\n;BenchCapture", ctx, { filename: absSrc("js/perf/bench-capture.js") });
   return { B, store, ctx };
 }
@@ -146,7 +148,9 @@ test("bench-capture: budget() trims logs, then timelines, then step captures, un
 });
 
 test("bench-run: schema /2 with the capture hooks; /1 plans still resume and summarize/scenes read /2 legs unchanged", () => {
-  const R = vm.runInNewContext(RUN + "\n;BenchRun", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/bench-run.js") });
+  const ctx = { performance: { now: () => 0 } };
+  vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  const R = vm.runInNewContext(RUN + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
   assert.equal(R.SCHEMA, "apex26.bench/2");
   assert.deepEqual(J(R.SCHEMAS), ["apex26.bench/1", "apex26.bench/2"]);   // resume() reads both
   const st = (id) => ({ id, p50: 17, p95: 18, p99: 21, fps: 60, links: 0, pipes: 0 });

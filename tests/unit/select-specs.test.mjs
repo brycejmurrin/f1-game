@@ -19,6 +19,7 @@ import { cssSpecs, CSS_LAYOUT_SPECS, CSS_SMOKE_ONLY, specsOf, fit, maxDeclaredTi
   DEFAULT_BUDGET_MIN,
   SELECTED_GATE, FIXED_GATE_SPECS, MANUAL_OPT_IN_SPECS, dropBootFallback, BOOT_FALLBACK_REASONS,
   scopeCarryForward, SOURCE_AFFECTED, specsAffectedBySource, specsRacing, circuitsOf, select } from "../../tools/ci/select-specs.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { specsAffectedByImpact } from "../../tools/lib/impact-map.mjs";
 import { ADAPTED, ADAPTED_RUNNER, TWINNED } from "../../tools/ci/twinned-specs.mjs";
 import { pick } from "../../tools/ci/pick-tests.mjs";
@@ -34,7 +35,6 @@ import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // A budget (minutes) whose allowance is exactly `sec` seconds of work at the
 // gate's settings: fit()'s allowance is budget - one failure + one fallback test.

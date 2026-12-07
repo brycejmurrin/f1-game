@@ -12,8 +12,10 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 const UTIL = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-util.js"), "utf8");
 

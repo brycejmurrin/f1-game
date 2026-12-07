@@ -20,7 +20,7 @@
  * leaked record from a previous test would fail the assertion, not the test's
  * real subject).
  */
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 /* ---------------- fixtures on disk (built in-memory) ---------------- */
 
@@ -54,15 +54,14 @@ function silentWav(seconds = 5, sampleRate = 8000) {
 /* ---------------- page helpers ---------------- */
 
 async function boot(page) {
-  await page.addInitScript(() => {
-    try {
-      localStorage.setItem("apex26.sound", "true");
-      localStorage.setItem("apex26.music", "true");
-    } catch (_) {}
+  await bootApex(page, {
+    pre: (p) => p.addInitScript(() => {
+      try {
+        localStorage.setItem("apex26.sound", "true");
+        localStorage.setItem("apex26.music", "true");
+      } catch (_) {}
+    }),
   });
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 10 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
   // LAZY_AUDIO: title boots js/audio/stub.js. Tests that call GameAudio.playTrackId /
   // setMusicBackend without openAudioPanel still need the real engine — pull it
   // on a synthetic pointerdown (same gate as audio-smoke). openSettings also
@@ -453,8 +452,7 @@ test("redirectUri() is origin + pathname with no query or hash", async ({ page }
 });
 
 test("redirectUri() strips a query and hash the game was launched with", async ({ page }) => {
-  await page.goto("/?track=monza#hash");
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page, { url: "/?track=monza#hash" });
   await page.evaluate(() => {
     window.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   });

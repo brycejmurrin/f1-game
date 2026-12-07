@@ -439,14 +439,18 @@ test("closing the hub clears the NEXT GP countdown interval", async ({ page }) =
       active.delete(id);
       if (id < 700000) nativeClearInterval(id);
     };
+    // NEXT is start + RACE_MS (4 h). A fixed 2026-12-06T13:00:00Z stopped
+    // being NEXT at 17:00Z that day, so the tile was never mounted (train #8901).
+    const start = new Date(Date.now() + 36 * 3600 * 1000);
+    const iso = start.toISOString();
     F1API.schedule = () => Promise.resolve([{
       round: 24,
       name: "Abu Dhabi Grand Prix",
       circuit: "Yas Marina Circuit",
       locality: "Abu Dhabi",
       country: "UAE",
-      date: "2026-12-06",
-      time: "13:00:00Z",
+      date: iso.slice(0, 10),
+      time: iso.slice(11, 19) + "Z",
       sessions: {
         fp1: { date: "2026-12-04", time: "09:30:00Z" },
         fp2: { date: "2026-12-04", time: "13:00:00Z" },

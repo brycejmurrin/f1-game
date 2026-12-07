@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 import {
   brief, mergedSince, mergedLines, parseSince, fullTierPassed, handoffLease, leaseLabel, leaseState, adopters, PARK_GRACE_HOURS, CHURN_ADOPTIONS, DEPLOY, ALARM_HOURS, stalled, alarmLines, SUGGESTIONS, hasMergeHold, laneOf, handoffOwner, ageLabel, ciState, decide, suggest, evaluate, render, measure, degraded, taps, tapLines, TAP_ROWS,
 } from "../../tools/ci/pr-board.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SHA = (n) => String(n).padStart(40, "a");
 
 const base = {
@@ -395,7 +395,6 @@ test("only GET requests are ever issued: every curl the default transport spawns
   }
 });
 
-
 test("evaluate + render: PLAN is done/items from the body, the hold LABEL is flagged, the land label shows in STATE, no armed cap", () => {
   const body = "## Plan\n- [x] a — sha\n- [ ] **now:** b\n- [ ] ~~c~~ — dropped\n";
   // A ready-tier run posts the `CI` check-run: the train's CI credit (merge-gate ciVerdict) for the `land` row.
@@ -453,7 +452,6 @@ test("suggest: an open Plan item (ready-gate plan-open) never yields LAND", () =
   assert.equal(r.rows[0].plan.state, "open");
   assert.equal(r.rows[0].suggest, "WAIT");
 });
-
 
 // The ci-watch skill and the ci-watcher / merge-desk agents were deleted with the
 // retired Merge Desk (system audit 2026-10-26); their pins went with them.

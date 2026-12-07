@@ -14,8 +14,10 @@ import * as espree from "espree";
 import { fileURLToPath } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 // Row 3's readback moved to tlx-matpack.js with the material pack (#7875 PR B2).
 const MATPACK = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-matpack.js"), "utf8");

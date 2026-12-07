@@ -30,11 +30,10 @@ import { readAX26, ax26Version } from "../helpers/ax26.mjs";
 import { writeAX26 } from "../../tools/gen/assets.mjs";
 import { createRequire } from "node:module";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { writeAX26v3, SWAY_FRAC } = require("../../tools/lib/pack-assets.cjs");
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PACK = path.join(ROOT, "assets", "pack");
 const MANIFEST = path.join(PACK, "manifest.json");
 const hasPack = fs.existsSync(MANIFEST);

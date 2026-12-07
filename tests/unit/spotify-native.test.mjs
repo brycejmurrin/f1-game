@@ -11,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SPOTIFY = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
 
 function loadSpotify(opts = {}) {
@@ -66,6 +66,8 @@ test("Spotify available() is false under Capacitor even with a client id", () =>
   const sp = loadSpotify();
   assert.equal(sp.available(), false);
   assert.equal(sp.status().state, "off");
+  assert.equal(sp.connected(), false);
+  assert.equal(sp.sourceActive(), false);
 });
 
 function jsonResponse(body, status = 200) {
@@ -116,6 +118,7 @@ test("stop() then a synchronous start() sends play before the player-state event
       return Promise.resolve(new Response(null, { status: 204 }));
     },
   });
+  assert.equal(SpotifyMusic.sourceActive(), false);
   await SpotifyMusic.connect();
   for (let i = 0; i < 20 && !SpotifyMusic.status().track; i++) await Promise.resolve();
   assert.equal(SpotifyMusic.status().track, "Race Night — Pit", "precondition: a track is already playing");
@@ -130,4 +133,9 @@ test("stop() then a synchronous start() sends play before the player-state event
   for (let i = 0; i < 10; i++) await Promise.resolve();
   const plays = calls.filter((c) => c.startsWith("PUT ") && c.includes("/me/player/play"));
   assert.equal(plays.length, 1, "stop() then synchronous start() must send play");
+  assert.equal(SpotifyMusic.connected(), true);
+  assert.equal(SpotifyMusic.sourceActive(), true);
+  SpotifyMusic.useAsMusic(false);
+  assert.equal(SpotifyMusic.connected(), true);
+  assert.equal(SpotifyMusic.sourceActive(), false);
 });

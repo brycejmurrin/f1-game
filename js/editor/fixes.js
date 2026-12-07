@@ -23,7 +23,7 @@ const TrackFixes = (function () {
   const REPEAT = { crossing: 4, clearance: 3, fold: 4 };            // several crossings in one round; one try for the rest
 
   const q = CustomTracks.q;
-  const wrap01 = (v) => ((v % 1) + 1) % 1;
+  const wrap01 = (v) => M4.wrapMod(v, 1);
   const lattice = (pts) => pts.map((p) => [q(p[0]), q(p[1])]);
   const km = (m) => (m / 1000).toFixed(2) + " km";
   const LIM = () => (typeof TrackValidate !== "undefined" && TrackValidate.LIMITS) || {

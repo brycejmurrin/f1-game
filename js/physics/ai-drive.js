@@ -5,6 +5,7 @@ const AiDrive = (function () {
   const clamp = M4.clamp;
   const lerp = M4.lerp;
   const { START_ATTACK } = AiStart;   // js/physics/ai-start.js, bound at eval; callers use AiStart.* directly (#7897)
+  const R = PhysicsConsts.VMAX;
   const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
 
   // ratings on the car (0..1), with a mid-grid default — DriverRatings.toTraits
@@ -180,13 +181,12 @@ const AiDrive = (function () {
   const PULL_EDGE = 0.003;       // ~0.3 % — aside-first floor (not tow/fire)
   const PULL_EDGE_FULL = 0.007;  // soft edge saturates at the old PASS_EDGE
   const PULL_REACH = 34;         // m at PACE 1 (vTop ≈ 72) — TOW_RANGE
-  const PULL_REACH_V0 = 72;      // vTop that names PULL_REACH
   function pullReachM(vTop) {
-    const ref = vTop > 0 ? vTop : PULL_REACH_V0;
-    return clamp(PULL_REACH * (ref / PULL_REACH_V0), 16, PULL_REACH);
+    const ref = (vTop > 0 ? vTop : R);
+    return clamp(PULL_REACH * (ref / R), 16, PULL_REACH);
   }
   function paceEdgeN(fasterV, slowerV, vTop, full, floor) {
-    const ref = vTop > 0 ? vTop : 72;
+    const ref = (vTop > 0 ? vTop : R);
     const edge = ((fasterV || 0) - (slowerV || 0)) / ref;
     const lo = floor != null ? floor : PASS_EDGE;
     if (edge < lo) return 0;
@@ -417,11 +417,11 @@ const AiDrive = (function () {
     const gap = ctx.blockerGap != null ? ctx.blockerGap : ctx.gapAhead;
     const room = Math.max(ctx.roomL || 0, ctx.roomR || 0);
     const closing = (ctx.speed || 0) - (ctx.aheadSpeed != null ? ctx.aheadSpeed : ctx.speed || 0);
-    const ref = ctx.vTop > 0 ? ctx.vTop : 72;   // closing rates ride the pace scale (as otWant)
+    const ref = (ctx.vTop > 0 ? ctx.vTop : R);   // closing rates ride the pace scale (as otWant)
     // 0..1 pieces
     const gapScore = clamp(1 - (gap || 9) / 9, 0, 1);           // closer = better
     const roomScore = clamp(room / 3.2, 0, 1);
-    const closeScore = clamp(0.45 + closing / (8 * ref / 72), 0, 1);
+    const closeScore = clamp(0.45 + closing / (8 * ref / R), 0, 1);
     const straight = clamp(1 - Math.abs(ctx.kAhead || 0) / 0.012, 0, 1);
     const situ = (0.34 * gapScore + 0.28 * roomScore + 0.22 * closeScore + 0.16 * straight)
       * (ctx.street ? streetOtScale(t) : 1);
@@ -460,8 +460,8 @@ const AiDrive = (function () {
     // The 1 / 2 m/s closing tolerances are pace-5 m/s: they ride vScale = vTop()/VMAX (as queueBrake).
     // Catch also arms on a clear pace edge (#1401 / pass-completion): the queue
     // cap levels live speeds, so a faster car stuck in the tow still wants ERS.
-    const vs = ctx.vTop > 0 ? ctx.vTop / 72 : 1;
-    const ref = ctx.vTop > 0 ? ctx.vTop : 72;
+    const vs = ctx.vTop > 0 ? ctx.vTop / R : 1;
+    const ref = (ctx.vTop > 0 ? ctx.vTop : R);
     const catchEdge = !ctx.street
       && pairEdgeN(ctx.ourVmax, ctx.towVmax, ctx.ourPace, ctx.towPace, ref) > 0;
     // A pushing trail (trailPush) is catching from any gap in its window: a
@@ -527,7 +527,7 @@ const AiDrive = (function () {
     const ceil = corner > 1 ? corner : 1;
     return Math.min(ceil / skill, Math.min(ceil, corner * (1 + band)) * trim);
   }
-  function lateralScale(speed, load = 0.5, grip = 1, pace = 1, vmax = 72, aero = 1) {
+  function lateralScale(speed, load = 0.5, grip = 1, pace = 1, vmax = R, aero = 1) {
     const q = Math.min(1, Math.abs(speed) / (Math.max(0.05, pace) * Math.max(1, vmax)));
     return aeroGrip(load) * Math.max(0.01, grip) * (1 + AI_DF * aero * q * q);
   }
@@ -548,7 +548,7 @@ const AiDrive = (function () {
   // Solve k*v² = lat*(1 + D*(v/V)²) analytically: v² = lat / (k - lat*D/V²)
   // below the top speed V, and the flat (1 + D) envelope past it.
   // No iterative solver in the per-car, per-node brake lookahead.
-  function cornerSpeed(k, lat, pace = 1, vmax = 72, support = 0) {
+  function cornerSpeed(k, lat, pace = 1, vmax = R, support = 0) {
     const V = Math.max(0.05, pace) * Math.max(1, vmax), kk = Math.max(k, 1e-5);
     const L = Number.isFinite(lat) ? Math.max(0, lat) : 0;
     return cornerSpeedEnvelope(kk, L, V, V * V, Number.isFinite(support) ? support : 0);
@@ -579,7 +579,7 @@ const AiDrive = (function () {
     // The aero speed envelope is shared by every lookahead node this tick.
     // Keep the same solve as cornerSpeed without reclamping pace/vmax per node.
     const vs = Math.max(0.05, ctx.pace === undefined ? 1 : ctx.pace);   // vTop()/VMAX
-    const V = vs * Math.max(1, ctx.vmax === undefined ? 72 : ctx.vmax), vSq = V * V;
+    const V = vs * Math.max(1, ctx.vmax === undefined ? R : ctx.vmax), vSq = V * V;
     // ALLOCATION-FREE LOOP (#6505). In the race this loop runs as a copy inlined into game.js updateCarBrakePlan
     // (which tiers between Maglev and TurboFan), and there its loop-carried doubles and `c ? double : 0` merges
     // were boxed: a heap number per update, ~490 B a call, ~37 MB/min at 21 AI cars. They live in a Float64Array
@@ -790,7 +790,7 @@ const AiDrive = (function () {
   // SPEED does not turn a 7 % edge into a 14 % one at pace 0.5.
   function otWant(ctx) {
     const street = !!ctx.street;
-    const ref = ctx.vTop > 0 ? ctx.vTop : 72;
+    const ref = (ctx.vTop > 0 ? ctx.vTop : R);
     // QUEUE PRESSURE lowers the bar: a car held behind the same car for its
     // patience window will take a 2 % edge (the tow alone is 4.5 %), not 7 %.
     // Aggression shrinks the pace edge needed to want the move (fire half).
@@ -883,7 +883,7 @@ const AiDrive = (function () {
     // or done ends the trail at once: a bleed there kept a 32 s trail pushing,
     // and its yielder lifting under the caution cap, for ~8 s. Only a break in
     // the gap bleeds.
-    if (!ahead || !open || ahead.finished || (ahead.pitState && ahead.pitState !== "none")) { c.trailT = 0; c._trOf = null; return 1; }
+    if (!ahead || !open || ahead.finished || SportingRegs.inPit(ahead)) { c.trailT = 0; c._trOf = null; return 1; }
     // The gap reads the tick-start snapshot (game.js _snapProg), so a neighbour updated earlier this tick shows the same
     // pose as one updated later: update order must not decide (audit4 F3). A bare object (unit tests) falls back to prog.
     const on = trailCase(street, scriptPaceOf(c), scriptPaceOf(ahead), snapProg(ahead) - snapProg(c), c.speed, !!ahead.human);
@@ -984,7 +984,7 @@ const AiDrive = (function () {
   const HAZARD_V_FRAC = 0.06;
   function stoppedHazard(o, vTop) {
     if (!o || o.retired || o.inPit || o.inPitLane) return false;
-    const frac = Math.abs(o.speed || 0) / (vTop > 0 ? vTop : 72);   // a share of the top speed, so PACE-scaled
+    const frac = Math.abs(o.speed || 0) / ((vTop > 0 ? vTop : R));   // a share of the top speed, so PACE-scaled
     return frac < HAZARD_V_FRAC;
   }
   function hazardReach(speed) { return 60 + 2.5 * Math.abs(speed || 0); }
@@ -995,7 +995,7 @@ const AiDrive = (function () {
   const SLOW_V_FRAC = 0.25;
   function slowHazard(o, vTop) {
     if (!o || o.retired || o.inPit || o.inPitLane) return false;
-    return Math.abs(o.speed || 0) / (vTop > 0 ? vTop : 72) < SLOW_V_FRAC;
+    return Math.abs(o.speed || 0) / ((vTop > 0 ? vTop : R)) < SLOW_V_FRAC;
   }
   // THE GAP ROUND A STATIC BODY (#5539): a street's 2.2 m minLatGap left 0.2 m to a car that does
   // not give (overshoot 0.35 m at 59 m/s: a dead stop). A hazard gets the permanent-circuit lane.
@@ -1111,7 +1111,7 @@ const AiDrive = (function () {
   function latchLate(ctx) {
     if (ctx.street) return true;
     if (!(ctx.toTurnIn > 150) || Math.abs(ctx.kAhead || 0) > 0.004) return true;   // the zone is near, or not a straight
-    const ref = ctx.vTop > 0 ? ctx.vTop : 72;
+    const ref = (ctx.vTop > 0 ? ctx.vTop : R);
     if ((ctx.blockerSpeed || 0) < 0.12 * ref || queuePress(ctx) >= 1) return true;
     return (ctx.speed || 0) - (ctx.blockerSpeed || 0) >= 0.015 * ref
       || (ctx.blockerGap || 0) <= 6 + (FOLLOW_TIGHT + 0.03) * (ctx.speed || 0);
@@ -1202,11 +1202,11 @@ const AiDrive = (function () {
     // full at 12 %, so a slightly slower rival is still passed only where the
     // move is on, while a genuinely slow car (the 14 % slow player in the
     // bench) is attacked anywhere.
-    const ref = ctx.vTop > 0 ? ctx.vTop : 72;
+    const ref = (ctx.vTop > 0 ? ctx.vTop : R);
     const bv = ctx.blockerVmax > 0 ? ctx.blockerVmax : (ctx.blockerSpeed || 0);
     const deficit = clamp((((ctx.freeSpeed || 0) - bv) / ref - 0.06) / 0.06, 0, 1);
     if ((ctx.blockerSpeed || 0) < 0.12 * ref) q = 1; else q = Math.max(q, 0.6 * deficit);
-    const closing = clamp(((ctx.speed || 0) - (ctx.blockerSpeed || 0)) / (6 * ref / 72), 0.25, 1);
+    const closing = clamp(((ctx.speed || 0) - (ctx.blockerSpeed || 0)) / (6 * ref / R), 0.25, 1);
     const craft = lerp(0.7, 1.25, ctx.traits ? ctx.traits.craft : 0.75);
     const roll = 0.85 + 0.3 * (ctx.roll != null ? ctx.roll : 0.5);
     q *= 1 - (1 - START_ATTACK) * (ctx.calm || 0);   // the first lap: not lap 20 into turn 1 (startCalm)
@@ -1235,7 +1235,7 @@ const AiDrive = (function () {
     const to = ctx.toTurnIn;
     const g = ctx.blockerGap;
     if (!(to < 1e8) || !(g > 0)) return true;
-    const ref = ctx.vTop > 0 ? ctx.vTop : 72;
+    const ref = (ctx.vTop > 0 ? ctx.vTop : R);
     if ((ctx.blockerSpeed || 0) < 0.12 * ref) return true;   // an obstacle: go now
     let gain = g - SIDE_LEVEL;
     if (gain <= 0) return true;
@@ -1247,10 +1247,10 @@ const AiDrive = (function () {
     const reach = pullReachM(ref);
     if (softN > 0 && reach > 16.5 && g <= reach) {
       if (g <= 16) return true;
-      if (to < 80 * ref / 72) return false;
+      if (to < 80 * ref / R) return false;
       gain = g - 16;
     }
-    const dv = Math.max((ctx.speed || 0) - (ctx.blockerSpeed || 0), (ctx.freeSpeed || 0) - bv, ref / 72);
+    const dv = Math.max((ctx.speed || 0) - (ctx.blockerSpeed || 0), (ctx.freeSpeed || 0) - bv, ref / R);
     return (ctx.speed || 0) * gain / dv <= 1.25 * to;
   }
 
@@ -1440,7 +1440,7 @@ const AiDrive = (function () {
   // is the reach: a sharp driver watches a second back, a dull one about 0.6 s.
   function mirrorReach(t, speed) {
     const v = Math.max(speed || 0, 10);
-    return clamp(v * lerp(0.6, 1.05, t ? t.awareness : 0.75), 13, 72);
+    return clamp(v * lerp(0.6, 1.05, t ? t.awareness : 0.75), 13, R);
   }
   // The COVER WINDOW, in seconds behind: the flat 12 m gate was 0.2 s at racing speed,
   // so the one defensive move (defendOnce) was spent with the attacker already on the
@@ -1457,7 +1457,7 @@ const AiDrive = (function () {
     const winT = defendWindowT(ctx.traits);
     if (gT >= winT) return 0;
     // Not closing: 3 m/s on the pace-5 scale, riding vTop()/VMAX (BUGS M34).
-    if ((ctx.chaserSpeed || 0) <= (ctx.speed || 0) - 3 * (ctx.vTop > 0 ? ctx.vTop / 72 : 1)) return 0;
+    if ((ctx.chaserSpeed || 0) <= (ctx.speed || 0) - 3 * (ctx.vTop > 0 ? ctx.vTop / R : 1)) return 0;
     const kA = ctx.kA || 0;
     // COVER SIDE. Into a corner the inside is the thing worth having, so the
     // side comes from curvature. On a STRAIGHT kA is ~0 and -Math.sign(kA) is
@@ -1689,7 +1689,7 @@ const AiDrive = (function () {
       skip(c, player, inLane, blockerGap, unstuck) {
         const i = slot(c);
         if (!open || !i || c === player || c.human || c.local || ((n + i) & 1) === 0 || at[i] !== n - 1) return false;
-        if (!(c.lap >= 2) || c.launchOn || inLane || c.pitArmed || (c.pitState && c.pitState !== "none")) return false;
+        if (!(c.lap >= 2) || c.launchOn || inLane || c.pitArmed || SportingRegs.inPit(c)) return false;
         if (c.contactT > 0 || c.collideT > 0 || c.errT || c.stuckT > 0 || unstuck || c._trYT || blockerGap < LOD_TRAFFIC_M) return false;
         if (!(Math.abs(c.rank - pRank) > LOD_RANK)) return false;
         let d = Math.abs(c.s - pS) % L;

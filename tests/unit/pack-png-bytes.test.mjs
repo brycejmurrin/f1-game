@@ -23,10 +23,11 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const sharp = require("sharp");
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 const PACK = path.join(ROOT, "assets", "pack");
 const SRC = fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8");
 const MAT_N = +/const MAT_LAYERS = (\d+);/.exec(SRC)[1];

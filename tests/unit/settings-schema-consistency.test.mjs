@@ -25,9 +25,8 @@ import vm from "node:vm";
 import cp from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const DRIFT = JSON.parse(read("tests/data/settings-schema-drift.json"));
 
 function loadLists() {
@@ -68,7 +67,7 @@ function report() {
 
   // A SPEC key is ingested ahead of EXACT, so an EXACT row naming one is shadowed.
   const registryExactShadowedBySpec = [];
-  for (const m of read("js/core/save-schema-registry.js").matchAll(/^\s*"([\w.]+)": entry\("[^"]*", "(json|raw)"/gm)) {
+  for (const m of read("js/core/save-schema-registry.js").matchAll(/^\s*"([\w.]+)": entry\((?:"[^"]*"|DEV_FLAG), "(json|raw)"/gm)) {
     if (byKey.has(m[1])) registryExactShadowedBySpec.push({ key: m[1], exactLane: m[2], specLane: byKey.get(m[1]).lane });
   }
   sortBy(registryExactShadowedBySpec, (r) => r.key);

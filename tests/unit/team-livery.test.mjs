@@ -25,8 +25,10 @@ import { scanFile } from "../../tools/check/dup-keys.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const SRC = fs.readFileSync(path.join(ROOT, "js/data/teams.js"), "utf8");
 const M = loadParts();
 

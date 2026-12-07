@@ -14,8 +14,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const SHELL = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const CSS = readCssSource("css/menus.css");
 

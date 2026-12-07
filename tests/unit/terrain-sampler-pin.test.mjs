@@ -27,9 +27,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
+
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
 const DATA = path.join(ROOT, "tests/data/terrain-sampler-pin.json");
 const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
 

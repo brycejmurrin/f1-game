@@ -113,6 +113,10 @@ const LANDMARK_SPECS = {
   silo: {
     center: [0, 0, 0], radius: 3, height: 14,
   },
+  wheelStrut: {
+    p0: [1, 2, 3], p1: [1, 6, 3], thick: 0.28,
+    color: [0.3, 0.3, 0.34], offset: 0.06, radial: [0, 0, 1],
+  },
 };
 
 test("LandmarkKit emits every finite form only into the caller stage", () => {
@@ -209,6 +213,32 @@ test("LandmarkKit farm family rejects bad parts without emission", () => {
   assert.equal(kit.farmstead({}, { buildings: [foot, { center: [0, 0], size: [1, 1, 1] }] }), false);
   assert.equal(kit.silo({}, { center: [0, 0, 0], radius: 2, height: -1 }), false);
   assert.equal(emitted.length, 0);
+});
+
+test("LandmarkKit wheelStrut matches the hand-rolled ferris member (#7874 m3)", () => {
+  const { emitted, kit } = landmarkHarness();
+  const spec = LANDMARK_SPECS.wheelStrut;
+  const stage = {};
+  assert.equal(kit.wheelStrut(stage, spec), true);
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0].kind, "box");
+  assert.equal(emitted[0].stage, stage);
+  assert.deepEqual([...emitted[0].center], [1, 4, 3.06]);
+  assert.deepEqual([...emitted[0].args[0]], [0.28, 4, 0.28]);
+  assert.deepEqual(emitted[0].args[2][0], spec.radial);
+  assert.deepEqual([...emitted[0].args[2][1]], [0, 1, 0]);
+  assert.deepEqual([...emitted[0].args[2][2]], [-1, 0, 0]);
+
+  emitted.length = 0;
+  assert.equal(kit.wheelStrut({}, { ...spec, offset: 0 }), true);
+  assert.deepEqual([...emitted[0].center], [1, 4, 3], "a zero offset is the unshifted midpoint");
+  emitted.length = 0;
+  const bare = { ...spec };
+  delete bare.offset;
+  assert.equal(kit.wheelStrut({}, bare), true);
+  assert.deepEqual([...emitted[0].center], [1, 4, 3], "a missing offset is 0, same as `ax || 0`");
+  assert.equal(kit.wheelStrut({}, { ...spec, thick: 0 }), false);
+  assert.equal(kit.wheelStrut({}, { ...spec, radial: [1, 0] }), false);
 });
 
 test("LandmarkKit uses a prism for sawtooth roofs", () => {

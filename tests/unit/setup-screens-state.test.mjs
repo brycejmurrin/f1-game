@@ -33,9 +33,8 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
 const src = (p) => read(p).replace(/^const\b/gm, "var");
 

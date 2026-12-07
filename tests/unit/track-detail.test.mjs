@@ -30,8 +30,10 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import vm from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const require = createRequire(import.meta.url);
 const DATA = path.join(ROOT, "tests/data/track-detail-tris.json");
 const IDS = ["monza", "monaco"];

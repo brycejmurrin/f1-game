@@ -262,6 +262,26 @@ test("rainHi is an APEX key with a Graphics details row; off below APEX and on e
   assert.equal(phone.presetRule("rainHi"), null);
 });
 
+// lensWaterHi (#7919 m5b): rain refraction on every onboard camera. Listed, never below APEX or on a phone.
+test("lensWaterHi is an APEX key with a Graphics details row; off below APEX and on every phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.equal(Q.feature("lensWaterHi"), true);
+  assert.equal(Q.presetRule("lensWaterHi"), "apex");
+  assert.equal(Q.presetDefault("lensWaterHi", "apex"), true);
+  assert.equal(Q.FEATURES.lensWaterHi, undefined);
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["lensWaterHi"]), "1 effect reduced to hold frame rate: Lens water.");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) {
+    assert.equal(quality({ gfxPreset: preset }).Q.feature("lensWaterHi"), false, preset);
+    assert.equal(Q.presetDefault("lensWaterHi", preset), false, preset);
+  }
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { lensWaterHi: true } }, { isMobile: true }, { "apex26.gfxx.lensWaterHi": "1" }).Q;
+  assert.equal(phone.feature("lensWaterHi"), false);
+  assert.equal(phone.supportsOption("lensWaterHi"), false);
+  assert.equal(phone.presetRule("lensWaterHi"), null);
+});
+
 const PARTICLES = read("js/fx/particles.js");
 // Today's rainFill, rebuilt from the source by deleting the rainHi factors (fails loudly if they move).
 function todayForm(src) {
@@ -389,7 +409,7 @@ test("lampGlareHi off builds today's glow shader under today's key; on adds the 
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudShadowHi is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
-  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1 });
+  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
   assert.equal(Q.feature("cloudShadowHi"), true);
   assert.equal(Q.presetRule("cloudShadowHi"), "apex");
   assert.equal(Q.presetDefault("cloudShadowHi", "apex"), true);
@@ -451,9 +471,10 @@ test("cloudShadowHi off builds today's lit shader under today's key; on samples 
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// cloudsVol (#7919 m8a): TLX sky marches the existing deck. Listed, never below APEX or on a phone. Without the
-// flag the sky graph is today's (identical program text). The on march is seven steps centered on scale 0.42.
-// Nothing here is a GPU pixel check. Lighting and shadow coupling are m8b.
+// cloudsVol (#7919 m8a/m8b): TLX sky marches the existing deck. Listed, never below APEX or on a phone. Without
+// the flag the sky graph is today's (identical program text). The on march is seven steps centered on scale
+// 0.42. m8b lights each step (thickness, sunward Beer shadow) and reads the widened cloud cache. Nothing here
+// is a GPU pixel check.
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudsVol is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
@@ -522,7 +543,10 @@ test("cloudsVol off builds today's sky shader; on marches seven steps of the sam
   const body = volFnBody(on.wgsl);
   assert.equal(body.length > 0, true);
   assert.equal(hits(body, "< 7") + hits(body, "<7"), 1, "one loop, seven steps");
-  assert.equal(hits(body, "apexSkyFbm("), 2, "base coverage and the billow octave, inside the loop");
+  assert.equal(hits(body, "apexSkyFbm("), 4, "coverage, billow, thickness and the sunward sample, on a cache miss");
+  assert.equal(hits(body, "textureSample") > 0, true, "the march reads the cloud cache when the window holds");
+  assert.equal(hits(body, "exp(") > 0, true, "a sunward Beer shadow on each step");
+  assert.equal(hits(body.slice(0, 160), "vec4") > 0, true, "the march returns light and coverage");
   assert.equal(hits(body, "0.42") > 0, true, "the slab is centered on today's plane");
   assert.notEqual(code(on.wgsl), code(off.wgsl));
 });

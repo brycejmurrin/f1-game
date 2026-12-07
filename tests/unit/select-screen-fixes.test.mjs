@@ -28,8 +28,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
 // The DRS label helpers and drawElevProfile live in the real TrackMaps (#7052); the rest of the stub stays.
@@ -88,9 +88,15 @@ function boot(disk = {}, o = {}) {
   vm.runInNewContext(drawSrc + "\nthis.drawElevProfile = drawElevProfile;", sb, { filename: absSrc("js/ui/track-maps.js") });
   sb.TrackMaps.drawElevProfile = sb.drawElevProfile;
   const installTrackDetail = () => vm.runInNewContext(src("js/ui/circuit-details-panel.js"), sb, { filename: absSrc("js/ui/circuit-details-panel.js") });
-  if (o.loadTrackDetail) {
-    sb.ScriptLoader = { create: () => ({ load: o.loadTrackDetail.bind(null, installTrackDetail) }) };
-  } else installTrackDetail();
+  const installDaily = () => vm.runInNewContext(src("js/ui/select-daily.js"), sb, { filename: absSrc("js/ui/select-daily.js") });
+  if (!o.loadTrackDetail) installTrackDetail();
+  if (!o.loadDaily) installDaily();
+  if (o.loadTrackDetail || o.loadDaily) {
+    sb.ScriptLoader = { create: () => ({ load(files, ...args) {
+      return files[0] === "js/ui/select-daily.js" ? o.loadDaily(installDaily, files, ...args)
+        : o.loadTrackDetail(installTrackDetail, files, ...args);
+    } }) };
+  }
   vm.runInNewContext(src("js/race/session-phys.js"), sb, { filename: absSrc("js/race/session-phys.js") });
   vm.runInNewContext(src("js/ui/select-screen.js"), sb, { filename: absSrc("js/ui/select-screen.js") });
   const $ = (id) => dom.byId(id);
@@ -243,6 +249,28 @@ test("#5889 regression: TODAY'S CHALLENGE with a search typed still arms the dai
   const chip = h.dom.byId("sel-daily");
   assert.equal(chip.getAttribute("aria-pressed"), "true");
   assert.equal(chip.textContent.split(" · ").slice(0, 2).join(" · "), "DAILY STANDARD · SPA");
+});
+
+test("the first Daily chip loads once and mounts only on the current Time Trial toolbar", async () => {
+  const loads = [];
+  let finish;
+  const h = boot({}, { loadDaily(install, files) {
+    loads.push(...files);
+    return new Promise(resolve => { finish = () => { install(); resolve(true); }; });
+  } });
+  h.G.daily = dailyStub(h.G);
+  h.menus.buildSelect();
+  assert.equal(loads.length, 0, "Grand Prix does not request the Daily chip");
+  h.G.timeTrial = true;
+  h.menus.buildSelect();
+  const first = h.dom.byId("sel-track-filter");
+  h.menus.buildSelect();
+  const current = h.dom.byId("sel-track-filter");
+  assert.deepEqual(loads, ["js/ui/select-daily.js"], "rebuilds share the pending load");
+  assert.equal(current.querySelector("#sel-daily"), null);
+  finish();
+  await new Promise(setImmediate);
+  assert.deepEqual([first.querySelector("#sel-daily"), current.firstChild.id], [null, "sel-daily"]);
 });
 
 test("filters select the first visible search result and keep exact query text", () => {

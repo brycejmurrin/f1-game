@@ -21,7 +21,7 @@ const ID_RE = /^[\x20-\x7E]{1,256}$/;
 const isObj = M4.isObj;
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
 const store = () => (typeof GameStore !== "undefined" && GameStore.store) || null;
-const clone = (v) => JSON.parse(JSON.stringify(v));
+const clone = (v) => SaveMigrate.cloneJson(v);
 
 function ghostIdOk(id) {
   if (ID_RE.test(id)) return id !== "__proto__";

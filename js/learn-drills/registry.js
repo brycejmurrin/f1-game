@@ -21,8 +21,7 @@
    own retry(G, port) replays its rounds where RETRY would rewind the coach (#6559 steps 16-17).
    THE ARC NEVER REACHES THE DRIVER: nothing in js/learn-drills/ reads curvature or the racing line
    (tests/unit/drill-registry.test.mjs). Not MasteryStore.DRILLS (practice goals): a separate namespace.
-   LAZY_LEARN; js/ui/learn-door.js defines the Aero drill lazily (its open()), never at eval: the bundle loads with no
-   edges, so list order is not evaluation order. */
+   LAZY_LEARN; ensureDefined() registers every descriptor module once the bundle (or a test VM) has loaded it. */
 const DrillRegistry = (function () {
   "use strict";
 
@@ -43,8 +42,19 @@ const DrillRegistry = (function () {
     return d;
   }
   let foreign = false;
-  /** A drill host outside this registry (the Thumb drill) marks itself live, so launch() refuses meanwhile. */
+  /** The Thumb drill host: hold(true) while it is live so registry launch() refuses (one foreign host). */
   const hold = on => { foreign = !!on; };
+  const thumbHostBusy = () => foreign;
+  /** The registry drill host from game.js (create/launch): a live descriptor drill blocks the Thumb host. */
+  function registryHostBusy(G) {
+    const host = G.drills?.();
+    return !!(host && host.active());
+  }
+  /** Idempotent: Aero and Undercut only expose define() (no eval-time call); every other descriptor module calls define() at eval. */
+  function ensureDefined() {
+    if (typeof AeroDrill !== "undefined" && typeof AeroDrill.descriptor === "function") define(AeroDrill.descriptor());
+    globalThis.UndercutDrill?.define?.();
+  }
   const get = id => defs.get(id) || null;
   const ids = () => [...defs.keys()];
   const forLesson = lesson => [...defs.values()].filter(d => d.lesson === lesson);
@@ -82,7 +92,7 @@ const DrillRegistry = (function () {
       variant: () => (current ? current.variant : null),   // the variant being run and scored (rerun() moves it, the card's NEXT included)
       announce: (msg, dur, kind) => G.announce(msg, dur, kind),
       store: G.store,
-      result: (scored) => settle(scored),   // a kind "sim" drill (vsc.js) has no RaceInsights goal: it hands its own score
+      result: (scored, action) => settle(scored, action),   // a sim drill hands in its own score and optional card action
     });
     let current = null;
     let lastResult = null;
@@ -100,7 +110,7 @@ const DrillRegistry = (function () {
     function launch(id, variant) {
       const d = defs.get(id);
       if (!d || current || G.state !== "menu" || G.netPlay.active()) return false;
-      if (foreign) return false;   // another drill host (the Thumb drill) is live: one at a time
+      if (thumbHostBusy()) return false;
       const s = d.setup;
       const track = Tracks.LIST.findIndex(def => def.id === s.track);
       if (track < 0) return false;
@@ -209,7 +219,7 @@ const DrillRegistry = (function () {
       return settle(a.d.score(G, last, a.run.acc, a.variant, a.history.slice()));   // history: a drill that compares runs (the Dive Test)
     }
     /** A scored run (finish()'s, or a sim drill's port.result) → medal, save, card. */
-    function settle(scored) {
+    function settle(scored, action) {
       const a = current;
       if (!a || !scored) return null;
       const d = a.d;
@@ -223,7 +233,9 @@ const DrillRegistry = (function () {
       a.run = null;
       Log.info("ui", "drill " + d.id + " " + Number(r.value).toFixed(1) + " " + r.unit + " " + (r.medal || "no medal"));
       const vs = d.variants || [], k = vs.findIndex(v => v.id === a.variant), nv = vs.length > 1 ? vs[(k + 1) % vs.length] : null;
-      const next = nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => rerun(nv.id) } : null;
+      const next = action
+        ? { label: action.label, run: () => { if (current === a && a.result === r) action.run(); } }
+        : nv ? { label: nv.cta || "TRY " + nv.label.toUpperCase(), run: () => rerun(nv.id) } : null;
       DrillCard.show(r, { retry, back: () => G.quitToMenu(), next, paused: () => !!G.paused });
       return r;
     }
@@ -274,6 +286,6 @@ const DrillRegistry = (function () {
     };
   }
 
-  return { define, get, ids, forLesson, create, physOf, hold };
+  return { define, get, ids, forLesson, create, physOf, hold, thumbHostBusy, registryHostBusy, ensureDefined };
 })();
 Object.freeze(DrillRegistry);

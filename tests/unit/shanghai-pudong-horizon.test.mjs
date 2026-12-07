@@ -9,8 +9,8 @@ import fs from "node:fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { createRequire } from "module";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = path.join(ROOT, "js/circuits/scenery/shanghai.js");
 const require = createRequire(import.meta.url);
 

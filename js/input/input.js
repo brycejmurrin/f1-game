@@ -39,28 +39,28 @@ const Input = (function () {
   let keySteerT = 0;          // last ramp timestamp, ms (0 = unset)
   let keySeq = 0, keyLeftSeq = 0, keyRightSeq = 0;   // press order, for last-key-wins
 
-  let overtakePressed = false;
   // One entry per BOOST edge (cap 8): the resume hold drains one per consumeBoostToggle(), so two taps stay two toggles (#8163).
   const boostTogglePending = [];
   const pushBoostToggle = () => { if (boostTogglePending.length < 8) boostTogglePending.push(1); };
+  // Boolean edges shared by key, pad, remote and tap. camera is the cycle; cameraMenu is the hold.
+  const edgeLatch = {
+    overtake: false, aero: false, shiftUp: false, shiftDown: false,
+    camera: false, cameraMenu: false, recover: false, radio: false, mirror: false,
+  };
+  const fireEdge = (id) => { edgeLatch[id] = true; };
+  const takeEdge = (id) => { const v = edgeLatch[id]; edgeLatch[id] = false; return v; };
+  const clearEdge = (ids) => { for (let i = 0; i < ids.length; i++) edgeLatch[ids[i]] = false; };
+  const DRIVE_EDGE_IDS = ["overtake", "aero", "shiftUp", "shiftDown", "recover", "mirror"];
+  const KEY_EDGE = { overtake: 1, aero: 1, shiftUp: 1, shiftDown: 1, camera: 1, recover: 1, radio: 1, mirror: 1 };
+  const PAD_EDGE_IDS = ["boost", "overtake", "aero", "shiftUp", "shiftDown", "recover", "radio", "mirror"];
   // The contact whose press armed the GAS latch, until it lifts: a cancel before then undoes the latch (#8168).
   let latchArmPid = null;
   function undoLatchArm() { latchArmPid = null; if (throttleLatched) { throttleLatched = false; btnThrottle = false; paintLatch(); } }
-  let aeroTogglePressed = false;
-  // edge-triggered gear shifts (manual mode)
-  let shiftUpPressed = false;
-  let shiftDownPressed = false;
-  // edge-triggered camera cycle (C key / CAM tap)
-  let cameraCyclePressed = false;
-  // HOLD CAM OPENS THE FULL PICKER (#6271): the cycle walks only six views, and a pad or
-  // paired phone had no route to the rest. A pad's camera press cycles on RELEASE, like the
-  // HUD button; held CAM_MENU_HOLD_MS (mode-switch.js HOLD_MS's twin) it opens the grid instead.
+  // HOLD CAM OPENS THE FULL PICKER (#6271): a pad's camera press cycles on RELEASE;
+  // held CAM_MENU_HOLD_MS (mode-switch.js HOLD_MS's twin) it opens the grid instead.
   const CAM_MENU_HOLD_MS = 340;
-  let cameraMenuPressed = false, padCamDownAt = -1, padCamIndex = -1;
+  let padCamDownAt = -1, padCamIndex = -1;
   const camPickerOpen = () => typeof CamPicker !== "undefined" && CamPicker.visible();
-  let recoverPressed = false;   // edge-triggered manual recover / put-me-back
-  let radioPressed = false;     // edge-triggered RADIO CHECK — ask the engineer for the gaps (js/race/race-radio.js)
-  let mirrorPressed = false;    // edge-triggered REAR-VIEW MIRROR on/off (js/render/shared/mirror-pass.js)
   let keyLookBack = false;      // HELD or TOGGLE (apex26.holdMode): look-back mirror
   let padLookBack = false;
   let holdMode = InputBindings.holdModeDefaults();
@@ -469,17 +469,17 @@ const Input = (function () {
     return true;
   }
   // A button EDGE from the phone; the names are the pad's own action names.
-  const REMOTE_EDGES = {
-    shiftUp: () => { shiftUpPressed = true; },
-    shiftDown: () => { shiftDownPressed = true; },
-    overtake: () => { overtakePressed = true; },
-    boost: pushBoostToggle,
-    aero: () => { aeroTogglePressed = true; },
-    camera: () => { cameraCyclePressed = true; },
-    cameraMenu: () => { cameraMenuPressed = true; },   // the phone's long-pressed CAM (#6271)
-    recover: () => { recoverPressed = true; },
-    radio: () => { radioPressed = true; },
-    mirror: () => { mirrorPressed = true; },
+    const REMOTE_EDGES = {
+      shiftUp: () => fireEdge("shiftUp"),
+      shiftDown: () => fireEdge("shiftDown"),
+      overtake: () => fireEdge("overtake"),
+      boost: pushBoostToggle,
+      aero: () => fireEdge("aero"),
+      camera: () => fireEdge("camera"),
+      cameraMenu: () => fireEdge("cameraMenu"),   // the phone's long-pressed CAM (#6271)
+      recover: () => fireEdge("recover"),
+      radio: () => fireEdge("radio"),
+      mirror: () => fireEdge("mirror"),
     calib: () => { calibrate(); },
     pause: () => { if (onPauseCb) onPauseCb(); },
     // THE PHONE AS A MENU PAD. Its wheel shows arrows, SELECT and BACK while
@@ -756,11 +756,7 @@ const Input = (function () {
     const after = controlDevice();
     if (before === after && !availabilityChanged) return;
     if (before === "touch" && after !== "touch") releaseTouchDrivingControls();
-    if (before === "controller" && after !== "controller") {
-      if (padThrottleToggle) { padThrottle = false; padThrottleVal = 0; }
-      if (padLookBackToggle) padLookBack = false;
-      padThrottleToggle = padLookBackToggle = false;
-    }
+      if (before === "controller" && after !== "controller") releasePadDrive("toggles");
     if (before === "keyboard" && after !== "keyboard") releaseKeyLatches();
     onControlDeviceChange?.();
   }
@@ -1191,13 +1187,31 @@ const Input = (function () {
   const TRIGGER_DEADZONE = 0.12;
   const padPedalDeadzone = { throttle: TRIGGER_DEADZONE, brake: TRIGGER_DEADZONE };
   function pedalLevel(v, dz = TRIGGER_DEADZONE) { return v > dz ? clamp((v - dz) / (1 - dz), 0, 1) : 0; }
-  function resetPadDriveState() {
-    padThrottleToggle = padLookBackToggle = false;
-    padDpadTarget = padDpadVal = padDpadT = 0;
-    padDpadLeftHeld = padDpadRightHeld = false;
-    padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
-    padCamDownAt = -1;   // a lost pad's CAM press is neither a tap nor a hold
-  }
+    // One release for the sites that drop pad drive. Subsets stay different: capture keeps a
+    // throttle toggle, the d-pad seq and the look stick; takeover clears only the bookkeeping
+    // the rest of that poll rewrites; "toggles" is the keyboard taking the car. Default is loss.
+    function releasePadDrive(kind) {
+      if (kind === "toggles") {
+        if (padThrottleToggle) { padThrottle = false; padThrottleVal = 0; }
+        if (padLookBackToggle) padLookBack = false;
+        padThrottleToggle = padLookBackToggle = false;
+        return;
+      }
+      const take = kind === "takeover", cap = kind === "capture";
+      if (!take) {
+        padSteer = 0; padThrottle = padBrake = padSteerAnalog = padLookBack = false;
+        padThrottleVal = padBrakeVal = 0;
+        padDpadTarget = padDpadVal = 0;
+      }
+      if (!take && !cap) { lookStickX = lookStickY = 0; padCamDownAt = -1; }
+      if (take || !kind || kind === "loss") {
+        padThrottleToggle = padLookBackToggle = false;
+        padDpadTarget = padDpadVal = padDpadT = 0;
+        padDpadLeftHeld = padDpadRightHeld = false;
+        padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
+        padCamDownAt = -1;   // a lost pad's CAM press is neither a tap nor a hold
+      }
+    }
   function padDpadSteer(pad) {
     // LAST PRESS WINS — same contract as keyboardSteer / buttonSteering.
     // Worn pads and some maps briefly report both left+right; right−left
@@ -1408,21 +1422,11 @@ const Input = (function () {
       return;
     }
     const edge = down && !e.repeat;
-    switch (act) {
-      // preventDefault on both edges: the default BOOST key is Space, which
-      // otherwise scrolls the page (and activates a focused button on keyup).
-      case "boost": if (edge) pushBoostToggle(); e.preventDefault(); break;
-      case "overtake": if (edge) overtakePressed = true; break;
-      case "aero": if (edge) aeroTogglePressed = true; break;
-      case "shiftUp": if (edge) shiftUpPressed = true; break;
-      case "shiftDown": if (edge) shiftDownPressed = true; break;
-      case "camera": if (edge) cameraCyclePressed = true; break;
-      case "recover": if (edge) recoverPressed = true; break;
-      case "radio": if (edge) radioPressed = true; break;
-      case "mirror": if (edge) mirrorPressed = true; break;
-      // PAUSE and Escape are handled ABOVE the driving gate — see the comment
-      // there. They are commands, and a menu being open must not swallow them.
-    }
+    // preventDefault on both edges: the default BOOST key is Space, which
+    // otherwise scrolls the page (and activates a focused button on keyup).
+    // PAUSE and Escape are handled ABOVE the driving gate. A menu must not swallow them.
+    if (act === "boost") { if (edge) pushBoostToggle(); e.preventDefault(); }
+    else if (edge && KEY_EDGE[act]) fireEdge(act);
   }
 
   const TOUCH_RANGE_FRAC = 0.12;   // LONG-edge fractions of drag for full lock
@@ -1925,11 +1929,7 @@ const Input = (function () {
       if (padConnected || !_padLostAt) _padLostAt = lostNow;
       padConnected = false;
       _padNextProbeMs = 0;   // next poll may re-probe immediately (fast window)
-      padSteer = 0; padThrottle = false; padBrake = false;
-      padThrottleVal = 0; padBrakeVal = 0;
-      padSteerAnalog = padLookBack = padThrottleToggle = padLookBackToggle = false;
-      lookStickX = 0; lookStickY = 0;
-      resetPadDriveState();
+      releasePadDrive();
       padIsWheel = false;
       camera?.setPadInput();
       // A missing browser snapshot is not a release. Reseed on recovery:
@@ -1958,7 +1958,7 @@ const Input = (function () {
     // a pad first seen this poll seeds from now: held stays held.
     const key = padKey(pad, Array.prototype.indexOf.call(pads, pad));
     if (padSnapshotLost || (padPrevKey !== null && key !== padPrevKey)) {
-      resetPadDriveState();
+      releasePadDrive("takeover");
       const seen = padSnapshotLost ? null : padUse.get(key);
       const nb = pad.buttons ? pad.buttons.length : 0;
       padPrevButtons.length = nb;
@@ -2058,15 +2058,13 @@ const Input = (function () {
       // The wheel wizard owns the frame: turning the wheel to answer "which
       // axis steers?" must not also steer the car sitting behind the sheet.
       // Its step gap too (axisHoldUntil): no pause, menu or drive edge.
-      padThrottle = padBrake = false; padThrottleVal = padBrakeVal = 0; padSteer = 0;
-      padSteerAnalog = false; padLookBack = false; padDpadTarget = padDpadVal = 0; padMenu.releaseDirection();
+      releasePadDrive("capture"); padMenu.releaseDirection();
       if (axisCaptureCb) pollAxisCapture(pads);
     } else if (padCaptureCb) {
       // A CONTROLS slot is waiting for a button: the first rising edge is its
       // answer and the frame ends here — the press must not also walk the
       // menu, pause, or drive. Pedals and steer were latched above; unlatch.
-      padThrottle = padBrake = false; padThrottleVal = padBrakeVal = 0; padSteer = 0;
-      padSteerAnalog = false; padLookBack = false; padDpadTarget = padDpadVal = 0;
+      releasePadDrive("capture");
       padMenu.releaseDirection();
       const nb = pad.buttons ? pad.buttons.length : 0;
       for (let i = 0; i < nb; i++) if (btnEdge(pad, i)) { padCaptureCb(i); break; }
@@ -2081,40 +2079,24 @@ const Input = (function () {
       // that fires the instant the menu closes (see docs/research note above
       // clearEdges() for the bug class this avoids).
       if (cameraPad || menuOpen || padCameraHeld) {
-        padCamDownAt = -1;   // a CAM hold never outlives the menu that took the pad
-        lookStickX = lookStickY = 0;
-        // ...and the PEDALS go with it. They were latched above this branch, so a
-        // pad kept throttling/braking the car through the pause menu (the
-        // keyboard's driving keys are gated by menuOverlayOpen(); the pad's were
-        // not) — full throttle while picking RESUME in a friend race, where the
-        // sim keeps running under the menu. steer() still reads the stick: the
-        // menu's own, larger deadzone is what keeps it out of the menu
-        // (tests/unit/ui-improve-pass, "resting stick at 0.18").
-        padThrottle = padBrake = false;
-        padThrottleVal = padBrakeVal = 0;
-        padLookBack = false;
-        // …and the STEERING: a friend race keeps simulating under the pause menu, and the stick or d-pad
-        // that moves through it was also steering the car at up to full lock.
-        padSteer = 0; padSteerAnalog = false; padDpadTarget = 0; padDpadVal = 0;
+        // Pedals, stick and look go with the menu. They were latched above, so a
+        // pad kept driving the car through pause (the keyboard is gated by
+        // menuOverlayOpen()). A throttle toggle and the d-pad seq stay.
+        releasePadDrive("pause");
         if (cameraPad || menuOpen) padMenu.poll(pad, { dpadOnly: cameraPad || padCameraHeld });
         else padMenu.reset();
       } else {
         padMenu.reset();   // fresh hold-timer the next time a menu opens
-        // edge-triggered actions reuse the same latches the keyboard sets.
-        if (padActEdge(pad, "boost")) pushBoostToggle();
-        if (padActEdge(pad, "overtake")) overtakePressed = true;
-        if (padActEdge(pad, "aero")) aeroTogglePressed = true;
-        if (padActEdge(pad, "shiftUp")) shiftUpPressed = true;
-        if (padActEdge(pad, "shiftDown")) shiftDownPressed = true;
+        for (let i = 0; i < PAD_EDGE_IDS.length; i++) {
+          const id = PAD_EDGE_IDS[i];
+          if (padActEdge(pad, id)) id === "boost" ? pushBoostToggle() : fireEdge(id);
+        }
         if (padActEdge(pad, "camera")) { padCamDownAt = nowMs(); padCamIndex = pad.index; }
         if (padCamDownAt >= 0 && pad.index !== padCamIndex) padCamDownAt = -1;   // another pad took over mid-press
         if (padCamDownAt >= 0) {
-          if (!(padActVal(pad, "camera") > 0.5)) { cameraCyclePressed = true; padCamDownAt = -1; }
-          else if (nowMs() - padCamDownAt >= CAM_MENU_HOLD_MS) { cameraMenuPressed = true; padCamDownAt = -1; }
+          if (!(padActVal(pad, "camera") > 0.5)) { fireEdge("camera"); padCamDownAt = -1; }
+          else if (nowMs() - padCamDownAt >= CAM_MENU_HOLD_MS) { fireEdge("cameraMenu"); padCamDownAt = -1; }
         }
-        if (padActEdge(pad, "recover")) recoverPressed = true;
-        if (padActEdge(pad, "radio")) radioPressed = true;
-        if (padActEdge(pad, "mirror")) mirrorPressed = true;
         if (lookBackIsToggle()) {
           if (padOwnsDrive && padActEdge(pad, "lookBack")) padLookBackToggle = !padLookBackToggle;
           padLookBack = padLookBackToggle;
@@ -2371,57 +2353,15 @@ const Input = (function () {
     return boostTogglePending.shift() === 1;
   }
 
-  function consumeOvertake() {
-    const v = overtakePressed;
-    overtakePressed = false;
-    return v;
-  }
-
-  function consumeAeroToggle() {
-    const v = aeroTogglePressed;
-    aeroTogglePressed = false;
-    return v;
-  }
-
-  function consumeShiftUp() {
-    const v = shiftUpPressed;
-    shiftUpPressed = false;
-    return v;
-  }
-
-  function consumeShiftDown() {
-    const v = shiftDownPressed;
-    shiftDownPressed = false;
-    return v;
-  }
-
-  function consumeCameraCycle() {
-    const v = cameraCyclePressed;
-    cameraCyclePressed = false;
-    return v;
-  }
-  function consumeCameraMenu() {
-    const v = cameraMenuPressed;
-    cameraMenuPressed = false;
-    return v;
-  }
-
-  function consumeRecover() {
-    const v = recoverPressed;
-    recoverPressed = false;
-    return v;
-  }
-
-  function consumeRadio() {
-    const v = radioPressed;
-    radioPressed = false;
-    return v;
-  }
-  function consumeMirror() {
-    const v = mirrorPressed;
-    mirrorPressed = false;
-    return v;
-  }
+  function consumeOvertake() { return takeEdge("overtake"); }
+  function consumeAeroToggle() { return takeEdge("aero"); }
+  function consumeShiftUp() { return takeEdge("shiftUp"); }
+  function consumeShiftDown() { return takeEdge("shiftDown"); }
+  function consumeCameraCycle() { return takeEdge("camera"); }
+  function consumeCameraMenu() { return takeEdge("cameraMenu"); }
+  function consumeRecover() { return takeEdge("recover"); }
+  function consumeRadio() { return takeEdge("radio"); }
+  function consumeMirror() { return takeEdge("mirror"); }
 
   /* HELD, not edged: the mirror is only up while the control is down.
      KEY AND PAD ONLY. There was an on-screen LOOK button in the tap column too;
@@ -2801,10 +2741,10 @@ const Input = (function () {
     }, function (l) { btnThrottleVal = l; noteTouchDrive(l); }, { button: "gas", sibling: "btn-brake" });
     wireHold("btn-brake", function (v) { btnBrake = v; }, function (l) { btnBrakeVal = l; noteTouchDrive(l); }, { button: "brake", sibling: "btn-throttle" });
     wireTap("btn-boost", pushBoostToggle);
-    wireTap("btn-ot", function () { overtakePressed = true; });
-    wireTap("btn-aero", function () { aeroTogglePressed = true; });
-    wireTap("shift-up", function () { shiftUpPressed = true; });
-    wireTap("shift-down", function () { shiftDownPressed = true; });
+    wireTap("btn-ot", () => fireEdge("overtake"));
+    wireTap("btn-aero", () => fireEdge("aero"));
+    wireTap("shift-up", () => fireEdge("shiftUp"));
+    wireTap("shift-down", () => fireEdge("shiftDown"));
     InputHoldButtons.hudTouchTap(document.getElementById("hud-restore"));
     wireHold("btn-steer-left", function (v) {
       if (v && !btnSteerLeft) btnSteerLeftSeq = ++btnSteerSeq;
@@ -2881,10 +2821,7 @@ const Input = (function () {
         (e.gamepad ? drivingPadKey === padKey(e.gamepad, e.gamepad.index) : !still);
       if (lostDrivingPad) drivingPadKey = null;
       if (!still || lostActive) {
-        padSteer = padThrottleVal = padBrakeVal = 0;
-        padThrottle = padBrake = padSteerAnalog = padLookBack = false;
-        lookStickX = lookStickY = 0;
-        resetPadDriveState();
+        releasePadDrive();
         padIsWheel = false;
         padMenu.reset();
         // A replacement pad starts with its current buttons as the edge baseline.
@@ -2935,33 +2872,13 @@ const Input = (function () {
     tiltSteerT = 0;
     tiltSeen = false; lastOrientMs = 0; // interruption releases local sensor ownership; keep tiltZero
     oeInit = false; oePrev = 0; oeDPrev = 0;
-    overtakePressed = false;
-    boostTogglePending.length = 0;
-    aeroTogglePressed = false;
-    shiftUpPressed = false;
-    shiftDownPressed = false;
-    cameraCyclePressed = false;
-    cameraMenuPressed = false; padCamDownAt = -1;
-    padSteer = 0;
-    padSteerAnalog = false;
-    padThrottle = false;
-    padBrake = false;
-    padThrottleVal = 0;
-    padBrakeVal = 0;
-    padLookBack = false;
-    padDpadTarget = 0; padDpadVal = 0;
-    padDpadT = 0;
-    padDpadLeftHeld = padDpadRightHeld = false;
-    padDpadSeq = padDpadLeftSeq = padDpadRightSeq = 0;
+    clearEdges();
+    releasePadDrive();
     keyLookBack = false;
     clearDriveToggles();
-    lookStickX = 0; lookStickY = 0;
     lookMouseDx = 0; lookMouseDy = 0; lookMouseDown = false;
     clearRemoteControls();   // paired remotes may take control again with their next fresh sample
     remoteWas = false;       // a blur is not a link loss: no onPadLost edge for a phone that is still sending
-    recoverPressed = false;
-    radioPressed = false;
-    mirrorPressed = false;
     // padPrevButtons is deliberately KEPT: emptying it on a window blur made
     // every button merely held across the blur a rising edge on the next poll
     // (boost toggled, a gear grabbed, the camera cycled). The next poll
@@ -2986,22 +2903,14 @@ const Input = (function () {
      those work on the grid and are consumed there. The mirror is NOT one of them:
      it is only consumed in state "race", so a grid press waited for green. */
   function clearDriveEdges() {
-    overtakePressed = false;
     boostTogglePending.length = 0;
-    aeroTogglePressed = false;
-    shiftUpPressed = false;
-    shiftDownPressed = false;
-    recoverPressed = false;
-    // The mirror is only consumed once the race is running (mirror-pass.js render
-    // gates on state "race"), so a grid press would otherwise toggle it at green.
-    mirrorPressed = false;
+    // Mirror is only consumed once the race is running, so a grid press would toggle it at green.
+    clearEdge(DRIVE_EDGE_IDS);
   }
   function clearEdges() {
     clearDriveEdges();
-    cameraCyclePressed = false;
-    cameraMenuPressed = false; padCamDownAt = -1;
-    radioPressed = false;
-    mirrorPressed = false;
+    clearEdge(["camera", "cameraMenu", "radio"]);
+    padCamDownAt = -1;
   }
 
   function debugState() {
@@ -3088,7 +2997,7 @@ const Input = (function () {
     consumeCameraCycle,
     consumeCameraMenu,
     consumeRecover,
-    requestRecover: () => { recoverPressed = true; },   // pause card RECOVER CAR: touch has no R key
+    requestRecover: () => fireEdge("recover"),   // pause card RECOVER CAR: touch has no R key
     consumeRadio,
     consumeMirror,
     lookingBack,

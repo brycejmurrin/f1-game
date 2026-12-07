@@ -18,9 +18,8 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const TOTAL = 7004;          // Spa-sized lap
 const TAU_WET = 8, TAU_DRY = 36;
 

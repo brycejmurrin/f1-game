@@ -121,7 +121,9 @@ const ThumbDrill = (function () {
   /** Stage a Las Vegas Time Trial and drive it with the cues. onFail runs when it cannot start (it reopens LEARN). */
   function launch(G, { onFail } = {}) {
     if (live) return false;   // already driving: onFail would reopen LEARN over it
-    if (typeof DrillRegistry !== "undefined" && G.drills?.()?.active()) return false;   // a registry drill is live: one drill host at a time
+    if (typeof DrillRegistry !== "undefined" && DrillRegistry.registryHostBusy) {
+      if (DrillRegistry.registryHostBusy(G)) return false;
+    } else if (G.drills?.()?.active()) return false;
     if (G.state !== "menu" || G.netPlay?.active?.() || typeof ThumbTrainer === "undefined") { onFail?.(); return false; }
     const vegas = Tracks.LIST.findIndex(d => d.id === "vegas");
     if (vegas < 0) { onFail?.(); return false; }
@@ -290,6 +292,7 @@ const ThumbDrill = (function () {
     return { stop, fail, state: () => ({ cue: cue.textContent, sub: sub.textContent, lap: !card.hidden, marked, arrow: (keys.right ? 1 : 0) - (keys.left ? 1 : 0), scored: scorer ? scorer.results().size : 0 }) };
   }
 
-  return Object.freeze({ launch, stop: () => live?.stop(), state: () => live?.state() || null, apexes, createScorer, cueAt });
+  const isLive = () => !!live;
+  return Object.freeze({ launch, stop: () => live?.stop(), state: () => live?.state() || null, isLive, apexes, createScorer, cueAt });
 })();
 Object.freeze(ThumbDrill);

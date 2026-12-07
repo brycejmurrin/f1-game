@@ -16,8 +16,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url).pathname;
 const src = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const CarFields = vm.runInContext(src("js/race/car-fields.js") + ";CarFields", vm.createContext({}), { filename: absSrc("js/race/car-fields.js") });
 

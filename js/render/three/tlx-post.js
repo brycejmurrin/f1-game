@@ -133,7 +133,6 @@
     const inspectShafts = viz === "shafts" || viz === "godray";
     // The RT the viz branch last wrote — see presentedTarget().
     let _vizDest = null;
-
     // HDR capability. RGBA16F needs a *renderable* half-float colour
     // buffer. iOS Safari WebGL2 typically exposes EXT_color_buffer_half_float
     // and NOT EXT_color_buffer_float (the 32-bit one). Checking only the
@@ -204,7 +203,6 @@
     const gr11Knob = _r11Blendable && _fmtOn("apex26.tlxGodray11");
     // sceneHdr is fixed for the chain's life — hdr is decided once at factory time.
     let _sceneHdr = hdr ? 1 : 0;
-
     // 1x1 no-op fallbacks (glx/post.js whiteTex/blackTex)
     function onePx(v) {
       const t = ownTexture(new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1));
@@ -217,7 +215,6 @@
     // FXAA's explicit-gradient mirror tap needs a sampler even when compiled
     // with this constant 1x1 fallback (before the first mirror, or after off).
     blackTex.minFilter = blackTex.magFilter = THREE.LinearFilter;
-
     // LENS DIRT smudge map: the glx/post.js makeDirtTex canvas port —
     // deterministic LCG seed, value-noise base + grime blobs + dust specks +
     // wipe streaks. A failed canvas leaves the black fallback (knob no-ops).
@@ -237,7 +234,6 @@
       } catch (_) { return null; }   // no canvas 2D → knob becomes a no-op (black fallback)
     }
     const dirtTex = makeDirtTex();
-
     // FIXED TARGETS (#2655, apex26.tlxFixedTargets; tlx.js decides, tsl-viewport.js
     // is the shader half). On: every target is allocated ONCE at the PRESENT size
     // (PW x PH; half and bloom levels derive from it exactly as they did from the
@@ -277,7 +273,6 @@
     // Post working size. Phones use PHONE_POST_SCALE of the scene dimensions;
     // aux passes (SSAO/godray/bloom) then halve that again. Desktop keeps pW===W.
     let pW = 1, pH = 1;
-
     // render-target helpers
     function makeRT(w, h, type, format) {
       const rt = ownRT(new THREE.RenderTarget(w, h, {
@@ -288,7 +283,6 @@
       rt.texture.colorSpace = THREE.NoColorSpace;
       return rt;
     }
-
     // The CRITICAL target: every 3D pixel goes through it. Full-res HDR +
     // a SAMPLEABLE depth texture (NO compareFunction — raw reads for SSAO/
     // SSR/godray reconstruction; the shadow maps keep their own compare ones).
@@ -360,7 +354,6 @@
     ldrRT.texture.name = "TLXPostLDR";
     // SGSR intermediate (render res): FXAA writes here when upscaling.
     let aaRT = null;
-
     // Lazily-created blocks (per-block bail: nothing until the gate opens).
     let ssaoRT = null, ssaoBlurRT = null, aoW = 1, aoH = 1;
     let godrayRT = null, godrayBlurRT = null, grW = 1, grH = 1;
@@ -376,7 +369,6 @@
     const BLOOM_DIV = 2, BLOOM_LEVELS_MAX = 5;
     let bloomLv = null;    // [{rt,w,h}] x5, sized by layoutBloom
     let nLv = 0;
-
     function bindFixedAO() {
       if (!_fixedMats || !P.blurAOH || !ssaoRT) return;
       P.blurAOH.tex.value = ssaoRT.texture;
@@ -513,7 +505,6 @@
         pbw = Math.max(1, pbw >> 1); pbh = Math.max(1, pbh >> 1);
       }
     }
-
     // the TSL pass set (tsl-post.js) — needs the REAL scene textures
     // AgX (tsl-post.js toneMap): an EXTREME opt-in of its own, apex26.tlxAgx=1 read ONCE here (setAgx below writes
     // it; the next chain build reads it). The tone-map knob stays numeric and shared with GLX; ACES is the default.
@@ -523,6 +514,9 @@
       const preset = agx && GfxQuality.detail() >= 2 && localStorage.getItem("apex26.tlxAgx") === "1";
       agx = agx && (GfxQuality.option ? GfxQuality.option("agx", preset) : preset);
     } catch (_) { agx = false; }
+    // fogVol (#7919 m7): APEX, not a phone, float32-filterable. Off keeps today's god-ray graph and tap count.
+    let fogVol = false;
+    try { fogVol = !ctx.isMobile && GfxQuality.feature("fogVol") === true && !!(renderer.hasFeature && renderer.hasFeature("float32-filterable")); } catch (_) { fogVol = false; }
     // SSGI temporal accumulation (tsl-gi.js giAccPass): wherever SSGI is built on native WebGPU.
     const giTemporal = !!(HI && HI.ssgi && webgpu);
     const EX0 = agx || velTex || giTemporal ? { agx, velTex, giTemporal } : null;
@@ -531,7 +525,7 @@
       sceneTex: sceneRT.texture, sceneTagTex, sceneDepthTex,
       dirtTex, whiteTex, blackTex,
       trackMaterial, vp: phys ? VP : null, hdrPeak, webgpu,
-      hi, ownTexture, contactSS: !!ctx.contactSS,
+      hi, ownTexture, contactSS: !!ctx.contactSS, fogVol,
     }, ex || {});
     // A desktop extra that fails to build must not cost the chain: first without this PR's extras (velocity, SSGI
     // accumulation, AgX), then today's pass set with nothing extra. With neither, a throw is the chain's (as before).
@@ -1180,7 +1174,7 @@
 
     /** Resolve the HDR scene to the canvas — the glx/post.js present() port.
      * F = tlx.js's latched frame state (proj/invProj/invVP/sunVS/upVS/skyHi/
-     * skyLo/viewProj/sunDir/sunColor/eye/time/cloud/cloudSpeed/lights). */
+     * skyLo/viewProj/sunDir/sunColor/eye/time/cloud/cloudSpeed/lights/fogDensity). */
     function present(opts, F) {
       const S = shadow ? shadow.S : null;
       // Lamp-map snapshot BEFORE tlx.js clears the armed flags (see header).
@@ -1340,6 +1334,12 @@
         U.hgAniso.value = _gk(GT, "godrayAniso");       // GOD-RAY FOCUS knob
         U.hgFloor.value = _gk(GT, "godrayFloor");      // GOD-RAY HAZE knob
         U.aoOn.value = aoFold ? 1 : 0;
+        if (U.fogDensity) {
+          const mul = GT && GT.fogDensityMul != null ? GT.fogDensityMul : 1, csm = S && S.csm;
+          U.fogDensity.value = (F.fogDensity || 0) * mul;
+          U.fogHeight.value = GT && GT.fogHeight > 0 ? GT.fogHeight : 0;
+          if (U.csmVP0 && csm && csm.vp && csm.vp[1]) { U.csmVP0.value.fromArray(csm.vp[0]); U.csmVP1.value.fromArray(csm.vp[1]); U.csmOn.value.set(csm.valid[0] ? 1 : 0, csm.valid[1] ? 1 : 0); }
+        }
         vset(P.godray, grW, grH); vset(P.blurGRH, grW, grH); vset(P.blurGRV, grW, grH); vset(P.blurGR, grW, grH);
         runPass(GRP.mat, godrayRT);
         // Double separable blur (H+V twice) — soft wide volumes, no stripes.

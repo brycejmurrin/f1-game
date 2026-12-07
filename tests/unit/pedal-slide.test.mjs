@@ -16,8 +16,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
 
 // GAS is the lower box (y 200..300), BRAKE the upper one (y 100..200) at x 0..100.
@@ -178,7 +178,6 @@ test("the mode is read per slide: switching back to INSTANT restores the full pr
   move(els, 50, 195);
   assert.equal(lv.brake, 1);
 });
-
 
 test("last-touch cleanup preserves mouse, pen and keyboard holds and clears slid-away touch state", () => {
   const { els, lv, hb } = boot({ v: "instant" });

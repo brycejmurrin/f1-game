@@ -8,7 +8,7 @@
   function (api) {
       const { K, lapBounds, out, MAT, seat, pyMin, place, backdrop, addBox, addCyl,
         addFrustum, groundPatch, along, anchor, vadd, onTrack, building, tower, billboard, grandstandEx, marshalPost, gantry, palm, wall, guardrail, tyreWall, hash,
-        cityFront, modelGroup, overheadSpan, waterSurface, circuitKit, broadcastCompound, cameraTower,
+        cityFront, modelGroup, overheadSpan, waterSurface, circuitKit, landmarkKit, broadcastCompound, cameraTower,
         bakedModel, terrainYAt, foundation } = api;
 
       const ferrisWheel = (k, side, dist, radius) => {
@@ -27,23 +27,8 @@
             addBox(stage, vadd(foot, a.u, (radius + 5) / 2),
               [1.4, radius + 5, 1.4], [0.22, 0.22, 0.25], [a.r, a.u, a.t]);
           }
-          // `ax` offsets along the wheel axis — see the note on the shared
-          // ferrisWheel in js/track/scenery/structures.js: a flat wheel puts
-          // all 32 members on one plane and they fight along every joint.
-          const strut = (p0, p1, thick, col, ax) => {
-            const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-            const len = Math.hypot(d[0], d[1], d[2]) || 1;
-            const axis = [d[0] / len, d[1] / len, d[2] / len];
-            const face = [
-              a.r[1] * axis[2] - a.r[2] * axis[1],
-              a.r[2] * axis[0] - a.r[0] * axis[2],
-              a.r[0] * axis[1] - a.r[1] * axis[0],
-            ];
-            const o = ax || 0;
-            addBox(stage,
-              [(p0[0] + p1[0]) / 2 + a.r[0] * o, (p0[1] + p1[1]) / 2 + a.r[1] * o, (p0[2] + p1[2]) / 2 + a.r[2] * o],
-              [thick, len, thick], col, [a.r, axis, face]);
-          };
+          // Axis offset ±6 cm — landmarkKit.wheelStrut. A flat wheel puts
+          // all 32 members on one plane (structures.js ferrisWheel note).
           for (let i = 0; i < seg; i++) {
             const ang = i / seg * 6.2832;
             rim.push(vadd(vadd(hub, a.t, Math.cos(ang) * radius), a.u, Math.sin(ang) * radius));
@@ -54,8 +39,14 @@
             const L = Math.hypot(d[0], d[1], d[2]) || 1;
             const root = [hub[0] + d[0] / L * HUB_R, hub[1] + d[1] / L * HUB_R,
                           hub[2] + d[2] / L * HUB_R];
-            strut(root, rim[i], 0.28, [0.34, 0.36, 0.42], i % 2 ? 0.06 : -0.06);
-            strut(rim[i], rim[(i + 1) % seg], 0.38, [0.82, 0.90, 1.00], i % 2 ? -0.06 : 0.06);
+            landmarkKit.wheelStrut(stage, {
+              p0: root, p1: rim[i], thick: 0.28, color: [0.34, 0.36, 0.42],
+              offset: i % 2 ? 0.06 : -0.06, radial: a.r,
+            });
+            landmarkKit.wheelStrut(stage, {
+              p0: rim[i], p1: rim[(i + 1) % seg], thick: 0.38, color: [0.82, 0.90, 1.00],
+              offset: i % 2 ? -0.06 : 0.06, radial: a.r,
+            });
             const cabCol = [CYAN, MAGENTA, GOLD, LIME][i % 4];
             addBox(stage, vadd(rim[i], a.u, -1.2), [2.4, 2.2, 2.4], cabCol, [a.r, a.u, a.t]);
           }
@@ -169,8 +160,8 @@
 
       // RACING-frame helper. File s = 0 is the scenery origin
       // (sceneryStartFrac), not the start line — see gantry comment below.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
-      const sl = (f) => (((f + SL) % 1) + 1) % 1;
+      const shift = TrackSpace.sceneryOriginDelta(api.def);
+      const sl = (f) => (((f + Math.round((1 - shift) * 1e4) / 1e4) % 1) + 1) % 1;
 
       // The debris fence is the engine's (def.barrier.fence, #8183); no scenery fence runs here.
       guardrail(sl(0.080), sl(0.112), 1, 1.0, [0.80, 0.80, 0.84]);  // T3-T5 (racing 0.087-0.109): bare 0.16-0.21 landed on T1

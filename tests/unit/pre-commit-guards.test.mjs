@@ -28,8 +28,8 @@ import { DOCS_FAST_TEST_FILES } from "../../tools/ci/docs-fast-tests.mjs";
 import { DEPLOY_BRANCH } from "../../tools/ci/pick-tests.mjs";
 import { beginVerification, finishVerification, guardRuntime, verificationIdentity, verificationMarker } from "../../tools/ci/verification-receipt.mjs";
 import { BUILT_PATHS } from "../../tools/lib/generated-paths.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HELPER = path.join(ROOT, "tools/ci/guards-verdict.mjs");
 const HOOK = path.join(ROOT, ".githooks/pre-commit");
 const ID = {

@@ -12,9 +12,8 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveFile, seedSaveMigrate as seedSaveMigrateCareer } from "../helpers/seed-save-migrate.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const BRYCE = "tests/data/settings-live-export-2026-11-10.json";
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const thenable = (v) => !!v && typeof v.then === "function";

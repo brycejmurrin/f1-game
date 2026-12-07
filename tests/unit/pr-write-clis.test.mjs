@@ -9,8 +9,8 @@ import { main as body, applyOp, applyOps, planOps, openItems } from "../../tools
 import { main as post } from "../../tools/ci/gh-post.mjs";
 import { main as openPr, claimState, scopedMembers, memberKey } from "../../tools/ci/open-pr.mjs";
 import { main as ship, nextCalls, planEdit, applyOwnerRefusal } from "../../tools/ci/ship-pr.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const GUARD = fs.readFileSync(path.join(ROOT, ".claude/hooks/github_rules.py"), "utf8");   // the one table bash-guard.py and github-mcp-guard.sh import
 const BODY = ["## Goal", "x", "## Plan", "<!-- - [ ] todo — an example inside a comment -->", "- [x] lib — abc",
   "- [ ] **now:** write gh-body", "- [ ] tests for gh-body", "- [ ] tests for gh-post", "- [ ] land: add `land`",

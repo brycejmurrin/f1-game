@@ -22,8 +22,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const DIR = path.join(ROOT, "js/track");
 
 // The reads that RESOLVE the override are the contract, not a bug. Keys are

@@ -6,7 +6,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { Writable } from "node:stream";
 import {
@@ -18,8 +17,8 @@ import {
   formatDigest,
   streamPaths,
 } from "../../tools/transcripts/cli.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI = path.join(ROOT, "tools/transcripts/cli.mjs");
 const FIXTURE = path.join(ROOT, "tests/fixtures/grok-transcripts/sample.jsonl");
 const BAD = path.join(ROOT, "tests/fixtures/grok-transcripts/with-bad-line.jsonl");

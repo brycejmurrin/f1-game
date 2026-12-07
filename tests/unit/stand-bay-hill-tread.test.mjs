@@ -20,9 +20,9 @@ import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
 const STANDS = fs.readFileSync(path.join(ROOT, "js/track/scenery/stands.js"), "utf8");
 

@@ -9,7 +9,12 @@ import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/gpu-test-run.js"), "utf8");
-const load = () => vm.runInNewContext(SRC + "\n;GpuTestRun", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/gpu-test-run.js") });
+const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
+const load = () => {
+  const ctx = { performance: { now: () => 0 } };
+  vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  return vm.runInNewContext(SRC + "\n;GpuTestRun", ctx, { filename: absSrc("js/perf/gpu-test-run.js") });
+};
 const J = (x) => JSON.parse(JSON.stringify(x));   // the VM's arrays and objects carry its realm's prototypes
 
 test("gpu-test-run: the plan is default, the first boost, the 0.5/0.75/1.0 sweep, mirror off, default again, under 3 min", () => {
@@ -39,6 +44,7 @@ test("hookCounts tallies createRenderPipelineAsync on the same pipes count as th
     createRenderPipelineAsync() { return Promise.resolve({ async: true }); }
   }
   const ctx = vm.createContext({ performance: { now: () => 0 }, GPUDevice, Promise });
+  vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   vm.runInContext(SRC, ctx, { filename: absSrc("js/perf/gpu-test-run.js") });
   const out = vm.runInContext(`
     const c = { links: 0, pipes: 0 };
@@ -95,6 +101,7 @@ function lifecycle({ supported = true, initiallyOn = false, queryThrows = false,
     setInterval: () => ++next, clearInterval() {},
     localStorage: { getItem: (k) => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   });
+  vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   vm.runInContext(CAPTURE_SRC + "\n" + SRC, ctx, { filename: "vm-composite:bench-capture+gpu-test-run" });
   const { G, B } = vm.runInContext("({ G: GpuTestRun, B: BenchCapture })", ctx);
   function frame(ms = 0) {

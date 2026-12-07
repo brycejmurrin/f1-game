@@ -31,6 +31,7 @@ import { saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
+import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
@@ -47,9 +48,11 @@ import { planSimulationTrace, SIM_TRACE_SCHEMA } from "./apex-sim-trace.mjs";
 import { DIAGNOSTICS_TOOL } from "./diagnostics-tools.mjs";
 import {
   CellError, ELEMENT_TOGGLES as HUD_TOGGLES, ENUMS as HUD_ENUMS, PRESETS as HUD_PRESETS, SCALES as HUD_SCALES,
-  expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
+  DEVICES, expandMatrix, parseShard, shardCells, estimateMinutes, validateOffsets, filterOnly, bootGroups,
   HUD_DEVICE_ALIASES,
 } from "../lib/hud-survey-matrix.mjs";
+import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
+import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
 
@@ -453,10 +456,13 @@ function nodeTool(rel) {
 
 const CURSOR_VERBS = ["list", "status", "wait", "usage", "artifacts", "artifact", "transcript", "call", "digest", "allowed"];
 const CURSOR_ONLY = ["tools", "errors", "chat", "turns"];
+/** Shared HUD shot/survey cell deadline; full prose lives in apex_help. */
+const HUD_CELL_TIMEOUT_MS_PROP = { type: "integer", description: "Per-cell shot timeout ms (10k..600k); default by viewport×dpr area." };
 
 const CATALOG = [
   ...CLAUDE_CATALOG,
   ...HARNESS_CATALOG,
+  HARNESS_ISSUE,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -888,6 +894,7 @@ const CATALOG = [
         off: { type: "array", items: { type: "string", enum: Object.keys(HUD_TOGGLES) }, description: "HudElements ids switched OFF." },
         inlineImage: { type: "boolean", description: "Also return the PNG as image content (≤ 1.5 MB; async:false only)." },
         backend: { type: "string", enum: ["three", "webgl2"], description: "Renderer the cell boots (default three = TLX; webgl2 = GLX)." },
+        cellTimeoutMs: HUD_CELL_TIMEOUT_MS_PROP,
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
@@ -910,6 +917,7 @@ const CATALOG = [
         async: { type: "boolean", description: "Default true = background hud_survey job (jobId); false = block for the whole matrix (minutes; host may time out)." },
         track: { type: "string" },
         frac: { type: "number" },
+        cellTimeoutMs: HUD_CELL_TIMEOUT_MS_PROP,
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         dryRun: { type: "boolean" },
         target: { type: "string", enum: ["local", "deploy"] },
@@ -1350,7 +1358,10 @@ bound("apex_garage", "frame", { anyOf: [{ type: "string", maxLength: 4096 }, { t
 bound("apex_garage", "diff", { minItems: 2, maxItems: 2, items: { type: "string", maxLength: 4096 } });
 bound("apex_frame_report", "u", { minItems: 1, maxItems: 64, items: { type: "number", minimum: 0, maximum: 1 } });
 bound("apex_frame_report", "frames", { minimum: 1, maximum: 120 });
-for (const name of ["apex_hud_shot", "apex_hud_survey"]) bound(name, "frac", { minimum: 0, maximum: 1 });
+for (const name of ["apex_hud_shot", "apex_hud_survey"]) {
+  bound(name, "frac", { minimum: 0, maximum: 1 });
+  bound(name, "cellTimeoutMs", { type: "integer", minimum: 10000, maximum: 600000 });
+}
 for (const k of ["hudScale", "uiScale", "btnScale"]) bound("apex_hud_shot", k, { minimum: HUD_SCALES[k][0], maximum: HUD_SCALES[k][1] });
 bound("apex_hud_shot", "off", { maxItems: 14 });
 bound("apex_hud_survey", "shard", { maxLength: 5 });
@@ -1547,10 +1558,16 @@ const HUD_KNOB_FLAGS = [["profile", "--profile"], ["layout", "--layout"], ["map"
   ["presetSet", "--preset-set"], ["textSize", "--text-size"], ["tod", "--tod"], ["steer", "--steer"], ["profileLive", "--profile-live"],
   ["uiScale", "--ui-scale"], ["btnScale", "--btn-scale"]];
 const hudStamp = () => new Date().toISOString().replace(/[:.]/g, "-").replace(/Z$/, "");
+function hudPushCellTimeout(argv, args) {
+  if (args.cellTimeoutMs == null) return;
+  argv.push("--shot-timeout", String(args.cellTimeoutMs));
+}
+
 function hudCommonArgv(args, kind) {
   const argv = [...nodeTool(HUD_TOOL), "--json"];
   if (args.track) argv.push("--track", String(args.track));
   if (args.frac != null) argv.push("--frac", String(args.frac));
+  hudPushCellTimeout(argv, args);
   // The CLI pins three|webgl2 (apex26.gfxBackend); over MCP a cell silently
   // measured TLX whatever the caller meant until this flag (2026-10-05).
   if (args.backend) argv.push("--backend", String(args.backend));
@@ -1659,11 +1676,34 @@ function hudMockMock(argv) {
   return hudMockResult(toolResult({ ok: true, mock: true, exit: 0, argv, stdout: "", stderr: "", out: summary, durationMs: 0 }));
 }
 
+function hudCellDeadlineMs(device) {
+  const dev = DEVICES[device] || DEVICES["desktop-1280"];
+  const dpr = dev.window ? BRYCE_DPR : 1;
+  return shotTimeoutMs(dev.w * dpr, dev.h * dpr);
+}
+
+/** Explicit MCP `cellTimeoutMs` or the area default for one device / the survey's slowest cell. */
+export function resolveHudMcpCellTimeoutMs(name, args = {}) {
+  if (args.cellTimeoutMs != null) return Number(args.cellTimeoutMs);
+  if (name === "apex_hud_shot") return hudCellDeadlineMs(args.device || "desktop-1280");
+  if (name !== "apex_hud_survey") return 60000;
+  try {
+    const m = args.matrix || "quick";
+    if (!["quick", "full", "leads", "exhaustive"].includes(m)) return 60000;
+    let cells = expandMatrix(m, args.track ? { track: args.track } : {}).cells;
+    if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
+    if (args.shard) { const sh = parseShard(args.shard); cells = shardCells(cells, sh.i, sh.n); }
+    if (!cells.length) return 60000;
+    return Math.max(...cells.map((c) => hudCellDeadlineMs(c.device)));
+  } catch { return 60000; }
+}
+
 /** What a HUD job really costs, for `estimateMs` (the kill budget below is deliberately generous and is NOT an
  *  estimate). Measured on this box with one cell (2026-10-17): hud_shot 57 s, hud_mock 39 s, hud_survey --only 47 s.
  *  hud_survey scales by boot groups and cells: ~40 s per boot + ~7 s per cell (one-sample calibration, #2673). */
 export function hudEstimateMs(name, args = {}, expand = expandMatrix) {
-  if (name === "apex_hud_shot") return 60000;
+  const cellMs = args.cellTimeoutMs != null ? resolveHudMcpCellTimeoutMs(name, args) : null;
+  if (name === "apex_hud_shot") return cellMs != null ? Math.max(60000, cellMs) : 60000;
   if (name === "apex_hud_mock") return 40000;
   try {
     const m = args.matrix || "quick";
@@ -1671,26 +1711,34 @@ export function hudEstimateMs(name, args = {}, expand = expandMatrix) {
       let cells = expand(m, args.track ? { track: args.track } : {}).cells;
       if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
       if (args.shard) { const sh = parseShard(args.shard); cells = shardCells(cells, sh.i, sh.n); }
-      return bootGroups(cells).length * 40000 + cells.length * (args.noShots ? 3000 : 7000);
+      const perCell = args.noShots ? 3000 : (cellMs != null ? Math.max(7000, cellMs) : 7000);
+      return bootGroups(cells).length * 40000 + cells.length * perCell;
     }
   } catch { /* unknown matrix: fall through */ }
-  return 60000;
+  return cellMs != null ? Math.max(60000, cellMs) : 60000;
 }
 
 /** Budget: twice the CLI's own estimate for the named matrix (+ 5 min), capped at 90 min. */
 const HUD_TIMEOUT_MS = (name, args) => {
-  if (name === "apex_hud_shot") return 420000;
+  const cellMs = args.cellTimeoutMs != null ? resolveHudMcpCellTimeoutMs(name, args) : null;
+  if (name === "apex_hud_shot") return cellMs != null ? Math.max(420000, cellMs + 240000) : 420000;
   if (name === "apex_hud_mock") return 600000;
   let est = 45;
+  let cells = [];
   try {
     const m = args.matrix || "quick";
     if (["quick", "full", "leads", "exhaustive"].includes(m)) {
-      let cells = expandMatrix(m, args.track ? { track: args.track } : {}).cells;
+      cells = expandMatrix(m, args.track ? { track: args.track } : {}).cells;
+      if (Array.isArray(args.only) && args.only.length) cells = filterOnly(cells, args.only);
       if (args.shard) { const s = parseShard(args.shard); cells = shardCells(cells, s.i, s.n); }
       est = estimateMinutes(cells, { shots: !args.noShots });
     }
   } catch { /* the argv builder already validated; keep the default */ }
-  return Math.min(90, est * 2 + 5) * 60000;
+  const matrixBudget = Math.min(90, est * 2 + 5) * 60000;
+  const cellFloor = cellMs != null && !args.noShots
+    ? bootGroups(cells).length * 60000 + cells.length * cellMs
+    : 0;
+  return Math.max(matrixBudget, cellFloor);
 };
 
 /** The CLI's --json summary → an MCP result: structuredContent, its serialized
@@ -2813,10 +2861,11 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     if (gate) return gate;
     return claudeTools().handlers.apex_claude_agents(args, { signal });
   }
-  if (name === "apex_harness_sessions") {
+  if (name === "apex_harness_sessions" || name === "apex_harness_issue") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    return readHarnessSessions(args, { root: ROOT, signal, mock: mockMode() })
+    const read = name === "apex_harness_issue" ? readHarnessIssue : readHarnessSessions;
+    return read(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
 
@@ -2849,11 +2898,16 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   const launchesBrowser = name === "apex_debug_chrome" && args.action === "start";
   if (args.dryRun) {
     if (tracePlan) return toolResult({ ok: true, dryRun: true, browser: false, ...tracePlan });
-    if ((locks || launchesBrowser) && !mockMode()) {
+    const hudDryRunPlan = args.dryRun && (name === "apex_hud_shot" || name === "apex_hud_survey" || name === "apex_hud_mock");
+    if ((locks || launchesBrowser) && !mockMode() && !hudDryRunPlan) {
       const busy = occupancyRefuse();
       if (busy) return busy;
     }
-    const result = dryRunBody(name, argv, env);
+    let result = dryRunBody(name, argv, env);
+    if (name === "apex_hud_shot" || name === "apex_hud_survey") {
+      const body = JSON.parse(result.content[0].text);
+      result = toolResult({ ...body, cellTimeoutMs: resolveHudMcpCellTimeoutMs(name, args) });
+    }
     return agent ? agentReceipt(result, vm) : result;
   }
 
@@ -2950,7 +3004,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
 const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer", "apex_sim_trace"]);
 const DESTRUCTIVE = new Set(["apex_job_cancel"]);
 // These tools can read an external provider API.
-const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions"]);
+const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue"]);
 function toolAnnotations(entry) {
   if (entry.annotations) return { title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "), ...entry.annotations };
   const readOnly = toolKind(entry) === "tree" && !NOT_READ_ONLY.has(entry.name);
@@ -3062,7 +3116,7 @@ function toolOutputSchema(entry) {
 // top level collapse to their type. apex_help {tool} returns the full text and schema. Validation always
 // uses the full CATALOG schema; only the published copy is compact.
 // Keep full help unchanged; discovery has a measured 55,000-byte total ceiling.
-const DESC_LONG = 400, DESC_KEEP = 230, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
+const DESC_LONG = 350, DESC_KEEP = 190, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
 function cutAt(text, max) {
   if (text.length <= max) return text;
   const head = text.slice(0, max);
@@ -3070,9 +3124,10 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
-  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth status, remembered cloud addresses and local session reads (no sends). apex_help {tool: "apex_claude_agents"}.';
-  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud agent status, sessions and transcript reads. apex_help {tool: "apex_cursor_agents"}.';
-  if (name === "apex_harness_sessions") return 'Tree — scoped vendor sessions and transcript pages. Start with {operation: "capabilities"}.';
+  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
+  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
+  if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
+  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3119,6 +3174,7 @@ function denseSchema(t) {
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
+  if (t.name === "apex_hud_survey") return compactSchema(t.inputSchema, 0, true);
   const schema = denseSchema(t);
   if (t.name === "apex_sim_trace") {
     for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);

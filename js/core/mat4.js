@@ -151,7 +151,9 @@ const M4 = (function () {
     return out;
   }
   return { ident, mulTo, perspectiveTo, lookAtTo, orthoTo, invertTo,
-           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet, isRain, isStorm, isObj };
+           clamp, lerp, wrapDelta, wrapIndex, wrapMod, roadFrameAxes, clamp01, smoothstep, smoothEdge, rng32, isNight, isWet, isRain, isStorm, isObj,
+           isNum(v){return typeof v==="number"&&isFinite(v);},
+           wrapAngle(a){return wrapDelta(a,Math.PI*2);} };
 })();
 
 const V3 = (function () {

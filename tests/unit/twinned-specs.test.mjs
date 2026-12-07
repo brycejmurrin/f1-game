@@ -16,8 +16,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TWINNED, verify, gatedNodeFiles, ungatedNodeFiles, deployGateGroups, isTwinned, partitionArgs } from "../../tools/ci/twinned-specs.mjs";
 import { fit } from "../../tools/ci/select-specs.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 
 test("every twin still covers its spec, and still runs on a gate", () => {
   const { problems } = verify();

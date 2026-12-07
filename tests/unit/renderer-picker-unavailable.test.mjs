@@ -10,9 +10,7 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function element(tag, id) {
   const listeners = {};

@@ -11,7 +11,7 @@
               billboard, marshalPost, fence, guardrail, tyreWall, wall, drapeRun,
               anchor, addBox, addCyl, addCone, addFrustum, addPrism, vadd, onTrack, foundation, cantilever, lampPost,
               forestEdge, modelGroup, overheadSpan, groundPatch, groundedSegments,
-              recordBarrier, circuitKit, pal, ATM, terrainYAt } = api;
+              recordBarrier, circuitKit, pal, ATM, terrainYAt, groundAt } = api;
 
       // FRAMES. This file is authored against the scenery origin (sceneryStartFrac
       // 0.9825), 0.0971 of a lap BEFORE the real line, so a raw authored fraction
@@ -37,8 +37,7 @@
         const tw = w / NX, tl = len / NZ;
         for (let ix = 0; ix < NX; ix++) for (let iz = 0; iz < NZ; iz++) {
           const c = vadd(vadd(a.c, a.r, (ix + 0.5) * tw - w / 2), a.t, (iz + 0.5) * tl - len / 2);
-          const gy = terrainYAt(c[0], c[2]);
-          c[1] = gy != null ? gy : c[1] + 0.3;             // anchor() sits 0.3 m under
+          c[1] = groundAt(c[0], c[2], { fallback: c[1] + 0.3 }); // anchor() sits 0.3 m under
           addBox(out, vadd(c, a.u, h / 2 - 0.05), [tw, h, tl], col, b);
         }
       };
@@ -159,10 +158,13 @@
       // built width. `bury` sinks the skirt below sloping ground.
       const dome = (x, z, baseY, R, H, col, bury, maxSlope) => {
         if (onTrack(x, z, R + 2.6)) return;
+        // Raw on purpose / a probe, not a foot (#7874): horizon mounds miss the
+        // ribbon (39 samples); groundAt would count each miss against cap 0.
         const gy = terrainYAt(x, z);
         if (maxSlope != null) {
           if (gy == null) return;           // a mound on a steep slope buries its uphill side
           for (let q = 0; q < 4; q++) {
+            // Raw on purpose / a probe, not a foot (#7874).
             const sy = terrainYAt(x + Math.cos(q * 1.5708) * R * 0.9, z + Math.sin(q * 1.5708) * R * 0.9);
             if (sy != null && Math.abs(sy - gy) > maxSlope) return;
           }
@@ -422,7 +424,7 @@
         // upper balconies and the padded model bounds do not set its floor.
         for (let j = 0; j <= 35; j++) for (const x of [-5.95, -3, 0, 3, 5.95]) {
           const p = vadd(vadd(a.c, a.r, x), a.t, (j / 35 - 0.5) * LEN);
-          const gy = terrainYAt(p[0], p[2]);
+          const gy = groundAt(p[0], p[2]);
           if (gy != null) { floorY = Math.max(floorY, gy); footingY = Math.min(footingY, gy); }
         }
         if (Number.isFinite(floorY)) a.c[1] = floorY + 0.12;

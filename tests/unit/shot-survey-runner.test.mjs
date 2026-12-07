@@ -9,16 +9,14 @@ import {
   normalizeSurveyRequest,
 } from "../../tools/shot/lib/survey-runner.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 // Scratch dirs live under the ignored artifacts/ tree, never the system tmp (AGENTS.md).
 const TMP_BASE = (() => {
-  const d = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..", "artifacts", "tmp");
+  const d = path.join(ROOT, "artifacts", "tmp");
   fs.mkdirSync(d, { recursive: true });
   return d;
 })();
-
-
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 
 // The fake host both REAL entry points load: the CLI through APEX_SURVEY_HOST_MODULE (tools/shot/shot-survey.mjs),
 // the MCP handler through ctx.surveyHost (tools/mcp/apex-extras.mjs). Written under artifacts/tmp, one file per run.

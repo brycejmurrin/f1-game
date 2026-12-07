@@ -19,12 +19,12 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = require("../../tools/manifest.cjs");
 const { buildContext } = require("../../tools/lib/track-build-vm.cjs");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+
 const vmFiles = MANIFEST.TRACK_VM.flatMap((e) => (e === "@circuits" ? MANIFEST.CIRCUITS.map((id) => MANIFEST.circuitPath(id)) : [e]));
 
 // One worker for the file: its own realm, importScripts reading the repo.

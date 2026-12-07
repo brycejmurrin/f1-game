@@ -10,8 +10,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SCRIPT = path.join(ROOT, "tools/check/skill-routing-eval.py");
 fs.mkdirSync(path.join(ROOT, "artifacts"), { recursive: true });
 const DIR = fs.mkdtempSync(path.join(ROOT, "artifacts", "skill-routing-eval-test-"));

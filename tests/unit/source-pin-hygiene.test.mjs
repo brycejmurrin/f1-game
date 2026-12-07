@@ -21,8 +21,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { carvedFromGame, gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { pinVerdict, pinSites, pinPatterns } from "../../tools/check/ratchets.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 // The count is `tree.rawGameReads` in tests/data/ratchets.json (quoted `game.js` path
 // literals under tests/, less the helper that is the sanctioned reader), judged
 // diff-relative on a PR like every pin counter (tools/check/ratchets.mjs ratchetMode).

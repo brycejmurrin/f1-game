@@ -58,7 +58,7 @@ const BenchRun = (function () {
   const READY_MS = 60000, COLD_MS = 300000, WARM_MS = 60000, RACE_MS = 20000, SETTLE_MS = 5000, LAP_MS = 240000;
 
   let _G = null, _ui = null, _pick = "graphics", _busy = false, _stopping = false, _reloading = false;
-  const r2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
+  function r2(n) { return PerfSpans.r2(n); }
   const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
   const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
   // BenchCapture (js/perf/bench-capture.js): per-leg profiling; absent, the run is the /1 run.

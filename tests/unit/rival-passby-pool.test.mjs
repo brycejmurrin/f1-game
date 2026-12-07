@@ -15,8 +15,8 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const fakeAudio = require("./fake-audio-vm.cjs");
 
@@ -202,7 +202,6 @@ test("aim uses setTargetAtTime with a tau, never a raw per-frame value poke", ()
   collect(me);
   assert.ok(live.gain.gain.targets >= 2, "a moved car re-aims, it does not assign .value");
 });
-
 
 test("pass-by hiss is softer alongside and follows relative motion", () => {
   const me = car({ s: 500, speed: 50 });

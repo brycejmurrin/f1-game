@@ -21,8 +21,10 @@ import {
 } from "../../tools/lib/tumftm.mjs";
 import { main as tumftmMain } from "../../tools/track/tumftm-import.mjs";
 import { bootEditor } from "../helpers/editor-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const require = createRequire(import.meta.url);
 
 test("catalog: 25 upstream stems, four with no shipped circuit (Nuerburgring flagged layout-diff)", () => {

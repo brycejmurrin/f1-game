@@ -24,10 +24,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import fs from "node:fs";
+import path from "node:path";
 import { GAME_REL } from "../helpers/game-source.mjs";
 import { RESET_CALL, baselineText, stripSource, transitionDirectCalls, TRANSITIONS as TRANSITION_DEFS } from "../../tools/ci/merge-train.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url);
+
+
 const BASELINE = new URL("./fixtures/transition-direct-calls.json", import.meta.url);
 const UPDATE = !!process.env.UPDATE_TRANSITION_BASELINE;
 
@@ -36,7 +39,7 @@ const UPDATE = !!process.env.UPDATE_TRANSITION_BASELINE;
 const TRANSITIONS = TRANSITION_DEFS;
 const CALL = RESET_CALL;
 const strip = stripSource;
-const scan = () => transitionDirectCalls((file) => fs.readFileSync(new URL(file, ROOT), "utf8"));
+const scan = () => transitionDirectCalls((file) => fs.readFileSync(path.join(ROOT, file), "utf8"));
 
 const actual = scan();
 if (UPDATE) fs.writeFileSync(BASELINE, baselineText(actual));
@@ -49,7 +52,7 @@ test("the scan finds the 12 calls #7398 names in startRaceBody", () => {
 
 test("the scan reads the game.js the helpers name, and the registry lists this fixture for the fold", () => {
   assert.equal(TRANSITIONS.filter(([, file]) => file !== "js/race/lap-retry.js").every(([, file]) => file === GAME_REL), true);
-  const reg = JSON.parse(fs.readFileSync(new URL("tests/data/must-shrink-baselines.json", ROOT), "utf8"));
+  const reg = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/data/must-shrink-baselines.json"), "utf8"));
   assert.deepEqual(reg.baselines.find((e) => e.id === "transition-direct-calls")?.fixture, "tests/unit/fixtures/transition-direct-calls.json");
 });
 

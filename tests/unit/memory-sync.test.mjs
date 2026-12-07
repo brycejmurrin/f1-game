@@ -12,8 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const HOOK = path.join(ROOT, ".claude/hooks/memory-sync.sh");
 const topic = (name, body) => `---\nname: ${name}\ndescription: d\nmetadata:\n  type: feedback\n---\n\n${body}\n`;
 

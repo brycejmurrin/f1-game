@@ -504,8 +504,8 @@
       // the 4 dp the props were placed against (the unrounded value flips a few
       // K() nodes, so rounding keeps the geometry while a retuned startFrac still
       // moves the props).
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
-      const sl = (f) => (f + SL) % 1;
+      const shift = TrackSpace.sceneryOriginDelta(api.def);
+      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
 
       // PADDOCK (row 0.005). Club scale: ONE long low garage/timing block, two
       // motorhomes parked BEHIND the apron pad (gap was 30 on a 26±26 groundPatch

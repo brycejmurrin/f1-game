@@ -11,9 +11,10 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { WebGPURenderer, InspectorBase } from "../../vendor/three-0.187.0/three.webgpu.min.js";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+
 
 test("inspector files are vendored, hash-pinned, and licensed (core only, no extensions)", () => {
   const m = JSON.parse(read("vendor/three-0.187.0/MANIFEST.json"));

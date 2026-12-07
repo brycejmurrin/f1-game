@@ -180,7 +180,8 @@ interface DrillPort extends Pick<GameCtx, "startRace" | "goRolling" | "store"> {
   physState(): Opaque | null;
   variant(): string | null;
   announce(msg: string, dur?: number, kind?: string): boolean;
-  result(scored: { value: number; unit: string; better: "high" | "low"; clean: boolean } & Opaque): Opaque | null;
+  result(scored: { value: number; unit: string; better: "high" | "low"; clean: boolean } & Opaque,
+    action?: { label: string; run(): void }): Opaque | null;
 }
 
 /** One time-trial leaderboard row — GameStore.ttBoard(trackId). */
@@ -949,6 +950,10 @@ declare const GameResultsSheet: GameModuleFactory;
 declare const IncidentSim: GameModuleFactory;
 declare const LightStore: GameModuleFactory;
 declare const Menus: GameModuleFactory;
+declare const SelectDaily: {
+  mount(bar: HTMLElement, daily: GameCtx["daily"], fmtTime: (seconds: number) => string, activate: () => void): void;
+  clearSelection(bar: HTMLElement | null, daily: GameCtx["daily"]): void;
+};
 declare const NetLobby: GameModuleFactory;
 declare const NetPlay: GameModuleFactory;
 declare const Photomode: GameModuleFactory;
