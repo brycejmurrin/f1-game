@@ -76,7 +76,7 @@
     const renderer = ctx.renderer, isWebGPU = ctx.isWebGPU;   // tlx.js's one isWebGPU() (#7926 m2)
     // Manual experiment, read once per chain; opt-in takes effect on reload.
     let sharpenLimit = 0;
-    try { sharpenLimit = localStorage.getItem("apex26.tlxSharpenLimit") === "1" ? 1 : 0; } catch (_) { /* storage unavailable */ }
+    sharpenLimit = TLXUtil.latchUnless1("apex26.tlxSharpenLimit") ? 1 : 0;
     // Every resource created by this chain stays owned here, including lazy
     // targets. The renderer keeps GPU-side state after JS references disappear,
     // so runtime degradation and partial construction both need an explicit,
@@ -160,7 +160,7 @@
     } catch (_) { hdr = isWebGPU(); bloom11 = false; }
     // The probe's verdict, before the bloom knob: the scene target below shares it.
     const r11Renderable = bloom11 && hdr && THREE.UnsignedInt101111Type != null && THREE.RGBFormat != null;
-    try { if (localStorage.getItem("apex26.tlxBloom11") === "0") bloom11 = false; } catch (_) { /* no storage: on */ }
+    if (!TLXUtil.latchOn("apex26.tlxBloom11")) bloom11 = false;
     const hdrType = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
     bloom11 = bloom11 && hdr && THREE.UnsignedInt101111Type != null && THREE.RGBFormat != null;
     // SCENE COLOUR FORMAT (phoneperf 2026-10-24, PERF-KNOWN-WINS row 15): R11F_G11F_B10F / rg11b10ufloat for
@@ -183,11 +183,7 @@
     // green (run 40056676327, #3711). Renderability still gates WebGPU on the adapter's
     // "rg11b10ufloat-renderable" feature (bloom11 above); gfx-backend-canary pins patch 18 by behaviour.
     const _r11Blendable = r11Renderable && isWebGPU();
-    let scene11 = _r11Blendable && !!ctx.isMobile;
-    try {
-      const k = localStorage.getItem("apex26.tlxScene11");
-      if (k === "0") scene11 = false; else if (k === "1") scene11 = _r11Blendable;
-    } catch (_) { /* no storage: the default above */ }
+    let scene11 = TLXUtil.parseScene11(_r11Blendable, ctx.isMobile);
     // PHONE FORMAT TRIMS (#2649, docs/notes/TLX-WEBGPU-PASS-AUDIT-2026-10-27.md). WebGPU leg only, each OFF
     // until a device A/B (they change stored precision; the arms are listed on #3954), latched for the chain:
     //   apex26.tlxMir11=1 (scene11 only): the mirror's colour takes the scene's rg11b10, so three's pipeline
@@ -361,11 +357,11 @@
     try { _grLite = localStorage.getItem("apex26.grLite") !== "0"; } catch (_) { /* no storage: on */ }
     // D7: SSAO rides in the godray target's alpha when both run; =0 restores the pair.
     let _aoFold = true;
-    try { _aoFold = localStorage.getItem("apex26.tlxAoFold") !== "0"; } catch (_) { /* no storage: on */ }
+    _aoFold = TLXUtil.latchOn("apex26.tlxAoFold");
     // P2 / audit #6: fixed per-pair post materials (no .tex.value ping-pong).
     // apex26.tlxPostFixedMats=0 restores the shared-material swaps.
     let _fixedMats = true;
-    try { _fixedMats = localStorage.getItem("apex26.tlxPostFixedMats") !== "0"; } catch (_) { /* on */ }
+    _fixedMats = TLXUtil.latchOn("apex26.tlxPostFixedMats");
     const BLOOM_DIV = 2, BLOOM_LEVELS_MAX = 5;
     let bloomLv = null;    // [{rt,w,h}] x5, sized by layoutBloom
     let nLv = 0;
@@ -511,7 +507,7 @@
     let agx = false;
     try {
       agx = webgpu && !ctx.isMobile && !phys && typeof GfxQuality !== "undefined" && typeof TSL.agxToneMapping === "function";
-      const preset = agx && GfxQuality.detail() >= 2 && localStorage.getItem("apex26.tlxAgx") === "1";
+      const preset = agx && GfxQuality.detail() >= 2 && TLXUtil.latchUnless1("apex26.tlxAgx");
       agx = agx && (GfxQuality.option ? GfxQuality.option("agx", preset) : preset);
     } catch (_) { agx = false; }
     // fogVol (#7919 m7): APEX, not a phone, float32-filterable. Off keeps today's god-ray graph and tap count.
@@ -877,7 +873,7 @@
     // canvas takes ONE render pass. apex26.tlxMirFold=0 restores the second
     // pass. Returns whether the FXAA pass carries it this frame.
     let _mirFold = true;
-    try { _mirFold = localStorage.getItem("apex26.tlxMirFold") !== "0"; } catch (_) { /* no storage: on */ }
+    _mirFold = TLXUtil.latchOn("apex26.tlxMirFold");
     function fxaaMirror(on) {
       const FX = P.fxaa;
       const graded = on && _mirFold && FX.mirTex && mirrorUniforms() ? gradeMirror() : null;

@@ -46,10 +46,11 @@ function factory(released, frustum = {}) {
   const sandbox = {
     window: {}, localStorage: { getItem: () => null },
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Array, Map, Math,
-    Frustum: frustum, TLXUtil: seedTlxUtil(),
+    Frustum: frustum,
   };
   vm.createContext(sandbox);
   seedLog(sandbox);
+  seedTlxUtil(sandbox, sandbox.localStorage);
   vm.runInContext(CHUNK_BINS, sandbox, { filename: absSrc("js/render/shared/chunk-bins.js") });   // build() bins through ChunkBins at call time
   vm.runInContext(fs.readFileSync(SRC, "utf8"), sandbox, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sandbox.window.TLXShaders.chunked(THREE, {
@@ -134,10 +135,11 @@ function mergeFactory(value, constructors = {}) {
   const sandbox = {
     window: {}, localStorage: { getItem: (k) => (k === "apex26.tlxChunkMerge" ? value : null) },
     Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Array, Map, Math,
-    Frustum: {}, TLXUtil: seedTlxUtil(), ...constructors,
+    Frustum: {}, ...constructors,
   };
   vm.createContext(sandbox);
   seedLog(sandbox);
+  seedTlxUtil(sandbox, sandbox.localStorage);
   vm.runInContext(CHUNK_BINS, sandbox, { filename: absSrc("js/render/shared/chunk-bins.js") });   // build() bins through ChunkBins at call time
   vm.runInContext(fs.readFileSync(SRC, "utf8"), sandbox, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sandbox.window.TLXShaders.chunked(THREE, { isWebGPU: () => false, releaseGeometry() {} });
@@ -320,6 +322,7 @@ function shaders() {
   const sandbox = { window: {}, localStorage: { getItem: () => null }, Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Array, Map, Math, Frustum: {} };
   vm.createContext(sandbox);
   seedLog(sandbox);
+  seedTlxUtil(sandbox, sandbox.localStorage);
   vm.runInContext(CHUNK_BINS, sandbox, { filename: absSrc("js/render/shared/chunk-bins.js") });
   vm.runInContext(fs.readFileSync(SRC, "utf8"), sandbox, { filename: absSrc("js/render/three/tlx-chunked.js") });
   return sandbox.window.TLXShaders;
@@ -381,6 +384,7 @@ function preparationHarness(settings = {}, fmt24 = true, extra = {}) {
     Float32Array,Float64Array,Uint32Array,Uint16Array,Uint8Array,Int16Array,Int32Array,
     localStorage:{getItem:k=>settings[k] ?? null}, ...extra});
   seedLog(ctx);
+  seedTlxUtil(ctx, ctx.localStorage);
   vm.runInContext(CHUNK_BINS,ctx,{filename:absSrc("js/render/shared/chunk-bins.js")});
   vm.runInContext(fs.readFileSync(SRC,"utf8"),ctx,{filename:absSrc("js/render/three/tlx-chunked.js")});
   const S=ctx.window.TLXShaders;
