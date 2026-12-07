@@ -3151,7 +3151,7 @@ function toolOutputSchema(entry) {
 // top level collapse to their type. apex_help {tool} returns the full text and schema. Validation always
 // uses the full CATALOG schema; only the published copy is compact.
 // Keep full help unchanged; discovery has a measured 55,000-byte total ceiling.
-const DESC_LONG = 350, DESC_KEEP = 190, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
+const DESC_LONG = 270, DESC_KEEP = 190, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
 function cutAt(text, max) {
   if (text.length <= max) return text;
   const head = text.slice(0, max);
@@ -3164,8 +3164,8 @@ function compactDescription(name, d) {
   if (name === "apex_cursor_agents") return "Tree — Cursor Cloud reads.";
   if (name === "apex_harness_issue") return "Tree — issue references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
-  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
-  if (name === CURSOR_CONTROL.name) return "Tree — scoped Cursor Cloud lifecycle.";
+  if (name === "apex_harness_sessions") return "Tree — sessions and transcripts.";
+  if (name === CURSOR_CONTROL.name) return "Tree — Cursor controls.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3353,7 +3353,7 @@ function extras() {
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
   "VENDOR — apex_harness_sessions reads. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
-    "apex_grok_control: scoped Grok Cloud Agents control. apex_cursor_agents and apex_claude_agents stay read-only. GitHub (PR body, labels, comments) is the bus.",
+    "apex_grok_control: scoped Grok Cloud Agents control. apex_cursor_agents stays read-only. GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
