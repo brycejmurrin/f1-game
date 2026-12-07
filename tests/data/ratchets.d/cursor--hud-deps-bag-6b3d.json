@@ -1,0 +1,12 @@
+{
+  "files": {
+    "js/ui/hud.js": {
+      "codeLines": -1,
+      "lines": -1
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": -41,
+    "typeofGuards": -14
+  }
+}
