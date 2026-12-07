@@ -752,7 +752,8 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
   const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
   assert.ok(Buffer.byteLength(JSON.stringify(tool)) < 800);
-  assert.deepEqual(tool.annotations, { title: "Apex 26 · claude agents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  assert.equal(tool.title, "Apex 26 · claude agents");
+  assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   const result = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_claude_agents", arguments: { verb: "list" } } }])[0].result;
   assert.equal(result.structuredContent.dryRun, true, "mock mode answers without the CLI");
   assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
@@ -953,7 +954,8 @@ test("apex_cursor_agents is read-only and open-world (reads of a remote API), an
   const src = fs.readFileSync(MCP, "utf8");
   assert.ok(/name: "apex_cursor_agents",\s*week: 6,\s*kind: "tree"/.test(src), "no browser lock");
   const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_cursor_agents");
-  assert.deepEqual(listed.annotations, { title: "Apex 26 · cursor agents", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+  assert.equal(listed.title, "Apex 26 · cursor agents");
+  assert.deepEqual(listed.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
 });
 
 test("the apex_cursor_agents pin refuses --wait, dump, a verb outside the catalog and any other script", async () => {
