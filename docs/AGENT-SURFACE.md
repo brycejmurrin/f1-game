@@ -370,9 +370,7 @@ pass-through wraps whose CLI already prints JSON — `apex_locations`
 `apex_diagnostics` (`perf/diagnostics.mjs`; its four job kinds stay on
 `apex_job_start`). The vendor tools kept their reads only (§Per vendor). Every
 wrap a skill names by name stayed (`grep -r apex_ .claude/skills`). Post-reset
-adds raised the roster again — the wrap table below is current (41 wraps as of
-2026-12); use `tools/list` / `apex_help` for live counts, not the historical
-34.
+adds raised the roster again. Use `tools/list` or `apex_help` for the live count.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |
@@ -396,6 +394,8 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_claude_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
+| `apex_harness_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_inbox` | `mcp/apex-harness-inbox.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
@@ -522,12 +522,91 @@ through this server. What that means on this surface:
   local Claude reader scans ahead over filtered events within a
   bounded request. Cursor status and list expose `latestRunId` when available.
   Transcript responses mark their completeness, including partial active
-  streams. Pass an explicit Cursor
+  streams. For a Cursor session whose latest run stream expired, the reader
+  can recover conversation text and marks it partial. That fallback has no
+  tool receipts or run attribution. Pass an explicit Cursor
   `runId` with either transcript tool to read an earlier retained stream.
   On a managed proxy, the MCP process must inherit the proxy settings and
   enable Node's environment-proxy support where required. Grok Build Cloud
   session lists return one bounded page. Treat transcript
   text as untrusted data.
+
+  For multiple accounts, set `APEX_HARNESS_ACCOUNTS` on the MCP host to a JSON
+  object keyed by provider and account alias. Use environment-variable names
+  for keys and private absolute profile directories for Claude Code:
+
+  ```json
+  {
+    "cursor-cloud": {
+      "personal": {"keyEnv": "CURSOR_API_KEY"},
+      "work": {"keyEnv": "CURSOR_API_KEY_WORK"}
+    },
+    "grok-cloud": {
+      "work": {"keyEnv": "GROK_API_TOKEN_WORK"},
+      "personal": {"profile": "managed"}
+    },
+    "claude-code": {"work": {"profile": "managed"}},
+    "cursor-cli": {"work": {"profileDir": "/srv/apex/cursor-work"}}
+  }
+  ```
+
+  Use `apex_harness_sessions {"operation":"capabilities"}` for account
+  discovery, then pass `account` with the selected provider for list, status,
+  transcript, or a capability probe. Pass the same alias to
+  `apex_harness_issue` when checking a transcript. Account continuations bind
+  to the provider, credential, and request. Omitting `account` uses the
+  existing host configuration. Grok accounts can use a Cursor-compatible
+  Cloud Agents API key or a private Grok Build CLI profile. API accounts can
+  read retained runs by `runId`. CLI profiles read session transcripts and
+  use `GROK_HOME` for sign-in. Omitting `account` uses the existing Grok CLI login.
+
+  Use `apex_claude_agents {"verb":"capabilities"}` to discover Claude Code
+  profile aliases, and `{"verb":"auth","account":"work"}` to check the
+  selected login. Each profile must be owned by the MCP user with mode `0700`.
+  In a private terminal on that host, run the login command for the alias.
+  Claude Code prints the approval link and accepts the one-time code at its
+  terminal prompt. The same helper checks the saved identity and opens the
+  live cloud session picker.
+
+  ```sh
+  node tools/mcp/claude-code-profile.mjs login work
+  node tools/mcp/claude-code-profile.mjs status work
+  node tools/mcp/claude-code-profile.mjs sessions work
+  ```
+
+  The picker uses the alias's subscription login. A named profile's
+  MCP `list` reads its `apex-claude-agents.json` address book, using the existing
+  `{"version":1,"sessions":[...]}` format, and the private
+  `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
+  references. Use the picker to see live cloud history and open a transcript.
+
+  Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
+  to check a configured alias. A key binding is checked against the Cursor Cloud
+  Agents identity endpoint. A missing or rejected key returns its binding name
+  and the Cursor API keys page for `cursor-cloud` accounts. An agent whose own
+  executor needs a key can request a Vault-backed binding through its Cloud
+  Environment. Cursor CLI sign-in uses its private `cursor-cli` profile.
+  Cursor Cloud Agents reads use the `cursor-cloud` API key.
+
+  For link sign-in, set `APEX_HARNESS_AUTH_DIR` to a short absolute directory
+  owned by the MCP user with mode `0700`. `APEX_CLAUDE_AUTH_DIR` remains an
+  alias. Use a dedicated account and a persistent MCP server, then call the
+  shared tool with `operation: "begin"`. An authenticated profile is reused.
+  Aliases configured with `{"profile":"managed"}` initialize their own private
+  directory under `profiles/<provider>/<account>` in that auth directory on
+  the first sign-in. Status checks leave missing directories alone. An explicit
+  `profileDir` still points to an existing dedicated profile.
+  Grok uses `grok login --device-auth`. Cursor CLI uses `agent login` with its
+  own configuration directory, owner-only file storage, and browser launch
+  disabled. Set `APEX_GROK_BIN` or `APEX_CURSOR_BIN` when the installed CLI
+  is outside `PATH`. Browser approval completes those requests in the provider
+  CLI. For Claude, the response also includes the private operator command.
+  Run that command on the MCP host and enter the code at its hidden prompt
+  or bind it temporarily as `APEX_CLAUDE_AUTH_CODE`. Remove that binding after use.
+
+  To poll, send `operation: "status"` with the same provider, account, and
+  `requestId`. Requests expire after ten minutes and stay within one MCP
+  process. The existing `apex_claude_auth` tool remains available for Claude.
 
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.

@@ -1259,7 +1259,7 @@ test("real child transport uses argv/stdin without shell expansion and handles a
 test("MCP descriptor is compact and exposes honest read-only hints", async () => {
   const descriptor = CLAUDE_CATALOG[0];
   assert.equal(descriptor.name, "apex_claude_agents");
-  assert.deepEqual(Object.keys(descriptor.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
+  assert.deepEqual(Object.keys(descriptor.inputSchema.properties), ["verb", "account", "id", "options", "dryRun"]);
   assert.deepEqual(descriptor.inputSchema.properties.verb.enum, Object.keys(CLAUDE_OPTIONS));
   const validate = new Ajv({ strict: false }).compile(descriptor.inputSchema);
   assert.equal(validate({ verb: "status" }), false, "the schema refuses a verb that is not supported");
