@@ -1003,7 +1003,7 @@ function fitHud() {
       if (b && b.width && s.width && s.right > b.left - 8 && s.left < b.right + 8
           && s.top < b.bottom && b.top < s.bottom) clash = true;
       else {
-        const ann = typeof document !== "undefined" ? document.getElementById("announce") : null;
+        const ann = els.announce;
         if (ann && !manualHud(ann) && !ann.hidden && !ann.hasAttribute("data-lane-collapsed")) {
           const a = ann.getBoundingClientRect();
           if (a.width > 0 && s.width && s.left < a.right - 0.5 && a.left < s.right - 0.5
