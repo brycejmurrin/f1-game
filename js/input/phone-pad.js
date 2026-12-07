@@ -24,7 +24,7 @@
 
 const PhonePad = (function () {
   const {
-    PROTO, EVENTS, NAV_REPEAT, encodeAck,
+    PROTO, NAV_REPEAT, encodeAck,
     decodeSample, encodeHud, encodeHaptic, encodeHello, decodeEvent,
     teamHex, padUrl, EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS, pairFailReason,
   } = PhonePadCodec;
