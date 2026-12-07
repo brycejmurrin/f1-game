@@ -84,7 +84,7 @@ function listReadiness(result) {
     visibleSessions, hasMore };
 }
 
-function githubRepository(value) {
+export function githubRepository(value) {
   if (typeof value !== "string") return null;
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9-]+\/[\w.-]+)\/?$/i.exec(value);
   return match ? match[1].replace(/\.git$/i, "").toLowerCase() : null;

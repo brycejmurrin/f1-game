@@ -241,6 +241,8 @@ const TrackMesh = (function () {
       const apexGap = (tf, f) => { const d = Math.abs(wrap01(tf) - f); return d > 0.5 ? 1 - d : d; };
       zones.forEach((z, i) => {
         if (centre[i] !== null) return;
+        // A `turn:` zone with no def.turns to resolve against: skip it (its frac would read 0, the start line).
+        if (Number.isFinite(z.turn)) { try { Log.warn("track", "bankZones: " + def.id + " turn " + z.turn + " has no def.turns — skipped"); } catch (_) { /* bare VM */ } return; }
         const f = wrap01((z.frac || 0) * mirror + TrackSpace.sceneryOriginDelta(def));
         centre[i] = f;
         if (!turns) return;
@@ -268,7 +270,8 @@ const TrackMesh = (function () {
       }
 
       zones.forEach((z, i) => {
-        const half = Math.max(1, Math.round((z.widthM || 40) / ds / 2));
+        if (centre[i] === null) return;
+        const half =Math.max(1, Math.round((z.widthM || 40) / ds / 2));
         const outer = Math.tan((z.angleDeg ?? 18) * Math.PI / 180);
         const inner = Number.isFinite(z.insideAngleDeg) ? Math.tan(z.insideAngleDeg * Math.PI / 180) : outer;
         const mean = (inner + outer) / 2;
@@ -598,7 +601,8 @@ const TrackMesh = (function () {
     for (const z of def.kerbStrips || []) {
       const r = TrackSpace.sceneryRange(def, z[0], z[1]), right = (def.reverse ? -z[2] : z[2]) > 0;
       const m = right ? R : L, lo = z[3] != null ? z[3] : 0.8, hi = z[4] != null ? z[4] : 1.9;
-      const k0 = M4.wrapIndex(r.s0 * n, n), span = (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
+      // sceneryRange's whole lap is {0, 1}, and wrapIndex(n, n) = 0 would make it one node: span every node.
+      const k0 = M4.wrapIndex(r.s0 * n, n), span = r.s1 - r.s0 >= 1 - 1e-9 ? n - 1 : (M4.wrapIndex(r.s1 * n, n) - k0 + n) % n;
       for (let i = 0; i <= span; i++) {
         const k = (k0 + i) % n, o = 4 * k + (right ? 2 : 0);
         B[o] = m[k] ? Math.min(B[o], lo) : lo; B[o + 1] = m[k] ? Math.max(B[o + 1], hi) : hi; m[k] = 1;

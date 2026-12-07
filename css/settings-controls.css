@@ -189,7 +189,12 @@
    and the bottom of the button clipped at max scroll. Extra tap+pad on
    the shared body also covers STEERING & ASSISTS (AIDS open under BACK). */
 #pm-panel-controls { padding-bottom: var(--tap); }
-#pm-settings-body { padding-bottom: calc(var(--tap) + var(--pad)); }
+#pm-settings-body {
+  padding-bottom: calc(var(--tap) + var(--pad));
+  /* .pane only sets scroll-padding-block: var(--gap); match the end pad so a
+     focused last row scrolls clear of the bottom edge, not flush to it (#8977). */
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
 /* The dialog already hides overflow (dialog-platform.css). Nested groups
    must not become a second scroller — at 500x385 the pane AND the page
    both showed a bar, and the last fold sat under BACK. */

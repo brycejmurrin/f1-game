@@ -51,6 +51,9 @@
     // DESKTOP TIERS (tsl-gi.js buildPlan): which extra variants to build. Absent = today's pass set, nothing else built.
     const HI = ctx.hi || null;
     const CSL = !!ctx.contactSS;   // APEX contactSS: tlx.js passes it only on a desktop-class adapter
+    // APEX wetHi (#7919 m4, D6 A: TLX only): the hi composite reads the lit pass's puddle tag (1 - 0.04 x puddle) and
+    // keeps puddle reflections sharp while the damp film keeps its blur. False builds today's hi composite and key.
+    const WET_HI = !!(ctx.wetHi && HI && HI.ssrHi);
     const GIM = typeof window !== "undefined" && window.TLXShaders && window.TLXShaders.gi || null;
     // URL-only A/B (D-027), latched at graph build. Default keeps the shipped graph.
     let labs = [];
@@ -947,12 +950,14 @@
         // The gap between categories bounds filtering/MSAA edge transitions.
         const carPx = float(0.0).toVar();
         const roadPx = float(0.0).toVar();
+        const poolPx = hi && WET_HI ? float(0.0).toVar() : null;   // wetHi: 1 inside a puddle, 0 on the film
         If(C.ssrOk.greaterThan(0.5)
           .and(C.reflect.greaterThan(0.001).or(C.carReflect.greaterThan(0.001)))
           .and(vUV.y.lessThan(C.ssrTopUV)), () => {
           const receiverTag = tagT.sample(TL(hazeUV)).r;
           carPx.assign(smoothstep(0.42, 0.55, receiverTag).oneMinus());
           roadPx.assign(smoothstep(0.85, 0.95, receiverTag));
+          if (poolPx) poolPx.assign(select(receiverTag.greaterThan(0.955), clamp(float(1.0).sub(receiverTag).div(0.04), 0.0, 1.0), float(0.0)));
         });
         // Gate ported exactly from COMPOSITE_FS (js/render/glx/shaders/glsl-post.js):
         // car-paint pixels only march when the CAR reflection knob is live,
@@ -1097,6 +1102,7 @@
                 C.carReflect.mul(carSoft.mul(0.030).add(0.006)),
                 C.reflect.mul(clamp(C.ssrTopUV.sub(vUV.y).div(C.ssrTopUV), 0.0, 1.0).mul(0.022).add(0.010))).toVar();
               streak.mulAssign(mix(float(0.3), float(1.6), clamp(hitDist.div(25.0), 0.0, 1.0)));
+              if (poolPx) streak.mulAssign(poolPx.mul(0.75).oneMinus());   // wetHi: still water barely smears
               const sTap = (k) => sceneT.sample(TL(hitUV.add(vec2(0.0, streak.mul(k))))).rgb;
               const w0 = 0.30, w1 = 0.24, w2 = 0.15, w3 = 0.08, w4 = 0.04;
               If(quality.greaterThan(1.5), () => { hitCol.assign(sTap(0.0)); })
@@ -1114,6 +1120,7 @@
               if (hi) {
                 If(hq, () => {
                   const rough = select(carDom, carSoft, float(0.55)).mul(clamp(hitDist.div(30.0), 0.15, 1.0)).toVar();
+                  if (poolPx) rough.mulAssign(poolPx.mul(0.85).oneMinus());   // wetHi: the puddle mirrors, the film blurs
                   const sx = rough.mul(C.reflTexel.x).mul(6.0).toVar();
                   const rAcc = vec3(hitCol).toVar();
                   const rW = float(1.0).toVar();
@@ -1279,7 +1286,7 @@
     // tlx-post.js swaps composite.mat between these two per frame (the shed / cinema can turn the extras off).
     if (HI && GIM && (HI.ssrHi || HI.ssgi)) {
       composite.matBase = composite.mat;
-      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + ssrReceiverKey + hdrPeakKey);
+      composite.matHi = passMaterial(compositeFrag(true), "tlx-post-comp-hi" + (WET_HI ? "+wet" : "") + ssrReceiverKey + hdrPeakKey);
       composite.tex.gi = giTexN; composite.giOffTex = giOffTex;
     }
 

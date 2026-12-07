@@ -68,8 +68,9 @@ const FEATURES = F({
 // cloudsVol (#7919 m8a): TLX sky marches that same deck (tsl-sky.js). The flat grade stays (m8b).
 // lensWaterHi (#7919 m5b): rain on the lens refracts from every onboard camera (droplets.js, visor-optics.js).
 // fogVol (#7919 m7): the god-ray march adds the scene fog and, past the near sun map, the far cascades (tlx-post.js).
+// wetHi (#7919 m4, D6 A): TLX wet road: film ripples, sharp puddle mirror vs a blurred film (tsl-lit.js, tsl-post.js).
 // F, not Object.freeze: this eager file's wall has no slack.
-const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
+const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1, wetHi: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }
@@ -130,7 +131,7 @@ function needsBundle() {
 }
 function feature(name, building = false, ignoreShed = false) {
   if (automaticEffects.has(name)) {
-    if (phoneDetail()) return false;
+    if (phoneDetail()) return !1;
     if (tierIsAutomatic === undefined) {
       const preset = presetById(gstore()?.get("gfxPreset", "high")) || presetById("high");
       tierIsAutomatic = preset.tier === 0;
@@ -139,14 +140,14 @@ function feature(name, building = false, ignoreShed = false) {
   }
   if (optInEffects.has(name)) return option(name, false);
   if (APEX[name]) {
-    if (phoneDetail()) return false;
+    if (phoneDetail()) return !1;
     try {
       const o = gstore()?.raw("apex26.gfxx." + name);
       return o === "0" ? false : o === "1" || option(name, apexPreset());
     } catch (_) { return false; }
   }
   const need = FEATURES[name];
-  if (!need) return false;
+  if (!need) return !1;
   try { const o = gstore() && gstore().raw("apex26.gfxx." + name); if (o === "0") return false; if (o === "1") return true; } catch (_) { /* no override */ }
   const have = detail() + (_cinema && detail() >= 2 ? 1 : 0);
   if (!option(name, have >= need) || (need === 3 && !_cinema && !building)) return false;

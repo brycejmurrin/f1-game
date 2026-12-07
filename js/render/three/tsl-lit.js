@@ -175,6 +175,8 @@
     const carShadowOn = !!(shadowOn && SHD.S.carEnabled && SHD.carTex);
     // APEX shadowUhd (#7919 m6): tlx-shadow.js sets this only with GfxQuality.feature("shadowUhd") and float32-filterable. Off builds today's taps.
     const SHADOW_UHD = !!(SHD && SHD.shadowUhd);
+    // APEX wetHi (#7919 m4, D6 A: TLX only): film ripples, a glassier pool, the puddle in the SSR tag (tsl-post.js).
+    const WET_HI = (() => { try { return GfxQuality.feature("wetHi") === true; } catch (_) { return false; } })();
     const uhdPt = (i) => { const r = Math.sqrt((i + 0.5) / 24) * 1.2, a = i * 2.39996322972865332; return [r * Math.cos(a), r * Math.sin(a)]; }; // Vogel disk, radius 1.2; far 16, near 24
     const blk16 = (btap) => { const g = [-1, -1 / 3, 1 / 3, 1]; let z = btap(g[0], g[0]); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (x || y) z = min(z, btap(g[x], g[y])); return z; };
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);
@@ -2365,7 +2367,9 @@
           // RAIN RIPPLES — js/render/glx/shaders/glsl-lit.js, constant for constant:
           // two cell grids of impact rings, a normal tilt on the pooled water that
           // the GGX lobes and the sky reflection below read (N is a toVar).
-          If(puddle.greaterThan(0.001).and(U.rain.greaterThan(0.001)), () => {
+          // wetHi: the sealed film ripples too, at half the pool's tilt (porous ground drinks the drops).
+          const rippleW = WET_HI ? max(puddle, wet.mul(porous.oneMinus()).mul(0.5)).toVar() : puddle;
+          If(rippleW.greaterThan(0.001).and(U.rain.greaterThan(0.001)), () => {
             const ring = (sc, seed, hseed, rate) => {
               const rp = wp.xz.mul(sc).add(seed);
               const ci = floor(rp), cf = fract(rp).sub(0.5);
@@ -2377,7 +2381,7 @@
               return cos(ph).mul(cf.div(r)).mul(amp);
             };
             const rg = ring(1.7, 0.0, 0.0, 0.8).add(ring(2.9, 7.3, 19.0, 1.3)).toVar();
-            N.assign(normalize(N.add(vec3(rg.x, 0.0, rg.y).mul(U.rain.mul(puddle).mul(0.10)))));
+            N.assign(normalize(N.add(vec3(rg.x, 0.0, rg.y).mul(U.rain.mul(rippleW).mul(0.10)))));
           });
           // Porous as a FRACTION of the road result — mirrors js/render/glx/shaders/glsl-lit.js.
           // The two coefficients were transposed here as they were in GLX: mix(a,b,t)
@@ -2392,6 +2396,7 @@
           wetSheen.assign(wet.mul(porous.oneMinus()));
           rough.assign(mix(rough, filmRough || 0.30, wetSheen));
           rough.assign(mix(rough, 0.02, puddle));   // near-mirror inside the pool
+          if (WET_HI) rough.assign(mix(rough, 0.008, puddle));   // wetHi: glassier still
           a.assign(rough.mul(rough));
           f0.assign(mix(f0, vec3(0.04), wetSheen.mul(0.6)));   // thin water film dielectric
         });
@@ -3189,7 +3194,8 @@
         // Without the post chain (direct to canvas) the tag stays off.
         return vec4(color, SSR_TAG
           ? select(carPaint.greaterThan(0.001), float(0.35),
-            select(porous.greaterThan(0.5).and(matU.alpha.greaterThanEqual(1.0)), float(0.75), matU.alpha))
+            select(porous.greaterThan(0.5).and(matU.alpha.greaterThanEqual(1.0)), float(0.75),
+              WET_HI ? select(matU.alpha.greaterThanEqual(1.0), puddle.mul(-0.04).add(1.0), matU.alpha) : matU.alpha))
           : matU.alpha);
       })();
     }
@@ -3463,7 +3469,7 @@
       const crowd = !!o.crowd && !!o.instanced && !o.chunked;   // CROWD LIFE: the seated-figure batches only
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
         : (_sharedPos || (_sharedPos = vertexMotionNode()));
-      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
+      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to
       // compile the single-target key, then the MRT key on the next present.

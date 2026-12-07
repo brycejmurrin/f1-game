@@ -6,6 +6,7 @@ import { createConnection, createServer } from "node:net";
 import path from "node:path";
 import { runClaude } from "../ci/claude-agents.mjs";
 import { ACCOUNT_SCHEMA, harnessAccounts, harnessAuthDirectory, harnessCliEnv, selectHarnessAccount } from "./apex-harness-accounts.mjs";
+import { grokBuildMajor } from "./apex-harness-grok.mjs";
 
 const REQUEST_ID_SCHEMA = { type: "string", pattern: "^[a-f0-9]{24}$" };
 const requestPattern = new RegExp(REQUEST_ID_SCHEMA.pattern);
@@ -55,7 +56,16 @@ function cliAuth(provider, env) {
 
 async function authStatus(provider, env, cwd, signal) {
   const cli = cliAuth(provider, env);
-  const result = await runClaude(cli.verify, { env, cwd, signal, executable: cli.bin, timeoutMs: 15_000 });
+  const runOptions = { env, cwd, signal, executable: cli.bin, timeoutMs: 15_000 };
+  if (provider === "grok-cloud") {
+    const version = await runClaude(["--version"], runOptions);
+    if (version.error === "cli_unavailable") return "cli_unavailable";
+    if (version.error || version.exit !== 0) return "auth_unavailable";
+    const major = grokBuildMajor(version.stdout);
+    if (major === 1) return "unsupported";
+    if (major === null || major < 2) return "auth_unavailable";
+  }
+  const result = await runClaude(cli.verify, runOptions);
   if (result.error) return result.error === "cli_unavailable" ? "cli_unavailable" : "auth_unavailable";
   if (provider === "cursor-cli") {
     const output = `${result.stdout}\n${result.stderr}`;
@@ -248,6 +258,8 @@ export function createHarnessApproval({ env = process.env, mock = () => false, f
     const cliEnv = harnessCliEnv(env, provider, profile);
     const { method } = cliAuth(provider, cliEnv);
     const status = await authStatus(provider, cliEnv, profile, signal);
+    if (status === "unsupported") return { ok: true, provider, account, method, status,
+      next: "Use Grok Build 2.x on the MCP host for Cloud sign-in." };
     if (operation === "status" || status !== "login_required") return { ok: true, provider, account, method, status };
     const id = randomBytes(12).toString("hex");
     const socket = socketPath(env, id);
