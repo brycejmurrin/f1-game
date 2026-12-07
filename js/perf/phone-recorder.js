@@ -46,7 +46,7 @@ const PhoneRecorder = (function () {
     "Each file records its renderer path in every sample. Quick facts: QUICK 30s.",
   ];
 
-  const r2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
+  function r2(n) { return PerfSpans.r2(n); }
   const g = () => (typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {}));
   // The game's modules are top-level `const`s: lexical globals, NOT window properties, so
   // window.PerfGov is undefined on a real page. Read them by name through typeof, over window.

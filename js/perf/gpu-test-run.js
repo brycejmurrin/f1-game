@@ -33,8 +33,8 @@ const GpuTestRun = (function () {
   const soakBoost = (on) => { try { return typeof SoakRun !== "undefined" && SoakRun.boost ? SoakRun.boost(on) : false; } catch (_) { return false; } };
   const TOTAL_MIN = Math.ceil(PHASES.length * (SETTLE_MS + MEASURE_MS) / 60000 * 10) / 10 + 0.2;
 
-  const r2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
-  function pct(sorted, q) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))] : null; }
+  function r2(n) { return PerfSpans.r2(n); }
+  function pct(sorted, q) { return PerfSpans.pct(sorted, q); }
   // One phase's numbers from its raw samples. Pure: tests/unit/gpu-test-run.test.mjs.
   function phaseStats(deltas, gpuMs, counts) {
     const d = deltas.slice().sort((a, b) => a - b), gp = gpuMs.filter((x) => x >= 0).sort((a, b) => a - b);

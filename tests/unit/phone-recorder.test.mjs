@@ -18,6 +18,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = readFileSync(join(ROOT, "js/perf/phone-recorder.js"), "utf8");
+const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
 const RATE_SRC = readFileSync(join(ROOT, "js/perf/render-rate.js"), "utf8");
 
 function renderRate(mode) {
@@ -26,9 +27,15 @@ function renderRate(mode) {
   return R;
 }
 
+const perfR2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
+const perfPct = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))] : null);
+
 function load(extra) {
-  const sandbox = Object.assign({ Math, JSON, Object, Array, String, Number, Date, Promise, Blob, File, Map, isFinite, setTimeout }, extra || {});
+  const { PerfSpans: perfStub, ...rest } = extra || {};
+  const sandbox = Object.assign({ Math, JSON, Object, Array, String, Number, Date, Promise, Blob, File, Map, isFinite, setTimeout }, rest);
   sandbox.globalThis = sandbox;
+  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct }, perfStub || {});
+  vm.runInNewContext("const PerfSpans = __perfSpansStub;", sandbox, { filename: "vm-snippet:perf-spans-stub" });
   return vm.runInNewContext(SRC + "\n;PhoneRecorder", sandbox, { filename: absSrc("js/perf/phone-recorder.js") });
 }
 
@@ -302,6 +309,7 @@ test("reads game modules that are top-level consts, not window properties (the r
     tier: () => 1, userTier: () => 0, autoShed: () => 0, autoRes: () => true, scaleFutile: () => false, tierFutile: () => false };
     const GLX = { getRenderScale: () => 0.9 }; const GfxQuality = { current: () => "high" };`, ctx);
   assert.equal(ctx.PerfGov, undefined, "the premise: not a property of the global object");
+  vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
   const PR = vm.runInContext(SRC + "\n;PhoneRecorder", ctx, { filename: absSrc("js/perf/phone-recorder.js") });
   const s = PR.liveEnv().sample();
   assert.equal(s.frame.frames, 77);
