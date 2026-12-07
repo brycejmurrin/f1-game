@@ -6,7 +6,7 @@ session, plus the tree checks skills route to by name (`apex_help {tool}` is the
 full text `tools/list` shortens; `apex_garage`, `apex_track` and `apex_shot_survey`
 are sessions over one CLI each; `apex_job_*` run the minutes-long ones in the
 background). A CLI that already prints JSON is not wrapped (2026-11-03 reset,
-§Wrap map); vendor tools are reads only (§Per vendor).
+§Wrap map); vendor tools are reads only, except `apex_claude_cloud_control` (§Per vendor).
 
 ```
 need → skill (when / don'ts)
@@ -429,7 +429,10 @@ personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the durable coordination record.
 A Claude session reaches its own children through the host's session tools.
-The dedicated F1 control below is configured separately. What that means on this surface:
+**Exception** (Bryce, 2026-12-07, relayed on PR #9027): `apex_claude_cloud_control`
+may start and message F1 Claude Code cloud sessions, only through a dedicated
+account's private CLI profile (`APEX_CLAUDE_CLOUD_PROFILE_DIR`), never Bryce's
+personal login. Every other vendor tool stays reads only. What that means on this surface:
 
 - `apex_cursor_agents` is **reads only**: `list`, `status`, `wait`, `usage`,
   `artifacts`, `artifact`, `transcript`, `call`, `digest`, `allowed`. List and
@@ -714,7 +717,7 @@ These stay CLI-only on purpose. The MCP must refuse if asked to grow them.
 | `report-server.mjs` | Binds `0.0.0.0` | skill **mcp-probe** |
 | `cdmcp-*` / `mcp-cli.mjs` / `chrome-devtools-mcp.sh` / `probe-mcp.py` | Other catalogs / daemons | **mcp-probe** |
 | a TinyFish proxy or `tinyfish_*` bridge | Egress-blocked in-container; the in-repo wrapper never answered and left 2026-11-03. Keys never belong in the tree | **deploy-research** (host fetch / WebFetch / the hosted connector) |
-| `cursor-agents.mjs launch\|followup\|cancel\|archive\|delete`, `claude -p --cloud`, any Codex Cloud control | Acts through Bryce's personal login (§Per vendor); the CLI subcommands are his shell's, never an agent's | GitHub: the PR body, labels and comments |
+| `cursor-agents.mjs launch\|followup\|cancel\|archive\|delete`, a raw `claude -p --cloud`, any Codex Cloud control | Acts through Bryce's personal login (§Per vendor); the CLI subcommands are his shell's, never an agent's | GitHub: the PR body, labels and comments; for F1 Claude sessions, `apex_claude_cloud_control` (dedicated profile) |
 | github.io / `target=deploy` | Pages is never reached from `apex_*` or a container browser | **deploy-research** |
 
 ## How to call (Cloud)

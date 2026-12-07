@@ -3326,11 +3326,12 @@ function extras() {
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
 // (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor tools are reads only (2026-11-03): no agent
-// session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
+// session starts or messages another agent through Bryce's personal logins. One exception (Bryce, 2026-12-07, PR #9027):
+// apex_claude_cloud_control on a dedicated profile (docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
   "VENDOR — scoped reads: apex_harness_sessions; compatibility reads: apex_cursor_agents and apex_claude_agents; Claude Code cloud control: apex_claude_cloud_control. " +
-    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
+    "The reads never send, launch or steer; only apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). GitHub (PR body, labels, comments) is the bus.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
