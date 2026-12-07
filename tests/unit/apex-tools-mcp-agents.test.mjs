@@ -13,9 +13,58 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { createClaudeTools } from "../../tools/mcp/apex-claude-agents.mjs";
+import { createClaudeApproval, submitClaudeApproval } from "../../tools/mcp/apex-claude-auth.mjs";
 import { initRepo } from "../helpers/git-fixture-env.mjs";
 
 const AID = "bc-11111111-2222-3333-4444-555555555555";
+
+test("Claude approval accepts a code over the private socket and scopes status to its alias", async (t) => {
+  const root = mkOutsideTemp("apex-auth-");
+  const profile = path.join(root, "profile");
+  fs.mkdirSync(profile, { mode: 0o700 });
+  const bin = path.join(root, "claude");
+  fs.writeFileSync(bin, `#!${process.execPath}
+const fs = require("node:fs");
+if (process.env.ANTHROPIC_API_KEY_B || process.env.APEX_CLAUDE_AUTH_CODE) process.exit(2);
+if (process.argv[3] === "status") {
+  const loggedIn = fs.existsSync("signed-in");
+  console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? "claude.ai" : "none" }));
+  process.exit(loggedIn ? 0 : 1);
+}
+console.log("https://claude.ai/oauth/authorize?test-approval");
+require("node:readline").createInterface({ input: process.stdin }).once("line", code => {
+  if (code !== "approval-fixture#do-not-log") process.exit(3);
+  fs.writeFileSync("signed-in", "yes");
+  process.exit(0);
+});
+`, { mode: 0o700 });
+  const env = { ...cleanEnv(), APEX_CLAUDE_BIN: bin, APEX_CLAUDE_AUTH_DIR: root, ANTHROPIC_API_KEY_B: "fixture-key",
+    APEX_CLAUDE_AUTH_CODE: "fixture-binding", APEX_HARNESS_ACCOUNTS: JSON.stringify({ "claude-code": {
+      work: { profileDir: profile }, other: { profileDir: profile },
+    } }) };
+  const auth = createClaudeApproval({ env });
+  t.after(() => { auth.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  const begin = { operation: "begin", account: "work" };
+  assert.equal((await auth.handle({ ...begin, code: "fixture" })).error, "bad_args");
+  const started = await auth.handle(begin);
+  assert.equal(started.status, "waiting", JSON.stringify(started));
+  assert.equal(started.approvalUrl, "https://claude.ai/oauth/authorize?test-approval");
+  assert.equal(fs.statSync(path.join(root, `${started.requestId}.sock`)).mode & 0o777, 0o600);
+  assert.equal((await auth.handle(begin)).error, "approval_pending");
+  const status = { operation: "status", requestId: started.requestId, account: "work" };
+  assert.equal((await auth.handle({ ...status, account: "other" })).error, "request_not_found");
+  assert.equal((await auth.handle(status)).approvalUrl, undefined);
+  assert.equal(await submitClaudeApproval(started.requestId, "approval-fixture#do-not-log", env), true);
+  let result;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    result = await auth.handle(status);
+    if (result.status === "authenticated") break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(result.status, "authenticated", JSON.stringify(result));
+  assert.equal(fs.existsSync(path.join(root, `${started.requestId}.sock`)), false);
+  assert.deepEqual(await auth.handle(begin), { ok: true, account: "work", status: "authenticated" });
+});
 
 test("named harness reads use the chosen credential and bind paging to that account", async (t) => {
   const root = mkOutsideTemp("apex-harness-accounts-");

@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 /** @doc Open Claude Code sign-in or the cloud session picker in an operator's private terminal. */
 import { spawnSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { harnessAccounts, harnessCliEnv, selectHarnessAccount } from "./apex-harness-accounts.mjs";
+import { submitClaudeApproval } from "./apex-claude-auth.mjs";
 
 const help = `Usage: node tools/mcp/claude-code-profile.mjs <status|login|sessions> <account>
+       node tools/mcp/claude-code-profile.mjs approve <requestId>
 Configure the alias in APEX_HARNESS_ACCOUNTS under claude-code.
 Use login in a private terminal and enter the approval code at Claude Code's prompt.
+Use approve to submit a code privately for an MCP approval request.
 Use sessions to open the interactive Claude Code cloud session picker.`;
 
 const fail = (message) => {
@@ -13,9 +18,28 @@ const fail = (message) => {
   process.exitCode = 1;
 };
 
-function main(args) {
+function readPrivateCode() {
+  return new Promise((resolve) => {
+    const muted = new Writable({ write(_chunk, _encoding, done) { done(); } });
+    const input = createInterface({ input: process.stdin, output: muted, terminal: true, historySize: 0 });
+    process.stderr.write("Paste the Claude approval code and press Enter. The terminal hides the code.\n");
+    input.on("SIGINT", () => input.close());
+    input.once("close", () => resolve(""));
+    input.question("", (code) => { resolve(code.trim()); input.close(); });
+  });
+}
+
+async function main(args) {
   if (args.length === 1 && args[0] === "--help") return console.log(help);
   const [operation, account] = args;
+  if (args.length === 2 && operation === "approve") {
+    const binding = process.env.APEX_CLAUDE_AUTH_CODE?.trim();
+    delete process.env.APEX_CLAUDE_AUTH_CODE;
+    if (!binding && !process.stdin.isTTY) return fail("Use a private terminal or a temporary APEX_CLAUDE_AUTH_CODE secret binding.");
+    const code = binding || await readPrivateCode();
+    if (!await submitClaudeApproval(account, code)) return fail("The private approval was declined or the request has expired.");
+    return console.log("Approval submitted. Check its status through Apex.");
+  }
   if (args.length !== 2 || !["status", "login", "sessions"].includes(operation)) return fail(help);
   if (operation !== "status" && (!process.stdin.isTTY || !process.stdout.isTTY)) {
     return fail("Use an interactive private terminal for this operation.");
@@ -65,4 +89,4 @@ function main(args) {
   if (!signedIn) process.exitCode = 1;
 }
 
-main(process.argv.slice(2));
+await main(process.argv.slice(2));

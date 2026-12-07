@@ -2006,6 +2006,11 @@
       "presentation": "native",
       "preserve": "Existing-server descriptor and handler exports; MCP text must mirror structuredContent and preserve isError and dryRun. Not a standalone server."
     },
+    "tools/mcp/apex-claude-auth.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Alias-scoped approval link and status; the one-time code is received only through a private local socket"
+    },
     "tools/mcp/apex-evidence-compare.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

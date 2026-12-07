@@ -370,9 +370,7 @@ pass-through wraps whose CLI already prints JSON — `apex_locations`
 `apex_diagnostics` (`perf/diagnostics.mjs`; its four job kinds stay on
 `apex_job_start`). The vendor tools kept their reads only (§Per vendor). Every
 wrap a skill names by name stayed (`grep -r apex_ .claude/skills`). Post-reset
-adds raised the roster again — the wrap table below is current (41 wraps as of
-2026-12); use `tools/list` / `apex_help` for live counts, not the historical
-34.
+adds raised the roster again. Use `tools/list` or `apex_help` for the live count.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |
@@ -396,6 +394,7 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
+| `apex_claude_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_inbox` | `mcp/apex-harness-inbox.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
@@ -563,6 +562,22 @@ through this server. What that means on this surface:
   `{"version":1,"sessions":[...]}` format, and the private
   `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
   references. Use the picker to see live cloud history and open a transcript.
+
+  For agent-initiated sign-in, the MCP host operator can set
+  `APEX_CLAUDE_AUTH_DIR` to a short absolute directory owned by the MCP user
+  with mode `0700`. Use a dedicated account alias and a persistent MCP server.
+  Call `apex_claude_auth` with `{"operation":"begin","account":"work"}`.
+  The result contains a Claude approval URL, a request ID and an operator
+  command. Approve the link and run the command on the MCP host. It accepts
+  the code at a hidden prompt or from a temporary `APEX_CLAUDE_AUTH_CODE`
+  secret on that same host. Remove the temporary binding after use.
+
+  Poll with `{"operation":"status","account":"work","requestId":"…"}`.
+  Approval requests expire after ten minutes and are scoped to the same
+  account and MCP process. An already signed-in profile returns
+  `authenticated` without starting a new request. A code belongs in the
+  private handoff. An agent whose own executor needs a separate API key can
+  request a Vault-backed binding through that executor's Cloud Environment.
 
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.

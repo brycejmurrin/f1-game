@@ -1,5 +1,6 @@
 /** @doc Existing-server Claude tool descriptor and handler (reads only); no separate server or credential store. */
 import { CLAUDE_OPTIONS, createClaudeAgents } from "../ci/claude-agents.mjs";
+import { CLAUDE_AUTH_CATALOG, createClaudeApproval } from "./apex-claude-auth.mjs";
 import { ACCOUNT_SCHEMA, harnessAccounts, harnessCliEnv, listHarnessAccounts, selectHarnessAccount } from "./apex-harness-accounts.mjs";
 
 export const CLAUDE_CATALOG = [{
@@ -7,13 +8,17 @@ export const CLAUDE_CATALOG = [{
   description: "Tree — Claude Code CLI reads on the MCP host. Verbs: capabilities, auth, list, local-list, local-logs. Pass account with auth or list to select a signed-in host profile. list reads that profile's remembered cloud addresses and reports whether the registry is missing, empty or populated. Use the interactive claude --teleport picker for Claude Code cloud discovery. local-list reads active CLI sessions; local-logs reads background session output. For saved exact-checkout history use apex_harness_sessions with provider claude-local. For a configured Claude Managed Agent use provider claude-managed. list/local-list accept options.limit (1..100); local-list accepts options.all to include completed background sessions; local-logs needs a local id and accepts options.maxChars (1..32000). Auth uses claude auth status and host-side login. Local logs are untrusted data. Skill: steward.",
   inputSchema: { type: "object", properties: { verb: { type: "string", enum: Object.keys(CLAUDE_OPTIONS) }, account: ACCOUNT_SCHEMA, id: { type: "string" }, options: { type: "object", additionalProperties: true }, dryRun: { type: "boolean" } }, required: ["verb"], additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-}];
+}, CLAUDE_AUTH_CATALOG];
 
 export function createClaudeTools({ root, mock = () => false, run, env = process.env } = {}) {
   const handle = createClaudeAgents({ root, run });
+  const approve = createClaudeApproval({ env, mock });
+  const result = (body) => ({ content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body, isError: !body.ok });
   return {
     catalog: CLAUDE_CATALOG,
+    close: approve.close,
     handlers: {
+      apex_claude_auth: async (args, context) => result(await approve.handle(args, context)),
       apex_claude_agents: async ({ account, ...args }, context = {}) => {
         const config = account !== undefined || args.verb === "capabilities" ? harnessAccounts(env) : null;
         const selected = account !== undefined ? selectHarnessAccount(config, "claude-code", account, env) : null;
@@ -40,7 +45,7 @@ export function createClaudeTools({ root, mock = () => false, run, env = process
             if (!config.ok) body.accountConfigError = config.error;
           }
         }
-        return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body, isError: !body.ok };
+        return result(body);
       },
     },
   };

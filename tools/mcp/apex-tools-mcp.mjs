@@ -2864,10 +2864,10 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     } catch (e) { return refusalOf(e); }
   }
 
-  if (name === "apex_claude_agents") {
+  if (name === "apex_claude_agents" || name === "apex_claude_auth") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    return claudeTools().handlers.apex_claude_agents(args, { signal });
+    return claudeTools().handlers[name](args, { signal });
   }
   if (name === HARNESS_INBOX.name || name === "apex_harness_sessions" || name === "apex_harness_issue") {
     const gate = gateTreeArgs(args);
@@ -3134,6 +3134,7 @@ function cutAt(text, max) {
 }
 function compactDescription(name, d) {
   if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
+  if (name === "apex_claude_auth") return 'Tree — Claude Code sign-in approval with an operator handoff.';
   if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
   if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
   if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
@@ -3283,6 +3284,10 @@ async function cmdCall(name, argsJson) {
     log(`args must be JSON: ${e.message}`);
     return 2;
   }
+  if (name === "apex_claude_auth" && !mockMode() && !args?.dryRun) {
+    process.stdout.write(JSON.stringify({ ok: false, error: "persistent_mcp_required", message: "Use a persistent MCP connection for Claude approval." }) + "\n");
+    return 1;
+  }
   let result;
   try { result = await dispatch(name, args); }
   catch (e) {   // an unexpected throw is a failed call, not a stack trace
@@ -3321,7 +3326,7 @@ function extras() {
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
   "VENDOR READS ONLY — scoped sessions across harnesses: apex_harness_sessions; Cursor CLI wrapper: apex_cursor_agents; Claude CLI wrapper: apex_claude_agents. " +
-    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
+    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus. Claude sign-in with operator approval: apex_claude_auth.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
@@ -3464,6 +3469,7 @@ function cmdServe() {
     garageClose("stdio closed");
     // An open apex_track session would otherwise keep the server alive, holding the browser lock.
     if (extrasInst) extrasInst.closeAll("stdio closed");
+    claudeToolsInst?.close();
     process.exitCode = 0;
   };
   rl.on("line", (line) => {
