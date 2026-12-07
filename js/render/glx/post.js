@@ -222,7 +222,7 @@ const GLXPost = (function () {
         }
         if (msaaSamples < 2) msaaSamples = 0;
       } catch (e) { msaaSamples = 0; }
-      compU = locs(compProg, ["uScene", "uBloom", "uSSAO", "uAOTexel", "uGodray", "uHaveGodray", "uSsr", "uBloomAmt", "uBloomKnee", "uSunUV", "uFlareStr", "uExposure", "uSunShaft", "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uVignette", "uVigSoft", "uTone0", "uTone1", "uLift", "uGamma", "uGain", "uHdrGradeOn", "uCarReflect", "uDepth", "uReflTexel", "uReflect", "uSsrOk", "uChromAb", "uGrain", "uGrainTime", "uSharpen", "uBlackLift", "uWhitePoint", "uAcesA", "uAcesB", "uAcesC", "uAcesD", "uAcesE", "uSpeedBlur", "uDirt", "uLensDirt", "uHazeUV", "uHazeStr", "uHazeTime", "uShaftDecay", "uShaftSpread", "uFlareStreak", "uFlareStreak2"]);
+      compU = locs(compProg, ["uScene", "uBloom", "uSSAO", "uAOTexel", "uGodray", "uHaveGodray", "uSsr", "uBloomAmt", "uBloomKnee", "uSunUV", "uFlareStr", "uExposure", "uSunShaft", "uGradeShadow", "uGradeHi", "uGradeStr", "uContrast", "uVibrance", "uSaturation", "uTint", "uVignette", "uVigSoft", "uTone0", "uTone1", "uLift", "uGamma", "uGain", "uHdrGradeOn", "uCarReflect", "uDepth", "uReflTexel", "uTapTexel", "uReflect", "uSsrOk", "uChromAb", "uGrain", "uGrainTime", "uSharpen", "uBlackLift", "uWhitePoint", "uAcesA", "uAcesB", "uAcesC", "uAcesD", "uAcesE", "uSpeedBlur", "uDirt", "uLensDirt", "uHazeUV", "uHazeStr", "uHazeTime", "uShaftDecay", "uShaftSpread", "uFlareStreak", "uFlareStreak2"]);
       if (ssaoProg) ssaoU = locs(ssaoProg, ["uDepth", "uInvProj", "uProj", "uSunVS", "uTexel", "uStrength", "uContact", "uRadius"]);
       if (godrayProg) godrayU = locs(godrayProg, ["uDepth", "uShadowMap", "uInvVP", "uLightVP", "uEye", "uSunDir", "uSunColor", "uStr", "uTime", "uCloudCover", "uCloudSpeed", "uNumLights", "uLightPos[0]", "uLightCol[0]", "uLightRad[0]", "uLightDir[0]", "uLightCone[0]", "uLightVolW[0]", "uMist", "uLampStr", "uHgAniso", "uHgFloor", "uLampShadowMap", "uLampShadowVP", "uLampShadowIdx"]);
       if (ssrProg) ssrU = locs(ssrProg, ["uScene", "uDepth", "uInvProj", "uProj", "uUpVS", "uReflTexel", "uReflect", "uSsrOk", "uCarReflect", "uCarGloss", "uReflSkyHi", "uReflSkyLo", "uSsrQuality", "uSsrThick", "uSsrTopUV", "uSsrNear"]);
@@ -573,6 +573,7 @@ const GLXPost = (function () {
     // levels MUST load (they accumulate) and keep the plain bind. The default
     // framebuffer takes gl.COLOR, an FBO gl.COLOR_ATTACHMENT0 (WebGL2 §5.14).
     const _INV_COLOR = [gl.COLOR_ATTACHMENT0], _INV_DEFAULT = [gl.COLOR], _INV_DEPTH = [gl.DEPTH_ATTACHMENT];
+    const _INV_COLOR_DEPTH = [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT], _INV_DEFAULT_DEPTH = [gl.DEPTH];
     const _canInvalidate = typeof gl.invalidateFramebuffer === "function";
     // DEFAULT-FRAMEBUFFER INVALIDATION IS OFF ON WEBKIT. Safari's WebGL maps the default
     // framebuffer onto an internal FBO, and invalidating it is the one GLX path TLX never
@@ -693,7 +694,7 @@ const GLXPost = (function () {
         // The multisampled surfaces are consumed — discard them so a tiled (mobile)
         // GPU never writes them back to memory (MDN WebGL best-practice; big
         // bandwidth/tile-store win, esp. for the multisampled DEPTH).
-        if (_invFbo) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+        if (_invFbo) gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, _INV_COLOR_DEPTH);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null); /* glx-default-fb: reset only */
       } else if (!needDepth && _invFbo && sceneFBO) {
         // Direct path (no MSAA — every phone): nothing below samples sceneDepth
@@ -873,8 +874,9 @@ const GLXPost = (function () {
         gl.uniformMatrix4fv(ssrU.uInvProj, false, F.invProj);
         gl.uniformMatrix4fv(ssrU.uProj, false, F.proj);
         gl.uniform3fv(ssrU.uUpVS, F.upVS);
-        // Full-res depth texel for normal finite differences (WGX gloss.yz).
-        gl.uniform2f(ssrU.uReflTexel, 1 / width, 1 / height);
+        // Full-res depth texel for normal finite differences (WGX gloss.yz): the
+        // PHYSICAL texel (alloc size), since vUV samples the cover square (#9145 row 1).
+        gl.uniform2f(ssrU.uReflTexel, 1 / allocW, 1 / allocH);
         const reflStr = (opts && opts.reflect) || 0;
         gl.uniform1f(ssrU.uReflect, reflStr);
         gl.uniform1f(ssrU.uSsrOk, 1);
@@ -1107,8 +1109,10 @@ const GLXPost = (function () {
       gl.bindTexture(gl.TEXTURE_2D, dirtTex || blackTex);
       gl.uniform1i(compU.uDirt, 5);
       uf1(compU.uLensDirt, "lensDirt", PostCommon.knob(CT, "lensDirt"));
-      // uReflTexel drives SHARPEN (SSR march moved to the half-res pass).
+      // uReflTexel = logical texel (vignette aspect); uTapTexel = physical texel
+      // (SHARPEN taps), which differ under the mobile cover square (#9145 row 1).
       gl.uniform2f(compU.uReflTexel, 1 / width, 1 / height);
+      gl.uniform2f(compU.uTapTexel, 1 / allocW, 1 / allocH);
       // Depth is ALWAYS bound: flare still samples it; SSR consume uses uSsr.
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, sceneDepth);
@@ -1196,9 +1200,9 @@ const GLXPost = (function () {
       // above; the default framebuffer's depth is unused (post is a fullscreen blit).
       if (_invFbo) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO);
-        gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT]);
+        gl.invalidateFramebuffer(gl.FRAMEBUFFER, _INV_DEPTH);
         gl.bindFramebuffer(gl.FRAMEBUFFER, core.outputFBO());
-        if (_invDefault && core.outputFBO() === null) gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH]);
+        if (_invDefault && core.outputFBO() === null) gl.invalidateFramebuffer(gl.FRAMEBUFFER, _INV_DEFAULT_DEPTH);
       }
 
       core.gpuTimerEnd();
