@@ -804,15 +804,18 @@
       // Placed off the lap by anchor() so they follow the circuit's own frame,
       // and seated on the terrain so they rise out of the ground rather than
       // float on it.
-      const farHill = (frac, side, dist, w, h, dy) => {
-        const a = anchor(K(frac), side, dist).c;
-        const y = terrainYAt(a[0], a[2]);   // raw on purpose: a 1 km backdrop, past the grid (#7874)
-        // snowline ABOVE the summit: the default is 0.62, which put snow and
-        // rock on the top 38% of hills this size — dry Burgundy plateau scrub
-        // carries neither.
-        mountain(a[0], a[2], (y === null ? a[1] : y) + dy, w, h,
-          { rough: 0.24, snowline: 2, forest: [0.24, 0.33, 0.19] });
-      };
+      // snowline ABOVE the summit: the default is 0.62, which put snow and
+      // rock on the top 38% of hills this size — dry Burgundy plateau scrub
+      // carries neither.
+      const farHill = CircuitKit.farHill({
+        anchor, K, mountain,
+        rough: 0.24,
+        forest: [0.24, 0.33, 0.19],
+        ground: (a) => {
+          const y = terrainYAt(a[0], a[2]); // raw on purpose: a 1 km backdrop, past the grid (#7874)
+          return y === null ? a[1] : y;
+        },
+      });
       farHill(0.12, 1, 1116, 1804, 84, -37);
       farHill(0.34, -1, 1209, 1640, 69, -32);
       farHill(0.58, 1, 1302, 1967, 92, -40);
