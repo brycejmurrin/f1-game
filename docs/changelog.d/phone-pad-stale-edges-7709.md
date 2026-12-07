@@ -1,1 +1,0 @@
-Fixed: Phone as controller: after a Wi-Fi stall, the game no longer replays a burst of old button presses from the phone. Menu moves older than half a second and other presses older than 1.2 s are dropped (#7709).

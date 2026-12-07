@@ -1,1 +1,0 @@
-Improved: HUD layout: ctrlRects and clearReadouts read the desktop tier through Dom.isDesktop (#7904).

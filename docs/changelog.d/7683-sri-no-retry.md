@@ -1,1 +1,0 @@
-Fixed: A screen or circuit file that fails its integrity check after a deploy now fails after one check of the server, with its message, instead of being fetched twice more first; a dropped connection or a server error still retries (#7683).

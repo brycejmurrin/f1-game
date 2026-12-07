@@ -1,1 +1,0 @@
-New: LEARN has a Fuel & Tyre Degradation drill, STINT: TWO CURVES. Call whether a 10-lap stint gets faster or slower on each compound, then see the same stint run three ways: real, fuel only and tyre only (#6559).

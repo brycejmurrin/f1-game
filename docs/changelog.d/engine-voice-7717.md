@@ -1,1 +1,0 @@
-Fixed: Engine sound — the automatic gearbox no longer plays a rev-limiter buzz before every upshift, the fallback engine voice now blips on downshifts, and fallback rival engines follow your ENGINE TONE pitch (#7717).

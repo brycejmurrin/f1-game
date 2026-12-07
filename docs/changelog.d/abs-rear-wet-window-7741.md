@@ -1,1 +1,0 @@
-Fixed: ABS now works on all four wheels. With WHEELS on and ABS set to MEDIUM or FULL, the rear tyres no longer lock under heavy braking. Intermediate and full-wet tyres now have their own cooler working temperature, so in the rain they come up to temperature and out-grip slicks (#7741).

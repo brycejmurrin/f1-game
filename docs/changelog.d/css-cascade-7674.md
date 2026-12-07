@@ -1,1 +1,0 @@
-Fixed: HIDE HUD now also hides the tyre chip's pit cue, the camera picker stays hidden in photo mode and behind paused sheets, and the title-screen chips no longer crowd the menu buttons when both INSTALL and ANIMATE BACKGROUND show (#7674).

@@ -1,1 +1,0 @@
-Fixed: on a phone, starting a scroll on the car list, GARAGE or START RACE no longer freezes the screen for 1-2.5 s while the garage pre-builds; the head start now waits for a press that stays still (#8621).

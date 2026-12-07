@@ -1,1 +1,0 @@
-Improved: Bahrain's Turn 4 exit now has its gravel bed, with the tyre wall and catch fence set back behind it. The Turn 3 exit gets the Armco with a tyre wall in front of it that has stood there since 2020.

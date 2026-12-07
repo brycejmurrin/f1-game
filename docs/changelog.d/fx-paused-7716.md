@@ -1,1 +1,0 @@
-Fixed: Photo mode, the tuners and SETTINGS no longer keep laying skid marks and pouring tyre smoke from a paused car, and a collision spark burst the camera was too far away to see no longer fires seconds later when the camera comes close (#7716).
