@@ -11,9 +11,8 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 const WET = 0.25, STORM = 0.72;   // component-fixture contract; real game coverage below

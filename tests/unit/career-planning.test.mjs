@@ -13,9 +13,7 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => readFileSync(join(ROOT, p), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function bootPlanning({ flavour = "myteam", money = 1000, facility = 0, owned = [], seasonsElapsed = 0, teamId = "haas" } = {}) {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, Map, Set, String, isFinite });

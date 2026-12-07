@@ -6,41 +6,42 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import path from "node:path";
 
-const ROOT = new URL("../..", import.meta.url);
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const P = MANIFEST.PATHS;
-const CSS_SIZE_SOURCE = await readFile(new URL("js/render/shared/canvas-css-size.js", ROOT), "utf8");
-const CHUNK_BINS_SOURCE = await readFile(new URL("js/render/shared/chunk-bins.js", ROOT), "utf8");
-const MAT4_SOURCE = await readFile(new URL("js/core/mat4.js", ROOT), "utf8");   // envFaceBegin's view matrices (P6)
+const CSS_SIZE_SOURCE = await readFile(path.join(ROOT, "js/render/shared/canvas-css-size.js"), "utf8");
+const CHUNK_BINS_SOURCE = await readFile(path.join(ROOT, "js/render/shared/chunk-bins.js"), "utf8");
+const MAT4_SOURCE = await readFile(path.join(ROOT, "js/core/mat4.js"), "utf8");   // envFaceBegin's view matrices (P6)
 const DEFERRED_WEBGPU = MANIFEST.DEFERRED.webgpu;
 const deferredWebgpuSources = await Promise.all(
-  DEFERRED_WEBGPU.map((rel) => readFile(new URL(rel, ROOT), "utf8")),
+  DEFERRED_WEBGPU.map((rel) => readFile(path.join(ROOT, rel), "utf8")),
 );
 // Bundle every DEFERRED.webgpu file in roster order so source-text pins and the
  // VM eval still see _buildPost / shadowBegin after the GLX-seam peel.
 const WGX_BUNDLE = deferredWebgpuSources.join("\n");
-const WGX_POST_SOURCE = await readFile(new URL(P.WGX_POST, ROOT), "utf8");
-const WGX_SHADOW_SOURCE = await readFile(new URL(P.WGX_SHADOW, ROOT), "utf8");
-const WGX_CHUNKED_SOURCE = await readFile(new URL(P.WGX_CHUNKED, ROOT), "utf8");
-const WGX_MAIN_SOURCE = await readFile(new URL(P.WGX, ROOT), "utf8");
-const WGX_ROADLUT_SOURCE = await readFile(new URL(P.WGX_ROADLUT, ROOT), "utf8");   // wgx.js destructures WGXRoadLut at eval
+const WGX_POST_SOURCE = await readFile(path.join(ROOT, P.WGX_POST), "utf8");
+const WGX_SHADOW_SOURCE = await readFile(path.join(ROOT, P.WGX_SHADOW), "utf8");
+const WGX_CHUNKED_SOURCE = await readFile(path.join(ROOT, P.WGX_CHUNKED), "utf8");
+const WGX_MAIN_SOURCE = await readFile(path.join(ROOT, P.WGX), "utf8");
+const WGX_ROADLUT_SOURCE = await readFile(path.join(ROOT, P.WGX_ROADLUT), "utf8");   // wgx.js destructures WGXRoadLut at eval
 const [CHUNKS_SOURCE, POST_SOURCE, FX_SOURCE, FRUSTUM_SOURCE, WGX_SOURCE,
        LIGHT_BUDGET_SOURCE, POST_COMMON_SOURCE, KNOBS_SOURCE,
        VERTEX_PACK_SOURCE, INST_CELLS_SOURCE] = await Promise.all([
-  readFile(new URL(P.WGSL_CHUNKS, ROOT), "utf8"),
-  readFile(new URL(P.WGSL_POST, ROOT), "utf8"),
-  readFile(new URL("js/render/webgpu/wgsl-fx.js", ROOT), "utf8"),
-  readFile(new URL(P.FRUSTUM, ROOT), "utf8"),
+  readFile(path.join(ROOT, P.WGSL_CHUNKS), "utf8"),
+  readFile(path.join(ROOT, P.WGSL_POST), "utf8"),
+  readFile(path.join(ROOT, "js/render/webgpu/wgsl-fx.js"), "utf8"),
+  readFile(path.join(ROOT, P.FRUSTUM), "utf8"),
   Promise.resolve(WGX_BUNDLE),
-  readFile(new URL("js/render/shared/light-budget.js", ROOT), "utf8"),
-  readFile(new URL("js/render/shared/post-common.js", ROOT), "utf8"),
-  readFile(new URL("js/lighting/knobs.js", ROOT), "utf8"),
+  readFile(path.join(ROOT, "js/render/shared/light-budget.js"), "utf8"),
+  readFile(path.join(ROOT, "js/render/shared/post-common.js"), "utf8"),
+  readFile(path.join(ROOT, "js/lighting/knobs.js"), "utf8"),
   // WGX packs its vertex buffer through the shared quantisers. The REAL module,
   // not a stub: a scale that drifted between the three backends should fail
   // here, in three seconds, rather than on somebody's GPU.
-  readFile(new URL("js/render/shared/vertex-pack.js", ROOT), "utf8"),
-  readFile(new URL(P.INST_CELLS, ROOT), "utf8"),
+  readFile(path.join(ROOT, "js/render/shared/vertex-pack.js"), "utf8"),
+  readFile(path.join(ROOT, P.INST_CELLS), "utf8"),
 ]);
 
 // The light storage buffer's size, DERIVED from the same constants WGX derives
@@ -93,7 +94,6 @@ test("WGX black-output probe ignores opaque alpha and resets on RGB light in any
   assert.equal(surrenders, 1, "three consecutive opaque black patches trigger recovery");
   assert.equal(unmaps, 6, "every patch releases its readback mapping");
 });
-
 
 test("WGX deferred seams expose WGXShadow / WGXChunked / WGXPost globals", () => {
   function evalSeam(rel, source, exportName, { needsStorage = false } = {}) {
@@ -1564,7 +1564,7 @@ test("the lit-variant warm compiles through createRenderPipelineAsync, and first
 // createRenderPipeline returns at once and the GPU process compiles it ahead of that frame's submit: on the
 // macOS census the race-start frame waited ~4.9 s with the main thread idle.
 test("a race-like frame after the boot warm compiles no pipeline synchronously (mirror + main)", async () => {
-  const GAME = await readFile(new URL("js/game.js", ROOT), "utf8");
+  const GAME = await readFile(path.join(ROOT, "js/game.js"), "utf8");
   const bias = (re) => { const m = GAME.match(re); assert.ok(m, "game.js still declares " + re); return [+m[1], +m[2]]; };
   const floor = bias(/_wmFloorD = \{[^}]*depthBias: \[(-?\d+), (-?\d+)\]/);
   const terrain = bias(/const _terrainBias = \[(-?\d+), (-?\d+)\]/);
@@ -1670,11 +1670,10 @@ test("WGX ground mist matches GLX band/strength", async () => {
   // same smoothstep(1.1, 1.5) gate GLX uses, so light mist keeps exactly 0.45.
   assert.match(CHUNKS_SOURCE, /clamp\(mistAmt, 0\.0, 0\.45 \+ 0\.2 \* mistFill\)/);
   assert.match(CHUNKS_SOURCE, /let mistFill = smoothstep\(1\.1, 1\.5, mistK\);/);
-  const glx = await readFile(new URL("js/render/glx/shaders/glsl-lit.js", ROOT), "utf8");
+  const glx = await readFile(path.join(ROOT, "js/render/glx/shaders/glsl-lit.js"), "utf8");
   assert.match(glx, /float mistFill = smoothstep\(1\.1, 1\.5, uGroundMist\);/);
   assert.match(glx, /clamp\(mist, 0\.0, 0\.45 \+ 0\.2 \* mistFill\)/);
 });
-
 
 test("WGX full parity batch is wired", () => {
   assert.match(CHUNKS_SOURCE, /0\.90, 0\.96, 1\.12/);
@@ -2757,7 +2756,7 @@ test("bloom pipelines target POST_HDR_FORMAT, the bloom mips' own format", () =>
 // GLX/TLX references (glsl-post.js, tsl-post.js). Source pins plus the uploads.
 test("WGX post parity: SSAO normal, haze plume space, bloom order, mirror tone curve", async () => {
   const post = POST_SOURCE.replace(/^[ \t]*\/\/.*$/gm, "");
-  const glsl = await readFile(new URL("js/render/glx/shaders/glsl-post.js", ROOT), "utf8");
+  const glsl = await readFile(path.join(ROOT, "js/render/glx/shaders/glsl-post.js"), "utf8");
   // 1. WGSL dpdy steps DOWN the framebuffer, GL dFdy UP (three maps dFdy to
   //    "- dpdy"): un-negated, the reconstructed normal faced away from the eye.
   assert.match(glsl, /vec3 crN = cross\(dFdx\(P\), dFdy\(P\)\);/, "the GLX reference");
@@ -3112,7 +3111,6 @@ test("WGX cullInstances keys on the surviving cell set, and updateInstances clea
   assert.equal(gfx.cullInstances(batch, planes(1e6)), 2);
   assert.equal(uploads() - before, 3, "…so the next cull with the old frustum re-uploads instead of claiming the debris bytes");
 });
-
 
 test("a capture NEVER reconfigures the swapchain inside an encoded frame", async () => {
   // _capEncode runs after the whole frame is recorded and one statement before
@@ -3492,7 +3490,6 @@ test("the lamp bake light map is freed after ~2 s of bake-off frames (GLX _bakeO
   assert.equal(h.textures.filter(isBake).length, 2, "the same bake re-uploads once it returns");
 });
 
-
 // A failed replacement must preserve the published bake and retire only candidates.
 for (const failure of ["texture-1", "texture-2", "upload-1", "upload-2", "view-1", "view-2", "group-1", "group-2"]) {
   test(`lamp bake replacement rolls back ${failure} and can retry`, async () => {
@@ -3764,7 +3761,7 @@ test("WGX per-chunk lamp table: freeing a track's meshes rewinds the allocator i
   seedLog(ctx);
   const run = (src, tail) => vm.runInContext(`${src.replace(/^const\b/gm, "var")}\n${tail || ""}`, ctx);
   run(LIGHT_BUDGET_SOURCE); run(FRUSTUM_SOURCE);
-  run(await readFile(new URL("js/render/shared/lamp-chunks.js", ROOT), "utf8"));
+  run(await readFile(path.join(ROOT, "js/render/shared/lamp-chunks.js"), "utf8"));
   run(WGX_CHUNKED_SOURCE);
   const writes = [];
   const core = {
@@ -4328,7 +4325,6 @@ test("spatial async completion cannot publish onto a replaced device", async () 
   assert.equal(retired.destroys, 1); assert.equal(h.core.sgsrUBO, null); assert.equal(h.core.pSGSR, null);
 });
 
-
 test("cancelled WGX init destroys a late device and never claims the canvas", async () => {
   let finish, destroys=0;
   const h=makeGpuHarness({beforeDevice:()=>new Promise(resolve=>{finish=resolve;})});
@@ -4338,7 +4334,6 @@ test("cancelled WGX init destroys a late device and never claims the canvas", as
   owner.active=false;finish();assert.equal(await pending,null);
   assert.equal(destroys,1);assert.equal(h.canvasClaimedBy(),null);assert.equal(h.textureCount(),0);
 });
-
 
 test("revoked WGX late successful self-test preserves successor failure and bound markers", async () => {
   let finish,destroys=0;

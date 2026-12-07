@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const help = (rel) => spawnSync(process.execPath, [rel, "--help"], { cwd: ROOT, encoding: "utf8", timeout: 15000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
 
 for (const [rel, flags] of [

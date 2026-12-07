@@ -34,9 +34,8 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 // JS/HTML with comments stripped: a pin can only match code, never a comment.
 const code = (name) => read(name).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
 // game.js pins go through gameSource() so a carve does not vacate them, and so
@@ -691,7 +690,6 @@ test("compact catalogue pans and labels repeated flags", () => {
   assert.match(menusJs, /corners: false, sectors: false, drs: false/,
     "the hero outline is the plain lap line — sectors and turns belong to CIRCUIT DETAIL");
 });
-
 
 test("garage categories implement one roving tab system", () => {
   const js = code("js/garage/setup-sheet.js");

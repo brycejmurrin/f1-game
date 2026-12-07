@@ -1,17 +1,13 @@
 {
   "why": "raw terrainYAt( per js/circuits/scenery file; may only fall — use api.groundAt for a foot (#7333)",
   "counts": {
-    "albert_park.js": 1,
     "baku.js": 3,
     "brands_hatch.js": 1,
-    "buenos_aires.js": 1,
     "cota.js": 1,
     "dijon.js": 2,
     "donington.js": 4,
-    "fuji.js": 1,
     "hungaroring.js": 2,
     "imola.js": 1,
-    "indianapolis.js": 1,
     "interlagos.js": 3,
     "jeddah.js": 2,
     "jerez.js": 4,
@@ -26,14 +22,11 @@
     "paul_ricard.js": 2,
     "portimao.js": 1,
     "qatar.js": 4,
-    "sepang.js": 1,
     "shanghai.js": 2,
     "silverstone.js": 3,
     "singapore.js": 4,
-    "sochi.js": 1,
     "spa.js": 2,
     "suzuka.js": 2,
-    "vegas.js": 1,
     "zandvoort.js": 2,
     "zolder.js": 1
   }

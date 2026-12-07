@@ -12,9 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 const SESSION = ["results", "standings", "pausemenu", "customize"];
 

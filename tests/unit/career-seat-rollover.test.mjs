@@ -30,8 +30,7 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 function load() {
   const stored = new Map();
@@ -106,7 +105,6 @@ test("a DRIVER career still honours the seat the player picked", () => {
   assert.equal(Career.data().seat, 1,
     "the junior-seat choice is real for a driver career — only MY TEAM is pinned");
 });
-
 
 test("constructor ties use the same tier policy in standings and winter history", () => {
   const Career = load();

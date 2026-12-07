@@ -15,9 +15,7 @@ import { loadCar3D } from "../../tools/car/cockpit-pale-sweep.mjs";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
-
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function loadOpts(disk, search = "", withCams = false) {
   const store = new Map(Object.entries(disk || {}));
@@ -615,7 +613,6 @@ test("the cockpit shoulders wrap the wheel while staying below the low-seat eye"
   assert.ok(mx[1]<opts.layout('f1','low').eyeU,"raised walls stay below even the LOW eye");
 });
 
-
 test("body designs persist, export and take URL overrides without changing the default", () => {
   const { opts, store } = loadOpts({});
   assert.equal(opts.body(), "standard");
@@ -656,7 +653,6 @@ test("body alternatives change shoulders but retain cockpit clearance and geomet
   for (let i=0;i<shapes.length;i++) for (let j=0;j<i;j++) assert.notDeepEqual(shapes[i].pos, shapes[j].pos);
 });
 
-
 test("every interior blocks road rays through the lower footwell from every seat", () => {
   const { CarMesh } = loadMesh(), { opts } = loadOpts({});
   for (const interior of opts.CHOICES.interior.values) {
@@ -670,7 +666,6 @@ test("every interior blocks road rays through the lower footwell from every seat
     }
   }
 });
-
 
 test("cockpit shoulders continue behind every seat when looking sideways or into a spin", () => {
   const { Car3D } = loadCar3D(), { opts } = loadOpts({}), { CarMesh } = loadMesh();
@@ -712,7 +707,6 @@ test("every cockpit trim encloses the rear floor and bulkhead from all seats", (
   }
 });
 
-
 test("every enabled cockpit halo mounts behind the eye rather than ending beside it", () => {
   const { Car3D } = loadCar3D(), { opts } = loadOpts({});
   for (const halo of [1, 2, 3, 4]) {
@@ -725,7 +719,6 @@ test("every enabled cockpit halo mounts behind the eye rather than ending beside
       assert.ok(mn[2] < opts.layout("f1", seat).eyeF - 0.50, `${halo}/${seat}: halo stops at the eye`);
   }
 });
-
 
 test("the rear enclosure covers the halo mounting ends during an oblique glance", () => {
   const { Car3D } = loadCar3D(), { CarMesh } = loadMesh(), { opts } = loadOpts({});
@@ -748,7 +741,6 @@ test("the rear enclosure covers the halo mounting ends during an oblique glance"
     }
   }
 });
-
 
 test("coordinated presets preserve independent choices and saved halo values",()=>{
   const {opts,store}=loadOpts({});
@@ -809,7 +801,6 @@ test("pedal indicators and speed-unit legends follow live state, with a bounded 
   assert.equal(paint(0, .56)[0].mesh, brake.mesh);
   assert.equal(made.length, count, "new analog values allocate no new meshes");
 });
-
 
 test("classic instrument needles follow RPM, KPH and energy with one bounded shared mesh",()=>{
   const {CarMesh,draws,made}=loadMesh({AppearanceOpts:{units:()=>"mph"}});

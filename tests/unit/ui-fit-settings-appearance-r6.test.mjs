@@ -7,8 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const css = fs.readFileSync(path.join(ROOT, "css/appearance-studio.css"), "utf8");
 const screens = fs.readFileSync(path.join(ROOT, "tools/ui/menu-screens.mjs"), "utf8");
 const rules = cssRules(css);

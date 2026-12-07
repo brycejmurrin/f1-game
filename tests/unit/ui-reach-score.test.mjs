@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const FIX = path.join(ROOT, "tests/fixtures/ui-reach");
 const CLI = path.join(ROOT, "tools/ui/reach-score.mjs");
 const R = await import("../../tools/ui/reach-score.mjs");

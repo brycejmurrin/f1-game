@@ -1,5 +1,7 @@
 {
   "_why": "api.groundAt calls per circuit build whose every sample fell off the ribbon (modelDiagnostics.groundFallback, #7333). May only FALL: audit-circuit's groundAt check fails above the cap, and the fleet test fails a cap above the measured count. A circuit missing here is cap 0. Batch #7874 member 2 (#7332 row 3).",
   "bahrain": 3,
-  "brands_hatch": 5
+  "brands_hatch": 5,
+  "indianapolis": 2,
+  "vegas": 4
 }

@@ -11,6 +11,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CIRCUITS, parseCircuits, circuitTag } from "../../tools/ui/circuit-axis.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 test("the spread actually spans tall to wide", () => {
   const aspects = CIRCUITS.map(([, a]) => a);
@@ -48,7 +49,7 @@ test("every circuit in the spread is a real circuit file", async () => {
   const fs = await import("node:fs");
   const path = await import("node:path");
   const { fileURLToPath } = await import("node:url");
-  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
   for (const [id] of CIRCUITS) {
     assert.ok(fs.existsSync(path.join(ROOT, "js", "circuits", `${id}.js`)),
       `js/circuits/${id}.js is missing — the axis names a circuit that does not exist`);

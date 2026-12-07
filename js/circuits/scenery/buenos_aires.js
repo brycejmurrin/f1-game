@@ -358,7 +358,7 @@
       // (120,-285), inside the back straight s≈0.78–0.83). Exact real-world
       // lake position is UNCERTAIN (no source pinned it to the OSM trace).
       {
-        const { terrainYAt, indexSolid } = api;
+        const { groundAt, indexSolid } = api;
         const LAKE = [0.22, 0.34, 0.36], LCX = 120, LCZ = -285, RA = 42, RB = 24, C = 6;
         indexSolid(0.775, 0.825, 1, 15, 55);
         for (let x = LCX - RA; x < LCX + RA; x += C) {
@@ -367,13 +367,9 @@
             const e = ((mx - LCX) / RA) ** 2 + ((mz - LCZ) / RB) ** 2;
             if (e > 1 - hash(mx * 0.31 + mz * 0.17) * 0.18) continue;
             if (onTrack(mx, mz, 20)) continue;
-            let lo = 1e9, hi = -1e9;
-            for (const fx of [0, 0.5, 1]) for (const fz of [0, 0.5, 1]) {
-              const y = terrainYAt(x + fx * C, z + fz * C);
-              if (y === null || !isFinite(y)) { lo = 1e9; break; }
-              if (y < lo) lo = y; if (y > hi) hi = y;
-            }
-            if (!(lo < 1e8)) continue;
+            const lo = groundAt(mx, mz, { size: [C, C], pick: "lo" });
+            const hi = groundAt(mx, mz, { size: [C, C], pick: "hi" });
+            if (!Number.isFinite(lo) || !Number.isFinite(hi)) continue;
             const top = hi + 0.09, bot = lo - 0.14;
             addBox(out, [mx, (top + bot) / 2, mz], [C, top - bot, C], LAKE, null);
           }

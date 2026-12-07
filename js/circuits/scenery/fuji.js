@@ -39,7 +39,7 @@
         guardrail, fence, tyreWall, marshalPost, gantry,
         billboard, sponsorHoarding, groundPatch, prop, backdrop,
         mountain, modelGroup, MAT, seat, vadd,
-        terrainYAt, addMountain, addFrustum, bakedModel } = api;
+        groundAt, addMountain, addFrustum, bakedModel } = api;
 
       // ── palette ──────────────────────────────────────────────────────────
       // Sugi cedar: dark and blue-shifted, not European park green. Four
@@ -275,9 +275,9 @@
         const HOTEL_GLASS = [0.38, 0.52, 0.62];
         const HOTEL_DARK = [0.22, 0.24, 0.28];
         const a0 = anchor(K(0.168), 1, 132);
-        const gy = terrainYAt(a0.c[0], a0.c[2]);
+        const gy = groundAt(a0.c[0], a0.c[2], { fallback: a0.c[1] });
         const a = {
-          c: [a0.c[0], (gy == null ? a0.c[1] : gy), a0.c[2]],
+          c: [a0.c[0], gy, a0.c[2]],
           r: a0.r, u: a0.u, t: a0.t,
         };
         const b = [a.r, a.u, a.t];

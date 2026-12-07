@@ -7,9 +7,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 // Minimal DOM: elements carry the handful of members uilayers.js reads
 // (hidden, box, children, matches, id) — enough to exercise top()'s ranking

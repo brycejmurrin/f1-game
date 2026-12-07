@@ -10,7 +10,7 @@
         palm, bush, ridge, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup, waterBand,
-        sponsorHoarding, cameraTower, seat, terrainYAt, indexSolid,
+        sponsorHoarding, cameraTower, seat, groundAt, indexSolid,
         addBox, addCyl, addCone, addPrism, circuitKit } = api;
 
       const PALM_F = [0.16, 0.42, 0.18], PALM_FD = [0.12, 0.34, 0.15];
@@ -232,7 +232,7 @@
         [0.925, 32], [0.955, 34], [0.985, 32], [0.015, 34],
       ]) {
         const a = anchor(K(s), 1, gap);
-        const gy = typeof terrainYAt === "function" ? terrainYAt(a.c[0], a.c[2]) : null;
+        const gy = groundAt(a.c[0], a.c[2], { fallback: a.c[1] });
         // Paddock verge slopes: skip pads that sit below terrain or disagree with it
         // (ground-audit buried up to 0.91 m at the old 0.8 m slope gate).
         if (gy != null && (a.c[1] < gy - 0.15 || Math.abs(gy - a.c[1]) > 0.45)) continue;
