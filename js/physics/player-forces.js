@@ -413,7 +413,7 @@ const PlayerForces = (function () {
     // vStdNow moves the dry characterization, which is pinned to pace 0.840.
     const SPEED_YAW_LO = 50, SPEED_YAW_HI = 65, SPEED_YAW_EXTRA = 5;
     const _syT = clamp((vAbs - SPEED_YAW_LO) / (SPEED_YAW_HI - SPEED_YAW_LO), 0, 1);
-    const speedYawDamp = 1 + SPEED_YAW_EXTRA * _syT * _syT * (3 - 2 * _syT);
+    const speedYawDamp = 1 + SPEED_YAW_EXTRA * M4.smoothstep(_syT);
     const yawBrakeCap = BRAKE * (1 + (brakeScale - 1) * brakeMix);
     const brakeYawDamp = 1 + 1.4 * clamp(decel / yawBrakeCap, 0, 1) + coastYaw;
     // BRAKE OVER-ROTATION (#6573). Braking at the limit mid-corner unloads the
