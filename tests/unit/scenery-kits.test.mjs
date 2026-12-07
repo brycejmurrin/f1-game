@@ -1493,6 +1493,94 @@ test("CircuitKit uses LandmarkKit helpers directly (#7151 C4)", () => {
   assert.equal(api.finiteVector, undefined, "CircuitKit does not re-export a finiteVector wrapper");
 });
 
+test("CircuitKit.headingAt and slopeRidge keep each circuit formula (#7151 C5c)", () => {
+  const CircuitKit = load(P.CIRCUIT_KIT, "CircuitKit");
+  const n = 16;
+  // A curve, not a pure translation: the same side/dist on both samples would
+  // cancel, and the placed heading would match the centreline by accident.
+  const anchor = (k, side, dist) => ({
+    c: [k * 8 + side * (dist + 1), side * 0.25, k * k * 0.1 * side + dist],
+  });
+  const centre = (k) => {
+    const a = anchor(k, 1, 0).c;
+    const b = anchor((k + 4) % n, 1, 0).c;
+    return Math.atan2(b[0] - a[0], b[2] - a[2]);
+  };
+  const placed = (k, side, dist) => {
+    const a = anchor(k, side, dist).c;
+    const b = anchor((k + 4) % n, side, dist).c;
+    return Math.atan2(b[0] - a[0], b[2] - a[2]);
+  };
+  const heading = CircuitKit.headingAt({ anchor, n });
+  const samples = [];
+  for (let k = 0; k < n; k++) {
+    samples.push([heading(k), centre(k), heading(k, -1, 14), placed(k, -1, 14)]);
+  }
+  const calls = [];
+  const lay = CircuitKit.slopeRidge({
+    anchor,
+    onTrack: (x, z, pad) => {
+      calls.push(["on", x, z, pad]);
+      return x < 0;
+    },
+    groundAt: (x, z, opts) => {
+      calls.push(["gy", x, z, opts.fallback]);
+      return 8;
+    },
+    ridge: (...args) => { calls.push(["ridge", args]); },
+    headingAt: heading,
+  });
+  lay(3, -1, 20, 60, 16, 4, [0.1, 0.2, 0.3]);
+  lay(0, -1, 30, 50, 12, 6, [9, 9, 9]);
+  const a = anchor(3, -1, 20);
+  const skipped = anchor(0, -1, 30);
+  const scenery = (id) => fs.readFileSync(path.join(ROOT, "js/circuits/scenery", id + ".js"), "utf8");
+  const adopted = ["donington", "mosport", "okayama"].map((id) => {
+    const text = scenery(id);
+    return {
+      id,
+      heading: text.includes("CircuitKit.headingAt("),
+      privateHeading: /const headingAt\s*=/.test(text),
+      slope: text.includes("CircuitKit.slopeRidge("),
+      privateSlope: /const slopeRidge\s*=/.test(text),
+    };
+  });
+  assert.deepEqual({
+    statics: Object.keys(CircuitKit).sort(),
+    formula: [
+      { id: "donington", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "mosport", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "okayama", sample: "placed", side: "argument", dist: "argument", step: 4, slopeRidge: false },
+    ],
+    centrelineMatches: samples.every((row) => row[0] === row[1]),
+    placedMatches: samples.every((row) => row[2] === row[3]),
+    placedDiffers: samples.some((row) => row[2] !== row[0]),
+    calls,
+    adopted,
+  }, {
+    statics: ["create", "farHill", "headingAt", "slopeRidge"],
+    formula: [
+      { id: "donington", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "mosport", sample: "centreline", side: 1, dist: 0, step: 4, slopeRidge: true, pad: 10, sink: 0.35 },
+      { id: "okayama", sample: "placed", side: "argument", dist: "argument", step: 4, slopeRidge: false },
+    ],
+    centrelineMatches: true,
+    placedMatches: true,
+    placedDiffers: true,
+    calls: [
+      ["on", a.c[0], a.c[2], 10],
+      ["gy", a.c[0], a.c[2], a.c[1]],
+      ["ridge", [a.c[0], a.c[2], 8 - 4 * 0.35, heading(3), 60, 16, 4, [0.1, 0.2, 0.3]]],
+      ["on", skipped.c[0], skipped.c[2], 10],
+    ],
+    adopted: [
+      { id: "donington", heading: true, privateHeading: false, slope: true, privateSlope: false },
+      { id: "mosport", heading: true, privateHeading: false, slope: true, privateSlope: false },
+      { id: "okayama", heading: true, privateHeading: false, slope: false, privateSlope: false },
+    ],
+  });
+});
+
 test("facade detail boxes carry the material register they were called under (H27 siblings)", () => {
   // Rails, mullions and panes went through a bare unit-box: inline they took
   // out._mat (the wall's brick/stone/concrete, or GLASS for panes) and
