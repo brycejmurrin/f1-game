@@ -75,11 +75,27 @@ function bootCrowd() {
     track: { total: 5000, props: [] },
     player: { s: 50, pos: 5, finished: false },
   };
+  const reg = [];
+  function fire(phase, event) {
+    for (let i = 0; i < reg.length; i++) {
+      const fn = reg[i].hooks && reg[i].hooks[phase] && reg[i].hooks[phase][event];
+      if (typeof fn === "function") fn();
+    }
+  }
   const GameAudio = {
     _stub: false, enabled: () => true,
     context: () => liveCtx, sfxBus: () => liveBus,
-    setEngine() {}, stopEngine() {}, setGridIdle() {},
-    setSfxEnabled() {}, finish() {}, startEngine() {},
+    registerLayer(name, hooks) {
+      const row = { name, hooks };
+      const i = reg.findIndex((r) => r.name === name);
+      if (i >= 0) reg[i] = row; else reg.push(row);
+      return true;
+    },
+    setEngine() { fire("after", "setEngine"); },
+    stopEngine() { fire("after", "stop"); },
+    setGridIdle() { fire("after", "gridIdle"); },
+    setSfxEnabled() {}, finish() {},
+    startEngine() { fire("after", "start"); },
   };
   const sb = {
     Math, console, Object, Array, Number, String, isFinite, Float32Array, GameAudio,

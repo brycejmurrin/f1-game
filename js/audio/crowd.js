@@ -10,9 +10,9 @@
  * nodes allocated on the hot path — attach() builds the graph once.
  *
  * Hookup (OWNED surfaces only): GameAudioSignal.create stashes the host;
- * lazy-bundles bind(G) after ensureAudio; this file wraps GameAudio
- * setEngine / stopEngine / setGridIdle / setSfxEnabled. Never
- * touches engine.js or game.js.
+ * lazy-bundles bind(G) after ensureAudio; this file registers with
+ * GameAudio.registerLayer (start, stop, setEngine, grid, sfx). It does not
+ * replace GameAudio.startEngine or stopEngine.
  */
 var CrowdAudio = (function () {
   const BED = 0.022;
@@ -49,8 +49,20 @@ var CrowdAudio = (function () {
   let standX = null, standZ = null, standN = 0;   // fixed arrays, filled on track change
   let standTrack = null;
   let wrapped = false;
-  let _orig = null;
   let idled = false;             // audio idle (#5053): bed + cheers unplugged from the bus
+  const AUDIO_LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
+  function publishAudioLayer(name, hooks) {
+    const ga = gameAudio();
+    if (ga && typeof ga.registerLayer === "function") ga.registerLayer(name, hooks);
+    else if (ga) {
+      const q = ga._layerQueue || (ga._layerQueue = []);
+      let at = -1;
+      for (let i = 0; i < q.length; i++) if (q[i].name === name) { at = i; break; }
+      const row = { name: name, hooks: hooks };
+      if (at >= 0) q[at] = row; else q.push(row);
+    }
+    return hooks;
+  }
 
   function gameAudio() {
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
@@ -391,45 +403,25 @@ var CrowdAudio = (function () {
     if (context() && sfxBus()) attach();
   }
 
+  const crowdHooks = {
+    order: 20,
+    idle(on) { idle(on); },
+    before: {
+      sfxEnabled(b) { sfxOn = !!b; },
+    },
+    after: {
+      start() { try { ensureAttached(); } catch (e) { /* bed must not break the engine */ } },
+      stop() { try { silence(); standTrack = null; standN = 0; } catch (e) { /* */ } },   // the stands cache held the race's whole track into the menu
+      setEngine() { try { update(); } catch (e) { /* bed must not break the engine */ } },
+      gridIdle() { try { silence(); lastPos = 0; sawFinish = false; lastRaceT = NaN; } catch (e) { /* */ } },
+      sfxEnabled(b) { if (!b) try { silence(); } catch (e) { /* */ } },
+    },
+  };
   function wrapGameAudio() {
+    if (wrapped) return;
     const ga = gameAudio();
-    if (wrapped || !ga || ga._stub) return;
-    if (GameAudio._crowdWrapped) { wrapped = true; return; }
-    _orig = {
-      setEngine: GameAudio.setEngine,
-      stopEngine: GameAudio.stopEngine,
-      setGridIdle: GameAudio.setGridIdle,
-      setSfxEnabled: GameAudio.setSfxEnabled,
-      startEngine: GameAudio.startEngine,
-    };
-    GameAudio.setEngine = function () {
-      const r = _orig.setEngine.apply(this, arguments);
-      try { update(); } catch (e) { /* bed must not break the engine */ }
-      return r;
-    };
-    GameAudio.stopEngine = function () {
-      const r = _orig.stopEngine.apply(this, arguments);
-      try { silence(); standTrack = null; standN = 0; } catch (e) { /* */ }   // the stands cache held the race's whole track into the menu
-      return r;
-    };
-    GameAudio.setGridIdle = function () {
-      const r = _orig.setGridIdle.apply(this, arguments);
-      try { silence(); lastPos = 0; sawFinish = false; lastRaceT = NaN; } catch (e) { /* */ }
-      return r;
-    };
-    GameAudio.setSfxEnabled = function (b) {
-      sfxOn = !!b;
-      const r = _orig.setSfxEnabled.apply(this, arguments);
-      if (!sfxOn) try { silence(); } catch (e) { /* */ }
-      return r;
-    };
-    GameAudio.startEngine = function () {
-      const r = _orig.startEngine.apply(this, arguments);
-      try { ensureAttached(); } catch (e) { /* */ }
-      return r;
-    };
-    GameAudio._crowdWrapped = true;
-    wrapped = true;
+    publishAudioLayer("crowd", crowdHooks);
+    if (ga && !ga._stub && typeof ga.registerLayer === "function") wrapped = true;
   }
 
   // Host from GameAudioSignal.create (may run before this file evaluates —
@@ -461,7 +453,7 @@ var CrowdAudio = (function () {
 
   // swell stays module-local: checkEvents calls it; no outside
   // CrowdAudio.swell site exists (inspect().swell exposes the live amount).
-  return {
+  const api = {
     bindHost, bind, attach, detach, silence, update, fireCheer,
     inspect, liveOk, idle,
     // test hooks (inspect().bedGain already exposes the GainNode)
@@ -469,5 +461,7 @@ var CrowdAudio = (function () {
     _setPos(p) { lastPos = p | 0; },
     _cheerPool() { return cheers ? cheers.length : 0; },
   };
+  if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: crowdHooks });
+  return api;
 })();
 Object.freeze(CrowdAudio);
