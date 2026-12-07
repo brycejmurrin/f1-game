@@ -148,6 +148,25 @@ test("a ready claim follows up with every missing check, and stays quiet when th
   assert.equal(py(dir, [], { status: "completed" }, { APEX_STOP_FIXTURE: good }).stdout.trim(), "{}");
 });
 
+test("list-pulls null changed_files enriches from GET pulls/{number}", () => {
+  const dir = state();
+  const fxPath = path.join(dir, "enrich.json");
+  fs.writeFileSync(fxPath, JSON.stringify({
+    gh: {
+      "pulls/9013": { changed_files: 1, draft: true, body: "" },
+    },
+  }));
+  const row = JSON.stringify({ number: 9013, changed_files: null, draft: true, body: "", sha: "abc" });
+  const hit = spawnSync("python3", [PY, "--enrich-row"], {
+    encoding: "utf8",
+    env: envOf(dir, { APEX_STOP_FIXTURE: fxPath, APEX_STOP_ENRICH_ROW: row }),
+    cwd: ROOT,
+  });
+  assert.equal(hit.status, 0, hit.stderr);
+  const out = JSON.parse(hit.stdout);
+  assert.equal(out.changed_files, 1);
+});
+
 test("a draft run still in progress is not the ready tier", () => {
   const dir = state();
   fs.writeFileSync(claim(dir), "claim");
