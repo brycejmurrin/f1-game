@@ -343,6 +343,11 @@ test("DETAIL derived from the ladder's tier rows keeps every preset's level", ()
   for (const t of L.tiers) assert.equal(t.reach, t.detail > 0 ? 2 : 1, t.id);
   assert.ok(Object.isFrozen(L) && Object.isFrozen(L.tiers[0]) && Object.isFrozen(L.scenery[0]), "the table is frozen");
   assert.deepEqual(plain(L.nearM), [40, 45, 45], "#6547 step 3 near radii treesHi,crowd3d,propsHi");
+  // #6547 step 4: FieldLod's old literals, plus the two car-draw cuts that were never on T.
+  assert.deepEqual(plain(L.car), {
+    wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240,
+  });
+  assert.ok(Object.isFrozen(L.car), "the car section is frozen");
 });
 
 // fogVol (#7919 m7): the god-ray march. Listed, never below APEX or on a phone, and not a shed or a detail feature.

@@ -1066,10 +1066,20 @@ const Parts = (function () {
     return typeof I18n === "undefined" ? cat.label : I18n.t("parts." + cat.id + ".label", null, cat.label);
   }
 
+  // Draw parts and the LodLadder.car key they drop past (#6547 step 4). Data only:
+  // car-draw reads lodDrop, the metres stay on the ladder. spin_disc is the raw
+  // 120 m cap (decal / NO_DECAL_M); compound is the raw 60 m cap (flame / FLAME_M).
+  const LOD = Object.freeze({
+    spin_disc: Object.freeze({ id: "spin_disc", lodDrop: "decal" }),
+    compound: Object.freeze({ id: "compound", lodDrop: "flame" }),
+    brake_ring: Object.freeze({ id: "brake_ring", lodDrop: "ring" }),
+    brake_flare: Object.freeze({ id: "brake_flare", lodDrop: "flare" }),
+  });
+
   Log.info("car", `parts catalog n=${CATALOG.length}`);
   return {
     optLabel, catLabel,
-    CATALOG, DEFAULTS, FACTORY_PRESETS, VISUAL_FIELD_REGISTRY, BUDGET,
+    CATALOG, DEFAULTS, FACTORY_PRESETS, VISUAL_FIELD_REGISTRY, BUDGET, LOD,
     resolveSetup, isOptionAvailable, ownId, ownIdOf,
     getFactorySetup, factoryKey,
     getMods, playerMods, worksMods, RESERVE, freeBudget, getCost, getVisualTiers, statMult, displayStat, STAT_KEYS, aeroLoad, ersProfile, tread, RH_GAIN,
