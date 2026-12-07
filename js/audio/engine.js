@@ -233,27 +233,30 @@ var GameAudio = (function () {
       else if (mod && typeof mod.idle === "function") mod.idle(on);
     } catch (e) { /* stub / mid-teardown */ }
   }
+  function layerMod(name) {
+    if (name === "rivals") return typeof RivalAudio !== "undefined" ? RivalAudio : null;
+    if (name === "crowd") return typeof CrowdAudio !== "undefined" ? CrowdAudio : null;
+    return typeof ErsLayer !== "undefined" ? ErsLayer : null;
+  }
   function idleLayers(on) {
-    callLayerIdle("rivals", typeof RivalAudio !== "undefined" ? RivalAudio : null, on);
-    callLayerIdle("crowd", typeof CrowdAudio !== "undefined" ? CrowdAudio : null, on);
-    callLayerIdle("ers", typeof ErsLayer !== "undefined" ? ErsLayer : null, on);
+    callLayerIdle("rivals", layerMod("rivals"), on);
+    callLayerIdle("crowd", layerMod("crowd"), on);
+    callLayerIdle("ers", layerMod("ers"), on);
   }
   function adoptAudioLayers() {
-    const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    // This IIFE has not assigned `var GameAudio` yet, so audio() is still the stub.
+    const ga = GameAudioSignal.audio();
     const q = ga && ga._layerQueue;
     if (q && q.length) {
       for (let i = 0; i < q.length; i++) if (q[i] && q[i].hooks) registerLayer(q[i].name, q[i].hooks);
       q.length = 0;
     }
     if (!LAYER_KEY) return;
-    const found = [
-      ["rivals", typeof RivalAudio !== "undefined" ? RivalAudio : null],
-      ["crowd", typeof CrowdAudio !== "undefined" ? CrowdAudio : null],
-      ["ers", typeof ErsLayer !== "undefined" ? ErsLayer : null],
-    ];
-    for (let i = 0; i < found.length; i++) {
-      const hooks = found[i][1] && found[i][1][LAYER_KEY];
-      if (hooks && typeof hooks === "object") registerLayer(found[i][0], hooks);
+    const names = ["rivals", "crowd", "ers"];
+    for (let i = 0; i < names.length; i++) {
+      const mod = layerMod(names[i]);
+      const hooks = mod && mod[LAYER_KEY];
+      if (hooks && typeof hooks === "object") registerLayer(names[i], hooks);
     }
   }
   function scheduleLayerIdle() {

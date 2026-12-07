@@ -14,7 +14,7 @@ var ErsLayer = (function () {
   function clamp01(x) { return GameAudioSignal.clamp01(x); }
   const AUDIO_LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
   function publishAudioLayer(name, hooks) {
-    const ga = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    const ga = GameAudioSignal.audio();
     if (ga && typeof ga.registerLayer === "function") ga.registerLayer(name, hooks);
     else if (ga) {
       const q = ga._layerQueue || (ga._layerQueue = []);
