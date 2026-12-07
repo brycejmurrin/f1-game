@@ -151,7 +151,7 @@ test("apex26.renderRate overrides the device class", () => {
 test("physics is untouched: the fixed-step loop runs before the gate and the gate wraps only render + HUD", () => {
   const g = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   const body = g.slice(g.indexOf("function tickBody("));
-  const step = body.indexOf("update(PHYS_DT)");
+  const step = body.indexOf("PhysicsConsts.fixedStep(");
   const paused = body.indexOf("if ((paused || UiExperience.resumeHolding(dt)) && !netPlay.active())");
   const pausedEnd = body.indexOf("  replayBuf.onTick(", paused);
   const pausedGate = body.indexOf("RenderRate.settle(");   // #5049: paused SETTINGS has its own 20 Hz cadence
@@ -159,7 +159,7 @@ test("physics is untouched: the fixed-step loop runs before the gate and the gat
   assert.ok(paused >= 0 && pausedGate > paused && pausedGate < pausedEnd && pausedEnd < step,
     "the early gate is isolated inside the solo paused branch, which returns before physics");
   assert.match(body.slice(pausedGate, pausedEnd), /return;[^\n]*\n  }/);
-  assert.ok(step > 0 && gate > step, "update(PHYS_DT) precedes the racing render gate");
+  assert.ok(step > 0 && gate > step, "the fixed step (update(PHYS_DT) in physStep) precedes the racing render gate");
   assert.equal(g.split("RenderRate.gate(").length - 1, 1, "only the racing render gate");
   assert.equal(g.split("RenderRate.settle(").length - 1, 1, "only the paused Settings cadence");
   const block = body.slice(gate, body.indexOf("\n}\n", gate));

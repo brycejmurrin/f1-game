@@ -104,7 +104,7 @@ test("rotating a paused race keeps HUD arrange and dock touch edits above the pa
 });
 
 test('online Photo camera input integrates while shared physics continues; solo Photo holds physics', () => {
-  const tick = symbolSource("function tickBody(");
+  const tick = symbolSource("function tickBody(") + "\n" + symbolSource("function physStep(") + "\n" + symbolSource("const _physBank = {") + ";";   // the step and bank are module scope (#9052)
   for (const [online, photo] of [[false, true], [true, true], [true, false]]) {
     const calls = { photo: 0, render: 0, physics: 0 };
     const sandbox = { ...renderRateStubs(), Math, PerfSpans: { begin() {}, end() {} }, lastFrame: 0, paused: true, state: 'race', gfx: { warming: () => false },
