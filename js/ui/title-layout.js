@@ -155,11 +155,11 @@ const TitleLayout = (function () {
   /** BUTTONS SIZE's low end: 100 while the floor holds. */
   const sizeMin = (part) => (part === "btns" && floored() ? 100 : LIM.size[0]);
   function floorTier(el, availW, availH) {
-    el.removeAttribute("data-home-rows"); el.removeAttribute("data-home-floor"); el.removeAttribute("data-home-tight");
-    if (!touchHome()) return;
     const set = (k, v) => { if (v) el.setAttribute(k, v); else el.removeAttribute(k); };
     // "7t": 7 rows packed tight (#9089).
     const tier = (t) => { set("data-home-rows", parseInt(t, 10)); set("data-home-tight", t.endsWith("t") && "1"); };
+    tier(""); el.removeAttribute("data-home-floor");
+    if (!touchHome()) return;
     let slack = 1, needAt = 0;   // availW/H over the need, and its height, from the last fits()
     const fits = (tf, widthOnly) => {
       el.style.setProperty("--tf", tf.toFixed(3));
@@ -209,7 +209,7 @@ const TitleLayout = (function () {
     const viewH = win().innerHeight || 0;
     if (!(viewH > 0 && viewH < 360)) { tier(""); el.style.removeProperty("--tf"); el.setAttribute("data-home-floor", "off"); return; }
     let scrollT = null, scrollH = Infinity;
-    for (const t of tiers) { tier(t); if (fits(floor, true) && needAt < scrollH) { scrollH = needAt; scrollT = t; } }
+    for (const t of tiers) { if (t === "7t") continue; tier(t); if (fits(floor, true) && needAt < scrollH) { scrollH = needAt; scrollT = t; } }
     tier(scrollT === null ? "" : scrollT);
     if (floor < 1) el.style.setProperty("--tf", floor.toFixed(3)); else el.style.removeProperty("--tf");
     el.setAttribute("data-home-floor", "scroll");

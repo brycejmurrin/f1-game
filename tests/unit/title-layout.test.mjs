@@ -1117,3 +1117,11 @@ test("touch floor: a 368 tab the tight tier cannot fit still falls back to 6 row
   assert.equal(mb.getAttribute("data-home-rows"), "6");
   assert.ok(!mb.hasAttribute("data-home-tight"), "a refused tier leaves no tight attribute behind");
 });
+
+test("touch floor: the 852x283 scroll path never takes the tight tier, even when it is shorter (#9089 review F2)", () => {
+  // 7 tight rows x 48 = 336 would beat 6 x 60 = 360 on height; the scroll tier stays the shortest untight one.
+  const { mb } = floorRig({ rowH: 60, tightSave: 12 });
+  assert.equal(mb.getAttribute("data-home-floor"), "scroll");
+  assert.equal(mb.getAttribute("data-home-rows"), "6");
+  assert.ok(!mb.hasAttribute("data-home-tight"));
+});
