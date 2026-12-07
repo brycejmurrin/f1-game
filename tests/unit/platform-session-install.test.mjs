@@ -15,8 +15,8 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ps = fs.readFileSync(path.join(ROOT, "js/ui/platform-session.js"), "utf8");
 const start = ps.indexOf("(function installChip()");
 const body = ps.slice(start, ps.indexOf("})();", start) + 5);

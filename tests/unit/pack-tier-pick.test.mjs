@@ -11,9 +11,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function load(files, extra = {}) {
   const sandbox = { DecompressionStream, DataView, Uint8Array, Promise, setTimeout, ...extra };

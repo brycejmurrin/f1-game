@@ -37,8 +37,7 @@ import { withI18n } from "../helpers/i18n-ctx.mjs";
 import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Float32Array });
@@ -1970,7 +1969,6 @@ test("bay circuits' working lane keeps its band ordering and stays inside the co
     }
   });
 }
-
 
 test("release GO retains qualifying closing traffic without changing pit state", () => {
   const { pits, G, zone, car } = commitSession();

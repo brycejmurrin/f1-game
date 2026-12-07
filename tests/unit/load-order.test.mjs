@@ -34,10 +34,10 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { stale as genShellStale, inlineScripts } from "../../tools/gen/gen-shell.mjs";
 import { checkRepo as checkModuleBoundaries, checkSource as checkBoundarySource, checkFunctionSource,
   scanRepo as scanGlobalRepo, buildGraph } from "../../tools/check/scan-globals.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
-const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 
 test("selected classic-script modules obey explicit capability boundaries", () => {
   const result = checkModuleBoundaries(ROOT);
@@ -154,7 +154,6 @@ test("boundary distinguishes nested assignment targets from computed keys and de
 function stripComments(block) {
   return block.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 }
-
 
 const indexHtml = readFileSync(join(ROOT, "index.html"), "utf8");
 

@@ -23,8 +23,7 @@ import vm from "node:vm";
 import { gameSource } from "../helpers/game-source.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 function load() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Map, Set, String, RegExp,
@@ -654,7 +653,6 @@ test("two cars swapping the lead again and again get one lead-change call per 30
   assert.ok(leads.length >= 1, "a lead change is still called");
 });
 
-
 test("'out of reach' is an end-of-race call: never on lap one of a short race", () => {
   const A = simCar("AAA", 1500, 70), P = simCar("PLY", 1000, 60, { isPlayer: true }), B = simCar("BBB", 900, 55);
   const r = sim([A, P, B], 3); r.radio.setChat("chatty");
@@ -719,7 +717,6 @@ test("an urgent line refused by a full card queue is offered again, not lost", (
   assert.ok(refuse > 0, "precondition: the card refused it");
   assert.ok(r.lines().some((m) => /LAST LAP|ONE TO GO|ONE MORE/.test(m)), r.lines().join(" | "));
 });
-
 
 test("a player flagged first with a time penalty is not told they won when a rival crosses inside it", () => {
   const P = car("PLY", 1000, 60, { isPlayer: true, local: true, penalty: 5 }), R = car("RIV", 820, 60), X = car("XXX", 500, 60), Y = car("YYY", 400, 60);
@@ -1354,7 +1351,6 @@ test("accepted live race cards cannot survive a new field or a radio reset", () 
     assert.equal(card.still(), false, "a matching caution in a new race cannot revive old copy");
   }
 });
-
 
 test("commentary OFF permanently discards accepted WATCH copy without suppressing new news", () => {
   const r = watch(), accepted = [];

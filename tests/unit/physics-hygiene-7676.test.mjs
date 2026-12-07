@@ -14,9 +14,8 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
 import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // The progress block of game.js's car step, from the teleport guard through the prog update,

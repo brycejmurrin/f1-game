@@ -59,9 +59,8 @@ import { fileURLToPath } from "node:url";
 import { cssRules, decl, declares, rulesFor, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const cssCache = new Map();
 const css = (name) => { if (!cssCache.has(name)) cssCache.set(name, cssRules(readCssSource(name))); return cssCache.get(name); };
 const CSS_FILES = fs.readdirSync(path.join(ROOT, "css")).filter((f) => f.endsWith(".css")).map((f) => "css/" + f);
@@ -802,7 +801,6 @@ test("final pad disconnect neutralizes free look immediately and through recover
   assert.equal(h.Input.lookStick().x, 0); assert.equal(h.Input.lookStick().y, 0);
 });
 
-
 test("opt-in input debug readout names live and stale remote pedal ownership", () => {
   const h = bootInput({ pads: () => [], debug: true });
   h.clock.t = 1; h.Input.remoteSample({ steer: .6, thr: .8, brk: .4 });
@@ -814,7 +812,6 @@ test("opt-in input debug readout names live and stale remote pedal ownership", (
   assert.match(overlay.textContent, /remote:stale age:10000ms steer:local/);
   assert.doesNotMatch(overlay.textContent, /remote:0.[48]/);
 });
-
 
 test("an empty pad poll clears free look without requiring a disconnect event", () => {
   const pad = { index: 0, connected: true, mapping: "standard", id: "pad", axes: [0, 0, .8, 0], buttons: [] };
@@ -1269,7 +1266,6 @@ test("a mouse press on the value is cancelled (no list) and its click cycles", (
   assert.equal(h.value(), "4k");
 });
 
-
 test("keys: Space/Enter cycle, F4 and Alt+Down are swallowed, Left/Right still step", () => {
   const h = boot();
   const space = h.fire(h.row.sel, "keydown", { key: " " });
@@ -1290,5 +1286,4 @@ test("re-wiring does not stack the no-picker listeners", () => {
   h.fire(h.row.sel, "keydown", { key: " " });
   assert.equal(h.writes.length, 1);
 });
-
 

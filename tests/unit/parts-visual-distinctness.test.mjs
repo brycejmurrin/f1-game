@@ -23,8 +23,8 @@ import { fileURLToPath } from "node:url";
 import {
   sweepParallel, classify, attribute, loadParts, catalogRows, assertFlapSig, THRESHOLDS,
 } from "../../tools/car/parts-sweep.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const M = loadParts();
 
 // One sweep for the whole file, farmed across worker threads by category.

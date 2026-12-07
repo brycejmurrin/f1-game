@@ -22,8 +22,8 @@ import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { readCssSource } from "../helpers/css-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const raceCss = () => cssRules(fs.readFileSync(path.join(ROOT, "css/race-setup.css"), "utf8"));
 const menusFamily = () => cssRules(readCssSource("css/menus.css"));
 const seasonUi = () => fs.readFileSync(path.join(ROOT, "js/career/season-ui.js"), "utf8");

@@ -29,8 +29,8 @@ import path from "node:path";
 import cp from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BLESSED_KEY, dataHash, blessing } from "../helpers/baseline-blessing.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BASELINE = path.join(ROOT, "tests/data/physics-baseline.json");
 const baseline = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
 const b = baseline[BLESSED_KEY];

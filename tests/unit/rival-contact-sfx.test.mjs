@@ -16,8 +16,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
   "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
@@ -225,7 +225,6 @@ test("collideFx gate: rival–rival forwards fieldContact; player branch keeps c
   assert.match(fx, /const side = Math\.abs\(lat\) > 0\.08/);
 });
 
-
 test("Rivals mute gates field squeal/scrape/bump but preserves player contact", () => {
   const { GameAudio: A, ctx } = boot();
   A.setLayer("rivals", false);
@@ -241,7 +240,6 @@ test("Rivals mute gates field squeal/scrape/bump but preserves player contact", 
   A.setTune({ rivals: 1 });
   assert.equal(A.fieldContact("scrape", 1, 3, 1, 42), true);
 });
-
 
 test("muting rivals cancels their active envelope and leaves active player contact intact", () => {
   for (const mute of [A => A.setLayer("rivals", false), A => A.setTune({ rivals: 0 })]) {

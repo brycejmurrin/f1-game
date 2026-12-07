@@ -36,10 +36,10 @@ import {
   runMinutes,
   namedRefs,
 } from "../../tools/ci/process-dashboard.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { buildMergePath7739 } from "./fixtures/process-dashboard/merge-path-7739.mjs";
 import { buildMergePath6913 } from "./fixtures/process-dashboard/merge-path-6913.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/unit/fixtures/process-dashboard/runs.json"), "utf8"));
 
 test("familyOf strips a matrix cell and keeps the job's own parentheses", () => {

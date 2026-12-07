@@ -11,8 +11,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
 function boot(globals = {}, perfTier = 0) {
@@ -245,7 +245,6 @@ test("highlights frame the tagged car after posing, including a retirement, then
   assert.equal(retired.px, 800, "ending the montage restores the live pose");
 });
 
-
 test("losing results eligibility during a montage restores the finish and releases replay", () => {
   const { R, G, car, finish, replay } = recordedFinish();
   let allowed = true;
@@ -467,7 +466,6 @@ test("results orbit uses the rendered subject and road elevation instead of a mi
   assert.equal(G.dbgCam.eye[1], 88, "orbit is above the banked road, not below an elevated circuit");
 });
 
-
 test("chequered and highlights frame the bank lift at each rendered subject pose", () => {
   for (const interpolated of [true, false]) {
     const samples = [];
@@ -498,7 +496,6 @@ test("chequered and highlights frame the bank lift at each rendered subject pose
   }
 });
 
-
 test("chequered framing tolerates absent track banking without a stale lift", () => {
   for (const Tracks of [undefined, {}, { banking: () => null }]) {
     const R = boot({ Tracks });
@@ -515,7 +512,6 @@ test("chequered framing tolerates absent track banking without a stale lift", ()
     camera.reset();
   }
 });
-
 
 test("results highlights expose the scene and restore the sheet on every exit", () => {
   for (const exit of ["button", "complete", "reset", "eligibility"]) {
@@ -697,7 +693,6 @@ for (const preview of ["lighting", "camera", "flyby", "photo", "garage", "scrub"
     assert.equal(calls.audio, 120);
   });
 }
-
 
 test("Settings skip then live photo flushes pending time and marks every preview present", () => {
   const { ctx, frame, calls } = pausedSettingsRig({ mode: "half" });

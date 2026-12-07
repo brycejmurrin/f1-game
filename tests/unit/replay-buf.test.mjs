@@ -12,8 +12,8 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(import.meta.url);
 const { createGame, settle: vmSettle } = require(path.join(ROOT, "tools/lib/game-vm.cjs"));
 const { install: installFakeAudio } = require("./fake-audio-vm.cjs");
@@ -853,7 +853,6 @@ test("frame controls use adjacent recorded samples across gaps, discontinuities 
   api.endScrub();
   assert.deepEqual(field[0], before, "live pose and absent interpolation fields are restored exactly");
 });
-
 
 test("ring byte accounting includes Float64 timestamps and separates fixed typed-array state", () => {
   const allocations = [];

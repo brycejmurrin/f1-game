@@ -14,9 +14,9 @@ import {
   GUARDS_A, GUARDS_B, GUARDS_C, GUARDS_D, GUARDS_JOB, guardsVerdict, newestByName, localVerdict, evaluate, shaPrefixMatch,
   stampReadySha, planHash, planVerdict, withPlan, memoryVerdict, withMemory, resolveSha, verdictLine, mergeableProblem, draftProblem, main,
 } from "../../tools/ci/ready-gate.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { gitIn, initRepo, commitAll } from "../helpers/git-fixture-env.mjs";
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const TMP = path.join(ROOT, "artifacts", "tmp");
 fs.mkdirSync(TMP, { recursive: true });
 const SHA = "a".repeat(40);

@@ -11,9 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const FIX = JSON.parse(read("tests/data/parent-protocol/fixtures.json"));
 const README = read(".claude/agents/README.md");
 const PARA = README.slice(README.indexOf("## Parent and child"), README.indexOf("\n## ", README.indexOf("## Parent and child") + 5) > 0

@@ -24,8 +24,7 @@ import { readFileSync, writeFileSync, mkdtempSync, rmSync, mkdirSync } from "nod
 import { staleStrictIds as staleRows, assertNoStale } from "../../tools/lib/stale-rows.mjs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 // SEVERE spots = distinct 40 m locations where two DIFFERENT models penetrate
 // each other by >= 1 m. Spots, not pairs: a pair count swings by several when a
