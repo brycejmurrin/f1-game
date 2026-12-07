@@ -155,9 +155,11 @@ const TitleLayout = (function () {
   /** BUTTONS SIZE's low end: 100 while the floor holds. */
   const sizeMin = (part) => (part === "btns" && floored() ? 100 : LIM.size[0]);
   function floorTier(el, availW, availH) {
-    el.removeAttribute("data-home-rows"); el.removeAttribute("data-home-floor");
+    el.removeAttribute("data-home-rows"); el.removeAttribute("data-home-floor"); el.removeAttribute("data-home-tight");
     if (!touchHome()) return;
-    const tier = (t) => { if (t) el.setAttribute("data-home-rows", t); else el.removeAttribute("data-home-rows"); };
+    const set = (k, v) => { if (v) el.setAttribute(k, v); else el.removeAttribute(k); };
+    // "7t": 7 rows packed tight (#9089).
+    const tier = (t) => { set("data-home-rows", parseInt(t, 10)); set("data-home-tight", t.endsWith("t") && "1"); };
     let slack = 1, needAt = 0;   // availW/H over the need, and its height, from the last fits()
     const fits = (tf, widthOnly) => {
       el.style.setProperty("--tf", tf.toFixed(3));
@@ -184,7 +186,7 @@ const TitleLayout = (function () {
       }
       return true;
     };
-    const tiers = current().layout === "grid" ? ["", "7", "6"] : [""];
+    const tiers = current().layout === "grid" ? ["", "7", "7t", "6"] : [""];
     for (const t of tiers) { tier(t); if (fits(1)) { el.style.removeProperty("--tf"); return; } }
     // No row count takes this SIZE: the one that paints the biggest doors, held (--tf) between the
     // floor and the request, so hold() stops the slider (never a bigger SIZE, smaller doors).

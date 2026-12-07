@@ -468,6 +468,10 @@ body[data-shape="wide"] #overlay #menu-buttons #menu-secondary > .bigbtn { lette
 /* Keep Career full width and Continue / Daily beneath it at every fit tier.
    Short phones recover vertical space by packing the play doors below them. */
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="7"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Tight 7 (#9089): 3 columns at 852x368, doors still 44 px. */
+body[data-shape="wide"] #overlay #menu-buttons[data-home-tight] { --hg: calc(var(--gap) / 4); gap: var(--hg); padding-block: 0; }
+body[data-shape="wide"] #overlay #menu-buttons[data-home-tight] .bigbtn { padding-block: calc(var(--gap) * .15); }
+body[data-shape="wide"] #overlay #menu-buttons[data-home-tight] #mb-career .mb-sub { display: none; }
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 body[data-shape="wide"] #overlay #menu-buttons[data-home-rows="6"] #menu-explore { display: contents; }
 /* The flattened Learn door takes one cell beside the three Create doors. */
