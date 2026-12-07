@@ -24,6 +24,7 @@
 //   --no-shots (measure only; skips the lit-frame wait)  --render-every-frame (keep the 3D loop drawing
 //   between captures; default paints ONE frame per cell, then __apex.headless)  --backend three|webgl2
 //   --gl swiftshader|llvmpipe (default $APEX_GL or swiftshader)  --min-font 10
+//   --shot-timeout <ms per cell, 10000..600000; default scales with viewport×dpr area>
 //   --wait <s boot budget, 180>  --settings <apex26-settings-v1 export, seeded per boot>  --json (summary JSON as the last stdout block)
 //   --list (cells, no browser)  --plan  --self-test  --merge <dir…>
 //   one-cell knobs: --device --cam --profile --layout --map --gaps --mirror
@@ -83,7 +84,7 @@ import {
   applyChecks, estimateMinutes, expandMatrix, filterOnly, mergeReports, normalizeCell, parseShard, portraitBlocked, rankFindings,
   renderFindingsMd, renderIndexHtml, selfTest, shardCells,
 } from "../lib/hud-survey-matrix.mjs";
-import { awaitCaptureReady, chromiumArgsForBackend, installProbeInit, mutateCaptureScene, shotTimeoutMs } from "./probe-page.mjs";
+import { awaitCaptureReady, chromiumArgsForBackend, installProbeInit, mutateCaptureScene, parseShotTimeout, shotTimeoutMs } from "./probe-page.mjs";
 import { loadAllModels } from "./capture-fallbacks.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -94,7 +95,7 @@ const CELL_FLAGS = { "--device": "device", "--cam": "cam", "--profile": "profile
   "--cvd": "cvd", "--contrast": "contrast", "--text-size": "textSize", "--hud-scale": "hudScale", "--ui-scale": "uiScale",
   "--btn-scale": "btnScale", "--tyres": "tyres", "--hud": "hud", "--tod": "tod", "--steer": "steer", "--profile-live": "profileLive", "--off": "off", "--name": "name" };
 export const KNOWN_FLAGS = ["--matrix", "--track", "--portrait", "--frac", "--only", "--shard", "--out", "--no-shots", "--render-every-frame", "--backend", "--gl",
-  "--min-font", "--wait", "--settings", "--json", "--list", "--plan", "--self-test", "--merge", "--url", "--help", ...Object.keys(CELL_FLAGS)];
+  "--min-font", "--wait", "--shot-timeout", "--settings", "--json", "--list", "--plan", "--self-test", "--merge", "--url", "--help", ...Object.keys(CELL_FLAGS)];
 
 const insideOutput = (p) => ["artifacts", "scratch"].some((d) => {
   const rel = path.relative(path.join(ROOT, d), p);
@@ -120,6 +121,10 @@ export function parseArgs(argv, { now = new Date(), readFile = (p) => fs.readFil
   if (!Number.isFinite(minFont) || minFont < 4 || minFont > 40) throw new CliArgError("--min-font must be 4..40 px");
   const waitS = Number(F.flag("--wait", "180"));
   if (!Number.isFinite(waitS) || waitS < 10 || waitS > 900) throw new CliArgError("--wait must be 10..900 s");
+  const shotTimeoutArg = parseShotTimeout(argv);
+  if (shotTimeoutArg != null && (shotTimeoutArg < 10000 || shotTimeoutArg > 600000)) {
+    throw new CliArgError("--shot-timeout must be 10000..600000 ms");
+  }
   const stamp = now.toISOString().replace(/[:.]/g, "-").replace(/Z$/, "");
   const out = path.resolve(ROOT, F.flag("--out", path.join("artifacts", "hud-survey", stamp)));
   if (!insideOutput(out)) throw new CliArgError(`--out must stay under artifacts/ or scratch/ (got ${out})`);
@@ -135,7 +140,8 @@ export function parseArgs(argv, { now = new Date(), readFile = (p) => fs.readFil
     try { settings = JSON.parse(text); } catch { throw new CliArgError(`--settings: ${sf} is not JSON`); }
     if (!settings || settings.format !== "apex26-settings-v1") throw new CliArgError("--settings needs an apex26-settings-v1 export");
   }
-  const common = { out, track, frac, backend, gl, minFont, settings, waitMs: waitS * 1000, shots: !F.has("--no-shots"), renderAll: F.has("--render-every-frame"),
+  const common = { out, track, frac, backend, gl, minFont, settings, waitMs: waitS * 1000, shotTimeoutMs: shotTimeoutArg,
+    shots: !F.has("--no-shots"), renderAll: F.has("--render-every-frame"),
     json: F.has("--json"), list: F.has("--list"), plan: F.has("--plan") };
   if (F.has("--merge")) {
     // Every non-flag token after --merge is a shard directory.
@@ -613,7 +619,8 @@ async function runGroup(browser, group, plan, log) {
       try {
         if (plan.shots) {
           const viewport = page.viewportSize() ?? { width: dev.w, height: dev.h };
-          await runHudShotCell(shotTimeoutMs(viewport.width * dpr, viewport.height * dpr), measureCell);
+          const deadline = plan.shotTimeoutMs ?? shotTimeoutMs(viewport.width * dpr, viewport.height * dpr);
+          await runHudShotCell(deadline, measureCell);
         } else await measureCell();
       } catch (e) {
         rec.cellError = String(e && e.message || e).slice(0, 400);

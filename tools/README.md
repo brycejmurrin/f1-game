@@ -604,8 +604,11 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/apex-evidence-compare.mjs** | Compare two saved, version-pinned job PNGs without opening a browser. | — |
 | **mcp/apex-evidence-pack.mjs** | Assemble saved job evidence links, exact read arguments and an optional contact sheet. | — |
 | **mcp/apex-extras.mjs** | Handlers for apex_track (track session), apex_job_* (background CLIs), apex_profile and apex_ui_fit / apex_ui_shot. | check-changes |
+| **mcp/apex-harness-claude-local.mjs** | Read local Claude Code sessions and paginated transcript text through the public Agent SDK. | — |
 | **mcp/apex-harness-codex.mjs** | Read checkout-scoped Codex sessions through the local App Server. | — |
+| **mcp/apex-harness-grok-local.mjs** | Replay host-registered Grok CLI headless streams without resuming a session. | — |
 | **mcp/apex-harness-grok.mjs** | Read repository-scoped Grok Build Cloud sessions and transcript pages. | — |
+| **mcp/apex-harness-issue.mjs** | Read an open F1 issue and check one scoped transcript page for its canonical reference. | — |
 | **mcp/apex-harness-sessions.mjs** | Read repository-scoped agent sessions across harnesses through apex-tools MCP. | — |
 | **mcp/apex-job-browser-policy.mjs** | Classifies Apex browser jobs, cancellable runners, and external browser endpoints for shared admission. | — |
 | **mcp/apex-job-diagnosis.mjs** | Report job phases, cleanup and observed renderer evidence from a bounded status snapshot. | — |
@@ -728,6 +731,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **hooks/hook-path.py** | Shared PreToolUse path resolver: payload parse, realpath, nearest existing dir, git toplevel. | — |
 | **hooks/readonly-bash.sh** | PreToolUse Bash hook for read-only subagents: an allowlist of read commands; `READONLY_BASH_ALLOW` is the one exception. | agent-config |
 | **hooks/scratch-md-only.sh** | PreToolUse Write\|Edit hook for the surface reviewer: the only writable path is scratch/**.md (its report). | agent-config |
 | **hooks/surveyor-scope.sh** | PreToolUse Write\|Edit hook for track-surveyor: writes land only in the circuit pair, scratch/** or artifacts/**. | survey-track |

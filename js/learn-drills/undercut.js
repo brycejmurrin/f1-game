@@ -1,6 +1,7 @@
 /* Apex 26 — the LEARN pit duel (#6559 step 18 / #6554 §2). The AI drives both
    cars. A clean two-lap pace sample picks the rival, then the four counterfactuals
-   use the same DrillFork world. Only your pit call changes. */
+   use the same DrillFork world. Only your pit call changes. After bronze, take
+   the wheel at the chosen branch's pit exit and compare with its AI time. */
 var UndercutDrill = (function () {
   "use strict";
 
@@ -47,7 +48,7 @@ var UndercutDrill = (function () {
       const r = run;
       run = null;
       SimDrill.hide();
-      try { if (r) r.sim.cancel(); }
+      try { if (r) { releaseWheel(r); r.sim.cancel(); } }
       finally {
         G.agentCtl.freeze(false);
         if (G.raceTyreWear !== previous) setWear(G, previous);
@@ -155,6 +156,7 @@ var UndercutDrill = (function () {
     r.phase = "scouting";
     r.decisions = new Map();
     r.copyLap = null;
+    r.exit = r.driveResult = null;
     SimDrill.panel({ title: "ADVANCING TO THE PIT WINDOW", lines: [sc.label] });
     let rivalStop = null;
     const observe = () => {
@@ -240,6 +242,7 @@ var UndercutDrill = (function () {
           const c = G.cars[r.me], rival = G.cars[r.rival];
           sample.stop = stopOf(c, sample.stop);
           sample.rivalStop = stopOf(rival, sample.rivalStop);
+          if (key === "chosen") sampleExit(r, sample, c);
           if (after && sample.stop == null && sample.rivalStop != null && !c.pitArmed &&
               c.pitState === "none" && c.lap < settle && G.pits.toEntry(c) >= 85) G.pits.arm(c, true);
           return SimDrill.PARK;
@@ -270,6 +273,21 @@ var UndercutDrill = (function () {
     return { margin: trace[count - 1], trace, stop: sample.stop, rivalStop: sample.rivalStop,
       outLap: Number.isFinite(outLap) ? ms(outLap) : null };
   }
+
+  // Keep the post-stop world from the same chosen branch used on the strategy
+  // card. Start when the exit blend ends and finish at the scored out-lap line.
+  function sampleExit(r, sample, c) {
+    const exit = sample.exit;
+    if (exit) {
+      if (exit.ai == null && c.lap >= exit.line && !c.retired) exit.ai = elapsed(r.G, c, exit);
+    } else if (sample.leftBox && c.pitState === "none" && !c.retired) {
+      sample.exit = { world: r.sim.capture(), start: r.G.raceT, line: Math.max(c.lap + 1, sample.stop + 2), ai: null };
+    } else if (sample.stop != null && c.pitState === "out") sample.leftBox = true;
+  }
+
+  // RaceControl keeps the post-crossing remainder in lapTime, so crossings
+  // keep their exact time even when one frame runs several simulation steps.
+  const elapsed = (G, c, exit) => ms(G.raceT - c.lapTime - exit.start);
 
   /** One sim tick is the timing resolution. Bronze rewards a close loss. */
   function medal(margin, best) {
@@ -309,6 +327,7 @@ var UndercutDrill = (function () {
     const result = { id: r.scenario.id, pick, lap, best, rival: r.G.cars[r.rival].code, outcomes,
       medal: medal(chosen, outcomes[best].margin) };
     r.result = result;
+    r.exit = samples.chosen.exit;
     r.phase = "result";
     const names = { earlier: "Lap " + (lap - 1), chosen: "Your call · Lap " + lap, later: "Lap " + (lap + 1), after: "Wait for rival" };
     const lines = OPTIONS.map((k) => {
@@ -330,14 +349,87 @@ var UndercutDrill = (function () {
     const { best, medal: value, outcomes } = r.result;
     const metrics = [["Your call", marginText(outcomes.chosen.margin), ""], ["Best call", marginText(outcomes[best].margin), ""],
       ["Time lost to the best call", sec(outcomes[best].margin - outcomes.chosen.margin), ""]];
+    const unlocked = value >= 1 || DrillCard.bestMedal(r.port.store, [r.scenario.id]);
+    const canDrive = unlocked && r.exit?.ai > 0;
     r.port.result({ value, unit: "of 3", better: "high", clean: true, metrics, pitDuel: r.result,
-      verdict: "Compare where you crossed the line after the stops. The fastest out-lap does not always win the position." });
+      verdict: "Compare where you crossed the line after the stops. The fastest out-lap does not always win the position." },
+      canDrive ? { label: "DRIVE OUT-LAP", run: () => { if (r.phase === "done") driveOutLap(r); } } : undefined);
     return true;
+  }
+
+  function driveOutLap(r) {
+    if (run !== r || (r.phase !== "done" && r.phase !== "out-lap-result") || !(r.exit?.ai > 0)) return;
+    const { G, sim, exit } = r;
+    r.phase = "out-lap";
+    r.driveResult = null;
+    try {
+      const world = sim.capture();
+      if (!world) throw new Error("The strategy world could not be saved.");
+      const attempt = r.wheel = { parked: G.player, world, frame: null };
+      if (!sim.restore(exit.world)) throw new Error("The pit exit could not be restored.");
+      const you = G.cars[r.me];
+      G.followCar(you);
+      // The original car remains parked on the same neutral input as in the
+      // AI branch, without sharing the selected car's live controls.
+      G.setCarRole(attempt.parked, true, false);
+      G.setCarRole(you, true, true);
+      RealRace.seatOnRoad(G.track, you);
+      G.snapGameCam();
+      SimDrill.panel({ title: "DRIVE THE OUT-LAP", lines: ["Take the wheel from pit exit. Cross the line to compare with the AI."] });
+      G.agentCtl.freeze(false);
+      const watch = () => {
+        if (run !== r || r.wheel !== attempt) return;
+        if (!G.cars.includes(attempt.parked)) { releaseWheel(r); SimDrill.hide(); }
+        else if (G.player !== you || G.state !== "race" || you.retired ||
+            G.raceT < exit.start || G.raceT - exit.start > Math.max(180, exit.ai * 3)) finishOutLap(r, null);
+        else if (you.lap >= exit.line) finishOutLap(r, elapsed(G, you, exit));
+        else attempt.frame = requestAnimationFrame(watch);
+      };
+      attempt.frame = requestAnimationFrame(watch);
+    } catch (e) {
+      Log.warn("ui", "pit duel out-lap: " + (e?.message || String(e)));
+      finishOutLap(r, null);
+    }
+  }
+
+  function releaseWheel(r) {
+    const attempt = r.wheel;
+    if (!attempt) return;
+    r.wheel = null;
+    if (attempt.frame != null) cancelAnimationFrame(attempt.frame);
+    const { G } = r;
+    if (!G.cars.includes(attempt.parked)) return;   // a new race no longer owns these seats
+    G.followCar(attempt.parked);
+    G.setCarRole(attempt.parked, true, true);
+    if (G.state === "race") {
+      r.sim.restore(attempt.world);
+      G.snapGameCam();
+    }
+  }
+
+  function finishOutLap(r, time) {
+    const { G, exit } = r;
+    G.agentCtl.freeze(true);
+    releaseWheel(r);
+    r.phase = "out-lap-result";
+    const valid = Number.isFinite(time) && time > 0;
+    const delta = valid ? ms(time - exit.ai) : null;
+    r.driveResult = valid ? { time, ai: exit.ai, delta } : null;
+    const difference = delta === 0 ? "Same time" : valid ? sec(Math.abs(delta)) + (delta < 0 ? " faster" : " slower") : "";
+    SimDrill.panel({ title: valid ? "OUT-LAP COMPLETE" : "OUT-LAP INCOMPLETE",
+      lines: valid ? ["You " + sec(time) + " · AI " + sec(exit.ai), difference + " from the same pit exit."]
+        : ["No out-lap time was recorded. Retry from the same pit exit."],
+      buttons: [
+        { label: "RETRY OUT-LAP", key: "r", side: "left", run: () => driveOutLap(r) },
+        { label: "BACK TO LESSON", key: "enter", side: "right", run: () => G.quitToMenu() },
+      ] });
   }
 
   function retry() {
     const r = run;
     if (!r || r.phase === "loading") return false;
+    r.G.agentCtl.freeze(true);
+    releaseWheel(r);
     r.sim.cancel();
     r.result = null;
     if (r.rival < 0) { r.sim.restore(r.base); measure(r); }
@@ -346,7 +438,7 @@ var UndercutDrill = (function () {
   }
 
   const state = () => run && { phase: run.phase, lap: run.lap, copyLap: run.copyLap,
-    result: run.result, why: run.why, rival: run.rival, me: run.me, samples: run.samples };
+    result: run.result, driveResult: run.driveResult, why: run.why, rival: run.rival, me: run.me, samples: run.samples };
   const drain = () => { if (run) run.sim.drain(); return state(); };
 
   function define() {

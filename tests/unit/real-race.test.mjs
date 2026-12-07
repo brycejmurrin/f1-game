@@ -26,9 +26,9 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
 const { createGame } = createRequire(import.meta.url)("../../tools/lib/game-vm.cjs");
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
 const host = (v) => JSON.parse(JSON.stringify(v));
 const TRACKS = [
@@ -1130,7 +1130,6 @@ test("leaving mid script-body fetch also cancels the OpenF1 queue (WATCH & DRIVE
   assert.equal(cancels, 1, "leaving mid script-body fetch must cancelAll like a traces download");
   if (resolveSessions) resolveSessions([]);
 });
-
 
 test("JUMP IN preserves historical set age with the production tyre clock", () => {
   const { R, script, Teams, ctx } = load({ realTyres: true });

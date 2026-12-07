@@ -6,10 +6,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
-const ROOT = path.resolve(new URL("../..", import.meta.url).pathname);
 import {
   SLICES, NODE_SLICES, SLICE_COST_P50_SEC, SLICE_SCRIPTS, pick, costs, testFileOwners, ciOutputs, characterizationCircuits,
 } from "../../tools/ci/pick-unit-slices.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 function runJson(...args) {
   return JSON.parse(

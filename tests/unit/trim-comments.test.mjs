@@ -5,8 +5,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const TOOL = path.join(ROOT, "tools", "check", "trim-comments.mjs");
 
 test("trim-comments.mjs --help exits 0", () => {

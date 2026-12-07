@@ -24,8 +24,8 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { boot as bootInput, fakePad } from "../helpers/key-binds-rig.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 // syncRotateBlocker writes the pause card through Screens.go. This slice does not
 // boot layers.js, so the fixture applies the boolean the same way go() does.

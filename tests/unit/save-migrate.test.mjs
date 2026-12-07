@@ -515,6 +515,23 @@ test("year and year0 clamp to the supported range instead of wrapping", () => {
   assert.equal("year0" in SM.migrateCareer({ v: 2, year0: "x" }), false, "a junk year0 is dropped");
 });
 
+test("cloneJson preserves null, clones nested plain JSON, and stringifies Dates", () => {
+  const SM = load();
+  assert.equal(SM.cloneJson(null), null);
+  const nested = { a: 1, b: { c: [2, 3] } };
+  const copy = SM.cloneJson(nested);
+  assert.notEqual(copy, nested);
+  assert.deepEqual(copy, nested);
+  copy.b.c.push(4);
+  assert.deepEqual(nested.b.c, [2, 3]);
+  const when = new Date("2020-06-15T12:00:00.000Z");
+  assert.deepEqual(SM.cloneJson({ when }), { when: when.toJSON() });
+});
+
+test("cloneJson rejects undefined like a JSON round-trip", () => {
+  assert.throws(() => load().cloneJson(undefined));
+});
+
 // Recorded 2026-12-06 on tip c3f7fa75. The season-id filter keeps 48, drops 49 and a space.
 test("SEASON_ID_RE keeps a 48-character id and drops length 49 and a space", () => {
   const SM = load();

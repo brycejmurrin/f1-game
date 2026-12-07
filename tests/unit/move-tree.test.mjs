@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { apply, loadMoves, validate, sweep, splitSegmentMentions } from "../../tools/gen/move-tree.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 // Fixture comment markers are built at runtime so the docs-integrity comment
 // scan does not read the scratch tree's example paths as citations.
@@ -139,7 +140,6 @@ test("the live MOVED table holds only real redirects", () => {
   // deleted since the move. A row that redirects nowhere is worse than absent:
   // it reads as a record that the file moved.
   const { MOVED } = createRequire(import.meta.url)("../../tools/manifest.cjs");
-  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const identity = Object.entries(MOVED).filter(([from, to]) => from === to).map(([from]) => from);
   assert.deepEqual(identity, [], "a MOVED row maps a path to itself — drop it");
   const gone = Object.entries(MOVED)

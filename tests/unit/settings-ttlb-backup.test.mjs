@@ -10,9 +10,8 @@ import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs"
 import { absSrc } from "../helpers/abs-src.mjs";
 import { bootEditor, design, ellipse } from "../helpers/editor-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function boot(opts = {}) {
   const disk = new Map(Object.entries(opts.disk || {}));

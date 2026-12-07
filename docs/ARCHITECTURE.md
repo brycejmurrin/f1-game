@@ -312,6 +312,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `screen-placement.js` | `ScreenPlacement` | LAZY_UI_PRESETS | Region geometry is sparse. |
 | `screen-arranger.js` | `ScreenArranger` | LAZY_UI_PRESETS | A transparent native modal owns input while the actual screen renders each draft. |
 | `circuit-details-panel.js` | `CircuitDetailsPanel` | LAZY_UI_PRESETS | Circuit Details dialog, loaded from the circuit picker or Appearance. |
+| `select-daily.js` | `SelectDaily` | LAZY_UI_PRESETS | the Daily Challenge chip in the Time Trial circuit picker. |
 | `hud-layout-editor.js` | `HudLayoutEditor` | LAZY_UI_PRESETS | HUD customization controls and color stylesheet, loaded on demand. |
 | `dock-toolbar.js` | `DockToolbar` | LAZY_UI_PRESETS | Live touch layout toolbar, loaded on the first edit. |
 | `hud-arrange.js` | `HudArrange` | LAZY_UI_PRESETS | Live race HUD arrangement. |
@@ -367,6 +368,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `facade.js` | `SceneryFacade` | LAZY_TRACK_BUILD | SceneryFacade: the neon curtain-wall used by city building() and neonTower(). detail() stays in SceneryCity (it also dresses the day grid) and is passed in. |
 | `city.js` | `SceneryCity` | LAZY_TRACK_BUILD | SceneryCity: the city/building band of the buildProps composite-model toolkit — the shared neonFacade curtain wall, the building()/neonTower() massing… |
 | `identity.js` | `SceneryIdentity` | LAZY_TRACK_BUILD | SceneryIdentity: the shared circuit-identity toolkit of the buildProps composite models — underpass portals, flood masts (+ ring), LED facade bands, c… |
+| `pit-bays.js` | `SceneryPitBays` | LAZY_TRACK_BUILD | SceneryPitBays: the cached garage-bay mesh SceneryPits seats. |
 | `pits.js` | `SceneryPits` | LAZY_TRACK_BUILD | SceneryPits: the pit complex's 3D furniture, built FROM TrackPit. |
 | `venue.js` | `SceneryVenue` | LAZY_TRACK_BUILD | SceneryVenue: grounded, bounded race-day facilities shared by every circuit. |
 | `guards.js` | `SceneryGuards` | LAZY_TRACK_BUILD | SceneryGuards: the road / pit-complex guards of TrackBuildProps (onRoadHit, rejBox, rejRad, onTrack). |
@@ -773,6 +775,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tlx-matpack.js` | `TLXMatPack` | DEFERRED:three | TLXMatPack: the baked PBR material pack carved out of tlx.js (#7875 PR B2, #7335 P3): the 1×1×17 placeholder arrays tsl-lit binds at factory time, the layer… |
 | `tlx-xr.js` | `TLXXr` | DEFERRED:three | TLXXr: the WebXR Phase 0 binding carved out of tlx.js (#7875 PR B3, #7335 P3): the XRWebGLLayer attach / detach with its generation guard, the IWER… |
 | `tlx-debug.js` | `TLXDebug` | DEFERRED:three | TLXDebug: the __tlx debug surface carved out of tlx.js (#6821, #6479 row 9). create(S) returns the object tlx.js exposes as api.__tlx. |
+| `tlx-softblit.js` | `TLXSoftBlit` | DEFERRED:three | TLXSoftBlit: the soft-present readback and #game-soft overlay, carved verbatim out of tlx.js (#7926 m4c). |
 | `tlx.js` | `TLX` | DEFERRED:three | TLX: default three.js/TSL renderer behind js/render/gfx.js. |
 | `tsl-surface.js` | `TLXSurface` | LAZY_GFX_HI | TLXSurface: close-up road surfaces for the TLX lit program (#6509 items 1 + 2; GfxQuality features `closeLayers` and `wearMask`, FEATURES level 2: desktop… |
 

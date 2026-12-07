@@ -7,8 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CliArgError } from "../../tools/lib/cli-args.mjs";
 import { main, planSweep } from "../../tools/check/physics-tune-sweep.mjs";
-
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+import { ROOT } from "../helpers/root.mjs";
 
 test("space and equals sweep options produce the same requested work", () => {
   const space = ["--sliders", "pm-rate", "--tracks", "monza", "--notches", "5", "--aggr", "0.8", "--steps", "1", "--json", "out.json"];

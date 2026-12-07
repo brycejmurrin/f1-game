@@ -1,0 +1,1 @@
+Fixed: MCP `apex_hud_shot`, `apex_hud_survey`, `apex_hud_mock`, and `apex_ui_inspect` dry-runs now return their argv plan while `scratch/apex-browser.lock` is held; inline runs still refuse. `apex_hud_shot` and `apex_hud_survey` accept optional `cellTimeoutMs` (10–600 s) for per-cell screenshot deadlines.

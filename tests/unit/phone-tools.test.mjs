@@ -11,8 +11,8 @@ import { describe, presetOptions } from "../../tools/ui/bryce-phone.mjs";
 import { collect, filterRows, imageSize, imageUrls, MAX_SHOTS, shotStem } from "../../tools/ui/issue-shots.mjs";
 import { contrast, crop, halve, matchElement, median, resample, summarize } from "../../tools/lib/shot-match.mjs";
 import { reportLines } from "../../tools/ui/phone-shot-diff.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const run = (...a) => { try { return { code: 0, out: execFileSync(process.execPath, a, { cwd: ROOT, encoding: "utf8", stdio: "pipe" }) }; } catch (e) { return { code: e.status, out: `${e.stdout}${e.stderr}` }; } };
 
 test("the preset is his standalone window: 852x393, DPR 3, env() insets 59/0/59/20, touch, his LIVE export seeded", () => {

@@ -1,10 +1,9 @@
 // @ts-check
-import { LANDSCAPE } from "../helpers/iphone15.mjs";
-import { BRYCE_WINDOWS } from "../../tools/lib/bryce-phone.mjs";
+import { LANDSCAPE, W844 } from "../helpers/iphone15.mjs";
 import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
-import { exportStore } from "../helpers/title-fit.mjs";
+import { BRYCE_WINDOWS, exportStore } from "../helpers/title-fit.mjs";
 
-test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });
+test.use({ viewport: W844, hasTouch: true });
 
 // One boot protects representative CSS hit targets and the real pause lifecycle.
 // Keep shipped typography and theme defaults; buttons is a selectable steering mode.

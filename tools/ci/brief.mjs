@@ -21,6 +21,7 @@
 //   profile (the phone settings export, never a skill), stopAndTell, scope, owned: [paths] (may be [] only with readOnly: true), readOnly, forbidden: [paths], stopAt: "start+150k",
 //   humanSteps: [lines], tip: { state: "green"|"red"|"paused", sha, note }, report: [moments], subagents,
 //   head (CONTINUE PR: the head sha the ADOPT line prints, #8584 B2), env: "worker", permissionMode: "auto", model: "inherited"|"sonnet"|…, quotaOverride: { words, at } }.
+// Named cards in `subagents` supply the first report row to pass into each spawn prompt (#8584 E1).
 // Transcript review 2026-12-03 (#8502) item 10, the quota gate: `--quota=<state>` (or APEX_QUOTA) is the caller's
 // rate-limit status; at allowed_warning (or rejected) `render` refuses with exit 2 unless the spec carries
 // quotaOverride { words, at }: Bryce's words and time, printed in the LAUNCH block. Opt-in: without the flag or the
@@ -240,7 +241,6 @@ export function specProblems(s, roles = loadRoles(), { now = Date.now() } = {}) 
   return p;
 }
 
-/** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). Pure (the spec must be valid). */
 /** #7432 U3: in role tests, the task's SHAPE moved tool choice more than card wording did: a hunt or review brief
  *  whose first step is a count ("list the symbols and their caller counts") drew lsp calls; "read the diff" drew grep.
  *  So a hunter, reviewer, auditor or verifier (or any read-only brief) gets that count as its first step. Pure. */
@@ -270,6 +270,30 @@ export const adoptLine = (n, owner = "<host>:<session id>", head = "<head sha7>"
 /** A misshapen adoption in a hand-written brief: `adopts PR #n` not followed by ` — `. */
 export const BAD_ADOPT_RE = /\badopts PR #\d+(?!\d)(?! — )(?=[^\n]*—)/;
 
+/** Quote the report example from the card itself so the spawn prompt can use the current format. */
+function subagentReportRows(subagents) {
+  // Role lists put prose such as "worker status" in parentheses and use backticks for card names there.
+  const requested = String(subagents).replace(/\([^)\n]*\)/g, (note) => (note.match(/`[A-Za-z0-9_-]+`/g) || []).join(" "));
+  const names = new Set(requested.match(/[A-Za-z0-9_-]+/g) || []);
+  const rows = [];
+  for (const name of names) {
+    let card;
+    try {
+      card = fs.readFileSync(path.join(REPO_ROOT, ".claude/agents", `${name}.md`), "utf8");
+    } catch (error) {
+      if (error.code === "ENOENT") continue;
+      throw error;
+    }
+    const returnFormat = card.split(/^##[ \t]+/m).find((section) => /^Return\b/.test(section));
+    // These two cards put their report fence inline instead of under a Return heading.
+    const example = returnFormat ?? (["worker", "physics-contract-auditor"].includes(name) ? card : "");
+    const row = /^```(?:text)?[ \t]*\r?\n([^\r\n]+)/m.exec(example)?.[1];
+    if (row) rows.push(`  ${name} — paste this first report row into its spawn prompt: ${row}`);
+  }
+  return rows;
+}
+
+/** The brief text, then a blank line and the `LAUNCH:` block (create_session metadata, not sent). */
 export function renderBrief(s, roles = loadRoles()) {
   const env = resolveRole(s.env || "worker", roles);
   const steps = [...(s.humanSteps || []), ...predictSteps(s.owned).filter((x) => !(s.humanSteps || []).some((h) => h.startsWith(x.split(" ")[0])))];
@@ -295,7 +319,7 @@ export function renderBrief(s, roles = loadRoles()) {
     `TIP: ${tip.state}${tip.sha ? ` at ${String(tip.sha).slice(0, 8)}` : ""}${tip.note ? ` — ${tip.note}` : ""}`,
     `STOP AT: ${s.stopAt}`,
     `MESSAGE ME ONLY WHEN: ${(s.report || DEFAULT_REPORT).join(", ")} (send_message to ${ORCH_ADDRESS})`,
-    ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`] : []),
+    ...(s.subagents ? [`SUBAGENTS: ${s.subagents}`, ...subagentReportRows(s.subagents)] : []),
     "",
     "LAUNCH: (create_session metadata; not part of the sent text)",
     `  env: ${env.role} ("${env.name}") · permission_mode ${s.permissionMode || env.permissionMode} · tags ["${sessionTag(s.kind, specId(s))}"]`,

@@ -12,11 +12,9 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { glxSoftHarness } from "../helpers/glx-soft-harness.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function postHarness(factoryThrows = false) {
   const made = { targets: [], data: [], depth: [], materials: [] };
@@ -209,14 +207,15 @@ test("TLX soft blit pools the unstride buffer and writes ImageData in one pass",
   // Audit #3 / PERF soft-present: a full-frame Uint8ClampedArray + second RGBA
   // copy every present was a young-gen / long-task source on HeadlessChrome.
   const src = read("js/render/three/tlx.js");
+  const blit = read("js/render/three/tlx-softblit.js");
   assert.match(src, /let _unstridePool = null/);
   assert.match(src, /function _ensureUnstridePool\(need\)/);
-  assert.match(src, /function _unstrideIntoSoft\(src, w, h, dest\)/);
-  const unstride = src.slice(src.indexOf("function _unstrideRgba"), src.indexOf("function _unstrideIntoSoft"));
+  assert.match(blit, /function _unstrideIntoSoft\(src, w, h, dest\)/);
+  const unstride = src.slice(src.indexOf("function _unstrideRgba"), src.indexOf("function _readLdr"));
   assert.doesNotMatch(unstride, /new Uint8ClampedArray\(w \* h \* 4\)/,
     "per-present full-frame alloc must be gone from _unstrideRgba");
   assert.match(unstride, /_ensureUnstridePool\(need\)/);
-  const start = src.slice(src.indexOf("function _startSoftBlitRead"), src.indexOf("function _queueSoftBlit"));
+  const start = blit.slice(blit.indexOf("function _startSoftBlitRead"), blit.indexOf("function _queueSoftBlit"));
   assert.match(start, /readRenderTargetPixelsAsync\(req\.rt/);
   assert.match(start, /_unstrideIntoSoft\(src, w, h, _softImg\.data\)/);
   assert.doesNotMatch(start, /_readLdr\(req/,
@@ -226,7 +225,8 @@ test("TLX soft blit pools the unstride buffer and writes ImageData in one pass",
 });
 
 test("TLX soft present serializes reads, coalesces newest, and rejects stale sizes", () => {
-  const src = read("js/render/three/tlx.js");
+  const src = read("js/render/three/tlx-softblit.js");
+  const tlx = read("js/render/three/tlx.js");
   assert.match(src, /let _softReadPending = false, _softReadQueued = null, _softReadEpoch = 0/);
   // One in-flight read still gates the next, and the newest frame still wins
   // the single waiter slot — but a read that has not settled in
@@ -241,13 +241,14 @@ test("TLX soft present serializes reads, coalesces newest, and rejects stale siz
   assert.match(src, /const next = _softReadQueued;\s*_softReadQueued = null;\s*if \(next\) _startSoftBlitRead\(next\)/);
   assert.match(src, /req\.epoch !== _softReadEpoch[^]*?_displayCanvas\.width !== w[^]*?_displayCanvas\.height !== h/);
   // Size work lives in applyResize(); public resize() only coalesces / warm-gates.
-  const resize = src.slice(src.indexOf("function applyResize()"), src.indexOf("function resize()"));
-  assert.match(resize, /_softReadEpoch\+\+/);
-  assert.match(resize, /_softReadQueued = null/);
+  // The epoch bump itself is _cancelSoftBlits in tlx-softblit.js (same three lines).
+  const resize = tlx.slice(tlx.indexOf("function applyResize()"), tlx.indexOf("function resize()"));
+  assert.match(resize, /_cancelSoftBlits\(\);/);
+  assert.match(src, /function _cancelSoftBlits\(\) \{\s*_softReadEpoch\+\+;\s*_softReadQueued = null;\s*_softReadPending = false;\s*\}/);
 });
 
 test("TLX displayed source generation rejects old async completion and follows newest queued frame", async () => {
-  const src = read("js/render/three/tlx.js");
+  const src = read("js/render/three/tlx-softblit.js");
   const scheduler = src.slice(src.indexOf("function _softBlitNotify()"), src.indexOf("// present()'s failure ladder"));
   const pending = [];
   const sandbox = {
@@ -292,11 +293,12 @@ test("TLX voiding an in-flight soft read releases its gate", () => {
   // The voided completion skips _finishSoftBlitRead (epoch mismatch), so a gate
   // left held wedges presentation until the stale guard: 60 s+ under load, which
   // timed out image-grade-visual "blacks" twice on the llvmpipe render shard.
-  const src = read("js/render/three/tlx.js");
-  const cancel = src.slice(src.indexOf("function _cancelSoftBlits()"), src.indexOf("// the backend object"));
+  const src = read("js/render/three/tlx-softblit.js");
+  const cancel = src.slice(src.indexOf("function _cancelSoftBlits()"), src.indexOf("// present()'s failure ladder"));
   assert.match(cancel, /_softReadEpoch\+\+;\s*_softReadQueued = null;\s*_softReadPending = false;/);
-  const resize = src.slice(src.indexOf("function applyResize()"), src.indexOf("function resize()"));
-  assert.match(resize, /_softReadEpoch\+\+;\s*_softReadQueued = null;\s*_softReadPending = false;/);
+  const tlx = read("js/render/three/tlx.js");
+  const resize = tlx.slice(tlx.indexOf("function applyResize()"), tlx.indexOf("function resize()"));
+  assert.match(resize, /_cancelSoftBlits\(\);/);
 });
 
 test("TLX post fallback invalidates reads and disposes the retained chain", () => {
@@ -325,16 +327,16 @@ test("TLX, WGX, and GLX remove timed-out software-present waiters", async () => 
     assert.match(body, /_softPresentWaiters\.splice\(i, 1\)/);
     assert.match(body, /_softPresentWaiters\.push\(waiter\)/);
   }
-  const tlx = read("js/render/three/tlx.js");
-  const method = tlx.slice(tlx.indexOf("awaitSoftPresent(timeoutMs) {"), tlx.indexOf("invalidateSoftPresent()"));
+  const blit = read("js/render/three/tlx-softblit.js");
+  const method = blit.slice(blit.indexOf("function awaitPresent(timeoutMs)"), blit.indexOf("function state(on)"));
   const box = { setTimeout, clearTimeout };
   vm.runInNewContext(read("js/render/shared/soft-waiters.js") + `
     const _softPresentWaiters = [];
-    let _softBlit = true, _softBlitGen = 0, _displayCtx = {};
-    const api = { ${method} };
-    this.api = api;
+    let _softBlitGen = 0, _displayCtx = {};
+    ${method}
+    this.api = { awaitSoftPresent: awaitPresent };
     this.list = _softPresentWaiters;
-  `, box, { filename: absSrc("js/render/shared/soft-waiters.js") });
+  `, box, { filename: absSrc("js/render/three/tlx-softblit.js") });
   let hits = 0;
   const decoy = () => { hits++; return true; };
   box.list.push(decoy);
@@ -400,7 +402,8 @@ test("GLX/TLX re-queue waiters whose predicate has not fired", () => {
     assert.match(src, /keep\.push\(ws\[i\]\)/);
   }
   const tlx = read("js/render/three/tlx.js");
-  const notify = tlx.slice(tlx.indexOf("function _softBlitNotify()"), tlx.indexOf("function _finishSoftBlitRead()"));
+  const blit = read("js/render/three/tlx-softblit.js");
+  const notify = blit.slice(blit.indexOf("function _softBlitNotify()"), blit.indexOf("function _finishSoftBlitRead()"));
   const box = {};
   vm.runInNewContext(read("js/render/shared/soft-waiters.js") + `
     const _softPresentWaiters = [];
@@ -421,7 +424,7 @@ test("GLX/TLX re-queue waiters whose predicate has not fired", () => {
   assert.match(softAwait, /no display ctx/);
   assert.match(softAwait, /return true;/);
   assert.match(softAwait, /return false;/);
-  const tlxAwait = tlx.slice(tlx.indexOf("awaitSoftPresent(timeoutMs)"), tlx.indexOf("invalidateSoftPresent()"));
+  const tlxAwait = blit.slice(blit.indexOf("function awaitPresent(timeoutMs)"), blit.indexOf("function state(on)"));
   assert.match(tlxAwait, /no display ctx/);
 });
 

@@ -108,6 +108,8 @@
             const d = d0 + r * 7.2;
             if (!clear(k, side, d, 11)) continue;
             const a = anchor(k, side, d);
+            // Raw on purpose / a probe, not a foot (#7874): 124 samples miss the
+            // ribbon; groundAt would raise the fallback cap (5, already full).
             const gy = terrainYAt(a.c[0], a.c[2]);
             if (gy != null && Math.abs(a.c[1] - gy) > 0.28) continue;
             place(k, side, d, [1.85, 1.45, 4.3],
@@ -446,7 +448,7 @@
         const h = hash(k * 67);
         if (h < 0.35) continue;
         const a = anchor(k, -1, 92);
-        const gy = terrainYAt(a.c[0], a.c[2]);
+        const gy = groundAt(a.c[0], a.c[2]);
         if (gy != null && a.c[1] < gy - 0.15) continue;
         motorhome(k, -1, 92, 4.5 + h * 1.5, 3.6, 12 + h * 4, {});
       }
@@ -563,7 +565,7 @@
       if (clear(K(sl(0.008)), 1, 34, 10)) {
         const kKent = K(sl(0.008));
         const aKent = anchor(kKent, 1, 34);
-        const gyKent = terrainYAt(aKent.c[0], aKent.c[2]);
+        const gyKent = groundAt(aKent.c[0], aKent.c[2]);
         if (gyKent == null || aKent.c[1] >= gyKent - 0.15) {
           house(kKent, 1, 34, 8, 3.4, 7, {});
         }
@@ -590,7 +592,7 @@
         const h = hash(k * 89);
         if (h > 0.34 && clear(k, 1, 56, 10)) {
           const a = anchor(k, 1, 56);
-          const gy = terrainYAt(a.c[0], a.c[2]);
+          const gy = groundAt(a.c[0], a.c[2]);
           // Skip pads that sit below grade on the paddock berm (was buried).
           if (gy == null || a.c[1] >= gy - 0.2) {
             motorhome(k, 1, 56, 4.6 + h * 1.4, 3.8, 13 + h * 4, {});

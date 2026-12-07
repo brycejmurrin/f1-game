@@ -18,8 +18,7 @@ import {
   VERIFY_LIVE_JOB_TIMEOUT_MINUTES,
   VERIFY_LIVE_OVERHEAD_MS,
 } from "../../tools/ci/poll-live-shell.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 const SHA_A = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SHA_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";

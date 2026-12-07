@@ -8,29 +8,21 @@
 # CLOSED on an unreadable payload. Bash writes are refused by readonly-bash.sh.
 set -u
 # the script arrives on fd 3 so the hook payload keeps stdin
-python3 /dev/fd/3 3<<'PY'
-import json, os, re, subprocess, sys
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+python3 /dev/fd/3 "$dir" 3<<'PY'
+import importlib.util, os, re, sys
+spec = importlib.util.spec_from_file_location("hook_path", os.path.join(sys.argv[1], "hook-path.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
 try:
-    d = json.load(sys.stdin)
-    ti = d.get("tool_input") or {}
-    f = ti.get("file_path") or ti.get("notebook_path") or ""
-    if not isinstance(f, str):
-        raise ValueError
-except Exception:
+    got = mod.resolve(sys.stdin)
+except mod.PayloadError:
     sys.stderr.write("BLOCKED: scratch-md-only could not read the hook payload (fail closed).\n"); sys.exit(2)
-if not f:
+if got is None:
     sys.exit(0)
-f = os.path.realpath(f)
-d_ = os.path.dirname(f)
-while d_ and d_ != "/" and not os.path.isdir(d_):
-    d_ = os.path.dirname(d_)
-try:
-    root = subprocess.run(["git", "-C", d_, "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
-except Exception:
-    root = ""
-rel = os.path.relpath(f, root).replace(os.sep, "/") if root else ".."
+rel, shown = got
 if rel.startswith("..") or not re.match(r"^scratch/.+\.md$", rel):
     sys.stderr.write("BLOCKED: %s: surface-reviewer writes only its report, scratch/**.md "
-                     "(.claude/agents/surface-reviewer.md). Put the finding in the report instead.\n" % (rel if root else f))
+                     "(.claude/agents/surface-reviewer.md). Put the finding in the report instead.\n" % shown)
     sys.exit(2)
 PY

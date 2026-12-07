@@ -29,11 +29,10 @@ import { minifyInWorkers } from "../../tools/desktop/minify-worker.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { MINIFY_OPTIONS, canMinify, minifyExcluded, minifySource, minifyStaged, minifyTargets, minifyJobCount, unminifiedPolicy,
   minifyCss, minifyShellHtml, minifyStagedShell, cssTargets } from "../../tools/desktop/minify.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 import { inlineScripts, cspFor, scriptHash } from "../../tools/gen/gen-shell.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const MODELS = JSON.parse(read("assets/pack/manifest.json")).models || {};
 
 // The scan Assets uses (js/render/shared/assets.js _idsNamedIn), copied: the

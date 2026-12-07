@@ -66,7 +66,7 @@ const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_surv
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
   'apex_tools__apex_catalog', 'apex_tools__apex_help', 'apex_tools__apex_evidence_pack',
   'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace',
-  'apex_tools__apex_harness_sessions']);
+  'apex_tools__apex_harness_sessions', 'apex_tools__apex_harness_issue']);
 
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');

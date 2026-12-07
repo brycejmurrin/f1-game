@@ -11,8 +11,8 @@ import { join, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REL = "js/race/sporting-regs.js";
 const ctx = vm.createContext({});
 vm.runInContext(readFileSync(join(ROOT, REL), "utf8").replace(/^const SportingRegs\b/m, "var SportingRegs"), ctx, { filename: absSrc(REL) });

@@ -7,8 +7,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const M4 = vm.runInContext("M4", withM4({}));
 
 class C { constructor() { this.a = 1; } }
@@ -26,6 +25,17 @@ const ROWS = [
 test("M4.isObj truth table: a non-null, non-array object (class instances, Date, Map pass)", () => {
   assert.equal(typeof M4.isObj, "function");
   for (const [label, v, want] of ROWS) assert.equal(M4.isObj(v), want, label);
+});
+
+test("M4.isNum (#7114): finite-number predicate matches camera fin/num inlines", () => {
+  const fin = (v) => typeof v === "number" && isFinite(v);
+  for (const [v, want] of [
+    [NaN, false], [Infinity, false], [-Infinity, false], [0, true], [-0, true], [1.5, true],
+    ["1", false], [null, false], [undefined, false],
+  ]) {
+    assert.equal(M4.isNum(v), want, JSON.stringify(v));
+    assert.equal(M4.isNum(v), fin(v));
+  }
 });
 
 test("no js/ file outside mat4.js defines its own isObj-style predicate", () => {

@@ -5,8 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const run = (...a) => spawnSync(process.execPath, ["tools/manifest.cjs", ...a], { cwd: ROOT, encoding: "utf8" });
 
 test("--get CSS --bytes prints a number; --minus narrows it", () => {

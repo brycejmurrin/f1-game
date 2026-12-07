@@ -4,7 +4,8 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { absSrc } from '../helpers/abs-src.mjs';
 const ctx = vm.createContext({});
-for (const file of ['core/mat4', 'physics/ai-start', 'physics/ai-drive', 'physics/ai-corridor'])
+ctx.window = ctx;
+for (const file of ['core/mat4', 'physics/consts', 'physics/ai-start', 'physics/ai-drive', 'physics/ai-corridor'])
   vm.runInContext(readFileSync(new URL('../../js/'+file+'.js', import.meta.url),'utf8'), ctx);
 const A = vm.runInContext('AiCorridor',ctx);
 function scenario(extra = [], overrides = {}) {
@@ -218,7 +219,8 @@ test('far-car early-out is bit-identical to the full candidate walk', () => {
   const src = readFileSync(new URL('../../js/physics/ai-corridor.js', import.meta.url), 'utf8'), noGate = src.replace(GATE, '');
   assert.notEqual(noGate, src, 'the early-out this test switches is in ai-corridor.js');
   const off = vm.createContext({});
-  for (const file of ['core/mat4', 'physics/ai-start', 'physics/ai-drive', 'physics/ai-corridor']) {
+  off.window = off;
+  for (const file of ['core/mat4', 'physics/consts', 'physics/ai-start', 'physics/ai-drive', 'physics/ai-corridor']) {
     const rel = 'js/' + file + '.js';
     vm.runInContext(file === 'physics/ai-corridor' ? noGate : readFileSync(new URL('../../' + rel, import.meta.url), 'utf8'), off, { filename: absSrc(rel) });
   }

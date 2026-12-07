@@ -13,9 +13,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
 const run = (ctx, f) => vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });

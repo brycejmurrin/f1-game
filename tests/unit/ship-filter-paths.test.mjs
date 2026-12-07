@@ -18,8 +18,8 @@ import {
   STAGE_ROOT_FILES,
   stagedNames,
 } from "../../tools/desktop/stage-files.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CI = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
 const PAGES = readFileSync(join(ROOT, ".github/workflows/pages.yml"), "utf8");
 const EXPECTED_STAGED_NAMES = [

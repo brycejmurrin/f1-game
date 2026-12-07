@@ -8,6 +8,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 
 function boot() {
   const ctx = vm.createContext({ Object, Array, String, Number, JSON, Math, isFinite });
@@ -167,6 +168,7 @@ function loadCareer() {
   });
   seedLog(ctx);
   seedHash32(ctx);
+  seedSaveMigrate(ctx);
   for (const file of ["js/core/mat4.js", "js/career/career-market.js", "js/career/career.js", "js/career/season-cal.js"]) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8"), ctx, { filename: absSrc(file) });
   }

@@ -20,13 +20,14 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 const MANIFEST = require("../../tools/manifest.cjs");
 const PACK = path.join(ROOT, "assets", "pack");
 const PD_REL = "js/render/shared/pack-decode.js", AS_REL = "js/render/shared/assets.js";
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
 const MAT_N = +/const MAT_LAYERS = (\d+);/.exec(read(AS_REL))[1];
 const packManifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
 

@@ -129,7 +129,7 @@ const CareerRestorePoints = (function () {
       if (v === null) return typeof d.v !== "number";
       if (v > SaveMigrate.CAREER_V) return false;
       if (d.flavour && d.flavour !== f) return true;
-      try { const m = SaveMigrate.migrateCareer(JSON.parse(JSON.stringify(Object.assign({}, d, { v })))); return !m || m.flavour !== f; } catch (_) { return true; }
+      try { const m = SaveMigrate.migrateCareer(SaveMigrate.cloneJson(Object.assign({}, d, { v }))); return !m || m.flavour !== f; } catch (_) { return true; }
     }
     function summary(json) {
       const d = JSON.parse(json), season = d.season || {};

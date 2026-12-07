@@ -17,11 +17,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { titlesIn, audit, observedTitles, parseLiveReporterLine, reporterTitle } from "../../tools/ci/test-observed.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
 
 // The repo root, whose artifacts/logs is what tools/ci/test-observed.mjs reads.
 // (Resolving "../artifacts/logs" from tests/unit pointed at tests/artifacts/logs,
 // which never exists, so the observed half below never ran.)
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
 
 test("a top-level test carries its testDir-relative path as an implicit suite", () => {
   const src = `import { test } from "./fixtures.js";\ntest("does a thing", async () => {});`;

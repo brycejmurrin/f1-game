@@ -12,8 +12,7 @@ import { fileURLToPath } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 test("manifest keeps results-sheet.js and quali-sheet.js lazy and results-boot.js eager", () => {
   const m = createRequire(import.meta.url)("../../tools/manifest.cjs");

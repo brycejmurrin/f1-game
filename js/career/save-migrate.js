@@ -17,7 +17,7 @@ const SaveMigrate = (function () {
     (c) => { c.splitGrant = true; },
   ];
 
-  // Guarded: the node VM harnesses load this file without js/core/log.js.
+  // VM harnesses may load this without js/core/log.js.
   function log(level, msg) { if (typeof Log !== "undefined") Log[level]("game", msg); }
 
   // Disk JSON may contain objects with non-callable toString/valueOf fields.
@@ -439,14 +439,14 @@ const SaveMigrate = (function () {
     remapPoints(season);
     return season;
   }
-
+  const cloneJson=(v)=>JSON.parse(JSON.stringify(v));
   // SaveSchemaRegistry career validator: clone before migrateCareer because the
   // ladder mutates in place and a validation pass must not touch live cache data.
   function validateCareerSave(v) {
     if (v == null) return true;
     if (typeof v !== "object" || Array.isArray(v)) return false;
     try {
-      const c = JSON.parse(JSON.stringify(v));
+      const c = cloneJson(v);
       return migrateCareer(c) !== null;
     } catch (_) { return false; }
   }
@@ -494,7 +494,7 @@ const SaveMigrate = (function () {
 
   // tallyOf is migration-only (cleanTally); Career.tallyOf owns the live save.
   return { migrateCareer, migrateSeasonPoints, remapPoints, roundMap, finishMap, CAREER_V,
-           careerVersion, SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
+           careerVersion,cloneJson,SEASON_FIELDS, SEASON_BACKUP_KEYS, SEASON_CONFIG, SEASON_ID_RE,
            validateCareerSave,
            LIMITS: Object.freeze({ TDEV_MAX: TDEV_LIMIT, DEV_MAX: DEV_LIMIT, EXP_MAX: EXP_LIMIT, MONEY_MAX, SALARY_MAX, FACILITY_MAX: FACILITY_LIMIT, BONUS_MAX, YEARS_MAX, BUDGET_LVL_MAX, PAID_SPONSORS_MAX, YEAR_MIN, YEAR_MAX }) };
 })();

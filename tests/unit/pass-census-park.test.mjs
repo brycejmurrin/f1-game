@@ -9,8 +9,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parkKey, parkPasses, baselineCell, uboFlat, compareParkBaseline, collectBaseline, staleParkNotice, PARK_ADAPTER, PARK_MEMORY_KEYS } from "../../tools/gfx/pass-census-lib.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // Rows as the page records them: [pass key, draw calls, triangles] per top-level render().
 const ROWS = [["output 640x360", 60, 143067], ["rt 256x256", 1, 15496], ["output 640x360", 60, 143067], ["output 230x66", 23, 29595], ["output 640x360", 61, 143100]];
 const MEM = { geometries: 193, textures: 45, renderTargets: 14, uniformBuffers: 352, uniformBuffersSize: 95264 };

@@ -58,7 +58,7 @@
       const { hash, every, anchor, onTrack, out, MAT, vadd,
         tree, bush, place, ridge, addBox, addCyl, addCone, addFrustum, modelGroup,
         guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
-        billboard, sponsorHoarding, runoffApron, groundPatch, terrainYAt,
+        billboard, sponsorHoarding, runoffApron, groundPatch, groundAt,
         grandstandEx, scaffoldStand, spectatorHill } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
@@ -68,8 +68,8 @@
       // straight (def startFrac): the pit, grandstand and paddock are the only
       // blocks that belong to the LINE, and they go through sl(r) with r = laps
       // past the real line (shanghai idiom: SL = 1 - _sceneryShift).
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
-      const sl = (r) => (((r + SL) % 1) + 1) % 1;
+      const shift = TrackSpace.sceneryOriginDelta(api.def);
+      const sl = (r) => (((r + Math.round((1 - shift) * 1e4) / 1e4) % 1) + 1) % 1;
       // Earthworks run along the road; the guard only cares about footprint,
       // so the chain helper keeps every slab small enough to survive.
       const bank = (s, side, dist, len, w, h, col) => {
@@ -198,8 +198,8 @@
         if (!onTrack(a.c[0], a.c[2], 14)) {
           const b = [a.r, a.u, a.t];
           const foot = a.c.slice();
-          const gy = terrainYAt(foot[0], foot[2]);
-          if (gy != null) foot[1] = Math.max(foot[1], gy - 0.05);
+          const gy = groundAt(foot[0], foot[2], { fallback: foot[1] });
+          foot[1] = Math.max(foot[1], gy - 0.05);
           const SAFF = [0.86, 0.42, 0.12], GREEN = [0.18, 0.42, 0.28];
           const BODY = [0.78, 0.76, 0.72], BODY_D = [0.68, 0.66, 0.62];
           const BAY = [0.14, 0.15, 0.17], ROOF = [0.82, 0.82, 0.80];
@@ -604,8 +604,8 @@
         if (!onTrack(a.c[0], a.c[2], 40) && clear(K(0.62), 380, 50)) {
           const b = [a.r, a.u, a.t];
           const foot = a.c.slice();
-          const gy = terrainYAt(foot[0], foot[2]);
-          if (gy != null) foot[1] = Math.max(foot[1], gy - 0.05);
+          const gy = groundAt(foot[0], foot[2], { fallback: foot[1] });
+          foot[1] = Math.max(foot[1], gy - 0.05);
           const STONE = [0.62, 0.34, 0.24], STONE_D = [0.50, 0.28, 0.20];
           const WHITE = [0.86, 0.82, 0.74];
           modelGroup("buddh-temple-hill", {

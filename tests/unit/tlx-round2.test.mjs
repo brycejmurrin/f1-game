@@ -14,11 +14,13 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withTlxUtil, seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
+
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334): new Function slices read the global
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
 const TLX = read("js/render/three/tlx.js");
 const MATPACK = read("js/render/three/tlx-matpack.js");
 const CORE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.core.min.js")).href);
@@ -507,8 +509,9 @@ test("GL capturePixels reads the drawing buffer's size, not the render size (#56
 // #5699 row 15: a near-black soft-blit read is held back (a warming RT), but a scene that really is black must present:
 // the third dark read in a row is shown and notifies awaitSoftPresent instead of letting it wait out 15 s.
 test("soft blit: three dark reads in a row present and notify; a bright read presents at once (#5699 row 15)", async () => {
-  const a = TLX.indexOf('      function _startSoftBlitRead(req) {');
-  const b = TLX.indexOf('\n      }\n', a);
+  const SOFT = read("js/render/three/tlx-softblit.js");
+  const a = SOFT.indexOf('function _startSoftBlitRead(req) {');
+  const b = SOFT.indexOf('const SOFT_READ_STALE_MS', a);
   assert.ok(a > 0 && b > a, '_startSoftBlitRead moved — update this test');
   const h = new Function(`"use strict";
     let _softReadPending = false, _softReadSince = 0, _softReadEpoch = 0, _softShownGen = 0, _softDarkRun = 0;
@@ -519,7 +522,7 @@ test("soft blit: three dark reads in a row present and notify; a bright read pre
     const _unstrideIntoSoft = () => maxPx;
     const _softBlitNotify = () => { notes++; };
     const _finishSoftBlitRead = () => { _softReadPending = false; };
-    ${TLX.slice(a, b + 8)}
+    ${SOFT.slice(a, b)}
     return { read: (gen) => { _startSoftBlitRead({ rt: {}, w: 4, h: 2, gen, epoch: 0 }); return new Promise((r) => setTimeout(r, 0)); },
       set: (v) => { maxPx = v; }, st: () => ({ notes, puts, shown: _softShownGen }) };`)();
   h.set(0);

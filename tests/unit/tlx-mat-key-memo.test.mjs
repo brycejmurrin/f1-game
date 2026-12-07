@@ -25,8 +25,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 
 /** Lift the memo pair out of the IIFE they live in. They close over nothing

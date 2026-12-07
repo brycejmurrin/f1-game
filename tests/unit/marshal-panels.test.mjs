@@ -17,8 +17,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/marshal-panels.js"), "utf8");
 // MarshalPanels names the flag levels through RaceControl.LEVEL (#7930 m5), eager before it on the page.
 const RC_SRC = fs.readFileSync(path.join(ROOT, "js/race/race-control.js"), "utf8");

@@ -16,6 +16,7 @@ const PlayerForces = (function () {
 
   const clamp = M4.clamp;
   const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};
+  const YL = PC.COAST_YAW_LO ?? 0.65, YH = PC.COAST_YAW_HI ?? 1.1, YD = PC.COAST_YAW_DAMP ?? 0;
   const SLIP_VX_FLOOR = PC.SLIP_VX_FLOOR;
 
   // Soft-saturating lateral tyre force (accel units). Hoisted so the human
@@ -121,7 +122,7 @@ const PlayerForces = (function () {
     // One floored divisor for every vTopNow ratio below (#7399 row 13): a no-op on
     // every reachable value (vTop() floors PACE at 0.05), a finite answer at 0.
     const vTopSafe = Math.max(vTopNow, 0.05);
-    const vStdNow = vAbs * (PC.VMAX || 72) / vTopSafe;
+    const vStdNow = vAbs * (PC.VMAX ?? PhysicsConsts.VMAX) / vTopSafe;
     // BRAKING WINS over the throttle, exactly as it does in game.js's speed
     // integrator and axEstTarget: a held pedal (auto-throttle, tilt/touch, or W
     // under the brake) makes no drive thrust while braking, so it must not
@@ -395,9 +396,9 @@ const PlayerForces = (function () {
     // yaw used to run away (1.66× in 0.75 s). Extra damp only while coasting
     // near the rear's limit; throttle and brake paths are untouched.
     const coastYaw = (!onThrottle && !braking)
-      ? (PC.COAST_YAW_DAMP || 0) * clamp(
-          ((c.rearUtil || 0) - (PC.COAST_YAW_LO || 0.65)) /
-            Math.max((PC.COAST_YAW_HI || 1.1) - (PC.COAST_YAW_LO || 0.65), 1e-3),
+      ? YD * clamp(
+          ((c.rearUtil || 0) - YL) /
+            Math.max(YH - YL, 1e-3),
           0, 1)
       : 0;
     // Speed-scaled yaw damp (local): identity at ≤50 m/s, smoothstep to

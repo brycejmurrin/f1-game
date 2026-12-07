@@ -313,7 +313,30 @@ const LandmarkKit = (function () {
         siloPart(stage, spec.center, axes(spec), spec, spec.basis, state));
     }
 
-    return { roof, facade, tower, stadiumSection, arch, canopy, barn, farmstead, silo };
+    // Ferris-wheel strut (#7874 m3): a box from p0 to p1. `radial` is the
+    // wheel axis the copies closed over (anchor.r). `offset || 0` shifts
+    // along it. The face is the un-normalised cross, so a migrated call
+    // keeps the hand-rolled member's exact basis.
+    function wheelStrut(stage, spec) {
+      if (!validStage(stage) || !spec) return false;
+      const p0 = spec.p0, p1 = spec.p1, radial = spec.radial, o = spec.offset || 0;
+      if (!finiteVector(p0, 3) || !finiteVector(p1, 3) || !finiteVector(radial, 3) ||
+          !(spec.thick > 0) || !finiteVector(spec.color, 3)) return false;
+      const d0 = p1[0] - p0[0], d1 = p1[1] - p0[1], d2 = p1[2] - p0[2];
+      const len = Math.hypot(d0, d1, d2) || 1;
+      const axis = [d0 / len, d1 / len, d2 / len];
+      const face = [
+        radial[1] * axis[2] - radial[2] * axis[1],
+        radial[2] * axis[0] - radial[0] * axis[2],
+        radial[0] * axis[1] - radial[1] * axis[0],
+      ];
+      const mid = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2];
+      return emit(p.box, [stage,
+        [mid[0] + radial[0] * o, mid[1] + radial[1] * o, mid[2] + radial[2] * o],
+        [spec.thick, len, spec.thick], spec.color, [radial, axis, face]]);
+    }
+
+    return { roof, facade, tower, stadiumSection, arch, canopy, barn, farmstead, silo, wheelStrut };
   }
 
   return { create, finiteVector, boundedCount };

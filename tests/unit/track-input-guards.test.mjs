@@ -14,8 +14,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 function load(rel, name) {
   const ctx = createContext({ console });
   runInContext(readFileSync(path.join(ROOT, rel), "utf8") + `\n;globalThis.__out = ${name};`, ctx, { filename: rel });

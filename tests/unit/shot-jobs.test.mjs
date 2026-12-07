@@ -14,6 +14,7 @@ import {
   loadBatchFile,
   SHOT_USAGE,
 } from "../../tools/shot/shot-jobs.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -22,7 +23,6 @@ import { evalVerdict } from "../../tools/shot/apex-eval.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TMP = path.join(ROOT, "artifacts", "tmp", "shot-jobs-test");
 
 test("imageFormatFor: extension and --jpeg", () => {

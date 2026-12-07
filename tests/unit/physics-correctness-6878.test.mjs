@@ -13,8 +13,8 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const rd = (p) => readFileSync(join(ROOT, p), "utf8");
 
 function loadIncident() {

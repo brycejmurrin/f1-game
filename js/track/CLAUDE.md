@@ -37,8 +37,9 @@ tables, and `build-props.js` orchestration), and `tracks.js` at the root is
   deliberate contract change: update the test in the same commit.
 - **Prop families live in `scenery/landmark-kit.js`** (`api.landmarkKit`;
   Bryce `decision: rows 4 B`, #7874): farm buildings are `barn` / `farmstead`
-  / `silo`. A new family is a kit member plus its `scenery-kits.test.mjs`
-  case and `docs/SCENERY-API.md` row; adopt it at exact graph parity.
+  / `silo`; ferris-wheel lattice members are `wheelStrut`. A new family is a
+  kit member plus its `scenery-kits.test.mjs` case and `docs/SCENERY-API.md`
+  row; adopt it at exact graph parity.
 - After ANY change here: `node tools/track/verify-track.cjs <id>` (2 s headless
   build) BEFORE running spec groups; `pick-tests` names the groups.
 - Deep references: `docs/SCENERY-API.md`, `docs/TESTING.md`.

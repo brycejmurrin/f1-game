@@ -21,11 +21,11 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { neutralMods, withMods } = require("./neutral-mods-vm.cjs");
 const { createGame } = require("../../tools/lib/game-vm.cjs");
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let g = null, PHYS0 = null;
 // steerMode "touch" is inert until a test also makes Input report a coarse

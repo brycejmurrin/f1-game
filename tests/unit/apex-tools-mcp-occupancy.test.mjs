@@ -393,13 +393,32 @@ test("week-2 dryRun refuses lock_held by a live PID (no Chromium)", () => {
   }
 });
 
-test("the HUD survey wraps are browser tools: a held lock refuses both", () => {
+test("HUD and ui_inspect dryRun plans ignore a live browser lock; inline runs still refuse", () => {
   fs.mkdirSync(path.dirname(LOCK), { recursive: true });
   fs.writeFileSync(LOCK, JSON.stringify({ pid: process.pid, tool: "test", since: Date.now() }));
+  const env = { APEX_MCP_MOCK: "0", APEX_MCP_PS: "" };
   try {
-    for (const name of ["apex_hud_shot", "apex_hud_survey", "apex_hud_mock"]) {
-      const r = callCli(name, { dryRun: true }, { APEX_MCP_MOCK: "0", APEX_MCP_PS: "" });
-      assert.equal(r.status, 1, r.stderr);
+    for (const [name, args] of [
+      ["apex_hud_shot", { dryRun: true }],
+      ["apex_hud_survey", { dryRun: true }],
+      ["apex_hud_mock", { dryRun: true }],
+      ["apex_ui_inspect", { dryRun: true }],
+    ]) {
+      const r = callCli(name, args, env);
+      assert.equal(r.status, 0, `${name} dryRun: ${r.stderr}`);
+      const body = JSON.parse(r.stdout);
+      assert.equal(body.ok, true, name);
+      assert.equal(body.dryRun, true, name);
+      assert.notEqual(body.argv.length, 0, name);
+    }
+    for (const [name, args] of [
+      ["apex_hud_shot", { dryRun: false, async: false }],
+      ["apex_hud_survey", { dryRun: false, async: false }],
+      ["apex_hud_mock", { dryRun: false, async: false }],
+      ["apex_ui_inspect", { dryRun: false }],
+    ]) {
+      const r = callCli(name, args, env);
+      assert.equal(r.status, 1, `${name} inline: ${r.stderr}`);
       assert.equal(JSON.parse(r.stdout).error, "lock_held", name);
     }
   } finally {

@@ -1591,6 +1591,11 @@
       "presentation": "native",
       "preserve": "Real Dawn versus static validation, frame count and failure count/exit."
     },
+    "tools/hooks/hook-path.py": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/hooks/readonly-bash.sh": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2016,10 +2021,25 @@
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
     },
+    "tools/mcp/apex-harness-claude-local.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
+    },
+    "tools/mcp/apex-harness-issue.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Open F1 issue context and per-page transcript reference counts."
+    },
     "tools/mcp/apex-harness-codex.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Checkout-scoped session summaries, redacted messages, pagination and cancellation results."
+    },
+    "tools/mcp/apex-harness-grok-local.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Host-registered Grok CLI stream identity, bounded transcript pages and per-turn tool outcomes."
     },
     "tools/mcp/apex-harness-grok.mjs": {
       "action": "no-direct-output",

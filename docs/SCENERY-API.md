@@ -212,6 +212,7 @@ through to the primitive emitters.
 | `barn(stage, spec)` | farm building: body + gable `roof` prism (`roof:false` = flat shed), optional `door` box and `silo` shaft. `center` is the FOOT; offsets are `[r,u,t]` from it; `mat`/`roof.mat`/`door.mat`/`silo.mat` set `stage._mat` per part (reset to 0 after) |
 | `farmstead(stage, spec)` | 1-4 `buildings` (barn specs, each with its own seated foot) sharing `basis`; all bodies (`mat`), then all roofs (`roofMat`), then doors/silos |
 | `silo(stage, spec)` | free-standing silo shaft at foot `center`, `radius`, `height`; the cone cap stays the caller's (no kit cone primitive) |
+| `wheelStrut(stage, spec)` | ferris-wheel lattice member: a box from `p0` to `p1`, square `thick`, `color`, shifted along `radial` by `offset` (`offset \|\| 0`). The face is the un-normalised cross of `radial` and the member axis |
 
 CircuitKit helpers accept a spec containing stable `id`, racing-lap `frac`,
 `side` (`-1` or `1`), and non-negative `gap`; `size:[w,h,d]`, `required`, and

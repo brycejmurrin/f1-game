@@ -15,9 +15,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { buildContext } = require(path.join(ROOT, "tools/lib/track-build-vm.cjs"));
 const { measureStandGaps, outsideBound } = require(path.join(ROOT, "tests/helpers/stand-gaps.cjs"));
 const MANIFEST = require(path.join(ROOT, "tools/manifest.cjs"));

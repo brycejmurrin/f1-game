@@ -11,9 +11,8 @@ import { fileURLToPath } from "node:url";
 import { COMPONENTS, NOTICE_SOURCES, androidLine, buildCreditsHtml, buildNoticesText, noticeModel, syncCommitted } from "../../desktop/scripts/notices.mjs";
 import { writeAppNotices } from "../../mobile/scripts/sync-web.mjs";
 import { STAGE_DIRS, STAGE_ROOT_FILES, stageExcluded } from "../../tools/desktop/stage-files.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const ls = (rel) => fs.readdirSync(path.join(ROOT, rel));
 const sorted = (xs) => [...new Set(xs)].sort();
 

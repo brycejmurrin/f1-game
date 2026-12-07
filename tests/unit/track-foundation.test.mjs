@@ -5,8 +5,10 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const REQUIRE = (await import("node:module")).createRequire(import.meta.url);
 const MANIFEST = REQUIRE("../../tools/manifest.cjs");
 const { buildContext } = REQUIRE("../../tools/lib/track-build-vm.cjs");

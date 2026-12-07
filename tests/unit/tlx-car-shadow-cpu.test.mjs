@@ -4,8 +4,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const tlx = readFileSync(join(ROOT, "js/render/three/tlx.js"), "utf8");
 const car3d = readFileSync(join(ROOT, "js/car/car3d.js"), "utf8");
 const sh = readFileSync(join(ROOT, "js/render/three/tlx-shadow.js"), "utf8");

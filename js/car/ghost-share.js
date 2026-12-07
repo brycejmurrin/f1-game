@@ -91,25 +91,9 @@ const GhostShare = (function () {
 
   const enc = () => new TextEncoder();
   const dec = () => new TextDecoder();
-  function binary(bytes) {
-    let out = "";
-    for (let i = 0; i < bytes.length; i += 0x4000) {
-      out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x4000));
-    }
-    return out;
-  }
-  function bytesToB64url(bytes) {
-    return btoa(binary(bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  }
-  function b64urlToBytes(text) {
-    const raw = String(text || "");
-    if (!raw || !/^[A-Za-z0-9_-]+$/.test(raw)) throw new Error("bad base64url");
-    const s = raw.replace(/-/g, "+").replace(/_/g, "/");
-    const bin = atob(s + "=".repeat((4 - s.length % 4) % 4));
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
+  // Same codec as ShareCode. Kept here so a boot script does not carry a second copy.
+  function bytesToB64url(bytes) { return ShareCode.bytesToB64url(bytes); }
+  function b64urlToBytes(text) { return ShareCode.b64urlToBytes(text); }
 
   function canCompress() {
     return typeof CompressionStream === "function" && typeof DecompressionStream === "function" &&

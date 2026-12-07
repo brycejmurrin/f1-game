@@ -18,9 +18,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { encodeNumber, recipes, unpackGhost } from "../../tools/check/physics-oracle.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const run = promisify(execFile);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });
 const TMP = fs.mkdtempSync(path.join(ROOT, "scratch", "oracle-test-"));
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));

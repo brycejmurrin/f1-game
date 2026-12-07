@@ -14,8 +14,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 test("canary: screenUV appears only as the import and the identity fallback", () => {
@@ -42,7 +42,7 @@ test("canary: every texture node in tsl-post is a VP.tex wrapper or on the expli
   // object, the shadow compare taps (godray march) and the import/destructure.
   // The visor light and displacement maps also fill their entire textures at every render scale.
   const allowed = new Set(["lensPlaceholder", "ctx.dirtTex || ctx.blackTex", "ctx.blackTex", "SHD.sunTex, flipUV(sc.xy",
-    "SHD.lampTex, flipUV(lqs.xy", "ctx.sceneTex"].map((x) => x));
+    "SHD.lampTex, flipUV(lqs.xy", "SHD.x.csmTex[1], flipUV(s2.xy", "SHD.x.csmTex[0], flipUV(s2.xy", "ctx.sceneTex"].map((x) => x));
   const stray = raw.filter((a) => !allowed.has(a));
   assert.deepEqual(stray, [], "unwrapped texture(): " + stray.join(" | "));
   for (const name of ["sceneT", "tagT", "depthT", "bloomTexN", "ssaoTexN", "godrayTexN", "fxaaTex", "sgsrTex", "blitTex"]) {
@@ -240,6 +240,8 @@ test("texture rebind updates ratio and edge clamp immediately, without a global 
 // Assert uniforms at submission, not only after present() has completed.
 import * as RealThree from "../../vendor/three-0.187.0/three.webgpu.min.js";
 import { withTlxUtil } from "../helpers/tlx-util-vm.mjs";   // TLX files release through TLXUtil (#7334)
+import { ROOT, read } from "../helpers/root.mjs";
+
 function postFixture() {
   const ctx = { Log: { info() {}, warn() {} }, localStorage: { getItem() { return null; } } };
   ctx.window = ctx; vm.createContext(withTlxUtil(ctx));

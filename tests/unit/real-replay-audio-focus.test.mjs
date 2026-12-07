@@ -6,8 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { transportReplay, audioHarness } from "../helpers/real-replay-fixtures.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 // TEAM RADIO IS CAPTION-ONLY (D-032). The replay used to hot-link OpenF1's recording_url
 // (real broadcast audio) and play it through three fallbacks; now the message is a caption,

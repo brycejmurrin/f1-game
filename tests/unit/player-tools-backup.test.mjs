@@ -7,8 +7,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const source = fs.readFileSync(path.join(ROOT, 'js/ui/settings-export.js'), 'utf8');
 const bodySource = fs.readFileSync(path.join(ROOT, 'js/ui/settings-export-body.js'), 'utf8');
 const plain = (v) => JSON.parse(JSON.stringify(v));

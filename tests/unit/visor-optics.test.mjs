@@ -13,9 +13,7 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function ctx2d(calls) {
   const grad = { addColorStop() {} };
@@ -781,7 +779,6 @@ test("#5018 visor projects through the lens the world was drawn with: the fitted
   assert.equal(V.sceneFromG({ ...G, camRoll: 0.2 }).roll, 0.2);
 });
 
-
 test("maximum visor effects keep flood halos and beams local to their sources", () => {
   const { V } = load();
   const lights = new Float32Array(Array.from({ length: 8 }, (_, i) => lamp(i * 2 - 7, -12)).flat());
@@ -796,7 +793,6 @@ test("maximum visor effects keep flood halos and beams local to their sources", 
   assert.ok(sun.rays && sun.rays.len < Math.hypot(852, 393) * 0.5);
   assert.ok(sun.ghost.k < sun.sun.k * 0.2);
 });
-
 
 test("visor lamp glare follows distance and height fog without changing clear weather", () => {
   const { V } = load();
@@ -1213,6 +1209,24 @@ test("water lighting field reuses slots, shares visible source colors and clears
   assert.ok(field.ambientStrength > 0);
   arm.V.tick(0, false, 0, false);
   assert.equal(field.active, false); assert.equal(field.count, 0); assert.equal(field.ambientStrength, 0);
+});
+
+test("lens water on cockpit, hood and T-cam reaches the post pass only while the field exists", () => {
+  const { V, ctx } = load({ reflections: "off", refraction: "off" });
+  const water = { data: new Uint8Array(16), size: 2, x: 0.2, y: 0.3, revision: 4 };
+  const hud = { hidden: false, isConnected: true };
+  ctx.Droplets = { waterLens: () => water };
+  ctx.document.getElementById = (id) => (id === "hud" ? hud : null);
+  ctx.document.body.matches = (sel) => sel.indexOf("data-helmet-cam") < 0;
+  const frame = V.frameLens();
+  assert.equal(frame.water, water);
+  assert.equal(frame.bend, null);
+  assert.equal(frame.light, null);
+  ctx.Droplets = { waterLens: () => null };
+  assert.equal(V.frameLens(), null);
+  ctx.Droplets = { waterLens: () => water };
+  ctx.document.body.matches = () => false;
+  assert.equal(V.frameLens(), null);
 });
 
 test("frame lens can carry water displacement independently of dry visor reflection", () => {

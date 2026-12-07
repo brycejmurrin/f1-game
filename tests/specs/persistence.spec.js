@@ -25,7 +25,7 @@
  * store.set + store.get round trip) rather than reaching into the module, so
  * the test breaks when a PLAYER would notice and not when a name changes.
  */
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, BOOT_MS, bootApex } from "../helpers/fixtures.js";
 
 /** Break localStorage.setItem the way a zero quota does, BEFORE any script runs. */
 async function bootBroken(page, name = "QuotaExceededError") {
@@ -42,9 +42,8 @@ async function bootBroken(page, name = "QuotaExceededError") {
       return real.call(this, k, v);
     };
   }, [name]);
-  await page.goto("/");
   // BOOT_MS, not a hand-rolled 10 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
 }
 
 test.describe("persistence failure is visible", () => {

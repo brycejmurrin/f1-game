@@ -12,8 +12,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { prepareSrc, resolveSrc, copyTree } from "../../mobile/scripts/sync-web.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const SCRIPT = path.join(ROOT, "mobile/scripts/sync-web.mjs");
 
 function run(args, extra = {}) {

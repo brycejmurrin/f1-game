@@ -19,7 +19,7 @@
 // two tests run serially on that one browser, and the scan path is getUserMedia
 // against a fresh video element — one boot saved is not worth a shared page
 // under a real camera stream.
-import { test, expect, BOOT_MS } from "../helpers/fixtures.js";
+import { test, expect, bootApex } from "../helpers/fixtures.js";
 import config from "../../playwright.config.js";
 import { CODE, buildY4m, cameraLaunch } from "../helpers/qr-camera.js";
 
@@ -42,9 +42,7 @@ test.describe.configure({ mode: "serial" });
 // RTCPeerConnection — and that is deliberate: a real one never finishes ICE in
 // this environment, so a test that built one would HANG rather than fail.
 async function openJoin(page) {
-  await page.goto("/");
-  // BOOT_MS, not a hand-rolled 8 s: a SwiftShader boot here measures 11-33 s (2026-09-01).
-  await page.waitForFunction(() => window.__apex != null, null, { polling: 100, timeout: BOOT_MS });
+  await bootApex(page);
   await page.evaluate(() => window.__apex.lobbyFake(true));
   await page.click("#mb-vs");
   await page.click("#vs-join");

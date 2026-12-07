@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -58,6 +59,7 @@ function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true, 
   // js/core/mat4.js first — the shared scalar helpers (M4.clamp) career.js binds at eval.
   seedLog(ctx);
   seedHash32(ctx);
+  seedSaveMigrate(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   // The REAL ratings table, because the goal draw now reaches it: beatRival ranks
   // the grid by DriverRatings.overall(). The driver loader below keeps its own
@@ -412,6 +414,7 @@ function loadDriver(ratings, opts = {}) {
   });
   seedLog(ctx);
   seedHash32(ctx);
+  seedSaveMigrate(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   // REGULATIONS TOO, so era() is exercised rather than short-circuiting on
   // `typeof Regulations === "undefined"` — without it every era assertion
@@ -517,6 +520,7 @@ test(`rollover restores the season when durable storage refuses the winter write
   });
   seedLog(ctx);
   seedHash32(ctx);
+  seedSaveMigrate(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/season-cal.js"), "utf8"), ctx, { filename: absSrc("js/career/season-cal.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/regulations.js"), "utf8"), ctx, { filename: absSrc("js/career/regulations.js") });
@@ -654,6 +658,7 @@ function loadWithSeason(n, trackPlanningCalls = false) {
   });
   seedLog(ctx);
   seedHash32(ctx);
+  seedSaveMigrate(ctx);
   vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   // The REAL ratings table, because the goal draw now reaches it: beatRival ranks
   // the grid by DriverRatings.overall(). The driver loader below keeps its own

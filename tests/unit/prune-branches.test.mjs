@@ -15,8 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectPrunable, parseRefs, parseHeads, archiveRefs, migrateTagRefs, landedRefs, archiveFallback, DEPLOY } from "../../tools/ci/prune-branches.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const NOW = 1_800_000_000, DAY = 86400;
 const b = (name, ageDays, sha = name) => ({ name, sha, time: NOW - ageDays * DAY });
 const merged = new Set(["m-old", "m-new", "m-pr", DEPLOY, "main", "gh-pages", "keep-me"]);

@@ -5,9 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const tokens = read("css/tokens.css");
 const decl = (name) => { const m = tokens.match(new RegExp("^\\s*" + name + ":\\s*([^;]+);", "m")); assert.ok(m, name + " is declared"); return m[1].trim(); };
 

@@ -18,8 +18,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const src = fs.readFileSync(path.join(ROOT, "js/ui/select-screen.js"), "utf8");
 const Menus = vm.runInContext(src + "\n;Menus", vm.createContext({ Object, Set, Array, Math }), { filename: absSrc("js/ui/select-screen.js") });
 const band = (box, over, m) => ({ ...Menus.previewMapBand(box, over, m) });
