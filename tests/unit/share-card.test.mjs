@@ -69,7 +69,7 @@ test("deliver treats AbortError as choice and falls back on other share failures
   assert.equal(await fallback.deliver(blob, "x.png", {}, {
     navigator: { canShare: () => true, share: async () => { throw new Error("blocked"); } },
     download: async (...args) => downloaded.push(args),
-  }), "downloaded");
+  }), "fallback", "a failed share sheet is reported as a fallback save, not as 'no share sheet'");
   assert.equal(downloaded.length, 1);
 });
 
@@ -405,7 +405,7 @@ test("deliver: canShare false downloads, AbortError is silent, NotAllowedError a
   assert.deepEqual(await run({ canShare: () => false, share: async () => assert.fail("never shares") }, {}), ["downloaded", 1]);
   assert.deepEqual(await run({ canShare: () => true, share: async () => { throw Object.assign(new Error("x"), { name: "AbortError" }); } }, {}), ["cancelled", 0]);
   assert.deepEqual(await run({ canShare: () => true, share: async () => notAllowed() }, { retry: true }), ["blocked", 0]);
-  assert.deepEqual(await run({ canShare: () => true, share: async () => notAllowed() }, {}), ["downloaded", 1], "no preview: still a file");
+  assert.deepEqual(await run({ canShare: () => true, share: async () => notAllowed() }, {}), ["fallback", 1], "no preview: still a file");
   const card = load({ File });
   assert.equal(card.canShareFiles({ navigator: { canShare() {}, share() {} }, File }), true);
   assert.equal(card.canShareFiles({ navigator: {}, File }), false);
@@ -433,4 +433,84 @@ test("render keeps a card under the 1.5 MB budget: JPEG once, then a refusal", a
   assert.deepEqual(JSON.parse(JSON.stringify(asked.at(-1))), { type: "image/jpeg", quality: 0.85 });
   sizes.jpeg = 1.6 * 1024 * 1024;
   await assert.rejects(card.render(model, "landscape"), (error) => error.code === "too-large");
+});
+
+test("#9141 R4: canShare or File throwing falls back to a download; a TypeError share is logged and reported honestly", async () => {
+  const File = class File { constructor(parts, name, opts) { this.name = name; this.type = opts.type; } };
+  const blob = { size: 4, type: "image/png" };
+  const run = async (nav, extra = {}) => {
+    const downloaded = [], warned = [];
+    const card = load({ File, Log: { warn: (...a) => warned.push(a) }, ...extra });
+    const result = await card.deliver(blob, "x.png", { retry: true }, { navigator: nav, download: async (...a) => downloaded.push(a) });
+    return { result, downloads: downloaded.length, warned };
+  };
+  const threw = await run({ canShare: () => { throw new TypeError("bad payload"); }, share: async () => assert.fail("never shares") });
+  assert.deepEqual([threw.result, threw.downloads], ["fallback", 1], "a throwing canShare is caught and the card is saved");
+  assert.match(threw.warned[0][1], /TypeError: bad payload/);
+  const ctorThrew = await run({ canShare: () => true, share: async () => assert.fail("never shares") },
+    { File: class { constructor() { throw new Error("no File"); } } });
+  assert.deepEqual([ctorThrew.result, ctorThrew.downloads], ["fallback", 1]);
+  const rejected = await run({ canShare: () => true, share: async () => { throw new TypeError("share broke"); } });
+  assert.deepEqual([rejected.result, rejected.downloads], ["fallback", 1]);
+  assert.equal(rejected.warned.length, 1, "the share failure is logged, not swallowed");
+  assert.match(rejected.warned[0][1], /share broke/);
+  const none = await run({ canShare: () => false, share: async () => assert.fail("never shares") });
+  assert.deepEqual([none.result, none.warned.length], ["downloaded", 0], "no share sheet on offer is a plain download");
+});
+
+function renderSandbox(extra = {}) {
+  const fills = [];
+  const ctx2d = {
+    save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {},
+    fillRect(...a) { fills.push(a); }, measureText: (t) => ({ width: String(t).length * 10 }),
+    set fillStyle(_) {}, set strokeStyle(_) {}, set lineWidth(_) {}, set font(_) {}, set textAlign(_) {}, set textBaseline(_) {},
+  };
+  class OffscreenCanvas {
+    constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return ctx2d; }
+    convertToBlob(o) { return Promise.resolve({ type: o.type, size: 10 }); }
+  }
+  const warned = [];
+  const sb = vm.createContext({ Object, Array, String, Number, Math, Promise, setTimeout, clearTimeout, Uint8Array, TextEncoder,
+    OffscreenCanvas, Log: { warn: (...a) => warned.push(a) }, ...extra });
+  return { sb, fills, warned };
+}
+
+test("#9141 R2: a QR encoder that fails to load costs the card its QR, not the card", async () => {
+  let loads = 0;
+  const { sb, warned } = renderSandbox({
+    ScriptLoader: { create: () => ({ load: () => { loads++; return Promise.reject(new Error("qr.js 404")); } }) },
+  });
+  for (const f of ["js/share/share-card-layout.js", "js/share/share-card.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
+  const card = vm.runInContext("ShareCard", sb);
+  const model = { title: "DAILY", trackName: "Spa", hero: { label: "BEST", value: "1:21.345" }, rows: [], link: "https://example.test/#share=x" };
+  const blob = await card.render(model, "portrait");
+  assert.equal(blob.type, "image/png", "the card still renders");
+  assert.equal(loads, 1);
+  assert.equal(model.link, "https://example.test/#share=x", "the caller's model is not mutated");
+  assert.match(warned[0][1], /QR dropped: qr\.js 404/);
+});
+
+test("#9141 R2: a QR that cannot paint (link too long) repaints the card without it", async () => {
+  const { sb, warned } = renderSandbox();
+  for (const f of ["js/net/qr.js", "js/share/share-card-layout.js", "js/share/share-card.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
+  const card = vm.runInContext("ShareCard", sb);
+  const link = "https://example.test/#share=" + "A".repeat(6000);
+  assert.equal(vm.runInContext("NetQr", sb).encode(link), null, "precondition: the link does not fit a QR");
+  const blob = await card.render({ title: "DAILY", trackName: "Spa", hero: { label: "BEST", value: "1:21.345" }, rows: [], link }, "square");
+  assert.equal(blob.type, "image/png");
+  assert.match(warned[0][1], /QR dropped: Share link cannot fit/);
+});
+
+test("#9141 R2: a non-QR paint failure on a linked card still fails (only QR errors drop the QR)", async () => {
+  const { sb, warned } = renderSandbox({
+    ShareCardLayout: { SPECS: { square: { width: 10, height: 10 } }, layout: () => { throw new Error("layout bug"); } },
+  });
+  for (const f of ["js/net/qr.js", "js/share/share-card.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), sb, { filename: absSrc(f) });
+  const card = vm.runInContext("ShareCard", sb);
+  await assert.rejects(card.render({ title: "D", rows: [], link: "https://example.test/#x" }, "square"), /layout bug/);
+  assert.equal(warned.length, 0, "no misleading 'QR dropped' warning");
 });
