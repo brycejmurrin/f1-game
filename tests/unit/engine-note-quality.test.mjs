@@ -71,7 +71,7 @@ function boot() {
   const held = [];
   const sb = {
     Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, Promise, Date, Error,
-    parseFloat, parseInt, isFinite, Float32Array,
+    parseFloat, parseInt, isFinite, Float32Array, Int32Array, Float64Array,
     Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
     document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
     setTimeout: (fn) => { pendingTimers.push(fn); return pendingTimers.length; },
@@ -86,7 +86,7 @@ function boot() {
   const GameAudio = vm.runInContext("GameAudio", vctx);
   const ctxTime = (dt) => { ctx.currentTime += dt; };
   const release = async () => { for (const r of held.splice(0)) r(); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };
-  return { GameAudio, release, ctx, ctxTime, live };
+  return { GameAudio, release, ctx, ctxTime, live, vctx };
 }
 
 async function sampleEngine() {
@@ -189,4 +189,59 @@ test("two setEngine calls at one clock tick do not fake a decel (full-pack harve
   A.setEngine(0.6, 0, false, 0.60, 5, ph);
   A.setEngine(0.6, 0, false, 0.59, 5, ph);   // same currentTime: dt would clamp to 0.001 => decel 10/s
   assert.equal(A.cylCutDepth(), 0, "a same-tick speed wobble must not open the harvest clip");
+});
+
+// Rival engine notes and the field-contact pool moved into rivals.js. This pins
+// the graph those pools build: voice count (engine notes 4 desktop / 2 mobile,
+// contact 3 / 2) and the aimed parameters of one fixed rival at the reference
+// distance. Pass-by attach stays out of the count.
+function poolSnap(A, live) {
+  const notes = A.rivalState();
+  const contact = [...live].filter((n) => n.kind === "osc" && n.type === "sawtooth" && n.frequency.value === 120);
+  const band = [...live].filter((n) => n.kind === "biquad" && n.type === "bandpass" && n.frequency.value === 900 && n.Q.value === 1.2);
+  // Copy out of the vm realm. rivalState()'s array is the sandbox's, and a
+  // deepEqual against a host array fails on the prototype even when the numbers match.
+  const copied = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i];
+    copied.push({ gain: +n.gain, pan: +n.pan, hz: +n.hz, cut: +n.cut, rate: +n.rate });
+  }
+  return {
+    voices: A.rivalVoiceCount() | 0,
+    contactVoices: A.fieldContactState().voices | 0,
+    contactOsc: contact.length,
+    contactBand: band.length,
+    notes: copied,
+  };
+}
+
+test("rival and contact pools: voice count and parameters at a fixed rival set", () => {
+  const row = { lat: 0, arc: 6, rev: 0.5, approach: 0, voice: "default", slot: 0 };
+  const got = {};
+  for (const mobile of [false, true]) {
+    const b = boot();
+    if (mobile) vm.runInContext("var GLX = { isMobile: true, mobileTier: 'low' };", b.vctx);
+    vm.runInContext(fs.readFileSync(path.join(ROOT, "js/audio/rivals.js"), "utf8").replace(/^const\b/gm, "var"), b.vctx, { filename: absSrc("js/audio/rivals.js") });
+    vm.runInContext("RivalAudio.attach = function(){}; RivalAudio.setMix = function(){};", b.vctx);
+    b.GameAudio.init();
+    b.GameAudio.startEngine();
+    b.GameAudio.setRivals([row]);
+    got[mobile ? "mobile" : "desktop"] = poolSnap(b.GameAudio, b.live);
+  }
+  // Synth core (no sample release). Slot 0 plays the row: dist === RIVAL_REF so
+  // near is 1, pan is 0, cut is the near-field 12000. hz is synthHz(0.5) * pitch
+  // * the slot-0 detune (−22 cents). Gain is √2 * 0.055 * (0.55+0.45*0.5).
+  // The other slots stay at the build defaults (160 Hz saws, silent, cut 2000).
+  const voiced = () => ({ gain: 0.06028, pan: 0, hz: 461.6, cut: 12000, rate: 0 });
+  const idle = () => ({ gain: 0, pan: 0, hz: 160, cut: 2000, rate: 0 });
+  assert.deepEqual(got, {
+    desktop: {
+      voices: 4, contactVoices: 3, contactOsc: 3, contactBand: 3,
+      notes: [voiced(), idle(), idle(), idle()],
+    },
+    mobile: {
+      voices: 2, contactVoices: 2, contactOsc: 2, contactBand: 2,
+      notes: [voiced(), idle()],
+    },
+  });
 });

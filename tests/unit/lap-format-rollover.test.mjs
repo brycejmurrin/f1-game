@@ -67,7 +67,8 @@ test("the replay's lap clock rounds before it splits", () => {
 test("the track designer's estimate rounds before it splits", () => {
   const line = read("js/editor/designer.js").match(/^ *const fmtLap = (.*);.*$/m);
   assert.ok(line, "designer.js still declares fmtLap on one line");
-  const fmtLap = evalFn(line[1]);
+  const ctx = seedDom(vm.createContext({ Math, isFinite }));
+  const fmtLap = vm.runInContext("(" + line[1] + "\n)", ctx, { filename: absSrc("js/editor/designer.js") });
   assert.equal(fmtLap(119.96), "2:00.0");
   assert.equal(fmtLap(81.23), "1:21.2");
   assert.equal(fmtLap(0), "—");

@@ -1,6 +1,6 @@
 ---
 name: gardener
-description: "Use when working code needs tidying: decouple a module, dedupe copied helpers, split a file, clean up or survey structure. Not for: dead code → slim-bloat."
+description: "Use when code needs tidying, a carve, Gardener plan or Refactor backlog: decouple, dedupe, split, survey. Not for: dead code → slim-bloat."
 ---
 
 # Gardener — prune the structure, change no behaviour

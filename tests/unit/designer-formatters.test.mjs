@@ -35,28 +35,36 @@ const PIN = [
 ];
 
 test("five inputs through the old designer formatter, the helper and Dom.fmtLap", () => {
+  const domCtx = seedDom(vm.createContext({ Math, isFinite }));
+  const { Dom } = domCtx;
   const old = evalFn(OLD_LAP);
-  const helper = evalFn(arrow("js/editor/designer.js", "fmtLap"));
-  const { Dom } = seedDom(vm.createContext({ Math, isFinite }));
+  const helper = evalFn(arrow("js/editor/designer.js", "fmtLap"), domCtx);
+  const domDesigner = (t) => Dom.fmtLap(t, "—", 1, true);
   for (const row of PIN) {
     const label = Object.is(row.input, NaN) ? "NaN" : String(row.input);
     assert.equal(old(row.input), row.old, "old " + label);
     assert.equal(helper(row.input, "—", 1), row.old, "helper " + label);
     assert.equal(helper(row.input, "—", 1), old(row.input), "helper matches old " + label);
-    assert.equal(Dom.fmtLap(row.input), row.dom, "Dom.fmtLap " + label);
+    assert.equal(domDesigner(row.input), row.old, "Dom.fmtLap designer opts " + label);
+    assert.equal(Dom.fmtLap(row.input), row.dom, "Dom.fmtLap default " + label);
   }
-  // A switch onto Dom.fmtLap changes the share card for these two.
   assert.notEqual(Dom.fmtLap(59.9996), old(59.9996));
   assert.notEqual(Dom.fmtLap(45.1), old(45.1));
-  assert.notEqual(Dom.fmtLap(0), old(0));
+  assert.equal(domDesigner(59.9996), old(59.9996));
+  assert.equal(domDesigner(45.1), old(45.1));
 });
 
 test("the lap helper takes the empty token and the decimal count at its call sites", () => {
-  const helper = evalFn(arrow("js/editor/designer.js", "fmtLap"));
+  const domCtx = seedDom(vm.createContext({ Math, isFinite }));
+  const { Dom } = domCtx;
+  const helper = evalFn(arrow("js/editor/designer.js", "fmtLap"), domCtx);
   assert.equal(helper(45.1, "n/a", 3), "0:45.100");
+  assert.equal(Dom.fmtLap(45.1, "n/a", 3, true), "0:45.100");
   assert.equal(helper(0, "n/a", 3), "n/a");
+  assert.equal(Dom.fmtLap(0, "n/a", 3, true), "n/a");
   assert.equal(helper(59.9996), "1:00.0");
-  const callsOf = (rel) => src(rel).split("\n").map((l) => l.trim()).filter((l) => l.indexOf("fmtLap(") >= 0);
+  assert.equal(Dom.fmtLap(59.9996, "—", 1, true), "1:00.0");
+  const callsOf = (rel) => src(rel).split("\n").map((l) => l.trim()).filter((l) => l.indexOf("fmtLap(") >= 0 && !/^const fmtLap\s*=/.test(l));
   assert.deepEqual(callsOf("js/editor/designer.js"), [
     'fmtKm(tr.total), "est lap " + fmtLap(st && st.estLapS, "—", 1), "min R " + (st && st.minR != null ? st.minR + " m" : "—"),',
   ]);

@@ -134,7 +134,7 @@ const SetupTrials = (() => {
     const repeatable = enough && Math.abs(groups.baseline.median - groups.control.median) <= Math.max(.01, groups.baseline.spread, groups.control.spread);
     return { teamId: run.teamId, busy: run.busy, pending: !!run.pending, reason: run.reason || "Choose three clean attempts per arm, including the identical-setup control.", groups,
       comparable: enough && !mismatched && repeatable, delta: enough && !mismatched && repeatable ? groups.candidate.median - groups.baseline.median : null,
-      changes: SetupTune.FIELDS.filter(k => run.baseline[k] !== run.candidate[k]).map(k => SetupTune.RANGE[k].label + ": " + run.baseline[k] + " → " + run.candidate[k]), receipts: copy(run.receipts) };
+      changes: SetupTune.changed(run.baseline, run.candidate).map((r) => r.label + ": " + r.before + " → " + r.after), receipts: copy(run.receipts) };
   }
   function mountPause(G) {
     if (pauseMounts.has(G)) return pauseMounts.get(G);

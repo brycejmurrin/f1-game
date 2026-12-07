@@ -466,8 +466,8 @@ test("rotation block: parse, validate, newest wins; the handoff skill's own exam
   const bad = parseOrchestratorBlocks(["```orchestrator\nsession: nope\nenv-role: " + FAKE_ID + "\ntriggers: x\nat: soon\n```"], roles).problems;
   assert.deepEqual(bad, ["block 0: missing account:", 'block 0: session "nope" is not a session_… id',
     "block 0: names an env_… id: write the role (env-role: orchestrator)", 'block 0: trigger "x" is not a trig_… id', 'block 0: at "soon" is not a timestamp']);
-  const pinned = parseOrchestratorBlocks(read(".claude/skills/handoff/SKILL.md"), roles);
-  assert.equal(pinned.blocks.length, 1, "handoff SKILL.md carries ONE example ```orchestrator block");
+  const pinned = parseOrchestratorBlocks(read(".claude/skills/dispatcher/references/rotation.md"), roles);
+  assert.equal(pinned.blocks.length, 1, "rotation.md carries ONE example ```orchestrator block");
   assert.deepEqual(pinned.problems, []);
   assert.equal(pinned.blocks[0].envRole, "orchestrator");
 });

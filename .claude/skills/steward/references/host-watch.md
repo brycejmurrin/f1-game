@@ -12,6 +12,8 @@ If ownership is unknown or a relay is unavailable, use a read-only checkpoint to
 
 Use when the host lists no PR-subscription tool, no `Monitor`, or no timer.
 
+Local floor, no task-end wake: ONE foreground `node tools/ci/wait-for.mjs --log-matches <log> '^= ' --timeout 9`, then `tooling-fast --last`. Never `sleep N && tail`.
+
 1. Run the watcher as ONE owned background command with a log under `artifacts/logs/`:
    `node tools/ci/ci-watch.mjs --sha <sha> --timeout 30 > artifacts/logs/ci-watch-pr<N>-<sha>.log 2>&1`.
    Substitute the actual PR/SHA, use a new run suffix for another watcher on

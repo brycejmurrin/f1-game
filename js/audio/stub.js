@@ -76,12 +76,15 @@ var ErsLayer = {
 };
 var RivalAudio = {
   create: () => ({
-    collect: () => [], emitFieldSfx: function () {},
-    attach: function () {}, detach: function () {}, silence: function () {},
+    collect: () => [], emitFieldSfx() {},
+    attach() {}, detach() {}, silence() {},
     passByState: () => [], passByVoices: () => [],
   }),
-  silence: function () {}, detach: function () {}, idle: function () {},
+  silence() {}, detach() {}, idle() {},
   sprayAhead: () => 0, passByVoices: () => [],
+  // Key only. ensureAudio replaces this before startEngine; 0 has no .bind so
+  // GameAudio's pool forwarder stays a no-op if the bundle has not loaded.
+  engineVoices: 0,
 };
 var VoicePack = { create: () => null };
 var RecordedAnnouncer = { create: () => ({ play: () => false, stop: function () {} }) };

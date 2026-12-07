@@ -81,9 +81,7 @@ const SetupPresets = (function () {
     return write(store, team, items.filter((r) => r.id !== id));
   }
   function diff(current, next) {
-    return SetupTune.FIELDS.filter((f) => current[f] !== next[f]).map((field) => ({
-      field, label: SetupTune.RANGE[field].label, before: current[field], after: next[field], unit: SetupTune.RANGE[field].unit,
-    }));
+    return SetupTune.changed(current, next);
   }
   function preview(store, team, id, context) {
     const row = list(store, team).find((r) => r.id === id);

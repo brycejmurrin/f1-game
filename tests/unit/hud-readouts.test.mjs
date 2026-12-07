@@ -450,9 +450,9 @@ test("hud.js: the flag and the radio go through the one writer", () => {
   const sel = read("js/ui/select-screen.js");   // the SESSION ONLY warning, the fourth voice
   for (const [name, code] of [["hud.js", hud], ["game.js", game], ["hud-readouts.js", ro], ["select-screen.js", sel]]) {
     assert.doesNotMatch(code, /setTimeout\(\(\) => \{ live\.textContent =/, `${name} must not time its own #announce-live write`);
-    assert.match(code, /LiveRegion\.say\(/, `${name} speaks through LiveRegion`);
+    if (name === "hud.js") assert.match(code, /typeof LiveRegion !== "undefined"\) LiveRegion\.say\(said, "flag"\)/, "hud.js speaks flags through LiveRegion");
+    else assert.match(code, /LiveRegion\.say\(/, `${name} speaks through LiveRegion`);
   }
-  assert.match(hud, /LiveRegion\.say\(said, "flag"\)/);
   assert.match(read("js/race/announce-banner.js"), /LiveRegion\.say\(said, kind\)/);
   assert.match(ro, /LiveRegion\.say\(said, "hud"\)/);
   assert.match(sel, /LiveRegion\.say\(text, "save"\)/);

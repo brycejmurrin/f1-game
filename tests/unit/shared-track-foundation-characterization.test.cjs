@@ -21,8 +21,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const { createRequire } = require("node:module");
 
-const ROOT = path.resolve(__dirname, "..", "..");
+const { ROOT } = createRequire(__filename)("../helpers/root.mjs");
 const MANIFEST = require("../../tools/manifest.cjs");
 
 function buildHarness() {

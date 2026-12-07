@@ -309,6 +309,9 @@ function bootAudio() {
   const SRC = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"]
     .map(src).join("\n");
   vm.runInContext(SRC, vctx, { filename: absSrc("js/audio/engine.js") });
+  // Engine-note voices live in rivals.js. Pass-by attach stays out of this graph.
+  vm.runInContext(src("js/audio/rivals.js"), vctx, { filename: absSrc("js/audio/rivals.js") });
+  vm.runInContext("RivalAudio.attach = function(){}; RivalAudio.setMix = function(){};", vctx);
   const real = vm.runInContext("GameAudio", vctx);
   real.init();
   // Count the one-shot: feedReplayScrub's exit branch calls stopEngine through its

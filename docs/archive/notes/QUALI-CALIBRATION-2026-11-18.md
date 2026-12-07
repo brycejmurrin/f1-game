@@ -4,11 +4,11 @@ Kind: measurement · Re-measure-by: 2027-02-18
 
 ## Qualifying flying-lap calibration (#5999)
 
-The model now scales the integrated lap by the circuit's measured qualifying factor. The previous race-derived 0.993 multiplier has been removed. Each measured car runs alone in a real qualifying session with its works-car AI setup and the production rolling start. The AI keeps driving at handover. The first crossing starts the clock and the second supplies the timed lap. The generator takes the median of paired timed-to-integrated ratios across easy, normal and hard. Custom tracks use the median of the built-in circuit factors. [Measurement data](../../tests/data/quali-calibration.json) · [Measurement tool](../../tools/check/quali-calibrate.mjs)
+The model now scales the integrated lap by the circuit's measured qualifying factor. The previous race-derived 0.993 multiplier has been removed. Each measured car runs alone in a real qualifying session with its works-car AI setup and the production rolling start. The AI keeps driving at handover. The first crossing starts the clock and the second supplies the timed lap. The generator takes the median of paired timed-to-integrated ratios across easy, normal and hard. Custom tracks use the median of the built-in circuit factors. [Measurement data](../../../tests/data/quali-calibration.json) · [Measurement tool](../../../tools/check/quali-calibrate.mjs)
 
 The new table contains 1,716 timed laps across 52 circuits. Circuit factors range from 0.9120 at Mosport to 0.9704 at Imola, with a calendar median of 0.9391. Monza, Monaco and Suzuka now use 0.9355, 0.9615 and 0.9280 respectively.
 
-The held-out parity check drives different grid slots on five contrasting circuits at all three difficulties. It checks paired median times, the front of the sheet and stale model times in the calibration data. The fit uses dry, wear-off measurements at the shipped pace. [Parity check](../../tests/unit/quali-absolute-parity-vm.test.mjs)
+The held-out parity check drives different grid slots on five contrasting circuits at all three difficulties. It checks paired median times, the front of the sheet and stale model times in the calibration data. The fit uses dry, wear-off measurements at the shipped pace. [Parity check](../../../tests/unit/quali-absolute-parity-vm.test.mjs)
 
 ## Previous race-lap calibration, 2026-11-23 (wing coefficient 0.055)
 
@@ -16,9 +16,9 @@ At deploy revision `ceb304af1a`, `AiDrive.aeroGrip(load)` uses `AI_WING_GRIP = 0
 
 The [race-lap calibration snapshot](https://github.com/brycejmurrin/f1-game/blob/ceb304af1a413a0fbb910805e8a61b31a3661cf1/tests/data/quali-calibration.json) contains 1,716 paired rows across 52 circuits and three difficulties, 11 sampled grid slots per circuit and difficulty. The recorded laps come from thinned dry races at PACE 0.8396, seed 1, with wear and wind off. Each row stores the best of three timed laps in frames at 60 Hz and the matching uncalibrated model lap in milliseconds. The first 0.055 calendar measurement landed in `0d98e69124`. The checked-in rows come from the subsequent calendar rerun in `0292569af5` after the model adopted pace trim. The latter changed 1,711 driven frame counts and all 1,716 model times relative to the first 0.055 measurement. [First 0.055 measurement](https://github.com/brycejmurrin/f1-game/commit/0d98e69124cd9127e7fa2ab5ddf4d687476b6e03) · [Pace-trim rerun](https://github.com/brycejmurrin/f1-game/commit/0292569af5)
 
-The generator takes the median of the paired driven-to-raw time ratios across all three difficulties for each circuit, then rounds to four decimal places. Factors span 0.9184 at Silverstone to 0.9753 at Imola. The calendar median and fallback for a track without its own factor is 0.9453. [Factor generator](../../tools/gen/gen-quali-calib.mjs) · [Race-lap model snapshot](https://github.com/brycejmurrin/f1-game/blob/ceb304af1a413a0fbb910805e8a61b31a3661cf1/js/race/quali-model.js)
+The generator takes the median of the paired driven-to-raw time ratios across all three difficulties for each circuit, then rounds to four decimal places. Factors span 0.9184 at Silverstone to 0.9753 at Imola. The calendar median and fallback for a track without its own factor is 0.9453. [Factor generator](../../../tools/gen/gen-quali-calib.mjs) · [Race-lap model snapshot](https://github.com/brycejmurrin/f1-game/blob/ceb304af1a413a0fbb910805e8a61b31a3661cf1/js/race/quali-model.js)
 
-The paired ratios below divide each sampled car's calibrated base lap by its driven best. Each circuit contributes the median of its 11 paired ratios for that difficulty. These are summaries of the same sample used to fit the circuit factors. The later pace-trim commit separately reports all five independent parity tests passing. [Pace-trim rerun](https://github.com/brycejmurrin/f1-game/commit/0292569af5) · [Parity test](../../tests/unit/quali-absolute-parity-vm.test.mjs)
+The paired ratios below divide each sampled car's calibrated base lap by its driven best. Each circuit contributes the median of its 11 paired ratios for that difficulty. These are summaries of the same sample used to fit the circuit factors. The later pace-trim commit separately reports all five independent parity tests passing. [Pace-trim rerun](https://github.com/brycejmurrin/f1-game/commit/0292569af5) · [Parity test](../../../tests/unit/quali-absolute-parity-vm.test.mjs)
 
 | Difficulty | Circuit median ratio, min / median / max |
 |---|---|
@@ -41,7 +41,7 @@ The stored sample leaves out the other grid slots, the seeded execution variatio
 
 ## Historical experiment, 2026-11-18 (wing coefficient 0.16)
 
-The original option 1b experiment found a median P12 for a driver matching the AI's pace. P9 to P15 covered 33, 45 and 45 of the 52 circuits on easy, normal and hard respectively. The same comparison gave pole everywhere before the refit and a median P22 in the first refit. The experiment's medal reference and AI pit strategy stayed at the first refit's values. Unless marked relayed, the figures below are from that experiment's VM measurements. In its tables, “today” means the pre-refit revision `9261395b`, and “this tree” means the original option 1b test tree. [First refit measurements](QUALI-REFIT-2026-11-18.md)
+The original option 1b experiment found a median P12 for a driver matching the AI's pace. P9 to P15 covered 33, 45 and 45 of the 52 circuits on easy, normal and hard respectively. The same comparison gave pole everywhere before the refit and a median P22 in the first refit. The experiment's medal reference and AI pit strategy stayed at the first refit's values. Unless marked relayed, the figures below are from that experiment's VM measurements. In its tables, “today” means the pre-refit revision `9261395b`, and “this tree” means the original option 1b test tree. [First refit measurements](../../notes/QUALI-REFIT-2026-11-18.md)
 
 ### The three parts
 

@@ -24,9 +24,7 @@ import { sharedTest as test, expect, BOOT_MS } from "../helpers/fixtures.js";
 import { awaitTrackBuild } from "../helpers/await-track-build.js";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 // DERIVED roster (readdirSync of js/circuits) so declaredTests() multiplies the
 // for-of correctly and a new circuit file is covered without a hand edit.
