@@ -254,8 +254,8 @@ test("mid-wide title rooms keep one-line labels and air under the utility row", 
   );
   assert.match(
     menus,
-    /@media \(max-width:\s*899px\) and \(min-height:\s*370px\) \{[\s\S]*?min-width:\s*0/,
-    "844×390 compact-wide keeps 2-up shrinkable so GARAGE stays on-screen (CI 37469163266)",
+    /@media \(max-width:\s*899px\) and \(min-height:\s*360px\) \{[\s\S]*?min-width:\s*0/,
+    "844×390 / 852×368 compact-wide keeps 2-up shrinkable so GARAGE stays on-screen (CI 37469163266, #9046)",
   );
   assert.match(
     menus,
@@ -595,4 +595,43 @@ test("the DAILY door repaints across a foreground midnight and after a hidden da
   assert.equal(nodes["mb-daily-sub"].textContent, "Suzuka · DRY", "a hidden page does not repaint");
   doc.visibilityState = "visible"; listeners.visibilitychange();
   assert.equal(nodes["mb-daily-sub"].textContent, "Spa · DRY", "the new day's plan is on the door");
+});
+
+// #9046: the home-door rules are ranges over every landscape phone window, never one exact size.
+const PHONE_WINDOWS = JSON.parse(read("tests/data/phone-windows.json")).windows;
+/** Does a media query's px width/height features match a window? Other features are ignored. */
+function mqMatches(query, w, h) {
+  for (const [, minmax, dim, px] of query.matchAll(/\((min-|max-)?(width|height):\s*(\d+)px\)/g)) {
+    const v = dim === "width" ? w : h, n = Number(px);
+    if (minmax === "min-" ? v < n : minmax === "max-" ? v > n : v !== n) return false;
+  }
+  return true;
+}
+const mediaBlockWith = (css, re) => {
+  for (const m of css.matchAll(/@media ([^{]+)\{/g)) {
+    const rest = css.slice(m.index + m[0].length, m.index + m[0].length + 600);
+    if (re.test(rest.split("@media")[0])) return m[1].trim();
+  }
+  return null;
+};
+
+test("home-door wrap reset and 3-column grid cover every landscape phone window at or above the scroll floor (#9046)", () => {
+  const landscape = Object.entries(PHONE_WINDOWS).filter(([, w]) => w.width > w.height && w.height >= 360);
+  assert.ok(landscape.some(([id]) => id === "safari") && landscape.some(([id]) => id === "w844"), "852×368 and 844×390 are in the set");
+  const reset = mediaBlockWith(readCssSource("css/menus.css"), /#menu-primary, #menu-explore, #menu-secondary\)\.balanced-row > \.bigbtn \{ min-width: 0/);
+  const grid = mediaBlockWith(readCssSource("css/menu-destinations.css"), /#menu-buttons:not\(\[data-home-rows\]\) \{ grid-template-columns: repeat\(3/);
+  assert.ok(reset && grid, "both rules still live inside a media block");
+  for (const [id, { width, height }] of landscape) {
+    assert.ok(mqMatches(reset, width, height), `${id} ${width}×${height} gets the min-width:0 door reset`);
+    assert.ok(mqMatches(grid, width, height), `${id} ${width}×${height} gets the 3-column door grid`);
+  }
+});
+
+test("no css/ media query pins one exact window width or height (#9046)", () => {
+  const dir = path.join(ROOT, "css");
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".css"))) {
+    for (const m of read(`css/${f}`).matchAll(/@media[^{]*\((width|height):\s*\d+px\)/g)) {
+      assert.fail(`css/${f}: exact media feature "${m[0]}" — use a min-/max- range over tests/data/phone-windows.json`);
+    }
+  }
 });
