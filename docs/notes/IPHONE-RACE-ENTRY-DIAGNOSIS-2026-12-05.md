@@ -78,7 +78,22 @@ Backend `three` on SwiftShader forces WebGL2; labels are **software GL**.
 - **#7706** — `PREP_STALL_MS` / `PREP_CEIL_MS` are progress-aware; do **not** raise caps to hide waits.
 - **#3674** — Nested spans: sum `selfMs` for top-level time, not raw `ms`.
 - **DEVICE-FARM-LEDGER** — iPhone 14 first WebGPU `programWarm` dominated; pre-#3604 `mirrorPrepare` sometimes ended at **30 s safety timer** when total warm exceeded 30 s (row 4).
-- **#8841** (separate unit) — title idle menu warm; out of scope for this PR.
+- **#8841** — title idle menu warm (Device Farm rerun posted 2026-12-06; see below).
+
+## Rerun result (2026-12-06)
+
+Device Farm run `apex-deep-d2-iphone14-8841-2026-12-05` (Dec 6 ~12:18 AM PT; Apple iPhone 14, iOS 27.0, Safari). ARN: `arn:aws:devicefarm:us-west-2:768807471790:run:e7248d2e-92b9-4ff9-8bdd-067e91251b11/07e01ecd-36f6-466e-8ae0-ec9eac1c8530`. Live site sha `f43a145280b613e3059474d8c78a3a0327a52072`.
+
+**backend three WebGPU — menu windows**
+
+| Window | fps | p50 | p95 | max |
+|--------|----:|----:|----:|----:|
+| Old: 5 s from `state === "menu"`, no settle | 40.3 | 17 ms | 56 ms | **551 ms** |
+| New: `menuPrepReady()` + 3 s settle, then 5 s | 60.0 | 17 ms | 17 ms | 18 ms |
+
+Time from `state === "menu"` to `menuPrepReady()`: **58.174 s**.
+
+The original **3.5 fps** / p95 1628 ms in the first 5 s **did not reproduce** on this rerun. After `menuPrepReady()` plus 3 s, the menu held **60.0 fps** (p95 17 ms). The **551 ms** hitch in the old (no-settle) first 5 s window remains the open performance item on **#8840**.
 
 ## Fixability from this repo (worker verdict)
 
@@ -87,7 +102,7 @@ Backend `three` on SwiftShader forces WebGL2; labels are **software GL**.
 | Single 30 s timeout stall during menu wait | No `PREPARATION FAILED`; PREP_CEIL not hit | **No** — caps behaved as designed |
 | `mirrorPrepare` safety timer eats 75 s | Timer only in `count` | **No** |
 | Slow cold WebGPU compile (A15) | Pixel 21 s vs iPhone 75 s+; October 18–43 s vs now | **Perf**, not logic bug — needs on-device profile to pick span |
-| Missing menu/title warm (#8841) | ~13 s on menu before sheet in DF | **Deferred** to #8841 |
+| Missing menu/title warm (#8841) | Rerun: steady 60 fps after ready+3 s; 551 ms hitch in first 5 s pre-ready | **#8840** tracks the hitch; profile capture still needed for race entry |
 
 **No code change** recommended without an iPhone `RaceEntryProfile` / `stageTable()` dump tying wall time to a specific span.
 
@@ -113,4 +128,5 @@ Label software-GL replays separately; they rank **mechanisms**, not iPhone secon
 ## Suggested decision for orchestrator (#8840)
 
 - **Findings-only** on this branch (`Refs #8840`, not `Closes`).
-- Next: either Device Farm rerun with the capture list above, or a scoped perf unit if a single span is implicated (e.g. duplicate full `introBuild` on cold tier grid).
+- **#8841** rerun (2026-12-06) closed the title steady-menu question; **551 ms** in the first 5 s before settle stays on **#8840**.
+- Next: Device Farm rerun with the **race-entry** capture list above, or a scoped perf unit if a single span is implicated (e.g. duplicate full `introBuild` on cold tier grid).
