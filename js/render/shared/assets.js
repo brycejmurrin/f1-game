@@ -26,6 +26,7 @@ const Assets = (function () {
   let _tier = null;                      // "hd" | "high" | "low" | "off" | "browser-bake"
   const _models = Object.create(null);   // id -> {pos,nrm,col,mat,idx} | null (miss)
   const _modelPromises = Object.create(null);
+  let _prevIds = [];   // the last loadModelsFor set (#9038 prune)
   const _requests = new Set();
   const TIMED_OUT = "timed out";
   const REQUEST_MS = 15000;              // shared transfer lifetime, separate from a caller's readiness wait
@@ -949,6 +950,13 @@ const Assets = (function () {
     const m = await manifest();
     if (generation !== _loadGeneration) return 0;
     const ids = _idsNamedIn(m, text);
+    // Decoded models stay for this set and the one before only (#9038): _models
+    // kept every visited circuit's arrays for the session. Two sets, not one, so a
+    // prefetch of another circuit (title, flyby, garage preview) overlapping this
+    // circuit's build cannot strip what the build reads through modelSync. A
+    // dropped id refetches through model() on its circuit's next modelsReady.
+    const prev = _prevIds; _prevIds = ids;
+    for (const id in _models) if (!ids.includes(id) && !prev.includes(id)) delete _models[id];
     if (!ids.length) return 0;
     // Fetch in parallel (shared model() memos). The shared decode lane in
     // model() supplies task boundaries before synchronous model parses.

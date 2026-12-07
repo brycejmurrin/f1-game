@@ -120,6 +120,32 @@ test("a remembered pack index starts the named model fetch before the manifest r
   assert.equal(urls.filter((u) => u.includes("models/box.bin")).length, 1, "a matching md5 reuses the early body");
 });
 
+test("a circuit switch drops models only the circuits before the last two named (#9038)", async () => {
+  // _models kept every visited circuit's decoded arrays for the session. The
+  // last two sets stay resident (a prefetch can overlap a build); older go.
+  const md5 = "b".repeat(32);
+  const models = {};
+  for (const id of ["a1", "shared", "b1", "c1"]) models[id] = { file: "models/" + id + ".bin", md5 };
+  const assets = assetLoader({
+    fetch: (url) => String(url).endsWith("manifest.json")
+      ? Promise.resolve({ ok: true, json: async () => ({ models }) })
+      : Promise.reject(new Error("seeded models must not be fetched: " + url)),
+  });
+  const rec = () => ({ pos: new Float32Array(3), idx: new Uint16Array(3) });
+  // seedModels stands in for a decoded fetch (the worker's route), circuit by circuit.
+  assets.seedModels({ a1: rec(), shared: rec(), c1: rec() });
+  assert.equal(await assets.loadModelsFor('bakedModel("a1"); bakedModel("shared")'), 2);
+  assert.equal(assets.modelSync("c1"), null, "a model no recent circuit named is dropped");
+  assets.seedModels({ b1: rec() });
+  assert.equal(await assets.loadModelsFor('bakedModel("b1")'), 1);
+  assert.ok(assets.modelSync("a1"), "the previous circuit's set stays while the next one loads");
+  assets.seedModels({ c1: rec() });
+  assert.equal(await assets.loadModelsFor('bakedModel("c1"); bakedModel("shared")'), 2);
+  assert.equal(assets.modelSync("a1"), null, "circuit A's own model is gone two switches later");
+  assert.ok(assets.modelSync("shared"), "an id the current circuit names again stays");
+  assert.ok(assets.modelSync("b1") && assets.modelSync("c1"));
+});
+
 test("asset loader shares an in-flight manifest across boot consumers", async () => {
   let requests = 0, resolveFetch;
   const assets = assetLoader({ fetch() {

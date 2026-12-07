@@ -729,8 +729,10 @@ const GLXChunked = (function () {
       Frustum.extractPlanes(F.viewProj, _fcPlanes);
       const eye = F.eye, cd = F.cullDist, cf = F.cullFog;
       const ex = eye ? eye[0] : 0, ey = eye ? eye[1] : 0, ez = eye ? eye[2] : 0;
-      const prevProg = gl.getParameter(gl.CURRENT_PROGRAM);
-      const prevCull = !!gl.getParameter(gl.CULL_FACE);
+      // GLX's tracked state, not gl.getParameter: each uncached read is a
+      // synchronous GPU-process round trip (#9038; gpu-timer.js has the same note).
+      const prevProg = core.activeProg();
+      const prevCull = core.cullOn();
       setPolyOffset(null);   // a shadow/mark run leaves ROAD_BIAS on (useProg lifts it; this bypasses useProg)
       gl.useProgram(_occProg);
       gl.uniformMatrix4fv(_occU.vp, false, F.viewProj);

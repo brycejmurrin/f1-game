@@ -25,7 +25,7 @@ void main() {
 
   function init(core) {
     const gl = core.gl;
-    const { useProg, bindVAO, setBlend, setDepthMask, link, locs } = core;
+    const { useProg, bindVAO, setBlend, setDepthMask, setCull, link, locs } = core;
     const { DEPTH_FS, POST_VS, BLOCKER_FS } = GLXShaders;
     // Keyed on the DEVICE (IS_MOBILE), not the memory tier: GRAPHICS: HIGH on a
     // phone must not 4x the snap-cache redraw cost (terrain+road+whole city into
@@ -154,6 +154,16 @@ void main() {
       return { tex, fbo, complete };
     }
 
+    // A driver that rejects the FBO combination left the tex + FBO allocated
+    // for the context's life with the enable flag false (#9038). Car, lamp and
+    // blocker maps are only bound while enabled (post.js falls back to the sun
+    // map for a null lampTex), so an incomplete one is freed and nulled.
+    function keepComplete(t) {
+      if (t.complete) return t;
+      try { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.tex); } catch (_) { /* context lost */ }
+      return { tex: null, fbo: null, complete: false };
+    }
+
     function setup() {
       depthProg = link(DEPTH_VS, DEPTH_FS);
       if (!depthProg) return false;
@@ -161,8 +171,12 @@ void main() {
 
       const sun = makeDepthTarget(SHADOW_SIZE);
       S.mapTex = sun.tex;
-      shadowMapFBO = sun.fbo;
       const ok = sun.complete;
+      // An incomplete FBO is never drawn into again, so free it (#9038). The sun
+      // TEXTURE stays even then: post.js's god-ray pass binds S.mapTex as the
+      // type-compatible sampler2DShadow stand-in whether or not shadows are on.
+      if (ok) shadowMapFBO = sun.fbo;
+      else { try { gl.deleteFramebuffer(sun.fbo); } catch (_) { /* context lost */ } }
 
       // ── Dynamic CAR shadow map: cars are NOT in the cached static map above (it
       // only re-renders on a snap-cell change, so a moving car would leave a stale
@@ -174,7 +188,7 @@ void main() {
       // guards on gfx.carShadowBegin).
       S.carEnabled = false;
       if (ok && !core.IS_MOBILE) {   // true desktop only - a per-frame pass is the HIGH-tier lag, not a memory cap
-        const car = makeDepthTarget(CAR_SHADOW_SIZE);
+        const car = keepComplete(makeDepthTarget(CAR_SHADOW_SIZE));
         S.carTex = car.tex;
         carShadowFBO = car.fbo;
         S.carEnabled = car.complete;
@@ -182,7 +196,7 @@ void main() {
 
       S.lampEnabled = false;
       if (ok && !core.IS_MOBILE) {   // true desktop only - a per-frame pass is the HIGH-tier lag, not a memory cap
-        const lamp = makeDepthTarget(LAMP_SHADOW_SIZE);
+        const lamp = keepComplete(makeDepthTarget(LAMP_SHADOW_SIZE));
         S.lampTex = lamp.tex;
         lampShadowFBO = lamp.fbo;
         S.lampEnabled = lamp.complete;
@@ -200,7 +214,7 @@ void main() {
         blockerProg = link(POST_VS, BLOCKER_FS);
         if (blockerProg) {
           blockerU = locs(blockerProg, ["uDepthTex"]);
-          const blocker = makeBlockerTarget();
+          const blocker = keepComplete(makeBlockerTarget());
           S.blockerTex = blocker.tex;
           blockerFBO = blocker.fbo;
           S.pcssEnabled = blocker.complete;
@@ -246,7 +260,7 @@ void main() {
       useProg(depthProg);
       gl.uniformMatrix4fv(S.depthU.uLightVP, false, lightVP);
       if (S.depthU.uInstanced) gl.uniform1f(S.depthU.uInstanced, 0);
-      gl.disable(gl.CULL_FACE);  // render back faces to avoid peter-panning
+      setCull(false);  // render back faces to avoid peter-panning
       S.depthPassOn = true;
     }
 
@@ -324,7 +338,7 @@ void main() {
     function shadowEnd() {
       S.depthPassOn = false;
       if (!S.enabled || gone()) return;
-      gl.enable(gl.CULL_FACE);
+      setCull(true);
       if (S.pcssEnabled) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, blockerFBO);
         gl.viewport(0, 0, 512, 512);
@@ -360,7 +374,7 @@ void main() {
       useProg(depthProg);
       gl.uniformMatrix4fv(S.depthU.uLightVP, false, lightVP);
       if (S.depthU.uInstanced) gl.uniform1f(S.depthU.uInstanced, 0);
-      gl.disable(gl.CULL_FACE);   // back faces too, like the static pass
+      setCull(false);   // back faces too, like the static pass
       // Symmetry with lampShadowBegin below. Only gfx.castShadow is issued in
       // this pass today, and that path ignores castCullVP — but castShadowChunked
       // and gfx.shadowCullVP both resolve `castCullVP || lightVP`, so the moment
@@ -377,7 +391,7 @@ void main() {
       S.depthPassOn = false;
       S.castCullVP = null;   // before the early return: chunked.js reads castCullVP || lightVP for EVERY caster's frustum
       if (!S.carEnabled || gone()) return;
-      gl.enable(gl.CULL_FACE);
+      setCull(true);
       core.post.bindSceneTarget();
     }
 
@@ -398,7 +412,7 @@ void main() {
       useProg(depthProg);
       gl.uniformMatrix4fv(S.depthU.uLightVP, false, lightVP);
       if (S.depthU.uInstanced) gl.uniform1f(S.depthU.uInstanced, 0);
-      gl.disable(gl.CULL_FACE);   // back faces too, like the static pass
+      setCull(false);   // back faces too, like the static pass
       S.castCullVP = S.lampLightVP;   // chunked casters cull to the lamp cone
       S.depthPassOn = true;
       S.lampArmed = true;
@@ -409,7 +423,7 @@ void main() {
       S.depthPassOn = false;
       S.castCullVP = null;   // same — a latched lamp VP would cull the SUN pass against a lamp-sized box
       if (!S.lampEnabled || gone()) return;
-      gl.enable(gl.CULL_FACE);
+      setCull(true);
       core.post.bindSceneTarget();
     }
 
