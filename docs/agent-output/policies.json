@@ -2011,6 +2011,11 @@
       "presentation": "native",
       "preserve": "Existing-server descriptor and handler exports; MCP text must mirror structuredContent and preserve isError and dryRun. Not a standalone server."
     },
+    "tools/mcp/apex-claude-auth.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Provider and alias scoped credential status and approval links; Claude codes use a private local socket"
+    },
     "tools/mcp/apex-evidence-compare.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2035,6 +2040,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
+    },
+    "tools/mcp/apex-harness-accounts.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Account aliases and readiness, provider-specific secret bindings and private profile paths. Discovery returns aliases without binding values."
     },
     "tools/mcp/apex-harness-inbox.mjs": {
       "action": "no-direct-output",
@@ -2185,6 +2195,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Path-only stdout consumed by launcher"
+    },
+    "tools/mcp/claude-code-profile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Private terminal sign-in and cloud picker, with an alias-scoped JSON identity check"
     },
     "tools/mcp/debug-chrome.mjs": {
       "action": "keep-native",

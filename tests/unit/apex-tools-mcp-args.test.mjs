@@ -27,6 +27,8 @@ const MIN_ARGS = {
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
   apex_cursor_agents: { verb: "digest" },
   apex_claude_agents: { verb: "capabilities" },
+  apex_claude_auth: { operation: "begin", account: "work" },
+  apex_harness_auth: { operation: "status", provider: "cursor-cloud", account: "work" },
   apex_harness_sessions: { operation: "capabilities" },
   apex_harness_issue: { issueNumber: 1, dryRun: true },
   apex_harness_inbox: { dryRun: true },
