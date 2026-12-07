@@ -268,5 +268,6 @@ var ErsLayer = (function () {
     deployHz, harvestHz, isLive,
   };
   if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
-  return Object.freeze(api);
+  return api;
 })();
+Object.freeze(ErsLayer);
