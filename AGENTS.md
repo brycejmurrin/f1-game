@@ -107,7 +107,8 @@ Worker grant (Bryce, Grok Bot 2026-11-30): workers may `gh api` REST (D-063) cla
 
 ## Agent extensions
 Available workflows are skills (index `.claude/skills/README.md`; Codex mirror `.agents/skills`); subagents
-(`.claude/agents/`; Cursor `.cursor/agents/` — `pre-push-checker`, `test-triage`) isolate noisy work; CLI wraps `apex_*`: `docs/AGENT-SURFACE.md`. A JS symbol → MCP `apex-lsp`,
+(`.claude/agents/`; `.cursor/agents/` `pre-push-checker`/`test-triage`) gate noise; `apex_*` CLI: `docs/AGENT-SURFACE.md`.
+Cursor: `GetDynamicTools`, not `get_mcp_tools`. A JS symbol → MCP `apex-lsp`,
 not grep (skill `code-nav`). Hooks: `.claude/rules/claude-config.md`; a refusal is the rule. Decisions:
 `docs/DECISIONS.md`. Memory: `.claude/memory/MEMORY.md`.
 
