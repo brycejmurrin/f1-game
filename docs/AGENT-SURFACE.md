@@ -6,7 +6,7 @@ session, plus the tree checks skills route to by name (`apex_help {tool}` is the
 full text `tools/list` shortens; `apex_garage`, `apex_track` and `apex_shot_survey`
 are sessions over one CLI each; `apex_job_*` run the minutes-long ones in the
 background). A CLI that already prints JSON is not wrapped (2026-11-03 reset,
-§Wrap map); vendor tools are reads only (§Per vendor).
+§Wrap map). Vendor reads stay read-only; `apex_cursor_control` is the one scoped write (§Per vendor).
 
 ```
 need → skill (when / don'ts)
@@ -399,6 +399,7 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 | `apex_harness_issue` | `mcp/apex-harness-issue.mjs` | tree | steward |
 | `apex_harness_inbox` | `mcp/apex-harness-inbox.mjs` | tree | steward |
 | `apex_harness_sessions` | `mcp/apex-harness-sessions.mjs` | tree | steward |
+| `apex_cursor_control` | `mcp/apex-cursor-control.mjs` | tree | steward |
 | `apex_track` | `shot/track-session.mjs` | browser | survey-track |
 | `apex_job_start` | `mcp/apex-extras.mjs` | tree | check-changes |
 | `apex_evidence_pack` | `mcp/apex-evidence-pack.mjs` | tree | check-changes |
@@ -424,7 +425,9 @@ adds raised the roster again — the wrap table below is current (41 wraps as of
 
 Decision (Bryce, 2026-11-03, via the agent-surface reset plan §4.8 and §8): **no
 agent session starts, messages, steers or deletes another agent through his
-personal Cursor, Codex or Claude login**. Bryce launches Codex Cloud work
+personal Cursor, Codex or Claude login**. `apex_cursor_control` is the exception:
+a dedicated repository-scoped write key, and it refuses `CURSOR_API_KEY`.
+Bryce launches Codex Cloud work
 on `codex/<slug>` from the fetched deploy tip. The [Codex lane rules](../.claude/skills/steward/references/vendors.md#codex-thread-lanecodex-bryces-own-tool-pull-only) cover claims and leases.
 GitHub (the PR body, labels and comments) is the only bus between sessions; a
 Claude session reaches its own children through the host's session tools, never
@@ -484,6 +487,21 @@ through this server. What that means on this surface:
   issue read used `allow_once`. A new CLI process can initialize, call
   `session/load` for the saved session, and send a follow-up. Count calls
   from the new prompt separately from history replayed during load.
+- `apex_cursor_control` manages Cursor Cloud agents in the checkout's exact
+  GitHub origin using the host's dedicated `APEX_CURSOR_WRITE_API_KEY`.
+  Bind an approved service-account key scoped to this repository. The tool
+  refuses the existing `CURSOR_API_KEY` read identity. Use `start` with `prompt`
+  and an optional `ref` or caller-supplied `bc-<uuid>` as `sessionId`. Starts
+  use a separate branch and leave pull request creation to the normal workflow.
+  `followup` and `steer` take `sessionId` and `prompt`. Cursor can queue a
+  steer when no run accepts it, so check the returned `delivery`. `cancel`
+  takes `sessionId` and `runId`. `archive` and `unarchive` take `sessionId`.
+  `dryRun` validates input and resolves the local repository without reaching
+  Cursor. There is no delete operation and no account-wide cancel. A missing
+  GitHub origin, an agent whose repos are not exactly that origin, or a run
+  from another session is refused before any write. Results never include
+  either API key. If a write reports `outcome_unknown`, check the returned
+  agent ID and its runs before retrying.
 - `apex_harness_sessions` provides `capabilities`, `list`, `status`, and
   `transcript` through one schema. Capabilities reports configuration by
   default. Pass `probe:true` with one provider for a bounded scoped list check

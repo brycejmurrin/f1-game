@@ -130,6 +130,51 @@ test("wide overhead view keeps a visible rival behind the eye's horizontal headi
   assert.equal(r.prepared.length, 1);
 });
 
+test("FieldLod.T and the car-draw cuts equal LodLadder.car and the old literals", () => {
+  const OLD = [50, 80, 60, 120, 250, 50, 6];
+  const { FieldLod: alone } = loadLod();
+  const row = (L) => [L.T.WHEEL_EXTRAS_M, L.T.FLAPS_M, L.T.FLAME_M, L.T.NO_DECAL_M, L.T.FAR_BODY_M, L.T.SHADOW_CAST_M, L.T.MIRROR_CARS];
+  assert.deepEqual(row(alone), OLD, "no ladder in the realm: the old literals");
+  assert.equal(alone.T.LEGACY_FLAPS_M, 150);
+  assert.equal(alone.m2("flame"), 60 * 60);
+  assert.equal(alone.m2("decal"), 120 * 120);
+  assert.equal(alone.m2("ring"), 40 * 40);
+  assert.equal(alone.m2("flare"), 240 * 240);
+  const ctx = vm.createContext({ Math, Object, Infinity });
+  vm.runInContext(read("js/perf/quality-preset.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/perf/quality-preset.js") });
+  vm.runInContext(read("js/car/field-lod.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/car/field-lod.js") });
+  const car = ctx.GfxQuality.LodLadder.car;
+  const derived = ctx.FieldLod;
+  assert.deepEqual(row(derived), OLD, "sourced from the ladder, still the old literals");
+  assert.equal(derived.T.WHEEL_EXTRAS_M, car.wheel);
+  assert.equal(derived.T.FLAPS_M, car.flaps);
+  assert.equal(derived.T.FLAME_M, car.flame);
+  assert.equal(derived.T.NO_DECAL_M, car.decal);
+  assert.equal(derived.T.FAR_BODY_M, car.far);
+  assert.equal(derived.T.SHADOW_CAST_M, car.shadow);
+  assert.equal(derived.T.MIRROR_CARS, car.mirror);
+  assert.equal(derived.m2("flame"), car.flame * car.flame);
+  assert.equal(derived.m2("decal"), car.decal * car.decal);
+  assert.equal(derived.m2("ring"), car.ring * car.ring);
+  assert.equal(derived.m2("flare"), car.flare * car.flare);
+  const { Parts } = loadParts();
+  const rows = [
+    ["spin_disc", "decal", 120],
+    ["compound", "flame", 60],
+    ["brake_ring", "ring", 40],
+    ["brake_flare", "flare", 240],
+  ];
+  for (const [id, drop, metres] of rows) {
+    assert.equal(Parts.LOD[id].id, id);
+    assert.equal(Parts.LOD[id].lodDrop, drop, id);
+    assert.equal(car[drop], metres, id + " lodDrop is the old literal");
+    assert.ok(Object.isFrozen(Parts.LOD[id]));
+  }
+  const cd = read("js/car/car-draw.js");
+  assert.match(cd, /Parts\.LOD\[id\]\.lodDrop[\s\S]*drop\("compound", "flame"\)[\s\S]*drop\("brake_flare", "flare"\)/);
+  assert.equal(/camD2 < 60 \* 60|camD2 < 120 \* 120|40 \* 40|240 \* 240/.test(cd), false);
+});
+
 test("the table: a rival's parts by camera distance; the player is never reduced", () => {
   const { FieldLod: L } = loadLod();
   assert.ok(Object.isFrozen(L.T), "one frozen thresholds table");

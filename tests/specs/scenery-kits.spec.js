@@ -102,7 +102,7 @@ test("shared scenery kits are bound and Silverstone diagnostics stay finite", as
     repeated: 10000,
   });
   expect(state.contract.landmarkMethods).toEqual([
-    "arch", "barn", "canopy", "facade", "farmstead", "roof", "silo", "stadiumSection", "tower", "wheelStrut",
+    "arch", "barn", "canopy", "facade", "farmstead", "ridgeRing", "roof", "silo", "stadiumSection", "tower", "wheelStrut",
   ]);
   expect(state.contract.circuitMethods).toEqual([
     "cameraCrane", "hospitality", "marshalShelter", "pedestrianBridge",

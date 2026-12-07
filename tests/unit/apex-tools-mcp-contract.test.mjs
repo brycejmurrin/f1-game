@@ -7,7 +7,7 @@ import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid, extrasCtx } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { createHash } from "node:crypto";
@@ -77,6 +77,55 @@ test("capture-set retry planning suppresses active, successful and unresolved cl
   assert.equal(planCaptureSetRetry(report, { jobState: "failed", cleanupComplete: true }).reason, "cleanup-incomplete");
 });
 
+test("job status waits for a terminal durable browser lock to clear", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { lockPayload } = await import("../../tools/mcp/job-admission.mjs");
+  const root = mkTmpDir("job-wait-cleanup-");
+  const kind = "shot_survey";
+  const jobId = jid(kind, 315);
+  const jobDir = "artifacts/logs/apex-jobs";
+  const lockFile = path.join(root, "browser.lock");
+  fs.mkdirSync(path.join(root, jobDir), { recursive: true });
+  fs.writeFileSync(path.join(root, jobDir, jobId + ".json"), JSON.stringify({
+    id: jobId, kind, state: "failed", exit: 1, browser: true, durableBrowserLock: true,
+    started: Date.now(), ended: Date.now(), log: path.join(jobDir, jobId + ".log"), argv: [],
+  }));
+  fs.writeFileSync(lockFile, JSON.stringify({
+    ...lockPayload("apex_job:shot_survey"),
+    durableJob: { id: jobId, kind },
+  }));
+
+  const listeners = new Set(process.listeners("exit"));
+  const { handlers } = createExtras(extrasCtx({ ROOT: root, captureLockPath: () => lockFile }).ctx);
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+  });
+  const status = { jobId, detail: "summary" };
+  const body = (reply) => JSON.parse(reply.content[0].text);
+  assert.equal(body(handlers.apex_job_status(status)).cleanupPending, true);
+
+  let settled = false;
+  const waiting = handlers.apex_job_status({ ...status, wait: 5 }).then((reply) => {
+    settled = true;
+    return body(reply);
+  });
+  await new Promise(setImmediate);
+  const settledWhileHeld = settled;
+  fs.unlinkSync(lockFile);
+  const result = await waiting;
+  assert.deepEqual([settledWhileHeld, result.state, result.cleanupPending, result.stillRunning],
+    [false, "failed", false, undefined]);
+});
+
+test("a clean capture-set worker exit is retryable once teardown is confirmed", () => {
+  const report = captureRetryReport();
+  const failed = report.cells.find(({ id }) => id === "other");
+  failed.error = "cell_worker_exited";
+  assert.deepEqual(planCaptureSetRetry(report, { jobState: "failed" }).retry.args.cells, retryCells.slice(1));
+  failed.cleanupComplete = false;
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed" }).reason, "cleanup-incomplete");
+});
+
 test("older capture-set reports need trusted recipe and cleanup evidence", () => {
   const report = captureRetryReport();
   delete report.plan;
@@ -124,11 +173,10 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
   assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_evidence_compare", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
-  // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
-  assert.deepEqual(destructive, ["apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "only external reads reach a network");
+  assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_job_cancel"]);
+  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_cursor_control", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
-  for (const n of ["apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
+  for (const n of ["apex_cursor_control", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
   assert.deepEqual(call.structuredContent, JSON.parse(call.content[0].text), "structuredContent mirrors the first text block");
 });
@@ -156,6 +204,9 @@ test("real results of the fast tree tools conform to their advertised outputSche
     ["apex_status", {}], ["apex_doctor", {}], ["apex_pick_tests", {}], ["apex_select_specs", { since: "HEAD~1" }],
     ["apex_bump_cache_check", {}], ["apex_job_status", {}], ["apex_sim_trace", { op: "record", dryRun: true }],
     ["apex_track_model_usage", { track: "monza", limit: 2 }],
+    // The race-HUD pair's real result builder (hudResult), fed the mock CLI summary: a cell with no error must
+    // omit `error` rather than send null (outputSchema types it string; null was MCP -32602 on async:false).
+    ["apex_hud_shot", { cam: "chase", async: false }], ["apex_hud_survey", { matrix: "leads", async: false }],
   ];
   const results = rpc(calls.map(([name, args], i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name, arguments: args } })));
   for (const [i, [name]] of calls.entries()) {
@@ -163,6 +214,9 @@ test("real results of the fast tree tools conform to their advertised outputSche
     assert.ok(r.structuredContent && typeof r.structuredContent === "object", `${name}: structuredContent present`);
     assert.deepEqual(validate(r.structuredContent, schemaOf(name), name, []), [], `${name} conforms to its outputSchema`);
   }
+  const hudShot = results.find((m) => m.id === 10 + calls.findIndex(([n]) => n === "apex_hud_shot")).result.structuredContent;
+  assert.ok(!Object.hasOwn(hudShot, "error"), "apex_hud_shot omits error when the cell has none (never error:null)");
+  assert.ok(typeof hudShot.shot === "string" && hudShot.findings.length > 0, "the sync result still carries the shot and findings");
   for (const t of listed.filter((x) => x.outputSchema)) {
     assert.equal(t.outputSchema.additionalProperties, true, `${t.name}: a CLI may grow a key before the schema does`);
     assert.equal(t.outputSchema.required, undefined, `${t.name}: refusal and dryRun bodies share the tool, so nothing is required`);

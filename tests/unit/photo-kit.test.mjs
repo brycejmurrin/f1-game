@@ -13,12 +13,16 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const srcFile = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
+const camTuneVm = {
+  GameStore: { store: { get(_k, d) { return d; }, set() { return true; }, rev: 0 } },
+  Teams: { LIST: [] },
+  Log: { info() {} },
+  M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
+};
 
 function load() {
-  const ctx = {
-    Log: { info() {} },
-    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
-  };
+  const ctx = { ...camTuneVm };
+  vm.runInNewContext(srcFile("js/camera/offsets.js"), ctx, { filename: absSrc("js/camera/offsets.js") });
   vm.runInNewContext(
     fs.readFileSync(path.join(ROOT, "js/camera/photo-looks.js"), "utf8") + "\n" +
     fs.readFileSync(path.join(ROOT, "js/camera/photo-kit.js"), "utf8") + "\nthis.exported = PhotoKit;",
@@ -209,10 +213,11 @@ function bootPhotoCam(scale = 0.7) {
     PerfGov: { tier: () => 0, setAutoRes() {} },
     DrivingLine: { shown: () => false, setPhoto() {} },
   };
+  Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
   for (const f of [
-    "js/core/log.js", "js/core/mat4.js", "js/input/bindings.js", "js/input/pad-menu.js",
+    "js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js",
     "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js",
     "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-cam.js",
   ]) vm.runInContext(srcFile(f), ctx, { filename: absSrc(f) });

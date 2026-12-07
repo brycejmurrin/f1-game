@@ -12,6 +12,20 @@ var ErsLayer = (function () {
   const EMPTY = 1e-4, DEPLOY_GATE = 0.12, HARVEST_GATE = 0.04, CUE_REARM = 0.12;
 
   function clamp01(x) { return GameAudioSignal.clamp01(x); }
+  const AUDIO_LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
+  function publishAudioLayer(name, hooks) {
+    // ers-layer.js can evaluate before signal.js (a concatenated unit boot).
+    let ga = null;
+    try { ga = GameAudioSignal.audio(); } catch (e) { ga = null; }
+    if (ga && typeof ga.registerLayer === "function") ga.registerLayer(name, hooks);
+    else if (ga) {
+      const q = ga._layerQueue || (ga._layerQueue = []);
+      let at = -1;
+      for (let i = 0; i < q.length; i++) if (q[i].name === name) { at = i; break; }
+      const row = { name: name, hooks: hooks };
+      if (at >= 0) q[at] = row; else q.push(row);
+    }
+  }
 
   function socK(energy) { return 0.22 + 0.78 * clamp01(energy); }
 
@@ -246,10 +260,14 @@ var ErsLayer = (function () {
     };
   }
 
-  return {
+  const layerHooks = { order: 30, idle(on) { idle(on); } };
+  publishAudioLayer("ers", layerHooks);
+  const api = {
     attach, detach, silence, update, cueBoost, inspect, attached, idle,
     deployLevel, harvestLevel, sustainLevel, cueCount, builds,
     deployHz, harvestHz, isLive,
   };
+  if (AUDIO_LAYER_KEY) Object.defineProperty(api, AUDIO_LAYER_KEY, { value: layerHooks });
+  return api;
 })();
 Object.freeze(ErsLayer);

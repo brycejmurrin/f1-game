@@ -136,13 +136,13 @@
       // Wooded hillside behind the treeline. ridge() needs world x/z plus a
       // finite heading, and refuses to build within ~47 m of the road — so the
       // anchor is pushed out by half the ridge width plus its height.
-      const headingAt = (k, side, dist) => {
-        const a = anchor(k, side, dist), b = anchor((k + 4) % n, side, dist);
-        return Math.atan2(b.c[0] - a.c[0], b.c[2] - a.c[2]);
-      };
+      // Placed sample: side and dist come from the caller, still four nodes
+      // ahead. Donington and Mosport omit them and stay on the centreline.
+      // Okayama has no slopeRidge (#7151 C5c).
+      const ridgeHeading = CircuitKit.headingAt({ anchor, n });
       const hill = (s, side, dist, len, w, h, col) => {
         const k = K(s), a = anchor(k, side, Math.max(dist, 62) + w * 0.5 + h);
-        ridge(a.c[0], a.c[2], a.c[1], headingAt(k, side, dist), len, w, h,
+        ridge(a.c[0], a.c[2], a.c[1], ridgeHeading(k, side, dist), len, w, h,
           col || [0.28, 0.40, 0.23]);
       };
       // Pale clay cut hard against the barrier — spectatorHill is the only

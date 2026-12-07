@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["istanbul"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack,
-        pine, tree, bush, ridge, building, grandstandEx,
+        pine, tree, bush, ridge, landmarkKit, building, grandstandEx,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         sponsorHoarding, cameraTower, seat, groundedSegments,
@@ -270,19 +270,15 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [130, 46, 130, 40, 16, 10, [0.28, 0.34, 0.20]],
-        [230, 36, 175, 54, 28, 16, [0.24, 0.30, 0.19]],
-        [370, 28, 220, 70, 46, 26, [0.30, 0.33, 0.30]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 34;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 34, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [130, 46, 130, 40, 16, 10, [0.28, 0.34, 0.20]],
+          [230, 36, 175, 54, 28, 16, [0.24, 0.30, 0.19]],
+          [370, 28, 220, 70, 46, 26, [0.30, 0.33, 0.30]],
+        ],
+      });
       // Faint apartment blocks on one horizon — the city creeping toward the park.
       // Hazed toward the fog colour, windows close to the wall, pushed past 320 m.
       {

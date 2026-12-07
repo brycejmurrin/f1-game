@@ -38,14 +38,16 @@ const PRESETS = [
 // LOD LADDER (#6547 step 2, #7919 m10): THE table of what each tier builds. Tier rows (preset → boot DETAIL level,
 // rival reach × as FieldLod.init reads it), the band names LodSelect will pick (#6547 §2.2), and the build-time
 // scenery flags a track build reads (FEATURES level; phone: a phone may opt in, one Graphics details row each).
-// DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES are DERIVED from it;
-// tests/unit/quality-preset-phone.test.mjs pins each to its pre-table literal.
+// DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES are DERIVED from it.
+// `car` is the FieldLod metre table (#6547 step 4): the same reference-lens cuts, plus the two car-draw
+// distances that were never on T (brake ring 40, flare 240). quality-preset-phone pins each to its old literal.
 const F = Object.freeze;
 const LodLadder = F({
   bands: F(["hero", "near", "mid", "far", "sil", "cull"]),
   tiers: F([["low", 0, 1], ["medium", 0, 1], ["high", 0, 1], ["ultra", 1, 2], ["extreme", 2, 2]].map(([id, detail, reach]) => F({ id, detail, reach }))),
   scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map(name => F({ name, level: 2, phone: !0 }))),
   nearM: F([40, 45, 45]),
+  car: F({ wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240 }),
 });
 const DETAIL = Object.fromEntries(LodLadder.tiers.filter(t => t.detail).map(t => [t.id, t.detail]));
 const FEATURES = F({
