@@ -166,7 +166,8 @@ test("shell + sheet + toggles: the opt-in readouts are wired without class token
   }
   assert.match(css, /body:is\([^)]*\.hud-prof-minimal[^)]*\) :is\(#hud-rel, #hud-strat, #hud-inputs\)/);
   assert.match(css, /body:is\([^)]*\.hud-bcam[^)]*\) :is\(#hud-rel, #hud-strat, #hud-inputs\)/);
-  for (const g of ["HudRelative.tick", "HudStrategy.tick", "HudInputs.frame"]) assert.ok(hud.includes(g), g + " is called by GameHud");
+  for (const [depCall, tick] of [["dep.HudRelative", "dep.HudRelative?.tick?.(G, player)"], ["dep.HudStrategy", "dep.HudStrategy?.tick?.(G, player, pitReadouts)"], ["dep.HudInputs", "dep.HudInputs?.frame?.(G, player, dtMs)"]])
+    assert.ok(hud.includes(depCall) && hud.includes(tick));
   assert.doesNotMatch(SRC, /curvature|kCur|Tracks\./);
 });
 

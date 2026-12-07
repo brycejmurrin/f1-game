@@ -1878,6 +1878,7 @@ test('departure wheels cache fitted layers and rotate rims while calipers remain
   const c = vm.createContext({
     Car3D: { TYRE_BAND: [null, [1,0,0]], BRAKE_CALIPER: [null, [1,1,0]],
       buildWheelLayers() { builds++; return { rotating: {}, fixed: {} }; } } });
+  vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/garage/entrance-motion.js') });
   for (const f of ['js/core/mat4.js', 'js/car/car-wheels.js', 'js/garage/departure-wheels.js'])
     vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), c, { filename: absSrc(f) });
   const DepartureWheels = vm.runInContext('GarageDepartureWheels', c);
@@ -1925,6 +1926,7 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
       buildWheelLayers() { return { rotating: {}, fixed: {} }; } },
     GarageArrival: Arrival, GarageDepartureMotion: DepartureMotion
   });
+  vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), wheelsCtx, { filename: absSrc('js/garage/entrance-motion.js') });
   for (const f of ['js/core/mat4.js', 'js/car/car-wheels.js', 'js/garage/departure-wheels.js'])
     vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), wheelsCtx, { filename: absSrc(f) });
   const Wheels = vm.runInContext('GarageDepartureWheels', wheelsCtx);

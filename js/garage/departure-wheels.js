@@ -1,10 +1,8 @@
 /* Cached garage-departure wheel layers; spin is path distance / WHEEL_RADIUS. */
 const GarageDepartureWheels = (function () {
   "use strict";
-  // Matches CarWheels.createGarage and tools/garage/author-departure.py.
-  const WHEEL_RADIUS = 0.34;
   function spinRadians(distance) {
-    return (Number.isFinite(distance) ? distance : 0) / WHEEL_RADIUS;
+    return (Number.isFinite(distance) ? distance : 0) / GarageEntranceMotion.WHEEL_RADIUS;
   }
   // Same object CarWheels returns — garage-mesh asserts reference equality.
   function create(gfx) { return CarWheels.createGarage(gfx); }
@@ -71,5 +69,8 @@ const GarageDepartureWheels = (function () {
     if (owner && owner.travel) owner.travel.primed = false;
   }
 
-  return Object.freeze({ create, spinRadians, WHEEL_RADIUS, samplePose, accumulateTravel, resetTravel });
+  return Object.freeze({
+    create, spinRadians, samplePose, accumulateTravel, resetTravel,
+    get WHEEL_RADIUS() { return GarageEntranceMotion.WHEEL_RADIUS; },
+  });
 })();

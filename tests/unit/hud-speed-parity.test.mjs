@@ -21,6 +21,14 @@ import { carDrawVm } from "../helpers/car-draw-vm.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const HUD = read("js/ui/hud.js");
+const hudDepSlice = (src) => {
+  const start = src.search(/const dep\s*=\s*Object\.freeze\(\{/);
+  const tag = "});/*7923 m8*/";
+  const end = src.indexOf(tag, start);
+  assert.ok(start >= 0 && end > start);
+  return src.slice(start, end + tag.length) + "\n";
+};
+const HUD_DEP_SLICE = hudDepSlice(HUD);
 const DRAW = read("js/car/car-draw.js");
 const MESH = read("js/car/car-mesh.js");
 const RO = read("js/ui/hud-readouts.js");
@@ -79,7 +87,7 @@ function hudSpeedText(units) {
     speedUnitEl: () => "unit",
     hText: (el, v) => writes.push([el, v]), hStyle() {}, hToggle() {},
   });
-  vm.runInContext(HUD.slice(begin, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(HUD_DEP_SLICE + HUD.slice(begin, end), ctx, { filename: absSrc("js/ui/hud.js") });
   return (speed) => {
     writes.length = 0;
     ctx.paintInstruments({ rpm: 5000, gear: 4, speed });
@@ -147,7 +155,7 @@ test("hidden instruments skip visual derivation and resume with current values a
     speedUnitEl: () => "unit",
     hText: (el, v) => writes.push([el, v]), hStyle: (el, k, v) => writes.push([el, k, v]), hToggle: (el, k, v) => writes.push([el, k, v]),
   });
-  vm.runInContext(HUD.slice(begin, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(HUD_DEP_SLICE + HUD.slice(begin, end), ctx, { filename: absSrc("js/ui/hud.js") });
   const p = { rpm: 9500, gear: 5, speed: 150 };
   ctx.paintInstruments(p);
   assert.equal(ctx._redline, true, "hysteresis enters while gearbox is hidden");

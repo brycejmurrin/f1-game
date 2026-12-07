@@ -23,6 +23,7 @@ function load() {
     BRAKE_CALIPER: [null, [1, 1, 0]],
     buildWheelLayers() { return { rotating: {}, fixed: {} }; },
   };
+  vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/garage/entrance-motion.js') });
   for (const f of ['js/car/car-wheels.js', 'js/garage/departure-wheels.js']) {
     vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), ctx, { filename: absSrc(f) });
   }

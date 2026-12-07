@@ -10,6 +10,14 @@ import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { cssRules as parseCss, decl } from "../helpers/css-rules.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
+const hudDepSlice = (hudSrc) => {
+  const start = hudSrc.search(/const dep\s*=\s*Object\.freeze\(\{/);
+  const tag = "});/*7923 m8*/";
+  const end = hudSrc.indexOf(tag, start);
+  assert.ok(start >= 0 && end > start);
+  return hudSrc.slice(start, end + tag.length) + "\n";
+};
+const HUD_DEP_SLICE = hudDepSlice(fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8"));
 
 test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => {
   const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
@@ -41,9 +49,9 @@ test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => 
     _hudCamMode: "", _hudCamProf: "", CamModes: { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }] } };
   vm.createContext(ctx);
   loadUiScale(ctx);   // HudEnv (#7924)
-  vm.runInContext([fn("resolveMetricsLayout", "let _hudLayoutKey"), fn("resolveHudVis", "// The last inputs"),
+  vm.runInContext(HUD_DEP_SLICE + [fn("resolveMetricsLayout", "let _hudLayoutKey"), fn("resolveHudVis", "// The last inputs"),
     fn("syncHudVisClasses", "function syncHudLayoutClasses"), fn("syncHudCamClasses", "\nfunction ")
-      .replace(/\n\s*if \(typeof HudLayout[^\n]*/, "")].join("\n") +
+      .replace(/\n\s*dep\.HudLayout\?\.setCam\?\.\(modeId\);/, "")].join("\n") +
     "\n;this.api = { resolveMetricsLayout, syncHudVisClasses, syncHudCamClasses };", ctx, { filename: absSrc("js/ui/hud.js") });
   const api = ctx.api;
   for (const want of [undefined, "auto"]) { G.hudMetricsLayout = want; assert.equal(api.resolveMetricsLayout(), "full", `${want} resolves to full`); }
@@ -264,7 +272,7 @@ test("paintInstruments paints SPD via HudReadouts.spdPlate (one MPH|KPH plate)",
     els: { speed: speedEl }, hText: (el, s) => { el.text = s; }, speedUnitEl: () => unitEl };
   vm.createContext(pctx);
   loadUiScale(pctx);   // HudEnv (#7924)
-  vm.runInContext(paint + ";this.paintInstruments = paintInstruments;", pctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(HUD_DEP_SLICE + paint + ";this.paintInstruments = paintInstruments;", pctx, { filename: absSrc("js/ui/hud.js") });
   pctx.paintInstruments({ rpm: 5000, speed: 80 });
   assert.equal(speedEl.text, "80", "SPD digits come from the shared plate");
   assert.equal(unitEl.text, "MPH", "and the unit from the same plate — AppearanceOpts is not even in scope here");
@@ -283,7 +291,7 @@ test("paintInstruments never paints a negative speed in reverse; the wheel LCD a
   };
   vm.createContext(ctx);
   loadUiScale(ctx);   // HudEnv (#7924)
-  vm.runInContext(paint + ";this.paintInstruments = paintInstruments;", ctx);
+  vm.runInContext(HUD_DEP_SLICE + paint + ";this.paintInstruments = paintInstruments;", ctx);
   ctx.paintInstruments({ rpm: 5000, speed: -5 });   // REVERSE_MAX: brake held at a standstill
   assert.equal(els.speed.text, "0", "reverse reads 0, not a minus sign");
   ctx.paintInstruments({ rpm: 5000, speed: 50 });
