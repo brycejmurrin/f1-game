@@ -639,6 +639,7 @@ const CATALOG = [
         angles: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", enum: ["overview","reverse","overhead","entry","apex","exit"] } },
         weathers: { type: "array", minItems: 1, maxItems: 5, items: { type: "string", enum: ["dry","wet","rain","overcast","fog"] } },
         profile: { type: "string", enum: ["preview","comparison"] },
+        backend: { type: "string", enum: ["three", "webgl2"], description: "Pin the game renderer for survey captures (default three)." },
         seed: { type: "integer", minimum: 0 },
         camera: { type: "object", additionalProperties: false, properties: { fov: {type:"number",minimum:10,maximum:120}, h:{type:"number"}, dist:{type:"number"}, az:{type:"number"}, el:{type:"number"} } },
         track: { type: "string", description: "Circuit id (or use tracks[])." },
@@ -966,6 +967,7 @@ const CATALOG = [
       additionalProperties: false,
       properties: {
         op: { type: "string", enum: ["open", "shot", "eval", "track", "sheet", "diff", "status", "close", "survey"] },
+        backend: { type: "string", enum: ["three", "webgl2"], description: "Pin the renderer for open or survey (default three)." },
         track: { type: "string", description: "Circuit id (open; op track switches; survey requires)." },
         preset: { type: "string", enum: ["scenery", "lap", "dual", "inspect", "custom"] },
         label: { type: "string", pattern: "^[A-Za-z0-9._-]{1,80}$" },
