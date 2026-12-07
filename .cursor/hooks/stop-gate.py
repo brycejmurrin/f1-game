@@ -610,6 +610,19 @@ def pr_snapshot():
         if sha:
             cache_body(sha, "")
         return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
+    number = data.get("number")
+    if number and data.get("changed_files") is None:
+        # The pulls list endpoint omits changed_files; the single-PR GET has it.
+        detail = gh_api(
+            "repos/brycejmurrin/f1-game/pulls/%d" % number,
+            "{changed_files,draft,body}",
+        )
+        if isinstance(detail, dict):
+            data["changed_files"] = detail.get("changed_files")
+            if detail.get("body") is not None:
+                data["body"] = detail.get("body")
+            if detail.get("draft") is not None:
+                data["draft"] = detail.get("draft")
     head = data.get("sha") or sha
     cache_body(head, data.get("body") or "")
     runs = gh_api(
