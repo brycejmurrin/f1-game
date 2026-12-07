@@ -224,7 +224,7 @@ function perfWorld({ resume, fail = 0 }) {
 test("#4978 row 2: the perf rig is lazy — idle-loaded, bound once on landing", async () => {
   assert.ok(manifest.LAZY_PERF.includes("js/perf/bench-run.js") && !manifest.FULL.includes("js/perf/bench-run.js"));
   const w = perfWorld({ resume: false });
-  await w.lb.bootPerfRig(w.bind);
+  w.lb.bootPerfRig(w.bind);   // returns nothing (#9138 M3)
   assert.equal(w.loads.length, 0, "no BENCHMARK plan waiting: nothing loads on the boot path");
   assert.equal(w.idle.length, 1, "the rig is scheduled for idle");
   w.idle[0]();
@@ -235,7 +235,8 @@ test("#4978 row 2: the perf rig is lazy — idle-loaded, bound once on landing",
 
 test("#4978 row 2: a BENCHMARK plan waiting across a reload loads the rig at once (BenchRun.KEY resume)", async () => {
   const w = perfWorld({ resume: true });
-  await w.lb.bootPerfRig(w.bind);
+  w.lb.bootPerfRig(w.bind);
+  await w.lb.ensurePerfRig();   // the boot load bootPerfRig started (memoised)
   assert.equal(w.loads.length, 1, "apex26.benchRun present: the rig loads on boot, not at idle");
   assert.deepEqual(w.binds, ["bound"], "BenchRun.create runs so resume() picks the plan up");
 });
@@ -244,7 +245,7 @@ test("#4978 row 2: a BENCHMARK plan waiting across a reload loads the rig at onc
 // PHONE TEST and the METRICS panel stayed dead until a reload. The next ask must load and bind.
 test("#5555: a failed perf-rig load is not latched — the next ensurePerfRig loads and binds", async () => {
   const w = perfWorld({ resume: false, fail: 1 });
-  await w.lb.bootPerfRig(w.bind);
+  w.lb.bootPerfRig(w.bind);
   w.idle[0]();
   assert.equal(await w.lb.ensurePerfRig(), false, "the idle load dropped a file");
   assert.deepEqual(w.binds, [], "nothing to bind yet");
