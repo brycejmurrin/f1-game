@@ -505,7 +505,9 @@ through this server. What that means on this surface:
   local and managed Claude readers scan ahead over filtered events within a
   bounded request. Cursor status and list expose `latestRunId` when available.
   Transcript responses mark their completeness, including partial active
-  streams. Pass an explicit Cursor
+  streams. For a Cursor session whose latest run stream expired, the reader
+  can recover conversation text and marks it partial. That fallback has no
+  tool receipts or run attribution. Pass an explicit Cursor
   `runId` with either transcript tool to read an earlier retained stream.
   On a managed proxy, the MCP process must inherit the proxy settings and
   enable Node's environment-proxy support where required. Grok Build Cloud

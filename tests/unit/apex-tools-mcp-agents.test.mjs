@@ -469,6 +469,41 @@ test("Cursor session reads fence the GitHub scope and transcript snapshot", asyn
   assert.equal((await read({ ...transcript, cursor: first.nextCursor })).error, "stale_cursor");
 });
 
+test("Cursor recovers scoped conversation text when an unpinned run stream expires", async (t) => {
+  const root = mkOutsideTemp("apex-cursor-retention-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  initRepo(root)("remote", "add", "origin", "https://github.com/apex/example.git");
+  const agent = { id: AID, repos: [{ url: "https://github.com/apex/example" }], latestRunId: "run-5" };
+  const conversation = [
+    { type: "user_message", text: "Earlier prompt" },
+    { type: "assistant_message", text: "token=fixture-secret-is-redacted" },
+    { type: "tool_call", text: "do not treat as a user message" },
+  ];
+  let legacyReads = 0;
+  const fetchImpl = async (url) => {
+    if (url.pathname.endsWith("/stream")) return new Response(null, { status: 410 });
+    if (url.pathname === `/v0/agents/${AID}/conversation`) {
+      legacyReads++;
+      return Response.json({ id: AID, messages: conversation });
+    }
+    if (url.pathname.endsWith("/runs/run-5")) return Response.json({ id: "run-5", agentId: AID, status: "FINISHED" });
+    return Response.json(agent);
+  };
+  const args = { provider: "cursor-cloud", operation: "transcript", sessionId: AID, account: "b", limit: 1 };
+  const context = { root, env: { APEX_HARNESS_ACCOUNTS: '{"cursor-cloud":{"b":{"keyEnv":"CURSOR_API_KEY_B"}}}', CURSOR_API_KEY_B: "fixture" }, fetchImpl };
+  const first = await readHarnessSessions(args, context);
+  assert.deepEqual(first.items, [{ role: "user", text: "Earlier prompt" }]);
+  assert.equal(first.transcriptSource, "legacy-conversation");
+  assert.deepEqual(first.transcriptCompleteness, { state: "partial", reason: "run_stream_expired" });
+  assert.deepEqual(first.evidence, { scope: "conversation", turns: [] });
+  assert.equal(first.runId, undefined);
+  const next = await readHarnessSessions({ ...args, cursor: first.nextCursor }, context);
+  assert.deepEqual(next.items, [{ role: "assistant", text: "token=<redacted>" }]);
+  assert.equal(next.nextCursor, null);
+  assert.equal((await readHarnessSessions({ ...args, runId: "run-5" }, context)).error, "transcript_expired");
+  assert.equal(legacyReads, 2);
+});
+
 test("Cursor returns bounded partial transcripts and preserves finished replay", { timeout: 12_000 }, async (t) => {
   const root = mkOutsideTemp("apex-cursor-partial-transcript-");
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

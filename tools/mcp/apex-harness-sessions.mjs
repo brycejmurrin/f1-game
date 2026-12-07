@@ -337,6 +337,35 @@ async function readCursorTranscriptStream(route, headers, fetchImpl, signal, fin
   }
 }
 
+function cursorTranscriptPage(source, messages, stamp, cursor, limit, details) {
+  const match = cursor?.match(/^([0-9a-f]{64})\.([1-9]\d{0,7})$/);
+  const offset = match ? Number(match[2]) : 0;
+  if (cursor && (match?.[1] !== stamp || offset >= messages.length)) {
+    const label = source === GROK_API_SOURCE ? "Grok Cloud" : "Cursor Cloud";
+    return fail("stale_cursor", `The ${label} transcript changed. Restart at the first page.`, source);
+  }
+  const end = offset + limit;
+  return page(source, messages.slice(offset, end), messages.length > end ? `${stamp}.${end}` : null,
+    { untrustedData: true, ...details });
+}
+
+async function readExpiredCursorConversation(read, repository, sessionId, cursor, limit, original) {
+  let conversation;
+  try { conversation = await read(`/v0/agents/${sessionId}/conversation`); }
+  catch { throw original; }
+  if (conversation?.id !== sessionId || !Array.isArray(conversation.messages)) throw original;
+  const messages = conversation.messages.flatMap((message) => {
+    const role = message?.type === "user_message" ? "user" : message?.type === "assistant_message" ? "assistant" : null;
+    return role && typeof message.text === "string" ? [{ role, text: safeText(message.text) }] : [];
+  });
+  if (!messages.length) throw original;
+  const stamp = createHash("sha256").update(JSON.stringify(["cursor-v0-conversation", repository, sessionId, messages])).digest("hex");
+  return cursorTranscriptPage(CURSOR_SOURCE, messages, stamp, cursor, limit, {
+    transcriptCompleteness: { state: "partial", reason: "run_stream_expired" },
+    transcriptSource: "legacy-conversation", evidence: { scope: "conversation", turns: [] },
+  });
+}
+
 async function readCursor({ root, provider, operation, sessionId, runId: requestedRunId, limit, cursor, signal, env, fetchImpl, selected }) {
   const source = provider === "grok-cloud" ? GROK_API_SOURCE : CURSOR_SOURCE;
   const label = provider === "grok-cloud" ? "Grok Cloud" : "Cursor Cloud";
@@ -366,7 +395,13 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
     if (run?.id !== runId || run.agentId !== sessionId) return fail("run_out_of_scope", "The Cursor run is outside this session.", source);
     finished = cursorTerminalStatus.has(run.status);
   }
-  const { text: stream, cutoff } = await readCursorTranscriptStream(`${runRoute}/stream`, headers, fetchImpl, signal, finished);
+  let replay;
+  try { replay = await readCursorTranscriptStream(`${runRoute}/stream`, headers, fetchImpl, signal, finished); }
+  catch (error) {
+    if (provider !== "cursor-cloud" || requestedRunId !== undefined || error.code !== "transcript_expired") throw error;
+    return readExpiredCursorConversation(read, repository, sessionId, cursor, limit, error);
+  }
+  const { text: stream, cutoff } = replay;
   signal.throwIfAborted();
   const events = parseSse(stream);
   const messages = cursorMessages(events).map((row) => ({ ...row, text: safeText(row.text) }));
@@ -374,12 +409,7 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
   const transcriptCompleteness = completeStream ? { state: "complete" } : { state: "partial", reason: cutoff ?? "unterminated" };
   const evidence = cursorEvidence(events, runId, completeStream);
   const stamp = createHash("sha256").update(JSON.stringify([repository, sessionId, runId, messages, evidence])).digest("hex");
-  const match = cursor?.match(/^([0-9a-f]{64})\.([1-9]\d{0,7})$/);
-  const offset = match ? Number(match[2]) : 0;
-  if (cursor && (match?.[1] !== stamp || offset >= messages.length)) return fail("stale_cursor", `The ${label} transcript changed. Restart at the first page.`, source);
-  const end = offset + limit;
-  return page(source, messages.slice(offset, end), messages.length > end ? `${stamp}.${end}` : null,
-    { runId, untrustedData: true, transcriptCompleteness, evidence });
+  return cursorTranscriptPage(source, messages, stamp, cursor, limit, { runId, transcriptCompleteness, evidence });
 }
 
 const claudeSummary = (row) => ({ id: row.id, title: safeText(row.title, 250), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at });
