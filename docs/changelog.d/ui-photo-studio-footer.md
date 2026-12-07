@@ -1,0 +1,1 @@
+Fixed: Photo Studio's CAPTURE and DONE no longer cover the lighting row on tablets or leave the screen at large zoom.
