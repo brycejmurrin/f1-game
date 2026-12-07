@@ -187,3 +187,19 @@ test("compact() on a hand-built buffer: order-preserving remap, blocks shifted",
   assert.equal(THF.compact(geo).vertsAfter, 3);
   assert.equal(geo.pos, pos);
 });
+
+test("strip() survives a non-finite or far-outlier terrain vertex (#9058 row 1)", () => {
+  const src = readFileSync(path.join(ROOT, "js", "track", "core", "hidden-faces.js"), "utf8");
+  const THF = new Function(`${src}\nreturn TrackHiddenFaces;`)();
+  const geo = () => ({
+    pos: new Float64Array([0, 1, 0, 1, 1, 0, 0, 1, 1]), nrm: new Float64Array([0, 1, 0, 0, 1, 0, 0, 1, 0]),
+    idx: new Uint32Array([0, 1, 2]),
+  });
+  const terrain = (x) => ({ pos: [0, 0, 0, 10, 0, 0, x, 0, 10], idx: [0, 1, 2] });
+  // 2e10 m: past 2^31 cells, the `|0` floor wrapped the width negative and
+  // Float64Array threw. 1e8 m: 25 M cells, 200 MB for one stray vertex.
+  for (const x of [2e10, 1e8, Infinity, NaN]) {
+    const st = THF.strip(geo(), { groundY: () => 0, terrain: terrain(x) });
+    assert.equal(st.trisAfter, 1, `terrain vertex x=${x}: the triangle above ground is kept`);
+  }
+});
