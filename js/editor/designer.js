@@ -107,7 +107,7 @@ const TrackDesigner = (function () {
   const copy = (d) => JSON.parse(JSON.stringify(d));
   const lattice = (pts) => pts.map((p) => [CustomTracks.q(p[0]), CustomTracks.q(p[1])]);
   const fmtKm = (m) => DesignerProfile.fmtKm(m);
-  const fmtLap = (s, empty = "—", decimals = 1) => { if (!(s > 0)) return empty; const scale = 10 ** decimals, ds = Math.round(s * scale), m = Math.floor(ds / (60 * scale)), r = (ds - m * 60 * scale) / scale; return m + ":" + (r < 10 ? "0" : "") + r.toFixed(decimals); };   // round first: never "1:60.0"
+  const fmtLap = (s, empty = "—", decimals = 1) => Dom.fmtLap(s, empty, decimals, true);
   function blank() {
     // kerbStyle / berms omitted at defaults (flat + berms on) so content ids match older saves.
     return { name: "MY CIRCUIT", seed: (Date.now() % 4294967296) >>> 0, theme: TrackThemes.ORDER[0], baseHW: 7, pts: [], heights: [], hwZones: [], bankZones: [], elevations: [], bridges: [], turns: [], lengthM: 0 };
