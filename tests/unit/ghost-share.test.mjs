@@ -418,8 +418,11 @@ function titleLinkHarness() {
       set(key, value) { if (value === undefined) bag.delete(key); else bag.set(key, value); return true; } },
     openGarage() { opens++; top = { id: "carsetup" }; },
   };
+  const els = { overlay, select: { hidden: true } };
   const ctx = vm.createContext({
-    G, GhostShare: h.GhostShare, els: { overlay, select: { hidden: true } },
+    G, GhostShare: h.GhostShare, els,
+    // Screens.go (js/ui/layers.js, #7924 m8a): the one hidden writer, over els here.
+    Screens: { go(id, o) { if (typeof o === "boolean") { els[id].hidden = o; return; } for (const k of (o && o.hide) || []) els[k].hidden = true; els[id].hidden = false; } },
     TextEncoder, TextDecoder, Uint8Array, btoa, atob, URL,
     location: h.location, history: h.history, Log: { info() {}, warn() {} },
     MutationObserver, setTimeout: (cb) => timers.push(cb),
