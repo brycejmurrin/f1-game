@@ -7,9 +7,6 @@
 
    Must load BEFORE js/game.js (see index.html / tools/manifest.cjs). */
 const UiScale = (() => {
-  function media(query) {
-    try { return window.matchMedia?.(query); } catch (_) { return null; }
-  }
   // The viewport reads (phone test, short side) live in js/ui/ui-shape.js (#7259).
   const shortSide = () => UiShape.shortSide();
   /** The one phone test: UiShape.phone(). */
@@ -111,7 +108,7 @@ const UiScale = (() => {
     const PHONE_UI_DEFAULT = 70;
     const coarseUi = UiShape.coarsePointer;
     const phoneUi = UiShape.phoneUi;
-    const roomyDesktop = media("(pointer: fine) and (min-width: 1600px) and (min-height: 900px)");
+    const roomyDesktop = UiShape.media("(pointer: fine) and (min-width: 1600px) and (min-height: 900px)");
     const scaleSnap = (v, k) => {
       const n = Math.max(minFor(k), Math.min(maxFor(k), +v));
       return Math.round(n / SCALE_STEP) * SCALE_STEP;
@@ -289,8 +286,8 @@ const UiScale = (() => {
     applyBtnScale();
     roomyDesktop?.addEventListener?.("change", applyUiRow);
     const refreshTouchScale = () => { applyUiRow(); applyBtnScale(); };
-    media("(pointer: coarse)")?.addEventListener?.("change", refreshTouchScale);
-    media("(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 500px)")?.addEventListener?.("change", refreshTouchScale);
+    UiShape.media("(pointer: coarse)")?.addEventListener?.("change", refreshTouchScale);
+    UiShape.media("(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 500px)")?.addEventListener?.("change", refreshTouchScale);
     syncLayout();
     // Resize events fire per frame during a drag/rotation: coalesce syncLayout to one run per animation frame.
     let layoutRaf = 0;
