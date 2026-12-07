@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["indianapolis"] =
   function (api) {
-      const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack, hw, tree, ridge, building, grandstandEx, spectatorHill,
+      const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack, hw, tree, ridge, landmarkKit, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, groundAt, modelGroup, waterSurface,
         floodMast, cameraTower, sponsorHoarding, signDigit, indexSolid,
@@ -398,18 +398,14 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [110, 46, 110, 30, 5, 3, [0.22, 0.42, 0.20]],
-        [200, 36, 160, 40, 8, 4, [0.19, 0.38, 0.18]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 30;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 30, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [110, 46, 110, 30, 5, 3, [0.22, 0.42, 0.20]],
+          [200, 36, 160, 40, 8, 4, [0.19, 0.38, 0.18]],
+        ],
+      });
       // Broadcast platforms at the show corners.
       cameraTower(K(0.115), 1, 30, { h: 18 });
       cameraTower(K(0.500), -1, 26, { h: 15 });

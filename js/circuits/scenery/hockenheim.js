@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["hockenheim"] =
   function (api) {
-      const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack, pine, tree, bush, ridge, building, grandstandEx, spectatorHill,
+      const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack, pine, tree, bush, ridge, landmarkKit, building, grandstandEx, spectatorHill,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         sponsorHoarding, cameraTower, seat, forestEdge,
@@ -440,19 +440,15 @@
       }
 
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [110, 58, 96, 26, 13, 6, [0.13, 0.32, 0.16]],
-        [180, 48, 118, 30, 16, 7, [0.11, 0.28, 0.14]],
-        [255, 40, 140, 34, 19, 8, [0.10, 0.25, 0.13]],
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 30;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 30)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 30, skirt: 30,
+        hash, onTrack, ridge,
+        rings: [
+          [110, 58, 96, 26, 13, 6, [0.13, 0.32, 0.16]],
+          [180, 48, 118, 30, 16, 7, [0.11, 0.28, 0.14]],
+          [255, 40, 140, 34, 19, 8, [0.10, 0.25, 0.13]],
+        ],
+      });
 
       // Hardtwald canopy mass is forestEdge + scattered pines above — the old
       // overlapping addPrism "wall" slabs clipped every pine crown (clip-audit
