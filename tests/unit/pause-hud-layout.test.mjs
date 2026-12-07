@@ -7,8 +7,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules } from "../helpers/css-rules.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 function openBanner({ profile = "standard", camId = "chase", now = () => 0 } = {}) {
   const shown = [];

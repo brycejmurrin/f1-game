@@ -8,8 +8,8 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MCP = path.join(ROOT, "tools/mcp/apex-tools-mcp.mjs");
 function call(name, args) {
   const r = spawnSync(process.execPath, [MCP, "call", name, JSON.stringify(args)], { encoding: "utf8", cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" }, timeout: 20000 });

@@ -21,8 +21,8 @@ import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { liveSet, dominated, visibleRows, sweepLadder, runLadder, LADDER } from "../../tools/car/parts-ladder.mjs";
 import { sweepExitCode } from "../../tools/car/parts-sweep.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const M = loadParts();
 const rows = sweepLadder({ M });
 const STATS = ["speed", "accel", "cornering", "braking"];

@@ -27,6 +27,17 @@ test("M4.isObj truth table: a non-null, non-array object (class instances, Date,
   for (const [label, v, want] of ROWS) assert.equal(M4.isObj(v), want, label);
 });
 
+test("M4.isNum (#7114): finite-number predicate matches camera fin/num inlines", () => {
+  const fin = (v) => typeof v === "number" && isFinite(v);
+  for (const [v, want] of [
+    [NaN, false], [Infinity, false], [-Infinity, false], [0, true], [-0, true], [1.5, true],
+    ["1", false], [null, false], [undefined, false],
+  ]) {
+    assert.equal(M4.isNum(v), want, JSON.stringify(v));
+    assert.equal(M4.isNum(v), fin(v));
+  }
+});
+
 test("no js/ file outside mat4.js defines its own isObj-style predicate", () => {
   const COPY = /(?:const|let|var|function)\s+\w+\s*(?:=\s*\(?\s*(\w+)\s*\)?\s*=>|\(\s*(\w+)\s*\)\s*\{\s*return)\s*(?:!!\s*\1\2|\1\2\s*!==?\s*null)\s*&&\s*typeof\s+\1\2\s*===?\s*["']object["']\s*&&\s*!\s*Array\.isArray\(\s*\1\2\s*\)\s*[;}]/;
   // The CONTROLLER page (controller.html) boots without js/core/mat4.js, so its two copies stay until that roster

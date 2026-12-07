@@ -9,8 +9,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cssRules, rulesFor } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (f) => cssRules(fs.readFileSync(path.join(ROOT, f), "utf8"));
 const hud = read("css/hud.css");
 const experience = read("css/experience.css");

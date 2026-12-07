@@ -11,8 +11,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const PIN = "assert." + "match(x, /y/);\n"; // split so this file is no pin itself
 const UNIT = ["tests", "unit"].join("/"), BASE_FILE = UNIT + "/base-pins.mjs"; // fixture paths, built so they are no repo-path reference
 

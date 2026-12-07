@@ -450,6 +450,35 @@ test("batch order is deterministic", () => {
   assert.deepEqual(plain(mk()), ["alpha", "mid", "zebra"]);
 });
 
+// #6547 step 5. A kind with no ctx.lod list is one batch and grows no `band`
+// field (every circuit today). A list of two bands is two batches of the same
+// placements, ordered by band name after the model.
+test("a declared lod kind groups one model into one batch per band", () => {
+  const box = (rec) => rec.box([0, 0.5, 0], [1, 1, 1], [1, 1, 1]);
+  const place = (g) => {
+    g.instance("pine", AT([0, 0, 0]), box, { kind: "tree", lod: "pine" }, emitter(), buf());
+    g.instance("pine", AT([8, 0, 0]), box, { kind: "tree", lod: "pine" }, emitter(), buf());
+  };
+  const undeclared = TrackGraph.create({ raw: RAW });
+  place(undeclared);
+  const one = undeclared.batches();
+  assert.equal(one.bakeOnly.length, 0);
+  assert.equal(one.batches.length, 1);
+  assert.equal(one.batches[0].count, 2);
+  assert.equal("band" in one.batches[0], false);
+
+  const g = TrackGraph.create({ raw: RAW, lod: { pine: ["near", "far"] } });
+  place(g);
+  const { batches, bakeOnly } = g.batches();
+  assert.equal(bakeOnly.length, 0);
+  assert.equal(batches.length, 2);
+  assert.deepEqual(plain(batches.map((b) => [b.model, b.band, b.count])), [["pine", "far", 2], ["pine", "near", 2]]);
+  assert.equal(batches[0].matrices[12], 0);
+  assert.equal(batches[0].matrices[28], 8);
+  assert.equal(batches[1].matrices[12], batches[0].matrices[12]);
+  assert.equal(batches[1].matrices[28], batches[0].matrices[28]);
+});
+
 // S3 skip-fuse: when out._preferInstance is set, full nodes leave no soup verts
 // (the GPU batch draws them). bakeOnly / partials still fuse.
 test("_preferInstance skips fuse for full instancable nodes", () => {

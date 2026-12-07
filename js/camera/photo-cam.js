@@ -61,7 +61,7 @@ let lightingOpener = null;
 // Physical aliases own their holds independently: releasing Space cannot
 // cancel a still-held R, nor can one Shift release cancel the other.
 const aliasHeld = { KeyR: false, Space: false, ShiftLeft: false, ShiftRight: false };
-function signedAxis(value) { return Math.max(-1, Math.min(1, Number.isFinite(value) ? value : 0)); }
+function signedAxis(value) { return M4.clamp(M4.isNum(value) ? value : 0, -1, 1); }
 function writeCameraInput(input, moveX, moveY, lookX, lookY, vertical) {
   input.moveX = signedAxis(moveX); input.moveY = signedAxis(moveY);
   input.lookX = signedAxis(lookX); input.lookY = signedAxis(lookY);
@@ -403,7 +403,7 @@ $("pc-restore").onclick = () => setPhotoUiHidden(false);
 $("pc-fov").oninput = (e) => {
   // As FreeCam.clampFov: never 0/NaN.
   const v = +e.target.value;
-  photoCam.fov = (typeof v === "number" && isFinite(v)) ? Math.max(20, Math.min(110, v)) : 60;
+  photoCam.fov = M4.isNum(v) ? M4.clamp(v, 20, 110) : 60;
 };
 
 const camera = { updatePhotoCam, enterPhotoMode, exitPhotoMode, setPadInput, setRemoteCameraInput, freeCam,

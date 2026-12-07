@@ -11,7 +11,7 @@
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         floodMast, cameraTower, sponsorHoarding, palm, terrace, scaffoldStand,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
-        waterField, waterBand, terrainYAt,
+        waterField, waterBand, groundAt,
         addBox, addCyl, addCone, addPrism, addFrustum } = api;
 
       const PALM = [0.18, 0.44, 0.20], PALM_D = [0.14, 0.36, 0.17];
@@ -115,13 +115,10 @@
           const a = anchor(K(s), -1, gap);
           const mx = a.c[0], mz = a.c[2];
           if (onTrack(mx, mz, 16)) continue;
-          let lo = 1e9, hi = -1e9;
-          for (const fx of [-0.4, 0.4]) for (const fz of [-0.4, 0.4]) {
-            const y = terrainYAt(mx + fx * C, mz + fz * C);
-            if (y == null || !isFinite(y)) { lo = 1e9; break; }
-            if (y < lo) lo = y; if (y > hi) hi = y;
-          }
-          if (!(lo < 1e8)) continue;
+          const b = [a.r, a.u, a.t];
+          const lo = groundAt(mx, mz, { size: [C, C], basis: b, pick: "lo" });
+          const hi = groundAt(mx, mz, { size: [C, C], basis: b, pick: "hi" });
+          if (!Number.isFinite(lo) || !Number.isFinite(hi)) continue;
           const top = hi + 0.08, bot = lo - 0.12;
           addBox(out, [mx, (top + bot) / 2, mz], [C, Math.max(0.22, top - bot), C], LAGOON);
         }
@@ -216,8 +213,8 @@
         const placeSkiff = (s, dist, seed) => {
           const a = anchor(K(s), -1, dist), b = [a.r, a.u, a.t];
           if (onTrack(a.c[0], a.c[2], 10)) return null;
-          const gy = terrainYAt(a.c[0], a.c[2]);
-          const keel = gy != null && isFinite(gy) ? gy + 0.08 : a.c[1] + 0.08;
+          const gy = groundAt(a.c[0], a.c[2], { fallback: a.c[1] });
+          const keel = gy + 0.08;
           return { a, b, c: [a.c[0], keel, a.c[2]], keel,
             sc: 0.82 + hash(seed) * 0.28,
             hull: seed & 1 ? [0.22, 0.24, 0.28] : [0.86, 0.82, 0.72],

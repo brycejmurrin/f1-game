@@ -20,9 +20,8 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 seedLogGlobal();
 
 // The modules under test, as globals — each is a "use strict" IIFE assigning one.
@@ -4162,7 +4161,6 @@ test("#7320 N2: camera→drive must not ship stale tilt from the camera surface"
     assert.equal(samples[0].roll, null, "tilt clears on the flip until the sensor speaks again");
   } finally { h.ctl.cancel(); }
 });
-
 
 // ---------------------------------------------------------------------------
 // #7928 member 3 (#7509 Ph2, Ph4, Ph5, Ph11): the host's connect deadline, an

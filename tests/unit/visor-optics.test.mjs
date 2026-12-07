@@ -13,9 +13,7 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 function ctx2d(calls) {
   const grad = { addColorStop() {} };
@@ -781,7 +779,6 @@ test("#5018 visor projects through the lens the world was drawn with: the fitted
   assert.equal(V.sceneFromG({ ...G, camRoll: 0.2 }).roll, 0.2);
 });
 
-
 test("maximum visor effects keep flood halos and beams local to their sources", () => {
   const { V } = load();
   const lights = new Float32Array(Array.from({ length: 8 }, (_, i) => lamp(i * 2 - 7, -12)).flat());
@@ -796,7 +793,6 @@ test("maximum visor effects keep flood halos and beams local to their sources", 
   assert.ok(sun.rays && sun.rays.len < Math.hypot(852, 393) * 0.5);
   assert.ok(sun.ghost.k < sun.sun.k * 0.2);
 });
-
 
 test("visor lamp glare follows distance and height fog without changing clear weather", () => {
   const { V } = load();

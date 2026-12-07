@@ -26,8 +26,8 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
 const host = (v) => JSON.parse(JSON.stringify(v));
 function positionRows(script, num = script.drivers[0].num) {
@@ -886,7 +886,6 @@ test("WATCH and JUMP IN reject stale in-memory coverage; reopening drops unfinis
   assert.equal(tab.traces(), null, "close/picker lifecycle cannot retain unfinished positions forever");
 });
 
-
 test("race scripts read lane_duration after OpenF1 removes pit_duration", () => {
   const { D, findTeam } = load();
   const raw = rawBaku();
@@ -895,7 +894,6 @@ test("race scripts read lane_duration after OpenF1 removes pit_duration", () => 
   const script = host(D.build(raw, findTeam, TRACKS));
   assert.deepEqual(script.drivers.find((d) => d.num === 63).pitDur, [22.2, 23.4]);
 });
-
 
 test("complete timing covers every classified distance, including retired and explicitly untimed laps", () => {
   const { D, findTeam } = load();
@@ -929,7 +927,6 @@ test("empty and two-point location responses cannot become a complete replay cac
   assert.equal((await D.fetchTraces(script)).complete, true);
   assert.deepEqual(requests, [1, 1, 1], "DNS is exempt and unavailable responses retry");
 });
-
 
 test("reading an old trace cache refreshes recency before capacity eviction", async () => {
   const records = new Map(), requested = [];
@@ -974,7 +971,6 @@ test("session picker cancels owned WATCH requests before selecting and repaintin
   session.value = "2"; session.fire("change");
   assert.deepEqual(order, [["cancel", 1], ["paint", 2]], "cancel transport before advancing the selected session");
 });
-
 
 test("a dense winner cannot permanently cache a full-distance peer's sparse positions", async () => {
   const t0 = 100000, requests = []; let sparse = true;

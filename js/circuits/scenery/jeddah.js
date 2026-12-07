@@ -10,7 +10,7 @@
         addBox, addCyl, addCone, addFrustum, addPrism, anchor, vadd, building, tower, billboard,
         grandstand, grandstandEx, scaffoldStand, gantry, marshalPost, guardrail, tyreWall, wall, palm,
         cityFront, modelGroup, waterBand, onTrack, hash, every, circuitKit,
-        lampPost, seat, along } = api;
+        lampPost, seat, along, terrainYAt } = api;
 
       // sl(f) lands at RACING frac f (brands_hatch idiom): authored s = 0 is the
       // scenery origin (the T27 hairpin, sceneryStartFrac), not the start line,
@@ -108,7 +108,6 @@
       // filler column from terrain→wall-base grounds the BFS chain — only when
       // the gap is clear (raw foundation() buried hundreds of prims where
       // terrain sat above the wall base). Do not edit identity.js.
-      const terrainYAt = api.terrainYAt;
       const seatCanyonFeet = (s0, s1, side, gap) => {
         if (typeof along !== "function") return;
         // Every 2nd canyon slab + 11 m-wide pier: half the columns, each spans
@@ -122,6 +121,8 @@
           spacing = 11;
           const p = anchor(k, side, gap);
           const b = [p.r, p.u, p.t];
+          // Raw on purpose: along() hits many off-mesh seaward pads — a miss only
+          // picks the inland void column; groundAt would tick groundFallback (#7874).
           let lo = Infinity;
           if (terrainYAt) {
             for (const ox of [-0.35, 0, 0.35]) {
@@ -243,6 +244,7 @@
         const SEA_WALL = [0.78, 0.76, 0.70];
         const SEA_CAP  = [0.88, 0.86, 0.80];
         const seatRail = (k, side, dist, spacing, b, a) => {
+          // a probe, not a foot (#7874) — skip the footing when terrain is absent.
           if (!terrainYAt) return;
           let lo = Infinity;
           for (const ox of [-0.2, 0, 0.2]) {

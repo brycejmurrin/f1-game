@@ -17,8 +17,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/perf/render-rate.js"), "utf8");
 
 /** Fresh RenderRate in a VM; `store` stands in for localStorage. */
@@ -178,7 +178,6 @@ test("drew() reports the last gate verdict (PerfGov.tick judges only intervals t
   for (let i = 0; i < 20; i++) { off.observe(8.33); off.gate(0.00833, 8.33, false, true); assert.equal(off.drew(), true); }
 });
 
-
 test("force draws a live preview, flushes skipped time and restarts half-frame phase", () => {
   const R = load({ mobile: true, store: { "apex26.renderRate": "half" } });
   assert.equal(R.gate(1 / 60, 1000 / 60, false, true), false);
@@ -213,7 +212,6 @@ test("#5049: paused SETTINGS draws at 20 Hz on a 60 Hz phone, first frame at onc
   R4.force(1 / 60, 1000 / 60);
   assert.equal(R4.settle(1 / 60, 1000 / 60, false), true, "back from a tuner (force), the sheet draws at once");
 });
-
 
 test("desktop race targets respect display capacity and leave other presentation paths alone", () => {
   for (const hz of [60, 120, 144, 240]) {

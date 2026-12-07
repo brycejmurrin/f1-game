@@ -21,9 +21,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 seedLogGlobal();
 const load = (rel, name) => eval(read(rel) + ";" + name);
 globalThis.NetBytes = load("js/net/bytes.js", "NetBytes");

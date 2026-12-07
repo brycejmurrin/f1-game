@@ -100,8 +100,9 @@ const BrakeCue = (function () {
       // the braking point at pace > 1 and clips the top notches at pace 1, where
       // lookSec 2.3 wants 165 m. HI is the full stopping distance from top
       // speed (117.8 m at PACE 1).
-      const vt = (G.vTop ? G.vTop() : 0) || (PC.VMAX || 72);
-      const lookLo = 28 * Math.max(vt / (PC.VMAX || 72), 0.05);
+      const vRef = PC.VMAX || 72;
+      const vt = (G.vTop ? G.vTop() : 0) || vRef;
+      const lookLo = 28 * Math.max(vt / vRef, 0.05);
       const lookHi = Math.max(lookLo, vt * vt / (2 * Math.max(brake, 1)));
       // Condition-aware, the lookahead keeps its SECONDS of warning before the braking point: a
       // wet stop is longer by BRAKE/brake, so the same lookSec would see the corner that much later.

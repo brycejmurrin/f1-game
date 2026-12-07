@@ -58,7 +58,7 @@
       const { hash, every, anchor, onTrack, out, MAT, vadd,
         tree, bush, place, ridge, addBox, addCyl, addCone, addFrustum, modelGroup,
         guardrail, tyreWall, marshalPost, cameraTower, broadcastCompound,
-        billboard, sponsorHoarding, runoffApron, groundPatch, terrainYAt,
+        billboard, sponsorHoarding, runoffApron, groundPatch, groundAt,
         grandstandEx, scaffoldStand, spectatorHill } = api;
 
       const { K } = api;            // the contract's frac -> node index (normalised for negatives)
@@ -198,8 +198,8 @@
         if (!onTrack(a.c[0], a.c[2], 14)) {
           const b = [a.r, a.u, a.t];
           const foot = a.c.slice();
-          const gy = terrainYAt(foot[0], foot[2]);
-          if (gy != null) foot[1] = Math.max(foot[1], gy - 0.05);
+          const gy = groundAt(foot[0], foot[2], { fallback: foot[1] });
+          foot[1] = Math.max(foot[1], gy - 0.05);
           const SAFF = [0.86, 0.42, 0.12], GREEN = [0.18, 0.42, 0.28];
           const BODY = [0.78, 0.76, 0.72], BODY_D = [0.68, 0.66, 0.62];
           const BAY = [0.14, 0.15, 0.17], ROOF = [0.82, 0.82, 0.80];
@@ -604,8 +604,8 @@
         if (!onTrack(a.c[0], a.c[2], 40) && clear(K(0.62), 380, 50)) {
           const b = [a.r, a.u, a.t];
           const foot = a.c.slice();
-          const gy = terrainYAt(foot[0], foot[2]);
-          if (gy != null) foot[1] = Math.max(foot[1], gy - 0.05);
+          const gy = groundAt(foot[0], foot[2], { fallback: foot[1] });
+          foot[1] = Math.max(foot[1], gy - 0.05);
           const STONE = [0.62, 0.34, 0.24], STONE_D = [0.50, 0.28, 0.20];
           const WHITE = [0.86, 0.82, 0.74];
           modelGroup("buddh-temple-hill", {

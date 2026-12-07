@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["estoril"] =
   function (api) {
-      const { K, terrainYAt, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat, bush, ridge, mountain, grandstandEx, spectatorHill, sponsorHoarding,
+      const { K, groundAt, lapBounds, out, MAT, n, pyMin, hash, every, anchor, vadd, onTrack, seat, bush, ridge, mountain, grandstandEx, spectatorHill, sponsorHoarding,
         broadcastCompound, billboard, gantry, marshalPost,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         addBox, addCyl, addFrustum, cameraTower, acacia, circuitKit } = api;
@@ -151,13 +151,13 @@
         let lift = 0;
         for (let i = 0; i <= bays; i++) {
           const front = vadd(vadd(a.c, a.t, (i - bays / 2) * pitch), a.r, IN * 3.6);
-          const ground = terrainYAt(front[0], front[2]);
-          if (Number.isFinite(ground)) lift = Math.max(lift, ground - front[1]);
+          const ground = groundAt(front[0], front[2], { fallback: front[1] });
+          lift = Math.max(lift, ground - front[1]);
         }
         a.c = vadd(a.c, a.u, lift / a.u[1]);
         const post = (stage, foot, radius, height) => {
-          const ground = terrainYAt(foot[0], foot[2]);
-          const extension = Number.isFinite(ground) ? (foot[1] - ground) / a.u[1] : 0;
+          const ground = groundAt(foot[0], foot[2], { fallback: foot[1] });
+          const extension = (foot[1] - ground) / a.u[1];
           seat.cyl(stage, vadd(foot, a.u, -extension), radius, Math.max(0.15, height + extension), TUBE, 6, b);
         };
         modelGroup(id, {
@@ -326,8 +326,7 @@
             // Always −r (downslope): (h-0.5)*11 let cubes land on the church.
             // Pitch 11 clears neighbouring roof prisms (8.6 left 2.09 m² coplanar).
             const p = vadd(vadd(a.c, a.t, (i - 2.5) * 11), a.r, -(4 + h * 8));
-            const ground = terrainYAt(p[0], p[2]);
-            if (Number.isFinite(ground)) p[1] = ground;
+            p[1] = groundAt(p[0], p[2], { fallback: p[1] });
             const w = 6.5 + h * 2.5, ht = 4.5 + h * 2.5, d = 6 + hash(i * 41) * 2.5;
             seat.box(stage, p, [w, ht, d], h < 0.4 ? LIME_D : LIME, b);
             stage._mat = MAT.ROOF;

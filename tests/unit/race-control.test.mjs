@@ -36,8 +36,8 @@ import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const DEBRIS_SRC = readFileSync(join(ROOT, "js/physics/debris-pools.js"), "utf8");
 
 // The module declares `const RaceControl`, which lands in the context's global
@@ -705,7 +705,6 @@ test("it is inert when the side-world is down or the race is not running", () =>
   assert.equal(rc.info().level, 0, "debris side-world inactive");
 });
 
-
 // ── the RED FLAG ──────────────────────────────────────────────────────────────
 
 test("sixteen settled hazards raise RED, which outranks the safety car and holds OVERTAKE off", () => {
@@ -1163,7 +1162,6 @@ test("replay flag snapshots bypass live hazards and red restarts, and normal app
   assert.ok(queries > 0, "leaving even a green replay releases its authority for the next race");
 });
 
-
 test("manual settlement shares the corrected-time opportunity, even after an ordinary wait was armed", () => {
   const R = load(), player = { human: true, finished: true, finishT: 100, penalty: 0 };
   const rival = { finished: false }, cars = [player, rival], post = { solo: true, since: -1 };
@@ -1212,7 +1210,6 @@ test("holdCap reads c.rank's slot and falls back to indexOf when the slot is not
   me.rank = 1;   // stale rank (a finisher's slot): the scan still finds it
   assert.equal(R.holdCap(me, [a, me], null), 40);
 });
-
 
 // This pilot keeps create(G) public; the machine gets only these capabilities.
 const CONTROL_SRC = readFileSync(join(ROOT, "js/race/race-control.js"), "utf8");

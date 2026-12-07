@@ -6,7 +6,7 @@
 "use strict";
 (window.TrackScenery = window.TrackScenery || {})["cota"] =
   function (api) {
-      const { K, out, MAT, n, ds, hw, place, addBox, addPrism, addCyl, addCone, addFrustum, along, onTrack, anchor, vadd, hash, modelGroup, overheadSpan, groundPatch, waterSurface, grandstand, grandstandEx, spectatorHill, bleacher, scaffoldStand, terrace, acacia, plane, cameraTower, building, motorhome, billboard, marshalPost, fence, guardrail, tyreWall, wall, forestEdge, cityFront, backdrop, terrainYAt, seat, bakedModel } = api;
+      const { K, out, MAT, n, ds, hw, place, addBox, addPrism, addCyl, addCone, addFrustum, along, onTrack, anchor, vadd, hash, modelGroup, overheadSpan, groundPatch, waterSurface, grandstand, grandstandEx, spectatorHill, bleacher, scaffoldStand, terrace, acacia, plane, cameraTower, building, motorhome, billboard, marshalPost, fence, guardrail, tyreWall, wall, forestEdge, cityFront, backdrop, terrainYAt, groundAt, seat, bakedModel } = api;
 
       // -- Speckled crowd palette (casual Texan race-day colours) --
       const crowdCols = [
@@ -162,17 +162,13 @@
         }, (stage) => {
           for (let i = 0; i < bays; i++) {
             const a = anchor(K(0.02 + mFrac(-50 + i * bayPitch)), -1, 24);
-            const foot = a.c.slice();
-            const bw = 24, bd = bayPitch - 1.5, hl = bd / 2, hw = bw / 2;
-            const gySamples = [];
-            for (const sx of [-hw, hw]) for (const sz of [-hl, hl]) {
-              const ty = terrainYAt(
-                foot[0] + a.t[0] * sx + a.r[0] * sz,
-                foot[2] + a.t[2] * sx + a.r[2] * sz);
-              if (ty != null) gySamples.push(ty);
-            }
-            if (gySamples.length) foot[1] = Math.max(foot[1], Math.max(...gySamples) - 0.12);
             const b = [a.r, a.u, a.t];
+            const foot = a.c.slice();
+            const bw = 24, bd = bayPitch - 1.5;
+            const gy = groundAt(foot[0], foot[2], {
+              size: [bw, bd], basis: b, pick: "hi", fallback: foot[1],
+            });
+            foot[1] = Math.max(foot[1], gy - 0.12);
             stage._mat = MAT.CONCRETE;
             seat.box(stage, foot, [24, 8, bayPitch - 1.5], pitWall, b);
             stage._mat = MAT.GLASS;
@@ -345,13 +341,13 @@
         // 60 m, #7292). One level prism seated on any sample either floated
         // (6.8-7.2 m on float-audit) or buried itself. Lay each bank as three
         // short prisms, each TILTED along its own inner→outer ground line
-        // (terrainYAt, falling back to the anchor height off the ribbon) and
-        // sunk 0.4 m so its downhill toe stays in the grass.
-        // Each end's own anchor is the off-ribbon fallback (the floor slab out
-        // there), not the bank centre's height: one null end would tilt the
-        // segment towards the wrong ground.
+        // (groundAt with ribbon fallback) and sunk 0.4 m so its downhill toe
+        // stays in the grass. Each end's own anchor is the off-ribbon fallback
+        // (the floor slab out there), not the bank centre's height: one null
+        // end would tilt the segment towards the wrong ground.
         const groundAtDist = (d) => {
           const e = anchor(K(sf), 1, d).c;
+          // a probe, not a foot (#7874) — off-ribbon bank tilt uses ribbon Y when mesh misses.
           const g = terrainYAt(e[0], e[2]);
           return g == null ? e[1] : g;
         };

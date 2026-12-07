@@ -29,7 +29,7 @@ const CamFeel = (function () {
     }
 
     function n(v) {
-      return typeof v === "number" && isFinite(v) ? v : 0;
+      return M4.isNum(v) ? v : 0;
     }
     // Pooled: broadcast() runs once per rendered frame on heli/side/… and the
     // fresh {sp,yaw,brake,slip} literal was pure per-frame garbage (PERF-HUNT-2 F10).

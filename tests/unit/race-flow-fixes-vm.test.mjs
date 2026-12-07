@@ -49,8 +49,7 @@ import { fileURLToPath } from "node:url";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { evalRealRace } from "../helpers/eval-real-race.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, settle } = require("../../tools/lib/game-vm.cjs");
@@ -1076,7 +1075,6 @@ test("PLAYER DNF (solo): the race keeps running for the field instead of ending 
   } finally { g.close(); }
 });
 
-
 // ── THE PIT GARAGE HOLDS ITS OWN PAUSE (bug-hunt 3, 2026-10-10) ───────────────
 // setPaused(true) leaves the garage's pause alone (as setPaused(false) already
 // did), quitToMenu takes the garage down, closePitWork re-holds the wake lock.
@@ -1215,7 +1213,6 @@ for (const [pauseWith, resumeWith] of [["KeyP", "KeyP"], ["Start", "Start"], ["K
   });
 }
 
-
 async function justFinishedPlayer(penalty = 0) {
   const g = await freshRace({ carMeshes: false });
   const { G, apex: a } = g;
@@ -1307,7 +1304,6 @@ test("restarted MIXED weather progresses from the fresh race clock", async () =>
   } finally { g.close(); }
 });
 
-
 function impactClock(network, remaining, dt) {
   const body = gameSource();
   const start = body.indexOf("let simTime = dt;"), end = body.indexOf("// Fixed-step physics", start);
@@ -1348,7 +1344,6 @@ test("impact slow motion loses the same bounded simulation time at 30/60/120Hz a
     }
   }
 });
-
 
 test("deferred QUIT completes when the corrected-time opportunity expires, retaining unfinished classification", async () => {
   const { g, G, p, rival, button } = await justFinishedPlayer(10);

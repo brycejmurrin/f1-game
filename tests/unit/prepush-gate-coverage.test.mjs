@@ -27,8 +27,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TOOLING_FAST_FILES } from "../../tools/ci/tooling-fast.mjs";
 import { gateNodeSuites } from "../../tools/ci/deploy.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const UNIT = path.join(ROOT, "tests/unit");
 
 /* The ONLY unit files the pre-push gate does not run, each with the group that
