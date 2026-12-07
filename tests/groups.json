@@ -1541,6 +1541,7 @@
     "// tip-gate: the deploy tip's own budget tests when no completed Pages run covers its sha (merge-gate base row). ~1 s.",
     "tests/unit/tip-alarm.test.mjs",
     "tests/unit/tip-gate.test.mjs",
+    "tests/unit/tip-sweep.test.mjs",
     "tests/unit/title-art.test.mjs",
     "tests/unit/title-before-backend-vm.test.mjs",
     "tests/unit/title-boot-tap.test.mjs",

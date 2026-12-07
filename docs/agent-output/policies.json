@@ -1061,6 +1061,11 @@
       "presentation": "native",
       "preserve": "the Tip alarm decision line with its reason and the bulletin body verbatim; lookup or write failure is a warning; always exit 0"
     },
+    "tools/ci/tip-sweep.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the `= tip-sweep N group(s)` line, one sweep/skip line per group with its reason, the deferred list; --json is the plan object; --github always exits 0"
+    },
     "tools/ci/prepush-live-run.mjs": {
       "action": "keep-native",
       "presentation": "native",
