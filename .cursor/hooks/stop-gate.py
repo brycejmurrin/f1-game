@@ -120,6 +120,13 @@ def offline():
 
 
 def gh_api(path, jq):
+    fx = fixture()
+    if isinstance(fx, dict):
+        mocks = fx.get("gh")
+        if isinstance(mocks, dict):
+            for suffix, payload in mocks.items():
+                if suffix in path:
+                    return payload
     if offline():
         return None
     try:
@@ -764,8 +771,21 @@ def emit_block(message):
     return 0
 
 
+def enrich_row_main():
+    raw = os.environ.get("APEX_STOP_ENRICH_ROW", "{}")
+    try:
+        row = json.loads(raw)
+    except json.JSONDecodeError:
+        print("{}")
+        return 2
+    print(json.dumps(enrich_pull_list_row(row)))
+    return 0
+
+
 def main(argv):
     raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+    if "--enrich-row" in argv:
+        return enrich_row_main()
     if "--record" in argv:
         return record(raw)
     if "--block-command" in argv:
