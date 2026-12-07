@@ -66,7 +66,7 @@ Reader = the line on `ae551598` that reads the name. "no reader" = no code reads
 | `CURSOR_API_KEY` | I | `tools/ci/cursor-agents.mjs:91`, `tools/mcp/apex-harness-sessions.mjs:60-61`, `tools/ci/vendor-doctor.mjs:30` | keep on I; not on W (D3) |
 | `GROK_API_KEY` | I | `tools/ci/vendor-doctor.mjs:34` (second name after `XAI_API_KEY`) | keep on I; not on W (D4) |
 | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | I | `tools/mcp/browserstack-mcp.sh:53,58`, `tools/mcp/mcp-smoke.mjs:161` | D9: the `browserstack` MCP server fails to connect in W for want of them |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | I (set), W (platform placeholders) | only `AWS_DEFAULT_REGION` by name, `tools/perf/devicefarm-iphone.mjs:45`; the `aws` CLI it spawns (`:53-55`) reads the keys (AWS Device Farm iPhone runs, `docs/notes/AWS-DEVICE-FARM-IPHONE-2026-10-23.md`) | on I they were real saved keys, not placeholders (20 and 40 chars, measured by length and prefix only by the orchestrator). Keep them. They were removed at 20:14Z under D9 b and restoring them is Bryce's act (B10). W: nothing to do |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | I (set), W (platform placeholders) | only `AWS_DEFAULT_REGION` by name, `tools/perf/devicefarm-iphone.mjs:45`; the `aws` CLI it spawns (`:53-55`) reads the keys (AWS Device Farm iPhone runs, `docs/notes/AWS-DEVICE-FARM-IPHONE-2026-10-23.md`) | on I they were real saved keys, not placeholders (20 and 40 chars, measured by length and prefix only by the orchestrator). Keep them. They were removed at 20:14Z under D9 b and restored the same minute (B10, done). W: nothing to do |
 | `GH_TOKEN` | W | `tools/ci/github-token.mjs:42`, the `gh` CLI; the proxy overrides it (above) | replace the PAT with a non-secret placeholder (D1): `gh` refuses to start with no token, and the proxy ignores its value |
 | `GITHUB_TOKEN` | nowhere | `tools/ci/github-token.mjs:42` (fallback) | leave unset |
 
@@ -130,7 +130,7 @@ goes to #9101 as one comment (A4).
 | B7 | After #9070 merges and the xAI balance allows: `APEX_GROK_WRITE_API_KEY` + `APEX_GROK_ENVIRONMENT_ID` on I | fresh I session: a Grok start returns a receipt |
 | B8 | Second Claude account: run `claude setup-token` signed in to the other account; save as `APEX_CLAUDE_B_OAUTH_TOKEN` on I | fresh I session: `node tools/ci/vendor-doctor.mjs` second-Claude row reads logged in |
 | B9 | Start a fresh orchestrator in I after each batch of key changes (a running session never sees them) | the new session's `vendor-doctor` shows the new rows; the old one hands off (skill `handoff`) |
-| B10 | Restore `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION` on I (removed 20:14Z under D9 b; an agent cannot re-enter a secret) | a fresh I session lists the three names |
+| B10 | Restore `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION` on I (removed 20:14Z under D9 b; an agent cannot re-enter a secret) | a fresh I session lists the three names. **Done ~20:14Z**: Bryce re-entered the two keys, the orchestrator restored the region |
 
 Each save is a plain variable today; D8 decides whether they become network secrets instead.
 
@@ -174,15 +174,15 @@ Bryce answered all nine at 12:12 PM PT ("Maybe now / Do all"), relayed by the or
 
 | # | taken | who applies it |
 |---|---|---|
-| D1 | c: swap W's PAT for a placeholder, revoke the PAT | the ENV W session (`update_environment` on W, his approval card); the revoke is Bryce's own act on github.com |
+| D1 | c: swap W's PAT for a placeholder, revoke the PAT | the ENV W session (`update_environment` on W, his approval card). **Applied 20:11Z**: W's `GH_TOKEN` is the non-secret text `proxy-auth-placeholder`. Left for Bryce: revoke the PAT on github.com (safe now that D6 passed) |
 | D2 | b: `APEX_ACCOUNT` also on H and Full Access | a session on account `fullaccess-h`, or Bryce in Settings |
 | D3 | c: no Cursor key on workers | no change |
 | D4 | b: no Grok on workers | no change |
 | D5 | c: Codex key later | no change |
-| D6 | a: label proof run | the ENV W session, after D1 |
+| D6 | a: label proof run | the ENV W session, after D1. **Passed 20:14Z** in a fresh W session: `GH_TOKEN` is the placeholder, `gh api user` answers `brycejmurrin` with push access, `git ls-remote` works, and on #9110 the `documentation` label was added at 20:14:42Z (app `claude`) and removed at 20:14:47Z (no app recorded, as on every `unlabeled` event) |
 | D7 | a: #9106 first | orchestrator (`config-ok` on #9106); #9101's owner drops Managed Agents at its sync |
 | D8 | b: keys to network secrets later | after #8973 and #9101 merge |
-| D9 | b: drop `AWS_*` on I, keep BrowserStack | applied by the orchestrator on I at 20:14Z, then found wrong: the keys were real and feed the Device Farm tool. This plan's pick was mistaken (it reasoned from "no setup script installs `aws`"). Restoring them is Bryce's act in Settings (B10) |
+| D9 | b: drop `AWS_*` on I, keep BrowserStack | applied by the orchestrator on I at 20:14Z, then found wrong: the keys were real and feed the Device Farm tool. This plan's pick was mistaken (it reasoned from "no setup script installs `aws`"). Restored ~20:14Z: Bryce re-entered the two keys and the orchestrator restored `AWS_DEFAULT_REGION`, so I's AWS set is as before |
 
 ## Not done here
 
