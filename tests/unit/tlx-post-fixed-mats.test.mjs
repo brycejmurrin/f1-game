@@ -87,7 +87,7 @@ test("halo-limited sharpen is opt-in and bounds bright and dark edge extrema", (
   const mid = [0.5, 0.5, 0.5], ramp = [[0.4,0.4,0.4],[0.6,0.6,0.6],[0.5,0.5,0.5],[0.5,0.5,0.5]];
   assert.deepEqual(sharpenFixture(mid, ramp, true), mid);
   assert.match(read("js/render/three/tsl-post.js"), /sharpenLimit: uniform\(0\)/);
-  assert.match(read("js/render/three/tlx-post.js"), /apex26\.tlxSharpenLimit.*=== "1" \? 1 : 0/);
+  assert.match(read("js/render/three/tlx-post.js"), /sharpenLimit = TLXUtil\.latchUnless1\("apex26\.tlxSharpenLimit"\) \? 1 : 0/);
 });
 
 test("fixed phone FXAA maps the destination through HIGH → MED → LOW → HIGH", () => {
