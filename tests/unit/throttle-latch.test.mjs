@@ -359,7 +359,7 @@ test("input hunt fixes: pad steer gated under a menu, rotation keeps the tilt ze
   // The d-pad walking a friend race's pause menu no longer steers the car: the
   // PAUSED car reads PAUSED_NET_INPUT (game.js inputOf), so input.js keeps
   // reading the stick under menus (ui-improve-pass pins that on purpose).
-  assert.match(fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8"), /if \(c\.local && paused && netPlay\.active\(\)\) return PAUSED_NET_INPUT;/);
+  assert.match(fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8"), /c\.local \? \(paused && netPlay\.active\(\) \? PAUSED_NET_INPUT/);
   const rotMatch = input.match(/function onScreenRotate\(\) \{[\s\S]*?\n  \}/);
   assert.ok(rotMatch, "onScreenRotate() not found in input.js");
   const rot = rotMatch[0];
