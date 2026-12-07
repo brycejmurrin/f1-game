@@ -12,6 +12,11 @@ import { ROOT } from "../helpers/root.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const CLIENT = "js/workers/bitmap-decode-client.js";
 const WORKER = "js/workers/bitmap-decode-worker.js";
+const STRIP = "js/render/shared/strip.js";
+function bootWorker(ctx) {
+  ctx.importScripts = () => { vm.runInContext(read(STRIP), ctx, { filename: absSrc(STRIP) }); };
+  vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });
+}
 
 test("bitmap-decode-worker ignores a retired decode port (no reply)", async () => {
   const posted = [];
@@ -21,7 +26,7 @@ test("bitmap-decode-worker ignores a retired decode port (no reply)", async () =
     DecompressionStream, DataView, Uint8Array, Promise,
   });
   ctx.self = ctx;
-  vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });
+  bootWorker(ctx);
   await ctx.onmessage({ data: { type: "decode", seq: 1, blob: { size: 4 } } });
   assert.equal(posted.length, 0);
 });
@@ -33,7 +38,7 @@ test("bitmap-decode-worker strip error does not throw out of onmessage", async (
     postMessage: (m) => posted.push(m),
   });
   ctx.self = ctx;
-  vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });
+  bootWorker(ctx);
   await ctx.onmessage({ data: { type: "strip", seq: 7, blob: null, size: 1, layers: 1 } });
   assert.equal(posted[0].type, "error");
   assert.equal(posted[0].seq, 7);
@@ -66,9 +71,9 @@ test("inflate cancels the stream once it has the requested rows", async () => {
     },
     Uint8Array, Promise,
   });
-  // inflate stays module-local (PngStrip exports only decode); run a copy.
-  const body = read(WORKER).match(/async function inflate\([\s\S]*?\n  \}\n\n  \/\/ Rows/)[0].replace(/\n\n  \/\/ Rows$/, "");
-  const inflate = vm.runInContext("(" + body + ")", ctx, { filename: absSrc(WORKER) });
+  // inflate lives on PngStripCore (the worker exports only decode). Default drain is off.
+  vm.runInContext(read(STRIP), ctx, { filename: absSrc(STRIP) });
+  const inflate = vm.runInContext("PngStripCore.inflate", ctx);
   const out = await inflate([new Uint8Array([1])], 15); // two 10-byte chunks fill 15
   assert.equal(out.length, 15);
   assert.equal(cancelled, true, "reader cancelled after needed bytes");
@@ -96,7 +101,7 @@ test("PngStrip exports only decode (unfilterRows stays internal)", () => {
     postMessage() {},
   });
   ctx.self = ctx;
-  vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });
+  bootWorker(ctx);
   assert.deepEqual(Object.keys(ctx.PngStrip).sort(), ["decode"]);
 });
 
