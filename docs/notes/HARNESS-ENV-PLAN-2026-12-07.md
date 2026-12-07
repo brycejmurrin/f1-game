@@ -66,7 +66,7 @@ Reader = the line on `ae551598` that reads the name. "no reader" = no code reads
 | `CURSOR_API_KEY` | I | `tools/ci/cursor-agents.mjs:91`, `tools/mcp/apex-harness-sessions.mjs:60-61`, `tools/ci/vendor-doctor.mjs:30` | keep on I; not on W (D3) |
 | `GROK_API_KEY` | I | `tools/ci/vendor-doctor.mjs:34` (second name after `XAI_API_KEY`) | keep on I; not on W (D4) |
 | `BROWSERSTACK_USERNAME`, `BROWSERSTACK_ACCESS_KEY` | I | `tools/mcp/browserstack-mcp.sh:53,58`, `tools/mcp/mcp-smoke.mjs:161` | D9: the `browserstack` MCP server fails to connect in W for want of them |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | I (set), W (platform placeholders) | only `AWS_DEFAULT_REGION` by name, `tools/perf/devicefarm-iphone.mjs:45`; the `aws` CLI it spawns (`:53-55`) reads the keys, and no setup script installs `aws` | drop from I unless the Device Farm lane is live (D9); W: nothing to do |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | I (set), W (platform placeholders) | only `AWS_DEFAULT_REGION` by name, `tools/perf/devicefarm-iphone.mjs:45`; the `aws` CLI it spawns (`:53-55`) reads the keys (AWS Device Farm iPhone runs, `docs/notes/AWS-DEVICE-FARM-IPHONE-2026-10-23.md`) | on I they were real saved keys, not placeholders (20 and 40 chars, measured by length and prefix only by the orchestrator). Keep them. They were removed at 20:14Z under D9 b and restoring them is Bryce's act (B10). W: nothing to do |
 | `GH_TOKEN` | W | `tools/ci/github-token.mjs:42`, the `gh` CLI; the proxy overrides it (above) | replace the PAT with a non-secret placeholder (D1): `gh` refuses to start with no token, and the proxy ignores its value |
 | `GITHUB_TOKEN` | nowhere | `tools/ci/github-token.mjs:42` (fallback) | leave unset |
 
@@ -99,6 +99,7 @@ them.
 | Grok | `grok` CLI 1.0.104 (I); `GROK_API_KEY` → `api.x.ai`; cloud work only through Cursor agents (Grok Bot / DAD) | key 200, CLI signed in by key once #9103's doctor alias lands; `grok-cloud` provider reports a version error | weekly usage spent; CLI 1.0.x has no `cloud`; API launch refused for prepaid balance (#9070 body) | #9103 (ready, `land`); #9100; #9070, then `APEX_GROK_WRITE_API_KEY` + `APEX_GROK_ENVIRONMENT_ID` (B7) |
 | Codex | `codex` CLI 0.174.0 (I); `OPENAI_API_KEY` → `api.openai.com`, or a saved `auth.json`; Codex's own cloud tasks write through the `chatgpt-codex-connector` app | CLI present, not signed in; Codex lanes run from Bryce's own tool and are healthy (#9101, #9107, #9108 are live Codex PRs) | no key; Bryce: "Later" | D5; nothing now |
 | Second Claude account | `claude` CLI with `CLAUDE_CODE_OAUTH_TOKEN` from `APEX_CLAUDE_B_OAUTH_TOKEN` (`vendor-doctor.mjs:131`); `apex_claude_agents` reads | nothing: the variable is unset; each account sees only its own environments | token not minted; write control unmerged | B8 (`claude setup-token` on the other account); #9027 (ready, `land`) for start/follow-up |
+| AWS Lightsail (two instances, per Bryce via the orchestrator 20:12Z) | SSH from Codex with its own key, renewed 2 h at a time; no cloud environment holds that key | reachable from Codex only | no reader on the tip (0 matches for `lightsail`), no route from a Claude session | nothing planned; write it down in `CLOUD-ENVIRONMENTS-2026-12-01.md` with A6 |
 | Orchestrator bus | `apex_harness_inbox` → `gh api` on issue #8679 | works in cloud sessions (proxy auth) | the hosted MCP has no `gh` (`cli_unavailable`, #9108 body) | #9107 (ready, `land`) |
 
 ### #9106 and #9101
@@ -129,6 +130,7 @@ goes to #9101 as one comment (A4).
 | B7 | After #9070 merges and the xAI balance allows: `APEX_GROK_WRITE_API_KEY` + `APEX_GROK_ENVIRONMENT_ID` on I | fresh I session: a Grok start returns a receipt |
 | B8 | Second Claude account: run `claude setup-token` signed in to the other account; save as `APEX_CLAUDE_B_OAUTH_TOKEN` on I | fresh I session: `node tools/ci/vendor-doctor.mjs` second-Claude row reads logged in |
 | B9 | Start a fresh orchestrator in I after each batch of key changes (a running session never sees them) | the new session's `vendor-doctor` shows the new rows; the old one hands off (skill `handoff`) |
+| B10 | Restore `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION` on I (removed 20:14Z under D9 b; an agent cannot re-enter a secret) | a fresh I session lists the three names |
 
 Each save is a plain variable today; D8 decides whether they become network secrets instead.
 
@@ -137,7 +139,7 @@ Each save is a plain variable today; D8 decides whether they become network secr
 | # | act | who | Done when |
 |---|---|---|---|
 | A1 | Label proof run: in a fresh W session (after B2), add and remove a scratch label on this PR and read both events | one worker, 5 minutes | `labeled` reads `app=claude`; the result is one comment here. The half already measured: this PR's own create, label and comment events (see Verified in the PR body) |
-| A2 | Prove I's setup script on a fresh container: `command -v codex grok cursor-agent` and `vendor-doctor` | the next fresh I orchestrator | three paths printed; one line added to `CLOUD-ENVIRONMENTS-2026-12-01.md` |
+| A2 | Prove I's setup script on a fresh container: `command -v codex grok cursor-agent` and `vendor-doctor` | the next fresh I orchestrator | three paths printed; one line added to `CLOUD-ENVIRONMENTS-2026-12-01.md`. **Passed 20:09Z** (orchestrator's report): codex 0.174.0, grok 1.0.104, cursor-agent 2026.12.04 present; Cursor and Grok keys 200; Codex no key; roles resolve to W and I. The note line rides with A6 |
 | A3 | Land #9103, #9107, #8973, #9027 (all ready with `land`; the train owns them) | orchestrator watches | each reads `merged_at` |
 | A4 | #9106 first, then #9101: orchestrator adds `config-ok` on #9106's final head; one comment on #9101 naming what its sync drops (§2) | orchestrator; #9101's Codex owner syncs | #9106 merged; #9101 green with no `claude-managed` in its diff |
 | A5 | #9100: `grok-cloud` on CLI 1.0.x reports `unsupported` as a clean `next:` line | one worker (issue is `ready`) | the issue's Done-when |
@@ -180,7 +182,7 @@ Bryce answered all nine at 12:12 PM PT ("Maybe now / Do all"), relayed by the or
 | D6 | a: label proof run | the ENV W session, after D1 |
 | D7 | a: #9106 first | orchestrator (`config-ok` on #9106); #9101's owner drops Managed Agents at its sync |
 | D8 | b: keys to network secrets later | after #8973 and #9101 merge |
-| D9 | b: drop `AWS_*` on I, keep BrowserStack | orchestrator; reported applied on I at 20:14Z |
+| D9 | b: drop `AWS_*` on I, keep BrowserStack | applied by the orchestrator on I at 20:14Z, then found wrong: the keys were real and feed the Device Farm tool. This plan's pick was mistaken (it reasoned from "no setup script installs `aws`"). Restoring them is Bryce's act in Settings (B10) |
 
 ## Not done here
 
