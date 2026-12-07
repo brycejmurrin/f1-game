@@ -32,6 +32,17 @@ test("PerfSpans.pct: nearest-rank on a sorted array; empty → null", () => {
   assert.equal(PerfSpans.pct([], 0.5), null);
 });
 
+test("PerfSpans.safe: returns value; undefined → default; throw → default; falsy kept", () => {
+  const { safe } = PerfSpans;
+  assert.equal(safe(() => 42, 0), 42);
+  assert.equal(safe(() => undefined, 9), 9);
+  assert.equal(safe(() => { throw new Error("x"); }, "d"), "d");
+  assert.equal(safe(() => 0, 9), 0);
+  assert.equal(safe(() => false, true), false);
+  assert.equal(safe(() => "", "x"), "");
+  assert.equal(safe(() => null, "x"), null);
+});
+
 test("off by default: begin/end record nothing", () => {
   const { ps, tick } = fake();
   ps.begin("a"); tick(5); ps.end("a");
@@ -83,7 +94,7 @@ test("LoAF is feature-detected: unsupported env reports supported:false, no thro
 
 test("LoAF ring uses a fixed buffer, not Array.shift on overflow (perf hunt)", () => {
   assert.equal(/loafBuf\[loafHead\][\s\S]*loafHead = \(loafHead \+ 1\) % LOAF_CAP/.test(src), true);
-  assert.equal(/loafScriptScratch/.test(src), true, "LoAF top-scripts reuse a scratch, not .map().sort().slice() per entry");
+  assert.equal(/lScr/.test(src), true, "LoAF top-scripts reuse a scratch, not .map().sort().slice() per entry");
   assert.equal(/\.map\(\s*\([^)]*\)\s*=>[\s\S]*?\)\.sort\(/.test(src), false, "no per-LoAF .map().sort() chain");
 });
 

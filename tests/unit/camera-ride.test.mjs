@@ -38,8 +38,7 @@ import { loadElevationRig, makeElevationTrack, loadRig } from "../helpers/camera
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { carDrawVm } from "../helpers/car-draw-vm.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 /* The CAMERA TUNER's HEIGHT knob, reduced to what this file needs: translate the
    EYE only, leaving the aim point alone. That is exactly what js/camera/offsets.js

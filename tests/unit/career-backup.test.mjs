@@ -32,8 +32,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -1190,7 +1189,6 @@ test("career file actions identify their scope and slot cards offer recovery", (
   assert.equal(right.querySelectorAll(".cr-slot-del").length, 0, "empty slots have no DELETE");
 });
 
-
 test("finishing a previous restore preserves a newer file review", async () => {
   const h = loadHarness();
   let finish;
@@ -1397,7 +1395,6 @@ test("the MY TEAM replacement market does not offer a departed driver", () => {
   assert.notEqual(h.Career.data().roster[0].code, departed.code);
 });
 
-
 test("IMPORT leaves a changed empty backup destination alone while restoring populated slots", async () => {
   const a = loadHarness();
   a.store.set("career.driver.0", save({ money: 50 }));
@@ -1412,7 +1409,6 @@ test("IMPORT leaves a changed empty backup destination alone while restoring pop
   assert.equal(h.store.get("career.driver.0").money, 50);
   assert.equal(h.store.get("career.driver.1").money, 200, "a null row neither overwrites nor conflicts");
 });
-
 
 for (const focus of ["driver", "myteam"]) {
   for (const peerWrite of [false, true]) {
@@ -1445,7 +1441,6 @@ for (const focus of ["driver", "myteam"]) {
     });
   }
 }
-
 
 // The older all-careers file UI must use the same revision authority as slot
 // imports. Keep the REAL store and Career listener: a mock revision map alone
@@ -2037,7 +2032,6 @@ test("valid Daily import repairs non-object local history", () => {
   }
 });
 
-
 test("backup byte cap applies to UTF-8 strings and object imports before writes", () => {
   const h = loadHarness();
   const envelope = envWith({ note: "é".repeat(3 * 1024 * 1024) });
@@ -2180,7 +2174,6 @@ test("a {toString:1} version marker does not throw out of validate/apply", () =>
   assert.doesNotThrow(() => h.CareerBackup.validate(payload));
   assert.doesNotThrow(() => h.CareerBackup.apply(payload, { otherFlavourConfirmed: true }));
 });
-
 
 test("read-only career screen explains ownership, disables mutations and keeps exports available", () => {
   for (const reason of ["writer-busy", "writer-unavailable"]) {

@@ -31,14 +31,11 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { cssRules, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 // Shader files are GLSL/WGSL/TSL-as-data; strip JS and shader comments so a
 // pin can only match CODE, and a comment edit can neither fail nor satisfy it.
 const shader = (p) => read(p).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");

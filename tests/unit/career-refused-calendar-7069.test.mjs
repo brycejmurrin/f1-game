@@ -13,8 +13,8 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SEASON = ["a", "b", "c", "d"].map((id) => ({ id }));
 
 function boot() {

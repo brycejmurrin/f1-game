@@ -511,7 +511,8 @@ var Announcer = (function () {
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const recorded = typeof RecordedAnnouncer !== "undefined" ? RecordedAnnouncer.create(G) : null;
-    const recordedOn = () => G.radio && (G.radio.announcerPackOn ? G.radio.announcerPackOn() : G.radio.packOn && G.radio.packOn());
+    const recordedOn = () => G.radio && (G.radio.recordedOn ? G.radio.recordedOn("announcer")
+      : G.radio.announcerPackOn ? G.radio.announcerPackOn() : G.radio.packOn && G.radio.packOn());
     if (!(synth && typeof Utter === "function") && !(recorded && G.radio && G.radio.pack)) {
       Log.info("audio", "Announcer: no speechSynthesis — the loading card stays written");
       return inert();

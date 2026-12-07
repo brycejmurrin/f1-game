@@ -20,9 +20,8 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function roster() {
   const ctx = vm.createContext({ window: {} });

@@ -137,8 +137,9 @@ var AudioPanel = (() => {
     const SLANG_VALUES = [["auto", "AUTO"], ["en", "ENGLISH"]];
     const slangNow = () => { const v = String(store.get("spokenLang", "auto")); return SLANG_VALUES.some((x) => x[0] === v) ? v : "auto"; };
     if (store.get("spokenLang", "auto") !== slangNow()) store.set("spokenLang", "auto", { migration: true });
-    const packNow = () => ((G.radio && G.radio.packOn ? G.radio.packOn() : store.get("radioPack", true) !== false) ? "rec" : "sys");
-    const recordedFor = (ch) => ch === "announcer" && G.radio && G.radio.announcerPackOn ? G.radio.announcerPackOn() : packNow() === "rec";
+    const packNow = () => (G.radio?.packOn?.() ? "rec" : "sys");
+    const recordedFor = (ch) => (G.radio?.recordedOn ? !!G.radio.recordedOn(ch)
+      : ch === "announcer" ? !!G.radio?.announcerPackOn?.() : packNow() === "rec");
     const spotNow = () => (store.get("spotter", false) !== false ? "on" : "off");
 
     const battlePreview = typeof BattleEarcon !== "undefined" ? BattleEarcon.create(GameAudio) : null;

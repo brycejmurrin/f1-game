@@ -19,20 +19,6 @@ const CAR_DECAL_CACHE_MAX = 24;
 const decalRound = (legacyBody, teamId) => !legacyBody && typeof CarShade !== "undefined" && CarShade.on(teamId);
 // The body the anchors follow: a livery's bodyStyle swaps the chassis, not the team (Car3D.bodyStyleKey).
 const anchorKey = (teamId, bodyStyle) => (Car3D.bodyStyleKey ? Car3D.bodyStyleKey(teamId, bodyStyle) : teamId);
-// A colour's "r,g,b" key at 0.01 (the toFixed(2) every colour-keyed cache here
-// uses), memoised per ARRAY and re-derived the moment its numbers move: the
-// key build ran per wheel and per flap, per car, per frame. A new array (a
-// livery edit) simply misses and builds the same string the old code did.
-const _colKeys = new WeakMap();
-function colKey3(c) {
-  let e = typeof c === "object" ? _colKeys.get(c) : null;
-  if (e && e.r === c[0] && e.g === c[1] && e.b === c[2]) return e.k;
-  const k = c[0].toFixed(2) + "," + c[1].toFixed(2) + "," + c[2].toFixed(2);
-  if (typeof c !== "object") return k;
-  if (!e) { e = {}; _colKeys.set(c, e); }
-  e.r = c[0]; e.g = c[1]; e.b = c[2]; e.k = k;
-  return k;
-}
 function carDecalData(aLvl, parts, legacyBody, teamId, finShape, spineHeight, bodyStyle) {
   const R = LiveryTex.REGIONS, S = LiveryTex.SIZE, SH = LiveryTex.SIZE_H || S;
   const out = { pos: [], nrm: [], uv: [], idx: [] };
@@ -541,7 +527,7 @@ function _capCache(map, max) {
 }
 const _compoundRings = new Map();
   function getCompoundRing(col) {
-    const key = colKey3(col);   // per wheel per car per frame: the memoised key
+    const key = CockpitRig.colKey3(col);   // per wheel per car per frame: the memoised key
     let m = _compoundRings.get(key);
     if (m) return m;
     const out = { pos: [], nrm: [], col: [], idx: [] };
@@ -578,7 +564,7 @@ const _crewMeshes = new Map();
 const CREW_CACHE_MAX = 32;   // one per team colour on the grid, with room for custom liveries
 const CREW_PEOPLE = 6;       // four gunmen + front and rear jack ops
 function getCrewMesh(col) {
-  const key = colKey3(col);
+  const key = CockpitRig.colKey3(col);
   let m = _crewMeshes.get(key);
   if (m) return m;
   const P = typeof GaragePrims !== "undefined" ? GaragePrims : null;
@@ -645,7 +631,7 @@ function _flatQuadData(w, h, col) {
 const _exhaustMeshes = new Map();   // per fuel fxFlame colour (colKey3: one per colour, not per float spelling)
 function getExhaustFlame(color) {
   const R = Array.isArray(color) ? color : [2.6, 1.05, 0.25];
-  const key = colKey3(R);
+  const key = CockpitRig.colKey3(R);
   let m = _exhaustMeshes.get(key);
   if (m) return m;
   _exhaustMeshes.set(key, m = _gfx.createMesh(_flatQuadData(0.035, 0.030, R)));
@@ -682,7 +668,7 @@ const _flapKeyMemo = new WeakMap(), FLAP_DEF_COL = Object.freeze([0.9, 0.9, 0.1]
 // Finish is part of the key: the same element/level/colour renders a different
 // MATERIAL under a satin/chrome livery, so two finishes must not share a mesh.
 function _flapKey(g, aLvl, style, c, finish, surface) {
-  const ck = colKey3(c), carbon = surface === "carbon";
+  const ck = CockpitRig.colKey3(c), carbon = surface === "carbon";
   if (!g.cacheKey) {
     return g.id + aLvl + "|" + (style ? [
       style.frontSweep, style.frontTaper, style.frontRise,

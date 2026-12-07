@@ -7,9 +7,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const BP = read("js/track/scenery/build-props.js");
 
 function load() {

@@ -1,6 +1,7 @@
 "use strict";
 /* Apex 26 — the FLYBY SHOT EDITOR pause-menu panel: pick a shot from the pre-race sequence (js/camera/flyby-seq.js), scrub the whole run, edit every pose field live through __apex.flybyCam(), reorder the list and copy it out as window.FlybyShots for tools/gen/bake-flyby.mjs. */
 const FlybyPanel = (function () {
+  const clamp = M4.clamp;
 
 //
 // js/camera/flyby-seq.js owns the MEANING of these fields; this table owns how
@@ -111,7 +112,7 @@ function blankShot(list) {
 
 function addShot(list, index) {
   const out = clone(list || []);
-  const at = Math.max(-1, Math.min(out.length - 1, index === undefined ? out.length - 1 : index));
+  const at = clamp(index === undefined ? out.length - 1 : index, -1, out.length - 1);
   out.splice(at + 1, 0, blankShot(out));
   return out;
 }
@@ -119,7 +120,7 @@ function addShot(list, index) {
 function duplicateShot(list, index) {
   const out = clone(list || []);
   if (!out.length) return addShot(out, -1);
-  const i = Math.max(0, Math.min(out.length - 1, index || 0));
+  const i = clamp(index || 0, 0, out.length - 1);
   const copy = clone(out[i]);
   copy.id = uniqueId(out, String(out[i].id || "shot"));
   out.splice(i + 1, 0, copy);
@@ -133,7 +134,7 @@ function duplicateShot(list, index) {
 function deleteShot(list, index) {
   if (!list || list.length <= 1) return clone(list || []);
   const out = clone(list);
-  out.splice(Math.max(0, Math.min(out.length - 1, index || 0)), 1);
+  out.splice(clamp(index || 0, 0, out.length - 1), 1);
   return out;
 }
 
@@ -262,7 +263,7 @@ function fromSaved(saved) {
   const list = (saved && !Array.isArray(saved) && saved.v === SHOTS_VERSION) ? saved.shots : null;
   const num = (n) => typeof n === "number" && isFinite(n);
   return !Array.isArray(list) ? list : list.map((s) => (s && Array.isArray(s.fov) && s.fov.every(num))
-    ? Object.assign({}, s, { fov: s.fov.map((n) => Math.min(FOV.max, Math.max(FOV.min, n))) }) : s);
+    ? Object.assign({}, s, { fov: s.fov.map((n) => clamp(n, FOV.min, FOV.max)) }) : s);
 }
 
 const ops = {

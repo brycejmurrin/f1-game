@@ -4,10 +4,8 @@
 // file is owned by open PRs and was out of scope for the skills-audit lane.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ON_DEMAND_PATHS, BUILT_PATHS } from "../../tools/lib/generated-paths.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const SKILLS = path.join(ROOT, ".claude/skills");
 
 export const SKIP_DIR_PREFIXES = [

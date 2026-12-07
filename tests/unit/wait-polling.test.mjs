@@ -24,8 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { lintSource, lintAll } from "../../tools/check/wait-polling-lint.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 
 // The POPULATION ratchet on these sites is now `waitNoPolling` in
 // tests/data/ratchets.json (slack 39, the rule this file used); its history

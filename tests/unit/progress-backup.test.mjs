@@ -8,14 +8,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { bootEditor, design, ellipse } from "../helpers/editor-vm.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+import { read } from "../helpers/root.mjs";
 
 /** One device: the real GameStore over its own localStorage, plus ProgressBackup. */
 function device(disk = {}, globals = {}) {

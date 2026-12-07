@@ -26,9 +26,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import * as espree from "espree";
 import { absSrc } from "../helpers/abs-src.mjs";
-
-const ROOT = new URL("../../", import.meta.url);
-const read = (f) => fs.readFileSync(new URL(f, ROOT), "utf8");
+import { ROOT, read } from "../helpers/root.mjs";
 
 // OWNED: file → { part, lets }. The part must be registered; a "reset" part's
 // module must assign every listed let in its reset().

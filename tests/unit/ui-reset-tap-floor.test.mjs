@@ -6,6 +6,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 import {
   readFloors, toCssPx, judgeTap, unionRect, measureTapTarget, isRendered, TAP_FLOOR_SRC, WCAG_MIN, COMFY_FALLBACK,
 } from "../../tools/ui/tap-floor.mjs";
@@ -13,8 +14,6 @@ import { resetOverlays, resetConfig, ROUTE_BODY_CLASSES, NEVER_HIDE } from "../.
 import { OVERLAY_IDS } from "../../tools/ui/menu-screens.mjs";
 import { parseThemes, themeTag, rowTheme } from "../../tools/ui/theme-axis.mjs";
 import { auditCellKey, diffAudits } from "../../tools/ui/audit-diff.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 // ---------------------------------------------------------------- tap floor
 test("floors: body --tap is the comfort floor, WCAG 24 the conformance floor", () => {

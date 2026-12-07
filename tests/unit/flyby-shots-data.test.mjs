@@ -14,13 +14,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const PIN = "0ed13f8ccbe7545b34a40601532d8a05beec78e0ee9b218ae0b98228fcf9d240";
 
 function load() {
-  const sb = vm.createContext({
+  const sb = withM4(vm.createContext({
     Math, JSON, Object, Array, Number, String, Map, Set, isFinite, setTimeout: () => 0,
-  });
+  }));
   const run = (rel) => vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8"), sb, { filename: absSrc(rel) });
   run("js/camera/flyby-shots-data.js");
   run("js/camera/flyby-seq.js");

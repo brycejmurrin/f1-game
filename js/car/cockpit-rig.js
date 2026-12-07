@@ -5,6 +5,17 @@ const CockpitRig = (function () {
 
 let _gfx = null;
 function init(gfx) { _gfx = gfx; }
+const _colKeys = new WeakMap();
+function colKey3(c) {
+  if (!c) return "-";
+  let e = typeof c === "object" ? _colKeys.get(c) : null;
+  if (e && e.r === c[0] && e.g === c[1] && e.b === c[2]) return e.k;
+  const k = c[0].toFixed(2) + "," + c[1].toFixed(2) + "," + c[2].toFixed(2);
+  if (typeof c !== "object") return k;
+  if (!e) { e = {}; _colKeys.set(c, e); }
+  e.r = c[0]; e.g = c[1]; e.b = c[2]; e.k = k;
+  return k;
+}
 
 function _rigBox(out, cx, cy, cz, sx, sy, sz, col) {
   const x0 = cx - sx / 2, x1 = cx + sx / 2, y0 = cy - sy / 2, y1 = cy + sy / 2, z0 = cz - sz / 2, z1 = cz + sz / 2;
@@ -386,8 +397,7 @@ function getCockpitWheel(liv, style) {
   // GRIPS (liv.gripTint): the hand-grip rubber / round-wheel leather in the picked colour, at the
   // same ~55% the accent lands at. Unset = today's black rubber, and the key gains nothing.
   const gt = _wheelTint(liv && typeof CarMaterials !== "undefined" && CarMaterials.zoneColour(liv.gripTint), 0.55);
-  const kc = (c) => c ? c.map((v) => v.toFixed(2)).join(",") : "-";
-  const wantKey = st + "|" + kc(c1) + "|" + kc(acc) + "|" + kc(c2) + (gt ? "|g" + kc(gt) : "") + "|" + _wheelFinish + (_wheelFinish === "livery" ? "|" + (liv && liv.finish || "gloss") : "");
+  const wantKey = st + "|" + colKey3(c1) + "|" + colKey3(acc) + "|" + colKey3(c2) + (gt ? "|g" + colKey3(gt) : "") + "|" + _wheelFinish + (_wheelFinish === "livery" ? "|" + (liv && liv.finish || "gloss") : "");
   if (cockpitWheelMesh && _cockpitWheelKey !== wantKey) {
     if (_gfx.freeMesh) _gfx.freeMesh(cockpitWheelMesh);
     cockpitWheelMesh = null;
@@ -465,7 +475,7 @@ function getForearm(liv) {
   const c2 = liv && liv.c2 || _armNoC2;
   if (_armMesh && c2[0] === _armC2[0] && c2[1] === _armC2[1] && c2[2] === _armC2[2]) return _armMesh;
   _armC2[0] = c2[0]; _armC2[1] = c2[1]; _armC2[2] = c2[2];
-  const col = suitColour(liv), key = col.map((v) => v.toFixed(2)).join(",");
+  const col = suitColour(liv), key = colKey3(col);
   if (_armMesh && _armKey !== key) { if (_gfx.freeMesh) _gfx.freeMesh(_armMesh); _armMesh = null; }
   if (_armMesh) return _armMesh;
   _armKey = key;
@@ -756,7 +766,7 @@ function getCockpitCabin(kind, liv) {
   _cabinKind = kind; _cabinLiv = liv;
   const tint = (c, k, d) => c ? [c[0] * k, c[1] * k, c[2] * k] : d;
   const col = tint(liv && liv.c1, 0.55, [0.25, 0.05, 0.05]), acc = tint(liv && (liv.accent || liv.c2), 0.6, [0.6, 0.6, 0.62]);
-  const key = kind + "|" + col.concat(acc).map((v) => v.toFixed(2)).join(",");
+  const key = kind + "|" + colKey3(col) + "," + colKey3(acc);
   if (_cabinMesh && _cabinKey !== key) { if (_gfx.freeMesh) _gfx.freeMesh(_cabinMesh); _cabinMesh = null; }
   if (_cabinMesh) return _cabinMesh;
   _cabinKey = key;
@@ -839,7 +849,7 @@ function getLedStrip(lit, style) {
   return _ledMeshes[key];
 }
 
-  return { init, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
+  return { init, colKey3, box: _rigBox, label: _rigLabel, wheelFinishPass, cockpitWheelOpts, wheelFinish,
     getCockpitWheel, WHEEL_FINISHES, WHEEL_DEFAULT, cockpitWheelRoll, WHEEL_ROLL_LAMBDA,
     suitColour, getForearm, forearmEnds, forearmMatrix, drawForearms, ARM_R, ARM_TAPER,
     getCockpitDash, getCockpitCabin, drawClassicTelemetry, getCockpitGlass, getLedStrip,

@@ -20,8 +20,8 @@ import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SRC = fs.readFileSync(path.join(ROOT, "js/fx/skidmarks.js"), "utf8");
 const CACHE_CHECK = "if (!packed[s]) { pack(M, quads[s]); packed[s] = 1; }";
 const UNCACHED_SRC = SRC.replace(CACHE_CHECK, "pack(M, quads[s]);");

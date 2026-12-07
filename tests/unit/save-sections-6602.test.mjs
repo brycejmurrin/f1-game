@@ -15,8 +15,7 @@ import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const src = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const run = (ctx, f, tail = "") => vm.runInContext(src(f) + tail, ctx, { filename: absSrc(f) });
 

@@ -8,10 +8,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const WF_DIR = path.join(ROOT, ".github", "workflows");
 const GROUPS = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "groups.json"), "utf8")).groups;
 

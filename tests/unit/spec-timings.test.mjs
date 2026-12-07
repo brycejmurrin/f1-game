@@ -26,10 +26,10 @@ import { fileURLToPath } from "node:url";
 import { parseJunit, parseLiveLog, mergeRows, emptyDb, serialise, saveDb, loadDb,
   growth, steps, bestSplit, mad, median, envBucket, isoSecond, normaliseSpec, defaultSources, validName, pruneMissing,
   KEEP, BUCKETS, TIMINGS_FILE } from "../../tools/ci/spec-timings.mjs";
+import { ROOT } from "../helpers/root.mjs";
 import { specSecPerTest, billing, MEASURED, MIN_SAMPLES, CI_BUCKETS,
   timings } from "../../tools/ci/select-budget.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // One run of one spec, in the exact shape playwright.config.js's junit reporter
 // writes it (verified against artifacts/test-results-45723/junit.xml, 2026-09-16):
@@ -580,7 +580,6 @@ test("unionDb keeps every distinct sample from both histories, newest `keep` per
 
 test("a merge prunes keys whose spec file is gone; --dry-run writes nothing (#7474)", async () => {
   const { spawnSync } = await import("node:child_process");
-  const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const LIVE = "tests/specs/smoke.spec.js", GONE = `tests/specs/${"zz-deleted"}-fixture.spec.js`; // GONE: a fixture, not a file
   const seed = () => {
     const db = emptyDb();

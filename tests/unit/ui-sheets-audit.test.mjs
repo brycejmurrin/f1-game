@@ -40,9 +40,8 @@ import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedStore } from "../helpers/seed-store.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // gfx-quality.js persists through GameStore.store's raw lane
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 // Top-level `const X = (function(){…})()` lands in the VM's lexical scope, not
 // on the sandbox object; `var` puts it where the sandbox can read it back.
 const src = (p) => read(p).replace(/^const\b/gm, "var");
@@ -1255,7 +1254,6 @@ test("finishRace does not stamp the go() 0.5s floor as official winner elapsed",
   assert.match(ran.summary.textContent, /WIN.*1:40\.00/);
 });
 
-
 test("classification and championship lists are named and separate from result stories", () => {
   const { season, cars } = tiedSeason(), h = bootResults({ season, cars });
   h.api.buildResults(cars.slice());
@@ -1287,7 +1285,6 @@ test("tyre stint details expose the same compound names and completed ranges as 
   wear = false; row = build(); assert.equal(strip(), undefined); assert.equal(details(), undefined);
 });
 
-
 test("career settlement displays final sponsor target, MET/MISSED and reason without changing legacy payouts", () => {
   const { cars } = tiedSeason();
   const build = (verdict) => {
@@ -1307,7 +1304,6 @@ test("career settlement displays final sponsor target, MET/MISSED and reason wit
   assert.equal(met.filter(text => text === "Sponsor bonus | +125 cr").length, 1);
   assert.deepEqual(build(null), build(undefined), "legacy and absent verdict keep the existing debrief");
 });
-
 
 // UI hunt 3: the earnings card was a role=status region built already filled,
 // which screen readers do not announce. It is spoken once per result instead.
@@ -1366,7 +1362,6 @@ test("translated results views expose stable navigation state and replace stale 
   assert.equal(h.els.results.dataset.resultsView, "tt", "time trial replaces a previous champion marker");
 });
 
-
 test("resNext uses the results view through translated first and second champion clicks", () => {
   const { season, cars } = tiedSeason();
   season.round = 3;
@@ -1403,7 +1398,6 @@ test("resNext uses the results view through translated first and second champion
   assert.equal(ctx.season, null);
   assert.equal(h.els.resultsTitle.style.color, "");
 });
-
 
 test("translated stint accessibility and craft debrief localise prose ranges and counts", () => {
   const { cars } = tiedSeason();

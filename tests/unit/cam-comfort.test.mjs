@@ -7,9 +7,10 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 function load() {
-  const ctx = { Log: { info() {} } };
+  const ctx = withM4({ Log: { info() {} } });
   vm.runInNewContext(
     fs.readFileSync(path.join(ROOT, "js/camera/cam-comfort.js"), "utf8") + "\nthis.exported = CamComfort;",
     ctx, { filename: absSrc("js/camera/cam-comfort.js") });

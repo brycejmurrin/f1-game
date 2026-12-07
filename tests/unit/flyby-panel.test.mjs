@@ -25,6 +25,7 @@ import { parseBlob, readBlob, blobName, validateShots as bakeValidate, shotError
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
@@ -83,7 +84,7 @@ test("an unavailable flyby preview retries on reopening without repeated request
  *  rewritten to `var` so the IIFE's assignment lands on the sandbox, the same
  *  trick tests/unit/ui-improve-pass.test.mjs uses for the other UI modules. */
 function loadPanel() {
-  const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console };
+  const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, Date, console });
   sb.window = sb;
   vm.runInNewContext(read("js/camera/flyby-panel.js").replace(/^const\b/gm, "var"), sb,
     { filename: absSrc("js/camera/flyby-panel.js") });
@@ -290,9 +291,9 @@ test("SET SHOT START from a 110° free-camera view saves a shot that passes shot
   const els = new Map(), $ = (id) => { if (!els.has(id)) els.set(id, anything()); return els.get(id); };
   const map = new Map([["flybyShots", FP.savedForm(FP.normaliseDurs(goodList()))]]);
   let entered = null;
-  const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console, Map, Set, Promise,
+  const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, Date, console, Map, Set, Promise,
     Log: { info() {}, warn() {}, debug() {} }, document: anything(), setTimeout: () => 0, clearTimeout() {},
-    FreeCam: { enterFrom: (o) => { entered = o; return true; } } };
+    FreeCam: { enterFrom: (o) => { entered = o; return true; } } });
   sb.window = sb;
   vm.runInNewContext(read("js/camera/flyby-panel.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/camera/flyby-panel.js") });
   vm.runInNewContext(read("js/camera/flyby-editor.js").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/camera/flyby-editor.js") });
@@ -485,8 +486,8 @@ test("a saved list is read back through shotErrors, not the bake's sum rule", ()
  *  function game.js calls at every run start — runs for real. */
 function panelWith(saved) {
   const warned = [];
-  const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console,
-    Log: { info() {}, warn: (_t, m) => warned.push(String(m)) } };
+  const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, Date, console,
+    Log: { info() {}, warn: (_t, m) => warned.push(String(m)) } });
   sb.window = sb;
   vm.createContext(sb);
   vm.runInContext(read("js/ui/dom.js").replace(/^const\b/m, "var"), sb, { filename: absSrc("js/ui/dom.js") });
@@ -588,9 +589,9 @@ test("a camera-editor retry after a partial load failure injects only the file t
   const FAIL = "js/camera/tuner-panel.js";
   const evaluated = new Set(), redeclared = [], attempts = [];
   let attempt = 0;
-  const sb = { Math, JSON, Object, Array, Number, String, isFinite, Date, console, Promise, Set, Map, setTimeout, clearTimeout,
+  const sb = withM4({ Math, JSON, Object, Array, Number, String, isFinite, Date, console, Promise, Set, Map, setTimeout, clearTimeout,
     Log: { info() {}, warn() {}, debug() {} },
-    ApexRoster: { LAZY_CAM_EDITOR: Object.keys(GLOBALS), LAZY_CAM_EDITOR_EDGES: [], DEFERRED_EDGES: [] } };
+    ApexRoster: { LAZY_CAM_EDITOR: Object.keys(GLOBALS), LAZY_CAM_EDITOR_EDGES: [], DEFERRED_EDGES: [] } });
   sb.window = sb; sb.__APEX_BUILD = 1;
   sb.document = {
     createElement: () => ({ dataset: {}, remove() {} }),
@@ -650,8 +651,8 @@ function deferredTool(kind) {
   ids.set("pm-panel-display", element("pm-panel-display", true));
   const G = { state: "race", paused: true, $: (id) => ids.get(id) || null,
     els: { pmsettings: ids.get("pmsettings") }, store: { get: (_key, fallback) => fallback } };
-  const sb = { Log: { info() {}, warn() {}, debug() {} }, MutationObserver: Observer,
-    ApexRoster: { LAZY_CAM_EDITOR: ["js/camera/tuner-panel.js", "js/camera/flyby-editor.js"], LAZY_CAM_EDITOR_EDGES: [], DEFERRED_EDGES: [] } };
+  const sb = withM4({ Log: { info() {}, warn() {}, debug() {} }, MutationObserver: Observer,
+    ApexRoster: { LAZY_CAM_EDITOR: ["js/camera/tuner-panel.js", "js/camera/flyby-editor.js"], LAZY_CAM_EDITOR_EDGES: [], DEFERRED_EDGES: [] } });
   sb.window = sb;
   sb.document = { getElementById: G.$, createElement: () => ({ dataset: {}, remove() {} }),
     head: { appendChild(script) { scripts.push(script); requested.push(script.src.replace(/\?v=.*$/, "")); } } };

@@ -35,7 +35,8 @@ const PerfSpans = (() => {
   "use strict";
 
   const r2=n=>n==null||!isFinite(+n)?null:Math.round(+n*100)/100,
-    pct=(s,q)=>s.length?s[Math.min(s.length-1,Math.max(0,Math.ceil(q*s.length)-1))]:null;
+    pct=(s,q)=>s.length?s[Math.min(s.length-1,Math.max(0,Math.ceil(q*s.length)-1))]:null,
+    safe=(f,d)=>{try{const v=f();return v===void 0?d:v}catch(_){return d}};
 
   const RING = 512; // span ring (~8.5 s @ 60 Hz)
   const LOAF_CAP = 32; // LoAF entries kept
@@ -51,7 +52,7 @@ const PerfSpans = (() => {
     let on = false, measure = false;
     let loafObs = null, loafSupported = null;
     // Fixed LoAF ring: shifting the array on every overflow was O(LOAF_CAP).
-    // Top-script picks reuse loafScriptScratch so a LoAF callback avoids
+    // Top-script picks reuse lScr so a LoAF callback avoids
     // .map().sort().slice() allocating a full scripts array each time.
     let nSlots = 0;
     let starts = new Float64Array(START_CAP).fill(-1);   // open start per slot, -1 = none
@@ -60,7 +61,7 @@ const PerfSpans = (() => {
     const accList = [];
     const loafBuf = new Array(LOAF_CAP);
     let loafHead = 0, loafLen = 0;
-    const loafScriptScratch = new Array(LOAF_SCRIPTS);
+    const lScr = new Array(LOAF_SCRIPTS);
 
     function slot(name) {
       let s = spans[name];
@@ -131,7 +132,7 @@ const PerfSpans = (() => {
         loafObs = new PerformanceObserver((list) => {
           for (const e of list.getEntries()) {
             const raw = e.scripts || [];
-            for (let i = 0; i < LOAF_SCRIPTS; i++) loafScriptScratch[i] = null;
+            for (let i = 0; i < LOAF_SCRIPTS; i++) lScr[i] = null;
             let kept = 0;
             for (let i = 0; i < raw.length; i++) {
               const x = raw[i];
@@ -140,12 +141,12 @@ const PerfSpans = (() => {
               if (slot < 0) {
                 let worst = 0;
                 for (let j = 1; j < LOAF_SCRIPTS; j++) {
-                  if (loafScriptScratch[j].duration < loafScriptScratch[worst].duration) worst = j;
+                  if (lScr[j].duration < lScr[worst].duration) worst = j;
                 }
-                if (d <= loafScriptScratch[worst].duration) continue;
+                if (d <= lScr[worst].duration) continue;
                 slot = worst;
               }
-              loafScriptScratch[slot] = {
+              lScr[slot] = {
                 sourceURL: x.sourceURL || "",
                 sourceFunctionName: x.sourceFunctionName || "",
                 duration: d,
@@ -155,7 +156,7 @@ const PerfSpans = (() => {
             // Copy out of scratch: the next LoAF reuses those slots.
             const scripts = new Array(kept);
             for (let i = 0; i < kept; i++) {
-              const s = loafScriptScratch[i];
+              const s = lScr[i];
               scripts[i] = { sourceURL: s.sourceURL, sourceFunctionName: s.sourceFunctionName, duration: s.duration };
             }
             scripts.sort((a, b) => b.duration - a.duration);
@@ -209,7 +210,7 @@ const PerfSpans = (() => {
       measure: (v) => { if (v !== undefined) { measure = !!v; if (!measure) clearMeasured(); } return measure; },
       loaf: () => ({ supported: loafSupported, entries: loafEntries() }),
       report: () => ({ on, measure, ring: RING, spans: stats(), loaf: { supported: loafSupported, entries: loafEntries() } }),
-      r2,pct,
+      r2,pct,safe,
     };
   }
   return create();

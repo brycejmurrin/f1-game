@@ -14,17 +14,9 @@
         waterSurface, groundPatch, terrainYAt, frameAt,
         cameraTower, broadcastCompound, sponsorHoarding,
         groundUnder, indexSolid } = api;
-      // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
-      // Ask the same question first, so a hill that overlaps a parallel stretch
-      // is skipped instead of staged and dropped (16 per build here,
-      // every build, visible in verify-track's guard-drop report). Same node,
-      // side and XZ as the engine's own test; the props that survive are the
-      // props that always did (graph-parity).
-      const backdrop = (k, side, dist, sz, col) => {
-        const a = anchor(k, side, dist);
-        if (onTrack(a.c[0], a.c[2], sz[0] / 2 + 6)) return;
-        api.backdrop(k, side, dist, sz, col);
-      };
+      // Shared pre-cull: the same onTrack question backdrop asks, before the
+      // hill is staged (16 per build here). The skip stays silent.
+      const backdrop = SceneryGuards.preCullBackdrop(api);
 
 
       {

@@ -81,3 +81,21 @@ test("C1: getForearm keeps its fast path for a livery with no c2", () => {
   assert.notEqual(dressed, first);
   assert.equal(ctx.CarMesh.getForearm({ c1: [0, 0, 0] }) !== dressed, true, "losing c2 again rebuilds to the default suit");
 });
+
+test("colKey3 matches hand spellings (null, rounding, −0, 3- and 6-vector cabin keys)", () => {
+  const ctx = vm.createContext({ Log: { info() {}, warn() {}, error() {} } });
+  vm.runInContext(fs.readFileSync("js/car/cockpit-rig.js", "utf8") + "\n;this.CockpitRig = CockpitRig;", ctx, { filename: absSrc("js/car/cockpit-rig.js") });
+  const k3 = ctx.CockpitRig.colKey3;
+  const handKc = (c) => (c ? c.map((v) => v.toFixed(2)).join(",") : "-");
+  const handSuit = (c) => c.map((v) => v.toFixed(2)).join(",");
+  const handCabin = (col, acc) => col.concat(acc).map((v) => v.toFixed(2)).join(",");
+  for (const c of [null, [0.005, 0.004, 0.006], [-0, 0, -0], [2.601, 1.049, 0.252]]) {
+    assert.equal(k3(c), handKc(c), `kc(null|round|−0|livery): ${JSON.stringify(c)}`);
+  }
+  const suit = [0.18, 0.19, 0.20];
+  assert.equal(k3(suit), handSuit(suit));
+  const col = [0.25, 0.05, 0.05], acc = [0.6, 0.6, 0.62];
+  assert.equal(k3(col) + "," + k3(acc), handCabin(col, acc));
+  const memo = [0.11, 0.22, 0.33];
+  assert.equal(k3(memo), k3(memo), "WeakMap memo returns the same string for one array");
+});

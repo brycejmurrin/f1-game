@@ -69,57 +69,106 @@ function read() {
 
 function pinned(re) { return !!qFlag(re); }
 
-function readPage() {
-  const q = qFlag(/[?&]metricsPage=(gov|car|phys|log)/i);
-  if (q) return q[1].toLowerCase();
-  const v = GameStore.store.raw(PAGE_KEY);
-  if (PAGES.indexOf(v) >= 0) return v;
-  return "gov";
-}
-
-function readLogNs() {
-  const q = qFlag(/[?&]metricsLog=([A-Za-z*]+)/i);
-  if (q) {
-    const v = q[1].toLowerCase();
-    if (LOG_NS.indexOf(v) >= 0) return v;
+function choiceSetting(cfg) {
+  const {
+    storageKey, choices, fallback, pinRe, readQuery, onValidSet, nextIndexUnclamped,
+    getCache, setCache,
+  } = cfg;
+  function read() {
+    const qv = readQuery();
+    if (qv !== null && choices.indexOf(qv) >= 0) return qv;
+    const v = GameStore.store.raw(storageKey);
+    if (choices.indexOf(v) >= 0) return v;
+    return fallback;
   }
-  const v = GameStore.store.raw(LOG_NS_KEY);
-  if (LOG_NS.indexOf(v) >= 0) return v;
-  return "*";
+  function get() {
+    let cur = getCache();
+    if (cur === null) { cur = read(); setCache(cur); }
+    return cur;
+  }
+  function set(name) {
+    const next = String(name || "").toLowerCase();
+    if (choices.indexOf(next) < 0) return get();
+    setCache(next);
+    store(storageKey, next, pinRe);
+    if (onValidSet) onValidSet(next);
+    paintSettingBtns();
+    return next;
+  }
+  function next(dir) {
+    const i = choices.indexOf(get());
+    const d = dir < 0 ? -1 : 1;
+    const at = nextIndexUnclamped ? i : Math.max(0, i);
+    return set(choices[(at + d + choices.length) % choices.length]);
+  }
+  return { read, get, set, next };
 }
 
-function readLogLvl() {
-  const q = qFlag(/[?&]metricsLvl=(warn|info|debug)/i);
-  if (q) return q[1].toLowerCase();
-  const v = GameStore.store.raw(LOG_LVL_KEY);
-  if (LOG_LVLS.indexOf(v) >= 0) return v;
-  return "warn";
-}
+const pagePick = choiceSetting({
+  storageKey: PAGE_KEY, choices: PAGES, fallback: "gov", pinRe: /[?&]metricsPage=/i,
+  nextIndexUnclamped: true,
+  getCache: () => _page, setCache: (v) => { _page = v; },
+  readQuery() {
+    const q = qFlag(/[?&]metricsPage=(gov|car|phys|log)/i);
+    return q ? q[1].toLowerCase() : null;
+  },
+  onValidSet(next) {
+    try { if (on()) Log.info("game", "metrics page " + next); } catch (_) { /* Log not loaded */ }
+    if (on()) paintOverlay();
+  },
+});
 
-function readPos() {
-  const q = qFlag(/[?&]metricsPos=(auto|left|right)/i);
-  if (q) return q[1].toLowerCase();
-  const v = GameStore.store.raw(POS_KEY);
-  if (POSITIONS.indexOf(v) >= 0) return v;
-  return "auto";
-}
+const posPick = choiceSetting({
+  storageKey: POS_KEY, choices: POSITIONS, fallback: "auto", pinRe: /[?&]metricsPos=/i,
+  getCache: () => _pos, setCache: (v) => { _pos = v; },
+  readQuery() {
+    const q = qFlag(/[?&]metricsPos=(auto|left|right)/i);
+    return q ? q[1].toLowerCase() : null;
+  },
+  onValidSet() { const el = panelEl(); if (el) applyPos(el); },
+});
+
+const sizePick = choiceSetting({
+  storageKey: SIZE_KEY, choices: SIZES, fallback: "s", pinRe: /[?&]metricsSize=/i,
+  getCache: () => _size, setCache: (v) => { _size = v; },
+  readQuery() {
+    const q = qFlag(/[?&]metricsSize=(s|m|l)/i);
+    return q ? q[1].toLowerCase() : null;
+  },
+  onValidSet() {
+    const el = panelEl(); if (el) applySize(el);
+    if (on()) paintOverlay();
+  },
+});
+
+const logNsPick = choiceSetting({
+  storageKey: LOG_NS_KEY, choices: LOG_NS, fallback: "*", pinRe: /[?&]metricsLog=/i,
+  getCache: () => _logNs, setCache: (v) => { _logNs = v; },
+  readQuery() {
+    const q = qFlag(/[?&]metricsLog=([A-Za-z*]+)/i);
+    if (!q) return null;
+    const v = q[1].toLowerCase();
+    return LOG_NS.indexOf(v) >= 0 ? v : null;
+  },
+  onValidSet() { if (on()) paintOverlay(); },
+});
+
+const logLvlPick = choiceSetting({
+  storageKey: LOG_LVL_KEY, choices: LOG_LVLS, fallback: "warn", pinRe: /[?&]metricsLvl=/i,
+  getCache: () => _logLvl, setCache: (v) => { _logLvl = v; },
+  readQuery() {
+    const q = qFlag(/[?&]metricsLvl=(warn|info|debug)/i);
+    return q ? q[1].toLowerCase() : null;
+  },
+  onValidSet() { if (on()) paintOverlay(); },
+});
 
 function pos() {
-  if (_pos === null) _pos = readPos();
-  return _pos;
-}
-
-function readSize() {
-  const q = qFlag(/[?&]metricsSize=(s|m|l)/i);
-  if (q) return q[1].toLowerCase();
-  const v = GameStore.store.raw(SIZE_KEY);
-  if (SIZES.indexOf(v) >= 0) return v;
-  return "s";
+  return posPick.get();
 }
 
 function size() {
-  if (_size === null) _size = readSize();
-  return _size;
+  return sizePick.get();
 }
 
 function applySize(el) {
@@ -148,18 +197,15 @@ function on() {
 }
 
 function page() {
-  if (_page === null) _page = readPage();
-  return _page;
+  return pagePick.get();
 }
 
 function logNs() {
-  if (_logNs === null) _logNs = readLogNs();
-  return _logNs;
+  return logNsPick.get();
 }
 
 function logLvl() {
-  if (_logLvl === null) _logLvl = readLogLvl();
-  return _logLvl;
+  return logLvlPick.get();
 }
 
 function store(key, val, pinRe) {
@@ -331,87 +377,16 @@ function set(v) {
 
 function toggle() { return set(!on()); }
 
-function setPage(name) {
-  const next = String(name || "").toLowerCase();
-  if (PAGES.indexOf(next) < 0) return page();
-  _page = next;
-  store(PAGE_KEY, next, /[?&]metricsPage=/i);
-  try { if (on()) Log.info("game", "metrics page " + next); } catch (_) { /* Log not loaded */ }
-  if (on()) paintOverlay();
-  paintSettingBtns();
-  return _page;
-}
-
-function nextPage(dir) {
-  const i = PAGES.indexOf(page());
-  const d = dir < 0 ? -1 : 1;
-  return setPage(PAGES[(i + d + PAGES.length) % PAGES.length]);
-}
-
-function setPos(name) {
-  const next = String(name || "").toLowerCase();
-  if (POSITIONS.indexOf(next) < 0) return pos();
-  _pos = next;
-  store(POS_KEY, next, /[?&]metricsPos=/i);
-  const el = panelEl(); if (el) applyPos(el);
-  paintSettingBtns();
-  return _pos;
-}
-
-function nextPos(dir) {
-  const i = POSITIONS.indexOf(pos());
-  const d = dir < 0 ? -1 : 1;
-  return setPos(POSITIONS[(Math.max(0, i) + d + POSITIONS.length) % POSITIONS.length]);
-}
-
-function setSize(name) {
-  const next = String(name || "").toLowerCase();
-  if (SIZES.indexOf(next) < 0) return size();
-  _size = next;
-  store(SIZE_KEY, next, /[?&]metricsSize=/i);
-  const el = panelEl(); if (el) applySize(el);
-  if (on()) paintOverlay();
-  paintSettingBtns();
-  return _size;
-}
-
-function nextSize(dir) {
-  const i = SIZES.indexOf(size());
-  const d = dir < 0 ? -1 : 1;
-  return setSize(SIZES[(Math.max(0, i) + d + SIZES.length) % SIZES.length]);
-}
-
-function setLogNs(name) {
-  const next = String(name || "").toLowerCase();
-  if (LOG_NS.indexOf(next) < 0) return logNs();
-  _logNs = next;
-  store(LOG_NS_KEY, next, /[?&]metricsLog=/i);
-  if (on()) paintOverlay();
-  paintSettingBtns();
-  return _logNs;
-}
-
-function nextLogNs(dir) {
-  const i = LOG_NS.indexOf(logNs());
-  const d = dir < 0 ? -1 : 1;
-  return setLogNs(LOG_NS[(Math.max(0, i) + d + LOG_NS.length) % LOG_NS.length]);
-}
-
-function setLogLvl(name) {
-  const next = String(name || "").toLowerCase();
-  if (LOG_LVLS.indexOf(next) < 0) return logLvl();
-  _logLvl = next;
-  store(LOG_LVL_KEY, next, /[?&]metricsLvl=/i);
-  if (on()) paintOverlay();
-  paintSettingBtns();
-  return _logLvl;
-}
-
-function nextLogLvl(dir) {
-  const i = LOG_LVLS.indexOf(logLvl());
-  const d = dir < 0 ? -1 : 1;
-  return setLogLvl(LOG_LVLS[(Math.max(0, i) + d + LOG_LVLS.length) % LOG_LVLS.length]);
-}
+function setPage(name) { return pagePick.set(name); }
+function nextPage(dir) { return pagePick.next(dir); }
+function setPos(name) { return posPick.set(name); }
+function nextPos(dir) { return posPick.next(dir); }
+function setSize(name) { return sizePick.set(name); }
+function nextSize(dir) { return sizePick.next(dir); }
+function setLogNs(name) { return logNsPick.set(name); }
+function nextLogNs(dir) { return logNsPick.next(dir); }
+function setLogLvl(name) { return logLvlPick.set(name); }
+function nextLogLvl(dir) { return logLvlPick.next(dir); }
 
 function typingTarget(t) {
   return t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" ||

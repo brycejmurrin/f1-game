@@ -79,6 +79,67 @@ test("surveyor-scope.sh: the circuit pair, scratch/ and artifacts/ only; scratch
   assert.equal(sh("tools/hooks/scratch-md-only.sh", "junk").status, 2, "fail closed");
 });
 
+// Pinned on c3f7fa75 before hook-path.py took the shared payload/realpath/rev-parse block.
+// Each hook still owns its regex and its BLOCKED text; the resolver owns the path.
+const SCRATCH_CLOSED = "BLOCKED: scratch-md-only could not read the hook payload (fail closed).\n";
+const SURVEYOR_CLOSED = "BLOCKED: surveyor-scope could not read the hook payload (fail closed).\n";
+const scratchBlocked = (shown) =>
+  `BLOCKED: ${shown}: surface-reviewer writes only its report, scratch/**.md (.claude/agents/surface-reviewer.md). Put the finding in the report instead.\n`;
+const surveyorBlocked = (shown) =>
+  `BLOCKED: ${shown}: track-surveyor writes only js/circuits/<id>.js, js/circuits/scenery/<id>.js, scratch/ and artifacts/ (.claude/agents/track-surveyor.md). Report the change for the parent instead.\n`;
+
+test("write-scope hooks: allowed, forbidden, fail-closed, empty, symlink-by-target, outside a repo", () => {
+  const linkDir = path.join(ROOT, "scratch", "scope-hook-pin");
+  fs.mkdirSync(linkDir, { recursive: true });
+  const mdLink = path.join(linkDir, "looks-allowed.md");
+  const jsLink = path.join(linkDir, "looks-allowed.js");
+  for (const p of [mdLink, jsLink]) { try { fs.unlinkSync(p); } catch { /* absent */ } }
+  fs.symlinkSync(path.join(ROOT, "js/core/log.js"), mdLink);
+  fs.symlinkSync(path.join(ROOT, "js/core/log.js"), jsLink);
+  const outside = "/tmp/outside.js";
+  try {
+    const scratch = "tools/hooks/scratch-md-only.sh";
+    assert.equal(sh(scratch, edit("scratch/review/x.md")).status, 0, "allowed");
+    assert.equal(sh(scratch, { tool_name: "NotebookEdit", tool_input: { notebook_path: path.join(ROOT, "scratch/review/x.md") } }).status, 0, "notebook path allowed");
+    const forbidden = sh(scratch, edit("js/core/log.js"));
+    assert.equal(forbidden.status, 2);
+    assert.equal(forbidden.stderr, scratchBlocked("js/core/log.js"));
+    const junk = sh(scratch, "junk");
+    assert.equal(junk.status, 2);
+    assert.equal(junk.stderr, SCRATCH_CLOSED);
+    const badShape = sh(scratch, { tool_name: "Edit", tool_input: { file_path: 1 } });
+    assert.equal(badShape.status, 2);
+    assert.equal(badShape.stderr, SCRATCH_CLOSED);
+    assert.equal(sh(scratch, { tool_name: "Edit", tool_input: { file_path: "" } }).status, 0, "empty path");
+    assert.equal(sh(scratch, { tool_name: "Edit", tool_input: {} }).status, 0, "missing path");
+    const viaLink = sh(scratch, { tool_name: "Write", tool_input: { file_path: mdLink, content: "" } });
+    assert.equal(viaLink.status, 2, "symlink judged by its target");
+    assert.equal(viaLink.stderr, scratchBlocked("js/core/log.js"));
+    const out = sh(scratch, { tool_name: "Write", tool_input: { file_path: outside, content: "" } });
+    assert.equal(out.status, 2, "outside any repo");
+    assert.equal(out.stderr, scratchBlocked(outside));
+
+    const surveyor = "tools/hooks/surveyor-scope.sh";
+    for (const f of ["js/circuits/monza.js", "js/circuits/scenery/monza.js", "scratch/x/notes.md", "artifacts/x.json"])
+      assert.equal(sh(surveyor, edit(f)).status, 0, `allowed ${f}`);
+    const no = sh(surveyor, edit("js/track/tracks.js"));
+    assert.equal(no.status, 2);
+    assert.equal(no.stderr, surveyorBlocked("js/track/tracks.js"));
+    const sjunk = sh(surveyor, "junk");
+    assert.equal(sjunk.status, 2);
+    assert.equal(sjunk.stderr, SURVEYOR_CLOSED);
+    assert.equal(sh(surveyor, { tool_name: "Edit", tool_input: { file_path: "" } }).status, 0, "empty path");
+    const sLink = sh(surveyor, { tool_name: "Write", tool_input: { file_path: jsLink, content: "" } });
+    assert.equal(sLink.status, 2, "symlink judged by its target");
+    assert.equal(sLink.stderr, surveyorBlocked("js/core/log.js"));
+    const sOut = sh(surveyor, { tool_name: "Write", tool_input: { file_path: outside, content: "" } });
+    assert.equal(sOut.status, 2, "outside any repo");
+    assert.equal(sOut.stderr, surveyorBlocked(outside));
+  } finally {
+    fs.rmSync(linkDir, { recursive: true, force: true });
+  }
+});
+
 test("every reporter card wires readonly-bash.sh on Bash; the two writers wire their scope hook on Write|Edit", () => {
   const readers = ["Explore", "deploy-research", "verify-agent", "prior-art-scout", "finding-verifier", "physics-contract-auditor", "ci-red-triage", "code-hunter", "surface-reviewer", "pr-reviewer", "gardener"];
   for (const id of readers) {

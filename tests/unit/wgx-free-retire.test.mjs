@@ -4,42 +4,42 @@ import test from "node:test";
 import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import path from "node:path";
 
-const ROOT = new URL("../..", import.meta.url);
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const P = MANIFEST.PATHS;
-const CSS_SIZE_SOURCE = await readFile(new URL("js/render/shared/canvas-css-size.js", ROOT), "utf8");
-const CHUNK_BINS_SOURCE = await readFile(new URL("js/render/shared/chunk-bins.js", ROOT), "utf8");
+const CSS_SIZE_SOURCE = await readFile(path.join(ROOT, "js/render/shared/canvas-css-size.js"), "utf8");
+const CHUNK_BINS_SOURCE = await readFile(path.join(ROOT, "js/render/shared/chunk-bins.js"), "utf8");
 const DEFERRED_WEBGPU = MANIFEST.DEFERRED.webgpu;
 const deferredWebgpuSources = await Promise.all(
-  DEFERRED_WEBGPU.map((rel) => readFile(new URL(rel, ROOT), "utf8")),
+  DEFERRED_WEBGPU.map((rel) => readFile(path.join(ROOT, rel), "utf8")),
 );
 // Bundle every DEFERRED.webgpu file in roster order so source-text pins and the
  // VM eval still see _buildPost / shadowBegin after the GLX-seam peel.
 const WGX_BUNDLE = deferredWebgpuSources.join("\n");
-const WGX_POST_SOURCE = await readFile(new URL(P.WGX_POST, ROOT), "utf8");
-const WGX_SHADOW_SOURCE = await readFile(new URL(P.WGX_SHADOW, ROOT), "utf8");
-const WGX_CHUNKED_SOURCE = await readFile(new URL(P.WGX_CHUNKED, ROOT), "utf8");
-const WGX_MAIN_SOURCE = await readFile(new URL(P.WGX, ROOT), "utf8");
-const WGX_ROADLUT_SOURCE = await readFile(new URL(P.WGX_ROADLUT, ROOT), "utf8");   // wgx.js destructures WGXRoadLut at eval
+const WGX_POST_SOURCE = await readFile(path.join(ROOT, P.WGX_POST), "utf8");
+const WGX_SHADOW_SOURCE = await readFile(path.join(ROOT, P.WGX_SHADOW), "utf8");
+const WGX_CHUNKED_SOURCE = await readFile(path.join(ROOT, P.WGX_CHUNKED), "utf8");
+const WGX_MAIN_SOURCE = await readFile(path.join(ROOT, P.WGX), "utf8");
+const WGX_ROADLUT_SOURCE = await readFile(path.join(ROOT, P.WGX_ROADLUT), "utf8");   // wgx.js destructures WGXRoadLut at eval
 const [CHUNKS_SOURCE, POST_SOURCE, FX_SOURCE, FRUSTUM_SOURCE, WGX_SOURCE,
        LIGHT_BUDGET_SOURCE, POST_COMMON_SOURCE, KNOBS_SOURCE,
        VERTEX_PACK_SOURCE, INST_CELLS_SOURCE] = await Promise.all([
-  readFile(new URL(P.WGSL_CHUNKS, ROOT), "utf8"),
-  readFile(new URL(P.WGSL_POST, ROOT), "utf8"),
-  readFile(new URL("js/render/webgpu/wgsl-fx.js", ROOT), "utf8"),
-  readFile(new URL(P.FRUSTUM, ROOT), "utf8"),
+  readFile(path.join(ROOT, P.WGSL_CHUNKS), "utf8"),
+  readFile(path.join(ROOT, P.WGSL_POST), "utf8"),
+  readFile(path.join(ROOT, "js/render/webgpu/wgsl-fx.js"), "utf8"),
+  readFile(path.join(ROOT, P.FRUSTUM), "utf8"),
   Promise.resolve(WGX_BUNDLE),
-  readFile(new URL("js/render/shared/light-budget.js", ROOT), "utf8"),
-  readFile(new URL("js/render/shared/post-common.js", ROOT), "utf8"),
-  readFile(new URL("js/lighting/knobs.js", ROOT), "utf8"),
+  readFile(path.join(ROOT, "js/render/shared/light-budget.js"), "utf8"),
+  readFile(path.join(ROOT, "js/render/shared/post-common.js"), "utf8"),
+  readFile(path.join(ROOT, "js/lighting/knobs.js"), "utf8"),
   // WGX packs its vertex buffer through the shared quantisers. The REAL module,
   // not a stub: a scale that drifted between the three backends should fail
   // here, in three seconds, rather than on somebody's GPU.
-  readFile(new URL("js/render/shared/vertex-pack.js", ROOT), "utf8"),
-  readFile(new URL(P.INST_CELLS, ROOT), "utf8"),
+  readFile(path.join(ROOT, "js/render/shared/vertex-pack.js"), "utf8"),
+  readFile(path.join(ROOT, P.INST_CELLS), "utf8"),
 ]);
-
 
 // opts lets a test pick a REAL WebGPU failure shape. Defaults keep the healthy
 // device every existing test was written against, so these are new switches and

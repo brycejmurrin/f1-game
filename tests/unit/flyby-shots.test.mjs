@@ -1278,6 +1278,17 @@ test("withoutGrid: a real race joined mid-race or watched back films no standing
   });
 });
 
+test("flyby-seq centre clamps match inlined Math.max/min", () => {
+  const ctx = withM4(vm.createContext({ Math }));
+  const clamp = vm.runInContext("M4.clamp", ctx);
+  const nest = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const C_DMIN = 200, C_DMAX = 850, C_HMIN = 55, C_HMAX = 190;
+  for (const v of [NaN, Infinity, -Infinity, 0, 100, 500, 900]) {
+    assert.equal(clamp(v, C_DMIN, C_DMAX), nest(v, C_DMIN, C_DMAX), `dist v=${v}`);
+    assert.equal(clamp(v, C_HMIN, C_HMAX), nest(v, C_HMIN, C_HMAX), `height v=${v}`);
+  }
+});
+
 // ---- the FRAMING judge (js/camera/flyby-sight.js) ---------------------------
 //
 // The planner kept the eye OUT of scenery but never asked what stood between

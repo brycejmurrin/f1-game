@@ -42,8 +42,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CSS = path.join(ROOT, "css");
 
 /** Every INNERMOST block — the ones that hold declarations — with its prelude

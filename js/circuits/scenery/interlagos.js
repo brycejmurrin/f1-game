@@ -312,54 +312,54 @@
       // Dim lamp-head colour (warm white)
       const LAMP    = [0.96, 0.96, 0.82];
 
-      // PIT SIDE: the FIA 2026 pit-lane drawing puts the lane and garages on
+      // Pit side: the FIA 2026 pit-lane drawing puts the lane and garages on
       // the INSIDE of the anticlockwise lap — the driver's LEFT on the main
       // straight — and the def says so (`pit: { side: -1 }`). Everything keyed
-      // to the paddock reads PIT; the main stands that face it read STAND.
-      const PIT = -1, STAND = -PIT;
+      // to the paddock reads pitSide; the main stands that face it read STAND.
+      const pitSide = SceneryGuards.pitSide(api.track), STAND = -pitSide;
       const kpit = K(0.0);
       // 32 m out (its 16 m bounds reach back to 31): the engine's pit complex
       // owns the first 30 m on the pit side here — lane, garages, service road
       // — and at 14 the tower stood inside the garages and was superseded.
-      pitTower(0.0, PIT, 32);
-      building(kpit, PIT, 8, 14, 16, 32, { kind: "notch", wall: [0.62, 0.62, 0.64],
+      pitTower(0.0, pitSide, 32);
+      building(kpit, pitSide, 8, 14, 16, 32, { kind: "notch", wall: [0.62, 0.62, 0.64],
                window: [0.24, 0.32, 0.40], floor: 3.6 });
 
       for (const s of [0.97, 0.99, 0.01, 0.03]) {
-        pitGarageRow(`interlagos-pit-garages-${Math.round(s * 1000)}`, s, PIT, 6, 3);
+        pitGarageRow(`interlagos-pit-garages-${Math.round(s * 1000)}`, s, pitSide, 6, 3);
       }
 
       for (const s of [0.95, 0.98, 0.02, 0.05]) {
         const k = K(s);
-        motorhome(k, PIT, 36 + hash(k) * 16, 11, 7, 18, { wall: [0.82, 0.84, 0.86] });
+        motorhome(k, pitSide, 36 + hash(k) * 16, 11, 7, 18, { wall: [0.82, 0.84, 0.86] });
       }
       for (const [s, col] of [
         [0.965, [0.72, 0.74, 0.76]], [0.015, [0.80, 0.80, 0.78]], [0.045, [0.68, 0.72, 0.76]],
       ]) {
-        building(K(s), PIT, 48, 14, 6.5, 20, { kind: "hall",
+        building(K(s), pitSide, 48, 14, 6.5, 20, { kind: "hall",
           wall: col, window: [0.22, 0.28, 0.34], floor: 3.1, roof: [0.48, 0.50, 0.52],
         });
       }
 
       // Pit wall: solid low concrete barrier on the pit (driver's left) side
-      wall(0.96, 0.06, PIT, 2.4, 1.1, [0.82, 0.82, 0.84], 0.45);
+      wall(0.96, 0.06, pitSide, 2.4, 1.1, [0.82, 0.82, 0.84], 0.45);
       // DETAIL: Brazilian GP hoarding on the pit-straight outer wall.
-      sponsorHoarding(0.96, 0.05, PIT, 4.5, {
+      sponsorHoarding(0.96, 0.05, pitSide, 4.5, {
         palette: [[0.96, 0.82, 0.16], [0.12, 0.58, 0.30], [0.90, 0.90, 0.90], [0.16, 0.38, 0.72]],
       });
       for (const s of [0.97, 0.99, 0.01, 0.03])
-        billboard(K(s), PIT, 22, 14, 5.5, (Math.round(s * 100) & 1)
+        billboard(K(s), pitSide, 22, 14, 5.5, (Math.round(s * 100) & 1)
           ? [0.94, 0.84, 0.20] : [0.12, 0.56, 0.30]);
 
       grandstandEx(0.94, STAND, 9, 80, null, [0.94, 0.84, 0.22],
                    { livery: "concrete", tiers: 2, roof: "cantilever", suites: true, endWalls: true });
 
-      broadcastCompound(K(0.015), PIT, 92, { vans: 4, dishes: 2, mastH: 10 });
+      broadcastCompound(K(0.015), pitSide, 92, { vans: 4, dishes: 2, mastH: 10 });
 
       gantry(0.005, 8.2, [0.20, 0.22, 0.26]);
 
       {
-        const ahp = anchor(K(0.025), PIT, 40);
+        const ahp = anchor(K(0.025), pitSide, 40);
         addBox(out, vadd(ahp.c, ahp.u, 0.1), [20, 0.2, 20], [0.52, 0.54, 0.54], [ahp.r, ahp.u, ahp.t]);
         addBox(out, vadd(ahp.c, ahp.u, 0.2), [18, 0.2, 2.0], [0.92, 0.88, 0.10], [ahp.r, ahp.u, ahp.t]);
         // 4 cm above its cross-bar, whose top and underside it shared.
@@ -441,7 +441,7 @@
       arquibancada("interlagos-arq-sol", 0.117, -1, 16, 7, { rows: 8, required: true, brFlag: true });
       // (interlagos-arq-senna, 0.07/-1 gap 15, removed 2026-11-10: footprint-
       // rejected on every build — it never drew.)
-      // 0.00 sits on the main straight: the stand side (the pit complex owns PIT).
+      // 0.00 sits on the main straight: the stand side (the pit complex owns the pit side).
       for (const s of [0.00, 0.04, 0.08]) billboard(K(s), s < 0.02 ? STAND : -1, 26, 16, 7,
         (Math.round(s * 100) % 3 === 0) ? [0.94, 0.84, 0.20]
         : (Math.round(s * 100) % 3 === 1) ? [0.12, 0.56, 0.30]

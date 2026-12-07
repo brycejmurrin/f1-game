@@ -21,8 +21,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HTML = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input",

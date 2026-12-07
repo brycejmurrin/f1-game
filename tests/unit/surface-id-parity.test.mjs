@@ -22,9 +22,8 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { bootGlx } from "../helpers/glx-mock.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 // The three lit shaders and how each spells "this fragment's surface is N".
 const BACKENDS = {

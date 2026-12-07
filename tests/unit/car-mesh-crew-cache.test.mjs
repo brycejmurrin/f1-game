@@ -12,8 +12,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const RIG = fs.readFileSync(path.join(ROOT, "js/car/cockpit-rig.js"), "utf8");
 const SRC = fs.readFileSync(path.join(ROOT, "js/car/car-mesh.js"), "utf8");
 

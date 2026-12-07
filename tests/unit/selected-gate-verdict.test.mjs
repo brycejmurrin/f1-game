@@ -8,8 +8,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { selectedGateVerdict, shardEvidence, plannedSpecs, ranSpecsUnder, recoverLostJunit, evidenceGap, tallyLine, parseTally, tallyUnder, TALLY_TITLE, SELECTED_JOB } from "../../tools/ci/selected-gate-verdict.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const base = {
   select: "success",
   selected: "success",

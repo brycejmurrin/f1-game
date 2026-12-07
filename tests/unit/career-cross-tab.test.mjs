@@ -8,8 +8,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -687,7 +686,6 @@ test("quota-failed calendar adoption retains original through slot switching and
     assert.equal(disk.get("apex26.career.driver.0"), raw);
   }
 });
-
 
 test("refused calendar adoption leaves cache and retry ownership on the original scored save", () => {
   for (const ids of [["a", "gone"], ["gone"]]) {

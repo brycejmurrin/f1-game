@@ -175,8 +175,7 @@ const Collide = (() => {
     const span = (Math.floor(reach / W) | 0) + 1;
     return LL >= 2 * (span + 2) * W ? (Math.floor(back / W) | 0) + 2 : 0;
   }
-  const PC = typeof PhysicsConsts !== "undefined" ? PhysicsConsts : {};
-  const _towRange = PC.TOW_RANGE || 34, _towHalfW = PC.TOW_HALF_W || 4, _blockerHalfW = PC.BLOCKER_HALF_W || 2.2;
+  const _towRange=PhysicsConsts.TOW_RANGE,_towHalfW=PhysicsConsts.TOW_HALF_W,_blockerHalfW=PhysicsConsts.BLOCKER_HALF_W;
   const _traf = {
     c: null, L: 0, BACK: 0, REJ: 0, MIN_GAP: 0, street: false,
     roomL: 0, roomR: 0, nearbyN: 0, sep: 0,
@@ -189,7 +188,7 @@ const Collide = (() => {
   // Forward reach (m) at which a slower car ahead is reported as the BLOCKER: the
   // stop distance from the closing speed at HALF the physical braking (the AI does
   // not brake at the limit) plus a margin. Below ~23 m/s closing this is < 34 m.
-  const _brakePlan = 0.5 * (PC.BRAKE || 22), _blockerMargin = 10, _blockerReachMax = 160;
+  const _brakePlan=0.5*PhysicsConsts.BRAKE,_blockerMargin=10,_blockerReachMax=160;
   function blockerReach(closing) {
     return closing > 0 ? Math.min(_blockerReachMax, _blockerMargin + closing * closing / (2 * _brakePlan)) : 0;
   }

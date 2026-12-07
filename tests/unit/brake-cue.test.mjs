@@ -187,6 +187,9 @@ test("#7125 empty PhysicsConsts fallbacks (PC_LAT/BRAKE/VMAX) are unchanged", ()
   assert.equal(capped.lat, 22);
   assert.equal(capped.brake, 22);
   assert.equal(capped.df, 0);
+  const falsy = BrakeCue.conditionCapacity({}, { LAT_MAX: 0, BRAKE: 0 }, {}, 1);
+  assert.equal(falsy.lat, 22);
+  assert.equal(falsy.brake, 22);
 });
 
 test("#2177: condition-aware, the wet lookahead keeps its seconds of warning (BRAKE/brake longer)", () => {

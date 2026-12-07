@@ -5,7 +5,7 @@ const BrakeCue = (function () {
   "use strict";
 
   // The loop's fixed step: its one home is js/physics/consts.js (HARD_EDGES orders it first).
-  const FIXED_DT = PhysicsConsts.FIXED_DT;
+  const FIXED_DT=PhysicsConsts.FIXED_DT,PC=PhysicsConsts;
 
   const LOOK_LO = 0.7, LOOK_HI = 2.3;   // seconds of lookahead at notch 2 / 10
   const URGENCY_GATE = 0.12;            // below this the corner is already made
@@ -62,7 +62,7 @@ const BrakeCue = (function () {
     state.lat += (latTarget - state.lat) * alpha; state.brake += (brakeTarget - state.brake) * alpha;
     // One result object per state, refilled each tick: the cue runs every frame (#7676).
     const o = state.o || (state.o = {});
-    o.lat = (pc.LAT_MAX || 22) * state.lat; o.brake = (pc.BRAKE || 22) * state.brake; o.df = clamp(pc.DOWNFORCE || 0, 0, 2);   // bound 2, not 1: DOWNFORCE 1.3 since #7922
+    o.lat=(pc.LAT_MAX||PC.LAT_MAX)*state.lat;o.brake=(pc.BRAKE||PC.BRAKE)*state.brake;o.df=clamp(pc.DOWNFORCE||0,0,2);   // bound 2, not 1: DOWNFORCE 1.3 since #7922
     return o;
   }
 
@@ -91,22 +91,21 @@ const BrakeCue = (function () {
       if (!p || !track || typeof Tracks === "undefined" || p.finished || p.retired) {
         lastU = 0; return;
       }
-      const PC = window.PhysicsConsts || {};
       const estimate = conditionAware ? conditionCapacity(p, PC, capacity, dt) : null;
-      const lat = estimate ? estimate.lat : PC.LAT_MAX || 22, brake = estimate ? estimate.brake : PC.BRAKE || 22, df = estimate ? estimate.df : 0;
+      const lat=estimate?estimate.lat:PC.LAT_MAX,brake=estimate?estimate.brake:PC.BRAKE,df=estimate?estimate.df:0;
       // The bounds are METRES, so they ride the OVERALL SPEED scale: ground
       // speed carries PACE while `brake` is absolute, which puts braking
       // distance on PACE². A bare 120 m ceiling stops the sample loop short of
       // the braking point at pace > 1 and clips the top notches at pace 1, where
       // lookSec 2.3 wants 165 m. HI is the full stopping distance from top
       // speed (117.8 m at PACE 1).
-      const vRef = PC.VMAX || 72;
+      const vRef=PC.VMAX;
       const vt = (G.vTop ? G.vTop() : 0) || vRef;
       const lookLo = 28 * Math.max(vt / vRef, 0.05);
       const lookHi = Math.max(lookLo, vt * vt / (2 * Math.max(brake, 1)));
       // Condition-aware, the lookahead keeps its SECONDS of warning before the braking point: a
       // wet stop is longer by BRAKE/brake, so the same lookSec would see the corner that much later.
-      const reach = estimate ? (PC.BRAKE || 22) / Math.max(brake, 1) : 1;
+      const reach=estimate?PC.BRAKE/Math.max(brake,1):1;
       const look = clamp(Math.abs(p.speed) * cfg.lookSec * reach, lookLo, lookHi);
       const L = track.total || 1;
       // Sample DENSITY, not count: 4 fixed samples over a pace-2 lookahead are

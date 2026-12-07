@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { runDiff } from '../../tools/ui/audit-diff.mjs';
 import { cleanEnv } from '../helpers/clean-env.mjs';
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const run = (...args) => spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8', env: { ...cleanEnv(), APEX_SUBAGENT: '1' } });
 
 test('render-car refuses --preset with --views before any launch', () => {

@@ -21,9 +21,8 @@ import { loadDom } from "../helpers/dom-vm.mjs";
 import { seedSaveMigrate, seedSaveFile } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function boot(opts = {}) {
   const disk = new Map(Object.entries(opts.disk || {}));
