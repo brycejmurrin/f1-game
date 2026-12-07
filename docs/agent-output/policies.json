@@ -2046,6 +2046,11 @@
       "presentation": "native",
       "preserve": "Registered session references, CLI launch receipts, and queued or uncertain follow-up outcomes."
     },
+    "tools/mcp/apex-grok-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Environment-scoped Grok session and run IDs, delivery receipts, and uncertain write outcomes."
+    },
     "tools/mcp/apex-harness-accounts.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

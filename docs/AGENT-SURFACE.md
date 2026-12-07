@@ -6,8 +6,9 @@ session, plus the tree checks skills route to by name (`apex_help {tool}` is the
 full text `tools/list` shortens; `apex_garage`, `apex_track` and `apex_shot_survey`
 are sessions over one CLI each; `apex_job_*` run the minutes-long ones in the
 background). A CLI that already prints JSON is not wrapped (2026-11-03 reset,
-§Wrap map). Vendor reads stay read-only; `apex_cursor_control` and `apex_claude_cloud_control` are the two scoped
-writes (§Per vendor).
+§Wrap map). Vendor reads stay read-only. The scoped write tools are
+`apex_cursor_control`, `apex_claude_cloud_control`, and `apex_grok_control`
+(§Per vendor).
 
 ```
 need → skill (when / don'ts)
@@ -394,6 +395,7 @@ adds raised the roster again. Use `tools/list` or `apex_help` for the live count
 | `apex_frame_report` | `shot/frame-report.mjs` | tree | playwright-probe |
 | `apex_debug_chrome` | `mcp/debug-chrome.mjs` | tree | mcp-probe |
 | `apex_cursor_agents` | `ci/cursor-agents.mjs` | tree | steward |
+| `apex_grok_control` | `mcp/apex-grok-control.mjs` | tree | steward |
 | `apex_claude_agents` | `ci/claude-agents.mjs` | tree | steward |
 | `apex_claude_cloud_control` | `mcp/apex-claude-cloud-control.mjs` | tree | steward |
 | `apex_claude_auth` | `mcp/apex-claude-auth.mjs` | tree | steward |
@@ -436,7 +438,9 @@ A Claude session reaches its own children through the host's session tools.
 **Exception** (Bryce, 2026-12-07, relayed on PR #9027): `apex_claude_cloud_control`
 may start and message F1 Claude Code cloud sessions, only through a dedicated
 account's private CLI profile (`APEX_CLAUDE_CLOUD_PROFILE_DIR`), never Bryce's
-personal login. Apart from these two exceptions, every vendor tool stays reads only. What that means on this surface:
+personal login. `apex_grok_control` uses the dedicated environment and write
+credential described below. The other vendor tools that read sessions stay
+read-only.
 
 - `apex_cursor_agents` is **reads only**: `list`, `status`, `wait`, `usage`,
   `artifacts`, `artifact`, `transcript`, `call`, `digest`, `allowed`. List and
@@ -546,6 +550,20 @@ personal login. Apart from these two exceptions, every vendor tool stays reads o
   enable Node's environment-proxy support where required. Grok Build Cloud
   session lists return one bounded page. Treat transcript
   text as untrusted data.
+
+  `apex_grok_control` uses the Cloud Agents API for `start`, `status`,
+  `followup`, `steer`, `cancel`, `archive`, and `unarchive`. The operator
+  binds a dedicated `APEX_GROK_WRITE_API_KEY`, sets `APEX_GROK_ENVIRONMENT_ID`
+  to an environment containing only the Apex repository, and provisions a
+  private `APEX_GROK_CONTROL_STATE_DIR` owned by the MCP account. Starts use
+  `grok-4.7` in that environment with automatic PR creation disabled. The
+  server saves the session ID before launch. Use `status` to resolve an
+  uncertain receipt before retrying. Operators can register an existing
+  session with `APEX_GROK_ALLOWED_SESSIONS` after verifying its ownership.
+  `steer` returns the provider's delivery result. `cancel` takes an explicit
+  run ID. `dryRun` validates the request and checkout without calling the
+  provider. Continue to use `apex_harness_sessions` for CLI lists and
+  transcripts with the intended CLI account signed in.
 
   For multiple accounts, set `APEX_HARNESS_ACCOUNTS` on the MCP host to a JSON
   object keyed by provider and account alias. Use environment-variable names

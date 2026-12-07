@@ -206,6 +206,7 @@ const REAL_ARGS = {
   apex_help: { tool: "apex_status" },
   apex_claude_agents: { verb: "capabilities" },
   apex_claude_cloud_control: { operation: "list", dryRun: true },
+  apex_grok_control: { operation: "start", prompt: "smoke", dryRun: true },
   apex_harness_sessions: { operation: "capabilities" },
   apex_harness_issue: { issueNumber: 1, dryRun: true },
   apex_cursor_agents: { verb: "list", options: { limit: 1 }, dryRun: true },
