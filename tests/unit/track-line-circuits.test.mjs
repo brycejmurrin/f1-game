@@ -16,7 +16,6 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-
 const require2 = createRequire(import.meta.url);
 const { buildContext } = require2("../../tools/track/verify-track.cjs");
 const Tracks = buildContext();

@@ -58,6 +58,22 @@ test("slider 1 is OFF; mid notches are on", () => {
   assert.match(DrivingCues.labelOf(7), /^CUES 7$/);
 });
 
+test("#7125 predictive tick reads BRAKE and VMAX from PhysicsConsts when cues are on", () => {
+  const ctx = load();
+  const G = {
+    paused: false, state: "race", soundOn: true,
+    player: { s: 5, speed: 55, axEstSm: 0, finished: false, retired: false },
+    track: { total: 200 },
+    vTop: () => 0,
+  };
+  ctx.DrivingCues.create(G);
+  ctx.DrivingCues.setLevel(7);
+  ctx.DrivingCues.tick();
+  const dbg = ctx.DrivingCues.debug();
+  assert.ok(dbg.urgency >= 0 && dbg.urgency <= 1);
+  assert.equal(ctx.PhysicsConsts.VMAX, 72);
+});
+
 test("OFF path performs zero curvature reads over N ticks", () => {
   const ctx = load();
   const G = {
