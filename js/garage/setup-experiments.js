@@ -139,7 +139,7 @@ const SetupExperiments = (function () {
         apply.disabled = !patch || pending; undo.disabled = !pending;
         for (let i = 0; i < chips.length; i++) { chips[i].disabled = pending; chips[i].setAttribute("aria-pressed", String(symptom === symptoms[i])); }
         advice.textContent = "Model-based starting points; test the feel on track. " + (symptom
-          ? symptom.trade + " " + (pending ? SetupTune.FIELDS.filter((k) => experiment.before[k] !== experiment.after[k]).map((k) => SetupTune.RANGE[k].label + ": " + experiment.before[k] + " → " + experiment.after[k]).join(" · ")
+          ? symptom.trade + " " + (pending ? SetupTune.changed(experiment.before, experiment.after).map((r) => r.label + ": " + r.before + " → " + r.after).join(" · ")
             : patch ? Object.keys(patch).map((k) => SetupTune.RANGE[k].label + ": " + t[k] + " → " + patch[k]).join(" · ")
             : "Already at a range limit; this experiment is unavailable.")
           : "Choose a symptom to preview one change.") + (pending ? " Experiment applied. Undo restores the setup before it; a manual edit starts a new experiment." : "");

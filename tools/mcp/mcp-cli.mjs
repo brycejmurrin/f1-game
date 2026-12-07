@@ -47,7 +47,7 @@
  *
  * Usage:
  *   node tools/mcp/mcp-cli.mjs '[{"name":"navigate_page","arguments":{"url":"..."}}]'
- *   node tools/mcp/mcp-cli.mjs '[]'        # handshake + list the 29 tools
+ *   node tools/mcp/mcp-cli.mjs '[]'        # handshake + list tools (chrome-devtools tools/list)
  *
  * Calls run in order against one page, so resize -> navigate -> evaluate_script
  * is the usual shape. evaluate_script takes an async arrow as a STRING and

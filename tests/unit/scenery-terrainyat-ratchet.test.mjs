@@ -15,9 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+import { ROOT } from "../helpers/root.mjs";
 const DIR = path.join(ROOT, "js/circuits/scenery");
 const BASELINE = path.join(ROOT, "tests/data/scenery-terrainyat-baseline.json");
 const RAW = /\bterrainYAt\s*(?:\?\.)?\(/g;   // also `terrainYAt (x)` and `terrainYAt?.(`

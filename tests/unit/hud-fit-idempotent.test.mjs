@@ -21,6 +21,14 @@ import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const src = (p) => read(p).replace(/^const\b/gm, "var");
+const hudDepSlice = (hudSrc) => {
+  const start = hudSrc.search(/const dep\s*=\s*Object\.freeze\(\{/);
+  const tag = "});/*7923 m8*/";
+  const end = hudSrc.indexOf(tag, start);
+  assert.ok(start >= 0 && end > start);
+  return hudSrc.slice(start, end + tag.length) + "\n";
+};
+const HUD_DEP_SLICE = hudDepSlice(read("js/ui/hud.js"));
 
 const ALL_TOKENS = (() => {
   const t = {};
@@ -725,7 +733,7 @@ test("publishing a changed top-control zoom requests one subsequent full fit", (
       set(prop, value, base) { painted = value >= base ? "" : String(Math.max(.4, Math.round(value * 1000) / 1000)); },
     });
     loadDom(ctx);
-    vm.runInContext(publish, ctx);
+    vm.runInContext(HUD_DEP_SLICE + publish, ctx);
     assert.equal(ctx._fitKey, expected ? "" : "settled", `published top zoom ${before} → ${painted || requested}`);
     assert.equal(ctx._fitWait, expected ? 0 : 30, "unchanged clamped zoom keeps steady-state backoff");
     assert.equal(ctx._fitPending, expected, "changed effective zoom keeps the full fit pending");
@@ -871,7 +879,7 @@ test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of t
     phonePaintedClash: () => { rects += 4; return true; },
     hStyle(el, key, value) { styles.set(key, value); },
   });
-  vm.runInContext(source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
   const ticks = (n) => { const r0 = rects; for (let i = 0; i < n; i++) vm.runInContext("phoneFitStampSync(1)", ctx); return rects - r0; };
   const perProbe = 4 * 9;   // the first probe and 8 passes
   const first = ticks(20);
@@ -907,7 +915,7 @@ test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clas
     setDockRW() { bumps++; }, phonePaintedClash: () => true, hStyle() {},
   });
   loadDom(ctx);   // the real Dom: safeInsets reads this context's getComputedStyle
-  vm.runInContext(source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
   vm.runInContext("phoneFitStampSync(1, true)", ctx);
   assert.ok(bumps >= 2, "the clash loop ran several passes (" + bumps + ")");
   assert.equal(computed, 1, "one getComputedStyle for all passes");

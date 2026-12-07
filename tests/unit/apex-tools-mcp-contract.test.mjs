@@ -873,6 +873,33 @@ test("evidence bundle export refuses a symlinked output root", async () => {
   assert.deepEqual(fs.readdirSync(sibling), []);
 });
 
+test("issue workflow uses scoped public GitHub REST when gh is missing", async (t) => {
+  const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
+  const repo = "brycejmurrin/f1-game";
+  const url = `https://github.com/${repo}/issues/8679`;
+  const issue = { number: 8679, html_url: url, state: "open", title: "Example", body: "Public issue" };
+  const bin = mkTmpDir("missing-gh-");
+  const curl = path.join(bin, "curl");
+  const priorPath = process.env.PATH;
+  process.env.PATH = bin;
+  t.after(() => {
+    if (priorPath === undefined) delete process.env.PATH;
+    else process.env.PATH = priorPath;
+  });
+  const setReply = (reply) => fs.writeFileSync(curl, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "--disable" || args.at(-1) !== "https://api.github.com/repos/${repo}/issues/8679") process.exit(1);
+console.log(${JSON.stringify(JSON.stringify(reply))});
+`, { mode: 0o755 });
+  const deps = { root: ROOT, origin: async () => repo };
+  setReply(issue);
+  const result = await readHarnessIssue({ issueNumber: 8679 }, deps);
+  assert.equal(result.issue.url, url);
+  assert.equal(result.issue.state, "open");
+  setReply({ ...issue, pull_request: {} });
+  assert.equal((await readHarnessIssue({ issueNumber: 8679 }, deps)).error, "not_issue");
+});
+
 test("issue workflow checks scoped transcript pages and returns counts without transcript text", async () => {
   const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
   const repo = "brycejmurrin/f1-game";

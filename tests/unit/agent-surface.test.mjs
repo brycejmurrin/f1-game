@@ -290,6 +290,22 @@ test("every agent and skill frontmatter key is one a host documents", () => {
     for (const k of frontmatterKeys(fs.readFileSync(path.join(ROOT, ".claude/agents", f), "utf8")))
       if (!AGENT_KEYS.has(k)) bad.push(`.claude/agents/${f}: ${k}`);
   }
+  const cursorAgents = path.join(ROOT, ".cursor/agents");
+  if (fs.existsSync(cursorAgents)) {
+    const CURSOR_ONLY = new Set(["name", "description", "model", "readonly", "is_background"]);
+    for (const f of fs.readdirSync(cursorAgents).filter((n) => n.endsWith(".md"))) {
+      const text = fs.readFileSync(path.join(cursorAgents, f), "utf8");
+      for (const k of frontmatterKeys(text)) {
+        if (!AGENT_KEYS.has(k)) bad.push(`.cursor/agents/${f}: ${k}`);
+        if (!CURSOR_ONLY.has(k)) bad.push(`.cursor/agents/${f}: ${k} (Cursor-only tree — drop Claude Code keys)`);
+      }
+      const { fm } = splitFrontmatter(text);
+      // Cloud probes 2026-12-07: readonly:true on a Task subagent runs Ask mode and refuses all shell;
+      // gate cards need node --test / gh api. Enforce read-only in the card body, not readonly: frontmatter.
+      assert.doesNotMatch(fm, /^readonly:\s*true/m, `.cursor/agents/${f} must not set readonly: true (use body rules; shell required)`);
+      assert.match(text, /Never.*Write|never edit/i, `.cursor/agents/${f} must state the no-edit rule in the body`);
+    }
+  }
   for (const d of fs.readdirSync(SKILLS).filter((n) => fs.existsSync(path.join(SKILLS, n, "SKILL.md")))) {
     for (const k of frontmatterKeys(fs.readFileSync(path.join(SKILLS, d, "SKILL.md"), "utf8")))
       if (!SKILL_KEYS.has(k)) bad.push(`.claude/skills/${d}/SKILL.md: ${k}`);

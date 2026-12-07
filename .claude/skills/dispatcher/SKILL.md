@@ -27,6 +27,7 @@ re-owns a silent PR (`needs-owner`, one `CONTINUE PR n`). A launched session loa
   `dispatch:pause` was the Action's switch and nothing reads it now.
 - The Board is issue #1780: the orchestrator posts `tip-red:` bulletins there; `tip-alarm.yml` posts the tip's red
   and green notes and labels it `deploy:red`.
+- Orchestrator rotation at ~700k context (D-060): [`references/rotation.md`](references/rotation.md).
 
 An orchestrator on Codex or Cursor (no `create_session`, no `send_message`: GitHub is the whole bus, Bryce launches):
 [`references/other-hosts.md`](references/other-hosts.md).

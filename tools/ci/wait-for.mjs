@@ -3,7 +3,7 @@
 //
 // Replaces hand-rolled `until pgrep …; sleep` / `timeout N bash -c 'until awk … /proc/loadavg'` loops, which
 // were killed with their worker and whose exit codes were misread (issue #2386). Run it as ONE background
-// task (AGENTS.md rule 4), never a foreground wait. Conditions combine with AND; polling is in-process.
+// task (AGENTS.md rule 4); a foreground wait up to 9 minutes is fine, longer is `--background`. Conditions combine with AND; polling is in-process.
 //
 // --timeout is in MINUTES and defaults to DEFAULT_TIMEOUT_MIN (9 = 540 s, under the 590 s foreground cap), so a
 // bare call is never refused; a longer wait is a run_in_background task and says --background:

@@ -342,6 +342,7 @@ test("DETAIL derived from the ladder's tier rows keeps every preset's level", ()
   // reach mirrors FieldLod.init: 2 at any detail above 0 (the rivalLod default), else 1.
   for (const t of L.tiers) assert.equal(t.reach, t.detail > 0 ? 2 : 1, t.id);
   assert.ok(Object.isFrozen(L) && Object.isFrozen(L.tiers[0]) && Object.isFrozen(L.scenery[0]), "the table is frozen");
+  assert.deepEqual(plain(L.nearM), [40, 45, 45], "#6547 step 3 near radii treesHi,crowd3d,propsHi");
 });
 
 // fogVol (#7919 m7): the god-ray march. Listed, never below APEX or on a phone, and not a shed or a detail feature.

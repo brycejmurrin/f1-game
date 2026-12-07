@@ -382,6 +382,7 @@
     "tests/unit/ctx-lost-notice.test.mjs",
     "tests/unit/ctx-lost-retry-reload.test.mjs",
     "tests/unit/cursor-agents.test.mjs",
+    "tests/unit/cursor-stop-gate.test.mjs",
     "tests/unit/curtain-vm.test.mjs",
     "tests/unit/curvature-channels.test.mjs",
     "// #5048: stored designs re-judged against today's validator; a lost #track= link is stripped.",

@@ -5099,6 +5099,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/shared/strip.js",
+      "global": "PngStripCore",
+      "roster": "LAZY_PACK_DECODE"
+    },
+    {
       "path": "js/render/shared/vertex-pack.js",
       "global": "VertexPack",
       "roster": "tag"

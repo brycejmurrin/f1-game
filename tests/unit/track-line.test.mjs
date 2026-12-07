@@ -12,7 +12,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const root = new URL("../../", import.meta.url);
 const ctx = { console };
 vm.createContext(ctx);
-for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/core/line.js"])
+for (const f of ["js/core/log.js", "js/core/mat4.js", "js/track/core/space.js", "js/track/core/line.js"])
   vm.runInContext(readFileSync(new URL(f, root), "utf8").replace(/^const /mg, "var "), ctx, { filename: absSrc(f) });
 const TL = ctx.TrackLine;
 

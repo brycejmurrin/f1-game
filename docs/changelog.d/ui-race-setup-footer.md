@@ -1,0 +1,1 @@
+Fixed: Race Setup's BACK button is no longer cut off by the footer on iPhone portrait.

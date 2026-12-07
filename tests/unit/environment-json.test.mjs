@@ -228,6 +228,9 @@ test(".cursor/environment.json exists and bootstraps chrome MCP", () => {
   const env = JSON.parse(fs.readFileSync(ENV_JSON, "utf8"));
   assert.equal(env.name, "Apex 26");
   assert.match(env.install, /cloud-agent-install\.sh/);
+  // Cursor ignores terminals when start is absent — keep serve.mjs as the boot server.
+  assert.match(String(env.start || ""), /tools\/serve\.mjs/,
+    "start must run node tools/serve.mjs so :3456 is up on every Cloud agent boot");
   assert.equal(Object.hasOwn(env, "chromeExecutablePath"), false,
     "do not override the host with a machine-specific /opt path; repository launchers discover Chromium at runtime");
   const names = (env.mcpServerAllowlist || []).map((row) => row.name).sort();

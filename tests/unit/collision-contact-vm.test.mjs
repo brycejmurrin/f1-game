@@ -229,8 +229,10 @@ test("the shipped rule is the scaled one", () => {
 const HL_T = 2.4, WL_T = 1.0;
 const COLLIDE_SRC = readFileSync(join(ROOT_C, "js/physics/collide.js"), "utf8");
 const YAW_SLICE = COLLIDE_SRC.slice(COLLIDE_SRC.indexOf("  const YAW_LO ="), COLLIDE_SRC.indexOf("  // Both cars can be human"));
-const { yawMix: mix } = vm.runInNewContext(
-  YAW_SLICE + "\n({ yawMix });", {}, { filename: absSrc("js/physics/collide.js") });
+const yawCtx = vm.createContext({});
+vm.runInContext(readFileSync(join(ROOT_C, "js/core/mat4.js"), "utf8"), yawCtx, { filename: absSrc("js/core/mat4.js") });
+const { yawMix: mix } = vm.runInContext(
+  YAW_SLICE + "\n({ yawMix });", yawCtx, { filename: absSrc("js/physics/collide.js") });
 const eLongT = (p) => { const k = mix(p); return k === 0 ? HL_T : HL_T * (1 - k) + k * (HL_T * Math.abs(Math.cos(p)) + WL_T * Math.abs(Math.sin(p))); };
 const eLatT  = (p) => { const k = mix(p); return k === 0 ? WL_T : WL_T * (1 - k) + k * (HL_T * Math.abs(Math.sin(p)) + WL_T * Math.abs(Math.cos(p))); };
 const deg = (d) => d * Math.PI / 180;

@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/audio/driving-cues.js"), "utf8");
 // The audible gate lives on RadioVoice.audioOn (#7934 member 7): load the real
@@ -46,6 +47,7 @@ function load() {
     _calls: [],
     curvatureCalls,
   };
+  seedGameAudioSignalBridge(ctx);
   vm.runInNewContext(SRC.replace(/^const\b/gm, "var"), withRV(ctx));
   return ctx;
 }

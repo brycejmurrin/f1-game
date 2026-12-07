@@ -41,6 +41,12 @@ test("footer is appended exactly once; argv keeps a value that starts with '-'; 
   assert.equal(parseArgs(["--pr", "1", "--pr", "2"], { values: ["--pr"] }).error, "--pr given twice: one edit per flag per call");
   assert.equal(sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AB" }), "cloud:session_01AB");
   assert.equal(sessionOwner({}), null);
+  const cursorId = "bc-01234567-89ab-cdef-0123-456789abcdef";
+  assert.equal(sessionOwner({ CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: cursorId }), `cursor:${cursorId}`, "Cursor cloud: CURSOR_AGENT + the bc- conversation id");
+  assert.equal(sessionOwner({ CURSOR_AGENT: "1" }), null, "CURSOR_AGENT without a cloud conversation id is not a lease");
+  assert.equal(sessionOwner({ CURSOR_CONVERSATION_ID: cursorId }), null, "the conversation id alone is not a Cursor cloud session");
+  assert.equal(sessionOwner({ CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: "local" }), null);
+  assert.equal(sessionOwner({ CLAUDE_CODE_REMOTE_SESSION_ID: "cse_01AB", CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: cursorId }), "cloud:session_01AB", "a Claude cloud id still wins");
 });
 
 test("gh-body ops: tick, set, append, drop and now each change exactly one line; commented examples never match", () => {
@@ -153,6 +159,11 @@ test("ship-pr --apply is owner-only: owned passes; not owned, no session, releas
       flip: (n) => (acts.push(["flip", n]), { json: null }), label: (n) => (acts.push(["land", n]), { json: [] }), env });
   };
   assert.equal(go(OWNED, ME), 0, "owned");
+  assert.deepEqual(acts.filter((a) => a[0] !== "closing" && a[0] !== "gate"), [["flip", 7], ["land", 7]]);
+  const cursorId = "bc-01234567-89ab-cdef-0123-456789abcdef";
+  const cursorEnv = { CURSOR_AGENT: "1", CURSOR_CONVERSATION_ID: cursorId };
+  acts.length = 0;
+  assert.equal(go(OWNED.replace("cloud:session_01ME", `cursor:${cursorId}`), cursorEnv), 0, "a Cursor cloud session holds the lease when the owner line names it");
   assert.deepEqual(acts.filter((a) => a[0] !== "closing" && a[0] !== "gate"), [["flip", 7], ["land", 7]]);
   assert.equal(go(OWNED.replace("owner: ", "owner: landing "), ME), 0, "landing <me> is still mine");
   assert.equal(go(OWNED.replace(/\n/g, "\r\n"), ME), 0, "CRLF body");

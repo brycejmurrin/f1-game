@@ -5,7 +5,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { withM4 } from "../helpers/mat4-vm.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const M4 = vm.runInContext("M4", withM4(vm.createContext({})));
 const old = (v, n) => ((v % n) + n) % n;
@@ -41,4 +47,14 @@ test("M4.wrapMod is Object.is the inline floor-mod it replaced (-0, NaN, Infinit
       assert.ok(Object.is(M4.wrapMod(v, n), old(v, n)), `wrapMod(${Object.is(v, -0) ? "-0" : v}, ${n})`);
     }
   }
+});
+
+test("editor (#8338 row 9): TrackShape.wrapI is M4.wrapMod; arc seam s===L and negatives unchanged", () => {
+  const ctx = vm.createContext({ console, Math, Object, Array, Number });
+  vm.runInContext(readFileSync(join(root, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(readFileSync(join(root, "js/editor/shape.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/editor/shape.js") });
+  assert.strictEqual(ctx.TrackShape.wrapI, ctx.M4.wrapMod);
+  assert.deepEqual([1.25, -0.25, 1, -1].map((v) => ctx.M4.wrapMod(v, 1)), [0.25, 0.75, 0, 0]);
+  const L = 400;
+  assert.equal(ctx.M4.wrapMod(L / L, 1), 0);
 });

@@ -42,6 +42,31 @@ function load(shipped = {}, { realDefaults = false } = {}) {
 }
 const host = (v) => JSON.parse(JSON.stringify(v));
 
+test("SetupTune.changed lists setup fields that differ, with the preset diff row shape", () => {
+  const { S } = load();
+  const works = host(S.defaults("mclaren"));
+  assert.deepEqual(host(S.changed(works, { ...works })), []);
+  const one = { ...works, arbF: 11 };
+  assert.deepEqual(host(S.changed(works, one)), [{
+    field: "arbF", label: "FRONT ANTI-ROLL BAR", before: works.arbF, after: 11, unit: "",
+  }]);
+  const many = { ...works, arbF: 3, rideR: 55, brakeBias: 58 };
+  assert.deepEqual(host(S.changed(works, many)), [
+    { field: "arbF", label: "FRONT ANTI-ROLL BAR", before: works.arbF, after: 3, unit: "" },
+    { field: "rideR", label: "REAR RIDE HEIGHT", before: works.rideR, after: 55, unit: " mm" },
+    { field: "brakeBias", label: "BRAKE BIAS", before: works.brakeBias, after: 58, unit: " % F" },
+  ]);
+  const partialRows = S.changed({ arbF: 9 }, works);
+  assert.equal(partialRows.length, 5);
+  assert.deepEqual(host(partialRows[0]), { field: "arbF", label: "FRONT ANTI-ROLL BAR", before: 9, after: works.arbF, unit: "" });
+  for (const [i, field] of S.FIELDS.slice(1).entries()) {
+    const r = partialRows[i + 1];
+    assert.equal(r.field, field);
+    assert.equal(r.before, undefined, field + " missing on one side");
+    assert.equal(r.after, works[field]);
+  }
+});
+
 test("the works sheet is identity for every team: mods 1.0, rake 0, brake-bias split 1/1", () => {
   const { Teams, Parts, S } = load();
   for (const t of Teams.LIST) {
