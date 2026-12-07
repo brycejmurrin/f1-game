@@ -27,8 +27,9 @@ var CrowdAudio = (function () {
   const STAND_REF = 28;
   const EMPTY = 1e-4;
 
-  function lowPower() {
-    return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
+  function lowPower() {   // the engine's AudioHost record (#7407 item 1); attach() already needs GameAudioSignal
+    if (host && host.lowTier) return !!host.lowTier();
+    return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;
   }
 
   function aim(param, target, t, tau) {

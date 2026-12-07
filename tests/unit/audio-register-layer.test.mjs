@@ -39,6 +39,16 @@ function node() {
   };
 }
 
+// AudioHost (#7407 item 1 (a), batch #7934 m5): record the host each factory's create() receives.
+const FACTORIES = ["GameAudioSignal", "GameAudioSoundtrack", "GameAudioMix", "GameAudioRadioFx"];
+function wrapFactories(sb, seen) {
+  for (const g of FACTORIES) {
+    const mod = sb[g];   // a var global on the sandbox; frozen, so wrap a copy in its place
+    const orig = mod.create;
+    sb[g] = Object.assign({}, mod, { create(h, ...rest) { seen[g] = h; return orig.call(mod, h, ...rest); } });
+  }
+}
+
 function boot(extra) {
   const timers = [];
   const calls = extra && extra.calls ? extra.calls : { idle: [] };
@@ -81,7 +91,10 @@ function boot(extra) {
   const v = vm.createContext(sb);
   const files = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
     "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/ui/platform-session.js", "js/audio/engine.js"];
-  for (const f of files) vm.runInContext(read(f).replace(/^const\b/gm, "var"), v, { filename: absSrc(f) });
+  for (const f of files) {
+    if (f === "js/audio/engine.js" && extra && extra.seen) wrapFactories(sb, extra.seen);
+    vm.runInContext(read(f).replace(/^const\b/gm, "var"), v, { filename: absSrc(f) });
+  }
   return {
     A: vm.runInContext("GameAudio", v),
     v,
@@ -175,4 +188,42 @@ test("loading crowd.js does not replace GameAudio.startEngine", () => {
   assert.equal(A.startEngine, start);
   assert.equal(A.stopEngine, stop);
   assert.equal(typeof vm.runInContext("CrowdAudio", v).idle, "function");
+});
+
+// AudioHost (#7407 item 1 (a)): the engine hands ONE record to the four factories. Each keeps
+// reading its own keys, so the record carries the union; its members are thunks or forwarders.
+test("AudioHost: the four factories receive one record with every key they read", () => {
+  const seen = {};
+  boot({ seen });
+  for (const n of FACTORIES) assert.ok(seen[n], n + ".create got a host");
+  const host = seen.GameAudioSignal;
+  for (const n of FACTORIES) assert.equal(seen[n], host, n + " shares the one record");
+  const keys = [
+    "context", "master", "sfxBus", "bus", "focusBus", "ctxGen", "now", "sfxOk", "oneShotOk", "enabled", "lowTier",
+    "clamp01", "resumeRejected", "engineRunning", "sfxEnabled", "sfxVol",
+    "soundtrackRadioDuck", "setSpotterDuck", "setVoiceFocusHold", "setVoiceFocusSpan",
+  ];
+  for (const k of keys) assert.equal(typeof host[k], "function", "host." + k);
+});
+
+test("AudioHost: the record follows the live context, buses, sfx switch and ctxGen across a rebuild", () => {
+  const seen = {};
+  const { A } = boot({ seen });
+  const host = seen.GameAudioSignal;
+  assert.equal(host.context(), null, "no context before init");
+  A.init();
+  assert.equal(host.context(), A.context());
+  assert.equal(host.sfxBus(), A.sfxBus());
+  assert.equal(host.bus(), A.sfxBus());
+  assert.equal(host.ctxGen(), A.ctxGen());
+  assert.equal(typeof host.lowTier(), "boolean");
+  assert.equal(host.sfxEnabled(), true);
+  A.setSfxEnabled(false);
+  assert.equal(host.sfxEnabled(), false);
+  assert.doesNotThrow(() => { host.setSpotterDuck(true); host.setSpotterDuck(false); host.soundtrackRadioDuck(false); });
+  const gen0 = host.ctxGen(), ctx0 = host.context();
+  A.initOffline({ seconds: 0.1 });
+  assert.notEqual(host.context(), ctx0, "a rebuild moves the record to the new context");
+  assert.equal(host.context(), A.context());
+  assert.ok(host.ctxGen() > gen0, "ctxGen advances through the record");
 });
