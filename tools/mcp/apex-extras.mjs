@@ -496,6 +496,7 @@ export function createExtras(ctx) {
         }
         const preset = String(a.preset || "scenery");
         const label = String(a.label || "survey");
+        const planArgs = { ...pickPlanArgs(a), ...a.planArgs };
         const out = assertSafeOut(a.out || (tracks.length === 1
           ? `artifacts/track-survey/${tracks[0]}-${label}`
           : `artifacts/track-survey/${tracks.join("-")}-${label}`));
@@ -516,7 +517,7 @@ export function createExtras(ctx) {
           ...(a.tod ? ["--tod", String(a.tod)] : []),
           ...(a.count != null ? ["--count", String(a.count)] : []),
           ...(Array.isArray(a.fracs) && a.fracs.length ? ["--fracs", a.fracs.join(",")] : []),
-          ...(a.planArgs && Object.keys(a.planArgs).length ? ["--plan-json", JSON.stringify(a.planArgs)] : []),
+          ...(Object.keys(planArgs).length ? ["--plan-json", JSON.stringify(planArgs)] : []),
         );
         return { argv };
       }

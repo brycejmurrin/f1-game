@@ -853,6 +853,16 @@ test("shot-survey --plan-json carries cams into the plan", () => {
   assert.deepEqual(two.shots.map((x) => x.cam), ["orbit", "eye"]);
 });
 
+test("typed shot_survey jobs carry the requested camera into the CLI plan", () => {
+  const input = { kind: "shot_survey", track: "portimao", preset: "custom", fracs: [0.2, 0.315], cam: "park", dryRun: true };
+  const job = callCli("apex_job_start", input);
+  assert.equal(job.status, 0, job.stderr || job.stdout);
+  const [node, ...argv] = JSON.parse(job.stdout).argv;
+  const dryRun = spawnSync(node, [...argv, "--dry-run"], { encoding: "utf8", cwd: ROOT });
+  assert.equal(dryRun.status, 0, dryRun.stderr || dryRun.stdout);
+  assert.deepEqual(JSON.parse(dryRun.stdout).shots.map(({ frac, cam }) => [frac, cam]), [[0.2, "park"], [0.315, "park"]]);
+});
+
 // 2026-10-07 (#1192): apex_hud_shot / apex_hud_survey outlast the host's
 // ~60–120 s MCP call, so they default to hud_* jobs. Those kinds run only the
 // argv the server built and pinned — never one a JSON caller supplies.
