@@ -546,10 +546,23 @@ through this server. What that means on this surface:
   Use `apex_claude_agents {"verb":"capabilities"}` to discover Claude Code
   profile aliases, and `{"verb":"auth","account":"work"}` to check the
   selected login. Each profile must be owned by the MCP user with mode `0700`.
-  Sign in with `CLAUDE_CONFIG_DIR` set to that profile directory. A named
-  profile's `list` reads its own `apex-claude-agents.json` address book using
-  the existing `{"version":1,"sessions":[...]}` format. The interactive
-  `claude --teleport` picker discovers live Claude Code cloud sessions.
+  In a private terminal on that host, run the login command for the alias.
+  Claude Code prints the approval link and accepts the one-time code at its
+  terminal prompt. The same helper checks the saved identity and opens the
+  live cloud session picker.
+
+  ```sh
+  node tools/mcp/claude-code-profile.mjs login work
+  node tools/mcp/claude-code-profile.mjs status work
+  node tools/mcp/claude-code-profile.mjs sessions work
+  ```
+
+  The picker uses the alias's subscription login. Workspace API keys go in
+  `claude-managed` entries if you also use Managed Agents. A named profile's
+  MCP `list` reads its `apex-claude-agents.json` address book, using the existing
+  `{"version":1,"sessions":[...]}` format, and the private
+  `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
+  references. Use the picker to see live cloud history and open a transcript.
 
   For saved Grok CLI runs, select `provider: "grok-local"`. The MCP host
   sets `APEX_GROK_LOCAL_REGISTRY` to the absolute path of a private JSON file.

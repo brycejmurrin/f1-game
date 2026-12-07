@@ -100,7 +100,7 @@ export function runClaude(argv, { input = "", cwd = ROOT, signal, timeoutMs = 45
 
 export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
   /** The address book `remember` used to write; still read so a session that has one keeps its list. */
-  function readRegistry(profileDir) {
+  function rememberedSessions(profileDir) {
     const base = profileDir || root;
     const registry = profileDir ? path.join(profileDir, "apex-claude-agents.json") : path.join(root, "artifacts", "claude-agents.json");
     try {
@@ -110,15 +110,39 @@ export function createClaudeAgents({ root = ROOT, run = runClaude } = {}) {
       let data;
       try { data = JSON.parse(raw); } catch { throw fail("registry_invalid", "Cloud reference registry is not valid JSON"); }
       if (!object(data) || data.version !== 1 || !Array.isArray(data.sessions) || data.sessions.length > 1000 || data.sessions.some((s) => !object(s) || !SESSION.test(s.id) || typeof s.title !== "string" || s.title.length > 160)) throw fail("registry_invalid", "Invalid cloud reference registry");
-      return {
-        registryState: data.sessions.length ? "populated" : "empty",
-        sessions: data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) })),
-      };
+      return data.sessions.map((s) => ({ id: s.id, title: s.title, url: `https://claude.ai/code/${s.id}`, ...(typeof s.rememberedAt === "string" && { rememberedAt: s.rememberedAt.slice(0, 40) }) }));
     } catch (e) {
-      if (e.code === "ENOENT") return { registryState: "missing", sessions: [] };
+      if (e.code === "ENOENT") return null;
       if (profileDir && e.syscall) throw fail("registry_unavailable", "Could not read this profile's cloud reference registry.");
       throw e;
     }
+  }
+
+  function launchedSessions(profileDir) {
+    if (!profileDir) return null;
+    const registry = path.join(profileDir, "apex-f1-cloud-sessions");
+    try {
+      const info = fs.lstatSync(registry);
+      if (!info.isDirectory() || (info.mode & 0o077) !== 0 || info.uid !== process.getuid()) {
+        throw fail("registry_invalid", "The profile's launch registry must be a private directory owned by the MCP user.");
+      }
+      return fs.readdirSync(registry, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && SESSION.test(entry.name))
+        .map(({ name: id }) => ({ id, url: `https://claude.ai/code/${id}` }));
+    } catch (e) {
+      if (e.code === "ENOENT") return null;
+      if (e.syscall) throw fail("registry_unavailable", "Could not read this profile's launch registry.");
+      throw e;
+    }
+  }
+
+  function readRegistry(profileDir) {
+    const remembered = rememberedSessions(profileDir);
+    const launched = launchedSessions(profileDir);
+    const existing = new Set(remembered?.map(({ id }) => id));
+    const sessions = [...(remembered ?? []), ...(launched ?? []).filter(({ id }) => !existing.has(id))];
+    const registryState = sessions.length ? "populated" : remembered || launched ? "empty" : "missing";
+    return { registryState, sessions };
   }
   return async function handle(args, { signal, profileDir, cliEnv } = {}) {
     let r;

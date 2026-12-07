@@ -2181,6 +2181,11 @@
       "presentation": "native",
       "preserve": "Path-only stdout consumed by launcher"
     },
+    "tools/mcp/claude-code-profile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Private terminal sign-in and cloud picker, with an alias-scoped JSON identity check"
+    },
     "tools/mcp/debug-chrome.mjs": {
       "action": "keep-native",
       "presentation": "native",

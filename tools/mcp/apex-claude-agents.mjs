@@ -25,7 +25,15 @@ export function createClaudeTools({ root, mock = () => false, run, env = process
           const profileDir = selected?.profileDir;
           body = await handle(mock() ? { ...args, dryRun: true } : args,
             profileDir ? { ...context, profileDir, cliEnv: harnessCliEnv(env, "claude-code", profileDir) } : context);
-          if (profileDir) body.account = account;
+          if (profileDir) {
+            body.account = account;
+            if (!body.dryRun && args.verb === "list" && body.ok) {
+              body.hostPickerCommand = `node tools/mcp/claude-code-profile.mjs sessions ${account}`;
+            }
+            if (!body.dryRun && args.verb === "auth" && body.loggedIn === false) {
+              body.hostLoginCommand = `node tools/mcp/claude-code-profile.mjs login ${account}`;
+            }
+          }
           if (args.verb === "capabilities" && !body.dryRun && body.ok) {
             const accounts = listHarnessAccounts(config, "claude-code", env);
             if (accounts.length) body.accounts = accounts;

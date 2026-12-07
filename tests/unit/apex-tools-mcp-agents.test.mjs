@@ -6,9 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import Ajv from "ajv";
 import { ROOT, MCP, rpc, callCli, mkOutsideTemp } from "../helpers/apex-tools-mcp.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
 import { readHarnessSessions } from "../../tools/mcp/apex-harness-sessions.mjs";
 import { readHarnessIssue } from "../../tools/mcp/apex-harness-issue.mjs";
 import { createClaudeTools } from "../../tools/mcp/apex-claude-agents.mjs";
@@ -83,7 +84,7 @@ test("named harness reads use the chosen credential and bind paging to that acco
   assert.equal(issue.transcript.referencesOnPage, 1);
 });
 
-test("Claude Code aliases select private profiles and separate remembered cloud sessions", async (t) => {
+test("Claude Code aliases select private profiles and isolate both cloud registries", async (t) => {
   const root = mkOutsideTemp("apex-claude-profiles-");
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const work = path.join(root, "work");
@@ -93,6 +94,11 @@ test("Claude Code aliases select private profiles and separate remembered cloud 
     fs.writeFileSync(path.join(dir, "apex-claude-agents.json"), JSON.stringify({ version: 1,
       sessions: [{ id: `session_${account}`, title: account }] }));
   }
+  const launchDir = path.join(work, "apex-f1-cloud-sessions");
+  fs.mkdirSync(launchDir, { mode: 0o700 });
+  fs.writeFileSync(path.join(launchDir, "session_work"), "");
+  fs.writeFileSync(path.join(launchDir, "session_native"), "");
+  fs.symlinkSync(path.join(launchDir, "session_native"), path.join(launchDir, "session_link"));
   const seen = [];
   const { handlers } = createClaudeTools({ root, env: { APEX_HARNESS_ACCOUNTS: JSON.stringify({
     "claude-code": { work: { profileDir: work }, personal: { profileDir: personal } },
@@ -106,13 +112,38 @@ test("Claude Code aliases select private profiles and separate remembered cloud 
   const call = async (verb, account) => (await handlers.apex_claude_agents({ verb, account })).structuredContent;
   assert.deepEqual((await call("capabilities")).accounts.map(row => row.account), ["personal", "work"]);
   assert.equal((await call("list", "personal")).sessions[0].id, "session_personal");
-  assert.equal((await call("list", "work")).sessions[0].id, "session_work");
+  const workList = await call("list", "work");
+  assert.deepEqual(workList.sessions.map(({ id }) => id), ["session_work", "session_native"]);
+  assert.equal(workList.sessions[0].title, "work");
+  assert.equal(workList.hostPickerCommand, "node tools/mcp/claude-code-profile.mjs sessions work");
   await Promise.all([call("auth", "work"), call("auth", "personal")]);
   assert.deepEqual(seen.sort(), [personal, work].sort());
   assert.equal((await call("local-list", "work")).error, "bad_args");
+  fs.chmodSync(launchDir, 0o755);
+  assert.equal((await call("list", "work")).error, "registry_invalid");
   fs.chmodSync(work, 0o755);
   assert.equal((await call("auth", "work")).error, "account_profile_required");
   assert.equal(seen.length, 2);
+});
+
+test("Claude profile setup uses only the selected profile and requires a terminal for login", (t) => {
+  const root = mkOutsideTemp("apex-claude-profile-command-");
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "claude-fixture");
+  fs.writeFileSync(bin, `#!${process.execPath}
+if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY_B || process.env.CLAUDE_CODE_OAUTH_TOKEN) process.exit(2);
+if (process.argv.slice(2).join(" ") !== "auth status --json" || !process.env.CLAUDE_CONFIG_DIR) process.exit(3);
+console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "operator@example.test" }));
+`, { mode: 0o700 });
+  const env = { ...cleanEnv(), APEX_CLAUDE_BIN: bin, ANTHROPIC_API_KEY: "fixture-a", ANTHROPIC_API_KEY_B: "fixture-b",
+    CLAUDE_CODE_OAUTH_TOKEN: "fixture-token", APEX_HARNESS_ACCOUNTS: JSON.stringify({ "claude-code": { work: { profileDir: root } } }) };
+  const command = path.join(ROOT, "tools/mcp/claude-code-profile.mjs");
+  const status = spawnSync(process.execPath, [command, "status", "work"], { env, encoding: "utf8" });
+  assert.equal(status.status, 0, status.stderr);
+  assert.deepEqual(JSON.parse(status.stdout), { account: "work", signedIn: true, email: "operator@example.test" });
+  const login = spawnSync(process.execPath, [command, "login", "work"], { env, encoding: "utf8" });
+  assert.equal(login.status, 1);
+  assert.match(login.stderr, /interactive private terminal/);
 });
 
 test("named Grok CLI profiles receive only their own profile configuration", async (t) => {
