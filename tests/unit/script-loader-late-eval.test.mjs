@@ -2,8 +2,9 @@
  * deadline still evaluates when its fetch lands (HTML: removal does not cancel
  * "execute the script element"). A strict retry before that late evaluation
  * must not inject a second copy — its top-level const would throw a
- * redeclaration SyntaxError. The retry waits for the stranded copy; only a
- * fetch still silent after one more deadline gets a second tag.
+ * redeclaration SyntaxError. The retry waits one more deadline for the stranded
+ * copy; still silent then, it fails without a second tag (#9137 M1). Only a
+ * copy that has settled (late error) lets a later retry inject again.
  *
  * Run: node --test tests/unit/script-loader-late-eval.test.mjs
  */

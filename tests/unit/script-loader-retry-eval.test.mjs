@@ -268,10 +268,10 @@ test("an SRI load whose probe meets 429 or 408 retries and loads", async () => {
 });
 
 test("a load that ignores retry (deferInjectRetry) makes no SRI probe fetch", async () => {
-  for (const o of [{ strict: true, loaded: new Set() }, { transientRetry: false }]) {
+  for (const [files, o] of [[["x.js"], { strict: true, loaded: new Set() }], [["x.js"], { transientRetry: false }], [["x.js", "y.js"], { strict: true }]]) {
     const r = sriRig(async () => ({ ok: false, status: 503 }));
-    assert.equal(await r.ctx.ScriptLoader.create().load(["x.js"], [], o), false);
-    assert.equal(r.appended.length, 1);
+    assert.equal(await r.ctx.ScriptLoader.create().load(files, [], o), false);
+    assert.equal(r.appended.length, 1, "y.js has no integrity key, so only x.js is injected");
     assert.deepEqual(r.probes, [], "no body downloaded and hashed only to be discarded");
   }
 });
