@@ -269,6 +269,8 @@ test("losing results eligibility during a montage restores the finish and releas
 // Runs the REAL tickBody against the real ResultsCam, ReplayBuf and GameAudio
 // (engine.js on a recording AudioContext).
 const TICK = symbolSource("function tickBody(now) {");
+// tickBody's fixed step and its bank over physAcc live at module scope (#9052).
+const STEP = symbolSource("function physStep(") + "\n" + symbolSource("const _physBank = {") + ";";
 const FEED = "GameAudio.feedReplayScrub(soundOn && player, state === \"results\" && replayBuf.isScrubbing(), cars, naturalGear, rpmFor, rivalAudio, isWetAt, vTop);";
 
 function param(v) {
@@ -365,7 +367,7 @@ function highlightsRig({ sound = true } = {}) {
   });
   tickCtx.window = tickCtx;
   vm.runInContext(src("js/physics/consts.js"), tickCtx, { filename: absSrc("js/physics/consts.js") });
-  vm.runInContext(TICK, tickCtx, { filename: absSrc("js/game.js#tickBody") });
+  vm.runInContext(TICK + "\n" + STEP, tickCtx, { filename: absSrc("js/game.js#tickBody") });
   let now = 0;
   const frame = (n = 1) => { for (let i = 0; i < n; i++) { now += 1000 / 60; tickCtx.tickBody(now); } };
   return { tickCtx, frame, resultsCam, replayBuf, audio, field, player, rival };
@@ -666,7 +668,7 @@ function pausedSettingsRig({ mode = "30", hz = 60, preview = "" } = {}) {
   });
   vm.runInContext(src("js/perf/render-rate.js"), ctx, { filename: absSrc("js/perf/render-rate.js") });
   ctx.RenderRate.init({ isMobile: true });
-  vm.runInContext(TICK, ctx, { filename: absSrc("js/game.js#tickBody") });
+  vm.runInContext(TICK + "\n" + STEP, ctx, { filename: absSrc("js/game.js#tickBody") });
   let now = 0;
   const frame = (n) => { for (let i = 0; i < n; i++) { now += 1000 / hz; ctx.tickBody(now); } };
   frame(hz * 2);   // initial tier frames always present; auto cadence detection settles

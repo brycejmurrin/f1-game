@@ -78,7 +78,7 @@ let _furnHandles = null; // Set: A3 furniture collider handles
 let _carForce = [];      // per-car real force accumulated this tick (mirror↔dynamic)
 let _spallCool = [];     // per-car spall-burst cooldown (s), decremented each tick
 const _forceBuf = [];    // scratch: drained contact-force events, sorted deterministically
-const _forcePool = [];   // pooled {h1,h2,f} entries — drainForces never allocs per event
+const _forcePool = [];   // pooled {h1,h2,lo,hi,f} entries — drainForces never allocs per event
 let _lastForce = 0;      // max real force magnitude seen last tick (status)
 
 // ── A2: marbles (separate seeded sub-pool, cosmetic only — never touches grip) ─
@@ -750,6 +750,25 @@ function marbleGrip(c) {
   return n ? Math.max(MARBLE_GRIP_MIN, 1 - n * MARBLE_GRIP_PER) : 1;
 }
 
+// drainForces' event sink and sort key: the pair (lo, hi) is normalised once per event,
+// not per compare; the order (lo, hi, rounded force; stable) is unchanged (#9052).
+// _forceBuf's length is the drain count: pool slot n holds the n-th event this tick.
+function drainForceEvent(e) {
+  const n = _forceBuf.length;
+  let ent = _forcePool[n];
+  if (!ent) ent = _forcePool[n] = { h1: 0, h2: 0, lo: 0, hi: 0, f: 0 };
+  const h1 = e.collider1(), h2 = e.collider2();
+  ent.h1 = h1; ent.h2 = h2;
+  ent.lo = Math.min(h1, h2); ent.hi = Math.max(h1, h2);
+  ent.f = e.totalForceMagnitude();
+  _forceBuf.push(ent);
+}
+function byForcePair(a, b) {
+  if (a.lo !== b.lo) return a.lo - b.lo;
+  if (a.hi !== b.hi) return a.hi - b.hi;
+  return Math.round(a.f) - Math.round(b.f);
+}
+
 function drainForces(cars) {
   for (let i = 0; i < _carForce.length; i++) _carForce[i] = 0;
   if (_carForce.length !== cars.length) {
@@ -762,24 +781,9 @@ function drainForces(cars) {
   if (!events) { _forceBuf.length = 0; _lastForce = 0; return; }
   // Pool the {h1,h2,f} entries: contact storms would otherwise alloc one object
   // per event every tick. Grow _forcePool to the high-water mark; never shrink it.
-  let n = 0;
-  events.drainContactForceEvents((e) => {
-    let ent = _forcePool[n];
-    if (!ent) ent = _forcePool[n] = { h1: 0, h2: 0, f: 0 };
-    ent.h1 = e.collider1();
-    ent.h2 = e.collider2();
-    ent.f = e.totalForceMagnitude();
-    n++;
-  });
-  _forceBuf.length = n;
-  for (let i = 0; i < n; i++) _forceBuf[i] = _forcePool[i];
-  _forceBuf.sort((a, b) => {
-    const a1 = Math.min(a.h1, a.h2), a2 = Math.max(a.h1, a.h2);
-    const b1 = Math.min(b.h1, b.h2), b2 = Math.max(b.h1, b.h2);
-    if (a1 !== b1) return a1 - b1;
-    if (a2 !== b2) return a2 - b2;
-    return Math.round(a.f) - Math.round(b.f);
-  });
+  _forceBuf.length = 0;
+  events.drainContactForceEvents(drainForceEvent);   // module-scope callback: no closure per step (#9052)
+  _forceBuf.sort(byForcePair);   // sorts the buffer; the pool keeps drain order
   let lf = 0;
   for (const ev of _forceBuf) {
     const ci = colliderCar.has(ev.h1) ? colliderCar.get(ev.h1)
