@@ -18,8 +18,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const FRAG_DIR = path.join(ROOT, "tests/data/tools-help-offenders.d");
 const ENTRY = /^#!|process\.argv/m;
 const HELP = /exitIfHelp|strictFlags|argGate|["'`]--help["'`]|["'`]-h["'`]/;

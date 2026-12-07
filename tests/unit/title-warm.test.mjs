@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
 
 function rig({ phone = false, saveData = false, stored = null, build = "1700", home = false, warmable = true } = {}) {
   const els = {

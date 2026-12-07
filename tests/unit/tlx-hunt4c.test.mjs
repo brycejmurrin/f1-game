@@ -19,9 +19,11 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
+
 const SHADOW = read("js/render/three/tlx-shadow.js");
 const TLX = read("js/render/three/tlx.js");
 // The mirror target's shape and mip rules (tlx-mirror.js, carved from tlx.js in #7875 PR B), evaluated INSIDE the

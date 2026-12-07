@@ -8,9 +8,10 @@ import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+
 
 test("tsl-post exposes fixed H/V blur and per-mip bloom materials with unique keys", () => {
   const src = read("js/render/three/tsl-post.js");

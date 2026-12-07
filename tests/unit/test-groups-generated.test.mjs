@@ -18,8 +18,10 @@ import { loadGroups, commandFor, expandedCommand, expandScript, expandScripts, f
   renderGroupsJson, renderPkg, resolveGroupArgv, resolveUnions, wrapperGroup, NODE_TEST_TIMEOUT_MS } from "../../tools/gen/gen-test-groups.mjs";
 import { parseRunGroupArgs } from "../../tools/ci/run-group.mjs";
 import { TOOLING_FAST_FILES } from "../../tools/ci/tooling-fast.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const doc = loadGroups();
 

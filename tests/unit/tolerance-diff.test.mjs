@@ -7,8 +7,10 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { check, loosenings, parseDiff, loadExceptions } from "../../tools/check/tolerance-diff.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 // One production hunk every fixture diff carries (the check only runs when production code changed).
 const PROD_HUNK = ["diff --git a/js/game.js b/js/game.js", "--- a/js/game.js", "+++ b/js/game.js", "@@ -5 +5 @@", "-let a = 1;", "+let a = 2;"];
 const diff = (testFile, removed, added, { prod = true } = {}) => [

@@ -10,8 +10,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const FILE = path.join(ROOT, "js/render/three/tlx-post.js");
 const SRC = fs.readFileSync(FILE, "utf8");
 

@@ -10,6 +10,8 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
 
 const rd = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
 const DBG = "js/render/three/tlx-debug.js";
@@ -81,7 +83,7 @@ test("load order: lazy (not eager) and before tlx.js", () => {
 // them; a live THREE object in one (cacheState().tex, #7299) is circular and killed both TLX census legs.
 installThreeGlobals();
 globalThis.Log = globalThis.Log || { info() {}, warn() {}, error() {}, debug() {} };
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
 const THREE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.webgpu.min.js")).href);
 const TSL = THREE.TSL;
 
