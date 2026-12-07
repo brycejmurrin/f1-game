@@ -198,3 +198,23 @@ test("a wrong-shape seat.prism / foundation call warns once and emits nothing", 
   assert.equal(warns.filter((w) => /seat\.prism\(\) called with the wrong shape/.test(w)).length, 1, "seat.prism warns once");
   assert.equal(warns.filter((w) => /foundation\(\) called with the wrong shape/.test(w)).length, 1, "foundation warns once");
 });
+
+test("gridshellCanopy checks all four feet before emitting any (#9058 row 2)", () => {
+  const Identity = load("js/track/scenery/identity.js", "SceneryIdentity", { TrackGeom: Geom });
+  const cyls = [], noted = [];
+  let boxCalls = 0, rejectAt = 4;
+  const id = Identity.create({
+    out: {}, track: {}, n: 1, hw: [6], px: [0], py: [0], pz: [0], NIGHT: true,
+    addBox: () => true, addCyl: (o, c) => { cyls.push(c); return true; }, rejRad: () => false,
+    rejBox: () => ++boxCalls === rejectAt, addFrustum: () => true,
+    vadd: Geom.vadd, hash: () => 0.5, upOf: () => [0, 1, 0], noteSuppressed: (k) => noted.push(k),
+  });
+  // A blocked 4th foot: no orphan posts (base emitted three 9.9 m struts).
+  id.gridshellCanopy([0, 0, 0], null, {});
+  assert.equal(cyls.length, 0, "a late foot reject leaves nothing behind");
+  assert.deepEqual(noted, ["gridshellCanopy"]);
+  // All four clear: the four feet land.
+  boxCalls = 0; rejectAt = -1;
+  id.gridshellCanopy([0, 0, 0], null, {});
+  assert.ok(cyls.length >= 4, `four feet emitted (got ${cyls.length})`);
+});

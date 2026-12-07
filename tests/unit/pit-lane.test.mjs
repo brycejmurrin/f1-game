@@ -2080,3 +2080,19 @@ test("every circuit without pit.bays === false keeps its garage bays (#5699 row 
   }
   assert.deepEqual(lost, []);
 });
+
+test("the exit budget counts the row build() places, not a fixed twelve (#9058 row 3)", () => {
+  // Fourteen teams: a row two bays longer than today's grid. A short entry
+  // (a bend 200 m before the line) and a bend 180 m after it make window()
+  // pull the exit back inside its budget; a budget sized for twelve pulled it
+  // far enough that fourteen no longer fit, and build() dropped EVERY bay.
+  const ctx = vm.createContext({ Math, console, Object, Array, Number, JSON, isFinite, Float32Array });
+  ctx.Teams = { LIST: Array.from({ length: 14 }, (_, i) => ({ id: i === 13 ? "custom" : "team" + i })) };
+  vm.runInContext(readFileSync(join(ROOT, "js/track/core/pit.js"), "utf8"), ctx, { filename: absSrc("js/track/core/pit.js") });
+  const T = vm.runInContext("TrackPit", ctx);
+  assert.equal(T.row().length, 14);
+  const L = 5000, track = { total: L, n: 1250, def: {} };
+  const curv = (_t, s) => ((s > 180 && s < 240) || (s > L - 260 && s < L - 200) ? 0.02 : 0);
+  const m = T.build(track, {}, curv);
+  assert.ok(m.hasBays, "every bay is kept");
+});

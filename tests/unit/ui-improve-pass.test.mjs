@@ -920,13 +920,7 @@ test("track select + circuit detail: readable selected title, sheet chrome, wrap
     "strip end pad is one chip plus --pad so the last flag clears the edge");
   assert.equal(decl(sel, "#sel-car small", "white-space"), "normal",
     "CHANGE CAR team name wraps at ~500 instead of SCUDERIA FERR…");
-  assert.equal(decl(sel, "#sel-tracks .track-group-head", "max-height"), "none",
-    "CLASSICS vertical label is not chip-capped");
-  assert.equal(decl(sel, '#sel-inner[data-density="compact"] #sel-tracks .track-group-head', "display"), "none",
-    "compact strip: the chip already names CLASSICS, so the squeezed divider goes");
-  assert.ok(rulesFor(sel, /#sel-tracks \.track-group-head/).some((r) =>
-    r.context.includes("@container sheet (max-width: 520px)") && r.decls.get("display") === "none"),
-    "~500 width hides the vertical CLASSICS divider even when density is still normal");
+  assert.equal(rulesFor(sel, /track-group-head/).length, 0, "#9047: the divider has no producer, so no rule styles it");
   const lowerThirdDd = rulesFor(sel, /#sel-inner\[data-density="compact"\]:not\(\[data-shape="tall"\]\) #sel-preview-meta dd/)[0];
   assert.ok(lowerThirdDd, "the phone card's stats carry their own white-space rule");
   // #5153 gap 13: the two numbers ride on the still as ONE band, so they stay on one line (the values are
