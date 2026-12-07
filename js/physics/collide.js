@@ -53,7 +53,7 @@ const Collide = (() => {
     if (!(a > YAW_LO)) return 0;               // NaN-safe: falls to 0
     if (a >= YAW_HI) return 1;
     const t = (a - YAW_LO) / (YAW_HI - YAW_LO);
-    return t * t * (3 - 2 * t);                // smoothstep, C1 at both ends
+    return M4.smoothstep(t);                   // C1 Hermite ease (mat4.js); early returns bound a
   }
   // Support half-widths of one car along the tangent / across it.
   // Deploy tip added k===0 early returns on extLong/extLat; this PR replaced
