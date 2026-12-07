@@ -7,17 +7,9 @@
 (window.TrackScenery = window.TrackScenery || {})["redbull"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, px, pz, py, pyMin, hw, ds, hash, every, addBox, vadd, mountain, hedge, grandstandEx, spectatorHill, bleacher, scaffoldStand, broadleafFall, building, motorhome, tower, billboard, marshalPost, fence, guardrail, tyreWall, wall, anchor, along, addCyl, addCone, addPrism, onTrack, forestEdge, ATM, pal, drape, drapeRun, modelGroup, overheadSpan, cameraTower, broadcastCompound, landmarkKit } = api;
-      // backdrop() culls at its anchor point with onTrack(x, z, sz[0]/2 + 6).
-      // Ask the same question first, so a hill that overlaps a parallel stretch
-      // is skipped instead of staged and dropped (295 per build here
-      // before this wrapper; verify-track's guard-drop report shows what is left). Same node,
-      // side and XZ as the engine's own test; the props that survive are the
-      // props that always did (graph-parity).
-      const backdrop = (k, side, dist, sz, col) => {
-        const a = anchor(k, side, dist);
-        if (onTrack(a.c[0], a.c[2], sz[0] / 2 + 6)) return;
-        api.backdrop(k, side, dist, sz, col);
-      };
+      // Shared pre-cull: the same onTrack question backdrop asks, before the
+      // hill is staged (295 per build before the wrapper). The skip stays silent.
+      const backdrop = SceneryGuards.preCullBackdrop(api);
 
 
       if (ATM && ATM.alpineGreen) {

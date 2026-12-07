@@ -951,6 +951,9 @@ test("Sector M fascia attaches to track-facing walls and canopy fits its declare
   let spec;
   const api = new Proxy({
     n, px: Array(n).fill(0), pz: Array(n).fill(0), pyMin: 0, out: {}, MAT: Geom.MAT,
+    // The scenery reads the built pit side. This stub has no TrackPit build;
+    // Interlagos's def is side -1, so the tribuna opposite it is +1.
+    track: { pit: { side: -1 } },
     K: s => Math.round(s * n) % n, hash: () => 0.25, onTrack: () => false,
     vadd: Geom.vadd, groundYAt: () => 0, terrainYAt: () => 0,
     lapBounds: () => ({ cx: 0, cz: 0 }),   // the São Paulo bowl ring centres on it

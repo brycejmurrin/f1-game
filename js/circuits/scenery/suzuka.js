@@ -17,9 +17,9 @@
       // Pit side (def `pit.side`): the pits are on the driver's RIGHT of the main
       // straight, on the Esses side (FIA 2026 Japanese GP Circuit Map + Pit Lane
       // drawing). Race control, paddock and hospitality stand behind the garages
-      // on PIT; the main grandstand V1/V2 faces them across the straight on STAND.
+      // on the pit side; the main grandstand V1/V2 faces them across the straight on STAND.
       // Precedent: scenery/mexico.js. Motopia/hotel stay on -1 (not pit-keyed).
-      const PIT = 1, STAND = -PIT;
+      const pitSide = SceneryGuards.pitSide(api.track), STAND = -pitSide;
 
       // ── Suzuka palette ──────────────────────────────────────────────────────
       const navy      = [0.18, 0.26, 0.46];
@@ -333,7 +333,7 @@
 
       const RC_GAP = 38, BC_GAP = 46, HOSP_GAP = 58;
       if (circuitKit) {
-        // The pits are on PIT (def `pit.side`); the engine's pit complex builds
+        // The pits are on the pit side (def `pit.side`); the engine's pit complex builds
         // the garages there, so the file's own kit pit building (always a no-op
         // under the complex) is dropped. Race control and the paddock stand
         // BEHIND the garages on the pit side, opposite the main grandstand.
@@ -345,33 +345,33 @@
         // 35 % setback) whose ground floor fronts the anchor plane, so it
         // reads as the paddock-side race-control block, not a lone pillar.
         circuitKit.raceControl({
-          id: "kit:suzuka:race-control", frac: 0.995, side: PIT, gap: RC_GAP,
+          id: "kit:suzuka:race-control", frac: 0.995, side: pitSide, gap: RC_GAP,
           size: [14, 22, 26], levels: 4, required: true,
         });
       }
       {
         const rk = Math.round(n * 0.995) % n;
-        const rc = anchor(rk, PIT, RC_GAP), rb = [rc.r, rc.u, rc.t];
+        const rc = anchor(rk, pitSide, RC_GAP), rb = [rc.r, rc.u, rc.t];
         // Top level (i = 3 of 4): 16.5–22 m, scale 1 - 3/4·0.35 → its
         // track-facing wall is set back 14·(1-0.7375)/2 = 1.84 m from the
         // ground-floor face at the anchor plane. Clock hangs on that wall.
         // rc.r is the track's right vector on either side: the setback runs
-        // AWAY from the road (+PIT), the clock parts stand TOWARD it (-PIT).
-        const faceC = vadd(vadd(rc.c, rc.u, 19.2), rc.r, PIT * 1.84);
+        // AWAY from the road (+pitSide), the clock parts stand TOWARD it (-pitSide).
+        const faceC = vadd(vadd(rc.c, rc.u, 19.2), rc.r, pitSide * 1.84);
         modelGroup("kit:suzuka:race-control-clock", {
           center: faceC, size: [1.2, 5.4, 5.4], basis: rb,
         }, (stage) => {
-          addBox(stage, vadd(faceC, rc.r, -PIT * 0.05), [0.3, 5.0, 5.0], navy, rb);            // housing surround
-          addCyl(stage, vadd(faceC, rc.r, -PIT * 0.22), 2.3, 0.22, [0.96, 0.96, 0.94], 16, [rc.u, rc.r, rc.t]);  // white face
-          addCyl(stage, vadd(faceC, rc.r, -PIT * 0.45), 2.45, 0.14, navy, 16, [rc.u, rc.r, rc.t]);               // rim
-          addBox(stage, vadd(faceC, rc.r, -PIT * 0.32), [0.14, 0.32, 1.5], navy, rb);          // hour hand
-          addBox(stage, vadd(faceC, rc.r, -PIT * 0.32), [0.14, 1.85, 0.14], navy, rb);         // minute hand
+          addBox(stage, vadd(faceC, rc.r, -pitSide * 0.05), [0.3, 5.0, 5.0], navy, rb);            // housing surround
+          addCyl(stage, vadd(faceC, rc.r, -pitSide * 0.22), 2.3, 0.22, [0.96, 0.96, 0.94], 16, [rc.u, rc.r, rc.t]);  // white face
+          addCyl(stage, vadd(faceC, rc.r, -pitSide * 0.45), 2.45, 0.14, navy, 16, [rc.u, rc.r, rc.t]);               // rim
+          addBox(stage, vadd(faceC, rc.r, -pitSide * 0.32), [0.14, 0.32, 1.5], navy, rb);          // hour hand
+          addBox(stage, vadd(faceC, rc.r, -pitSide * 0.32), [0.14, 1.85, 0.14], navy, rb);         // minute hand
         }, { required: true });
       }
-      broadcastCompound(Math.round(n * 0.992) % n, PIT, BC_GAP, { vans: 3, dishes: 2, mastH: 9 });
+      broadcastCompound(Math.round(n * 0.992) % n, pitSide, BC_GAP, { vans: 3, dishes: 2, mastH: 9 });
       if (circuitKit) {
         circuitKit.hospitality({
-          id: "kit:suzuka:paddock-hospitality", frac: 0.975, side: PIT, gap: HOSP_GAP,
+          id: "kit:suzuka:paddock-hospitality", frac: 0.975, side: pitSide, gap: HOSP_GAP,
           size: [18, 9, 34], modules: 5, required: true,
         });
         circuitKit.marshalShelter({
@@ -404,13 +404,13 @@
       }
 
       // ── Tall pit/paddock long grey box — wave-3 hero opposite main stand ──
-      // Research: long low grey box + slab roof on the pit side (PIT). Sit BEHIND
+      // Research: long low grey box + slab roof on the pit side. Sit BEHIND
       // the engine pit complex so we do not fight the garage footprint.
       {
-        // Gap 68 (was 42 on -1, where the pit complex superseded it): on PIT it
+        // Gap 68 (was 42 on -1, where the pit complex superseded it): on the pit side it
         // ships, and at 42 it stood inside race control (clip-audit 5.04 m at
         // frac 0.995), so it sits one race-control depth further back.
-        const a = anchor(K(0.0), PIT, 68);
+        const a = anchor(K(0.0), pitSide, 68);
         if (!onTrack(a.c[0], a.c[2], 28)) {
           const b = [a.r, a.u, a.t];
           const GREY = [0.62, 0.64, 0.68], GREY_D = [0.48, 0.50, 0.54], WHITE = [0.90, 0.91, 0.93];
@@ -882,7 +882,7 @@
       });
 
       stand(0.00,  STAND, 15, 52, { livery: "navy", tiers: 2, roof: "cantilever",
-        suites: true, endWalls: true, pylons: true }); // Main grandstand V1/V2 — STAND, opposite the pits (PIT); navy base under the Honda crown accent
+        suites: true, endWalls: true, pylons: true }); // Main grandstand V1/V2 — STAND, opposite the pits; navy base under the Honda crown accent
       // Stepped dark-blue seating rows — wave-3 identity under the main canopy.
       {
         const a = anchor(K(0.0), STAND, 18);
@@ -1079,7 +1079,7 @@
       // bakedModel is a pure enhancement (false when the pack lacks the id) and
       // carries its own road guard; ids stay string literals so ensureScenery
       // fetches them. Tents behind the paddock, TV camera pods at the big corners.
-      for (const s of [0.96, 0.985, 0.01]) bakedModel("k_tentlong", K(s), PIT, 95, { scale: 2.4 });
+      for (const s of [0.96, 0.985, 0.01]) bakedModel("k_tentlong", K(s), pitSide, 95, { scale: 2.4 });
       for (const [s, side] of [[0.1198, 1], [0.3404, 1], [0.4213, 1], [0.8549, 1], [0.9275, 1]])
         bakedModel("k_camera_exclusive", K(s), side, 13, { scale: 3 });
     };
