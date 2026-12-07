@@ -9,10 +9,12 @@ import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 const SRC = new URL("../../js/render/three/tlx-chunked.js", import.meta.url);
 const CHUNK_BINS = fs.readFileSync(new URL("../../js/render/shared/chunk-bins.js", import.meta.url), "utf8").replace(/^const\b/gm, "var");
 

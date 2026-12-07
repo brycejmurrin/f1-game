@@ -23,11 +23,13 @@ import { gameSource } from "../helpers/game-source.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
+
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334)
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
 const TLX = read("js/render/three/tlx.js");
 
 installThreeGlobals();

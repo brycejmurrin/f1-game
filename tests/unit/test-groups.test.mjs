@@ -21,9 +21,11 @@ import { fileURLToPath } from "node:url";
 import { expandScripts } from "../../tools/gen/gen-test-groups.mjs";
 import { RULES } from "../../tools/ci/pick-tests.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+
+
 const pkg = JSON.parse(read("package.json"));
 
 const GROUPS = Object.keys(pkg.scripts)

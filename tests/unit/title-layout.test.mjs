@@ -17,9 +17,11 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
+
+
+
 const SHELL = read("index.html");
 const CSS = read("css/responsive.css");
 const plain = (o) => JSON.parse(JSON.stringify(o));

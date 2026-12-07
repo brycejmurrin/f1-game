@@ -19,8 +19,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const UNIT = path.join(ROOT, "tests", "unit");
 const SELF = path.basename(fileURLToPath(import.meta.url));
 const ALLOWED = new Set(["dropped-group-runs.test.mjs", "f1-dev-tools.test.mjs", "git-fixture-env.test.mjs",

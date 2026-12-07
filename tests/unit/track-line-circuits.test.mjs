@@ -14,6 +14,8 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
 
 const require2 = createRequire(import.meta.url);
 const { buildContext } = require2("../../tools/track/verify-track.cjs");
@@ -22,7 +24,7 @@ const Tracks = buildContext();
 // no absolute speed here reaches anything (PHYSICS.md §curvature channels).
 // The cornering, top-speed, brake and accel budgets are the DRIVING LINE's own
 // build() fallbacks (DrivingLine.DEFAULTS), read from the module, not copied.
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 function loadDrivingLine() {
   const sandbox = { Math, Float32Array, console, M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) } };
   sandbox.window = sandbox;

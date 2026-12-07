@@ -16,8 +16,10 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const source = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function boot() {

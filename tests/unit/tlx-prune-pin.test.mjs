@@ -19,8 +19,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fnSource } from "../helpers/fn-source.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 
 /** Lift PRUNE_* and prunePool with the four closure names it reads. */

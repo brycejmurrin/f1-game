@@ -14,6 +14,8 @@ import {
   withMutant, makeShadowTree, sweepStaleShadows,
 } from "../../tools/check/twin-fidelity.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
 
 const MATRIX = JSON.parse(fs.readFileSync(new URL("../data/mutants.json", import.meta.url), "utf8"));
 
@@ -136,7 +138,7 @@ test("the fidelity CLI reports an unknown selector as a caller error", () => {
 // that SIGINT or a spawn timeout skips — leaving broken product code in the tree.
 // A run now mutates a shadow copy; the real file must be byte-identical while
 // the mutant is live, not merely after the restore.
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+
 const sha = (abs) => crypto.createHash("sha256").update(fs.readFileSync(abs)).digest("hex");
 
 test("a run never modifies the real source — the mutant lives only in the shadow tree", () => {

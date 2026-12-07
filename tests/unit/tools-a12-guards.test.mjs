@@ -9,9 +9,10 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
 
 function fixture(prefix) {
   fs.mkdirSync(path.join(ROOT, "scratch"), { recursive: true });

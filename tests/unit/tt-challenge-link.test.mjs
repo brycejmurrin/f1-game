@@ -12,9 +12,11 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { seedHash32 } from "../helpers/seed-hash32.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
+
 const lap = JSON.parse(read("tests/fixtures/ghost-monza-short.json"));   // a recorded lap (js/car/ghost.js shape)
 
 // One fresh "profile": its own realm, no storage at all (a read of localStorage throws).

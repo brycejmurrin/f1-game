@@ -16,8 +16,10 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import * as THREE from "../../vendor/three-0.187.0/three.webgpu.min.js";
 import { installThreeGlobals } from "../helpers/fake-webgl2.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const DIR = path.join(ROOT, "js/render/three");
 const utilSrc = fs.readFileSync(path.join(DIR, "tlx-util.js"), "utf8");
 const uctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray, performance, setTimeout, document: { createElement: () => ({}) } });

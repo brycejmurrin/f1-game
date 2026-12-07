@@ -14,8 +14,10 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PhysicsConsts } from "../helpers/physics-consts.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const BLOCKER_HALF_W = 2.2, TOW_HALF_W = 4, TOW_RANGE = 34;
 const TRAFFIC_BUCKET_M = TOW_RANGE;
 

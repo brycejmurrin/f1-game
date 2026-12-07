@@ -14,8 +14,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
+
+
 const strip = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 test("canary: screenUV appears only as the import and the identity fallback", () => {
@@ -240,6 +240,8 @@ test("texture rebind updates ratio and edge clamp immediately, without a global 
 // Assert uniforms at submission, not only after present() has completed.
 import * as RealThree from "../../vendor/three-0.187.0/three.webgpu.min.js";
 import { withTlxUtil } from "../helpers/tlx-util-vm.mjs";   // TLX files release through TLXUtil (#7334)
+import { ROOT, read } from "../helpers/root.mjs";
+
 function postFixture() {
   const ctx = { Log: { info() {}, warn() {} }, localStorage: { getItem() { return null; } } };
   ctx.window = ctx; vm.createContext(withTlxUtil(ctx));
