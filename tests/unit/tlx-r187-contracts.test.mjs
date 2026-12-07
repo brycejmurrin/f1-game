@@ -14,9 +14,11 @@ import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 import { withTlxUtil } from "../helpers/tlx-util-vm.mjs";   // TLX files release through TLXUtil (#7334)
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
+
 const TLX = read("js/render/three/tlx.js");
 const CHUNKED = read("js/render/three/tlx-chunked.js");
 const code = (s) => s.replace(/^[ \t]*\/\/.*$/gm, "");

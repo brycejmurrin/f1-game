@@ -10,8 +10,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const require = createRequire(import.meta.url);
 const MANIFEST = require("../../tools/manifest.cjs");
 const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");

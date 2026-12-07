@@ -14,11 +14,13 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withTlxUtil, seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
+
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334): new Function slices read the global
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
 const TLX = read("js/render/three/tlx.js");
 const MATPACK = read("js/render/three/tlx-matpack.js");
 const CORE = await import(pathToFileURL(path.join(ROOT, "vendor/three-0.187.0/three.core.min.js")).href);

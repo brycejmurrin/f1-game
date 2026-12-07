@@ -15,9 +15,11 @@ import vm from "node:vm";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+
+
+
 const TLX = read("js/render/three/tlx.js");
 const CAR_DRAW = read("js/car/car-draw.js");
 const GAME = read("js/game.js");

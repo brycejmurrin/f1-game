@@ -10,8 +10,10 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const TLX_SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 const SH_SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-shadow.js"), "utf8");
 

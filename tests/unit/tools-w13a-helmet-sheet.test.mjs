@@ -5,8 +5,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const TOOL = join(ROOT, "tools/car/helmet-sheet.mjs");
 
 test("helmet-sheet creates parent dirs for a nested --out under scratch/renders", () => {

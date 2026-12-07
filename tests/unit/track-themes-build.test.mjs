@@ -20,9 +20,11 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { ROOT } from "../helpers/root.mjs";
+
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
 const { buildContext, verifyDef, customContext, customDef } = require(path.join(ROOT, "tools/track/verify-track.cjs"));
 
 const SEEDS = [7, 23];

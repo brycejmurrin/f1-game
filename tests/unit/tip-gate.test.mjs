@@ -11,8 +11,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { runTipGate, tipView, failedTests, TIP_GATE_TESTS, gitReason, ownWorktreePath } from "../../tools/ci/lib/tip-gate.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = new URL("../../", import.meta.url).pathname;
+
+
 /** A fixture path no tree carries, built so the source-path lint does not read it as a reference. */
 const U = (name) => ["tests", "unit", `${name}.test.mjs`].join("/");
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };

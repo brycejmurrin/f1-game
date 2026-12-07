@@ -11,8 +11,10 @@ import { commitMerge } from "../../tools/ci/deploy.mjs";
 import { returnTo, leftoverAction, headMoved } from "../../tools/ci/sync-pr.mjs";
 import { parseTestBgArgv, shQuote } from "../../tools/ci/test-bg.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const ok = (out = "") => ({ code: 0, out, err: "" });
 
 test("commitMerge stages EVERY regenerated file before the merge commit", () => {

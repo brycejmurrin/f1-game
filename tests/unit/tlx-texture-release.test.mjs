@@ -20,10 +20,12 @@ import { loadCrests } from "../../tools/car/crest-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { withTlxUtil, seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { ROOT } from "../helpers/root.mjs";
+
 
 seedTlxUtil();   // TLX files release through TLXUtil at call time (#7334): new Function slices read the global
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
 const TEXPOOL_SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-texpool.js"), "utf8");
 const TLX = fs.readFileSync(path.join(ROOT, "js/render/three/tlx.js"), "utf8");
 const FX = fs.readFileSync(path.join(ROOT, "js/render/three/tsl-fx.js"), "utf8");

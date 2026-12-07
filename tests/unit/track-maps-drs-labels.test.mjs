@@ -11,8 +11,10 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+
 const rel = "js/ui/track-maps.js";
 const sb = { Math, Array, Object, JSON, Number, String, Map, Set, isFinite, isNaN, console, devicePixelRatio: 1 };
 sb.window = sb;

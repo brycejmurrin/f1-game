@@ -24,8 +24,10 @@ import inspector from "node:inspector";
 import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const require = createRequire(import.meta.url);
 const M = require(path.join(ROOT, "tools", "manifest.cjs"));
 

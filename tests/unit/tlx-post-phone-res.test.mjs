@@ -6,8 +6,10 @@ import fs from "node:fs";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 const SRC = fs.readFileSync(path.join(ROOT, "js/render/three/tlx-post.js"), "utf8");
 
 test("tlx-post declares a phone post working size distinct from the scene", () => {

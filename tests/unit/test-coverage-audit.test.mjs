@@ -29,8 +29,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditCoverage } from "../../tools/ci/test-coverage-audit.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+
 
 test("project-wide scripts do not count as topical coverage", () => {
   const result = auditCoverage(
