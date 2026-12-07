@@ -67,7 +67,7 @@ test("afterOverlay resets session flow without needing forgetGp or unused wire f
 test("MenuTeardown: a stale endQuit release does not clear a newer quit's cover", () => {
   const raf = [];
   const ctx = {
-    PerfGov: { softwareRaster: () => true },
+    PerfGov: { softwareRaster: () => true, isSoftware: () => true },
     requestAnimationFrame: (fn) => raf.push(fn),
     setTimeout: () => 1, clearTimeout: () => {},
     performance: { now: () => 0 },
@@ -93,7 +93,7 @@ test("MenuTeardown: a stale endQuit release does not clear a newer quit's cover"
 test("MenuTeardown.deferQuitTail runs its continuation after the deferred tail", () => {
   const raf = [], timers = [], order = [];
   const ctx = {
-    PerfGov: { softwareRaster: () => true },
+    PerfGov: { softwareRaster: () => true, isSoftware: () => true },
     requestAnimationFrame: (fn) => raf.push(fn),
     setTimeout: (fn) => timers.push(fn), clearTimeout: () => {},
     performance: { now: () => 0 },
