@@ -157,6 +157,7 @@ const BUNDLES = {
   // PACK DECODE (LAZY_PACK_DECODE, #8014 m2): the material strips' PNG inflate / unfilter. Assets._decodeStrip awaits
   // this door (through LazyBundles.live()) before a strip; a miss decodes that strip with ImageBitmaps and retries next.
   packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode module", {
+    "js/render/shared/png-strip.js": () => typeof PngStripCore !== "undefined",
     "js/render/shared/pack-decode.js": () => typeof PackDecode !== "undefined",
   }),
   // DEFERRED 2048 LIVERY ATLAS (LAZY_DECAL_CACHE, #8015 m1): car-draw's stub schedulePlayerHiRes opens this door on the

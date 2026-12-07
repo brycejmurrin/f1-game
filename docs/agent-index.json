@@ -5078,6 +5078,11 @@
       "roster": "LAZY_PACK_DECODE"
     },
     {
+      "path": "js/render/shared/png-strip.js",
+      "global": "PngStripCore",
+      "roster": "LAZY_PACK_DECODE"
+    },
+    {
       "path": "js/render/shared/post-common.js",
       "global": "PostCommon",
       "roster": "tag"

@@ -141,7 +141,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `mesh-detail-subdivide.js` | `MeshDetailSubdivide` | LAZY_TRACK_BUILD | MeshDetailSubdivide: the Loop and modified-Butterfly body of MeshDetail.subdivide (creases, corners, limit, keepBounds). |
 | `mesh-detail.js` | `MeshDetail` | LAZY_TRACK_BUILD | MeshDetail: the shared geometry-refinement kit for procedural meshes (subdivide, bevel, normals, simplify). |
 | `gfx-hi.js` | `GfxHi` | LAZY_GFX_HI | GfxHi: the desktop EXTREME / CINEMA render and perf extras (GfxQuality.detail() >= 2). |
-| `pack-decode.js` | `PackDecode` | LAZY_PACK_DECODE | PackDecode: the material strips' own bytes, no GPU (#8014 m2, #7489 P9b). |
+| `png-strip.js` | `PngStripCore` | LAZY_PACK_DECODE | PngStripCore: the one pack-strip PNG reader (#7926 m11, #8341 row 6). |
+| `pack-decode.js` | `PackDecode` | LAZY_PACK_DECODE | PackDecode: the page side of the one pack-strip reader (#7926 m11). |
 
 **`js/perf/`**
 

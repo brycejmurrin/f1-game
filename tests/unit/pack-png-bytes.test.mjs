@@ -52,7 +52,8 @@ function loader({ ls = {}, decompress = true, files = {}, stream = Decompression
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   seedLog(sandbox);
-  // PackDecode is LAZY_PACK_DECODE (#8014 m2): resident here, as after its door resolved on the page.
+  // PngStripCore then PackDecode (LAZY_PACK_DECODE, #7926 m11): resident here, as after the door.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/png-strip.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/png-strip.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(SRC, sandbox, { filename: absSrc("js/render/shared/assets.js") });
   const A = sandbox.Assets;
