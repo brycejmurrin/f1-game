@@ -26,11 +26,12 @@ node tools/check/extract-module.mjs js/game.js <start> <end>   # free refs of ON
 `ratchets.mjs` is the verdict; `bloat-scan` only ranks (it reads the `lines` ceilings, not the other metrics).
 
 **Over the ceiling** (an `OVER` row; the commit is blocked): the commit hook absorbs a small per-file line
-growth (`ratchets.mjs --auto-raise`; the size is in its source and `.claude/rules/game-code.md`); past
+growth (cap in `ratchets.mjs` source; never run `--auto-raise[=N]` yourself — `.claude/rules/game-code.md`); past
 it every commit on the branch blocks until the carve lands. Run
 `node tools/check/ratchets.mjs --base origin/claude/f1-game-project-26h3ng` (your own raise vs an inherited one),
 then carve until value ≤ ceiling and `--update --lower-only`: a carve that is too small prints `SKIP RAISE` and the
-row stays OVER. The raise `ratchets.mjs` suggests is Bryce's alone (`.claude/rules/game-code.md`); never type it.
+row stays OVER. The raise `ratchets.mjs` suggests is Bryce's alone; never type it (same rule: `--auto-raise`,
+`--update` without `--lower-only`, `--absolute`).
 
 Slack 0 on every row = saturated: the scan names no block. First `node tools/check/ratchets.mjs --base origin/<ship>` (`<ship>` = the deploy branch, `claude/f1-game-project-26h3ng`)
 (names raises: a blocked commit may be a raise, not saturation). Seed the hunter's `known:` with
