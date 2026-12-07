@@ -5078,11 +5078,6 @@
       "roster": "LAZY_PACK_DECODE"
     },
     {
-      "path": "js/render/shared/png-strip.js",
-      "global": "PngStripCore",
-      "roster": "LAZY_PACK_DECODE"
-    },
-    {
       "path": "js/render/shared/post-common.js",
       "global": "PostCommon",
       "roster": "tag"
@@ -5101,6 +5096,11 @@
       "path": "js/render/shared/soft-waiters.js",
       "global": "SoftWaiters",
       "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/shared/strip.js",
+      "global": "PngStripCore",
+      "roster": "LAZY_PACK_DECODE"
     },
     {
       "path": "js/render/shared/vertex-pack.js",

@@ -156,8 +156,8 @@ const BUNDLES = {
   }),
   // PACK DECODE (LAZY_PACK_DECODE, #8014 m2): the material strips' PNG inflate / unfilter. Assets._decodeStrip awaits
   // this door (through LazyBundles.live()) before a strip; a miss decodes that strip with ImageBitmaps and retries next.
-  packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode", {
-    "js/render/shared/png-strip.js": () => { try { return PngStripCore; } catch { return false; } },
+  packDecode: bundle("LAZY_PACK_DECODE", "assets", "pack", {
+    "js/render/shared/strip.js": () => self.PngStripCore,
     "js/render/shared/pack-decode.js": () => typeof PackDecode !== "undefined",
   }),
   // DEFERRED 2048 LIVERY ATLAS (LAZY_DECAL_CACHE, #8015 m1): car-draw's stub schedulePlayerHiRes opens this door on the
@@ -507,7 +507,7 @@ function ensureNet() {
     // typeof throws: only probe the globals after a complete load.
     if (!complete || typeof NetPlay === "undefined" || typeof NetLobby === "undefined") {
       // The only place a miss shows: keep the stubs (solo stays playable), null the memo to retry.
-      Log.warn("net", "the multiplayer bundle did not load");
+      Log.warn("net", "the multiplayer bundle did not load — VS FRIEND unavailable");
       netLoad = null;
       return false;
     }
@@ -814,7 +814,7 @@ function ensureAudio() {
       ready: (src) => { restoreOnEngine(); return audioFileLanded(src); },
     });
     if (!ok || au.files.some((f) => !au.loaded.has(f)) || typeof GameAudio === "undefined" || !GameAudio || GameAudio._stub) {
-      Log.warn("audio", "the audio bundle did not load");
+      Log.warn("audio", "the audio bundle did not load — sound stays silent");
       audioLoadFailed();
       return false;
     }

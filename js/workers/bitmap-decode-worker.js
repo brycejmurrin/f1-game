@@ -1,6 +1,6 @@
 /* Apex 26 — pack-strip worker (type "strip"): inflate a baked pack strip
    (assets/pack/mat-*.png, RGBA or RGB) to raw RGBA layer bytes with no GPU and no DOM.
-   The reader is PngStripCore in js/render/shared/png-strip.js (#7926 m11). A classic
+   The reader is PngStripCore in js/render/shared/strip.js (#7926 m11). A classic
    worker cannot see page globals, so this file importScripts that script. The page
    loads the same file through LAZY_PACK_DECODE. Pure: same bytes in give the same
    bytes out, on any thread.
@@ -9,7 +9,7 @@
 "use strict";
 // A classic worker global. The page's type environment types `self` as Window, which has no importScripts.
 const importScripts = /** @type {(...urls: string[]) => void} */ (self["importScripts"]);
-importScripts("../render/shared/png-strip.js");
+importScripts("../render/shared/strip.js");
 
 const PngStrip = { decode(png, size, layers) { return PngStripCore.decode(png, size, layers); } };
 self.PngStrip = PngStrip;   // the unit test reads it from the worker context

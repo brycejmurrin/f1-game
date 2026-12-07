@@ -110,6 +110,9 @@ const PngStripCore = (function () {
     return { pix, stride };
   }
 
-  return { inflate, unfilterRows, parse, decode };
+  const api = { inflate, unfilterRows, parse, decode };
+  // A const binding is not a property of the page global. The eager door reads self.PngStripCore.
+  globalThis.PngStripCore = api;
+  return api;
 })();
 Object.freeze(PngStripCore);

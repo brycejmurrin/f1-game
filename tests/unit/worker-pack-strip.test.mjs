@@ -25,7 +25,7 @@ const sharp = require("sharp");
 const PACK = path.join(ROOT, "assets", "pack");
 const WORKER = "js/workers/bitmap-decode-worker.js";
 const CLIENT = "js/workers/bitmap-decode-client.js";
-const STRIP = "js/render/shared/png-strip.js";
+const STRIP = "js/render/shared/strip.js";
 
 const manifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
 

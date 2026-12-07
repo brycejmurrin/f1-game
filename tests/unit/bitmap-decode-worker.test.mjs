@@ -12,7 +12,7 @@ import { ROOT } from "../helpers/root.mjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const CLIENT = "js/workers/bitmap-decode-client.js";
 const WORKER = "js/workers/bitmap-decode-worker.js";
-const STRIP = "js/render/shared/png-strip.js";
+const STRIP = "js/render/shared/strip.js";
 function bootWorker(ctx) {
   ctx.importScripts = () => { vm.runInContext(read(STRIP), ctx, { filename: absSrc(STRIP) }); };
   vm.runInContext(read(WORKER), ctx, { filename: absSrc(WORKER) });

@@ -1,5 +1,5 @@
 /* Apex 26 — PackDecode: the page side of the one pack-strip reader (#7926 m11).
- * PngStripCore (js/render/shared/png-strip.js, LAZY_PACK_DECODE, loaded first) owns
+ * PngStripCore (js/render/shared/strip.js, LAZY_PACK_DECODE, loaded first) owns
  * inflate, unfilter and the PNG parse. This wrapper keeps the per-layer yield and
  * the cancel check, and drains the IDAT so a late deflate error still falls back
  * to ImageBitmap. The worker importScripts PngStripCore and calls decode instead. */

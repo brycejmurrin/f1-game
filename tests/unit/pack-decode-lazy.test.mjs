@@ -26,7 +26,7 @@ const require = createRequire(import.meta.url);
 
 const MANIFEST = require("../../tools/manifest.cjs");
 const PACK = path.join(ROOT, "assets", "pack");
-const STRIP_REL = "js/render/shared/png-strip.js", PD_REL = "js/render/shared/pack-decode.js", AS_REL = "js/render/shared/assets.js";
+const STRIP_REL = "js/render/shared/strip.js", PD_REL = "js/render/shared/pack-decode.js", AS_REL = "js/render/shared/assets.js";
 
 const MAT_N = +/const MAT_LAYERS = (\d+);/.exec(read(AS_REL))[1];
 const packManifest = JSON.parse(fs.readFileSync(path.join(PACK, "manifest.json"), "utf8"));
@@ -72,8 +72,8 @@ test("LAZY_PACK_DECODE: a lazy group, off the boot wall, rostered, and claimed b
   assert.deepEqual(MANIFEST.LAZY_PACK_DECODE, [STRIP_REL, PD_REL]);
   assert.deepEqual(MANIFEST.LAZY_PACK_DECODE_EDGES, []);
   assert.ok(!MANIFEST.FULL.includes(PD_REL) && !MANIFEST.FULL.includes(STRIP_REL), "not on FULL");
-  assert.doesNotMatch(read("index.html"), /pack-decode\.js|png-strip\.js/, "no <script> tag on the boot wall");
-  assert.match(read("js/roster.js"), /LAZY_PACK_DECODE: \[\s*"js\/render\/shared\/png-strip\.js",\s*"js\/render\/shared\/pack-decode\.js"/, "rostered for the loader");
+  assert.doesNotMatch(read("index.html"), /pack-decode\.js|shared\/strip\.js/, "no <script> tag on the boot wall");
+  assert.match(read("js/roster.js"), /LAZY_PACK_DECODE: \[\s*"js\/render\/shared\/strip\.js",\s*"js\/render\/shared\/pack-decode\.js"/, "rostered for the loader");
   assert.match(read("js/core/lazy-bundles.js"), /packDecode: bundle\("LAZY_PACK_DECODE"/, "a BUNDLES descriptor");
   assert.doesNotMatch(read(AS_REL), /function _inflate|function _unfilterRows/, "the reader left assets.js");
 });
