@@ -16,6 +16,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
 const require = createRequire(import.meta.url);
 const fs = require("node:fs");
@@ -197,7 +198,6 @@ test("api.K wraps negative and over-lap fracs into [0, n)", () => {
 
 test("Silverstone camping preserves every object on grounded running gear and flags meet their poles", () => {
   const vm = require("node:vm");
-  const ROOT = path.resolve(path.dirname(require("node:url").fileURLToPath(import.meta.url)), "../..");
   const sandbox = { Math, Number }; sandbox.window = sandbox;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, "js/track/core/geom.js"), "utf8").replace(/^const\b/gm, "var"), sandbox, { filename: absSrc("js/track/core/geom.js") });
   const Geom = sandbox.TrackGeom, groups = [], stageGroups = new Map(), flags = [], poles = [];

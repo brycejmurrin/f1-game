@@ -18,8 +18,8 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 test("game.js flushes caution/coach/radio once per frame on _audioParamStep (S8)", () => {
   const src = gameSource();

@@ -17,9 +17,8 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const FORMAT = "apex26-settings-v1";
 
 function boot({ disk: seed = {}, mobile = false, refuseAt = 0 } = {}) {

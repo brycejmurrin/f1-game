@@ -43,8 +43,8 @@ import * as espree from "espree";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { walk } from "../helpers/store-key-scan.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // The literal type a written value has, or null when it is not a literal we can
 // judge. A computed expression says nothing, so it is not evidence either way.

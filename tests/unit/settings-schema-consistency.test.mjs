@@ -25,9 +25,8 @@ import vm from "node:vm";
 import cp from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const DRIFT = JSON.parse(read("tests/data/settings-schema-drift.json"));
 
 function loadLists() {

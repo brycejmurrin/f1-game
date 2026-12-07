@@ -13,9 +13,8 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 const manifest = createRequire(import.meta.url)("../../tools/manifest.cjs");
 
 test("SettingsNav.show marks apex:settings:show and apex:settings:shown", () => {

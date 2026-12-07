@@ -10,8 +10,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { stageSite, stampStaged } from "../../tools/desktop/stage.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fakeGit = (args) => {
   const k = args.join(" ");
   if (k === "rev-parse --is-shallow-repository") return "false";

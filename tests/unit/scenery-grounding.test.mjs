@@ -36,8 +36,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { staleStrictIds } from "../../tools/lib/stale-rows.mjs";
+import { ROOT } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 // What is counted: UNSUPPORTED clusters, i.e. what survives the audit's support
 // pass. A tree canopy, a grandstand roof and a gantry beam are all legitimately

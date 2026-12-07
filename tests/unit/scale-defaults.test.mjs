@@ -42,9 +42,8 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
+import { ROOT, read } from "../helpers/root.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const tokens = read("css/tokens.css");
 const scaleJs = read("js/ui/scale.js");
 
