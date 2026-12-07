@@ -159,6 +159,32 @@ def cached_body():
     return body
 
 
+def enrich_pr_list_row(data):
+    """List pulls omit changed_files; fetch the PR resource when we have a number."""
+    if not isinstance(data, dict):
+        return data
+    number = data.get("number")
+    changed = data.get("changed_files")
+    if not number or isinstance(changed, int):
+        return data
+    detail = gh_api(
+        "repos/brycejmurrin/f1-game/pulls/%s" % number,
+        "{changed_files,draft,body,head_sha:.head.sha}",
+    )
+    if not isinstance(detail, dict):
+        return data
+    out = dict(data)
+    if isinstance(detail.get("changed_files"), int):
+        out["changed_files"] = detail["changed_files"]
+    if detail.get("body") is not None:
+        out["body"] = detail["body"]
+    if detail.get("draft") is not None:
+        out["draft"] = detail["draft"]
+    if detail.get("sha"):
+        out["sha"] = detail["sha"]
+    return out
+
+
 def fetch_pr_body():
     if offline() or cached_body() is not None:
         return
@@ -176,6 +202,7 @@ def fetch_pr_body():
         if sha:
             cache_body(sha, "")
         return
+    data = enrich_pr_list_row(data)
     cache_body(data.get("sha") or sha, data.get("body") or "")
 
 
@@ -610,6 +637,7 @@ def pr_snapshot():
         if sha:
             cache_body(sha, "")
         return {"changed_files": None, "draft": None, "sha": sha, "ci_runs": None, "pr_body": None}
+    data = enrich_pr_list_row(data)
     head = data.get("sha") or sha
     cache_body(head, data.get("body") or "")
     runs = gh_api(
