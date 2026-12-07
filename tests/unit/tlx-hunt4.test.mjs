@@ -63,7 +63,10 @@ async function rig(t, ls = {}) {
     ssrTag: false, envCube: null, matMaps: null, lampGrid: null, sharedUniforms: true, maxLights: 16 });
   const scene = new THREE.Scene(); scene.matrixWorldAutoUpdate = false;
   const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 0, 5); camera.updateMatrixWorld();
-  const mk = new Function("THREE", "TSL", "scene", "renderer", "camera", "localStorage", "lit", "window", `"use strict";
+  const storage = { getItem: (k) => (k in ls ? ls[k] : null) };
+  // The sliced create() reads its latches through TLXUtil at eval. tlx.js loads after tlx-util.js.
+  const util = seedTlxUtil({ localStorage: storage }, storage);
+  const mk = new Function("THREE", "TSL", "scene", "renderer", "camera", "localStorage", "lit", "window", "TLXUtil", `"use strict";
     const drawList = []; drawList.n = 0;
     const unlitMat = new THREE.MeshBasicNodeMaterial(), _drawMatMode = 0, vizMat = null;
     const skipBatches = () => false, drawEm = (o) => (o && o.emissive !== undefined ? o.emissive : 0);
@@ -103,7 +106,7 @@ async function rig(t, ls = {}) {
     return { createInstancedBatch, updateInstances, _writeInstanceMatrices, _mirOf, _coAppend, _coRuns, ensureStream, wrapStream, uploadStream,
       materialFor, resetRecs, drawList, usage: _instUsage, usageOf: _instUsageOf, aiOn: _aiInst,
       _coDrop, _dropQueue, flushDropped, warm: (p) => { _warmPending = p; }, instShow: _instShow };`);
-  const R = mk(THREE, TSL, scene, renderer, camera, { getItem: (k) => (k in ls ? ls[k] : null) }, lit, globalThis);
+  const R = mk(THREE, TSL, scene, renderer, camera, storage, lit, globalThis, util);
   const bytes = (fn) => { fg.reset(); fn(); return fg.bytes.bufferSubData; };
   // #3104 F3: tlx.js lists the visible registry members under instRoot at every visibility settle; so does this render.
   const render = () => { R.instShow(); renderer.render(scene, camera); };
@@ -347,7 +350,7 @@ async function casterBytes(t, usage) {
 }
 
 test("A-H1: tlx.js wiring — every plain-Mesh family on _instUsage, every InstancedMesh site Dynamic, the knob read once", () => {
-  assert.match(TLX, /let _instUsage = THREE\.StreamDrawUsage;\s*try \{ if \(localStorage\.getItem\("apex26\.tlxDynUsage"\) === "1"\) _instUsage = THREE\.DynamicDrawUsage;/);
+  assert.match(TLX, /let _instUsage = THREE\.StreamDrawUsage;\s*if \(TLXUtil\.latchUnless1\("apex26\.tlxDynUsage"\)\) _instUsage = THREE\.DynamicDrawUsage;/);
   assert.match(TLX, /const _instUsageOf = \(mesh\) => \(mesh\.isInstancedMesh \? THREE\.DynamicDrawUsage : _instUsage\);/);
   assert.match(fnSource(TLX, "function _instColorAttr(imesh, cap) {"), /next\.setUsage\(_instUsage\);/);
   assert.match(fnSource(TLX, "function createInstancedBatch(data, matrices, colors, opts) {"), /imesh\.instanceMatrix\.setUsage\(_instUsageOf\(imesh\)\);/);

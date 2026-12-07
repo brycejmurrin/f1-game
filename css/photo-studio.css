@@ -6,7 +6,7 @@
 body.photo-studio-open { background: var(--bg); }
 /* Shared sheet chrome stays fixed; only the composition/library body scrolls.
    Viewport lengths and hardware insets are expressed in the sheet's own zoom. */
-#ps-panel { --fit-at: 260px; position: absolute; right: calc(var(--safe-r) / var(--sheet-scale, var(--ui-scale))); top: calc(var(--safe-t) / var(--sheet-scale, var(--ui-scale))); width: min(340px, calc(42 * var(--vwz))); height: calc((100svh - var(--safe-t) - var(--safe-b)) / var(--sheet-scale, var(--ui-scale))); max-height: none; pointer-events: auto; }
+#ps-panel { --fit-at: 260px; position: absolute; right: calc(var(--safe-r) / var(--sheet-scale, var(--ui-scale))); top: calc(var(--safe-t) / var(--sheet-scale, var(--ui-scale))); width: min(340px, calc(42 * var(--vwz))); height: calc((100svh - var(--safe-t) - var(--safe-b)) / var(--sheet-scale, var(--ui-scale))); min-height: 0; max-height: calc((100svh - var(--safe-t) - var(--safe-b)) / var(--sheet-scale, var(--ui-scale))); pointer-events: auto; }
 /* Sheet busy: DONE / CAPTURE take the main thread on software GL. Disable
    immediately and veil the sheet (same --scrim / --red tokens as .dh-spinner). */
 #ps-panel[data-busy="true"] { cursor: progress; }
@@ -23,7 +23,14 @@ body.photo-studio-open { background: var(--bg); }
 #ps-panel #ps-sheet-tools > button { min-width: var(--tap); }
 @media (pointer: coarse) { #ps-panel #ps-sheet-tools > button { min-width: var(--tap-paint); } }
 #ps-panel #ps-dock[aria-pressed="true"] { background: var(--plate-on); border-color: var(--red); }
-#ps-body { display: flex; flex-direction: column; gap: var(--gap); overscroll-behavior: contain; }
+#ps-body {
+  display: flex; flex-direction: column; gap: var(--gap);
+  /* Side-docked sheet: the .sheet grid row must shrink and scroll, not push CAPTURE / DONE off screen. */
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: calc(var(--gap) * 1.5);
+  padding-bottom: calc(var(--gap) * 1.5);
+}
 /* Scroll-thumb lane (components.css .sheet-body.sf-scroll::before) at -6px, not 6px - var(--pad): the thumb sits in the padding without pushing scrollWidth 10px past the clipped x-axis (#3338). */
 #ps-body.sf-scroll::before { margin-right: calc(var(--gap) / -2); }
 #ps-camera-controls > section { display: flex; flex-direction: column; gap: calc(var(--gap) * .6); min-width: 0; }
@@ -190,10 +197,8 @@ body.photo-mode.photo-studio-open .pc-look-wrap { left: auto; right: calc((var(-
   #photo-studio[data-sheet="collapsed"] #ps-panel { height: auto; }
   #photo-studio[data-sheet="collapsed"] #ps-body { display: none; }
   #ps-body {
-    /* Last setting rows (Garage look chips) sat under CAPTURE / DONE. */
-    padding-bottom: calc(var(--gap) * 1.5);
+    /* Bottom sheet: native selects may extend past the clip; body still scrolls. */
     overflow-x: hidden;
-    overflow-y: auto;
     overscroll-behavior: contain;
   }
   body.photo-studio-open { --ps-touch-z: min(var(--ui-scale), 1); }

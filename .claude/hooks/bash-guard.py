@@ -26,6 +26,9 @@ A quoted string or a heredoc fed to anything but a shell is data: mentioning a r
      the orchestrator's rerun-failed-jobs / workflow dispatch / run cancel. Also refused: every gh porcelain subcommand that is
      not a known read (an alias or extension too), a GraphQL mutation, a curl / wget write to api.github.com, and an
      agent setting APEX_GH_OWNER_WRITE.
+  6. a poll loop: a simple `sleep N` with N ≥ 20, and any for/while/until whose body runs sleep, ci-watch.mjs,
+     `gh api`, `gh run` or wait-for.mjs. `wait <pid>` and `tail --pid` stay allowed. The wait is
+     subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
 
 A command the tokeniser cannot parse is refused (fail closed). These rules catch accidents; they are not a security
 boundary: a verb built at run time, a script file, or a path outside this list passes, and the server-side ruleset
@@ -42,7 +45,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shellparse import ParseError, commands, SHELLS  # noqa: E402
+from shellparse import ParseError, commands, SHELLS, Lexer, _strip  # noqa: E402
 
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KILL_HOW = ("Stop a run with 'node tools/ci/test-bg.mjs --stop'; kill an orphan Chrome by PID from a listed set "
@@ -799,6 +802,137 @@ def marker(ti, cmds):
     return dict(ti, command="export APEX_SUBAGENT=1\n" + cmd)
 
 
+# Rule 6. A CI wait is subscribe_github_ci, then the turn ends (steward host-watch.md step 3).
+POLL_MSG = "poll loop — subscribe_github_ci, say so, end the turn (steward host-watch.md step 3)"
+_POLL_TOOLS = ("ci-watch.mjs", "wait-for.mjs")
+
+
+def _poll_sleep_n(argv):
+    """Seconds of a bare `sleep N` (a plain number, or an s suffix), else None."""
+    if not argv or os.path.basename(argv[0]) != "sleep" or len(argv) != 2:
+        return None
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)s?", argv[1])
+    if not m:
+        return None
+    return float(m.group(1))
+
+
+def _poll_body_tool(argv):
+    """A command a loop body must not run: sleep (any duration), ci-watch, wait-for, `gh api`, `gh run`."""
+    if not argv:
+        return False
+    b = os.path.basename(argv[0])
+    if b == "sleep":
+        return True
+    if b == "node" and any(a == t or a.endswith("/" + t) for t in _POLL_TOOLS for a in argv[1:]):
+        return True
+    if b == "gh":
+        rest = [a for a in argv[1:] if not a.startswith("-")]
+        return bool(rest) and rest[0] in ("api", "run")
+    return False
+
+
+# shellparse keeps for/while/until/do/done as words (RESERVED_SKIP), not operators.
+_LOOP_SEPS = {";", "&", "&&", "||", "|", "|&", "\n", "(", ")"}
+_LOOP_OPEN = {"while", "until", "for", "select"}
+
+
+def _scan_poll(text, depth=0):
+    """Walk one shell script. Refuse a long bare sleep, and a poll tool inside for/while/until. A quoted word and a
+    heredoc body fed to anything but a shell stay data, so `echo 'sleep 30'` does not match. `wait` and `tail --pid`
+    are not poll tools. Loop keywords count only as the first word of a command, the same place the shell sees them."""
+    if depth > 6 or not text:
+        return None
+    try:
+        toks = Lexer(text).run()
+    except ParseError:
+        return None
+    loop = await_do = 0
+    at_start = True
+    i = 0
+    n = len(toks)
+    while i < n:
+        kind = toks[i][0]
+        if kind == "op":
+            if toks[i][1] in _LOOP_SEPS:
+                at_start = True
+            i += 1
+            continue
+        if kind != "w":
+            i += 1
+            continue
+        if at_start and not toks[i][1].quoted:
+            text_w = toks[i][2]
+            if text_w in _LOOP_OPEN:
+                await_do += 1
+                i += 1
+                continue
+            if text_w == "do" and await_do:
+                await_do -= 1
+                loop += 1
+                i += 1
+                continue
+            if text_w == "done" and loop:
+                loop -= 1
+                i += 1
+                continue
+        words = []
+        while i < n and toks[i][0] == "w":
+            words.append(toks[i][2])
+            i += 1
+        try:
+            argv, _assigns = _strip(words)
+        except ParseError:
+            argv = words
+        at_start = False
+        if loop and _poll_body_tool(argv):
+            return POLL_MSG
+        secs = _poll_sleep_n(argv)
+        if secs is not None and secs >= 20:
+            return POLL_MSG
+        if argv and (os.path.basename(argv[0]) in SHELLS or os.path.basename(argv[0]) == "eval"):
+            args = argv[1:]
+            script = None
+            if os.path.basename(argv[0]) == "eval" and args:
+                script = args[0]
+            else:
+                j = 0
+                while j < len(args):
+                    a = args[j]
+                    if a == "-c" or (a.startswith("-") and not a.startswith("--") and "c" in a[1:]):
+                        script = args[j + 1] if j + 1 < len(args) else ""
+                        break
+                    if a in ("-o", "+o", "-O", "+O", "--rcfile", "--init-file"):
+                        j += 2
+                        continue
+                    if not a.startswith(("-", "+")):
+                        break
+                    j += 1
+            if script:
+                hit = _scan_poll(script, depth + 1)
+                if hit:
+                    return hit
+    return None
+
+
+def rule_poll(cmds, raw):
+    """Rule 6. Simple `sleep N` (N ≥ 20) from the parsed commands, plus a loop walk of the raw command and of any
+    heredoc a shell reads."""
+    for c in cmds:
+        secs = _poll_sleep_n(c.argv)
+        if secs is not None and secs >= 20:
+            refuse(POLL_MSG)
+    hit = _scan_poll(raw)
+    if hit:
+        refuse(hit)
+    for c in cmds:
+        if c.prog in SHELLS:
+            for body in c.heredocs or []:
+                hit = _scan_poll(body)
+                if hit:
+                    refuse(hit)
+
+
 def main():
     raw = sys.stdin.read()
     try:
@@ -829,6 +963,7 @@ def main():
     rule_commit(cmds)
     rule_gh(cmds)
     rule_gh_write(cmds)
+    rule_poll(cmds, cmd)
     if sub:
         upd = marker(ti or {}, cmds)
         if upd is not None:

@@ -1,0 +1,1 @@
+Fixed: Cursor stop hook enriches `changed_files` from `GET pulls/{number}` when list-pulls returns null (#9013).

@@ -352,6 +352,8 @@ export function writeSurveyFindings(outDir, meta) {
     captured: shots.length,
     failed: meta.failed ?? (Array.isArray(meta.failures) ? meta.failures.length : 0),
     failures: meta.failures,
+    error: meta.error,
+    unattempted: meta.unattempted,
     flagged: flagged.length,
     shots,
     panel: meta.panelPng || null,

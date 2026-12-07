@@ -75,11 +75,14 @@ test("fixed targets preference is opt-in and stays off when storage is unavailab
     ["storage throws", null, true, false],
   ]) {
     const keys = [];
-    const actual = initializer.runInNewContext({ localStorage: { getItem(key) {
+    const localStorage = { getItem(key) {
       keys.push(key);
       if (throws) throw new Error("storage unavailable");
       return stored;
-    } } });
+    } };
+    // tlx.js reads this latch at eval, after tlx-util.js (DEFERRED_EDGES).
+    const TLXUtil = seedTlxUtil({ localStorage }, localStorage);
+    const actual = initializer.runInNewContext({ localStorage, TLXUtil });
     assert.deepEqual(keys, ["apex26.tlxFixedTargets"], label + " reads the intended preference");
     assert.equal(actual, expected, label);
   }
@@ -239,7 +242,7 @@ test("texture rebind updates ratio and edge clamp immediately, without a global 
 // Real post factories and Three graph objects; intercept only GPU drawing.
 // Assert uniforms at submission, not only after present() has completed.
 import * as RealThree from "../../vendor/three-0.187.0/three.webgpu.min.js";
-import { withTlxUtil } from "../helpers/tlx-util-vm.mjs";   // TLX files release through TLXUtil (#7334)
+import { seedTlxUtil, withTlxUtil } from "../helpers/tlx-util-vm.mjs";   // TLX files release through TLXUtil (#7334)
 import { ROOT, read } from "../helpers/root.mjs";
 
 function postFixture() {

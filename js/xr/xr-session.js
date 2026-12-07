@@ -113,35 +113,20 @@ const XrSession = (function () {
   async function probe() {
     _probed = true;
     const boot = xrBoot();
-    // The eager owner is the one probe. This inline ask runs only when that
-    // owner is absent (a unit that loads the session alone). Keep any known-good
+    // The eager owner is the one live probe (XrBoot.probeCaps). Keep any known-good
     // _supported until the await resolves (#4354).
-    if (boot && typeof boot.probeCaps === "function") {
-      const v = await boot.probeCaps();
-      if (v === null) {
-        _supported = false;
-        emit("capability", { supported: false, reason: "probe-unknown" });
-        return false;
-      }
-      _supported = !!v;
-      emit("capability", { supported: _supported });
-      return _supported;
-    }
-    if (typeof navigator === "undefined" || !navigator.xr || !navigator.xr.isSessionSupported) {
+    if (!boot || typeof boot.probeCaps !== "function") {
       _supported = false;
-      emit("capability", { supported: false, reason: "no-navigator-xr" });
+      emit("capability", { supported: false, reason: "no-xr-boot-probe" });
       return false;
     }
-    try {
-      _supported = !!(await navigator.xr.isSessionSupported(MODE));
-    } catch (e) {
-      _lastError = e;
+    const v = await boot.probeCaps();
+    if (v === null) {
       _supported = false;
-      emit("capability", { supported: false, reason: "isSessionSupported-threw", error: String(e && e.message || e) });
+      emit("capability", { supported: false, reason: "probe-unknown" });
       return false;
     }
-    // Store the answer so the next boot seeds it instead of asking (#4324, #5417).
-    if (boot && boot.storeVrCaps) boot.storeVrCaps(_supported);
+    _supported = !!v;
     emit("capability", { supported: _supported });
     return _supported;
   }

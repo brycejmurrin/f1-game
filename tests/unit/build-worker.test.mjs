@@ -794,7 +794,7 @@ test("import evaluation errors are terminal without reexecuting a changed global
 
 test("worker prepares immutable TLX buffers after build and transfers raw fallback inputs once", async () => {
   const w = spawnWorker();
-  await w.send({ type: "init", files: ["js/track/scenery/geo-buffers.js", "js/render/shared/frustum.js", "js/render/shared/chunk-bins.js", "js/render/three/tlx-chunked.js"] });
+  await w.send({ type: "init", files: ["js/track/scenery/geo-buffers.js", "js/render/shared/frustum.js", "js/render/shared/chunk-bins.js", "js/render/three/tlx-util.js", "js/render/three/tlx-chunked.js"] });
   const config = w.ctx.TLXShaders.chunkPrepareConfig(true);
   // Real worker protocol; isolate the sealed-record boundary from track generation.
   vm.runInContext(`
@@ -842,7 +842,7 @@ test("worker profile summary counts elapsed worker CPU once and records main rep
 
 test("worker preparation admits Monaco-sized props ahead of earlier terrain within its cumulative budget",async()=>{
   const w=spawnWorker();
-  await w.send({type:"init",files:["js/track/scenery/geo-buffers.js","js/render/shared/frustum.js","js/render/shared/chunk-bins.js","js/render/three/tlx-chunked.js"]});
+  await w.send({type:"init",files:["js/track/scenery/geo-buffers.js","js/render/shared/frustum.js","js/render/shared/chunk-bins.js","js/render/three/tlx-util.js","js/render/three/tlx-chunked.js"]});
   vm.runInContext(`
     self.Tracks={LIST:[{id:"fixture"}],build(def,opts){
       const mesh=(vertices,indices)=>opts.gfx.createChunkedMesh({pos:new Float32Array(vertices*3),idx:new Uint32Array(indices)},72);

@@ -17,7 +17,7 @@
   let _padOff = null;
   function uboInstCap(renderer, n) {
     if (_padOff === null) {
-      try { _padOff = localStorage.getItem("apex26.tlxInstPad") === "0"; } catch (_) { _padOff = false; }
+      _padOff = TLXUtil.storageGet("apex26.tlxInstPad") === "0";
     }
     if (_padOff) return n | 0;
     let cap = _uboCap.get(renderer);
@@ -196,11 +196,7 @@
         return keys.every((k) => st.parameters[k] === 0);
       } catch (_) { return false; }
     }
-    let lampStaticOn = true, lampStaticForced = false;
-    try {
-      const v = localStorage.getItem("apex26.tlxLampStatic");
-      if (v === "0" || v === "1") { lampStaticOn = v === "1"; lampStaticForced = true; }
-    } catch (_) { /* no storage: AUTO */ }
+    let { on: lampStaticOn, forced: lampStaticForced } = TLXUtil.parseLampStatic();
     if (isMobile || typeof renderer.copyTextureToTexture !== "function") lampStaticOn = false;
     if (lampStaticOn && !isWebGPU && !seedUnpackCache() && !lampStaticForced) lampStaticOn = false;
     const lampRT = isMobile ? null : makeDepthTarget(LAMP_SIZE, "TLXLampShadow", false, lampStaticOn);
@@ -230,7 +226,7 @@
     const _disposeAll = (list) => { for (const rt of list) TLXUtil.safeDispose(rt); list.length = 0; };
     if (sunRT && _xFeat("csm")) {
       let carsWanted = true;
-      try { carsWanted = localStorage.getItem("apex26.tlxCsmCars") !== "0"; } catch (_) { /* no storage: on */ }
+      carsWanted = TLXUtil.latchOn("apex26.tlxCsmCars");
       carsWanted = carsWanted && _canCopy();
       try { for (let i = 0; i < CSM.N; i++) csmRT.push(makeDepthTarget(CSM.SIZE, "TLXSunCascade" + (i + 1), false, carsWanted && i < CSM.CARS)); } catch (e) {
         try { Log.warn("gfx", "TLX: cascade targets failed, one sun map —", e); } catch (_) { /* Log absent */ }
@@ -266,7 +262,7 @@
       vp: csmRT.map(() => new Float32Array(16)), half: csmRT.map(() => 0), biasK: csmRT.map(() => 1), valid: csmRT.map(() => false), fails: 0,
       // the far car layer (cascade 1): static-cache renders, copy + cars passes, copy failures
       carsOn: csmCarsOn, carLayers: csmStaticRT.length, staticBuilds: csmStaticRT.map(() => 0), carPasses: csmStaticRT.map(() => 0), copyFails: 0,
-      dither: (() => { try { return localStorage.getItem("apex26.tlxCsmDither") === "0" ? 0 : CSM.DITHER; } catch (_) { return CSM.DITHER; } })() };   // build-time (tsl-lit.js)
+      dither: TLXUtil.parseCsmDither(CSM.DITHER) };   // build-time (tsl-lit.js)
     S.lampX = { on: lampXRT.length === LAMPX.N, n: lampXRT.length, size: LAMP_SIZE, staticOn: lampXStaticRT.length === LAMPX.N,
       slots: lampXRT.map(() => ({ enabled: true, armed: false, idx: -1, arms: 0, builds: 0, lightVP: new Float32Array(16), staticBuilds: 0, carOnly: 0 })) };
     S.enabled = !!sunRT;
@@ -372,7 +368,7 @@
     // material state and colour node. Render objects: one per batch caster, as before. apex26.tlxCasterAttr=0
     // restores the padded Dynamic InstancedMesh exactly (the A/B handle).
     let casterAttr = true;
-    try { casterAttr = localStorage.getItem("apex26.tlxCasterAttr") !== "0"; } catch (_) { /* no storage: on */ }
+    casterAttr = TLXUtil.latchOn("apex26.tlxCasterAttr");
     const _aiInstance = TSL.Fn((_, builder) => {
       const iM = TSL.mat4(TSL.attribute("iM0", "vec4"), TSL.attribute("iM1", "vec4"),
         TSL.attribute("iM2", "vec4"), TSL.attribute("iM3", "vec4"));
@@ -442,7 +438,7 @@
     // add/remove, the warms (showAllCasters) and prime() still see everything.
     // apex26.tlxPoolRoot=0 (the R6 knob) renders the full list again.
     let _passRoot = true;
-    try { _passRoot = localStorage.getItem("apex26.tlxPoolRoot") !== "0"; } catch (_) { /* no storage: on */ }
+    _passRoot = TLXUtil.latchOn("apex26.tlxPoolRoot");
     const _passKids = [];
 
     function cast(mesh /* {__tlx, geo} */, model /* column-major mat4 */) {

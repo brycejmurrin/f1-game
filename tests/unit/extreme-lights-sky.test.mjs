@@ -156,6 +156,7 @@ test("lightsHi shed with the governor up: the set slides 128 -> 48 in well under
 
 /* ── skyAtmo: the CPU model ─────────────────────────────────────────────── */
 const skyCtx = vm.createContext({ window: {} });
+seedTlxUtil(skyCtx);
 vm.runInContext(read("js/render/three/tsl-sky.js"), skyCtx, { filename: absSrc("js/render/three/tsl-sky.js") });
 const SA = skyCtx.window.TLXShaders.skyAtmo;
 const sunAt = (deg) => { const r = deg * Math.PI / 180; return [Math.cos(r), Math.sin(r), 0]; };

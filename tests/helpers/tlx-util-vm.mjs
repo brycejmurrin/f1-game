@@ -18,14 +18,22 @@ export function tlxUtil() {
   return (_own = vm.runInThisContext("(function () {\n" + SRC + "\nreturn TLXUtil;\n})", { filename: absSrc(REL) })());
 }
 
-export function seedTlxUtil(target) {
+export function seedTlxUtil(target, localStorage) {
   const t = target || globalThis;
-  if (!t.TLXUtil) t.TLXUtil = tlxUtil();
+  if (t.TLXUtil) return t.TLXUtil;
+  if (localStorage != null && target) {
+    const ctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray, performance, setTimeout, localStorage,
+      document: { createElement: () => ({ width: 0, height: 0 }) } });
+    vm.runInContext(SRC + "\nthis.TLXUtil = TLXUtil;", ctx, { filename: absSrc(REL) });
+    t.TLXUtil = ctx.TLXUtil;
+    return t.TLXUtil;
+  }
+  t.TLXUtil = tlxUtil();
   return t.TLXUtil;
 }
 
 // A sandbox object with the real TLXUtil added (returns the same object), for vm.createContext / runInNewContext.
 export function withTlxUtil(sandbox) {
-  seedTlxUtil(sandbox);
+  seedTlxUtil(sandbox, sandbox.localStorage);
   return sandbox;
 }

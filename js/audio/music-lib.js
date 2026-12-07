@@ -169,7 +169,9 @@ window.MusicLib = (function () {
   // remove an id outside our own prefix.
   const pid = (id) => "user:" + id;
 
-  function audio() { return (typeof GameAudio !== "undefined" && GameAudio) || null; }
+  function audio() {
+    return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+  }
   function call(name, arg) {
     const a = audio();
     if (!a || typeof a[name] !== "function") return null;

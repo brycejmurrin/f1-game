@@ -68,6 +68,13 @@ The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extension
 
 Full wrap map (every `apex_*`, never-wrap): `docs/AGENT-SURFACE.md`.
 
+## A test fails twice
+
+The same test file red after your own edit: read the FIRST failure (AGENTS.md rule 1) and check the brief's OWNED tests and FORBIDDEN list. A failure like `X is not defined`
+in a test that loads production files through a VM loader means the loader's stub list is missing the new global (note N2). Third red run of the
+same file: STOP. Do not edit production code to silence a test the brief forbids; never widen a tolerance (rule 9). Push what is verified, list the test, its
+assertion line and the loader under **Not run**, write `next: BLOCKED — <test>` in the Hand-off and end.
+
 ## Output and reading budget
 
 Output levels, saved evidence and `--read`: [the common contract](../../../docs/agent-output/README.md). Report the

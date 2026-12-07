@@ -115,6 +115,37 @@ test("SAVE GARAGE FILE waits for the mirror restore before collecting (#8167)", 
   assert.equal("setup.mercedes" in file.garage, false);
 });
 
+test("Garage File includes a previously durable mirror when primary restore is refused", async () => {
+  const idb = database(), disk = new Map();
+  const first = boot({ idb, disk });
+  await first.store.mirror.ready;
+  assert.equal(first.store.set("setup.ferrari", { bias: 60 }), true);
+  assert.equal(first.store.set("setup.mercedes", { bias: 51 }), true);
+  await first.store.mirrorFlush();
+
+  const missingKey = "apex26.setup.ferrari";
+  const survivingKey = "apex26.setup.mercedes";
+  const mirrored = structuredClone(idb.kv.get(missingKey));
+  assert.equal(mirrored.lsOk, true);
+  disk.delete(missingKey);
+  disk.set(survivingKey, '{"bias":52}');
+
+  const h = boot({ idb, disk, refused: true });
+  const file = plain(await h.body._data.garageExport());
+  assert.deepEqual(file.garage["setup.ferrari"], { bias: 60 });
+  assert.deepEqual(file.garage["setup.mercedes"], { bias: 52 });
+  assert.deepEqual(plain(h.store.sessionKeys()), ["setup.ferrari"]);
+  assert.equal(disk.has(missingKey), false);
+  assert.equal(h.store.mirror.pending, 0);
+  await h.store.mirrorFlush();
+  assert.deepEqual(idb.kv.get(missingKey), mirrored);
+
+  const writable = boot({ idb, disk });
+  await writable.store.mirror.ready;
+  assert.equal(disk.get(missingKey), mirrored.v);
+  assert.deepEqual(plain(writable.store.sessionKeys()), []);
+});
+
 test("a later durable write or a peer's write ends the session-only claim (#8167)", async () => {
   const { idb, disk } = await refusedGarage();
   const h = boot({ idb, disk, refused: true });

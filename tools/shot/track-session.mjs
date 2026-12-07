@@ -38,7 +38,7 @@ import { parseCaptureOptions, captureContextOptions, captureLaunchOptions, captu
   captureExtension, applyCaptureProfile } from "./capture-options.mjs";
 import { captureBrowserDiagnostics, assertCaptureGpuCapability, startCaptureTrace } from "./capture-diagnostics.mjs";
 import { parseFlags } from "../lib/cli-args.mjs";
-import { loadAllModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
+import { loadAllModels, loadPlayerModels, readCaptureFallbacks, summarizeCaptureFallbacks, formatCaptureFallbacks, skipBatchesWarning } from "./capture-fallbacks.mjs";
 import { escapeHtml } from "../lib/screenshot-gallery.cjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
@@ -65,14 +65,51 @@ const send = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const started = Date.now();
 const shots = [];                  // {name, png, frac, cam, tod}
 let page = null, track = null, trace = null, diagnostics = null;
+let documentVersion = 0;
+let pageCrashed = false;
+const backend = String(flag("--backend", "three"));
+const documentChanged = (version) => pageCrashed || page.isClosed() || version !== documentVersion;
+
+function lostDocument(error) {
+  const message = error ? `Game document lost: ${error.message}` : "Game document lost";
+  return Object.assign(new Error(message, { cause: error }), { code: "game_document_lost" });
+}
 
 // The scene stays resident while idle; each rendering op restores the caller's state.
 async function withRendering(fn) {
-  const previous = await page.evaluate(() => {
-    const a = window.__apex, before = a.headless(); a.headless(false); return before;
-  });
-  try { return await fn(); }
-  finally { await page.evaluate((before) => window.__apex.headless(before), previous); }
+  const version = documentVersion;
+  let previous;
+  let result;
+  let failure;
+  let lost = false;
+  try {
+    previous = await page.evaluate((startRendering) => {
+      const a = window.__apex;
+      if (typeof a?.headless !== "function") return null;
+      const before = a.headless();
+      if (startRendering) a.headless(false);
+      return { before };
+    }, backend !== "webgl2");
+    if (previous) result = await fn();
+    else lost = true;
+  } catch (error) {
+    failure = error;
+  }
+  if (!documentChanged(version) && previous) {
+    try {
+      lost = !await page.evaluate(({ before }) => {
+        const a = window.__apex;
+        if (typeof a?.headless !== "function") return false;
+        a.headless(before);
+        return true;
+      }, previous);
+    } catch (error) {
+      failure ??= error;
+    }
+  }
+  if (lost || documentChanged(version)) throw lostDocument(failure);
+  if (failure) throw failure;
+  return result;
 }
 async function closeSession() {
   try { if (trace) send({ trace: await trace.stop() }); }
@@ -82,13 +119,25 @@ async function closeSession() {
 
 async function buildTrack(id) {
   const t0 = Date.now();
-  await page.evaluate((t) => window.__apex.race(t), id);
+  if (backend === "webgl2") {
+    // Match single-frame capture on software GL. Preloading the whole pack
+    // and presenting frames during race entry compete with track construction.
+    await loadPlayerModels(page, id, { log: console.error });
+    await page.evaluate(async (t) => {
+      const apex = window.__apex;
+      apex.headless(true);
+      await apex.race(t);
+      apex.freeze(true);
+    }, id);
+  } else {
+    await page.evaluate((t) => window.__apex.race(t), id);
+  }
   await page.waitForFunction((t) => window.__apex.info().track === t, id, { timeout: TRACK_MS, polling: 100 });
   track = id;
   return Date.now() - t0;
 }
 
-async function shot(op) {
+async function captureShot(op) {
   const shotStarted = performance.now();
   const cam = String(op.cam || "orbit");
   const controls = cameraControls({ ...op, cam });
@@ -118,6 +167,7 @@ async function shot(op) {
   }
   const frame = await mutateCaptureScene(page, (o) => {
     const a = window.__apex;
+    a.headless(false);
     a.go(); a.park(o.frac); a.freeze(true);
     if (a.setTimeOfDay && a.setTimeOfDay() !== o.tod) a.setTimeOfDay(o.tod);
     if (o.weather && a.weather && a.weather() !== o.weather) a.weather(o.weather);
@@ -143,13 +193,14 @@ async function shot(op) {
     return { track: a.info().track, dbgCamActive: !!(vs && vs.dbgCamActive) || !!(cs && cs.debug), camState: cs };
   }, args);
   const sceneDone = performance.now();
-  const readiness = await awaitCaptureReady(page, { timeoutMs: PRESENT_MS });
+  const pauseRender = backend === "webgl2";
+  const readiness = await awaitCaptureReady(page, { timeoutMs: PRESENT_MS, pauseRender });
   const readyDone = performance.now();
   const png = join(outDir, `${name}.${captureExtension(options)}`);
   const { scope, ...imageOptions } = captureScreenshotOptions(options);
   const cap = scope === "page" || args.hud
     ? await screenshotPresentedCanvas(page, { ...imageOptions, skipAwait: true, forceCdp: true, pauseRender: true, clip: { x: 0, y: 0, ...page.viewportSize() }, timeout: 60000 })
-    : await screenshotPresentedCanvas(page, { ...imageOptions, skipAwait: true, timeout: 60000 });
+    : await screenshotPresentedCanvas(page, { ...imageOptions, skipAwait: true, pauseRender, timeout: 60000 });
   const imageDone = performance.now();
   const pixels = await pixelEvidence(cap.buf);
   if (!pixels.meaningful) throw new Error(`frame scene evidence is ${pixels.classification}`);
@@ -158,13 +209,22 @@ async function shot(op) {
   if ((st.channels.length >= 4 && st.channels[3].max === 0) || spread < 2) {
     throw new Error(`frame is blank (pixel spread ${spread.toFixed(2)})`);
   }
+  return { name, png, frac, cam, tod, weather, frame, readiness, pixels, cap, spread, shotStarted,
+    scope: scope === "page" || args.hud ? "page" : "scene",
+    timings: { sceneMs: sceneDone-shotStarted, readyMs: readyDone-sceneDone, captureMs: imageDone-readyDone, evidenceMs: performance.now()-imageDone } };
+}
+
+async function shot(op) {
+  const { name, png, frac, cam, tod, weather, frame, readiness, pixels, cap, spread, scope, timings, shotStarted } =
+    await withRendering(() => captureShot(op));
   const writeStarted = performance.now();
   writeFileSync(png, cap.buf);
   const writeDone = performance.now();
   const prev = shots.findIndex((s) => s.name === name);
   const rec = { name, png, frac, cam, tod, weather, track: frame.track || track };
   if (prev >= 0) shots[prev] = rec; else shots.push(rec);
-  return { track: rec.track, timings: { sceneMs: sceneDone-shotStarted, readyMs: readyDone-sceneDone, captureMs: imageDone-readyDone, evidenceMs: writeStarted-imageDone, writeMs: writeDone-writeStarted, totalMs: performance.now()-shotStarted }, png, spread: +spread.toFixed(1), kb: +(cap.buf.length / 1024).toFixed(1), frame, readiness, pixels, scope: scope === "page" || args.hud ? "page" : "scene", profile: options.profile };
+  return { track: rec.track, timings: { ...timings, writeMs: writeDone-writeStarted, totalMs: writeDone-shotStarted },
+    png, spread: +spread.toFixed(1), kb: +(cap.buf.length / 1024).toFixed(1), frame, readiness, pixels, scope, profile: options.profile };
 }
 
 const pngOf = (ref) => {
@@ -224,11 +284,14 @@ async function handle(op) {
     while (!existsSync(ancestor) && dirname(ancestor) !== ancestor) ancestor = dirname(ancestor);
     const physical = relative(realpathSync(outputRoot), realpathSync(ancestor));
     if (physical === '..' || physical.startsWith('..' + sep) || isAbsolute(physical)) throw new Error('output symlink escapes session output root');
-    const buildMs = await withRendering(() => buildTrack(String(op.track)));
+    const { buildMs, renderer } = await withRendering(async () => {
+      const buildMs = await buildTrack(String(op.track));
+      return { buildMs, renderer: await sessionRenderer() };
+    });
     mkdirSync(nextOut, { recursive: true });
     outDir = nextOut;
     shots.length = 0;
-    return { track, out: outDir, buildMs };
+    return { track, out: outDir, buildMs, renderer };
   }
   if (op.eval != null) {
     const r = await page.evaluate(async (expr) => {
@@ -242,7 +305,7 @@ async function handle(op) {
   }
   if (op.sheet) return sheet(op.sheet === true ? "sheet" : String(op.sheet), Number(op.cols) || 0);
   if (op.diff) return diff(op.diff[0], op.diff[1]);
-  if (op.shot != null || op.frac != null || op.cam != null) return withRendering(() => shot(op));
+  if (op.shot != null || op.frac != null || op.cam != null) return shot(op);
   throw new Error("unknown op: send shot | eval | track | sheet | diff | status");
 }
 
@@ -258,37 +321,59 @@ async function sessionCaptureState(trackId) {
   return sum;
 }
 
+async function sessionRenderer() {
+  const renderer = await page.evaluate(() => {
+    const env = window.__apex.diag({ download: false }).env;
+    return { backend: env?.backend ?? null, api: env?.backendState?.api ?? null };
+  });
+  if (backend === "webgl2" && (renderer.backend !== "webgl2" || renderer.api !== "webgl2")) {
+    throw new Error(`Requested WebGL2, observed ${JSON.stringify(renderer)}`);
+  }
+  return renderer;
+}
+
 (async () => {
   const id = String(flag("--track", "monza"));
   const srv = await startStaticServer(ROOT, options.cacheAssets ? { immutableAssets: { namespace: randomUUID() } } : {});
+  let readyDocument;
   try {
-    const browser = await launchChromium(captureLaunchOptions(options, { backend: String(flag("--backend", "three")) }));
+    const browser = await launchChromium(captureLaunchOptions(options, { backend }));
     diagnostics = await captureBrowserDiagnostics(browser, {
       requested: { gpu: options.gpu, flavor: options.browser }, executable: chromiumLaunchInfo(browser),
     });
     assertCaptureGpuCapability(diagnostics, options);
     if (options.trace) trace = await startCaptureTrace(browser, { path: options.tracePath || join(outDir, `capture-${Date.now()}.trace.json`) });
     page = await browser.newPage(captureContextOptions(options, { width: 1280, height: 720 }));
+    page.on("framenavigated", frame => { if (frame === page.mainFrame()) documentVersion++; });
+    page.on("crash", () => { pageCrashed = true; });
     if (designs) await page.addInitScript(items => {
       localStorage.setItem('apex26.customTracks', JSON.stringify({ v: 1, items }));
     }, designs.designs);
     // tlxBatches (#8420): on a software adapter TLX/WebGPU skips every TrackGraph prop batch (skipBatches), so a
     // look check filed stands with no crowd, fence or tecpro as a renderer defect. A player's GPU draws them.
-    await installProbeInit(page, { backend: String(flag("--backend", "three")), tlxForceGL: options.gpu === "llvmpipe", tlxBatches: true });
+    await installProbeInit(page, { backend, tlxForceGL: options.gpu === "llvmpipe", tlxBatches: true });
     const url = new URL(srv.snapshotUrl || srv.url);
     if (options.seed != null) url.searchParams.set("seed", options.seed);
     await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: BOOT_MS });
     await page.waitForFunction(() => window.__apex != null, null, { timeout: BOOT_MS, polling: 100 });
+    readyDocument = documentVersion;
     await page.evaluate(() => window.__apex.agentHelp());
     await applyCaptureProfile(page, options);
-    // Models resident BEFORE the build, so scenery's bakedModel() emits (shot.mjs).
-    await loadAllModels(page);
+    // Keep the established whole-pack behavior for the default renderer.
+    if (backend !== "webgl2") await loadAllModels(page);
     const buildMs = await buildTrack(id);
     await page.evaluate(() => window.__apex.headless(true));
     const captureState = await sessionCaptureState(id);
-    send({ ready: true, track, out: outDir, bootMs: Date.now() - started, buildMs, profile: options.profile, diagnostics, captureState });
-  } catch (e) {
-    send({ ready: false, error: String(e.message || e) });
+    const renderer = await sessionRenderer();
+    if (documentChanged(readyDocument)) throw lostDocument();
+    send({ ready: true, track, out: outDir, bootMs: Date.now() - started, buildMs, profile: options.profile, diagnostics, captureState, renderer });
+  } catch (error) {
+    if (readyDocument !== undefined && error.code !== "game_document_lost") {
+      const apiPresent = !documentChanged(readyDocument) &&
+        await page.evaluate(() => typeof window.__apex?.headless === "function").catch(() => !documentChanged(readyDocument));
+      if (!apiPresent) error = lostDocument(error);
+    }
+    send({ ready: false, error: String(error.message || error), code: error.code });
     await closeSession();
     process.exit(1);
   }
@@ -301,7 +386,7 @@ async function sessionCaptureState(trackId) {
     try { op = JSON.parse(line); } catch { send({ ok: false, error: "line is not JSON" }); return; }
     chain = chain.then(async () => {
       try { send({ id: op.id, ok: true, ...(await handle(op)) }); }
-      catch (e) { send({ id: op.id, ok: false, error: String(e.message || e) }); }
+      catch (e) { send({ id: op.id, ok: false, error: String(e.message || e), code: e.code }); }
     });
   });
   rl.on("close", async () => { await chain; await closeSession(); process.exit(process.exitCode || 0); });
