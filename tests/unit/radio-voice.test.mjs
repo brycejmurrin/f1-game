@@ -1528,3 +1528,37 @@ test("radio lines and pack fetches obey GameAudio.enabled(), not the stored soun
   l.ctx.GameAudio.enabled = () => false;
   assert.equal(v.say("TYRES AT 50%", 3, "info"), false, "say() is silent with the mixer off and soundOn true");
 });
+
+test("recordedOn is one rule: announcer channel vs engineer channels (#6865 row 9)", () => {
+  const synth = { speak() {}, cancel() {}, resume() {}, getVoices: () => [] };
+  const fakePack = { stop() {}, busy: () => false, remaining: () => 0, ensure() {}, ready: () => true, speak: () => true, debug: () => ({}) };
+  const mk = (stored = {}) => {
+    const saved = new Map(Object.entries(stored));
+    const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, Set, console, setTimeout: unrefTimeout, clearTimeout });
+    seedLog(ctx);
+    ctx.window = { speechSynthesis: synth, SpeechSynthesisUtterance: function (t) { this.text = t; } };
+    ctx.GameAudio = { setRadioDuck() {} };
+    ctx.VoicePack = {
+      create: () => fakePack,
+      choices: () => [{ id: "bella", name: "Bella" }],
+      packFor: (id) => id,
+    };
+    withM4(ctx);
+    vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
+    const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : d), set: (k, v) => saved.set(k, v) } };
+    return vm.runInContext("RadioVoice", ctx).create(G);
+  };
+  const legacy = mk({ voiceTune: { announcer: { name: "Samantha", rate: 1.1 } } });
+  assert.equal(legacy.recordedOn("announcer"), false, "legacy system announcer tuning stays off recorded");
+  assert.equal(legacy.recordedOn("radio"), true);
+  const v = mk();
+  assert.equal(v.recordedOn("announcer"), true);
+  assert.equal(v.recordedOn("coach"), true);
+  v.setTune("announcer", { name: "System presenter" });
+  assert.equal(v.recordedOn("announcer"), false);
+  assert.equal(v.recordedOn("radio"), true);
+  v.setPackOn(false);
+  v.setRecordedVoice("announcer", "bella");
+  assert.equal(v.recordedOn("radio"), false, "engineer recorded off");
+  assert.equal(v.recordedOn("announcer"), true, "presenter recorded on");
+});
