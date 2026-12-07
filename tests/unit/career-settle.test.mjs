@@ -266,6 +266,35 @@ test("a DNF classified past 90 % distance still scores and is still paid its pri
   assert.ok(res.prize > 0, "a classified DNF is paid like a finisher");
 });
 
+// #9051: the "finish P<=N" brief read only the order slot, so a retirement that
+// sat inside the bar (a small field, or most of it out) collected OBJ_BONUS.
+for (const [label, fields, met] of [
+  ["a finisher", {}, true],
+  ["a classified DNF", { retired: true, classified: true, dnf: "gearbox" }, true],
+  ["an unclassified DNF", { retired: true, dnf: "engine" }, false],
+  ["a DSQ", { dsq: "one dry compound", classified: false }, false],
+]) {
+  test(`the finish brief at P1 vs ${label}: met=${met}`, () => {
+    let Career, idx = -1;
+    for (let seed = 0; seed < 200 && idx < 0; seed++) {
+      Career = load(4);
+      Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed });
+      Career.engage(true);
+      idx = Career.objectiveChoices(0).findIndex((o) => o.type === "finish");
+    }
+    assert.ok(idx >= 0, "some seed offers the finish brief at round 0");
+    assert.equal(Career.chooseObjective(idx), true);
+    const obj = Career.objective();
+    assert.equal(obj.type, "finish");
+    Career.data().season.round = 1;
+    const player = { team: { id: "haas" }, retired: false, cuts: 0, penalty: 0, gridPos: 5, ...fields };
+    const res = Career.settleRound([player], player);   // P1 of 1: inside any bar
+    assert.equal(res.pos, 1);
+    assert.ok(res.pos <= obj.value);
+    assert.equal(res.obj.done, met);
+  });
+}
+
 test("MY TEAM: a retired team-mate earns no matePrize (#4576)", () => {
   const { res } = settle(true);
   assert.equal(res.matePos, 5, "classified P5 in the order");

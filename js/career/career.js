@@ -1267,7 +1267,8 @@ function objective() {
 }
 function objectiveMet(o, ctx) {
   switch (o.type) {
-    case "finish": return ctx.pos <= o.value;
+    // #9051: an unclassified DNF or a DSQ did not finish, whatever its order slot.
+    case "finish": return !ctx.player.dsq && scored(ctx.player) && ctx.pos <= o.value;
     case "points": return ctx.pts >= o.value;
     case "clean": return cleanRace(ctx.player);
     case "beatMate": return ahead(ctx.pos, ctx.matePos, /* nil */ false, ctx.mate);
