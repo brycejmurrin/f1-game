@@ -878,6 +878,39 @@ jobs:
       - name: Planted-defect fixtures
         run: node --test --test-timeout=900000 tests/unit/workflow-lint.test.mjs tests/unit/shader-validate.test.mjs
 
+  # RED TRAIN WATCH (row G, #9340): a merge train's build closes a train red as soon as a job of its still-running CI
+  # has failed (merge-train.mjs failFastJob), but nothing started a build when a job failed: the train waited for the
+  # cron or the 30-min sweep (#9295: tooling D red 05:49:24, closed 06:05:02; #9316 7.0 min, #9181 24.2 min). This job
+  # starts with the run, polls its jobs every 20 s, and on the FIRST failed guard, node-suite, sweep, census or lint job
+  # dispatches land.yml's red-train kick (`red` input: it never defers), so the build fails the train within a minute.
+  # Once the build has CLOSED the train it cancels this run, so its queued browser legs never start (#9345 row E). It
+  # needs nothing, so it never waits for the slowest guard shard (#9295's shards ended 05:49-05:55). Quarantine is the
+  # build's to judge: a failure it excuses leaves the train open, and then nothing is cancelled. It runs the DEPLOY
+  # BRANCH's copy of leg-early-exit.mjs (never the train head's code beside an actions:write token); never reds CI.
+  train-red-watch:
+    name: Red train watch
+    if: ${{ inputs.concurrency_key == '' && github.event_name == 'pull_request' && startsWith(github.head_ref, 'train/') && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: write   # reads this run's jobs; the one land.yml dispatch; this run's cancel once the train is closed
+      pull-requests: read   # the train PR's state
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/f1-game-project-26h3ng
+          persist-credentials: false
+          sparse-checkout: |   # tools/lib: leg-early-exit imports gh-cli.mjs and repo.mjs
+            tools/ci
+            tools/lib
+      - name: Kick the train build on the first red job
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: node tools/ci/leg-early-exit.mjs --watch "$PR"
+
   node-suites:
     # Name `Pure-node unit suites (<slice>)`: the six strings WERE the deploy
     # branch's required checks until 2026-10-15, when Bryce made `CI` the one
@@ -3538,6 +3571,7 @@ jobs:
       - selected
       - selected-verdict
       - baseline-trial
+      - train-red-watch
     # RUNS, NEVER SKIPS (audit4 D1 / pr-flow P9, 2026-10-26): a skipped job's
     # check-run is named by the raw `${{ … }}` text of `name:` above. Running,
     # it reports under its EVALUATED name — `CI (draft fast tier)` on a draft,
