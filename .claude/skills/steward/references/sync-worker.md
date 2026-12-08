@@ -1,7 +1,7 @@
 # The standing sync worker
 
 Read when your brief's address is `SYNC <n>` (role `sync`), or a `SYNC #<n>` message arrives. Home of the role skill
-`steward` §Lane points at. Why one standing session (#8584 B1, D-070): 60 cold `CONTINUE PR` launches in 12.75 h, most
+`steward` §Lane points at. Why one standing session (#8584 B1, orchestrator pick issuecomment-7501252378): 60 cold `CONTINUE PR` launches in 12.75 h, most
 of them only to run `sync-pr` on a `land` PR and end; each paid session-start, AGENTS.md, this skill and the PR read
 again. The orchestrator first sends `sync #<n>` to the PR's own owner while that session is live; you get the PRs
 whose owner has ended at `land`. One PR at a time keeps the reason for "one PR per worker" (#5847).
