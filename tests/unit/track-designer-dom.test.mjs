@@ -3797,17 +3797,20 @@ test("a first stamp on an empty sheet whose splice is refused leaves no seed loo
   assert.equal(b.D.state().undo, before.undo + 1, "seed and stamp are one undo entry");
 });
 
-test("bridge panel measures the lap once per loop, not on every commit that keeps pts (#7317 row 6)", () => {
+test("bridge panel measures the lap once per loop and heights, not on every commit that keeps them (#7317 row 6, #9517 m2)", () => {
   const { panel, ctx } = bootBridgePanel();
   const orig = ctx.TrackValidate; let builds = 0;
   ctx.TrackValidate = Object.assign({}, orig, { build: (d) => { builds++; return orig.build(d); } });
-  const d = design();
+  const d = design(); d.heights = d.pts.map(() => 0);
   panel.refresh({ design: d, sel: 3 });
   assert.equal(builds, 1, "the first refresh measures the lap");
   panel.refresh({ design: Object.assign({}, d, { bridges: [{ s: 0.4, halfM: 160, rise: 8 }] }), sel: 3 });
   panel.refresh({ design: Object.assign({}, d, { heights: d.pts.map(() => 0) }), sel: 4 });
-  assert.equal(builds, 1, "a bridge or height commit keeps pts and skips the full build");
-  panel.refresh({ design: Object.assign({}, d, { pts: d.pts.map((p) => [p[0] * 1.1, p[1] * 1.1]) }), sel: 3 });
-  assert.equal(builds, 2, "a new loop is measured again");
+  assert.equal(builds, 1, "a bridge commit (heights re-sanitized into a new, equal array) keeps pts and skips the full build");
+  const hilly = Object.assign({}, d, { heights: d.pts.map((_, i) => (i % 2 ? 20 : 0)) });
+  panel.refresh({ design: hilly, sel: 4 });
+  assert.equal(builds, 2, "a height edit re-measures: tr.total is a 3-D length");
+  panel.refresh({ design: Object.assign({}, hilly, { pts: d.pts.map((p) => [p[0] * 1.1, p[1] * 1.1]) }), sel: 3 });
+  assert.equal(builds, 3, "a new loop is measured again");
   ctx.TrackValidate = orig;
 });
