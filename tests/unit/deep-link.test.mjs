@@ -274,12 +274,12 @@ const SELECT_SRC = readFileSync(new URL("../../js/ui/select-screen.js", import.m
 const SETTINGS_SEARCH_SRC = readFileSync(new URL("../../js/ui/settings-search.js", import.meta.url), "utf8");
 const MODAL_SRC = readFileSync(new URL("../../js/ui/modal.js", import.meta.url), "utf8");
 const CIRCUIT_ESC = (() => {
-  const mark = 'if (!t || t.id !== "sel-track-search" || !t.value) return;';
+  const mark = 'if (!t || t.id !== "sel-track-search" || !t.value) return false;';
   const at = SELECT_SRC.indexOf(mark);
-  const head = SELECT_SRC.lastIndexOf('window.addEventListener("keydown", (e) => {', at);
-  const tail = SELECT_SRC.indexOf("}, true);", at);
-  if (head < 0 || tail < 0) throw new Error("circuit search Escape listener moved");
-  return SELECT_SRC.slice(head, tail + "}, true);".length);
+  const head = SELECT_SRC.lastIndexOf("window.TopModal?.claimEscape((e) => {", at);
+  const tail = SELECT_SRC.indexOf("\n});", at);
+  if (head < 0 || tail < 0) throw new Error("circuit search Escape claim moved");
+  return SELECT_SRC.slice(head, tail + "\n});".length);
 })();
 
 const ESCAPE_ROWS = [
@@ -364,10 +364,11 @@ function runEscapeRow(row) {
   });
   ctx.MutationObserver.prototype.observe = function () {};
   ctx.window.UiLayers = layers;
-  vm.runInContext(CIRCUIT_ESC, ctx, { filename: absSrc("js/ui/select-screen.js") });
-  vm.runInContext(SETTINGS_SEARCH_SRC, ctx, { filename: absSrc("js/ui/settings-search.js") });
+  // modal.js first, as the shell loads it: the two searches claim Escape on its registry (#7924 m8).
   vm.runInContext(MODAL_SRC, ctx, { filename: absSrc("js/ui/modal.js") });
   ctx.TopModal = ctx.window.TopModal;
+  vm.runInContext(CIRCUIT_ESC, ctx, { filename: absSrc("js/ui/select-screen.js") });
+  vm.runInContext(SETTINGS_SEARCH_SRC, ctx, { filename: absSrc("js/ui/settings-search.js") });
   ctx.window.TopModal.wire(layer);
   ctx.document.addEventListener("keydown", ctx.TopModal.onEscape, true);
   vm.runInContext(SRC + ";globalThis.DeepLink = DeepLink;", ctx, { filename: absSrc("js/ui/deep-link.js") });

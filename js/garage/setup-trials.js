@@ -128,7 +128,7 @@ const SetupTrials = (() => {
     const groups = {};
     for (const arm of ["baseline", "control", "candidate"]) {
       const rows = run.receipts.filter(x => x.arm === arm && x.valid).map(x => x.score).sort((a, b) => a - b), n = rows.length;
-      groups[arm] = { n, median: n ? (rows[Math.floor((n - 1) / 2)] + rows[Math.floor(n / 2)]) / 2 : null, spread: n ? rows[n - 1] - rows[0] : null };
+      groups[arm] = { n, median: PerfSpans.medianMean(rows), spread: n ? rows[n - 1] - rows[0] : null };
     }
     const enough = Object.values(groups).every(g => g.n >= 3), mismatched = run.receipts.some(x => x.issues.some(i => /changed|unknown|verified/.test(i)));
     const repeatable = enough && Math.abs(groups.baseline.median - groups.control.median) <= Math.max(.01, groups.baseline.spread, groups.control.spread);

@@ -28,12 +28,13 @@ function renderRate(mode) {
 const perfR2 = (n) => (n != null && Number.isFinite(+n) ? Math.round(+n * 100) / 100 : null);
 const perfPct = (sorted, q) => (sorted.length ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))] : null);
 const perfSafe = (fn, d) => { try { const v = fn(); return v === undefined ? d : v; } catch (_) { return d; } };
+const perfMedian = vm.runInNewContext(SPANS + ";PerfSpans.median", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/spans.js") });
 
 function load(extra) {
   const { PerfSpans: perfStub, ...rest } = extra || {};
   const sandbox = Object.assign({ Math, JSON, Object, Array, String, Number, Date, Promise, Blob, File, Map, isFinite, setTimeout }, rest);
   sandbox.globalThis = sandbox;
-  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct, safe: perfSafe }, perfStub || {});
+  sandbox.__perfSpansStub = Object.assign({ r2: perfR2, pct: perfPct, median: perfMedian, safe: perfSafe }, perfStub || {});
   vm.runInNewContext("const PerfSpans = __perfSpansStub;", sandbox, { filename: "vm-snippet:perf-spans-stub" });
   return vm.runInNewContext(SRC + "\n;PhoneRecorder", sandbox, { filename: absSrc("js/perf/phone-recorder.js") });
 }
@@ -343,4 +344,22 @@ test("repeated recorder downloads release superseded blobs and keep the current 
   timers.shift().fn();
   assert.equal(live.size, 0);
   assert.equal(revoked.length, 40);
+});
+
+// #9200 row 11 pin: the cadence median takes the UPPER-middle delta of its even window, not the mean.
+// Real PerfSpans (not the stub) so the pin reads the same before and after the copy moves there.
+test("cadence median: an even window takes the upper-middle delta (#9200)", () => {
+  const box = { Math, JSON, Object, Array, String, Number, Date, Promise, Map, isFinite, setTimeout, performance: { now: () => 0 } };
+  box.globalThis = box;
+  vm.createContext(box);
+  vm.runInContext(SPANS, box, { filename: absSrc("js/perf/spans.js") });
+  const PR = vm.runInContext(SRC + "\n;PhoneRecorder", box, { filename: absSrc("js/perf/phone-recorder.js") });
+  let t = 1000;
+  const r = PR.create({ now: () => t, wall: () => Date.UTC(2026, 11, 8) + t, facts: () => ({}), sample: () => ({}), save: () => {}, load: () => null });
+  r.start(); r.frame(t);
+  for (let i = 0; i < PR.CADENCE_FRAMES; i++) { t += i % 2 ? 20 : 10; r.frame(t); }
+  const c = r.record().cadence;
+  assert.equal(PR.CADENCE_FRAMES % 2, 0, "the window is even, so this pins the even rule");
+  assert.equal(c.medianMs, 20, "upper-middle of 60×10 and 60×20 (the mean would be 15)");
+  assert.equal(c.hz, 50);
 });

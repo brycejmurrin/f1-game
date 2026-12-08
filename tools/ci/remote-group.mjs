@@ -54,7 +54,7 @@ import { fileURLToPath } from "node:url";
 import { request } from "./github-api.mjs";
 import { branchPrPath } from "./lib/gh-rows.mjs";
 import { strictFlags } from "../lib/cli-args.mjs";
-import { gitTry } from "../lib/git-run.mjs";
+import { gitRun, gitTry } from "../lib/git-run.mjs";
 import { defaultRemoteWorkers } from "../lib/browser-workers.mjs";
 import { CI_BUCKETS, MIN_SAMPLES, declaredTests, specSecPerTest } from "./select-budget.mjs";
 import { specsOf } from "./select-specs.mjs";
@@ -509,7 +509,7 @@ async function main() {
   }
   // GitHub runs the workflow file AS IT IS ON THE DISPATCHED REF: a branch cut
   // before browser-group.yml landed has no such workflow to run.
-  if (spawnSync("git", ["cat-file", "-e", `origin/${branch}:.github/workflows/${WORKFLOW}`], { cwd: ROOT }).status !== 0) {
+  if (gitRun(["cat-file", "-e", `origin/${branch}:.github/workflows/${WORKFLOW}`]).code !== 0) {
     say(`refused: origin/${branch} predates ${WORKFLOW} — merge the deploy branch in (sync-pr.mjs), or dispatch ci.yml with group: ${p.group} (the whole CI workflow, slower to start)`);
     return 3;
   }

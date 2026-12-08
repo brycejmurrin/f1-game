@@ -36,6 +36,19 @@ export const CURSOR_CONTROL = {
 const fail = (error, message, details = {}) => ({ ok: false, source, error, message, ...details });
 const validPrompt = (prompt) => typeof prompt === "string" && prompt.length <= 4096 && Boolean(prompt.trim());
 const validId = (pattern, id) => typeof id === "string" && pattern.test(id);
+const refusals = {
+  400: {
+    usage_limit_exceeded: "Cursor refused the request because its usage balance is exhausted.",
+  },
+  403: {
+    feature_unavailable: "This operation is unavailable for the configured Cursor account.",
+  },
+  409: {
+    agent_busy: "Cursor has an active run. Check the run before retrying.",
+    agent_archived: "The Cursor agent is archived. Unarchive it before submitting a follow-up.",
+    run_not_cancellable: "Cursor refused cancellation. Check the run's current status.",
+  },
+};
 
 function validate({ operation, sessionId, runId, prompt, ref, ...extra }) {
   if (!Object.hasOwn(fields, operation)) return "Select a supported Cursor operation.";
@@ -120,11 +133,11 @@ export async function controlCursor(args, { root, signal, mock, env = process.en
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) {
-      if (response.status === 400) {
+      const known = refusals[response.status];
+      if (known) {
         const error = await boundedBody(response, 8192).then(JSON.parse).catch(() => null);
-        if (error?.code === "usage_limit_exceeded" || error?.error?.code === "usage_limit_exceeded") {
-          return fail("usage_limit_exceeded", "Cursor refused the request because its usage balance is exhausted.", { operation, sessionId });
-        }
+        const code = error?.error?.code ?? error?.code;
+        if (typeof code === "string" && Object.hasOwn(known, code)) return fail(code, known[code], { operation, sessionId });
       }
       if (!response.bodyUsed) await response.body?.cancel();
       if (response.status >= 500 || response.status === 408) return uncertain();

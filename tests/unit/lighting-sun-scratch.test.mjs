@@ -25,7 +25,7 @@ function boot() {
   const G = {
     clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     satAdjust: (c) => c, isRaining: () => G.raceWeather === "rain" || G.raceWeather === "storm",
-    isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain" || G.raceWeather === "storm",
+    wxArc: { isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain" || G.raceWeather === "storm", isWetAt: () => false, seedDrizzle: () => {} },
     isFloodActiveSession: () => false, _nightAmbientBand: () => 0, applyLightTune: () => {},
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5], fogDensity: 0.0016 },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1], cloud: 0.4 },

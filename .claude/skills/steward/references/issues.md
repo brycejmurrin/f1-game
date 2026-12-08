@@ -23,3 +23,10 @@ Action and the ready search above still filter labels (neither reads native bloc
 without a blocking issue, such as an explicit maintainer deferral. Check the actual prerequisite before removing a
 stale label. Do not replace complete label lists or remove another owner's relationship merely to make an issue
 launchable. Evidence and reproducible counts: `docs/notes/AGENT-WORK-TRACKING-2026-10-14.md`.
+
+## Claims
+
+An older claim comment wins: stand down, unless a later `releases #<n>` voids it (bare: every earlier claim; `releases
+#<n> — <owner>`: that owner's) or it scopes itself to named picks (`pick R7 then R10 only`, `(PR A: R2, R4)`, `(scope:
+…)` on the claim line: blocks no other member), or every `PR #<m>` it names has merged (`open-pr.mjs` reads all
+three).

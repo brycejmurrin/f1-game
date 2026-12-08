@@ -1436,7 +1436,9 @@ test("wet ladder: js/game.js types no 0.25 / 0.72 threshold by hand", () => {
   const all = gameSource(), src = all.slice(0, all.indexOf("\n// ==== ", 1));   // game.js's own section, not the carves
   assert.equal((src.match(/>=\s*0\.72\b/g) || []).length, 0, ">= 0.72 in game.js: read TyreModel.RAIN");
   assert.equal((src.match(/>=\s*0\.25\b/g) || []).length, 0, ">= 0.25 in game.js: read TyreModel.WET_ROAD");
-  assert.equal((src.match(/TyreModel\.(WET_ROAD|RAIN)\b/g) || []).length, 4, "the four predicates read the exports");
+  assert.equal((src.match(/TyreModel\.(WET_ROAD|RAIN)\b/g) || []).length, 2, "isRaining / isRainingView read the exports");
+  // #9198 row 5: the road gates (isWetRoad / isWetAt / the drizzle seed) moved to WeatherArc's treadOf ladder;
+  // tests/unit/wet-predicates-pin.test.mjs pins their behaviour.
 });
 
 // #7741 (#7613 row 6 = A): per-compound thermal equilibrium. A clean 900 s run at the coolFor reference load

@@ -970,8 +970,10 @@ const GameStore = (function () {
     return ttWrite(trackId, ttBoard(trackId));
   }
 
+  // "#rrggbb" → 0..1 channels. Bad input is black, never NaN (#9199: the one pair; game.js's copy is gone).
   function hexToRgb(h) {
-    return [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+    const s = String(h), c = [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
+    return c.some(Number.isNaN) ? [0, 0, 0] : c;
   }
   function rgbToHex(c) {
     const cl = (v) => Math.max(0, Math.min(1, v));

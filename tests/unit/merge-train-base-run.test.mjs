@@ -10,6 +10,8 @@ import YAML from "yaml";
 import {
   baseRunVerdict, baseRunRequest, baseRunTitle, baseRedBulletin, baseRunInputs, BASE_RUN_MAX_MIN, BASE_RUN_WORKFLOW, BOARD_ISSUE,
   main, renderManifest, trainResult, trainHistory, pastTrains, redOnRedTip,
+  PROBE_MAX, PROBE_NEXT, BISECT_NEXT, TRAIN_LABEL, probeTitle, cleanProbeCars, probeCarsOf, probeVerdict, probeOutcome, readProbes,
+  baseRunStep, bisectMode, bisectAccept, PARALLEL,
 } from "../../tools/ci/merge-train.mjs";
 import { BULLETIN_RE } from "../../tools/ci/tip-alarm.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -171,10 +173,10 @@ test("--base-run-check: a spec at a deploy-branch commit passes; an unknown sha 
 
 test("base-run.yml: its run-name is baseRunTitle, it validates before checking out the base; ci.yml is untouched", () => {
   const wf = YAML.parse(fs.readFileSync(path.join(ROOT, ".github/workflows", BASE_RUN_WORKFLOW), "utf8"));
-  assert.equal(wf["run-name"], "base-run ${{ inputs.base_sha }} ${{ inputs.base_run }}", "merge-train finds its run by baseRunTitle");
+  assert.equal(wf["run-name"], "base-run ${{ inputs.base_sha }} ${{ inputs.base_run }}${{ inputs.car_pr && format(' car #{0}', inputs.car_pr) || '' }}", "merge-train finds its run by baseRunTitle (a probe: probeTitle)");
   assert.equal(baseRunTitle(sha("a"), 8484), `base-run ${sha("a")} train #8484`);
   assert.deepEqual(Object.keys(wf.on), ["workflow_dispatch"]);
-  assert.deepEqual(Object.keys(wf.on.workflow_dispatch.inputs), ["specs", "base_sha", "base_run"]);
+  assert.deepEqual(Object.keys(wf.on.workflow_dispatch.inputs), ["specs", "base_sha", "base_run", "car_pr", "car_sha"]);
   const steps = wf.jobs.specs.steps, at = (pred) => steps.findIndex(pred);
   const check = at((s) => s.run === "node tools/ci/merge-train.mjs --base-run-check");
   const co = at((s) => s.run === 'git checkout --quiet --detach "$BASE_SHA"');
@@ -184,4 +186,164 @@ test("base-run.yml: its run-name is baseRunTitle, it validates before checking o
   const ci = YAML.parse(fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8"));
   const names = Object.keys(ci.on.workflow_dispatch.inputs);
   assert.equal(names.filter((k) => ["specs", "base_sha", "base_run"].includes(k)).length, 0, "the base run adds no ci.yml input: ci.yml is exactly as before");
+});
+
+// ---- SUSPECT PROBES + INNOCENTS FIRST (#9184 row 2) ---------------------------------------------------------------
+// A red train's cars each run its failed specs alone on its base, in parallel with the base run, instead of the serial
+// 1/2 → 1/4 → 1 bisect; the non-suspect cars fold onto the tip at once. Fixtures are the real red trains: #8825 and
+// #8829 (2026-12-06) and #9181 (2026-12-08, 4 cars, red on #9169 only, closed 00:59Z).
+
+const REPO = "brycejmurrin/f1-game";
+const PFX = "tests/specs/";
+const MENU_BASELINE = `${PFX}menu-baseline.spec.js`, UI_SCALE = `${PFX}ui-scale.spec.js`;
+
+// #8829 (2026-12-06): stacked on #8828, red on two specs, 4 cars.
+const T8829 = { number: 8829, base: "f0f1c15ea476b017543f466ed61f2e0f9f1ab104", failed: [MENU_BASELINE, UI_SCALE], cars: [
+  { pr: 8783, head: "7419c2d6".padEnd(40, "0") }, { pr: 8800, head: "3256b86c".padEnd(40, "0") },
+  { pr: 8810, head: "b6ac4e5a".padEnd(40, "0") }, { pr: 8811, head: "78aa3d7c".padEnd(40, "0") }] };
+// #9181 (2026-12-08 00:59Z): 4 cars, red on #9169 only. Its close named no failed spec (a near-total wipeout); the
+// probe replay names the spec a probe would have run.
+const T9181 = { number: 9181, base: "acb51bf2d40347954b58411d14c959e888737de2", cars: [
+  { pr: 9166, head: "c8f0618e18e9ce48c8565218eb7ba0c10ca282b6" }, { pr: 9169, head: "2ff5591cf77a033b932317d655608a59c612b5b4" },
+  { pr: 9171, head: "246596da9e3c519957956342e100dbcdff8791b0" }, { pr: 9172, head: "29dd6541341d820be71d73962aae606d83c99578" }] };
+// #8825 (2026-12-06): 8 cars, red with no failed spec recorded.
+const T8825 = { number: 8825, base: "8833b574fcf8503c9ac2b297a2173a8ed05e8497", cars: [8783, 8800, 8810, 8811, 8813, 8814, 8816, 8821].map((pr, i) => ({ pr, head: String(i + 1).repeat(40) })) };
+
+const AT = "2026-12-08T00:20:00Z", T = Date.parse(AT);
+const pmin = (n) => T + n * 60_000;
+const run = (id, status, conclusion = null, title = "", at = AT) => ({ id, status, conclusion, display_title: title, created_at: at });
+
+test("probeTitle extends baseRunTitle with the car; cleanProbeCars drops junk; probeCarsOf takes 2..PROBE_MAX valid cars", () => {
+  assert.equal(probeTitle(T9181.base, 9181, 9169), `${baseRunTitle(T9181.base, 9181)} car #9169`);
+  assert.deepEqual(cleanProbeCars([{ pr: 1, head: "A".repeat(40) }, { pr: 1, head: "b".repeat(40) }, { pr: "x", head: "c".repeat(40) }, { pr: 2, head: "short" }, null]), [{ pr: 1, head: "a".repeat(40) }]);
+  assert.deepEqual(probeCarsOf(T9181.cars), T9181.cars, "#9181: all 4 cars probe");
+  assert.deepEqual(probeCarsOf(T8825.cars), T8825.cars, "#8825: 8 cars is PROBE_MAX");
+  assert.equal(PROBE_MAX, 8);
+  assert.deepEqual(probeCarsOf([...T8825.cars, { pr: 9000, head: "9".repeat(40) }]), [], "a bigger red halves as before");
+  assert.deepEqual(probeCarsOf([T9181.cars[0]]), [], "a lone car is already the culprit");
+  assert.deepEqual(probeCarsOf([T9181.cars[0], { pr: 7, head: "nope" }]), [], "one unreadable car: no probes");
+});
+
+test("baseRunInputs: car_pr and car_sha together or not at all", () => {
+  const base = { specs: MENU_BASELINE, base_sha: T8829.base, base_run: "train #8829" };
+  assert.deepEqual(baseRunInputs(base), { ok: true, specs: [MENU_BASELINE] }, "the plain base run is unchanged");
+  assert.deepEqual(baseRunInputs({ ...base, car_pr: "8800", car_sha: T8829.cars[1].head }).car, { pr: 8800, head: T8829.cars[1].head });
+  for (const bad of [{ car_pr: "8800" }, { car_sha: T8829.cars[1].head }, { car_pr: "0", car_sha: T8829.cars[1].head }, { car_pr: "8800; rm", car_sha: T8829.cars[1].head }, { car_pr: "8800", car_sha: "HEAD" }]) {
+    assert.equal(baseRunInputs({ ...base, ...bad }).ok, false, JSON.stringify(bad));
+  }
+});
+
+test("probeVerdict: pending until the cap; green clears; red on a failed spec is the culprit; anything else no verdict", () => {
+  const specs = [MENU_BASELINE, UI_SCALE];
+  assert.equal(probeVerdict({ specs, at: AT, now: pmin(3) }).state, "pending", "not listed yet");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "in_progress"), now: pmin(20) }).state, "pending");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "queued"), now: pmin(BASE_RUN_MAX_MIN + 1) }).state, "unknown", "past the cap");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "completed", "success"), now: pmin(20) }).state, "clear");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "completed", "failure"), failed: [UI_SCALE], now: pmin(20) }).state, "culprit");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "completed", "failure"), failed: [`${PFX}other.spec.js`], now: pmin(20) }).state, "unknown", "red on a spec the train did not fail");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "completed", "failure"), failed: [], now: pmin(20) }).state, "unknown", "a conflicting fold: no junit");
+  assert.equal(probeVerdict({ specs, at: AT, run: run(1, "completed", "cancelled"), failed: [UI_SCALE], now: pmin(20) }).state, "unknown", "cancelled is no verdict");
+});
+
+test("probeOutcome: any culprit wins; else any pending probes; else halving", () => {
+  const v = (states) => new Map(T9181.cars.map((c, i) => [c.pr, { state: states[i], why: states[i] }]));
+  const c = probeOutcome({ cars: T9181.cars, verdicts: v(["clear", "culprit", "pending", "clear"]) });
+  assert.deepEqual([c.state, c.culprits.map((x) => x.pr)], ["culprit", [9169]], "#9181: #9169 named while #9171 still runs");
+  assert.equal(probeOutcome({ cars: T9181.cars, verdicts: v(["clear", "pending", "clear", "clear"]) }).state, "probing");
+  const all = probeOutcome({ cars: T9181.cars, verdicts: v(["clear", "clear", "clear", "clear"]) });
+  assert.deepEqual([all.state, /together, or a flake/.test(all.why)], ["fallback", true], "every car green alone: the bisect halves");
+  assert.equal(probeOutcome({ cars: T9181.cars, verdicts: v(["clear", "unknown", "clear", "clear"]) }).state, "fallback");
+});
+
+// The base-run step's own fake GitHub: comments on the train, base-run.yml runs, dispatches and posts recorded.
+const gh = ({ comments = [], runs = [] } = {}) => {
+  const writes = [];
+  const request = (p, o) => {
+    if (o?.method === "POST") { writes.push({ p, body: o.body }); return { json: {} }; }
+    if (p.startsWith("issues/") && p.includes("/comments")) return { json: comments.map((body) => ({ body })) };
+    if (p.startsWith(`actions/workflows/${BASE_RUN_WORKFLOW}/runs`)) return { json: { workflow_runs: runs } };
+    return { error: `unexpected ${p}` };
+  };
+  return { request, writes };
+};
+
+test("#8829 replay: the red's first build dispatches the base run AND one probe per car, all at once, and records them", () => {
+  const { request, writes } = gh();
+  const logs = [];
+  const v = baseRunStep({ request, train: T8829.number, base: T8829.base, specs: T8829.failed, now: T, runFailed: () => null, log: (l) => logs.push(l), cars: T8829.cars });
+  assert.equal(v.act, "wait");
+  const dispatches = writes.filter((w) => w.p === `actions/workflows/${BASE_RUN_WORKFLOW}/dispatches`);
+  assert.equal(dispatches.length, 1 + T8829.cars.length, "the base run plus 4 probes, in one build: no serial chain");
+  assert.deepEqual(dispatches[0].body.inputs, { specs: T8829.failed.join(" "), base_sha: T8829.base, base_run: "train #8829" }, "the plain base run is unchanged");
+  assert.deepEqual(dispatches.slice(1).map((d) => [d.body.inputs.car_pr, d.body.inputs.car_sha, d.body.inputs.specs, d.body.ref]),
+    T8829.cars.map((c) => [String(c.pr), c.head, T8829.failed.join(" "), DEPLOY]), "each car alone, the red's failed specs only");
+  const mark = writes.find((w) => w.p === "issues/8829/comments").body.body;
+  assert.equal(/SUSPECT PROBES/.test(mark), true, "the comment says why the cars run alone");
+  const req = baseRunRequest([mark], T8829.base);
+  assert.deepEqual(req.probes, T8829.cars, "the mark records the probes for the red close");
+  assert.deepEqual(logs, []);
+});
+
+test("#8829 replay: a decided red hands its probes to the close; a base red (no car's red) does not", () => {
+  const mark = `<!-- merge-train-base-run ${JSON.stringify({ base: T8829.base, specs: T8829.failed, at: AT, probes: T8829.cars })} -->`;
+  const green = gh({ comments: [mark], runs: [run(900, "completed", "success", baseRunTitle(T8829.base, 8829))] });
+  const v = baseRunStep({ request: green.request, train: 8829, base: T8829.base, specs: T8829.failed, now: pmin(25), runFailed: () => [], log: () => {}, cars: T8829.cars });
+  assert.deepEqual([v.act, v.cause, v.probe], ["decide", null, { base: T8829.base, specs: T8829.failed, at: AT, cars: T8829.cars }]);
+  assert.equal(green.writes.length, 0, "no second dispatch");
+  const red = gh({ comments: [mark], runs: [run(900, "completed", "failure", baseRunTitle(T8829.base, 8829))] });
+  const b = baseRunStep({ request: red.request, train: 8829, base: T8829.base, specs: T8829.failed, now: pmin(25), runFailed: () => T8829.failed, log: () => {}, cars: T8829.cars });
+  assert.deepEqual([b.cause?.cause, b.probe], ["base", undefined]);
+});
+
+test("a red close's `probe` round-trips through trainResult and pastTrains; a merged train drops it", () => {
+  const probe = { base: T9181.base, specs: [UI_SCALE], at: AT, cars: T9181.cars };
+  const body = `${renderManifest({ base: T9181.base, cars: T9181.cars })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", why: "CI failure on the train head", failed: [UI_SCALE], probe })} -->`;
+  assert.deepEqual(trainResult(body).probe, probe);
+  const pr = { number: 9181, head: { ref: "train/t-9181", repo: { full_name: REPO } }, labels: [{ name: "land" }, { name: TRAIN_LABEL }], base: { ref: DEPLOY }, closed_at: "2026-12-08T00:59:00Z", merged_at: null, body };
+  const [row] = pastTrains([pr]);
+  assert.deepEqual([row.number, row.probe], [9181, probe]);
+  assert.equal(pastTrains([{ ...pr, merged_at: "2026-12-08T00:59:00Z" }])[0].probe, undefined);
+  const junk = `${renderManifest({ base: T9181.base, cars: T9181.cars })}\n<!-- merge-train-result ${JSON.stringify({ outcome: "red", probe: { base: "x", cars: [] } })} -->`;
+  assert.equal(trainResult(junk).probe, undefined, "an untrusted probe with no base or cars is dropped");
+});
+
+test("#9181 replay: readProbes names #9169 from its red probe; the others ride at full size in ONE round", () => {
+  const specs = [UI_SCALE];
+  const red = { number: 9181, cars: T9181.cars, probe: { base: T9181.base, specs, at: AT, cars: T9181.cars } };
+  const t = (pr) => probeTitle(T9181.base, 9181, pr);
+  const runs = [run(1, "completed", "success", t(9166), "2026-12-08T00:20:05Z"), run(2, "completed", "failure", t(9169), "2026-12-08T00:20:06Z"),
+    run(3, "completed", "success", t(9171), "2026-12-08T00:20:07Z"), run(4, "completed", "success", t(9172), "2026-12-08T00:20:08Z"),
+    run(0, "completed", "failure", t(9169), "2026-12-07T20:00:00Z"), // an older probe of another red: before the request, ignored
+    run(5, "completed", "success", baseRunTitle(T9181.base, 9181), "2026-12-08T00:20:04Z")]; // the plain base run
+  const { request } = gh({ runs });
+  const po = readProbes({ red, request, runFailed: (id) => (id === 2 ? specs : null), now: pmin(22) });
+  assert.deepEqual([po.state, po.culprits.map((c) => [c.pr, c.head])], ["culprit", [[9169, T9181.cars[1].head]]]);
+  assert.equal(po.verdicts.get(9166).state, "clear");
+  // the serial bisect this replaces: 4 suspects → 2 → 1, two more trains (~30 min each) before #9169 is alone
+  assert.equal(trainHistory([{ cars: T9181.cars, outcome: "red", closed: "2026-12-08T00:59:00Z" }], { now: pmin(45) }).cap, 2);
+  const unread = readProbes({ red, request: () => ({ error: "HTTP 502" }), runFailed: () => null, now: pmin(22) });
+  assert.equal(unread.state, "fallback", "an unread list halves as before");
+  assert.equal(readProbes({ red: { ...red, probe: undefined }, request, runFailed: () => null }).state, "fallback");
+});
+
+test("#8825 replay: a red with no named failed spec dispatches nothing; the bisect halves, innocents first", () => {
+  const { request, writes } = gh();
+  const v = baseRunStep({ request, train: 8825, base: T8825.base, specs: [], now: T, runFailed: () => null, log: () => {}, cars: T8825.cars });
+  assert.deepEqual([v.act, v.cause, v.probe, writes.length], ["decide", null, undefined, 0]);
+  const h = trainHistory([{ cars: T8825.cars, outcome: "red", closed: "2026-12-06T10:00:00Z" }], { now: Date.parse("2026-12-06T10:30:00Z") });
+  assert.equal(h.cap, 4);
+  // INNOCENTS FIRST: the build onto the tip folds the other cars now; the bisect half stacks on top of them
+  const onTip = bisectMode({ bisecting: true, suspects: h.suspects });
+  assert.equal(onTip, "others");
+  const queue = [...T8825.cars.map((c) => c.pr), 8830, 8831];
+  const first = bisectAccept({ suspects: h.suspects, cap: h.cap, mode: onTip });
+  assert.deepEqual(queue.filter((pr) => first({ car: { pr } }).ok), [8830, 8831]);
+  assert.equal(first({ car: { pr: 8783 } }).why, `${PARALLEL}: the train stacked on this one (it rode the red train; INNOCENTS FIRST: the bisect half rides on top of the other cars' train)`);
+  const second = bisectAccept({ suspects: h.suspects, cap: h.cap, mode: bisectMode({ bisecting: true, under: new Set([8830, 8831]), suspects: h.suspects }) });
+  assert.deepEqual(queue.filter((pr) => second({ car: { pr } }).ok), [8783, 8800, 8810, 8811], "the half stacks on the innocents' train");
+});
+
+test("PROBE_NEXT tells the cars about the probes; BISECT_NEXT stays for a red without them", () => {
+  assert.equal(/alone on the train's base/.test(PROBE_NEXT), true);
+  assert.notEqual(PROBE_NEXT, BISECT_NEXT);
 });

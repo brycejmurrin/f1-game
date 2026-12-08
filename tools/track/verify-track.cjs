@@ -31,7 +31,7 @@
 const fs   = require("fs");
 const path = require("path");
 const vm   = require("vm");
-const { consoleStub, trackSandbox, makeRunFile } = require("../lib/vm-sandbox.cjs");
+const { consoleStub, trackSandbox, makeRunFile, ASSETS_DEFAULT, installAssets, trackLoadPlan } = require("../lib/vm-sandbox.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const MANIFEST = require("../manifest.cjs");
@@ -158,30 +158,22 @@ function buildContext(rootOverride, opts) {
   const sandbox = trackSandbox(GLX, consoleStub(keep));
   // The baked asset pack, as a browser build (and tools/lib/track-build-vm.cjs)
   // has it: without `Assets` bakedModel() returns false at its first line, so
-  // the guard built every circuit without its 36 baked models. Opt-in here
-  // (`assets: true`) because ~50 suites reuse this context for numbers measured
-  // without the pack; the CLI guard itself (verifyTrack, --all, --custom) asks.
-  if (opts.assets) sandbox.Assets = require("../lib/pack-assets.cjs").packAssets();
+  // the guard built every circuit without its 36 baked models. Off by default
+  // (ASSETS_DEFAULT.verifyTrack) because ~50 suites reuse this context for numbers
+  // measured without the pack; the CLI guard itself (verifyTrack, --all, --custom) asks.
+  installAssets(sandbox, opts.assets === undefined ? ASSETS_DEFAULT.verifyTrack : !!opts.assets);
   const ctx = vm.createContext(sandbox);
 
   // Top-level `const` → `var` so globals land on the sandbox; absolute filename for V8 coverage.
   const runFile = makeRunFile(ctx, root, { absFilename: true });
 
   // The load list lives in tools/manifest.cjs (TRACK_VM) — the same source of
-  // truth the load-order test asserts index.html against. "@circuits" expands
-  // to every js/circuits/<id>.js: each pushes itself onto window.TrackDefs, and
-  // tracks.js reads that list at load time, so they must run BEFORE it.
-  for (const entry of manifest.TRACK_VM) {
-    if (entry === "@circuits") {
-      for (const id of manifest.CIRCUITS) runFile(manifest.circuitPath(id));
-      // …and the split-out scenery closures, which the .js filter above skips
-      // because they sit in js/circuits/scenery/. Miss them and the circuit
-      // still builds — just bare, which is the failure this tool exists to see.
-      for (const f of manifest.LAZY_SCENERY) runFile(f);
-    } else {
-      runFile(entry);
-    }
-  }
+  // truth the load-order test asserts index.html against. trackLoadPlan expands
+  // "@circuits" to every circuit def plus the split-out scenery closures (miss
+  // those and a circuit still builds, just bare — the failure this tool exists to
+  // see): each def pushes itself onto window.TrackDefs, which tracks.js reads at
+  // load time, so they run BEFORE it.
+  for (const f of trackLoadPlan(manifest, { order: "manifest" }).files) runFile(f);
 
   const Tracks = ctx.Tracks;
   if (!Tracks || !Tracks.LIST) {
@@ -192,10 +184,7 @@ function buildContext(rootOverride, opts) {
   // both sides. Stashed on the returned object rather than changing what
   // buildContext returns, which every existing caller treats as Tracks itself.
   //
-  // NOTE for anyone reusing this: the circuits are loaded by readdirSync().sort(),
-  // i.e. ALPHABETICALLY, not in the manifest's curated order. Fine for asking
-  // "does this field survive the copy" of each def independently; do NOT use it
-  // to assert LIST ordering or Tracks.SEASON, which depend on load order.
+  // The circuits load in manifest CIRCUITS order (trackLoadPlan), never readdir.
   try {
     Object.defineProperty(Tracks, "_vmContext", { value: ctx, enumerable: false });
     // The console.warn/error lines the VM swallowed, in order (empty under quiet).

@@ -33,6 +33,8 @@ before(async () => {
           const w = W.create(...a);
           w.wetnessAt = (s) => road.wetAt(s);
           w.wetness = () => road.mean;
+          // the road gates read the arc's closure, so they follow the stubbed map too (#9198 row 5)
+          w.isWetAt = w.isWetRoad = (c) => (c ? road.wetAt(c.s) : road.mean) >= 0.25;
           wa = w;
           return w;
         },

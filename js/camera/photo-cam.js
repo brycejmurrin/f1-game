@@ -20,8 +20,20 @@ function focusScene(fromControl) {
 function create(G) {
 Log.info("game", "Photomode.create");
 // Stable bindings from the game.js closure.
-const { $, gfx, photoCam, photoKeys, photoMouse, photoMove, photoLook,
-        applyResMode } = G;
+const { $, gfx, photoCam, applyResMode } = G;
+// THE HELD FLY-CAM INPUT, owned here (it lived on G until #9198): keys, the two
+// touch sticks (−1..1), the scene drag, the UP/DOWN holds and the render scale
+// to restore on exit. `camera.input` below exposes it to the VM tests.
+const photoKeys = { w: false, s: false, a: false, d: false, up: false, dn: false,
+                    pu: false, pd: false, yl: false, yr: false, boost: false };
+const photoMove = { x: 0, y: 0 };   // move stick: x=strafe, y=forward
+const photoLook = { x: 0, y: 0 };   // look stick: x=yaw, y=pitch
+// pid: the ONE pointer that owns a look-drag; every other one is ignored (see
+// the drag wiring below). null when nothing is dragging.
+const photoMouse = { dx: 0, dy: 0, drag: false, px: 0, py: 0, pid: null };
+let photoAlt = 0;     // touch up/down buttons: +1 up, −1 down
+let photoVertT = 0;   // how long vertical input has been held (s) — ramps the climb rate
+let prevScale = 1;    // render scale to restore when leaving photo mode
 // THE FREE CAMERA panel (js/camera/free-cam.js) is this fly-cam with its own
 // dock, created here so js/game.js gains nothing. Absent in the VM tests that
 // boot this file alone, so every use below is guarded.
@@ -86,7 +98,7 @@ function releasePhotoInput() {
   writeCameraInput(remoteInput);
   photoMove.x = photoMove.y = photoLook.x = photoLook.y = 0;
   photoMouse.dx = photoMouse.dy = 0; photoMouse.drag = false; photoMouse.pid = null;
-  G.photoAlt = 0; G.photoVertT = 0;
+  photoAlt = 0; photoVertT = 0;
 }
 function photoVisibilityChanged() { if (document.hidden) releasePhotoInput(); }
 // Integrate held input into the fly-cam each paused frame and publish dbgCam.
@@ -109,9 +121,9 @@ function updatePhotoCam(dt) {
   rgt[0] = Math.cos(photoCam.yaw); rgt[1] = 0; rgt[2] = Math.sin(photoCam.yaw);
   const mf = signedAxis((photoKeys.w ? 1 : 0) - (photoKeys.s ? 1 : 0) - photoMove.y - padInput.moveY - remoteInput.moveY);
   const ms = signedAxis((photoKeys.d ? 1 : 0) - (photoKeys.a ? 1 : 0) + photoMove.x + padInput.moveX + remoteInput.moveX);
-  const mvIn = signedAxis((photoKeys.up ? 1 : 0) - (photoKeys.dn ? 1 : 0) + G.photoAlt + padInput.vertical + remoteInput.vertical);
-  G.photoVertT = mvIn ? G.photoVertT + dt : 0;
-  const vRamp = Math.min(1, 0.12 + 0.88 * Math.pow(Math.min(G.photoVertT / 2.2, 1), 1.6));
+  const mvIn = signedAxis((photoKeys.up ? 1 : 0) - (photoKeys.dn ? 1 : 0) + photoAlt + padInput.vertical + remoteInput.vertical);
+  photoVertT = mvIn ? photoVertT + dt : 0;
+  const vRamp = Math.min(1, 0.12 + 0.88 * Math.pow(Math.min(photoVertT / 2.2, 1), 1.6));
   const mv = mvIn * vRamp;
   const k = spd * dt;
   photoCam.pos[0] += (fwd[0] * mf + rgt[0] * ms) * k;
@@ -141,9 +153,9 @@ function enterPhotoMode(opener = null) {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   G.photoMode = true;
   PerfGov.setAutoRes(false);
-  G._photoPrevScale = gfx.getRenderScale ? gfx.getRenderScale() : 1;
+  prevScale = gfx.getRenderScale ? gfx.getRenderScale() : 1;
   // Full scale while framing (PerfGov may sit at 0.7); exit restores it (#4648).
-  if (gfx.setRenderScale && G._photoPrevScale < 1) gfx.setRenderScale(1);
+  if (gfx.setRenderScale && prevScale < 1) gfx.setRenderScale(1);
   initPhotoCam();
   document.body.classList.add("photo-mode");
   $("photo-controls").hidden = false;
@@ -180,7 +192,7 @@ function exitPhotoMode() {
   document.removeEventListener?.("visibilitychange", photoVisibilityChanged);
   window.removeEventListener("resize", releasePhotoPointers);
   window.visualViewport?.removeEventListener("resize", releasePhotoPointers);
-  if (gfx.setRenderScale) gfx.setRenderScale(G._photoPrevScale || 1);
+  if (gfx.setRenderScale) gfx.setRenderScale(prevScale || 1);
   applyResMode();
   lightingOpener?.focus({ preventScroll: true });
   lightingOpener = lastPanelFocus = lastPanelLayer = null;
@@ -337,7 +349,7 @@ function wirePhotoHold(id, on, off) {
 }
 wirePhotoStick("pc-move", photoMove);
 wirePhotoStick("pc-look", photoLook);
-const altitude = (id, held) => { altitudeHeld[id] = held; G.photoAlt = Number(altitudeHeld.up) - Number(altitudeHeld.down); };
+const altitude = (id, held) => { altitudeHeld[id] = held; photoAlt = Number(altitudeHeld.up) - Number(altitudeHeld.down); };
 wirePhotoHold("pc-up", () => altitude("up", true), () => altitude("up", false));
 wirePhotoHold("pc-down", () => altitude("down", true), () => altitude("down", false));
 /* Drag anywhere on the scene (outside the sticks) to look — mouse or a spare
@@ -407,7 +419,9 @@ $("pc-fov").oninput = (e) => {
 };
 
 const camera = { updatePhotoCam, enterPhotoMode, exitPhotoMode, setPadInput, setRemoteCameraInput, freeCam,
-  isActive: () => G.photoMode };
+  isActive: () => G.photoMode,
+  input: { keys: photoKeys, move: photoMove, look: photoLook, mouse: photoMouse,
+    get alt() { return photoAlt; }, get vertT() { return photoVertT; }, get prevScale() { return prevScale; } } };
 if (typeof Input !== "undefined") Input.bindPhotoCamera?.(camera);
 return camera;
 }

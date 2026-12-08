@@ -45,8 +45,7 @@ function loadStore({
     get state() { return "race"; },
     get gfx() { return gfx; },
     applyRaceSettings: () => {},
-    isWetRoad: () => weather === "wet" || weather === "rain",
-    initRainDrops: () => {},
+    wxArc: { isWetRoad: () => weather === "wet" || weather === "rain", isWetAt: () => false, seedDrizzle: () => {} },
   };
   const ctx = vm.createContext({
     window: { LightPresets: presets },

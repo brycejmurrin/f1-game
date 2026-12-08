@@ -224,7 +224,7 @@ function resolveLive(trackId, tod, wx, extra = {}) {
     clamp: (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
     track: { def: { id: trackId, night: tod === "night" } },
     raceTimeOfDay: tod, raceWeather: wx, state: "race",
-    applyRaceSettings() {}, isWetRoad: () => false, initRainDrops() {},
+    applyRaceSettings() {}, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
   };
   const store = vm.runInContext("LightStore", ctx).create(G);
   store.apply();

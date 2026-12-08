@@ -174,10 +174,10 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     "apex_harness_issue", "apex_harness_sessions", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
-  assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_grok_control", "apex_job_cancel"]);
+  assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_grok_control", "apex_harness_control", "apex_job_cancel"]);
   assert.deepEqual(openWorld.sort(), ["apex_claude_auth", "apex_claude_cloud_control",
     "apex_cursor_agents", "apex_cursor_control", "apex_grok_control", "apex_harness_auth",
-    "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
+    "apex_harness_control", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
   for (const n of ["apex_claude_auth", "apex_claude_cloud_control", "apex_cursor_control", "apex_grok_control", "apex_harness_auth", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
@@ -1001,7 +1001,8 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   const denied = { ok: false, error: "session_out_of_scope" };
   assert.deepEqual(await readHarnessIssue(args, { ...deps, sessionRead: async () => denied }), denied);
   assert.equal((await readHarnessIssue({ ...args, runId: "older" }, deps)).error, "bad_args");
-  const historical = await readHarnessIssue({ ...args, provider: "cursor-cloud", runId: "older" }, {
+  const historical = await readHarnessIssue({ ...args, provider: "cursor-cloud",
+    sessionId: "bc-deadbeef-2222-4444-8888-000000000001", runId: "older" }, {
     ...deps, sessionRead: async (query) => {
       assert.equal(query.runId, "older");
       return { ok: true, source: "cursor-cloud-api", runId: query.runId, items: [], nextCursor: null, evidence };
@@ -1043,14 +1044,21 @@ test("Grok Cloud MCP transcript preserves bounded receipts and leaves historical
   const sessionId = "bc-11111111-1111-1111-1111-111111111111";
   const outerName = "call_mcp_tool";
   const chosenName = "mcp__f1__apex_harness_issue";
+  const issue = { number: 8679, state: "open", url: "https://github.com/brycejmurrin/f1-game/issues/8679" };
   const line = (role, item) => ({ role, message: { content: [item] } });
   const text = (role, value) => line(role, { type: "text", text: value });
-  const call = () => line("assistant", { type: "tool_use", name: outerName, input: { hidden: "private arguments" } });
+  const call = (id, name = outerName) => line("assistant", { type: "tool_use", id, name, input: { hidden: "private arguments" } });
   const receipt = (id, output) => text("tool", JSON.stringify({ tool_call_id: id, tool_name: outerName,
     tool_result: { resultType: "mcpResult", value: { selectedTool: chosenName, result: JSON.stringify(output) } } }));
-  const rows = [text("user", "Read the issue."), call(),
+  const terminal = (id, exitCode, isRunningInBackground) => text("tool", JSON.stringify({ tool_call_id: id, tool_name: "terminal",
+    tool_result: { resultType: "runTerminalCommandV2Result", value: { exitCode, isRunningInBackground } } }));
+  const rows = [text("user", `Read the issue. ${"a".repeat(4_020)} original scanned suffix`), call(),
     receipt("call-failed", { isError: false, content: [{ type: "text", text: '{"ok":false,"error":"private output"}' }] }),
-    call(), receipt("call-ok", { structuredContent: { ok: true } }),
+    call(), receipt("call-ok", { structuredContent: { ok: true, issue } }),
+    call("duplicate"), call("duplicate", "different_tool"), receipt("duplicate", { ok: true }),
+    call("terminal-finished", "terminal"), terminal("terminal-finished", 0, false),
+    call("terminal-running", "terminal"), terminal("terminal-running", 0, true),
+    call("terminal-failed", "terminal"), terminal("terminal-failed", 3, false),
     call(), call(), receipt("call-unpaired", { other: true }), text("assistant", "The issue is open."),
     text("user", "Recall the same state."), text("assistant", "The issue is open.")];
   const recent = Array.from({ length: 13 }, (_, index) => [call(), receipt(`last-${index}`, { ok: true })]).flat();
@@ -1063,10 +1071,10 @@ if (verb === "get") console.log(JSON.stringify({bcId:${JSON.stringify(sessionId)
 if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(row));
 `, { mode: 0o700 });
   const args = { operation: "transcript", provider: "grok-cloud", sessionId, limit: 1 };
-  const invoke = (params) => {
+  const invoke = (params, status = 0) => {
     const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(params)],
       { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, status, result.stderr);
     return JSON.parse(result.stdout);
   };
   const first = invoke(args);
@@ -1087,12 +1095,16 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   assert.equal(original.toolCoverage, "partial");
   assert.deepEqual(original.toolCalls, [
     { id: "call-failed", name: chosenName, status: "failed" },
-    { id: "call-ok", name: chosenName, status: "succeeded" },
-    { id: null, name: outerName, status: "unknown" },
-    { id: null, name: outerName, status: "unknown" },
-    { id: "call-unpaired", name: chosenName, status: "unknown" },
+    { id: "call-ok", name: chosenName, status: "succeeded", issue: { ok: true, issueNumber: 8679, state: "open" } },
+    { id: "duplicate", name: null, status: "unknown", statusReason: "ambiguous" },
+    { id: "terminal-finished", name: "terminal", status: "succeeded" },
+    { id: "terminal-running", name: "terminal", status: "running" },
+    { id: "terminal-failed", name: "terminal", status: "failed" },
+    { id: null, name: outerName, status: "unknown", statusReason: "missing_receipt" },
+    { id: null, name: outerName, status: "unknown", statusReason: "missing_receipt" },
+    { id: "call-unpaired", name: chosenName, status: "unknown", statusReason: "outcome_not_recorded" },
   ]);
-  assert.deepEqual(recall, { turnId: null, status: "unknown", toolCoverage: "unknown",
+  assert.deepEqual(recall, { turnId: null, status: "unknown", statusReason: "terminal_outcome_not_recorded", toolCoverage: "unknown",
     toolActivity: "unknown", toolCalls: [] });
   assert.equal(capped.toolCoverage, "partial");
   assert.equal(capped.toolCalls.length, 12);
@@ -1100,6 +1112,8 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   const second = invoke({ ...args, cursor: first.nextCursor });
   assert.deepEqual(second.evidence, first.evidence);
   assert.deepEqual(second.pagination, { offset: 1, exportedEntries: 6 });
+  fs.writeFileSync(binary, changedPrivatePayloads.replace("original scanned suffix", "changed scanned suffix"));
+  assert.equal(invoke({ ...args, cursor: first.nextCursor }, 1).error, "stale_cursor");
 });
 
 test("Grok CLI wire evidence separates turn completion, logical errors and tool-free recall", async () => {
@@ -1113,7 +1127,8 @@ test("Grok CLI wire evidence separates turn completion, logical errors and tool-
   const parse = (...rows) => readGrokStreamEvidence(rows.map((row) => JSON.stringify(row)).join("\n"));
   const failedWith = (message, thought) => parse(modelStart, toolCall,
     update({ OkayOutput: JSON.stringify({ ok: false, error: "issue_read_failed", message }) }),
-    { type: "thought", data: thought }, { type: "text", data: "The lookup failed." }, finish);
+    { type: "thought", data: thought }, { type: "plan", entries: [] },
+    { type: "text", data: "The lookup failed." }, finish);
   const failed = failedWith("private output", "private thought");
   assert.deepEqual(failed, failedWith("different output", "different thought"));
   assert.equal(failed.evidence.turns[0].status, "completed");
@@ -1123,14 +1138,24 @@ test("Grok CLI wire evidence separates turn completion, logical errors and tool-
   assert.equal(failed.tools[0].error, "issue_read_failed");
   assert.equal(failed.tools[0].issue, undefined);
   const readIssue = (body) => parse(modelStart, toolCall, update({ OkayOutput: JSON.stringify({
-    ok: true, issue: { number: 8679, state: "open", body },
+    ok: true, issue: { number: 8679, state: "open", url: "https://github.com/brycejmurrin/f1-game/issues/8679", body },
   }) }), finish);
   const succeeded = readIssue("private output");
   assert.deepEqual(succeeded.tools[0].issue, { issueNumber: 8679, state: "open", ok: true });
   assert.deepEqual(succeeded, readIssue("different private issue body"));
   const recall = parse(modelStart, { type: "text", data: "The issue is open." }, finish);
-  assert.deepEqual(recall.evidence.turns[0], { turnId: "turn-1", status: "completed",
+  assert.deepEqual(recall.evidence.turns[0], { turnId: "turn-1", status: "completed", stopReason: "end_turn",
     toolCoverage: "complete", toolCalls: [] });
+  for (const [stopReason, status] of [["max_tokens", "limited"], ["max_turn_requests", "limited"],
+    ["refusal", "refused"], ["cancelled", "cancelled"]]) {
+    const turn = parse(modelStart, { ...finish, stopReason }).evidence.turns[0];
+    assert.equal(turn.stopReason, stopReason);
+    assert.equal(turn.status, status);
+  }
+  const conflicting = parse(modelStart, toolCall, update({ OkayOutput: { ok: true } }),
+    update({ OkayOutput: { ok: false } }), finish);
+  assert.equal(conflicting.evidence.turns[0].toolCalls.length, 1);
+  assert.equal(conflicting.evidence.turns[0].toolCalls[0].statusReason, "ambiguous");
   assert.equal(parse(modelStart, { type: "tool_call_unknown" }, finish).evidence.turns[0].toolCoverage, "unknown");
   assert.equal(parse(modelStart, { type: "tool_call", status: "pending" }, finish).evidence.turns[0].toolCoverage, "unknown");
   assert.throws(() => parse(finish), SyntaxError);

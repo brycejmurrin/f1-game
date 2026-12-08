@@ -26,7 +26,7 @@
 // to one line; every body edit goes through this tool). An --append of an open `- [ ]` item while no `**now:**` item
 // is open warns (#9173 F14: ready-gate's plan-open row then refuses ship-pr). Exit: 0 written / dry-run, 1 refused /
 // usage, 3 API error.
-import { execFileSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./github-api.mjs";
@@ -246,7 +246,7 @@ export function applyOp(body, op, value, extra = {}) {
 const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
-const gitHead = () => { try { return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+const gitHead = () => gitTry(["rev-parse", "HEAD"], { cwd: process.cwd() });
 
 /** parseArgs' `seq` as ops in argv order: { ops: [{ flag, op, value, extra }] } or { error }. A modifier (--evidence,
  *  --why, --with, --owner) binds to the nearest earlier op of its kind that lacks one, else to the next one. Pure. */
@@ -282,8 +282,10 @@ export function applyOps(body, ops, ctx = {}) {
   return { body, changes };
 }
 
-export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
-  patch = (kind, n, body) => api(`${kind}/${n}`, { method: "PATCH", body: { body } }), log = console.log,
+/* `request` is api() (injectable for tests). --allow-shrink also lifts api()'s own PATCH shrink guard (#9224):
+ * passing our check alone would still be refused there. */
+export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
+  patch = (kind, n, body, allowShrink = false) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
   now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
@@ -311,7 +313,7 @@ export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
   const warn = kind === "pulls" ? appendWarning(body, ops) : null;
   if (warn) log(`gh-body ${warn}`);
   if (a.flags.has("--dry-run")) { log(`gh-body --dry-run: #${n} not written`); return 0; }
-  const w = patch(kind, n, body);
+  const w = patch(kind, n, body, a.flags.has("--allow-shrink"));
   if (w.error) { log(`gh-body: PATCH #${n} failed: ${w.error}`); return 3; }
   log(`gh-body: #${n} body updated (${changes.length} line${changes.length > 1 ? "s" : ""})`);
   return 0;

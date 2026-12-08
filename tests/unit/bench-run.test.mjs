@@ -81,12 +81,16 @@ test("bench-run pathPrefs: three.js plus THREE PATH (tlxForceGL 0 = WebGPU, 1 = 
   assert.equal(B.pathPrefs(null, mine), mine);
 });
 
-test("bench-run median: odd, even, empty, and nulls skipped", () => {
-  const B = load();
-  assert.equal(B.median([3, 1, 2]), 2);
-  assert.equal(B.median([4, 1, 2, 3]), 2.5);
-  assert.equal(B.median([]), null);
-  assert.equal(B.median([null, 5, undefined]), 5);
+test("bench-run's median home PerfSpans.medianMean: odd, even, empty, and nulls skipped (#9200)", () => {
+  const P = vm.runInNewContext(SPANS + ";PerfSpans", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/spans.js") });
+  assert.equal(P.medianMean([3, 1, 2]), 2);
+  assert.equal(P.medianMean([4, 1, 2, 3]), 2.5);
+  assert.equal(P.medianMean([]), null);
+  assert.equal(P.medianMean([null, 5, undefined]), 5);
+  // The upper-middle median the other perf readers share: even takes the higher of the middle pair.
+  assert.equal(P.median([4, 1, 2, 3]), 3);
+  assert.equal(P.median([3, 1, 2]), 2);
+  assert.equal(P.median([]), null);
 });
 
 test("bench-run summarize: per bound api, medians over finished legs only; failed and reloaded legs do not count", () => {
@@ -382,4 +386,59 @@ test("bench-run never snapshots or restores the device-only bridge token (#6638)
   };
   await run(false);
   await run(true);
+});
+
+// #9200 row 11 pin: bench-run's summary median is the MEAN of the middle pair on even lengths over the finite
+// entries (saved even-length baselines must not shift when the copy moves to PerfSpans.medianMean).
+test("bench-run summary median: odd → middle, even → mean of the middle pair, nulls skipped (#9200)", () => {
+  const B = load();
+  const one = (p50, mirrorMs) => ({ api: "webgl2", state: "done", entry: { cold: { buildMs: 4000 }, warm: { buildMs: 900 } },
+    gpuTest: { fill: { msPerFullFrame: 6 }, mirrorMs, phases: [{ id: "default", p50, p95: p50 + 4, fps: 60 }] } });
+  const run = (rows) => J(B.summarize(rows)).webgl2;
+  assert.equal(run([one(20, 1), one(10, 2), one(13, 3)]).phases.default.p50, 13, "odd: the middle");
+  assert.equal(run([one(20, 1), one(10, 2), one(13, 3), one(11, 4)]).phases.default.p50, 12, "even: mean of 11 and 13");
+  assert.equal(run([one(10.001, 1), one(10.004, 2)]).phases.default.p50, 10, "rounded to 2 dp");
+  assert.equal(run([one(10, null), one(11, 3), one(12, 5)]).mirrorMs, 4, "a null is skipped: even over [3, 5]");
+  assert.equal(run([one(10, null)]).mirrorMs, null, "nothing finite: null");
+});
+
+// #9200 row 12 pin: the plan's save → load → clear round trip through GameStore.store's raw trio when the store
+// exists, and straight localStorage when it does not; a blocked or corrupt store never throws.
+test("bench-run plan storage round trip, GameStore present and absent (#9200)", async () => {
+  const settle = () => new Promise((r) => setImmediate(r));
+  const mk = (withStore, ls = new Map()) => {
+    const localStorage = { get length() { return ls.size; }, key: (i) => [...ls.keys()][i] ?? null,
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); } };
+    const full = (k) => (k.indexOf("apex26.") === 0 ? k : "apex26." + k), via = [];
+    const store = { raw: (k) => { via.push("raw"); return localStorage.getItem(full(k)); },
+      rawSet: (k, v) => { via.push("rawSet"); localStorage.setItem(full(k), v); return true; },
+      rawDel: (k) => { via.push("rawDel"); localStorage.removeItem(full(k)); return true; } };
+    const ctx = { performance: { now: () => 0 }, setTimeout: () => 0, localStorage, Log: { info() {} }, location: { reload() {} } };
+    if (withStore) ctx.GameStore = { store };
+    return { B: benchIn(ctx), ls, via };
+  };
+  for (const withStore of [true, false]) {
+    const r = mk(withStore);
+    assert.equal(r.B.run("quick"), true, "saved");
+    const plan = JSON.parse(r.ls.get("apex26.benchRun"));
+    assert.equal(plan.state, "running");
+    assert.equal(plan.legs[0].state, "booting");
+    assert.equal(r.B.stop(), true, "loaded the running plan back");
+    await settle();
+    assert.equal(JSON.parse(r.ls.get("apex26.benchRun")).state, "stopped", "saved the stopped plan");
+    assert.equal(r.B.stop(), false, "the stopped plan loads as not running");
+    if (withStore) assert.ok(["raw", "rawSet"].every((k) => r.via.includes(k)), "through the store: " + r.via);
+    else assert.deepEqual(r.via, []);
+    // A corrupt plan loads as none (no throw).
+    const bad = mk(withStore, new Map([["apex26.benchRun", "{"]]));
+    assert.equal(bad.B.stop(), false);
+  }
+  // Blocked storage with no store: the plan write is refused, nothing throws, no plan is left.
+  const ls = new Map();
+  const blocked = { get length() { return ls.size; }, key: () => null, getItem: () => { throw new Error("SecurityError"); },
+    setItem: () => { throw new Error("SecurityError"); }, removeItem: () => { throw new Error("SecurityError"); } };
+  const B = benchIn({ performance: { now: () => 0 }, setTimeout: () => 0, localStorage: blocked, Log: { info() {} }, location: { reload() {} } });
+  assert.equal(B.run("quick"), false);
+  assert.equal(B.stop(), false);
+  assert.equal(ls.size, 0);
 });

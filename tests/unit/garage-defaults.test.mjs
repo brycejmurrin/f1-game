@@ -355,7 +355,6 @@ test("setup sheet: a swap on an over-cap build is accepted only while G.unlimite
     const G = {
       $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
       cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? catId : d), set() {} },
-      arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
       getTeamParts: () => build, saveTeamParts: (id, p) => saved.push([id, p[catId]]),
       getLiveryId: () => "default", saveLiveryId() {},
       getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures: null,
@@ -380,7 +379,7 @@ test("setup sheet: a swap on an over-cap build is accepted only while G.unlimite
       vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(file) });
     const SetupUI = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8").replace(/^const\b/gm, "var")
       + "\n;SetupUI", ctx, { filename: absSrc("js/garage/setup-sheet.js") });
-    const ui = SetupUI.create(G);
+    const ui = SetupUI.create(G, G, G);   // the stub G also carries the CustomLiveries and menu deps
     ui.openSetup();
     const rows = dom.byId("cs-options").querySelectorAll(".cs-opt")
       .filter((r) => r.getAttribute("aria-pressed") === "false");

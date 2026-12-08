@@ -53,7 +53,6 @@ const RaceInsights = (function () {
     return typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(k) : Math.round(k);
   };
   const unit = () => (typeof AppearanceOpts !== "undefined" && AppearanceOpts.units() === "mph" ? " mph" : " km/h");
-  const median = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : null; };
   const boundedPush = (a, v, n) => { a.push(v); if (a.length > n) a.shift(); };
 
   function create(G) {
@@ -209,7 +208,7 @@ const RaceInsights = (function () {
       if (ah !== paceRef) { paceRef = ah; paceWin = []; }
       if (ah && ah._vmaxNow > 0 && c._vmaxNow > 0) boundedPush(paceWin, ah._vmaxNow / c._vmaxNow, 20);
     }
-    const paceParity = () => (paceWin.length >= PARITY_MIN ? median(paceWin) : null);
+    const paceParity = () => (paceWin.length >= PARITY_MIN ? PerfSpans.median(paceWin) : null);   // upper-middle
     const mastery = (mode) => MasteryStore.read(G.store, masteryKey(mode, G.sectorIdx));
     function finishDrill(current, c) {
       drill.done = true;

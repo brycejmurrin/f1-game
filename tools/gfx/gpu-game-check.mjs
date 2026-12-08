@@ -52,7 +52,7 @@ import { fullChromiumPath } from "../lib/chromium-path.mjs";
 function parseCensusLabs(cli, ls, tlxWebGpu) {
   const relay = "apex26.measureLabs=";
   const allowed = new Set([
-    "traaRejectEarly", "ssrReceiverEarly", "csmIndexSlot", "instCellGroups", "uboRangeMerge", "hudRectReuse",
+    "traaRejectEarly", "ssrReceiverEarly", "csmIndexSlot", "instCellGroups", "uboRangeMerge",
     "velocityStoreDiscard", "bloomUpPairs", "hdrPeakEarly", "skyCacheExactWarm", "qualiPacedBuild",
   ]);
   const values = [...cli, ...ls.filter((kv) => kv.startsWith(relay)).map((kv) => kv.slice(relay.length))];

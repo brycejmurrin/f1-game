@@ -181,7 +181,7 @@ test('cold preparation settles before the drive-out; a warm world opens on the g
   const game = readFileSync(new URL('../../js/game.js', import.meta.url), 'utf8');
   const build = game.slice(game.indexOf('function introBuild(go)'), game.indexOf('function introWarm(go)'));
   assert.match(game, /function introCover\(info, n\) \{[\s\S]*?if \(!_introSheet \|\| sheetPrep\) loadingScreen\.prep\(info\);/, 'no skip before ready: the prep cover arms none');
-  assert.match(game, /RaceEntryProfile\.softwareRaster && RaceEntryProfile\.softwareRaster\(\) && !forceSoftwareFlyby\) info\.hasWorld = false;/, 'software GL skips the loading flyby but keeps the race card (the no-world path; ?swFlyby=1 forces the flyby)');
+  assert.match(game, /PerfGov\.softwareRaster\(\) && !forceSoftwareFlyby\) info\.hasWorld = false;/, 'software GL skips the loading flyby but keeps the race card (the no-world path; ?swFlyby=1 forces the flyby)');
   assert.doesNotMatch(game, /autoHarness|loadingScreen\.isAutomation/, 'the software-GL card is not gated on navigator.webdriver: players see the card the harness sees');
   assert.match(game, /DevFlags\.get\("swFlyby"\)/, 'flyby bench override is URL-only DevFlags, not storage');
   assert.ok(build.indexOf('await introPrepare(') >= 0 && build.indexOf('await introPrepare(') < build.indexOf('studioOpen(n, info0)'), 'preparation finishes before outgoing motion');
@@ -617,7 +617,7 @@ test('START from race settings: the sheet covers preparation (PREPARING…), nev
   const thrown = await run('throw');
   assert.deepEqual(thrown.events.slice(1), [['failed'], ['sync', false, false, 'START RACE', false]], 'a throwing intro keeps the sheet available for retry');
   // The cold paths' cover: prep scrim (card hidden) only when the sheet is not already covering.
-  const cover = {}; const cv = { _introSheet: null, loadingScreen: { prep: () => { cover.card = (cover.card || 0) + 1; } }, studioSkip() {} };
+  const cover = {}; const cv = { _introSheet: null, PerfGov: PERF_GOV_STUB, loadingScreen: { prep: () => { cover.card = (cover.card || 0) + 1; } }, studioSkip() {} };
   vm.createContext(cv); vm.runInContext(helpers + ';globalThis.setSheet = (v) => { _introSheet = v; };', cv);
   cv.introCover({}, 1); assert.equal(cover.card, 1, 'Data Hub JUMP IN and the rest: prep scrim, race card still hidden');
   cv.setSheet({ sheet: {}, btn: {}, label: '' }); cv.introCover({}, 1); assert.equal(cover.card, 1, 'from race settings: no prep plate, the sheet covers so the garage leave comes before the race card');

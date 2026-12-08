@@ -471,6 +471,21 @@ test("gh-body refuses a result under 50% of the current body unless --allow-shri
   assert.equal(writes.length, 1);
 });
 
+// --allow-shrink must reach api()'s own PATCH shrink guard (#9224) too, and only when the flag is set.
+test("gh-body passes allowShrink to api() only with --allow-shrink", () => {
+  const cur = "## Plan\n- [ ] **now:** x\n- [ ] land: y";
+  const calls = [];
+  const request = (p, opts) => (calls.push([p, opts]), { json: { body: cur } });
+  const run = (argv) => { calls.length = 0; return body(argv, { request, log: () => {} }); };
+  assert.equal(run(["--pr", "7", "--append", "z"]), 0);
+  const plain = calls.find(([, o]) => o?.method === "PATCH");
+  assert.equal(plain[0], "pulls/7");
+  assert.equal("allowShrink" in plain[1], false, "no flag: api()'s guard stays on");
+  assert.equal(run(["--pr", "7", "--append", "z", "--allow-shrink"]), 0);
+  const lifted = calls.find(([, o]) => o?.method === "PATCH");
+  assert.equal(lifted[1].allowShrink, true);
+});
+
 // #9173 F14: an open item appended after the now: item was ticked fails ready-gate's plan row later; warn at once.
 test("gh-body --append warns on an open item while no now: item is open", () => {
   const ticked = "## Plan\n- [x] **now:** done — abc\n- [ ] land: x";

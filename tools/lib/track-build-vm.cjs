@@ -16,7 +16,7 @@
 
 const path = require("path");
 const vm = require("vm");
-const { consoleStub, trackSandbox, makeRunFile } = require("./vm-sandbox.cjs");
+const { consoleStub, trackSandbox, makeRunFile, ASSETS_DEFAULT, installAssets, trackLoadPlan } = require("./vm-sandbox.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -30,11 +30,10 @@ const ROOT = path.resolve(__dirname, "../..");
 // TrackGeom at load time, and the wrappers must already be installed (otherwise
 // RAW / guarded add* bind the unwrapped originals and audits see ~0 prop
 // primitives).
+// The list itself is vm-sandbox.cjs trackLoadPlan(…, { order: "wrapped" }): engine files up to `split`, then
+// the circuits, their scenery, build-props.js and tracks.js.
 const MANIFEST = require("../manifest.cjs");
-const BUILD_PROPS_ENTRY = "js/track/scenery/build-props.js";
-const TRACKS_ENTRY = "js/track/tracks.js";
-const PRELUDE = MANIFEST.TRACK_VM.filter((e) =>
-  e !== "@circuits" && e !== TRACKS_ENTRY && e !== BUILD_PROPS_ENTRY);
+const LOAD = trackLoadPlan(MANIFEST, { order: "wrapped" });
 
 // Emitters that name a primitive but never the model that wanted one. The
 // reporters walk outward past these to the first frame that names a real
@@ -70,12 +69,12 @@ function buildContext(opts) {
   // The baked asset pack, as a browser build has it. Without `Assets`,
   // bakedModel() returns false at its first line and every audit on this
   // harness was blind to all 36 models; `assets: false` restores that.
-  if (opts.assets !== false) sandbox.Assets = require("./pack-assets.cjs").packAssets();
+  installAssets(sandbox, opts.assets === undefined ? ASSETS_DEFAULT.trackBuildVm : opts.assets !== false);
   const ctx = vm.createContext(sandbox);
 
   const runFile = makeRunFile(ctx, ROOT);
 
-  for (const f of PRELUDE) runFile(f);
+  for (const f of LOAD.files.slice(0, LOAD.split)) runFile(f);
 
   // Instrument the geometry emitters. Emitters called from INSIDE
   // js/track/core/geom.js (addCyl -> emit) use module-scope references and are
@@ -127,16 +126,13 @@ function buildContext(opts) {
     };
   }
   ctx.__prims = prims;
-  // CIRCUITS order (not readdir): skip GENERATED meta.js which would push
-  // picker stubs alongside the full authored defs.
-  for (const id of MANIFEST.CIRCUITS) runFile(MANIFEST.circuitPath(id));
-  // The scenery closures live in a SUBDIRECTORY now, which the .js filter above
-  // skips — without this the harness builds every circuit bare and every
-  // baseline quietly drops its props. Order is free: tracks.js reads
-  // window.TrackScenery at BUILD time, not at load.
-  for (const f of MANIFEST.LAZY_SCENERY) runFile(f);
-  runFile(BUILD_PROPS_ENTRY);
-  runFile(TRACKS_ENTRY);
+  // The tail of the "wrapped" plan (vm-sandbox trackLoadPlan): circuits in
+  // CIRCUITS order (not readdir: GENERATED meta.js would push picker stubs
+  // alongside the full authored defs), then LAZY_SCENERY (without it every
+  // circuit builds bare and every baseline quietly drops its props; order is
+  // free, tracks.js reads window.TrackScenery at BUILD time), build-props.js,
+  // tracks.js.
+  for (const f of LOAD.files.slice(LOAD.split)) runFile(f);
 
   if (!ctx.Tracks || !ctx.Tracks.LIST) throw new Error("Tracks.LIST missing");
   // EVERY `prims` record's [s,e) indexes the RAW props emission buffer, and the

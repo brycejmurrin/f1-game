@@ -34,8 +34,8 @@ function bootArc({ weather = "dry", wet = 0 } = {}) {
   const G = fakeG({
     raceWeather: weather, soundOn: false, track: {}, headlessMode: false, frame: { wetness: wet, rain: 0 },
     announce() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, netPlay: { active: () => false },
-    applyRaceSettings() {}, isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain",
-    initRainDrops() {}, state: "menu", trackWetness: () => wa.wetness(),   // the real G: wxArc.wetness
+    applyRaceSettings() {}, wxArc: { isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain", isWetAt: () => false, seedDrizzle: () => {} },
+    state: "menu", trackWetness: () => wa.wetness(),   // the real G: wxArc.wetness
   });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   return { G, wa };

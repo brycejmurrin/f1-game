@@ -65,20 +65,14 @@ const BenchRun = (function () {
   const BC = () => (typeof BenchCapture !== "undefined" ? BenchCapture : null);
   function log(msg) { try { Log.info("game", "BenchRun " + msg); } catch (_) { /* Log not loaded */ } }
   function store() { return typeof GameStore !== "undefined" && GameStore.store ? GameStore.store : null; }
-  function load() { try { const s = store(); const t = s ? s.raw(KEY) : localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
-  /** false: the plan is not on disk, so the run cannot cross a reload (#5006). */
-  function save(p) {
-    try { const t = JSON.stringify(p); const s = store(); if (s) return s.rawSet(KEY, t) !== false; localStorage.setItem(KEY, t); return true; }
-    catch (_) { return false; }   // blocked or full storage
-  }
-  function clear() { try { const s = store(); if (s) s.rawDel(KEY); else localStorage.removeItem(KEY); } catch (_) { /* blocked storage */ } }
+  const plan$ = PerfSpans.rawStore(KEY);
+  function load() { try { const t = plan$.get(); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
+  /** false: the plan is not on disk (blocked or full storage), so the run cannot cross a reload (#5006). */
+  function save(p) { try { return plan$.set(JSON.stringify(p)); } catch (_) { return false; } }
+  function clear() { plan$.del(); }
 
-  function median(a) {
-    const v = a.filter((x) => x != null && Number.isFinite(+x)).map(Number).sort((x, y) => x - y);
-    if (!v.length) return null;
-    const m = v.length >> 1;
-    return r2(v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2);
-  }
+  // The mean-of-middle-pair median, so saved even-length baselines do not shift (#9200).
+  const mid = (a) => r2(PerfSpans.medianMean(a));
   // Frames over the 30 fps and 20 fps budgets: what a player sees as a hitch. Pure.
   function overs(d) {
     const n33 = d.filter((x) => x > 33.4).length, n50 = d.filter((x) => x > 50).length;
@@ -111,8 +105,8 @@ const BenchRun = (function () {
       o.gpuTimer = o.gpuTimer || !!(leg.gpuTest.gpuTimer && leg.gpuTest.gpuTimer.supported);
     }
     for (const o of Object.values(out)) {
-      for (const id of Object.keys(o.phases)) { const p = o.phases[id]; o.phases[id] = { p50: median(p.p50), p95: median(p.p95), fps: median(p.fps), n: p.p50.length }; }
-      o.fill = median(o.fill); o.mirrorMs = median(o.mirrorMs); o.coldMs = median(o.coldMs); o.warmMs = median(o.warmMs);
+      for (const id of Object.keys(o.phases)) { const p = o.phases[id]; o.phases[id] = { p50: mid(p.p50), p95: mid(p.p95), fps: mid(p.fps), n: p.p50.length }; }
+      o.fill = mid(o.fill); o.mirrorMs = mid(o.mirrorMs); o.coldMs = mid(o.coldMs); o.warmMs = mid(o.warmMs);
     }
     return out;
   }
@@ -688,7 +682,7 @@ const BenchRun = (function () {
   // open / close / stillRunning / resultText stay module-local (mount, resume, paint);
   // KEY stays — tools/perf/devicefarm-*.mjs reads BenchRun.KEY across reloads.
   return {
-    KEY, SCHEMA, SCHEMAS, SEED, TESTS, median, overs, growth, summarize, scenes, graphicsAdvice, newPlan, pathPrefs,
+    KEY, SCHEMA, SCHEMAS, SEED, TESTS, overs, growth, summarize, scenes, graphicsAdvice, newPlan, pathPrefs,
     create(G) {
       _G = G;
       const activeGraphics = () => { const p = load(); return p && p.test === "graphics" && p.state === "running"; };

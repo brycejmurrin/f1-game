@@ -2,6 +2,13 @@
 
 Read when `ci-watch` says `cancelled`, or `needs-sync` says `conflict`, `union-conflict`, `github-dirty`, `stale-red`, `retest-refused`, `gate-refused` or `tip-crossed`.
 
+## Contents
+
+- `cancelled`: read the jobs, not the conclusion
+- When to sync
+- Running `sync-pr.mjs`
+- Train cars and red plus conflict
+
 ## `cancelled`: read the jobs, not the conclusion
 
 Which `cancelled` is benign (the draft/ready dedupe on one `head_sha`) and which is a timeout is AGENTS.md rule 8.
@@ -97,3 +104,10 @@ stage ceilings (`STAGE_TIMEOUT_MS`) add up past the 30-min default, and a killed
 - **Conflicts:** generated-file conflicts `sync-pr` cures; hand-written ones it aborts and hands back. The temp-branch
   trap and the hand-resolve recipe are in skill `check-changes` (SKILL.md links them). After a cure: `npm run gen`
   then `gen:check`. Record the files and resolution as a ticked Plan item with the merge sha.
+
+## Train cars and red plus conflict
+
+A train car (ready, `land`, no `hold`, unarmed) is never synced for `retest` alone: the next train re-tests it on the
+fold, and `needs-sync` reads `no` (#7837 F4). Red AND conflicting: a `stale-red` syncs first, any other red is fixed
+first, then sync once and ONE push. A PR whose Plan waits on an unmerged PR does not sync on each conflict; it syncs
+once, after that PR merges.

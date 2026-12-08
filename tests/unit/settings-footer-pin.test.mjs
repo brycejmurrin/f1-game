@@ -22,3 +22,18 @@ test("Settings body scroll-padding matches its end pad (focus clears the bottom 
 test("the door index adds no second end pad (it would stack dead space under the last tile)", () => {
   assert.equal(decl(settings, "#pm-settings-index", "padding-bottom"), null);
 });
+
+/* #8977 item 9 — Garage at 390x844 with a mouse (#cs-inner pair off, shape tall): CLOSE GARAGE (.sheet-foot) also
+   sits outside the #cs-options scroller, so the same cure applies. The stacked pane had no end pad, so the last row
+   ended flush on the clip edge above CLOSE GARAGE (probe 2026-12-08: copy row bottom 677 = pane bottom → 666 after).
+   It takes the paired pane's end pad (pad*0.5) with a matching scroll-padding; 852x393 lays out paired, untouched. */
+const carsetup = cssRules(fs.readFileSync(path.join(ROOT, "css/carsetup.css"), "utf8"));
+const GARAGE_PAD = "calc(var(--pad) * 0.5)";
+
+test("stacked tall Garage options pane pads its end like the paired one (last row clears CLOSE GARAGE)", () => {
+  const stacked = '#cs-inner:not([data-pair="on"])[data-shape="tall"] #cs-options';
+  assert.equal(decl(carsetup, stacked, "padding-bottom"), GARAGE_PAD);
+  assert.equal(decl(carsetup, stacked, "scroll-padding-bottom"), GARAGE_PAD);
+  assert.match(decl(carsetup, '#cs-inner[data-pair="on"] #cs-options', "padding") || "",
+    /calc\(var\(--pad\) \* 0\.5\) 0$/, "the paired end pad this mirrors");
+});

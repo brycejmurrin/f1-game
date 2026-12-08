@@ -7,6 +7,7 @@ function fixture() {
   const ctx = vm.createContext({});
   vm.runInContext(readFileSync(new URL('../../js/race/race-control.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/race-control.js') });   // RaceControl.isOut (#7883 R2)
   vm.runInContext(readFileSync(new URL('../../js/race/mastery-store.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/race/mastery-store.js') });   // MasteryStore (#7883 R7)
+  vm.runInContext(readFileSync(new URL('../../js/perf/spans.js', import.meta.url), 'utf8'), ctx, { filename: absSrc('js/perf/spans.js') });   // PerfSpans.median (#9200)
   vm.runInContext(readFileSync(new URL('../../js/race/race-insights.js', import.meta.url), 'utf8'), ctx);
   const saves = new Map(), announcements = [];
   const c = { prog: 0, lap: 1, speed: 40, energy: 1, tyreWear: 0, tyreStints: 0, tyre: { id: 'soft' } };
@@ -793,4 +794,21 @@ test('update reuses one scratch current row and still reads edges against the pr
   assert.deepEqual(Array.from(api.journal(), e => e.kind), ['penalty', 'contact', 'surface', 'pit']);
   tick({ prog: 30 }); assert.equal(api.journal().length, 4, 'a held state is not a new edge');
   assert.equal(c.prog, 30);
+});
+
+// #9200 row 11 pin: OVERTAKE arms only when the MEDIAN pace ratio is within 4% of 1. Ratios 1.0 and 1.07 tell
+// the rules apart: the upper-middle picks 1.07 (refuse) where the mean (1.035) or the lower-middle (1.0) arms.
+test('pace parity median: even → the higher of the middle pair; odd → the middle (#9200)', () => {
+  const parity = (paces) => {
+    const f = rivalFixture();
+    for (const v of paces) { f.lead._vmaxNow = v; f.tick({}, 0.1); }
+    f.lead._vmaxNow = 70;   // the gate reads the window, not the current pace
+    return f.api.startDrill('overtake');
+  };
+  const rep = (v, n) => Array(n).fill(v);
+  assert.equal(parity([...rep(70, 5), ...rep(74.9, 5)]), false, 'even [5×1.0, 5×1.07]: upper-middle 1.07 refuses');
+  assert.equal(parity([...rep(74.9, 5), ...rep(70, 5)]), false, 'order does not matter');
+  assert.equal(parity([...rep(70, 6), ...rep(74.9, 5)]), true, 'odd [6×1.0, 5×1.07]: middle 1.0 arms');
+  assert.equal(parity([...rep(70, 5), ...rep(74.9, 6)]), false, 'odd [5×1.0, 6×1.07]: middle 1.07 refuses');
+  assert.equal(parity(rep(70, 10)), true, 'parity arms');
 });

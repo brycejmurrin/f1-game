@@ -3,6 +3,8 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { redact } from "../lib/cursor-transcript.mjs";
+import { REPO } from "../ci/github-api.mjs";
+import { readIssueProof, readToolOutcome } from "../lib/harness-receipts.mjs";
 import { cleanHarnessText, limitTranscriptText, scanText } from "./apex-harness-text.mjs";
 
 const SOURCE = "grok-build-cloud";
@@ -11,7 +13,13 @@ const TRANSCRIPT_CURSOR = /^([1-9][0-9]{0,7})\.([0-9a-f]{64})$/;
 const MAX_TRANSCRIPT_BYTES = 8 * 1024 * 1024;
 const MAX_TURNS = 8;
 const MAX_CALLS_PER_TURN = 12;
-const STREAM_METADATA = new Set(["available_commands", "text", "thought", "usage", "end"]);
+const STREAM_METADATA = new Set(["available_commands", "text", "thought", "usage", "plan", "end"]);
+const TERMINAL_TOOL_STATES = new Set(["succeeded", "failed"]);
+const END_STATES = {
+  end_turn: "completed", max_tokens: "limited", max_turn_requests: "limited", refusal: "refused",
+  cancelled: "cancelled", error: "failed", failed: "failed",
+};
+const issueTool = /(?:^|__)apex_harness_issue$/;
 const run = promisify(execFile);
 
 export function grokBuildMajor(output) {
@@ -99,59 +107,63 @@ function decodeJson(value) {
   try { return JSON.parse(value); } catch { return null; }
 }
 
-function preferFailure(statuses) {
-  if (statuses.includes("failed")) return "failed";
-  return statuses.includes("succeeded") ? "succeeded" : "unknown";
+function ambiguousCall(call) {
+  call.name = null;
+  call.status = "unknown";
+  call.statusReason = "ambiguous";
+  delete call.issue;
+  delete call.error;
 }
 
-/** Read only tool protocol and logical result fields, without retaining result text. */
-function resultStatus(value, depth = 0) {
-  const body = decodeJson(value);
-  if (depth > 4 || !record(body)) return "unknown";
-  if (body.isError === true || body.is_error === true || body.ok === false || body.success === false ||
-      Object.hasOwn(body, "Error")) return "failed";
-  const statuses = [resultStatus(body.structuredContent, depth + 1)];
-  if (Array.isArray(body.content)) {
-    for (const part of body.content.slice(0, 32)) {
-      if (part?.type === "text") statuses.push(resultStatus(part.text, depth + 1));
-    }
-    if (body.content.length > 32) return statuses.includes("failed") ? "failed" : "unknown";
+function updateOutcome(call, outcome, payload, unknownReason) {
+  if (call.statusReason === "ambiguous") return;
+  if (TERMINAL_TOOL_STATES.has(call.status)) {
+    if (!TERMINAL_TOOL_STATES.has(outcome)) return;
+    if (call.status !== outcome) { ambiguousCall(call); return; }
   }
-  if (Object.hasOwn(body, "OkayOutput")) {
-    statuses.push(resultStatus(body.OkayOutput, depth + 1), "succeeded");
+  call.status = outcome === "incomplete" ? "unknown" : outcome;
+  if (call.status === "unknown") call.statusReason = outcome === "incomplete" ? "incomplete_result" : unknownReason;
+  else delete call.statusReason;
+  const issue = issueTool.test(call.name ?? "") && readIssueProof(payload, call.status, REPO);
+  if (issue && call.issue && (issue.issueNumber !== call.issue.issueNumber || issue.state !== call.issue.state)) {
+    ambiguousCall(call);
+    return;
   }
-  if (body.ok === true || body.success === true || body.isError === false || body.is_error === false) {
-    statuses.push("succeeded");
-  }
-  return preferFailure(statuses);
+  if (issue) call.issue = issue;
 }
 
 function cloudToolStatus(resultType, value) {
-  if (resultType === "mcpResult") return resultStatus(value?.result);
+  if (resultType === "mcpResult") return readToolOutcome(value?.result);
   if (resultType === "editFileResult") {
     if (value?.applyFailed === true || value?.diff?.hitTimeout === true) return "failed";
     if (value?.isApplied === true) return "succeeded";
   }
-  if (resultType === "runTerminalCommandV2Result" &&
-      Number.isInteger(value?.exitCode) && value.exitCode !== 0 && value.isRunningInBackground === false) {
-    return "failed";
+  if (resultType === "runTerminalCommandV2Result") {
+    if (value?.isRunningInBackground === true) return "running";
+    if (value?.isRunningInBackground === false && Number.isInteger(value.exitCode)) {
+      return value.exitCode === 0 ? "succeeded" : "failed";
+    }
   }
-  return "unknown";
+  return readToolOutcome(value);
 }
 
 function boundedEvidence(scope, turns) {
   const retained = turns.slice(-MAX_TURNS);
-  let truncated = retained.length < turns.length;
-  const bounded = retained.map(({ turnId, status, toolCoverage, toolCalls }) => {
+  const omittedTurns = turns.length - retained.length;
+  let truncated = Boolean(omittedTurns);
+  const bounded = retained.map(({ turnId, status, stopReason, statusReason, toolCoverage, toolCalls }) => {
     const calls = toolCalls.slice(-MAX_CALLS_PER_TURN);
-    if (calls.length < toolCalls.length) {
+    const omittedCalls = toolCalls.length - calls.length;
+    if (omittedCalls > 0) {
       truncated = true;
       toolCoverage = "partial";
     }
-    return { turnId, status, toolCoverage, toolCalls: calls.map(({ id, name, status: outcome, error }) =>
-      ({ id, name, status: outcome, ...(error && { error }) })) };
+    return { turnId, status, ...(stopReason && { stopReason }), ...(statusReason && { statusReason }), toolCoverage,
+      ...(omittedCalls > 0 && { omittedCalls }),
+      toolCalls: calls.map(({ id, name, status: outcome, statusReason, error, issue }) =>
+        ({ id, name, status: outcome, ...(statusReason && { statusReason }), ...(error && { error }), ...(issue && { issue }) })) };
   });
-  return { scope, turns: bounded, ...(truncated && { truncated: true }) };
+  return { scope, turns: bounded, ...(truncated && { truncated: true }), ...(omittedTurns > 0 && { omittedTurns }) };
 }
 
 function cloudTranscript(output) {
@@ -160,7 +172,8 @@ function cloudTranscript(output) {
   let turn;
   let adjacent;
   function newTurn() {
-    turn = { turnId: null, status: "unknown", toolCoverage: "unknown", toolCalls: [],
+    turn = { turnId: null, status: "unknown", statusReason: "terminal_outcome_not_recorded",
+      toolCoverage: "unknown", toolCalls: [],
       byId: new Map(), anonymous: new Map() };
     turns.push(turn);
   }
@@ -179,7 +192,12 @@ function cloudTranscript(output) {
         if (!turn) newTurn();
         const id = safeIdentifier(block.id);
         const name = safeIdentifier(block.name);
-        adjacent = { id, name, providerName: name, status: "unknown" };
+        const existing = id && turn.byId.get(id);
+        if (existing) {
+          if (existing.providerName !== name) ambiguousCall(existing);
+          continue;
+        }
+        adjacent = { id, name, providerName: name, status: "unknown", statusReason: "missing_receipt" };
         turn.toolCalls.push(adjacent);
         turn.toolCoverage = "partial";
         if (id) turn.byId.set(id, adjacent);
@@ -196,31 +214,31 @@ function cloudTranscript(output) {
         // The flattened export can omit the request ID. Coalesce only a unique, adjacent
         // same-name request. An ambiguous receipt still proves its own recorded outcome.
         const identified = turn.byId.get(id);
+        if (identified && identified.providerName !== name) {
+          ambiguousCall(identified);
+          continue;
+        }
         const adjacentMatch = previous && !previous.id && previous.providerName === name && turn.anonymous.get(name) === 1;
         const call = identified || (adjacentMatch ? previous : null) || { id, name, providerName: name, status: "unknown" };
         if (!identified && !adjacentMatch) turn.toolCalls.push(call);
         if (!identified && adjacentMatch) turn.anonymous.delete(name);
         call.id = id;
-        if (!identified || identified.providerName === name) {
-          if (resultType === "mcpResult") call.name = safeIdentifier(value?.selectedTool) || name;
-          call.status = preferFailure([call.status, cloudToolStatus(resultType, value)]);
+        const selectedTool = resultType === "mcpResult" && safeIdentifier(value?.selectedTool);
+        if (selectedTool) {
+          if (call.selectedTool && call.selectedTool !== selectedTool) ambiguousCall(call);
+          if (call.statusReason !== "ambiguous") {
+            call.name = selectedTool;
+            call.selectedTool = selectedTool;
+          }
         }
+        updateOutcome(call, cloudToolStatus(resultType, value), resultType === "mcpResult" ? value?.result : undefined,
+          "outcome_not_recorded");
         turn.byId.set(id, call);
       }
     }
     if (!blocks.length) adjacent = undefined;
   }
   return { items, evidence: boundedEvidence("session", turns) };
-}
-
-function issueReceipt(name, output, status) {
-  if (status !== "succeeded" || !name || !/(?:^|__)apex_harness_issue$/.test(name)) return undefined;
-  const envelope = decodeJson(output?.OkayOutput ?? output);
-  const data = envelope?.structuredContent ?? envelope;
-  const issue = data?.issue;
-  return data?.ok === true && Number.isSafeInteger(issue?.number) &&
-    issue.number >= 1 && issue.number <= 2147483647 && ["open", "closed"].includes(issue.state)
-    ? { issueNumber: issue.number, state: issue.state, ok: true } : undefined;
 }
 
 function errorCode(output, status) {
@@ -267,37 +285,49 @@ export function readGrokStreamEvidence(output, { scan = false } = {}) {
     if (!id) { incomplete = true; continue; }
     let call = calls.get(wireId);
     if (!call) {
-      call = { id, name: safeIdentifier(row.toolName), status: "unknown" };
+      call = { id, name: safeIdentifier(row.toolName), status: "unknown", statusReason: "missing_receipt" };
       calls.set(wireId, call);
+    }
+    const providerName = safeIdentifier(row.toolName);
+    if (providerName && call.providerName && providerName !== call.providerName) ambiguousCall(call);
+    if (providerName) {
+      call.providerName ??= providerName;
+      if (call.statusReason !== "ambiguous") call.name ??= providerName;
     }
     const receipt = row.rawOutput;
     const mcp = receipt?.type === "MCP";
     if (mcp) {
       call.mcp = true;
-      call.name = safeIdentifier(receipt.tool_name);
+      const name = safeIdentifier(receipt.tool_name);
+      if (name && call.selectedTool && call.selectedTool !== name) ambiguousCall(call);
+      if (name && call.statusReason !== "ambiguous") {
+        call.selectedTool = name;
+        call.name = name;
+      }
       call.server = safeIdentifier(receipt.server_name);
     }
-    const logical = mcp ? resultStatus(receipt.output) : "unknown";
-    const completion = row.status === "failed" || receipt?.is_error === true ? "failed"
-      : row.status === "completed" && !mcp ? "succeeded" : "unknown";
-    call.status = preferFailure([call.status, logical, completion]);
-    if (mcp) {
-      call.issue = issueReceipt(call.name, receipt.output, call.status);
-      call.error = errorCode(receipt.output, call.status) || call.error;
-    }
+    const logical = readToolOutcome(mcp ? receipt.output : receipt);
+    const expectsMcp = call.mcp || /^(?:mcp(?:__.*)?|use_tool|call_mcp_tool)$/.test(call.providerName ?? "");
+    let outcome = logical;
+    if (row.status === "failed" || receipt?.is_error === true) outcome = "failed";
+    else if (logical === "unknown" && row.status === "completed" && !expectsMcp) outcome = "succeeded";
+    else if (logical === "unknown" && row.status === "in_progress") outcome = "running";
+    updateOutcome(call, outcome, mcp ? receipt.output : undefined,
+      row.status === "pending" ? "pending" : mcp ? "outcome_not_recorded" : "missing_receipt");
+    if (mcp && call.status !== "unknown") call.error = errorCode(receipt.output, call.status) || call.error;
   }
   const toolCalls = [...calls.values()];
-  const status = end.stopReason === "end_turn" ? "completed"
-    : ["cancelled", "error", "failed"].includes(end.stopReason) ? "failed" : "unknown";
-  const toolCoverage = !incomplete && status === "completed" && toolCalls.every((call) => call.status !== "unknown")
+  const status = Object.hasOwn(END_STATES, end.stopReason) ? END_STATES[end.stopReason] : "unknown";
+  const toolCoverage = !incomplete && status === "completed" && toolCalls.every((call) => call.name && TERMINAL_TOOL_STATES.has(call.status))
     ? "complete" : toolCalls.length ? "partial" : "unknown";
   const requestId = safeIdentifier(end.requestId);
-  const evidence = boundedEvidence("page", [{ turnId: requestId, status, toolCoverage, toolCalls }]);
+  const evidence = boundedEvidence("page", [{ turnId: requestId, status, stopReason: end.stopReason,
+    ...(status === "unknown" && { statusReason: "unrecognized_stop_reason" }), toolCoverage, toolCalls }]);
   const line = lines.join("");
   const message = scan ? scanText(line) : { text: safeTranscriptText(line) };
   message.text = message.text.trim();
   const tools = toolCalls.slice(-MAX_CALLS_PER_TURN).filter((call) => call.mcp)
-    .map((call) => ({ id: call.id, tool: call.name, status: call.status,
+    .map((call) => ({ id: call.id, tool: call.name, status: call.status, ...(call.statusReason && { statusReason: call.statusReason }),
       ...(call.server && { server: call.server }), ...(call.issue && { issue: call.issue }),
       ...(call.error && { error: call.error }) }));
   return { sessionId: end.sessionId, cwd: end.cwd, stopReason: end.stopReason, ...(requestId && { requestId }),
@@ -306,9 +336,8 @@ export function readGrokStreamEvidence(output, { scan = false } = {}) {
 
 function transcriptPage(output, session, limit, cursor) {
   const { items, evidence } = cloudTranscript(output);
-  const anchors = items.map(({ role, text }) => ({ role, text: limitTranscriptText(text, 4_000).text }));
   const digest = createHash("sha256")
-    .update(JSON.stringify([session.repository, session.id, anchors, evidence])).digest("hex");
+    .update(JSON.stringify([session.repository, session.id, items, evidence])).digest("hex");
   const parsed = cursor ? TRANSCRIPT_CURSOR.exec(cursor) : null;
   const offset = parsed ? Number(parsed[1]) : 0;
   if (parsed && (parsed[2] !== digest || offset >= items.length)) {
@@ -316,10 +345,10 @@ function transcriptPage(output, session, limit, cursor) {
   }
   const page = [];
   let characters = 0;
-  for (const anchor of anchors.slice(offset, offset + limit)) {
-    if (characters + anchor.text.length > 32_000) break;
-    characters += anchor.text.length;
-    page.push(items[offset + page.length]);
+  for (const item of items.slice(offset, offset + limit)) {
+    if (characters + item.text.length > 32_000) break;
+    characters += item.text.length;
+    page.push(item);
   }
   const next = offset + page.length;
   return {

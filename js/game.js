@@ -139,10 +139,7 @@ if (typeof Assets !== "undefined") {
 // in a box around the camera, drawn through the alpha particle batch, depth-
 // tested in the frame. game.js decides the weather tier and hands booleans in.
 let _lastFloodEmit = 0;   // prop-emissive ramp actually used this frame (debug: lightState)
-function initRainDrops() {
-  // DRIZZLE tier: "wet" (damp track, no storm) — sparse/short/slow streaks.
-  Particles.rainSeed(!(wxArc && wxArc.arc) && isWetRoad() && !isRaining());
-}
+function initRainDrops() { wxArc.seedDrizzle(); }
 
 // ---------- settings ----------
 // Persistence lives in js/core/store.js (GameStore): the cached localStorage
@@ -597,11 +594,11 @@ const GAME_LAPS = 3;
 const TT_LAPS = 4;          // time trial: four flying laps (a rolling start: js/race/flying-start.js)
 // Weather predicates from continuous trackWetness (TyreModel's WET_ROAD / RAIN
 // ladder, the one treadFor reads). Atmosphere profiles keep reading raceWeather enum.
-function isWetRoad() { return trackWetness() >= TyreModel.WET_ROAD; }
+function isWetRoad() { return wxArc.isWetRoad(); }
 function isRaining() { return trackWetness() >= TyreModel.RAIN; }
 // The view's own sky / surface (a local storm cell, js/race/rain-cells.js), not the lap mean: lightning, thunder and wet-car SFX follow what the player is under.
 function isRainingView() { return wxArc ? wxArc.viewRainfall() >= TyreModel.RAIN : isRaining(); }
-function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return carWet(c) >= TyreModel.WET_ROAD; }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
+function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return wxArc.isWetAt(c); }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
 // Road grip by weather AND fitted tyre (table WET_GRIP) — see docs/PHYSICS.md
 // "Weather and tyres". No car => the slick column.
 function trackWetness() { return wxArc ? wxArc.wetness() : TyreModel.wetness(raceWeather, null); } function roadWetness() { return trackWetness(); }   // the arc's lagged road state (js/race/weather-arc.js); roadWetness = alias for grip / pits / engineer
@@ -767,18 +764,10 @@ let dbgCam = null;   // debug free camera override (set via __apex.view); null =
 // ---- Photo mode: a free-fly camera launched from the LIGHTING TUNER so the
 // scene can be inspected/photographed from anywhere, not just where the menu was
 // opened. Feeds dbgCam every paused frame (see updatePhotoCam / tick()). ----
+// The held fly-cam input (keys, sticks, drag, render scale to restore) lives in
+// that module's closure (#9198).
 let photoMode = false;
-let _photoPrevScale = 1;   // render scale to restore when leaving photo mode
 const photoCam = { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 };
-const photoKeys = { w: false, s: false, a: false, d: false, up: false, dn: false,
-                    pu: false, pd: false, yl: false, yr: false, boost: false };
-const photoMove = { x: 0, y: 0 };   // touch move stick: x=strafe, y=forward (−1..1)
-const photoLook = { x: 0, y: 0 };   // touch look stick: x=yaw, y=pitch (−1..1)
-// pid: the ONE pointer that owns a look-drag; every other one is ignored (see
-// js/camera/photo-cam.js). null when nothing is dragging.
-const photoMouse = { dx: 0, dy: 0, drag: false, px: 0, py: 0, pid: null };
-let photoAlt = 0;                    // touch up/down buttons: +1 up, −1 down
-let photoVertT = 0;                  // how long vertical input has been held (s) — ramps the climb rate
 // Studio light rig (__apex.studio): a ring of test lamps that follows the player
 // car — inspect paint/reflection response on any track at any time of day,
 // independent of the session's real lamps. null = off.
@@ -2620,12 +2609,12 @@ async function startRaceBody() {
   }
   applyRaceSettings();
   rlap("settings");
-  if (isWetRoad()) {           // "rain" = storm; "wet" = the DRIZZLE tier —
-    initRainDrops();           // initRainDrops seeds sparse/short/slow streaks
-    Particles.rainShow(true);  // per the drizzle* TUNE_DEFS. Gating this on
-  } else {                     // isRaining() made the whole shipped tier (three
-    Particles.rainShow(false); // sliders + rainSeed(drizzle)) unreachable.
-  }
+  // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
+  // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
+  // shipped tier (three sliders + rainSeed(drizzle)) unreachable.
+  const wr = isWetRoad();
+  if (wr) initRainDrops();
+  Particles.rainShow(wr);
   // Same early-return hazard as the completed-season arm above: this one only
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
@@ -3291,8 +3280,7 @@ const G = {
   get unlimitedBudget() { return unlimitedBudget; }, set unlimitedBudget(v) { unlimitedBudget = v; },
   get teamIdx() { return teamIdx; }, set teamIdx(v) { teamIdx = v; clampDriverIdx(); },
   // Stable helpers consumed by js/garage/setup-sheet.js.
-  arrToHex, hexToArr, getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, saveLiveryId,
-  getCustomLiveries, getLiveries,
+  getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, getLiveries,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),   // const from CarDraw.create(G) below — defer
   // Drop every procedural body/wheel GPU cache (CarDraw). Specs that hook
   // Car3D.build call this via __apex.clearCarMeshCaches so a warm sharedTest
@@ -3307,13 +3295,10 @@ const G = {
   store, tickUi, scheduleFlybyTrack,
   ensureCircuit: (idx) => ensureCircuit(idx),
   // Same deferred-arrow trick for the garage <-> select plumbing: js/garage/setup-sheet.js is
-  // created before js/ui/select-screen.js, and openGarage/openCustomize are declared further
-  // down this file, so none of these can be referenced directly at create time.
+  // created before js/ui/select-screen.js, and openGarage is declared further down this file,
+  // so none of these can be referenced directly at create time.
   buildSetup: (...a) => buildSetup(...a),
-  setTeamPicker: (...a) => setTeamPicker(...a),
-  teamSwatch: (...a) => teamSwatch(...a),
   openGarage: (...a) => openGarage(...a),
-  openCustomize: (...a) => customTeam.openCustomize(...a),
   // Career plumbing — same deferred-arrow reason as the block above.
   openRaceSettings: (...a) => raceSettings.openRaceSettings(...a),
   // SEASON SETUP: js/ui/select-screen.js draws the button, season-ui.js owns the screen, and
@@ -3334,15 +3319,12 @@ const G = {
   careerOwned: () => Career.owned(Teams.LIST[teamIdx] && Teams.LIST[teamIdx].id),
   // Mutable state + helpers consumed by js/camera/photo-cam.js.
   get photoMode() { return photoMode; }, set photoMode(v) { photoMode = v; },
-  get _photoPrevScale() { return _photoPrevScale; }, set _photoPrevScale(v) { _photoPrevScale = v; },
-  get photoAlt() { return photoAlt; }, set photoAlt(v) { photoAlt = v; },
-  get photoVertT() { return photoVertT; }, set photoVertT(v) { photoVertT = v; },
   // The live profile object owned by js/lighting/profiles.js — js/lighting/tuner-panel.js
   // deletes a key out of it for the tuner's RESET and merges it for COPY VALUES.
   get _ltStore() { return ltStore.profiles; }, set _ltStore(v) { ltStore.profiles = v; },
   get envProbeOff() { return _envProbeOff; },
   get perChunkOff() { return _perChunkOff; },
-  photoCam, photoKeys, photoMouse, photoMove, photoLook,
+  photoCam,
   applyResMode: (...a) => applyResMode(...a),   // const from UiScale.create(G) below — defer
   ltKey: (...a) => ltKey(...a),
   // (setLightTune is a hoisted function, exposed as a plain shorthand below.)
@@ -3352,9 +3334,7 @@ const G = {
   clamp: (v, a, b) => clamp(v, a, b),
   satAdjust: (rgb, amt) => satAdjust(rgb, amt),
   viewRainfall: () => wxArc ? wxArc.viewRainfall() : 0,
-  isWetRoad: () => isWetRoad(),
-  isWetAt: (c) => isWetAt(c),
-  initRainDrops: () => initRainDrops(),
+  get wxArc() { return wxArc; },
   isFloodActiveSession: () => isFloodActiveSession(),
   _nightAmbientBand: () => _nightAmbientBand(),
   applyLightTune: (fromApplyRace, opts) => applyLightTune(fromApplyRace, opts),
@@ -3542,7 +3522,10 @@ const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
-const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv);
+// Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
+const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
+  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open) => setTeamPicker(open),
+  openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
 const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());
@@ -3591,7 +3574,7 @@ const mirrorPass = MirrorPass.create(G, { drawWorldMeshes, drawCar: carDraw.draw
 
 // MY TEAM load/sync + customize dialog (js/career/custom-team.js).
 customTeam = CustomTeam.create({
-  $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, hexToArr, clamp,
+  $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, clamp,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),
   invalidateCustomMeshCaches: () => carDraw.invalidateCustomMeshCaches(),
   spMeshBust,
@@ -3765,7 +3748,7 @@ function sheetRelease(hide) {
 }
 /** Cold preparation's cover: prep scrim (card hidden), unless race settings already covers it. */
 function introCover(info, n) {
-  const sheetPrep = _introSheet && typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.softwareRaster && RaceEntryProfile.softwareRaster();
+  const sheetPrep = _introSheet && PerfGov.softwareRaster();
   if (!_introSheet || sheetPrep) loadingScreen.prep(info);   // no skip before ready (studioReady): a press is ignored, not latched
 }
 /** Garage-out finished → race/session card. Every intro path ends here (strict sequence). */
@@ -4150,7 +4133,7 @@ function raceIntro(go) {
   // Players and harnesses alike: a harness-only card would test a path no player sees.
   let forceSoftwareFlyby = false;
   try { forceSoftwareFlyby = typeof DevFlags !== "undefined" && !!DevFlags.get("swFlyby"); } catch (_) { /* bench A/B */ }
-  if (typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.softwareRaster && RaceEntryProfile.softwareRaster() && !forceSoftwareFlyby) info.hasWorld = false;
+  if (PerfGov.softwareRaster() && !forceSoftwareFlyby) info.hasWorld = false;
   (async () => {
     try {
       await RaceEntryProfile.spanAsync("flyby", async () => {
@@ -4303,9 +4286,6 @@ RaceEntryProfile.bindGame({ state: () => G.state, loadPhase: () => loadingScreen
 const audioPanel = audioHandle(AudioPanel.create(G));   // stub at boot; the real panel is adopted onto it after ensureAudio
 
 function cssCol(c) { return "rgb(" + (c[0] * 255 | 0) + "," + (c[1] * 255 | 0) + "," + (c[2] * 255 | 0) + ")"; }
-// Convert between an <input type=color> hex string and a [r,g,b] 0..1 array.
-function hexToArr(h) { const n = parseInt(String(h).slice(1), 16) || 0; return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-function arrToHex(a) { const f = (v) => ("0" + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2); return "#" + f(a[0]) + f(a[1]) + f(a[2]); }
 // Arm-then-confirm for destructive buttons — the career slot DELETE→DELETE?
 // pattern, lifted so the livery ✕ and a mid-season APPLY stop being the only
 // irreversible actions in the app with no confirmation. First press arms the
@@ -6861,7 +6841,7 @@ function clearRaceEntrySoften() {
 function installRaceEntrySoften() {
   if (typeof GfxEscalation === "undefined" || !GfxEscalation.registerRaceEntrySoften) return;
   GfxEscalation.registerRaceEntrySoften(() => {
-    if (typeof RaceEntryProfile === "undefined" || !RaceEntryProfile.softwareRaster || !RaceEntryProfile.softwareRaster()) return;
+    if (!PerfGov.softwareRaster()) return;
     _raceEntryEnvProbeSession = true;
   });
 }

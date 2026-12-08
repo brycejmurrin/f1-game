@@ -40,7 +40,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ONLY, errorHead, findCall, groupCalls, jsonRows, parseRun, parseSse, renderLines, summaryLine } from "../lib/cursor-transcript.mjs";
+import { ONLY, errorHead, findCall, groupCalls, jsonRows, parseRun, parseSse, parseSseFrames, renderLines, summaryLine } from "../lib/cursor-transcript.mjs";
 
 // The stream parser and failure detection live in tools/lib/cursor-transcript.mjs (one copy, shared with the MCP tool).
 export { errorHead, parseSse };
@@ -49,6 +49,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const BASE = "https://api.cursor.com";
 const DEFAULT_DIR = path.join(ROOT, "artifacts", "cursor-dumps");
 const RUN_ID = /^[a-z0-9_][a-z0-9_-]{0,199}$/i;
+const TERMINAL_RUN_STATUS = new Set(["FINISHED", "ERROR", "CANCELLED", "EXPIRED"]);
+const MAX_RUN_PAGES = 32;
 
 class CursorRequestError extends Error {
   constructor(message, status, cause) {
@@ -245,13 +247,42 @@ export function formatDigest(t) {
 
 // ---- transcript reading: the parsed runs of one agent, from the dump cache or the API ---------------------------------
 
+async function listRuns(id, { firstPage = false } = {}) {
+  const runs = [];
+  const cursors = new Set();
+  let cursor;
+  for (;;) {
+    const q = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+    const page = await json(`/v1/agents/${id}/runs${q}`);
+    if (!Array.isArray(page?.items) || page.items.some((run) => typeof run?.id !== "string" || !RUN_ID.test(run.id))) {
+      throw new Error("Cursor returned an invalid run list.");
+    }
+    runs.push(...page.items);
+    cursor = page.nextCursor;
+    if (firstPage || cursor == null || cursor === "") return runs;
+    if (typeof cursor !== "string" || cursor.length > 4096 || cursors.has(cursor) || cursors.size >= MAX_RUN_PAGES - 1) {
+      throw new Error("Cursor run listing exceeded its pagination bounds.");
+    }
+    cursors.add(cursor);
+  }
+}
+
+function completeReplay(text, run) {
+  if (text === null || !TERMINAL_RUN_STATUS.has(run.status)) return false;
+  const { events, malformed, unterminated } = parseSseFrames(text);
+  const terminal = events.filter(({ event }) => event === "result");
+  return !malformed && !unterminated && events.at(-1)?.event === "done" &&
+    events.filter(({ event }) => event === "done").length === 1 &&
+    terminal.length === 1 && terminal[0].data?.runId === run.id && terminal[0].data.status === run.status;
+}
+
 /**
  * Parsed runs (oldest first) of one agent. `sel`: "last" (default), "all", or a run id / its last 8 characters.
  * A run is read from the dump cache when present, else fetched and cached unless it is past the stream retention
  * window or `fetchMissing` is false. Counts what could not be read, never throws on an expired stream.
  */
 export async function loadRuns(id, { dir = DEFAULT_DIR, sel = "last", fetchMissing = true } = {}) {
-  const runs = ((await json(`/v1/agents/${id}/runs`)).items || []).slice().reverse();
+  const runs = (await listRuns(id, { firstPage: sel === "last" })).reverse();
   const chosen = sel === "all" ? runs : sel === "last" ? runs.slice(-1) : runs.filter((r) => r.id === sel || r.id.endsWith(sel));
   if (!chosen.length) throw new Error(`transcript ${id}: no run matches ${sel}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -261,26 +292,31 @@ export async function loadRuns(id, { dir = DEFAULT_DIR, sel = "last", fetchMissi
   for (const run of chosen) {
     const file = path.join(dir, `${id.slice(-8)}_${run.id.slice(-8)}.sse`);
     let text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
-    if (text === null) {
-      if (!fetchMissing) {
-        notCached++;
-        continue;
-      }
+    let replayComplete = completeReplay(text, run);
+    if (!replayComplete && fetchMissing) {
       if (run.createdAt && clock.now() - Date.parse(run.createdAt) > retentionMs()) {
         expired++;
-        continue;
+        if (text === null) continue;
+      } else {
+        const r = await api(`/v1/agents/${id}/runs/${run.id}/stream`, { accept: "text/event-stream",
+          signal: AbortSignal.timeout((Number(process.env.APEX_CURSOR_STREAM_TIMEOUT_S) || 60) * 1000) });
+        if (r.status === 410) {
+          expired++;
+          if (text === null) continue;
+        } else {
+          if (!r.ok) throw fail(await apiError(r), "transcript");
+          text = await r.text();
+          replayComplete = completeReplay(text, run);
+          if (replayComplete) fs.writeFileSync(file, text);
+          await sleep(1500);
+        }
       }
-      const r = await api(`/v1/agents/${id}/runs/${run.id}/stream`, { accept: "text/event-stream" });
-      if (r.status === 410) {
-        expired++;
-        continue;
-      }
-      if (!r.ok) throw fail(await apiError(r), "transcript");
-      text = await r.text();
-      fs.writeFileSync(file, text);
-      await sleep(1500);
     }
-    parsed.push(parseRun(text, run));
+    if (text === null) {
+      notCached++;
+      continue;
+    }
+    parsed.push({ ...parseRun(text, run), replayComplete });
   }
   return { parsed, expired, notCached };
 }
@@ -300,7 +336,7 @@ export async function transcript(id, opts = {}) {
   }
   const { parsed, expired, notCached } = await loadRuns(id, { dir, sel, fetchMissing });
   const note = sourceNote(id, parsed.length, expired, notCached);
-  if (asJson) return [JSON.stringify({ agent: id, runs: expired + notCached, expired, notCached, rows: jsonRows(parsed, { width: Math.max(width, 400), tool, only }) })];
+  if (asJson) return [JSON.stringify({ agent: id, runs: parsed.length, expired, notCached, rows: jsonRows(parsed, { width: Math.max(width, 400), tool, only, grep }) })];
   if (summary) return [...parsed.map((p) => summaryLine(p, width)), note];
   return [...renderLines(parsed, { only: only || ONLY, tool, grep, results, width }), note];
 }
@@ -310,7 +346,8 @@ export async function transcriptCall(id, ref, { sel = "all", max = 4000, dir, fe
   const { parsed } = await loadRuns(id, { dir, sel, fetchMissing });
   const hit = findCall(parsed, ref, { max });
   if (!hit) throw new Error(`call ${ref}: not found in ${parsed.length} run(s) of ${id}`);
-  return [`CALL ${hit.ref} ${hit.name} ${hit.error ? "ERR" : "ok"} chars=${hit.chars}${hit.truncated ? ` truncated@${max}` : ""} args=${hit.args}`, ...hit.text.split("\n").map((l) => `| ${l}`)];
+  const verdict = { failed: "ERR", succeeded: "ok" }[hit.outcome] || hit.outcome;
+  return [`CALL ${hit.ref} ${hit.name} ${verdict} chars=${hit.chars}${hit.truncated ? ` truncated@${max}` : ""} args=${hit.args}`, ...hit.text.split("\n").map((l) => `| ${l}`)];
 }
 
 // ---- control verbs: launch / followup / cancel / archive / delete -------------------------------
@@ -743,9 +780,9 @@ export async function dumpRuns(agents, dir, { gapMs = 1500 } = {}) {
   let live = 0;
   let slow = 0;
   for (const id of agents) {
-    for (const run of (await json(`/v1/agents/${id}/runs`)).items || []) {
+    for (const run of await listRuns(id)) {
       const out = path.join(dir, `${id.slice(-8)}_${run.id.slice(-8)}.sse`);
-      if (run.status === "CREATING" || (fs.existsSync(out) && fs.statSync(out).size > 2000)) {
+      if (run.status === "CREATING" || (fs.existsSync(out) && completeReplay(fs.readFileSync(out, "utf8"), run))) {
         skipped++;
         continue;
       }
@@ -784,17 +821,32 @@ export async function dumpRuns(agents, dir, { gapMs = 1500 } = {}) {
   return `DUMP dir=${path.relative(ROOT, dir)} written=${got} skipped=${skipped} expired=${expired} live=${live} slow=${slow}`;
 }
 
-/** Poll an agent until it is neither ACTIVE nor CREATING. Exit code: 0 last run FINISHED, 1 ERROR/CANCELLED/EXPIRED (or other), 124 timeout. */
+/** Poll the agent's latest execution until its run status is terminal. */
 export async function waitAgent(id, { timeoutS = 600, intervalS = 5 } = {}) {
   const end = clock.now() + timeoutS * 1000;
+  let targetRunId;
   for (;;) {
     const a = await json(`/v1/agents/${id}`);
-    if (a.status !== "ACTIVE" && a.status !== "CREATING") {
-      const runs = (await json(`/v1/agents/${id}/runs`)).items || [];
-      const last = runs[0]?.status || "-";
-      return { code: last === "FINISHED" ? 0 : 1, line: `WAIT ${id} ${a.status} run=${a.latestRunId || "-"} last=${last}` };
+    let run;
+    targetRunId ??= a.latestRunId;
+    if (targetRunId != null) {
+      if (typeof targetRunId !== "string" || !RUN_ID.test(targetRunId)) throw new Error("Cursor returned an invalid latest run ID.");
+      try {
+        run = await json(`/v1/agents/${id}/runs/${targetRunId}`);
+        if (run?.id !== targetRunId || run.agentId !== id) throw new Error("Cursor returned a different run.");
+      } catch (error) {
+        // A just-created run can be briefly absent from the run endpoint.
+        if (!(error instanceof CursorRequestError) || error.status !== 404) throw error;
+      }
+    } else if (a.status === "IDLE" || a.status === "ARCHIVED") {
+      // Older agent details could omit latestRunId even after a run had finished.
+      [run] = await listRuns(id, { firstPage: true });
+      if (!run) return { code: 1, line: `WAIT ${id} ${a.status} run=- last=-` };
     }
-    if (clock.now() + intervalS * 1000 > end) return { code: 124, line: `WAIT ${id} TIMEOUT after=${timeoutS}s status=${a.status} run=${a.latestRunId || "-"}` };
+    if (TERMINAL_RUN_STATUS.has(run?.status)) {
+      return { code: run.status === "FINISHED" ? 0 : 1, line: `WAIT ${id} ${a.status} run=${run.id} last=${run.status}` };
+    }
+    if (clock.now() + intervalS * 1000 > end) return { code: 124, line: `WAIT ${id} TIMEOUT after=${timeoutS}s status=${a.status} run=${targetRunId || "-"}` };
     await sleep(intervalS * 1000);
   }
 }

@@ -72,8 +72,7 @@ function loadStore({ presets = {}, saved = null, track = "bahrain", tod = "dusk"
     get raceWeather() { return state.weather; },
     get state() { return state.mode; },
     applyRaceSettings: () => { state.applied++; },
-    isWetRoad: () => state.wetRoad,
-    initRainDrops: () => { state.rainInits++; },
+    wxArc: { isWetRoad: () => state.wetRoad, isWetAt: () => false, seedDrizzle: () => { state.rainInits++; } },
   };
   const ctx = vm.createContext({
     window: { LightPresets: presets },

@@ -49,6 +49,7 @@ function sandbox(dom, extra = {}) {
     setTimeout: () => 0, clearTimeout() {},
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} },
     ScrollFade: { refresh() {} },
+    GameStore: { hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233" },
     ...extra,
   };
   sb.window = sb;
@@ -733,7 +734,6 @@ function loadSetupUi(opts = {}) {
   const G = {
     $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
     cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? "livery" : d), set() {} },
-    arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
     getTeamParts: () => ({}), saveTeamParts() {}, getLiveryId: opts.getLiveryId || (() => "default"), saveLiveryId() {},
     getCustomLiveries: opts.getCustomLiveries || (() => []),
     setCustomLiveries() {},
@@ -764,7 +764,7 @@ function loadSetupUi(opts = {}) {
   vm.runInNewContext(src("js/car/livery-design.js"), sb, { filename: absSrc("js/car/livery-design.js") });
   vm.runInNewContext(src("js/garage/livery-design-editor.js"), sb, { filename: absSrc("js/garage/livery-design-editor.js") });
   vm.runInNewContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
-  return { dom, ui: sb.SetupUI.create(G), G, $: G.$, observers, sb };
+  return { dom, ui: sb.SetupUI.create(G, G, G), G, $: G.$, observers, sb };
 }
 
 test("garage: the paint editor and its live-preview override die with the screen", () => {
@@ -840,7 +840,6 @@ test("garage: Change Car shows the sheet with aria-busy before heavy buildSetup 
   const g = {
     $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
     cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? "livery" : d), set() {} },
-    arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
     getTeamParts: () => ({}), saveTeamParts() {}, getLiveryId: () => "default", saveLiveryId() {},
     getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures: null,
     teamIdx: 1, driverIdx: 0, soundOn: false, careerOwned: () => false, unlimitedBudget: false,
@@ -863,7 +862,7 @@ test("garage: Change Car shows the sheet with aria-busy before heavy buildSetup 
   vm.runInNewContext(src("js/garage/setup-experiments.js"), sb, { filename: absSrc("js/garage/setup-experiments.js") });
   loadUiScale(sb);   // HudEnv (#7924): setup-sheet reads UiScale.env
   vm.runInNewContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
-  const deferred = sb.SetupUI.create(g);
+  const deferred = sb.SetupUI.create(g, g, g);
   dom.byId("select").hidden = false;
   deferred.openSetup();
   assert.equal(dom.byId("carsetup").hidden, false);

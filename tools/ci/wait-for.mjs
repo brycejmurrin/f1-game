@@ -19,7 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
+import { gitRun } from "../lib/git-run.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";
 
 /** Repo root — `--merged` must not inherit a foreign `process.cwd()` (from /tmp it
@@ -123,9 +123,9 @@ export function parseArgs(argv) {
 }
 
 /** Is `sha` on the deploy tip? Fetches first so a stale clone never answers "no" forever. */
-export function mergedOnDeploy(sha, { cwd = ROOT, run = spawnSync } = {}) {
-  run("git", ["fetch", "-q", "origin", DEPLOY_BRANCH], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  return run("git", ["merge-base", "--is-ancestor", sha, `origin/${DEPLOY_BRANCH}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).status === 0;
+export function mergedOnDeploy(sha, { cwd = ROOT, run } = {}) {   // run: a spawnSync stand-in (tests); git-run defaults it
+  gitRun(["fetch", "-q", "origin", DEPLOY_BRANCH], { cwd, run });
+  return gitRun(["merge-base", "--is-ancestor", sha, `origin/${DEPLOY_BRANCH}`], { cwd, run }).code === 0;
 }
 
 /** Resolve relative `--file-nonempty` / `--log-matches` paths against the repo root
