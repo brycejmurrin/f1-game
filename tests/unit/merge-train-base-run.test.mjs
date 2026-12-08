@@ -339,8 +339,10 @@ test("#8825 replay: a red with no named failed spec dispatches nothing; the bise
   const first = bisectAccept({ suspects: h.suspects, cap: h.cap, mode: onTip });
   assert.deepEqual(queue.filter((pr) => first({ car: { pr } }).ok), [8830, 8831]);
   assert.equal(first({ car: { pr: 8783 } }).why, `${PARALLEL}: the train stacked on this one (it rode the red train; INNOCENTS FIRST: the bisect half rides on top of the other cars' train)`);
-  const second = bisectAccept({ suspects: h.suspects, cap: h.cap, mode: bisectMode({ bisecting: true, under: new Set([8830, 8831]), suspects: h.suspects }) });
-  assert.deepEqual(queue.filter((pr) => second({ car: { pr } }).ok), [8783, 8800, 8810, 8811], "the half stacks on the innocents' train");
+  // stacked on the innocents: no other car is left, so planTrain's innocents-first fallback folds the half (#9340 row I)
+  assert.equal(bisectMode({ bisecting: true, under: new Set([8830, 8831]), suspects: h.suspects }), "others");
+  const second = bisectAccept({ suspects: h.suspects, cap: h.cap, mode: "suspects" });
+  assert.deepEqual(queue.filter((pr) => pr < 8830 && second({ car: { pr } }).ok), [8783, 8800, 8810, 8811], "the half stacks on the innocents' train");
 });
 
 test("PROBE_NEXT tells the cars about the probes; BISECT_NEXT stays for a red without them", () => {
