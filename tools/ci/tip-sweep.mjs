@@ -24,7 +24,6 @@ import { ghExec } from "../lib/gh-cli.mjs";
 import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { pick, DEPLOY_BRANCH } from "./pick-tests.mjs";
-import { shardPlan } from "./remote-group.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
 
 const USAGE = `usage: node tools/ci/tip-sweep.mjs [--json] [--github] [--max=<n>] [--shards]
@@ -33,7 +32,8 @@ const USAGE = `usage: node tools/ci/tip-sweep.mjs [--json] [--github] [--max=<n>
   --github   also write matrix / count to GITHUB_OUTPUT (tip-sweep.yml); ADMIT=0 plans nothing
   --max=<n>  groups per sweep (default 8, env SWEEP_MAX)
   --shards   split each SWEEP_SHARDS group into its time-packed shards (each entry gains name / shard / total / plan);
-             only for a tip-sweep.yml that reads them, else every shard would run the whole group`;
+             only for a tip-sweep.yml that reads them, else every shard would run the whole group. Loads
+             remote-group.mjs (and its npm imports, espree) only then: a job that passes --shards needs npm ci`;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const WORKFLOW = "tip-sweep.yml";
@@ -179,7 +179,16 @@ function readRuns(repo, branch) {
   return runs.map((r) => ({ ...r, jobs: JSON.parse(gh([`repos/${repo}/actions/runs/${r.id}/jobs?filter=latest&per_page=100`])).jobs || [] }));
 }
 
-export function buildPlan({ repo, branch = DEPLOY_BRANCH, tip = "HEAD", runs, max = MAX_GROUPS, groups, shards = false } = {}) {
+/** The shard planner, loaded on the --shards path only (#9393): remote-group.mjs → select-budget.mjs imports espree,
+ *  and the plan job runs with no node_modules, so this module's static import graph stays npm-free
+ *  (tests/unit/tip-sweep.test.mjs). `planFor(group, n)` → remote-group.mjs shardPlan. */
+export async function loadShardPlanner(scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts) {
+  const { shardPlan } = await import("./remote-group.mjs");
+  return (g, n) => shardPlan(g, n, scripts);
+}
+
+/** `planFor` (from loadShardPlanner) splits each SWEEP_SHARDS group into its shards; absent, every group is whole. */
+export function buildPlan({ repo, branch = DEPLOY_BRANCH, tip = "HEAD", runs, max = MAX_GROUPS, groups, planFor = null } = {}) {
   const tipSha = git(["rev-parse", tip]);
   const all = sweepGroups(groups || JSON.parse(fs.readFileSync(path.join(ROOT, "tests/groups.json"), "utf8")).groups);
   const swept = lastSweeps(runs || readRuns(repo, branch));
@@ -194,14 +203,11 @@ export function buildPlan({ repo, branch = DEPLOY_BRANCH, tip = "HEAD", runs, ma
     return { group, base, at: last?.at || "", red: !!last?.red, merges: merges ?? [{ sha: base, files: ["(base not in history)"] }] };
   });
   const plan = planSweep({ entries, max });
-  if (shards) {
-    const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).scripts;
-    plan.include = shardInclude(plan.include, { planFor: (g, n) => shardPlan(g, n, scripts) });
-  }
+  if (planFor) plan.include = shardInclude(plan.include, { planFor });
   return { tip: tipSha, ...plan };
 }
 
-function main(argv) {
+async function main(argv) {
   exitIfHelp(argv, USAGE);
   const json = argv.includes("--json");
   const github = argv.includes("--github");
@@ -215,7 +221,7 @@ function main(argv) {
   if (github && process.env.ADMIT === "0") {
     plan = { tip: "", include: [], deferred: [], skipped: [], reasons: {}, note: "Linux queue busy (queue-depth --admit-optional): every group keeps its base for the next sweep" };
   } else {
-    try { plan = buildPlan({ repo, branch, max, shards }); } catch (e) {
+    try { plan = buildPlan({ repo, branch, max, planFor: shards ? await loadShardPlanner() : null }); } catch (e) {
       if (!github) throw e;
       plan = { tip: "", include: [], deferred: [], skipped: [], reasons: {}, note: `lookup failed (${String(e.stderr || e.message).trim().split("\n")[0]}); nothing swept` };
       console.log(`::warning::tip-sweep: ${plan.note}`);
@@ -232,4 +238,4 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) main(process.argv.slice(2));
+if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) await main(process.argv.slice(2));
