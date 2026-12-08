@@ -87,18 +87,31 @@ const DataTelemetryContext = (function () {
         unavailableChannels: ["steering", "lateralAcceleration", "yawRate", "brakePressure", "fuelMass", "ERSDeployment", "FastF1IsAccurate"] };
     });
   }
+  // Six requests (one all-driver `location` window) per lane: started only when the panel
+  // opens or the replay shows (#9471), counted so leaving the tab cancels them (pending()).
+  let inflight = 0;
+  function ensure(tel) {
+    if (tel.contextPromise) return tel.contextPromise;
+    inflight++;
+    const p = tel.contextPromise = load(tel);
+    // A cancelled source is not "unavailable": drop the cached result so a reopen refetches.
+    const drop = () => { if (tel.contextPromise === p) tel.contextPromise = null; };
+    p.then((c) => { if (Object.values(c.sources).some((s) => s.status === "cancelled")) drop(); }, drop).finally(() => { inflight--; });
+    tel._onContext?.(p);
+    return p;
+  }
   function panel(tel, el) {
     const box = el("details", "dh-livecard"), title = el("summary", null, (tel.d.name || "#" + tel.d.num) + " · Lap context");
     box.appendChild(title);
     const content = el("div", "dh-live-sub", "Loading tyres, weather, timing, race-control and traffic context…"); box.appendChild(content);
     function line(text) { content.appendChild(el("p", null, text)); }
+    box.addEventListener("toggle", () => { if (box.open) ensure(tel); });
     // Reopening the popup reuses the lane's completed request instead of refetching.
-    if (!tel.contextPromise) tel.contextPromise = load(tel);
-    tel.contextPromise.then((context) => {
+    tel._onContext = (p) => p.then((context) => {
       tel.context = context;
       tel._replayRedraw?.();
       content.textContent = ""; const s = context.summary;
-      line(s.tyre ? "Tyres: " + s.tyre.compound + " · age at stint start: " + (s.tyre.ageAtStintStart ?? "unknown") +
+      line(s.tyre ? "Tyres: " + (s.tyre.compound || "unknown") + " · age at stint start: " + (s.tyre.ageAtStintStart ?? "unknown") +
         " laps · " + s.tyre.lapsSinceStintStart + " laps since stint start" : "Tyres: unavailable or ambiguous stint");
       const w = s.weatherAtStart;
       line(w ? "Weather at lap start: track " + (w.track_temperature ?? "unknown") + " °C · air " + (w.air_temperature ?? "unknown") +
@@ -122,9 +135,10 @@ const DataTelemetryContext = (function () {
         } catch (error) { line("Download failed. Try again."); Log.warn("data", "telemetry context download failed", error); }
         finally { save.disabled = false; }
       });
-    }, () => { content.textContent = "Lap context unavailable. Reopen telemetry to retry."; tel.contextPromise = null; });
+    }, () => { content.textContent = "Lap context unavailable. Reopen telemetry to retry."; if (tel.contextPromise === p) tel.contextPromise = null; });
+    if (tel.contextPromise) tel._onContext(tel.contextPromise);
     return box;
   }
-  return { load, summarize, quality, traffic, panel };
+  return { load, ensure, pending: () => inflight, summarize, quality, traffic, panel };
 })();
 Object.freeze(DataTelemetryContext);

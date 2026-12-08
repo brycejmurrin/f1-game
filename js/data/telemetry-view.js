@@ -425,7 +425,10 @@ const DataTelemetryView = (function () {
           charts.setAttribute("aria-pressed", String(!show));
           track.setAttribute("aria-pressed", String(show));
           detail.scrollTop = 0;
-          if (show) view.replay.resize();
+          if (show) {
+            view.replay.resize();
+            view.laps.forEach((l) => { if (l.lap && l.sessionKey != null) DataTelemetryContext.ensure(l); });
+          }
           // The first Charts state is applied before buildBases, so a lap with a
           // map has no view.mapT yet. Painting then throws in mapPoint and aborts
           // the popup with an empty summary and a detached replay.
@@ -590,7 +593,8 @@ const DataTelemetryView = (function () {
       }
     }
 
-    return { buildTelemetryView, pauseAnim };
+    // Lap-context loads in flight: closeTelemPopup(true) cancels them with the lanes (#9471).
+    return { buildTelemetryView, pauseAnim, contextPending: () => DataTelemetryContext.pending() };
   }
 
   return { create };
