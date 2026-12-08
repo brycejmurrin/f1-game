@@ -132,7 +132,8 @@ prepareSite().then(() => srv.listen(0, "127.0.0.1", async () => {
   const exe = (await import("../lib/harness.mjs")).pickChromium();
   const hostArgs = STAMPED ? [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`,
     `--unsafely-treat-insecure-origin-as-secure=${base}`] : [];
-  const browser = await chromium.launch({
+  const { launchBrowser } = await import("../lib/chromium-path.mjs");
+  const browser = await launchBrowser(chromium, {
     ...(exe ? { executablePath: exe } : {}), args: ["--no-sandbox", ...hostArgs] });
   const ctx = await browser.newContext({ viewport: { width: 640, height: 360 } });
   const bad = [];

@@ -2249,6 +2249,7 @@ async function runAudioProbe(pageErrorBrowser = 0) {
   const harness = {
     async startStaticServer() { events.push("server-open"); return { url: "http://fixture.invalid/" }; },
     pickChromium: () => null,
+    launchBrowser: (browserType, options) => browserType.launch(options),
     async shutdown() { events.push("server-close"); },
   };
   const source = fs.readFileSync(path.join(ROOT, "tools/check/audio-test.cjs"), "utf8");
