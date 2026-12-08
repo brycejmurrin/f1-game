@@ -193,3 +193,11 @@ test("lead text that is not a member token still blocks, now under its real owne
   assert.equal(claimState([c("claims #7 m3 carve — claim hygiene")], 7).blocking.owner, "?", "no <host>:<id> after the dash: no owner, unscoped");
   assert.equal(claimState([c("claims #7 — cloud:A")], 7).blocking.owner, "cloud:A", "the canonical form is unchanged");
 });
+
+test("a claim-line `(item k: …)` scopes like `(member k: …)` (#8977 c7477802309)", () => {
+  const body = "claims #8977 — cursor:bc-1 (item 1: Race Setup BACK button)";
+  const s = claimState([c(body)], 8977);
+  assert.deepEqual([s.blocking, s.live[0].members], [null, ["1"]]);
+  assert.equal(claimState([c(body)], 8977, { member: "1" }).blocking.owner, "cursor:bc-1");
+  assert.equal(claimState([c("claims #8977 — cursor:bc-1 (items 1–4 and the rest)")], 8977).blocking.owner, "cursor:bc-1", "a range still blocks");
+});
