@@ -138,7 +138,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/ui-device-profile.mjs** | Consistent device identities for UI probes; CSS viewports are never inferred from screenshot pixels. | — |
 | **lib/ui-mock-core.mjs** | Core of hud-mock/menu-mock: held rAF loop, labelled boxes, CDP capture (png\|jpeg, clip), contact sheet, cell cache. | — |
 | **lib/vm-debug-preload.cjs** | Opt-in NODE_OPTIONS=--require preload: rewrite vm filenames to absolute file:// URLs for debug/coverage. | check-changes |
-| **lib/vm-sandbox.cjs** | Shared sandbox, console stub and `runFile` for the two track VM loaders (`verify-track.cjs`, `track-build-vm.cjs`). | agent-view |
+| **lib/vm-sandbox.cjs** | Shared sandbox, console stub, `runFile`, load plan and assets default for the two track VM loaders. | agent-view |
 | **lib/vm-script-cache.cjs** | Persist vm.Script cachedData for game-vm manifest eval (content-hash keyed). | — |
 | **lib/walk-source.mjs** | `walkSource(dir, { match, skip })`: files depth-first in readdir order; replaces the copied walkJs/walkDir loops. | — |
 | **lib/webgpu-chrome-args.cjs** | Single source for WebGPU Chromium flags, shared by `harness.mjs`, `chrome-devtools-mcp.sh` and tests. | mcp-probe |
