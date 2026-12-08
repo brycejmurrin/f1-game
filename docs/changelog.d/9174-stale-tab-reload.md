@@ -1,0 +1,1 @@
+Fixed: after an update goes live while the app is open, a menu door that could not load (ARRANGE HUD, LEARN's TRY IN THE CAR) now reloads into the new version at the title instead of doing nothing (#9174, #9270).
