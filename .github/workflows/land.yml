@@ -2049,6 +2049,13 @@ jobs:
       # file on the SAME tip sha already screened it (its `merge train screen` job succeeded); the train build below
       # still runs (always()) and reads the skip verdict this step writes: idle, exit 0. A docs-only merge (no Pages run) and the cron and the
       # KICK dispatch screen as before. Any unreadable read screens (fail open: one extra screen, never a lost one).
+      # SCREENED AND BUILT (2026-12-08, push run 48120542561): that run's screen succeeded at 17:55:49Z (11 cars green)
+      # and its build went pending in `land-train` behind kick 48120739047's build; this pass (run 48124027696) credited
+      # the screen at 17:55:53Z, wrote the skip, and its own build queued at 17:55:59Z, which replaced the pending push
+      # build ("any existing pending job … in the same concurrency group … will be canceled", cancel-in-progress or
+      # not) and then read the skip: no train opened. A screen is credited only once that run's `merge train` job has
+      # also SUCCEEDED (its verdict was consumed); pending, running, cancelled or failed, this pass screens (the memo
+      # answers the unchanged folds) and waits for that build in the settle step below.
       - name: Dedupe the screen by tip sha
         id: dedupe
         if: github.event_name == 'workflow_run'
@@ -2066,8 +2073,8 @@ jobs:
             --jq '[.workflow_runs[] | select(.id != '"$GITHUB_RUN_ID"') | .id] | .[]' 2>/dev/null) || runs=""
           for id in $runs; do
             c=$(gh api "repos/$R/actions/runs/$id/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.name == "merge train screen") | .conclusion] | first // ""' 2>/dev/null) || c=""
-            if [ "$c" = success ]; then
+              --jq '[("merge train screen", "merge train") as $n | [.jobs[] | select(.name == $n) | .conclusion] | first // "none"] | join(" ")' 2>/dev/null) || c=""
+            if [ "$c" = "success success" ]; then
               # A skip verdict (readScreen `skip`), so the build reads "idle — the screen skipped" and exits 0.
               mkdir -p screen
               jq -cn --arg t "$tip" --arg w "push run $id already screened this tip (one screen per merge)" '{tip: $t, skip: $w}' > screen/screen.json
@@ -2075,8 +2082,9 @@ jobs:
               echo "::notice::push run $id already screened ${tip:0:12}; this Pages pass skips its screen" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
+            [ "${c%% *}" != success ] || echo "push run $id screened ${tip:0:12} but its build is '${c#* }', not success: its verdict is not credited"
           done
-          echo "no push run screened ${tip:0:12}: screening"
+          echo "no push run screened and built ${tip:0:12}: screening"
       # NOTHING TO SCREEN (#8353 row 9: about 126 screen and build pairs a day for about 37 trains). With no open, ready,
       # non-train `land` PR without `hold` (a superset of merge-train carCandidates) and no stacked `train-next/` ref (a
       # due rebase is screened), the screen could only fold zero cars: write the skip verdict before checkout and npm ci.
