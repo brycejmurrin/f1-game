@@ -32,7 +32,7 @@ function dirtyExitFixture(from) {
   const store = { get: (k, d) => k === 'garageTab' ? 'livery' : saved.get(k) ?? d, set: (k, v) => saved.set(k, v) };
   const context = vm.createContext({ document, Log: { info() {}, warn() {} }, setTimeout: () => 0, clearTimeout() {},
     MutationObserver: class { constructor(cb) { this.cb = cb; } observe(el) { observers.push({ el, cb: this.cb }); } },
-    GameStore: { store }, addEventListener() {}, removeEventListener() {}, GameAudio: {}, ScrollFade: { refresh() {} },
+    GameStore: { store, rgbToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''), hexToRgb: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) }, addEventListener() {}, removeEventListener() {}, GameAudio: {}, ScrollFade: { refresh() {} },
     Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: 'aero', floorShape: 'floor' }, FINISH_SURFACE: {} },
     LiveryTex: { NUM_FONT_IDS: ['default'], SPONSOR_PACK_IDS: ['default'], SPINE_LOGO_IDS: ['stripe', 'contours'], FILL_SURFACES: [] },
   });
@@ -50,8 +50,7 @@ function dirtyExitFixture(from) {
   };
   between('function armConfirm(', '\n// Every menu layer, gone.');
   const G = { $: id => dom.byId(id), els: { select: dom.byId('select'), overlay: dom.byId('overlay') }, store,
-    cssCol: () => '#fff', arrToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''),
-    hexToArr: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255),
+    cssCol: () => '#fff',
     getTeamParts: () => ({}), saveTeamParts() {}, getLiveryId: () => 'default', saveLiveryId() {},
     getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures() {},
     teamIdx: 1, driverIdx: 0, soundOn: false, careerOwned: () => false, unlimitedBudget: false, peerSeats: () => [],
@@ -322,7 +321,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   document.createTextNode = text => { const node = document.createElement('span'); node.textContent = text; return node; };
   const store = { get: (k, d) => k === 'garageTab' ? 'livery' : saved.has(k) ? saved.get(k) : d, set: (k, v) => saved.set(k, v) };
   const context = vm.createContext({ document, Log: { info() {}, warn() {} }, setTimeout: () => 0, clearTimeout() {},
-    GameStore: { store }, addEventListener() {}, removeEventListener() {},
+    GameStore: { store, rgbToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''), hexToRgb: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) }, addEventListener() {}, removeEventListener() {},
     GameAudio: {}, ScrollFade: { refresh() {} }, Car3D: { appearanceParts: p => p, PART_STYLE_FIELDS: { aeroShape: "aero", floorShape: "floor" }, FINISH_SURFACE: {} },
     LiveryTex: { NUM_FONT_IDS: ['default'], SPONSOR_PACK_IDS: ['default'], SPINE_LOGO_IDS: ['stripe', 'contours'], FILL_SURFACES: [] },
   });
@@ -334,8 +333,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
     'js/car/livery-design.js', 'js/garage/livery-design-editor.js']) run(path);
   const team = vm.runInContext('Teams.LIST[1]', context); team.color = [1, 0, 0]; team.color2 = [0, 0, 1];
   const G = { $: id => dom.byId(id), els: { select: dom.byId('select'), overlay: dom.byId('overlay') }, store,
-    cssCol: () => '#fff', arrToHex: rgb => '#' + rgb.map(n => Math.round(n * 255).toString(16).padStart(2, '0')).join(''),
-    hexToArr: hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255),
+    cssCol: () => '#fff',
     getTeamParts: () => ({}), saveTeamParts() {}, getLiveryId: () => 'default', saveLiveryId() {},
     getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures() {},
     teamIdx: 1, driverIdx: 0, soundOn: false, careerOwned: () => false, unlimitedBudget: false, peerSeats: () => [],

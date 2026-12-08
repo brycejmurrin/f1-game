@@ -8,12 +8,14 @@ const tuneExperiments = SetupExperiments.create(G, (team) => renderStatBars($("c
 let surfaceControls = null;
 function clearSurfaceControls() { if (surfaceControls) surfaceControls.dispose(); surfaceControls = null; }
 // Stable helpers from the game.js closure.
-const { $, els, cssCol, store, arrToHex, hexToArr,
+const { $, els, cssCol, store,
         getTeamParts, saveTeamParts, getLiveryId, getLiveries, invalidateDecalTextures } = G;
 // The sheet is the only consumer of these, so they arrive as deps, not G members (#9199):
 // CustomLiveries (js/car/custom-liveries.js) and the menu hooks game.js defers to Menus / CustomTeam.
 const { saveLiveryId, getCustomLiveries } = customLiv;
 const { teamSwatch, setTeamPicker, openCustomize } = menus;
+// The one hex <-> 0..1 RGB pair (core/store.js; bad hex reads black, #9199).
+const { hexToRgb, rgbToHex } = GameStore;
 
 // The stat list and the display curve now live in Parts, because the in-world
 // stats board on the garage wall reads the same numbers and a second copy of
@@ -226,8 +228,8 @@ const LIV_ROW_HINT = {
 function livDraftFrom(liv, name) {
   const src = (typeof Liveries !== "undefined" && Liveries.migratePaint)
     ? Liveries.migratePaint(Object.assign({}, liv || {})) : (liv || {});
-  const d = { name, c1: arrToHex(src.c1), c2: arrToHex(src.c2) };
-  for (const k of LIV_DRAFT_COLORS) d[k] = src[k] ? arrToHex(src[k]) : "";
+  const d = { name, c1: rgbToHex(src.c1), c2: rgbToHex(src.c2) };
+  for (const k of LIV_DRAFT_COLORS) d[k] = src[k] ? rgbToHex(src[k]) : "";
   for (const k in LIV_DRAFT_PILLS) d[k] = src[k] || LIV_DRAFT_PILLS[k];
   return d;
 }
@@ -247,8 +249,8 @@ function livDraftFromOwn(src, name, teamId) {
   if (slots[0] && slots[0].label === "EMBLEM TINT") return d;   // an uploaded emblem: a tint is not its look
   const own = Object.assign({}, src, { id: "default" });
   const pal = LTn.markPalette(teamId, own, [own.cover || own.c1], false);
-  if (!d.logo && pal.mark) d.logo = arrToHex(pal.mark);
-  if (!d.logo2 && pal.plate && slots.some((x) => x.key === "logo2")) d.logo2 = arrToHex(pal.plate);
+  if (!d.logo && pal.mark) d.logo = rgbToHex(pal.mark);
+  if (!d.logo2 && pal.plate && slots.some((x) => x.key === "logo2")) d.logo2 = rgbToHex(pal.plate);
   return d;
 }
 
@@ -264,7 +266,7 @@ function livDraftFromOwn(src, name, teamId) {
 function livDraftTo(d, keepNull) {
   const out = {};
   for (const k of LIV_DRAFT_COLORS) {
-    const v = d[k] ? hexToArr(d[k]) : null;
+    const v = d[k] ? hexToRgb(d[k]) : null;
     if (v || keepNull) out[k] = v;
   }
   for (const k in LIV_DRAFT_PILLS) {
@@ -1375,7 +1377,7 @@ function buildLiveryCreator(container, team) {
       if (seen.indexOf(u) < 0) seen.push(u);
     };
     for (let i = 0; i < PAL_KEYS.length; i++) add(d[PAL_KEYS[i]]);
-    add(arrToHex(team.color)); add(arrToHex(team.color2));
+    add(rgbToHex(team.color)); add(rgbToHex(team.color2));
     return seen;
   };
   const palRows = [];   // the palette IS the other slots
@@ -1527,10 +1529,10 @@ function buildLiveryCreator(container, team) {
   const markAdvice = () => {
     const LTn = typeof LiveryTex !== "undefined" ? LiveryTex : null;
     if (!LTn || !LTn.contrast || !d.logo) { propIf(markNote, "hidden", true); return; }
-    const logo = hexToArr(d.logo);
-    const field = hexToArr(d.cover || d.c1);
+    const logo = hexToRgb(d.logo);
+    const field = hexToRgb(d.cover || d.c1);
     const ratio = LTn.contrast(logo, field);
-    const rim = d.logo3 ? LTn.contrast(hexToArr(d.logo3), field) : 0;
+    const rim = d.logo3 ? LTn.contrast(hexToRgb(d.logo3), field) : 0;
     const weak = ratio < (LTn.MARK_FLOOR || 4.2) && rim < (LTn.MARK_FLOOR || 4.2);
     propIf(markNote, "hidden", !weak);
     if (weak) {
@@ -1685,7 +1687,7 @@ function buildLiveryCreator(container, team) {
       do { id = "custom_" + livIdCounter(); } while (ids.has(id));
       livSaveIds.set(d, id);
     }
-    const liv = { id, name: (d.name || "").trim() || "Custom", c1: hexToArr(d.c1), c2: hexToArr(d.c2) };
+    const liv = { id, name: (d.name || "").trim() || "Custom", c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) };
     Object.assign(liv, livDraftTo(d, false));
     const result = customLiv.saveAndFitLivery(team.id, csLivEditId, liv);
     if (!result.ok) { retrySave(); return; }
@@ -1786,7 +1788,7 @@ function livePreviewDraft(team, d) {
   // mark palette, which the saved paint job then lost (audit D1; livDraftFromOwn
   // seeds those colours into the draft instead).
   G.livDraftOverride = { teamId: team.id,
-    liv: Object.assign({ id: "custom_draft", c1: hexToArr(d.c1), c2: hexToArr(d.c2) }, livDraftTo(d, true)) };
+    liv: Object.assign({ id: "custom_draft", c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) }, livDraftTo(d, true)) };
   if (!skipMesh) G.setupCam.meshKey = "";   // bust the setup-preview mesh cache so it repaints
 }
 

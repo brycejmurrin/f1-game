@@ -1,0 +1,14 @@
+{
+  "files": {
+    "js/game.js": {
+      "codeLines": -2,
+      "gMembers": -2,
+      "lines": -3
+    }
+  },
+  "tree": {
+    "eagerCodeBytes": -269,
+    "rawGameReads": -1,
+    "vmSrcLoads": -1
+  }
+}
