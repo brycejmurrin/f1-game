@@ -114,6 +114,7 @@ const STAMPED_LAZY = [
   "js/net/",
   "js/perf/bench-capture.js",
   "js/perf/bench-run.js",
+  "js/perf/bench-summary.js",
   "js/perf/gpu-test-run.js",
   "js/perf/metrics-panel.js",
   "js/perf/phone-recorder.js",
@@ -1157,6 +1158,7 @@ async function precacheAssetLists() {
     "js/perf/gpu-test-run.js",
     "js/perf/phone-recorder.js",
     "js/perf/bench-capture.js",
+    "js/perf/bench-summary.js",
     "js/perf/bench-run.js",
     "js/perf/metrics-panel.js",
     // LAZY_REAL_RACE — the Data Hub real-race engine (JUMP IN / WATCH / HIGHLIGHTS)
