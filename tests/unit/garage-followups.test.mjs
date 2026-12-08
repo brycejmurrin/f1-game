@@ -60,7 +60,7 @@ function dirtyExitFixture(from) {
   };
   loadUiScale(context);   // HudEnv (#7924): setup-sheet reads UiScale.env
   run('js/garage/setup-sheet.js'); context.G = G;
-  const ui = vm.runInContext('SetupUI.create(G)', context);
+  const ui = vm.runInContext('SetupUI.create(G, G, G)', context);
   const routes = [];
   Object.assign(context, { $: G.$, setupCam: { cancelArrival() {}, skipPitOut: () => false, startPitOut: (done) => done() }, garageReturn: from, soundOn: false,
     loadingScreen: { phase: () => '', busy() {}, stop() {} }, setupPreviewOn: true, _menuGate: { garageCold: true }, recomputePlayerMods() {},
@@ -343,7 +343,7 @@ test('palette rebuild preserves only palette-owned focus, including repeated mat
   };
   loadUiScale(context);   // HudEnv (#7924): setup-sheet reads UiScale.env
   context.G = G; run('js/garage/setup-sheet.js');
-  const ui = vm.runInContext('SetupUI.create(G)', context); ui.buildSetup(); dom.byId('cs-options').querySelector('.cs-liv-create').onclick();
+  const ui = vm.runInContext('SetupUI.create(G, G, G)', context); ui.buildSetup(); dom.byId('cs-options').querySelector('.cs-liv-create').onclick();
   const editor = dom.byId('cs-options').querySelector('.cs-liv-editor');
   assert.ok(editor.querySelector('.cs-liv-ed-inspect'), 'actual inserted surface helper participates in the full editor');
   const row = editor.querySelectorAll('.cs-liv-ed-row').find(r => r.querySelector('.cs-liv-ed-lbl')?.textContent === 'PRIMARY');
@@ -611,8 +611,8 @@ test("the Garage camera disclosure survives pointerdown on preparation and arran
 
 test("one Escape with the CAMERA panel open over the paint editor closes the panel only (#5045)", () => {
   const game = read(GAME_REL);
-  const sheetFirst = game.indexOf("SetupUI.create(G, customLiv)") < game.indexOf("SetupCamera.create(G");
-  assert.ok(game.includes("SetupUI.create(G, customLiv)") && game.includes("SetupCamera.create(G"), "both modules are created by the entry file");
+  const sheetFirst = game.indexOf("SetupUI.create(G, customLiv, {") < game.indexOf("SetupCamera.create(G");
+  assert.ok(game.includes("SetupUI.create(G, customLiv, {") && game.includes("SetupCamera.create(G"), "both modules are created by the entry file");
   const panel = { hidden: false }, cancel = { clicks: 0, click() { this.clicks++; } }, listeners = [];
   const c = vm.createContext({
     $: (id) => (id === "cs-cam-panel" ? panel : null), G: { setupPreviewOn: true }, csLivCreating: true,
