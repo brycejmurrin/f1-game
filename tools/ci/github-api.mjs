@@ -119,14 +119,16 @@ export function shrinkRefusal(cur, next, min = SHRINK_MIN, optOut = "--allow-shr
 /** An issue or PR itself (not its comments, reviews or labels): the paths whose `body` the shrink guard covers. */
 const BODY_URL = new RegExp(`^https://api\\.github\\.com/repos/${REPO.replace(/[./]/g, "\\$&")}/(issues|pulls)/\\d+/?(\\?.*)?$`);
 
-/** GitHub uses null for an empty body. A missing field is a bad receipt. */
-export function githubBody(resource) {
-  const body = resource?.body;
-  return body === null ? "" : typeof body === "string" ? body : undefined;
+/** GitHub uses an explicit null for an empty body. A missing or malformed field is unreadable. */
+export function githubBody(json) {
+  if (json?.body === null) return "";
+  if (typeof json?.body === "string") return json.body;
+  return undefined;
 }
 
-/** Validate the body shape, check the expected previous body when supplied, and refuse an unintended shrink.
- *  This preflight GET is fresh. It cannot lock GitHub against a separate writer. */
+/** api()'s shrink guard (#9209, #9173 F1): a PATCH of an issue/PR `body` that leaves under SHRINK_MIN of the
+ *  current body is refused unless `allowShrink: true`. It reads the current body first (one GET, no ETag store);
+ *  an unreadable current body refuses too, since the cut cannot be measured. `{ error, shrinkRefused }` or null. */
 export function shrinkGuard(pathQs, opts = {}) {
   const { method = "GET", body, allowShrink = false, expectedBody, etags: _e, ...rest } = opts;
   if ((allowShrink && expectedBody === undefined) || String(method).toUpperCase() !== "PATCH" || typeof body?.body !== "string") return null;
@@ -136,10 +138,8 @@ export function shrinkGuard(pathQs, opts = {}) {
     return { error: `shrink guard: reading the current body of ${pathQs} failed (${cur.error || `HTTP ${cur.status}`}); nothing written. Pass allowShrink: true to write unchecked`, shrinkRefused: true };
   }
   const current = githubBody(cur.json);
-  if (current === undefined) return { error: `shrink guard: malformed body on ${pathQs}; nothing written`, shrinkRefused: true };
-  if (expectedBody !== undefined && current !== expectedBody) {
-    return { error: `body changed since it was read on ${pathQs}; nothing written` };
-  }
+  if (current === undefined) return { error: `body guard: missing or malformed body for ${pathQs}; nothing written`, shrinkRefused: true };
+  if (expectedBody !== undefined && current !== expectedBody) return { error: `body guard: ${pathQs} changed after the edit was prepared; nothing written`, bodyConflict: true };
   const why = allowShrink ? null : shrinkRefusal(current, body.body, SHRINK_MIN, "allowShrink: true");
   return why ? { error: `${why} (${pathQs}, nothing written)`, shrinkRefused: true } : null;
 }
@@ -149,12 +149,12 @@ export function shrinkGuard(pathQs, opts = {}) {
  * A PATCH of an issue/PR `body` passes shrinkGuard first (`allowShrink: true` opts out).
  * @param {string} pathQs
  * @param {{ run?: typeof spawnSync, env?: NodeJS.ProcessEnv, gh?: () => string|null, retries?: number[], sleepSync?: (ms: number) => void,
- *   etags?: Map<string, {etag: string, json: any}>|null, etagMax?: number, deferRateLimit?: boolean, method?: string, body?: any, token?: string|null, anonymous?: boolean, timeoutS?: number, follow?: boolean, allowShrink?: boolean }} [opts]
+ *   etags?: Map<string, {etag: string, json: any}>|null, etagMax?: number, deferRateLimit?: boolean, method?: string, body?: any, token?: string|null, anonymous?: boolean, timeoutS?: number, follow?: boolean, allowShrink?: boolean, expectedBody?: string }} [opts]
  */
 export function api(pathQs, opts = {}) {
   const refused = shrinkGuard(pathQs, opts);
   if (refused) return refused;
-  // A checked PATCH cannot be retried against the same preflight after an ambiguous response.
+  // A prepared body edit is checked against a specific version. Leave ambiguous writes to readback.
   const r = request(pathQs, opts.expectedBody === undefined ? opts : { ...opts, retries: [] });
   if (r.error) return { error: r.error };
   if (!(r.status >= 200 && r.status < 300)) return { error: `HTTP ${r.status}`, ...(r.rateLimited ? { rateLimited: true } : {}) };

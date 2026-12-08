@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { parse as parseYAML } from "yaml";
-import { planGroup, planSweep, lastSweeps, sweepGroups, routeGroups, IGNORABLE, LANES, JOB_PREFIX, EXCLUDED } from "../../tools/ci/tip-sweep.mjs";
+import { planGroup, planSweep, lastSweeps, sweepGroups, routeGroups, IGNORABLE, LANES, JOB_PREFIX, EXCLUDED, SWEEP_SHARDS, RUN_CAP_MIN, shardMinutes, shardInclude, groupOfJob } from "../../tools/ci/tip-sweep.mjs";
+import { shardPlan, runShardArgs, groupFiles } from "../../tools/ci/remote-group.mjs";
 import { WATCHED } from "../../tools/ci/tip-alarm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -81,4 +82,41 @@ test("tip-sweep.yml: schedule + dispatch on the deploy branch, plan → one `swe
 test("--github with ADMIT=0 plans nothing and exits 0 (a busy pool defers, never reds)", () => {
   const out = execFileSync(process.execPath, ["tools/ci/tip-sweep.mjs", "--github"], { cwd: new URL("../../", import.meta.url), encoding: "utf8", env: cleanEnv({ ADMIT: "0" }) });
   assert.equal(out.split("\n")[0], "= tip-sweep 0 group(s): Linux queue busy (queue-depth --admit-optional): every group keeps its base for the next sweep");
+});
+
+test("#9366: circuits is planned in shards that each fit in half the run cap at the measured pace (no timeout widened)", () => {
+  const cfg = fs.readFileSync(new URL("../../playwright.config.js", import.meta.url), "utf8");
+  assert.equal(Number(/process\.env\.CI \? (\d+) : 0\) \* 60_000/.exec(cfg)?.[1]), RUN_CAP_MIN, "RUN_CAP_MIN is Playwright's CI globalTimeout");
+  assert.ok(SWEEP_SHARDS.circuits, "the group that timed out at 121/225 (job 147188342729) is sharded");
+  for (const [g, s] of Object.entries(SWEEP_SHARDS)) {
+    assert.ok(shardMinutes(s) <= RUN_CAP_MIN / 2, `${g}: ${shardMinutes(s).toFixed(1)} min per shard > half of ${RUN_CAP_MIN}`);
+    assert.ok(shardMinutes({ ...s, shards: 1 }) > RUN_CAP_MIN, `${g}: one job would not fit, the measurement that made it a shard group`);
+  }
+  const scripts = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts;
+  const inc = shardInclude([{ group: "ui", lane: 1 }, { group: "circuits", lane: 2 }], { planFor: (g, n) => shardPlan(g, n, scripts) });
+  const circ = inc.filter((e) => e.group === "circuits");
+  assert.deepEqual(circ.map((e) => e.name), ["circuits 1/4", "circuits 2/4", "circuits 3/4", "circuits 4/4"]);
+  assert.deepEqual(inc[0], { group: "ui", name: "ui", shard: 1, total: 1, plan: "", lane: 1 }, "an unsharded group is one whole job");
+  assert.deepEqual(inc.map((e) => e.lane), [1, 2, 3, 4, 5]);
+  // Every shard is a valid --run-shard input and the shards cover each circuits spec file exactly (pieces count once).
+  const seen = [];
+  for (const e of circ) {
+    const r = runShardArgs({ group: "circuits", plan: e.plan, shard: e.shard, total: e.total }, scripts);
+    assert.ok(!r.error && r.mode === "time", JSON.stringify(r));
+    seen.push(...r.units.map((u) => u.split("#")[0]));
+  }
+  assert.deepEqual([...new Set(seen)].sort(), [...groupFiles("circuits", scripts)].sort());
+  assert.deepEqual(shardInclude([{ group: "circuits" }], { planFor: () => ({ error: "x" }) }).map((e) => e.name), ["circuits"], "no plan: the whole group, never a dropped one");
+});
+
+test("#9366: a sharded group's jobs are one sweep verdict per run", () => {
+  assert.deepEqual(["sweep circuits 2/4", "sweep ui", "sweep perf-frametime"].map(groupOfJob), ["circuits", "ui", "perf-frametime"]);
+  const runs = [
+    { head_sha: "c", created_at: "t3", jobs: [{ name: "sweep circuits 1/4", conclusion: "success" }, { name: "sweep circuits 2/4", conclusion: "cancelled" }] },
+    { head_sha: "b", created_at: "t2", jobs: [{ name: "sweep circuits 1/2", conclusion: "success" }, { name: "sweep circuits 2/2", conclusion: "failure" }] },
+    { head_sha: "a", created_at: "t1", jobs: [{ name: "sweep ui 1/2", conclusion: "success" }, { name: "sweep ui 2/2", conclusion: "success" }] },
+  ];
+  const s = lastSweeps(runs);
+  assert.deepEqual(s.get("circuits"), { sha: "b", red: true, at: "t2" }, "a cancelled shard is no verdict; a red shard reds the group");
+  assert.deepEqual(s.get("ui"), { sha: "a", red: false, at: "t1" });
 });

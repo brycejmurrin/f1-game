@@ -275,6 +275,7 @@ jobs:
       rows: ${{ steps.rows.outputs.rows }}
       selected: ${{ steps.rows.outputs.selected }}
       gated: ${{ steps.rows.outputs.gated }}
+      prewarm: ${{ steps.rows.outputs.prewarm }}
       attempt: ${{ steps.pick.outputs.attempt }}
       landable: ${{ steps.pick.outputs.landable }}
       validated_tip: ${{ steps.pick.outputs.validated_tip }}
@@ -531,7 +532,8 @@ jobs:
               fi
               # postonly: an armed or train PR keeps its `ci=TRAIN` verdict for post (disarm, train rules); the rows step parks the rest.
               po=false; { [ "$armed" = true ] || jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null; } && po=true
-              rows=$(jq -c --argjson n "$n" --arg h "$head" --argjson p "$prio" --arg c "$created" --argjson po "$po" '. + [{number: $n, head: $h, prio: $p, created: $c, postonly: $po}]' <<<"$rows")
+              tr=false; jq -e '.head.ref // "" | startswith("train/")' <<<"$pr" >/dev/null && tr=true
+              rows=$(jq -c --argjson n "$n" --arg h "$head" --argjson p "$prio" --arg c "$created" --argjson po "$po" --argjson tr "$tr" '. + [{number: $n, head: $h, prio: $p, created: $c, postonly: $po, train: $tr}]' <<<"$rows")
             else
               # A direct event publishes its invalidation. A tip pass only needs to invalidate an armed PR here.
               if [ "$train" = true ] && [ "$armed" != true ]; then continue; fi
@@ -572,7 +574,7 @@ jobs:
             fi
           fi
           # The trusted checks below walk the sorted tip queue until the first eligible PR, including past the old four-PR window.
-          prs=$(jq -c --argjson train "$train" 'sort_by(.prio, .created, .number) | if $train then . else .[:4] end | map({number, head})' <<<"$rows")
+          prs=$(jq -c --argjson train "$train" 'sort_by(.prio, .created, .number) | if $train then . else .[:4] end | map({number, head} + (if .train then {train: true} else {} end))' <<<"$rows")
           postonly=$(jq -c 'map(select(.postonly) | .number)' <<<"$rows")
           validated_tip=""
           if [ "$train" = true ]; then validated_tip=$RUN_SHA; fi
@@ -679,7 +681,7 @@ jobs:
           flags=(--trusted)
           if [ -n "$VALIDATED_TIP" ]; then flags+=(--queue-candidate); fi
           while IFS= read -r pr <&3; do
-            n=$(jq -r .number <<<"$pr"); h=$(jq -r .head <<<"$pr")
+            n=$(jq -r .number <<<"$pr"); h=$(jq -r .head <<<"$pr"); tr=$(jq -r '.train // false' <<<"$pr")
             code=0; out=$(node tools/ci/merge-gate.mjs --pr "$n" --sha "$h" "${flags[@]}" 2>&1) || code=$?
             echo "$out"
             line=$(grep -E '^= merge-gate ' <<<"$out" | tail -n 1)
@@ -696,8 +698,8 @@ jobs:
                 && park_train_only "$n" "$h" "$line"; then
               continue
             fi
-            rows=$(jq -c --argjson n "$n" --arg h "$h" --argjson c "$code" --arg l "$line" --arg t "$tip" --argjson f "$fixer" \
-              '. + [{number: $n, head: $h, code: $c, line: $l, tip: $t, fixer: $f}]' <<<"$rows")
+            rows=$(jq -c --argjson n "$n" --arg h "$h" --argjson c "$code" --arg l "$line" --arg t "$tip" --argjson f "$fixer" --argjson tr "$tr" \
+              '. + [{number: $n, head: $h, code: $c, line: $l, tip: $t, fixer: $f, train: $tr}]' <<<"$rows")
             [ "$code" != 4 ] || break   # trusted transport observed quota; leave later heads for the sweep
             if [ -n "$VALIDATED_TIP" ]; then break; fi
           done 3< <(jq -c '.[]' <<<"$PRS")
@@ -708,7 +710,10 @@ jobs:
           settled=$(jq -n --argjson r "$rows" --argjson p "$parked" --argjson all "$PRS" '$r == [] and ($p | length) > 0 and ($p | length) == ($all | length)')
           {
             echo "selected=$(jq -c 'map({number,head})' <<<"$rows")"
-            echo "gated=$(jq -c 'map(select(.code == 0) | {number,head})' <<<"$rows")"
+            echo "gated=$(jq -c 'map(select(.code == 0) | {number,head} + (if .train then {tip,train} else {} end))' <<<"$rows")"
+            # TRAIN LOCAL CACHE (#9340 row E): a train whose only open row is its running CI pre-warms its local rows.
+            echo "prewarm=$(jq -c 'map(select(.train == true and .code == 3 and (.tip | test("^[0-9a-f]{40}$"))
+              and (" \(.line) " | contains(" ci=WAIT ")) and ([.line | scan("=(?:WAIT|FAIL|TRAIN)\\b")] | length) == 1) | {number,head,tip})' <<<"$rows")"
             echo "rows=$rows"
             echo "parked=$parked"
             echo "settled=$settled"
@@ -746,6 +751,38 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # TRAIN LOCAL CACHE (#9340 row E; Bryce 2026-12-08 ~08:01Z "Yes, reuse"): the `land-prewarm` leg of this train's
+      # earlier land run measured gen, the scenery catalog and the ratchets on the merge of this same (head, tip).
+      # Only an artifact of a land.yml run (never a `pull_request` run, whose workflow file a PR controls) is read, and
+      # merge-gate reuses it only when the PR, head, tip and merge tree all match (localCacheHit); anything else, a
+      # missing artifact included, runs the full local check as before. The retest row always runs live.
+      - name: Fetch the train's cached local rows
+        if: matrix.pr.train == true
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: land-local-${{ matrix.pr.number }}-${{ matrix.pr.head }}-${{ matrix.pr.tip }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          mkdir -p local-cache
+          ids=$(gh api "repos/$R/actions/artifacts?name=$NAME&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id)"') || ids=""
+          while read -r aid rid; do
+            [ -n "$aid" ] || continue
+            run=$(gh api "repos/$R/actions/runs/$rid" --jq '"\(.path) \(.event) \(.head_branch) \(.repository.full_name)"') || continue
+            read -r wpath wevent wbranch wrepo <<<"$run"
+            [ "${wpath%%@*}" = .github/workflows/land.yml ] && [ "$wrepo" = "$R" ] || continue
+            case "$wevent" in
+              pull_request_target|workflow_run) ;;
+              push|schedule|workflow_dispatch) [ "$wbranch" = "$DEPLOY_BRANCH" ] || continue ;;
+              *) continue ;;
+            esac
+            gh api "repos/$R/actions/artifacts/$aid/zip" > local-cache/a.zip && unzip -o -q local-cache/a.zip -d local-cache \
+              && [ -f local-cache/local-rows.json ] && { echo "cached local rows: artifact $aid of land run $rid ($wevent)"; break; }
+          done <<<"$ids"
+          [ -f local-cache/local-rows.json ] || echo "no cached local rows for $NAME: the full local check"
       - name: merge-gate --check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -754,8 +791,9 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p verdict
+          cache=(); [ -f local-cache/local-rows.json ] && cache=(--local-cache local-cache/local-rows.json)
           # Actions runs `bash -e`: a bare `out=$(…); code=$?` aborts on a refused/waiting gate (exit 2/3) before the verdict is written.
-          code=0; out=$(node tools/ci/merge-gate.mjs --pr "$N" --sha "$HEAD_SHA" --check 2>&1) || code=$?
+          code=0; out=$(node tools/ci/merge-gate.mjs --pr "$N" --sha "$HEAD_SHA" --check "${cache[@]}" 2>&1) || code=$?
           echo "$out"
           line=$(grep -E '^= merge-gate ' <<<"$out" | tail -n 1)
           tip=$(sed -n 's/.* tip=\([0-9a-f]*\).*/\1/p' <<<"$line")
@@ -768,6 +806,74 @@ jobs:
         with:
           name: land-verdict-${{ matrix.pr.number }}
           path: verdict/
+          retention-days: 1
+          if-no-files-found: ignore
+
+  # TRAIN LOCAL CACHE (#9340 row E): while a train's CI runs (its trusted rows wait on ci alone), measure its local rows
+  # (gen:check, the scenery catalog, the ratchets) on the merge of (head, tip) now, so the CI-done land-gate leg reuses
+  # them instead of spending 2-3 min after CI. Same trust shape as land-gate: deploy-branch checkout, read-only token,
+  # no secret, no dependency cache; its only output is the `land-local-<n>-<head>-<tip>` artifact, which land-gate
+  # reads as data and merge-gate re-keys. post does not wait for it. One leg per (PR, head) at a time; a second finds
+  # the artifact and stops.
+  land-prewarm:
+    name: land-prewarm (#${{ matrix.pr.number }})
+    needs: resolve
+    if: needs.resolve.outputs.prewarm != '' && needs.resolve.outputs.prewarm != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: land-prewarm-${{ matrix.pr.number }}-${{ matrix.pr.head }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        pr: ${{ fromJSON(needs.resolve.outputs.prewarm) }}
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: read
+    steps:
+      - name: Already cached?
+        id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: land-local-${{ matrix.pr.number }}-${{ matrix.pr.head }}-${{ matrix.pr.tip }}
+        run: |
+          set -uo pipefail
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=1" --jq '[.artifacts[] | select(.expired == false)] | length' 2>/dev/null) || n=0
+          if [ "${n:-0}" -gt 0 ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "$NAME exists: nothing to pre-warm"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.seen.outputs.skip != 'true'
+        with:
+          ref: ${{ env.DEPLOY_BRANCH }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.seen.outputs.skip != 'true'
+        with:
+          node-version: 22
+      - run: npm ci
+        if: steps.seen.outputs.skip != 'true'
+      - name: merge-gate --check --cache-out
+        if: steps.seen.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ matrix.pr.number }}
+          HEAD_SHA: ${{ matrix.pr.head }}
+        run: |
+          set -uo pipefail
+          mkdir -p local-cache
+          # Exit 3 (waiting on CI) is the expected verdict here; only the cache file matters.
+          code=0; node tools/ci/merge-gate.mjs --pr "$N" --sha "$HEAD_SHA" --check --cache-out local-cache/local-rows.json || code=$?
+          echo "merge-gate exit $code"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.seen.outputs.skip != 'true'
+        with:
+          name: land-local-${{ matrix.pr.number }}-${{ matrix.pr.head }}-${{ matrix.pr.tip }}
+          path: local-cache/local-rows.json
           retention-days: 1
           if-no-files-found: ignore
 
@@ -1870,6 +1976,30 @@ jobs:
             echo "no push or cron train run waits to screen: this kick screens and builds"
           fi
 
+  # SCREEN ON OPEN (#9340 row B): a build that opened or promoted a train dispatches the stale sweep at once, whose
+  # train-screen (EARLY SCREEN) folds the next stack over the open train, so a stack is screened while the train runs
+  # and boards when it merges, not 20-25 min after (the Pages pass of that merge is deduped by tip sha). actions:
+  # write and nothing else, no checkout, no repo code, no secret. kick_defer folds it into a pending push or cron run.
+  train-kick:
+    name: merge train kick on open
+    needs: train
+    if: always() && needs.train.outputs.opened == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Screen the next stack now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/land.yml/dispatches" -f ref="$DEPLOY_BRANCH" -f "inputs[stale]=true" >/dev/null; then
+            echo "a train opened: the next stack's screen is dispatched (stale sweep)" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::could not dispatch the next stack's screen; the :17/:47 cron screens it"
+          fi
+
   train-screen:
     name: merge train screen
     needs: kick_defer
@@ -1952,6 +2082,48 @@ jobs:
             exit 0
           fi
           echo "screening: ${cars:-unreadable} boardable land PR(s), ${stacks:-unreadable} stacked ref(s)"
+      # SCREEN AFTER THE BUILD (#9340, 2026-12-08): this job leaves `land-train-screen` the moment another run's screen
+      # ends, about 2 s before that run's build opens or promotes a train. Kick 48008218836's screen started at 07:29:34Z
+      # as push run 48007668859's build started (it opened train #9342 at 07:34:10Z): the kick folded the same cars onto
+      # the plain tip, its build threw the verdict away ("the screen was not stacked on its head") and the stack screen
+      # waited behind it. While another run of this file has a succeeded screen and a `merge train` job that has not
+      # completed, this screen waits (at most BUILD_WAIT_TRIES polls), then reads the state that build left: the open
+      # train to stack on. Unreadable reads and a spent wait screen at once (fail open: one early screen, never a lost one).
+      - name: Wait for another run's train build
+        id: settle
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          poll=${BUILD_POLL_S:-20}; tries=${BUILD_WAIT_TRIES:-24}
+          # building <run id>: prints 1 while that run's screen succeeded and its build job is absent or not completed.
+          building() {
+            # shellcheck disable=SC2016 # $s and $b are jq variables, not shell expansions
+            gh api "repos/$R/actions/runs/$1/jobs?per_page=100" --jq '
+              ([.jobs[] | select(.name == "merge train screen") | .conclusion] | first // "") as $s
+              | ([.jobs[] | select(.name == "merge train") | .status] | first // "none") as $b
+              | if $s == "success" and $b != "completed" then 1 else 0 end' 2>/dev/null || echo 0
+          }
+          ids=$(gh api "repos/$R/actions/workflows/land.yml/runs?branch=$DEPLOY_BRANCH&status=in_progress&per_page=100" \
+            --jq '.workflow_runs[] | select(.event != "pull_request_target") | .id' 2>/dev/null) || ids=""
+          n=0
+          while :; do
+            busy=""
+            for id in $ids; do
+              [ "$id" != "$RUN_ID" ] || continue
+              if [ "$(building "$id")" = 1 ]; then busy="$busy $id"; fi
+            done
+            if [ -z "$busy" ]; then echo "no other run is building a train: screening (waited $n poll(s))"; break; fi
+            if [ "$n" -ge "$tries" ]; then
+              echo "::notice::run(s)$busy still build a train after $n poll(s): screening anyway" | tee -a "$GITHUB_STEP_SUMMARY"; break
+            fi
+            [ "$n" != 0 ] || echo "::notice::run(s)$busy build a train from an earlier screen: this screen waits for it, then reads the state it leaves" | tee -a "$GITHUB_STEP_SUMMARY"
+            ids=$busy; n=$((n + 1))
+            sleep "$poll"
+          done
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         with:
@@ -1965,13 +2137,42 @@ jobs:
           node-version: 22
       - run: npm ci
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
+      # SCREEN MEMO (#9340 row C): the newest train-screen artifact of a deploy-branch land.yml run in this repo carries
+      # the green folds it measured (screen.json `memo`); a fold with the same screener commit, tip, parent tree, tree
+      # and car head is not measured again. Data only, keys shape-checked (merge-train.mjs readMemo): a forged key can
+      # only let a car ride that the train's own gate then measures. Any unreadable read screens everything (fail open).
+      - name: Fetch the last screen's memo
+        if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          R=$GITHUB_REPOSITORY
+          mkdir -p screen-memo
+          rid=$(gh api "repos/$R" --jq .id 2>/dev/null) || rid=""
+          [ -n "$rid" ] || { echo "screen memo: repository unreadable; screening everything"; exit 0; }
+          ids=$(gh api "repos/$R/actions/artifacts?name=train-screen&per_page=30" 2>/dev/null | jq -r --arg b "$DEPLOY_BRANCH" --arg run "$RUN_ID" --argjson rid "$rid" \
+            '.artifacts[]? | select(.expired == false and .size_in_bytes < 1048576 and .workflow_run.head_branch == $b
+              and .workflow_run.repository_id == $rid and .workflow_run.head_repository_id == $rid and (.workflow_run.id | tostring) != $run)
+              | "\(.id) \(.workflow_run.id)"' | head -n 5) || ids=""
+          while read -r aid wid; do
+            [ -n "$aid" ] || continue
+            p=$(gh api "repos/$R/actions/runs/$wid" --jq .path 2>/dev/null) || p=""
+            [ "$p" = ".github/workflows/land.yml" ] || continue
+            if gh api "repos/$R/actions/artifacts/$aid/zip" > screen-memo/prev.zip 2>/dev/null && unzip -o -q screen-memo/prev.zip screen.json -d screen-memo; then
+              echo "screen memo: artifact $aid of run $wid"; exit 0
+            fi
+          done <<<"$ids"
+          echo "screen memo: none readable; screening everything"
       - name: merge-train --screen
         if: steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          code=0; out=$(node tools/ci/merge-train.mjs --screen --out screen/screen.json 2>&1) || code=$?
+          code=0; out=$(node tools/ci/merge-train.mjs --screen --out screen/screen.json --memo screen-memo/screen.json 2>&1) || code=$?
           echo "$out"
           # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
           printf '### merge train screen\n\n```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
@@ -2005,6 +2206,8 @@ jobs:
     permissions:
       contents: read
       issues: read
+    outputs:
+      opened: ${{ steps.build.outputs.opened }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2021,9 +2224,11 @@ jobs:
           name: train-screen
           path: screen/
       - name: merge-train --build
+        id: build
         env:
           LAND_TOKEN: ${{ secrets.LAND_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
+          SCREEN_RESULT: ${{ needs.train-screen.result }}
         run: |
           set -uo pipefail
           say() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
@@ -2072,7 +2277,17 @@ jobs:
           GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$LAND_TOKEN" | base64 -w0)"; export GIT_CONFIG_VALUE_0
           echo "::add-mask::$GIT_CONFIG_VALUE_0"
           code=0; out=$(node tools/ci/merge-train.mjs --build --screen-file screen/screen.json 2>&1) || code=$?
+          # SCREEN ON OPEN (train-kick): the line merge-train.mjs TRAIN_OPENED matches.
+          if grep -Eq '^= merge-train (opened|promoted) #[0-9]+' <<<"$out"; then echo "opened=true" >> "$GITHUB_OUTPUT"; fi
           echo "$out"
           # shellcheck disable=SC2016 # the backticks are Markdown for the step summary, not a command substitution
           printf '### merge train\n\n```\n%s\n```\n' "$out" >> "$GITHUB_STEP_SUMMARY"
+          # REPLACED SCREEN (#9340): a screen job cancelled in `land-train-screen` (a newer run's screen took its pending
+          # slot: run 48001276252's job 147256771616 ran zero steps, and its build 147258268538 then failed on the
+          # missing verdict) is no red: the run that replaced it screens this state and builds. A finished train was
+          # still closed above. A screen that FAILED keeps the failure.
+          if [ "$code" != 0 ] && [ "${SCREEN_RESULT:-}" = cancelled ] && grep -q 'no valid screen verdict' <<<"$out"; then
+            say "::notice::the screen job was cancelled (replaced while it waited, or timed out) and left no verdict: no train opened by this run; a later run screens and builds"
+            exit 0
+          fi
           exit "$code"

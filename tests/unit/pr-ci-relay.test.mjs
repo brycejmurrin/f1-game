@@ -34,7 +34,7 @@ test("only eligible jobs share the issue writer's concurrency group", () => {
 });
 
 function fixture({ event = run, pr = pull, refresh, comments = [], history = [], related = [], events = { 20: event },
-  onHistoryRead = () => {} } = {}) {
+  onHistoryRead = () => {}, onInboxRead = () => {} } = {}) {
   const posted = [];
   let pullReads = 0;
   const get = (path, options) => {
@@ -53,6 +53,7 @@ function fixture({ event = run, pr = pull, refresh, comments = [], history = [],
     if (path === "pulls/42") { pullReads++; return (pullReads > 1 && refresh) || pr; }
     if (path.startsWith("pulls?")) return [pr];
     if (path.startsWith(`${inbox}?`)) {
+      onInboxRead();
       const page = Number(new URLSearchParams(path.split("?")[1]).get("page"));
       return comments.slice((page - 1) * 100, page * 100);
     }
@@ -137,4 +138,21 @@ test("catch-up filters by current head and recent completion time", () => {
   const { check, posted } = fixture({ related });
   assert.deepEqual(check({ sweep: true }).map(({ action, run }) => [action, run]), [["would-post", 20]]);
   assert.equal(posted.length, 0);
+});
+
+test("a sweep reads the receipt inbox once per relay() call, however many candidates", () => {
+  const related = [run, { ...run, id: 24 }, { ...run, id: 25 }];
+  const events = Object.fromEntries(related.map((r) => [r.id, r]));
+  let inboxReads = 0;
+  const { check, posted } = fixture({ related, events, onInboxRead: () => inboxReads++ });
+  assert.deepEqual(check({ sweep: true }).map(({ action, run }) => [action, run]),
+    [["would-post", 20], ["would-post", 24], ["would-post", 25]]);
+  assert.equal(inboxReads, 1);
+  inboxReads = 0;
+  assert.deepEqual(check({ sweep: true, apply: true }).map(({ action }) => action), ["posted", "posted", "posted"]);
+  assert.equal(inboxReads, 1);
+  assert.equal(posted.length, 3);
+  inboxReads = 0;
+  assert.deepEqual(check({ sweep: true, apply: true }).map(({ reason }) => reason), Array(3).fill("receipt already posted"));
+  assert.equal(inboxReads, 1);
 });

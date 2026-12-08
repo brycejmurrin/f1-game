@@ -56,11 +56,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const VM_B_GROUPS = ["game-vm", "physics-core", "collisions", "aero", "hooks", "circuits", "modes"];
 export const SCOPED = {
   "test:game-vm-a": ["circuits", "game-vm"],
-  // Two time-balanced partitions of test:game-vm-b (tests/groups.json), one
-  // runner each (ci.yml vm-b1 / vm-b2); the same trigger, since a routed
-  // change cannot know which half its twin sits in.
+  // Three time-balanced partitions of test:game-vm-b (tests/groups.json), one
+  // runner each (ci.yml vm-b1 / vm-b2 / vm-b3); the same trigger, since a routed
+  // change cannot know which part its twin sits in.
   "test:game-vm-b1": VM_B_GROUPS,
   "test:game-vm-b2": VM_B_GROUPS,
+  "test:game-vm-b3": VM_B_GROUPS,
   "test:node-slow": ["node-slow", "car", "circuits", "gfx", "input"],
   "test:vm-page-a": null, // derived: adaptedGroups()
   "test:vm-page-b": null, // derived: adaptedGroups()
@@ -70,7 +71,7 @@ export const SCOPED = {
  *  lib/node-floor.mjs, and re-exported here for the callers that read them as node-plan's. */
 export { ALWAYS_ON_TOPICAL };
 
-/** The planned VM slices that thin the same way (ci.yml vm-b1 / vm-b2, inside
+/** The planned VM slices that thin the same way (ci.yml vm-b1 / vm-b2 / vm-b3, inside
  *  `planned`). Some game-vm-b files sit in tooling-fast too — real-replay-vm
  *  alone is ~121 s on a runner — and Structural guards shares node-suites'
  *  `if:` (test audit T5, 2026-10-05). Same contract: only a matched plan sets
@@ -79,7 +80,7 @@ export { ALWAYS_ON_TOPICAL };
  *  `--skip-tf` subtracts what guards ran (tooling-fast guardsRanFiles), not
  *  every tooling-fast member — the old subtraction left game-vm,
  *  physics-characterization-vm and real-replay-vm in no PR job (audit W6). */
-export const THINNED_VM = Object.freeze(["test:game-vm-b1", "test:game-vm-b2"]);
+export const THINNED_VM = Object.freeze(["test:game-vm-b1", "test:game-vm-b2", "test:game-vm-b3"]);
 
 /** Files ALWAYS_ON_TOPICAL would re-run that a FULL tooling-fast run covers (informational: run-group
  *  `--skip-tf` subtracts what the guards shards actually ran, guardsRanFiles in tooling-fast.mjs). */

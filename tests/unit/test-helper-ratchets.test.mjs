@@ -88,6 +88,9 @@ for (const { what, ceiling, re } of PAGEERROR_COPIES) {
 
 // Shrink-only tree counts over tests/unit (m10): a migration lowers the ceiling in the same change.
 const UNIT_COPIES = [
+  // #9290 m2: ten loaders moved to loadJs (tools/lib/game-vm.cjs); the inline ones shrink from here.
+  { what: "inline vm.runInContext loader arrow (use loadJs from tools/lib/game-vm.cjs)", ceiling: 157,
+    re: new RegExp("=>\\s*\\{?\\s*vm\\.runIn(?:New)?Con" + "text\\(", "g") },
   { what: "inline node CLI wrapper (use nodeRun from tests/helpers/node-run.mjs)", ceiling: 47,
     re: new RegExp("=>\\s*(?:cp\\.)?spawnSync\\(process\\.exec" + "Path,", "g") },
   { what: "copied Proxy canvas recorder (use canvasCtx from tests/helpers/canvas-ctx.mjs)", ceiling: 8,

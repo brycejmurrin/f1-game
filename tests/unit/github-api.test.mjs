@@ -155,8 +155,8 @@ test("api() allowShrink: true opts out: no read, the PATCH goes out", () => {
 
 test("api() checks the previous body even on an intentional shrink", () => {
   const cases = [
-    [CUR, { error: "body changed since it was read on issues/7; nothing written" }],
-    [{ wrapped: CUR }, { error: "shrink guard: malformed body on issues/7; nothing written", shrinkRefused: true }],
+    [CUR, { error: "body guard: issues/7 changed after the edit was prepared; nothing written", bodyConflict: true }],
+    [{ wrapped: CUR }, { error: "body guard: missing or malformed body for issues/7; nothing written", shrinkRefused: true }],
   ];
   for (const [existing, expected] of cases) {
     const { run, calls } = fake(existing);
@@ -182,6 +182,30 @@ test("api() refuses when the current body cannot be read (the cut cannot be meas
   assert.equal(r.shrinkRefused, true);
   assert.match(r.error, /reading the current body of pulls\/7 failed \(HTTP 404\)/);
   assert.deepEqual(calls, ["GET"]);
+});
+
+test("a prepared body edit refuses malformed or changed originals even with an explicit shrink", () => {
+  for (const [value, error] of [[42, /malformed body/], [CUR + " changed", /changed after the edit/]]) {
+    const { run, calls } = fake(value);
+    const result = api("pulls/7", { ...base, run, method: "PATCH", body: { body: "short" }, expectedBody: CUR, allowShrink: true });
+    assert.match(result.error, error);
+    assert.deepEqual(calls, ["GET"]);
+  }
+  const { run, calls } = fake(null);
+  assert.equal(api("issues/7", { ...base, run, method: "PATCH", body: { body: "first line" }, expectedBody: "" }).error, undefined);
+  assert.deepEqual(calls, ["GET", "PATCH"]);
+});
+
+test("a prepared body edit leaves a 5xx PATCH for readback instead of retrying", () => {
+  let writes = 0;
+  const run = (_c, args) => {
+    if (!args.includes("-X")) return { status: 0, stdout: `${JSON.stringify({ body: CUR })}\n200` };
+    writes++;
+    return { status: 0, stdout: "{}\n503" };
+  };
+  const result = api("issues/7", { token: "t", run, method: "PATCH", body: { body: CUR + " more" }, expectedBody: CUR });
+  assert.equal(result.error, "HTTP 503");
+  assert.equal(writes, 1);
 });
 
 test("shrinkGuard leaves other writes alone: comments, a state-only PATCH, POSTs, GETs", () => {

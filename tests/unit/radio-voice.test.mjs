@@ -62,6 +62,7 @@ function load({ api = true, voices = [], stored = {} } = {}) {
   ctx.GameAudio = { setRadioDuck() {} };
   withM4(ctx);
   vm.runInContext(read("js/audio/radio-fx.js"), ctx, { filename: absSrc("js/audio/radio-fx.js") });
+  vm.runInContext(read("js/audio/radio-squelch.js"), ctx, { filename: absSrc("js/audio/radio-squelch.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const RV = vm.runInContext("RadioVoice", ctx);
   const G = { soundOn: true, state: "race", store: { get: (k, d) => (saved.has(k) ? saved.get(k) : k === "volRadio" ? 0.8 : d), set: (k, v) => saved.set(k, v) } };
@@ -1302,6 +1303,7 @@ async function loadWithEngine({ mobile = false } = {}) {
   const ctx = vm.createContext(sb);
   seedLog(ctx);
   vm.runInContext(ENGINE_FILES.map(read).join("\n").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/audio/engine.js") });
+  vm.runInContext(read("js/audio/radio-squelch.js"), ctx, { filename: absSrc("js/audio/radio-squelch.js") });
   vm.runInContext(read("js/audio/radio-voice.js"), ctx, { filename: absSrc("js/audio/radio-voice.js") });
   const GameAudio = vm.runInContext("GameAudio", ctx);
   const RV = vm.runInContext("RadioVoice", ctx);

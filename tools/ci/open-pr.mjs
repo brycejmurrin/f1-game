@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, DEPLOY, REPO } from "./github-api.mjs";
 import { branchPrPath, getAll, labelsOf } from "./lib/gh-rows.mjs";
-import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sessionOwner, withFooter } from "./lib/write-guard.mjs";
+import { bodyRefusal, labelRefusal, ownerKey, parseArgs, sameOwner, sessionOwner, withFooter } from "./lib/write-guard.mjs";
 
 const USAGE = `usage: node tools/ci/open-pr.mjs --issue <n> --title <title> --body-file <file> [--branch <b>] [--lane claude|cursor|codex] [--owner <host>:<id>] [--member <k>] [--dry-run]
   Opens a DRAFT PR from the branch into ${DEPLOY}, adds lane:<lane>, claims the issue; an open PR for the branch is reported, not duplicated.
@@ -36,7 +36,7 @@ export const claimRe = (n) => new RegExp(`^claims #${n}\\b(?:\\s+—\\s+(\\S+))?
 /** A release comment: `releases #n` voids every earlier claim; `releases #n — <owner>` voids only that owner's (#8252).
  *  The owner is `<host>:<id>` (the claim shape); any other text after the dash is a reason, so the release is bare:
  *  `releases #8343 — claim hygiene` once read as owner `claim` and voided nothing (#8591 was refused, #8584). */
-export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+([a-z]+:[^\\s,;)]+))?`, "m");
+export const releaseRe = (n) => new RegExp(`^releases #${n}\\b(?:\\s+—\\s+([a-z][a-z-]*:[^\\s,;)]+))?`, "m");
 /** An id a scoped claim names: `8`, `#8`, `m5`, `R7`, `member 3`, `pick 2` (#8471 widened the prefixes). */
 const ID = String.raw`(?:(?:picks?|members?|m|r)\s*)?#?\d+`;
 /** The joiners between ids: `,` `and` `&` `+` `/` `then` (#8471). */
@@ -64,7 +64,7 @@ const claimLine = (body, n) => String(body || "").split("\n").find((l) => claimR
  *  `claims #7923 m8 appearance-studio-ui.js deps bag — cursor:bc-…` read as owner "?" and blocked the batch). Only a
  *  `<host>:<id>` after the dash names the owner here, as in releaseRe. Returns {lead, owner} or null. Pure. */
 export const claimHead = (body, n) => {
-  const m = new RegExp(`^claims #${n}\\b[ \\t]+([^\\n—]*?)[ \\t]*—[ \\t]+([a-z]+:[^\\s,;)]+)`, "m").exec(String(body || ""));
+  const m = new RegExp(`^claims #${n}\\b[ \\t]+([^\\n—]*?)[ \\t]*—[ \\t]+([a-z][a-z-]*:[^\\s,;)]+)`, "m").exec(String(body || ""));
   return m && m[1] ? { lead: m[1], owner: m[2] } : null;
 };
 /** The member a claim's leading token names: `m8 …` → "8", `m4b remainder …` → "4" (sub-member of m4); null when the
@@ -117,7 +117,7 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
     const body = c.body || "";
     const rel = releaseRe(n).exec(body);
     if (rel) {
-      for (let i = live.length - 1; i >= 0; i--) if (!rel[1] || ownerKey(live[i].owner) === ownerKey(rel[1])) released.push(...live.splice(i, 1));
+      for (let i = live.length - 1; i >= 0; i--) if (!rel[1] || sameOwner(live[i].owner, rel[1])) released.push(...live.splice(i, 1));
       continue;
     }
     const m = claimRe(n).exec(body);
@@ -185,7 +185,7 @@ export function main(argv, { call = api, branchOf = currentBranch, readFile = (f
   const state = claimState(comments, n, { merged, mergedTags, member }), first = state.blocking;
   for (const x of state.released) log(`open-pr: claim by ${x.owner} ${x.url} was ${x.merged ? `voided by merged PR ${x.merged.map((p) => (typeof p === "number" ? `#${p}` : p)).join(", ")}` : "released"} (not blocking)`);
   for (const x of state.scoped) if (x !== first) log(`open-pr: claim by ${x.owner} ${x.url} is scoped to named picks${x.members.length ? ` (m${x.members.join(", m")})` : ""} (not blocking ${member ? `m${member}` : "other members"})`);
-  if (first && ownerKey(first.owner) !== owner) {
+  if (first && !sameOwner(first.owner, owner)) {
     log(`open-pr refused: #${n}${first.scoped ? ` m${member}` : ""} was claimed first by ${first.owner} ${first.url} — an older claim wins: stand down (steward §Lane 1); nothing opened`);
     return 1;
   }

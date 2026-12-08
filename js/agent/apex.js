@@ -1078,12 +1078,11 @@ const api = {
   },
   // envProbe(on?) — clear the apex26.envProbeOff latch (GLX memory-loss); needs a reload when it changes.
   envProbe(on) {
-    const KEY = "apex26.envProbeOff";
-    const read = () => { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } };
+    const read = () => { try { return LoopHealth.gfxLatch.held("envProbeOff"); } catch (e) { return false; } };
     const was = read();
     if (on !== undefined) {
       if (on !== true && on !== false && on !== 0 && on !== 1) return badArg("envProbe", "on", on, "pass true, false, 0, or 1");
-      try { if (on) localStorage.removeItem(KEY); else localStorage.setItem(KEY, "1"); }
+      try { const latch = LoopHealth.gfxLatch; if (on) latch.release("envProbeOff"); else latch.hold("envProbeOff"); }
       catch (e) { /* private mode / storage disabled — nothing to clear */ }
     }
     const off = read();
@@ -1305,7 +1304,7 @@ const api = {
       perChunkHeld: (() => {
         if (!(+LT.perChunkLights > 0)) return null;          // player has it off
         if (G.frame.perChunkLights > 0) return null;         // actually running
-        try { if (localStorage.getItem("apex26.perChunkOff") === "1") return "latch"; } catch (_) { /* no storage */ }
+        try { if (LoopHealth.gfxLatch.held("perChunkOff")) return "latch"; } catch (_) { /* no storage */ }
         if (typeof PerfGov !== "undefined" && PerfGov.autoShed && PerfGov.autoShed() >= 2) return "tier";
         return "day";   // the flood branch never ran: daylight with no daytime lamps
       })(),

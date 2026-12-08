@@ -679,8 +679,8 @@ const GLXBackend = (function () {
       // backgrounding, and that benign transient must not disable a feature the
       // player deliberately turned on.
       if (!_bgLoss()) {
-        try { localStorage.setItem("apex26.envProbeOff", "1"); } catch (_) { /* No storage (Safari private mode) or quota full: the probe simply stays on next boot, which is the pre-existing behaviour — a failed latch must not also break the loss handler. */ }
-        try { localStorage.setItem("apex26.perChunkOff", "1"); } catch (_) { /* Same: without storage the knob stays as the player left it and the tier gate is the only defence left. Nothing here may throw — this runs inside webglcontextlost. */ }
+        try { LoopHealth.gfxLatch.hold("envProbeOff"); } catch (_) { /* No storage (Safari private mode) or quota full: the probe simply stays on next boot, which is the pre-existing behaviour — a failed latch must not also break the loss handler. */ }
+        try { LoopHealth.gfxLatch.hold("perChunkOff"); } catch (_) { /* Same: without storage the knob stays as the player left it and the tier gate is the only defence left. Nothing here may throw — this runs inside webglcontextlost. */ }
       }
       // SELF-HEAL. The restore path below reloads on "webglcontextrestored" —
       // but that event is NOT guaranteed to fire. The browser only restores a
@@ -1036,12 +1036,7 @@ const GLXBackend = (function () {
     return spatialUpscale;
   }
   function getSpatialUpscale() { return spatialUpscale; }
-  function wantSpatialUpscale() {
-    // Fail closed: without a linked SGSR program the canvas must stay at
-    // render size (legacy bilinear stretch) — a present-size canvas with a
-    // render-size viewport letterboxes the 3D view into the corner.
-    return spatialUpscale && renderScale < 0.98 && !!(PST && PST.spatialOk && PST.spatialOk());
-  }
+  function wantSpatialUpscale() { return PostCommon.spatialUpscaleOn(spatialUpscale, renderScale, PST); }   // fails closed
   // CSS-box observation is shared; this backend still owns DPR, the driver
   // clamp and every render-target allocation below.
   let /** @type {ReturnType<typeof CanvasCssSize.create> | null} */ cssSizeCache = null;

@@ -20,8 +20,9 @@ import vm from "node:vm";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
-const runFile = (ctx, rel) => vm.runInContext(readFileSync(join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+const runFile = (ctx, rel) => loadJs(ctx, rel);
 
 // ── #6612 ────────────────────────────────────────────────────────────────────
 function bootJump(practice) {

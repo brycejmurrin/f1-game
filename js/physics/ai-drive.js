@@ -1513,19 +1513,6 @@ const AiDrive = (function () {
     return coverSide * Math.min(mag * scale, edgeCap);
   }
 
-  function wallHitLoss(street) {
-    return street ? 0.30 : 0.28;
-  }
-
-  // Steer-into-wall scrub (m/s²). Streets 40→26→20; permanents 16.
-  function wallSteerScrub(street) {
-    return street ? 20 : 16;
-  }
-
-  // AI has no heading slide; this is the clamp-frame speed scrub (m/s²), the same on streets and permanents.
-  const WALL_AI_SCRUB = 12;
-  function wallAiScrub() { return WALL_AI_SCRUB; }
-
   // CONTACT IS NOT CONFINEMENT. `contactT > 0 => boxed` would declare ANY rub —
   // even a clean side-by-side on a 15 m-wide permanent — wedged. Boxed feeds
   // stuckT -> unstuckActive, which cancels braking and yanks the car sideways,
@@ -1711,8 +1698,7 @@ const AiDrive = (function () {
     otShouldFire, wantBoost, wantX, brakeTarget, brakeDecision, adaptLane, otPull,
     passHunger, hungerOf, coverConcede, pairEdgeN, softPairEdgeN, pullReachM,
     PASS_EDGE, PASS_EDGE_FULL, CONCEDE_EDGE_FULL, PULL_EDGE, PULL_EDGE_FULL, PULL_REACH,
-    defendPull, mirrorReach, isBoxed, minLatGap, wallHitLoss, wallSteerScrub,
-    wallAiScrub, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay, otSide,
+    defendPull, mirrorReach, isBoxed, minLatGap, beginLook, pushLook, endLook, lookWindow, bankGrip, aiRescueDelay, otSide,
     letPassCase, letPassDelay, letPassPull, letPassSide, letPassEase, queueFloor, laneFollow, unstuckLatFloor,
     digOutBudget, digOutEscalated, digOutHeld,
     edgeHead, EDGE_KEEP_M, stoppedHazard, hazardReach, hazardClear, hazardHead, hazardSide, stallStep, stallSweep, STALL_RETIRE_S, otWant, repassLock, attemptRoll, runExtra, latchLate, cornerK, sbsArgs, SBS_COMMIT_MIN, passSideBonus, queueTime, queuePress, passReach, passTarget, passSideClosed, passHold, passCooldown, sideYieldsA, humanYieldGrace, humanYieldBand, humanYieldT, humanYieldTakes, aimIntrudes, paceSample,

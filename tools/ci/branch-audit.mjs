@@ -35,6 +35,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { gitOut, gitRun } from "../lib/git-run.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 // THE SURVEY SET (2026-10-02, the user's rule): only branches that have NEVER
 // had a pull request (open, closed or merged) and whose newest commit is at
@@ -242,7 +243,7 @@ export function readJson(file) { return file ? JSON.parse(fs.readFileSync(file, 
 
 export function main(argv = process.argv.slice(2)) {
   const arg = (f, d) => { const i = argv.indexOf(f); return i >= 0 && i + 1 < argv.length ? argv[i + 1] : d; };
-  const base = arg("--base", "claude/f1-game-project-26h3ng");
+  const base = arg("--base", DEPLOY_BRANCH);
   const branches = parseRefs(git(["for-each-ref", "--format=%(refname)\t%(objectname)\t%(committerdate:unix)", "refs/remotes/origin"]));
   const prs = indexPrs(readJson(arg("--prs", null)));
   const all = argv.includes("--all");

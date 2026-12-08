@@ -21,13 +21,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gitRun } from "../lib/git-run.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 /** Repo root — `--merged` must not inherit a foreign `process.cwd()` (from /tmp it
  *  falsely answered "not yet on deploy" because git had no repository). */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** The deploy branch a `--merged` wait reads (fetched each poll). */
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { DEPLOY_BRANCH };
 export const MERGED_POLL_MIN_SEC = 30;
 
 /** Bash kills a foreground command at 600 s; a waiter that outlives that is killed with a confusing exit. */
@@ -42,7 +43,7 @@ export const USAGE = `usage: node tools/ci/wait-for.mjs <condition>... [--timeou
   --file-nonempty <path>  file exists with size > 0
   --log-matches <path> <re>  a line of <path> matches the regex (the verdict line; never pgrep -f, which matches its own shell)
   --pid-gone <pid>        process <pid> no longer exists
-  --merged <sha>          <sha> is an ancestor of origin/claude/f1-game-project-26h3ng (fetched each poll, ≥ 30 s apart):
+  --merged <sha>          <sha> is an ancestor of origin/${DEPLOY_BRANCH} (fetched each poll, ≥ 30 s apart):
                           the one sanctioned merge watch — never a hand-rolled 'while … sleep' loop (AGENTS.md rules 4, 13)
   --background            this waiter IS the run_in_background task: no cap on --timeout
   a foreground --timeout over ${FOREGROUND_CAP_SEC} s exits 2 (Bash's own limit is 600 s); longer ones belong in run_in_background with --background.

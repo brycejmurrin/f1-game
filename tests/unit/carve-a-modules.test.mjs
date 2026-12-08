@@ -122,8 +122,10 @@ test("GradeTint keeps a neutral tint neutral and LightTuneEdit clears the chunk 
   assert.equal(GradeTint.PAINT_DRY_DAY.roughness, 0.22, "preset untouched after carPaint");
   const removed = [];
   // The module reads the GLOBAL localStorage (setting ctx.localStorage did nothing): record its removeItem.
-  const LightTuneEdit = load("../../js/race/light-tune-edit.js", "LightTuneEdit",
-    { localStorage: { removeItem: (k) => removed.push(k) } });
+  // The latch keys have one owner, LoopHealth.gfxLatch (#9288 m2): load the real one over the same storage.
+  const storage = { removeItem: (k) => removed.push(k) };
+  const LoopHealth = load("../../js/perf/loop-health.js", "LoopHealth", { localStorage: storage });
+  const LightTuneEdit = load("../../js/race/light-tune-edit.js", "LightTuneEdit", { localStorage: storage, LoopHealth });
   // LTe (not LT): GradeTint.carPaint scratch above already binds LT.
   const LTe = { perChunkLights: 0, roadChunkLamps: 0, carEnvCube: 0 };
   let stored = null;

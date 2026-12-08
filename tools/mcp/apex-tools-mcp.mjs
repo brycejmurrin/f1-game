@@ -60,6 +60,7 @@ import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
 import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, workflowCatalog } from "./apex-workflows.mjs";
 
 const require = createRequire(import.meta.url);
@@ -2022,7 +2023,7 @@ export function selfParity(base, root = ROOT) {
 function refuseSelfParity({ base, dryRun }) {
   if (dryRun || mockMode() || !selfParity(base)) return;
   badArgs(`apex_graph_parity: base ${JSON.stringify(String(base))} is the working tree itself (no diff under js/ or tools/manifest.cjs), so parity would compare the tree with itself and pass vacuously`,
-    'Pass the ref the change is measured against, e.g. {"base":"origin/claude/f1-game-project-26h3ng","id":"monza"}, or the parent of the commit under test.');
+    `Pass the ref the change is measured against, e.g. {"base":"origin/${DEPLOY_BRANCH}","id":"monza"}, or the parent of the commit under test.`);
 }
 
 function extraEnv(name, args) {

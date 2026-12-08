@@ -1891,6 +1891,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/repo.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/road-position-checks.cjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2065,6 +2070,11 @@
       "action": "job-status",
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
+    },
+    "tools/mcp/apex-harness-claude-export.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Operator-registered account and session scope, private redacted transcript pages, stable cursors, and partial replay coverage."
     },
     "tools/mcp/apex-harness-claude-local.mjs": {
       "action": "no-direct-output",
