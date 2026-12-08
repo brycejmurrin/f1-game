@@ -17,7 +17,7 @@
       // sl(f) lands at RACING frac f (the brands_hatch idiom): this file's s = 0
       // is the scenery origin (sceneryStartFrac 0.80), not the start line.
       // 1 - def._sceneryShift at the 4 dp brands_hatch uses.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
+      const SL = CircuitKit.startFrac(api.def);
       const sl = (f) => (f + SL) % 1;
       // Pit straight sides. The engine's pit complex (garages, pit wall) takes
       // def.pit.side +1, the RIGHT: the FIA 2025 pit-lane drawing puts the lane

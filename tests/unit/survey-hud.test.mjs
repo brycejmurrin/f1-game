@@ -182,7 +182,7 @@ test("holdChrome: works from document.getElementById alone (no $)", () => {
 
 test("showUnavailable survey early-return keeps HUD (#1033 ctxLost)", () => {
   // Pin the picker contract: when SurveyHud.armed(), do not hide #hud / cover with #nogl.
-  const picker = read("js/perf/renderer-picker.js");
+  const picker = read("js/render/shared/compatibility-recovery.js"); // the panel left renderer-picker.js (#7151 row 9)
   const start = picker.indexOf("function showUnavailable(");
   assert.ok(start >= 0);
   const body = picker.slice(start, start + 1200);

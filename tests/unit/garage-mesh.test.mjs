@@ -1002,7 +1002,7 @@ test('fallback inspection keeps the cutaway while a lane view shows open neighbo
 function garageWheelHarness() {
   const draws = [], meshes = [], freed = [], recipes = [];
   const ctx = vm.createContext({
-    Car3D: { TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 1, 0]],
+    Car3D: { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 1, 0]],
       buildWheelLayers(...args) {
         recipes.push(args);
         return { rotating: { kind: "rotating", axle: recipes.length }, fixed: { kind: "fixed", axle: recipes.length } };

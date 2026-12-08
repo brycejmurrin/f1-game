@@ -42,7 +42,7 @@
  * Every lookup failure is `reuse=false`. Needs `gh` with GH_TOKEN (actions:read, checks:read).
  */
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { ghApiText } from "../lib/gh-cli.mjs";
 import { gitTry } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -239,8 +239,7 @@ export function deferVerdict({ event = "", draft = false, called = false, headRe
 }
 
 function gh(args) {
-  const r = spawnSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  return r.status === 0 ? r.stdout : null;
+  return ghApiText(args, { maxBuffer: 64 << 20 });
 }
 function pages(text, key) {
   if (text == null) return null;
