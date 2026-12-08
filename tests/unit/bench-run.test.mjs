@@ -401,3 +401,44 @@ test("bench-run summary median: odd → middle, even → mean of the middle pair
   assert.equal(run([one(10, null), one(11, 3), one(12, 5)]).mirrorMs, 4, "a null is skipped: even over [3, 5]");
   assert.equal(run([one(10, null)]).mirrorMs, null, "nothing finite: null");
 });
+
+// #9200 row 12 pin: the plan's save → load → clear round trip through GameStore.store's raw trio when the store
+// exists, and straight localStorage when it does not; a blocked or corrupt store never throws.
+test("bench-run plan storage round trip, GameStore present and absent (#9200)", async () => {
+  const settle = () => new Promise((r) => setImmediate(r));
+  const mk = (withStore, ls = new Map()) => {
+    const localStorage = { get length() { return ls.size; }, key: (i) => [...ls.keys()][i] ?? null,
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); } };
+    const full = (k) => (k.indexOf("apex26.") === 0 ? k : "apex26." + k), via = [];
+    const store = { raw: (k) => { via.push("raw"); return localStorage.getItem(full(k)); },
+      rawSet: (k, v) => { via.push("rawSet"); localStorage.setItem(full(k), v); return true; },
+      rawDel: (k) => { via.push("rawDel"); localStorage.removeItem(full(k)); return true; } };
+    const ctx = { performance: { now: () => 0 }, setTimeout: () => 0, localStorage, Log: { info() {} }, location: { reload() {} } };
+    if (withStore) ctx.GameStore = { store };
+    return { B: benchIn(ctx), ls, via };
+  };
+  for (const withStore of [true, false]) {
+    const r = mk(withStore);
+    assert.equal(r.B.run("quick"), true, "saved");
+    const plan = JSON.parse(r.ls.get("apex26.benchRun"));
+    assert.equal(plan.state, "running");
+    assert.equal(plan.legs[0].state, "booting");
+    assert.equal(r.B.stop(), true, "loaded the running plan back");
+    await settle();
+    assert.equal(JSON.parse(r.ls.get("apex26.benchRun")).state, "stopped", "saved the stopped plan");
+    assert.equal(r.B.stop(), false, "the stopped plan loads as not running");
+    if (withStore) assert.ok(["raw", "rawSet"].every((k) => r.via.includes(k)), "through the store: " + r.via);
+    else assert.deepEqual(r.via, []);
+    // A corrupt plan loads as none (no throw).
+    const bad = mk(withStore, new Map([["apex26.benchRun", "{"]]));
+    assert.equal(bad.B.stop(), false);
+  }
+  // Blocked storage with no store: the plan write is refused, nothing throws, no plan is left.
+  const ls = new Map();
+  const blocked = { get length() { return ls.size; }, key: () => null, getItem: () => { throw new Error("SecurityError"); },
+    setItem: () => { throw new Error("SecurityError"); }, removeItem: () => { throw new Error("SecurityError"); } };
+  const B = benchIn({ performance: { now: () => 0 }, setTimeout: () => 0, localStorage: blocked, Log: { info() {} }, location: { reload() {} } });
+  assert.equal(B.run("quick"), false);
+  assert.equal(B.stop(), false);
+  assert.equal(ls.size, 0);
+});
