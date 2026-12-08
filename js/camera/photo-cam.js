@@ -119,8 +119,10 @@ function updatePhotoCam(dt) {
   const fwd = _pcFwd, rgt = _pcRgt;   // pooled (#7678)
   fwd[0] = Math.sin(photoCam.yaw) * cp; fwd[1] = sp; fwd[2] = -Math.cos(photoCam.yaw) * cp;
   rgt[0] = Math.cos(photoCam.yaw); rgt[1] = 0; rgt[2] = Math.sin(photoCam.yaw);
-  const mf = signedAxis((photoKeys.w ? 1 : 0) - (photoKeys.s ? 1 : 0) - photoMove.y - padInput.moveY - remoteInput.moveY);
-  const ms = signedAxis((photoKeys.d ? 1 : 0) - (photoKeys.a ? 1 : 0) + photoMove.x + padInput.moveX + remoteInput.moveX);
+  let mf = signedAxis((photoKeys.w ? 1 : 0) - (photoKeys.s ? 1 : 0) - photoMove.y - padInput.moveY - remoteInput.moveY);
+  let ms = signedAxis((photoKeys.d ? 1 : 0) - (photoKeys.a ? 1 : 0) + photoMove.x + padInput.moveX + remoteInput.moveX);
+  // A diagonal must not exceed the dial speed (#9445): normalise only when |(mf, ms)| > 1, so a straight key or a partial analog push is unchanged.
+  const mn = 1 / Math.max(1, Math.hypot(mf, ms)); mf *= mn; ms *= mn;
   const mvIn = signedAxis((photoKeys.up ? 1 : 0) - (photoKeys.dn ? 1 : 0) + photoAlt + padInput.vertical + remoteInput.vertical);
   photoVertT = mvIn ? photoVertT + dt : 0;
   const vRamp = Math.min(1, 0.12 + 0.88 * Math.pow(Math.min(photoVertT / 2.2, 1), 1.6));
