@@ -96,8 +96,8 @@ test("trusted gate requests defer only verified HTTP quota without transport ret
   for (const response of ['{"message":"API rate limit exceeded for installation"}\n403', '{}\n403   0', '{}\n403  30', '{}\n429']) {
     assert.equal(call(response).rateLimited, true);
   }
-  assert.deepEqual(call('{"message":"Resource not accessible by integration"}\n403'), { error: "HTTP 403" });
-  assert.deepEqual(call('{"message":"secondary rate limit"}\n403', false), { error: "HTTP 403" });
+  assert.deepEqual(call('{"message":"Resource not accessible by integration"}\n403'), { error: "HTTP 403", status: 403, message: "Resource not accessible by integration" });
+  assert.deepEqual(call('{"message":"secondary rate limit"}\n403', false), { error: "HTTP 403", status: 403, message: "secondary rate limit" });
 });
 
 test("request(): a 429's Retry-After is honoured up to MAX_RETRY_AFTER_S, and a longer one is returned at once", async () => {

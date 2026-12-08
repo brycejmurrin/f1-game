@@ -1265,7 +1265,7 @@ test("#6584 FALLBACK: unreadable stacked refs never fail a run — the build wai
     f.screen([3, 4]);
     const a = await f.build();
     assert.equal(a.code, 0, a.logs.join("\n"));
-    assert.deepEqual(a.logs, ["= merge-train stack skipped — stacked trains: HTTP 403: Resource not accessible by integration: one train at a time this run", "= merge-train waiting — train #100 is still running"]);
+    assert.deepEqual(a.logs, ["= merge-train stack skipped — stacked trains: GET git/matching-refs/heads/train-next/: HTTP 403: Resource not accessible by integration: one train at a time this run", "= merge-train waiting — train #100 is still running"]);
     assert.deepEqual(f.writes, []);
     const so = path.join(f.root, "s.json");
     assert.equal(await screenMain({ out: so, request: f.request, cwd: f.dir, log: () => {}, check: () => assert.fail("no stacked screen"), gen: () => assert.fail("no gen") }), 0);
@@ -1626,7 +1626,7 @@ test("promote half-failure (#6679 finding 1): the labels land, the body PATCH er
     f.merge();
     const c = await f.build();
     assert.equal(c.code, 0, c.logs.join("\n"));
-    assert.deepEqual(c.logs.filter((l) => l.startsWith("  (body of")), ["  (body of #200 not rewritten: HTTP 502: Bad Gateway; its manifest still names the cars and base)"]);
+    assert.deepEqual(c.logs.filter((l) => l.startsWith("  (body of")), ["  (body of #200 not rewritten: PATCH pulls/200: HTTP 502: Bad Gateway; its manifest still names the cars and base)"]);
     assert.equal(c.logs.at(-1), "= merge-train promoted #200 — #3,#4 (the train under it merged; its CI already ran on this head)");
     assert.deepEqual(spec.labels.map((l) => l.name), [TRAIN_LABEL, "land"], "the labels POST stood");
     assert.deepEqual(trainManifest(spec.body).onto, 100, "the body is the old one: its manifest still says onto");
@@ -1674,7 +1674,7 @@ test("#7254 row 2: one unreadable car read leaves a healthy train open — no PA
   const t = oneTrain({ over: (p, o) => (p === "pulls/5" && !o?.method ? { error: "HTTP 403: Resource not accessible by integration" } : undefined) });
   assert.equal(await t.run(), 0, t.logs.join("\n"));
   assert.deepEqual(t.writes, [], "the train is not closed, commented on or its branch deleted");
-  assert.deepEqual(t.logs, ["  train #6580: car #5 (HTTP 403: Resource not accessible by integration) unreadable, waiting", "= merge-train waiting — train #6580 is still running"]);
+  assert.deepEqual(t.logs, ["  train #6580: car #5 (GET pulls/5: HTTP 403: Resource not accessible by integration) unreadable, waiting", "= merge-train waiting — train #6580 is still running"]);
 });
 
 test("#7254 row 3: an open train/ PR with no `train` or `land` past UNLABELED_TRAIN_MIN is closed stale; a fresh one waits", async () => {
@@ -1705,7 +1705,7 @@ test("#7254 row 3: a failed labels POST closes the new train and deletes its ref
     const failing = (p, o) => (p === "issues/200/labels" && o?.method === "POST" ? { error: "HTTP 502: Bad Gateway" } : f.request(p, o));
     const a = await f.build(undefined, failing);
     assert.equal(a.code, 1);
-    assert.equal(a.logs.at(-1), "= merge-train error — labels on #200: HTTP 502: Bad Gateway; closed and its branch deleted");
+    assert.equal(a.logs.at(-1), "= merge-train error — labels on #200: POST issues/200/labels: HTTP 502: Bad Gateway; closed and its branch deleted");
     assert.equal(f.opened[0].state, "closed");
     assert.equal(trainResult(f.opened[0].body).outcome, "stale");
     assert.equal(spawnSync("git", ["rev-parse", "-q", "--verify", `refs/heads/${f.opened[0].head.ref}`], { cwd: f.remote }).status, 1, "its ref is deleted");

@@ -64,7 +64,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api, DEPLOY, REPO } from "./github-api.mjs";
+import { api, DEPLOY, isRateLimit, REPO } from "./github-api.mjs";
 import { readDeployTip, RED_CONCLUSIONS } from "./lib/deploy-tip.mjs";
 import { runTipGate, tipView } from "./lib/tip-gate.mjs";
 import { applyFragments, AUTO_RAISE_METRICS, autoRaiseBlockReason, entry as ratchetEntry, fragmentName, mergeFragment, METRICS } from "../check/ratchets.mjs";
@@ -2536,7 +2536,42 @@ export async function readTrainState(t, { request = api, now = Date.now(), log =
   return { m, cars, ciConclusion, ciRun, runNote, g, d };
 }
 
-export async function main(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
+/** BUILD ERRORS NAME THEIR CALL (train-403, 2026-12-08: runs 48132268831 and 48134785725 logged only
+ *  `= merge-train error — HTTP 403`). Wraps `request` so a failed call's error reads `<METHOD> <path>: HTTP <status> —
+ *  <GitHub message>`; `limited` holds the route of the last rate-limited reply (isRateLimit). Pure apart from `request`. */
+export function namedRequest(request) {
+  const seen = { limited: "" };
+  const wrapped = (pathQs, opts = {}) => {
+    const r = request(pathQs, opts);
+    if (!r?.error) return r;
+    const route = `${String(opts?.method || "GET").toUpperCase()} ${String(pathQs).replace(/\?.*$/, "")}`;
+    if (isRateLimit(r)) seen.limited = route;
+    return { ...r, error: `${route}: ${r.error}${r.message ? ` — ${r.message}` : ""}` };
+  };
+  return { request: wrapped, seen };
+}
+
+/** The --build exit: an error line caused by a rate-limited call (its route in the line) is an idle, exit 0, not a
+ *  red: the next scheduled run retries. Any other error, a permission 403 included, stays an error. */
+export async function main(argv, opts = {}) {
+  if (!argv.includes("--build")) return mainRun(argv, opts);
+  const log = opts.log || console.log;
+  const { request, seen } = namedRequest(opts.request || api);
+  let idle = false;
+  const gate = (line) => {
+    const s = String(line);
+    if (seen.limited && /^= merge-train error\b/.test(s) && s.includes(`${seen.limited}: HTTP`)) {
+      idle = true;
+      log(`= merge-train idle — rate-limited on ${seen.limited}; the next run retries (${s.replace(/^= merge-train error — /, "")})`);
+      return;
+    }
+    log(line);
+  };
+  const code = await mainRun(argv, { ...opts, request, log: gate });
+  return idle ? 0 : code;
+}
+
+async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now = Date.now(), tipCheck = runTipGate, carGate = null, runFailed = junitFailedOfRun, jobLog = ghJobLog, readQuarantineOf = readQuarantine } = {}) {
   // ci.yml's ratchet step (#8239): TRAIN_REF/TRAIN_BODY are the event's head ref and body; prints the base to diff.
   const rb = argv.indexOf("--ratchet-base");
   if (rb >= 0) {
