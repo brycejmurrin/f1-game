@@ -16,7 +16,7 @@ import {
   readScreen, screenAccept, screenFold, screenMain, soloLane, trainOnlyGate, landRunsInFlight, resnapVerdict, resnapTree, SCREEN_BUDGET_MS,
   baselineText, carTree, shrinkOver, transitionDirectCalls, SHRINK_REGISTRY, TRANSITIONS,
   STACK_PREFIX, REBASE_WAIT_MAX_MIN, stackRef, parseStackRef, readStack, stackPlan, selectedLegsStarted, trainInFlight, retestBudget, screenTipSide, planTrain,
-  UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED,
+  UNLABELED_TRAIN_MIN, unlabeledTrain, trainRatchetBase, readMemo, MEMO_MAX, TRAIN_OPENED, screenSalt, screenerFiles, SCREENER_ENTRIES, SCREENER_PINS,
 } from "../../tools/ci/merge-train.mjs";
 import { evaluate, isProtectedConfigPath, isConfigPath } from "../../tools/ci/merge-gate.mjs";
 import { REPO } from "../../tools/ci/github-api.mjs";
@@ -945,25 +945,98 @@ test("SCREEN MEMO (#9340 row C): a second screen of the same fold runs zero chec
       sf.cleanup();
       return { out, f };
     };
-    const a = run(r.base, "2026-12-08T00:00:00Z");
+    const a = run(sha("5"), "2026-12-08T00:00:00Z");
     assert.deepEqual({ checks, built, size: memo.size }, { checks: 2, built: 2, size: 2 });
-    const b = run(r.base, "2026-12-08T00:05:00Z");
+    const b = run(sha("5"), "2026-12-08T00:05:00Z");
     assert.notEqual(b.f.head, a.f.head, "a fold made later is another commit");
     assert.deepEqual({ checks, built }, { checks: 2, built: 2 }, "the same prefix runs zero checks and no gen");
     assert.deepEqual(b.out, a.out, "and gives the same verdicts");
-    run(r.h1, "2026-12-08T00:10:00Z");
-    assert.equal(checks, 4, "another screener commit (salt) misses");
+    run(sha("6"), "2026-12-08T00:10:00Z");
+    assert.equal(checks, 4, "another screener (salt) misses");
+    run("", "2026-12-08T00:15:00Z");
+    assert.deepEqual({ checks, size: memo.size }, { checks: 6, size: 4 }, "an unknown screener (no salt) reads and keeps nothing");
     // a red is never kept
     const red = new Set();
-    const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => ({ ok: false, evidence: "over" }), out: [], memo: red, salt: r.base });
+    const sf = screenFold({ tip: r.base, cwd: r.dir, check: () => ({ ok: false, evidence: "over" }), out: [], memo: red, salt: sha("5") });
     foldCars({ base: r.base, cars, cwd: r.dir, accept: sf.accept }); sf.cleanup();
     assert.equal(red.size, 0);
   } finally { r.rm(); }
 });
 
+test("SCREEN MEMO tip moves (#9446 row 1): a base that is a new commit with the same tree reuses every verdict; a base with other content measures again", () => {
+  const r = repo();
+  try {
+    const cars = [{ pr: 1, head: r.h1, ref: "one" }, { pr: 2, head: r.h2, ref: "two" }];
+    const memo = new Set(), salt = sha("5");
+    let checks = 0;
+    const run = (tip, list = cars) => {
+      const out = [];
+      const sf = screenFold({ tip, cwd: r.dir, check: () => (checks++, { ok: true }), out, memo, salt });
+      foldCars({ base: tip, cars: list, cwd: r.dir, accept: sf.accept }); sf.cleanup();
+      return out;
+    };
+    const first = run(r.base);
+    assert.deepEqual({ checks, size: memo.size }, { checks: 2, size: 2 });
+    // REUSED: the tip moved to another commit that carries the same tree (a train's merge commit over its own head)
+    const same = r.g("commit-tree", `${r.base}^{tree}`, "-p", r.base, "-m", "the same tree, another commit");
+    assert.notEqual(same, r.base);
+    assert.deepEqual(run(same), first, "the same verdicts");
+    assert.deepEqual({ checks, size: memo.size }, { checks: 2, size: 2 }, "no check ran and no key was added");
+    // REUSED: a car re-synced to the same merge result (another head and PR number, the same fold tree)
+    const resync = r.g("commit-tree", `${r.h1}^{tree}`, "-p", r.h1, "-m", "re-synced");
+    assert.deepEqual(run(same, [{ pr: 9, head: resync, ref: "one" }, cars[1]]).map((v) => [v.pr, v.ok]), [[9, true], [2, true]]);
+    assert.equal(checks, 2, "the fold trees are the ones measured");
+    // FORCED MISS: the tip's content moved (a file no car touches), so the pin counters would judge another base
+    r.g("switch", "-qc", "moved", r.base); fs.writeFileSync(path.join(r.dir, "e.txt"), "e\n"); r.g("add", "."); r.g("commit", "-qm", "moved");
+    const moved = r.g("rev-parse", "HEAD"); r.g("switch", "-q", "main");
+    run(moved);
+    assert.deepEqual({ checks, size: memo.size }, { checks: 4, size: 4 }, "every fold on a base with other content is measured");
+    // FORCED MISS: an earlier car changed, so the later car's parent tree is another one
+    run(r.base, [{ pr: 3, head: r.h3, ref: "three" }, cars[1]]);
+    assert.equal(checks, 6, "a changed earlier car re-measures the cars after it");
+  } finally { r.rm(); }
+});
+
+test("screenSalt hashes the screener's own files, not the commit they sit in (#9446 row 1)", () => {
+  const files = screenerFiles(), SHA40 = /^[0-9a-f]{40}$/;
+  assert.deepEqual([...SCREENER_ENTRIES, "tools/ci/github-api.mjs", "tools/check/ratchets.mjs", "tools/ci/lib/deploy-tip.mjs"].filter((f) => !files.includes(f)), [], "in the screener's import closure");
+  assert.ok(files.every((f) => fs.existsSync(path.join(ROOT, f))) && !files.some((f) => f.startsWith("..")), "only files of this checkout");
+  assert.equal(SHA40.test(screenSalt()), true);
+  const dir = scratch("merge-train-salt-");
+  try {
+    const write = (f, t) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); };
+    const T = "tools"; // fixture files of the scratch tree, not paths of this repo
+    const seed = () => {
+      write("tools/ci/merge-train.mjs", 'import { a } from "./lib/a.mjs";\nimport fs from "node:fs";\n');
+      write("tools/ci/merge-gate.mjs", 'const b = await import("../lib/b.mjs"); const c = require("./c.cjs");\n');
+      write(`${T}/ci/lib/a.mjs`, "export const a = 1;\n"); write(`${T}/lib/b.mjs`, 'export * from "./d.mjs";\n'); write(`${T}/lib/d.mjs`, "// d\n");
+      write(`${T}/ci/c.cjs`, "// c\n"); write(`${T}/ci/unrelated.mjs`, "// not imported\n");
+      write("package-lock.json", "{}\n"); write(".github/workflows/land.yml", "name: land\n"); write("app/car.js", "// the game\n");
+    };
+    seed();
+    assert.deepEqual(screenerFiles(dir), [`${T}/ci/c.cjs`, `${T}/ci/lib/a.mjs`, "tools/ci/merge-gate.mjs", "tools/ci/merge-train.mjs", `${T}/lib/b.mjs`, `${T}/lib/d.mjs`]);
+    const s0 = screenSalt(dir);
+    assert.equal(SHA40.test(s0), true);
+    // REUSED: a tip move that leaves the screener alone keeps the salt
+    write("app/car.js", "// a merged car\n"); write(`${T}/ci/unrelated.mjs`, "// another tool changed\n");
+    assert.equal(screenSalt(dir), s0);
+    // FORCED MISS: any file the screener loads, the lockfile or the workflow changes it
+    for (const f of ["tools/ci/merge-train.mjs", "tools/ci/merge-gate.mjs", `${T}/lib/d.mjs`, `${T}/ci/c.cjs`, "package-lock.json", ".github/workflows/land.yml"]) {
+      fs.appendFileSync(path.join(dir, f), "\n");
+      assert.notEqual(screenSalt(dir), s0, `${f} changed`);
+      seed();
+      assert.equal(screenSalt(dir), s0);
+    }
+    // an unreadable pin or entry: no salt, so screenFold reads and keeps no key
+    for (const f of [...SCREENER_PINS, ...SCREENER_ENTRIES]) { fs.rmSync(path.join(dir, f)); assert.equal(screenSalt(dir), "", `${f} missing`); seed(); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("readMemo keeps only well-formed keys, the newest MEMO_MAX, and reads garbage as empty", () => {
-  const k = (n) => `${sha("a")}:${sha("b")}:${sha("c")}:${sha("d")}:${n}@${sha("e")}`;
-  assert.deepEqual([...readMemo(JSON.stringify({ memo: [k(1), "x", `${k(2)}\n`, 7, k(3)] }))], [k(1), k(3)]);
+  const k = (n) => `${sha("a")}:${sha("b")}:${sha("c")}:${String(n).padStart(40, "0")}`;
+  // a first-shape key (commit salt, base commit, pr@head: before #9446 row 1) is dropped, so the first screen after is cold
+  const old = `${sha("a")}:${sha("b")}:${sha("c")}:${sha("d")}:7@${sha("e")}`;
+  assert.deepEqual([...readMemo(JSON.stringify({ memo: [k(1), "x", `${k(2)}\n`, 7, old, k(3)] }))], [k(1), k(3)]);
   assert.equal(readMemo(JSON.stringify({ memo: Array.from({ length: MEMO_MAX + 5 }, (_, i) => k(i)) })).size, MEMO_MAX);
   assert.deepEqual([...readMemo("not json")], []);
   assert.deepEqual([...readMemo(null)], []);
