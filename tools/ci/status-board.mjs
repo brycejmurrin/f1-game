@@ -50,7 +50,7 @@
  *
  * Exits: 0 written (no state.json only warns: its sections are blank).
  */
-import { execFileSync } from "node:child_process";
+import { ghExec } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -559,7 +559,7 @@ export const ROTATE_AT = 700000; // D-060
 export const GH_MAX_BUFFER = 64 * 1024 * 1024;
 /** One `gh api` GET: the parsed JSON, or `{error}` (first stderr line) when it failed; collect() records each error. */
 export const ghGet = (p) => {
-  try { return JSON.parse(execFileSync("gh", ["api", p], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000, maxBuffer: GH_MAX_BUFFER })); }
+  try { return JSON.parse(ghExec(["api", p], { stdio: ["ignore", "pipe", "pipe"], timeout: 60000, maxBuffer: GH_MAX_BUFFER })); }
   catch (e) { return { error: String(e?.stderr || e?.message || "gh failed").trim().split("\n")[0].slice(0, 160) || "gh failed" }; }
 };
 /** A failed read from ghGet (or an injected gh): null, or an object whose only key is `error`. */

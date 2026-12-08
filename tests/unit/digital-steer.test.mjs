@@ -726,3 +726,202 @@ test("an absolute arrow sends its curve and endpoints to steering and the HUD me
   for (let i = 0; i < 30; i++) Input.steer(1 / 60);
   assert.equal(Input.steer(1 / 60), -1, "an inactive hold target leaves global Adaptive Buttons in charge");
 });
+
+/* #9275 m2 (from #7151 Part A #7138): the One-Euro step and the two digital
+ * return paths.
+ *
+ * (a) Input.oneEuroStep is the pure filter step that the tilt filter (oneEuro)
+ *     and the canvas drag filter (dragFilter) both run. A recorded simTilt trace
+ *     and a recorded smoothed-drag trace pin the outputs bit for bit: the goldens
+ *     below were captured on deploy tip 912d964f, before the step was extracted.
+ * (b) Releasing a canvas touch and releasing a digital arrow return to centre on
+ *     DIFFERENT paths, recorded here rather than unified (orchestrator decision D,
+ *     2026-12-08 06:01Z): the touch release is a raw moveToward at KEY_RAMP_OUT
+ *     that ignores setKeyRampOut and the steer expo; digitalStep unwinds in shaped
+ *     space at digitalRampOut ?? KEY_RAMP_OUT. Folding one into the other is a
+ *     behaviour change and Bryce's call.
+ *
+ * Re-record a golden (only on a tip where the trace is known good):
+ *   APEX_RECORD=1 node --test tests/unit/digital-steer.test.mjs
+ */
+const RECORD = process.env.APEX_RECORD === "1";
+
+// The real js/input/input.js in a VM with a hand-stepped clock. The canvas and the
+// window capture their listeners so a test can fire touches and keys at them.
+function bootTouch() {
+  const listeners = {};
+  const clock = { t: 0 };
+  const el = () => ({
+    addEventListener() {}, removeEventListener() {}, style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {}, children: [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 300 }),
+    setPointerCapture() {}, releasePointerCapture() {}, hasPointerCapture: () => false,
+  });
+  const sb = {
+    Math, Object, Array, Number, isFinite, JSON, Map, Set, Date,
+    innerWidth: 1000, innerHeight: 500,
+    performance: { now: () => clock.t }, DeviceOrientationEvent: function DeviceOrientationEvent() {},
+    Log: { info() {}, warn() {}, debug() {}, error() {}, enabled: () => false },
+    addEventListener: (t, f) => { (listeners[t] ||= []).push(f); },
+    removeEventListener() {}, setTimeout: () => 0, clearTimeout() {},
+    navigator: {}, screen: {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+    document: {
+      addEventListener: (t, f) => { (listeners[t] ||= []).push(f); }, removeEventListener() {},
+      getElementById: el, querySelector: el, querySelectorAll: () => [], hidden: false,
+      body: { classList: { add() {}, remove() {}, toggle() {} } },
+    },
+  };
+  sb.window = sb;
+  const ctx = vm.createContext(sb);
+  vm.runInContext(read("js/core/mat4.js"), ctx, { filename: absSrc("js/core/mat4.js") });
+  for (const f of ["js/input/tilt-roll.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/controller-profiles.js", "js/input/input.js"])
+    vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  const Input = vm.runInContext("Input", ctx);
+  const canvasL = {};
+  const canvas = Object.assign(el(), { addEventListener: (t, f) => { (canvasL[t] ||= []).push(f); } });
+  Input.init(canvas);
+  const onCanvas = (t, e) => (canvasL[t] || []).forEach((f) => f(Object.assign({ preventDefault() {} }, e)));
+  const key = (k, down) => (listeners[down ? "keydown" : "keyup"] || [])
+    .forEach((f) => f({ key: k, code: k, repeat: false, preventDefault() {}, target: { tagName: "BODY" } }));
+  return { Input, onCanvas, key, clock };
+}
+
+const DT60 = 1 / 60;
+
+// A wrist roll with a pause, a flick, a reversal and an uneven clock: every
+// branch of the filter's adaptive cutoff sees both slow and fast motion.
+const TILT_TRACE = [
+  [0, DT60], [1.5, DT60], [3, DT60], [6, DT60], [10, DT60], [14, 0.02], [16, 0.012], [16.4, DT60],
+  [16.4, DT60], [16.5, DT60], [12, DT60], [4, 0.025], [-5, DT60], [-14, DT60], [-22, 0.01], [-24, DT60],
+  [-24.2, DT60], [-23.9, DT60], [-10, 0.03], [0, DT60], [2, DT60], [1.8, DT60], [1.9, 0], [0.5, DT60],
+];
+
+function tiltTrace() {
+  const { Input } = bootTouch();
+  Input.reset();
+  Input.simTiltReset();
+  return TILT_TRACE.map(([deg, dt]) => Input.simTilt(deg, dt));
+}
+
+// A thumb that drags right, wobbles, flicks left and lifts, with the drag
+// smoothing ON so dragFilter runs (level 0 bypasses it).
+const DRAG_TRACE = [200, 230, 260, 300, 304, 299, 303, 320, 380, 360, 250, 140, 100, 96, 101, 98];
+
+function dragTrace() {
+  const { Input, onCanvas } = bootTouch();
+  Input.reset();
+  Input.setSteerMode("touch");
+  Input.setAnalogSpeedMix(0);
+  Input.setDragSmoothing(3);
+  onCanvas("touchstart", { changedTouches: [{ identifier: 1, clientX: DRAG_TRACE[0], clientY: 40 }] });
+  const out = [Input.steer(DT60)];
+  for (const x of DRAG_TRACE.slice(1)) {
+    onCanvas("touchmove", { changedTouches: [{ identifier: 1, clientX: x, clientY: 40 }] });
+    out.push(Input.steer(DT60));
+  }
+  return out;
+}
+
+// Captured on 912d964f (before the extraction) with APEX_RECORD=1.
+const TILT_GOLDEN = [0,0,0,0.013742467687583602,0.11954566555904739,0.2580048408195072,0.33479642553745376,0.3839593358950341,
+  0.40259243424980823,0.41155468538674456,0.3465296444940256,0.2456117399791188,0.03227840664578546,-0.10105492668754787,
+  -0.18105492668754786,-0.31438826002088116,-0.44772159335421446,-0.5810549266875478,-0.34523064775045476,-0.2294774529482016,
+  -0.09013913069613161,0,0,0];
+const DRAG_GOLDEN = [0,0.0512864357501843,0.15673562011121075,0.3329309558762398,0.47521305225297666,0.5657866457191998,
+  0.6401891084103564,0.7359111081165176,0.8159756345093551,0.8717219589871377,0.7314372402912734,0.44630874894985656,
+  0.10091139692315337,-0.17986084734477725,-0.369905377910149,-0.5104879403887326];
+
+function pin(name, got, golden) {
+  if (RECORD) { console.log(`${name} = ${JSON.stringify(got)}`); return; }
+  assert.equal(got.length, golden.length, `${name}: trace length`);
+  got.forEach((v, i) => assert.ok(Object.is(v, golden[i]), `${name}[${i}]: ${v} !== recorded ${golden[i]}`));
+}
+
+test("simTilt: the recorded tilt trace is bit-identical", () => {
+  pin("TILT_GOLDEN", tiltTrace(), TILT_GOLDEN);
+});
+
+test("drag smoothing: the recorded drag trace is bit-identical", () => {
+  pin("DRAG_GOLDEN", dragTrace(), DRAG_GOLDEN);
+});
+
+test("Input.oneEuroStep: the textbook One-Euro step, written into the caller's out object", { skip: RECORD }, () => {
+  const { Input } = bootTouch();
+  const alpha = (fc, dt) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
+  const out = { x: 0, d: 0 };
+  let prev = 2, dPrev = 0.5;
+  for (const [x, dt, minCutoff] of [[3, DT60, 1.2], [8, 0.02, 1.2], [-4, 0.01, 3], [-4, DT60, 0.5]]) {
+    const dx = (x - prev) / dt;
+    const d = dPrev + alpha(1.0, dt) * (dx - dPrev);
+    const want = prev + alpha(minCutoff + 0.10 * Math.abs(d), dt) * (x - prev);
+    const ret = Input.oneEuroStep(prev, dPrev, x, dt, minCutoff, out);
+    assert.equal(ret, out, "returns the out object it was given (no per-sample allocation)");
+    assert.ok(Object.is(out.x, want), `x: ${out.x} vs ${want}`);
+    assert.ok(Object.is(out.d, d), `d: ${out.d} vs ${d}`);
+    prev = out.x; dPrev = out.d;
+  }
+});
+
+// Full right lock by touch, then lift: the steer series after the lift.
+function touchRelease({ rampOut, expo }) {
+  const { Input, onCanvas } = bootTouch();
+  Input.reset();
+  Input.setSteerMode("touch");
+  Input.setAnalogSpeedMix(0);
+  Input.setDragSmoothing(0);
+  Input.setSteerExpo(expo);
+  Input.setKeyRampOut(rampOut);
+  onCanvas("touchstart", { changedTouches: [{ identifier: 1, clientX: 200, clientY: 40 }] });
+  onCanvas("touchmove", { changedTouches: [{ identifier: 1, clientX: 700, clientY: 40 }] });
+  const held = Input.steer(DT60);
+  onCanvas("touchend", { changedTouches: [{ identifier: 1, clientX: 700, clientY: 40 }] });
+  const out = [];
+  for (let i = 0; i < 12; i++) out.push(Input.steer(DT60));
+  return { held, out };
+}
+
+// Full right lock by arrow key, then release: the steer series after the release.
+function keyRelease({ rampOut, expo }) {
+  const { Input, key } = bootTouch();
+  Input.reset();
+  Input.setSteerMode("touch");
+  Input.setAdaptiveButtons(0);
+  Input.setSteerExpo(expo);
+  Input.setKeyRampOut(rampOut);
+  key("ArrowRight", true);
+  for (let i = 0; i < 600 && Input.steer(DT60) < 1; i++);
+  const held = Input.steer(DT60);
+  key("ArrowRight", false);
+  const out = [];
+  for (let i = 0; i < 12; i++) out.push(Input.steer(DT60));
+  return { held, out };
+}
+
+test("touch release: a raw linear return at KEY_RAMP_OUT that ignores setKeyRampOut and expo", { skip: RECORD }, () => {
+  const base = touchRelease({ rampOut: null, expo: 1 });
+  assert.equal(base.held, 1, "precondition: the drag reached full right lock");
+  const rate = Input0().debugState().rateOut;   // KEY_RAMP_OUT while digitalRampOut is null
+  base.out.forEach((v, i) => assert.ok(Math.abs(v - Math.max(0, 1 - rate * DT60 * (i + 1))) < 1e-12,
+    `step ${i}: ${v} is not the raw linear ramp at ${rate}/s`));
+  for (const rampOut of [2.5, 14]) for (const expo of [1, 2]) {
+    const r = touchRelease({ rampOut, expo });
+    assert.deepEqual(r.out, base.out, `touch release moved with setKeyRampOut(${rampOut}) / expo ${expo}`);
+  }
+});
+
+test("digitalStep release: follows setKeyRampOut and unwinds in shaped space", { skip: RECORD }, () => {
+  const slow = keyRelease({ rampOut: 2.5, expo: 1 });
+  const fast = keyRelease({ rampOut: 14, expo: 1 });
+  assert.equal(slow.held, 1, "precondition: the arrow reached full right lock");
+  slow.out.forEach((v, i) => assert.ok(Math.abs(v - Math.max(0, 1 - 2.5 * DT60 * (i + 1))) < 1e-12, `slow step ${i}: ${v}`));
+  fast.out.forEach((v, i) => assert.ok(Math.abs(v - Math.max(0, 1 - 14 * DT60 * (i + 1))) < 1e-12, `fast step ${i}: ${v}`));
+  // With expo the unwind is linear in shaped space, so the raw value is not.
+  const shaped = keyRelease({ rampOut: 2.5, expo: 2 });
+  const linear = keyRelease({ rampOut: 2.5, expo: 1 });
+  assert.notDeepEqual(shaped.out, linear.out, "expo must reshape the digital release");
+  shaped.out.forEach((v, i) => assert.ok(Math.abs(Math.pow(v, 2) - Math.max(0, 1 - 2.5 * DT60 * (i + 1))) < 1e-9,
+    `expo step ${i}: shaped ${Math.pow(v, 2)}`));
+});
+
+function Input0() { const { Input } = bootTouch(); Input.reset(); return Input; }
