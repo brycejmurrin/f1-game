@@ -21,6 +21,7 @@ const DesignerWorkspace = (function () {
     const closeMenu = (e) => {
       if ((e.key === "Escape" || e.type === "cancel") && menu.open && !root.hidden && !e.target?.closest?.("#screen-arranger")) {
         e.preventDefault(); e.stopPropagation();
+        // Load-bearing: the claim registry only stopPropagation()s, and the designer's own window-capture onBack comes after it.
         if (e.stopImmediatePropagation) e.stopImmediatePropagation();
         menu.open = false; trigger.focus();
         return true;
