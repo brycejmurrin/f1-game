@@ -97,7 +97,7 @@ test("FlybySeq and GarageExterior answer through M4.isNight / M4.isWet; the dead
 
 test("Announcer and LoadingScreen answer night through M4.isNight (the lit session, not the circuit default)", () => {
   const estimate = (text, rate) => (text ? String(text).split(/\s+/).filter(Boolean).length : 0) / 2.4 / Math.max(0.1, rate);
-  const { ctx: actx, calls: ac } = spiedContext(["js/audio/announcer.js"], { RadioVoice: { estimate } });
+  const { ctx: actx, calls: ac } = spiedContext(["js/audio/announcer-script.js", "js/audio/announcer.js"], { RadioVoice: { estimate } });
   vm.runInContext("Announcer", actx).script({ track: { id: "x", name: "Test Ring", night: true }, tod: "day", laps: 3 }, 20000, 1);
   assert.ok(ac.isNight >= 1, "Announcer.script asked M4.isNight");
 

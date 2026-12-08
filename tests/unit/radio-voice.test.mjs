@@ -997,6 +997,7 @@ test('in-race commentary uses the announcer voice ladder while excluding network
   const q = load({ voices: [
     {name:'Alex',lang:'en-US',localService:true}, {name:'Daniel',lang:'en-GB',localService:true},
     {name:'Online Daniel',lang:'en-GB',localService:false}], stored: {voiceTune:{announcer:{name:'Online Daniel'}}} });
+  vm.runInContext(read('js/audio/announcer-script.js'), q.ctx, { filename: absSrc("js/audio/announcer-script.js") });
   vm.runInContext(read('js/audio/announcer.js'), q.ctx, { filename: absSrc("js/audio/announcer.js") });
   q.G.announcer = { enabled: () => true };
   const v = q.RV.create(q.G); v.say('Final lap',4,'comm'); await flush();
