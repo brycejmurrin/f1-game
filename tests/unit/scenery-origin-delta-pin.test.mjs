@@ -1,6 +1,6 @@
 /* scenery-origin-delta-pin.test.mjs — characterization pin for the Gardener carves
  * #6497 (one reader, TrackSpace.sceneryOriginDelta, at the engine's inline
- * `def._sceneryShift || 0` sites: mesh.js bankingProfile, surface.js bridge
+ * `def._sceneryShift || 0` sites: surface.js bankingProfile, surface.js bridge
  * carve, tracks.js bridges/elevations, build-props.js bridge pillars).
  *
  * The carve is only behaviour-preserving if the reader returns exactly what the

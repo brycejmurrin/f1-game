@@ -30,7 +30,7 @@ function built(id, extra) {
   assert.ok(base, id);
   const def = extra ? Object.assign({}, base, extra) : base;
   const track = Tracks.build(def);
-  return { def, track, ctx, Tracks, corners: ctx.TrackMesh.findCorners(track, 0.006) };
+  return { def, track, ctx, Tracks, corners: ctx.TrackSurface.findCorners(track, 0.006) };
 }
 
 for (const id of IDS) {
