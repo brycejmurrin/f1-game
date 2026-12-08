@@ -748,7 +748,7 @@ test("LAZY_RACE_SESSION is tagless; FULL keeps the session stub", () => {
 test("LAZY_TRACK_BUILD is tagless; TRACK_VM keeps the build files", () => {
   const tagged = new Set(scriptSrcs.map(stripV));
   const want = [
-    "js/track/scenery/build-props.js", "js/track/scenery/lamps.js", "js/track/scenery/api-wrap.js",
+    "js/track/scenery/build-props.js", "js/track/scenery/cell-grid.js", "js/track/scenery/lamps.js", "js/track/scenery/api-wrap.js",
     "js/track/scenery/nature.js", "js/track/scenery/landforms.js",
     "js/track/scenery/city.js", "js/track/scenery/facade.js",
     "js/track/scenery/structures.js", "js/track/scenery/stands.js",

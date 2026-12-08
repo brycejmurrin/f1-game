@@ -14,13 +14,9 @@ const TitleFx = (function () {
   const KEY_WASH = "menuWash";
   const KEY_ART = "titleArt";
   const KEY_STYLE = "titleButtonStyle";
-  const BUTTON_STYLES = [["auto", "AUTO"], ["racing", "RACING"], ["flat", "FLAT"]];
   const STYLE_ROW = "pm-titlebuttonstyle";
   // UI labels AUTO / ON / OFF; stored tokens auto / reduce / off (reduce = always reduce).
   const MOTION = [["auto", "AUTO"], ["reduce", "ON"], ["off", "OFF"]];
-  const INTROS = [["full", "FULL"], ["quick", "QUICK"], ["off", "OFF"]];
-  const WASHES = [["full", "FULL"], ["medium", "MEDIUM"], ["soft", "SOFT"], ["off", "OFF"]];
-  const ARTS = [["on", "ON"], ["medium", "MEDIUM"], ["soft", "SOFT"], ["off", "OFF"]];
   // Hold windows: FULL covers the CSS timeline (~2.5 s); QUICK matches the
   // halved --intro-* / --dur-* tokens under data-title-intro="quick".
   const INTRO_MS = { full: 2800, quick: 1200, off: 0 };
@@ -228,32 +224,33 @@ const TitleFx = (function () {
 
   // TITLE SCREEN fold rows under SETTINGS › APPEARANCE. REDUCE MOTION is
   // wired by A11yOpts once the Accessibility panel has built #pm-motion.
+  // Options are the SPEC oneOf (SettingRow.schemaValues, #7923 m19).
   function wireRows() {
     if (typeof SettingRow === "undefined") return;
     if (byId("pm-titleintro")) {
       SettingRow.wire("pm-titleintro", {
-        values: INTROS,
+        values: SettingRow.schemaValues(KEY_INTRO),
         read: introMode,
         write: (v) => setIntro(v),
       });
     }
     if (byId("pm-menuwash")) {
       SettingRow.wire("pm-menuwash", {
-        values: WASHES,
+        values: SettingRow.schemaValues(KEY_WASH),
         read: washMode,
         write: (v) => setWash(v),
       });
     }
     if (byId("pm-titleart")) {
       SettingRow.wire("pm-titleart", {
-        values: ARTS,
+        values: SettingRow.schemaValues(KEY_ART),
         read: artMode,
         write: (v) => setArt(v),
       });
     }
     const body = byId("pm-titlescreen-body");
     if (body && !byId(STYLE_ROW)) {
-      const row = SettingRow.build(STYLE_ROW, "TITLE BUTTON STYLE");
+      const row = SettingRow.fromSchema(KEY_STYLE, STYLE_ROW, "TITLE BUTTON STYLE");
       const help = document.createElement("p");
       help.id = STYLE_ROW + "-help";
       help.className = "adv-help";
@@ -263,7 +260,7 @@ const TitleFx = (function () {
       body.insertBefore(help, row.row.nextSibling);
     }
     if (byId(STYLE_ROW)) {
-      SettingRow.wire(STYLE_ROW, { values: BUTTON_STYLES, read: buttonStyle, write: setButtonStyle });
+      SettingRow.wire(STYLE_ROW, { values: SettingRow.schemaValues(KEY_STYLE), read: buttonStyle, write: setButtonStyle });
     }
     const replayBtn = byId("pm-replay-intro");
     if (replayBtn && !replayBtn._wired) {

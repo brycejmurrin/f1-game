@@ -1883,6 +1883,7 @@
         "tests/unit/share-card.test.mjs",
         "tests/unit/store-cross-tab.test.mjs",
         "tests/unit/store-restore-7889.test.mjs",
+        "tests/unit/team-identity-clone.test.mjs",
         "tests/unit/team-parts-conflict.test.mjs",
         "tests/unit/title-fx.test.mjs",
         "tests/unit/title-layout.test.mjs",
@@ -1924,8 +1925,10 @@
         "tests/unit/menu-sheet-gate-marks.test.mjs",
         "tests/unit/modal-missing-door.test.mjs",
         "tests/unit/onboard.test.mjs",
+        "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
+        "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
         "tests/unit/pedal-slide.test.mjs",
         "tests/unit/phone-input-improvements.test.mjs",
@@ -1937,6 +1940,7 @@
         "tests/unit/player-tools-ui.test.mjs",
         "tests/unit/scroll-fade-scoped.test.mjs",
         "tests/unit/setting-deps.test.mjs",
+        "tests/unit/setting-row-from-schema.test.mjs",
         "tests/unit/setting-row-option-disabled.test.mjs",
         "tests/unit/settings-default-per-key.test.mjs",
         "tests/unit/settings-defaults.test.mjs",
@@ -2499,6 +2503,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/announcer-script.js",
+      "global": "AnnouncerScript",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/announcer.js",
       "global": "Announcer",
       "roster": "LAZY_AUDIO"
@@ -2584,6 +2593,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/spotify-auth.js",
+      "global": "SpotifyAuth",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/spotify.js",
       "global": "SpotifyMusic",
       "roster": "LAZY_AUDIO"
@@ -2596,6 +2610,11 @@
     {
       "path": "js/audio/tone-model.js",
       "global": "GameAudioToneModel",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/venue.js",
+      "global": "GameAudioVenue",
       "roster": "LAZY_AUDIO"
     },
     {
@@ -4419,6 +4438,11 @@
       "roster": "LAZY_PERF"
     },
     {
+      "path": "js/perf/bench-summary.js",
+      "global": "BenchSummary",
+      "roster": "LAZY_PERF"
+    },
+    {
       "path": "js/perf/gfx-debug-overlay.js",
       "global": "GfxDebug",
       "roster": "LAZY_DEV"
@@ -5214,6 +5238,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/three/tsl-lamp-grid.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
       "path": "js/render/three/tsl-lit.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
@@ -5396,6 +5425,11 @@
     {
       "path": "js/track/scenery/build-props.js",
       "global": "TrackBuildProps",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/cell-grid.js",
+      "global": "SceneryCellGrid",
       "roster": "LAZY_TRACK_BUILD"
     },
     {

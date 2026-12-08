@@ -163,7 +163,7 @@ function sheet(o = {}) {
   Object.assign(G, o);
   const rs = ctx.RaceSettings.create(G, {
     GameAudio: {}, Tracks: { LIST }, SettingRow: { paint() {}, disable() {}, wire() {} },
-    DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => false, qualiNext: () => false },
+    DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => false },
     qualiResults: () => null, openQuali() { qualis++; }, enableTilt() {}, getSteerMode: () => "buttons", buildStandings() {},
     raceIntro: (go) => go(),
     // game.js's predicate as game.js builds it; G.realRace stands in for the real-race session

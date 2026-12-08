@@ -75,9 +75,9 @@ function boot({ stored = {}, studio = true, dropScreen = null, phone = false } =
   sb.window = sb;
   const ctx = vm.createContext(sb);
   const run = (f) => (loadUiShape(ctx), vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) }));
-  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) run(f);
+  ensureM4(ctx);   // settings-export.js binds M4.isObj at eval; its SPEC gives the pause rows their options (#7923 m19)
+  for (const f of ["js/ui/dom.js", "js/ui/setting-row.js", "js/ui/settings-export.js", "js/ui/pause-opts.js", "js/ui/title-layout.js", "js/ui/screen-looks.js"]) run(f);
   if (dropScreen) vm.runInContext(`ScreenLooks = Object.assign({}, ScreenLooks, { SCREENS: ScreenLooks.SCREENS.filter((s) => s.id !== ${JSON.stringify(dropScreen)}) });`, ctx, { filename: "layout-presets.test:drop-screen" });
-  ensureM4(ctx);
   run("js/data/settings-defaults.js");   // SHAPE_KEYS reads the schema tags (#7924 m5)
   run("js/ui/layout-presets.js");
   const g = (n) => vm.runInContext(n, ctx, { filename: "layout-presets.test:eval" });

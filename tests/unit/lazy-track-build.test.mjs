@@ -39,6 +39,7 @@ const TRACK_BUILD = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
+  "js/track/scenery/cell-grid.js",
   "js/track/scenery/lamps.js",
   "js/track/scenery/build-props.js",
   // The shot table and the menu flyby ride this fetch (#7965, #7927 m4a). Neither is a

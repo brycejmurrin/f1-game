@@ -584,86 +584,6 @@
       }
     }
 
-    /* Fill the per-chunk lamp textures and switch the path on.
-     *
-     * Called by tlx.js when the bake changes (track, lamp set, or the PER-CHUNK
-     * LAMPS knob) — never per frame: the lamps are baked per track and the chunk
-     * bounds never move, which is the premise LampChunks is built on.
-     *
-     * setLampGrid(null) — or ANY input that will not fit the fixed textures —
-     * leaves lgOn at 0, and every fragment keeps the global lamp set. That is
-     * the picture TLX draws today, so a refusal here costs the feature and
-     * nothing else. It matters more than usual because no software adapter can
-     * show whether this path looks right.
-     *
-     * The stride-15 record is split exactly as updateFrame splits frame.lights
-     * above — pos 0..2, col 3..5, rad 6, dir 7..9, cone 10..12 — so the two
-     * sources cannot drift. */
-    function setLampGrid(info) {
-      if (!LGRID) return false;
-      const off = () => { U.lgOn.value = 0.0; return false; };
-      if (!info || !info.lights || !info.table || !info.grid) return off();
-      const L = info.lights, t = info.table, g = info.grid;
-      // The grid's concat: the table's plus the merged lists of shared cells
-      // (LampChunks.buildGrid) — its offsets point into THAT array.
-      const cat = g.concat || t.concat;
-      const nLamps = (L.length / 15) | 0;
-      if (!(nLamps > 0) || nLamps > LGRID.LAMPS) return off();
-      if (cat.length > LGRID.IDXW * LGRID.IDXW) return off();
-      if (!(g.gw > 0) || !(g.gh > 0) || g.gw > LGRID.G || g.gh > LGRID.G) return off();
-
-      // The shader bounds cell reads by lgSize. Every active grid cell is overwritten,
-      // and its indices reference only freshly packed lamps, including after a shrink.
-      const lt = LGRID.lampTex.image.data;
-      for (let i = 0; i < nLamps; i++) {
-        const o = i * 15, r = i * 16;            // 4 texels x RGBA
-        lt[r]      = L[o];     lt[r + 1]  = L[o + 1]; lt[r + 2]  = L[o + 2]; lt[r + 3]  = L[o + 6];
-        lt[r + 4]  = L[o + 3]; lt[r + 5]  = L[o + 4]; lt[r + 6]  = L[o + 5]; lt[r + 7]  = 0;
-        lt[r + 8]  = L[o + 7]; lt[r + 9]  = L[o + 8]; lt[r + 10] = L[o + 9];
-        lt[r + 11] = typeof LampBake !== "undefined" ? LampBake.liveOnlyAt(L, o) : 0;   // LIVE-ONLY
-        lt[r + 12] = L[o + 6]; lt[r + 13] = L[o + 10]; lt[r + 14] = L[o + 11]; lt[r + 15] = L[o + 12];
-      }
-      const it = LGRID.idxTex.image.data;
-      it.set(cat);
-      const gt = LGRID.gridTex.image.data;
-      // ROW BY ROW, through the shared helper, never a linear copy: the bake's
-      // row stride is g.gw (the occupied extent, a few dozen cells); the
-      // texture's is LGRID.G (256, fixed). The shader below reads ivec2(cx, cz),
-      // so a linear copy leaves every row but the first a zero pair and the
-      // per-chunk lamp path silently falls back to the global lamp set. See LampChunks.blitGrid for why this lives there.
-      // typeof: this file is evaluated standalone by the node tests, where the
-      // shared island is not loaded. Refusing the path is the documented
-      // fallback (see this function's header); throwing would take the frame.
-      if (typeof LampChunks === "undefined" || !LampChunks.blitGrid(g, gt, LGRID.G)) return off();
-      LGRID.lampTex.needsUpdate = LGRID.idxTex.needsUpdate = LGRID.gridTex.needsUpdate = true;
-      U.lgOrigin.value.set(g.gx0, g.gz0);
-      U.lgSize.value.set(g.gw, g.gh);
-      U.lgCell.value = info.cell > 0 ? info.cell : 72.0;
-      U.lgIdxW.value = LGRID.IDXW;
-      U.lgOn.value = 1.0;
-      return true;
-    }
-
-    /* Refresh ONLY the lamp colours of an installed grid (texel 1 of each lamp).
-     * The bake above is once per track, but colour is the one lane that moves:
-     * the switch-on warm-up, the twilight ramp, flicker and LAMP LEVEL all
-     * rewrite allLights rgb in place (frame-lights.js, signalled by
-     * allLightsGen). Without this the grid kept whatever colour the lamps had
-     * on the bake frame — mid warm-up at race start — so every per-chunk
-     * surface (and, since PER-CHUNK ROAD, the road) stayed dim for the whole
-     * race. WGX re-uploads on the same signal. */
-    function setLampGridColors(L) {
-      if (!LGRID || !(U.lgOn.value > 0.5) || !L) return false;
-      const nLamps = Math.min((L.length / 15) | 0, LGRID.LAMPS);
-      const lt = LGRID.lampTex.image.data;
-      for (let i = 0; i < nLamps; i++) {
-        const o = i * 15, r = i * 16 + 4;
-        lt[r] = L[o + 3]; lt[r + 1] = L[o + 4]; lt[r + 2] = L[o + 5];
-      }
-      LGRID.lampTex.needsUpdate = true;
-      return true;
-    }
-
     /* BRDF leaves (js/render/glx/shaders/glsl-lit.js) — plain node composition, inlined */
     // LAYOUT, not style. Each lobe (lamp, lamp clearcoat, sun, sun clearcoat)
     // and both env Fresnels inlined its own copy, and the fx program inlined
@@ -1152,6 +1072,9 @@
      *
      * lampTex is 4 texels per lamp on x: (pos,rad) (col,-) (dir,-) (geo). */
     const LGRID = (ctx.lampGrid && ctx.lampGrid.lampTex) ? ctx.lampGrid : null;
+    // Its CPU uploads (setLampGrid / setLampGridColors) live in tsl-lamp-grid.js (#9282); absent there, the path stays off.
+    const { setLampGrid, setLampGridColors } = window.TLXShaders.lampGrid ? window.TLXShaders.lampGrid(LGRID, U)
+      : { setLampGrid: () => false, setLampGridColors: () => false };
     /* BAKED LAMP POOLS. One RGBA16F tile atlas per track (LampBake.forTrack)
      * plus its tile indirection (NEAREST), each swapped into ONE texture node —
      * the node, not the texture, is what the graph holds, so a new track never

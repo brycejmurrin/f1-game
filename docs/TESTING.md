@@ -1013,31 +1013,13 @@ pins all of it. "Is my commit live?" is `git merge-base --is-ancestor <sha>
 
 ### Merge train (concurrent PRs)
 
-No agent merges, and there is no merge queue or one-PR-at-a-time rule: the
-flow is skill `steward` §Land ([land.md](../.claude/skills/steward/references/land.md)). A worker flips its PR ready and adds the
-`land` label; `land.yml` posts the `gate` commit status (`merge-gate.mjs`) and arms auto-merge. `gate` is the
-deploy branch's ONLY ruleset-required check; it requires `CI` green on the
-head. `pages.yml`'s concurrency group paces the trains. Before marking
-ready, the PR's owner runs `node tools/ci/ready-gate.mjs` (green tooling-fast evidence on the tip: the
-CI check-run named `Structural guards` — the aggregator after the
-`Structural guards (tooling A)` … `(tooling D)` shards — or a local
-full-suite stamp). There is no cap on ready PRs. GitHub bounds the LEGS
-(2026-10-15): a PR's `selected` legs each join one of LANES fleet-wide
-`concurrency: { group: selected-lane-<n>, queue: max }` groups (the lane is a
-field of every matrix row, `tools/ci/select-specs.mjs` LANES, its start
-rotated by run number), so at most LANES selected legs run across every
-PR at once and the rest wait without holding a runner or being
-cancelled (in no guaranteed order: the docs' own words); the train, the nightly, a dispatch and every leg of a PR plan of
-at most two legs (`SMALL_RUN_LEGS`, lane -1; #5536, `docs/notes/CI-LANE-WAIT-2026-11-18.md`) get a group of their own
-per leg and never wait behind PR work. Smoke has no lane (2026-10-16: one
-2.6-min job per run that never failed waited p90 17.5 min behind other PRs'
-smoke, the 2026-10-16 CI/CD review note (#2333) finding 6). Sync only as skill `steward` says (CONFLICTING/DIRTY, via `node tools/ci/sync-pr.mjs <branch>`);
-never enable auto-update-branch bots or a require-up-to-date protection rule
-(`land.yml`'s AUTO-SYNC went with merge-gate's `distance` row on 2026-11-03). `tools/ci/behind-ship.mjs` (at the end of
-Structural guards tooling B since 2026-10-15, PR only) prints how far the head is behind
-ship and emits a `::warning::` past `WARN_BEHIND` commits; it never fails the job.
-Deploy / Pages runs keep their own concurrency groups with
-`cancel-in-progress: false` so a publish is never cancelled by a later tick.
+No agent merges. A PR lands through skill `steward` §Land ([land.md](../.claude/skills/steward/references/land.md)):
+ready flip plus the `land` label; `land.yml` posts the `gate` status (`merge-gate.mjs`, the deploy branch's only
+required check) and green `land` PRs fold into a `train/*` PR (`tools/ci/merge-train.mjs`, D-035). Sync only through
+`sync-pr.mjs` (steward §Red); never an auto-update bot or a require-up-to-date rule.
+**Lanes:** each `selected` leg joins one of `LANES` `concurrency: { group: selected-lane-<n>, queue: max }` groups
+(`tools/ci/select-specs.mjs`, which records the count's history), so the rest wait without a runner; a plan of at most
+`SMALL_RUN_LEGS` legs, the train, the nightly and a dispatch get a group per leg (`docs/notes/CI-LANE-WAIT-2026-11-18.md`).
 
 ### CI aggregator and Selected specs (verdict) (#480 / #507)
 
