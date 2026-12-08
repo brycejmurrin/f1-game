@@ -2,7 +2,7 @@
 "use strict";
 
 const CarWheels = (function () {
-  // Matches PhysicsConsts.WHEEL_R / Car3D wheel radius (m). One home for the
+  // Matches PhysicsConsts.WHEEL_R / Car3D.AXLES.wheelY (m; car-axles-pin.test.mjs pins all three). One home for the
   // presentation spin math so createGarage and the race phase step cannot drift.
   const WHEEL_R = 0.34;
   const TWO_PI = Math.PI * 2;
@@ -53,7 +53,7 @@ const CarWheels = (function () {
   // Available on the first garage visit, before the race-session bundle loads.
   // Fitted mesh layers are built once; all rolling and steering use transforms.
   function createGarage(gfx) {
-    let key = "", meshes = null, matRef = null;
+    let key = "", meshes = null, matRef = null, ax = null;   // ax: Car3D.AXLES, read at prepare (this file evaluates first)
     const local = new Float32Array(16), world = new Float32Array(16);
     function release() {
       if (meshes && gfx.freeMesh) for (const mesh of meshes) gfx.freeMesh(mesh);
@@ -78,7 +78,7 @@ const CarWheels = (function () {
         if (gfx.freeMesh) for (const mesh of pending) gfx.freeMesh(mesh);
         throw error;
       }
-      meshes = pending; key = next;
+      meshes = pending; key = next; ax = Car3D.AXLES;
     }
     const opts = { doubleSided: true };
     function draw(base, distance, steer, material) {
@@ -94,8 +94,8 @@ const CarWheels = (function () {
           local.fill(0); local[0] = ca; local[2] = -sa;
           local[4] = sa * s; local[5] = c; local[6] = ca * s;
           local[8] = sa * c; local[9] = -s; local[10] = ca * c;
-          local[12] = side * (axle ? .76 : .79); local[13] = .34;
-          local[14] = axle ? -1.6 : 1.7; local[15] = 1;
+          local[12] = side * (axle ? .76 : .79); local[13] = ax.wheelY;
+          local[14] = axle ? ax.rearZ : ax.frontZ; local[15] = 1;
           M4.mulTo(world, base, local);
           gfx.draw(meshes[axle * 2 + fixed], world, opts);
         }
@@ -104,7 +104,7 @@ const CarWheels = (function () {
     return { prepare, draw, release };
   }
   function create(context) {
-    const { SURFACES, TYRE, INTAKE } = context;
+    const { SURFACES, TYRE, INTAKE, AXLES } = context;
     const { addTri, addQuad, addBox, addSpan } = context.geometry;
 
     // Wheel face profile. 2026 regs dropped the aero dish: the DEFAULT wheel is
@@ -805,7 +805,7 @@ const CarWheels = (function () {
     const atD = (f) => (...a) => a[10] == null ? f(...a) : CarGeometry.withDetail(a[10], () => f(...a));
     function buildWheel(w, bandColor, caliperColor, rimColor, grooved, tyreStyle, brakeStyle, wheelStyle, inkColor, rimSurf) {
       const out = { pos: [], nrm: [], col: [], mat: [], idx: [] };
-      addWheel(out, 0, 0, 0, 0.34, w || 0.34, bandColor, caliperColor, rimColor,
+      addWheel(out, 0, 0, 0, AXLES.wheelY, w || 0.34, bandColor, caliperColor, rimColor,
         grooved, tyreStyle, null, brakeStyle, wheelStyle, inkColor, rimSurf);
       return CarGeometry.weld(out);   // exact repeat corners merged (car3d.js build)
     }
@@ -834,7 +834,7 @@ const CarWheels = (function () {
       const rotating = { pos: [], nrm: [], col: [], mat: [], idx: [] };
       const fixed = { pos: [], nrm: [], col: [], mat: [], idx: [] };
       const width = w || 0.34;
-      addWheel(rotating, 0, 0, 0, 0.34, width, bandColor, caliperColor, rimColor,
+      addWheel(rotating, 0, 0, 0, AXLES.wheelY, width, bandColor, caliperColor, rimColor,
         grooved, tyreStyle, fixed, brakeStyle, wheelStyle, inkColor, rimSurf, wear);
       // Upright and hub carrier give the wishbones/caliper a visible termination.
       // The hub carrier the wishbones and caliper terminate in. It was a cube
