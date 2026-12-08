@@ -1270,6 +1270,8 @@
     "tests/unit/repick-caches.test.mjs",
     "// Instant-replay ring (js/camera/replay-buf.js): budget, wrap, restore, solo/net scrub gates. ~0.05 s.",
     "tests/unit/replay-buf.test.mjs",
+    "// Replay pair's fmtLap pinned to Dom.fmtLap(t,'—',3,true) byte for byte (#9207).",
+    "tests/unit/replay-fmtlap-pin.test.mjs",
     "tests/unit/report-server.test.mjs",
     "// W30: tests/helpers/require-tool.mjs — a missing external tool skips loudly (counted) or fails when the job opts in.",
     "tests/unit/require-tool.test.mjs",

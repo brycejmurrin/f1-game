@@ -24,6 +24,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 import { ROOT } from "../helpers/root.mjs";
@@ -51,7 +52,9 @@ function realCalendar() {
   return vm.runInContext(m[0] + "; REAL_2026", vm.createContext({ Object }));
 }
 
-const load = (extra = {}) => bootDataRealRace(extra, { placeLabel: true, teams: true });
+// The replay pair formats laps through Dom.fmtLap (#9207): a real Dom for the sandboxes below.
+const domFor = () => seedDom(vm.createContext({ Math, isFinite })).Dom;
+const load = (extra = {}) => bootDataRealRace({ Dom: domFor(), ...extra }, { placeLabel: true, teams: true });
 
 function rawBaku() {
   const raw = host(FIXTURE);
