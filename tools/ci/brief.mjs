@@ -6,9 +6,9 @@
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> [--sessions <list_sessions.json>] [--allow-merged]
 //   node tools/ci/brief.mjs role <role> [--account <key>]   (the environment id to pass to create_session; tests/data/fleet-roles.json, per Claude account)
-//   node tools/ci/brief.mjs reap --triggers <list_triggers.json> --blocks <comments.json|txt> [--sessions <list_sessions.json>]
+//   node tools/ci/brief.mjs reap [--triggers <list_triggers.json>] [--blocks <comments.json|txt>] [--sessions <list_sessions.json>]
 //   node tools/ci/brief.mjs orchestrator [--blocks <comments.json|txt>]   (the session to message: the newest block's)
-//   node tools/ci/brief.mjs lineage --sessions <list_sessions mine:true> [--blocks <comments.json|txt>] [--json]
+//   node tools/ci/brief.mjs lineage [--sessions <list_sessions mine:true>, default scratch/orch/sessions.json] [--blocks <comments.json|txt>] [--json]
 //   node tools/ci/brief.mjs send <orchestrator|session_…> <message…> [--blocks <comments.json|txt>] [--json]   (resolve at send time)
 //
 // WHY (retro 2026-11-25, item 10). Hand-written briefs dropped STOP AT and the tip state, left the human steps a diff
@@ -42,6 +42,10 @@
 // `env` is a ROLE from tests/data/fleet-roles.json (or its display name); the brief prints the resolved name, never
 // the id. A literal `env_…` id anywhere in a spec or a brief is refused (#7049): `role` prints the id for the launch.
 // `reap` is the FULL routine's step 0 (lib/roles.mjs reapActs): one `disable trig_…` line per stale routine trigger.
+// A bare `reap` works (2026-12-08 00:19Z it printed usage): without --blocks it reads #1780's comments; without
+// --triggers it takes the trigger ids that the ```orchestrator blocks of the last REAP_BLOCK_HOURS name under an older
+// session (blockTriggers: a rotated predecessor's routines); without --sessions it reads scratch/orch/sessions.json
+// when present. A saved `list_triggers {enabled:true}` page is still the full test (it sees triggers no block names).
 // `orchestrator` (#8019 A1) prints the newest ```orchestrator block's session on the Board issue (#1780), then its
 // lineage line: workers message THAT session, never an id copied into their brief (every rotation re-pointed 14-17
 // workers by hand). A brief therefore names no orchestrator session: `render` prints none and `lint` refuses a
@@ -86,7 +90,7 @@ import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, pars
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap --triggers <file> --blocks <file> [--sessions <file>] | orchestrator [--blocks <file>] | lineage --sessions <file> [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -466,6 +470,24 @@ export function fetchBoardTexts({ api = ghApi, newestOnly = false } = {}) {
 
 const flag = (argv, name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
 
+/** The orchestrator's saved sessions (status-board's input), the default --sessions of a bare `reap`. */
+export const REAP_SESSIONS = "scratch/orch/sessions.json";
+/** How far back a bare `reap` reads the block chain for a predecessor's routine triggers. */
+export const REAP_BLOCK_HOURS = 24;
+/** Trigger rows for reapActs from the ```orchestrator blocks alone: each `triggers:` id a block of the last `hours`
+ *  (before the newest block's `at`) names under a session other than the newest block's, as a recurring trigger bound
+ *  to that session; ids the newest block names are never listed. Pure. */
+export function blockTriggers(blocks, { hours = REAP_BLOCK_HOURS } = {}) {
+  const newest = newestBlock(blocks);
+  if (!newest) return [];
+  const keep = new Set(newest.triggers), since = (Date.parse(newest.at) || 0) - hours * 3600e3, out = new Map();
+  for (const b of blocks) {
+    if (b.session === newest.session || (Date.parse(b.at) || 0) < since) continue;
+    for (const id of b.triggers) if (!keep.has(id) && !out.has(id)) out.set(id, { id, name: `named by the block at ${b.at}`, enabled: true, persistent_session_id: b.session, cron_expression: "(block)" });
+  }
+  return [...out.values()];
+}
+
 function dupCheck({ kind, number, sessionsFile, log, listOpen, api, allowMerged = false }) {
   let sessions = [];
   if (sessionsFile) {
@@ -553,20 +575,30 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     return 0;
   }
   if (cmd === "reap") {
-    const tf = flag(rest, "--triggers"), bf = flag(rest, "--blocks"), sf = flag(rest, "--sessions");
-    if (!tf || !bf) { log(USAGE); return 2; }
-    let triggers, texts, sessions = [];
+    const tf = flag(rest, "--triggers"), bf = flag(rest, "--blocks");
+    let sf = flag(rest, "--sessions");
+    if (!sf) { try { if (read(REAP_SESSIONS)) sf = REAP_SESSIONS; } catch { /* none saved */ } }
+    let triggers = null, texts, sessions = [];
     try {
-      const tj = JSON.parse(read(tf));
-      triggers = Array.isArray(tj) ? tj : tj.triggers || tj.data || [];
-      texts = blockTexts(read(bf));
+      if (tf) { const tj = JSON.parse(read(tf)); triggers = Array.isArray(tj) ? tj : tj.triggers || tj.data || []; }
+      if (bf) texts = blockTexts(read(bf));
       if (sf) { const sj = JSON.parse(read(sf)); sessions = Array.isArray(sj) ? sj : sj.data || sj.sessions || []; }
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
+    if (!texts) {
+      const r = fetchBoardTexts({ api });
+      if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
+      texts = r.texts;
+    }
     let roles = null;
     try { roles = loadRoles(); } catch { /* the block's env-role is then unchecked */ }
     const { blocks, problems } = parseOrchestratorBlocks(texts, roles);
     problems.forEach((x) => log(`block: ${x}`));
+    if (!triggers) {
+      triggers = blockTriggers(blocks);
+      log(`note: no --triggers file: ${triggers.length} trigger id(s) from the blocks of the last ${REAP_BLOCK_HOURS} h (a disabled one repeats harmlessly; save list_triggers {enabled:true} for the full test)`);
+    }
     if (!sf) log("warning: no --sessions file: archived sessions NOT detected (save list_sessions and pass it)");
+    else if (sf === REAP_SESSIONS && !flag(rest, "--sessions")) log(`note: sessions from ${REAP_SESSIONS} (archived rows are dropped there: pass a fresh list_sessions page for the archived rule)`);
     if (!blocks.length) log("warning: no ```orchestrator block found: only the archived rule applies");
     const acts = reapActs({ blocks, triggers, sessions });
     acts.forEach((a) => log(a.line));
@@ -596,8 +628,14 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     return 0;
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
-    const bf = flag(rest, "--blocks"), sf = flag(rest, "--sessions");
-    if (cmd === "lineage" && !sf) { log(USAGE); return 2; }
+    const bf = flag(rest, "--blocks");
+    let sf = flag(rest, "--sessions");
+    // A bare `lineage` reads the saved sessions like a bare `reap` (surface audit S6); none saved is still a usage error.
+    if (cmd === "lineage" && !sf) {
+      try { if (read(REAP_SESSIONS)) sf = REAP_SESSIONS; } catch { /* none saved */ }
+      if (!sf) { log(`no --sessions file and no ${REAP_SESSIONS}: save list_sessions {mine:true} and pass it\n${USAGE}`); return 2; }
+      if (!rest.includes("--json")) log(`note: sessions from ${REAP_SESSIONS} (pass --sessions <fresh list_sessions page> for the current state)`);
+    }
     let texts, sessions = [];
     try {
       if (bf) texts = blockTexts(read(bf));

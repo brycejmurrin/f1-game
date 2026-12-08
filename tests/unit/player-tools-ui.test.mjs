@@ -7,12 +7,18 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { gameSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 const read = (name) => fs.readFileSync(new URL("../../" + name, import.meta.url), "utf8");
+// SettingsSearch derives its catalog from the SPEC rows' `search:` tuples (#7923 m17): load SPEC once.
+const SPEC = (() => {
+  const c = vm.createContext({ console });
+  for (const f of ["js/core/mat4.js", "js/core/save-schema-registry.js", "js/ui/settings-export.js"]) vm.runInContext(read(f), c, { filename: absSrc(f) });
+  return vm.runInContext("SettingsExport.SPEC", c);
+})();
 function host() {
   const dom = makeDom({ readyState: "loading" }), events = new Map();
   // The general mini DOM creates a missing id on lookup; these modules need
   // the browser's real absent-id result (not a phantom readout).
   dom.document.getElementById = (id) => dom.document.querySelector("#" + id);
-  const sb = { document: dom.document, Log: { info() {}, warn() {} }, setTimeout, clearTimeout,
+  const sb = { document: dom.document, Log: { info() {}, warn() {} }, SaveSchemaRegistry: { settingsSpec: SPEC }, setTimeout, clearTimeout,
     addEventListener: (t, fn) => { const list = events.get(t) || []; list.push(fn); events.set(t, list); },
     removeEventListener: (t, fn) => { events.set(t, (events.get(t) || []).filter((f) => f !== fn)); },
   };

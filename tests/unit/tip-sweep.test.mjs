@@ -1,0 +1,84 @@
+// @doc tip-sweep (#7907, D4 A on #7517): every 2 h, the browser groups no merge since their last sweep routed; tip-sweep.yml runs them and tip-alarm reads the verdict.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { execFileSync } from "node:child_process";
+import { parse as parseYAML } from "yaml";
+import { planGroup, planSweep, lastSweeps, sweepGroups, routeGroups, IGNORABLE, LANES, JOB_PREFIX, EXCLUDED } from "../../tools/ci/tip-sweep.mjs";
+import { WATCHED } from "../../tools/ci/tip-alarm.mjs";
+import { cleanEnv } from "../helpers/clean-env.mjs";
+
+/** A fixture router: each merge's files name the groups it routes (`route:A,B`). */
+const route = (files) => new Set(files.flatMap((f) => (f.match(/^route:(.*)$/)?.[1] || "").split(",").filter(Boolean)));
+const m = (sha, ...files) => ({ sha, files });
+const entry = (group, merges, o = {}) => ({ group, merges, at: "", red: false, ...o });
+
+test("Done-when: merges routing {A, B} out of {A, B, C, D} plan {C, D}; an unmoved tip plans nothing", () => {
+  // Each merge routes {A, B} (a merge routing only B after one routing A re-opens A: the next test).
+  const merges = [m("1111111111", "route:A,B"), m("2222222222", "route:A,B", "js/car/parts.js")];
+  const p = planSweep({ entries: ["A", "B", "C", "D"].map((g) => entry(g, merges)), route });
+  assert.deepEqual(p.include, [{ group: "C", lane: 1 }, { group: "D", lane: 2 }]);
+  assert.deepEqual(p.skipped.map((s) => s.group), ["A", "B"]);
+  assert.equal(p.reasons.C, "no merge since 11111111 routed it");
+  const still = planSweep({ entries: ["A", "B", "C", "D"].map((g) => entry(g, [])), route });
+  assert.deepEqual(still.include, []);
+  assert.equal(still.reasons.C, "the tip has not moved since its last sweep");
+});
+
+test("a merge that routes the group covers it only up to itself; a later unrouted runtime merge re-opens it", () => {
+  assert.equal(planGroup({ group: "A", merges: [m("1", "route:B"), m("2", "route:A")], route }).plan, false, "A's run covered the earlier merge too");
+  const d = planGroup({ group: "A", merges: [m("1", "route:A"), m("2", "route:B")], route });
+  assert.deepEqual(d, { plan: true, reason: "no merge since 2 routed it" });
+});
+
+test("docs-only merges move nothing; a red last sweep is re-run even on an unmoved tip, and goes first", () => {
+  assert.deepEqual(["docs/DECISIONS.md", ".claude/skills/a/SKILL.md", "js/car/parts.js", "tools/ci/tip-alarm.mjs"].map((f) => IGNORABLE.test(f)), [true, true, false, false]);
+  assert.deepEqual(planGroup({ group: "A", merges: [m("1", "docs/DECISIONS.md", "AGENTS.md")], route }), { plan: false, reason: "only docs moved since its last sweep" });
+  assert.deepEqual(planGroup({ group: "A", merges: [], red: true, route }), { plan: true, reason: "its last sweep was red" });
+  const p = planSweep({ route, max: 2, entries: [entry("B", [m("1", "js/car/parts.js")], { at: "2026-12-01T00:00:00Z" }), entry("C", [m("1", "js/car/parts.js")]), entry("Z", [], { red: true, at: "2026-12-07T00:00:00Z" })] });
+  assert.deepEqual(p.include.map((i) => i.group), ["Z", "C"], "red first, then the stalest base (never swept sorts first)");
+  assert.deepEqual(p.deferred, ["B"], "past the cap: deferred, its base kept for the next sweep");
+});
+
+test("lanes stay within the fleet-wide browser lanes", () => {
+  const p = planSweep({ route, max: 20, entries: Array.from({ length: 12 }, (_, i) => entry(`g${String(i).padStart(2, "0")}`, [m("1", "js/car/parts.js")])) });
+  assert.ok(p.include.every((i) => i.lane >= 1 && i.lane <= LANES));
+});
+
+test("lastSweeps: each group's newest verdict job sets its base; cancelled / skipped jobs and other jobs do not", () => {
+  const runs = [
+    { head_sha: "new", created_at: "t2", jobs: [{ name: "sweep A", conclusion: "failure" }, { name: "sweep B", conclusion: "cancelled" }, { name: "Plan the tip sweep", conclusion: "success" }] },
+    { head_sha: "old", created_at: "t1", jobs: [{ name: "sweep A", conclusion: "success" }, { name: "sweep B", conclusion: "success" }] },
+  ];
+  const s = lastSweeps(runs);
+  assert.deepEqual(s.get("A"), { sha: "new", red: true, at: "t2" });
+  assert.deepEqual(s.get("B"), { sha: "old", red: false, at: "t1" });
+  assert.equal(s.size, 2);
+});
+
+test("the real groups: browser groups with a file list, webkit excluded; perf-frametime routes from no js/ edit (B1b)", () => {
+  const groups = JSON.parse(fs.readFileSync(new URL("../../tests/groups.json", import.meta.url), "utf8")).groups;
+  const all = sweepGroups(groups);
+  const has = new Set(all);
+  assert.deepEqual(["perf-frametime", "ui", "test", ...EXCLUDED].map((g) => has.has(g)), [true, true, false, ...[...EXCLUDED].map(() => false)]);
+  assert.equal(routeGroups(["js/ui/hud.js"]).has("perf-frametime"), false, "the acceptance case: a HUD merge leaves perf-frametime unrouted");
+});
+
+test("tip-sweep.yml: schedule + dispatch on the deploy branch, plan → one `sweep <group>` job per group on the shared lanes; tip-alarm watches it", () => {
+  const wf = parseYAML(fs.readFileSync(new URL("../../.github/workflows/tip-sweep.yml", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(wf.on).sort(), ["schedule", "workflow_dispatch"]);
+  assert.deepEqual(wf.permissions, {});
+  assert.equal(wf.concurrency["cancel-in-progress"], false);
+  assert.equal(wf.jobs.plan.steps.at(-1).run, "node tools/ci/tip-sweep.mjs --github");
+  assert.equal(wf.jobs.sweep.name, `${JOB_PREFIX}\${{ matrix.group }}`);
+  assert.equal(wf.jobs.sweep.concurrency.group, "browser-group-lane-${{ matrix.lane }}");
+  assert.equal(wf.jobs.sweep.strategy["fail-fast"], false);
+  assert.equal(WATCHED["tip-sweep.yml"].sweepJobs, JOB_PREFIX);
+  const alarm = parseYAML(fs.readFileSync(new URL("../../.github/workflows/tip-alarm.yml", import.meta.url), "utf8"));
+  assert.equal(alarm.on.workflow_run.workflows.at(-1), wf.name);
+});
+
+test("--github with ADMIT=0 plans nothing and exits 0 (a busy pool defers, never reds)", () => {
+  const out = execFileSync(process.execPath, ["tools/ci/tip-sweep.mjs", "--github"], { cwd: new URL("../../", import.meta.url), encoding: "utf8", env: cleanEnv({ ADMIT: "0" }) });
+  assert.equal(out.split("\n")[0], "= tip-sweep 0 group(s): Linux queue busy (queue-depth --admit-optional): every group keeps its base for the next sweep");
+});

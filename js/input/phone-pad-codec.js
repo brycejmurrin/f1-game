@@ -188,14 +188,8 @@ const PhonePadCodec = (function () {
       ...(typeof id === "string" && PEER_ID_RE.test(id) ? { id } : {}),
       ...stamp(at) });
   }
-  // A fresh peer id: 128 random bits as hex (crypto where the page has it).
-  function makePeerId() {
-    const b = new Uint8Array(16);
-    let filled = false;
-    try { if (typeof crypto !== "undefined" && crypto.getRandomValues) { crypto.getRandomValues(b); filled = true; } } catch (_) { /* no CSPRNG */ }
-    if (!filled) for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
-    return Array.from(b, (v) => v.toString(16).padStart(2, "0")).join("");
-  }
+  // A fresh peer id: 128 random bits as lowercase hex (NetBytes binds at call time; both pages load it first).
+  const makePeerId = () => NetBytes.bytesToHexLower(NetBytes.randomBytes(16));
   function decodeEvent(text) {
     let o;
     try { o = JSON.parse(typeof text === "string" ? text : ""); } catch (e) { return null; }
@@ -257,7 +251,7 @@ const PhonePadCodec = (function () {
     if (!code) return null;
     try {
       const text = href != null ? String(href) : location.hash;
-      const m = text.slice(text.indexOf("#")).match(/(?:^#|&)relay=([^&]*)/);
+      const m = text.slice(Math.max(0, text.indexOf("#"))).match(/(?:^#|&)relay=([^&]*)/);
       const relay = m ? relayUrl(decodeURIComponent(m[1])) : null;
       return { code, relay, invalid: !!m && !relay };
     } catch (_) { return { code, relay: null, invalid: true }; }

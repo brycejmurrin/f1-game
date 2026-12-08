@@ -844,9 +844,9 @@ function create(G) {
   function openGuide(flavour) {
     const c = Career.data();
     buildGuide(flavour || (c ? c.flavour : "driver"));
-    $("career-guide").hidden = false;
+    Screens.go("career-guide");
   }
-  function closeGuide() { $("career-guide").hidden = true; }
+  function closeGuide() { Screens.go("career-guide", true); }
 
   // The NEW CAREER panes and the promise picker the offers sheet shares live in career-setup-ui.js (#7879 m3).
   const ambitionPicker = (cur, onPick) => CareerSetupUI.ambitionPicker(G, cur, onPick);
@@ -1452,8 +1452,8 @@ function create(G) {
     ScrollFade.refresh();
   }
 
-  function openOffers() { Log.info("ui", "CareerUI.openOffers"); buildOffers(); $("career-offers").hidden = false; }
-  function closeOffers() { Log.info("ui", "CareerUI.closeOffers"); $("career-offers").hidden = true; }
+  function openOffers() { Log.info("ui", "CareerUI.openOffers"); buildOffers(); Screens.go("career-offers"); }
+  function closeOffers() { Log.info("ui", "CareerUI.closeOffers"); Screens.go("career-offers", true); }
 
   // Sums over the cumulative c.tally, NOT the history archive: the archive keeps
   // only the last HISTORY_MAX seasons, so a total read off it stopped climbing
@@ -1536,8 +1536,8 @@ function create(G) {
     ScrollFade.refresh();
   }
 
-  function openHistory() { buildHistory(); $("career-history").hidden = false; }
-  function closeHistory() { $("career-history").hidden = true; }
+  function openHistory() { buildHistory(); Screens.go("career-history"); }
+  function closeHistory() { Screens.go("career-history", true); }
 
   function row(k, v) {
     const r = el("div", "cr-row");
@@ -1588,7 +1588,7 @@ function create(G) {
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
     build();
-    $("career").hidden = false;
+    Screens.go("career");
   }
   // origin: "title" (default — title-flow openCareerSlots) or "hub" (hub CAREER MODES).
   function openSlots(origin) {
@@ -1601,7 +1601,7 @@ function create(G) {
     armedImport = ""; pendingImport = null;
     draftFieldErr = null;
     build();
-    $("career").hidden = false;
+    Screens.go("career");
   }
   // close() is the one exit every path shares, so it is where the screen's
   // TRANSIENT state dies: the NEW CAREER draft, the slot it was borrowed from,
@@ -1613,7 +1613,7 @@ function create(G) {
   function close() {
     Log.info("ui", "CareerUI.close");
     ++backupReadGeneration;
-    $("career").hidden = true;
+    Screens.go("career", true);
     // A draft abandoned on any route out (a refused START sent it to the picker,
     // whose BACK lands here with draft already cleared) gives the borrowed EMPTY
     // slot back: left live, the title showed no career and a reload re-homed it.
@@ -1658,7 +1658,7 @@ function create(G) {
     }
     // (build() retitles this button per state — see buildSlotPanes/buildHubPanes.)
     close();
-    els.overlay.hidden = false;
+    Screens.go("overlay");
     G.flow = "gp"; G.session = "race";
     // ...and the third: a career weekend's qualifying classification must not
     // follow the player into the standalone SEASON the title screen offers next.

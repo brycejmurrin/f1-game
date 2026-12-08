@@ -159,6 +159,13 @@ var VoicePack = (() => {
   function create(G, opts) {
     codecs();   // start the probe now: it settles long before the first pack is asked for
     const base = (opts && opts.base) || "assets/voice/";
+    // AudioHost (#7407 item 1 c): RadioVoice passes the engine's record as a thunk (`opts.host`);
+    // the clock and context generation read it, else the GameAudio global (a harness fake).
+    // The clip API (decodeClip, radioVoice) stays on GameAudio, where specs observe it.
+    const hostOf = opts && typeof opts.host === "function" ? opts.host : null;
+    const audio = () => (hostOf && hostOf()) || GameAudio;
+    const ctxGen = () => { const a = audio(); return a.ctxGen ? a.ctxGen() : 0; };
+    const clock = () => audio().now();
     let tick = 0;        // LRU clock shared by every voice's clips
     const voices = {};   // id -> { state, man, bin, cache: Map, gen, failedAt }
     const wanted = new Set(); // latest keep/ensure intent, including queued tiers
@@ -342,7 +349,7 @@ var VoicePack = (() => {
     function decode(v, k) {
       // Decoded buffers belong to the AudioContext that made them; a rebuilt
       // context (GameAudio.rebuildCtx) starts the cache again.
-      const gen = GameAudio.ctxGen ? GameAudio.ctxGen() : 0;
+      const gen = ctxGen();
       if (v.gen !== gen) { v.cache.clear(); v.stamp.clear(); v.secs = 0; v.gen = gen; }
       const hit = v.cache.get(k);
       if (hit) { v.cache.delete(k); v.cache.set(k, hit); v.stamp.set(k, ++tick); return hit; }   // LRU touch
@@ -399,7 +406,7 @@ var VoicePack = (() => {
         if (!live[ch].h) return Infinity;
         end = Math.max(end, live[ch].end);
       }
-      return end > 0 ? Math.max(0, end - GameAudio.now()) : 0;
+      return end > 0 ? Math.max(0, end - clock()) : 0;
     }
 
     /** Speak `text` from voice `id` after `leadS`, if the pack covers all of it
@@ -415,22 +422,22 @@ var VoicePack = (() => {
       const ch = opt.channel || "radio";
       stop(ch);
       const v = voices[id];
-      const at = GameAudio.now() + Math.max(0, +opt.leadS || 0);
+      const at = clock() + Math.max(0, +opt.leadS || 0);
       let ended = false;
       const done = () => { if (!ended) { ended = true; if (opt.onEnd) opt.onEnd(); } };
       const release = () => { if (live[ch] === token) delete live[ch]; done(); };
       const token = { stop: done, end: at + pl.secs };
       live[ch] = token;
-      const gen0 = GameAudio.ctxGen ? GameAudio.ctxGen() : 0;
+      const gen0 = ctxGen();
       Promise.all(pl.seq.map((s) => (s.k ? decode(v, s.k) : s.p)))
         .then((parts) => {
           if (live[ch] !== token) return;                   // preempted while decoding
           // A context rebuilt mid-decode restarts its clock near 0: `at` is in
           // the old one and would schedule the line minutes ahead, holding the
           // channel (and the spotter) for all of it.
-          if ((GameAudio.ctxGen ? GameAudio.ctxGen() : 0) !== gen0) { release(); return; }
+          if (ctxGen() !== gen0) { release(); return; }
           if (opt.valid && !opt.valid()) { release(); return; }
-          const start = Math.max(at, GameAudio.now() + 0.02);
+          const start = Math.max(at, clock() + 0.02);
           // Decode time belongs to the original card, not a fresh budget.
           // If the whole line no longer fits, leave it written instead of
           // starting late and cutting it off in the middle of an instruction.
@@ -441,7 +448,7 @@ var VoicePack = (() => {
           token.h = h;
           token.stop = () => { h.stop(); done(); };
           token.end = h.end;
-          setTimeout(release, Math.max(0, (h.end - GameAudio.now()) * 1000) + 30);
+          setTimeout(release, Math.max(0, (h.end - clock()) * 1000) + 30);
           if (opt.onStart != null) {
             try {
               if (typeof opt.onStart === "function") opt.onStart();

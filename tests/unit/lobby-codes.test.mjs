@@ -209,6 +209,33 @@ test("codeFrom re-joins a fold after the mode separator and a short mid soft-wra
   assert.equal(LobbyCodes.codeFrom(code + "\nSent from my iPhone"), code);
 });
 
+// #9204 N1: each short crumb re-scanned forward for a long fragment, so a pasted
+// wall of short code-charset words was O(n²) on the main thread (28 s at 120 KB).
+test("codeFrom stays linear on 20k short tokens before a long fragment (#9204 N1)", () => {
+  const { LobbyCodes } = boot();
+  const code = "APEX1.s." + "Q".repeat(40);
+  const tail = "z".repeat(30);
+  const crumbs = Array.from({ length: 20000 }, (_, i) => "ab" + (i % 10));
+  const text = code + " " + crumbs.join(" ") + " " + tail;
+  LobbyCodes.codeFrom(code + " ab " + tail);                    // warm the JIT
+  const t0 = performance.now();
+  const out = LobbyCodes.codeFrom(text);
+  const outTail = LobbyCodes.codeFrom(text, true);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 50, `two passes over 20k tokens took ${ms.toFixed(1)} ms`);
+  assert.equal(out, code + crumbs.join("") + tail, "crumbs before a long fragment still join, as before");
+  assert.equal(outTail, out);
+  // And with no long fragment ahead, the first short crumb still ends the code.
+  assert.equal(LobbyCodes.codeFrom(code + " " + crumbs.join(" ")), code);
+  // The look-ahead keeps the old forward scan's stops: punctuation on a crumb
+  // ends the code; a non-code token between a crumb and a long fragment hides it.
+  assert.equal(LobbyCodes.codeFrom(code + " ab " + tail), code + "ab" + tail);
+  assert.equal(LobbyCodes.codeFrom(code + " ab. " + tail), code);
+  assert.equal(LobbyCodes.codeFrom(code + " ab cd. " + tail), code + "ab", "a crumb ending in punctuation stops the join");
+  assert.equal(LobbyCodes.codeFrom(code + " ab ?? " + tail), code);
+  assert.equal(LobbyCodes.codeFrom("(" + code + " ab " + tail + ")"), code + "ab" + tail);
+});
+
 // L8-e: a share sheet that fails (not cancelled) has SPENT the tap; Safari then
 // refuses a clipboard write. Try the copy once, and if it fails say which tap
 // will work instead of "Could not copy".

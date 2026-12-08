@@ -268,17 +268,17 @@ test("attach builds a fixed graph; update allocates no nodes", () => {
   assert.equal(created(), 0, "no per-frame AudioNode allocations");
 });
 
-test("GameAudioSignal.lastHost is published for the crowd leaf", () => {
-  const { ctx } = countingContext();
-  const bus = ctx.createGain();
-  const sb = { Math, console, Object, Array, Number, isFinite, Float32Array, CrowdAudio: undefined };
-  sb.window = sb;
-  const vctx = vm.createContext(sb);
-  vm.runInContext(SIGNAL, vctx, { filename: absSrc("js/audio/signal.js") });
-  const GameAudioSignal = vm.runInContext("GameAudioSignal", vctx);
-  const host = { context: () => ctx, bus: () => bus, sfxOk: () => true, now: () => 0 };
-  GameAudioSignal.create(host);
-  assert.equal(GameAudioSignal.lastHost(), host);
+test("the AudioHost record's lowTier picks the cheer pool (#7407 item 1)", () => {
+  const { CrowdAudio, ctx, bus } = boot();
+  const base = { context: () => ctx, bus: () => bus, sfxOk: () => true, now: () => ctx.currentTime };
+  CrowdAudio.bindHost(Object.assign({}, base, { lowTier: () => true }));
+  CrowdAudio.detach();
+  CrowdAudio.attach(ctx, bus);
+  assert.equal(CrowdAudio._cheerPool(), 2, "a low-tier host gets the mobile pool");
+  CrowdAudio.bindHost(Object.assign({}, base, { lowTier: () => false }));
+  CrowdAudio.detach();
+  CrowdAudio.attach(ctx, bus);
+  assert.equal(CrowdAudio._cheerPool(), 4, "a desktop host gets the desktop pool");
 });
 
 test("setGridIdle and stopEngine silence the bed", () => {

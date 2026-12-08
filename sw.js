@@ -562,7 +562,9 @@ async function matchPreferCurrent(req, accept, found) {
   let ordered;
   try { ordered = await cacheOrder(); } catch (_) { ordered = []; }
   for (const name of ordered) {
-    const hit = await caches.match(req, { cacheName: name });
+    // A rejected match must not reject respondWith while the network is up (#9136 M2, sibling of #6633 L4).
+    let hit;
+    try { hit = await caches.match(req, { cacheName: name }); } catch (_) { continue; }
     if (hit && (!accept || await accept(hit))) {
       if (found) found.name = name;
       return hit;

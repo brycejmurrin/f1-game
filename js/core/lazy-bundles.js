@@ -400,11 +400,14 @@ function ensureTrackBuild() {
 // Resolves true once the closure is resident, false when it is not: the caller
 // can tell, because Tracks.build() of a circuit whose closure never landed is a
 // bare world; game.js marks it (builtTrackBare) and the next load rebuilds it
-// once a later ask lands the closure (#3570). It does not throw — a bare world is playable, a rejection at the
-// title is the red overlay. ONE fetch per ask, no in-call retry: a failed
-// script is a completed request (the track has fallback scenery, and
-// session-entry-vm holds the request to prove a start survives it); the next
-// ask fetches again, so nothing is negatively cached.
+// once a later ask lands the closure (#3570). A missing closure is not a
+// throw (a bare world is playable), but a circuit payload that cannot load
+// rejects through ensureCircuit, so callers catch it (raceAssets' title
+// prefetch does: an uncaught rejection there is the red overlay). The closure is one non-strict fetchScenery per ask, which
+// runs the loader's transient RETRY_MS retries; a script that still fails is a
+// completed request (the track has fallback scenery, and session-entry-vm holds
+// the request to prove a start survives it); the next ask fetches again, so
+// nothing is negatively cached.
 async function ensureScenery(idx) {
   // Track-build toolkit BESIDE the path/scenery fetches: one critical-path
   // round trip on a cold first build (perf hunt 2 T5).
@@ -682,13 +685,14 @@ function prefetchAudio() {
   for (let i = 0; i < au.files.length; i++) {
     const src = au.files[i];
     if (audioPrefetched.has(src)) continue;
-    audioPrefetched.add(src);
+    audioPrefetched.add(src);   // in flight: a second idle does not double it; a miss clears it below (#9138 M2)
     // The key inject() will ask for (content hash when deployed), so the prefetch is the hit.
     const href = typeof ScriptLoader !== "undefined" && ScriptLoader.url ? ScriptLoader.url(src) : src + "?v=" + (window.__APEX_BUILD || 0);
+    const miss = () => { audioPrefetched.delete(src); };
     try {
       fetch(href, { priority: "low", credentials: "same-origin", mode: "cors" })
-        .then((r) => r.arrayBuffer()).catch(() => {});
-    } catch (_) { /* a throwing fetch shim: the gesture load still works */ }
+        .then((r) => (r && r.ok ? r.arrayBuffer() : miss())).catch(miss);
+    } catch (_) { miss(); /* a throwing fetch shim: the gesture load still works */ }
   }
 }
 function restoreOnEngine() {
@@ -838,7 +842,9 @@ function ensureAudio() {
       }
     } catch (e) {
       Log.error("audio", "the audio ready hook threw: " + (e && e.message));
-      audioLoad = null;   // scripts landed: no fetch to cool down, the next gesture retries the part that threw (audit4 F1)
+      // Scripts landed, so a retry refetches nothing, but it re-runs and re-logs the part that threw:
+      // the gesture cooldown holds it to one retry per AUDIO_RETRY_MS (audit4 F1, #9138 M1).
+      audioLoadFailed();
       return false;
     }
     // Crowd ambience (Radio r9): bind the live G façade without touching game.js.
@@ -1000,7 +1006,6 @@ function bootPerfRig(bind) {
   bindPerfRig();
   if (perfResumePending()) ensurePerfRig();
   else scheduleIdle(() => { ensurePerfRig(); }, 3000);
-  return _perfLoad;
 }
 
 // THE RACE PAYLOAD (LAZY_RACE in tools/manifest.cjs). NOT awaited at boot, on

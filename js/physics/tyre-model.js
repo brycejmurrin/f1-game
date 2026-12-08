@@ -420,6 +420,32 @@ const TyreModel = (function () {
   // Track surface above air temperature by weather. Dry asphalt under sun is
   // the biggest delta; rain closes the gap.
   const T_TRACK_DELTA = { dry: 18, overcast: 10, fog: 5, wet: 3, rain: 1 };
+  /** Track/air temperature for the current conditions. While a weather arc
+   *  runs it moves WITH the arc, as the road's wetness does (TyreModel
+   *  wetness): read off raceWeather alone it jumped 30 -> 13 C on the tick
+   *  the weather flipped, minutes before the road was wet. */
+  const tAmb = (w) => T_AMBIENT[asRain(w)] ?? T_AMBIENT.dry;
+  const tTrackDelta = (w) => T_TRACK_DELTA[asRain(w)] ?? T_TRACK_DELTA.dry;
+  // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
+  // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
+  // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
+  const TAU_DRY = 36;
+  function arcFrac(arc) {
+    if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / TAU_DRY);
+    return clamp(arc.t / arc.dur, 0, 1);
+  }
+  // A re-targeted arc starts at amb0/trk0, the temperatures when armed (arcTemps of the arc it replaced, #9140 H3).
+  function ambientAt(arc, weather) {
+    if (!(arc && arc.dur > 0 && arc.from && arc.to)) return tAmb(weather);
+    const a0 = arc.amb0 ?? tAmb(arc.from);
+    return a0 + (tAmb(arc.to) - a0) * arcFrac(arc);
+  }
+  function trackTempAt(arc, weather, a) {
+    if (!(arc && arc.dur > 0 && arc.from && arc.to)) return a + tTrackDelta(weather);
+    const d0 = arc.trk0 != null ? arc.trk0 - arc.amb0 : tTrackDelta(arc.from);
+    return a + d0 + (tTrackDelta(arc.to) - d0) * arcFrac(arc);
+  }
+  const arcTemps = (arc, amb0 = ambientAt(arc)) => ({ amb0, trk0: trackTempAt(arc, 0, amb0) });
   // The carcass follows the surface slowly and sheds heat slowly: a ~35 s time
   // constant against the surface's ~9 s. That gap IS the graining/blistering
   // distinction — the surface can be cold while the core is fine, and the core
@@ -879,41 +905,10 @@ const TyreModel = (function () {
     // more circuits is docs/notes/TYRE-SEVERITY-AUTHORING-2026-09-30.md; do not
     // invent per-track numbers here.
     const SEVERITY_DEFAULT = 1.0;
-    /** Track/air temperature for the current conditions. While a weather arc
-     *  runs it moves WITH the arc, as the road's wetness does (TyreModel
-     *  wetness): read off raceWeather alone it jumped 30 -> 13 C on the tick
-     *  the weather flipped, minutes before the road was wet. */
-    function tAmb(w) { const t = T_AMBIENT[asRain(w)]; return t == null ? T_AMBIENT.dry : t; }
-    function tTrackDelta(w) { const d = T_TRACK_DELTA[asRain(w)]; return d == null ? T_TRACK_DELTA.dry : d; }
-    // The *At forms take the env's values as arguments: update() runs for every car every step and each env
-    // read is a getter call, so it reads each value once and hands
-    // them down — ambient was read twice per car through trackTemp() (PERF-HUNT-2 S4/S7). Same arithmetic.
+    // The *At forms take env values as arguments: update() reads each getter once per car (PERF-HUNT-2 S4/S7).
     function ambient() { return ambientAt(env.weatherArc, env.raceWeather); }
-    // Progress of the temperature blend. A local shower (arc.cell) outlives its ramp and then dries back to the
-    // start weather with weather-arc.js's TAU_DRY lag; holding f = 1 until the arc let go stepped the air 13 -> 30 C
-    // and the asphalt 14 -> 48 C in one tick (R1, LIVE-DEBUGGER-RACE-2026-10-16).
-    const TAU_DRY = 36;
-    function arcFrac(arc) {
-      if (arc.cell && arc.t >= arc.cell.life) return Math.exp(-(arc.t - arc.cell.life) / TAU_DRY);
-      return clamp(arc.t / arc.dur, 0, 1);
-    }
-    function ambientAt(arc, weather) {
-      if (arc && arc.dur > 0 && arc.from && arc.to) {
-        const f = arcFrac(arc);
-        return tAmb(arc.from) + (tAmb(arc.to) - tAmb(arc.from)) * f;
-      }
-      return tAmb(weather);
-    }
     /** Asphalt temperature (°C): ambient plus a weather-keyed surface delta. */
     function trackTemp() { const arc = env.weatherArc, weather = env.raceWeather; return trackTempAt(arc, weather, ambientAt(arc, weather)); }
-    function trackTempAt(arc, weather, a) {
-      if (arc && arc.dur > 0 && arc.from && arc.to) {
-        const f = arcFrac(arc);
-        const d = tTrackDelta(arc.from) + (tTrackDelta(arc.to) - tTrackDelta(arc.from)) * f;
-        return a + d;
-      }
-      return a + tTrackDelta(weather);
-    }
 
     function severity() { return severityAt(env.track); }
     function severityAt(track) {
@@ -1171,7 +1166,7 @@ const TyreModel = (function () {
     gripFor, humanLoad, aiLoad, fuelFrac, freeze, thaw, frozen: (c) => frozenOf(c),
     optTemp, warmRate, stepTemp, tempGrip, stepGrain, stepBlister,
     axleShare, AXLE_LONG, AXLE_REST, BB_REF, brakeBeta, brakeFront,
-    T_AMBIENT, T_TRACK_DELTA, T_BLANKET, T_OPT_MID, T_WINDOW,
+    T_AMBIENT, T_TRACK_DELTA, arcTemps, T_BLANKET, T_OPT_MID, T_WINDOW,
     HEAT_K, HEAT_ROLL, HEAT_SLIP, SINK_TRACK, SEVERITY_DEFAULT: 1.0,
     GRAIN_GRIP, BLIST_GRIP, BLIST_OVER,
     classRecord, optionRecord, applyCompound, startRecord, AI_CLASS, codeForLife, treadFor, treadOf, carGrip, classForTread, wetness, weatherGrip, WET_ROAD, RAIN,

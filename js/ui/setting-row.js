@@ -346,5 +346,8 @@ window.SettingRow = (function () {
   /* [["auto", "AUTO"], …] from a plain value list. */
   const labels = (list) => list.map((v) => [v, S(v).toUpperCase()]);
 
-  return { parts, paint, disable, optionDisabled, value, wire, build, labels, numberInput, noPicker };
+  // At its default a value saves as null, so a later default change reaches the player (#7923 m19).
+  function saveDelta(store, key, value, atDefault) { store.set(key, atDefault ? null : value); }
+
+  return { parts, paint, disable, optionDisabled, value, wire, build, labels, numberInput, noPicker, saveDelta };
 })();

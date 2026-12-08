@@ -46,6 +46,7 @@ const fs = require("fs");
 const path = require("path");
 const { buildContext, shipped, primKey, ROOT, RAW_FRAME } = require("../lib/track-build-vm.cjs");
 const coplanar = require("./coplanar-audit.cjs");
+const { overCaps, lowerCaps } = require("../lib/cap-ratchet.cjs");
 const footprint = require("./footprint-support.cjs");
 
 const BASELINE = path.join(ROOT, "tests", "data", "scenery-audit-baseline.json");
@@ -269,10 +270,8 @@ function readBaseline() {
 function overBaseline(results, base) {
   const out = [];
   for (const r of results)
-    for (const c of CHECKS) {
-      const cap = (base[c] || {})[r.id] || 0;
-      if (r.counts[c] > cap) out.push(`${r.id} ${c}: ${r.counts[c]} > baseline ${cap}`);
-    }
+    for (const c of CHECKS)
+      for (const o of overCaps({ [r.id]: r.counts[c] }, base[c])) out.push(`${r.id} ${c}: ${o.n} > baseline ${o.cap}`);
   return out;
 }
 
@@ -353,11 +352,8 @@ function main() {
     let lowered = 0;
     for (const c of CHECKS) {
       base[c] = base[c] || {};
-      for (const r of results) {
-        const had = Object.prototype.hasOwnProperty.call(base[c], r.id);
-        if (!had && argv.includes("--seed")) { base[c][r.id] = r.counts[c]; continue; }
-        if (had && r.counts[c] < base[c][r.id]) { base[c][r.id] = r.counts[c]; lowered++; }
-      }
+      if (argv.includes("--seed")) for (const r of results) if (!Object.prototype.hasOwnProperty.call(base[c], r.id)) base[c][r.id] = r.counts[c];
+      lowered += lowerCaps(base[c], Object.fromEntries(results.map((r) => [r.id, r.counts[c]]))).length;
       base[c] = Object.fromEntries(Object.entries(base[c]).filter(([, v]) => v > 0).sort((a, b) => a[0] < b[0] ? -1 : 1));
     }
     fs.writeFileSync(BASELINE, JSON.stringify(base, null, 2) + "\n");

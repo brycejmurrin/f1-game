@@ -1,5 +1,6 @@
 /** @doc Manage repository-scoped Cursor Cloud agents and runs. */
 import { randomUUID } from "node:crypto";
+import { validateHarnessWriteCredential } from "./apex-harness-accounts.mjs";
 import { boundedBody, cursorAgentId, cursorInScope, readOrigin, remoteReader, resourceId } from "./apex-harness-sessions.mjs";
 
 const source = "cursor-cloud-api";
@@ -96,9 +97,8 @@ export async function controlCursor(args, { root, signal, mock, env = process.en
     if (mock || args.dryRun) return { ok: true, dryRun: true, ...target, ...(ref ? { ref } : {}) };
     const writeKey = env.APEX_CURSOR_WRITE_API_KEY?.trim();
     if (!writeKey) return fail("missing_credential", "Bind a dedicated, repository-scoped APEX_CURSOR_WRITE_API_KEY on the MCP host.");
-    if (writeKey === env.CURSOR_API_KEY?.trim()) {
-      return fail("credential_scope_required", "APEX_CURSOR_WRITE_API_KEY must be different from the key used for Cursor reads.");
-    }
+    const credential = validateHarnessWriteCredential(env, writeKey);
+    if (!credential.ok) return fail(credential.error, credential.message);
     const headers = { Authorization: `Bearer ${writeKey}` };
     const read = remoteReader(base, headers, fetchImpl, requestSignal);
     let route = "/v1/agents";
