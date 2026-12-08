@@ -235,8 +235,8 @@ const DockToolbar = (() => {
       else editBar.removeAttribute?.("data-testing");
       const field = key => editBar.querySelector("[data-k=" + key + "]");
       field("test").textContent = testing ? "End test" : "Test controls";
-      field("test").setAttribute("aria-pressed", String(testing));
-      field("link").setAttribute("aria-pressed", String(linked));
+      Dom.paintPressed(field("test"), testing);
+      Dom.paintPressed(field("link"), linked);
       field("cutout").value = guide;
       const scheme = getScheme();
       const options = field("target").options || [];
@@ -383,7 +383,7 @@ const DockToolbar = (() => {
         cancelDrag(); testing = !testing; contacts.clear(); lastHandoff = ""; paintTest(); paintBar();
       });
       if (switchToHud) {
-        mk("switch", "HUD", "Arrange HUD panels", async () => {
+        Dom.paintPressed(mk("switch", "HUD", "Arrange HUD panels", async () => {
           const button = editBar.querySelector("[data-k=switch]"), generation = focusGeneration;
           const active = () => visible && generation === focusGeneration;
           button.disabled = true;
@@ -394,7 +394,7 @@ const DockToolbar = (() => {
             status.hidden = false;
             button.focus?.();
           }
-        }).setAttribute("aria-pressed", "false");
+        }), false);
       }
       mk("cancel", "Cancel", "Cancel arrangement edits", () => close(false)).id = "dock-edit-cancel";
       doneBtn = mk("done", "Apply", "Apply arrangement edits", () => close());
@@ -709,7 +709,7 @@ const DockToolbar = (() => {
       if (on) toolsButton?.focus?.({ preventScroll: true });
       const btn = $("pm-dock-reposition");
       if (btn) {
-        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        Dom.paintPressed(btn, on);
         btn.textContent = on ? "DONE REPOSITIONING" : "REPOSITION TOUCH CONTROLS";
         if (!on && restore !== false) {
           const target = opener?.isConnected && opener !== document.body ? opener : btn;

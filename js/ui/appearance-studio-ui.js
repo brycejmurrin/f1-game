@@ -216,8 +216,8 @@ const AppearanceStudioBody = (function () {
     const regional = scope === "screen";
     const wheel = regional && profileTarget === "wheel";
     const placementOnly = layoutOnly(scope);
-    ui.scopeGlobal.setAttribute("aria-pressed", String(!regional));
-    ui.scopeScreen.setAttribute("aria-pressed", String(regional));
+    Dom.paintPressed(ui.scopeGlobal, !regional);
+    Dom.paintPressed(ui.scopeScreen, regional);
     ui.scopeTarget.disabled = !regional;
     ui.scopeTargetRow.hidden = !regional;
     ui.reset.textContent = regional ? "Reset " + pageLabel() : "Reset all appearance";
@@ -230,10 +230,10 @@ const AppearanceStudioBody = (function () {
   }
   function render() {
     if (!ui) return; const s = snapshot();
-    for (const c of ui.choices) for (const { id, b } of c.list) b.setAttribute("aria-pressed", String(s[c.key] === id));
-    for (const { id, b } of ui.presets) b.setAttribute("aria-pressed", String(activePreset === id));
-    for (const { id, b } of ui.pages) b.setAttribute("aria-pressed", String(previewPage === id));
-    for (const { id, b } of ui.shapes) b.setAttribute("aria-pressed", String(previewShape === id));
+    for (const c of ui.choices) for (const { id, b } of c.list) Dom.paintPressed(b, s[c.key] === id);
+    for (const { id, b } of ui.presets) Dom.paintPressed(b, activePreset === id);
+    for (const { id, b } of ui.pages) Dom.paintPressed(b, previewPage === id);
+    for (const { id, b } of ui.shapes) Dom.paintPressed(b, previewShape === id);
     ui.previewWrap.dataset.shape = previewShape;
     ui.undo.disabled = !undoStack.length; ui.delete.disabled = !selectedProfile; ui.load.disabled = !selectedProfile;
     renderScope();
@@ -320,7 +320,7 @@ const AppearanceStudioBody = (function () {
     function selectSection(active) {
       for (const {view, tab} of sectionsByButton) {
         view.hidden = view !== active;
-        tab.setAttribute("aria-pressed", String(!view.hidden));
+        Dom.paintPressed(tab, !view.hidden);
       }
     }
     selectSection(themes);
