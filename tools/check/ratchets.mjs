@@ -115,10 +115,7 @@ export const TREE_METRICS = {
   eagerScripts: async () => (await import("./boot-wall.mjs")).wallNow().scripts,
   eagerCodeBytes: async () => (await import("./boot-wall.mjs")).wallNow().codeBytes,
   eagerBytes: async () => (await import("./boot-wall.mjs")).wallNow().bytes,   // retired (RETIRED_TREE)
-  implicitAsserts: async () => {
-    const { audit } = await import("../ci/assert-audit.mjs");
-    return audit().flatMap((r) => r.tests).filter((t) => !t.skipped && t.verdict === "implicit").length;
-  },
+  implicitAsserts: async () => (await import("./tree-counts.mjs")).implicitAssertsNow(),
   twinDebt: async () => (await (await import("../ci/twinned-specs.mjs")).twinDebt()).length,
   assertPins: async () => pinCount("assertPins"),
   assertPinsAll: async () => pinCount("assertPinsAll"),
@@ -834,14 +831,15 @@ export function verdict(rows, { looseAdvisory: advisory = false } = {}) {
 /** `--only <re>` / `--failing` triage (#8056 P5): the rows whose "file metric" matches `only` (all when null), and
  *  with `failing` only the OVER and LOOSE ones; each moved row carries the exact cure command. PURE. */
 export const RAISE_CURE = 'node tools/check/ratchets.mjs --update --fragment --reason="<why>"';
-export function triage(v, { only = null, failing = false } = {}) {
+export function triage(v, { only = null, failing = false, branch = null } = {}) {
+  const exact = exactCure(branch);
   const re = only == null ? null : new RegExp(only);
   const pick = (r) => !re || re.test(`${r.file} ${r.metric}`);
   const bad = new Set([...v.over, ...v.loose]);
   const rows = (failing ? [...bad] : v.rows).filter(pick);
   const lines = rows.map((r) => v.over.includes(r)
     ? `OVER   ${overLine(r)} — extract, or raise it: ${RAISE_CURE}`
-    : v.loose.includes(r) ? `LOOSE  ${looseLine(r)} — ${r.slackMax === 0 ? EXACT_CURE : "node tools/check/ratchets.mjs --update --lower-only"}`
+    : v.loose.includes(r) ? `LOOSE  ${looseLine(r)} — ${r.slackMax === 0 ? exact : "node tools/check/ratchets.mjs --update --lower-only"}`
       : `OK     ${r.file} ${r.metric}: ${r.value} / ceiling ${r.ceiling}`);
   const ok = !rows.some((r) => v.over.includes(r) || (!v.looseAdvisory && v.loose.includes(r)));
   return { ok, rows, lines: lines.length ? lines : [`ratchets: no ${failing ? "failing " : ""}row${only == null ? "" : ` matches /${only}/`}`] };
@@ -977,15 +975,20 @@ export async function autoRaise({ maxRaise = 40, dryRun = false, data = load(), 
              raised: v.over.map((r) => ({ file: r.file, metric: r.metric })),
              lowered: v.loose.map((r) => ({ file: r.file, metric: r.metric })) };
   }
-  let rows;
+  let rows, taken = null;
   if (name) {
     rows = bookPins(await attributeTree(await measure(data), { name }), v.over);
-    await writeFragment(name, scopeToBranch(updateReceipt(rows).changes));
+    taken = scopeToBranch(updateReceipt(rows).changes);
+    await writeFragment(name, taken);
   } else rows = await update(data);
   const key = (r) => `${r.file} ${r.metric}`;
   const raised = rows.filter((r) => v.over.some((o) => key(o) === key(r)));
-  const lowered = rows.filter((r) => v.loose.some((o) => key(o) === key(r)));
-  return { ok: true, raised, lowered, blocked: [] };
+  // A topic fragment lowers only what scopeToBranch took (the branch's own drop); a LOOSE row it left is `kept`, so
+  // the hook never claims a lowering it did not write (friction 2026-12-08 r2 row 1).
+  const wrote = (r) => !taken || taken.some((t) => key(t) === key(r));
+  const lowered = rows.filter((r) => v.loose.some((o) => key(o) === key(r)) && wrote(r));
+  const kept = rows.filter((r) => v.loose.some((o) => key(o) === key(r)) && !wrote(r));
+  return { ok: true, raised, lowered, kept, blocked: [] };
 }
 
 /** The ceiling of a raw entry (a bare number or {ceiling, slack}). */
@@ -1117,6 +1120,17 @@ export function pacificDate(now = new Date()) {
  *  that measured against its merge base negotiates bytes that are not its own. */
 export const EXACT_CURE = "exact ceiling (slack 0): measure against the TIP (sync-pr when behind), not the merge base; "
   + "a count that fell: node tools/check/ratchets.mjs --update --lower-only --absolute";
+
+/** The exact-ceiling cure for `branch` (friction 2026-12-08 r2 row 1). EXACT_CURE's `--absolute` writes ratchets.json,
+ *  which only the deploy branch (or a detached HEAD) may; on a topic branch the cure is the branch's own fragment,
+ *  which the commit hook writes on the way through, and a drop the tip made is a sync. */
+export function exactCure(branch) {
+  const name = fragmentName(branch);
+  if (!name) return EXACT_CURE;
+  return "exact ceiling (slack 0): this branch's own drop is its fragment's, never ratchets.json: "
+    + `node tools/check/ratchets.mjs --update --lower-only (writes ${FRAG_REL}/${name}; the commit hook does it at commit); `
+    + `a drop it did not make (the tip moved): node tools/ci/sync-pr.mjs ${branch}`;
+}
 
 /** `--base <ref>`: every ceiling that moved since <ref>. A loosened slack, or a
  *  deleted entry whose file still exists, blocks like a raise past the absorb
@@ -1308,8 +1322,12 @@ async function main() {
     const maxRaise = auto.includes("=") ? (Number(auto.split("=")[1]) || 40) : 20;
     const r = await autoRaise({ maxRaise });
     for (const x of r.raised) console.log(`RAISED ${x.file} ${x.metric}: ${x.ceiling} -> ${x.value} (+${x.value - x.ceiling}, within the ${maxRaise}-line auto-raise; it is in this commit's diff: ${fragmentName(currentBranch()) ? `tests/data/ratchets.d/${fragmentName(currentBranch())}` : "tests/data/ratchets.json"})`);
-    for (const x of r.lowered) console.log(`LOWERED ${x.file} ${x.metric}: ${x.ceiling} -> ${x.value}`);
-    for (const x of r.blocked) console.log(`OVER   ${x.file} ${x.metric}: ${x.value} > ceiling ${x.ceiling} (+${x.over}) — ${x.reason}: ${x.tree || x.slackMax === 0 ? "shrink it back" : "extract"}, or raise it deliberately (node tools/check/ratchets.mjs --update --fragment --reason="<why>") and say why in the commit${x.slackMax === 0 ? ` — ${EXACT_CURE}` : ""}`);
+    const branch = currentBranch();
+    // A tree lowering stops at the branch's own drop (ownMin, mergeFragment); the rest is the tip's.
+    const to = (x) => (x.tree && x.ownMin < 0 ? Math.max(x.value, x.ceiling + x.ownMin) : x.value);
+    for (const x of r.lowered) console.log(`LOWERED ${x.file} ${x.metric}: ${x.ceiling} -> ${to(x)}${fragmentName(branch) ? ` (this branch's own drop, in ${FRAG_REL}/${fragmentName(branch)})` : ""}`);
+    for (const x of r.kept || []) console.log(`KEPT   ${x.file} ${x.metric}: ${x.ceiling} (${x.value} now, not this branch's own drop)${x.slackMax === 0 ? ` — ${exactCure(branch)}` : ""}`);
+    for (const x of r.blocked) console.log(`OVER   ${x.file} ${x.metric}: ${x.value} > ceiling ${x.ceiling} (+${x.over}) — ${x.reason}: ${x.tree || x.slackMax === 0 ? "shrink it back" : "extract"}, or raise it deliberately (node tools/check/ratchets.mjs --update --fragment --reason="<why>") and say why in the commit${x.slackMax === 0 ? ` — ${exactCure(branch)}` : ""}`);
     process.exitCode = r.ok ? 0 : 1;
     return;
   }
@@ -1321,7 +1339,7 @@ async function main() {
     const only = onlyAt >= 0 ? argv[onlyAt + 1] : null;
     if (onlyAt >= 0 && (!only || only.startsWith("--"))) { console.error("ratchets: --only needs a regex over \"file metric\""); process.exitCode = 2; return; }
     let t;
-    try { t = triage(v, { only, failing: argv.includes("--failing") }); } catch (e) { console.error(`ratchets: --only: ${e.message}`); process.exitCode = 2; return; }
+    try { t = triage(v, { only, failing: argv.includes("--failing"), branch: currentBranch() }); } catch (e) { console.error(`ratchets: --only: ${e.message}`); process.exitCode = 2; return; }
     console.log(argv.includes("--json") ? JSON.stringify({ ok: t.ok, rows: t.rows }, null, 2) : t.lines.join("\n"));
     process.exitCode = t.ok ? 0 : 1;
     return;
@@ -1338,7 +1356,7 @@ async function main() {
     console.log(process.env.GITHUB_ACTIONS === "true" ? `::warning file=tests/data/ratchets.json,title=ratchet inherited::${msg}` : msg);
   }
   for (const r of v.loose) {
-    const msg = `LOOSE  ${looseLine(r)} — ` + (r.slackMax === 0 ? EXACT_CURE : "lower it: node tools/check/ratchets.mjs --update --lower-only")
+    const msg = `LOOSE  ${looseLine(r)} — ` + (r.slackMax === 0 ? exactCure(currentBranch()) : "lower it: node tools/check/ratchets.mjs --update --lower-only")
       + (v.looseAdvisory ? ` (advisory on ${process.env.GITHUB_EVENT_NAME}: an improvement; the PR run is the gate)` : "");
     console.log(v.looseAdvisory && process.env.GITHUB_ACTIONS === "true"
       ? `::warning file=tests/data/ratchets.json,title=ratchet loose::${msg}` : msg);

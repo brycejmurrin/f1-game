@@ -6,7 +6,7 @@ omitClaudeMd: true
 maxTurns: 40
 background: true
 disallowedTools: Write, Edit, NotebookEdit
-tools: mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_definition, Bash, Read, Grep, Glob
+tools: mcp__apex-lsp__lsp_references, mcp__apex-lsp__lsp_callers, mcp__apex-lsp__lsp_definition, Bash, Read, Grep, Glob, ToolSearch
 hooks:
   PreToolUse:
     - matcher: "Bash"

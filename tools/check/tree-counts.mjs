@@ -14,7 +14,7 @@
  *   they slice module source and rebuild it. vm.runIn*Context loads are NOT counted: tree.vmSrcLoads owns those.
  * typeofGuards: sites in js/ (not circuits/) of `typeof G ==|!= "undefined"|"function"|"object"` where G is a global a
  *   manifest module declares; platform checks (OffscreenCanvas, window, ...) are legitimate and do not count.
- * gWrites (U0.2 of #6920): G.<member> writes through the façade, by file; measured only.
+ * gWrites (U0.2 of #6920): G.<member> writes through the façade, by file; gWritesAt books a branch's own drop (#9281).
  */
 import { exitIfHelp } from "../lib/cli-args.mjs";
 exitIfHelp(process.argv[1]?.endsWith("/tree-counts.mjs") ? process.argv.slice(2) : [], "Usage: node tools/check/tree-counts.mjs [options]\nCounts behind the `tree` ratchets: CSS classes/spacing/colour, shell nodes, bare catches, waits, sleeps. `--offenders`.\n--help prints this and exits 0.");
@@ -264,8 +264,68 @@ export const AT_REF = {
   eagerScripts: (ref) => wallAt(ref).scripts,
   eagerBytes: (ref) => wallAt(ref).bytes,
   eagerCodeBytes: (ref) => wallAt(ref).codeBytes,
-  typeofGuards: (ref) => typeofGuardsAt(ref),  
+  typeofGuards: (ref) => typeofGuardsAt(ref),
+  gWrites: (ref) => gWritesAt(ref),   // a G carve books its own write drop on a topic branch (#9281 m2)
+  // Per-file additive test counts (friction r2 row 1): measured at the ref through the branch's own changed files.
+  sourceSliceTests: (ref) => sourceSliceTestsAt(ref),
+  implicitAsserts: (ref) => implicitAssertsAt(ref),
 };
+
+/** Exact (slack 0) tree metrics with no at-ref measure: each sits at ceiling 0, where no count can fall below it, so
+ *  no branch's own drop can be LOOSE (tests/unit/tree-counts-at-ref.test.mjs holds every other exact metric to AT_REF). */
+export const AT_REF_EXEMPT = Object.freeze({ zeroRefModules: "ceiling 0", twinDebt: "ceiling 0" });
+
+/* AT A REF BY THE BRANCH'S OWN FILES (friction 2026-12-08 r2 row 1). An exact tree metric outside AT_REF could not be
+ * measured at the merge base, so attributeTree gave it no ownMin, scopeToBranch dropped the branch's own drop, and the
+ * printed cure (`--absolute`) wrote ratchets.json, which a topic branch must not. A count that is a sum over files is
+ * measured at `ref` as now minus each changed file's own delta: the current counter, run on that file's blob at the
+ * ref and on its working copy. Only the branch's diff is read, so the tip's later moves never enter it. */
+const gitText = (...a) => cp.execFileSync("git", a, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 << 20 });
+
+/** Paths under `prefix` that differ between `ref` and the working tree: tracked diffs plus untracked files. */
+export function changedSince(ref, prefix) {
+  const out = gitText("diff", "--name-only", "--no-renames", ref, "--", prefix) + "\n"
+    + gitText("ls-files", "--others", "--exclude-standard", "--", prefix);
+  return [...new Set(out.split("\n").filter(Boolean))].sort();
+}
+
+/** A file's text at `ref`, or null where the ref has none. */
+function blobAt(ref, file) {
+  try { return gitText("show", `${ref}:${file}`); } catch { return null; }
+}
+
+/** `total` (the count now) at `ref`: minus, per changed file, count(file, now) - count(file, at ref). `count(file,
+ *  text)` returns 0 for a file the metric does not read; `text` is null where the file is absent. `files`, `nowText`
+ *  and `refText` are injectable for tests. */
+const readNow = (file) => { const abs = path.join(ROOT, file); return fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null; };
+export async function perFileAt(ref, { prefix, total, count, files = changedSince(ref, prefix), nowText = readNow, refText = blobAt }) {
+  let own = 0;
+  for (const file of files) {
+    const now = nowText(file);
+    own += (now == null ? 0 : await count(file, now)) - await count(file, refText(ref, file));
+  }
+  return total - own;
+}
+
+/** testFiles()' filter: .js/.mjs/.cjs under tests/, outside any data/ or fixture(s)/ directory. */
+const isScannedTest = (file) => /^tests\/.*\.(m?js|cjs)$/.test(file)
+  && !file.split("/").slice(1, -1).some((d) => d === "data" || /fixtures?$/.test(d));
+
+/** sourceSliceTests at a git ref. */
+export const sourceSliceTestsAt = (ref) => perFileAt(ref, { prefix: "tests/", total: sourceSliceTests(),
+  count: (file, text) => (text == null || !isScannedTest(file) ? 0 : sourceSliceTestsReport([{ file, text }]).length) });
+
+/** implicitAsserts (ratchets.mjs TREE_METRICS): live tests in tests/specs/*.spec.js that only wait, no expect. */
+async function implicitIn(file, text) {
+  if (text == null || !/^tests\/specs\/[^/]+\.spec\.js$/.test(file)) return 0;
+  const { scanSource } = await import("../ci/assert-audit.mjs");
+  return scanSource(text, file).tests.filter((t) => !t.skipped && t.verdict === "implicit").length;
+}
+export async function implicitAssertsNow() {
+  const { audit } = await import("../ci/assert-audit.mjs");
+  return audit().flatMap((r) => r.tests).filter((t) => !t.skipped && t.verdict === "implicit").length;
+}
+export const implicitAssertsAt = async (ref) => perFileAt(ref, { prefix: "tests/specs/", total: await implicitAssertsNow(), count: implicitIn });
 
 /** Sheets that space themselves entirely in raw px and read neither --pad nor
  *  --gap, so they cannot respond to the density ladder. A LIST, not a count:
@@ -436,6 +496,43 @@ export async function gWriteReport() {
   return (gWriteMemo = rows);
 }
 export const gWrites = async () => (await gWriteReport()).length;
+
+/** git show `ref:rel`, or null when the file is absent at `ref`. */
+function showAt(ref, rel) {
+  try { return cp.execFileSync("git", ["show", `${ref}:${rel}`], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 << 20 }); }
+  catch { return null; }
+}
+
+/** The js/ files that differ between `ref` and the working tree (committed or not). */
+function changedJsSince(ref) {
+  const out = cp.execFileSync("git", ["diff", "--name-only", ref, "--", "js/"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  return out.split("\n").filter((f) => f.endsWith(".js"));
+}
+
+/**
+ * gWrites at a git ref (AT_REF.gWrites, #9281 m2), as a difference over the js/ files changed since `ref`:
+ * today's count, minus each file's writes today (the real scan, by file), plus its writes at `ref`. The `ref`
+ * side scans the old text from its create() parameter, and only when that parameter is `G` (the ctx is always
+ * handed in as `G`), since the factory scan that seeds the real count cannot run at a ref. A file whose ctx
+ * arrives another way (an entry binding) counts 0 at `ref`, so this can under-count a branch's drop; it
+ * over-counts only for a `create(G…)` file game.js never handed G. Head minus this is the branch's OWN drop, which ratchets.mjs's attributeTree books in its fragment.
+ * `now`, `nowByFile`, `changed`, `readAt(ref, rel)` and `owners` are injectable for the unit fixture.
+ */
+export async function gWritesAt(ref, { now = null, nowByFile = null, changed = null, readAt = showAt, owners = null } = {}) {
+  const own = owners || loadOwners().owners;
+  if (now == null || nowByFile == null) {
+    const rows = await gWriteReport();
+    now ??= rows.length;
+    nowByFile ??= rows.reduce((m, r) => m.set(r.file, (m.get(r.file) || 0) + 1), new Map());
+  }
+  let n = now;
+  for (const rel of changed || changedJsSince(ref)) {
+    const old = readAt(ref, rel);
+    const before = old != null && /\bcreate\s*\(\s*G\b/.test(old) ? (await gWriteSites(rel, old, own)).length : 0;
+    n += before - (nowByFile.get(rel) || 0);
+  }
+  return n;
+}
 
 /** file -> count, for a failure message that says WHERE. */
 export const byFile = (rows) => rows.reduce((m, r) => (m[r.file] = (m[r.file] || 0) + 1, m), {});

@@ -61,9 +61,11 @@ Bryce, 2026-11-30 ~10:45Z: "when should we launch workers vs hunters vs gardener
 top-down and stops at the first row the counts refuse; the status page prints the verdict (`launchVerdict` in
 `tools/ci/status-board.mjs`):
 
-1. **Fixer**: the deploy tip is red; one `DEPLOY-RED`, nothing else launches until it is green (a building tip: wait).
+1. **Fixer**: the deploy tip is red on its own sha; one `DEPLOY-RED` before any other launch, nothing else until it
+   is green (a building tip: wait; a re-dispatch of the red workflow is not a fix, retro r2 row 12).
 2. **PR owner**: a red or conflicting PR whose owner is archived; one `CONTINUE PR <n>` per PR.
-3. **Workers**: an unclaimed `batch` whose merge-order deps have landed, at most `admit` a cycle and fewer than 10 in
+3. **Workers**: an unclaimed `batch` (`ready-sweep --sessions <page>` lists a `dead-claim` unit, no live session and
+   no open PR, as launchable: release it first) whose merge-order deps have landed, at most `admit` a cycle and fewer than 10 in
    flight. `admit` (`admitOf` in `status-board.mjs`, which prints it) is `clamp(round(2 h × R) − landing − active
    drafts, 0, 5)`, R the merges per hour over the last 6 h (trains left out), parked drafts not counted; an empty
    pipe admits at least 1. At `admit 0` launch only red-fix `CONTINUE PR`s and read-only TASKs: `brief.mjs render
@@ -83,9 +85,16 @@ SAME function of `merge-train.mjs` or `merge-gate.mjs` as an open `land` PR wait
 
 ## The brief
 
+For protected paths, `brief.mjs render --attended` produces a handoff for the attended session and omits cloud
+launch metadata. Use the normal render path for a read-only investigation with protected paths outside OWNED.
+
 Generate it, never hand-write it: `node tools/ci/brief.mjs render --spec <spec.json> --sessions <list_sessions.json>`
 is the one home of the template, its spec fields (the tool's header) and its refusals (a missing STOP AT or tip
-state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch).
+state, a future `askAt`, `allow-protected`, "merged" in a worker's report, a literal `session_…`, a duplicate launch,
+`AGENTS.md` owned without `agentsHeadroom`, a carve adding a js/ file under a bare "No ratchet raise"). It reads the
+tip live (pages.yml) and warns when the spec's `tip` differs; a carve's OWNED gains its ratchet fragment and the tests
+naming a moved file; a worker brief adds `SHIP:`. Carry an earlier worker's finding on the same gap, and the next
+decision id (`D-NNN`, one per brief), into EVIDENCE.
 Pass `stopAt` from [`rotation.md`](rotation.md) §Threshold. Send the text above the `LAUNCH:` block; the block is the
 `create_session` metadata. `brief.mjs lint <file>` checks a hand-edited one. Its output, which `brief.test.mjs`
 pins to this fence:
@@ -109,6 +118,7 @@ FORBIDDEN: <paths>; nothing in PROTECTED_CONFIG_PATH (tools/ci/merge-gate.mjs) w
 HUMAN STEPS: <e.g. "config-ok: send me the head sha once pushed"> | none predicted
 TIP: green at <sha> | red — <what to do until it is green> | paused — <what to do until it is green>
 STOP AT: start+150k (start+<N>k: a context budget above the session's measured start; `context-cap.py` reads this form) [6]
+WRITES: probe ONE sanctioned write first (your claim, label or draft PR); report a classifier or hook denial to the orchestrator at once, never re-word and retry.
 MESSAGE ME ONLY WHEN: blocked, refused (facts only), a decision is needed, land added (PR open; GitHub merges), handing off (send_message to the session `node tools/ci/brief.mjs orchestrator` prints) [8]
 SUBAGENTS: <the role's row in `.claude/agents/README.md` §Roles, e.g. "prior-art-scout, code-hunter per slice, finding-verifier">
 
@@ -137,8 +147,11 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
   routines.md §FULL), never `children:true` (#8019). Act on every PARK / RELAUNCH row (`needs-owner`, a `CONTINUE PR`
   on another model or after the reset) and WAITING row (answer it, or park and relaunch). Archive a worker when its
   `UNOWNED #n` arrives; never wait for the merge.
-- Big reads (transcripts: agent `session-reader`; job logs: agent `ci-red-triage`) go through a subagent or a file
-  read with `jq`, never inline.
+- Big reads go through a subagent that writes a file under `scratch/` and hands back at most 20 lines: child
+  transcripts agent `session-reader`, job logs agent `ci-red-triage`; never raw `list_events` or a `cat` of briefs
+  inline (7 compactions in 2 h 15 min lost findings, retro r2 row 10).
+- Before a nudge, read the child's last result: a worker waiting on a floor or CI with its waiter armed is not idle
+  (a nudge woke one mid-floor into a red commit, row 15).
 - Messages reach a busy worker when its turn ends (median 0.3 min, p90 7.5, max 78). Send a hold or stop with
   priority "now", name its exceptions in the same message, and expect a push to cross it.
 - Never push to, flip or label a live owner's PR, nor edit its body beyond ticking a Plan line: message the owner.
@@ -158,12 +171,12 @@ answer reaches the worker only as `Relayed decision (from Bryce, <time PT>): "<v
 
 ## Standing routines
 
-The FULL (`19 * * * *`) and LIGHT (`49 * * * *`) prompts, the bus (#8679) and the reaper:
+The FULL (`34 * * * *`) and LIGHT (`4 * * * *`) prompts, the bus (#8679) and the reaper:
 [`routines.md`](routines.md). The saved trigger prompt names that file and section only.
 
 ## Status page
 
-Bryce, 2026-11-30: "Yes, hourly"; rebuilt at :19, :49 and after any change worth a look (a red, a merge, a launch or
+Bryce, 2026-11-30: "Yes, hourly"; rebuilt at :34, :04 and after any change worth a look (a red, a merge, a launch or
 archive, a new item for Bryce). ONE artifact per orchestrator lineage, the same URL across rotations (the successor
 publishes with the predecessor's `url` after an Artifact `read`). `node tools/ci/status-board.mjs` builds
 `scratch/orch/status/board.html`; its header is the home of its inputs and sections. A view, never a store: an item

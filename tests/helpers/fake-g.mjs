@@ -8,7 +8,10 @@
 // closes the object like js/game.js closes the real G, so a module under test
 // that writes a non-member throws too. Keep test-only recorders (a list of
 // announcements, caught cautions) in the test's own closure, not on the fake.
+import vm from "node:vm";
 import { scanDts } from "../../tools/check/check-gctx.mjs";
+import { absSrc } from "./abs-src.mjs";
+import { symbolSource, GAME_REL } from "./game-source.mjs";
 
 let members = null;
 
@@ -39,9 +42,44 @@ export function fakeG(partial, opts = {}) {
   return opts.open ? partial : Object.preventExtensions(partial);
 }
 
+let netMembers = null;
+
+/** Run js/game.js's netPlayDeps() (#9281 m2) alone in a vm whose free names resolve on `scope`
+ *  (G, qualiNet, raceT, …; a missing name reads undefined) and return the bag it builds. */
+export function netPlayDepsIn(scope) {
+  const ctx = vm.createContext(new Proxy(scope, { has: () => true, get: (t, k) => t[k] }));
+  return vm.runInContext(symbolSource("function netPlayDeps() {") + ";netPlayDeps()", ctx, { filename: absSrc(GAME_REL) });
+}
+
+/** The member names of NetPlay's deps bag: the own keys of the bag game.js netPlayDeps()
+ *  returns, built over a G whose every member is a plain slot (getters are not invoked). */
+export function netPlayDepsMembers() {
+  if (netMembers) return netMembers;
+  const G = new Proxy({}, { getOwnPropertyDescriptor: () => ({ value: undefined, writable: true, enumerable: true, configurable: true }) });
+  return (netMembers = new Set(Object.getOwnPropertyNames(netPlayDepsIn({ G, Object }))));
+}
+
 /**
- * The NetPlay grid fake the net tests share: `n` cars, car `local` is the
- * player (-1: a spectator). `over` adds or replaces members (still checked).
+ * A NetPlayDeps-checked fake: like fakeG, but against the keys of game.js's real
+ * netPlayDeps() bag, since NetPlay.create takes that bag and never the G façade.
+ * @template {object} T
+ * @param {T} partial
+ * @returns {T}
+ */
+export function fakeNetDeps(partial) {
+  const known = netPlayDepsMembers();
+  const bad = Object.getOwnPropertyNames(partial).filter((k) => !known.has(k));
+  if (bad.length) {
+    throw new TypeError(`fakeNetDeps: not members of game.js netPlayDeps(): ${bad.join(", ")} — `
+      + "NetPlay reads only its deps bag; keep test recorders outside the fake");
+  }
+  return Object.preventExtensions(partial);
+}
+
+/**
+ * The NetPlay deps-bag fake the net tests share (no G: NetPlay.create takes
+ * game.js's netPlayDeps() bag, #9281): `n` cars, car `local` is the player
+ * (-1: a spectator). `over` adds or replaces members (still checked).
  */
 export function netStubG(n = 2, local = 0, over = {}) {
   const cars = Array.from({ length: n }, (_, i) => ({
@@ -49,7 +87,7 @@ export function netStubG(n = 2, local = 0, over = {}) {
     s: i * 10, x: 0, px: 0, pz: 0, speed: 0, head: 0, lap: 0, mods: null,
     name: "D" + i, code: "D" + i, driverId: "drv" + i,
   }));
-  return fakeG({
+  return fakeNetDeps({
     cars, player: local >= 0 ? cars[local] : null,
     track: { total: 5000, n: 500 },
     lapsTarget: 3, raceT: 20, netNow: null, netStart: null, COUNTDOWN_S: 3,

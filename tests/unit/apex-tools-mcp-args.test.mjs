@@ -52,7 +52,7 @@ const MIN_ARGS = {
 };
 
 test("every tool answers a minimal valid call (mock): ok, not a bad_args refusal", () => {
-  const out = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_catalog", arguments: {} } }]);
+  const out = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_catalog", arguments: {} } }]);
   const tools = out.find((m) => m.id === 1).result.tools;
   assert.ok(tools.length >= 28, `catalog has ${tools.length} tools`);
   // A schema-aware client: an enum gives the value; a `track` that points at apex_catalog takes its first id there.
@@ -86,15 +86,18 @@ test("bad_args names the way forward: required hint, did-you-mean, valid keys, g
 });
 
 test("parity, survey and spec selectors survive local discovery and the configured host-facing adapter", async (t) => {
-  const local = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools;
+  const local = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools;
   const client = new Client({ name: "selector-schema-test", version: "1" });
   const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];
   t.after(() => client.close());
   await client.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } }));
   const published = (await client.listTools()).tools;
+  assert.ok(!published.some(tool => tool.name === "apex_select_specs"), "hosts see the router");
+  assert.ok(["files", "since"].every(key => published.find(tool => tool.name === "apex_verify").inputSchema.properties[key]), "apex_verify carries the specs selectors");
   const parity = "apex_graph_parity", survey = "apex_shot_survey", specs = "apex_select_specs";
   for (const [name, keys] of [[parity, ["base", "id", "all"]], [survey, ["track", "tracks", "reports"]], [specs, ["files", "since"]]]) {
-    for (const list of [local, published]) {
+    // #9419: apex_select_specs is a route behind apex_verify, unlisted to hosts and still callable by name below.
+    for (const list of name === specs ? [local] : [local, published]) {
       const schema = list.find(tool => tool.name === name).inputSchema;
       assert.equal(schema.type, "object");
       assert.equal(schema.anyOf, undefined, "host projection would discard the root fields");
@@ -655,7 +658,7 @@ const argCandidates = (spec) => {
   return [spec.pattern ? "probe-1" : "probe"];
 };
 test("every optional argument of every dry-run-able tool changes the plan (or is exempt with a reason)", () => {
-  const tools = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }]).find((m) => m.id === 1).result.tools;
+  const tools = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }]).find((m) => m.id === 1).result.tools;
   const cases = [];
   for (const t of tools) {
     const bases = ARG_BASES[t.name];

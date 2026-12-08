@@ -126,7 +126,7 @@ function radialRig(backend, enabled) {
   let writes = 0;
   const ctx = vm.createContext({ Math, Float32Array, Float64Array, Int32Array, Array,
     localStorage: { getItem: () => enabled ? null : "0" },
-    frameEye: [0, 0, 0], frameCullDist: 0, frameCullFog: [0, 0.018],
+    frameEye: [0, 0, 0], frameCullDist: 0, frameCullFog: [0, 0.018], _lodView: { hPx: 0, tanHalf: 0 },
     _mirActive: false, _mirEncoder: null, _mirEye: [700, 0, 0], _mirCull: 100, _mirFog: null,
     _mirFreeze: false, ctxGone: () => false, _passBatch: b => b, identInstanceBuf: null, _softAdapter: false,
     gl: { ARRAY_BUFFER: 1, bindBuffer() {}, bufferSubData() { writes++; } },
@@ -134,7 +134,7 @@ function radialRig(backend, enabled) {
     _writeInstanceMatrices() { writes++; },
     _shadowPackFor: b => b._shadowPacked,
   });
-  for (const file of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js"])
+  for (const file of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
     vm.runInContext(read(file).replace(/^const /gm, "var "), ctx);
   ctx.CHK = ctx.TLXShaders = ctx.Frustum;
   const path = backend === "tlx" ? "three/tlx" : backend === "glx" ? "glx/glx" : "webgpu/wgx";
