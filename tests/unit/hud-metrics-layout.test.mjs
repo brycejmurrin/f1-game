@@ -553,3 +553,56 @@ test("G.hud* setters repaint the HUD fold summary and coerce an unknown value to
     assert.ok(sum().includes(">FULL<"));
   } finally { g.close(); }
 });
+
+// #9198 row 4 pin: the HUD details-summary text and the compact metrics overlay, written before the four HUD-pref
+// lets moved out of js/game.js into one owner. The `set`/`get` helpers take either façade shape (G.hudProfile then,
+// G.hudPrefs.hudProfile now), so this test passes unchanged on both sides of the carve.
+const PIN_KEYS = ["hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis"];
+const setPref = (G, k, v) => { if (G.hudPrefs) G.hudPrefs[k] = v; else G[k] = v; };
+const getPref = (G, k) => (G.hudPrefs ? G.hudPrefs[k] : G[k]);
+
+test("HUD prefs pin: summary text, compact overlay, coercion and storage for every write", async () => {
+  const g = await createRequire(import.meta.url)("../../tools/lib/game-vm.cjs").createGame({ carMeshes: false });
+  try {
+    const S = g.sandbox, G = g.G, doc = S.document;
+    const sum = () => doc.getElementById("pm-hud-details-sum").innerHTML.replace(/<span data-fold="sep"> · <\/span>/g, "|");
+    const metrics = doc.getElementById("game-metrics");
+    const compact = () => (metrics ? metrics.dataset.compact === "1" : null);
+    const stored = (k) => S.GameStore.store.get(k, null);
+    // The shipped defaults (no stored value in the VM).
+    assert.deepEqual(PIN_KEYS.map((k) => getPref(G, k)), ["standard", "full", "on", "on"]);
+    const rows = [
+      ["hudProfile", "broadcast", "broadcast", false],
+      ["hudMetricsLayout", "compact", "compact", true],
+      ["hudMetricsLayout", "timing", "timing", false],
+      ["hudProfile", "minimal", "minimal", true],
+      ["hudMapVis", "off", "off", true],
+      ["hudGapsVis", "auto", "auto", true],
+      ["hudProfile", "bogus", "standard", false],
+      ["hudMetricsLayout", "nope", "full", false],
+      ["hudMapVis", "maybe", "on", false],
+      ["hudGapsVis", "off", "off", false],
+    ];
+    const seen = [];
+    for (const [k, v, want, wantCompact] of rows) {
+      setPref(G, k, v);
+      assert.equal(getPref(G, k), want, `${k}=${v} reads back ${want}`);
+      assert.equal(stored(k), want, `${k}=${v} stores the coerced ${want}`);
+      if (metrics) assert.equal(compact(), wantCompact, `${k}=${v}: compact overlay ${wantCompact}`);
+      seen.push(sum());
+    }
+    assert.ok(metrics, "the VM shell has #game-metrics");
+    assert.deepEqual(seen.map((s) => s.replace(/<span data-fold="(\w+)">([^<]*)<\/span>/g, "$1:$2")), [
+      "k:HUD|on:ON|val:BROADCAST|val:FULL|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:BROADCAST|val:COMPACT|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:BROADCAST|val:TIMING|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|off:NO GAPS|on:MIRROR",
+    ]);
+  } finally { g.close(); }
+});
