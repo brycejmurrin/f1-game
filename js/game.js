@@ -3367,7 +3367,6 @@ const G = {
   refreshLightTunePanel: (...a) => refreshLightTunePanel(...a),   // const initialised below — defer
   setCamMode: (...a) => setCamMode(...a),   // const from CamModes.create(G) below — defer
   rescuePlayer, setLightTune, snapGameCam,
-  onIncidentLineCross,
   // Live weather + time of day (js/race/weather-arc.js) — deferred, wxArc is created below.
   setWeatherLive: (w) => wxArc.setWeatherLive(w),
   setTimeOfDay: (tod, opt) => wxArc.setTimeOfDay(tod, opt),
@@ -4191,7 +4190,8 @@ DebrisWorld.create(G);
 // flagged, fallback-guarded window (extends the sacred xPinned + (prog,x)
 // exceptions). Inert (owns() is a Set read) unless a flag is on AND the debris
 // side-world is live. DEFAULT ON per feature (apex26.r2Airborne/r3Contact/c1Pileup).
-const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); });
+const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); },
+  { onLineCross: onIncidentLineCross });
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
 // endRace clears raceCtl and hands takeovers back (#7077 K7), and quitToMenu's mid-quali IncidentSim hand-back stays a direct call before

@@ -9,6 +9,8 @@ const IncidentSim = (function () {
 
   let G = null;             // game.js ctx façade (live getters + trackFrom/worldFromTrack helpers)
   let /** @type {((car: CarState) => void) | null} */ onLapInvalidated = null;
+  // create(ctx, lapInvalidated, deps): game.js's line-crossing presentation hook (#9281 m1, off G).
+  let /** @type {((c: CarState, cross: LineTransition, newS: number) => void) | null} */ onLineCross = null;
 
   // R2/R3/C1 sub-flags default ON; takeover needs debris on (apex26.debris) + Rapier — active().
   let _r2 = true;           // apex26.r2Airborne — R2 airborne / rollover
@@ -68,10 +70,11 @@ const IncidentSim = (function () {
   // Own Tracks.sample scratch (#9202): never game.js's G.smp, which the frame has live elsewhere; reused, no allocation.
   const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 
-  function create(ctx, lapInvalidated = null) {
+  function create(ctx, lapInvalidated = null, deps = {}) {
     Log.info("game", "IncidentSim.create");
     G = ctx;
     onLapInvalidated = lapInvalidated;
+    onLineCross = deps.onLineCross || null;
     try { _r2 = (localStorage.getItem("apex26.r2Airborne") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
     try { _r3 = (localStorage.getItem("apex26.r3Contact") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
     try { _c1 = (localStorage.getItem("apex26.c1Pileup") || "1") !== "0"; } catch { /* storage blocked — default ON */ }
@@ -402,7 +405,7 @@ const IncidentSim = (function () {
     const cross = RaceControl.lineTransition(c, c.s, newS, ds, L,
       G.lapsTarget, G.cars, G.raceT);
     if (!cross) return;
-    if (G.onIncidentLineCross) G.onIncidentLineCross(c, cross, newS);
+    if (onLineCross) onLineCross(c, cross, newS);
     else if (cross.direction > 0 && c.isPlayer) { G.sectorIdx = 0; G.sectorStartT = 0; }
   }
 

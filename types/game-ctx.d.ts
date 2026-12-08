@@ -764,7 +764,6 @@ interface GameCtx {
   readonly refreshLightTunePanel: () => void;
   readonly setCamMode: (m: number, opts?: { persist?: boolean; owner?: object; priority?: number; release?: boolean; transient?: boolean }) => void;
   readonly rescuePlayer: (c: CarState) => void;
-  readonly onIncidentLineCross: (c: CarState, cross: LineTransition, newS: number) => void;
   readonly setLightTune: (id: string, v: unknown) => void;
   readonly setWeatherLive: (w: Weather) => void;
   /** A real replay: every car AI-flagged, this one local (camera, HUD, audio); nobody drives. */
