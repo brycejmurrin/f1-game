@@ -201,7 +201,7 @@ export function trainBody({ base, cars, dropped = [], rebased = false, note = ""
 
 /** Candidate cars from open PRs (pulls list rows), in landing order: `priority` first, then oldest. `solo` maps a PR
  *  number to why it is landing alone (soloLane); nothing else keeps a green car off the train. Pure. */
-export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), starved = new Set() } = {}) {
+export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), starved = new Set(), order = [] } = {}) {
   const out = [], skipped = [];
   for (const p of pulls || []) {
     const n = p?.number, names = labelNames(p?.labels), head = String(p?.head?.sha || "").toLowerCase(), ref = String(p?.head?.ref || "");
@@ -212,9 +212,27 @@ export function carCandidates(pulls, { exclude = new Set(), solo = new Map(), st
       : solo.get(n) || "";
     if (why) skipped.push({ pr: n, why }); else out.push({ pr: n, head, ref, priority: names.includes("priority"), starved: starved.has(n), created: String(p.created_at || "") });
   }
-  // `priority` first under any cap (#7916 m6, D5 A), then a STARVED car (#7877 P1), then oldest.
-  out.sort((a, b) => (b.priority - a.priority) || (b.starved - a.starved) || a.created.localeCompare(b.created) || a.pr - b.pr);
+  // `priority` first under any cap (#7916 m6, D5 A), then a STARVED car (#7877 P1), then (STABLE FOLD ORDER) the cars
+  // `order` names at this head in its order, then oldest.
+  const at = new Map();
+  for (const k of order || []) if (!at.has(k)) at.set(k, at.size);
+  const pos = (c) => at.get(`${c.pr}@${c.head}`) ?? Infinity;
+  out.sort((a, b) => (b.priority - a.priority) || (b.starved - a.starved) || (pos(a) - pos(b) || 0) || a.created.localeCompare(b.created) || a.pr - b.pr);
   return { cars: out.map(({ pr, head, ref }) => ({ pr, head, ref })), skipped };
+}
+
+/* STABLE FOLD ORDER (#9451 proposal 1, #9503 rec 4b, 2026-12-08). A fold is cumulative, so the SCREEN MEMO answers a
+ * car only when every car before it is the same. Oldest-first put a car that had just turned ready ahead of the cars
+ * the last screen had measured (run 48122827504: #9343 and #9350 sorted first, so all 13 folds were measured again,
+ * 733 s). Of 227 green folds measured on 12-08, 38 missed the memo for this reason alone. So within one tier (priority,
+ * then starved: the starvation bound is unchanged) the cars the last screen measured GREEN at their current head keep
+ * that screen's order, and the other cars follow, oldest first. A red verdict is left out of the order: that car was
+ * dropped from the fold, so it never was a parent of a later fold. The build takes the order from the screen file it
+ * builds from, so it folds the cars in the order the screen measured them (screenAccept's verdicts are per fold). */
+/** The fold order a screen file records: its green cars' `pr@head`, in fold order ([] when unreadable). Pure. */
+export function screenOrder(text) {
+  const s = typeof text === "string" || text == null ? readScreen(text) : text;
+  return (s?.cars || []).filter((c) => c.ok).map((c) => `${c.pr}@${c.head}`);
 }
 
 /* EVERY CANDIDATE NAMED (#7916 m6, #7517 phase 7, Bryce D5 A). The body listed only the cars a fold dropped, so a
@@ -1059,18 +1077,37 @@ export function readMemo(text) {
   return new Set((Array.isArray(j?.memo) ? j.memo : []).map((k) => String(k)).filter((k) => MEMO_KEY.test(k)).slice(-MEMO_MAX));
 }
 
+/* FOLD LINT CACHE (#9503 rec 4, #9451 proposal 2, 2026-12-08). A measured fold cost ~59 s on the runner, and
+ * ratchets.mjs was about half of it. Profiled on a local fold (tip fcafa568, train #9493's cars #9444 and #9446):
+ * 25.4 s of ratchets.mjs, of which ~11 s is espree parses behind tools/lib/lint-cache.mjs (wait-polling-lint,
+ * vm-filename-lint). The base side (`git show HEAD:` reads) is under 0.1 s. The cache misses on every fold because it
+ * sits in the worktree's artifacts/.lintcache and `git clean -fdqx` deletes it before each fold. So the screen points
+ * APEX_LINT_CACHE at one directory per screen, outside the worktree. The key is exact: sha256 of the linter's own
+ * source, the espree version, the file name and the file's text (lint-cache.mjs). A fold re-parses only the files its
+ * car changed, and a fold that edits a linter misses everywhere. Commit shas and times are not part of the key. The
+ * verdict is the one an empty cache gives (lint-cache's own contract), and the train's CI measures with its own. */
+/** The per-screen lint cache directory (outside the fold worktree). Pure. */
+export const screenLintCache = (cwd = ROOT) => path.join(cwd, "artifacts", "merge-train", "screen-lintcache");
+
 /** The screen job's accept: materialise each candidate fold in ONE throw-away worktree whose HEAD is the tip (so the
  *  pin counters judge the growth the fold adds, as the gate's own row does) and run `check` (merge-gate
  *  ratchetsOnMerge) there. Records every verdict in `out`. `memo` (a Set, SCREEN MEMO) answers a fold it holds with
  *  no check and gains each green one; `salt` is screenSalt (none: no memo). → { accept, cleanup }. */
-export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null }) {
+export function screenFold({ tip, cwd = ROOT, git = gitIn(cwd), check, prepare = null, out = [], now = Date.now, budgetMs = SCREEN_BUDGET_MS, fsx = fs, retest = null, memo = null, salt = "", stop = null, onVerdict = null, env = process.env, lintCache = screenLintCache(cwd) }) {
   const wt = path.join(cwd, "artifacts", "merge-train", "screen-wt");
   const started = now();
   let ready = null, tipTree = null;
   const treeOf = (c) => String(git(["rev-parse", "--verify", "-q", `${c}^{tree}`]).stdout || "").trim();
-  const cleanup = () => { git(["worktree", "remove", "--force", wt]); git(["worktree", "prune"]); fsx.rmSync(wt, { recursive: true, force: true }); };
+  // FOLD LINT CACHE (below): one cache for every fold of this screen, outside the worktree the fold's `git clean`
+  // empties. An APEX_LINT_CACHE the caller set (0 = off) is kept; ours is put back as it was on cleanup.
+  const ownCache = Boolean(lintCache) && env.APEX_LINT_CACHE === undefined;
+  const cleanup = () => {
+    git(["worktree", "remove", "--force", wt]); git(["worktree", "prune"]); fsx.rmSync(wt, { recursive: true, force: true });
+    if (ownCache && env.APEX_LINT_CACHE === lintCache) { delete env.APEX_LINT_CACHE; fsx.rmSync(lintCache, { recursive: true, force: true }); }
+  };
   const setup = () => {
     cleanup();
+    if (ownCache) env.APEX_LINT_CACHE = lintCache;
     const add = git(["worktree", "add", "--detach", wt, tip]);
     if (add.status !== 0) return `worktree add failed: ${String(add.stderr || "").trim().split("\n")[0]}`;
     try { fsx.symlinkSync(path.join(cwd, "node_modules"), path.join(wt, "node_modules")); } catch { /* exists */ }
@@ -1355,7 +1392,7 @@ export function targetedSuspect({ red, suspects, ready = [], cwd = ROOT, git = g
  *  open train to stack on ({ number, head: { sha }, body }): the fold's base is its head and its cars are left out
  *  (TWO TRAINS IN FLIGHT); null folds onto the deploy tip as before. `lane`: the screen file's broad-car lane pick
  *  (readScreen `lane`, 0 = none) for the build; undefined picks it here (the screen). */
-export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, lane: laneHint = undefined, runFailed = junitFailedOfRun, from = null, seen = null } = {}) {
+export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, now = Date.now(), log = (_s) => {}, acceptFor = null, onto = null, carGate = null, bisect = true, broadOf = null, lane: laneHint = undefined, runFailed = junitFailedOfRun, from = null, seen = null, order = [] } = {}) {
   const { evaluate, retestBound, RETEST_REFUSE_MS } = await import("./merge-gate.mjs");
   const gateOf = carGate || ((pr, sha) => evaluate({ pr, sha, request, trusted: true, forTrainCar: true }));
   const open = listPulls(request, "open");
@@ -1410,7 +1447,7 @@ export async function planTrain({ request = api, cwd = ROOT, max = TRAIN_MAX, no
   // STARVATION BOUND: the bodies of the trains closed in HISTORY_H and of any open one.
   const trainRows = [...open.rows, ...closed.rows].filter((p) => String(p.head?.ref || "").startsWith(TRAIN_PREFIX) && !isStackPr(p));
   const starved = starvedPrs(trainRows.map((p) => p.body));
-  const { cars: all, skipped } = carCandidates(open.rows, { exclude: hist.exclude, solo, starved });
+  const { cars: all, skipped } = carCandidates(open.rows, { exclude: hist.exclude, solo, starved, order });
   const under = new Set((onto ? trainManifest(onto.body)?.cars || [] : []).map((c) => c.pr));
   const heldOut = new Set(all.filter((c) => held.get(c.pr)?.head === c.head).map((c) => c.pr));
   for (const pr of heldOut) skipped.push({ pr, why: held.get(pr).why });
@@ -2341,7 +2378,7 @@ async function absorbLate({ request, cwd, log, running, now, x, stack, cars, spe
   if (!s || !ref || ref !== x.ref || s.onto?.pr !== running.number || s.onto?.head !== x.base || s.tip !== x.sha) return null;
   const onto = joinOnto({ running, stack, stackHead: x.sha });
   if (!onto) return null;
-  const plan = await planTrain({ request, cwd, now, log, onto, carGate, bisect: false, acceptFor: () => screenAccept(s), lane: s.lane || 0 });
+  const plan = await planTrain({ request, cwd, now, log, onto, carGate, bisect: false, acceptFor: () => screenAccept(s), lane: s.lane || 0, order: screenOrder(s) });
   if (plan.error) { log(`  (late car not folded: ${plan.error})`); return null; }
   const who = (cs) => cs.map((c) => `#${c.pr}`).join(",");
   const waiting = (tail) => ({ code: 0, msg: `= merge-train waiting — train #${running.number} is still running; ${who(stack.cars)} stacked on it (${x.ref}${spec ? `, speculative #${spec.number}` : ""}); ${tail}` });
@@ -2792,7 +2829,7 @@ async function mainRun(argv, { request = api, cwd = ROOT, log = console.log, now
       log(`  the screen was stacked on train #${screen.stack.pr}, merged since with the tip's tree its head's: its verdicts hold onto the tip`);
     }
   }
-  const plan = await planTrain({ request, cwd, max, now, log: build ? log : () => {}, carGate, acceptFor: screen ? () => screenAccept(screen) : null, lane: screen ? screen.lane || 0 : undefined });
+  const plan = await planTrain({ request, cwd, max, now, log: build ? log : () => {}, carGate, acceptFor: screen ? () => screenAccept(screen) : null, lane: screen ? screen.lane || 0 : undefined, order: screenOrder(screen) });
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   // #7254 row 1: the screen's verdicts hold only for folds onto the tip it measured (the rebase path's `s.tip !== tip`).
   if (screen && plan.tip !== screenTip) { log(`= merge-train idle — the screen measured the tip ${screenTip.slice(0, 8)}, the tip is ${plan.tip.slice(0, 8)} now; the next run screens onto it`); return 0; }
@@ -2838,7 +2875,7 @@ async function stackBuild({ request, cwd, log, now, max, running, screenFile, no
   if (!screen) return wait(`; no valid screen verdict at ${screenFile || "(no path)"}, nothing stacked`);
   if (screen.skip) return wait(`; the screen skipped (${screen.skip})`);
   if (screen.stack?.pr !== running.number || screen.stack?.head !== head) return wait(`; the screen was not stacked on its head ${head.slice(0, 8)}, nothing stacked`);
-  const plan = await planTrain({ request, cwd, max, now, log, onto: running, carGate, acceptFor: () => screenAccept(screen), lane: screen.lane || 0 });
+  const plan = await planTrain({ request, cwd, max, now, log, onto: running, carGate, acceptFor: () => screenAccept(screen), lane: screen.lane || 0, order: screenOrder(screen) });
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }
   for (const d of plan.dropped) log(`  - #${d.pr}: ${d.why}`);
   const line = `cars=${plan.cars.map((c) => `#${c.pr}`).join(",") || "none"} cap=${plan.cap} base=${plan.base.slice(0, 12)} head=${plan.head.slice(0, 12)}`;
@@ -2859,7 +2896,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   // SCREEN MEMO (row C): the last screen's green folds, salted with the screening code this process runs (screenSalt).
   let memoText = null;
   if (memoFile) try { memoText = fs.readFileSync(path.resolve(cwd, memoFile), "utf8"); } catch { /* none: screen everything */ }
-  const memo = readMemo(memoText), memoIn = memo.size;
+  const memo = readMemo(memoText), memoIn = memo.size, memoOrder = screenOrder(memoText); // STABLE FOLD ORDER
   const write = (j) => { fs.mkdirSync(path.dirname(path.resolve(cwd, out)), { recursive: true }); fs.writeFileSync(path.resolve(cwd, out), `${JSON.stringify({ ...j, memo: [...memo].slice(-MEMO_MAX) })}\n`); };
   const open = listPulls(request, "open");
   if (open.error) { log(`= merge-train error — ${open.error}`); return 1; }
@@ -2931,7 +2968,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
     const lateVerdicts = [];
     let lateSf = null;
     const w = voidWatch({ request, ontoPr: live[0].number, plain: false, known, clock, log });
-    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+    const latePlan = await planTrain({ request, cwd, max, now, log, onto: ontoJoin, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (lateSf = screenFold({ tip, cwd, check: ratchets, prepare, out: lateVerdicts, now: clock, retest: retestFor(tip, ontoJoin), memo, salt, stop: w.check, onVerdict: stamp })).accept });
     lateSf?.cleanup();
     if (w.why) return voided(w);
     const lateCars = latePlan?.cars || [];
@@ -2958,7 +2995,7 @@ export async function screenMain({ out, request = api, cwd = ROOT, log = console
   }
   const t0 = clock();
   const w = voidWatch({ request, ontoPr: onto?.number || 0, plain: !onto, known, clock, log });
-  let plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
+  let plan = await planTrain({ request, cwd, max, now, log, onto, carGate, bisect: false, order: memoOrder, acceptFor: (tip) => (sf = screenFold({ tip, cwd, check: ratchets, prepare, out: verdicts, now: clock, retest: retestFor(tip, onto), memo, salt, stop: w.check, onVerdict: stamp })).accept });
   sf?.cleanup();
   if (w.why) return voided(w);
   if (plan.error) { log(`= merge-train error — ${plan.error}`); return 1; }

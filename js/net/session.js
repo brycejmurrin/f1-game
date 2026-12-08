@@ -24,7 +24,8 @@ const NetSession = (function () {
     // Lowest RTT over this many samples (pingEveryMs apart) is the offset. At
     // 8 the window was 4 s: every jitter burst re-picked a best and the
     // offset STEPPED by up to ~15 ms, a metre of rival at speed, ~20 times a
-    // minute on a jittery link. 40 is 20 s — clocks drift microseconds in that.
+    // minute on a jittery link. 40 is only a memory bound: clockMaxAgeMs (10 s)
+    // retires samples first, so ~20 compete at 500 ms (#9473).
     clockSamples: 40,
     // A sample older than this stops competing: a lowest-RTT pick on COUNT alone
     // kept a stale offset for the whole 20 s window after the peer's monotonic
@@ -40,6 +41,13 @@ const NetSession = (function () {
   // try and counts the frame as malformed.
   let _utf8 = null;
   const utf8 = () => _utf8 || (_utf8 = new TextDecoder());
+  // A text frame's caps are BYTES on the wire, not UTF-16 units: "€" is one
+  // unit and three bytes, so `data.length` let a 3x-oversize frame through
+  // (#9474). A unit is never less than a byte, so a length already past the
+  // largest cap is refused without encoding.
+  let _enc = null;
+  const utf8Bytes = (s) => s.length > NetWire.MAX_FRAME_BYTES ? s.length
+    : (_enc || (_enc = new TextEncoder())).encode(s).byteLength;
 
   function encodePing(id, t0) {
     const dv = new DataView(new ArrayBuffer(PING_BYTES));
@@ -114,6 +122,15 @@ const NetSession = (function () {
       if (!(rtt >= 0) || rtt > MAX_PLAUSIBLE_RTT_MS) return;
       if (!Number.isFinite(offset)) return;
       const sample = { rtt, offset, at: now };
+      // Age out BEFORE the disagreement test (#9473). Filtering after it emptied
+      // `samples` after a PONG-silent spell: `best` went null with the first
+      // disagreeing reply parked in stepRun, and the next reply seeded a fresh
+      // clock with no onClockStep, so netplay spliced old-offset packets in.
+      if (Number.isFinite(now)) {
+        const fresh = (x) => !(now - x.at > cfg.clockMaxAgeMs);
+        samples = samples.filter(fresh);
+        stepRun = stepRun.filter(fresh);
+      }
       // An offset error is bounded by half of each exchange's round trip, so a
       // disagreement past both RTTs (+ slack) cannot be queuing noise.
       if (best && Math.abs(offset - best.offset) > rtt + best.rtt + 50) {
@@ -135,9 +152,10 @@ const NetSession = (function () {
         samples.push(sample);
       }
       if (samples.length > cfg.clockSamples) samples.shift();
-      if (Number.isFinite(now)) samples = samples.filter((x) => !(now - x.at > cfg.clockMaxAgeMs));
-      // Lowest RTT wins: it is the exchange least distorted by queuing.
-      best = samples.reduce((a, b) => (a && a.rtt <= b.rtt ? a : b), null);
+      // Lowest RTT wins: it is the exchange least distorted by queuing. With
+      // nothing fresh left (the reply is held in stepRun) the offset in use
+      // stays: the run, not a silence, decides a step.
+      if (samples.length) best = samples.reduce((a, b) => (a && a.rtt <= b.rtt ? a : b), null);
     }
     const offset = () => (best ? best.offset : 0);
     const rtt = () => (best ? best.rtt : 0);
@@ -223,7 +241,7 @@ const NetSession = (function () {
     function onEventJson(data) {
       let raw, bytes;
       try {
-        if (typeof data === "string") { raw = data; bytes = data.length; }
+        if (typeof data === "string") { raw = data; bytes = utf8Bytes(data); }
         else {
           const view = NetSnapshot.toView(data);
           bytes = view.byteLength;
