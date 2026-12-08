@@ -155,7 +155,7 @@ const GLXBackend = (function () {
   // Probe draw-distance cull, metres. Counted reach in docs/PERF-FINDINGS.md /
   // tools/gfx/chunk-reach.cjs. A face is 90 deg across ENV_SIZE pixels = 1.41 deg/px,
   // so a 20 m building subtends ~5.4 px at 150 m and 0.9 px at the 900 m far plane.
-  const ENV_CULL_M = InstCells.ENV_CULL_M;   // 150
+  // The cap is InstCells.ENV_CULL_M (150), read at call time in the probe pass.
   let envTex = null, envFBO = null, envDepthRB = null, envDummyTex = null;
   let _envDisabled = false;   // envInit() found the probe FBO incomplete: analytic reflections only
   let envFacesMask = 0, envReady = false, _envActive = false;
@@ -1559,7 +1559,7 @@ const GLXBackend = (function () {
     // MIN, never an override: where the main camera is already culling tighter
     // (the tier-3 far-plane cap), the probe keeps that tighter value. A cullDist of
     // 0 means "no cull", so it is treated as unbounded rather than as zero.
-    frame.cullDist = _envSvCull > 0 ? Math.min(_envSvCull, ENV_CULL_M) : ENV_CULL_M;
+    frame.cullDist = _envSvCull > 0 ? Math.min(_envSvCull, InstCells.ENV_CULL_M) : InstCells.ENV_CULL_M;
     _envActive = true;   // begin() → env FBO + 64px viewport; env unit → dummy cube. Raised HERE, undone if begin() throws (envFaceEnd never runs then)
     try { begin(frame); } catch (e) { _envActive = false; _envFrame.viewProj = _envSvVP; _envFrame.eye = _envSvEye; _envFrame.cullDist = _envSvCull; _envFrame = null; throw e; }
     return _envInvVP;

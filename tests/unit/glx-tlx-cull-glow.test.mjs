@@ -93,6 +93,6 @@ test("PostCommon.glowLamp is bit-identical to the inline per-lamp halo math", ()
 test("GLX and TLX cullInstances read InstCells.samePlanes and the shared probe cap", () => {
   for (const [name, src] of [["glx.js", read("js/render/glx/glx.js")], ["tlx.js", read("js/render/three/tlx.js")]]) {
     assert.match(src, /InstCells\.sameRadial\(batch, eye, cd, fog\)\s+&& InstCells\.samePlanes\(batch, planes\)/, name);
-    assert.match(src, /const ENV_CULL_M = InstCells\.ENV_CULL_M;/, name);
+    assert.match(src, /InstCells\.ENV_CULL_M\b/, `${name} reads the shared probe cap`);
   }
 });
