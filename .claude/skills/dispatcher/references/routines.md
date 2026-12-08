@@ -4,7 +4,8 @@ Bryce, 2026-11-25 ~04:20Z ("Let's make sure you setup routines for yourself"; a 
 `create_trigger` tasks bound to your own session, initiation `human_request`. The saved trigger prompt is ONE line,
 `Read .claude/skills/dispatcher/references/routines.md §FULL and run it.` (or §LIGHT), so the steps live here, in the
 repo, and never drift in a trigger (#9173 S6). A successor re-creates both and disables the old ones
-(`update_trigger enabled:false`), never deletes. Before `create_trigger`, read your lineage depth with `get_session`
+(`update_trigger enabled:false`). Times: land.yml's cron kicks the train at :17/:47 and its screen takes ~12 min, so a
+check at :19/:49 always read `screening`, never the outcome (retimed 2026-12-08). Before `create_trigger`, read your lineage depth with `get_session`
 (`lineage.depth` against its `limit`): at the limit the platform refuses, so print ONE paste-in prompt for Bryce
 instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds only what a tracked tool writes,
 `orch-restore.mjs --list`; `node tools/ci/brief.mjs lint --routine <file>` checks a prompt).
@@ -25,11 +26,14 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 4. Deploy tip: red → the tip-red bulletin ([orchestrator-brief.md](orchestrator-brief.md) §While workers run), one
    `DEPLOY-RED` fixer, pause pushes.
 
-## FULL `19 * * * *`
+## FULL `34 * * * *`
 
-0. **Reaper.** After the leadership check above, run a bare `node tools/ci/brief.mjs reap` (it reads #1780's blocks itself, `scratch/orch/sessions.json`
-   and the blocks' `triggers:` ids; pass `--triggers <saved list_triggers {enabled:true}>` for the full list), then
-   `update_trigger enabled:false` each `disable trig_…` line it prints, one logged line per act.
+0. **Reaper.** After the leadership check above, save `list_triggers {enabled: true}` (the unfiltered page overflowed
+   at 25 rows) and run `node tools/ci/brief.mjs reap --triggers <that page>` (it reads #1780's blocks and
+   `scratch/orch/sessions.json` itself; a bare `reap` prints only `candidate` lines, no act), then `update_trigger
+   enabled:false` each `disable trig_…` line, one logged line per act. Bryce, 2026-12-08 18:10Z: a disabled ONE-SHOT
+   reminder whose session is gone (`ended_reason: auto_disabled_session_gone`, no `persistent_session_id`) is
+   deleted (`delete_trigger`, logged); a recurring routine or anything bound to a session is only disabled.
 1. Steps 1–4 above.
 2. **Children.** `node tools/ci/child-health.mjs --sessions <page> --blocks <#1780 comments> --watching <the sentinel's
    list from the playbook> [--results <id>=<file> …]` (a failed child's `list_events kinds:["result"]` page per
@@ -48,7 +52,7 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
 5. Context: compact in place; rotate only on a lineage need ([rotation.md](rotation.md) §Threshold).
 6. Rebuild the status page (orchestrator-brief §Status page) and PATCH the playbook mirror.
 
-## LIGHT `49 * * * *`, no subagent
+## LIGHT `4 * * * *`, no subagent
 
 1. Steps 1–4 above; `node tools/ci/ci-watch.mjs --pr <n> --once` on ready+land PRs or new reports.
 2. `node tools/ci/land-stall.mjs`: one line per `LAND-STALL` / `TRAIN-IDLE` / `LAND-QUEUE` / `STALE-GATE` onto the
@@ -56,6 +60,10 @@ instead of retrying. Saved pages go under `artifacts/tmp/orch/` (scratch/ holds 
    stall: its live owner, else one orchestrator re-flip (`ccr/convert_to_draft`, then `ccr/ready_for_review`), logged
    (#8353 row 1). `STALE-GATE #n` (gate parked behind a train, none open for 45 min) is never a re-flip: ONE land.yml
    `stale=true` dispatch for all such lines, logged. A car of an open train gets no line and is never re-flipped.
+   `TRAIN-IDLE … → screen in flight: run <id>`: wait; never dispatch (each dispatch queues another ~12 min serial
+   screen in `land-train-screen` and another `merge train` job in `land-train`). `→ no screen`: ONE land.yml
+   `stale=true` dispatch, logged (shared with any STALE-GATE dispatch). Pending `Land stale sweep` runs stacked
+   behind a live screen of the same tip are the orchestrator's to cancel ([ci-run-acts.md](ci-run-acts.md), logged).
    `node tools/ci/config-carry.mjs` (a sync voided `config-ok`, #9444 row 1; land-stall's `CONFIG-VOID`): re-add
    `config-ok` on each `carry routine` row, batch the `carry protected` rows into ONE AskUserQuestion for Bryce, and
    send each `re-read` row to the PR's owner or a `CONTINUE PR`.

@@ -35,6 +35,12 @@
 // scopes) and prints one STALE-CLAIM row per live claim older than --hours whose issue no open PR names (`Closes`,
 // `Fixes`, `Resolves` or `Refs #n`), and one LABEL-ONLY row for a `claimed` label with no live claim left. Still
 // read-only: the orchestrator decides whether to release (`releases #<n> — <owner>`) after reading the owner's session.
+//
+// DEAD CLAIMS (`--sessions <list_sessions.json>`, retro 2026-12-08 r2 row 4: "0 launchable of 6 ready" twice while no
+// worker lived on any of them, 91 min idle). A `ready` unit whose only bar is `claimed` is listed `LAUNCHABLE #n
+// dead-claim` when no open PR names it and every live claim names a Claude session that is not live in the saved page
+// (or no live claim is left). A claim naming no session (another host) is never judged dead. Without --sessions the
+// sweep cannot see sessions and prints a note instead. The launch still posts `releases #<n> — <owner>` first.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +49,7 @@ import { getAll, labelsOf, batchMembers, closingIssues } from "./lib/gh-rows.mjs
 import { exitIfHelp } from "../lib/cli-args.mjs";
 import { measure as measureQueue } from "./queue-depth.mjs";
 import { claimState, refsIssue } from "./open-pr.mjs";
+import { isLive, readSessionsText } from "./brief.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CITE_RE = /(?<![\w/.@-])((?:\.?[A-Za-z_][\w.-]*\/)+[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,4}|[A-Za-z_][\w-]*\.(?:html|js|mjs|cjs|json|md|css))(?::(\d{1,6})(?:[-–](\d{1,6}))?)?(?![\w/])/g;
@@ -101,6 +108,24 @@ export function launchableReady(issues, prs, repo = REPO) {
     && !member.has(Number(i.number)) && !taken(i));
 }
 
+/** `claimed` + `ready` issues (each with `comments`) whose claim is dead: no open PR names it, and every live claim
+ *  names a `session_…` absent from the live `sessions` (or none is live). A claim naming no session is not judged.
+ *  @returns {Map<number, string>} number → why. Pure. */
+export function deadClaims({ issues, prs, sessions }) {
+  const live = new Set((sessions || []).filter(isLive).map((s) => String(s.id || s.session_id || "")));
+  const named = (n) => prs.some((p) => refsIssue(p.body, n));
+  const out = new Map();
+  for (const i of issues) {
+    if (i.pull_request || !has(i, "ready") || !has(i, "claimed") || named(i.number)) continue;
+    if (LAUNCH_SKIP.some((l) => l !== "claimed" && has(i, l))) continue;
+    const st = claimState(i.comments || [], i.number);
+    const ids = st.live.map((c) => (/session_[A-Za-z0-9]+/.exec(String(c.owner)) || [""])[0]);
+    if (ids.some((id) => !id || live.has(id))) continue;
+    out.set(Number(i.number), ids.length ? `no live session: ${ids.join(", ")}` : "label only, no live claim");
+  }
+  return out;
+}
+
 /** The one cap line. `landed` is the count of PRs merged in the last `days`. Pure. */
 export function readyCapRow({ ready, launchable, landed, days = 7 }) {
   return `ready ${launchable > landed ? "over" : "within"} cap: ${launchable} launchable of ${ready} ready vs ${landed} PRs landed in ${days} d`;
@@ -129,11 +154,14 @@ export function verifierRows(swept) {
 }
 
 /** The whole sweep over open issues and PRs. Pure given `tree`. */
-export function sweep({ issues, prs, landed, days = 7 }, tree) {
+export function sweep({ issues, prs, landed, days = 7, dead = new Map() }, tree) {
   const ready = issues.filter((i) => !i.pull_request && has(i, "ready"));
   const rows = ready.map((i) => sweepIssue(i, tree));
   const count = (v) => rows.filter((r) => r.verdict === v).length;
-  const units = launchableReady(issues, prs).map((i) => ({ number: Number(i.number), title: String(i.title || "") }));
+  const member = new Set(issues.filter((b) => has(b, "batch")).flatMap((b) => batchMembers(b.body)));
+  const units = [...launchableReady(issues, prs).map((i) => ({ number: Number(i.number), title: String(i.title || "") })),
+    ...issues.filter((i) => dead.has(Number(i.number)) && !member.has(Number(i.number)))
+      .map((i) => ({ number: Number(i.number), title: String(i.title || ""), deadClaim: dead.get(Number(i.number)) }))];
   const launchable = units.length;
   return { rows, launchable: units, counts: { ready: ready.length, stale: count("stale"), drifted: count("drifted"), ok: count("ok"), none: count("none"), launchable, landed },
     cap: readyCapRow({ ready: ready.length, launchable, landed, days }) };
@@ -144,7 +172,7 @@ export function render(result) {
   const badOf = (r) => r.cites.filter((c) => c.line != null && c.state !== "ok").map((c) => `${c.file}:${c.line} ${c.state}`);
   for (const v of ["stale", "drifted"]) for (const r of result.rows.filter((x) => x.verdict === v))
     out.push(`${v.toUpperCase()} #${r.number} ${r.bad}/${r.judged} line-cites: ${badOf(r).slice(0, 4).join("; ")}${r.bad > 4 ? "; …" : ""}  — ${String(r.title).slice(0, 70)}`);
-  for (const u of result.launchable || []) out.push(`LAUNCHABLE #${u.number} — ${u.title.slice(0, 70)}`);
+  for (const u of result.launchable || []) out.push(`LAUNCHABLE #${u.number}${u.deadClaim ? ` dead-claim (${u.deadClaim}; post the release first)` : ""} — ${u.title.slice(0, 70)}`);
   const c = result.counts;
   out.push(result.cap);
   out.push(`= ready-sweep: ${c.ready} ready, ${c.stale} stale, ${c.drifted} drifted, ${c.ok} ok, ${c.none} with no line-cite`);
@@ -187,13 +215,15 @@ export function readSweepState({ api = githubApi, now = Date.now(), days = 7, re
   return { issues, prs, landed: Number(r.json?.total_count) || 0, days };
 }
 
-const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now <iso>]
+const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now <iso>] [--sessions <list_sessions.json>]
        node tools/ci/ready-sweep.mjs --issue <n>
        node tools/ci/ready-sweep.mjs --claims [--hours <h>] [--json] [--now <iso>]
   (no flag)    reads GitHub (GETs only) and the checked-out tree; prints one STALE / DRIFTED line per issue whose
                file:line cites no longer land, one LAUNCHABLE #n line per launchable unit, the "ready over|within cap" row,
                and a "= ready-sweep:" verdict line (--json: the same, launchable as [{number, title}])
   --issue <n>  prints that issue's line-cites as agent finding-verifier input rows (file:line — claim), bad ones first
+  --sessions <f> a saved list_sessions {mine:true} page: a ready unit held only by a claim whose session is not live
+               (and no open PR) prints LAUNCHABLE #n dead-claim; without it a note says claims were not judged
   --days <n>   the landing window for the cap row (default 7)
   --claims     open \`claimed\` issues: STALE-CLAIM per live claim older than --hours (default 2) that no open PR names,
                LABEL-ONLY per \`claimed\` label with no live claim; releases nothing
@@ -202,7 +232,7 @@ const USAGE = `usage: node tools/ci/ready-sweep.mjs [--json] [--days <n>] [--now
   Writes nothing: no label, comment or close. Run it on the deploy tip; a stale checkout judges the wrong tree.
   exit 0 = swept; 1 = usage; 3 = GitHub could not be read.`;
 
-export function main(argv, { api = githubApi, log = console.log, now = Date.now, tree = diskTree(), queue = () => measureQueue({ request: api }) } = {}) {
+export function main(argv, { api = githubApi, log = console.log, now = Date.now, tree = diskTree(), queue = () => measureQueue({ request: api }), read = (f) => fs.readFileSync(f, "utf8") } = {}) {
   exitIfHelp(argv, USAGE);
   const val = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
   const days = val("--days") === undefined ? 7 : Number(val("--days"));
@@ -235,9 +265,20 @@ export function main(argv, { api = githubApi, log = console.log, now = Date.now,
   try { q = queueHold(queue()); } catch (e) { q = queueHold({ error: e.message }); }
   let state;
   try { state = readSweepState({ api, now: when, days }); } catch (e) { log(`ready-sweep: ${e.message}`); return 3; }
-  const result = { ...sweep(state, tree), hold: q.hold, queue: q };
+  const sf = val("--sessions");
+  const held = state.issues.filter((i) => has(i, "ready") && has(i, "claimed"));
+  let dead = new Map(), note = held.length ? `note: ${held.length} claimed ready unit(s) not judged (pass --sessions <list_sessions page> to list dead claims)` : "";
+  if (sf) {
+    try {
+      const sessions = readSessionsText(read(sf));
+      const claimed = held.map((i) => ({ ...i, comments: getAll(api, `issues/${i.number}/comments`) }));
+      dead = deadClaims({ issues: claimed, prs: state.prs, sessions });
+      note = `claims judged against ${sessions.length} session row(s): ${dead.size} dead`;
+    } catch (e) { log(`ready-sweep --sessions: ${e.message}`); return 3; }
+  }
+  const result = { ...sweep({ ...state, dead }, tree), hold: q.hold, queue: q };
   if (json) log(JSON.stringify(result, null, 2));
-  else { log(q.line); for (const line of render(result)) log(line); }
+  else { log(q.line); if (note) log(note); for (const line of render(result)) log(line); }
   return 0;
 }
 
