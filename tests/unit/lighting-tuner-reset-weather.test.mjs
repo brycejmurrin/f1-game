@@ -29,6 +29,7 @@ import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const host = (v) => JSON.parse(JSON.stringify(v));   // VM-realm prototypes
@@ -89,6 +90,7 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
     scrollIntoView() {}, focus() {}, setSelectionRange() {} });
   const $ = (id) => { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); };
   h.ctx.document = { createElement: element, getElementById: $, body: element() };
+  h.ctx.Screens = screensStub($);   // #7924 m8a
   vm.runInContext(read("js/ui/setting-row.js"), h.ctx, { filename: absSrc("js/ui/setting-row.js") });
   h.ctx.SettingRow = h.ctx.window.SettingRow;
   h.ctx.localStorage = { getItem: (k) => storage.get(k), removeItem: (k) => storage.delete(k) };
@@ -543,6 +545,7 @@ test("M37: floodEmit follows the TWILIGHT FLOOR / RAMP knobs (relational, no cop
 function loadLightTune() {
   const sb = { console: { log() {}, warn() {}, error() {} }, Math, JSON, Object, Array };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.createContext(sb);
   seedLog(sb);
   for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/lighting/track-lights.js", "js/lighting/frame-lights.js", "js/lighting/lighting.js"])
@@ -613,7 +616,7 @@ test("#5041: TIME / WEATHER preview chips stand down in a live VS FRIEND race (t
 
 test("#5066: LIGHTING DONE gives back VISUAL STUDIO (its tool page), never the HUD & CAMERA page", () => {
   const h = bootTuner("dry");
-  h.G.els.pmsettings = { hidden: false }; h.G.paused = true;
+  h.G.els.pmsettings = h.$("pmsettings"); h.G.els.pmsettings.hidden = false; h.G.paused = true;   // one node: Screens.go writes #pmsettings by id (#7924 m8a)
   h.$("pm-panel-visual").hidden = false; h.$("pm-panel-display").hidden = true;
   h.$("pm-lighting").onclick();
   assert.equal(h.G.els.pmsettings.hidden, true);

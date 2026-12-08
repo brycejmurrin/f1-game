@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
 
@@ -34,6 +35,7 @@ function boot() {
     },
   };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   const ctx = vm.createContext(sb);
   vm.runInContext(src("js/race/ceremony.js"), ctx, { filename: absSrc("js/race/ceremony.js") });
   return { R: vm.runInContext("RaceCeremony", ctx), results, sb };
@@ -215,7 +217,7 @@ test("#7321 M2: the podium phase ends through RacePodium's own timer, not the ce
   dom.document.body.appendChild(results);
   const ctx = vm.createContext({
     Math, console, Object, Array, Number, String, JSON, isFinite, parseFloat, parseInt,
-    document: dom.document,
+    document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)),
     Log: { info() {}, debug() {}, warn() {}, enabled() { return false; } },
   });
   for (const rel of ["js/ui/dom.js", "js/ui/results-story.js", "js/ui/podium-beat.js", "js/race/podium-beat.js"]) {
