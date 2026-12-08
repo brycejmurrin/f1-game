@@ -253,6 +253,8 @@ var PitStrategy = (function () {
       const entryPaid = c.pitState === "lane" || c.pitState === "box";
       return WeatherArc.showerStopPays(arc, want, entry, finish, lossS(), entryPaid) ? want : 0;
     }
+    const aiWorld = { persona: "ai", laps: 0, flagOut: false, flyingOwns: false, caution: 0, wantTread: 0, wetness: 0,
+      track: null, cars: null, isOut: (o) => RaceControl.isOut(o), tyres: null };
     function think(c) {
       const plan = c && c.pitPlan;
       if (c && c.pitNext && !c.human && !c.local) refreshAiNext(c);   // armed, before the early return below
@@ -270,19 +272,10 @@ var PitStrategy = (function () {
       const wantTread = recommendedTread(c);
       const wrongTread = !!c.tyre && (c.tyre.tread || 0) !== wantTread;
       // Second caution read, unconditional past the red guard. Inside a step the memo makes it free.
-      const why = AiPitWall.think(c, {
-        persona: "ai",
-        laps: G.lapsTarget,
-        flagOut: false,
-        flyingOwns: false,
-        caution: cautionNow(),
-        wantTread,
-        wetness: _wetLast,
-        track: G.track,
-        cars: G.cars,
-        isOut: (o) => RaceControl.isOut(o),
-        tyres: G.tyres,
-      });
+      const w = aiWorld;   // one scratch record refilled per call: think() only reads it, nothing keeps it (#9440)
+      w.laps = G.lapsTarget; w.caution = cautionNow(); w.wantTread = wantTread; w.wetness = _wetLast;
+      w.track = G.track; w.cars = G.cars; w.tyres = G.tyres;
+      const why = AiPitWall.think(c, w);
       if (!why) return "";
       const want = aiClassFor(c, wantTread, wrongTread);
       arm(c, true);
