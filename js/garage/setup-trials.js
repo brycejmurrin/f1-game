@@ -168,7 +168,8 @@ const SetupTrials = (() => {
     const ui = { section: box, refresh: paint, dispose() { if (observer) observer.disconnect(); listeners.delete(paint); box.remove(); pauseMounts.delete(G); } }; pauseMounts.set(G, ui); return ui;
   }
   function mount(host, o) {
-    if (o && recover(o.store) && o.refresh) o.refresh();
+    if (!o?.store) return null;
+    if (recover(o.store) && o.refresh) o.refresh();
     const box = document.createElement("section"); box.className = "player-tool-panel";
     const title = document.createElement("h3"); title.className = "sel-label"; title.textContent = "MEASURE A SETUP · UNSCORED LAUNCH";
     const status = document.createElement("p"); status.className = "adv-help"; status.setAttribute("role", "status");

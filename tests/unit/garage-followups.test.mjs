@@ -817,6 +817,12 @@ test('a journal whose career can never reopen is cleared so BEGIN COMPARISON wor
     h.T.cancel();
   }
 });
+test('SetupTrials.mount without options returns null and does not throw (#9476)', () => {
+  const h = reloadable(new Map()), host = h.dom.makeElement('div');
+  assert.equal(h.T.mount(host), null);
+  assert.equal(h.T.mount(host, {}), null);
+  assert.equal(host.querySelectorAll('button').length, 0);
+});
 test('syncDeps queries each dep row controls once, not per input (#7756)', () => {
   const i = sheet.indexOf('const syncDeps = () => {'), src = sheet.slice(i, sheet.indexOf('\n  };', i) + 5);
   let queries = 0; const btn = { disabled: false };
