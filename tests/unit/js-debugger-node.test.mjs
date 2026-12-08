@@ -429,8 +429,7 @@ test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable; cancel
     const { operationId } = await s.runTool("(() => { const t = Date.now(); while (Date.now() - t < 2500) {} return 'finished-spin'; })()");
     await new Promise(r => setTimeout(r, 300));
     const cancel = await callTool(s, "debugger_control", { action: "cancel" });
-    assert.equal(cancel.isError, true, JSON.stringify(cancel.structuredContent));
-    assert.match(cancel.structuredContent.error, /response timed out.*Node dispatches no inspector command.*cancelling it ends the whole Node process/);
+    assert.equal(cancel.isError, true, JSON.stringify(cancel.structuredContent)); // the message is pinned by the row-1 test above
     const settled = await s.waitForOperation({ operationId, timeoutMs: 5000 });
     assert.equal(settled.outcome, "settled", JSON.stringify(settled));
     const op = settled.operation;
