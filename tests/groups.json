@@ -210,6 +210,7 @@
     "tests/unit/capture-tools-pool.test.mjs",
     "tests/unit/capture-tools-present.test.mjs",
     "tests/unit/capture-tools-replay.test.mjs",
+    "tests/unit/car-axles-pin.test.mjs",
     "tests/unit/car-cache-hygiene.test.mjs",
     "tests/unit/car-caster-weld.test.mjs",
     "tests/unit/car-detail-tiers.test.mjs",
