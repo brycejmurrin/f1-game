@@ -43,6 +43,7 @@
  */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -252,8 +253,7 @@ function pages(text, key) {
 function json(text) { try { return text == null ? null : JSON.parse(text); } catch { return null; } }
 
 function currentTree() {
-  const r = spawnSync("git", ["rev-parse", "--verify", "-q", "HEAD^{tree}"], { encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
+  return gitTry(["rev-parse", "--verify", "-q", "HEAD^{tree}"], { cwd: process.cwd() });
 }
 
 /** The PR payload (head ref, body) from the event file; {} off a pull_request. */
@@ -263,8 +263,7 @@ function prEvent(env) {
 
 function currentBase() {
   // The base this checkout's merge commit sits on: its first parent (tools/ci/reuse-draft-fast.sh current_base).
-  const r = spawnSync("git", ["cat-file", "-p", "HEAD"], { encoding: "utf8" });
-  return r.status === 0 ? ((/^parent ([0-9a-f]{40})$/m.exec(r.stdout) || [])[1] || "") : "";
+  return (/^parent ([0-9a-f]{40})$/m.exec(gitTry(["cat-file", "-p", "HEAD"], { cwd: process.cwd() })) || [])[1] || "";
 }
 
 function main(argv = process.argv.slice(2)) {

@@ -1,5 +1,5 @@
 // shared-tool-libs.test.mjs — the tools/lib helpers #7935 PR A made the single definition of copied code.
-// @doc is-main, walk-source, stats, maskNonCode and splitFrontmatter: behaviour pinned once, callers import them.
+// @doc is-main, walk-source, stats, maskNonCode, splitFrontmatter and git-run trim modes: behaviour pinned once, callers import them.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,6 +12,7 @@ import { median, quantile, mean } from "../../tools/lib/stats.mjs";
 import { maskNonCode } from "../../tools/lib/js-strip.mjs";
 import { splitFrontmatter } from "../../tools/lib/frontmatter.mjs";
 import { escapeHtml } from "../../tools/lib/screenshot-gallery.cjs";
+import { gitRun, gitOut, gitTry } from "../../tools/lib/git-run.mjs";
 
 test("isMain: true for the launched file (symlinks followed), false for others and for a missing argv[1]", () => {
   const dir = mkTmpDir("is-main-");
@@ -73,4 +74,25 @@ test("splitFrontmatter: LF and CRLF blocks, none, and an unclosed fence", () => 
 test("escapeHtml: one definition escapes & < > \" ' and maps null to empty", () => {
   assert.equal(escapeHtml(`<a href="x">&'</a>`), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;");
   assert.equal(escapeHtml(null), "");
+});
+
+test("git-run trim modes: default trims, \"end\" keeps leading space, false keeps git's bytes (#7935 m3 tail)", () => {
+  const run = () => ({ status: 0, stdout: "  a\n b \n\n", stderr: " e \n" });
+  assert.deepEqual(gitRun(["x"], { run }), { code: 0, out: "a\n b", err: "e" });
+  assert.equal(gitRun(["x"], { run, trim: "end" }).out, "  a\n b");
+  assert.deepEqual(gitRun(["x"], { run, trim: false }), { code: 0, out: "  a\n b \n\n", err: " e \n" });
+  // A real git: `show <rev>:<file>` with trim:false equals the file's bytes (the tooling-fast-select before/after pairs).
+  const dir = mkTmpDir("git-run-trim-");
+  try {
+    const g = (...a) => gitOut(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: dir });
+    g("init", "-q");
+    fs.writeFileSync(path.join(dir, "f.txt"), "\n  body\n\n");
+    g("add", "f.txt"); g("commit", "-q", "-m", "c");
+    assert.equal(gitOut(["show", "HEAD:f.txt"], { cwd: dir, trim: false }), "\n  body\n\n");
+    assert.equal(gitOut(["show", "HEAD:f.txt"], { cwd: dir }), "body");
+    assert.equal(gitTry(["rev-parse", "--verify", "-q", "nope"], { cwd: dir }), "");
+    assert.throws(() => gitOut(["rev-parse", "--verify", "-q", "nope"], { cwd: dir }));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

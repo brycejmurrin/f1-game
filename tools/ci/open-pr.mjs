@@ -17,7 +17,7 @@
 // one on another member does not, and this session's own claim says `Scope: m<k> only`. <owner> defaults to this
 // cloud session (CLAUDE_CODE_REMOTE_SESSION_ID). Writes go through github-api.mjs, so lib/write-guard.mjs refuses what
 // bash-guard.py would (a `decision:` body, an owner-only label). Exit: 0 opened or found, 1 refused / usage, 3 API error.
-import { spawnSync } from "node:child_process";
+import { gitTry } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -120,7 +120,7 @@ export const claimState = (comments, n, { merged, mergedTags, member = null } = 
 /** The blocking claim's owner ("?" when it names none), or null when nothing blocks. Pure. */
 export const firstClaim = (comments, n) => claimState(comments, n).blocking;
 
-const currentBranch = () => (spawnSync("git", ["branch", "--show-current"], { encoding: "utf8" }).stdout || "").trim();
+const currentBranch = () => gitTry(["branch", "--show-current"], { cwd: process.cwd() });
 
 export function main(argv, { call = api, branchOf = currentBranch, readFile = (f) => fs.readFileSync(f, "utf8"), env = process.env, log = console.log } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
