@@ -48,7 +48,10 @@ A PR number (optionally a head sha). Nothing else is needed.
    `lsp_callers` / `lsp_references`; pass `symbol` OR `file`+`line`, never both; a `create(G)` instance member is asked
    by file+line from `lsp_symbols`, not as `Head.member`). When lsp returns only in-file rows or prints PARTIAL (a
    facade, a `deps` bag, `G.x`), add one Grep of `\.member\(` and give both numbers. A row about a changed symbol
-   names the query in its why cell, e.g. `(lsp_callers js/race/x.js:119:14 = 3; grep = 3)`.
+   names the query in its why cell, e.g. `(lsp_callers js/race/x.js:119:14 = 3; grep = 3)`. For each EXPORTED `js/`
+   symbol the diff changes (a module member, a `window.X` global), run `lsp_references` once and cite its count in
+   that symbol's FINDING row or, with no row, on a `covered:` line (`covered: Hud.setGap lsp_references = 4`). A diff
+   with no `js/` change is exempt.
 4. **Look only for what CI will not catch** (a red CI already reports itself):
    - the diff misses a Done-when line, or does something the Goal did not ask
      (scope creep);
@@ -81,6 +84,7 @@ A PR number (optionally a head sha). Nothing else is needed.
 REVIEW #<pr> @ <head sha> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — claim — why — test: <spec or unit test that would pin it>
 FINDING 2 | nit | css/hud.css:7 — claim — why — test: none
+covered: <each changed exported js/ symbol = its lsp_references count, or none>
 findings: <n> (blocker-candidate <k>)
 tools used: lsp <n> · grep <m> · read <k>   (calls you made; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
@@ -106,6 +110,7 @@ Replace every `<…>` and each example cite with the `path:line` you read (row n
 REVIEW #<pr> @ <head sha7+> · files <n> · routed: <groups>; specs <k>
 FINDING 1 | blocker-candidate | js/ui/hud.js:120 — <claim> — <why> — test: <spec or unit test>
 FINDING 2 | nit | css/hud.css:7 — <claim> — <why> — test: none
+covered: <each changed exported js/ symbol = its lsp_references count, or none>
 findings: <n> (blocker-candidate <k>)
 tools used: lsp <n> · grep <m> · read <k>
 ```

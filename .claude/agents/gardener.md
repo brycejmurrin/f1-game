@@ -46,12 +46,17 @@ command per call (no `&&`, `|`, `;`, `$()`, `git -C`).
 ## Return format (cap 12 rows)
 
 ```
-FINDING <n> | duplication|mess|drift | sev high|med|low | file:line | shape now → target shape | first carve PR | characterization test to pin first | CONFIRMED|CODE-TRACED|PLAUSIBLE | lsp: <the query and its count, e.g. lsp_symbols fmtLap = 6 defs>
+FINDING 1 | duplication | sev med | js/ui/dom.js:149 | a local fmtLap wrapper per caller file → callers use Dom.fmtLap directly | first carve PR: replace the wrappers with Dom.fmtLap | characterization test: fmtLap(83.456) per caller | CODE-TRACED | lsp: lsp_symbols fmtLap (one def per file; your row cites the count)
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <extract-module free-name counts, wc -l, or none>
 tools used: lsp <n> · grep <m> · read <k>
 ```
+
+The row above is an example (the contract hook quotes it on a refusal); copy its shape, with your own finding.
+Each row: `FINDING <n> | <kind> | sev <s> | <path:line> | shape now → target shape | first carve PR | characterization test
+to pin first | <confidence> | lsp: <the query and its count>`. `<n>` and the line are digits; kind is `duplication`,
+`mess` or `drift`; sev `high`/`med`/`low`; confidence `CONFIRMED`, `CODE-TRACED` or `PLAUSIBLE`.
 
 `FINDING none` plus the four lines is a legitimate answer. A row whose number has no `lsp:` query (a text shape) says
 `lsp: n/a (text shape, grep)`. Never propose splitting `updateCar()` / `render()` or IIFE→ESM

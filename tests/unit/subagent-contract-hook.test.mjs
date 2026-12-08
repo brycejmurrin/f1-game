@@ -262,18 +262,22 @@ test("#8056 P3: session-reader and finding-verifier may lead with PARTIAL <reaso
 // row regex. The table is read from the hook with Python's ast (never a JS copy of a Python regex) and matched with
 // Python's re, exactly as the hook does. An example row is a line (stripped like the hook's lines()) that starts
 // `<PREFIX> <digit>` or `<PREFIX> none`; a `<PREFIX> <n> | …` line is a shape template, not an example.
-test("#9191: every concrete example row in a contracted card matches the hook's row regex", () => {
-  const py = String.raw`
+// #9258 R2: every card whose row regex demands a numbered row (`<PREFIX> \d+ | …`) also carries at least one
+// concrete numbered example that passes it, so the card shows a reporter a row the hook accepts (a card with only a
+// `<PREFIX> <n> | …` template, as code-hunter and gardener had, passed the #9191 test vacuously).
+const CARD_EXAMPLES_PY = String.raw`
 import ast, json, os, re, sys
 hook, agents = sys.argv[1], sys.argv[2]
 tree = ast.parse(open(hook, encoding="utf8").read())
 C = next(ast.literal_eval(n.value) for n in tree.body
          if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "C" for t in n.targets))
-out = {"checked": 0, "bad": []}
+out = {"checked": 0, "bad": [], "numbered": {}}
 for name, c in C.items():
     if not c.get("prefix") or not c.get("row"):
         continue
     pat = re.compile(c["row"])
+    if "|\\d+ " in c["row"]:
+        out["numbered"][name] = 0
     for i, raw in enumerate(open(os.path.join(agents, c["file"]), encoding="utf8"), 1):
         s = raw.strip().strip("\x60").strip()
         if not re.match(re.escape(c["prefix"]) + r" +(\d|none\b)", s):
@@ -281,11 +285,27 @@ for name, c in C.items():
         out["checked"] += 1
         if not pat.match(s):
             out["bad"].append(".claude/agents/%s:%d %s" % (c["file"], i, s))
+        elif name in out["numbered"] and re.match(re.escape(c["prefix"]) + r" +\d", s):
+            out["numbered"][name] += 1
 print(json.dumps(out))
 `;
-  const r = spawnSync("python3", ["-c", py, HOOK, path.join(ROOT, ".claude/agents")], { encoding: "utf8" });
+const cardExamples = () => {
+  const r = spawnSync("python3", ["-c", CARD_EXAMPLES_PY, HOOK, path.join(ROOT, ".claude/agents")], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  const { checked, bad } = JSON.parse(r.stdout);
+  return JSON.parse(r.stdout);
+};
+
+test("#9191: every concrete example row in a contracted card matches the hook's row regex", () => {
+  const { checked, bad } = cardExamples();
   assert.ok(checked >= 2, `found only ${checked} example rows; the extractor lost the cards`);
   assert.deepEqual(bad, [], "these card example rows fail the hook's row regex (a cite needs a real path:line):\n" + bad.join("\n"));
+});
+
+test("#9258 R2: every card whose rows are numbered shows one concrete numbered example the hook accepts", () => {
+  const { numbered } = cardExamples();
+  for (const name of ["code-hunter", "gardener", "pr-reviewer", "finding-verifier", "surface-reviewer"]) {
+    assert.ok(name in numbered, `${name}: the extractor no longer sees a numbered row regex in the hook table`);
+  }
+  const missing = Object.entries(numbered).filter(([, n]) => n < 1).map(([name]) => name);
+  assert.deepEqual(missing, [], "these cards show only a `<PREFIX> <n> | …` template, no numbered example row that passes the hook's regex");
 });
