@@ -118,7 +118,7 @@ test("ci.yml treats a Pages call as the gate it is, whatever the caller's event"
   // group instead of smoke. concurrency_key is the one signal a Pages call
   // always carries, and it must decide all four places.
   const smokeJob = ciWorkflow.slice(ciWorkflow.indexOf("\n  smoke:\n"), ciWorkflow.indexOf("\n  driving-model:\n"));
-  const sweepsJob = ciWorkflow.slice(ciWorkflow.indexOf("      - name: Does this diff touch the geometry?"), ciWorkflow.indexOf("      # WHICH NODE SLICES DOES THIS DIFF NEED?"));
+  const sweepsJob = ciWorkflow.slice(ciWorkflow.indexOf("      - name: Does this diff touch the geometry?"), ciWorkflow.indexOf("      # PREVIOUSLY-FAILING SPECS"));   // the step after it in select (#9559 moved the node-slice plan out)
   assert.match(smokeJob, /timeout-minutes: \$\{\{ \(inputs\.concurrency_key == '' && \(github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'schedule'\)\) && 120 \|\| 20 \}\}/,
     "a Pages call takes the smoke cap, never the wide run's 120");
   assert.match(smokeJob, /- name: Smoke\n(?:\s+#.*\n)*\s+if: needs\.select\.outputs\.ships != 'false' && \(inputs\.concurrency_key != '' \|\| \(github\.event_name != 'schedule' && github\.event_name != 'workflow_dispatch'\)\)/,

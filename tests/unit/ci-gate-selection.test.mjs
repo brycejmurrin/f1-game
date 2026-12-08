@@ -296,9 +296,23 @@ test("selected-verdict reds on ANY dropped spec, and owns the carry-forward once
     `every selected artifact name carries the job index: ${names.join(", ")}`);
 });
 
-test("select plans the node-suites matrix and can skip unused slices (unit-plan folded in, 2026-10-15)", () => {
-  const plan = parseYAML(ciWorkflow).jobs.select.steps.find((st) => st.id === "plan");
-  assert.ok(plan, "the node-slice plan step is gone from select");
+test("node-slices plans the node-suites matrix beside select and can skip unused slices (#9559)", () => {
+  // 2026-10-15 folded unit-plan into select; #9559 (#9340 row L) moved the plan to its own job so the node rows
+  // stop waiting for the whole select job. node-slices needs nothing, so it starts with select, not after it.
+  const wf = parseYAML(ciWorkflow);
+  const sliceJob = wf.jobs["node-slices"];
+  assert.ok(sliceJob, "the node-slices job exists");
+  assert.equal(sliceJob.needs, undefined, "node-slices waits for no job: it runs in parallel with select");
+  assert.equal(sliceJob.if, undefined, "the plan always runs, as the node matrix does");
+  assert.ok(!wf.jobs.select.steps.some((st) => st.id === "plan" || /pick-unit-slices\.mjs/.test(st.run || "")), "select no longer plans the node slices");
+  for (const k of ["slices", "any_node", "driving"]) {
+    assert.ok(!(k in (wf.jobs.select.outputs || {})), `select no longer exports ${k}`);
+    assert.equal(sliceJob.outputs[k], `\${{ steps.plan.outputs.${k} }}`);
+  }
+  assert.ok(sliceJob.steps.some((st) => /^actions\/checkout@/.test(st.uses || "") && st.with?.["fetch-depth"] === 0), "a full-history checkout: the plan diffs against a base");
+  assert.ok(sliceJob.steps.some((st) => /setup-apex/.test(st.uses || "")), "npm ci: pick-unit-slices imports select-specs (espree)");
+  const plan = sliceJob.steps.find((st) => st.id === "plan");
+  assert.ok(plan, "the node-slice plan step is gone from node-slices");
   assert.match(plan.run, /node tools\/ci\/pick-unit-slices\.mjs/);
   assert.match(plan.run, /--github-output/);
   assert.equal(plan.if, undefined, "the plan always runs, as the node matrix does");
@@ -306,18 +320,15 @@ test("select plans the node-suites matrix and can skip unused slices (unit-plan 
   assert.match(String(plan.env.NEEDED_ONLY), /github\.event_name == 'pull_request'/);
   assert.match(plan.run, /FLAG="--needed-only"/);
   assert.match(plan.run, /\n *pick --since "\$BASE" \$FLAG\n/);
-  assert.match(selectJob, /^      any_node: \$\{\{ steps\.plan\.outputs\.any_node \}\}$/m);
-  assert.match(selectJob, /^      driving: \$\{\{ steps\.plan\.outputs\.driving \}\}$/m);
-  assert.match(selectJob, /^      slices: \$\{\{ steps\.plan\.outputs\.slices \}\}$/m);
   const node = (ciWorkflow.split("\n  node-suites:\n")[1] || "").split(/^  [a-z][\w-]*:$/m)[0];
-  assert.match(node, /^    needs: \[select\]$/m);
+  assert.match(node, /^    needs: \[node-slices\]$/m, "node-suites waits for its own plan, never for select (#9559)");
   // The six "Pure-node unit suites (<slice>)" names are REQUIRED checks: a
   // job-level skip on any_node=false never expands the matrix, so they never
   // report and the PR sits BLOCKED green (#522). The job always runs on every
   // event but a pull request — its plan lists only the needed rows and the job
   // skips when there are none (2026-10-15).
   const nodeIf = (node.match(/^    if: (.*)$/m) || [])[1] || "";
-  assert.match(nodeIf, /needs\.select\.outputs\.any_node == 'true' \|\| github\.event_name != 'pull_request'/,
+  assert.match(nodeIf, /needs\.node-slices\.outputs\.any_node == 'true' \|\| github\.event_name != 'pull_request'/,
     "node-suites may skip at the job level only on a pull request with no needed slice");
   // Decisions D1/D2 (the CI selection plan, PR #2560 §6) took node-suites off drafts; #8013 m2 (#7837 F8) brings back
   // the vm rows a draft's diff selects: the job no longer skips drafts, the plan step filters them.
@@ -338,10 +349,10 @@ test("select plans the node-suites matrix and can skip unused slices (unit-plan 
   for (const st of setup) assert.match(st, /\n        if: matrix\.needed != 'false'/, "an unneeded row skips: " + st.split("\n")[0]);
   assert.match(node, /NEEDED: \$\{\{ matrix\.needed \}\}/, "matrix.needed reaches the suites step through env");
   assert.match(node, /if \[ "\$NEEDED" = "false" \]; then[\s\S]*?exit 0/, "the suites step exits 0 for an unneeded row");
-  assert.match(node, /include: \$\{\{ fromJSON\(needs\.select\.outputs\.slices\) \}\}/);
+  assert.match(node, /include: \$\{\{ fromJSON\(needs\.node-slices\.outputs\.slices\) \}\}/);
   const jobs = parseYAML(ciWorkflow).jobs;
   const driving = jobs["driving-model"];
-  assert.deepEqual(driving.needs, ["select"]);
+  assert.deepEqual(driving.needs, ["select", "node-slices"], "a browser leg stays gated on select; its driving answer is the node plan's");
   const traces = driving.steps.find((step) => step.name === "Characterization traces");
   assert.ok(traces, "the routed driving job must execute its characterization");
   assert.equal(traces.if, undefined, "draft reuse cannot skip characterization");
