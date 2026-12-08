@@ -113,7 +113,7 @@ const LoopHealth = (() => {
   // Race entry uses #loading; garage / race-settings sheets and MenuTeardown quit
   // cover share the relaxed reload budget (#3510 / live garage-close repro).
   function skipReloadOnSoftwareRaster() {
-    try { return typeof PerfGov !== "undefined" && PerfGov.isSoftware(); }
+    try { return typeof PerfGov !== "undefined" && PerfGov.softwareRaster(); }
     catch (_) { return false; }
   }
   function reloadAlreadyLatched() {
