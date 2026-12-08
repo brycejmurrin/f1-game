@@ -12,12 +12,12 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedSaveFile } from "../helpers/seed-save-migrate.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const fixture = (name) => JSON.parse(read("tests/data/save-fixtures/" + name));
-const run = (ctx, f) => vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+const run = (ctx, f) => loadJs(ctx, f, { constToVar: true });
 
 function boot() {
   const ctx = vm.createContext({ Math, Object, Array, Number, JSON, Map, Set, Date, String, RegExp, Error, Blob,

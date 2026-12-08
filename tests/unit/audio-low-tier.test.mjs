@@ -7,11 +7,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { absSrc } from "../helpers/abs-src.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
-const run = (ctx, f) => vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+const run = (ctx, f) => loadJs(ctx, f);
 const CASES = [
   [{ mobileTier: true }, true, "mobileTier alone"],
   [{ isMobile: true }, true, "isMobile alone"],

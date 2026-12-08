@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
-const runSrc = (ctx, rel) => vm.runInContext(read(rel), ctx, { filename: absSrc(rel) });
+const runSrc = (ctx, rel) => loadJs(ctx, rel);
 
 test("onReloadBudgetExceeded prefers menu recovery while RaceEntryProfile is armed", () => {
   const ctx = vm.createContext({

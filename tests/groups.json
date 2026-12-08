@@ -613,6 +613,8 @@
     "// physics-tune-sweep, career-economy) must answer --help without booting",
     "// the VM / Chromium. Measured 2026-10-01: --help silently ran the full work.",
     "tests/unit/game-tools-help.test.mjs",
+    "// #9290 m2: loadJs (tools/lib/game-vm.cjs) equals the hand-rolled unit-test VM loader. ~0.1 s.",
+    "tests/unit/game-vm-loadjs.test.mjs",
     "// The harness pumps the real rAF loop with render() (frustum stub, frame faults throw) and its",
     "// intrinsic aliases keep the sim bit-identical (#5056). ~16 s.",
     "tests/unit/game-vm-pump.test.mjs",
