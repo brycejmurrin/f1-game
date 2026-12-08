@@ -12,7 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadGroups } from "../gen/gen-test-groups.mjs";
-import { DEPLOY_BRANCH, selectionReceipt } from "./pick-tests.mjs";
+import { DEPLOY_BRANCH, selectionReceipt, G_CONTRACT, ROSTER_MANIFEST, coupledTests } from "./pick-tests.mjs";
 import { TRACKED, circuitsOf, circuitsTouched, isDocsOnly } from "./select-specs.mjs";
 import { DOCS_FAST_TEST_FILES } from "./docs-fast-tests.mjs";
 import { TOOLING_FAST_FILES, TIMINGS_FILE, loadTimings, shardsCoveringFiles, topicalPool, RATCHET_FRAGMENT, isPlanNeutralData }
@@ -35,7 +35,10 @@ const TOOLING_FAST_CHANGED_RUN_ALL = [
   /^tools\/lib\//,
 ];
 
-const PATH_PIN_RE = /["'`]((?:js|css|tools|types|desktop|docs|tests\/|index\.html|AGENTS\.md|CLAUDE\.md|README\.md|\.claude\/|\.cursor\/|sw\.js|version\.json)[^"'`]+)["'`]/g;
+// `.codex/` and `.agents/` (the Codex config and skill mirror) are pinned like `.claude/` and `.cursor/`: without them
+// an edit there matched no pin and ran the whole floor although agent-config and agent-surface name those paths
+// (friction retro 2026-12-08 r2, R1-1 "an agent-surface file").
+const PATH_PIN_RE = /["'`]((?:js|css|tools|types|desktop|docs|tests\/|index\.html|AGENTS\.md|CLAUDE\.md|README\.md|\.claude\/|\.cursor\/|\.codex\/|\.agents\/|sw\.js|version\.json)[^"'`]+)["'`]/g;
 
 // The docs-only set is tools/ci/docs-fast-tests.mjs, the list the pre-commit hook's docs-only branch also runs (#5461).
 // environment-json left it with the audit4 E1 floor carve (2026-10-26): its always-on topical group runs it on every
@@ -725,13 +728,117 @@ function dataDirReadersOf(rel, opts, universe) {
   return hits;
 }
 
+/* SHARED HELPERS AND groups.json ROUTE INSTEAD OF WIDENING (friction retro 2026-12-08 r2, R1-1 leftovers: "WIDENED:
+ * tests/helpers/fake-g.mjs forces full suite" three times in one session, 53 min; "tests/groups.json changed beyond
+ * added or moved file entries (1222 files)"). A helper is read by the tests that import it, directly or through
+ * another helper, and by the tests of a tool that imports it: the closure of relative imports and path literals over
+ * tests/helpers and tools/, then every floor, topical or VM test that pins a member of it. Bounded: a helper whose
+ * closure reaches more than HELPER_ROUTE_MAX tests, or none, still widens (fail-safe), and says which. */
+export const HELPER_ROUTE_MAX = 400;
+const HELPERS_RE = /^tests\/helpers\/[^/]+$/;
+let _helperIndex = null;
+
+/** Map path → tests/helpers and tools/ source files that pin it (the same pin rules as the floor's index). */
+function helperImportIndex(root = ROOT) {
+  if (_helperIndex) return _helperIndex;
+  let files = [];
+  try { files = gitOut(["ls-files", "tests/helpers", "tools"], { cwd: root }).split("\n").filter((f) => /\.(m?js|cjs)$/.test(f)); }
+  catch (_) { files = []; }
+  return (_helperIndex = buildToolingFastPinIndex(files, root));
+}
+
+/** The helper, every helper or tool that reaches it through imports, and the tests pinning any of them.
+ *  `opts.helperIndex` / `opts.pinIndex` / `opts.vmIndex` are injectable. Pure over the indexes.
+ *  @returns {{ closure: string[], tests: string[], vm: string[], widen: string|null }} */
+export function helperRoute(helper, opts = {}) {
+  const hIndex = opts.helperIndex || helperImportIndex(opts.root);
+  const index = opts.pinIndex || pinIndex();
+  const vIndex = opts.vmIndex || (opts.allFiles ? new Map() : vmPinIndex());
+  const closure = new Set([helper]);
+  for (const queue = [helper]; queue.length;) {
+    for (const f of hIndex.get(queue.shift()) || []) if (!closure.has(f)) { closure.add(f); queue.push(f); }
+  }
+  const tests = new Set(), vm = new Set();
+  for (const c of closure) {
+    for (const t of index.get(c) || []) tests.add(t);
+    for (const t of vIndex.get(c) || []) vm.add(t);
+  }
+  const n = tests.size + vm.size;
+  const widen = !n ? `${helper}: no listed test imports it`
+    : n > HELPER_ROUTE_MAX ? `${helper} reaches ${n} tests through ${closure.size} importer(s) (over ${HELPER_ROUTE_MAX})` : null;
+  return { closure: [...closure].sort(), tests: [...tests].sort(), vm: [...vm].sort(), widen };
+}
+
+/** A tests/groups.json edit that is not benign (groupsMembershipDelta) but changes only list ROWS: file entries
+ *  added, moved or removed, or comment rows. Every other key and the set of groups must be identical. `files`: the
+ *  file entries whose membership changed (removed ones included). Anything else is not routable. Pure. */
+export function groupsRowDelta(beforeText, afterText) {
+  let before, after;
+  try { before = JSON.parse(beforeText); after = JSON.parse(afterText); } catch (_) { return { routable: false, files: [] }; }
+  const isObj = (v) => v && typeof v === "object" && !Array.isArray(v);
+  if (!isObj(before) || !isObj(after)) return { routable: false, files: [] };
+  const rows = new Map();
+  const strip = (doc, side) => {
+    const out = { ...doc };
+    const take = (list, name) => {
+      for (const x of list) if (typeof x === "string" && !x.startsWith("//")) {
+        if (!rows.has(x)) rows.set(x, [new Set(), new Set()]);
+        rows.get(x)[side].add(name);
+      }
+    };
+    if (Array.isArray(doc.toolingFast) && doc.toolingFast.every((x) => typeof x === "string")) {
+      out.toolingFast = []; take(doc.toolingFast, "toolingFast");
+    }
+    if (isObj(doc.groups)) {
+      out.groups = {};
+      for (const [name, entry] of Object.entries(doc.groups)) {
+        if (isObj(entry) && Array.isArray(entry.files) && entry.files.every((x) => typeof x === "string")) {
+          out.groups[name] = { ...entry, files: [] }; take(entry.files, name);
+        } else out.groups[name] = entry;
+      }
+    }
+    return JSON.stringify(out);
+  };
+  if (strip(before, 0) !== strip(after, 1)) return { routable: false, files: [] };
+  const files = [...rows].filter(([, [b, a]]) => b.size !== a.size || [...b].some((l) => !a.has(l))).map(([f]) => f).sort();
+  return { routable: true, files };
+}
+
+/** The tests that read tests/groups.json: its pinners and the pinners of its loader and generator. */
+export const GROUPS_READER_KEYS = Object.freeze([GROUPS_JSON, "tools/gen/gen-test-groups.mjs", "tools/ci/lib/node-floor.mjs"]);
+
+/** Candidate unit tests for coupledTests: the floor, the topical pool and the gate VM pool, read lazily. */
+function coupledSources(opts) {
+  if (opts.coupledSources) return opts.coupledSources;
+  const files = [...new Set([...(opts.allFiles || TOOLING_FAST_FILES), ...topicalPool(), ...gateVmPool()])].filter((f) => !f.startsWith("//"));
+  const root = opts.root || ROOT;
+  return { files, read: (f) => { try { return fs.readFileSync(path.join(root, f), "utf8"); } catch (_) { return ""; } } };
+}
+
 /** Select tooling-fast unit files for a changed-path list; fail-safe → full suite. `vm` beside `files` lists the
  *  gate-only VM suites the diff reaches (gateVmMatches; `--with-vm` runs them); a caller passing its own `allFiles`
  *  gets none unless it passes `vmFiles` too. */
 export function selectToolingFastChanged(changed, opts = {}) {
-  const sel = selectFloorChanged(changed, opts);
+  const sel0 = selectFloorChanged(changed, opts);
+  const sel = withCoupled(sel0, changed, opts);
   if (!changed.length || (opts.allFiles && !opts.vmFiles)) return sel;
-  return { ...sel, vm: gateVmMatches(changed, { vmFiles: opts.vmFiles }) };
+  const vm = new Set([...gateVmMatches(changed, { vmFiles: opts.vmFiles }), ...(sel.routedVm || [])]);
+  return { ...sel, vm: [...vm].filter((f) => !sel.files.includes(f)).sort() };
+}
+
+/** Run the tests coupled to the change (pick-tests coupledTests): a VM suite among them is promoted out of the
+ *  opt-in `--with-vm` list into `files`. Only when the diff holds the G contract or the manifest; `opts.coupled`
+ *  (an array) overrides the scan. */
+function withCoupled(sel, changed, opts) {
+  const norm = changed.map((f) => String(f).replace(/\\/g, "/"));
+  if (!opts.coupled && !norm.includes(G_CONTRACT) && !norm.includes(ROSTER_MANIFEST)) return sel;
+  const rows = opts.coupled || coupledTests({ changed: norm,
+    diffs: { [G_CONTRACT]: norm.includes(G_CONTRACT) ? (readNarrowDiff(G_CONTRACT, opts) || "") : "" },
+    sources: coupledSources(opts) });
+  const add = rows.map((r) => r.file).filter((f) => !sel.files.includes(f));
+  if (!add.length && !rows.skipped?.length) return sel;
+  return { ...sel, files: [...sel.files, ...add], coupled: rows.filter((r) => add.includes(r.file)),
+    ...(rows.skipped?.length ? { coupledSkipped: rows.skipped } : {}) };
 }
 
 function selectFloorChanged(changed, opts = {}) {
@@ -871,6 +978,8 @@ function selectFloorChanged(changed, opts = {}) {
 
   const runAllCand = changed.filter((f) => TOOLING_FAST_CHANGED_RUN_ALL.some((re) => re.test(f)));
   const groupSeeds = new Set();
+  const routedVm = new Set();
+  const routes = [];
   for (const f of runAllCand) {
     const norm = f.replace(/\\/g, "/");
     // A groups.json diff that only ADDS or MOVES file entries: those files run, with the tests that pin groups.json
@@ -878,8 +987,25 @@ function selectFloorChanged(changed, opts = {}) {
     if (norm === GROUPS_JSON && (!opts.allFiles || opts.filePairs?.[GROUPS_JSON])) {
       const pair = readFilePair(GROUPS_JSON, opts);
       const delta = pair ? groupsMembershipDelta(pair.before, pair.after) : { benign: false };
-      if (!delta.benign) return full("run-all-path", { because: norm, widened: `${GROUPS_JSON} changed beyond added or moved file entries` });
+      if (!delta.benign) {
+        // Rows only (a removal, a comment row): the tests that read groups.json judge it, with the rows that moved.
+        const rowsOnly = pair ? groupsRowDelta(pair.before, pair.after) : { routable: false };
+        if (!rowsOnly.routable) return full("run-all-path", { because: norm, widened: `${GROUPS_JSON} changed beyond its file and comment rows` });
+        const idx = opts.pinIndex || pinIndex();
+        for (const k of GROUPS_READER_KEYS) for (const t of idx.get(k) || []) groupSeeds.add(t);
+        for (const t of rowsOnly.files) groupSeeds.add(t);
+        routes.push(`${GROUPS_JSON} rows -> its readers`);
+        continue;
+      }
       for (const t of delta.files) groupSeeds.add(t);
+      continue;
+    }
+    if (HELPERS_RE.test(norm)) {
+      const r = helperRoute(norm, opts);
+      if (r.widen) return full("run-all-path", { because: norm, widened: r.widen });
+      for (const t of r.tests) groupSeeds.add(t);
+      for (const t of r.vm) routedVm.add(t);
+      routes.push(`${norm} -> ${r.tests.length + r.vm.length} importing test(s)`);
       continue;
     }
     if (NARROWABLE_INFRA.includes(norm)) {
@@ -933,6 +1059,7 @@ function selectFloorChanged(changed, opts = {}) {
   if (!files.length) return full("no-listed-match");
   return { files, reason: narrowSeeds.size && files.every((f) => narrowSeeds.has(f)) ? "narrow-infra" : "matched",
     shards: shardsCoveringFiles(files, allFiles), changed: changed.length,
+    ...(routes.length ? { routes } : {}), ...(routedVm.size ? { routedVm: [...routedVm].sort() } : {}),
     ...(narrowSeeds.size ? { narrow: [...narrowSeeds].filter((t) => tfSet.has(t)) } : {}) };
 }
 
