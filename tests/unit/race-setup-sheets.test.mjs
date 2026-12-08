@@ -23,6 +23,7 @@ import { readCssSource } from "../helpers/css-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const raceCss = () => cssRules(fs.readFileSync(path.join(ROOT, "css/race-setup.css"), "utf8"));
 const menusFamily = () => cssRules(readCssSource("css/menus.css"));
@@ -44,7 +45,7 @@ const RS = RaceSettings();
 function sheet(o = {}) {
   const dom = makeDom();
   const ctx = vm.createContext({
-    document: dom.document,
+    document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)),
     Log: { info() {}, warn() {} },
     queueMicrotask,
   });

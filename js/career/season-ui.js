@@ -309,12 +309,12 @@ function create(G) {
     draft.sprintIds = Array.isArray(draft.sprintIds) ? draft.sprintIds.slice() : [];
     if (typeof LazyBundles !== "undefined" && LazyBundles.ensureRouteCss) LazyBundles.ensureRouteCss("career");
     build();
-    $("season-setup").hidden = false;
+    Screens.go("season-setup");
     Log.info("ui", "SeasonUI.open");
     if (G.soundOn) GameAudio.uiSelect();
   }
   function close() {
-    $("season-setup").hidden = true;
+    Screens.go("season-setup", true);
     draft = null;
     Log.info("ui", "SeasonUI.close");
   }
