@@ -451,3 +451,26 @@ test("2d. no hook in .claude/hooks/ returns updatedInput: hooks allow or refuse,
   const hits = fs.readdirSync(dir).filter((f) => fs.statSync(path.join(dir, f)).isFile() && fs.readFileSync(path.join(dir, f), "utf8").includes("updatedInput"));
   assert.deepEqual(hits, [], "auto mode refuses a hook-changed action from 2027-01-15");
 });
+
+test("3b. a git push refspec to the deploy branch is refused in any spelling; your own branch and reads pass (#8021 m12)", () => {
+  const D = "claude/f1-game-project-26h3ng";
+  for (const cmd of [
+    `git push origin HEAD:${D}`,
+    `git push origin +HEAD:refs/heads/${D}`,
+    `git push -u origin my-branch:${D}`,
+    `git push origin ${D}`,
+    `git push --force-with-lease origin HEAD:${D}`,
+    `git push -o ci.skip origin HEAD:${D}`,
+    `git -C /tmp/x push origin HEAD:${D}`,
+    `git push --mirror origin`,
+    `cd x && git push origin HEAD:${D}`,
+  ]) refused(cmd, /deploy branch/);
+  for (const cmd of [
+    "git push -u origin claude/hooks-batch-8021",
+    `git push origin HEAD:claude/other-branch`,
+    `git push origin ${D}-copy`,
+    `git fetch origin ${D}`,
+    `git log origin/${D} -1`,
+    "git push --help",
+  ]) allowed(cmd);
+});

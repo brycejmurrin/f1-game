@@ -338,6 +338,40 @@ def rule_commit(cmds):
                    "or overrides it (a read is 'git config --get core.hooksPath'). Run 'npm run prepare' if commits say no hook would run.")
         if any(re.match(r"^GIT_CONFIG_(KEY|VALUE)_\d+=", a) and "hookspath" in a.lower() for a in c.assigns):
             refuse("core.hooksPath overridden through GIT_CONFIG_KEY_n: an agent never moves the commit gate. Commit plainly.")
+        if sub == "push" and not has_help(args) and push_hits_deploy(args):
+            refuse("git push to the deploy branch (%s): it lands by PR through the gate ruleset (AGENTS.md §Git branch & deploy). "
+                   "Push your own branch with 'git push -u origin <branch>' and add 'land'." % DEPLOY_BRANCH)
+
+
+# #8021 m12 (#8087 K5): the REST refs write is refused in rest_write; this is the same refusal for a git refspec.
+# .githooks/pre-push binds; this catches it before the network.
+DEPLOY_BRANCH = "claude/f1-game-project-26h3ng"
+PUSH_ARG_LONG = {"--repo", "--push-option", "--receive-pack", "--exec"}
+
+
+def push_hits_deploy(args):
+    """True when a `git push` argument list names the deploy branch as a destination (any refspec form) or mirrors."""
+    pos, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            pos += args[i + 1:]
+            break
+        if a == "--mirror":
+            return True
+        if a.startswith("--"):
+            i += 2 if (a in PUSH_ARG_LONG) else 1
+            continue
+        if a.startswith("-") and len(a) > 1:
+            i += 2 if a[-1] == "o" else 1   # -o <option> takes a value
+            continue
+        pos.append(a)
+        i += 1
+    for spec in pos[1:]:                    # pos[0] is the remote
+        dst = spec.lstrip("+").rsplit(":", 1)[-1]
+        if re.sub(r"^refs/heads/", "", dst) == DEPLOY_BRANCH:
+            return True
+    return False
 
 
 # --- 4. no cancel, merge or ready flip from a shell -----------------------------------------------------------
