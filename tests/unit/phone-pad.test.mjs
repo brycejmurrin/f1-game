@@ -243,6 +243,20 @@ test("the pairing URL lands on controller.html beside the game with the code in 
   assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html"), null);
 });
 
+test("#9206 I7: pairingFromUrl keeps the private relay in the no-# `&pad=…&relay=…` form codeFromUrl accepts", () => {
+  const relay = encodeURIComponent("https://relay.test/pair");
+  const bare = PhonePadCodec.pairingFromUrl("&pad=ABC234&relay=" + relay);
+  assert.equal(bare.code, "ABC234");
+  assert.equal(bare.relay, "https://relay.test/pair", "no # must not slice(-1) the relay away");
+  assert.equal(bare.invalid, false);
+  const query = PhonePadCodec.pairingFromUrl("https://x.test/controller.html?a=1&pad=ABC234&relay=" + relay);
+  assert.equal(query.relay, "https://relay.test/pair");
+  const frag = PhonePadCodec.pairingFromUrl(PhonePad.padUrl("ABC234", "https://x.test/", "https://relay.test/pair"));
+  assert.deepEqual({ ...frag }, { code: "ABC234", relay: "https://relay.test/pair", invalid: false }, "the emitted # form is unchanged");
+  assert.equal(PhonePadCodec.pairingFromUrl("&pad=ABC234").relay, null, "no relay stays the public relay");
+  assert.equal(PhonePadCodec.pairingFromUrl("&pad=ABC234&relay=" + encodeURIComponent("http://evil.test")).invalid, true, "a bad relay still refuses");
+});
+
 // ---------------------------------------------------------------------------
 // The roll math, shared by both ends
 // ---------------------------------------------------------------------------

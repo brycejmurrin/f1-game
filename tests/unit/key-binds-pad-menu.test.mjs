@@ -775,3 +775,24 @@ test("release sites: menu and capture keep a throttle toggle; loss, takeover and
   assert.equal(take.h.Input.throttle(), false, "the pad that takes over does not inherit the toggle");
   once(take.h.Input, "consumeOvertake", "takeover overtake");
 });
+
+test("#9206 I8: a slider whose min/max/step are not finite numbers steps to a finite value, never \"NaN\"", () => {
+  const { Input, sb, fire, navOpen } = boot();
+  const { press, release } = fakePad(sb, fire);
+  navOpen.on = true;
+  for (const [min, max, step] of [["", "", ""], ["abc", "xyz", "any"], ["abc", "200", "1"], ["0", "nope", "1"]]) {
+    const rng = { tagName: "INPUT", type: "range", disabled: false, min, max, step, value: "50", dispatchEvent: () => true };
+    sb.document.activeElement = rng;
+    press(15); Input.poll(); release(15); Input.poll();
+    assert.ok(Number.isFinite(+rng.value), `min=${JSON.stringify(min)} max=${JSON.stringify(max)} wrote ${rng.value}`);
+    assert.ok(+rng.value > 50, `a junk limit is unbounded, so the press still moves (got ${rng.value})`);
+  }
+  const top = { tagName: "INPUT", type: "range", disabled: false, min: "abc", max: "50", step: "1", value: "50", dispatchEvent: () => true };
+  sb.document.activeElement = top;
+  press(15); Input.poll(); release(15); Input.poll();
+  assert.equal(top.value, "50", "a finite max still clamps when min is junk");
+  const num = { tagName: "INPUT", type: "number", disabled: false, min: "nope", max: "", step: "", value: "5", dispatchEvent: () => true };
+  sb.document.activeElement = num;
+  press(14); Input.poll(); release(14); Input.poll();
+  assert.equal(num.value, "4", "a number field with a junk min stays unbounded and steps by 1");
+});
