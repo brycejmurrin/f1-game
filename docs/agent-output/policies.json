@@ -1761,6 +1761,11 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/gh-cli.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/git-run.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

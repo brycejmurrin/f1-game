@@ -25,7 +25,7 @@
  * of at least one testcase stands in for its junit (recoverLostJunit); a tally of 0 tests is the shard that ran
  * nothing (#5334) and stays red, as does a shard with no tally, two tallies, or a job that did not succeed.
  */
-import { spawnSync } from "node:child_process";
+import { ghApiText } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -412,8 +412,7 @@ function judgeSpecs(input) {
 }
 
 function gh(args) {
-  const r = spawnSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
-  return r.status === 0 ? r.stdout : null;
+  return ghApiText(args, { maxBuffer: 64 << 20 });
 }
 const parseJson = (t) => { try { return t == null ? null : JSON.parse(t); } catch { return null; } };
 function jobPages(text) {

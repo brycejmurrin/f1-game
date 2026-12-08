@@ -25,8 +25,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { ghExecAsync } from "../lib/gh-cli.mjs";
 import { REPO } from "./github-api.mjs";
 
 export const WAIT_S = 60;
@@ -126,12 +125,11 @@ function args(argv) {
   return o;
 }
 
-const execFileP = promisify(execFile);
 const PAR = 12;
 async function get(pathQs) {
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const { stdout } = await execFileP("gh", ["api", `repos/${REPO}/${pathQs}`], { maxBuffer: 64 << 20 });
+      const { stdout } = await ghExecAsync(["api", `repos/${REPO}/${pathQs}`], { maxBuffer: 64 << 20 });
       return JSON.parse(stdout);
     } catch (e) { if (attempt === 3) throw new Error(`${pathQs}: ${String(e.stderr || e.message).trim().split("\n")[0]}`); }
     await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));

@@ -60,6 +60,7 @@
 // outside index.html/version.json, a non-fast-forward it cannot cure with a
 // re-merge in three tries. Never --force, never rebase, never amend.
 import { spawnSync, execFileSync } from "node:child_process";
+import { ghSpawn } from "../lib/gh-cli.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -866,15 +867,15 @@ export function openPrRest(branch, token) {
 
 function openPr(branch) {
   must(git(["push", "-u", REMOTE, branch]), "push session branch");
-  const gh = spawnSync("gh", ["--version"], { encoding: "utf8" });
+  const gh = ghSpawn(["--version"]);
   if (gh.status !== 0) {
     const token = process.env.GH_TOKEN || process.env.GITHUB_TOKEN;
     if (token) return openPrRest(branch, token);
     return { pr: null, note: `gh not installed and no GH_TOKEN/GITHUB_TOKEN — open https://github.com/${REPO}/compare/${DEPLOY_BRANCH}...${branch}?expand=1` };
   }
-  const existing = spawnSync("gh", ["pr", "list", "--head", branch, "--base", DEPLOY_BRANCH, "--json", "url", "-q", ".[0].url"], { cwd: ROOT, encoding: "utf8" }).stdout.trim();
+  const existing = ghSpawn(["pr", "list", "--head", branch, "--base", DEPLOY_BRANCH, "--json", "url", "-q", ".[0].url"], { cwd: ROOT }).stdout.trim();
   if (existing) return { pr: existing, note: "PR already open; the push updated it. Do not arm auto-merge — Merge Desk arms MERGE on ready tip-green" };
-  const created = spawnSync("gh", ["pr", "create", "--base", DEPLOY_BRANCH, "--head", branch, "--fill"], { cwd: ROOT, encoding: "utf8" });
+  const created = ghSpawn(["pr", "create", "--base", DEPLOY_BRANCH, "--head", branch, "--fill"], { cwd: ROOT });
   if (created.status !== 0) throw new Error("gh pr create failed: " + created.stderr);
   const url = created.stdout.trim().split("\n").pop();
   // Never arm auto-merge here (2026-10-06): only Merge Desk arms MERGE on ready PRs (squash retired 2026-10-13).
