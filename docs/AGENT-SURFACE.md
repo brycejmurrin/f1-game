@@ -224,7 +224,7 @@ apex-tools HTTP `3713` (`127.0.0.1` only). Design / refuses:
 
 | Need | Use | Not |
 |---|---|---|
-| Pre-push / did I break anything | skill **check-changes** → `apex_verify_change_fast` / `verify-agent` | `mcp-probe` |
+| Pre-push / did I break anything | skill **check-changes** → `apex_verify {operation:"fast"}` / `verify-agent` | `mcp-probe` |
 | One circuit build | `node tools/track/verify-track.cjs <id>` / skill **agent-view** | a browser group |
 | Live working-tree canvas | skill **mcp-probe** (`chrome_*`) | apex-tools (no `--url`) |
 | Live `version.json` / Pages | **deploy-research** (host fetch / WebFetch / hosted TinyFish) | `mcp-probe`, curl github.io, any in-container proxy |
@@ -405,6 +405,16 @@ pass-through wraps whose CLI already prints JSON — `apex_locations`
 `apex_job_start`). The vendor tools kept their reads only (§Per vendor). Every
 wrap a skill names by name stayed (`grep -r apex_ .claude/skills`). Post-reset
 adds raised the roster again. Use `tools/list` or `apex_help` for the live count.
+**51 → 38 listed on 2026-12-08 (#9419, per-session context diet)**: the 13 tree
+routes behind a router (`apex_verify`: pick_tests, select_specs, unit_test,
+cache_check, fast; `apex_evidence`: compare, pack; `apex_harness_sessions`:
+the claude-cli and cursor-api reads; `apex_harness_auth`: Claude sign-in;
+`apex_harness_control`: the three providers) left `tools/list` (54,993 → 46,152 B;
+instructions 3,242 → 2,134 chars). Each stays callable by its name (`tools/call`,
+`apex-tools-mcp.sh call <name>`), keeps its row below and its full schema in
+`apex_help {tool}`; `tools/list {includeRoutes:true}` publishes all 51. The
+capture routes behind `apex_capture` stay listed while the browser-guard hook
+matcher names them and not the router. Measure: `docs/notes/MCP-CONTEXT-DIET-2026-12-08.md`.
 
 <!-- WRAP-MAP -->
 | MCP tool | CLI | Kind | Skill |

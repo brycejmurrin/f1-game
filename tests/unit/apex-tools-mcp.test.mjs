@@ -150,7 +150,7 @@ test("initialize → serverInfo.name === apex-tools-mcp; tools are apex_* only",
         clientInfo: { name: "apex-tools-test", version: "1" },
       },
     },
-    { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+    { jsonrpc: "2.0", id: 2, method: "tools/list", params: { includeRoutes: true } },
   ]);
   assert.equal(out[0].result.serverInfo.name, "apex-tools-mcp");
   assert.ok(out[0].result.capabilities.tools);

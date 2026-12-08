@@ -655,7 +655,7 @@ const cursorBad = (args) => {
 test("Cursor lifecycle is discoverable as an external write and previews without a provider call", () => {
   const name = "apex_cursor_control";
   const replies = rpc([
-    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    { jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } },
     { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {
       operation: "start", prompt: "fixture prompt", ref: "topic", dryRun: true,
     } } },
@@ -834,8 +834,8 @@ test("Cursor lifecycle refuses account-wide writes and never returns a credentia
   const instructions = rpc([{ jsonrpc: "2.0", id: 1, method: "initialize", params: {
     protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" },
   } }])[0].result.instructions;
-  assert.match(instructions, /apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel/);
-  assert.match(instructions, /apex_cursor_agents stays read-only/);
+  assert.match(instructions, /cursor-cloud writes only for this checkout's GitHub origin: no delete, no account-wide cancel/);
+  assert.match(instructions, /The cursor-api source stays read-only/);
   assert.doesNotMatch(instructions, /Neither sends, launches or steers/);
 });
 
@@ -1580,7 +1580,7 @@ test("Claude local reports missing SDK and cancels a pending SDK read", async (t
 });
 
 test("apex_claude_agents is reads only: discovery, mock list and the retired send/read verbs refused", () => {
-  const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
+  const tool = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools.find((t) => t.name === "apex_claude_agents");
   assert.deepEqual(Object.keys(tool.inputSchema.properties), ["verb", "account", "id", "options", "dryRun"]);
   assert.ok(Buffer.byteLength(JSON.stringify(tool)) < 800);
   assert.equal(tool.title, "Apex 26 · claude agents");
@@ -1604,7 +1604,7 @@ test("apex_claude_agents is reads only: discovery, mock list and the retired sen
 });
 
 test("apex_cursor_agents publishes four properties and stays inside the tools/list byte budget", () => {
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result;
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result;
   const t = listed.tools.find((x) => x.name === "apex_cursor_agents");
   assert.deepEqual(Object.keys(t.inputSchema.properties), ["verb", "id", "options", "dryRun"]);
   assert.deepEqual(t.inputSchema.required, ["verb"]);
@@ -1789,7 +1789,7 @@ test("apex_cursor_agents is read-only and open-world (reads of a remote API), an
   assert.equal(body.mock, true, "mock mode answers without spawning the CLI or touching the network");
   const src = fs.readFileSync(MCP, "utf8");
   assert.ok(/name: "apex_cursor_agents",\s*week: 6,\s*kind: "tree"/.test(src), "no browser lock");
-  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list" }])[0].result.tools.find((t) => t.name === "apex_cursor_agents");
+  const listed = rpc([{ jsonrpc: "2.0", id: 1, method: "tools/list", params: { includeRoutes: true } }])[0].result.tools.find((t) => t.name === "apex_cursor_agents");
   assert.equal(listed.title, "Apex 26 · cursor agents");
   assert.deepEqual(listed.annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
 });
