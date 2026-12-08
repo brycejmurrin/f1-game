@@ -1134,7 +1134,9 @@ test.describe("carView()", () => {
     const cats = c.parts.chosen.map((p) => p.category);
     expect(cats).toContain("engine");
     expect(cats).toContain("aero");
-    const cap = await page.evaluate(() => Parts.BUDGET);
+    // Free play: the works car is free, BUDGET is the upgrade allowance on top, so the cap is the team's
+    // Parts.freeBudget (#6572; the VM twin tests/unit/agent-view-vm.test.mjs pins the same, #9366).
+    const cap = await page.evaluate((id) => Parts.freeBudget(Teams.LIST.find((t) => t.id === id)), c.team.id);
     expect(c.parts.budget).toBe(cap);
     expect(c.parts.spent + c.parts.remaining).toBe(cap);
     for (const k of ["speed", "accel", "cornering", "braking"]) {
