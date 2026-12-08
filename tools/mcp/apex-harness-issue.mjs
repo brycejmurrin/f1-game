@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { REPO, urlFor } from "../ci/github-api.mjs";
+import { ghExecAsync } from "../lib/gh-cli.mjs";
 import { transcriptProviders, readHarnessSessions, readOrigin, safeText, validateHarnessRead } from "./apex-harness-sessions.mjs";
 import { ACCOUNT_SCHEMA } from "./apex-harness-accounts.mjs";
 
@@ -28,7 +29,7 @@ export async function readHarnessGithub(endpoint, { root, signal, jq, maxBuffer 
   const singleIssue = /^\d+$/.test(String(endpoint));
   // Pin both GitHub host and repository even when gh is configured for multiple hosts.
   try {
-    const { stdout } = await exec("gh", ["api", "--hostname", "github.com", "--method", "GET",
+    const { stdout } = await ghExecAsync(["api", "--hostname", "github.com", "--method", "GET",
       `repos/${REPO}/issues/${endpoint}`, "--jq", jq],
     { cwd: root, signal, timeout: 12_000, maxBuffer, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
     return JSON.parse(stdout);

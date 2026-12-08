@@ -20,7 +20,7 @@
 // Exit 0 always with --github: a lookup failure plans nothing and says why (the sweep is never a second red).
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { ghExec } from "../lib/gh-cli.mjs";
 import { gitOut } from "../lib/git-run.mjs";
 import { fileURLToPath } from "node:url";
 import { pick, DEPLOY_BRANCH } from "./pick-tests.mjs";
@@ -120,7 +120,7 @@ export function lastSweeps(runs = []) {
 }
 
 const git = (args) => gitOut(args);
-const gh = (args) => execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+const gh = (args) => ghExec(["api", ...args], { maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
 
 /** The first-parent commits in (base, tip], oldest first, with their first-parent file lists; null when `base` is
  *  not in the fetched history. */

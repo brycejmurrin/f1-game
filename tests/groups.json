@@ -693,6 +693,7 @@
     "tests/unit/gfx-shard.test.mjs",
     "// #7604: GGX alpha floor (puddle / lamp glint) pinned identically on GLX, TLX and WGX. < 1 s, no browser.",
     "tests/unit/ggx-roughness-floor.test.mjs",
+    "tests/unit/gh-cli.test.mjs",
     "// gh-rows: shared GitHub row helpers (closing keywords, batch members, pagination) moved out of the retired dispatch.mjs (#6536). < 0.1 s.",
     "// #8055 S1: tools/ci/gh-comments.mjs pages an issue's comments (--last K newest), linked PRs, --since --decision. Fixture API, <0.1 s.",
     "tests/unit/gh-comments.test.mjs",
