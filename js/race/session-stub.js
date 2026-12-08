@@ -35,7 +35,6 @@ var DamageHandling = {
 
 var Duel = {
   _stub: true,
-  BUMP: 1.04, LEGEND_BUMP: 1.06, LEGEND_CAR: 1.02,
   bump: function () {}, pick: () => null, asLegend: function () {},
 };
 
