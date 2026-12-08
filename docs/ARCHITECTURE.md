@@ -167,6 +167,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `gpu-test-run.js` | `GpuTestRun` | LAZY_PERF | GpuTestRun: the one-tap GPU TEST on a real phone (SETTINGS > METRICS > PHONE TEST > GPU TEST). |
 | `phone-recorder.js` | `PhoneRecorder` | LAZY_PERF | PhoneRecorder: a phone-only soak recorder (issue #1633). |
 | `bench-capture.js` | `BenchCapture` | LAZY_PERF | BenchCapture: the profiling record BENCHMARK (js/perf/bench-run.js) writes beside its frame stats. |
+| `bench-summary.js` | `BenchSummary` | LAZY_PERF | BenchSummary: the pure arithmetic BENCHMARK (js/perf/bench-run.js) reads its results file by. |
 | `bench-run.js` | `BenchRun` | LAZY_PERF | BenchRun: SETTINGS > GRAPHICS > BENCHMARK, a hands-free device benchmark with a results file. |
 | `metrics-panel.js` | `GameMetricsPanel` | LAZY_PERF | GameMetricsPanel: the METRICS overlay panel (snapshot + painter). |
 

@@ -1,4 +1,4 @@
-// BenchRun (js/perf/bench-run.js): the BENCHMARK plan and its pure summary. The run itself reloads a real page
+// BenchRun (js/perf/bench-run.js): the BENCHMARK plan; BenchSummary (js/perf/bench-summary.js): its pure summary. The run itself reloads a real page
 // across renderer paths; what a test can pin is the leg order, the path prefs and the arithmetic the file is read by.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,13 +11,16 @@ import { absSrc } from "../helpers/abs-src.mjs";
 
 const SRC = readFileSync(join(ROOT, "js/perf/bench-run.js"), "utf8");
 const SPANS = readFileSync(join(ROOT, "js/perf/spans.js"), "utf8");
+const SUMMARY = readFileSync(join(ROOT, "js/perf/bench-summary.js"), "utf8");
 function bootPerf(ctx) {
   if (ctx.__perfSpansBooted) return;
   vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
   ctx.__perfSpansBooted = true;
 }
 function benchIn(ctx) {
   vm.runInNewContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInNewContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
   return vm.runInNewContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
 }
 function benchInContext(ctx) {
@@ -25,6 +28,7 @@ function benchInContext(ctx) {
   return vm.runInContext(SRC + "\n;BenchRun", ctx, { filename: absSrc("js/perf/bench-run.js") });
 }
 const load = () => benchIn({ performance: { now: () => 0 } });
+const S = (() => { const ctx = { performance: { now: () => 0 } }; benchIn(ctx); return vm.runInNewContext("BenchSummary", ctx); })();
 const J = (x) => JSON.parse(JSON.stringify(x));   // the VM's arrays and objects carry its realm's prototypes
 
 const leg = (api, p50s, extra) => Object.assign({ path: api, api, state: "done",
@@ -60,7 +64,7 @@ test("bench-run: WEATHER & TRACKS and GARAGE run on the player's own renderer (n
 test("bench-run scenes: one row per race and per garage step; an unfinished leg keeps a row with its state", () => {
   const B = load();
   const st = (id, p50) => ({ id, p50, p95: p50 + 5, p99: p50 + 9, fps: 50, links: 0, pipes: 1 });
-  const rows = J(B.scenes([
+  const rows = J(S.scenes([
     { kind: "gpu", state: "done", gpuTest: { phases: [] } },
     { kind: "race", label: "Monza rain", state: "done", entry: { cold: { buildMs: 5000, goMs: 25000 } }, steps: [st("race", 22)] },
     { kind: "race", label: "Spa rain", state: "failed", reason: "race ended early: hidden" },
@@ -95,7 +99,7 @@ test("bench-run's median home PerfSpans.medianMean: odd, even, empty, and nulls 
 
 test("bench-run summarize: per bound api, medians over finished legs only; failed and reloaded legs do not count", () => {
   const B = load();
-  const s = J(B.summarize([
+  const s = J(S.summarize([
     leg("webgpu", [17, 30]), leg("webgl2", [20, 40]), leg("webgl2", [22, 44]), leg("webgpu", [19, 34]),
     { path: "webgpu", state: "reloaded", reason: "the page reloaded during this leg" },
     leg("webgpu", [99, 99], { state: "failed" }),
@@ -114,7 +118,7 @@ test("bench-run summarize: per bound api, medians over finished legs only; faile
 
 test("bench-run summarize: a leg that fell back is filed under the api that actually drew", () => {
   const B = load();
-  const s = J(B.summarize([leg("webgl2", [20, 40], { path: "webgpu" })]));
+  const s = J(S.summarize([leg("webgl2", [20, 40], { path: "webgpu" })]));
   assert.deepEqual(Object.keys(s), ["webgl2"]);
 });
 
@@ -140,16 +144,16 @@ test("bench-run: every test names its duration in its help line and keeps a shor
 
 test("bench-run overs / growth: frames past 33 and 50 ms; counter growth only where both samples hold a number", () => {
   const B = load();
-  assert.deepEqual(J(B.overs([16, 17, 34, 40, 51, 16, 16, 16, 16, 16])), { n33: 3, n50: 1, over33: 30 });
-  assert.deepEqual(J(B.overs([])), { n33: 0, n50: 0, over33: null });
-  assert.deepEqual(J(B.growth({ textures: 40, geometries: 70, texMB: 12.5, flapSets: null }, { textures: 40, geometries: 72, texMB: 12.25, flapSets: 2 })),
+  assert.deepEqual(J(S.overs([16, 17, 34, 40, 51, 16, 16, 16, 16, 16])), { n33: 3, n50: 1, over33: 30 });
+  assert.deepEqual(J(S.overs([])), { n33: 0, n50: 0, over33: null });
+  assert.deepEqual(J(S.growth({ textures: 40, geometries: 70, texMB: 12.5, flapSets: null }, { textures: 40, geometries: 72, texMB: 12.25, flapSets: 2 })),
     { textures: 0, geometries: 2, texMB: -0.25 });
 });
 
 test("bench-run scenes: a lap row carries its lap time; livery edits carry edit ms and a GPU growth row", () => {
   const B = load();
   const st = (id, extra) => Object.assign({ id, p50: 16.7, p95: 20, p99: 33, fps: 59, n33: 1, n50: 0, links: 0, pipes: 0 }, extra);
-  const rows = J(B.scenes([
+  const rows = J(S.scenes([
     { kind: "lap", label: "Lap WEBGPU", state: "done", entry: { cold: { buildMs: 3000, goMs: 20000 } }, steps: [st("lap", { lapS: 92.4 })] },
     { kind: "lap", label: "Lap WEBGL2", state: "failed", reason: "no timed lap in 4 min" },
     { kind: "livery", label: "Livery", state: "done", entry: { cold: { goMs: 250 } }, steps: [st("finish", { editMs: 41 }), { id: "sponsors (none)", editMs: null }],
@@ -161,7 +165,7 @@ test("bench-run scenes: a lap row carries its lap time; livery edits carry edit 
   assert.deepEqual([rows[2].time, rows[2].coldMs], ["41 ms", 250]);
   assert.equal(rows[3].time, null);
   assert.deepEqual([rows[4].state, rows[4].reason], ["growth", "textures 0 · geometries +3 · texture MB +0.5"]);
-  assert.equal(J(B.scenes([{ kind: "livery", label: "Livery", state: "done", steps: [], mem: { growth: {} } }]))[0].reason, "no counters on this renderer");
+  assert.equal(J(S.scenes([{ kind: "livery", label: "Livery", state: "done", steps: [], mem: { growth: {} } }]))[0].reason, "no counters on this renderer");
 });
 
 test("bench-run: wake lock is held while a plan runs, re-acquired on visible, released on stop, silent without the API", async () => {
@@ -257,10 +261,10 @@ test("graphics check compares one setting at a time, bracketed by current settin
     frames: 900, p95: { base: 30, mirror: 20, resolution: 26 }[l.variant], tier: 2,
     scale: l.variant === "resolution" ? 0.75 : 1, mirror: l.variant !== "mirror",
   }] }));
-  assert.match(B.graphicsAdvice(results), /rear-view mirror off.*10 ms.*10 ms/);
+  assert.match(S.graphicsAdvice(results), /rear-view mirror off.*10 ms.*10 ms/);
   results[4].steps[0].p95 = 45;
-  assert.equal(B.graphicsAdvice(results), "Keep your current settings. Neither change showed a repeatable frame-time improvement across both scenes.");
-  assert.equal(B.graphicsAdvice(results.filter(l => l.variant !== "base")), "Insufficient comparable samples. Try again with the game in the foreground.");
+  assert.equal(S.graphicsAdvice(results), "Keep your current settings. Neither change showed a repeatable frame-time improvement across both scenes.");
+  assert.equal(S.graphicsAdvice(results.filter(l => l.variant !== "base")), "Insufficient comparable samples. Try again with the game in the foreground.");
 });
 
 test("a graphics check survives the reload it initiated, and backgrounding a new leg cancels it", async () => {
@@ -346,6 +350,7 @@ test("Graphics opens the real Benchmark dialog for arrangement without running a
   const ctx = vm.createContext({document:doc, setTimeout(fn, ms){timers.set(ms,fn);},
     GameStore:{store:{raw(){return null;}, rawSet(...args){writes.push(args);}}}});
   vm.runInContext(SPANS, ctx, { filename: absSrc("js/perf/spans.js") });
+  vm.runInContext(SUMMARY, ctx, { filename: absSrc("js/perf/bench-summary.js") });
   vm.runInContext(SRC + "\nBenchRun.create({});", ctx, { filename: absSrc("js/perf/bench-run.js") });
   timers.get(400)();
   panel.querySelector("#pm-bench-open").click();
@@ -394,7 +399,7 @@ test("bench-run summary median: odd → middle, even → mean of the middle pair
   const B = load();
   const one = (p50, mirrorMs) => ({ api: "webgl2", state: "done", entry: { cold: { buildMs: 4000 }, warm: { buildMs: 900 } },
     gpuTest: { fill: { msPerFullFrame: 6 }, mirrorMs, phases: [{ id: "default", p50, p95: p50 + 4, fps: 60 }] } });
-  const run = (rows) => J(B.summarize(rows)).webgl2;
+  const run = (rows) => J(S.summarize(rows)).webgl2;
   assert.equal(run([one(20, 1), one(10, 2), one(13, 3)]).phases.default.p50, 13, "odd: the middle");
   assert.equal(run([one(20, 1), one(10, 2), one(13, 3), one(11, 4)]).phases.default.p50, 12, "even: mean of 11 and 13");
   assert.equal(run([one(10.001, 1), one(10.004, 2)]).phases.default.p50, 10, "rounded to 2 dp");
@@ -448,9 +453,10 @@ test("bench-run summary block: summarize / scenes / overs / growth / graphicsAdv
   const { LEGS, FRAMES, COUNTERS, graphicsResults } = await import("./fixtures/bench-legs.mjs");
   const GOLD = JSON.parse(readFileSync(join(ROOT, "tests/unit/fixtures/bench-summary-golden.json"), "utf8"));
   const B = load();
-  assert.deepEqual(J(B.summarize(LEGS)), GOLD.summarize);
-  assert.deepEqual(J(B.scenes(LEGS)), GOLD.scenes);
-  assert.deepEqual(J(FRAMES.map((d) => B.overs(d))), GOLD.overs);
-  assert.deepEqual(J(COUNTERS.map(([a, b]) => B.growth(a, b))), GOLD.growth);
-  assert.deepEqual([B.graphicsAdvice(graphicsResults(B.newPlan("graphics", {}))), B.graphicsAdvice([])], GOLD.advice);
+  assert.deepEqual(["overs", "growth", "summarize", "scenes", "graphicsAdvice"].filter((k) => k in B), [], "bench-run reads them through BenchSummary");
+  assert.deepEqual(J(S.summarize(LEGS)), GOLD.summarize);
+  assert.deepEqual(J(S.scenes(LEGS)), GOLD.scenes);
+  assert.deepEqual(J(FRAMES.map((d) => S.overs(d))), GOLD.overs);
+  assert.deepEqual(J(COUNTERS.map(([a, b]) => S.growth(a, b))), GOLD.growth);
+  assert.deepEqual([S.graphicsAdvice(graphicsResults(B.newPlan("graphics", {}))), S.graphicsAdvice([])], GOLD.advice);
 });
