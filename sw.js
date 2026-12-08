@@ -76,6 +76,7 @@ const STAMPED_LAZY = [
   "js/camera/extra-rigs.js",
   "js/camera/feel-fx.js",
   "js/camera/flyby-editor.js",
+  "js/camera/flyby-marks.js",
   "js/camera/flyby-seq.js",
   "js/camera/flyby-shots-data.js",
   "js/camera/trackside.js",
@@ -886,6 +887,7 @@ async function precacheAssetLists() {
     "js/track/scenery/detail.js",
     "js/track/scenery/build-props.js",
     "js/camera/flyby-shots-data.js",
+    "js/camera/flyby-marks.js",
     "js/camera/flyby-seq.js",
     // LAZY_GARAGE_EXTERIOR — optional selected-circuit pit slice
     "js/garage/exterior-geometry.js",

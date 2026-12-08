@@ -190,6 +190,7 @@ function loadFlybyRuntime(extra = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/track/core/space.js"), "utf8").replace(/^const\b/gm, "var"), sb, { filename: absSrc("js/track/core/space.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-clear.js"), "utf8"), sb, { filename: absSrc("js/camera/flyby-clear.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-shots-data.js"), "utf8"), sb, { filename: absSrc("js/camera/flyby-shots-data.js") });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-marks.js"), "utf8"), sb, { filename: absSrc("js/camera/flyby-marks.js") });
   return vm.runInContext(fs.readFileSync(path.join(ROOT, "js/camera/flyby-seq.js"), "utf8") + ";FlybySeq", sb, { filename: absSrc("js/camera/flyby-seq.js") });
 }
 
