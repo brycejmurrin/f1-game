@@ -365,17 +365,19 @@ const F1API = (function () {
   // Whole-session snapshots in the delta shape ({values, cursor}), read through
   // the cache (sessionTtl): a FINISHED session's LIVE tab paints from these
   // instead of re-downloading several MB per build, and the cursor they carry
-  // seeds the delta requests that follow.
+  // seeds the delta requests that follow. Memory-only (#9468): a whole-session
+  // body is past the disk budget anyway, so stringifying it first only to
+  // discard the string is a multi-MB stall on every LIVE build.
   function sessionPositions(sessionKey) {
     const url = OPENF1 + "/position?session_key=" + encodeURIComponent(sessionKey);
-    return request(url, sessionTtl(sessionKey)).then(function (list) {
+    return request(url, sessionTtl(sessionKey), { cache: "memory" }).then(function (list) {
       const a = arr(list);
       return { values: positionValues(a), cursor: cursorOf(a) };
     });
   }
   function sessionIntervals(sessionKey) {
     const url = OPENF1 + "/intervals?session_key=" + encodeURIComponent(sessionKey);
-    return request(url, sessionTtl(sessionKey)).then(function (list) {
+    return request(url, sessionTtl(sessionKey), { cache: "memory" }).then(function (list) {
       const a = arr(list);
       return { values: intervalValues(a), cursor: cursorOf(a) };
     });
