@@ -70,16 +70,18 @@ const TrackMesh = (function () {
     if (!(lift[k] > 0) && !(lift[kp] > 0) && !(lift[kn] > 0)) return u;
     const w = track.hw[k];
     const g = (lift[k] > 0 && w > 0 && __M.abs(o) <= w) ? lift[k] / (2 * w) * (bp.bsign[k] + (bp.varying ? bp.varying[k] * o / w : 0)) : 0;
-    const { px, py, pz, rx, ry, rz } = track;
-    const at = (j) => {
-      const uj = upOf(track, j), b = bankOffsetAt(track, j, o);
-      return [px[j] + rx[j] * o + uj[0] * b, py[j] + ry[j] * o + uj[1] * b, pz[j] + rz[j] * o + uj[2] * b];
-    };
-    const A = at(kp), B = at(kn);
-    const L = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];              // along the lap
-    const X = [r[0] + u[0] * g, r[1] + u[1] * g, r[2] + u[2] * g];  // across, +right
-    let nx = X[1] * L[2] - X[2] * L[1], ny = X[2] * L[0] - X[0] * L[2], nz = X[0] * L[1] - X[1] * L[0];
-    const len = __M.hypot(nx, ny, nz);
+    // Scalar on purpose (#9519 m3): this runs per road vertex, so no closure or arrays, and a 2-term sqrt (#7478).
+    const { px, py, pz, rx, ry, rz, tx, ty, tz } = track;
+    const bA = bankOffsetAt(track, kp, o), bB = bankOffsetAt(track, kn, o);
+    // upOf(j) = cross(r_j, t_j), inlined; L = B − A, the banked rail's chord along the lap.
+    const uAx = ry[kp] * tz[kp] - rz[kp] * ty[kp], uAy = rz[kp] * tx[kp] - rx[kp] * tz[kp], uAz = rx[kp] * ty[kp] - ry[kp] * tx[kp];
+    const uBx = ry[kn] * tz[kn] - rz[kn] * ty[kn], uBy = rz[kn] * tx[kn] - rx[kn] * tz[kn], uBz = rx[kn] * ty[kn] - ry[kn] * tx[kn];
+    const Lx = (px[kn] + rx[kn] * o + uBx * bB) - (px[kp] + rx[kp] * o + uAx * bA);
+    const Ly = (py[kn] + ry[kn] * o + uBy * bB) - (py[kp] + ry[kp] * o + uAy * bA);
+    const Lz = (pz[kn] + rz[kn] * o + uBz * bB) - (pz[kp] + rz[kp] * o + uAz * bA);
+    const Xx = r[0] + u[0] * g, Xy = r[1] + u[1] * g, Xz = r[2] + u[2] * g;  // across, +right
+    const nx = Xy * Lz - Xz * Ly, ny = Xz * Lx - Xx * Lz, nz = Xx * Ly - Xy * Lx;
+    const len = __M.sqrt(nx * nx + ny * ny + nz * nz);
     if (!(len > 1e-9)) return u;
     const sg = (nx * u[0] + ny * u[1] + nz * u[2]) < 0 ? -1 / len : 1 / len;
     return [nx * sg, ny * sg, nz * sg];
