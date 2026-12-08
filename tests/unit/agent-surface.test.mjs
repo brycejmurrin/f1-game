@@ -151,13 +151,11 @@ test("bootstrap contract is documented for Cloud + desktop", () => {
   assert.match(agents, /\.agents\/skills/);
   assert.match(read("CLAUDE.md"), /@AGENTS\.md/);
   const settings = JSON.parse(read(".claude/settings.json"));
-  // #9419: browserstack left the catalog (opt-in tools/mcp/browserstack.mcp.json); its settings row goes in a
-  // PROTECTED settings PR, so this pins "every catalog server is approved", not the exact list.
-  const approved = new Set(settings.enabledMcpjsonServers || []);
+  // #9424: exactly the catalog servers; browserstack is opt-in (tools/mcp/browserstack.mcp.json), not approved here.
   assert.deepEqual(
-    ["apex-lsp", "apex-tools", "chrome-devtools", "js-debugger", "playwright-official"].filter((n) => !approved.has(n)),
-    [],
-    ".claude/settings.json must approve the catalog servers",
+    [...(settings.enabledMcpjsonServers || [])].sort(),
+    ["apex-lsp", "apex-tools", "chrome-devtools", "js-debugger", "playwright-official"],
+    ".claude/settings.json must approve exactly the catalog servers",
   );
   assert.match(doc, /enabledMcpjsonServers/);
   // Interactive host-browser MCP → survey-ui-matrix / css-play; batch shots stay playwright-probe (CLI).

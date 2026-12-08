@@ -21,7 +21,7 @@ const BOARD = [
   c(2, "2026-12-01T16:21:00Z", "## Orchestrator hand-off: session_A → successor (2026-12-01 ~16:22Z)\nbody"),
   c(3, "2026-12-01T16:24:03Z", block("session_017AAAAAAA", "2026-12-01T16:24:00Z", "trig_01Aaaa, trig_01Bbbb")),
   c(4, "2026-12-01T18:02:40Z", "## Orchestrator hand-off: session_B → successor (2026-12-01 ~18:05Z)\nbody"),
-  c(5, "2026-12-01T18:04:15Z", block("session_017BBBBBBB", "2026-12-01T18:04:00Z", "trig_013buc (:19 FULL), trig_01JDW (:49 LIGHT)")),
+  c(5, "2026-12-01T18:04:15Z", block("session_017BBBBBBB", "2026-12-01T18:04:00Z", "trig_013buc (:34 FULL), trig_01JDW (:04 LIGHT)")),
   c(6, "2026-12-01T17:34:55Z", "tip-red: ci.yml run 1 on 336ed60d failure"),
 ];
 const NEEDS = [
@@ -46,7 +46,7 @@ test("newestRotation and routinesOf read the newest block and its FULL/LIGHT not
   const r = newestRotation(BOARD);
   assert.equal(r.block.session, "session_017BBBBBBB");
   assert.equal(r.comment.id, 5);
-  assert.deepEqual(routinesOf(BOARD[4].body), [{ what: "FULL", when: ":19", id: "trig_013buc" }, { what: "LIGHT", when: ":49", id: "trig_01JDW" }]);
+  assert.deepEqual(routinesOf(BOARD[4].body), [{ what: "FULL", when: ":34", id: "trig_013buc" }, { what: "LIGHT", when: ":04", id: "trig_01JDW" }]);
   assert.deepEqual(routinesOf("triggers: trig_01Aaaa, trig_01Bbbb").map((x) => x.what), ["routine", "routine"]);
 });
 
@@ -131,6 +131,20 @@ test("cold bus restore recovers exact ACKs and same-second pending requests", ()
   const restored = restoreBus([ack, b, wrong, a, ack], "session_017BBBBBBB");
   assert.deepEqual(restored.cursor, { createdAt: at, commentId: 104 });
   assert.deepEqual(restored.pending.map(({ id }) => id), [102]);
+});
+
+test("a broadcast ACK clears its request only with an exact ACK-ID line", () => {
+  const at = "2026-12-08T17:25:00Z";
+  const msg = (id, from, to, kind, body, re = "") =>
+    c(id, at, ["```bus", `FROM: ${from}`, `TO: ${to}`, `KIND: ${kind}`, ...(re ? [`RE: ${re}`] : []), "```", body].join("\n"));
+  const ask = msg(7424916042, "grok:DAD", "all", "ASK", "Old request");
+  const other = msg(7426727216, "codex:cloud-setup-8708", "claude", "HANDOFF", "Take #8712");
+  const link = `https://github.com/brycejmurrin/f1-game/issues/8679#issuecomment-${7424916042}`;
+  const legacy = msg(7500000001, "claude:session_017BBBBBBB", "all", "ACK", `Seen ${link}`);
+  assert.deepEqual(restoreBus([ask, other, legacy], "session_017BBBBBBB").pending.map(({ id }) => id), [7424916042, 7426727216]);
+  const acks = [msg(7500000002, "claude:session_017BBBBBBB", "all", "ACK", "ACK-ID: 7424916042\nNo action."),
+    msg(7500000003, "claude:session_017BBBBBBB", "all", "ACK", "ACK-ID: 7426727216\n#8712 merged.", "#8712")];
+  assert.deepEqual(restoreBus([ask, other, ...acks], "session_017BBBBBBB").pending, []);
 });
 
 test("leadership checks use live Board results and stop a predecessor after transfer", () => {

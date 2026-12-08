@@ -2248,10 +2248,12 @@ test("#7877 P2: one screen per merge — the Pages pass skips its screen when a 
   assert.equal(noop.if, "steps.dedupe.outputs.skip != 'true'");
   for (const st of rest) assert.equal(st.if, "steps.dedupe.outputs.skip != 'true' && steps.noop.outputs.skip != 'true'", `${st.name || st.uses || st.run}: gated on the dedupe and the no-op skip`);
   const TIP = "d".repeat(40);
+  // Push run 5's jobs: its screen's conclusion and (when given) its `merge train` build job.
+  const jobsOf = (screen, build = null) => ({ 5: { jobs: [{ name: "merge train screen", conclusion: screen }, ...(build ? [{ name: "merge train", ...build }] : [])] } });
   // The step in a subshell, then its screen file on stdout's last line (runStep removes its directory on return).
   const run = (env) => runStep(`(\n${dedupe.run}\n)\ncat screen/screen.json 2>/dev/null || true`, { RUN_SHA: TIP, NOW_TIP: TIP,
     FAKE_RUNS: JSON.stringify({ workflow_runs: [{ id: 1 }, { id: 5 }] }),
-    FAKE_RUNS_BY_ID: JSON.stringify({ 5: { jobs: [{ name: "merge train screen", conclusion: "success" }] } }), ...env });
+    FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("success", { status: "completed", conclusion: "success" })), ...env });
   const skipped = run({});
   assert.equal(skipped.status, 0, skipped.stderr);
   assert.equal(skipped.out.skip, "true");
@@ -2259,13 +2261,19 @@ test("#7877 P2: one screen per merge — the Pages pass skips its screen when a 
     { tip: TIP, skip: "push run 5 already screened this tip (one screen per merge)", cars: [] }, "the build reads it as idle, exit 0");
   assert.deepEqual(skipped.calls, [`gh api repos/o/r/branches/${DEPLOY_BRANCH} --jq .commit.sha`,
     `gh api repos/o/r/actions/workflows/land.yml/runs?event=push&branch=${DEPLOY_BRANCH}&head_sha=${TIP}&per_page=20 --jq [.workflow_runs[] | select(.id != 1) | .id] | .[]`,
-    `gh api repos/o/r/actions/runs/5/jobs?per_page=100 --jq [.jobs[] | select(.name == "merge train screen") | .conclusion] | first // ""`],
+    `gh api repos/o/r/actions/runs/5/jobs?per_page=100 --jq [("merge train screen", "merge train") as $n | [.jobs[] | select(.name == $n) | .conclusion] | first // "none"] | join(" ")`],
     "this run (1) is never its own evidence");
   for (const [why, env] of [
     ["the tip moved past the published sha", { NOW_TIP: "e".repeat(40) }],
     ["an unreadable tip", { NOW_TIP: "" }],
     ["no push run on that tip", { FAKE_RUNS: JSON.stringify({ workflow_runs: [] }) }],
-    ["the push run's screen failed", { FAKE_RUNS_BY_ID: JSON.stringify({ 5: { jobs: [{ name: "merge train screen", conclusion: "failure" }] } }) }],
+    ["the push run's screen failed", { FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("failure", { status: "completed", conclusion: "success" })) }],
+    // SCREENED AND BUILT (push run 48120542561, 2026-12-08): a screen whose verdict no build consumed is not credited.
+    ["the push run's build was cancelled (replaced while pending in land-train)", { FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("success", { status: "completed", conclusion: "cancelled" })) }],
+    ["the push run's build is still pending", { FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("success", { status: "queued", conclusion: null })) }],
+    ["the push run's build is running", { FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("success", { status: "in_progress", conclusion: null })) }],
+    ["the push run's build failed", { FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("success", { status: "completed", conclusion: "failure" })) }],
+    ["the push run has no build job yet", { FAKE_RUNS_BY_ID: JSON.stringify(jobsOf("success")) }],
     ["an unreadable run list", { GH_CI_READ_ERR: "HTTP 502" }],
     ["an unreadable job list", { GH_RUN_READ_ERR: "HTTP 502" }],
   ]) {

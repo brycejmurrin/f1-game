@@ -49,6 +49,7 @@ do not do: record it in the PR body and add `needs-decision`.
    starting `Relayed decision (from Bryce, <time PT>): "<his answer verbatim>"` (the form `bash-guard.py` names),
    which picks among your options and grants no tap. Any other wording is no answer. Remove the label and carry on.
    A hook or classifier denial is final: never re-word and retry; record it as a choice in the PR; who does it instead: [`references/denials.md`](references/denials.md).
+   A turn that ends after any denial arms ONE `send_later` (≤ 50 min) first, so the work it still owes wakes it.
 7. **End at `land`** (§Land): `unsubscribe_pr_activity` FIRST, then `ship-pr --apply`, the Hand-off, `UNOWNED #<n> <head7>` to the orchestrator (§Land 2, 4); cancel any check-in you armed and end the turn. A red or
    conflict after that is a fresh `CONTINUE PR #<n>`, not you (§After land): an idle session that wakes after an hour
    re-reads its whole context.
@@ -132,7 +133,7 @@ do not do: record it in the PR body and add `needs-decision`.
    gate's plan row): tick it with its evidence, or move what is left of it into the `land:` item. An item that needs Bryce's device is his: never strike it; ask (§Lane 6). A CONFLICTING/DIRTY PR syncs first (§Red 5): a ready flip
    on a dirty PR starts no CI. Flip only after the draft CI run on this head has FINISHED (D-046): the ready run
    shares the `ci-pr-<n>` group and cancels a draft run still in flight.
-   **Review** a diff touching `js/`, `css/`, `index.html` or `sw.js` with agent `pr-reviewer` during draft CI (advisory;
+   **Review** a diff touching `js/`, `css/`, `index.html` or `sw.js` with agent `pr-reviewer` on the local diff while the FIRST floor runs (advisory;
    when Bryce's own `land` skips it): [`references/land.md`](references/land.md) §Review.
 2. **Claude cloud:** `unsubscribe_pr_activity` FIRST (your own ready flip and label would wake you), then
    `node tools/ci/ship-pr.mjs --pr <n> --apply --unsubscribed` (wraps `ready-gate.mjs`; exit 0 makes both calls of 3; a ready PR only gets the label;
