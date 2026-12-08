@@ -54,7 +54,13 @@ const LoopHealth = (() => {
   // context loss (GLX, TLX) and reload() hold both, game.js reads them once at boot, a slider 0 -> >0 (LightTuneEdit),
   // __apex.envProbe() and latchLapse() release them. WGX keeps its own two writes (frozen, D-049). Storage calls stay
   // raw: every caller keeps its own try, so blocked storage throws exactly where it did before.
-  const GFX_LATCH = Object.freeze({ envProbeOff: "apex26.envProbeOff", perChunkOff: "apex26.perChunkOff" });
+  // Each write names its key through a literal const, so save-schema-registry's scan resolves it.
+  const ENV_PROBE_KEY = "apex26.envProbeOff", PER_CHUNK_KEY = "apex26.perChunkOff";
+  const GFX_LATCH = Object.freeze({ envProbeOff: ENV_PROBE_KEY, perChunkOff: PER_CHUNK_KEY });
+  const LATCH_OPS = {
+    envProbeOff: { hold() { localStorage.setItem(ENV_PROBE_KEY, "1"); }, release() { localStorage.removeItem(ENV_PROBE_KEY); } },
+    perChunkOff: { hold() { localStorage.setItem(PER_CHUNK_KEY, "1"); }, release() { localStorage.removeItem(PER_CHUNK_KEY); } },
+  };
   function latchKey(name) {
     if (!Object.hasOwn(GFX_LATCH, name)) throw new Error(`LoopHealth.gfxLatch: unknown latch ${name}`);
     return GFX_LATCH[name];
@@ -62,8 +68,8 @@ const LoopHealth = (() => {
   const gfxLatch = Object.freeze({
     keys: GFX_LATCH,
     held: (name) => localStorage.getItem(latchKey(name)) === "1",
-    hold: (name) => { localStorage.setItem(latchKey(name), "1"); },
-    release: (name) => { localStorage.removeItem(latchKey(name)); },
+    hold: (name) => { latchKey(name); LATCH_OPS[name].hold(); },
+    release: (name) => { latchKey(name); LATCH_OPS[name].release(); },
   });
   function latchLapse(t) {
     try {
