@@ -150,9 +150,9 @@ var PitStrategy = (function () {
     function planInfo(c, readouts) {
       const plan = c && c.pitPlan;
       if (!plan || !enabled()) return null;
-      const done = c.pitStops || 0, lap = c.lap || 0, stops = plan.stops || 0;
-      const next = plan.lapsAt[done];
-      const code = nextCode(c);
+      // In the box before the fit pitStops already counts THIS stop (PitLane nextSlot, which nextCode reads): same shift here.
+      const done = (c.pitStops || 0) - (c.pitState === "box" && !c.pitFitted && c.pitStops > 0 ? 1 : 0), lap = c.lap || 0, stops = plan.stops || 0;
+      const next = plan.lapsAt[done], code = nextCode(c);
       const label = stops ? stops + "-STOP" : "NO STOP";
       if (next == null) return { text: "PLAN " + label + (stops ? " · DONE" : ""), state: "", stops, next: null, lapsToStop: null, code };
       const lapsToStop = next - lap;
