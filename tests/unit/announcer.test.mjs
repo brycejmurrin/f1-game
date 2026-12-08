@@ -18,7 +18,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
 import { ROOT } from "../helpers/root.mjs";
@@ -1504,4 +1504,144 @@ test("a cue obeys GameAudio.enabled(), not the stored soundOn: mixer off with so
   assert.equal(synth.calls.filter((c) => c.m === "speak").length, 0);
   context.GameAudio.enabled = () => true;
   assert.equal(a.play(info(), 1000), true, "the same call speaks once the mixer is on");
+});
+
+// ── PIN: the script text, before and after the announcer-script.js carve (#9273 m1) ──
+// Golden: tests/unit/fixtures/announcer-script-pin.json, recorded on the code BEFORE the
+// move. Regenerate only for a deliberate wording change, never for a carve:
+//   APEX_PIN_WRITE=1 node --test tests/unit/announcer.test.mjs
+const GOLDEN = join(ROOT, "tests/unit/fixtures/announcer-script-pin.json");
+
+/** The files the script needs, in the shipped LAZY_AUDIO order. */
+function loadPin() {
+  const ctx = vm.createContext({ Math, JSON, Object, Array, Number, String, Set, console, setTimeout, clearTimeout });
+  seedLog(ctx);
+  ctx.window = {};
+  ctx.GameAudio = { setRadioDuck() {} };
+  withM4(ctx);
+  const files = ["js/audio/radio-fx.js", "js/audio/radio-voice.js", "js/data/circuit-lore.js", "js/race/race-control.js",
+    "js/audio/announcer-recorded.js", "js/audio/announcer.js"];
+  for (const f of files) vm.runInContext(read(f), ctx, { filename: absSrc(f) });
+  return vm.runInContext("Announcer", ctx);
+}
+
+const TRACKS = [
+  { id: "monza", name: "MONZA", gp: "Italian GP", country: "Italy", lengthKm: 5.793 },
+  { id: "spa", name: "SPA-FRANCORCHAMPS", gp: "Belgian GP", country: "Belgium", lengthKm: 7.004 },
+  { id: "monaco", name: "MONACO", gp: "Monaco GP", country: "Monaco", lengthKm: 3.337 },
+  { id: "zandvoort", name: "ZANDVOORT", gp: "Dutch GP", country: "Netherlands", lengthKm: 4.259 },
+  { id: "singapore", name: "MARINA BAY", gp: "Singapore GP", country: "Singapore", lengthKm: 4.94, night: true },
+  { id: "no-such-circuit", name: "RED BULL RING", country: "Austria", lengthKm: 4.318, classic: true },
+  { id: "x", name: "", gp: "Mystery GP" },
+  {},
+];
+const TURNS = { monza: 11, spa: 19, monaco: 19, zandvoort: 14, singapore: 19, "no-such-circuit": 10 };
+const RELIEF = { monza: 4, spa: 102, monaco: 42, zandvoort: 18, singapore: 2, "no-such-circuit": 65 };
+const SESSIONS = [
+  { laps: 12 }, { laps: 0 }, { session: "tt" }, { session: "quali" }, { session: "quali", practice: true },
+  { practice: true }, { duel: true, duelLegend: "AYRTON SENNA" }, { duel: true }, { sprint: true, laps: 5 }, { sprint: true },
+];
+const PIN_WEATHER = ["dry", "rain", "storm", "wet", "fog", "overcast"];
+const PIN_TOD = ["default", "day", "night"];
+
+const DRV = (code, surname, extra = {}) => Object.assign({ code, surname, name: surname }, extra);
+const REAL = [
+  { driver: "Max Verstappen" },
+  { driver: "Max Verstappen", watch: true },
+  { driver: "Max Verstappen", startLap: 20, realLaps: 57 },
+  { driver: "Charles Leclerc", story: { grid: true, pole: DRV("VER", "Verstappen"), front: DRV("NOR", "Norris"), starters: 20, dns: [DRV("STR", "Stroll")],
+    you: { code: "LEC", name: "Charles Leclerc", surname: "Leclerc", pos: 4, tyre: { compound: "medium", age: 2 }, ahead: DRV("PIA", "Piastri"), behind: DRV("HAM", "Hamilton") } } },
+  { driver: "Max Verstappen", watch: true, story: { grid: true, pole: DRV("VER", "Verstappen"), front: DRV("NOR", "Norris"), starters: 20,
+    you: { code: "VER", name: "Max Verstappen", surname: "Verstappen", pos: 1, tyre: { compound: "soft", age: 0 } } } },
+  { driver: "Lando Norris", startLap: 30, story: { lap: 30, realLaps: 57, toGo: 27, condensed: true,
+    cautions: [{ kind: "safety car", from: 12, to: 14 }, { kind: "virtual safety car", from: 22, to: 22 }, { kind: "red flag", from: 5, to: 5 }],
+    top: [DRV("VER", "Verstappen", { gap: null }), DRV("NOR", "Norris", { gap: { s: 3.42, lapsDown: 0 } }), DRV("LEC", "Leclerc", { gap: { s: 9.96, lapsDown: 0 } })],
+    you: { code: "NOR", name: "Lando Norris", surname: "Norris", running: true, pos: 2, gridPos: 5, gap: { s: 3.42, lapsDown: 0 },
+      ahead: { surname: "Verstappen", gap: 3.42 }, behind: { surname: "Leclerc", gap: 6.54 }, tyre: { compound: "hard", age: 14 }, stops: [16],
+      penalties: [{ seconds: 5, lap: 8 }], passesMade: 3, passesLost: 1 },
+    out: [{ surname: "Sargeant", lap: 3 }], lead: { changes: [{ lap: 16, from: DRV("LEC", "Leclerc"), to: DRV("VER", "Verstappen") }] },
+    rain: { since: 10, last: 18 }, fastest: DRV("HAM", "Hamilton", { time: 92.437, lap: 28 }), passes: 41 } },
+  { driver: "Lando Norris", startLap: 40, watch: true, story: { lap: 40, realLaps: 57, toGo: 17,
+    cautions: [{ kind: "safety car", from: 39, now: true }],
+    top: [DRV("NOR", "Norris", { gap: null }), DRV("VER", "Verstappen", { gap: { s: 0.04, lapsDown: 0 } })],
+    you: { code: "NOR", name: "Lando Norris", surname: "Norris", running: true, pos: 1, gridPos: 1, tyre: { compound: "intermediate", age: 1 }, stops: [12, 25, 38] },
+    out: [{ surname: "A" }, { surname: "B" }, { surname: "C" }, { surname: "D" }, { surname: "E" }],
+    lead: { allTheWay: true, from: DRV("NOR", "Norris") }, rain: { now: true, since: 37 }, fastest: DRV("NOR", "Norris", { time: 119.97, lap: 3 }) } },
+  { driver: "Logan Sargeant", startLap: 10, story: { lap: 10, realLaps: 57, toGo: 47, top: [DRV("VER", "Verstappen")],
+    you: { code: "SAR", name: "Logan Sargeant", surname: "Sargeant", running: false }, out: [{ surname: "Sargeant", lap: 3 }, { surname: "Albon", lap: 4 }],
+    rain: { now: true } } },
+];
+const STORIES = [
+  { driver: "Lando Norris", team: "McLaren", mate: "Oscar Piastri", goal: "Win the constructors' title" },
+  { driver: "Lando Norris", team: "McLaren", champ: { rounds: 24, round: 23, youPos: 2, gap: 12, leader: "Max Verstappen" }, forecast: { to: "rain", inS: 300 } },
+  { champ: { rounds: 24, round: 10, youPos: 1, gap: 1, leader: "Lando Norris" }, forecast: { to: "dry", inS: 30 }, best: "1 21.4" },
+  { champ: { rounds: 24, round: 10, youPos: 0, leader: "Lando Norris" }, forecast: { to: "overcast", inS: 900 } },
+  { champ: { rounds: 24, round: 5, youPos: 7, gap: 1, leader: "Oscar Piastri" }, forecast: { to: "fog", inS: 61 } },
+  ...REAL.map((r) => ({ real: r })),
+];
+const WRAPS = [
+  { event: "ITALIAN GP", winner: { name: "Max Verstappen" }, second: "Lando Norris", margin: 4.217, you: { pos: 5, grid: 12 }, n: 20, fastest: { name: "Lando Norris", time: 81.9 } },
+  { event: "Monaco GP", winner: { name: "You" }, margin: 0.03, you: { pos: 1 }, n: 20, fastest: { name: "You", time: 72.04, you: true } },
+  { winner: { name: "Charles Leclerc" }, margin: 0, you: { pos: 3, grid: 2 }, n: 20 },
+  { winner: { name: "Charles Leclerc" }, you: { dsq: true, pos: 1 }, n: 2 },
+  { winner: { name: "Charles Leclerc" }, you: { dnf: true }, n: 20 },
+  { winner: { name: "Charles Leclerc" }, you: { pos: 9, grid: 6 }, n: 20 },
+  {},
+];
+
+/** Every output the script produces over the matrix, as one plain object. */
+function record(A) {
+  const out = { rows: [], script: [], story: [], wrap: [] };
+  for (const t of TRACKS) for (let variant = 0; variant < 3; variant++) for (const wx of PIN_WEATHER) for (const tod of PIN_TOD) {
+    const info = { track: t, turns: TURNS[t.id] || 0, relief: RELIEF[t.id] || 0, laps: 12, weather: wx, tod, variant };
+    out.rows.push(A.rows(info));
+  }
+  for (const t of TRACKS) for (const s of SESSIONS) for (const real of [null, ...REAL]) {
+    const info = Object.assign({ track: t, turns: TURNS[t.id] || 0, relief: RELIEF[t.id] || 0, weather: "dry", tod: "day" }, s, real ? { real } : {});
+    out.rows.push(A.rows(info));
+  }
+  for (const st of STORIES) for (const t of TRACKS.slice(0, 3)) {
+    const info = { track: t, turns: TURNS[t.id] || 0, relief: RELIEF[t.id] || 0, laps: 30, weather: "dry", tod: "day", story: st, real: st.real || null };
+    out.rows.push(A.rows(info));
+    out.story.push(A.storyRows(st, info));
+    for (const budget of [0, 6000, 12000, 24000]) for (const rate of [0.8, 1, 1.3]) out.script.push(A.script(info, budget, rate));
+  }
+  out.rows.push(A.rows(null), A.rows(undefined), A.rows("x"));
+  out.story.push(A.storyRows(null, {}), A.storyRows({}, {}));
+  for (const w of WRAPS) out.wrap.push(A.wrapRows(w));
+  out.wrap.push(A.wrapRows(null));
+  return out;
+}
+
+/** The golden's shape: every distinct line once (`lines`), and each case as a
+ *  list of indices into it ("i" for a plain line, "i@prio" for a {text, prio}
+ *  row). The matrix repeats ~120 lines thousands of times; this keeps it small. */
+function encode(rec) {
+  const lines = [], at = new Map();
+  const id = (t) => { if (!at.has(t)) { at.set(t, lines.length); lines.push(t); } return at.get(t); };
+  const enc = (c) => c.map((r) => (typeof r === "string" ? String(id(r)) : id(r.text) + "@" + r.prio)).join(" ");
+  const out = { lines };
+  for (const k of Object.keys(rec)) out[k] = rec[k].map(enc);
+  return out;
+}
+const decode = (g, k) => g[k].map((c) => (c ? c.split(" ") : []).map((x) => {
+  const [i, p] = x.split("@");
+  return p == null ? g.lines[+i] : { text: g.lines[+i], prio: +p };
+}));
+
+test("the announcer's script matches the golden recorded before the announcer-script.js carve (#9273 m1)", () => {
+  const got = JSON.parse(JSON.stringify(record(loadPin())));
+  if (process.env.APEX_PIN_WRITE === "1") writeFileSync(GOLDEN, JSON.stringify(encode(got), null, 0).replace(/\],"/g, '],\n"') + "\n");
+  const g = JSON.parse(readFileSync(GOLDEN, "utf8"));
+  for (const k of Object.keys(got)) {
+    const want = decode(g, k);
+    assert.equal(got[k].length, want.length, k + ": case count");
+    for (let i = 0; i < want.length; i++) assert.deepEqual(got[k][i], want[i], k + "[" + i + "]");
+  }
+});
+
+test("the golden is not trivial: every builder said something, and the branches differ", () => {
+  const g = JSON.parse(readFileSync(GOLDEN, "utf8"));
+  assert.ok(g.lines.length > 100, "distinct lines pinned: " + g.lines.length);
+  assert.ok(decode(g, "wrap").some((c) => c.length >= 3) && decode(g, "story").some((c) => c.length >= 6));
 });
