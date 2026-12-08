@@ -53,7 +53,7 @@ test("qatar Musco masts register as the night lighting rig", () => {
   assert.equal(generic.length, 0, "generic mast pass must stay suppressed on Lusail");
 });
 
-// ── the custom-lamp cap (CUSTOM_LAMP_CAP in build-props.js) ────────────────────
+// ── the custom-lamp cap (CUSTOM_LAMP_CAP in scenery/lamps.js) ────────────────────
 // A fresh VM per call: the scenery closure is wrapped in the context so the test
 // can see every lampPost() call a circuit makes and what the build did with it.
 function buildWrapped(id, extra) {

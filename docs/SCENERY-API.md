@@ -252,6 +252,10 @@ not keys of `create()`. `create()` is the nine facilities, and the scenery
 wrap shifts a facility spec's `frac`. These close over the caller's `anchor`,
 which is already wrapped.
 
+`farHill({ anchor, K, mountain, rough, forest, ground, rock? })` returns
+`(frac, side, dist, w, h, dy)`. `rock` is optional: given, each hill gets a fresh
+copy as the `mountain` rock tint (Mosport); omitted, the key is absent (#9286 m2).
+
 `headingAt({ anchor, n })` returns `(k, side, dist) => radians`: the heading
 from `anchor(k, side, dist)` to the anchor four nodes ahead. An omitted `side`
 or `dist` is `1` or `0`, the centreline sample Donington and Mosport use.

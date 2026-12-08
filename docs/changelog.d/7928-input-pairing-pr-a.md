@@ -1,1 +1,0 @@
-Fixed: A VS FRIEND room code no longer reports "could not reach any room service" while a relay socket is still connecting (it waits up to 15 s); the ROAD_FOLLOW setter rejects negative and non-finite values (#7928).

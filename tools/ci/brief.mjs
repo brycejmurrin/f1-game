@@ -97,8 +97,9 @@ import { closingIssues } from "./lib/gh-rows.mjs";
 import { findEnvLiterals, resolveRole, loadRoles, loadAccount, accountKeys, parseOrchestratorBlocks, reapActs, normalizeSessionBucket, newestBlock, lineageLine, freshRootNeed, lineageSessions, blockTexts } from "./lib/roles.mjs";
 import { isConfigPath, isProtectedConfigPath, RATCHET_FILE } from "./merge-gate.mjs";
 import { ORCH_WRITES } from "./orch-restore.mjs";
+import { ownerKey } from "./lib/write-guard.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file>] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug> [--sessions <file>] [--allow-merged] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -695,6 +696,13 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
   }
   if (cmd === "orchestrator" || cmd === "lineage") {
     const bf = flag(rest, "--blocks");
+    const assertCurrent = cmd === "orchestrator" && rest.includes("--assert-current");
+    if (assertCurrent && rest.length !== 1) { log(USAGE); return 2; }
+    const self = assertCurrent ? ownerKey(env.CLAUDE_CODE_REMOTE_SESSION_ID) : null;
+    if (assertCurrent && !/^session_[A-Za-z0-9]+$/.test(self)) {
+      log("= brief cannot-judge — no current Claude Cloud session identity");
+      return 3;
+    }
     let sf = flag(rest, "--sessions");
     // A bare `lineage` reads the saved sessions like a bare `reap` (surface audit S6); none saved is still a usage error.
     if (cmd === "lineage" && !sf) {
@@ -708,13 +716,25 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
       if (sf) sessions = readSessionsText(read(sf));
     } catch (e) { log(`= brief cannot-judge — ${e.message}`); return 3; }
     if (!texts) {
-      const r = fetchBoardTexts({ api, newestOnly: cmd === "orchestrator" });
+      const r = fetchBoardTexts({ api, newestOnly: cmd === "orchestrator" && !assertCurrent });
       if (r.error) { log(`= brief cannot-judge — #${ORCH_ISSUE} comments: ${r.error}`); return 3; }
       texts = r.texts;
     }
-    const { blocks } = parseOrchestratorBlocks(texts);
+    const { blocks, problems } = parseOrchestratorBlocks(texts);
     const newest = newestBlock(blocks);
     if (!newest?.session) { log(`= brief no-orchestrator — no \`\`\`orchestrator block with a session on #${ORCH_ISSUE}`); return 1; }
+    if (assertCurrent) {
+      if (problems.some((p) => p.startsWith(`block ${newest.index}:`)) || newest.envRole !== "orchestrator") {
+        log(`= brief cannot-judge — invalid latest rotation record on #${ORCH_ISSUE}`);
+        return 3;
+      }
+      if (newest.session !== self) {
+        log(`= brief stand-down — #${ORCH_ISSUE} names ${newest.session}`);
+        return 1;
+      }
+      log(`= brief active ${self} — #${ORCH_ISSUE} rotation at ${newest.at}`);
+      return 0;
+    }
     if (cmd === "orchestrator") {
       log(newest.session);
       log(`= brief orchestrator ${newest.session} — block at ${newest.at || "?"}; ${lineageLine(newest)}`);

@@ -1,1 +1,0 @@
-Fixed: A touch-dock button you placed with DOCK EDIT can no longer sit under the iPhone's rounded corner or home-indicator area; the clamp now keeps the whole button inside the safe area, and default layouts do not move (#7726).

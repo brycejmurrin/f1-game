@@ -1,1 +1,0 @@
-Fixed: A legend rival now starts from neutral style traits instead of inheriting the replaced driver's, and a pad slot saved as the string "7" is accepted again by controller profiles and the axis map (#7742).

@@ -1,1 +1,0 @@
-New: Catalunya, Qatar and Abu Dhabi gain per-corner run-off: gravel at Catalunya T3, T4 and T9, gravel traps at Qatar T1, T3, T6 and T12, and red/white painted asphalt aprons at Abu Dhabi T1, T5, T9 and T12 (#7911).

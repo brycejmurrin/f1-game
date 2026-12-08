@@ -28,6 +28,7 @@ import { RETEST_BROAD, broadRetest, readScreen, TRAIN_IDLE_MIN, trainOnlyGate } 
 import { AGENT_APP_SLUG, byAgent, byOwner } from "../../tools/ci/lib/provenance.mjs";
 import { BOUND_MAX_AGE_MIN, receiptVerdict, writeReceipt, readReceipt, receiptPath, mainCheckout, MAX_AGE_MIN, GATE_FILES, gateFileHashes, gateFilesVerdict, gateClosure, staticImports, MAX_FUTURE_S, headPinProblem } from "../../tools/lib/gate-receipt.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
+import { ciWorkflow, evalTemplate } from "../helpers/ci-workflow.mjs";
 const scratch = (prefix) => { const d = path.join(ROOT, "artifacts", "tmp"); fs.mkdirSync(d, { recursive: true }); return fs.mkdtempSync(path.join(d, prefix)); };
 const HEAD = "a".repeat(40), TIP = "t".repeat(40);
 const sha = (n) => String(n).repeat(40).slice(0, 40);
@@ -1045,7 +1046,7 @@ test("land.yml triggers: pull_request_target (never pull_request), workflow_run 
   // backstop (4 fires in 48 h; Pages workflow_run drives the train): changing it needs new data, not a test edit.
   assert.deepEqual(on.schedule, [{ cron: "17,47 * * * *" }]);
   assert.deepEqual(on.push, { branches: [DEPLOY_BRANCH] }, "a deploy-branch push sweeps (docs-only merges start no Pages train)");
-  assert.deepEqual(Object.keys(on.workflow_dispatch.inputs), ["pr", "head", "attempt", "stale"], "the immediate re-gate: one PR, the head its budget counts against, the attempt; or the stale-gate sweep (no AUTO-SYNC input since 2026-11-03)");
+  assert.deepEqual(Object.keys(on.workflow_dispatch.inputs), ["pr", "head", "attempt", "stale", "red"], "the immediate re-gate: one PR, the head its budget counts against, the attempt; or the stale-gate sweep, `red` naming a red train (row G, #9340) (no AUTO-SYNC input since 2026-11-03)");
   assert.equal(on.repository_dispatch, undefined);
   assert.equal(on.check_suite, undefined, "check_suite never fires for Actions-made suites (0 runs in 14 days)");
   assert.deepEqual(LAND.permissions, {}, "the workflow-level token has no permissions; each job states its own");
@@ -1074,7 +1075,8 @@ test("land.yml: no job holding a write permission or a secret checks out or runs
   // The merge train holds LAND_TOKEN, so it runs only the DEPLOY branch's gate closure (protected paths): no PR
   // checkout, no install, one node script. Car heads are fetched as git objects and folded with merge-tree.
   const train = LAND.jobs.train;
-  assert.deepEqual(train.permissions, { contents: "read", issues: "read" }, "the train writes only through LAND_TOKEN");
+  assert.deepEqual(train.permissions, { contents: "read", issues: "read", actions: "read" }, "the train writes only through LAND_TOKEN; actions: read is fail-fast's job-log read (#9340 row G)");
+  assert.equal(train.steps.find((st) => /merge-train\.mjs/.test(st.run || "")).env.APEX_LOG_TOKEN, "${{ github.token }}", "#9340 row G: job logs are read with the workflow token, never LAND_TOKEN (no Actions permission)");
   const checkout = train.steps.find((st) => /actions\/checkout@/.test(st.uses || ""));
   assert.equal(checkout.with?.ref, "${{ env.DEPLOY_BRANCH }}");
   assert.equal(checkout.with?.["persist-credentials"], false);
@@ -1344,7 +1346,7 @@ test("land.yml arm (finding 3): its own job, serialized across PRs in one queue;
   assert.ok(j.steps.findIndex(s => s.id === "post_budget") < j.steps.findIndex(s => /download-artifact/.test(s.uses || "")));
   assert.equal(post.env.POST_DEADLINE, "${{ steps.post_budget.outputs.deadline }}");
   assert.deepEqual(j.steps.map(s => s.id || "download"), ["post_budget", "download", "post"]);
-  assert.deepEqual(j.outputs, { arm: "${{ steps.post.outputs.arm }}", retry: "${{ steps.post.outputs.retry }}", kick: "${{ steps.post.outputs.kick }}" });
+  assert.deepEqual(j.outputs, { arm: "${{ steps.post.outputs.arm }}", retry: "${{ steps.post.outputs.retry }}", kick: "${{ steps.post.outputs.kick }}", red: "${{ steps.post.outputs.red }}" });
   assert.equal(j.env, undefined, "LAND_TOKEN is never job-scoped");
   assert.equal(runsRepoCode(j), false);
   // The ruleset does not require a PR to be up to date (strict_required_status_checks_policy false, read
@@ -2727,7 +2729,8 @@ test("ci retry: DERIVED_CI_JOBS names ci.yml's own jobs, steps and early-exit st
     for (const [oid, o] of Object.entries(ci.jobs)) if (oid !== id && d.of.some((p) => String(o.name || "").startsWith(p))) assert.ok(needs.has(oid), `${id} needs ${oid}`);
   }
   assert.equal(DERIVED_CI_JOBS.jobs["ci-verdict"].names[0], REQUIRED_CHECK);
-  const exits = Object.values(ci.jobs).flatMap((j) => (j.steps || []).filter((s) => /leg-early-exit\.mjs/.test(String(s.run || ""))));
+  // The train watch (`--watch`, #9340 row G) is not a leg's early exit: it never fails, so it is not excused as one.
+  const exits = Object.values(ci.jobs).flatMap((j) => (j.steps || []).filter((s) => /leg-early-exit\.mjs/.test(String(s.run || "")) && !/--watch/.test(String(s.run || ""))));
   assert.ok(exits.length >= 2, "ci.yml runs the early exit in its legs");
   for (const s of exits) assert.ok(String(s.name).startsWith(DERIVED_CI_JOBS.earlyExitStep), `early-exit step "${s.name}"`);
   const other = Object.values(ci.jobs).flatMap((j) => j.steps || []).filter((s) => String(s.name || "").startsWith(DERIVED_CI_JOBS.earlyExitStep) && !/leg-early-exit\.mjs/.test(String(s.run || "")));
@@ -4127,6 +4130,72 @@ test("research-ci row 4: a ci=TRAIN wait kicks the train build when no train is 
   assert.equal(r.out.kick, "false", "a CI wait is not a train wait");
 });
 
+// #9340 row G: a train whose CI is red waited for the 30-min sweep before the build closed it (#9295: CI red 05:55:46,
+// closed 06:05:02). post now KICKs the build on a train PR's ci=FAIL refusal; a car's red, or a train refused on
+// another row, kicks nothing.
+test("#9340 row G: post on a train PR refused for a red CI kicks the train build; a red car or a non-CI refusal does not", () => {
+  const { env, files } = postFixture();
+  const post = LAND.jobs.post.steps.find(s => s.id === "post");
+  const line = (ci, plan = "ok") => `= merge-gate refused — open=ok hold=ok plan=${plan} ci=${ci} config=ok raise=ok pr=#7 sha=${HEAD7} tip=${TIP_A}`;
+  const go = (l, pr) => runStep(post.run, { ...env, TRUSTED: JSON.stringify([{ number: 7, head: HEAD7, code: 2, line: l, tip: TIP_A }]),
+    FAKE_ARM_BOARD: "[]", FAKE_PR: pr }, files);
+  const train = pr7({ head: { sha: HEAD7, ref: "train/20261208T0545-9" } });
+  let r = go(line("FAIL"), train);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.kick, "true", "a red train: the build starts now and closes it");
+  assert.equal(r.out.red, "7", "the kick names the red train, so it never defers");
+  assert.equal(r.out.arm, "", "never armed");
+  r = go(line("FAIL"), pr7());
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.out.kick, "false", "a red car is the car's own work");
+  assert.equal(r.out.red, "");
+  r = go(line("ok", "FAIL"), train);
+  assert.equal(r.out.kick, "false", "a train refused on another row: CI is not red");
+  assert.equal(r.out.red, "");
+});
+
+// #9340 row G: a train whose guard, node, sweep or lint job fails mid-run kicks the build from ci.yml itself, so
+// fail-fast closes it while the rest of its CI still runs (before: the next cron or sweep, 6.4-24.2 min after the first
+// failure). The watch needs no job, so the slowest guard shard never delays it (#9295: shards ended 05:49-05:55).
+test("#9340 row G: the red-train watch runs only on a same-repo train PR, from the deploy branch's code, and never reds CI", () => {
+  // Its own workflow since 2026-12-08: as a ci.yml job its actions: write made pages.yml's call of ci.yml a
+  // startup_failure (runs 48098914892, 48102138715; workflow-lint-call-permissions.test.mjs pins the class).
+  const CI = parseYAML(ciWorkflow);
+  assert.equal(CI.jobs["train-red-watch"], undefined, "never back in ci.yml: pages.yml calls ci.yml with a read-only token");
+  assert.ok(!CI.jobs["ci-verdict"].needs.includes("train-red-watch"));
+  const WATCH = parseYAML(fs.readFileSync(path.join(ROOT, ".github/workflows/train-red-watch.yml"), "utf8"));
+  assert.deepEqual(WATCH.on.pull_request.types, ["opened", "synchronize", "reopened"], "starts with the train's CI run");
+  assert.deepEqual(WATCH.on.pull_request.branches, [DEPLOY_BRANCH]);
+  assert.deepEqual(WATCH.permissions, {}, "the workflow token grants nothing; the job asks for its own");
+  const job = WATCH.jobs["train-red-watch"];
+  assert.equal(job.needs, undefined, "starts at once");
+  assert.deepEqual(job.permissions, { contents: "read", actions: "write", "pull-requests": "read" }, "reads its run's jobs and the train's state, sends the dispatch and its run's cancel");
+  const co = job.steps.find((st) => String(st.uses || "").startsWith("actions/checkout@"));
+  assert.equal(co.with.ref, "claude/f1-game-project-26h3ng", "the deploy branch's script, never the train head's code beside actions: write");
+  assert.equal(co.with["persist-credentials"], false);
+  // The sparse checkout must hold every relative import of the script (the tip moved it onto tools/lib/gh-cli.mjs).
+  const sparse = String(co.with["sparse-checkout"] || "").split("\n").map((s) => s.trim()).filter(Boolean);
+  const src = fs.readFileSync(path.join(ROOT, "tools/ci/leg-early-exit.mjs"), "utf8");
+  for (const [, rel] of src.matchAll(/^import [^"]*"(\.{1,2}\/[^"]+)"/gm)) {
+    const dep = path.posix.normalize(path.posix.join("tools/ci", rel));
+    assert.ok(sparse.some((d) => dep.startsWith(`${d}/`)), `sparse-checkout ${JSON.stringify(sparse)} misses ${dep}`);
+  }
+  const watch = job.steps.find((st) => /leg-early-exit\.mjs --watch "\$PR"/.test(st.run || ""));
+  assert.ok(watch, "the watch step");
+  assert.equal(watch["continue-on-error"], true, "advisory: never reds CI");
+  assert.equal(watch.env.PR, "${{ github.event.pull_request.number }}");
+  assert.equal(watch.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}", "finds the train's ci.yml run by its head");
+  const on = ({ ref = "train/20261208T0545-9", repo = "brycejmurrin/f1-game" } = {}) =>
+    Boolean(evalTemplate(job.if, { github: { event_name: "pull_request", head_ref: ref, repository: "brycejmurrin/f1-game",
+      event: { pull_request: { head: { repo: { full_name: repo } } } } } }));
+  assert.equal(on(), true, "a same-repo train PR is watched");
+  assert.equal(on({ ref: "claude/x" }), false, "a car's red is the car's own");
+  assert.equal(on({ repo: "someone/fork" }), false, "never a fork's head");
+  const red = { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true", red: "9" } } };
+  assert.equal(!!ghExpr(LAND.jobs.train.if, { ...red, needs: { kick_defer: { outputs: {} } } }), true, "the red kick builds the train");
+  assert.equal(ghExpr(LAND.concurrency.group, red), "land-red-train", "a plain kick never replaces a pending red kick");
+});
+
 test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (stale sweep: train-screen + train); no kick, no build", () => {
   const run = LAND.jobs.retry.steps[0].run;
   const needs = (o) => ({ needs: { resolve: { result: "success", outputs: { kick: "false" } }, post: { outputs: { retry: "[]", kick: "false", ...o } }, arm: { outputs: { retry: "" } } } });
@@ -4143,6 +4212,10 @@ test("#7047 (#6913 phase 3): post's kick dispatches the train build at once (sta
     assert.equal(!!ghExpr(LAND.jobs[job].if, { event_name: "workflow_dispatch", ref: `refs/heads/${DEPLOY_BRANCH}`, event: { inputs: { stale: "true" } } }), true, `${job} runs on the kick`);
   }
   assert.equal(ghExpr(LAND.concurrency.group, { event_name: "workflow_dispatch", event: { inputs: { stale: "true" } } }), "land-stale-sweep", "kicks share one pending slot with each other, never with the push and cron train runs (#9184 row 5)");
+  r = runStep(run, { ATTEMPT: "0", POST_RETRY: "[]", ARM_RETRY: "", KICK: "true", RED: "9", FAKE_WRAPPER_CHECKS: "null" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(posts(r), [`gh api --method POST repos/o/r/actions/workflows/land.yml/dispatches -f ref=${DEPLOY_BRANCH} -f inputs[stale]=true -f inputs[red]=9`], "a red train's kick names it (row G, #9340)");
+  assert.equal(LAND.jobs.retry.steps[0].env.RED, "${{ needs.post.outputs.red }}");
   r = go("false");
   assert.deepEqual(posts(r), [], "no kick, nothing asked: no dispatch");
   r = go("true", [{ number: 7, head: HEAD7 }]);
@@ -4310,6 +4383,12 @@ test("land.yml kick_defer (#9184 row 5): a kick skips its screen and build while
   assert.equal(go([push(5, "queued")]).out.defer, "true", "a queued push run screens later");
   assert.equal(go([push(5, "pending", "schedule")]).out.defer, "true", "a pending cron run screens later");
   assert.equal(go([push(99, "queued", "push")]).out.defer, undefined, "its own run never counts");
+  // RED TRAIN (row G, #9340): a kick for a red train never defers; no other run closes it sooner.
+  const red = runStep(run, { RUN_ID: "99", RED: "9" });
+  assert.equal(red.status, 0, red.stderr);
+  assert.equal(red.out.defer, undefined, "a red-train kick screens and builds now");
+  assert.equal(red.calls.length, 0, "it reads no run history");
+  assert.equal(job.steps.find((s) => s.id === "pending").env.RED, "${{ github.event.inputs.red }}");
   assert.equal(go([push(5, "queued", "workflow_dispatch")]).out.defer, undefined, "another kick is not a push or cron run");
   assert.equal(go([push(5, "in_progress")], { 5: "queued" }).out.defer, "true", "a running push run whose screen job waits in land-train-screen");
   for (const js of ["in_progress", "completed"]) assert.equal(go([push(5, "in_progress")], { 5: js }).out.defer, undefined, `a screen job ${js} already read the state`);

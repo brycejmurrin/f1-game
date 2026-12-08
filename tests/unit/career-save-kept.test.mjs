@@ -58,7 +58,7 @@ function boot(disk, state) {
     Parts: { CATALOG: [], getFactorySetup: () => ({}), getCost: () => 0 },
   });
   for (const f of ["js/core/hash32.js", "js/core/mat4.js", "js/data/driver-ratings.js", "js/career/save-migrate.js",
-    "js/core/store.js", "js/career/team-identity.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js"])
+    "js/core/store.js", "js/career/team-identity.js", "js/career/career-planning.js", "js/career/career-market.js", "js/career/career.js", "js/career/career-objectives.js"])
     vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const store = vm.runInContext("GameStore.store", ctx);
   const write = store.write.bind(store);

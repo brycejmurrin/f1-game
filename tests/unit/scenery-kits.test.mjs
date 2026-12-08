@@ -1706,6 +1706,26 @@ test("kit placement() samples the ground on the stand's own side (#7493 row 7)",
   }
 });
 
+test("CircuitKit.farHill forwards an optional rock tint only when given, copied fresh (#9286 m2)", () => {
+  const { farHill } = load("js/track/scenery/circuit-kit.js", "CircuitKit");
+  const calls = [];
+  const tune = (extra) => Object.assign({
+    anchor: (k, side, dist) => ({ c: [k + side, 7, dist] }), K: (f) => f * 10,
+    mountain: (x, z, y, w, h, opts) => calls.push({ x, z, y, w, h, opts }),
+    rough: 0.2, forest: [0.16, 0.30, 0.18], ground: (a) => a[1],
+  }, extra);
+  farHill(tune({}))(0.5, 1, 100, 300, 40, -5);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), { x: 6, z: 100, y: 2, w: 300, h: 40, opts: { rough: 0.2, snowline: 2, forest: [0.16, 0.30, 0.18] } });
+  assert.equal("rock" in calls[0].opts, false, "no rock key unless the caller tints it");
+  const rock = [0.19, 0.31, 0.19];
+  const hill = farHill(tune({ rock }));
+  hill(0.1, -1, 50, 200, 30, 0);
+  hill(0.2, -1, 50, 200, 30, 0);
+  assert.deepEqual(Array.from(calls[1].opts.rock), rock);
+  assert.notEqual(calls[1].opts.rock, rock, "a fresh copy: mountain never sees the caller's array");
+  assert.notEqual(calls[1].opts.rock, calls[2].opts.rock, "a fresh copy per hill, like the hand-rolled literal");
+});
+
 test("crowdPick keeps the three crowd night palettes distinct and the day pick shared (#9286 m1, D3 a)", () => {
   const { crowdPick, NIGHT_SEATED, NIGHT_STANDING, NIGHT_BAND } = load("js/track/scenery/stands.js", "SceneryStands");
   const PAL = { NIGHT_SEATED, NIGHT_STANDING, NIGHT_BAND };

@@ -1,1 +1,0 @@
-Improved: Suzuka's corners now look like the real ones. Brown gravel beds sit on the outside of T1-T2, the Esses, both Degners, the hairpin and Spoon, with white-covered tyre walls behind them. The Casio escape road has asphalt run-off, and TecPro blocks line the left side after 130R. The 130R tyre wall and catch fence now stand back from the road edge.

@@ -1,1 +1,0 @@
-Fixed: The time-trial replay ghost now glides with your car on 90/120 Hz screens instead of stepping one physics tick at a time (#7678); TV, results and photo cameras also stop allocating a new camera object every frame.

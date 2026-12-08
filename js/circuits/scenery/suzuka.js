@@ -11,7 +11,7 @@
               bleacher, cypress, broadleafFall,
               building, tower, billboard,
               marshalPost, fence, guardrail, tyreWall, anchor, vadd,
-              addBox, addCyl, addCone, addPrism, addPyramid, terrainYAt, groundAt, onTrack, forestEdge, backdrop,
+              addBox, addCyl, addCone, addPrism, addPyramid, terrainYAt, groundAt, onTrack, forestEdge, backdrop, landmarkKit,
               MAT, modelGroup, overheadSpan, circuitKit, cameraTower, broadcastCompound, bakedModel } = api;
 
       // Pit side (def `pit.side`): the pits are on the driver's RIGHT of the main
@@ -130,23 +130,9 @@
             addBox(stage, vadd(foot, a.u, (radius + 5) / 2),
               [2.0, radius + 5, 2.0], [0.30, 0.32, 0.36], [a.r, a.u, a.t]);
           }
-          // ±6 cm axis offset — shared ferrisWheel coplanar note (structures.js).
-          const strut = (p0, p1, thick, col, ax) => {
-            const d = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
-            const len = Math.hypot(d[0], d[1], d[2]) || 1;
-            const axis = [d[0] / len, d[1] / len, d[2] / len];
-            const face = [
-              a.r[1] * axis[2] - a.r[2] * axis[1],
-              a.r[2] * axis[0] - a.r[0] * axis[2],
-              a.r[0] * axis[1] - a.r[1] * axis[0],
-            ];
-            const o = ax || 0;
-            addBox(stage,
-              [(p0[0] + p1[0]) / 2 + a.r[0] * o,
-               (p0[1] + p1[1]) / 2 + a.r[1] * o,
-               (p0[2] + p1[2]) / 2 + a.r[2] * o],
-              [thick, len, thick], col, [a.r, axis, face]);
-          };
+          // ±6 cm axis offset — landmarkKit.wheelStrut (structures.js ferris note).
+          const strut = (p0, p1, thick, color, offset) =>
+            landmarkKit.wheelStrut(stage, { p0, p1, thick, color, offset, radial: a.r });
           for (let i = 0; i < seg; i++) {
             const ang = i / seg * 6.2832;
             rim.push(vadd(vadd(hub, a.t, Math.cos(ang) * radius), a.u, Math.sin(ang) * radius));

@@ -110,7 +110,7 @@ test("foreignLapsed reads evaluate()'s rows: a landing cursor lease past its unt
 const C = (id, at, body) => ({ id, created_at: at, body });
 const NOW = Date.parse("2026-12-03T09:00:00Z");
 
-test("needsOrchRow: pending, STALE past the ack deadline, acked when an orchestrator-ack: is newer, and a standing thread reads acked", () => {
+test("needsOrchRow: pending, stale, and acknowledged by exact comment ID or nonce", () => {
   assert.equal(ACK_DEADLINE_MIN, 30);
   const issue = { number: 7854, title: "cross-host coordination", created_at: "2026-12-01T00:00:00Z" };
   const fresh = needsOrchRow(issue, [C(1, "2026-12-03T08:50:00Z", "nonce p1-a: please route #8263")], NOW);
@@ -124,10 +124,24 @@ test("needsOrchRow: pending, STALE past the ack deadline, acked when an orchestr
   const bare = needsOrchRow({ number: 9, title: "x", created_at: "2026-12-03T08:45:00Z", pull_request: {} }, [], NOW);
   assert.deepEqual([bare.state, bare.kind, bare.age], ["pending", "PR", "15m"], "no comment: the item's creation is the request");
   assert.deepEqual(needsOrchLines([later, fresh]), [
-    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination → orchestrator-ack: within 30 min",
-    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination",
+    "NEEDS-ORCH #7854 2h STALE (issue) — cross-host coordination [requests 6] → orchestrator-ack: within 30 min",
+    "NEEDS-ORCH #7854 10m pending (issue) — cross-host coordination [requests 1]",
   ]);
   assert.equal(needsOrchLines([needsOrchRow(issue, { error: "HTTP 502" }, NOW)])[0], "NEEDS-ORCH #7854 2d unknown (issue) — cross-host coordination (read error: HTTP 502)");
+});
+
+test("needsOrchRow keeps the oldest unmatched request after duplicate ACKs and unrelated comments", () => {
+  const issue = { number: 9, created_at: "2026-12-03T05:00:00Z" };
+  const a = C(10, "2026-12-03T07:59:00Z", "request-id: A");
+  const b = C(11, "2026-12-03T08:00:00Z", "request-id: B");
+  const ack = C(12, b.created_at, "orchestrator-ack: A");
+  const noise = C(14, "2026-12-03T08:59:00Z", "Thanks for the status update");
+  const rows = [noise, C(13, b.created_at, "orchestrator-ack: 10"), ack, a, b];
+  const result = needsOrchRow(issue, rows, NOW);
+  assert.equal(result.state, "STALE");
+  assert.deepEqual(result.pending, [{ id: "11", nonce: "B", at: b.created_at }]);
+  assert.equal(needsOrchRow(issue, [...rows, C(15, b.created_at, "orchestrator-ack: 11")], NOW).state, "acked");
+  assert.equal(needsOrchRow(issue, [C(9, b.created_at, "orchestrator-ack: B"), b], NOW).state, "STALE");
 });
 
 test("measureNeedsOrch lists labelled items with GETs only and brief prints them before the tally", () => {

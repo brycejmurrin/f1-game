@@ -1,1 +1,0 @@
-Fixed: Time Trial Results headline, YOUR BEST, and PB delta use the active setup class instead of the session-wide best lap (#8219).

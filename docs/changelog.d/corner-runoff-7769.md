@@ -1,1 +1,0 @@
-Fixed: Red Bull Ring T1, T3 and T4 and Hungaroring T1 no longer have a tyre box 2.2 m off the apex. You can now use the run-off out to the circuit's own barrier. Circuits can list run-off corners, and those corners use the circuit's tyre-wall style (#7769).

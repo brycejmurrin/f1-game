@@ -1,1 +1,0 @@
-Improved: The three.js renderer now uploads the material pack's decoded texture data as is instead of copying all 17 layers first, saving about 4 MB per texture at the default quality. The pack reader also accepts RGB (no-alpha) strips, ready for smaller normal-map files (#7885).

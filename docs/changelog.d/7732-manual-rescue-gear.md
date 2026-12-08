@@ -1,1 +1,0 @@
-Fixed: With the manual gearbox, a recovery (RECOVER or the auto-rescue) now drops you into the gear for your new speed, so the car drives away instead of sitting in a high gear with no drive until you downshift (#7732).

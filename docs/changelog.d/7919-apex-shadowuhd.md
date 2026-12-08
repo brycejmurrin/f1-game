@@ -1,1 +1,0 @@
-New: APEX graphics softens sun and car shadows with more samples (16 blocker taps, 16 far / 24 near sun taps, 8 car taps). Graphics details lists it as "Smoother sun shadows". It stays off below APEX, on a phone, and without float32 filtering (#7919).
