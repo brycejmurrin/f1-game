@@ -2174,7 +2174,7 @@ function wakePad(over = {}, extra = {}) {
   for (const f of ["js/net/bytes.js", "js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const P = vm.runInContext("PhonePad", ctx);
-  const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}) };
+  const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}), ...(extra.dom || {}) };
   const ctl = P.pad(dom, { href: extra.location ? extra.location.href : undefined, deps: {
     privateRelay: () => false, normalise: (c) => c, valid: () => true, prefetchIce: async () => {},
     rtc: () => {
@@ -3867,6 +3867,33 @@ test("#6459 row 6: a surface flip releases the controls but keeps the tilt readi
     receive(NetTransport.STATE, hud("drive"));
     heartbeat();
     assert.equal(samples.at(-1).roll, 25, "menu -> drive keeps it too");
+  } finally { h.ctl.cancel(); }
+});
+
+test("#9196 I6: identical dash packets write each latch button's aria-pressed once, not per packet", async () => {
+  let receive;
+  const writes = new Map();
+  const counted = () => {
+    const el = fakeEl(), set = el.setAttribute.bind(el);
+    el.setAttribute = (k, v) => { if (k === "aria-pressed") writes.set(el, (writes.get(el) || 0) + 1); set(k, v); };
+    return el;
+  };
+  const buttons = { boost: counted(), overtake: [counted(), counted()] };
+  const h = wakePad({ rtc: () => ({ status: "open", pump() {}, close() {}, onClose() {}, onMessage(fn) { receive = fn; }, send: () => true }) },
+    { dom: { buttons } });
+  try {
+    await h.ctl.connect("ABC234");
+    const hud = (flags) => PhonePadCodec.encodeHud({ gear: 3, kmh: 100, rpm: 0.5, lap: 1, laps: 5, pos: 1, cars: 2, ers: 0.5,
+      flags, caution: 0, lastLapMs: 0, state: "race", surface: "drive", team: "" }, false, true);
+    const els = [buttons.boost, ...buttons.overtake];
+    for (let i = 0; i < 10; i++) receive(NetTransport.STATE, hud(0));
+    for (const el of els) assert.equal(writes.get(el), 1, "10 identical packets: one aria-pressed write per button");
+    assert.ok(els.every(el => el.attrs["aria-pressed"] === "false"));
+    for (let i = 0; i < 10; i++) receive(NetTransport.STATE, hud(PhonePad.DASH.otOn));
+    assert.equal(writes.get(buttons.overtake[0]), 2, "the host turning OT on is one more write");
+    assert.equal(writes.get(buttons.overtake[1]), 2);
+    assert.ok(buttons.overtake.every(el => el.attrs["aria-pressed"] === "true"));
+    assert.equal(writes.get(buttons.boost), 1, "an unchanged latch is not rewritten");
   } finally { h.ctl.cancel(); }
 });
 
