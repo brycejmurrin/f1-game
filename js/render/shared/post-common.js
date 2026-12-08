@@ -231,6 +231,13 @@ const PostCommon = (function () {
     return true;
   }
 
+  // SGSR spatial-upscale gate, GLX + TLX (#9283 m1; WGX keeps its copy, D-049). Fails closed: without a linked SGSR
+  // program the canvas must stay at render size, or a present-size canvas letterboxes the 3D view into the corner.
+  // TLX's fixed-target branch runs before this (tlx.js wantSpatialUpscale).
+  function spatialUpscaleOn(on, renderScale, post) {
+    return on && renderScale < 0.98 && !!(post && post.spatialOk && post.spatialOk());
+  }
+
   function roadReflection(opts, wetness, strength, tier, autoTier, transition, nowMs, emergency) {
     const wet = wetness > 0.01, target = autoTier >= 4 ? 0 : 1;
     let available = target;
@@ -302,6 +309,6 @@ const PostCommon = (function () {
     return worst > 0 ? Math.log2(worst) : -Infinity;
   }
 
-  return { makeDirtCanvas, keepNearest, hdrGradeOn, sunScreen, flareTapsDepth, knob, FRAME_DEFAULTS, frameDefault, isSoftwareRenderer, sunShadowStrength, roadReflection, softwareGlowScale, softwareRaceShed, mipFootprintLod };
+  return { makeDirtCanvas, keepNearest, hdrGradeOn, sunScreen, flareTapsDepth, knob, FRAME_DEFAULTS, frameDefault, isSoftwareRenderer, sunShadowStrength, roadReflection, softwareGlowScale, softwareRaceShed, mipFootprintLod, spatialUpscaleOn };
 })();
 Object.freeze(PostCommon);
