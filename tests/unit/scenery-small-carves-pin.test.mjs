@@ -24,6 +24,7 @@ import vm from "node:vm";
 import trackBuild from "../../tools/lib/track-build-vm.cjs";
 
 const env = trackBuild.buildContext({});
+const CircuitKit = vm.runInContext("CircuitKit", env.sandbox);
 const defOf = (id) => env.Tracks.LIST.find((d) => d.id === id);
 
 // Measured on tip 3b2e96a3 (buildCenterline, then the files' own expression).
@@ -42,7 +43,13 @@ test("start-line frac: the fourteen hand-written copies, pinned per circuit", ()
     const shift = def._sceneryShift;
     assert.ok(Number.isFinite(shift) && shift !== 0, `${id}: non-zero shift (${shift}), so both reads agree`);
     assert.equal(Math.round((1 - shift) * 1e4) / 1e4, want, `${id}: legacy expression`);
+    assert.ok(Object.is(CircuitKit.startFrac(def), want), `${id}: CircuitKit.startFrac`);
   }
+});
+
+test("CircuitKit.startFrac: 1 on a def without a shift", () => {
+  assert.ok(Object.is(CircuitKit.startFrac({}), 1));
+  assert.ok(Object.is(CircuitKit.startFrac({ _sceneryShift: 0.25 }), 0.75));
 });
 
 test("buildSteps({ skipPits: true }) leaves the pit complex unbuilt", () => {
