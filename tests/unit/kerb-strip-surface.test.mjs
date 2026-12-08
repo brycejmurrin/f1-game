@@ -146,3 +146,10 @@ test("a kerbStrips entry's own lateral band replaces the default hw+0.8..1.9 (#7
   }
   assert.ok(checked > 20, `${checked} strip nodes checked`);
 });
+
+test("a whole-lap kerbStrip [0, 1, side] marks every node, not node 0 alone (#9056)", () => {
+  const { def, track } = buildCapturing("monza", { kerbStrips: [[0, 1, 1]] });
+  const m = def.reverse ? track.kerbStripL : track.kerbStripR, n = track.n;
+  const marked = m.reduce((a, v) => a + v, 0);
+  assert.equal(marked, n, `${marked} of ${n} nodes marked`);
+});

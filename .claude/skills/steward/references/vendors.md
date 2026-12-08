@@ -8,6 +8,7 @@
 - Grok launcher (DAD)
 - Every non-Claude host
 - `LAND_TOKEN` and the ruleset
+- Floor waits and ship-pr off Claude
 
 ## Claude cloud session (`lane:claude`, the default)
 
@@ -32,7 +33,8 @@ on, file or label an issue with `gh api` REST, the one-label recipe in [`labels.
 above still holds: never `land`, `priority` or `ratchet-raise` by `gh api`. Never a token read or a browser.
 
 **Drafter** — after opening the draft PR, subscribe once with `subscribe_github_ci` (its branch) and
-`subscribe_github_pr` (the PR). A CI notification is not a new task. A red on its own head: fix it, at most
+`subscribe_github_pr` (the PR). Run `node tools/ci/preflip-probe.mjs` at most once per head, with `--skip-units` on a draft.
+A CI notification is not a new task. A red on its own head: fix it, at most
 2 fix pushes. When draft CI is green: run `node tools/ci/closing-refs.mjs --pr <n>` and
 `node tools/ci/ship-pr.mjs --pr <n>` (exit 0), then ManagePullRequest `draft:false`, then
 EditPullRequestLabels add `land`. On an already-ready PR use `node tools/ci/ready-gate.mjs --pr <n>` instead.
@@ -43,9 +45,24 @@ comment on its own PR (it echoes back as a wake). Fence owner line:
 and a hand-back reads `owner: released cursor:<agent id>` beside a `releases PR #<n>` comment.
 
 Symbols go through apex-lsp (`lsp_outline`, `lsp_definition`, `lsp_callers`, then `lsp_diagnostics` once after
-the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Gate order:
+the edit); grep is for comments, docs, and CSS. Do not spawn task_v2 scouts (including CI-triage). Exception: the
+read-only gate cards `pre-push-checker` and `test-triage` under `.cursor/agents` may be called with Task, at most once
+per push each, when the card exists on your branch. Gate order:
 edit, `npm run gen`, `tooling-fast --changed` once, commit, push. One more gate only when GitHub says
 CONFLICTING. Cursor's entry is `.cursor/rules/apex-shared.mdc`.
+
+Cursor / Codex (no task-end wake): block on the log in ONE foreground call, never `sleep N && tail`:
+`node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9` (exit 0 =
+verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
+That --log-matches regex is only for the floor log (artifacts/logs/<floor>.log), whose verdict lines look like
+"= tooling-fast passed" or "= bg …". node tools/ci/verify-change.mjs --fast --json prints a pretty-printed JSON
+object whose key is "verdict": (quotes around the name), which matches neither ^= (tooling-fast|bg) nor a bare
+verdict:. For a JSON log use --log-matches <log> '"verdict"'; or drop --json and wait for ^verdict:. If you already
+Read the log and the verdict is there, do not start a 9-minute wait.
+
+Never pass --force-clean-behind on a sync, including when a steer says "sync". Sync only through
+`node tools/ci/sync-pr.mjs <branch>` and only when `needs-sync` says so. If it reads `no` or exits 4, do not sync and
+do not add a force flag. A GitHub-dirty / criss-cross case still syncs with no force flag (denials.md row).
 
 Cursor loads `.claude/skills/` and `.claude/agents/` natively. It enforces a card's read-only status only through its
 own `readonly:` key, which our cards do not carry, so tell a reviewer subagent in its prompt not to edit. In a cloud
@@ -119,3 +136,18 @@ branch protection is deleted) requires ONE check, `gate` (source: GitHub Actions
 check: `merge-gate.mjs`'s ci row enforces it, reading the newest check named exactly `CI`. The ruleset allows merge
 commits only, forbids direct pushes and binds administrators; `pages.yml`'s workflow-level concurrency group (one
 running train, one pending, the newest pending replaces the older) is the pacing rule.
+
+## Floor waits and ship-pr off Claude
+
+- **Cursor / Codex (no task-end wake):** block on the floor log in ONE foreground call, never `sleep N && tail`. A
+  Cursor worker never uses `--background` (the shell guard denies it; `waiterCommand` prints the foreground form when
+  `CURSOR_AGENT` is set): `node tools/ci/wait-for.mjs --log-matches artifacts/logs/<floor>.log '^= (tooling-fast|bg)' --timeout 9`
+  (exit 0 = verdict printed, 124 = still running; run it once more, then report). Then `node tools/ci/tooling-fast.mjs --last`.
+- That `--log-matches` regex is only for the floor log, whose verdict lines read `= tooling-fast passed` or `= bg …`.
+  `node tools/ci/verify-change.mjs --fast --json` prints a JSON object keyed `"verdict":`, which matches neither: use
+  `--log-matches <log> '"verdict"'`, or drop `--json` and wait for `^verdict:`. A verdict already in the log you read
+  needs no 9-minute wait.
+- A Cursor worker does not wait on a live CI run before its next push: `subscribe_github_ci` and end the turn.
+- **ship-pr:** run `node tools/ci/ship-pr.mjs --pr <n>` WITHOUT `--apply`. Exit 0 = the gate passed; it prints the
+  two calls. `--apply` always refuses off Claude ("not a cloud session (CLAUDE_CODE_REMOTE_SESSION_ID unset)"): do
+  not retry it, make the two calls yourself (steward §Land 3), then unsubscribe the PR watches as above.

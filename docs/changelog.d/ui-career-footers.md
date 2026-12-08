@@ -1,0 +1,1 @@
+Fixed: Career screens (Customise Season, slot picker, hub calendar, and How Career Works) no longer hide their last rows under sticky sheet footers; guide section tabs show full labels on portrait.

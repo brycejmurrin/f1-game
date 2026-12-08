@@ -31,7 +31,8 @@
 const fs   = require("fs");
 const path = require("path");
 const vm   = require("vm");
-const { consoleStub, trackSandbox, makeRunFile } = require("../lib/vm-sandbox.cjs");
+const { ASSETS_DEFAULT } = require("../lib/vm-sandbox.cjs");
+const trackBuildVm = require("../lib/track-build-vm.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const MANIFEST = require("../manifest.cjs");
@@ -155,33 +156,23 @@ function buildContext(rootOverride, opts) {
   // report them after its OK line. Every other method is a no-op stub.
   const captured = [];
   const keep = opts.quiet ? () => {} : (...a) => { captured.push(a.map(String).join(" ")); };
-  const sandbox = trackSandbox(GLX, consoleStub(keep));
-  // The baked asset pack, as a browser build (and tools/lib/track-build-vm.cjs)
-  // has it: without `Assets` bakedModel() returns false at its first line, so
-  // the guard built every circuit without its 36 baked models. Opt-in here
-  // (`assets: true`) because ~50 suites reuse this context for numbers measured
-  // without the pack; the CLI guard itself (verifyTrack, --all, --custom) asks.
-  if (opts.assets) sandbox.Assets = require("../lib/pack-assets.cjs").packAssets();
-  const ctx = vm.createContext(sandbox);
-
-  // Top-level `const` → `var` so globals land on the sandbox; absolute filename for V8 coverage.
-  const runFile = makeRunFile(ctx, root, { absFilename: true });
-
-  // The load list lives in tools/manifest.cjs (TRACK_VM) — the same source of
-  // truth the load-order test asserts index.html against. "@circuits" expands
-  // to every js/circuits/<id>.js: each pushes itself onto window.TrackDefs, and
-  // tracks.js reads that list at load time, so they must run BEFORE it.
-  for (const entry of manifest.TRACK_VM) {
-    if (entry === "@circuits") {
-      for (const id of manifest.CIRCUITS) runFile(manifest.circuitPath(id));
-      // …and the split-out scenery closures, which the .js filter above skips
-      // because they sit in js/circuits/scenery/. Miss them and the circuit
-      // still builds — just bare, which is the failure this tool exists to see.
-      for (const f of manifest.LAZY_SCENERY) runFile(f);
-    } else {
-      runFile(entry);
-    }
-  }
+  // The build itself is tools/lib/track-build-vm.cjs (#7935 m5 row 14 PR 3), with
+  // THIS guard's choices passed explicitly — none of that harness's defaults:
+  // - the validating GLX stub above (and the instancing pair unless instancing: false);
+  // - assets: the baked pack off by default (ASSETS_DEFAULT.verifyTrack) because
+  //   ~50 suites reuse this context for numbers measured without the pack; the CLI
+  //   guard itself (verifyTrack, --all, --custom) asks;
+  // - order "manifest": TRACK_VM as written (trackLoadPlan), "@circuits" expanded
+  //   to every circuit def plus the split-out scenery closures (miss those and a
+  //   circuit still builds, just bare — the failure this tool exists to see);
+  // - no emitter instrumentation, the engine's own compaction (compact: true), and
+  //   absolute filenames so V8 coverage attributes each run to its source file.
+  const built = trackBuildVm.buildContext({
+    root, manifest, order: "manifest", glx: GLX, keep, absFilename: true,
+    assets: opts.assets === undefined ? ASSETS_DEFAULT.verifyTrack : !!opts.assets,
+    instrument: false, compact: true,
+  });
+  const ctx = built.sandbox;
 
   const Tracks = ctx.Tracks;
   if (!Tracks || !Tracks.LIST) {
@@ -192,10 +183,7 @@ function buildContext(rootOverride, opts) {
   // both sides. Stashed on the returned object rather than changing what
   // buildContext returns, which every existing caller treats as Tracks itself.
   //
-  // NOTE for anyone reusing this: the circuits are loaded by readdirSync().sort(),
-  // i.e. ALPHABETICALLY, not in the manifest's curated order. Fine for asking
-  // "does this field survive the copy" of each def independently; do NOT use it
-  // to assert LIST ordering or Tracks.SEASON, which depend on load order.
+  // The circuits load in manifest CIRCUITS order (trackLoadPlan), never readdir.
   try {
     Object.defineProperty(Tracks, "_vmContext", { value: ctx, enumerable: false });
     // The console.warn/error lines the VM swallowed, in order (empty under quiet).

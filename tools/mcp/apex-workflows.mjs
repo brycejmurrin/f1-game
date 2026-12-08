@@ -1,0 +1,203 @@
+/** @doc Preferred Apex workflow routes backed by the existing tool handlers. */
+const captureModes = {
+  track_frame: "apex_shot",
+  durable_frame: "apex_job_start",
+  track_survey: "apex_shot_survey",
+  capture_set: "apex_capture_set",
+  hud_mock: "apex_hud_mock",
+  hud_frame: "apex_hud_shot",
+  hud_survey: "apex_hud_survey",
+  menu_frame: "apex_ui_shot",
+};
+const controlProviders = {
+  "claude-code": "apex_claude_cloud_control",
+  "cursor-cloud": "apex_cursor_control",
+  "grok-cloud": "apex_grok_control",
+};
+const verificationOperations = {
+  pick_tests: "apex_pick_tests",
+  select_specs: "apex_select_specs",
+  unit_test: "apex_unit_test",
+  cache_check: "apex_bump_cache_check",
+  fast: "apex_verify_change_fast",
+};
+const evidenceOperations = {
+  read: "output_read",
+  compare: "apex_evidence_compare",
+  pack: "apex_evidence_pack",
+};
+const sessionSources = {
+  "claude-cli": "apex_claude_agents",
+  "cursor-api": "apex_cursor_agents",
+};
+const captureFields = [
+  "track", "tracks", "frac", "fracs", "cam", "profile", "backend", "gl", "gpu",
+  "screen", "cells", "requestId", "dryRun", "async", "reports",
+];
+const durableFrameFields = ["track", "frac", "view", "backend", "gpu", "width", "height", "tod", "timeoutS", "requestId", "dryRun"];
+
+const workflows = {
+  apex_capture: {
+    selector: "mode", leaves: captureModes, kind: "browser",
+    description: "Browser (lock first) — scene, capture set, HUD and menu modes. Check apex_status. See apex_help for mode-specific inputs.",
+  },
+  apex_harness_control: {
+    selector: "provider", leaves: controlProviders, kind: "tree",
+    description: "Tree — control Claude, Cursor or Grok Cloud using the host's dedicated write configuration. Use dryRun first.",
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  apex_verify: {
+    selector: "operation", leaves: verificationOperations, kind: "tree",
+    description: "Tree — pick test groups, rank specs, run one unit test, check cache versions or submit fast verification.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  apex_evidence: {
+    selector: "operation", leaves: evidenceOperations, kind: "tree",
+    description: "Tree — read a retained MCP result, compare pinned PNGs, or pack and optionally export evidence.",
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+};
+
+export const preferredWorkflow = Object.fromEntries([
+  ...Object.entries(workflows).flatMap(([name, { leaves }]) =>
+    Object.values(leaves).filter(leaf => leaf !== "apex_job_start").map(leaf => [leaf, name])),
+  ...Object.values(sessionSources).map(name => [name, "apex_harness_sessions"]),
+  ["apex_claude_auth", "apex_harness_auth"],
+]);
+
+export const savedOutputInput = {
+  type: "object", required: ["artifact"], additionalProperties: false,
+  properties: {
+    artifact: { type: "string", description: "Saved artifact.path." },
+    format: { type: "string", enum: ["page", "collection", "original"] },
+    offset: { type: "integer", minimum: 0 },
+    limit: { type: "integer", minimum: 1, maximum: 65536 },
+    pointer: { type: "string", description: "Collection only. JSON pointer to the retained array." },
+    outputLevel: { type: "string", enum: ["compact", "diagnostic", "full"], description: "Original replay requires full." },
+  },
+};
+
+export function resolveWorkflow(name, args) {
+  if (!Object.hasOwn(workflows, name)) return null;
+  const { selector, leaves } = workflows[name];
+  const { [selector]: choice, ...forwarded } = args;
+  if (typeof choice !== "string" || !Object.hasOwn(leaves, choice)) return null;
+  if (name === "apex_capture") {
+    const { options, ...fields } = forwarded;
+    const extra = options ?? {};
+    if (Object.keys(extra).some(key => key === selector || Object.hasOwn(fields, key))) {
+      return { error: "Capture options must not repeat the mode or any top-level argument." };
+    }
+    const captureArgs = { ...extra, ...fields };
+    if (choice === "durable_frame") {
+      if (Object.keys(captureArgs).some(key => !durableFrameFields.includes(key))) {
+        return { error: "The durable frame accepts only capture_shot settings. See apex_help." };
+      }
+      captureArgs.kind = "capture_shot";
+    }
+    return { name: leaves[choice], args: captureArgs };
+  }
+  if (name === "apex_evidence" && choice !== "read") delete forwarded.outputLevel;
+  return { name: leaves[choice], args: forwarded };
+}
+
+// Connector clients discover the flat property set. The selected native tool
+// enforces its complete schema and all operation-specific constraints.
+function mergedProperties(schemas) {
+  const properties = {};
+  for (const schema of schemas) for (const [key, spec] of Object.entries(schema.properties)) {
+    const { description: _description, ...shape } = spec;
+    const prior = properties[key] || [];
+    if (!prior.some(item => JSON.stringify(item) === JSON.stringify(shape))) prior.push(shape);
+    properties[key] = prior;
+  }
+  return Object.fromEntries(Object.entries(properties).map(([key, shapes]) => [key, mergeShapes(shapes)]));
+}
+
+function mergeShapes([first, ...rest]) {
+  if (!rest.length) return first;
+  const shapes = [first, ...rest];
+  // Repeated scalar options need one discoverable type. The leaf restores
+  // narrower enums, patterns and bounds as part of normal dispatch.
+  if (["string", "number", "integer"].includes(first.type) && rest.every(s => s.type === first.type)) {
+    return {
+      type: first.type,
+      ...(shapes.every(s => s.enum) && { enum: [...new Set(shapes.flatMap(s => s.enum))] }),
+    };
+  }
+  return { anyOf: shapes };
+}
+
+export function workflowCatalog(schemaFor) {
+  return Object.entries(workflows).map(([name, { selector, leaves, ...entry }]) => {
+    const modes = Object.entries(leaves).map(([mode, leaf]) => {
+      if (leaf === "output_read") return [mode, savedOutputInput];
+      const schema = schemaFor(leaf);
+      if (mode !== "durable_frame") return [mode, schema];
+      return [mode, {
+        type: "object", additionalProperties: false, required: ["track"],
+        properties: Object.fromEntries(durableFrameFields.map(key => [key, schema.properties[key]])),
+      }];
+    });
+    const properties = mergedProperties(modes.map(([, schema]) => schema));
+    return {
+      name, ...entry,
+      inputSchema: {
+        type: "object", additionalProperties: false,
+        required: name === "apex_harness_control" ? [selector, "operation"] : [selector],
+        properties: {
+          [selector]: { type: "string", enum: Object.keys(leaves) },
+          ...(name === "apex_capture" ? {
+            ...Object.fromEntries(captureFields.map(key => [key, properties[key]])),
+            options: { type: "object", additionalProperties: true, description: "Additional fields from this mode's apex_help schema." },
+          } : properties),
+        },
+      },
+      variants: Object.fromEntries(modes),
+    };
+  });
+}
+
+export function extendHarnessSessions(schema, schemaFor, cursorVerbs) {
+  const scopedOperations = schema.properties.operation.enum;
+  const cliVerbs = { "claude-cli": schemaFor(sessionSources["claude-cli"]).properties.verb.enum, "cursor-api": cursorVerbs };
+  const variants = { scoped: { ...schema, properties: { ...schema.properties } } };
+  for (const [source, tool] of Object.entries(sessionSources)) {
+    const { id, options, dryRun, account } = schemaFor(tool).properties;
+    variants[source] = {
+      type: "object", additionalProperties: false, required: ["operation"],
+      properties: { operation: { type: "string", enum: cliVerbs[source] }, sessionId: id, options, dryRun,
+        ...(account && { account }) },
+    };
+  }
+  schema.properties.source = {
+    type: "string", enum: ["scoped", ...Object.keys(sessionSources)],
+    description: "cursor-api reads all agents the default key can see.",
+  };
+  schema.properties.operation = { ...schema.properties.operation, enum: [...new Set([
+    ...scopedOperations, ...Object.values(cliVerbs).flat(),
+  ])] };
+  schema.properties.options = { type: "object", description: "Provider read options. See apex_help for this source." };
+  return { scopedOperations, cliVerbs, variants };
+}
+
+export function selectHarnessRead(args, { scopedOperations, cliVerbs }) {
+  const { source = "scoped", operation, options, ...rest } = args;
+  if (source === "scoped") {
+    if (!scopedOperations.includes(operation) || options !== undefined) return null;
+    return { name: "apex_harness_sessions", args: { operation, ...rest } };
+  }
+  if (!Object.hasOwn(sessionSources, source) || !cliVerbs[source].includes(operation)) return null;
+  const { sessionId, dryRun, account, ...unexpected } = rest;
+  if (Object.keys(unexpected).length || (account !== undefined && source !== "claude-cli")) return null;
+  return {
+    name: sessionSources[source],
+    args: {
+      verb: operation,
+      ...(sessionId !== undefined && { id: sessionId }),
+      ...(options !== undefined && { options }),
+      ...(dryRun !== undefined && { dryRun }),
+      ...(account !== undefined && { account }),
+    },
+  };
+}

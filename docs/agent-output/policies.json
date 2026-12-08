@@ -761,6 +761,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/github-fetch.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: githubHeaders and retryingFetch return headers and Response objects; nothing is printed."
+    },
     "tools/ci/lib/green.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -1061,6 +1066,16 @@
       "presentation": "native",
       "preserve": "the Tip alarm decision line with its reason and the bulletin body verbatim; lookup or write failure is a warning; always exit 0"
     },
+    "tools/ci/revert-red.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the = revert-red decision line with its reason verbatim; a failed read is a warning and exit 0; only --apply's git failure exits 1"
+    },
+    "tools/ci/tip-sweep.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "the `= tip-sweep N group(s)` line, one sweep/skip line per group with its reason, the deferred list; --json is the plan object; --github always exits 0"
+    },
     "tools/ci/prepush-live-run.mjs": {
       "action": "keep-native",
       "presentation": "native",
@@ -1160,6 +1175,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "@c4"
+    },
+    "tools/env/apex-lightsail-preflight.py": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Worker readiness JSON, distinct SSH and service outcomes, and exit codes. Keep credentials and raw SSH diagnostics out of output."
     },
     "tools/env/apex-memory.mjs": {
       "action": "keep-native",
@@ -1626,6 +1646,11 @@
       "presentation": "native",
       "preserve": "Library: the preset object, store entries and read-back mismatches are returned, never printed."
     },
+    "tools/lib/cap-ratchet.cjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: overCaps / lowerCaps return rows; the audits that call them own all printing."
+    },
     "tools/lib/census-entry.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -1736,10 +1761,20 @@
       "presentation": "native",
       "preserve": "@c3"
     },
+    "tools/lib/gh-cli.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
     "tools/lib/git-run.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
+    },
+    "tools/lib/harness-receipts.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Bounded structured tool outcome and canonical issue proof. The module emits no direct output."
     },
     "tools/lib/harness.mjs": {
       "action": "no-direct-output",
@@ -1852,6 +1887,11 @@
       "preserve": "@c3"
     },
     "tools/lib/proxy-fetch.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "@c3"
+    },
+    "tools/lib/repo.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
@@ -2006,6 +2046,11 @@
       "presentation": "native",
       "preserve": "Existing-server descriptor and handler exports; MCP text must mirror structuredContent and preserve isError and dryRun. Not a standalone server."
     },
+    "tools/mcp/apex-claude-auth.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Provider and alias scoped credential status and approval links; Claude codes use a private local socket"
+    },
     "tools/mcp/apex-evidence-compare.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
@@ -2016,15 +2061,45 @@
       "presentation": "native",
       "preserve": "Ordered evidence, pinned original reads, contact sheet previews, export receipts and offline verification verdicts"
     },
+    "tools/mcp/apex-cursor-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped Cursor agent and run identifiers, delivery receipts, and uncertain write outcomes."
+    },
     "tools/mcp/apex-extras.mjs": {
       "action": "job-status",
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
     },
+    "tools/mcp/apex-harness-claude-export.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Operator-registered account and session scope, private redacted transcript pages, stable cursors, and partial replay coverage."
+    },
     "tools/mcp/apex-harness-claude-local.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Exact-checkout Claude Code session metadata, transcript pages, and SDK availability."
+    },
+    "tools/mcp/apex-claude-cloud-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Registered session references, CLI launch receipts, and queued or uncertain follow-up outcomes."
+    },
+    "tools/mcp/apex-grok-control.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Environment-scoped Grok session and run IDs, delivery receipts, and uncertain write outcomes."
+    },
+    "tools/mcp/apex-harness-accounts.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Account aliases and readiness, provider-specific secret bindings and private profile paths. Discovery returns aliases without binding values."
+    },
+    "tools/mcp/apex-harness-inbox.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Scoped bus comments, stable cursor and malformed-message diagnostics."
     },
     "tools/mcp/apex-harness-issue.mjs": {
       "action": "no-direct-output",
@@ -2049,7 +2124,12 @@
     "tools/mcp/apex-harness-sessions.mjs": {
       "action": "no-direct-output",
       "presentation": "native",
-      "preserve": "Scoped provider results, transcript cursors, and untrusted-data markers."
+      "preserve": "Scoped provider results, transcript cursors, text coverage, replay requirements, and untrusted-data markers."
+    },
+    "tools/mcp/apex-harness-text.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Shared redaction and text clipping counts. The module emits no direct output."
     },
     "tools/mcp/apex-job-browser-policy.mjs": {
       "action": "no-direct-output",
@@ -2085,6 +2165,11 @@
       "action": "protocol-only",
       "presentation": "native",
       "preserve": "@c10"
+    },
+    "tools/mcp/apex-workflows.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Preferred Apex routes, mode and provider schemas, and the original tool dispatch contract."
     },
     "tools/mcp/browser-http-up.mjs": {
       "action": "keep-native",
@@ -2170,6 +2255,11 @@
       "action": "keep-native",
       "presentation": "native",
       "preserve": "Path-only stdout consumed by launcher"
+    },
+    "tools/mcp/claude-code-profile.mjs": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Private terminal sign-in and cloud picker, with an alias-scoped JSON identity check"
     },
     "tools/mcp/debug-chrome.mjs": {
       "action": "keep-native",
@@ -2320,6 +2410,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "@c3"
+    },
+    "tools/mcp/npx-pin.sh": {
+      "action": "keep-native",
+      "presentation": "native",
+      "preserve": "Keep stdout clean for JSON-RPC"
     },
     "tools/mcp/output-level-mcp.mjs": {
       "action": "targeted-summary",

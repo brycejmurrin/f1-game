@@ -24,6 +24,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
 // `const X = (function…` lands in the VM's lexical scope; as `var` it lands on the sandbox.
@@ -43,6 +44,7 @@ function sandbox(dom, extra = {}) {
     ...extra,
   };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   return sb;
 }
 
@@ -233,7 +235,7 @@ function customTeamDialog(stored, extra = {}) {
   run(sb, "js/career/custom-team.js");
   const ct = sb.CustomTeam.create({
     $, store, Teams, DEFAULT_CUSTOM: Teams.DEFAULT_CUSTOM,
-    hexToRgb: () => [1, 0, 0], rgbToHex: () => "#ff0000", hexToArr: () => [1, 0, 0], clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
+    hexToRgb: () => [1, 0, 0], rgbToHex: () => "#ff0000", clamp: (v, a, b) => Math.min(b, Math.max(a, v)),
     invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
     getLivDraftOverride: () => null, setLivDraftOverride() {}, getSoundOn: () => false, GameAudio: sb.GameAudio,
     getEls: () => els, getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0,

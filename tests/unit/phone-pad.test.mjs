@@ -21,6 +21,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { seedLogGlobal } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 seedLogGlobal();
 
@@ -241,6 +242,20 @@ test("the pairing URL lands on controller.html beside the game with the code in 
   assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html#pad=ABC234"), "ABC234");
   assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html?x=1#other=1&pad=ABC234"), "ABC234");
   assert.equal(PhonePadCodec.codeFromUrl("https://x.test/f1-game/controller.html"), null);
+});
+
+test("#9206 I7: pairingFromUrl keeps the private relay in the no-# `&pad=…&relay=…` form codeFromUrl accepts", () => {
+  const relay = encodeURIComponent("https://relay.test/pair");
+  const bare = PhonePadCodec.pairingFromUrl("&pad=ABC234&relay=" + relay);
+  assert.equal(bare.code, "ABC234");
+  assert.equal(bare.relay, "https://relay.test/pair", "no # must not slice(-1) the relay away");
+  assert.equal(bare.invalid, false);
+  const query = PhonePadCodec.pairingFromUrl("https://x.test/controller.html?a=1&pad=ABC234&relay=" + relay);
+  assert.equal(query.relay, "https://relay.test/pair");
+  const frag = PhonePadCodec.pairingFromUrl(PhonePad.padUrl("ABC234", "https://x.test/", "https://relay.test/pair"));
+  assert.deepEqual({ ...frag }, { code: "ABC234", relay: "https://relay.test/pair", invalid: false }, "the emitted # form is unchanged");
+  assert.equal(PhonePadCodec.pairingFromUrl("&pad=ABC234").relay, null, "no relay stays the public relay");
+  assert.equal(PhonePadCodec.pairingFromUrl("&pad=ABC234&relay=" + encodeURIComponent("http://evil.test")).invalid, true, "a bad relay still refuses");
 });
 
 // ---------------------------------------------------------------------------
@@ -2170,10 +2185,11 @@ function wakePad(over = {}, extra = {}) {
   if (extra.location) sb.location = extra.location;
   if (extra.sensor) { sb.DeviceOrientationEvent = {}; sb.TiltRoll = TiltRoll; }
   const ctx = vm.createContext(sb);
-  for (const f of ["js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
+  // controller.html's order: NetBytes first (PhonePadCodec.makePeerId binds it at call time).
+  for (const f of ["js/net/bytes.js", "js/input/pedal-travel.js", "js/input/touch-button-actions.js", "js/input/phone-pad-codec.js", "js/input/haptics.js", "js/input/phone-pad-page.js", "js/input/phone-pad.js"])
     vm.runInContext(read(f), ctx, { filename: absSrc(f) });
   const P = vm.runInContext("PhonePad", ctx);
-  const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}) };
+  const dom = { connect: fakeEl(), body: fakeEl(), status: fakeEl(), ...(extra.codeIn ? { codeIn: fakeEl() } : {}), ...(extra.dom || {}) };
   const ctl = P.pad(dom, { href: extra.location ? extra.location.href : undefined, deps: {
     privateRelay: () => false, normalise: (c) => c, valid: () => true, prefetchIce: async () => {},
     rtc: () => {
@@ -3869,6 +3885,33 @@ test("#6459 row 6: a surface flip releases the controls but keeps the tilt readi
   } finally { h.ctl.cancel(); }
 });
 
+test("#9196 I6: identical dash packets write each latch button's aria-pressed once, not per packet", async () => {
+  let receive;
+  const writes = new Map();
+  const counted = () => {
+    const el = fakeEl(), set = el.setAttribute.bind(el);
+    el.setAttribute = (k, v) => { if (k === "aria-pressed") writes.set(el, (writes.get(el) || 0) + 1); set(k, v); };
+    return el;
+  };
+  const buttons = { boost: counted(), overtake: [counted(), counted()] };
+  const h = wakePad({ rtc: () => ({ status: "open", pump() {}, close() {}, onClose() {}, onMessage(fn) { receive = fn; }, send: () => true }) },
+    { dom: { buttons } });
+  try {
+    await h.ctl.connect("ABC234");
+    const hud = (flags) => PhonePadCodec.encodeHud({ gear: 3, kmh: 100, rpm: 0.5, lap: 1, laps: 5, pos: 1, cars: 2, ers: 0.5,
+      flags, caution: 0, lastLapMs: 0, state: "race", surface: "drive", team: "" }, false, true);
+    const els = [buttons.boost, ...buttons.overtake];
+    for (let i = 0; i < 10; i++) receive(NetTransport.STATE, hud(0));
+    for (const el of els) assert.equal(writes.get(el), 1, "10 identical packets: one aria-pressed write per button");
+    assert.ok(els.every(el => el.attrs["aria-pressed"] === "false"));
+    for (let i = 0; i < 10; i++) receive(NetTransport.STATE, hud(PhonePad.DASH.otOn));
+    assert.equal(writes.get(buttons.overtake[0]), 2, "the host turning OT on is one more write");
+    assert.equal(writes.get(buttons.overtake[1]), 2);
+    assert.ok(buttons.overtake.every(el => el.attrs["aria-pressed"] === "true"));
+    assert.equal(writes.get(buttons.boost), 1, "an unchanged latch is not rewritten");
+  } finally { h.ctl.cancel(); }
+});
+
 test("#6459 row 9: a re-dial that times out backs off at 5 s then 15 s then 30 s, then gives up", async () => {
   let n = 0;
   const wires = [];
@@ -3927,8 +3970,7 @@ test("#6449 row 2: pad() keeps its peer id in sessionStorage, so a reloaded page
   const had = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
   try {
     const store = new Map();
-    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: {
-      getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) } });
+    Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: makeStorage(store) });
     const first = await hello();
     assert.match(first, /^[0-9a-f]{32}$/);
     assert.equal(store.get("apex26.padPeerId"), first, "stored under apex26.padPeerId");
@@ -4025,13 +4067,13 @@ test("#7320 row 7: padSession send reuses one scratch sample object", () => {
   const clock = { t: 0 };
   const transport = { status: "open", onMessage() {}, onOpen() {}, onClose() {}, send: () => true, pump: () => 0, close() {} };
   const src = { roll: () => 0, thr: () => 1, brk: () => 0, held: () => 0 };
-  // A test-side wrapper, not a hook in the codec (#7709): phone-pad.js destructures
-  // the codec at load, so a copy of it is loaded against a wrapped encodeSample.
+  // A test-side wrapper, not a hook in the codec (#7709): phone-pad-page.js (padSession's
+  // home, #7928 m7c) destructures the codec at load, so a copy is loaded against a wrapped encodeSample.
   const inputs = [];
   const realCodec = globalThis.PhonePadCodec;
   globalThis.PhonePadCodec = { ...realCodec, encodeSample: (s) => { inputs.push(s); return realCodec.encodeSample(s); } };
   let Pad;
-  try { Pad = load("js/input/phone-pad.js", "PhonePad"); } finally { globalThis.PhonePadCodec = realCodec; }
+  try { Pad = load("js/input/phone-pad-page.js", "PhonePadPage"); } finally { globalThis.PhonePadCodec = realCodec; }
   const session = Pad.padSession(transport, src, { now: () => clock.t, heartbeat: false });
   try {
     assert.ok(session.sample(true));

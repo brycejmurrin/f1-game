@@ -122,6 +122,7 @@ function boot(opts = {}) {
   if (opts.readouts !== false) vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });
   loadDom(sb);
   vm.runInNewContext(src("js/race/race-control.js"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   // The OVERTAKE chip converts the allowance to MJ through the real module.
   vm.runInNewContext(src("js/race/overtake-mode.js"), sb, { filename: absSrc("js/race/overtake-mode.js") });
@@ -1021,7 +1022,7 @@ function measuredHud() {
     currentCSSZoom: { get: zoom, configurable: true },
   });
   b.els.minimap._rect = { left: 10, right: 150, top: 8, bottom: 148, width: 140, height: 140 };
-  b.G.hudMapVis = "on";
+  b.G.hudPrefs = { ...b.G.hudPrefs, hudMapVis: "on" };
   for (let i = 0; i < 3; i++) b.tick();
   const reset = () => { reads.width = reads.height = 0; };
   const bitmap = () => Math.round(css() * Math.min(3, Math.max(1, zoom() * b.sb.devicePixelRatio)));
@@ -1047,10 +1048,10 @@ test("minimap measures actual raster/layout changes, not changing gap spelling",
   change(() => { b.dom.documentElement.style.setProperty("--hud-z-top", "2"); });
   change(() => { b.sb.devicePixelRatio = 2; });
   change(() => { b.dom.body.dataset.density = "compact"; });
-  change(() => { b.G.hudProfile = "broadcast"; });
-  b.reset(); b.G.hudMapVis = "off"; b.tick();
+  change(() => { b.G.hudPrefs = { ...b.G.hudPrefs, hudProfile: "broadcast" }; });
+  b.reset(); b.G.hudPrefs = { ...b.G.hudPrefs, hudMapVis: "off" }; b.tick();
   assert.deepEqual(b.reads, { width: 0, height: 0 }, "a hidden map never measures");
-  change(() => { b.G.hudMapVis = "on"; });
+  change(() => { b.G.hudPrefs = { ...b.G.hudPrefs, hudMapVis: "on" }; });
   change(() => { b.G.track = { ...b.G.track, map: [[0, 1], [1, 0]] }; b.hud.invalidateMap(); });
 });
 

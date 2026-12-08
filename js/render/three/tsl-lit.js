@@ -96,12 +96,8 @@
     // every octave but one, i.e. a difference of unrelated values, not a slope.
     // The per-octave weights below match the old perturbation's RMS (measured
     // over 4e5 samples), so the relief keeps its amplitude; the pattern changes.
-    const ROAD_NORMAL_V2 = (() => {
-      try { return localStorage.getItem("apex26.tlxRoadNormalV2") !== "0"; } catch (_) { return true; }
-    })();
-    const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && (() => {
-      try { return localStorage.getItem("apex26.tlxSharedTex") !== "0"; } catch (_) { return true; }
-    })();
+    const ROAD_NORMAL_V2 = TLXUtil.latchOn("apex26.tlxRoadNormalV2");
+    const SHARED_TEX = !(ctx && ctx.sharedUniforms === false) && TLXUtil.latchOn("apex26.tlxSharedTex");
     // ONE base node per shadow map; the PCF taps are its .sample() clones. With
     // vendor patch 10 the clones share the base's flipY uniform, so a map's 4-8
     // taps cost one per-object update on three's WebGL2 backend, not one each.
@@ -179,6 +175,8 @@
     const carShadowOn = !!(shadowOn && SHD.S.carEnabled && SHD.carTex);
     // APEX shadowUhd (#7919 m6): tlx-shadow.js sets this only with GfxQuality.feature("shadowUhd") and float32-filterable. Off builds today's taps.
     const SHADOW_UHD = !!(SHD && SHD.shadowUhd);
+    // APEX wetHi (#7919 m4, D6 A: TLX only): film ripples, a glassier pool, the puddle in the SSR tag (tsl-post.js).
+    const WET_HI = (() => { try { return GfxQuality.feature("wetHi") === true; } catch (_) { return false; } })();
     const uhdPt = (i) => { const r = Math.sqrt((i + 0.5) / 24) * 1.2, a = i * 2.39996322972865332; return [r * Math.cos(a), r * Math.sin(a)]; }; // Vogel disk, radius 1.2; far 16, near 24
     const blk16 = (btap) => { const g = [-1, -1 / 3, 1 / 3, 1]; let z = btap(g[0], g[0]); for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) if (x || y) z = min(z, btap(g[x], g[y])); return z; };
     const lampShadowOn = !!(shadowOn && SHD.S.lampEnabled && SHD.lampTex);
@@ -584,86 +582,6 @@
         lampDir[i].set(L[o + 7], L[o + 8], L[o + 9], i >= nL - brakeCount ? 1 : hasLB ? LampBake.liveOnlyAt(L, o) : 0);
         lampGeo[i].set(L[o + 6], L[o + 10], L[o + 11], L[o + 12]);
       }
-    }
-
-    /* Fill the per-chunk lamp textures and switch the path on.
-     *
-     * Called by tlx.js when the bake changes (track, lamp set, or the PER-CHUNK
-     * LAMPS knob) — never per frame: the lamps are baked per track and the chunk
-     * bounds never move, which is the premise LampChunks is built on.
-     *
-     * setLampGrid(null) — or ANY input that will not fit the fixed textures —
-     * leaves lgOn at 0, and every fragment keeps the global lamp set. That is
-     * the picture TLX draws today, so a refusal here costs the feature and
-     * nothing else. It matters more than usual because no software adapter can
-     * show whether this path looks right.
-     *
-     * The stride-15 record is split exactly as updateFrame splits frame.lights
-     * above — pos 0..2, col 3..5, rad 6, dir 7..9, cone 10..12 — so the two
-     * sources cannot drift. */
-    function setLampGrid(info) {
-      if (!LGRID) return false;
-      const off = () => { U.lgOn.value = 0.0; return false; };
-      if (!info || !info.lights || !info.table || !info.grid) return off();
-      const L = info.lights, t = info.table, g = info.grid;
-      // The grid's concat: the table's plus the merged lists of shared cells
-      // (LampChunks.buildGrid) — its offsets point into THAT array.
-      const cat = g.concat || t.concat;
-      const nLamps = (L.length / 15) | 0;
-      if (!(nLamps > 0) || nLamps > LGRID.LAMPS) return off();
-      if (cat.length > LGRID.IDXW * LGRID.IDXW) return off();
-      if (!(g.gw > 0) || !(g.gh > 0) || g.gw > LGRID.G || g.gh > LGRID.G) return off();
-
-      // The shader bounds cell reads by lgSize. Every active grid cell is overwritten,
-      // and its indices reference only freshly packed lamps, including after a shrink.
-      const lt = LGRID.lampTex.image.data;
-      for (let i = 0; i < nLamps; i++) {
-        const o = i * 15, r = i * 16;            // 4 texels x RGBA
-        lt[r]      = L[o];     lt[r + 1]  = L[o + 1]; lt[r + 2]  = L[o + 2]; lt[r + 3]  = L[o + 6];
-        lt[r + 4]  = L[o + 3]; lt[r + 5]  = L[o + 4]; lt[r + 6]  = L[o + 5]; lt[r + 7]  = 0;
-        lt[r + 8]  = L[o + 7]; lt[r + 9]  = L[o + 8]; lt[r + 10] = L[o + 9];
-        lt[r + 11] = typeof LampBake !== "undefined" ? LampBake.liveOnlyAt(L, o) : 0;   // LIVE-ONLY
-        lt[r + 12] = L[o + 6]; lt[r + 13] = L[o + 10]; lt[r + 14] = L[o + 11]; lt[r + 15] = L[o + 12];
-      }
-      const it = LGRID.idxTex.image.data;
-      it.set(cat);
-      const gt = LGRID.gridTex.image.data;
-      // ROW BY ROW, through the shared helper, never a linear copy: the bake's
-      // row stride is g.gw (the occupied extent, a few dozen cells); the
-      // texture's is LGRID.G (256, fixed). The shader below reads ivec2(cx, cz),
-      // so a linear copy leaves every row but the first a zero pair and the
-      // per-chunk lamp path silently falls back to the global lamp set. See LampChunks.blitGrid for why this lives there.
-      // typeof: this file is evaluated standalone by the node tests, where the
-      // shared island is not loaded. Refusing the path is the documented
-      // fallback (see this function's header); throwing would take the frame.
-      if (typeof LampChunks === "undefined" || !LampChunks.blitGrid(g, gt, LGRID.G)) return off();
-      LGRID.lampTex.needsUpdate = LGRID.idxTex.needsUpdate = LGRID.gridTex.needsUpdate = true;
-      U.lgOrigin.value.set(g.gx0, g.gz0);
-      U.lgSize.value.set(g.gw, g.gh);
-      U.lgCell.value = info.cell > 0 ? info.cell : 72.0;
-      U.lgIdxW.value = LGRID.IDXW;
-      U.lgOn.value = 1.0;
-      return true;
-    }
-
-    /* Refresh ONLY the lamp colours of an installed grid (texel 1 of each lamp).
-     * The bake above is once per track, but colour is the one lane that moves:
-     * the switch-on warm-up, the twilight ramp, flicker and LAMP LEVEL all
-     * rewrite allLights rgb in place (frame-lights.js, signalled by
-     * allLightsGen). Without this the grid kept whatever colour the lamps had
-     * on the bake frame — mid warm-up at race start — so every per-chunk
-     * surface (and, since PER-CHUNK ROAD, the road) stayed dim for the whole
-     * race. WGX re-uploads on the same signal. */
-    function setLampGridColors(L) {
-      if (!LGRID || !(U.lgOn.value > 0.5) || !L) return false;
-      const nLamps = Math.min((L.length / 15) | 0, LGRID.LAMPS);
-      const lt = LGRID.lampTex.image.data;
-      for (let i = 0; i < nLamps; i++) {
-        const o = i * 15, r = i * 16 + 4;
-        lt[r] = L[o + 3]; lt[r + 1] = L[o + 4]; lt[r + 2] = L[o + 5];
-      }
-      LGRID.lampTex.needsUpdate = true;
-      return true;
     }
 
     /* BRDF leaves (js/render/glx/shaders/glsl-lit.js) — plain node composition, inlined */
@@ -1154,6 +1072,9 @@
      *
      * lampTex is 4 texels per lamp on x: (pos,rad) (col,-) (dir,-) (geo). */
     const LGRID = (ctx.lampGrid && ctx.lampGrid.lampTex) ? ctx.lampGrid : null;
+    // Its CPU uploads (setLampGrid / setLampGridColors) live in tsl-lamp-grid.js (#9282); absent there, the path stays off.
+    const { setLampGrid, setLampGridColors } = window.TLXShaders.lampGrid ? window.TLXShaders.lampGrid(LGRID, U)
+      : { setLampGrid: () => false, setLampGridColors: () => false };
     /* BAKED LAMP POOLS. One RGBA16F tile atlas per track (LampBake.forTrack)
      * plus its tile indirection (NEAREST), each swapped into ONE texture node —
      * the node, not the texture, is what the graph holds, so a new track never
@@ -2369,7 +2290,9 @@
           // RAIN RIPPLES — js/render/glx/shaders/glsl-lit.js, constant for constant:
           // two cell grids of impact rings, a normal tilt on the pooled water that
           // the GGX lobes and the sky reflection below read (N is a toVar).
-          If(puddle.greaterThan(0.001).and(U.rain.greaterThan(0.001)), () => {
+          // wetHi: the sealed film ripples too, at half the pool's tilt (porous ground drinks the drops).
+          const rippleW = WET_HI ? max(puddle, wet.mul(porous.oneMinus()).mul(0.5)).toVar() : puddle;
+          If(rippleW.greaterThan(0.001).and(U.rain.greaterThan(0.001)), () => {
             const ring = (sc, seed, hseed, rate) => {
               const rp = wp.xz.mul(sc).add(seed);
               const ci = floor(rp), cf = fract(rp).sub(0.5);
@@ -2381,7 +2304,7 @@
               return cos(ph).mul(cf.div(r)).mul(amp);
             };
             const rg = ring(1.7, 0.0, 0.0, 0.8).add(ring(2.9, 7.3, 19.0, 1.3)).toVar();
-            N.assign(normalize(N.add(vec3(rg.x, 0.0, rg.y).mul(U.rain.mul(puddle).mul(0.10)))));
+            N.assign(normalize(N.add(vec3(rg.x, 0.0, rg.y).mul(U.rain.mul(rippleW).mul(0.10)))));
           });
           // Porous as a FRACTION of the road result — mirrors js/render/glx/shaders/glsl-lit.js.
           // The two coefficients were transposed here as they were in GLX: mix(a,b,t)
@@ -2396,6 +2319,7 @@
           wetSheen.assign(wet.mul(porous.oneMinus()));
           rough.assign(mix(rough, filmRough || 0.30, wetSheen));
           rough.assign(mix(rough, 0.02, puddle));   // near-mirror inside the pool
+          if (WET_HI) rough.assign(mix(rough, 0.008, puddle));   // wetHi: glassier still
           a.assign(rough.mul(rough));
           f0.assign(mix(f0, vec3(0.04), wetSheen.mul(0.6)));   // thin water film dielectric
         });
@@ -2849,7 +2773,7 @@
         });
 
         // environment sky reflection for glossy/wet surfaces (js/render/glx/shaders/glsl-lit.js)
-        const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).toVar();
+        const envBlend = clamp(float(0.40).sub(rough).div(0.30), 0.0, 1.0).mul(specular).mul(select(U.wetMax.greaterThan(0.001).and(classifiedCar.not()), porous.oneMinus(), float(1.0))).toVar();   // #5777 R24: a wet porous verge keeps no sky mirror (glsl-lit.js porousWet)
         // The probe tap below (rgb) and its weight (w > 0 once taken), reused by the metal block (same R + LOD).
         const envCubeTap = envCubeNode ? vec4(0.0).toVar() : null;
         envBlend.assign(max(envBlend, max(wetSheen.mul(0.55), puddle.mul(0.90))));   // PUDDLES: strong mirror even with SSR shed
@@ -3193,7 +3117,8 @@
         // Without the post chain (direct to canvas) the tag stays off.
         return vec4(color, SSR_TAG
           ? select(carPaint.greaterThan(0.001), float(0.35),
-            select(porous.greaterThan(0.5).and(matU.alpha.greaterThanEqual(1.0)), float(0.75), matU.alpha))
+            select(porous.greaterThan(0.5).and(matU.alpha.greaterThanEqual(1.0)), float(0.75),
+              WET_HI ? select(matU.alpha.greaterThanEqual(1.0), puddle.mul(-0.04).add(1.0), matU.alpha) : matU.alpha))
           : matU.alpha);
       })();
     }
@@ -3467,7 +3392,7 @@
       const crowd = !!o.crowd && !!o.instanced && !o.chunked;   // CROWD LIFE: the seated-figure batches only
       m.positionNode = crowd ? (_crowdPos || (_crowdPos = crowdMotionNode()))
         : (_sharedPos || (_sharedPos = vertexMotionNode()));
-      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
+      pinProgram(m, (o.instanced ? "tlx-lit-instanced" : (o.chunked ? "tlx-lit-ch" : "tlx-lit")) + (CLOUD_HI ? "+cloud" : "") + (SHADOW_UHD ? "+uhd" : "") + (WET_HI ? "+wet" : "") + (ud.tlxFx ? "-fx" : "") + (crowd ? "-crowd" : ""));
       // Born on the program the pass already wants. setSsrMrt() only walks
       // materials that exist when it runs; one created mid-frame used to
       // compile the single-target key, then the MRT key on the next present.

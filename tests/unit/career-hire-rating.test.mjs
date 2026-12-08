@@ -22,6 +22,7 @@ import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -98,10 +99,12 @@ test("the tile asks the way the race asks: with the custom team's tier, not the 
     Reliability: { REASONS: ["engine"], TIER_RISK: [0.02, 0.06] }, PhysicsConsts: { DIFF: { EASY: 1 } },
   };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   const read = (f) => readFileSync(join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   vm.runInNewContext(read("js/career/experience.js"), sb, { filename: absSrc("js/career/experience.js") });
   vm.runInNewContext(read("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
+  vm.runInNewContext(read("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInNewContext(read("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const G = { $: (id) => dom.byId(id), els: { overlay: dom.byId("overlay") }, soundOn: false, flow: "gp", session: "race", season: null,
     store: { get: (k, d) => d, set() {} }, cssCol: () => "#fff", openCareer() {}, openGarage() {}, openRaceSettings() {},

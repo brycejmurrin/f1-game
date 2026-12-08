@@ -1,4 +1,4 @@
-/* bank-zone-claim.test.mjs — TrackMesh.bankingProfile re-seat claims (audit4 hunt-core-b B2).
+/* bank-zone-claim.test.mjs — TrackSurface.bankingProfile re-seat claims (audit4 hunt-core-b B2).
  * A frac bankZone already ON a corner claims its nearest apex, so a loose zone (on a
  * straight > BANK_RESEAT_M from every apex) is re-seated onto a DIFFERENT corner rather
  * than merged onto the banked one by strongest-wins paint(). Synthetic path, no browser.
@@ -24,9 +24,9 @@ function loadMesh() {
     TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: (d) => (d && d._sceneryShift) || 0 },
     M4: { lerp: (a, b, t) => a + (b - a) * t },
   });
-  const src = absSrc("js/track/core/mesh.js");
-  vm.runInContext(fs.readFileSync(src, "utf8") + "\nglobalThis.TrackMesh = TrackMesh;", ctx, { filename: absSrc("js/track/core/mesh.js") });
-  return ctx.TrackMesh;
+  const src = absSrc("js/track/core/surface.js");
+  vm.runInContext(fs.readFileSync(src, "utf8") + "\nglobalThis.TrackSurface = TrackSurface;", ctx, { filename: absSrc("js/track/core/surface.js") });
+  return ctx.TrackSurface;
 }
 
 const track = (bankZones) => ({
@@ -69,11 +69,11 @@ test("a near-straight loose zone (≤ BANK_RESEAT_M) does not claim its apex", (
     TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: (d) => (d && d._sceneryShift) || 0 },
     M4: { lerp: (a, b, t) => a + (b - a) * t },
   });
-  const src = absSrc("js/track/core/mesh.js");
-  vm.runInContext(fs.readFileSync(src, "utf8") + "\nglobalThis.TrackMesh = TrackMesh;", ctx, {
-    filename: absSrc("js/track/core/mesh.js"),
+  const src = absSrc("js/track/core/surface.js");
+  vm.runInContext(fs.readFileSync(src, "utf8") + "\nglobalThis.TrackSurface = TrackSurface;", ctx, {
+    filename: absSrc("js/track/core/surface.js"),
   });
-  const TM = ctx.TrackMesh;
+  const TM = ctx.TrackSurface;
   const liftAt = (lift, f) => lift[Math.round(f * N) % N];
   const both = TM.bankingProfile(track([
     { frac: 0.255, angleDeg: 12, widthM: 40 }, // 50 m past corner 1 — stay, do not claim
@@ -86,4 +86,26 @@ test("a near-straight loose zone (≤ BANK_RESEAT_M) does not claim its apex", (
     "corner 1 keeps the far zone's bank (not forced onto corner 2 by a near claim)",
   );
   assert.equal(liftAt(both.lift, 0.75), 0, "corner 2 stays flat — far zone was not displaced");
+});
+
+test("a turn: zone with no def.turns is skipped with a warning, not banked at the start line (#9056)", () => {
+  const warns = [];
+  // loadMesh's context has no Log: this run gets one that records.
+  const ctx = vm.createContext({
+    Log: { warn: (_c, m) => warns.push(m), info() {} },
+    TrackGeom: { cross: () => [0, 1, 0], MAT: { SAND: 1, SNOW: 2, CONCRETE: 3, GRASS: 0 } },
+    TrackSpline: { curvature: () => 0, cr: () => 0 },
+    TrackSpace: { wrap01: (v) => ((v % 1) + 1) % 1, sceneryOriginDelta: () => 0 },
+    M4: { lerp: (a, b, t) => a + (b - a) * t },
+  });
+  vm.runInContext(fs.readFileSync(absSrc("js/track/core/surface.js"), "utf8") + "\nglobalThis.TrackSurface = TrackSurface;", ctx, {
+    filename: absSrc("js/track/core/surface.js"),
+  });
+  const t = { n: N, total: TOTAL, hw: new Float32Array(N).fill(6), def: { id: "synthetic", bankZones: [{ turn: 3, angleDeg: 20 }], turns: null } };
+  const prof = ctx.TrackSurface.bankingProfile(t);
+  assert.ok(prof, "a profile is still returned");
+  assert.equal(near(prof.lift, 0), 0, "node 0 (the start line) stays flat");
+  assert.equal(prof.lift.reduce((m, v) => Math.max(m, v), 0), 0, "nothing is banked anywhere");
+  assert.equal(warns.length, 1, "one warning names the skipped zone");
+  assert.match(warns[0], /synthetic turn 3/);
 });

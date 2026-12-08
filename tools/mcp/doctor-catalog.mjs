@@ -171,10 +171,24 @@ const RECEIPT_MAX_AGE_MS = 10 * 60 * 1000;
 const CLOCK_SKEW_MS = 60 * 1000;
 
 function expectedCatalogSnapshot(snapshot) {
-  const names = Array.isArray(snapshot) ? snapshot : snapshot?.tools;
-  if (Array.isArray(names)) {
-    if (!names.length) throw new TypeError('Expected catalog must contain tools');
-    return parseHostSnapshot({hostToolNames: names.map(tool => typeof tool === 'string' ? tool : tool?.name)});
+  const tools = Array.isArray(snapshot) ? snapshot : snapshot?.tools;
+  if (Array.isArray(tools)) {
+    if (!tools.length || tools.length > MAX_HOST_TOOLS) {
+      throw new TypeError('Expected catalog must contain 1..' + MAX_HOST_TOOLS + ' tools');
+    }
+    const hostToolNames = [];
+    const hostSchemaDigests = [];
+    for (const tool of tools) {
+      const name = typeof tool === 'string' ? tool : tool?.name;
+      hostToolNames.push(name);
+      if (!tool || typeof tool !== 'object' || !Object.hasOwn(tool, 'inputSchema')) continue;
+      const schema = tool.inputSchema;
+      if (!schema || typeof schema !== 'object' || Array.isArray(schema) || schema.type !== 'object') {
+        throw new TypeError('Expected catalog inputSchema must be an object schema: ' + validToolName(name));
+      }
+      hostSchemaDigests.push({name, digest: inputSchemaDigest(schema)});
+    }
+    return parseHostSnapshot({hostToolNames, hostSchemaDigests});
   }
   if (snapshot?.digestFormat !== DIGEST_FORMAT || !Array.isArray(snapshot.schemaDigests) || !snapshot.schemaDigests.length ||
       (snapshot.toolCount !== undefined && snapshot.toolCount !== snapshot.schemaDigests.length)) {
@@ -239,6 +253,7 @@ export function verifyNativeGatewayReceipt(receipt, {expectedCheckout, expectedC
     if (unavailable.length) partial('families_unavailable', {families: unavailable});
 
     if (!expected.digests.size) partial('expected_schema_digests_missing');
+    else if (expected.digests.size < expected.names.size) partial('expected_schema_digests_partial');
     if (!receipt.schemaDigests) partial('native_schema_digests_missing');
     else if (receipt.digestFormat !== DIGEST_FORMAT) fail('unsupported_digest_format');
     else {

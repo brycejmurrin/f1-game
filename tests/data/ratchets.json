@@ -32,9 +32,9 @@
       "lines": 2930
     },
     "js/game.js": {
-      "codeLines": 5580,
-      "gMembers": 280,
-      "lines": 9720,
+      "codeLines": 5581,
+      "gMembers": 282,
+      "lines": 9722,
       "topLets": 121
     },
     "js/net/lobby.js": {
@@ -44,16 +44,16 @@
       "lines": 2801
     },
     "js/render/three/tlx-post.js": {
-      "lines": 1945
+      "lines": 1941
     },
     "js/render/three/tlx-shadow.js": {
-      "lines": 1419
+      "lines": 1415
     },
     "js/render/three/tlx.js": {
-      "lines": 7009
+      "lines": 6820
     },
     "js/render/three/tsl-lit.js": {
-      "lines": 3709
+      "lines": 3705
     },
     "js/track/tracks.js": {
       "lines": 559
@@ -62,14 +62,14 @@
       "lines": 1270
     },
     "js/ui/hud.js": {
-      "codeLines": 1448,
-      "lines": 2259
+      "codeLines": 1447,
+      "lines": 2258
     },
     "js/ui/photo-studio-ui.js": {
       "lines": 1184
     },
     "js/ui/select-screen.js": {
-      "lines": 1447
+      "lines": 1431
     },
     "js/ui/settings-export-body.js": {
       "lines": 1325
@@ -81,13 +81,13 @@
   "tree": {
     "assertPins": {
       "absorb": 5,
-      "ceiling": 8522,
+      "ceiling": 8531,
       "slack": 200
     },
     "assertPinsAll": {
       "absorb": 5,
       "baseline": "2026-11-10 (audit item 9): re-seeded at the TRUE count after the counter learned the indirect shape (a bool from includes()/test()/indexOf() that a later assert reads); was 10320 under the old counter, +39 indirect sites. Shrink-only: lower it as those sites are rewritten, never raise it to absorb them.",
-      "ceiling": 10992,
+      "ceiling": 11005,
       "slack": 200
     },
     "bareCatches": {
@@ -104,7 +104,7 @@
     },
     "eagerCodeBytes": {
       "absorb": 5000,
-      "ceiling": 4028141,
+      "ceiling": 4021411,
       "slack": 0
     },
     "eagerScripts": {
@@ -112,7 +112,7 @@
       "slack": 0
     },
     "gWrites": {
-      "ceiling": 339,
+      "ceiling": 334,
       "slack": 0
     },
     "implicitAsserts": {
@@ -150,7 +150,7 @@
     },
     "typeofGuards": {
       "absorb": 10,
-      "ceiling": 2337,
+      "ceiling": 2293,
       "slack": 0
     },
     "vmSrcLoads": 597,

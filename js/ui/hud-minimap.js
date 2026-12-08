@@ -309,10 +309,16 @@ function drawMinimap() {
   const pits = G.pits, inPit = !!player.pitState && player.pitState !== "none";
   if (_mmPitP && pits && pits.worthStopping && !inPit && pits.worthStopping(player)) {
     const pitColor = markerColor(player.pitArmed ? "map-armed" : "map-approaching", mmYou());
-    const d = pits.toEntry(player), ip = Math.floor(player.s / track.total * n) % n;
-    if (d > 0 && d < pits.cueM && Number.isFinite(ip)) {
+    // toEntry measures to the timing line. Once the peel-off is behind the
+    // car, wrapping an arc to its map node would trace almost a full lap.
+    const d = pits.toEntry(player);
+    // Match the cached peel-off's wrap-then-quantize order at node boundaries.
+    const wrappedS = (((player.s % track.total) + track.total) % track.total);
+    const ip = Math.floor(wrappedS / track.total * n);
+    const steps = (_mmPitP[2] - ip + n) % n;
+    if (d > track.pit.entryRoadM && d < pits.cueM && steps > 0) {
       mm.strokeStyle = pitColor; mm.lineWidth = 2;
-      mmRun(mm, map, n, (ip + n) % n, ((_mmPitP[2] - ip) % n + n) % n, cssW, cssH);
+      mmRun(mm, map, n, ip, steps, cssW, cssH);
       mm.stroke();
     }
     if (player.pitArmed && !motionReduced()) mm.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() / 160);

@@ -1,13 +1,42 @@
 /* Apex 26 — TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits).
    Mechanical peel from js/track/tracks.js (Phase 1 readability). Tracks.build calls TrackBuildProps.build.
    Guards live in guards.js (SceneryGuards); scenery(api) contract stays frozen (114 members). */
+/**
+ * The ENGINE-INTERNAL handoff buildSteps passes to SceneryNature / Structures /
+ * City / Identity .create (and Structures to SceneryStands): not the scenery(api)
+ * contract. The base literal is `const ctx = {…}` in buildSteps; each module's
+ * create() result is Object.assign'ed on in that order, so a later module (and a
+ * call-time read in an earlier one) sees them: the optional members are the ones
+ * the five modules read back off ctx (plus registerMastLamp, set further down).
+ * Typed loosely on purpose: the value is the NAME list, so a destructure of a
+ * member nobody provides shows up under lsp_hover / lsp_diagnostics.
+ * @typedef {{
+ *   out: any, glassBuf: any, waterBuf: any, track: any, def: any, theme: any, pal: any,
+ *   n: number, ds: number, sceneryStepM: number, px: any, py: any, pz: any, hw: any,
+ *   pyMin: number, NIGHT: boolean, MAT: any, lod: Function, detail: number, detailFeatures: any,
+ *   addBox: Function, addCyl: Function, addCone: Function, addFrustum: Function, addPrism: Function,
+ *   addPyramid: Function, addMountain: Function, emit: Function, RAW: any, rejBox: Function, rejRad: Function,
+ *   graph: any, instance: Function,
+ *   markBarrier: Function, blockAt: Function, post: Function, recordBarrier: Function, indexBarrier: Function,
+ *   clearTreeDist: Function, indexSolid: Function, indexSolidAt: Function, barrierClear: Function,
+ *   massBlocked: Function, massAdd: Function, reserveEmittedSolid: Function, bankOffsetAt: Function,
+ *   seat: any, foundation: Function, cantilever: Function, groundYAt: Function, terrainYAt: Function,
+ *   groundAt: Function, onTrack: Function, frameAt: Function, overheadSpan: Function, models: any, bakedModel: Function,
+ *   place: Function, prop: Function, backdrop: Function, groundPlane: Function, every: Function,
+ *   hash: Function, upOf: Function, cross: Function, norm: Function, lerp: Function, vadd: Function,
+ *   note: Function, unnote: Function, noteSpan: Function, noteSuppressed: Function, kitOf: Function,
+ *   anchor?: Function, groundUnder?: Function, treeInFootprint?: Function, grandstand?: Function,
+ *   grandstandEx?: Function, along?: Function, building?: Function, registerMastLamp?: Function,
+ * }} SceneryCtx
+ */
 const TrackBuildProps = (function () {
   "use strict";
 
   const { MAT, cross, norm, vadd, emit, addBox, addPrism, addPyramid,
           addCone, addCyl, addFrustum, addMountain } = TrackGeom;
   const { curvature } = TrackSpline;
-  const { upOf, hash, findCorners, bankOffsetAt, nodeGrid } = TrackMesh;
+  const { upOf, hash, bankOffsetAt, nodeGrid } = TrackMesh;
+  const { findCorners } = TrackSurface;   // moved from TrackMesh with the banking profile (#9330)
   const lerp = M4.lerp, __M = Math, __isFinite = Number.isFinite;
 
   const RAW = { addBox, addCyl, addCone, addFrustum, addPrism, addPyramid, addMountain, roundNormals: TrackGeom.roundNormals };
@@ -132,10 +161,6 @@ const TrackBuildProps = (function () {
       };
     }
     const emit = region ? region.emit : TrackGeom.emit, addMesh = region ? region.addMesh : TrackGeom.addMesh;
-    // Cells already emitted this build — overlapping waterBand/waterField calls
-    // skip duplicates instead of stacking coplanar quads (docs/BUGS.md S7).
-    const waterOccupied = new Set();
-    const waterRects = new Map();   // cell width -> emitted world rectangles
     const def = track.def, theme = def.theme, pal = def.palette, ds = track.total / n;
     // Quantize horizontal layout intervals against the plan-view lap when authored.
     // A height-only update can otherwise move a half-node tie and re-seed whole streets.
@@ -148,15 +173,6 @@ const TrackBuildProps = (function () {
       }, 0) / n * 100) / 100 : ds;
     track.sceneryStepM = sceneryStepM;
     const NIGHT = track._night != null ? track._night : !!def.night;
-
-    // Rendered-terrain raycast for exact prop anchoring: anchor-based props
-    // (walls, fences, trees) sit on the ACTUAL carved/clipped terrain ribbon
-    // rather than the closed-form groundYAt approximation, so they never float
-    // or sink where the ribbon is lowered (corner-inside verges, the channel cut
-    // through an elevation mound — Miami s≈0.11). Tracks.terrainY is the one
-    // terrain sampler (#7132, Bryce's D5 b): every triangle, a 1 cm metric edge
-    // slack, null off the ribbon. The scenery api's terrainYAt is that sampler.
-    const terrainYAt = (x, z) => Tracks.terrainY(track, x, z);
 
     // Hard guarantee: NO scenery primitive may sit on the racing surface.
     // Every shape — the helpers below AND the raw emitters handed to each
@@ -502,23 +518,8 @@ const TrackBuildProps = (function () {
     let pyMin = Infinity;
     for (let i = 0; i < n; i++) if (py[i] < pyMin) pyMin = py[i];
     const surface = track.surface || TrackSurface.profile(track.def, track);
-    const groundYAt = (k, dist, side) => {
-      return surface.heightAt(k, dist, side);
-    };
-    // The universal ground slab that stood here (a 1600 m addBox under the lap's
-    // low point) is gone: buildFloor's mesh already reaches >= 1400 m past the
-    // track on every backend, WGX had dropped the slab for its lamp artefacts,
-    // and its top fought the terrain on 34 circuits (439 pairs).
-    const frameAt = (frac) => {
-      const k = Math.round(TrackSpace.wrap01(frac) * n) % n;
-      return {
-        k, c: [px[k], py[k], pz[k]],
-        r: [track.rx[k], track.ry[k], track.rz[k]],
-        u: upOf(track, k),
-        t: [track.tx[k], track.ty[k], track.tz[k]],
-        hw: hw[k],
-      };
-    };
+    const { terrainYAt, groundYAt, frameAt, sampleFootprint, groundAt, waterLevelY } =
+      SceneryGuards.ground({ track, surface, diagnostics });   // the ground queries (#7927 m3d)
     // Mutable opts so recordBarrier can be wired once defined below (T3 drape
     // collision). Same object identity TrackModels.create closes over.
     const modelsOpts = {
@@ -538,7 +539,7 @@ const TrackBuildProps = (function () {
       },
       // HEIGHT-BLIND: is (x, z) within `margin` of the road's edge, at any
       // height? groundPatch asks it per cell of a patch the road hit (#5080).
-      onRoad: (x, z, margin) => onTrack(x, z, margin),
+      onTrack,
       emitBox: (buf, c, size, col, basis) => raw.addBox(buf, c, size, col, basis),
       // A grounded point (node, side, metres beyond the edge, half-width)
       // inside the pit complex: the RAW landform emitters ask this chord by
@@ -680,47 +681,6 @@ const TrackBuildProps = (function () {
       frustum: (o, foot, r0, r1, h, col, seg, b) => addFrustum(o, foot, r0, r1, h, col, seg, b),
     };
 
-    // groundAt(): THE height a foot stands at (#7333). One sample at (x, z) by
-    // default; with `size` [w, d] (+ `basis`, as foundation) the 3x3 footprint
-    // corners, edge midpoints and centre, reduced by `pick` (read only with `size`): "lo" (lowest, for
-    // a fill that must reach the ground), "hi" (highest, for a lift that must
-    // clear it) or "mid" (the centre sample; the mean of the finite samples when
-    // the centre is off the ribbon). When EVERY sample is off the rendered
-    // ribbon it returns `fallback` and counts the miss on
-    // diagnostics.groundFallback: the explicit, audited form of the 106
-    // hand-written `gy != null ? gy : a.c[1]` fallbacks (#7332).
-    const FOOT9 = [-0.5, 0, 0.5];
-    const sampleFootprint = (cx, cz, size, basis, fn) => {
-      const b = basis || [[1, 0, 0], UPV, [0, 0, 1]];
-      const r = b[0], f = b[2];
-      for (const sx of FOOT9) for (const sf of FOOT9) {
-        const x = cx + r[0] * sx * size[0] + f[0] * sf * size[1];
-        const z = cz + r[2] * sx * size[0] + f[2] * sf * size[1];
-        const y = terrainYAt(x, z);
-        if (y != null && Number.isFinite(y)) fn(y, sx === 0 && sf === 0);
-      }
-    };
-    const groundAt = (x, z, opts) => {
-      const o = opts || {};
-      const fallback = o.fallback !== undefined ? o.fallback : null;
-      if (!o.size) {
-        const y = terrainYAt(x, z);
-        if (y != null && Number.isFinite(y)) return y;
-        diagnostics.groundFallback++;
-        return fallback;
-      }
-      const pick = o.pick || "mid";
-      let lo = Infinity, hi = -Infinity, sum = 0, cnt = 0, mid = null;
-      sampleFootprint(x, z, o.size, o.basis, (y, centre) => {
-        if (y < lo) lo = y;
-        if (y > hi) hi = y;
-        sum += y; cnt++;
-        if (centre) mid = y;
-      });
-      if (!cnt) { diagnostics.groundFallback++; return fallback; }
-      return pick === "lo" ? lo : pick === "hi" ? hi : mid != null ? mid : sum / cnt;
-    };
-
     // foundation(): fill from `top` down to the LOWEST ground under the
     // footprint. Samples corners AND centre, because a single groundYAt() reuse
     // across a wide model assumes flat ground (Imola's village stood 47 m clear
@@ -758,155 +718,10 @@ const TrackBuildProps = (function () {
       addBox(o, vadd(top, rr, side * outM), headSz, headCol, b);
     };
     const overheadSpan = (spec) => models.overheadSpan(spec);
-    // Water finds its level at the LOCAL ground, not the lap's global low point.
-    // pyMin - 0.8 buried Eau Rouge's brook ~50 m under the valley floor (and every
-    // other elevated pond) while coastal sheets whose terrainY ≈ pyMin looked fine.
-    // waterSurface samples terrainYAt here; waterEmit keeps a flat pyMin - 0.82 on
-    // purpose (far cells with no terrain hit, never hillside ponds).
-    const waterLevelY = (x, z, fallbackY) => {
-      const gy = terrainYAt(x, z);
-      return (gy != null ? gy : fallbackY) - 0.8;
-    };
-    const waterSurface = (k, side, gap, sz, col, opts) => {
-      opts = opts || {};
-      if (!finiteVec(sz, 3, true)) {
-        diagnostics.invalid.push({ id: opts.id || "water", reason: "invalid water dimensions", size: sz });
-        return false;
-      }
-      const r = [track.rx[k], track.ry[k], track.rz[k]];
-      const o = side * (hw[k] + gap + sz[0] / 2);
-      const x = px[k] + r[0] * o, z = pz[k] + r[2] * o;
-      const center = [x, waterLevelY(x, z, py[k]) - sz[1] / 2, z];
-      if (onTrack(center[0], center[2], sz[0] / 2 + 4)) {
-        diagnostics.suppressed.push({ id: opts.id || "water", required: !!opts.required, reason: "footprint rejected" });
-        return false;
-      }
-      return models.waterSurface({ id: opts.id || `water-${k}`, center, size: sz, color: col, required: opts.required });
-    };
-    // A continuous sheet of water rasterised from FINE cells, instead of a
-    // handful of big slabs. waterSurface() places one box per call and rejects
-    // the WHOLE box if any part of it is near the road, with a sz/2+4 margin —
-    // so a 46 m panel needs 27 m of clearance and a basin built from them ends
-    // up as scattered rectangles separated by wide bare bands wherever the lap
-    // folds back through the water. Same region here, but stepped in `cell`
-    // metre squares: rejection is per-cell, so the sheet closes right up to the
-    // road edge and the holes shrink to the road corridor itself.
-    //
-    // Cells follow the track's own frame (each along-step re-reads that node's
-    // right vector), so the basin curves with the shoreline instead of being an
-    // axis-aligned rectangle. Colour is ONE sea tone with a small per-cell
-    // drift: two tones on a checkerboard read as tiles rather than a surface.
-    // The region is described in TRACK space (a window along the lap, a span
-    // outward) but rasterised onto a fixed WORLD-XZ grid. Both halves matter.
-    // Stepping in track space and emitting world-axis-aligned boxes does not
-    // tile: the outward rays fan apart as the radius grows, so the basin breaks
-    // into separated squares a hundred metres out even though every step was
-    // uniform at the centreline. Splatting the track-space samples onto a world
-    // grid and emitting one box per occupied cell makes neighbours abut exactly
-    // by construction, at any curvature. Occupied cells are then merged into
-    // flat quad runs, so the output is a sheet rather than a field of tiles.
-    // Rasterise one node run into occupied world-grid cells. kFrom/kTo are raw
-    // (may exceed n; wrapped here) so a caller can express either a window
-    // around a station or a whole band of lap.
-    const waterRaster = (kFrom, kTo, side, gap0, gap1, c) => {
-      const step = c / 2;                       // sample finer than the grid
-      const cells = new Map();
-      for (let a = kFrom; a <= kTo; a++) {
-        const k0 = ((a % n) + n) % n, k1 = (((a + 1) % n) + n) % n;
-        for (let d = gap0; d <= gap1; d += step) {
-          const o0 = side * (hw[k0] + d), o1 = side * (hw[k1] + d);
-          const x0 = px[k0] + track.rx[k0] * o0, z0 = pz[k0] + track.rz[k0] * o0;
-          const x1 = px[k1] + track.rx[k1] * o1, z1 = pz[k1] + track.rz[k1] * o1;
-          const sub = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / step));
-          for (let i = 0; i < sub; i++) {
-            const t = i / sub;
-            const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
-            cells.set(Math.floor(x / c) + "|" + Math.floor(z / c), 1);
-          }
-        }
-      }
-      return cells;
-    };
-    // Merge occupied cells into flat quad runs and emit them as the water sheet.
-    const waterEmit = (cells, c, col, opts) => {
-      opts = opts || {};
-      const prior = [];
-      for (const [size, rects] of waterRects) if (size !== c)
-        for (const rect of rects) prior.push(rect);
-      let mine = waterRects.get(c);
-      if (!mine) waterRects.set(c, (mine = []));
-      const rows = new Map();                   // iz -> sorted list of ix
-      for (const key of cells.keys()) {
-        const p = key.indexOf("|");
-        const ix = +key.slice(0, p), iz = +key.slice(p + 1);
-        if (onTrack((ix + 0.5) * c, (iz + 0.5) * c, c / 2 + 1.5)) continue;
-        const occupiedKey = c + "|" + key;
-        if (waterOccupied.has(occupiedKey)) continue;
-        waterOccupied.add(occupiedKey);
-        let a = rows.get(iz); if (!a) rows.set(iz, a = []);
-        a.push(ix);
-      }
-      // pyMin - 0.82 flat: waterEmit never samples terrain (waterSurface does; hillside ponds use that).
-      // 2 cm below waterSurface's -0.8 so overlapping bands z-fight less (S5/S7).
-      const y = pyMin - 0.82;
-      const vert0 = waterBuf.pos.length / 3;
-      let placed = 0;
-      for (const [iz, list] of rows) {
-        list.sort((a, b) => a - b);
-        for (let i = 0; i < list.length; ) {
-          let j = i;
-          while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
-          const x0 = list[i] * c, x1 = (list[j] + 1) * c;
-          const z0 = iz * c, z1 = (iz + 1) * c;
-          // Different cell widths describe different world grids. Integer
-          // ix|iz alone both deleted unrelated shore cells and let overlapping
-          // basin/shore cells draw coplanar. Keep same-grid runs merged, then
-          // subtract earlier grids' actual footprints before emitting.
-          let parts = [[x0, z0, x1, z1]];
-          for (const cover of prior) {
-            if (cover[0] >= x1 || cover[2] <= x0 || cover[1] >= z1 || cover[3] <= z0) continue;
-            const next = [];
-            for (const p of parts) {
-              const a = Math.max(p[0], cover[0]), b = Math.max(p[1], cover[1]);
-              const d = Math.min(p[2], cover[2]), e = Math.min(p[3], cover[3]);
-              if (!(a < d && b < e)) { next.push(p); continue; }
-              if (p[0] < a) next.push([p[0], p[1], a, p[3]]);
-              if (d < p[2]) next.push([d, p[1], p[2], p[3]]);
-              if (p[1] < b) next.push([a, p[1], d, b]);
-              if (e < p[3]) next.push([a, e, d, p[3]]);
-            }
-            parts = next;
-            if (!parts.length) break;
-          }
-          for (const p of parts) {
-            emit(waterBuf, [[p[0], y, p[1]], [p[0], y, p[3]], [p[2], y, p[3]], [p[2], y, p[1]]],
-                 col, [(p[0] + p[2]) / 2, y - 10, (p[1] + p[3]) / 2]);
-            mine.push(p);
-            placed++;
-          }
-          i = j + 1;
-        }
-      }
-      if (placed && opts.id)
-        diagnostics.emitted.push({ id: opts.id, required: !!opts.required,
-                                   vertices: waterBuf.pos.length / 3 - vert0,
-                                   water: true, runs: placed });
-      if (!placed && opts.required)
-        diagnostics.suppressed.push({ id: opts.id || "waterfield", required: true, reason: "no cell placed" });
-      return placed;
-    };
-    // A basin around ONE station: ±halfLen metres of lap, gap0→gap1 outward.
-    const waterField = (k, side, gap0, gap1, halfLen, cell, col, opts) => {
-      const c = Math.max(4, cell || 12);
-      const half = Math.max(1, Math.round(halfLen / ds));
-      return waterEmit(waterRaster(k - half, k + half, side, gap0, gap1, c), c, col, opts);
-    };
-    const waterBand = (s0, s1, side, gap0, gap1, cell, col, opts) => {
-      const c = Math.max(4, cell || 12);
-      const k0 = Math.round(s0 * n) % n, k1 = Math.round(s1 * n) % n;
-      const span = Math.abs(s1 - s0) >= 1 - 1e-9 ? n - 1 : ((k1 - k0) + n) % n;
-      return waterEmit(waterRaster(k0, k0 + span, side, gap0, gap1, c), c, col, opts);
-    };
+    // The water block (waterSurface / waterField / waterBand) lives in SceneryWater
+    // (water.js, #9285 m2); it keeps its own per-build cell bookkeeping.
+    const { waterSurface, waterField, waterBand } = SceneryWater.create({
+      track, n, ds, px, py, pz, hw, pyMin, waterBuf, emit, onTrack, waterLevelY, finiteVec, models, diagnostics });
     // T3 draped groundPatch lives in TrackModels (models.js); thin wrapper here.
     const groundPatch = (k, side, gap, sz, col, opts) =>
       models.groundPatch(Object.assign({ k, side, gap, size: sz, color: col }, opts || {}));
@@ -1016,36 +831,11 @@ const TrackBuildProps = (function () {
     // check on the two rectangles' own axes (exact for the rectangle-vs-
     // rectangle case, unlike an AABB, which on a diagonal street over-reports
     // by metres and would delete half the skyline).
-    // One XZ spatial hash for the mass and barrier indexes (#6484 row 7): an id
-    // is bucketed in every `cell`-metre cell its rect touches; forRect visits a
-    // query rect's cells in x-then-z order and each bucket in insertion order,
-    // and stops at the first id `hit` returns true for. Both cells are 24 m
-    // (more than any canopy), as nature.js's TREE_CELL, tied by this comment.
+    // One XZ spatial hash for the mass and barrier indexes (#6484 row 7):
+    // SceneryCellGrid (cell-grid.js). Both cells are 24 m (more than any
+    // canopy), as nature.js's TREE_CELL, tied by this comment.
     const MASS_CELL = 24, BAR_CELL = 24;
-    const cellMap = (cell) => {
-      const m = new Map(), key = (cx, cz) => cx * 100003 + cz;
-      return {
-        get size() { return m.size; },
-        insertRect(x0, z0, x1, z1, id) {
-          const cx0 = Math.floor(x0 / cell), cx1 = Math.floor(x1 / cell);
-          const cz0 = Math.floor(z0 / cell), cz1 = Math.floor(z1 / cell);
-          for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
-            const k = key(cx, cz);
-            let b = m.get(k); if (!b) m.set(k, b = []);
-            b.push(id);
-          }
-        },
-        forRect(x0, z0, x1, z1, hit) {
-          const cx0 = Math.floor(x0 / cell), cx1 = Math.floor(x1 / cell);
-          const cz0 = Math.floor(z0 / cell), cz1 = Math.floor(z1 / cell);
-          for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
-            const b = m.get(key(cx, cz)); if (!b) continue;
-            for (let j = 0; j < b.length; j++) if (hit(b[j])) return true;
-          }
-          return false;
-        },
-      };
-    };
+    const cellMap = SceneryCellGrid.create;
     // Spatial mass index (world XZ) — same CELL pattern as barSegs below.
     // PERF-FINDINGS: flat masses made massBlocked O(buildings²); SAT stays exact,
     // only candidate gathering is culled by the grid.
@@ -1059,25 +849,31 @@ const TrackBuildProps = (function () {
       massGrid = cellMap(MASS_CELL);
       for (let i = 0; i < masses.length; i++) massGridInsert(i);
     };
+    // massBlocked's query box, read by ONE massHit closure: a closure and 5 arrays per call and candidate were
+    // ~25 VM ms a 3-build okayama profile (#9055). Same SAT, same order: the axes are q.ax, q.az, m.ax, m.az.
+    const mq = { c: null, ax: null, az: null, hw: 0, hd: 0 };
+    const satApart = (x, z, dx, dz, m) => {
+      const L = Math.hypot(x, z) || 1;
+      const ux = x / L, uz = z / L, ax = mq.ax, az = mq.az;
+      const p1 = mq.hw * Math.abs(ax[0] * ux + ax[2] * uz) + mq.hd * Math.abs(az[0] * ux + az[2] * uz);
+      const p2 = m.hw * Math.abs(m.ax[0] * ux + m.ax[2] * uz) + m.hd * Math.abs(m.az[0] * ux + m.az[2] * uz);
+      return Math.abs(dx * ux + dz * uz) > p1 + p2;
+    };
+    const massHit = (mi) => {
+      const m = masses[mi], c = mq.c;
+      const dx = c[0] - m.c[0], dz = c[2] - m.c[2];
+      if (dx * dx + dz * dz > (mq.hw + mq.hd + m.r) * (mq.hw + mq.hd + m.r)) return false;
+      return !(satApart(mq.ax[0], mq.ax[2], dx, dz, m) || satApart(mq.az[0], mq.az[2], dx, dz, m) ||
+        satApart(m.ax[0], m.ax[2], dx, dz, m) || satApart(m.az[0], m.az[2], dx, dz, m));
+    };
     const massBlocked = (c, w, d, b, shrink) => {
       const ax = b[0], az = b[2];
       const hw1 = w / 2 * (shrink || 1), hd1 = d / 2 * (shrink || 1);
       if (!massGrid) buildMassGrid();
       if (!massGrid.size) return false;
       const reach = hw1 + hd1;
-      return massGrid.forRect(c[0] - reach, c[2] - reach, c[0] + reach, c[2] + reach, (mi) => {
-        const m = masses[mi];
-        const dx = c[0] - m.c[0], dz = c[2] - m.c[2];
-        if (dx * dx + dz * dz > (hw1 + hd1 + m.r) * (hw1 + hd1 + m.r)) return false;
-        for (const A of [[ax[0], ax[2]], [az[0], az[2]], [m.ax[0], m.ax[2]], [m.az[0], m.az[2]]]) {
-          const L = Math.hypot(A[0], A[1]) || 1;
-          const ux = A[0] / L, uz = A[1] / L;
-          const p1 = hw1 * Math.abs(ax[0] * ux + ax[2] * uz) + hd1 * Math.abs(az[0] * ux + az[2] * uz);
-          const p2 = m.hw * Math.abs(m.ax[0] * ux + m.ax[2] * uz) + m.hd * Math.abs(m.az[0] * ux + m.az[2] * uz);
-          if (Math.abs(dx * ux + dz * uz) > p1 + p2) return false;
-        }
-        return true;
-      });
+      mq.c = c; mq.ax = ax; mq.az = az; mq.hw = hw1; mq.hd = hd1;
+      return massGrid.forRect(c[0] - reach, c[2] - reach, c[0] + reach, c[2] + reach, massHit);
     };
     const massAdd = (c, w, d, b) => {
       const i = masses.length;
@@ -1984,20 +1780,15 @@ const TrackBuildProps = (function () {
       for (const sp of spanList) if (STAND_SPANS.has(sp.kind))
         runs.push({ s0: sp.s0, s1: sp.s1 < sp.s0 ? sp.s1 + 1 : sp.s1, side: sp.side, gap: sp.gap });
       // Authored fences (and earlier runs of this pass) per side, as node masks.
-      const fenced = { "-1": new Uint8Array(n), "1": new Uint8Array(n) };
-      const markRun = (s0, s1, side) => {
-        // A full lap (fence(0, 1, ...)) wraps s1 onto s0: every node, not one.
-        const k0 = M4.wrapIndex(s0 * n, n), span = s1 - s0 >= 1 - 1e-9 ? n - 1 : ((M4.wrapIndex(s1 * n, n) - k0) + n) % n;
-        for (let i = 0; i <= span; i++) fenced[side > 0 ? "1" : "-1"][(k0 + i) % n] = 1;
-      };
-      for (const sp of spanList) if (sp.kind === "fence") markRun(sp.s0, sp.s1, sp.side);   // catchFence notes "fence" too
+      const fenced = SceneryGuards.lapRuns(n);
+      for (const sp of spanList) if (sp.kind === "fence") fenced.mark(sp.s0, sp.s1, sp.side);   // catchFence notes "fence" too
       // Each run's fence line: BEHIND the deepest barrier face in front of the stand.
       const cands = [];
       for (const r of runs) {
         const len = (r.s1 - r.s0) * track.total;
         if (!(len >= MIN_RUN)) continue;
         const side = r.side > 0 ? 1 : -1, bar = side > 0 ? track.barR : track.barL;
-        const k0 = M4.wrapIndex(r.s0 * n, n), span = ((M4.wrapIndex(r.s1 * n, n) - k0) + n) % n;
+        const { k0, span } = fenced.range(r.s0, r.s1);
         let front = 0;
         // The barrier's inner face (markBarrier stores hw + gap - WALL_CLEAR).
         for (let i = 0; i <= span; i++) { const k = (k0 + i) % n; front = __M.max(front, bar[k] - hw[k] + WALL_CLEAR); }
@@ -2014,14 +1805,11 @@ const TrackBuildProps = (function () {
       let budget = BUDGET_M;
       for (const c of cands) {
         if (c.len > budget) continue;
-        const mask = fenced[c.side > 0 ? "1" : "-1"];
         // Any overlap skips the run: a part-fenced stand's own fence runs on the same
         // line, and two sheets there lie millimetres apart (redbull, 5 mm coplanar).
-        let covered = false;
-        for (let i = 0; i <= c.span && !covered; i++) covered = mask[(c.k0 + i) % n] === 1;
-        if (covered) continue;                       // fenced already (the circuit's own, or a nearer run)
+        if (fenced.covered(c.k0, c.span, c.side)) continue;   // fenced already (the circuit's own, or a nearer run)
         ctx.catchFence(c.r.s0, c.r.s1, c.side, c.gap, FENCE_H);
-        markRun(c.r.s0, c.r.s1, c.side);
+        fenced.mark(c.r.s0, c.r.s1, c.side);
         budget -= c.len;
       }
     };
@@ -2187,96 +1975,10 @@ const TrackBuildProps = (function () {
       _pendingModels.clear();
     }
 
-    // Three lamp registries, one record shape (js/lighting/track-lights.js
-    // reads them all off track.lampPosts): a circuit's own fixtures (`custom`),
-    // the shared masts (`mast`: radius is a FLOOR there) and the pit complex's
-    // canopy luminaires (`pit`, registered by SceneryPits after the build).
-    const customLamps = [], mastLamps = [], pitLamps = [];
-    // `customLamps` is a CANDIDATE list (a runaway loop bounds at CUSTOM_LAMP_MAX);
-    // selectCustomLamps() trims it to CUSTOM_LAMP_CAP once the scenery has run.
-    // The cap was 96 and admitted first-come-first-served: Hungaroring registers
-    // 127 (its 80 m roadside posts first, then three braking-zone clusters), so
-    // the last 31 - every cluster lamp but one - were refused and left drawn with
-    // no light. 160 is under what circuits already ship (Monaco bakes 162 posts;
-    // MAST_LAMP_CAP is 512, the density fill's cap 800) and costs no shader slots:
-    // the per-frame cull uploads only the nearest <= 48 whatever the count.
-    const CUSTOM_LAMP_CAP = 160, CUSTOM_LAMP_MAX = 512, MAST_LAMP_CAP = 512, PIT_LAMP_CAP = 32;
-    const lampRec = (spec, defKind, tag) => {
-      const p = spec.pos;
-      const k = Number.isFinite(spec.k) ? M4.wrapIndex(spec.k, n) : 0;
-      const rec = { k, side: spec.side === -1 ? -1 : 1, x: p[0], y: p[1], z: p[2],
-                    kind: typeof spec.kind === "string" ? spec.kind : defKind, custom: true };
-      if (tag) rec[tag] = true;
-      if (spec.entry) rec.entry = true;   // the pit ENTRANCE lamps (SceneryPits), told apart from the canopy's
-      if (spec.always) rec.always = true;
-      if (finiteVec(spec.aim, 3, false)) rec.aim = [spec.aim[0], spec.aim[1], spec.aim[2]];
-      if (finiteVec(spec.aimAt, 3, false)) rec.aimAt = [spec.aimAt[0], spec.aimAt[1], spec.aimAt[2]];
-      if (Number.isFinite(spec.energy)) rec.energy = Math.max(0, spec.energy);
-      if (Number.isFinite(spec.radius)) rec.radius = Math.max(1, spec.radius);
-      return rec;
-    };
-    const lampPost = (spec) => {
-      spec = spec || {};
-      if (!finiteVec(spec.pos, 3, false)) {
-        diagnostics.invalid.push({ id: spec.id || "lamp-post", reason: "non-finite lamp position" });
-        return false;
-      }
-      if (customLamps.length >= CUSTOM_LAMP_MAX) return false;
-      customLamps.push(lampRec(spec, "led", null));
-      return true;
-    };
-    // The cap, priority-aware. A circuit within CUSTOM_LAMP_CAP is returned
-    // untouched (same records, same order). Over it, lamps that matter keep their
-    // place - hand-aimed / always-on fixtures, and any lamp from LAMP_BRAKE_BEHIND
-    // m behind to LAMP_BRAKE_AHEAD m ahead of a stretch with curvature >=
-    // LAMP_CORNER_K (a braking zone or corner) - and the rest thin first, always
-    // the one with the nearest neighbour, so the survivors stay spread. The
-    // lamp's `k` is NOT trusted (circuit frame, not racing space): the position
-    // is projected onto the lap. Priority is geometric, so on a twisty lap most
-    // lamps are "near a corner" and the spacing rule does the thinning.
-    const LAMP_CORNER_K = 1 / 200, LAMP_BRAKE_AHEAD = 250, LAMP_BRAKE_BEHIND = 60;
-    const selectCustomLamps = () => {
-      const m = customLamps.length;
-      if (m <= CUSTOM_LAMP_CAP) return customLamps;
-      const L = track.total;
-      const near = (s) => {
-        for (let d = -LAMP_BRAKE_BEHIND; d <= LAMP_BRAKE_AHEAD; d += ds)
-          if (Math.abs(curvature(track, s + d)) >= LAMP_CORNER_K) return true;
-        return false;
-      };
-      const items = customLamps.map((rec, i) => {
-        const s = TrackSpline.project(track, rec.x, rec.z).s;
-        return { rec, i, s, hot: !!(rec.always || rec.aim || rec.aimAt) || near(s) };
-      });
-      const gap = (a, b) => { const d = Math.abs(a.s - b.s); return Math.min(d, L - d); };
-      let kept = items.slice().sort((a, b) => a.s - b.s || a.i - b.i);
-      while (kept.length > CUSTOM_LAMP_CAP) {
-        const pool = kept.some((it) => !it.hot) ? (it) => !it.hot : () => true;
-        let worst = -1, wg = Infinity;
-        for (let j = 0; j < kept.length; j++) {
-          if (!pool(kept[j])) continue;
-          const g = Math.min(gap(kept[j], kept[(j + 1) % kept.length]), gap(kept[j], kept[(j + kept.length - 1) % kept.length]));
-          if (g < wg || (g === wg && kept[j].i > kept[worst].i)) { wg = g; worst = j; }
-        }
-        kept.splice(worst, 1);
-      }
-      const dropped = m - kept.length, hot = items.filter((it) => it.hot).length;
-      Log.warn("scenery", def.id + ": " + m + " lamp posts registered, cap " + CUSTOM_LAMP_CAP + " - dropped " + dropped +
-        " (" + hot + " corner/braking/always lamps, " + kept.filter((it) => it.hot).length + " kept)");
-      return kept.sort((a, b) => a.i - b.i).map((it) => it.rec);
-    };
-    const registerMastLamp = (spec) => {
-      spec = spec || {};
-      if (!finiteVec(spec.pos, 3, false) || mastLamps.length >= MAST_LAMP_CAP) return false;
-      mastLamps.push(lampRec(spec, "flood_bank", "mast"));
-      return true;
-    };
-    const registerPitLamp = (spec) => {
-      spec = spec || {};
-      if (!finiteVec(spec.pos, 3, false) || pitLamps.length >= PIT_LAMP_CAP) return false;
-      pitLamps.push(lampRec(spec, "led", "pit"));
-      return true;
-    };
+    // The three lamp registries (custom / mast / pit) and the priority-aware
+    // custom-lamp cap live in SceneryLamps (lamps.js, #9285 m3).
+    const { lampPost, selectCustomLamps, registerMastLamp, registerPitLamp, mastLamps, pitLamps } =
+      SceneryLamps.create({ track, n, ds, def, finiteVec, diagnostics, curvature });
     ctx.registerMastLamp = registerMastLamp;
 
     // THE CIRCUIT'S BESPOKE SCENERY, resolved from window.TrackScenery rather
@@ -2415,119 +2117,10 @@ const TrackBuildProps = (function () {
     // lens always matches the light track-lights.js emits for the kind.
     yield;   // a step boundary for Tracks.buildSteps (nothing is half-written here)
     const lensAlbedo = (kind) => (NIGHT ? LENS_NIGHT : LENS_DAY)[kind] || LENS_DAY.led;
-    {
-      const stTheme = theme === "street_night" || theme === "street_day" || theme === "modern";
-      const mastH = stTheme ? 9 : 13;
-      const poleCol = [0.16, 0.16, 0.19];
-      const dens = (typeof LightTune !== "undefined" && LightTune.LT &&
-        typeof LightTune.LT.lampDensity === "number" && LightTune.LT.lampDensity > 0)
-        ? LightTune.LT.lampDensity : 1;
-      const mstride = Math.max(1, Math.round((22 / dens) / sceneryStepM));  // matches buildTrackLights + LAMP DENSITY
-      let mi = 0;
-      const globeStreet = fz.lamp === "globe";
-      const pickKind = (k, roll) => {
-        const frac = k / n;
-        if (frac < 0.045 || frac > 0.985) return "flood_bank";
-        if (stTheme) {
-          if (globeStreet && roll < 0.55) return "globe";
-          // Modern venues mix in cool-greenish fluorescent service lighting.
-          if (theme === "modern" && roll >= 0.70 && roll < 0.88) return "fluor";
-          return roll < 0.42 ? "sodium" : roll < 0.72 ? "led" : "halogen";
-        }
-        if (roll < 0.07) return "work";
-        return roll < 0.50 ? "halide" : roll < 0.78 ? "halogen" : "sodium";
-      };
-      // `lamp: "none"` MEANS NONE. This pass ran unconditionally and read
-      // fz.lamp only to pick a STYLE, so the 31 circuits that declare no
-      // lighting got a 13 m floodlight mast every 22 m anyway — measured, Spa
-      // 345 of them and Watkins Glen 266, both daylight circuits whose whole
-      // character is trees at arm's length and no run-off. Singapore, a night
-      // race that actually wants lamps, carries 245. docs/SCENERY-API.md has
-      // always said this pass is "keyed off `fz.lamp`"; it was not, and this is
-      // the line that makes the document true.
-      //
-      // The START-LINE FLOOD BANKS survive the gate: every circuit lights its
-      // own pit lane, and that is what pickKind returns for the first and last
-      // 1.5% of the lap. No night race declares "none" (checked across all 52),
-      // so nothing here can put a circuit in the dark.
-      const noMasts = fz.lamp === "none";
-      track.lampPosts = [];
-      // A POLE IS A SOLID, so it stands where the car cannot reach and where
-      // nothing else already stands (#7636). At a flat 6 m it sat 3 m inside
-      // the default hw + RUNOFF_DEFAULT driving limit with no physics reader
-      // (Silverstone 183 of 254 masts), and through the roof of the 4.5-13.5 m
-      // retail block on street circuits (Baku 7). The pass runs after every
-      // barrier, block and mass, so it asks them, in order of preference:
-      //   1. behind the limit (`lim + WALL_CLEAR` is the barrier face when a
-      //      barrier set it), walking out like clearTreeDist;
-      //   2. in the wall's clearance, just past the limit, as a post(): `lim`
-      //      bounds the car's centre, so its body still reaches the pole;
-      //   3. the old 6 m spot, registered as a post() so the car stops at it —
-      //      a scenery reservation can extend inside the driving limit, and
-      //      the start-line flood banks light the grid (lamp-fixture-anchor's
-      //      unlit-stretch guard);
-      // and drops the mast when none is clear.
-      const MAST_R = 0.26, MAST_CLEAR = 0.6;
-      let mast0 = false;   // the wrap skip below only yields to a mast 0 that stands
-      const mastClear = (k, side, d, r) => {
-        const o = side * (hw[k] + d);
-        const c = [px[k] + track.rx[k] * o, 0, pz[k] + track.rz[k] * o];
-        const b = [[track.rx[k], 0, track.rz[k]], 0, [track.tx[k], 0, track.tz[k]]];
-        return barrierClear(c[0], c[2], r) && !onTrack(c[0], c[2], 1.2) && !massBlocked(c, 2 * r, 2 * r, b);
-      };
-      const mastDist = (k, side) => {
-        const lim = (side > 0 ? track.barR : track.barL)[k] - hw[k];
-        const d0 = Math.max(6, lim + WALL_CLEAR + MAST_R + 0.5);
-        for (let extra = 0; extra <= 12; extra += 1.5)
-          if (mastClear(k, side, d0 + extra, MAST_CLEAR)) return { d: d0 + extra, post: false };
-        const dw = lim + MAST_R + 0.3;
-        if (mastClear(k, side, dw, MAST_R)) return { d: dw, post: true };
-        if (mastClear(k, side, 6, MAST_R)) return { d: 6, post: 6 - MAST_R < lim };
-        return null;
-      };
-      for (let k = 0; k < n; k += mstride, mi++) {
-        const side = (mi % 2 === 0) ? 1 : -1;
-        // Parity wraps at the line: a last station closer than half a stride
-        // to mast 0 and on its side stood beside it (Interlagos: two flood
-        // banks 4 m apart).
-        if (k > 0 && side === 1 && n - k < mstride / 2 && mast0) continue;
-        // The pit window on the pit side becomes pit lane (openBoundary runs
-        // after props, as post() knows); the pit complex lights its own lane.
-        if (track.pit && !track.pit.painted && side === track.pit.side && track.pit.keep[k] > 0) continue;
-        if (dressingExcluded("lamps", k, side)) continue;
-        const kind = pickKind(k, hash(mi * 13.7 + 3.1));
-        if (noMasts && kind !== "flood_bank") continue;
-        const spot = mastDist(k, side);
-        if (spot === null) { noteSuppressed("lampMast", `lampMast SUPPRESSED at k=${k} side=${side}: no clear ground`); continue; }
-        const dist = spot.d;
-        const a = anchor(k, side, dist);
-        if (SceneryGuards.refuseOnRoad(ctx, "lampMast", a.c[0], a.c[2], 1.2, () => `lampMast SUPPRESSED at k=${k} side=${side}`)) continue;
-        if (spot.post) post(k, side, dist, MAST_R, MAST_R);
-        const lensCol = lensAlbedo(kind);
-        const b = [a.r, a.u, a.t];
-        addCyl(out, a.c, 0.26, mastH, poleCol, 6, b);
-        const top = vadd(a.c, a.u, mastH);
-        let lens;
-        if (kind === "globe") {
-          // Heritage twin-globe head: two glowing spheres on a short crossbar.
-          addBox(out, top, [1.6, 0.16, 0.3], poleCol, b);
-          for (const e of [-1, 1])
-            addBox(out, vadd(vadd(top, a.r, -side * 0.2 + e * 0.55), a.u, 0.28), [0.55, 0.6, 0.55], lensCol, b);
-          lens = vadd(vadd(top, a.r, -side * 0.2), a.u, 0.28);
-        } else if (stTheme) {
-          const arm = vadd(top, a.r, -side * 1.0);
-          addBox(out, arm, [2.0, 0.26, 0.45], poleCol, b);
-          lens = vadd(arm, a.r, -side * 0.85);
-          addBox(out, lens, [0.9, 0.42, 0.66], lensCol, b);
-        } else {
-          addBox(out, top, [2.6, 1.0, 1.2], [0.70, 0.70, 0.74], b);
-          lens = vadd(top, a.r, -side * 0.7);
-          addBox(out, lens, [2.2, 0.8, 0.4], lensCol, b);
-        }
-        track.lampPosts.push({ k, side, x: lens[0], y: lens[1], z: lens[2], kind, dist });
-        if (k === 0) mast0 = true;
-      }
-    }
+    // The density floodlight-mast fill (fz.lamp-keyed; resets track.lampPosts)
+    // lives in SceneryLamps.fillMasts (lamps.js, #9285 m3).
+    SceneryLamps.fillMasts({ ctx, track, theme, sceneryStepM, fz, n, hw, px, pz, hash, barrierClear, onTrack,
+      massBlocked, WALL_CLEAR, dressingExcluded, noteSuppressed, anchor, post, addCyl, addBox, vadd, out, lensAlbedo });
     const keptLamps = selectCustomLamps();
     for (const lamp of keptLamps) track.lampPosts.push(lamp);
     for (const lamp of mastLamps) track.lampPosts.push(lamp);

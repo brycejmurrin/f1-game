@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { localMergeGenCheck } from "../../tools/ci/merge-gate.mjs";
+import { prepareSurveyPlans } from "../../tools/shot/lib/survey-runner.mjs";
 import {
   buildTrackShotSurveyPlan,
   buildSurveyPlans,
@@ -131,6 +132,26 @@ test("buildTrackShotSurveyPlan: quick / dual_lite / night_pass presets", () => {
   assert.equal(night.shots.length, 6);
   assert.equal(night.shots[0].tod, "night");
   assert.equal(buildTrackShotSurveyPlan({ preset: "full" }).shots.length, 12);
+});
+
+test("survey name collisions preserve preset settings and explicit names", () => {
+  const plan = (args) => prepareSurveyPlans(args, ["monza"]).get("monza").shots;
+  const fracs = [0.101, 0.104];
+  const summarize = (shots) => shots.map(({ name, frac, cam, tod, dist }) => [name, frac, cam, tod, dist]);
+  assert.deepEqual([
+    summarize(plan({ preset: "dual_lite", fracs })),
+    summarize(plan({ preset: "night_pass", fracs, select: ["survey-10-orbit--2"] })),
+    plan({ shots: [{ name: "photo" }, { name: "photo" }, { name: "photo--2" }] }).map(({ name }) => name),
+  ], [
+    [
+      ["survey-10-orbit", 0.101, "orbit", "day", 42],
+      ["survey-10-trackside", 0.101, "trackside", "day", 42],
+      ["survey-10-orbit--2", 0.104, "orbit", "day", 42],
+      ["survey-10-trackside--2", 0.104, "trackside", "day", 42],
+    ],
+    [["survey-10-orbit--2", 0.104, "orbit", "night", 40]],
+    ["photo", "photo--3", "photo--2"],
+  ]);
 });
 
 test("buildTrackShotSurveyPlan: dual preset caps at 32 cells", () => {

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStatus, mergeFlags, mergeLabel, measuredTip, refusedRows, trainBoardable, STALE_MIN } from "../../tools/ci/lib/merge-status.mjs";
-import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN } from "../../tools/ci/land-stall.mjs";
+import { stalls, footer, staleGate, parkedGate, openTrainCars, lastTrainClose, measure, idleMinutes, configWaitMinutes, RECENT_PULLS, PARK_IDLE_MIN, UNMOVED_MIN, TRAIN_IDLE_MIN, QUEUE_MIN, EXCLUDE_MIN, STALL_IDLE_MIN } from "../../tools/ci/land-stall.mjs";
 import { measure as boardMeasure } from "../../tools/ci/pr-board.mjs";
 import { evaluate, brief } from "../../tools/ci/pr-board.mjs";
 
@@ -151,6 +151,17 @@ test("STALE-GATE: a parked PR with no train open for PARK_IDLE_MIN gets one STAL
   assert.deepEqual(stalls({ open: [...open, trainOf(8510, [9])], statuses, recentTrains: closed(50), now: NOW }).map((x) => x.kind), ["land"]);
 });
 
+// Surface audit S9 (2026-12-08): pr-board printed STALE for 8 cars of open train #9178; a car is measured by its train.
+test("pr-board: a car of an open train (openTrainCars) gets no STALE or STALE-GATE flag", () => {
+  const SHA = "b".repeat(40);
+  const row = (o) => evaluate([{ pr: { ...land(1), head: { sha: SHA, ref: "claude/1" }, body: "", auto_merge: null }, runs: [], checkRuns: [], statuses: [st("pending", PARK, 240)] }], { now: NOW, ...o }).rows[0];
+  assert.ok(row({}).mergeFlags.some((f) => f.startsWith("STALE ")), "not a car: STALE by age");
+  const car = row({ trainCars: new Map([[1, 9178]]), openTrains: new Set(), trainClosedAt: ago(50) });
+  assert.equal(car.trainCar, 9178);
+  assert.deepEqual(car.mergeFlags.filter((f) => /^STALE/.test(f)), []);
+  assert.equal(car.staleGateMin, null);
+});
+
 test("pr-board: STALE-GATE on a parked land row only with no train open for PARK_IDLE_MIN; the newest close is read only then", () => {
   const SHA = "b".repeat(40);
   const row = (o) => evaluate([{ pr: { ...land(1), head: { sha: SHA, ref: "claude/1" }, body: "", auto_merge: null }, runs: [], checkRuns: [], statuses: [st("pending", PARK, 240)] }], { now: NOW, ...o }).rows[0];
@@ -204,4 +215,52 @@ test("land-stall measure: the open list's train bodies decide the cars (no extra
   assert.equal(v.ok, true, v.error);
   assert.deepEqual(v.stalls.map((x) => x.line.split(":")[0]), ["LAND-STALL #3 unmoved 3h", "LAND-STALL #8500 unmoved 3h"]);
   assert.equal(seen.some((p) => /^pulls\/\d+$/.test(p)), false);
+});
+
+test("EXCLUDED: a land PR named in the newest train's dropped list for EXCLUDE_MIN prints that line", () => {
+  assert.equal(EXCLUDE_MIN, 30);
+  const why = "alone in a red train at this head";
+  const dropped = `## Not in this train\n\n- #3: ${why}\n## Notes\n- #9: ignored`;
+  const train = (age) => trainOf(9000, [], { created_at: ago(age), body: `${trainOf(9000, []).body}\n${dropped}` });
+  const hit = stalls({ open: [land(3, { updated_at: ago(5) }), train(40)], now: NOW });
+  assert.deepEqual(hit.filter((x) => x.kind === "excluded").map((x) => x.line), [`EXCLUDED #3 40m: ${why}`]);
+  assert.equal(hit.some((x) => x.line.startsWith("LAND-STALL #3 ")), false, "a fresh gate that was left out is EXCLUDED, not silence and not LAND-STALL");
+  assert.equal(footer(hit), "= land-stall 1 stall(s) (0 land unmoved, 0 clean-unarmed, 0 stale-gate, 1 excluded, trains ok, 0 queued)");
+  const young = stalls({ open: [land(3), train(10)], now: NOW });
+  assert.equal(young.some((x) => x.line.startsWith("EXCLUDED ")), false, "under EXCLUDE_MIN the drop is not a stall yet");
+  const replaced = stalls({ open: [land(3, { updated_at: ago(90) }), train(40)], now: NOW });
+  assert.equal(replaced.some((x) => x.line.startsWith("LAND-STALL #3 ")), false);
+  assert.equal(replaced.find((x) => x.kind === "excluded").line, `EXCLUDED #3 40m: ${why}`);
+});
+
+test("#9184 row 8 STALL-IDLE: green cars with no train open > STALL_IDLE_MIN, one line, oldest first; row 6b CONFIG-WAIT lists config=FAIL cars", () => {
+  const pr = (number, extra = {}) => ({ number, title: `pr ${number}`, draft: false, head: { sha: `${number}`, ref: `claude/${number}` }, labels: [{ name: "land" }], updated_at: ago(1), created_at: ago(500), ...extra });
+  const PASS = "= merge-gate passed — ok tip=83e211083cd7";
+  const CONFIG = "= merge-gate refused — open=ok plan=ok ci=ok config=FAIL base=ok";
+  // #1 green 40 min (re-gated 2 min ago: the run's first green counts); #2 green 50 min; the last train closed 35 min
+  // ago, so both have waited 35 min with no train open;
+  // #3 refused on config 3 h (re-posted 5 min ago); #4 waiting on CI (not green).
+  const statuses = {
+    1: [st("success", PASS, 2), st("failure", REFUSED, 40), st("failure", CONFIG, 90)],
+    2: [st("success", PASS, 50)],
+    3: [st("failure", CONFIG, 5), st("failure", CONFIG, 180)],
+    4: [st("pending", "= merge-gate waiting — ci=WAIT", 50)],
+  };
+  assert.equal(Math.round(idleMinutes(statuses[1], null, NOW)), 40);
+  assert.equal(Math.round(idleMinutes(statuses[2], ago(20), NOW)), 20);
+  assert.equal(idleMinutes(statuses[3], ago(20), NOW), null);
+  assert.equal(Math.round(configWaitMinutes(statuses[3], NOW)), 180);
+  assert.equal(configWaitMinutes(statuses[1], NOW), null);
+  const open = [pr(1), pr(2), pr(3), pr(4)];
+  const recentTrains = [{ number: 9, head: { ref: "train/abc" }, created_at: ago(60), closed_at: ago(35) }];
+  const s = stalls({ open, statuses, recentTrains, now: NOW });
+  assert.deepEqual(s.filter((x) => x.kind === "idle" || x.kind === "config").map((x) => x.line), [
+    `STALL-IDLE 35m: no train open; 2 green car(s) waiting > ${STALL_IDLE_MIN}m: #1 35m, #2 35m`,
+    "CONFIG-WAIT 1 car(s) at config=FAIL, waiting on Bryce's config-ok: #3 3h",
+  ]);
+  assert.equal(footer(s), "= land-stall 3 stall(s) (0 land unmoved, 0 clean-unarmed, 0 stale-gate, train idle, cars idle, config wait, 0 queued)");
+  // An open train: no STALL-IDLE (the config wait still prints).
+  const withTrain = stalls({ open: [...open, pr(8, { head: { sha: "8", ref: "train/x" }, labels: [] })], statuses, recentTrains, now: NOW });
+  assert.deepEqual(withTrain.filter((x) => x.kind === "idle").length, 0);
+  assert.equal(withTrain.filter((x) => x.kind === "config").length, 1);
 });

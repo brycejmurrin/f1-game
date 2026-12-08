@@ -78,7 +78,7 @@ test("browser MCP launches prefer cached exact pins while retaining cold-cache d
     fs.mkdirSync(path.join(dir, "tests/data"), { recursive: true });
     fs.copyFileSync(path.join(ROOT, record), path.join(dir, record));
     fs.mkdirSync(path.dirname(packageBin), { recursive: true });
-    for (const name of ["playwright-mcp.sh", "chrome-devtools-mcp.sh"]) fs.copyFileSync(path.join(ROOT, "tools/mcp", name), path.join(mcp, name));
+    for (const name of ["playwright-mcp.sh", "chrome-devtools-mcp.sh", "npx-pin.sh"]) fs.copyFileSync(path.join(ROOT, "tools/mcp", name), path.join(mcp, name));
     fs.writeFileSync(path.join(mcp, "mcp-preflight.sh"), "mcp_preflight() { :; }\n");
     const stub = (name, source) => fs.writeFileSync(path.join(bin, name), "#!/bin/bash\n" + source, { mode: 0o755 });
     stub("npx", 'printf "%s\\n" "$@" > "$LAUNCH_LOG"\n');

@@ -96,6 +96,172 @@ test("hosted canary rejects an Apex restart between the probe and the contract",
   assert.deepEqual(result.activation.issues, [{severity: "fail", code: "apex_probe_connection_changed"}]);
 });
 
+test("opt-in harness canary verifies live reads and scoped provider access without returning payloads", async () => {
+  const issueRoute = "apex_tools__apex_harness_issue";
+  const inboxRoute = "apex_tools__apex_harness_inbox";
+  const sessionsRoute = "apex_tools__apex_harness_sessions";
+  const outcomes = [];
+  for (const scenario of ["configuration", "provider_empty", "missing_inbox", "missing_cli", "dry_run", "denied", "claude_registry", "claude_live", "unsupported"]) {
+    const {tools, receipt} = hostedCanaryFixture();
+    const paths = scenario === "missing_inbox" ? [issueRoute, sessionsRoute] : [issueRoute, inboxRoute, sessionsRoute];
+    tools.push(...paths.map(name => ({name, inputSchema: {type: "object", properties: {}}})));
+    const calls = [];
+    const claude = scenario.startsWith("claude_");
+    const provider = claude ? "claude-cloud" : scenario === "unsupported" ? "grok-cloud"
+      : ["provider_empty", "denied"].includes(scenario) ? "cursor-cloud" : undefined;
+    const account = claude ? "a" : undefined;
+    const client = {
+      listTools: async () => ({tools}),
+      callTool: async ({name, arguments: args}, _schema, options) => {
+        if (name === "f1_gateway_contract") {
+          const native = receipt();
+          native.families.find(family => family.name === "apex-tools").count += paths.length;
+          return {structuredContent: native};
+        }
+        if (CANARY_CALLS.has(name)) return {structuredContent: CANARY_CALLS.get(name).body};
+        calls.push([name, args, options.timeout]);
+        if (name === issueRoute) return {structuredContent: {ok: true, issue: {number: 8679, state: "open", body: "private fixture"},
+          evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}}};
+        if (name === inboxRoute) {
+          const body = {ok: true, issue: {number: 8679}};
+          if (scenario === "missing_cli") return {isError: true, structuredContent: {ok: false, error: "cli_unavailable", message: "private fixture"}};
+          if (scenario === "dry_run") return {structuredContent: {...body, dryRun: true}};
+          return {structuredContent: {...body, untrustedData: true, scanned: 1, items: [{message: "private fixture"}], malformed: []}};
+        }
+        const readiness = claude ? {check: "registered_references", state: "empty", live: scenario === "claude_live"} : args.probe
+          ? {check: "scoped_list", ...(scenario === "unsupported" ?
+            {state: "unsupported", error: "provider_unsupported", next: "Install Grok Build 2.x."} :
+            {state: scenario === "denied" ? "auth_denied" : "empty"})}
+          : {check: "configuration", state: "unchecked"};
+        return {structuredContent: {ok: true, operations: ["capabilities"], providers: [{provider: provider ?? "cursor-cloud", account, readiness}]}};
+      },
+    };
+    const report = await checkHostedCanary(client, CANARY_HEAD, {checkHarness: !provider, harnessProvider: provider, harnessAccount: account});
+    const expectedCalls = paths.map(name => [name, name === issueRoute ? {issueNumber: 8679} :
+      name === inboxRoute ? {limit: 1} : {operation: "capabilities", ...(provider && {provider, probe: true}), ...(account && {account})}, 45000]);
+    assert.deepEqual(calls, expectedCalls);
+    assert.equal(JSON.stringify(report).includes("private fixture"), false);
+    if (scenario === "unsupported") assert.equal(report.probes.at(-1).next, "Install Grok Build 2.x.");
+    outcomes.push([report.ok, ...report.probes.slice(-3).map(({status, reason}) => reason ?? status)]);
+  }
+  assert.deepEqual(outcomes, [
+    [true, "pass", "pass", "pass"],
+    [true, "pass", "pass", "pass"],
+    [false, "pass", "unavailable", "pass"],
+    [false, "pass", "cli_unavailable", "pass"],
+    [false, "pass", "unexpected_response", "pass"],
+    [false, "pass", "pass", "auth_denied"],
+    [true, "pass", "pass", "pass"],
+    [false, "pass", "pass", "unexpected_response"],
+    [false, "pass", "pass", "provider_unsupported"],
+  ]);
+  await assert.rejects(checkHostedCanary({}, CANARY_HEAD, {harnessProvider: "claude-cloud"}), /--harness-account/);
+});
+
+test("hosted canary verifies capture worker identity and reports occupancy separately", async () => {
+  const worker = "f1_pilot_capture_worker_status";
+  const head = "b".repeat(40);
+  const outcomes = [];
+  for (const scenario of ["not_checked", "route_unavailable", "request_failed", "unexpected_response",
+    "checkout_mismatch", "freshness_unverified", "occupied", "idle"]) {
+    const { tools, receipt } = hostedCanaryFixture();
+    if (scenario !== "route_unavailable") tools.push({ name: worker, inputSchema: { type: "object" } });
+    const calls = [];
+    const client = {
+      listTools: async () => ({ tools }),
+      callTool: async ({ name, arguments: args }) => {
+        if (name === "f1_gateway_contract") {
+          const native = receipt();
+          if (scenario !== "route_unavailable") native.families.find(({ name }) => name === "gateway").count++;
+          return { structuredContent: native };
+        }
+        if (name !== worker) return { structuredContent: CANARY_CALLS.get(name).body };
+        calls.push(args);
+        if (scenario === "request_failed") throw new Error("private route detail");
+        const checkout = scenario === "unexpected_response" ? "private identity" : scenario === "checkout_mismatch" ? CANARY_HEAD : head;
+        return { structuredContent: { ok: true, lock: { held: scenario === "occupied" }, browserJob: null,
+          server: { checkout, startedAt: CANARY_START, stale: scenario === "freshness_unverified" } } };
+      },
+    };
+    const result = await checkHostedCanary(client, CANARY_HEAD, scenario === "not_checked" ? {} : { expectedCaptureCheckout: head });
+    const { status, reason, occupied } = result.captureActivation;
+    outcomes.push([result.ok, status, reason ?? occupied ?? null, calls, JSON.stringify(result).includes("private")]);
+  }
+  assert.deepEqual(outcomes, [
+    [true, "not_checked", null, [], false],
+    [false, "fail", "route_unavailable", [], false],
+    [false, "fail", "request_failed", [{}], false],
+    [false, "fail", "unexpected_response", [{}], false],
+    [false, "fail", "checkout_mismatch", [{}], false],
+    [false, "fail", "freshness_unverified", [{}], false],
+    [true, "pass", true, [{}], false],
+    [true, "pass", false, [{}], false],
+  ]);
+});
+
+test("post-deploy canary reports independent Cloud, App, browser, and named account observations", async () => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const capture = "f1_pilot_capture_worker_status", browser = "f1_gateway_browser_status";
+  const issue = "apex_tools__apex_harness_issue", inbox = "apex_tools__apex_harness_inbox", sessions = "apex_tools__apex_harness_sessions";
+  tools.push(...[capture, browser, issue, inbox, sessions].map(name => ({name, inputSchema: {type: "object"}})));
+  const captureHead = "b".repeat(40);
+  const checks = [];
+  const client = {
+    listTools: async () => ({tools}),
+    callTool: async ({name, arguments: args}) => {
+      checks.push([name, args]);
+      const native = name === "f1_gateway_contract" && receipt();
+      if (native) {
+        native.families.find(row => row.name === "gateway").count += 2;
+        native.families.find(row => row.name === "apex-tools").count += 3;
+        return {structuredContent: native};
+      }
+      const claude = args.provider === "claude-cloud";
+      const body = {
+        [capture]: {ok: true, server: {checkout: captureHead, startedAt: CANARY_START, stale: false}, lock: {held: false}, browserJob: null},
+        [browser]: {target: "apex", readiness: "blocked", owner: {family: "playwright-official", jobId: "private job"},
+          ownerReceipt: "private receipt", debuggerAttached: false, host: {lockHeld: true}},
+        [issue]: {ok: true, issue: {number: 8679, state: "open"}, evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}},
+        [inbox]: {ok: true, untrustedData: true, issue: {number: 8679}, scanned: 0, items: [], malformed: []},
+        [sessions]: {ok: true, operations: ["capabilities"], providers: [{provider: args.provider, account: args.account,
+          readiness: claude ? {check: "registered_references", state: "populated", live: false} : {check: "scoped_list", state: "empty"}}]},
+      }[name] ?? CANARY_CALLS.get(name)?.body;
+      return {structuredContent: body};
+    },
+  };
+  const version = "cecfgver_" + "a".repeat(32);
+  const cloud = {source_config_version_id: version, latest_published_config_version_id: version};
+  const hostToolNames = tools.map(({name}) => "mcp__codex_apps__f1_cloud_mcp_1_19_" + name);
+  const harnessTargets = [{provider: "cursor-cloud", account: "a"}, {provider: "claude-cloud", account: "b"}];
+  const options = {expectedCaptureCheckout: captureHead, harnessTargets, postDeployEvidence: {cloud, hostToolNames}};
+  const report = await checkHostedCanary(client, CANARY_HEAD, options);
+  assert.equal(report.ok, true);
+  assert.equal(report.captureActivation.checkout, captureHead);
+  assert.equal(report.postDeploy.cloud.status, "pass");
+  assert.equal(report.postDeploy.appCatalog.verdict, "match");
+  assert.deepEqual(report.postDeploy.gatewayBrowser,
+    {status: "pass", occupied: true, ownerFamily: "playwright-official", debuggerAttached: false, lockHeld: true});
+  assert.equal(JSON.stringify(report).includes("private"), false);
+  assert.deepEqual(report.probes.filter(row => row.name === sessions).map(({target, access, state}) => [target, access, state]), [
+    [harnessTargets[0], "scoped_list", "empty"],
+    [harnessTargets[1], "registered_references", "populated"],
+  ]);
+  assert.deepEqual(checks.filter(([name]) => [issue, inbox, sessions].includes(name)), [
+    [issue, {issueNumber: 8679}], [inbox, {limit: 1}],
+    ...harnessTargets.map(target => [sessions, {operation: "capabilities", probe: true, ...target}]),
+  ]);
+  const drift = await checkHostedCanary(client, CANARY_HEAD, {...options, postDeployEvidence: {
+    cloud: {...cloud, latest_published_config_version_id: "cecfgver_" + "b".repeat(32)}, hostToolNames: hostToolNames.slice(1),
+  }});
+  assert.equal(drift.ok, false);
+  assert.equal(drift.activation.ok, true);
+  assert.equal(drift.postDeploy.cloud.status, "outdated");
+  assert.equal(drift.postDeploy.appCatalog.verdict, "drift");
+  assert.deepEqual(drift.postDeploy.appCatalog.missingFromHost.rows, [tools[0].name]);
+  await assert.rejects(checkHostedCanary(client, CANARY_HEAD, {...options, harnessTargets: [harnessTargets[0], harnessTargets[0]]}),
+    /Duplicate harness target/);
+});
+
 test("hosted canary bounds a stalled initialized notification and releases its session", async t => {
   const server = new Server({name: "canary-stall", version: "1"}, {capabilities: {tools: {}}});
   const transport = new StreamableHTTPServerTransport({sessionIdGenerator: randomUUID, enableJsonResponse: true});

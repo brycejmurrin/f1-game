@@ -1,6 +1,7 @@
 /* CareerExperience / ResultsStory: real save and canonical verdict presentation.
  * No browser: validates source-of-truth gates and retirement/points edge cases. */
 import test from "node:test";
+import { absSrc } from "../helpers/abs-src.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -24,7 +25,17 @@ function predicateSrc(src) {
     if (i < 0) throw new Error("missing " + decl);
     return src.slice(i, src.indexOf("\n", i));
   };
-  return line("const cleanRace = ") + "\n" + line("const ahead = ");
+  return line("const scored = ") + "\n" + line("const cleanRace = ") + "\n" + line("const ahead = ");
+}
+
+// Career.objectiveMet lives in the LAZY_CAREER module (career-objectives.js, #9277 m2); career.js hands it its own
+// scored / cleanRace / ahead, so build it the same way from career.js's predicate lines.
+function objectiveMetOf(careerSrc) {
+  const ctx = vm.createContext({ M4: { clamp: (v, a, b) => Math.min(b, Math.max(a, v)) } });
+  const src = fs.readFileSync(new URL("../../js/career/career-objectives.js", import.meta.url), "utf8");
+  vm.runInContext(src + "\n;globalThis.CareerObjectives = CareerObjectives;", ctx, { filename: absSrc("js/career/career-objectives.js") });
+  const preds = vm.runInContext(predicateSrc(careerSrc) + "\n({ scored, cleanRace, ahead })", ctx);
+  return ctx.CareerObjectives.create(preds).objectiveMet;
 }
 
 test("career garage decoration is gated by live flow, not a loaded save", () => {
@@ -139,12 +150,8 @@ test("totals pins stay on today's outputs, and a missing tally goes through Care
 });
 
 test("the pause card's career brief reads Career.objectiveMet on settleRound's ctx, live", async () => {
-  const { fnSource } = await import("../helpers/fn-source.mjs");
   const careerSrc = fs.readFileSync(new URL("../../js/career/career.js", import.meta.url), "utf8");
-  const objectiveMet = vm.runInContext(
-    predicateSrc(careerSrc) + "\n(" + fnSource(careerSrc, "function objectiveMet(") + ")",
-    vm.createContext({}),
-  );
+  const objectiveMet = objectiveMetOf(careerSrc);
   // objectiveStatus reads it off the façade and says nothing without it.
   assert.match(careerSrc, /objectiveLabel, objectiveMet, prizeFor, settleRound/, "Career exports objectiveMet");
   let live = true, obj = { type: "finish", value: 6 };
@@ -186,14 +193,8 @@ test("the pause card's career brief reads Career.objectiveMet on settleRound's c
 });
 
 test("pause-card brief keeps a retired team-mate in order (not last-by-absence)", async () => {
-  const { fnSource } = await import("../helpers/fn-source.mjs");
-  const { absSrc } = await import("../helpers/abs-src.mjs");
   const careerSrc = fs.readFileSync(new URL("../../js/career/career.js", import.meta.url), "utf8");
-  const objectiveMet = vm.runInContext(
-    predicateSrc(careerSrc) + "\n(" + fnSource(careerSrc, "function objectiveMet(") + ")",
-    vm.createContext({}),
-    { filename: absSrc("js/career/career.js") },
-  );
+  const objectiveMet = objectiveMetOf(careerSrc);
   const c = { team: "haas", season: { round: 1 } };
   const { career } = boot({
     Teams: { POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1] },

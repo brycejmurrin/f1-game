@@ -104,7 +104,7 @@ export function normalizeSurveyTracks(args = {}, known = null) {
 }
 
 /** Partition circuit-qualified targets before any browser is started. */
-export function buildSurveyPlans(args, tracks) {
+export function buildSurveyPlans(args, tracks, planOptions) {
   if (args.locations && (!Array.isArray(args.locations) || !args.locations.length || args.locations.length > 32 || new Set(args.locations).size !== args.locations.length)) throw new Error('locations must contain 1..32 unique ids');
   if (args.locations && tracks.length > 1) for (const id of args.locations) {
     if (typeof id !== 'string' || !tracks.some(track => id.startsWith(track + '/'))) throw new Error('Location does not match a selected track: ' + id);
@@ -112,7 +112,7 @@ export function buildSurveyPlans(args, tracks) {
   const plans = new Map(tracks.map(track => {
     const locations = args.locations?.filter(id => tracks.length === 1 || id.startsWith(track + '/'));
     if (locations && !locations.length) throw new Error('No locations selected for ' + track);
-    return [track, buildTrackShotSurveyPlan({ ...args, track, ...(locations ? { locations, tracks: [track] } : {}) })];
+    return [track, buildTrackShotSurveyPlan({ ...args, track, ...(locations ? { locations, tracks: [track] } : {}) }, planOptions)];
   }));
   if (args.select) {
     if (!Array.isArray(args.select) || !args.select.length || args.select.length > 32) throw new Error('select must contain 1..32 shot names');
@@ -136,13 +136,33 @@ export function assertUniqueShotNames(shots) {
   return shots;
 }
 
+/** Keep the first occurrence and reserve already-requested names before adding suffixes. */
+function disambiguateShotNames(shots) {
+  const reserved = new Set(shots.map(({ name }) => name));
+  const used = new Set();
+  return shots.map((shot) => {
+    const base = shot.name;
+    let name = base;
+    if (used.has(name)) {
+      let n = 2;
+      do {
+        const suffix = `--${n++}`;
+        name = base.slice(0, 80 - suffix.length) + suffix;
+      } while (used.has(name) || reserved.has(name));
+    }
+    used.add(name);
+    return name === base ? shot : { ...shot, name };
+  });
+}
+
 /** Machine-readable plan for a survey run (no I/O). */
-export function buildTrackShotSurveyPlan(args = {}) {
+export function buildTrackShotSurveyPlan(args = {}, { disambiguateNames = false } = {}) {
+  const finalizeNames = disambiguateNames ? disambiguateShotNames : assertUniqueShotNames;
   if (args.location && args.locations) throw new Error('Use location or locations, not both');
   if (args.locations) {
     if (!Array.isArray(args.locations) || !args.locations.length || args.locations.length > 32 || new Set(args.locations).size !== args.locations.length) throw new Error('locations must contain 1..32 unique ids');
     const shots = args.locations.flatMap(location => scenarioShots({ ...args, locations: undefined, location }));
-    const plan = buildTrackShotSurveyPlan({ ...args, location: undefined, locations: undefined, angles: undefined, weathers: undefined, camera: undefined, preset: 'custom', shots });
+    const plan = buildTrackShotSurveyPlan({ ...args, location: undefined, locations: undefined, angles: undefined, weathers: undefined, camera: undefined, preset: 'custom', shots }, { disambiguateNames });
     plan.shots.sort((a, b) => a.tod.localeCompare(b.tod) || String(a.weather).localeCompare(String(b.weather)));
     return plan;
   }
@@ -182,13 +202,12 @@ export function buildTrackShotSurveyPlan(args = {}) {
       };
     });
     if (shots.length > MAX_SURVEY_SHOTS) throw new Error(`shots max ${MAX_SURVEY_SHOTS}`);
-    assertUniqueShotNames(shots);
     return {
       preset: presetKey,
       label,
       sheetName: normLabel(args.sheetName ?? `${label}-panel`),
       cols: Number(args.cols) || 0,
-      shots,
+      shots: finalizeNames(shots),
     };
   }
 
@@ -228,14 +247,12 @@ export function buildTrackShotSurveyPlan(args = {}) {
   if (shots.length > MAX_SURVEY_SHOTS) {
     throw new Error(`survey would take ${shots.length} shots (max ${MAX_SURVEY_SHOTS}); lower count or use one cam`);
   }
-  assertUniqueShotNames(shots);
-
   return {
     preset: presetKey,
     label,
     sheetName: normLabel(args.sheetName ?? `${label}-panel`),
     cols: Number(args.cols) || 0,
-    shots,
+    shots: finalizeNames(shots),
   };
 }
 
@@ -261,7 +278,7 @@ export function shotPngPath(outDir, name) {
 /** Split planned shots into already-on-disk (resume) vs still needed. */
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** Structural PNG check (signature, IHDR with a real size, every chunk's CRC, a closing IEND). Existence is not
+/** Structural PNG check (signature, IHDR with a real size, chunk CRCs, IDAT data and a closing IEND). Existence is not
  *  evidence: a truncated or text-filled file used to count as a finished cell on resume (#1982). Pixels are not
  *  decoded; that stays the capture's own spread/kb score. -> null when sound, else the reason. */
 export function pngProblem(file) {
@@ -272,7 +289,7 @@ export function pngProblem(file) {
 
 export function pngBytesProblem(buf) {
   if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIG)) return "not a PNG (bad signature)";
-  let off = 8, first = true, sawEnd = false;
+  let off = 8, first = true, sawData = false;
   while (off + 12 <= buf.length) {
     const len = buf.readUInt32BE(off);
     const type = buf.toString("latin1", off + 4, off + 8);
@@ -282,9 +299,13 @@ export function pngBytesProblem(buf) {
     first = false;
     if (zlib.crc32(buf.subarray(off + 4, off + 8 + len)) !== buf.readUInt32BE(off + 8 + len)) return `bad CRC in a ${type} chunk`;
     off += 12 + len;
-    if (type === "IEND") { sawEnd = true; break; }
+    if (type === "IDAT" && len > 0) sawData = true;
+    if (type === "IEND") {
+      if (len !== 0) return "IEND chunk must be empty";
+      return sawData ? null : "no IDAT image data";
+    }
   }
-  return sawEnd ? null : "no IEND chunk (truncated)";
+  return "no IEND chunk (truncated)";
 }
 
 /** Split a plan into cells to capture and cells already on disk. A cell only counts as resumed when its PNG is
@@ -313,10 +334,13 @@ export function scoreShotFindings(shot = {}) {
   const flags = [];
   const spread = Number(shot.spread);
   const kb = Number(shot.kb);
+  const image = shot.png || shot.file;
   if (Number.isFinite(spread) && spread < 5) flags.push("low_spread");
   if (Number.isFinite(spread) && spread < 2) flags.push("near_blank");
-  if (Number.isFinite(kb) && kb < 80) flags.push("tiny_png");
-  if (Number.isFinite(kb) && kb > 2500) flags.push("huge_png");
+  if ((!image || /\.png$/i.test(image)) && Number.isFinite(kb)) {
+    if (kb < 80) flags.push("tiny_png");
+    if (kb > 2500) flags.push("huge_png");
+  }
   return flags;
 }
 
@@ -352,6 +376,8 @@ export function writeSurveyFindings(outDir, meta) {
     captured: shots.length,
     failed: meta.failed ?? (Array.isArray(meta.failures) ? meta.failures.length : 0),
     failures: meta.failures,
+    error: meta.error,
+    unattempted: meta.unattempted,
     flagged: flagged.length,
     shots,
     panel: meta.panelPng || null,
@@ -365,6 +391,7 @@ export function writeSurveyFindings(outDir, meta) {
 
 const galleryTrack = (row) => row.actualTrack || row.state?.info?.track || row.track || "Unknown track";
 const failedCount = (row) => Math.max(Number(row.failed) || 0, Array.isArray(row.failures) ? row.failures.length : 0, row.error ? 1 : 0);
+const unattemptedLabel = (count) => count ? ` · ${count} unattempted` : "";
 const galleryPath = (outDir, file) => {
   const relative = path.isAbsolute(file) ? path.relative(outDir, file) : file;
   return relative.split(path.sep).map(encodeURIComponent).join("/");
@@ -404,11 +431,12 @@ export function writeCompareIndex(outDir, meta) {
     if (!cards.length && track.panel) cards.push(screenshotCard({ title: "Contact sheet", image: galleryPath(outDir, track.panel) }));
     const failures = [...(track.failures || []), ...(track.error ? [track.error] : [])];
     return { title: track.label || title, cards, links: links.join(" "),
-      description: `${track.captured ?? track.shots?.length ?? 0} captured · ${Math.max(Number(track.failed) || 0, failures.length)} failed`,
+      description: `${track.captured ?? track.shots?.length ?? 0} captured · ${Math.max(Number(track.failed) || 0, failures.length)} failed${unattemptedLabel(track.unattempted?.length)}`,
       extra: failures.length ? `<details><summary>Capture failures</summary><pre>${galleryEscape(JSON.stringify(failures, null, 2))}</pre></details>` : "",
     };
   });
-  const html = renderGallery({ title: `Track surveys — ${meta.label || "compare"}`, summary: `${tracks.length} track(s) · ${tracks.reduce((n, t) => n + (t.captured ?? t.shots?.length ?? 0), 0)} captured · ${tracks.reduce((n, t) => n + failedCount(t), 0)} failed · preset ${meta.preset || "custom"}`, groups });
+  const unattempted = tracks.reduce((n, track) => n + (track.unattempted?.length || 0), 0);
+  const html = renderGallery({ title: `Track surveys — ${meta.label || "compare"}`, summary: `${tracks.length} track(s) · ${tracks.reduce((n, t) => n + (t.captured ?? t.shots?.length ?? 0), 0)} captured · ${tracks.reduce((n, t) => n + failedCount(t), 0)} failed${unattemptedLabel(unattempted)} · preset ${meta.preset || "custom"}`, groups });
   fs.mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, "index.html");
   fs.writeFileSync(file, html);

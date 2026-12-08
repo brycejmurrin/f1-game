@@ -271,3 +271,39 @@ test("pit-complex counters and the preflight tri-state stay put on hungaroring a
     "superseded by the pit complex": 27,
   });
 });
+
+// SceneryGuards.lapRuns — #7927 m3d (#7668 rows 16, 18): the one lap-run node
+// mask buildSteps' spectatorFence dedupes its catch-fence runs with. Pins the
+// node span of a plain run, a run across the start line (s1 > 1), a full lap
+// (every node with wholeLap, one node without), and per-side mark/covered.
+function loadLapRuns() {
+  const sandbox = { console, Math, Array, Object, Number, Map, Set, Float32Array, Float64Array, Uint8Array, Uint32Array };
+  sandbox.window = sandbox;
+  const ctx = vm.createContext(sandbox);
+  for (const rel of ["js/core/log.js", "js/core/mat4.js", "js/track/scenery/guards.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(ROOT, rel), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(rel) });
+  }
+  return sandbox;
+}
+
+const LapGuards = loadLapRuns().SceneryGuards;
+const LAP_N = 100;
+
+test("range: node span of a plain run, a wrapped run and a full lap", () => {
+  const runs = LapGuards.lapRuns(LAP_N);
+  assert.deepEqual({ ...runs.range(0.1, 0.2) }, { k0: 10, span: 10 });
+  assert.deepEqual({ ...runs.range(0.97, 1.03) }, { k0: 97, span: 6 });
+  assert.deepEqual({ ...runs.range(0, 1) }, { k0: 0, span: 0 });
+  assert.deepEqual({ ...runs.range(0, 1, true) }, { k0: 0, span: LAP_N - 1 });
+});
+
+test("mark / covered: per side, wrapping, full lap", () => {
+  const runs = LapGuards.lapRuns(LAP_N);
+  runs.mark(0.97, 1.03, 1);
+  assert.equal(runs.covered(0, 0, 1), true);
+  assert.equal(runs.covered(99, 0, 1), true);
+  assert.equal(runs.covered(4, 10, 1), false);
+  assert.equal(runs.covered(0, 0, -1), false);
+  runs.mark(0, 1, -1);
+  for (let k = 0; k < LAP_N; k++) assert.equal(runs.covered(k, 0, -1), true);
+});

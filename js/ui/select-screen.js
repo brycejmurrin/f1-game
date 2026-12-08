@@ -274,9 +274,8 @@ const restoreMenuAfterGraphicsReset = () => {
   };
   closeDialog($("race-settings"));
   closeDialog($("loading"));
-  if (els.select) els.select.hidden = true;
+  Screens.go("overlay", { hide: ["select"] });   // one screen writer (#7924 m8a)
   if (els.overlay) {
-    els.overlay.hidden = false;
     if ("inert" in els.overlay) els.overlay.inert = false;
     els.overlay.removeAttribute("aria-hidden");
     delete els.overlay.dataset.homeReady;
@@ -597,19 +596,18 @@ els.selTracks.addEventListener("keydown", (e) => {
 
 // ESCAPE IN THE SEARCH FIELD CLEARS THE SEARCH FIRST. TopModal's Escape
 // (js/ui/modal.js, document/capture) presses #select's BACK door, so with text
-// typed it threw away the whole picker instead of the query. Window CAPTURE,
-// not a listener on the input: document-capture runs before anything at the
-// target, so only window-capture is early enough. An empty field (or an IME
-// composition, where Escape cancels the candidate) lets the key through.
-window.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.isComposing || e.defaultPrevented) return;
+// typed it threw away the whole picker instead of the query. A claim on
+// TopModal's window-capture Escape registry (#7924 m8), not a listener on the
+// input: document-capture runs before anything at the target. An empty field
+// (or an IME composition, where Escape cancels the candidate) lets the key through.
+window.TopModal?.claimEscape((e) => {
+  if (e.isComposing || e.defaultPrevented) return false;
   const t = e.target;
-  if (!t || t.id !== "sel-track-search" || !t.value) return;
+  if (!t || t.id !== "sel-track-search" || !t.value) return false;
   t.value = "";
   applyTrackSearch("", true);
-  e.preventDefault();
-  e.stopPropagation();
-}, true);
+  return true;
+});
 
 const normalTrackQuery = () => trackQuery.trim().toLocaleLowerCase();
 function trackSearchText(t, group) {
@@ -712,7 +710,7 @@ function trackFilterBar() {
     // querySelector('[data-filter=…]'), and a plain dataset write is enough in
     // browsers but not in the mini-dom unit harness (no dataset↔attr sync).
     b.setAttribute("data-filter", id);
-    b.setAttribute("aria-pressed", visibleTrackFilter() === id ? "true" : "false");
+    Dom.paintPressed(b, visibleTrackFilter() === id);
     b.tabIndex = visibleTrackFilter() === id ? 0 : -1;
     b.textContent = label;
     b.onclick = (e) => {
@@ -720,11 +718,7 @@ function trackFilterBar() {
       setTrackFilter(id, true);
     };
     b.onkeydown = (e) => {
-      let next = null;
-      if (e.key === "ArrowRight") next = (index + 1) % filters.length;
-      else if (e.key === "ArrowLeft") next = (index - 1 + filters.length) % filters.length;
-      else if (e.key === "Home") next = 0;
-      else if (e.key === "End") next = filters.length - 1;
+      const next = Dom.rovingStep(e.key, index, filters.length);
       if (next == null) return;
       e.preventDefault(); e.stopPropagation();
       setTrackFilter(filters[next][0], true);
@@ -909,7 +903,7 @@ function buildSelect(opts) {
       mountedToolbar().querySelectorAll("[data-filter]").forEach((b) => {
         const on = b.dataset.filter === vis;
         b.classList.toggle("active", on);
-        b.setAttribute("aria-pressed", on ? "true" : "false");
+        Dom.paintPressed(b, on);
         b.tabIndex = on ? 0 : -1;
       });
     } else mountToolbar(trackFilterBar());
@@ -928,7 +922,7 @@ function buildSelect(opts) {
       for (const row of tileCache.rows) {
         const on = row.dataset.trackIdx === String(G.trackIdx);
         row.classList.toggle("active", on);
-        row.setAttribute("aria-pressed", on ? "true" : "false");
+        Dom.paintPressed(row, on);
         row.hidden = false;
         els.selTracks.appendChild(row);
       }
@@ -939,7 +933,7 @@ function buildSelect(opts) {
       const row = trackTile(t, i, { active: i === G.trackIdx, calIds });
       row.dataset.trackGroup = g;
       row.dataset.search = trackSearchText(t, grp);
-      row.setAttribute("aria-pressed", i === G.trackIdx ? "true" : "false");
+      Dom.paintPressed(row, i === G.trackIdx);
       if (favs.includes(t.id)) row.dataset.fav = "1";   // the ♥ badge (css/menus.css) — no DOM of its own
       if (ttc) {
         const board = liveBoard(t);
@@ -970,7 +964,7 @@ function buildSelect(opts) {
         els.selTracks.querySelectorAll(".track-row").forEach((r) => {
           const on = r.dataset.trackIdx === String(i);
           r.classList.toggle("active", on);
-          r.setAttribute("aria-pressed", on ? "true" : "false");
+          Dom.paintPressed(r, on);
         });
         updateTrackPreview();
         // The still IS the preview — nothing is shown behind the sheet. But once

@@ -1710,3 +1710,50 @@ test("a binary that goes quiet still fails, 15 s after its last byte (#5886)", a
   await link.advance(1500);
   assert.equal(link.P.ensure("george"), "failed", "15 s with no progress fails the fetch, so the retry window applies");
 });
+
+// AudioHost (#7407 item 1 c, batch #7934 m5): RadioVoice hands VoicePack the engine's record as a
+// thunk; the pack's clock and context generation read it, not the GameAudio global (a stale fake here).
+test("VoicePack reads its clock and context generation from the AudioHost record", async (t) => {
+  for (const outcome of ["played", "rebuilt"]) {
+    await t.test(outcome, async () => {
+      const man = { binary: integrity(8), clips: { "car left": [0, 4, 0.5] } };
+      let gen = 1, resolveDecode; const ats = [];
+      const host = { now: () => 5, ctxGen: () => gen };
+      const sb = sandbox(["js/audio/voice-pack.js"], {
+        GameAudio: { now: () => 0, ctxGen: () => 1,   // the global never moves: only the host can
+          decodeClip: () => new Promise((resolve) => { resolveDecode = resolve; }),
+          radioVoice: (_parts, at) => { ats.push(at); return { end: at + 0.5, stop() {} }; } },
+        fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(man), arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }),
+      });
+      const p = sb.VoicePack.create({}, { host: () => host }); await p.load("george");
+      assert.equal(p.speak("george", "car left", { channel: "radio", leadS: 0.25 }), true);
+      await new Promise((r) => setImmediate(r));
+      if (outcome === "rebuilt") gen++;   // GameAudio.rebuildCtx() mid-decode, seen through the host
+      resolveDecode({ duration: 0.5 });
+      await new Promise((r) => setImmediate(r));
+      if (outcome === "played") {
+        assert.deepEqual(ats, [5.25], "scheduled on the host clock");
+        assert.equal(p.remaining("radio"), 0.75, "remaining() counts down on the host clock (end 5.75, now 5)");
+      } else {
+        assert.deepEqual(ats, [], "a host generation change drops the stale line");
+        assert.equal(p.busy("radio"), false);
+      }
+      p.stop();
+    });
+  }
+});
+
+test("VoicePack without a host record (or before one binds) keeps the GameAudio global", async () => {
+  const man = { binary: integrity(8), clips: { "car left": [0, 4, 0.5] } };
+  const ats = [];
+  const sb = sandbox(["js/audio/voice-pack.js"], {
+    GameAudio: { now: () => 2, ctxGen: () => 1, decodeClip: () => Promise.resolve({ duration: 0.5 }),
+      radioVoice: (_parts, at) => { ats.push(at); return { end: at + 0.5, stop() {} }; } },
+    fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(man), arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }),
+  });
+  const p = sb.VoicePack.create({}, { host: () => null }); await p.load("george");
+  assert.equal(p.speak("george", "car left", { channel: "radio" }), true);
+  for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(ats, [2.02], "scheduled on the global clock (now + 0.02)");
+  p.stop();
+});

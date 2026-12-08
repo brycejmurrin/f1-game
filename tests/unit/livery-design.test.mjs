@@ -12,8 +12,11 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { fnSource } from "../helpers/fn-source.mjs";
 
 const source = (path) => fs.readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+// lumArr reads LiveryTex.lum at call time (#9201): hand the standalone file the real one.
+let _texLum = null;
+const texLum = () => _texLum || (_texLum = loadAtlas().LT.lum);
 function load(extra = {}) {
-  const ctx = vm.createContext(extra);
+  const ctx = vm.createContext({ LiveryTex: { lum: texLum() }, ...extra });
   vm.runInContext(source("js/car/livery-design.js"), ctx, { filename: absSrc("js/car/livery-design.js") });
   return { ctx, D: vm.runInContext("LiveryDesign", ctx) };
 }
@@ -150,7 +153,7 @@ test("actual car mesh retains geometry and carbon while regional finishes reach 
 test("design fields survive draft, stored livery and live resolver round-trips", () => {
   const hex = (c) => "#" + c.map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("");
   const rgb = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
-  const { ctx } = load({ arrToHex: hex, hexToArr: rgb });
+  const { ctx } = load({ rgbToHex: hex, hexToRgb: rgb });
   vm.runInContext(source("js/car/liveries.js") + source("js/car/custom-liveries.js"), ctx);
   const sheet = source("js/garage/setup-sheet.js");
   vm.runInContext(sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("function csTabId")), ctx);
@@ -200,7 +203,7 @@ function editorFixture() {
   pillRow("TAIL STYLE", "finStyle", ["team", "chevron", "none"], "team");
   Object.defineProperty(spineRow, "nextSibling", { get: () => root.children[root.children.indexOf(spineRow) + 1] });
   const nameRow = dom.document.createElement("label"); root.appendChild(nameRow);
-  ctx.LiveryTex = { tailStyleOf: (id) => (id === "mclaren" ? "chevron" : "diag") };
+  ctx.LiveryTex = { lum: texLum(), tailStyleOf: (id) => (id === "mclaren" ? "chevron" : "diag") };
   editor = E.attach(root, draft, { flush() {}, changed, preview(value) { previews.push(plain(value)); },
     pillRow, spineRow, bodyRow, nameRow, teamId: "mclaren", scrollRoot });
   const click = (text) => { const b = root.querySelectorAll("button").find((b) => b.textContent === text); assert.ok(b, text); assert.ok(!b.disabled, text + " enabled"); b.onclick(); };
@@ -398,14 +401,15 @@ test("TAIL STYLE TEAM names the motif it paints — and the atlas agrees for eve
 // D1: the editor previewed a draft as the team's own scheme (id "default", brand mark palette) and
 // SAVE & FIT stored it under a custom id, so the marks changed colour the moment you saved.
 test("a paint job started from the team's own scheme saves the marks the editor showed, on every team", () => {
-  const A = loadAtlas(), sheet = source("js/garage/setup-sheet.js"), game = source("js/game.js");
+  const A = loadAtlas(), sheet = source("js/garage/setup-sheet.js");
   const ctx = vm.createContext({ LiveryTex: A.LT, Liveries: A.Liveries, Math, Object, Array, String, Number, JSON, parseInt });
-  for (const name of ["hexToArr", "arrToHex"]) vm.runInContext(game.match(new RegExp("^function " + name + "\\(.*$", "m"))[0], ctx);
+  vm.runInContext(source("js/career/save-migrate.js") + source("js/core/store.js").replace(/^const\b/gm, "var")
+    + ";var hexToRgb = GameStore.hexToRgb, rgbToHex = GameStore.rgbToHex;", ctx, { filename: absSrc("js/core/store.js") });
   vm.runInContext(sheet.slice(sheet.indexOf("const LIV_DRAFT_COLORS"), sheet.indexOf("// WHAT EACH ROW ACTUALLY PAINTS")), ctx);
   vm.runInContext(sheet.slice(sheet.indexOf("function livDraftFrom("), sheet.indexOf("function csTabId(")), ctx);
   const run = (code) => vm.runInContext(code, ctx);
   const ops = (team, liv) => JSON.stringify(A.paint(team, liv));
-  const livOf = (d, id) => run(`(d) => Object.assign({ id: ${JSON.stringify(id)}, c1: hexToArr(d.c1), c2: hexToArr(d.c2) }, livDraftTo(d, false))`)(d);
+  const livOf = (d, id) => run(`(d) => Object.assign({ id: ${JSON.stringify(id)}, c1: hexToRgb(d.c1), c2: hexToRgb(d.c2) }, livDraftTo(d, false))`)(d);
   assert.match(sheet, /id: "custom_draft"/, "the live preview resolves the draft under a custom id, as the save does");
   let sensitive = 0;
   for (const t of A.Teams.LIST.filter((x) => !x.legends && x.id !== "custom")) {
@@ -602,7 +606,7 @@ test("editor greys REPEATS / LINE WEIGHT / KEYLINE per layout", () => {
 // One resolved object per live draft (B·H13): setup-sheet replaces livDraftOverride on every effective
 // edit, so the resolver keys on its identity and identity memos downstream (CarWheels.tints) can hit.
 test("a live draft resolves to the same object until the draft is replaced", () => {
-  const { ctx } = load({ arrToHex: () => "#000000", hexToArr: () => [0, 0, 0] });
+  const { ctx } = load({ rgbToHex: () => "#000000", hexToRgb: () => [0, 0, 0] });
   for (const f of ["js/car/liveries.js", "js/car/custom-liveries.js"]) vm.runInContext(source(f), ctx, { filename: absSrc(f) });
   const r = vm.runInContext(`(() => {
     const L = CustomLiveries.create({ store: { get: () => null, rev: 1 } }), team = { id: "ferrari", color: [1, 0, 0], color2: [1, 1, 1] };
@@ -683,4 +687,35 @@ test("SWAP COLOURS on an unset-tint floor design keeps the design off the body c
     assert.deepEqual(plain(after.primary), plain(before.secondary), kind + " primary is the old secondary");
     assert.deepEqual(plain(after.secondary), plain(before.primary), kind + " secondary is the old primary");
   }
+});
+
+// THE ONE sRGB LUMINANCE (#9201 row 9, Gardener #9195). livery-design's lumArr (array guard, 0..1
+// clamp, numeric coercion) and liverytex's lum (0.04045 knee, Rec.709 weights) must agree, and
+// both must match the reference formula below. Read by source so the pin holds before and after
+// lumArr becomes a guard over LiveryTex.lum; LiveryTex.contrast pins the live module's lum.
+test("lumArr and LiveryTex lum are one sRGB relative luminance (50 colours, out-of-range, malformed)", () => {
+  const tex = source("js/car/liverytex.js");
+  const ctx = vm.createContext({ Math, Array, Number });
+  vm.runInContext(fnSource(tex, "function lin(u) {") + "\n" + fnSource(tex, "function lum(c) {")
+    + "\nvar LiveryTex = { lum };\n" + fnSource(source("js/car/livery-design.js"), "function lumArr(c) {"), ctx,
+    { filename: absSrc("js/car/livery-design.js") });
+  const lumArr = vm.runInContext("lumArr", ctx), lum = vm.runInContext("lum", ctx);
+  const ref = (c) => {
+    const f = (v) => { v = Math.max(0, Math.min(1, +v)); return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  let seed = 9201;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const { LT } = loadAtlas(), white = [1, 1, 1];
+  for (let i = 0; i < 50; i++) {
+    const c = [rnd(), rnd(), rnd()];
+    assert.equal(lumArr(c), ref(c), "lumArr " + c);
+    assert.equal(lum(c), ref(c), "lum " + c);
+    assert.equal(LT.contrast(c, white), 1.05 / (ref(c) + 0.05), "LiveryTex.contrast " + c);
+  }
+  for (const c of [[2, -1, 0.5], [-0.2, 1.4, 3], [1e9, -1e9, 0], ["0.5", "1", "0"], [0.2, 0.4, 0.6, 9]])
+    assert.equal(lumArr(c), ref(c), "clamped " + JSON.stringify(c));
+  assert.equal(lumArr([1, 1, 1]), 1);
+  assert.equal(lumArr([0, 0, 0]), 0);
+  for (const bad of [null, undefined, "#ffffff", 0.5, {}, [], [0.1, 0.2]]) assert.equal(lumArr(bad), null, JSON.stringify(bad));
 });

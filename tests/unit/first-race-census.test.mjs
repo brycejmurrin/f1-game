@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { parseArgs, latePipelines, hookFrames, summarize, installScript, readPost } from "../../tools/perf/first-race-census.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 test("parseArgs: defaults to a Lavapipe monza lap and refuses unknown flags", () => {
   const o = parseArgs([]);
@@ -85,7 +86,7 @@ test("installScript: hooks once the backend exists, and a reload carries the ear
   const doc = () => {
     const ls = {}; let backend = null;
     const w = {
-      sessionStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)) },
+      sessionStorage: makeStorage(store),
       addEventListener: (t, f) => { (ls[t] = ls[t] || []).push(f); },
       location: { href: "http://x/" }, performance: { now: () => 100 },
       requestAnimationFrame: () => 0, setTimeout: (f) => setTimeout(f, 1).unref(),

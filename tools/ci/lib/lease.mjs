@@ -14,6 +14,7 @@
 // ADOPTED-UNLEASED (#6887 phase 4): the newest `adopts PR #<n>` comment names a session the owner line does not, and
 // no `releases PR #<n>` came after it: the adopter has not written its lease, so its push is refused (ship-pr).
 import { ADOPT_RE, RELEASE_RE } from "./gh-rows.mjs";
+import { ownerKey, sameOwner } from "./write-guard.mjs";
 
 /** Hours a PARKED lease outlives its until-time (skill `steward` §Lane 3). */
 export const PARK_GRACE_HOURS = 24;
@@ -81,9 +82,9 @@ export function adoptedUnleased(body, comments, number) {
   const evs = ownerEvents(comments, number);
   const last = evs[evs.length - 1];
   if (!last || last.kind !== "adopt") return null;
-  const id = String(last.session || "").replace(/^[^:]*:/, "");
-  const { owner } = handoffLease(body);
+  const id = ownerKey(String(last.session || "").replace(/^[^:]*:/, ""));
+  // #9259 R8 / #9317: `cse_X` and `session_X` name one session on either side, under any host spelling (sameOwner).
   // A whole token (#7505 R4): adopter `session_1` is not named by an owner line that says `session_12`.
-  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return id && new RegExp(`(?:^|[^\\w-])${esc}(?![\\w-])`).test(String(owner)) ? null : { session: last.session, at: last.at };
+  const tokens = String(handoffLease(body).owner).split(/[^\w:-]+/).map((t) => t.replace(/^[^:]*:/, ""));
+  return id && tokens.some((t) => sameOwner(t, id)) ? null : { session: last.session, at: last.at };
 }

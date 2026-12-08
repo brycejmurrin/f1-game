@@ -4,6 +4,9 @@ import { realpath } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
+import { scanText } from "./apex-harness-text.mjs";
+import { REPO } from "../ci/github-api.mjs";
+import { readIssueProof, readToolOutcome } from "../lib/harness-receipts.mjs";
 
 const SOURCE = "claude-agent-sdk";
 const PACKAGE = "@anthropic-ai/claude-agent-sdk";
@@ -14,6 +17,12 @@ const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 const MAX_SCAN_ROWS = 128;
 const TURN_LOOKBEHIND = 32;
 const MAX_TOOL_CALLS = 32;
+const TOOL_ID = /^[a-z0-9_-]{1,128}$/i;
+const TOOL_NAME = /^[a-z][a-z0-9_.:-]{0,127}$/i;
+const STOP_STATUS = new Map([
+  ["end_turn", "completed"], ["stop_sequence", "completed"], ["max_tokens", "truncated"],
+  ["model_context_window_exceeded", "truncated"], ["refusal", "refused"], ["pause_turn", "paused"],
+]);
 
 function sdkPath() {
   try { return require.resolve(PACKAGE); } catch { return null; }
@@ -23,7 +32,7 @@ export function claudeLocalCapability() {
   return {
     provider: "claude-local", source: SOURCE, configured: Boolean(sdkPath()),
     scope: "exact local checkout", requires: ["Claude Agent SDK with local session history"],
-    status: "saved metadata", listPagination: true, transcriptPagination: true, transcriptEvidence: "partial",
+    status: "saved metadata", statusAvailability: "saved_metadata_only", listPagination: true, transcriptPagination: true, transcriptEvidence: "partial",
   };
 }
 
@@ -57,7 +66,7 @@ function isoDate(value) {
 
 function summary(info, safeText) {
   return {
-    id: info.sessionId, title: safeText(info.customTitle || info.summary, 250), status: "unknown",
+    id: info.sessionId, title: safeText(info.customTitle || info.summary, 250), status: "unknown", statusAvailability: "saved_metadata_only",
     createdAt: isoDate(info.createdAt), updatedAt: isoDate(info.lastModified),
     ...(typeof info.archived === "boolean" && { archived: info.archived }),
   };
@@ -69,13 +78,14 @@ function topLevelMessage(row, sessionId) {
     && row.parent_tool_use_id == null && row.parent_agent_id == null;
 }
 
-function visibleText(role, content, safeText) {
+function visibleText(role, content) {
   const isVisible = (value) => typeof value === "string"
     && !/^\s*<(?:system-reminder|local-command-|command-(?:name|message|args)\b)/i.test(value);
   const text = Array.isArray(content) ? content.filter((block) => block?.type === "text" && isVisible(block.text))
     .map((block) => block.text).join("\n") : isVisible(content) ? content : "";
-  const clean = safeText(text).trim();
-  return clean ? { role, text: clean } : null;
+  const row = scanText(text);
+  row.text = row.text.trim();
+  return row.text ? { role, ...row } : null;
 }
 
 function cursorStamp(scope, position, anchor) {
@@ -99,51 +109,54 @@ async function readPage(read, scope, anchorOf, limit, cursor) {
     nextCursor: rows.length === window ? `${end}.${stamp(end, items.at(-1))}` : null };
 }
 
-function toolStatus(value, depth = 0) {
-  if (value == null) return "unknown";
-  if (depth > 6) return "incomplete";
-  if (typeof value === "string") {
-    if (value.length > 16_384) return "incomplete";
-    if (!/^\s*[\[{]/.test(value)) return "unknown";
-    let decoded;
-    try { decoded = JSON.parse(value); } catch { return "incomplete"; }
-    return toolStatus(decoded, depth + 1);
-  }
-  if (Array.isArray(value)) {
-    const statuses = value.slice(0, 16).filter((block) => block?.type === "text")
-      .map((block) => toolStatus(block.text, depth + 1));
-    if (statuses.includes("failed")) return "failed";
-    if (value.length > 16 || statuses.includes("incomplete")) return "incomplete";
-    return statuses.includes("succeeded") ? "succeeded" : "unknown";
-  }
-  if (typeof value !== "object") return "unknown";
-  if (value.is_error === true || value.isError === true || value.ok === false
-      || (value.jsonrpc === "2.0" && value.error != null)) return "failed";
-  // A tool_result may contain a successful transport envelope carrying an MCP application error.
-  const nested = [value.structuredContent, value.content, value.jsonrpc === "2.0" ? value.result : undefined]
-    .map((part) => toolStatus(part, depth + 1));
-  if (nested.includes("failed")) return "failed";
-  if (value.truncated === true || nested.includes("incomplete")) return "incomplete";
-  if (value.is_error === false || value.isError === false || value.ok === true || nested.includes("succeeded")) return "succeeded";
-  return "unknown";
-}
-
 function evidenceIdentifier(value, pattern, safeText) {
   return typeof value === "string" && pattern.test(value) && safeText(value, 128) === value ? value : null;
 }
 
-function readTurnRow(row, sessionId, safeText) {
+function readTurnRow(row, sessionId) {
   if (!topLevelMessage(row, sessionId)) return null;
   const { content, stop_reason: stop } = row.message ?? {};
-  const visible = visibleText(row.type, content, safeText);
+  const visible = visibleText(row.type, content);
   const blocks = Array.isArray(content) ? content : [];
   const tools = row.type === "assistant" ? blocks.filter((block) => block?.type === "tool_use")
     : blocks.filter((block) => block?.type === "tool_result");
-  const begins = row.type === "user" && Boolean(visible) && tools.length === 0;
+  const begins = row.type === "user" && Boolean(visible);
   const status = row.type !== "assistant" ? "unknown" : row.is_error === true || row.message?.is_error === true
-    ? "failed" : stop === "end_turn" ? "completed" : "unknown";
+    ? "failed" : STOP_STATUS.get(stop) ?? "unknown";
   const turnId = begins && typeof row.uuid === "string" && UUID.test(row.uuid) ? row.uuid : null;
-  return { visible, tools, begins, turnId, status };
+  return { visible, tools, begins, turnId, status, stopReason: STOP_STATUS.has(stop) ? stop : undefined };
+}
+
+const newTurn = (id) => ({ id, calls: new Map(), orphans: new Map() });
+const newCall = (turn, id, name, continued, unmatched) => ({ turn, id, name, continued, unmatched,
+  status: "unknown", statusReason: "pending" });
+
+function conflict(call, reason) {
+  call.conflicted = true;
+  call.status = "unknown";
+  call.statusReason = reason;
+  call.issue = undefined;
+}
+
+function mergeReceipt(call, block) {
+  if (call.conflicted) return false;
+  const { status: previousStatus, statusReason: previousReason, issue: previousIssue } = call;
+  const verdict = readToolOutcome(block);
+  const status = verdict === "incomplete" ? "unknown" : verdict;
+  if (status !== "unknown" && call.status !== "unknown" && status !== call.status) {
+    conflict(call, "conflicting_results");
+  } else if (call.status === "unknown") {
+    call.status = status;
+    call.statusReason = status === "unknown" ? verdict === "incomplete" ? "incomplete_result" : "unclassified_result" : undefined;
+  }
+  if (!call.conflicted && /(?:^|__)apex_harness_issue$/.test(call.name ?? "")) {
+    const issue = readIssueProof(block, status, REPO);
+    if (call.issue && issue && (call.issue.issueNumber !== issue.issueNumber || call.issue.state !== issue.state)) {
+      conflict(call, "conflicting_results");
+    } else if (issue) call.issue = issue;
+  }
+  return call.status !== previousStatus || call.statusReason !== previousReason ||
+    call.issue?.issueNumber !== previousIssue?.issueNumber || call.issue?.state !== previousIssue?.state;
 }
 
 async function readTranscriptPage(read, scope, sessionId, safeText, limit, cursor) {
@@ -159,78 +172,88 @@ async function readTranscriptPage(read, scope, sessionId, safeText, limit, curso
     return fail("stale_cursor", "Claude local history changed or the cursor is for another read. Restart at the first page.");
   }
 
-  let turnId = null;
-  for (const row of rows.slice(0, before)) {
-    const entry = readTurnRow(row, sessionId, safeText);
-    if (entry?.begins) turnId = entry.turnId;
-    if (entry && entry.status !== "unknown") turnId = null;
+  const items = [], turns = [];
+  let turn, scanned = 0, seenTools = 0, toolLimitReached = false;
+  function show(state) {
+    if (!state.output) {
+      state.output = { turnId: state.id, status: "unknown", toolCoverage: "unknown", toolCalls: [] };
+      turns.push(state.output);
+    }
+    return state.output;
   }
 
-  const items = [], turns = [];
-  const ambiguousIds = new Set(), resultIds = new Set();
-  let turn, scanned = 0, seenTools = 0, toolLimitReached = false;
-  for (const row of rows.slice(before, before + MAX_SCAN_ROWS)) {
-    const entry = readTurnRow(row, sessionId, safeText);
-    if (entry?.visible && items.length === limit) break;
-    scanned++;
-    if (!entry || (!entry.visible && entry.tools.length === 0 && entry.status === "unknown")) continue;
-    if (entry.visible) items.push(entry.visible);
-    if (entry.begins) {
-      turnId = entry.turnId;
-      turn = undefined;
+  function showCall(call) {
+    if (!call.output) {
+      if (seenTools >= MAX_TOOL_CALLS) { toolLimitReached = true; return; }
+      const owner = show(call.turn);
+      owner.toolCoverage = "partial";
+      call.output = { id: call.id, ...(call.continued && { continued: true }),
+        ...(call.unmatched && { attribution: "unmatched_receipt" }) };
+      owner.toolCalls.push(call.output);
+      seenTools++;
     }
-    const hadTurn = Boolean(turn);
-    if (!hadTurn) {
-      ambiguousIds.clear();
-      resultIds.clear();
+    Object.assign(call.output, { name: call.name, status: call.status });
+    if (call.statusReason) call.output.statusReason = call.statusReason;
+    else delete call.output.statusReason;
+    if (call.issue) call.output.issue = call.issue;
+    else delete call.output.issue;
+  }
+
+  function addCall(index, id, make, emit) {
+    if (!id) return make();
+    if (index.size >= MAX_TOOL_CALLS) {
+      if (emit) toolLimitReached = true;
+      return null;
     }
-    turn ??= { turnId, status: "unknown", toolCoverage: "unknown", toolCalls: [] };
-    let showTurn = Boolean(entry.visible) || entry.status !== "unknown";
+    const call = make();
+    index.set(id, call);
+    return call;
+  }
+
+  function consume(entry, emit) {
+    if (!entry || (!entry.visible && entry.tools.length === 0 && entry.status === "unknown")) return;
+    turn ??= newTurn(null);
+    // A mixed user row finishes earlier tool work before its text opens a new turn.
     for (const block of entry.tools) {
       const isResult = block.type === "tool_result";
-      const rawId = isResult ? block.tool_use_id : block.id;
-      const id = evidenceIdentifier(rawId, /^[a-z0-9_-]{1,128}$/i, safeText);
-      const name = isResult ? null : evidenceIdentifier(block.name, /^[a-z][a-z0-9_.:-]{0,127}$/i, safeText);
-      const call = id && turn.toolCalls.find((candidate) => candidate.id === id);
-      if (ambiguousIds.has(id)) continue;
-      if (!call && seenTools >= MAX_TOOL_CALLS) {
-        toolLimitReached = true;
+      const id = evidenceIdentifier(isResult ? block.tool_use_id : block.id, TOOL_ID, safeText);
+      if (!id && (!emit || seenTools >= MAX_TOOL_CALLS)) {
+        if (emit) toolLimitReached = true;
         continue;
       }
-      const verdict = isResult ? toolStatus(block) : "unknown";
-      const status = verdict === "incomplete" ? "unknown" : verdict;
-      if (call) {
-        if (!isResult && call.name !== name) {
-          call.name = null;
-          call.status = "unknown";
-          ambiguousIds.add(id);
-        } else if (isResult && resultIds.has(id) && call.status !== status) {
-          call.status = "unknown";
-          ambiguousIds.add(id);
-        } else if (isResult) {
-          call.status = status;
-          resultIds.add(id);
-        }
-      } else if (isResult) {
-        // A result for a request outside this page or turn keeps its explicit verdict and no turn attribution.
-        seenTools++;
-        turns.push({ turnId: null, status: "unknown", toolCoverage: "partial", toolCalls: [{ id, name, status }] });
-      } else {
-        seenTools++;
-        turn.toolCalls.push({ id, name, status });
-        turn.toolCoverage = "partial";
-        showTurn = true;
+      const name = isResult ? null : evidenceIdentifier(block.name, TOOL_NAME, safeText);
+      const index = isResult ? turn.orphans : turn.calls;
+      const call = (id && (turn.calls.get(id) ?? index.get(id))) || addCall(index, id,
+        () => newCall(isResult ? newTurn(null) : turn, id, name, !emit && !isResult, isResult), emit);
+      if (!call) continue;
+      if (isResult) {
+        const alreadyReceived = call.received;
+        call.received = true;
+        const changed = mergeReceipt(call, block);
+        if (alreadyReceived && !changed && !call.output) continue;
+      } else if (call.name !== name) {
+        call.name = null;
+        conflict(call, "conflicting_tool_name");
       }
+      if (emit) showCall(call);
     }
-    if (!hadTurn && showTurn) turns.push(turn);
+    if (entry.begins) turn = newTurn(entry.turnId);
+    if (emit && entry.visible) {
+      items.push(entry.visible);
+      show(turn);
+    }
     if (entry.status !== "unknown") {
-      turn.status = entry.status;
-      turnId = null;
-      turn = undefined;
-    } else if (turnId === null || (!hadTurn && !showTurn)) {
-      // With no observed prompt, do not group unrelated message fragments into one turn.
-      turn = undefined;
+      if (emit) Object.assign(show(turn), { status: entry.status, ...(entry.stopReason && { stopReason: entry.stopReason }) });
+      if (entry.status !== "paused") turn = null;
     }
+  }
+
+  for (const row of rows.slice(0, before)) consume(readTurnRow(row, sessionId), false);
+  for (const row of rows.slice(before, before + MAX_SCAN_ROWS)) {
+    const entry = readTurnRow(row, sessionId);
+    if (entry?.visible && items.length === limit) break;
+    scanned++;
+    consume(entry, true);
   }
   const hasMore = before + scanned < rows.length;
   const end = offset + scanned;
@@ -276,9 +299,8 @@ export async function readClaudeLocalSession({ root, operation, sessionId, limit
   }
   if (operation === "status") return { ok: true, source: SOURCE, session: summary(info, safeText), untrustedData: true };
 
-  if (!Number.isSafeInteger(info.fileSize) || info.fileSize < 0 || info.fileSize > MAX_TRANSCRIPT_BYTES) {
-    return fail("response_too_large", "The Claude local transcript must have a known size of at most 32 MiB.");
-  }
+  if (!Number.isSafeInteger(info.fileSize) || info.fileSize < 0) return fail("size_unavailable", "The Claude Agent SDK did not report a safe local transcript size.");
+  if (info.fileSize > MAX_TRANSCRIPT_BYTES) return fail("response_too_large", "The Claude local transcript exceeds 32 MiB.");
   const result = await readTranscriptPage((paging) => read(() => sdk.getSessionMessages(sessionId,
     { dir: checkout, includeSystemMessages: false, ...paging })),
   [checkout, operation, sessionId, info.lastModified, info.fileSize], sessionId, safeText, limit, cursor);

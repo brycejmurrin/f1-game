@@ -9,6 +9,14 @@
    callers of set() / copyToTracks() / restore(). */
 "use strict";
 const LightStore = (() => {
+  // THE profile key, "<track>|<tod>|<weather>" (#7927 m7c): key(), garageLamps()
+  // and copyToTracks() all build it here. tod "default" is the circuit's own
+  // (night ? "night" : "day"); a STORM resolves (and tunes) the RAIN profile: it is
+  // rain's look darkened by Atmosphere's storm block, not a sixth set of 50 shipped presets.
+  function profileKey(id, tod, night, w) {
+    if (tod === "default") tod = night ? "night" : "day";
+    return `${id}|${tod}|${w === "storm" ? "rain" : w}`;
+  }
   function create(G) {
     Log.info("game", "LightStore.create");
     const { TUNE_DEFS, LT } = LightTune;
@@ -45,11 +53,7 @@ const LightStore = (() => {
     function key() {
       const track = G.track;
       if (!track || !track.def) return null;
-      let tod = G.raceTimeOfDay;
-      if (tod === "default") tod = track.def.night ? "night" : "day";
-      // A STORM resolves (and tunes) the RAIN profile: it is rain's look darkened
-      // by Atmosphere's storm block, not a sixth set of 50 shipped presets.
-      return track.def.id + "|" + tod + "|" + (G.raceWeather === "storm" ? "rain" : G.raceWeather);
+      return profileKey(track.def.id, G.raceTimeOfDay, track.def.night, G.raceWeather);
     }
 
     // WEATHER DOES NOT MOVE THE SUN. The sun's direction is keyed by track x
@@ -189,7 +193,7 @@ const LightStore = (() => {
       if (rebuilt && track) { track._lights = null; track._alwaysLights = null; }
       if (reapply && !fromApplyRace && track && G.state !== "menu" && G.state !== "select")
         G.applyRaceSettings();
-      if (reinit && (G.viewRainfall ? G.viewRainfall() > 0.01 : G.isWetRoad())) G.initRainDrops();
+      if (reinit && (G.viewRainfall ? G.viewRainfall() > 0.01 : G.wxArc.isWetRoad())) G.wxArc.seedDrizzle();
     }
 
     // opts.holdRebuild (the arc's blended re-apply, atmosphere.js) leaves the
@@ -208,9 +212,8 @@ const LightStore = (() => {
 
     const lampKnobs = TUNE_DEFS.filter(d => d.id === "lampLevel" || d.id === "poolEnergy");
     function garageLamps(selection, out) {
-      const tod = selection.tod === "default" ? (selection.night ? "night" : "day") : selection.tod;
-      const k = selection.trackId + "|" + tod + "|" + (selection.weather === "storm" ? "rain" : selection.weather);
-      const condition = window.LightPresets?.["*|" + tod] || null;
+      const k = profileKey(selection.trackId, selection.tod, selection.night, selection.weather);
+      const condition = window.LightPresets?.["*|" + k.split("|")[1]] || null;
       for (const d of lampKnobs) out[d.id] = valueAt(k, d, condition);
       return out;
     }
@@ -295,7 +298,7 @@ const LightStore = (() => {
       const list = (typeof Tracks !== "undefined" && Tracks.LIST) || [];
       for (const t of list) {
         if (!t || !t.id || t.id === srcId) continue;
-        const k = t.id + "|" + tod + "|" + weather;
+        const k = profileKey(t.id, tod, 0, weather);
         // A sun knob lands on the target's "|dry" profile (keyFor), which may be
         // a second key — snapshot each key once, before the first write.
         for (const [d, v] of from) {
@@ -386,5 +389,5 @@ const LightStore = (() => {
   function tuned() { return _live ? _live.tuned() : 0; }
   function shipped(id) { return _live ? _live.shipped(id) : undefined; }
   function garageLamps(selection, out) { return _live ? _live.garageLamps(selection, out) : out; }
-  return { create, reapply, reset, tuned, shipped, garageLamps };
+  return { create, reapply, reset, tuned, shipped, garageLamps, profileKey };
 })();

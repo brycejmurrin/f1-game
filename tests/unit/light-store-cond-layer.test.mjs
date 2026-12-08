@@ -47,8 +47,7 @@ function loadStore({ presets = {}, tod = "night", track = "vegas",
     get state() { return "race"; },
     get gfx() { return gfx; },
     applyRaceSettings: () => {},
-    isWetRoad: () => false,
-    initRainDrops: () => {},
+    wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} },
   };
   const ctx = vm.createContext({
     window: { LightPresets: presets },
@@ -141,4 +140,31 @@ test("garage lamps resolve the selected circuit and preserve the active race pro
   store.profiles = { "monza|night|rain": {lampLevel: 0} };
   assert.equal(store.garageLamps(selection, {}).lampLevel, 0);
   assert.equal(LT.lampLevel, .2);
+});
+
+// #7927 m7c: ONE profile-key builder. key(), garageLamps() and copyToTracks()
+// all call LightStore.profileKey; this table pins it to every shipped preset key
+// and to the two hand-built forms it replaced (the "default" and storm folds).
+test("profileKey: every shipped preset key round-trips, and the folds match the old builders", () => {
+  const ctx = vm.createContext({ window: {}, LightTune: { TUNE_DEFS: DEFS, LT: {} }, Math, JSON, Object, Array, Number, isFinite, console });
+  seedLog(ctx);
+  for (const rel of ["js/lighting/presets.js", "js/lighting/profiles.js"])
+    vm.runInContext(readFileSync(join(ROOT, rel), "utf8"), ctx, { filename: absSrc(rel) });
+  const profileKey = vm.runInContext("LightStore.profileKey", ctx);
+  const presets = vm.runInContext("window.LightPresets", ctx);
+  const shipped = Object.keys(presets).filter((k) => k.split("|").length === 3);
+  assert.ok(shipped.length > 100, `shipped per-track presets: ${shipped.length}`);
+  const tods = new Set(), weathers = new Set(["storm"]);
+  for (const k of shipped) {
+    const [id, tod, w] = k.split("|");
+    tods.add(tod); weathers.add(w);
+    assert.equal(profileKey(id, tod, false, w), k);
+    assert.equal(profileKey(id, tod, true, w), k);
+  }
+  const oldKey = (id, tod, night, w) =>
+    id + "|" + (tod === "default" ? (night ? "night" : "day") : tod) + "|" + (w === "storm" ? "rain" : w);
+  for (const tod of [...tods, "default"]) for (const w of weathers) for (const night of [false, true])
+    assert.equal(profileKey("monza", tod, night, w), oldKey("monza", tod, night, w), `${tod}|${w}|${night}`);
+  assert.equal(profileKey("vegas", "default", true, "storm"), "vegas|night|rain");
+  assert.equal(profileKey("monza", "default", false, "dry"), "monza|day|dry");
 });

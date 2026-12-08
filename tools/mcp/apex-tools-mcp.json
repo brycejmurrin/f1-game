@@ -24,8 +24,14 @@
   },
   "tools": [
     "apex_claude_agents",
+    "apex_claude_auth",
+    "apex_harness_auth",
+    "apex_claude_cloud_control",
+    "apex_grok_control",
     "apex_harness_sessions",
     "apex_harness_issue",
+    "apex_harness_inbox",
+    "apex_cursor_control",
     "apex_garage_plan",
     "apex_capture_set",
     "apex_ui_mission_plan",
@@ -63,6 +69,10 @@
     "apex_ui_fit",
     "apex_ui_shot",
     "apex_unit_test",
-    "apex_viewer"
+    "apex_viewer",
+    "apex_capture",
+    "apex_harness_control",
+    "apex_verify",
+    "apex_evidence"
   ]
 }

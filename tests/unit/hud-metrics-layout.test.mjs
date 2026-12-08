@@ -10,13 +10,23 @@ import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { cssRules as parseCss, decl } from "../helpers/css-rules.mjs";
 
 const root = path.resolve(import.meta.dirname, "../..");
+const hudDepSlice = (hudSrc) => {
+  const start = hudSrc.search(/const dep\s*=\s*Object\.freeze\(\{/);
+  const tag = "});/*7923 m8*/";
+  const end = hudSrc.indexOf(tag, start);
+  assert.ok(start >= 0 && end > start);
+  return hudSrc.slice(start, end + tag.length) + "\n";
+};
+const HUD_DEP_SLICE = hudDepSlice(fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8"));
 
 test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => {
   const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
   const game = fs.readFileSync(path.join(root, "js/game.js"), "utf8");
-  assert.match(game, /HUD_MET_LAYOUTS\s*=\s*\["auto", "full", "timing", "driver", "compact"\]/);
-  assert.match(game, /HUD_VIS_MODES\s*=\s*\["auto", "on", "off"\]/);
-  assert.match(game, /hudMapVis: \[HUD_VIS_MODES, "on"\], hudGapsVis: \[HUD_VIS_MODES, "on"\]/);
+  // The choice tables live with the hud-prefs owner (GameHud.createPrefs, #9198 row 4).
+  assert.match(hud, /hudMetricsLayout: \[\["auto", "full", "timing", "driver", "compact"\], "full",/);
+  assert.match(hud, /VIS = \["auto", "on", "off"\]/);
+  assert.match(hud, /hudMapVis: \[VIS, "on",/);
+  assert.match(hud, /hudGapsVis: \[VIS, "on",/);
   assert.match(game, /hud-met-\(\[a-z\]\+\)/);
   // MAP / GAPS / LAYOUT are setting rows painted from one refresh (js/ui/setting-row.js).
   assert.match(game, /SettingRow\.paint\(\$\("pm-hudmap"\), hudMapVis\)/);
@@ -41,20 +51,20 @@ test("HUD metrics layout AUTO keeps every cluster and lets fitHud adapt", () => 
     _hudCamMode: "", _hudCamProf: "", CamModes: { CAM_MODES: [{ id: "chase" }, { id: "cockpit" }] } };
   vm.createContext(ctx);
   loadUiScale(ctx);   // HudEnv (#7924)
-  vm.runInContext([fn("resolveMetricsLayout", "let _hudLayoutKey"), fn("resolveHudVis", "// The last inputs"),
+  vm.runInContext(HUD_DEP_SLICE + [fn("resolveMetricsLayout", "let _hudLayoutKey"), fn("resolveHudVis", "// The last inputs"),
     fn("syncHudVisClasses", "function syncHudLayoutClasses"), fn("syncHudCamClasses", "\nfunction ")
-      .replace(/\n\s*if \(typeof HudLayout[^\n]*/, "")].join("\n") +
+      .replace(/\n\s*dep\.HudLayout\?\.setCam\?\.\(modeId\);/, "")].join("\n") +
     "\n;this.api = { resolveMetricsLayout, syncHudVisClasses, syncHudCamClasses };", ctx, { filename: absSrc("js/ui/hud.js") });
   const api = ctx.api;
-  for (const want of [undefined, "auto"]) { G.hudMetricsLayout = want; assert.equal(api.resolveMetricsLayout(), "full", `${want} resolves to full`); }
-  for (const want of ["timing", "driver", "compact"]) { G.hudMetricsLayout = want; assert.equal(api.resolveMetricsLayout(), want, "a forced name passes through"); }
+  for (const want of [undefined, "auto"]) { G.hudPrefs = { hudMetricsLayout: want }; assert.equal(api.resolveMetricsLayout(), "full", `${want} resolves to full`); }
+  for (const want of ["timing", "driver", "compact"]) { G.hudPrefs = { hudMetricsLayout: want }; assert.equal(api.resolveMetricsLayout(), want, "a forced name passes through"); }
   assert.equal(hud.includes("bandCapped"), false);
   // MAP AUTO hides on an onboard camera; MAP ON keeps it; MAP OFF hides it whatever the camera.
-  G.hudMapVis = "auto"; api.syncHudVisClasses("cockpit");
+  G.hudPrefs = { hudMapVis: "auto" }; api.syncHudVisClasses("cockpit");
   assert.ok(bodyClasses.has("hud-hide-map"), "MAP AUTO hides on an onboard camera");
-  G.camMode = 0; G.hudMapVis = "on"; api.syncHudCamClasses();
+  G.camMode = 0; G.hudPrefs = { hudMapVis: "on" }; api.syncHudCamClasses();
   assert.ok(!bodyClasses.has("hud-hide-map"), "the camera sync re-resolves MAP: ON shows it again");
-  G.hudMapVis = "off"; api.syncHudVisClasses("chase");
+  G.hudPrefs = { hudMapVis: "off" }; api.syncHudVisClasses("chase");
   assert.ok(bodyClasses.has("hud-hide-map"), "MAP OFF hides it on the chase camera too");
 });
 
@@ -94,7 +104,8 @@ test("a forced LAYOUT name hides; AUTO and MAP/GAPS are untouched", () => {
 // never derives an inset from an element that has no box.
 test("MINIMAL drops widgets, and a hidden anchor cannot poison the fit", () => {
   const css = fs.readFileSync(path.join(root, "css/hud.css"), "utf8");
-  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
+  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8")
+    + "\n" + fs.readFileSync(path.join(root, "js/ui/hud-fit.js"), "utf8");
   // AERO and BRAKE BIAS hide through the one plain-display rule shared with the other hide reasons (F-13 slice 3).
   const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const sel of ["#hud-sectors", "#hud-box-best", "#hud-energy", "#hud-ot", "#hud-aero", "#hud-bb"])
@@ -115,7 +126,9 @@ test("MINIMAL drops widgets, and a hidden anchor cannot poison the fit", () => {
 // below a sector box that three configurations hide outright.
 test("dropped gaps and the limits chip ride measured offsets", () => {
   const css = fs.readFileSync(path.join(root, "css/hud.css"), "utf8");
-  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
+  const hudJs = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
+  const fitJs = fs.readFileSync(path.join(root, "js/ui/hud-fit.js"), "utf8");
+  const hud = hudJs + "\n" + fitJs;
   assert.match(css, /:root\[data-gap-drop\] \.hud-gaps \{\s*\n\s*top: calc\(8px \+ var\(--sat\) \/ var\(--hud-z\) \+ var\(--hud-top-h, var\(--hud-top-h-0\)\) \+ 4px\);/);
   assert.match(css, /var\(--hud-sec-h, 4\.8em\)/);
   assert.match(hud, /(?:setProperty\(|hStyle\(root, )"--hud-top-h"/);
@@ -155,8 +168,9 @@ test("dropped gaps and the limits chip ride measured offsets", () => {
   assert.match(hud, /if \(els\.minimap\) void els\.minimap\.offsetHeight/);
   // Painted announce collapse must be terminal in the fit: a trailing
   // radioTopSlot re-lit hud-radio-top and cleared data-lane-collapsed.
-  // fitHud runs its cap pass and its paint pass through fitPass: the fit is both.
-  const fitBody = hud.slice(hud.indexOf("function fitHud"), hud.indexOf("\nfunction ", hud.indexOf("function fitPass") + 1));
+  // fitPass owns the cap pass and the paint pass (#7923 m2a).
+  const fitAt = fitJs.indexOf("function fitPass(");
+  const fitBody = fitJs.slice(fitAt, fitJs.indexOf("\n    return { fitPass };", fitAt));
   const paintCollapse = fitBody.indexOf("radioPaintedCollapse(root, false)");
   assert.ok(paintCollapse > 0, "fitHud runs the painted announce collapse");
   assert.equal(fitBody.indexOf("radioTopSlot(", paintCollapse), -1,
@@ -186,8 +200,8 @@ test("HUD layout options live in a full-width pause submenu", () => {
 });
 
 test("a hidden HUD does not keep measuring or painting the map", () => {
-  const hud = fs.readFileSync(path.join(root, "js/ui/hud.js"), "utf8");
-  const fit = hud.slice(hud.indexOf("function fitHud"), hud.indexOf("function updateHud"));
+  const fitSrc = fs.readFileSync(path.join(root, "js/ui/hud-fit.js"), "utf8");   // fitHud lives in HudFit (#7923 m2b)
+  const fit = fitSrc.slice(fitSrc.indexOf("function fitHud"), fitSrc.indexOf("let _fitCanon"));
   assert.match(fit, /classList.contains\("hud-hidden"\)/);
   const mmSrc = fs.readFileSync(path.join(root, "js/ui/hud-minimap.js"), "utf8");   // #1656: the minimap's own file
   const start = mmSrc.indexOf("function drawMinimap");
@@ -217,10 +231,9 @@ test("an unknown HUD layout falls back to the shipped FULL, and the studio jumps
   const game = fs.readFileSync(path.join(root, "js/game.js"), "utf8");
   const studio = fs.readFileSync(path.join(root, "js/ui/appearance-studio-ui.js"), "utf8");
   const exp = fs.readFileSync(path.join(root, "js/ui/settings-export.js"), "utf8");
-  // Boot read, façade setter and chip share one coercion (#7147 row 4): the default is "full".
-  assert.match(game, /hudMetricsLayout: \[HUD_MET_LAYOUTS, "full"\]/);
-  assert.match(game, /let hudMetricsLayout = storedChoice\("hudMetricsLayout"\);/);
-  assert.match(game, /set hudMetricsLayout\(v\) \{ commitHud\("hudMetricsLayout", v,/);
+  // Boot read, G.hudPrefs and chip share one coercion, the hud-prefs owner (#7147 row 4, #9198 row 4): the default is "full".
+  assert.match(game, /const hudPrefs = GameHud\.createPrefs\(store, /);
+  assert.match(game, /read: \(\) => hudPrefs\[key\], write: \(v\) => \{ hudPrefs\[key\] = v; \}/);
   assert.match(exp, /k: "hudMetricsLayout", lane: "json", group: "hud", def: "full"/);
   // One home (#2846): the studio jumps to the HUD & CAMERA LAYOUT row, which offers AUTO.
   assert.match(studio, /"HUD LAYOUT is in HUD & CAMERA", "display", "pm-hudmetrics-sel"/,
@@ -264,7 +277,7 @@ test("paintInstruments paints SPD via HudReadouts.spdPlate (one MPH|KPH plate)",
     els: { speed: speedEl }, hText: (el, s) => { el.text = s; }, speedUnitEl: () => unitEl };
   vm.createContext(pctx);
   loadUiScale(pctx);   // HudEnv (#7924)
-  vm.runInContext(paint + ";this.paintInstruments = paintInstruments;", pctx, { filename: absSrc("js/ui/hud.js") });
+  vm.runInContext(HUD_DEP_SLICE + paint + ";this.paintInstruments = paintInstruments;", pctx, { filename: absSrc("js/ui/hud.js") });
   pctx.paintInstruments({ rpm: 5000, speed: 80 });
   assert.equal(speedEl.text, "80", "SPD digits come from the shared plate");
   assert.equal(unitEl.text, "MPH", "and the unit from the same plate — AppearanceOpts is not even in scope here");
@@ -283,7 +296,7 @@ test("paintInstruments never paints a negative speed in reverse; the wheel LCD a
   };
   vm.createContext(ctx);
   loadUiScale(ctx);   // HudEnv (#7924)
-  vm.runInContext(paint + ";this.paintInstruments = paintInstruments;", ctx);
+  vm.runInContext(HUD_DEP_SLICE + paint + ";this.paintInstruments = paintInstruments;", ctx);
   ctx.paintInstruments({ rpm: 5000, speed: -5 });   // REVERSE_MAX: brake held at a standstill
   assert.equal(els.speed.text, "0", "reverse reads 0, not a minus sign");
   ctx.paintInstruments({ rpm: 5000, speed: 50 });
@@ -518,26 +531,56 @@ test("the ERS label's line box fits its bar (#6615)", () => {
   assert.equal(decl(rules, ':root:is([data-text-size="large"], [data-text-size="larger"]) .hud-energy-label', "line-height"), "1.15");
 });
 
-// #7433 (#7147 row 4): a direct G.hud* write (agent, settings import) repaints the fold like the chip does, and an
-// unknown value takes the shipped default — one coercion (storedChoice/commitHud) for boot, façade and chip.
-test("G.hud* setters repaint the HUD fold summary and coerce an unknown value to the default", async () => {
+// #9198 row 4 pin: the HUD details-summary text and the compact metrics overlay, written before the four HUD-pref
+// lets moved out of js/game.js into one owner. The `set`/`get` helpers take either façade shape (G.hudProfile then,
+// G.hudPrefs.hudProfile now), so this test passes unchanged on both sides of the carve. It also carries #7433 (#7147
+// row 4): a direct write (agent, settings import) repaints the fold like the chip does, and an unknown value is the default.
+const PIN_KEYS = ["hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis"];
+const setPref = (G, k, v) => { if (G.hudPrefs) G.hudPrefs[k] = v; else G[k] = v; };
+const getPref = (G, k) => (G.hudPrefs ? G.hudPrefs[k] : G[k]);
+
+test("HUD prefs pin: summary text, compact overlay, coercion and storage for every write", async () => {
   const g = await createRequire(import.meta.url)("../../tools/lib/game-vm.cjs").createGame({ carMeshes: false });
   try {
-    const S = g.sandbox, G = g.G;
-    const sum = () => S.document.getElementById("pm-hud-details-sum").innerHTML;
-    G.hudMapVis = "on";
-    assert.ok(sum().includes(">MAP<"));
-    G.hudMapVis = "off";
-    assert.ok(sum().includes(">NO MAP<"), "a direct G write repaints the summary");
-    G.hudGapsVis = "off";
-    assert.ok(sum().includes(">NO GAPS<"));
-    G.hudProfile = "broadcast";
-    assert.ok(sum().includes(">BROADCAST<"));
-    G.hudProfile = "bogus";
-    assert.equal(G.hudProfile, "standard", "an unknown profile is the shipped default");
-    assert.ok(sum().includes(">STANDARD<"), "and the summary shows it");
-    G.hudMetricsLayout = "nope";
-    assert.equal(G.hudMetricsLayout, "full");
-    assert.ok(sum().includes(">FULL<"));
+    const S = g.sandbox, G = g.G, doc = S.document;
+    const sum = () => doc.getElementById("pm-hud-details-sum").innerHTML.replace(/<span data-fold="sep"> · <\/span>/g, "|");
+    const metrics = doc.getElementById("game-metrics");
+    const compact = () => (metrics ? metrics.dataset.compact === "1" : null);
+    const stored = (k) => S.GameStore.store.get(k, null);
+    // The shipped defaults (no stored value in the VM).
+    assert.deepEqual(PIN_KEYS.map((k) => getPref(G, k)), ["standard", "full", "on", "on"]);
+    const rows = [
+      ["hudProfile", "broadcast", "broadcast", false],
+      ["hudMetricsLayout", "compact", "compact", true],
+      ["hudMetricsLayout", "timing", "timing", false],
+      ["hudProfile", "minimal", "minimal", true],
+      ["hudMapVis", "off", "off", true],
+      ["hudGapsVis", "auto", "auto", true],
+      ["hudProfile", "bogus", "standard", false],
+      ["hudMetricsLayout", "nope", "full", false],
+      ["hudMapVis", "maybe", "on", false],
+      ["hudGapsVis", "off", "off", false],
+    ];
+    const seen = [];
+    for (const [k, v, want, wantCompact] of rows) {
+      setPref(G, k, v);
+      assert.equal(getPref(G, k), want, `${k}=${v} reads back ${want}`);
+      assert.equal(stored(k), want, `${k}=${v} stores the coerced ${want}`);
+      if (metrics) assert.equal(compact(), wantCompact, `${k}=${v}: compact overlay ${wantCompact}`);
+      seen.push(sum());
+    }
+    assert.ok(metrics, "the VM shell has #game-metrics");
+    assert.deepEqual(seen.map((s) => s.replace(/<span data-fold="(\w+)">([^<]*)<\/span>/g, "$1:$2")), [
+      "k:HUD|on:ON|val:BROADCAST|val:FULL|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:BROADCAST|val:COMPACT|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:BROADCAST|val:TIMING|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:MINIMAL|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:TIMING|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|off:NO MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|on:GAPS|on:MIRROR",
+      "k:HUD|on:ON|val:STANDARD|val:FULL|on:MAP|off:NO GAPS|on:MIRROR",
+    ]);
   } finally { g.close(); }
 });

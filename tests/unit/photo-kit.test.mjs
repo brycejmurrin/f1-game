@@ -11,14 +11,19 @@ import { fileURLToPath } from "node:url";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { withM4 } from "../helpers/mat4-vm.mjs";
 
 const srcFile = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
+const camTuneVm = {
+  GameStore: { store: { get(_k, d) { return d; }, set() { return true; }, rev: 0 } },
+  Teams: { LIST: [] },
+  Log: { info() {} },
+  M4: vm.runInContext("M4", withM4({})),   // the real js/core/mat4.js (clamp, isNum)
+};
 
 function load() {
-  const ctx = {
-    Log: { info() {} },
-    M4: { clamp: (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v) },
-  };
+  const ctx = { ...camTuneVm };
+  vm.runInNewContext(srcFile("js/camera/offsets.js"), ctx, { filename: absSrc("js/camera/offsets.js") });
   vm.runInNewContext(
     fs.readFileSync(path.join(ROOT, "js/camera/photo-looks.js"), "utf8") + "\n" +
     fs.readFileSync(path.join(ROOT, "js/camera/photo-kit.js"), "utf8") + "\nthis.exported = PhotoKit;",
@@ -74,6 +79,22 @@ test("saveMark refuses non-finite or short eye/target (HUNT-PHOTO #1)", () => {
   const list = PK.marksFor(store, "monza");
   assert.equal(list.length, 1);
   assert.equal(list[0].name, "ok");
+});
+
+test("saveMark fov/roll: non-finite falls back, numeric strings coerce, then clamp (#7151 row #7114 pin)", () => {
+  const PK = load(), store = memStore();
+  const at = (fov, roll) => {
+    const list = PK.saveMark(store, "spa", { eye: [1, 2, 3], target: [4, 5, 6], fov, roll });
+    const e = list[list.length - 1];
+    return [e.fov, e.roll];
+  };
+  for (const [fov, roll, want] of [
+    [NaN, NaN, [60, 0]], [Infinity, -Infinity, [60, 0]], [undefined, null, [60, 0]],
+    ["70", "12", [70, 12]], ["x", {}, [60, 0]], [5, 90, [20, 45]], [500, -90, [110, -45]], [35.5, -3, [35.5, -3]],
+  ]) assert.deepEqual(at(fov, roll), want, `fov=${String(fov)} roll=${String(roll)}`);
+  // eye/target coords coerce through unary + as well: numeric strings pass, others refuse.
+  assert.ok(PK.saveMark(store, "spa", { eye: ["1", "2", "3"], target: [4, 5, 6] }));
+  assert.equal(PK.saveMark(store, "spa", { eye: ["a", 2, 3], target: [4, 5, 6] }), null);
 });
 
 test("applyDof writes cam.dof and drives overlay CSS vars", () => {
@@ -209,10 +230,11 @@ function bootPhotoCam(scale = 0.7) {
     PerfGov: { tier: () => 0, setAutoRes() {} },
     DrivingLine: { shown: () => false, setPhoto() {} },
   };
+  Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
   for (const f of [
-    "js/core/log.js", "js/core/mat4.js", "js/input/bindings.js", "js/input/pad-menu.js",
+    "js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js", "js/input/bindings.js", "js/input/pad-menu.js",
     "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js",
     "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-cam.js",
   ]) vm.runInContext(srcFile(f), ctx, { filename: absSrc(f) });
@@ -223,7 +245,6 @@ function bootPhotoCam(scale = 0.7) {
       setRenderScale: (s) => { scales.push(s); return true; },
     },
     photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
-    photoKeys: {}, photoMouse: {}, photoMove: {}, photoLook: {},
     applyResMode() {}, snapGameCam() {},
     camEye: [0, 5, 10], camTgt: [0, 0, 0], camFov: 60,
   };
@@ -234,7 +255,7 @@ function bootPhotoCam(scale = 0.7) {
 test("enterPhotoMode raises a soft render scale to 1 and exit restores it (HUNT-PHOTO #2)", () => {
   const { G, api, scales } = bootPhotoCam(0.7);
   api.enterPhotoMode();
-  assert.equal(G._photoPrevScale, 0.7);
+  assert.equal(api.input.prevScale, 0.7);
   assert.equal(scales.at(-1), 1, "photo framing is sharp");
   api.exitPhotoMode();
   assert.equal(scales.at(-1), 0.7, "exit restores the pre-photo scale");
@@ -244,6 +265,31 @@ test("enterPhotoMode does not call setRenderScale when already at 1", () => {
   const { api, scales } = bootPhotoCam(1);
   api.enterPhotoMode();
   assert.deepEqual(scales, [1], "no redundant resize when already sharp");
+  api.exitPhotoMode();
+});
+
+// #9198 row 1 pin: the photo-cam's held state, read only through behaviour (the
+// render scale it restores, the camera height it flies), so it holds whether
+// that state lives on G or in the Photomode closure.
+test("photo-cam state: each visit restores its own entry scale and the climb ramp restarts per hold", () => {
+  const { dom, G, api, scales } = bootPhotoCam(0.7);
+  api.enterPhotoMode(); api.exitPhotoMode();
+  assert.equal(scales.at(-1), 0.7);
+  scales.push(0.5);
+  api.enterPhotoMode();
+  assert.equal(scales.at(-1), 1);
+  const up = dom.byId("pc-up"), climb = () => { const y = G.photoCam.pos[1]; api.updatePhotoCam(0.1); return G.photoCam.pos[1] - y; };
+  dom.dispatch(up, { type: "pointerdown", pointerId: 3 });
+  const first = climb(); for (let i = 0; i < 8; i++) climb(); const later = climb();
+  assert.ok(first > 0 && later > first * 2, "a held UP ramps its climb rate");
+  dom.dispatch(up, { type: "pointerup", pointerId: 3 });
+  assert.equal(climb(), 0, "release stops the climb");
+  dom.dispatch(up, { type: "pointerdown", pointerId: 4 });
+  assert.ok(Math.abs(climb() - first) < 1e-9, "a fresh hold starts the ramp over");
+  api.exitPhotoMode();
+  assert.equal(scales.at(-1), 0.5, "the second visit restores the scale it entered at");
+  api.enterPhotoMode();
+  assert.equal(climb(), 0, "exit released the held UP");
   api.exitPhotoMode();
 });
 

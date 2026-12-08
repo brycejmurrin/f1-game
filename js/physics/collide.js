@@ -53,7 +53,7 @@ const Collide = (() => {
     if (!(a > YAW_LO)) return 0;               // NaN-safe: falls to 0
     if (a >= YAW_HI) return 1;
     const t = (a - YAW_LO) / (YAW_HI - YAW_LO);
-    return t * t * (3 - 2 * t);                // smoothstep, C1 at both ends
+    return M4.smoothstep(t);                   // C1 Hermite ease (mat4.js); early returns bound a
   }
   // Support half-widths of one car along the tangent / across it.
   // Deploy tip added k===0 early returns on extLong/extLat; this PR replaced
@@ -288,11 +288,11 @@ const Collide = (() => {
 
   function create(G, collideFx, ownsPose = () => false) {
     const CG = ContactGeometry;   // the player contact rules (#6503)
-    // Contact SEVERITY reads closing speed on the pace-normalised scale, anchored at the
-    // shipped slider default so a default-pace hit scores exactly what it always did: the
-    // same shunt at OVERALL SPEED min/max used to score 0.36 / 1.0 (wall strikes: #4947).
-    const sevRef = Math.pow(1.06, -3);   // fixed at notch 11, the pace used to calibrate impacts
-    const sevV = (v) => v * (sevRef / G.pace.k);
+    // Contact SEVERITY reads closing speed on the pace-normalised scale (PhysicsConsts.paceSev,
+    // shared with debris-pools.js): the same shunt at OVERALL SPEED min/max used to score
+    // 0.36 / 1.0 (wall strikes: #4947).
+    const paceSev = PhysicsConsts.paceSev;
+    const sevV = (v) => paceSev(v, G.pace.k);
     Log.info("game", "Collide.create");
     const wrapS = G.wrapS;
     const incidentSim = IncidentSim;   // static owns()/notifyCar() — one instance per page

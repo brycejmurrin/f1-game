@@ -561,6 +561,7 @@
         "tests/unit/audio-panel-boot.test.mjs",
         "tests/unit/audio-rebuild-contract.test.mjs",
         "tests/unit/audio-recovery.test.mjs",
+        "tests/unit/audio-register-layer.test.mjs",
         "tests/unit/audio-sample-upgrade.test.mjs",
         "tests/unit/audio-scope-once-vm.test.mjs",
         "tests/unit/audio-sound-button-parity.test.mjs",
@@ -712,6 +713,7 @@
         "tests/unit/agent-config.test.mjs",
         "tests/unit/agent-scope-hooks.test.mjs",
         "tests/unit/agent-surface.test.mjs",
+        "tests/unit/apex-harness-inbox.test.mjs",
         "tests/unit/apex-tools-mcp-agents.test.mjs",
         "tests/unit/apex-tools-mcp-args.test.mjs",
         "tests/unit/apex-tools-mcp-concurrency.test.mjs",
@@ -847,6 +849,7 @@
         "tests/unit/elevation-tracks-vm.test.mjs",
         "tests/unit/episode-transients.test.mjs",
         "tests/unit/factory-parts-pace-vm.test.mjs",
+        "tests/unit/fixed-step-snapshot-vm.test.mjs",
         "tests/unit/fx-paused-7716-vm.test.mjs",
         "tests/unit/g-pace-vm.test.mjs",
         "tests/unit/game-flow-5100-vm.test.mjs",
@@ -939,6 +942,7 @@
         "tests/unit/tyre-strategy-vm.test.mjs",
         "tests/unit/wake-lock-vm.test.mjs",
         "tests/unit/wet-audio-spray-strength-vm.test.mjs",
+        "tests/unit/wet-predicates-pin.test.mjs",
         "tests/unit/wet-sector-spray-skid-vm.test.mjs",
         "tests/unit/wind-vm.test.mjs",
         "tests/unit/world-physics-vm.test.mjs"
@@ -1022,6 +1026,7 @@
         "tests/unit/driving-line-pace.test.mjs",
         "tests/unit/episode-transients.test.mjs",
         "tests/unit/factory-parts-pace-vm.test.mjs",
+        "tests/unit/fixed-step-snapshot-vm.test.mjs",
         "tests/unit/fx-paused-7716-vm.test.mjs",
         "tests/unit/g-pace-vm.test.mjs",
         "tests/unit/game-flow-5100-vm.test.mjs",
@@ -1114,6 +1119,7 @@
         "tests/unit/tyre-strategy-vm.test.mjs",
         "tests/unit/wake-lock-vm.test.mjs",
         "tests/unit/wet-audio-spray-strength-vm.test.mjs",
+        "tests/unit/wet-predicates-pin.test.mjs",
         "tests/unit/wet-sector-spray-skid-vm.test.mjs",
         "tests/unit/wind-vm.test.mjs",
         "tests/unit/world-physics-vm.test.mjs"
@@ -1145,6 +1151,7 @@
         "tests/unit/curvature-contract-vm.test.mjs",
         "tests/unit/episode-transients.test.mjs",
         "tests/unit/factory-parts-pace-vm.test.mjs",
+        "tests/unit/fixed-step-snapshot-vm.test.mjs",
         "tests/unit/fx-paused-7716-vm.test.mjs",
         "tests/unit/game-flow-5100-vm.test.mjs",
         "tests/unit/game-m35-race-index-vm.test.mjs",
@@ -1187,6 +1194,7 @@
         "tests/unit/track-from-projection-vm.test.mjs",
         "tests/unit/track-wetness-vm.test.mjs",
         "tests/unit/wet-audio-spray-strength-vm.test.mjs",
+        "tests/unit/wet-predicates-pin.test.mjs",
         "tests/unit/wet-sector-spray-skid-vm.test.mjs",
         "tests/unit/world-physics-vm.test.mjs"
       ],
@@ -1200,51 +1208,25 @@
         "tests/unit/active-aero-vm.test.mjs",
         "tests/unit/agent-anchors-vm.test.mjs",
         "tests/unit/agent-determinism-vm.test.mjs",
-        "tests/unit/agent-view-vm.test.mjs",
-        "tests/unit/ai-difficulty-pace-vm.test.mjs",
-        "tests/unit/ai-queue-reach-vm.test.mjs",
         "tests/unit/ai-racecraft-vm.test.mjs",
-        "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
         "tests/unit/ai-wing-spread-vm.test.mjs",
-        "tests/unit/boost-hold-restart-vm.test.mjs",
-        "tests/unit/cam-surge-hold.test.mjs",
-        "tests/unit/camera-mode-scope.test.mjs",
         "tests/unit/car-field-writes.test.mjs",
-        "tests/unit/car-fields-lifetimes-vm.test.mjs",
-        "tests/unit/car-fields-vm.test.mjs",
         "tests/unit/classification-vm.test.mjs",
-        "tests/unit/collide-wall-limits.test.mjs",
-        "tests/unit/collision-ai-fixes-vm.test.mjs",
-        "tests/unit/collision-contact-vm.test.mjs",
-        "tests/unit/determinism-replay-vm.test.mjs",
         "tests/unit/dev-tools-vm.test.mjs",
         "tests/unit/drift-vm.test.mjs",
-        "tests/unit/drill-aero-golden-vm.test.mjs",
-        "tests/unit/drill-aero-grip-vm.test.mjs",
-        "tests/unit/drill-aero-medals-vm.test.mjs",
         "tests/unit/drill-aero-vm.test.mjs",
-        "tests/unit/drill-charge-vm.test.mjs",
-        "tests/unit/drill-dive-vm.test.mjs",
-        "tests/unit/drill-fork-vm.test.mjs",
-        "tests/unit/drill-grip-vm.test.mjs",
         "tests/unit/drill-harvest-vm.test.mjs",
         "tests/unit/drill-lines-vm.test.mjs",
         "tests/unit/drill-pit-duel-vm.test.mjs",
-        "tests/unit/drill-rain-vm.test.mjs",
         "tests/unit/drill-stint-vm.test.mjs",
-        "tests/unit/drill-taper-vm.test.mjs",
         "tests/unit/drill-telemetry-vm.test.mjs",
         "tests/unit/drill-torque-vm.test.mjs",
-        "tests/unit/drill-tyre-heat-vm.test.mjs",
         "tests/unit/drill-vsc-vm.test.mjs",
-        "tests/unit/drill-wake-vm.test.mjs",
         "tests/unit/drive-to-box-vm.test.mjs",
         "tests/unit/driving-line-pace.test.mjs",
         "tests/unit/g-pace-vm.test.mjs",
         "tests/unit/hot-path-memo-vm.test.mjs",
         "tests/unit/lap-retry-vm.test.mjs",
-        "tests/unit/learn-drill-reach.test.mjs",
-        "tests/unit/lockup-bench-vm.test.mjs",
         "tests/unit/lockup-smoke-vm.test.mjs",
         "tests/unit/longitudinal-vm.test.mjs",
         "tests/unit/mechanics-drills-vm.test.mjs",
@@ -1253,43 +1235,77 @@
         "tests/unit/mode-flow-hunt-vm.test.mjs",
         "tests/unit/net-seed-sync-vm.test.mjs",
         "tests/unit/obs-act-edge-vm.test.mjs",
-        "tests/unit/perf-vm-alloc-budget.test.mjs",
-        "tests/unit/perf-vm-leak-cycles.test.mjs",
         "tests/unit/persistence-vm.test.mjs",
         "tests/unit/phone-pad-netplay-vm.test.mjs",
         "tests/unit/physics-oracle.test.mjs",
-        "tests/unit/physics-rows-vm.test.mjs",
-        "tests/unit/pit-lane-vm.test.mjs",
         "tests/unit/pit-replan-in-stop-vm.test.mjs",
-        "tests/unit/pit-short-of-box-vm.test.mjs",
-        "tests/unit/pocket-weekend.test.mjs",
         "tests/unit/quali-absolute-parity-vm.test.mjs",
-        "tests/unit/quali-handoff-vm.test.mjs",
-        "tests/unit/race-flow-vm.test.mjs",
-        "tests/unit/race-leave-guard-vm.test.mjs",
         "tests/unit/race-retain-vm.test.mjs",
         "tests/unit/race-settings-vm.test.mjs",
         "tests/unit/rain-cells-vm.test.mjs",
         "tests/unit/red-flag-pit-vm.test.mjs",
         "tests/unit/regen-pedal-vm.test.mjs",
-        "tests/unit/repair-stop-vm.test.mjs",
         "tests/unit/rescue-occupancy-vm.test.mjs",
+        "tests/unit/session-entry-vm.test.mjs",
+        "tests/unit/settings-reload-vm.test.mjs",
+        "tests/unit/speed-cap-vm.test.mjs",
+        "tests/unit/spoken-lang-offer-vm.test.mjs",
+        "tests/unit/storm-vm.test.mjs",
+        "tests/unit/tt-lap-validity-vm.test.mjs",
+        "tests/unit/tyre-strategy-vm.test.mjs",
+        "tests/unit/wake-lock-vm.test.mjs"
+      ],
+      "twinned": false
+    },
+    {
+      "id": "game-vm-b3",
+      "script": "test:game-vm-b3",
+      "kind": "node",
+      "files": [
+        "tests/unit/agent-view-vm.test.mjs",
+        "tests/unit/ai-difficulty-pace-vm.test.mjs",
+        "tests/unit/ai-queue-reach-vm.test.mjs",
+        "tests/unit/ai-teammate-gap-pool-vm.test.mjs",
+        "tests/unit/boost-hold-restart-vm.test.mjs",
+        "tests/unit/cam-surge-hold.test.mjs",
+        "tests/unit/camera-mode-scope.test.mjs",
+        "tests/unit/car-fields-lifetimes-vm.test.mjs",
+        "tests/unit/car-fields-vm.test.mjs",
+        "tests/unit/collide-wall-limits.test.mjs",
+        "tests/unit/collision-ai-fixes-vm.test.mjs",
+        "tests/unit/collision-contact-vm.test.mjs",
+        "tests/unit/determinism-replay-vm.test.mjs",
+        "tests/unit/drill-aero-golden-vm.test.mjs",
+        "tests/unit/drill-aero-grip-vm.test.mjs",
+        "tests/unit/drill-aero-medals-vm.test.mjs",
+        "tests/unit/drill-charge-vm.test.mjs",
+        "tests/unit/drill-dive-vm.test.mjs",
+        "tests/unit/drill-fork-vm.test.mjs",
+        "tests/unit/drill-grip-vm.test.mjs",
+        "tests/unit/drill-rain-vm.test.mjs",
+        "tests/unit/drill-taper-vm.test.mjs",
+        "tests/unit/drill-tyre-heat-vm.test.mjs",
+        "tests/unit/drill-wake-vm.test.mjs",
+        "tests/unit/learn-drill-reach.test.mjs",
+        "tests/unit/lockup-bench-vm.test.mjs",
+        "tests/unit/perf-vm-alloc-budget.test.mjs",
+        "tests/unit/perf-vm-leak-cycles.test.mjs",
+        "tests/unit/physics-rows-vm.test.mjs",
+        "tests/unit/pit-lane-vm.test.mjs",
+        "tests/unit/pit-short-of-box-vm.test.mjs",
+        "tests/unit/pocket-weekend.test.mjs",
+        "tests/unit/quali-handoff-vm.test.mjs",
+        "tests/unit/race-flow-vm.test.mjs",
+        "tests/unit/race-leave-guard-vm.test.mjs",
+        "tests/unit/repair-stop-vm.test.mjs",
         "tests/unit/retired-car-obstacle-vm.test.mjs",
         "tests/unit/scopes-vm.test.mjs",
         "tests/unit/season-seat-move-vm.test.mjs",
-        "tests/unit/session-entry-vm.test.mjs",
-        "tests/unit/settings-reload-vm.test.mjs",
         "tests/unit/sim-drill-park.test.mjs",
         "tests/unit/sim-state-vm.test.mjs",
-        "tests/unit/speed-cap-vm.test.mjs",
-        "tests/unit/spoken-lang-offer-vm.test.mjs",
         "tests/unit/stall-banner-lapped-dnf-vm.test.mjs",
-        "tests/unit/storm-vm.test.mjs",
         "tests/unit/tt-garage-door-flow-vm.test.mjs",
-        "tests/unit/tt-lap-validity-vm.test.mjs",
         "tests/unit/tt-pit-lane-vm.test.mjs",
-        "tests/unit/tyre-strategy-vm.test.mjs",
-        "tests/unit/wake-lock-vm.test.mjs",
         "tests/unit/wind-vm.test.mjs"
       ],
       "twinned": false
@@ -1794,9 +1810,11 @@
         "tests/unit/career-cross-tab.test.mjs",
         "tests/unit/career-data-audio-improvements.test.mjs",
         "tests/unit/career-determinism.test.mjs",
+        "tests/unit/career-guide.test.mjs",
         "tests/unit/career-hub-spend.test.mjs",
         "tests/unit/career-lazy.test.mjs",
         "tests/unit/career-legends.test.mjs",
+        "tests/unit/career-objectives.test.mjs",
         "tests/unit/career-parts-regs.test.mjs",
         "tests/unit/career-planning-ui-download.test.mjs",
         "tests/unit/career-planning.test.mjs",
@@ -1875,6 +1893,7 @@
         "tests/unit/share-card.test.mjs",
         "tests/unit/store-cross-tab.test.mjs",
         "tests/unit/store-restore-7889.test.mjs",
+        "tests/unit/team-identity-clone.test.mjs",
         "tests/unit/team-parts-conflict.test.mjs",
         "tests/unit/title-fx.test.mjs",
         "tests/unit/title-layout.test.mjs",
@@ -1897,6 +1916,7 @@
         "tests/unit/editor-workspace.test.mjs",
         "tests/unit/garage-defaults.test.mjs",
         "tests/unit/grip-steer.test.mjs",
+        "tests/unit/hud-arrange-create.test.mjs",
         "tests/unit/hud-arrange-door.test.mjs",
         "tests/unit/hud-arrange.test.mjs",
         "tests/unit/input-bindings.test.mjs",
@@ -1914,9 +1934,12 @@
         "tests/unit/livery-sanitiser-pin.test.mjs",
         "tests/unit/low-speed-lock.test.mjs",
         "tests/unit/menu-sheet-gate-marks.test.mjs",
+        "tests/unit/modal-missing-door.test.mjs",
         "tests/unit/onboard.test.mjs",
+        "tests/unit/pad-calibrate.test.mjs",
         "tests/unit/pad-haptics.test.mjs",
         "tests/unit/pad-menu-takeover-gap.test.mjs",
+        "tests/unit/pad-predicates.test.mjs",
         "tests/unit/pause-resume-fence.test.mjs",
         "tests/unit/pedal-slide.test.mjs",
         "tests/unit/phone-input-improvements.test.mjs",
@@ -1928,7 +1951,9 @@
         "tests/unit/player-tools-ui.test.mjs",
         "tests/unit/scroll-fade-scoped.test.mjs",
         "tests/unit/setting-deps.test.mjs",
+        "tests/unit/setting-row-from-schema.test.mjs",
         "tests/unit/setting-row-option-disabled.test.mjs",
+        "tests/unit/settings-default-per-key.test.mjs",
         "tests/unit/settings-defaults.test.mjs",
         "tests/unit/settings-export-lazy.test.mjs",
         "tests/unit/settings-export.test.mjs",
@@ -1937,6 +1962,7 @@
         "tests/unit/settings-open-perf.test.mjs",
         "tests/unit/settings-schema-consistency.test.mjs",
         "tests/unit/settings-schema-tags.test.mjs",
+        "tests/unit/settings-search-catalog.test.mjs",
         "tests/unit/settings-search.test.mjs",
         "tests/unit/settings-tabs.test.mjs",
         "tests/unit/share-code.test.mjs",
@@ -2488,6 +2514,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/announcer-script.js",
+      "global": "AnnouncerScript",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/announcer.js",
       "global": "Announcer",
       "roster": "LAZY_AUDIO"
@@ -2533,8 +2564,18 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/music-db.js",
+      "global": "MusicDb",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/music-lib.js",
       "global": "MusicLib",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/panel-tone.js",
+      "global": "AudioPanelTone",
       "roster": "LAZY_AUDIO"
     },
     {
@@ -2550,6 +2591,11 @@
     {
       "path": "js/audio/radio-fx.js",
       "global": "GameAudioRadioFx",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/radio-squelch.js",
+      "global": "RadioSquelch",
       "roster": "LAZY_AUDIO"
     },
     {
@@ -2573,6 +2619,11 @@
       "roster": "LAZY_AUDIO"
     },
     {
+      "path": "js/audio/spotify-auth.js",
+      "global": "SpotifyAuth",
+      "roster": "LAZY_AUDIO"
+    },
+    {
       "path": "js/audio/spotify.js",
       "global": "SpotifyMusic",
       "roster": "LAZY_AUDIO"
@@ -2585,6 +2636,11 @@
     {
       "path": "js/audio/tone-model.js",
       "global": "GameAudioToneModel",
+      "roster": "LAZY_AUDIO"
+    },
+    {
+      "path": "js/audio/venue.js",
+      "global": "GameAudioVenue",
       "roster": "LAZY_AUDIO"
     },
     {
@@ -2661,6 +2717,11 @@
       "path": "js/camera/flyby-editor.js",
       "global": "FlybyEditor",
       "roster": "LAZY_CAM_EDITOR"
+    },
+    {
+      "path": "js/camera/flyby-marks.js",
+      "global": "FlybyMarks",
+      "roster": "LAZY_TRACK_BUILD"
     },
     {
       "path": "js/camera/flyby-panel.js",
@@ -2913,9 +2974,19 @@
       "roster": "LAZY_CAREER_UI"
     },
     {
+      "path": "js/career/career-guide.js",
+      "global": "CareerGuide",
+      "roster": "LAZY_CAREER_UI"
+    },
+    {
       "path": "js/career/career-market.js",
       "global": "CareerMarket",
       "roster": "tag"
+    },
+    {
+      "path": "js/career/career-objectives.js",
+      "global": "CareerObjectives",
+      "roster": "LAZY_CAREER"
     },
     {
       "path": "js/career/career-planning-ui.js",
@@ -4408,6 +4479,11 @@
       "roster": "LAZY_PERF"
     },
     {
+      "path": "js/perf/bench-summary.js",
+      "global": "BenchSummary",
+      "roster": "LAZY_PERF"
+    },
+    {
       "path": "js/perf/gfx-debug-overlay.js",
       "global": "GfxDebug",
       "roster": "LAZY_DEV"
@@ -5098,6 +5174,11 @@
       "roster": "DEFERRED:three"
     },
     {
+      "path": "js/render/shared/strip.js",
+      "global": "PngStripCore",
+      "roster": "LAZY_PACK_DECODE"
+    },
+    {
       "path": "js/render/shared/vertex-pack.js",
       "global": "VertexPack",
       "roster": "tag"
@@ -5194,6 +5275,11 @@
     },
     {
       "path": "js/render/three/tsl-gi.js",
+      "global": "TLXShaders",
+      "roster": "DEFERRED:three"
+    },
+    {
+      "path": "js/render/three/tsl-lamp-grid.js",
       "global": "TLXShaders",
       "roster": "DEFERRED:three"
     },
@@ -5383,6 +5469,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/cell-grid.js",
+      "global": "SceneryCellGrid",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/circuit-kit.js",
       "global": "CircuitKit",
       "roster": "LAZY_TRACK_BUILD"
@@ -5425,6 +5516,11 @@
     {
       "path": "js/track/scenery/identity.js",
       "global": "SceneryIdentity",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/lamps.js",
+      "global": "SceneryLamps",
       "roster": "LAZY_TRACK_BUILD"
     },
     {
@@ -5480,6 +5576,11 @@
     {
       "path": "js/track/scenery/venue.js",
       "global": "SceneryVenue",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
+      "path": "js/track/scenery/water.js",
+      "global": "SceneryWater",
       "roster": "LAZY_TRACK_BUILD"
     },
     {
@@ -5615,6 +5716,11 @@
     {
       "path": "js/ui/hud-elements.js",
       "global": "HudElements",
+      "roster": "tag"
+    },
+    {
+      "path": "js/ui/hud-fit.js",
+      "global": "HudFit",
       "roster": "tag"
     },
     {

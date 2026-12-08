@@ -6,8 +6,9 @@ var GameAudio = (function () {
   // is still the title stub when a gesture already resumed a primer on it.
   let gesturePrimer = null;
   try {
-    if (typeof GameAudio !== "undefined" && GameAudio && GameAudio._stub && typeof GameAudio.context === "function") {
-      const primed = GameAudio.context();
+    const bootAudio = typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+    if (bootAudio && bootAudio._stub && typeof bootAudio.context === "function") {
+      const primed = bootAudio.context();
       if (primed && primed.state !== "closed") gesturePrimer = primed;
     }
   } catch (e) { gesturePrimer = null; }
@@ -66,26 +67,8 @@ var GameAudio = (function () {
   // collision() still latches the player's pan here.
   let _lastPlayerContactPan = 0;
 
-  // CIRCUIT REVERB. There was no ConvolverNode anywhere: every circuit sounded
-  // like an anechoic chamber, so Monaco between the barriers and Spa in the
-  // trees were acoustically identical. The impulse responses are GENERATED, not
-  // shipped — a synthetic exponential-decay noise burst is what a reverb tail
-  // is, and it costs nothing to download.
-  //
-  // Character comes from data the circuits already carry: `street: true` (five
-  // of them — hard walls a couple of metres away) and `theme`. A Monaco tunnel
-  // SWELL is not done yet: the measured bore (racing 0.449-0.524) exists only as
-  // a scenery-exclusion window in js/circuits/monaco.js, in source coordinates,
-  // not as an acoustic field this could read through _sceneryShift.
-  const VENUES = Object.freeze({
-    street: { decay: 1.9, damp: 3400, level: 0.30 },   // hard walls, close, bright
-    modern: { decay: 1.5, damp: 2600, level: 0.18 },   // grandstand bowls, further off
-    green:  { decay: 0.9, damp: 1500, level: 0.10 },   // trees absorb; short and dark
-    desert: { decay: 1.1, damp: 2200, level: 0.09 },   // open and dry, almost nothing
-  });
-  let venue = VENUES.modern, venueName = "modern";
+  // Circuit reverb nodes. The venue choice, generated IR and its cache: js/audio/venue.js.
   let convolver = null, revSend = null, revReturn = null;
-  const _irCache = new Map();     // keyed by venue name; ctx-bound, cleared on rebuild
 
   /* EVERY other pool in this tree is mobile-tiered — debris 48/16, marbles
    * 16/6, furniture 24/12, the livery atlas 1024/512/256, even MUSIC_CACHE 2/1
@@ -105,7 +88,7 @@ var GameAudio = (function () {
    * phone set to HIGH — the setting people reach for when fps is already
    * bad. Audio follows the device; the renderer keeps its own HIGH path. */
   function lowPower() {
-    return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
+    return GameAudioSignal.lowTier ? !!GameAudioSignal.lowTier() : false;   // engine eval already needs GameAudioSignal
   }
 
   // CAMERA MIX. Onboard you hear the engine and your own air; from a TV camera
@@ -190,11 +173,74 @@ var GameAudio = (function () {
     } catch (e) { return true; }
   })();
   let layerIdleTimer = null;
+  // One registry. Crowd, ERS and rivals register hooks instead of replacing
+  // GameAudio.startEngine / stopEngine. Idle order stays rivals, crowd, ers.
+  // A name replaces its previous hooks. order defaults: rivals 10, crowd 20, ers 30.
+  const LAYER_ORDER = { rivals: 10, crowd: 20, ers: 30 };
+  const LAYER_KEY = typeof Symbol !== "undefined" && Symbol.for ? Symbol.for("apex.audioLayer") : null;
+  /**
+   * @typedef {{ order?: number, idle?: (on: boolean) => void, before?: Record<string, Function>, after?: Record<string, Function> }} AudioLayerHooks
+   * @type {{ name: string, order: number, hooks: AudioLayerHooks }[]}
+   */
+  const regLayers = [];
+  function registerLayer(name, hooks) {
+    if (typeof name !== "string" || !name || !hooks || typeof hooks !== "object") return false;
+    const order = typeof hooks.order === "number" ? hooks.order : (LAYER_ORDER[name] != null ? LAYER_ORDER[name] : 50);
+    const row = { name, order, hooks };
+    let at = -1;
+    for (let i = 0; i < regLayers.length; i++) if (regLayers[i].name === name) { at = i; break; }
+    if (at >= 0) regLayers[at] = row; else regLayers.push(row);
+    // AudioHost (#7407 item 1): a layer that takes the record gets it here (replaces signal.js's lastHost stash).
+    if (typeof hooks.bindHost === "function") try { hooks.bindHost(host); } catch (e) { /* a layer must not break the engine */ }
+    regLayers.sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return true;
+  }
+  function fireLayers(phase, event, args) {
+    for (let i = 0; i < regLayers.length; i++) {
+      const bag = regLayers[i].hooks && regLayers[i].hooks[phase];
+      const fn = bag && bag[event];
+      if (typeof fn !== "function") continue;
+      try { args ? fn.apply(null, args) : fn(); } catch (e) { /* a layer must not break the engine */ }
+    }
+  }
+  function callLayerIdle(name, mod, on) {
+    /** @type {((on: boolean) => void) | null} */
+    let fn = null;
+    for (let i = 0; i < regLayers.length; i++) {
+      if (regLayers[i].name !== name) continue;
+      const candidate = regLayers[i].hooks && regLayers[i].hooks.idle;
+      if (typeof candidate === "function") fn = candidate;
+      break;
+    }
+    try {
+      if (fn) fn(on);
+      else if (mod && typeof mod.idle === "function") mod.idle(on);
+    } catch (e) { /* stub / mid-teardown */ }
+  }
+  function layerMod(name) {
+    if (name === "rivals") return typeof RivalAudio !== "undefined" ? RivalAudio : null;
+    if (name === "crowd") return typeof CrowdAudio !== "undefined" ? CrowdAudio : null;
+    return typeof ErsLayer !== "undefined" ? ErsLayer : null;
+  }
   function idleLayers(on) {
-    const mods = [typeof RivalAudio !== "undefined" ? RivalAudio : null,
-      typeof CrowdAudio !== "undefined" ? CrowdAudio : null, typeof ErsLayer !== "undefined" ? ErsLayer : null];
-    for (const m of mods) {
-      try { if (m && typeof m.idle === "function") m.idle(on); } catch (e) { /* stub / mid-teardown */ }
+    callLayerIdle("rivals", layerMod("rivals"), on);
+    callLayerIdle("crowd", layerMod("crowd"), on);
+    callLayerIdle("ers", layerMod("ers"), on);
+  }
+  function adoptAudioLayers() {
+    // This IIFE has not assigned `var GameAudio` yet, so audio() is still the stub.
+    const ga = GameAudioSignal.audio();
+    const q = ga && ga._layerQueue;
+    if (q && q.length) {
+      for (let i = 0; i < q.length; i++) if (q[i] && q[i].hooks) registerLayer(q[i].name, q[i].hooks);
+      q.length = 0;
+    }
+    if (!LAYER_KEY) return;
+    const names = ["rivals", "crowd", "ers"];
+    for (let i = 0; i < names.length; i++) {
+      const mod = layerMod(names[i]);
+      const hooks = mod && mod[LAYER_KEY];
+      if (hooks && typeof hooks === "object") registerLayer(names[i], hooks);
     }
   }
   function scheduleLayerIdle() {
@@ -345,8 +391,22 @@ var GameAudio = (function () {
     return v;
   }
 
-  // These services are functions so a rebuild never leaves a module holding the old context.
-  const signal = GameAudioSignal.create({ context: () => ctx, bus: () => sfxBus, sfxOk, oneShotOk, now });
+  // AudioHost (#7407 item 1): one record for every factory; each reads its own keys. Thunks, so a
+  // rebuild never leaves a module holding the old context; mix/soundtrack members forward (built below).
+  const host = {
+    context: () => ctx, master: () => master, sfxBus: () => sfxBus, bus: () => sfxBus, focusBus: () => focusBus,
+    ctxGen: () => ctxGen, now, sfxOk, oneShotOk, enabled, lowTier: lowPower, clamp01, resumeRejected,
+    engineRunning: () => engineOn, sfxEnabled: () => sfxEnabled, sfxVol: () => sfxVol,
+    soundtrackRadioDuck: (on) => soundtrackRadioDuck(on),
+    setSpotterDuck: (on) => setSpotterDuck(on),
+    setVoiceFocusHold: (on, owner) => setVoiceFocusHold(on, owner),
+    setVoiceFocusSpan: (owner, start, end, context) => setVoiceFocusSpan(owner, start, end, context),
+  };
+  const signal = GameAudioSignal.create(host);
+  function attachCrowd() {   // re-binds the engine's record before the re-attach (rebuild / startEngineGraph)
+    if (typeof CrowdAudio === "undefined" || !CrowdAudio.attach) return;
+    try { if (CrowdAudio.bindHost) CrowdAudio.bindHost(host); CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
+  }
   const { env, blip, loopNoise, noisePool, bindNoise, noise, hiss, scrapeNoise } = signal;
   // Rival engine notes and field contact: RivalAudio.engineVoices. Bound on each
   // call so a later eval of rivals.js (the tune harness, a lazy load) wins.
@@ -370,27 +430,25 @@ var GameAudio = (function () {
     return RA.engineVoices;
   }
   const { detectPeriod, findStableLoop } = GameAudioSignal;
-  const soundtrack = GameAudioSoundtrack.create({
-    context: () => ctx, master: () => master, enabled, engineRunning: () => engineOn,
-    sfxOk, clamp01, now, resumeRejected,
-  });
+  const soundtrack = GameAudioSoundtrack.create(host);
   const cues = GameAudioCues.create({ blip, sfxOk, now });
   const { brakeCue, assistPlaybackQuiet, driveBrakeTone, cornerCall } = cues;
   const { startMusic, stopMusic, setMusicEnabled, skipTrack, prevTrack, trackName, tracks, addTracks, removeTrack, playTrackId, currentTrackId, setMusicBackend, musicBackend, setMusicSource, musicSource, sourceCounts, setMusicVolume, setRadioDuck: soundtrackRadioDuck } = soundtrack;
   // Duck holds, the −8 dB SFX dip and the selective focus bus: js/audio/mix-duck.js.
   // GameAudio keeps the public methods; the host is the live context and buses.
-  const mix = GameAudioMix.create({
-    context: () => ctx, sfxBus: () => sfxBus, sfxEnabled: () => sfxEnabled, sfxVol: () => sfxVol,
-    soundtrackRadioDuck,
-  });
+  const mix = GameAudioMix.create(host);
   const {
     setRadioDuck, setSpotterDuck, setVoiceFocusHold, setVoiceFocusSpan, setRadioFocusDb, getRadioFocusDb,
     applySfxDuck, applyMusicDuck, writeSfx, refreshFocus, primeBuses, releaseBuses, dropHolds,
   } = mix;
-  const radio = GameAudioRadioFx.create({
-    context: () => ctx, master: () => master, bus: () => sfxBus, enabled, sfxOk, now,
-    setSpotterDuck, setVoiceFocusHold, setVoiceFocusSpan,
-  }, signal);
+  // Circuit reverb (venue map, generated IR cache, send/return aims): js/audio/venue.js.
+  // The engine builds and tears down the three reverb nodes; the venue reads them live.
+  const venueFx = GameAudioVenue.create({
+    ctx: () => ctx, convolver: () => convolver, revSend: () => revSend, revReturn: () => revReturn,
+    wet: (level) => (layers.reverb ? level * tune.reverb * camMix.reverb : 0), now,
+  });
+  const { setVenue, apply: applyVenue } = venueFx;
+  const radio = GameAudioRadioFx.create(host, signal);
   const { decodeClip, radioVoice, radioSting, radioStingStop, setRadioFx } = radio;
   let ctxGen = 0;
   // Offline render (#2966): when set, createCtx builds an OfflineAudioContext
@@ -851,7 +909,7 @@ var GameAudio = (function () {
     rainSrc = null; rainGain = null; rainHp = null; rainLp = null;
     soundtrack.resetContext();
     engBuf = engLoop = engWin = null; samplesReady = false; // reload at the replacement context's sample rate
-    _irCache.clear();                                       // rebuild venue responses for the new graph
+    venueFx.clearCache();                                   // rebuild venue responses for the new graph
     radio.resetContext();
     // Old radioVoice onended/stop never fire on a closed context — drop both
     // holds so a mid-clip rebuild cannot leave the music stuck under a ghost.
@@ -873,9 +931,7 @@ var GameAudio = (function () {
     // No new context: keep the race's intent so the next successful init() rebuilds the engine.
     if (!createCtx()) { if (wasEngine) engineWanted = true; return; }
     reapplyContextState();
-    if (typeof CrowdAudio !== "undefined" && CrowdAudio.attach) {
-      try { CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
-    }
+    attachCrowd();
     if (wasMusic) soundtrack.resumeMusic(wasTrack);
     if (wasEngine) startEngineGraph();
     if (rainWanted) startRain();
@@ -1416,9 +1472,7 @@ var GameAudio = (function () {
     catch (e) { try { stopEngine(); } catch (_) { /* teardown of a half-graph */ } engineOn = false; throw e; }
     // Visibility-resume and rebuildCtx call this directly (not startEngine), so
     // the crowd wrapper on startEngine never runs — re-bind the bed here (#3289).
-    if (typeof CrowdAudio !== "undefined" && CrowdAudio.attach) {
-      try { CrowdAudio.attach(); } catch (e) { /* stub / mid-teardown */ }
-    }
+    attachCrowd();
   }
 
   function stopEngine() {
@@ -2367,62 +2421,6 @@ var GameAudio = (function () {
   // (rateTrim/cutTrim/whine) apply on the next setEngine frame; the graph-shape
   // fields (formant, detune, subLvl) apply at the next startEngine. game.js
   // calls this right before startEngine, so in practice both land together.
-  /* setVenue(def) — the circuit's acoustics, from the track definition it
-   * already carries. Called beside setVoice at race start; safe any time.
-   * The mapping lives HERE rather than in game.js because it is an audio
-   * decision, not a track one. */
-  function setVenue(def) {
-    const theme = def && typeof def.theme === "string" ? def.theme : "";
-    const key = (def && def.street) ? "street"
-      : theme.indexOf("green") === 0 ? "green"
-      : theme.indexOf("desert") === 0 ? "desert"
-      : theme.indexOf("street") === 0 ? "street"
-      : "modern";
-    venueName = key;
-    venue = VENUES[key] || VENUES.modern;
-    applyVenue();
-    return key;
-  }
-
-  /* An exponentially decaying stereo noise burst — the shape of a real tail.
-   * The two channels are INDEPENDENT noise, which is what makes it wide; the
-   * same noise in both would just be a mono tail sitting in the middle. */
-  function buildIR(v) {
-    const cached = _irCache.get(venueName);
-    if (cached) return cached;
-    const sr = ctx.sampleRate, len = Math.max(1, Math.floor(sr * v.decay));
-    const buf = ctx.createBuffer(2, len, sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buf.getChannelData(ch);
-      // A one-pole lowpass over the noise IS the damping: high frequencies die
-      // away faster than low ones in any real space, and baking it into the IR
-      // costs nothing at render time.
-      const a = Math.exp((-2 * Math.PI * v.damp) / sr);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        lp = (1 - a) * (Math.random() * 2 - 1) + a * lp;
-        d[i] = lp * Math.pow(1 - i / len, 2.5);
-      }
-    }
-    _irCache.set(venueName, buf);
-    return buf;
-  }
-
-  function applyVenue() {
-    if (!ctx || !convolver || !revReturn) return;
-    // ASSIGN ONLY ON A REAL CHANGE. buildIR is memoised so no AudioBuffer is
-    // re-allocated, but assigning ConvolverNode.buffer re-runs the whole impulse
-    // response preparation regardless — WebKit rebuilds partitioned FFT kernels
-    // over ~91k stereo frames. applyTuneNodes() routes here and a slider fires
-    // `input` at frame rate, so one drag reconfigured the render thread ~60x/s.
-    const ir = buildIR(venue);
-    if (convolver.buffer !== ir) convolver.buffer = ir;
-    const wet = layers.reverb ? venue.level * tune.reverb * camMix.reverb : 0;
-    revReturn.gain.setTargetAtTime(wet, now(), 0.2);
-    // Mute the send when SPACE is off — returning at 0 still fed the convolver.
-    if (revSend) revSend.gain.setTargetAtTime(wet > 0 ? 1 : 0, now(), 0.05);
-  }
-
   function setVoice(engineName) {
     voice = ENGINE_VOICES[engineName] || ENGINE_VOICES["default"];
     voiceName = ENGINE_VOICES[engineName] ? engineName : "default";
@@ -2684,6 +2682,27 @@ var GameAudio = (function () {
   let _onInterrupted = null;
   /** fn() when the platform interrupts the audio session (an iOS call, Siri). */
   function onInterrupted(fn) { _onInterrupted = typeof fn === "function" ? fn : null; }
+  // Public start/stop/setEngine/grid/sfx only. Internal calls keep the closures,
+  // which is what a replaced GameAudio.startEngine used to see.
+  function startEnginePublic() { startEngine(); fireLayers("after", "start"); }
+  function stopEnginePublic() { stopEngine(); fireLayers("after", "stop"); }
+  function setEnginePublic() {
+    const r = setEngine.apply(null, arguments);
+    fireLayers("after", "setEngine");
+    return r;
+  }
+  function setGridIdlePublic(player, opts) {
+    const r = setGridIdle(player, opts);
+    fireLayers("after", "gridIdle");
+    return r;
+  }
+  function setSfxEnabledPublic(b) {
+    fireLayers("before", "sfxEnabled", [b]);
+    const r = setSfxEnabled(b);
+    fireLayers("after", "sfxEnabled", [r]);
+    return r;
+  }
+  adoptAudioLayers();
   return {
     onInterrupted,
     init,
@@ -2711,12 +2730,13 @@ var GameAudio = (function () {
     enabled,
     initOffline,
     renderOffline,
-    startEngine,
-    stopEngine,
+    registerLayer,
+    startEngine: startEnginePublic,
+    stopEngine: stopEnginePublic,
     enginePlaybackGeneration: () => engineActionGeneration,
     stopEngineIfGeneration(generation) { if (generation !== engineActionGeneration) return false; setSkid(0); stopEngine(); return true; },
-    setEngine,
-    setGridIdle,
+    setEngine: setEnginePublic,
+    setGridIdle: setGridIdlePublic,
     feedReplayScrub,
     syncReplayRpms,
     resetReplayScrub,
@@ -2760,7 +2780,7 @@ var GameAudio = (function () {
       return p ? p.contactPoolPans() : [];
     },
     setVenue,
-    venue() { return { name: venueName, level: revReturn ? +revReturn.gain.value.toFixed(4) : 0, decay: venue.decay }; },
+    venue() { return venueFx.info(); },
     // Test hooks: each rival voice's live pan/level/pitch. They sit behind their
     // own panners on sfxBus, so nothing downstream of the engine can see them.
     /** How many rival ENGINE voices this context builds (2 on mobile, 4 else).
@@ -2816,7 +2836,7 @@ var GameAudio = (function () {
     musicSource,
     sourceCounts,
     setSfxVolume,
-    setSfxEnabled,
+    setSfxEnabled: setSfxEnabledPublic,
     // Test hook: mix-duck latch under announcer/radio (Job 5). sfx is the
     // composed bus target; lin / attackTau / releaseTau are the ramp contract.
     mixDuck() { return mix.snapshot(); },

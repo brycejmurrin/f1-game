@@ -1,16 +1,21 @@
 # Watching without a subscription
 
+A `workflow_dispatch` run you wait on does NOT wake a PR subscription: arm one `send_later` of ≤ 50 minutes per run.
+Before ending a turn waiting on a dependency, record its merge wake in your Hand-off (below).
+
 ## Dependency merge wakes
 
 Keep the subscription on the PR you own. Record the dependency PR and its wake route in your Hand-off.
 For a dependency with a live owner, use a merge receipt relayed by that owner or the orchestrator.
 Ask the orchestrator to add a confirmed ownerless dependency to the
-[PR sentinel](../../dispatcher/references/orchestrator-brief.md#pr-sentinel).
+[PR sentinel](../../dispatcher/references/pr-sentinel.md).
 If ownership is unknown or a relay is unavailable, use a read-only checkpoint to confirm the merge.
 
 ## When the host has no subscription
 
 Use when the host lists no PR-subscription tool, no `Monitor`, or no timer.
+
+Local floor, no task-end wake: ONE foreground `node tools/ci/wait-for.mjs --log-matches <log> '^= ' --timeout 9`, then `tooling-fast --last`. Never `sleep N && tail`.
 
 1. Run the watcher as ONE owned background command with a log under `artifacts/logs/`:
    `node tools/ci/ci-watch.mjs --sha <sha> --timeout 30 > artifacts/logs/ci-watch-pr<N>-<sha>.log 2>&1`.

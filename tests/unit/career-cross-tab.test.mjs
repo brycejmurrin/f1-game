@@ -9,6 +9,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -115,6 +116,7 @@ function load(options = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx, { filename: absSrc("js/career/career.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-objectives.js"), "utf8"), ctx, { filename: absSrc("js/career/career-objectives.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/season-cal.js"), "utf8"), ctx, { filename: absSrc("js/career/season-cal.js") });
   return {
     Career: vm.runInContext("Career", ctx), disk, ctx,
@@ -442,6 +444,7 @@ function pressHubBack(standalone, startHidden) {
   const { Career, ctx } = load({ disk, tracks: { LIST: tracks, SEASON: tracks, seasonIndex: () => 0 } });
   const dom = makeDom();
   ctx.document = dom.document;
+  ctx.Screens = screensStub(dom.byId);   // #7924 m8a
   ctx.Dom = { el: (tag, cls = "", text = "") => {
     const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
   } };
@@ -454,6 +457,7 @@ function pressHubBack(standalone, startHidden) {
     qualiClear: () => calls.push("qualiClear"), refreshCareerButton: () => calls.push("refresh"),
     openCareer() {}, openGarage() {} };
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-guide.js"), "utf8"), ctx, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-ui.js") });
   const screen = vm.runInContext("CareerScreen", ctx).create(G);
   screen.openHub();
@@ -890,6 +894,7 @@ test("real CareerScreen creates and opens hub and slots with planning helper pre
   const dom = makeDom();
   for (const id of ["cg-body", "ch-body"]) dom.document.body.appendChild(dom.byId(id));
   ctx.document = dom.document;
+  ctx.Screens = screensStub(dom.byId);   // #7924 m8a
   ctx.Dom = { el: (tag, cls = "", text = "") => {
     const n = dom.document.createElement(tag); n.className = cls; n.textContent = text; return n;
   } };
@@ -898,6 +903,7 @@ test("real CareerScreen creates and opens hub and slots with planning helper pre
   Career.load(); Career.engage(true);
   const G = { $: dom.byId, els: { overlay: dom.byId("overlay") }, cssCol: () => "#fff", soundOn: false };
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning-ui.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-guide.js"), "utf8"), ctx, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-ui.js"), "utf8"), ctx, { filename: absSrc("js/career/career-ui.js") });
   const screen = vm.runInContext("CareerScreen", ctx).create(G);
   assert.doesNotThrow(() => screen.openHub());

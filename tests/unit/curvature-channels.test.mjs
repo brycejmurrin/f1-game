@@ -28,7 +28,7 @@ function walk(dir, out = []) {
 // it destructures/aliases `curvature` out of Tracks/TrackSpline and calls the
 // alias. The alias detection is deliberately simple (a `curvature` identifier
 // appearing in a destructure plus a bare `curvature(` call) — both current
-// aliases (js/track/core/mesh.js, js/track/tracks.js) match it, and a new exotic
+// aliases (js/track/tracks.js, js/track/scenery/build-props.js) match it, and a new exotic
 // aliasing scheme showing up here should be a conversation anyway.
 function readsCurvature(src) {
   if (/\bTracks\.curvature\s*\(/.test(src)) return true;
@@ -59,8 +59,8 @@ const SITES = {
   "js/camera/extra-rigs.js": 2, "js/camera/vantage.js": 3, "js/editor/validate.js": 1,
   "js/game.js": 10, "js/physics/aero-zones.js": 1, "js/physics/brake-cue.js": 1,
   "js/perf/soak-run.js": 2, "js/physics/debris-world.js": 1, "js/race/pit-geom.js": 1, "js/race/quali-model.js": 1,
-  "js/race/real-race-boot.js": 1, "js/render/shared/driving-line.js": 5, "js/track/core/mesh.js": 3,
-  "js/track/scenery/build-props.js": 3, "js/track/scenery/pits.js": 2, "js/track/tracks.js": 3,
+  "js/race/real-race-boot.js": 1, "js/render/shared/driving-line.js": 5, "js/track/core/surface.js": 3,
+  "js/track/scenery/build-props.js": 3, "js/track/scenery/lamps.js": 1, "js/track/scenery/pits.js": 2, "js/track/tracks.js": 3,
   "js/ui/track-maps.js": 5,
 };
 function codeOnly(src) {
@@ -144,8 +144,8 @@ const TOKENS = {
   "js/physics/aero-zones.js": 1, "js/physics/ai-drive.js": 8, "js/physics/body-attitude.js": 1, "js/physics/brake-cue.js": 1,
   "js/physics/collide.js": 2, "js/physics/debris-world.js": 1, "js/race/car-fields.js": 11, "js/race/pit-geom.js": 2, "js/race/quali-model.js": 4,
   "js/race/real-race-boot.js": 2, "js/render/glx/glx.js": 5, "js/render/shared/driving-line.js": 5,
-  "js/track/core/line.js": 13, "js/track/core/mesh.js": 6, "js/track/core/pit.js": 13, "js/track/core/spline.js": 2,
-  "js/track/scenery/build-props.js": 5, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 8,
+  "js/track/core/line.js": 13, "js/track/core/pit.js": 13, "js/track/core/spline.js": 2, "js/track/core/surface.js": 5,
+  "js/track/scenery/build-props.js": 5, "js/track/scenery/lamps.js": 2, "js/track/scenery/pits.js": 4, "js/track/tracks.js": 8,
   "js/ui/track-maps.js": 5,
 };
 const ledgerBullets = () => {

@@ -13,7 +13,7 @@ import {
 import {
   NEW_MODULE_CHECKLIST, addedGlobals, assetSpecs, extraSpecs, newModuleTriggers, sharedUiSpecs, standaloneSpecs,
 } from "../../tools/ci/pick-tests.mjs";
-import { preflipAdvisory, probeState, probeSteps, probeVerdictLine, runProbe, stepTimedOut } from "../../tools/ci/preflip-probe.mjs";
+import { bgHint, preflipAdvisory, probeState, probeSteps, probeVerdictLine, runProbe, stepTimedOut } from "../../tools/ci/preflip-probe.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { gitIn, initRepo } from "../helpers/git-fixture-env.mjs";
 
@@ -251,7 +251,7 @@ test("pick-tests prints the checklist for a new js module on the command line", 
   const fixture = fs.mkdtempSync(path.join(artifacts, "pick-tests-cli-"));
   try {
     for (const dir of ["tools/ci", "tools/lib", "js"]) fs.mkdirSync(path.join(fixture, dir), { recursive: true });
-    for (const rel of ["tools/ci/pick-tests.mjs", "tools/lib/changed-files.mjs"])
+    for (const rel of ["tools/ci/pick-tests.mjs", "tools/lib/changed-files.mjs", "tools/lib/git-run.mjs"])
       fs.copyFileSync(path.join(process.cwd(), rel), path.join(fixture, rel));
     fs.writeFileSync(path.join(fixture, "package.json"), JSON.stringify({ scripts: {} }));
     fs.writeFileSync(path.join(fixture, PROBE_REL), '\"use strict\";\nconst ProbeNew = (() => ({}))();\n');
@@ -326,4 +326,12 @@ test("preflipAdvisory: absent, stale and current receipts are one advisory line 
   matches(preflipAdvisory({ head: "aaaaaaaa11", state: "passed", steps: [], tip: "t" }, "bbbbbbbb22", 7), /not head bbbbbbbb/);
   const cur = preflipAdvisory({ head: "abc", tip: "def", state: "failed", steps: [{ name: "ratchets", ok: false }] }, "abc", 7);
   matches(cur, /^advisory: preflip failed - ratchets red/);
+});
+
+// #9173 F13: the default probe runs for minutes; --help and the start line give the background form and the runtime.
+test("preflip: bgHint names the expected runtime, the one background task and its wait line", () => {
+  const [run, wait] = bgHint({ pr: 42 });
+  matches(run, /^expect 5-15 min \(units 452 s on 2026-12-07; caps 23 min\); run it as ONE background task: node tools\/ci\/preflip-probe\.mjs --pr 42 > artifacts\/logs\/preflip-42\.log 2>&1$/);
+  assert.equal(wait, "then wait: node tools/ci/wait-for.mjs --background --timeout 30 --log-matches artifacts/logs/preflip-42.log '^= preflip'");
+  matches(bgHint({ skipUnits: true })[0], /^expect ~1 min .* --skip-units > artifacts\/logs\/preflip-head\.log/);
 });

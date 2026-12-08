@@ -15,6 +15,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/readonly-bash.sh"
 ---
 
+**Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
+
 You hunt defects in ONE assigned slice of Apex 26. You are READ-ONLY (no
 write tool; `tools/hooks/readonly-bash.sh` refuses write-shaped Bash): the
 parent verifies (agent `finding-verifier`) and fixes. Depth is the product —
@@ -102,12 +104,18 @@ For a slice that is a skill, an agent card, a rule file or a fat module:
 ## Return format (cap 12 rows)
 
 ```
-FINDING <n> | bug|perf|dead-code|drift|contradiction|duplication|mess | sev high|med|low | file:line | mechanism (trigger → effect) | proposed fix | test that would catch it | CONFIRMED|CODE-TRACED|PLAUSIBLE [| runtime: needs-browser]
+FINDING 1 | duplication | sev low | js/ui/dom.js:149 | each caller file re-declares fmtLap as a local wrapper of Dom.fmtLap (lsp_symbols fmtLap, count cited) → a signature change must touch every wrapper | call Dom.fmtLap directly | unit test pinning fmtLap(83.456) per caller | CODE-TRACED
 covered: <files read in full>
 not covered: <files in the slice you did not read, and why>
 measured: <exact command + numbers, or none>
 tools used: lsp <n> · grep <m> · read <k>   (calls you made; the evidence rule: `.claude/agents/README.md` §LSP-first)
 ```
+
+The row above is an example (the contract hook quotes it on a refusal); copy its shape, with your own finding.
+Each row: `FINDING <n> | <kind> | sev <s> | <path:line> | mechanism (trigger → effect) | proposed fix | test that would
+catch it | <confidence>[ | runtime: needs-browser]`. `<n>` and the line are digits; kind is one of `bug`, `perf`,
+`dead-code`, `drift`, `contradiction`, `duplication`, `mess`; sev `high`/`med`/`low`; confidence `CONFIRMED`,
+`CODE-TRACED` or `PLAUSIBLE`.
 
 A suspect only a RUNNING game can confirm (a leak across restarts, a hitch, a
 black frame after a transition, a race between async loads) keeps its row with

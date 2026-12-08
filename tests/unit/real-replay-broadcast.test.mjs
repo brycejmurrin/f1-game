@@ -10,8 +10,12 @@ const require = createRequire(import.meta.url);
 const { createGame } = require("../../tools/lib/game-vm.cjs");
 import { ROOT, host, scriptIn, line, loadReplayBroadcast, transportReplay } from "../helpers/real-replay-fixtures.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import { loadRig, makeTrack, runFiles } from "../helpers/camera-rig.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
+
+// The replay pair formats laps through Dom.fmtLap (#9207): a real Dom for the sandboxes below.
+const domFor = () => seedDom(vm.createContext({ Math, isFinite })).Dom;
 
 test("WATCH opens a late lap on a running car when the selected driver's trace has ended", () => {
   const { replay, G, cars, drivers, options, snaps } = transportReplay();
@@ -25,11 +29,11 @@ test("WATCH opens a late lap on a running car when the selected driver's trace h
 
 test("WATCH rebuilds TV cards on a paused seek without treating the jump as a pass", () => {
   const { document } = makeDom();
-  const { replay, G, cars, options, ctx } = transportReplay({ document }, { completeSubject: true });
+  const { replay, G, cars, options, ctx } = transportReplay({ document, Dom: domFor() }, { completeSubject: true });
   for (const file of ["js/overlay/feed.js", "js/race/tv-graphics.js"]) {
     vm.runInContext(fs.readFileSync(absSrc(file), "utf8"), ctx, { filename: absSrc(file) });
   }
-  G.hudProfile = "minimal";
+  G.hudPrefs = { ...G.hudPrefs, hudProfile: "minimal" };
   options.traces.cars[1] = line(50, 45, 0, 0, 30);
   options.traces.cars[2] = line(0, 55, 0, 0, 30);
   options.script.fastest = { t: 2, num: 2 };

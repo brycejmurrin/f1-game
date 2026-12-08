@@ -8,7 +8,7 @@
     "audio-debug": { "fire": ["game is silent on my iphone", "engine pitch sounds wrong", "music keeps cutting out"], "near": [{ "q": "gear shifts feel weak", "expect": "game-feel" }] },
     "career-mode": { "fire": ["career save lost my contracts", "my team sponsors pay nothing", "dnf money wrong in career"], "near": [{ "q": "season calendar missing a round", "expect": "season-mode" }] },
     "check": { "fire": ["check", "is my pr green yet", "is it live yet"], "near": [{ "q": "pr red again", "expect": "steward" }] },
-    "check-changes": { "fire": ["did i break anything", "which tests does this change need", "playwright test timed out again"], "near": [{ "q": "land this pr", "expect": "steward" }] },
+    "check-changes": { "fire": ["did i break anything", "which tests does this change need", "playwright test timed out again", "my test fails again, now what"], "near": [{ "q": "land this pr", "expect": "steward" }] },
     "code-nav": { "fire": ["where is updateCar defined", "who calls applyRaceSettings", "what does renaming this symbol touch"], "near": [{ "q": "find dead code in game.js", "expect": "slim-bloat" }] },
     "css-play": { "fire": ["hud font size too small", "pause menu padding off", "tap target too tiny on the button"], "near": [{ "q": "settings screen cut off on my phone", "expect": "ui-menu-a11y" }] },
     "data-hub": { "fire": ["data hub standings tab empty", "data hub shows the wrong year", "highlights loads the wrong race"], "near": [{ "q": "season points table wrong", "expect": "season-mode" }] },

@@ -38,7 +38,7 @@ function boot() {
     track: { total: TOTAL, def: { sectors: [0.3, 0.7] } }, player: { s: 0 },
     announce() {}, applyRaceSettings() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 10, raceLaps: 10,
     trackWetness: () => wa.wetness(),
-    isWetRoad: () => wa.wetness() >= 0.25, initRainDrops() {},
+    wxArc: { isWetRoad: () => wa.wetness() >= 0.25, isWetAt: () => false, seedDrizzle: () => {} },
     frame: { wetness: 0 },
   });
   wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
@@ -219,6 +219,24 @@ test("frame.wetness follows the CAMERA's position under a local shower", () => {
   for (let i = 0; i < 200; i++) b.wa.syncWetness(0.1);
   assert.ok(b.G.frame.wetness < 0.01, `out of it: ${b.G.frame.wetness}`);
   assert.equal(b.wa.viewWetness(), 0);
+});
+
+test("rain-cells strength smooth is M4.smoothstep (Object.is), strength() unchanged at pins", () => {
+  const b = boot();
+  const ctx = vm.createContext({ Math });
+  vm.runInContext(read("js/core/mat4.js").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  const M4 = ctx.M4;
+  const old = (x) => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  for (const x of [-1, -0, 0, 0.2, 0.5, 1, 2, NaN, Infinity, -Infinity]) {
+    assert.ok(Object.is(old(x), M4.smoothstep(x)), `strength smooth x=${Object.is(x, -0) ? "-0" : x}`);
+  }
+  const cell = { c0: 0.5, h: 0.1, v: 5, life: 120, total: TOTAL };
+  const pins = [
+    [0.45, 60], [0.5, 60], [0.55, 60], [0.12, 100], [0.5, 115], [0.5, 120],
+  ].map(([fr, t]) => b.RC.strength(cell, fr, t));
+  assert.deepEqual(pins, [
+    0.2932323033842241, 1, 1, 0, 0.4846772341217681, 0,
+  ]);
 });
 
 test("source guards: gripMult reads the surface at the car, tread advice the lap mean; manifest order", () => {

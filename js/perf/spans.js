@@ -36,7 +36,20 @@ const PerfSpans = (() => {
 
   const r2=n=>n==null||!isFinite(+n)?null:Math.round(+n*100)/100,
     pct=(s,q)=>s.length?s[Math.min(s.length-1,Math.max(0,Math.ceil(q*s.length)-1))]:null,
-    safe=(f,d)=>{try{const v=f();return v===void 0?d:v}catch(_){return d}};
+    // Median home (#9200): even → the higher middle; medianMean → the pair's mean over finite values.
+    median=a=>a&&a.length?Array.from(a).sort((x,y)=>x-y)[a.length>>1]:null,
+    medianMean=a=>{const v=Array.from(a||[]).filter(x=>x!=null&&isFinite(x)).map(Number).sort((x,y)=>x-y),m=v.length>>1;return v.length?v.length%2?v[m]:(v[m-1]+v[m])/2:null},
+    safe=(f,d)=>{try{const v=f();return v===void 0?d:v}catch(_){return d}},
+    // error-object (playerDiag): a throw is {error}. Unlike safe(), an undefined result stays undefined.
+    safeError=(f)=>{try{return f()}catch(e){return{error:String((e&&e.message)||e)}}},
+    // fallback-or-error (diag): a passed fallback wins, else {error}. Unlike safe(), an undefined result stays undefined.
+    safeOr=(f,d)=>{try{return f()}catch(e){return d!==void 0?d:{error:String((e&&e.message)||e)}}};
+
+  // Raw-key storage home (#9200): GameStore.store's raw trio, else localStorage. get → text|null; set/del → false on failure.
+  const rawStore=k=>{const S=()=>typeof GameStore!=="undefined"&&GameStore.store||null;return{
+    get:()=>safe(()=>{const s=S();return s?s.raw(k):localStorage.getItem(k)},null),
+    set:t=>safe(()=>{const s=S();if(s)return s.rawSet(k,t)!==false;localStorage.setItem(k,t);return true},false),
+    del:()=>safe(()=>{const s=S();if(s)s.rawDel(k);else localStorage.removeItem(k);return true},false)}};
 
   const RING = 512; // span ring (~8.5 s @ 60 Hz)
   const LOAF_CAP = 32; // LoAF entries kept
@@ -203,14 +216,14 @@ const PerfSpans = (() => {
       return on;
     }
     return {
-      create,
+      create, rawStore,
       begin, end, reset, stats, phases:PHASES,
       isOn:()=>on,
       on:setOn,
       measure: (v) => { if (v !== undefined) { measure = !!v; if (!measure) clearMeasured(); } return measure; },
       loaf: () => ({ supported: loafSupported, entries: loafEntries() }),
       report: () => ({ on, measure, ring: RING, spans: stats(), loaf: { supported: loafSupported, entries: loafEntries() } }),
-      r2,pct,safe,
+      r2,pct,median,medianMean,safe,safeError,safeOr,
     };
   }
   return create();

@@ -15,6 +15,7 @@ import {ListToolsRequestSchema,CallToolRequestSchema, ListResourcesRequestSchema
 import {compareGatewayCatalog, contractInputSchema, doctorWithCatalog, hostToolNamesSchema, parseHostSnapshot} from './doctor-catalog.mjs';
 import {apexBrowserRunnerCanCancel, apexJobNeedsCleanupDetail, apexJobUsesBrowser, EXTERNAL_BROWSER_ENDPOINTS} from './apex-job-browser-policy.mjs';
 import {createCapturePilot} from './capture-pilot.mjs';
+import {resolveWorkflow} from './apex-workflows.mjs';
 import { isMain } from "../lib/is-main.mjs";
 
 export const UPSTREAMS = ['apex-tools','apex-lsp','js-debugger','playwright-official','chrome-devtools'];
@@ -66,7 +67,7 @@ const APEX_BACKGROUND = new Set(['apex_profile', 'apex_hud_shot', 'apex_hud_surv
 const APEX_READS = new Set(['apex_tools__apex_status', 'apex_tools__apex_job_status',
   'apex_tools__apex_catalog', 'apex_tools__apex_help', 'apex_tools__apex_evidence_pack',
   'apex_tools__apex_evidence_compare', 'apex_tools__apex_track_model_usage', 'apex_tools__apex_sim_trace',
-  'apex_tools__apex_harness_sessions', 'apex_tools__apex_harness_issue']);
+  'apex_tools__apex_harness_sessions', 'apex_tools__apex_harness_issue', 'apex_tools__apex_harness_inbox']);
 
 function mayStartSurveyJob(route, args) {
   return route.original === 'apex_shot_survey' || (route.original === 'apex_track' && args.op === 'survey');
@@ -643,7 +644,13 @@ export async function createGateway({
       const body = await doctorWithCatalog(root, args);
       return {...structuredResult(body), isError: !body.ok};
     }
-    const effect = browserEffect(route, args);
+    // The canonical route still gets the original call. Only browser policy
+    // looks through the facade, so it recognizes surveys, durable capture sets,
+    // request recovery, and runners that support cancellation.
+    const capture = route.original === 'apex_capture' ? resolveWorkflow(route.original, args) : null;
+    const policyRoute = capture?.name ? {...route, original: capture.name} : route;
+    const policyArgs = capture?.args ?? args;
+    const effect = route.original === 'apex_capture' && !capture?.name ? null : browserEffect(policyRoute, policyArgs);
     const admission = await measure(timing, 'admissionMs', () => browserAdmission(route, effect));
     if (!admission.allowed) return textResult('Another browser mode owns this session. Close/release it first.', true);
     // Acquire the client before changing ownership. A cold connect failure cannot have launched a tool.
@@ -651,7 +658,7 @@ export async function createGateway({
     const client = routeClient(route);
     const prior = owner, previouslyAttached = debugAttached;
     const attaching = name === 'js_debugger__debugger_attach';
-    const cancellable = !!effect && route.upstream === APEX && apexBrowserRunnerCanCancel(route.original);
+    const cancellable = !!effect && route.upstream === APEX && apexBrowserRunnerCanCancel(policyRoute.original);
     if (effect && !admission.attached) {
       const guard = effect === 'job' || effect === 'debug-chrome' ? effect : null;
       if (prior?.upstream !== route.upstream || prior.guard !== guard || prior.jobId !== undefined) {
@@ -665,7 +672,7 @@ export async function createGateway({
     } catch (error) {
       // SDK cancellation rejects before the leaf has necessarily reaped its children.
       if (cancellable && owner) setOwner({...owner, guard: 'runner'});
-      if (effect && route.upstream === APEX && mayStartSurveyJob(route, args)) setOwner({...owner, guard: 'job'});
+      if (effect && route.upstream === APEX && mayStartSurveyJob(policyRoute, policyArgs)) setOwner({...owner, guard: 'job'});
       throw error;
     }
     const body = route.upstream === APEX ? resultBody(response) : null;
@@ -674,7 +681,7 @@ export async function createGateway({
       const debugStartRefused = effect === 'debug-chrome' && response.isError &&
         body?.error === 'debug_chrome_start_refused' && body?.out?.started === false;
       if (preflightRefusal(response, body) || debugStartRefused || body?.mock === true ||
-          captureStartDidNotLaunch(route, args, body)) setOwner(prior);
+          captureStartDidNotLaunch(policyRoute, policyArgs, body)) setOwner(prior);
       else if (typeof body?.jobId === 'string') setOwner({...owner, guard: 'job', jobId: body.jobId});
     }
     if (!response.isError && name === 'playwright_official__browser_close' && owner?.upstream === route.upstream) setOwner(null);
@@ -747,6 +754,12 @@ export async function createGateway({
     if (name === 'apex_tools__apex_job_cancel') {
       return directCall(name, args, signal, timing);
     }
+    // Cursor Cloud runs have their own identity and do not use this gateway's browser.
+    const captureDryRun = name === 'apex_tools__apex_capture' &&
+      resolveWorkflow('apex_capture', args)?.args?.dryRun === true;
+    if (name === 'apex_tools__apex_cursor_control' ||
+        (name === 'apex_tools__apex_harness_control' && args.provider === 'cursor-cloud') ||
+        name === 'apex_tools__apex_evidence' || captureDryRun) return directCall(name, args, signal, timing);
     // These observations do not touch the browser lease or diagnostic overlays.
     // Debugger collection control must remain reachable during a pending command.
     if (APEX_READS.has(name) || name === 'apex_lsp__lsp_script_edges' || name === 'js_debugger__debugger_wait' ||

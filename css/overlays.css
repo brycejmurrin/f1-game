@@ -533,6 +533,7 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
 /* Keep the section strip touchable without letting zoom spend most of a short
    phone's reading height on chips. Text still scales; hit floor follows --tap-paint. */
 #howtoplay-inner[data-density="compact"] #htp-contents a {
+  flex: 0 0 auto; white-space: nowrap;
   min-height: max(var(--tap-paint), 1lh);
   padding-block: calc(var(--gap) * 0.1);
 }
@@ -542,6 +543,8 @@ body:has(> :where(#datahub) > dialog[open]) #save-warning { display: none; }
   grid-column: auto; grid-row: auto;
 }
 #howtoplay .sheet-body {
+  /* Shrink in the sheet grid so the foot row cannot paint over long content. */
+  min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
   /* Keep the scroll thumb in a grid row: its negative right margin creates
      scrollable overflow in block layout after Quick Start wraps the <dl>. */
   display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
@@ -1316,86 +1319,88 @@ body:has(> :is(#select, #career, #carsetup):not([hidden])) :is(#update-chip, #in
    109 %) the tools track is ~137 own px; ten tiles at 4-up are three rows of
    --tap-paint (147), at 5-up two rows (97); the 44-painted tile floor keeps
    even a three-row practice tray (11 tiles, 125) inside the track. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu {
-  /* 760 own px, and never under 620 PAINTED: at UI SIZE 51 % a 760 card is 388 px
-     of an 852 px window (#5200: use the width). 100% (the safe box) still caps it. */
-  --sheet-w: min(calc(max(760px, 620px / var(--ui-scale)) * var(--look-pause-w, 1)), 100%);
-  --pm-door: max(var(--tap), var(--tap-paint), var(--tap-paint-at), calc(var(--tap-0) * var(--look-pause-btn, 0)));
-  justify-items: center;
-}
-/* SIDEBAR's full-height strip and WIDE's bottom dock are geometry: the phone
-   card keeps its own height; a player's VERTICAL POSITION still moves it. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu > .sheet { height: auto; }
-:root[data-pause-layout="sidebar"]:not([data-look-pause-vpos]):has(> body:is([data-density="compact"][data-shape="wide"], [data-pause-short])) #pausemenu { align-items: center; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu .sheet-head { display: none; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu .sheet-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "ctx restart settings" "resume tools tools" "quit tools tools";
-  align-items: stretch;
-}
-/* The race line shares the doors' row and never grows it: strong + detail,
-   the objective and pit lines stay in the tray's own cards. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-race-context {
-  grid-area: ctx; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center;
-  gap: 0 var(--gap); padding-block: calc(var(--gap) / 3);
-  min-height: 0; max-height: var(--pm-door); overflow: hidden;
-}
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-race-context > span { display: inline; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-race-context > small { display: none; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-resume { grid-area: resume; font-size: var(--fs-6); position: static; height: auto; margin: 0; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-restart { grid-area: restart; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-settings { grid-area: settings; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quick-doors { grid-area: tools; --tray-cols: 5; align-content: start; flex-basis: auto; }
-/* A lone leftover tile (a time trial adds RETRY LAP, so REVIEW INPUTS wraps alone) fills at most two 5-up tiles: it never outgrows RESUME (ui-resize "no door larger than RESUME"). */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quick-doors > * { max-width: calc((100% - (var(--tray-cols) - 1) * var(--tray-gap)) / var(--tray-cols) * 2 + var(--tray-gap)); }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quick-doors button,
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quick-doors > details > summary { min-height: max(40px, calc(44px / var(--ui-scale))); padding: calc(var(--gap) / 6); }   /* gap/6 inline (~2px): MESSAGES is 3px wider than a 5-up tile's text box at gap/3 */
-/* The 5-up tile label steps down one notch: in the Home Screen and Safari windows the 59 px insets leave a 393 own px
-   tray, and MESSAGES at TEXT large (74 px) is 3 px wider than a 5-up tile's 71 px text box (CI on ec39facd and
-   354334ed, A and C; D's 456 px tray fits at full size). 0.92 x --fs-micro is 14.7 px at TEXT large (MESSAGES 68).
-   A flat step, not a container unit: `min(--fs-micro, 3.75cqi)` fit here but CI's Chromium kept the full size after a
-   layout switch (the SIDEBAR cell). The contract lets type scale, never a label overflow (#5153 §3 rule 3). */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quick-doors button,
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quick-doors > details { font-size: max(calc(var(--fs-micro) * 0.92), var(--fs-floor)); }
-/* 12 PAINTED px FLOOR (#6434 row 5): the step-down above keeps its notch but never paints under 12 px. The door
-   buttons' inherited 16 px is floored in `@layer base` at the end of this file. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu .sheet #pm-quit { grid-area: quit; margin-top: 0; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-quit::before { content: none; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu :is(#pm-standings, #pm-skip-results) { grid-column: 1 / -1; }
-/* NOW PLAYING on the phone card (#5543; hidden outright since #5200): ONE line in an implicit last row, which only
-   exists while panel.js shows the card, so a silent pause keeps the three-row box. Title, source, then the transport
-   (ids and structure, never the shared now-playing classes, whose one home is the tuner sheet) at the tray tile's floor (44 painted). 844x390 at UI 70 %: card 171 -> 224 px of 390; 852x283 at 109 %: 210 -> 257. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-now-card { margin: 0; padding: calc(var(--gap) / 4) calc(var(--gap) * 0.7); min-width: 0; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-now-card > div:first-child { flex-direction: row; align-items: baseline; gap: var(--gap); }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-now-card > div:first-child > span:first-child { display: none; }
-/* The song and the glyphs take the type tokens, which carry the 12 px PAINTED floor on a phone (css/tokens.css):
-   the shared card's bare 15 / 16 px paint 7.5-10.5 px at UI SIZE 50-70 (bryce-phone-paint counts them). */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-now { font-size: var(--fs-2); }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pm-now-src { flex: 0 99 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu #pm-now-card button {
-  --pm-t: max(41px, calc(44px / var(--ui-scale)));
-  width: var(--pm-t); min-width: var(--pm-t); height: var(--pm-t); min-height: var(--pm-t); flex-basis: var(--pm-t);
-  font-size: var(--fs-2);
-}
-/* The doors outside the tray paint the touch comfort floor, not the compact
-   one; COMPACT (the layout that spends the least height) takes the chip floor. */
-body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) #pausemenu .sheet-body > button:not(.as-tbtn) { min-height: var(--pm-door); flex: none; min-width: 0; }
-:root[data-pause-layout="compact"]:has(> body:is([data-density="compact"][data-shape="wide"], [data-pause-short])) #pausemenu {
-  --pm-door: max(var(--tap-paint), var(--chip-h), calc(var(--chip-h-0) * var(--look-pause-btn, 0)));
-}
-/* SIDE RIGHT (and SIDEBAR on its right edge): RESUME under the right thumb. */
-:root[data-pause-side="right"]:has(> body:is([data-density="compact"][data-shape="wide"], [data-pause-short])) #pausemenu .sheet-body {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
-  grid-template-areas: "settings restart ctx" "tools tools resume" "tools tools quit";
-}
-/* WIDE: the doors along the bottom edge in one row, the tray above them, so the
-   race keeps the top of the screen (the layout's own align-items: end stands). */
-:root[data-pause-layout="wide"]:has(> body:is([data-density="compact"][data-shape="wide"], [data-pause-short])) #pausemenu .sheet-body {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: "ctx ctx ctx ctx" "tools tools tools tools" "resume restart settings quit";
+body:is([data-density="compact"][data-shape="wide"], [data-pause-short]) {
+  & #pausemenu {
+    /* 760 own px, and never under 620 PAINTED: at UI SIZE 51 % a 760 card is 388 px
+       of an 852 px window (#5200: use the width). 100% (the safe box) still caps it. */
+    --sheet-w: min(calc(max(760px, 620px / var(--ui-scale)) * var(--look-pause-w, 1)), 100%);
+    --pm-door: max(var(--tap), var(--tap-paint), var(--tap-paint-at), calc(var(--tap-0) * var(--look-pause-btn, 0)));
+    justify-items: center;
+  }
+  /* SIDEBAR's full-height strip and WIDE's bottom dock are geometry: the phone
+     card keeps its own height; a player's VERTICAL POSITION still moves it. */
+  & #pausemenu > .sheet { height: auto; }
+  :root[data-pause-layout="sidebar"]:not([data-look-pause-vpos]):has(> &) #pausemenu { align-items: center; }
+  & #pausemenu .sheet-head { display: none; }
+  & #pausemenu .sheet-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "ctx restart settings" "resume tools tools" "quit tools tools";
+    align-items: stretch;
+  }
+  /* The race line shares the doors' row and never grows it: strong + detail,
+     the objective and pit lines stay in the tray's own cards. */
+  & #pm-race-context {
+    grid-area: ctx; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center;
+    gap: 0 var(--gap); padding-block: calc(var(--gap) / 3);
+    min-height: 0; max-height: var(--pm-door); overflow: hidden;
+  }
+  & #pm-race-context > span { display: inline; }
+  & #pm-race-context > small { display: none; }
+  & #pausemenu #pm-resume { grid-area: resume; font-size: var(--fs-6); position: static; height: auto; margin: 0; }
+  & #pausemenu #pm-restart { grid-area: restart; }
+  & #pausemenu #pm-settings { grid-area: settings; }
+  & #pausemenu #pm-quick-doors { grid-area: tools; --tray-cols: 5; align-content: start; flex-basis: auto; }
+  /* A lone leftover tile (a time trial adds RETRY LAP, so REVIEW INPUTS wraps alone) fills at most two 5-up tiles: it never outgrows RESUME (ui-resize "no door larger than RESUME"). */
+  & #pausemenu #pm-quick-doors > * { max-width: calc((100% - (var(--tray-cols) - 1) * var(--tray-gap)) / var(--tray-cols) * 2 + var(--tray-gap)); }
+  & #pausemenu #pm-quick-doors button,
+  & #pausemenu #pm-quick-doors > details > summary { min-height: max(40px, calc(44px / var(--ui-scale))); padding: calc(var(--gap) / 6); }   /* gap/6 inline (~2px): MESSAGES is 3px wider than a 5-up tile's text box at gap/3 */
+  /* The 5-up tile label steps down one notch: in the Home Screen and Safari windows the 59 px insets leave a 393 own px
+     tray, and MESSAGES at TEXT large (74 px) is 3 px wider than a 5-up tile's 71 px text box (CI on ec39facd and
+     354334ed, A and C; D's 456 px tray fits at full size). 0.92 x --fs-micro is 14.7 px at TEXT large (MESSAGES 68).
+     A flat step, not a container unit: `min(--fs-micro, 3.75cqi)` fit here but CI's Chromium kept the full size after a
+     layout switch (the SIDEBAR cell). The contract lets type scale, never a label overflow (#5153 §3 rule 3). */
+  & #pausemenu #pm-quick-doors button,
+  & #pausemenu #pm-quick-doors > details { font-size: max(calc(var(--fs-micro) * 0.92), var(--fs-floor)); }
+  /* 12 PAINTED px FLOOR (#6434 row 5): the step-down above keeps its notch but never paints under 12 px. The door
+     buttons' inherited 16 px is floored in `@layer base` at the end of this file. */
+  & #pausemenu .sheet #pm-quit { grid-area: quit; margin-top: 0; }
+  & #pausemenu #pm-quit::before { content: none; }
+  & #pausemenu :is(#pm-standings, #pm-skip-results) { grid-column: 1 / -1; }
+  /* NOW PLAYING on the phone card (#5543; hidden outright since #5200): ONE line in an implicit last row, which only
+     exists while panel.js shows the card, so a silent pause keeps the three-row box. Title, source, then the transport
+     (ids and structure, never the shared now-playing classes, whose one home is the tuner sheet) at the tray tile's floor (44 painted). 844x390 at UI 70 %: card 171 -> 224 px of 390; 852x283 at 109 %: 210 -> 257. */
+  & #pausemenu #pm-now-card { margin: 0; padding: calc(var(--gap) / 4) calc(var(--gap) * 0.7); min-width: 0; }
+  & #pm-now-card > div:first-child { flex-direction: row; align-items: baseline; gap: var(--gap); }
+  & #pm-now-card > div:first-child > span:first-child { display: none; }
+  /* The song and the glyphs take the type tokens, which carry the 12 px PAINTED floor on a phone (css/tokens.css):
+     the shared card's bare 15 / 16 px paint 7.5-10.5 px at UI SIZE 50-70 (bryce-phone-paint counts them). */
+  & #pm-now { font-size: var(--fs-2); }
+  & #pm-now-src { flex: 0 99 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  & #pausemenu #pm-now-card button {
+    --pm-t: max(41px, calc(44px / var(--ui-scale)));
+    width: var(--pm-t); min-width: var(--pm-t); height: var(--pm-t); min-height: var(--pm-t); flex-basis: var(--pm-t);
+    font-size: var(--fs-2);
+  }
+  /* The doors outside the tray paint the touch comfort floor, not the compact
+     one; COMPACT (the layout that spends the least height) takes the chip floor. */
+  & #pausemenu .sheet-body > button:not(.as-tbtn) { min-height: var(--pm-door); flex: none; min-width: 0; }
+  :root[data-pause-layout="compact"]:has(> &) #pausemenu {
+    --pm-door: max(var(--tap-paint), var(--chip-h), calc(var(--chip-h-0) * var(--look-pause-btn, 0)));
+  }
+  /* SIDE RIGHT (and SIDEBAR on its right edge): RESUME under the right thumb. */
+  :root[data-pause-side="right"]:has(> &) #pausemenu .sheet-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-areas: "settings restart ctx" "tools tools resume" "tools tools quit";
+  }
+  /* WIDE: the doors along the bottom edge in one row, the tray above them, so the
+     race keeps the top of the screen (the layout's own align-items: end stands). */
+  :root[data-pause-layout="wide"]:has(> &) #pausemenu .sheet-body {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "ctx ctx ctx ctx" "tools tools tools tools" "resume restart settings quit";
+  }
 }
 #race-settings:not([open]) { display: none; }
 #standings:not([open]) { display: none; }

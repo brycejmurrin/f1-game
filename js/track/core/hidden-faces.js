@@ -39,7 +39,7 @@ const TrackHiddenFaces = (function () {
   // with `Infinity` read per box, the vegas box scan took 3x as long.
   const INF = 1 / 0, NAN = 0 / 0;
   const IN_EPS = 0.01, MIN_HALF = 0.03, BURY = 0.05, BOTTOM = 0.10, BOTTOM_NY = -0.95;
-  const CELL = 8, TCELL = 8;
+  const CELL = 8, TCELL = 8, TCELL_MAX = 4e6; // 32 MB
   // A box whose XZ AABB covers more than BIG_CELLS fine cells goes to its own
   // COARSE grid (CELL_BIG) instead of every 8 m cell it spans: Monaco's
   // open-sea sheet (8 km boxes) made the fine grid 851,851 cells and 62 MB at
@@ -169,7 +169,10 @@ const TrackHiddenFaces = (function () {
       if (x < mnx) mnx = x; if (x > mxx) mxx = x;
       if (z < mnz) mnz = z; if (z > mxz) mxz = z;
     }
-    const C = TCELL, nx = floor((mxx - mnx) / C) + 1, nz = floor((mxz - mnz) / C) + 1;
+    // floor() is |0: a non-finite or huge span broke the grid (#9058). null = no terrain.
+    const C = TCELL, sx = (mxx - mnx) / C, sz = (mxz - mnz) / C;
+    if (!(sx >= 0 && sz >= 0 && (sx + 1) * (sz + 1) <= TCELL_MAX)) return null;
+    const nx = floor(sx) + 1, nz = floor(sz) + 1;
     const top = new Float64Array(nx * nz).fill(-INF);
     for (let t = 0; t + 2 < ti.length; t += 3) {
       const a = ti[t] * 3, b = ti[t + 1] * 3, c = ti[t + 2] * 3;

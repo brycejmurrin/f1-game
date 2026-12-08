@@ -534,10 +534,16 @@
    tall enough for the TEAM card + DRIVER control above a compact foot.
    Measured 390×844 before the one-strip: options h=145 / scrollH=648, DRIVER
    label at y=475 against CLOSE at y=518. Floor = team card (~tap*1.6) +
-   label + driver chip (--tap-paint) + gaps. */
+   label + driver chip (--tap-paint) + gaps.
+   #8977 item 9: the stacked pane had NO end pad (the paired one has pad*0.5), so at 390x844 (mouse, pair off) the
+   last row ended flush on the clip edge right above CLOSE GARAGE (copy row bottom 677 = pane bottom, probe
+   2026-12-08). The foot sits outside this scroller, so the cure is the paired end pad plus a matching scroll-padding
+   (the #9095 settings pattern), not a foot-height reserve. Tall-only: 852x393 lays out paired and is untouched. */
 #cs-inner:not([data-pair="on"])[data-shape="tall"] #cs-options {
   flex: 1 1 auto;
   min-height: calc(var(--tap-paint, var(--tap)) * 3.25);
+  padding-bottom: calc(var(--pad) * 0.5);
+  scroll-padding-bottom: calc(var(--pad) * 0.5);
 }
 #cs-inner:not([data-pair="on"])[data-shape="tall"] > .sheet-foot {
   flex: 0 0 auto;

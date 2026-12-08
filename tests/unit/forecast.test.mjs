@@ -47,8 +47,8 @@ const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm arrays/objects
 function weatherArc(G) {
   Object.assign(G, {
     raceWeather: G.raceWeather || "dry", soundOn: false, state: "race", raceT: 0,
-    applyRaceSettings() {}, initRainDrops() {}, announce: G.announce || (() => true),
-    isWetRoad: () => wa.wetness() >= 0.25, isRaining: () => wa.wetness() >= 0.72,
+    applyRaceSettings() {}, announce: G.announce || (() => true),
+    wxArc: { isWetRoad: () => wa.wetness() >= 0.25, isWetAt: () => false, seedDrizzle: () => {} }, isRaining: () => wa.wetness() >= 0.72,
   });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   return wa;

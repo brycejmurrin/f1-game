@@ -7,7 +7,7 @@
 (window.TrackScenery = window.TrackScenery || {})["catalunya"] =
   function (api) {
       const { K, lapBounds, out, MAT, n, pyMin, hash, every, along, anchor, vadd, onTrack,
-        pine, tree, bush, hedge, ridge, building, grandstandEx, spectatorHill, bleacher,
+        pine, tree, bush, hedge, ridge, landmarkKit, building, grandstandEx, spectatorHill, bleacher,
         broadcastCompound, billboard, gantry, marshalPost, motorhome,
         fence, guardrail, tyreWall, groundPatch, modelGroup,
         floodMast, sailCanopy, sponsorHoarding, seat, stonePine, cameraTower, circuitKit,
@@ -348,19 +348,15 @@
       // massif backdrop is UNCERTAIN (repo brief vs conflicting search notes) —
       // keep anonymous ridges, not a labelled mountain.
       const { cx, cz, radius: rad } = lapBounds();
-      for (const [extra, count, len, w, hMin, hVar, col] of [
-        [130, 30, 150, 46, 14, 9, [0.42, 0.42, 0.26]],   // bleached near ridges
-        [230, 26, 195, 60, 24, 14, [0.36, 0.37, 0.25]],
-        [360, 22, 240, 74, 40, 24, [0.34, 0.36, 0.32]],  // far hazy hills (unnamed)
-      ]) {
-        for (let i = 0; i < count; i++) {
-          const a = i / count * 6.2832, h = hash(i * 7 + extra);
-          const r = rad + extra + h * 34;
-          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
-          if (onTrack(tx, tz, 32)) continue;
-          ridge(tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col);
-        }
-      }
+      if (landmarkKit) landmarkKit.ridgeRing(out, {
+        cx, cz, rad, pyMin, jitter: 34, skirt: 32,
+        hash, onTrack, ridge,
+        rings: [
+          [130, 30, 150, 46, 14, 9, [0.42, 0.42, 0.26]],   // bleached near ridges
+          [230, 26, 195, 60, 24, 14, [0.36, 0.37, 0.25]],
+          [360, 22, 240, 74, 40, 24, [0.34, 0.36, 0.32]],  // far hazy hills (unnamed)
+        ],
+      });
 
       for (const [s, side, gap] of [
         [0.030, -1, 32], [0.155, 1, 34], [0.383, -1, 30],

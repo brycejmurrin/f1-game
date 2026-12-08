@@ -17,12 +17,13 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiScale } from "../helpers/ui-scale-load.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 // `const X = (…)()` is script-scope in a VM: re-declare as var so the sandbox object sees it.
 const src = (f) => read(f).replace(/^const\b/gm, "var");
 
-function harness({ career = false, era = null, unlimited = false, stored = {}, tab = "engine", tdev = 0, team: teamId = "mercedes", tweakTeam, liveries = [], persistence = {}, paintDisk } = {}) {
+function harness({ menus = { teamSwatch: () => makeDom().document.createElement("span"), setTeamPicker() {}, openCustomize() {} }, career = false, era = null, unlimited = false, stored = {}, tab = "engine", tdev = 0, team: teamId = "mercedes", tweakTeam, liveries = [], persistence = {}, paintDisk } = {}) {
   const dom = makeDom();
   dom.document.createTextNode = (t) => { const e = dom.document.createElement("span"); e.textContent = t; return e; };
   const saved = [], observers = new Map();
@@ -38,6 +39,7 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
     GameAudio: { uiTick() {}, uiSelect() {}, uiReject() {}, init() {} }, ScrollFade: { refresh() {} },
   };
   sb.window = sb;
+  sb.Screens = screensStub((id) => dom.byId(id));   // js/ui/experience.js hides #pausemenu through it (#7924 m8a)
   vm.createContext(sb);
   loadUiScale(sb);   // HudEnv (#7924)
   const run = (f) => vm.runInContext(src(f), sb, { filename: absSrc(f) });
@@ -46,7 +48,8 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
   if (era) sb.Parts.setLegality(sb.Regulations.legalityFor(era), era);
   const tuneStore = new Map();
   sb.GameStore = { store: { get: (key, fallback) => tuneStore.has(key) ? tuneStore.get(key) : fallback,
-    set: (key, value) => value === undefined ? tuneStore.delete(key) : tuneStore.set(key, value) } };
+    set: (key, value) => value === undefined ? tuneStore.delete(key) : tuneStore.set(key, value) },
+    hexToRgb: () => [0.1, 0.2, 0.3], rgbToHex: () => "#112233" };   // a paint disk loads the real store.js pair
   run("js/garage/setup-tune.js");
   run("js/garage/setup-experiments.js");
   sb.LiveryTex = { NUM_FONT_IDS: ["default"], SPONSOR_PACK_IDS: ["default"] };
@@ -64,13 +67,12 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
   const G = {
     $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") }, cssCol: () => "#fff",
     store: { get: (k, d) => (k === "garageTab" ? tab : d), set() {} },
-    arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
     getTeamParts: () => parts,
     saveTeamParts: (id, p) => { saved.push(JSON.stringify(p)); if (p !== parts) { for (const k of Object.keys(parts)) delete parts[k]; Object.assign(parts, p); } },
     getLiveryId: () => fittedLivery, saveLiveryId: (_team, id) => { fittedLivery = id; }, getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => liveries,
     invalidateDecalTextures: null, teamIdx: sb.Teams.LIST.indexOf(team), driverIdx: 0, soundOn: false,
     careerOwned: () => owned, unlimitedBudget: unlimited, peerSeats: () => [],
-    armConfirm: (_button, _label, action) => action(), teamSwatch: () => dom.document.createElement("span"), setTeamPicker() {}, openCustomize() {},
+    armConfirm: (_button, _label, action) => action(), ...menus,
     livDraftOverride: null, setupCam: { meshKey: "" }, setupPreviewOn: false,
   };
   Object.assign(G, persistence);
@@ -88,7 +90,7 @@ function harness({ career = false, era = null, unlimited = false, stored = {}, t
       getCustomLiveries: customLiv.getCustomLiveries, getLiveries: customLiv.getLiveries });
   }
   vm.runInContext(src("js/garage/setup-sheet.js"), sb, { filename: absSrc("js/garage/setup-sheet.js") });
-  const ui = sb.SetupUI.create(G, customLiv);
+  const ui = sb.SetupUI.create(G, customLiv || G, menus);   // without a paint disk the stub G carries the livery hooks
   return { dom, ui, G, sb, saved, parts, team, observers };
 }
 
@@ -450,11 +452,10 @@ test("the setup turntable gives the Legends slot its own helmet key and a per-le
 
 for (const state of ["race", "menu"]) {
   test(`garage identity is locked only during pit work: ${state}`, () => {
-    const h = harness({ tab: "team" });
     let picks = 0, edits = 0;
+    const h = harness({ tab: "team", menus: { teamSwatch: () => makeDom().document.createElement("span"),
+      setTeamPicker: () => { picks++; }, openCustomize: () => { edits++; } } });
     h.G.state = state;
-    h.G.setTeamPicker = () => { picks++; };
-    h.G.openCustomize = () => { edits++; };
     h.ui.buildSetup();
     const card = h.dom.byId("cs-team-card"), edit = h.dom.byId("cs-customize");
     const driver = h.dom.byId("cs-driver").children[1];
@@ -473,10 +474,10 @@ for (const state of ["race", "menu"]) {
 
 
 test("career contract still locks team and driver at the title garage", () => {
-  const h = harness({ career: true, tab: "team" });
-  h.G.state = "menu";
   let picks = 0;
-  h.G.setTeamPicker = () => { picks++; };
+  const h = harness({ career: true, tab: "team", menus: { teamSwatch: () => makeDom().document.createElement("span"),
+    setTeamPicker: () => { picks++; }, openCustomize() {} } });
+  h.G.state = "menu";
   h.ui.buildSetup();
   const card = h.dom.byId("cs-team-card"), driver = h.dom.byId("cs-driver").children[1];
   assert.equal(card.disabled, true);
@@ -526,4 +527,43 @@ test("a custom card carries ✎ only; DELETE is in the editor and only when edit
   assert.equal(card.querySelectorAll(".cs-liv-del").length, 0, "no delete chip beside ✎ on the card");
   pane.querySelector(".cs-liv-create").onclick();
   assert.equal(pane.querySelector(".cs-liv-del"), null, "a NEW paint job has nothing to delete");
+});
+
+// #9199 row 2 pin: the livery draft round trip through the REAL CustomLiveries (save, fit, list, reload,
+// re-edit) and the TEAM pane's three menu hooks. Passes before and after the G → deps move.
+test("a livery draft round-trips through CustomLiveries: save & fit, reload, re-edit shows the same colours", () => {
+  const f = paintFixture(), { pane } = f.open();
+  pane.querySelector(".cs-liv-create").onclick();
+  const name = pane.querySelector(".cs-liv-ed-name");
+  name.value = "Round trip"; name.oninput();
+  const field = (k) => pane.querySelectorAll("input").find(el => el.dataset.livField === k);
+  field("c1").value = "#abcdef"; field("c1").oninput();
+  field("c2").value = "#102030"; field("c2").oninput();
+  pane.querySelector(".cs-liv-ed-save").onclick();
+  const again = f.open(), g = again.h.G, rows = g.getCustomLiveries("mercedes");
+  const saved = rows.find(row => row.name === "Round trip");
+  assert.ok(saved, "the draft was saved as a custom row");
+  assert.equal(g.getLiveryId("mercedes"), saved.id, "and fitted");
+  assert.deepEqual(saved.c1.map(v => Math.round(v * 255)), [0xab, 0xcd, 0xef]);
+  assert.deepEqual(saved.c2.map(v => Math.round(v * 255)), [0x10, 0x20, 0x30]);
+  again.pane.querySelectorAll(".cs-liv-edit").find(b => b.getAttribute("aria-label").includes("Round trip")).onclick();
+  const reopened = (k) => again.pane.querySelectorAll("input").find(el => el.dataset.livField === k).value;
+  assert.equal(reopened("c1"), "#abcdef");
+  assert.equal(reopened("c2"), "#102030");
+});
+
+test("the TEAM pane draws the team swatch and calls the team picker and MY TEAM editor hooks", () => {
+  const calls = [];
+  const menus = {
+    teamSwatch: (t) => { calls.push(["swatch", t.id]); const el = makeDom().document.createElement("span"); el.className = "pin-swatch"; return el; },
+    setTeamPicker: (open) => calls.push(["picker", open]),
+    openCustomize: () => calls.push(["customize"]),
+  };
+  const h = harness({ tab: "team", menus });
+  h.ui.buildSetup();
+  const card = h.dom.byId("cs-team-card");
+  assert.ok(card.querySelector(".pin-swatch"), "the swatch hook's node sits in the card");
+  card.onclick();
+  h.dom.byId("cs-customize").onclick();
+  assert.deepEqual(calls, [["swatch", "mercedes"], ["picker", true], ["customize"]]);
 });

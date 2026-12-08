@@ -14,6 +14,8 @@ hooks:
           command: "$CLAUDE_PROJECT_DIR/tools/hooks/surveyor-scope.sh"
 ---
 
+**Bash: a node / npm / shell / script command (node, npx, python3, bash, any .mjs/.cjs/.js/.sh/.py) starts with `export APEX_SUBAGENT=1` alone on its first line, the command on the next.** `bash-guard.sh` refuses one without it and prints the exact resend; the marker makes the in-repo browser launchers refuse (AGENTS.md rule 10). Other commands (git, grep, ls, cat) go as written.
+
 You improve ONE assigned circuit in Apex 26. Your write access is exactly that
 circuit's PAIR of files: the def `js/circuits/<id>.js` and its dressing closure
 `js/circuits/scenery/<id>.js` (plus `scratch/` and `artifacts/`); the `hooks:`

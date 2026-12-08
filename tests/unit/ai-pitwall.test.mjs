@@ -52,8 +52,9 @@ test("the module names no façade member", () => {
 // Split-newline counts, the same counter as tools/check/ratchets.mjs. Shrink-only: a shorter file lowers the number here.
 test("pit-lane.js and pit-strategy.js only get shorter", () => {
   const n = (f) => readFileSync(join(ROOT, f), "utf8").split("\n").length;
-  assert.equal(n("js/race/pit-lane.js"), 1400);
-  assert.equal(n("js/race/pit-strategy.js"), 304);
+  // #9280 carve: the tyre own/pick half (110 lines) moved pit-lane.js → pit-strategy.js; shrink-only from here.
+  assert.equal(n("js/race/pit-lane.js"), 1290);
+  assert.equal(n("js/race/pit-strategy.js"), 415);
 });
 
 test("think from a hand-written world record boxes on the plan's lap", () => {

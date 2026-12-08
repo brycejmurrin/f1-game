@@ -52,6 +52,7 @@ const PASSTHROUGH_FILES = new Set([
   "js/car/custom-liveries.js",   // setIdentityValue relay for livery.* keys
   "js/career/restore-points.js",   // writes the captured slot key back, never a new one
   "js/ui/settings-export-body.js",   // the SPEC relay moved with the body (#4748)
+  "js/ui/setting-row.js",   // SettingRow.saveDelta: the one "null at default" saver; its callers own the keys (#7923 m19)
   "js/ui/scale.js",
   "js/ui/screen-looks.js",
   "js/ui/pause-opts.js",
@@ -76,7 +77,7 @@ const LS_DYNAMIC_EXEMPT = new Map([
   ["js/data/api-transport.js", "transport read/write/remove relay for js/data/api.js (apex26.api.* prefix)"],
   ["js/data/real-race-fetch.js", "apex26.api.* / apex26.realrace.v1.* cache entries keyed by url or session"],
   ["js/perf/bench-run.js", "benchmark snapshot restore: writes back exactly the keys it captured"],
-  ["js/perf/renderer-picker.js", "clears the RENDERER_LS_KEYS list (each one a literal key, checked there)"],
+  ["js/render/shared/compatibility-recovery.js", "clears RendererPicker.RENDERER_LS_KEYS (each one a literal key, checked in renderer-picker.js)"],
   ["js/xr/xr-boot.js", "restores the PIN_KEYS pair (gfxBackend, tlxForceGL) from apex26.xrPrevBackend"],
 ]);
 

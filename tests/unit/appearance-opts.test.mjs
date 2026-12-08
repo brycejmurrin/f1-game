@@ -15,6 +15,7 @@ import { cssRules } from "../helpers/css-rules.mjs";
 import { seedDom } from "../helpers/seed-dom.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const SRC = fs.readFileSync(path.join(ROOT, "js/ui/appearance-opts.js"), "utf8").replace(/^const\b/gm, "var");
 // The real CvdPalette.srgbToLinear (manifest loads cvd-palette first; its other members stay absent here) (#7444).
 const CVD_LIN = (() => {
@@ -656,7 +657,7 @@ test("HELP TEXT: the inline boot stamp agrees with the module", () => {
     const ds = {};
     const ls = new Map(v === undefined ? [] : [["apex26.menuHelp", JSON.stringify(v)]]);
     vm.runInNewContext(body, {
-      JSON, localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null) },
+      JSON, localStorage: makeStorage(ls),
       window: { matchMedia: () => ({ matches: false }) }, matchMedia: () => ({ matches: false }),
       document: { documentElement: { dataset: ds }, body: null },
     });

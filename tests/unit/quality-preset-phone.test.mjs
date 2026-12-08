@@ -17,6 +17,7 @@ import { seedStoreGlobal } from "../helpers/seed-store.mjs";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 seedLogGlobal();
 seedStoreGlobal();
@@ -86,11 +87,7 @@ test("isWeakPhone: deviceMemory < 4 and missing navigator.gpu", () => {
 test("set() on a phone clamps ULTRA to HIGH and skips it in cycle()", () => {
   const Q = loadQuality();
   const disk = new Map();
-  globalThis.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  globalThis.localStorage = makeStorage(disk);
   globalThis.GLX = { isMobile: true };
   globalThis.PerfGov = { setUserTier() {} };
   GameStore.store.set("gfxPreset", null);
@@ -128,11 +125,7 @@ test("phone ULTRA row is disabled with the NOT ON PHONES note", () => {
     wire() {},
   };
   const disk = new Map();
-  globalThis.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  globalThis.localStorage = makeStorage(disk);
   globalThis.document = {
     readyState: "complete",
     getElementById: (id) => (id === "pm-gfx"
@@ -342,6 +335,12 @@ test("DETAIL derived from the ladder's tier rows keeps every preset's level", ()
   // reach mirrors FieldLod.init: 2 at any detail above 0 (the rivalLod default), else 1.
   for (const t of L.tiers) assert.equal(t.reach, t.detail > 0 ? 2 : 1, t.id);
   assert.ok(Object.isFrozen(L) && Object.isFrozen(L.tiers[0]) && Object.isFrozen(L.scenery[0]), "the table is frozen");
+  assert.deepEqual(plain(L.nearM), [40, 45, 45], "#6547 step 3 near radii treesHi,crowd3d,propsHi");
+  // #6547 step 4: FieldLod's old literals, plus the two car-draw cuts that were never on T.
+  assert.deepEqual(plain(L.car), {
+    wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240,
+  });
+  assert.ok(Object.isFrozen(L.car), "the car section is frozen");
 });
 
 // fogVol (#7919 m7): the god-ray march. Listed, never below APEX or on a phone, and not a shed or a detail feature.

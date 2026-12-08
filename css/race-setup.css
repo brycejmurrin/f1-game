@@ -244,15 +244,6 @@
    colour (the rawColor ratchet). */
 .trb-custom { background: color-mix(in oklab, var(--gold) 14%, transparent); color: var(--gold); }
 .trb[data-stale] { background: color-mix(in oklab, var(--red) 16%, transparent); color: var(--red); }
-/* Section header inside the picker list (CURRENT SEASON / CLASSIC CIRCUITS).
-   Sticky so the group stays identifiable while the list scrolls under it. */
-.track-group-head {
-  position: sticky; top: 0; z-index: 1;
-  font-size: var(--fs-micro); font-weight: 700; letter-spacing: var(--ls-5);
-  color: var(--dim); padding: 7px 12px 5px;
-  background: var(--surf-1);
-  border-bottom: 1px solid var(--card-line);
-}
 
 /* ---------- race settings ---------- */
 /* Race Setup owns its bounds and composition. Compact at 480 like its siblings
@@ -296,8 +287,47 @@
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--plate-line) transparent;
+  /* Last FIELD / ASSISTS rows must scroll clear of the sticky bar (below). */
+  scroll-padding-bottom: calc(var(--tap) + var(--pad) + var(--safe-b));
 }
 #race-settings > .sheet:is([data-shape="tall"], [data-page="on"]) > #rs-body { overflow: visible; }
+/* THE ACTION BAR STAYS ON SCREEN on a tall one-page sheet. MEASURED 390x844,
+   insets 59/0/34/0 (layout-audit safe override): flex-wrapped BACK / START
+   RACE stacked (~104 own px), the sheet clipped the foot past its floor, and
+   START painted into --safe-b while BACK rode the upper wrap row. Sticky pins
+   the bar to the scrollport; extra foot padding lifts both exits above the
+   home-indicator inset inside the dialog's padded box. */
+#race-settings > .sheet:is([data-shape="tall"], [data-page="on"]) > .sheet-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-bottom: calc(var(--pad) * 0.22 + var(--safe-b));
+}
+/* Compact wide keeps #rs-body as the scroller — same end padding as season
+   setup (#ss-body) so the last setting row never sits under the fixed foot. */
+#race-settings > .sheet:not([data-shape="tall"]):not([data-page="on"]) > #rs-body {
+  padding-bottom: calc(var(--pad) * 0.75);
+  scroll-padding-bottom: calc(var(--tap) + var(--pad));
+}
+/* Two exits on a narrow sheet: one row like #sel-inner (css/select.css) so
+   BACK and START RACE do not stack into a foot taller than the viewport. */
+@container sheet (max-width: 520px) {
+  #race-settings > .sheet > .sheet-foot {
+    display: grid;
+    grid-template-columns: auto;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: calc(var(--gap) * 0.5);
+    flex-wrap: nowrap;
+  }
+  #race-settings > .sheet > .sheet-foot > .bigbtn {
+    min-width: 0;
+    font-size: clamp(14px, calc(4.2 * var(--vwz)), 17px);
+    padding: calc(var(--gap) * 0.6) calc(var(--gap) * 0.8) calc(var(--gap) * 0.6) var(--gap);
+    white-space: normal;
+  }
+}
 /* Context stays one glanceable line; its full text remains available to
    assistive technology. Editable values take priority over repeated context. */
 #rs-body #rs-preset-options > summary,
@@ -774,7 +804,6 @@ body:not(.desktop) #sel-preview-meta dt { font-size: var(--fs-micro); }
 body:not(.desktop) .track-row-meta,
 body:not(.desktop) .track-row-rec { font-size: var(--fs-micro); }
 body:not(.desktop) .trb { font-size: var(--fs-micro); }
-body:not(.desktop) .track-group-head { font-size: var(--fs-micro); }
 body:not(.desktop) .season-upcoming-head,
 body:not(.desktop) .sur-rnd,
 body:not(.desktop) .sur-country { font-size: var(--fs-micro); }

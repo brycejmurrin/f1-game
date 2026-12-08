@@ -228,15 +228,6 @@ interface TrackSample { p: Vec3; t: Vec3; r: Vec3; hw: number; }
 /** Free-fly photo camera pose. */
 interface PhotoCam { pos: Vec3; yaw: number; pitch: number; fov: number; }
 
-/** Held keys for the photo camera (WASD + up/down + page up/down). */
-type PhotoKeys = Record<string, boolean>;
-
-/** Photo-camera pointer drag state. */
-interface PhotoMouse { dx: number; dy: number; drag: boolean; px: number; py: number; pid: number | null; }
-
-/** A 2-axis photo-camera stick (move or look). */
-interface PhotoAxis { x: number; y: number; }
-
 /** The lighting profile store, keyed "track|timeOfDay|weather" (plus "*").
     Owner: js/lighting/profiles.js; tuner.js mutates it for RESET/COPY VALUES. */
 type LightProfiles = Record<string, Record<string, unknown>>;
@@ -444,8 +435,6 @@ interface GameCtx {
   readonly closeSettings: () => void;
   readonly openWatchPhoto: () => boolean;
   seasonMode: boolean;
-  /** The championship round in a season/career, else the session race counter. */
-  readonly seasonRound: number;
   ttNewRecord: boolean;
   readonly ttSessionTs: number;
   ttRecord: number;
@@ -559,10 +548,7 @@ interface GameCtx {
   camCutT: number;
   camRoll: number;
   camTgt: Vec3;
-  hudProfile: string;
-  hudMetricsLayout: string;
-  hudMapVis: string;
-  hudGapsVis: string;
+  readonly hudPrefs: HudPrefs;
   dbgCam: DebugCam | null;
 
   // ── Per-frame render + race clocks ────────────────────────────────────────
@@ -638,8 +624,6 @@ interface GameCtx {
   teamIdx: number;
 
   // ── Livery/parts persistence helpers (js/garage/setup-sheet.js) ────────────────
-  readonly arrToHex: (a: Vec3) => string;
-  readonly hexToArr: (h: string) => Vec3;
   /** Arm-then-confirm for destructive buttons (the career DELETE? idiom, shared): first call arms in place and returns false, second runs `action`; disarm = the caller rebuilding the node. */
   readonly armConfirm: (btn: HTMLElement, armedText: string, action: () => void) => boolean;
   readonly getTeamParts: (teamId: string) => PartsSetup;
@@ -648,8 +632,6 @@ interface GameCtx {
   /** Re-resolve the player's fitted parts into mods, aero, ERS and the mesh-cache keys — what the garage's DONE and a race boot run; `__apex.garageParts` runs it mid-race. */
   readonly recomputePlayerMods: () => void;
   readonly getLiveryId: (teamId: string) => string;
-  readonly saveLiveryId: (teamId: string, id: string) => void;
-  readonly getCustomLiveries: (teamId: string) => unknown[];
   readonly getLiveries: (team: TeamDef) => unknown[];
   readonly invalidateDecalTextures: (teamId: string) => void;
   /** Drop every procedural body/wheel GPU cache so the next warm/draw rebuilds through Car3D.build. */
@@ -666,10 +648,7 @@ interface GameCtx {
   /** Hydrate LAZY_CIRCUIT full def (path/payload) before build / TrackMaps. */
   readonly ensureCircuit: (idx: number) => Promise<void>;
   readonly buildSetup: () => void;
-  readonly setTeamPicker: (open: boolean, host?: HTMLElement) => void;
-  readonly teamSwatch: (t: TeamDef) => HTMLElement;
   readonly openGarage: (from?: string) => void;
-  readonly openCustomize: () => void;
   readonly openRaceSettings: (from?: string) => void;
   /** Open #season-setup (the calendar + weekend format editor). */
   readonly openSeasonSetup: () => void;
@@ -686,15 +665,10 @@ interface GameCtx {
 
   // ── Photo mode + the lighting tuner's live profile object ─────────────────
   photoMode: boolean;
-  _photoPrevScale: number;
-  photoAlt: number;
-  photoVertT: number;
   _ltStore: LightProfiles;
+  readonly envProbeOff: boolean;
+  readonly perChunkOff: boolean;
   readonly photoCam: PhotoCam;
-  readonly photoKeys: PhotoKeys;
-  readonly photoMouse: PhotoMouse;
-  readonly photoMove: PhotoAxis;
-  readonly photoLook: PhotoAxis;
   readonly applyResMode: () => void;
   /** Select-screen track card refresh — Menus owns it; UiScale calls it on zoom. */
   readonly updateTrackPreview: () => void;
@@ -706,9 +680,8 @@ interface GameCtx {
   readonly satAdjust: (rgb: Vec3, amt: number) => Vec3;
   /** Falling rain at the followed car, independent of road wetness (0..1.5). */
   readonly viewRainfall: () => number;
-  readonly isWetRoad: () => boolean;
-  readonly isWetAt: (c?: { s: number; x: number } | null) => boolean;
-  readonly initRainDrops: () => void;
+  /** The live WeatherArc instance (js/race/weather-arc.js): its road wet gates and the drizzle reseed (#9198 row 5). */
+  readonly wxArc: { isWetRoad(): boolean; isWetAt(c?: { s: number; x: number } | null): boolean; seedDrizzle(): void };
   readonly isFloodActiveSession: () => boolean;
   readonly _nightAmbientBand: () => number;
   readonly applyLightTune: (fromApplyRace?: boolean, opts?: { holdRebuild?: boolean }) => void;
@@ -718,8 +691,6 @@ interface GameCtx {
   readonly smp2: TrackSample;
   readonly canvas: HTMLCanvasElement;
   readonly gfx: GfxBackend | null;
-  /** LOCAL predictor + Newton read — never a global search. See its comment. */
-  readonly trackFrom: (px: number, pz: number, sPredicted: number) => { s: number; x: number };
   readonly worldFromTrack: (s: number, x: number, out?: { p: number[]; t: number[]; r: number[] }) => { x: number; z: number };
 
   // ── Model constants published for js/race/quali-model.js and the net layer ──────
@@ -789,7 +760,6 @@ interface GameCtx {
   readonly refreshLightTunePanel: () => void;
   readonly setCamMode: (m: number, opts?: { persist?: boolean; owner?: object; priority?: number; release?: boolean; transient?: boolean }) => void;
   readonly rescuePlayer: (c: CarState) => void;
-  readonly onIncidentLineCross: (c: CarState, cross: LineTransition, newS: number) => void;
   readonly setLightTune: (id: string, v: unknown) => void;
   readonly setWeatherLive: (w: Weather) => void;
   /** A real replay: every car AI-flagged, this one local (camera, HUD, audio); nobody drives. */
@@ -843,8 +813,6 @@ interface GameCtx {
   readonly paceRef: () => Float32Array;
   /** Read-only rendered camera damping anchors and independent simulation/render clocks; `warming`/`liveTicks` are tickBody's holds (__apex.info()). */
   readonly cameraDampingState: () => { eye: number[]; target: number[]; fov: number; previousAnchor: (number | null)[]; nextAnchor: (number | null)[]; renderFrame: number; simulationTime: number; renderTime: number; warming: boolean; liveTicks: number; };
-  /** TT_LAPS — the time-trial distance a daily session stages (ttLaps is the lap LIST). */
-  readonly ttDistance: number;
   /** True while an #announce message is still on screen — a coach mark waits for it. */
   readonly announceBusy: boolean;
   /** CHANGEABLE conditions: the weather walks from the chip's pick to wxArcPlan.to. */
@@ -940,7 +908,11 @@ declare const CareerUI: GameModuleFactory;
 declare const CareerScreen: GameModuleFactory;
 declare const SeasonUI: GameModuleFactory;
 declare const DebrisWorld: GameModuleFactory;
+// js/ui/hud.js GameHud.createPrefs(store, onChange) (#9198 row 4): the one owner of the four HUD choices; a write coerces, stores, then onChange(key).
+interface HudPrefs { hudProfile: string; hudMetricsLayout: string; hudMapVis: string; hudGapsVis: string; choices(key: string): string[]; }
 declare const GameHud: GameModuleFactory;
+// js/ui/hud-fit.js: GameHud.create builds the wide fit pass from the same ctx (#7923 m2a).
+declare const HudFit: GameModuleFactory;
 // js/ui/hud-minimap.js: GameHud.create builds it from the same ctx (#1656).
 declare const HudMinimap: GameModuleFactory;
 // js/ui/hud-radio-lane.js: GameHud.create builds it from the same ctx (#3261).

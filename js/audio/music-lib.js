@@ -38,20 +38,13 @@
  * game.js owns that gesture.
  */
 window.MusicLib = (function () {
-  const DB_NAME = "apex26.music";
-  const STORE = "tracks";
-  const DB_VERSION = 1;
-
   const MAX_BYTES = 25 * 1024 * 1024;   // ~25 MB: a long MP3, not someone's FLAC album
   const NAME_MAX = 48;                  // display only — a 200-char file name wrecks the row
-  const OPEN_MS = 12000;
   const AUDIO_EXT = /\.(mp3|m4a|aac|ogg|oga|wav|flac|opus)$/i;
 
   const NO_TRACKS_MSG = "Add your own audio files — they stay in this browser and join the in-game playlist.";
   const DEAD_MSG = "your browser can't store files here";
 
-  let dbPromise = null;      // memoised open, so init() is safe to call twice
-  let dbHandle = null;       // the connection dbPromise resolved to, while it is believed alive
   let readyPromise = null;   // memoised init()
   let addQueue = Promise.resolve(); // serialises imports, including separate file-picker events
   let generation = 0;        // prevents an invalidated read from restoring a closed connection
@@ -64,112 +57,22 @@ window.MusicLib = (function () {
 
   const $ = (id) => document.getElementById(id);
 
-  function openDb() {
-    if (dbPromise) return dbPromise;
-    dbPromise = new Promise((res) => {
-      let r;
-      let settled = false;
-      let timer = null;
-      const finish = (db) => {
-        if (settled) {
-          // A timed-out/blocked open can still succeed later. Its promise has
-          // already degraded to null, so nobody owns this connection; close it
-          // rather than leaking an invisible handle that blocks future upgrades.
-          if (db) { try { db.close(); } catch (e) { /* already closed: no handle remains to release */ } }
-          return;
-        }
-        settled = true;
-        if (timer !== null) clearTimeout(timer);
-        if (db) {
-          dbHandle = db;
-          db.onclose = () => dropDb(db);
-          db.onversionchange = () => {
-            try { db.close(); } catch (e) { /* another lifecycle path closed it first */ }
-            if (dbHandle === db) dbHandle = null;
-            generation++; dbPromise = null; readyPromise = null; usable = false;
-            render();
-          };
-        }
-        res(db || null);
-      };
-      try {
-        if (typeof indexedDB === "undefined" || !indexedDB) { finish(null); return; }
-        r = indexedDB.open(DB_NAME, DB_VERSION);
-      } catch (e) { finish(null); return; }
-      r.onupgradeneeded = () => {
-        const db = r.result;
-        if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true });
-      };
-      r.onsuccess = () => finish(r.result);
-      r.onerror = () => finish(null);
-      // onblocked fires when another tab holds an older version open, and Safari
-      // has shipped builds where open() simply never settles. Either way the
-      // menu must not wait on it — resolve null and degrade.
-      r.onblocked = () => finish(null);
-      timer = setTimeout(() => finish(null), OPEN_MS);
-    }).then((db) => {
-      usable = !!db;
-      // NEVER CACHE A FAILURE. The likeliest cause is a slow open, not absent
-      // storage, and caching the null meant one unlucky boot disabled uploads
-      // until the page was reloaded — with the panel insisting the browser
-      // could not store files while it perfectly well could.
-      if (!db) dbPromise = null;
-      return db;
-    });
-    return dbPromise;
-  }
-
-  // iOS drops the connection behind a suspended page, often with no close
-  // event: a throwing transaction() (InvalidStateError) or an UnknownError
-  // abort is the only sign. The library on disk is intact and loaded tracks
-  // keep playing, so only the handle is forgotten; the operation that found it
-  // dead runs once more on a fresh connection.
-  const connectionLost = (e) => !!e && (e.name === "InvalidStateError" || e.name === "UnknownError");
-  function dropDb(db) {
-    if (dbHandle !== db) return;
-    dbHandle = null; dbPromise = null;
-    try { db.close(); } catch (e) { /* already closed */ }
-  }
-  function withDb(run, again) {
-    return openDb().then((db) => new Promise((res, rej) => {
-      if (!db) { rej(new Error("unavailable")); return; }
-      const fail = (e) => {
-        if (!connectionLost(e)) { rej(e); return; }
-        dropDb(db);
-        if (again) rej(e); else res(withDb(run, true));
-      };
-      try { run(db, res, fail); } catch (e) { fail(e); }
-    }));
-  }
-
-  // One transaction per call. Resolves on `oncomplete`, not on the request's
-  // success: a quota failure surfaces when the transaction tries to commit, and
-  // reading the id early would let us report a write that never landed.
-  function write(fn) {
-    return withDb((db, res, fail) => {
-      const t = db.transaction(STORE, "readwrite");
-      let out;
-      const r = fn(t.objectStore(STORE));
-      if (r) r.onsuccess = () => { out = r.result; };
-      t.oncomplete = () => res(out);
-      t.onerror = t.onabort = () => fail(t.error || (r && r.error) || new Error("write failed"));
-    });
-  }
-
-  function readAll() {
-    return withDb((db, res, fail) => {
-      const r = db.transaction(STORE, "readonly").objectStore(STORE).getAll();
-      r.onsuccess = () => res(r.result || []);
-      r.onerror = () => fail(r.error || new Error("read failed"));
-    });
-  }
+  // The IndexedDB connection lives in js/audio/music-db.js; this file keeps the
+  // library state it reports into (`usable`, `generation`, `readyPromise`).
+  const { connectionLost } = MusicDb;
+  const { openDb, write, readAll } = MusicDb.create({
+    onOpen: (ok) => { usable = ok; },
+    onVersionChange: () => { generation++; readyPromise = null; usable = false; render(); },
+  });
 
   // The playlist id namespace is a contract with js/audio/engine.js: user uploads
   // are "user:<db id>", shipped tracks are "builtin:<name>". Never mint or
   // remove an id outside our own prefix.
   const pid = (id) => "user:" + id;
 
-  function audio() { return (typeof GameAudio !== "undefined" && GameAudio) || null; }
+  function audio() {
+    return typeof GameAudioSignal !== "undefined" && GameAudioSignal.audio ? GameAudioSignal.audio() : null;
+  }
   function call(name, arg) {
     const a = audio();
     if (!a || typeof a[name] !== "function") return null;

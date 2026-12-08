@@ -90,20 +90,13 @@
       const CARS    = [[0.55, 0.56, 0.58], [0.27, 0.29, 0.33], [0.44, 0.23, 0.21],
                        [0.63, 0.63, 0.61], [0.22, 0.28, 0.32], [0.36, 0.38, 0.36]];
 
-      // Heading of the centreline at node k, for ridge() angles.
-      const headingAt = (k) => {
-        const a = anchor(k, 1, 0).c;
-        const b = anchor((k + 4) % n, 1, 0).c;
-        return Math.atan2(b[0] - a[0], b[2] - a[2]);
-      };
-      // Lay a ridge parallel to the track at (k, side, dist).
-      const slopeRidge = (k, side, dist, len, w, h, col) => {
-        const a = anchor(k, side, dist);
-        const x = a.c[0], z = a.c[2];
-        if (onTrack(x, z, 10)) return;
-        const gy = groundAt(x, z, { fallback: a.c[1] });   // a.c[1] off the ribbon (#7292)
-        ridge(x, z, gy - h * 0.35, headingAt(k), len, w, h, col);
-      };
+      // Ridge parallel to the track. Centreline heading (side 1, dist 0, four
+      // nodes ahead), 10 m onTrack skip, groundAt fallback, sink 0.35*h.
+      // Same spelling as Mosport; the body is CircuitKit.slopeRidge (#7151 C5c).
+      const layRidge = CircuitKit.slopeRidge({
+        anchor, onTrack, groundAt, ridge,
+        headingAt: CircuitKit.headingAt({ anchor, n }),
+      });
       // A single well-spaced specimen: jittered so a row never lines up.
       const specimen = (k, side, dist, seed) => {
         const h = hash(k * 17 + seed);
@@ -177,8 +170,7 @@
       // the 4 dp the props were placed against (the unrounded value flips a few
       // K() nodes, so rounding keeps the geometry while a retuned startFrac still
       // moves the props).
-      const shift = TrackSpace.sceneryOriginDelta(api.def);
-      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
+      const sl = (f) => (f + CircuitKit.startFrac(api.def)) % 1;
       // Garage run cut to its 52 m line-side half: on the Wheatcroft line the
       // upstream half of the old 108 m block lost its walls to the pit-complex
       // guard and left a roof slab 5.5 m over the ground (ground-audit
@@ -374,9 +366,9 @@
       //    second low ridge. No structures, no rank, nothing that blocks the
       //    fall from the bank above it.
       for (let i = 0; i < 7; i++) specimen(K(0.200 + i * 0.020), 1, 30 + (i % 3) * 12, 100 + i * 13);
-      slopeRidge(K(0.245), 1, 66, 110, 24, 5.5, GRASS);
-      slopeRidge(K(0.290), 1, 84, 90, 20, 4.0, ROUGH);
-      slopeRidge(K(0.205), 1, 74, 80, 22, 3.5, GRASS_D);
+      layRidge(K(0.245), 1, 66, 110, 24, 5.5, GRASS);
+      layRidge(K(0.290), 1, 84, 90, 20, 4.0, ROUGH);
+      layRidge(K(0.205), 1, 74, 80, 22, 3.5, GRASS_D);
       groundPatch(K(0.255), 1, 26, [30, 0.16, 70], GRASS);
       groundPatch(K(0.215), 1, 40, [26, 0.14, 64], GRASS_D);
       groundPatch(K(0.288), 1, 34, [24, 0.14, 58], ROUGH);
@@ -426,8 +418,8 @@
       // is on the frozen 112-member contract.
       circuitKit.pedestrianBridge({ id: "kit:donington:starkeys", frac: 0.4552,
         clearance: 5.6, depth: 4, thickness: 0.9, required: true });
-      slopeRidge(K(0.452), 1, 44, 60, 16, 6.5, GRASS);
-      slopeRidge(K(0.452), -1, 44, 60, 16, 6.0, GRASS);
+      layRidge(K(0.452), 1, 44, 60, 16, 6.5, GRASS);
+      layRidge(K(0.452), -1, 44, 60, 16, 6.0, GRASS);
       marshalPost(K(0.470), 1, 13);
       // --- wing walls either side of the abutments, the access track over the
       //     embankment, and trees carrying the crossing into the parkland.
@@ -515,7 +507,7 @@
       //     low ridge carrying the wood up the slope behind the corner.
       rank(0.644, 0.736, -1, 56, 22, 1710, 10.5, 17.5);
       for (let i = 0; i < 8; i++) bush(K(0.652 + i * 0.010), -1, 24 + (i % 3) * 5, i % 2 ? LEAF_D : LEAF_C);
-      slopeRidge(K(0.700), -1, 62, 90, 22, 5.0, GRASS_D);
+      layRidge(K(0.700), -1, 62, 90, 22, 5.0, GRASS_D);
 
       // 14. s 0.7592 -1 12 — THE ESSES (spectator tunnel crossing)
       guardrail(0.735, 0.782, -1, 11, ARMCO);
@@ -545,7 +537,7 @@
       tyreWall(0.780, 0.800, 1, 13, TW_W);   // older grey stacks out at Melbourne
       hedge(0.784, 0.815, 1, 26, 2.1, HEDGE_C);
       marshalPost(K(0.7887), 1, 16);
-      slopeRidge(K(0.795), 1, 56, 70, 18, 4.5, ROUGH);
+      layRidge(K(0.795), 1, 56, 70, 18, 4.5, ROUGH);
       for (let i = 0; i < 3; i++) specimen(K(0.776 + i * 0.018), 1, 52, 400 + i * 15);
       // --- the rural tell: a brick farm building group well back behind the
       //     hedge, a field gate onto rough grazing, and hedgerow standards.
@@ -569,7 +561,7 @@
       safeBox(K(0.896), -1, 74, [8, 3.6, 12], STEEL);
       for (let i = 0; i < 6; i++) safeBox(K(0.842 + i * 0.008), -1, 56, [2.8, 2.2, 3.2], i % 2 ? ROUGH : GRASS_D);
       groundPatch(K(0.860), -1, 50, [26, 0.14, 74], GRASS_D);
-      slopeRidge(K(0.890), -1, 58, 90, 22, 4.0, ROUGH);
+      layRidge(K(0.890), -1, 58, 90, 22, 4.0, ROUGH);
       rank(0.822, 0.926, -1, 86, 18, 2060, 9.5, 16.0);
 
       // 17. s 0.9437 +1 13 — brief row "Goddards". Since the line moved onto

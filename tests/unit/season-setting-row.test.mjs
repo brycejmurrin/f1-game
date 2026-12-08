@@ -16,6 +16,7 @@ import { makeDom } from "../helpers/mini-dom.mjs";
 import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const read = (name) => fs.readFileSync(`${ROOT}/${name}`, "utf8");
 const src = (p) => read(p).replace(/^const\b/gm, "var");
@@ -65,6 +66,7 @@ function load() {
     Tracks: { LIST: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C", country: "X" }] },
   };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   vm.runInNewContext(src("js/ui/setting-row.js"), sb, { filename: absSrc("js/ui/setting-row.js") });
   vm.runInNewContext(src("js/career/season-ui.js"), sb, { filename: absSrc("js/career/season-ui.js") });
@@ -106,6 +108,16 @@ test("season setup: the six weekend rules are SettingRows, in today's order", ()
     assert.deepEqual(optionsOf(sel), options, id);
     assert.equal(optionsOf(sel).find((o) => o[0] === sel.value)[1], selected, id);
   }
+});
+
+test("season setup: a calendar chip handler after close does not read draft.trackIds", () => {
+  const { ui, $ } = load();
+  ui.open();
+  const shuffle = $("ss-presets").querySelectorAll(".sel-chip")[1];
+  assert.equal(shuffle.textContent, "SHUFFLE");
+  const stale = shuffle.onclick;
+  ui.close();
+  assert.doesNotThrow(() => stale());
 });
 
 test("season setup: stepping a row writes the typed value, not the select's string", () => {

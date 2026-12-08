@@ -30,3 +30,22 @@ Read when you need the detail behind SKILL.md §Land (the steps themselves are t
   comment, unedited. Any token of his that is not a GitHub App (a PAT, `gh auth` on his machine) writes exactly like
   his click; code cannot tell them apart, so such a token is equivalent to his click.
 - `LAND_TOKEN` and the ruleset: [`vendors.md`](vendors.md).
+
+## Review
+
+A diff touching `js/`, `css/`, `index.html` or `sw.js`: after the first push (during draft CI), run agent
+`pr-reviewer` on the PR and tick `- [x] review: <n> findings, <k> accepted (<reviewed sha>)`; accepted findings go in ONE
+push, whose draft run then gates the flip (steward §Land 1). Advisory: no gate row, no label (Bryce's `decision: A1`, PR #6377;
+blocking is re-decided after 2 weeks). Bryce's own `land` skips it: when the PR timeline has a `labeled land` event
+whose actor is `brycejmurrin` with no `performed_via_github_app` (his click, not an app's or an agent's), do not run
+the reviewer; tick `- [x] review: skipped — Bryce's own land at <ISO>` with that event as evidence. A
+`ready_for_review` event never counts: GitHub records no app on it even when an agent flipped (#6420,
+`docs/notes/MULTI-AGENT-CODEX-CURSOR-2026-11-25.md` gap 8). An agent-made flip or label never skips it, and a
+`lane:cursor` PR never skips it (a gh write reads as his).
+
+## Batch and skip
+
+A batch PR that is not the batch's last frees the batch at `land`: remove `claimed` from the batch issue and comment
+`releases #<batch> — <host>:<id>` with a `remaining: m…` line (the open members), so the next launch takes it (#8022
+m-b). "Skip the gate" from the user: do it and record it under **Not run** with the user's words and the time; never
+silently, and never by widening a tolerance.

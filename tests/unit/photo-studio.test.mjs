@@ -93,6 +93,8 @@ function boot(options = {}) {
     vm.runInContext(fs.readFileSync(new URL("../../js/ui/modal.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/ui/modal.js") });
     ctx.TopModal = ctx.window.TopModal;
   }
+  // Dom.rovingStep / Dom.paintPressed: js/ui/dom.js is eager and loads before the studio body.
+  loadDom(ctx);   // idempotent; withModalFocus already loaded it
   vm.runInContext(librarySource, ctx, { filename: absSrc("js/ui/photo-library.js") });
   vm.runInContext(bodySource, ctx, { filename: absSrc("js/ui/photo-studio-ui.js") }); vm.runInContext(source, ctx, { filename: absSrc("js/ui/photo-studio.js") });
   // LightStore.set's shape: the live LT plus whatever profiles object G._ltStore holds right now.

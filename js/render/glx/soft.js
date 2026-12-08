@@ -18,6 +18,13 @@ const GLXSoft = (function () {
     let _softLastMaxPx = 0;
     let _softCaptureDue = false;
     let _softCaptureAsked = false;   // the armed capture is an EXPLICIT one (invalidateSoftPresent({ capture: true }))
+    // BLACK-FRAME BACKOFF (#9145 row 4): a black readback returns before the arm
+    // clears, so an armed capture nobody waits on re-ran readPixels + flip + scan
+    // EVERY present while the scene stayed black. After SOFT_BLACK_FREE black
+    // tries it retries one present in SOFT_BLACK_STRIDE; a waiter, a new arm or a
+    // real frame resets it. Never dropped: the first lit frame still lands.
+    const SOFT_BLACK_FREE = 8, SOFT_BLACK_STRIDE = 16;
+    let _softBlackRun = 0, _softBlackSkip = 0;
     const _frameWaiters = [];
 
     function isEnabled() { return enabled; }
@@ -74,6 +81,8 @@ const GLXSoft = (function () {
       // snapCam()/invalidateSoftPresent() arms one explicit blit on the next
       // present — not a periodic background readback every N frames.
       if (!_softPresentWaiters.length && !_softCaptureDue) return;
+      if (_softPresentWaiters.length) _softBlackRun = 0;
+      else if (_softBlackRun >= SOFT_BLACK_FREE && (++_softBlackSkip % SOFT_BLACK_STRIDE) !== 0) return;
       // Software GL + menu/race-entry sheets: skip full-frame readback (post.js
       // readPixels) while PerfGov.softwareGlUiReadbackDefer() — garage, race
       // settings flyby, loading cover (#3589; live race-entry on SwiftShader).
@@ -133,7 +142,8 @@ const GLXSoft = (function () {
       _softLastMaxPx = maxPx;
       // Skip near-black frames so a clear does not wipe a good garage still
       // (same floor as TLX soft-blit).
-      if (maxPx < 8) return;
+      if (maxPx < 8) { _softBlackRun++; return; }
+      _softBlackRun = 0; _softBlackSkip = 0;
       try {
         _displayCtx.putImageData(_softImg, 0, 0);
         // First real frame: reveal the overlay. Before this it held nothing but
@@ -162,6 +172,7 @@ const GLXSoft = (function () {
     // call stays the passive arm that the defer drops (garage entry, #3589).
     function invalidateSoftPresent(opts) {
       _softCaptureDue = true;
+      _softBlackRun = 0; _softBlackSkip = 0;
       if (opts && opts.capture) _softCaptureAsked = true;
       const PST = deps.getPST();
       try { if (PST && PST.invalidateUniformCache) PST.invalidateUniformCache(); } catch (_) { /* harness */ }

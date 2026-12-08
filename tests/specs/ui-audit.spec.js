@@ -497,6 +497,7 @@ for (const [orient, vp] of [["portrait", PORTRAIT], ["landscape", LANDSCAPE]]) {
       await waitReady(page);
       await page.evaluate(() => {
         window.__apex.career({ teamId: "haas", seat: 1, seed: 4242 });
+        window.__apex.career().season.round = window.__apex.careerState().rounds;   // rollover() needs a finished season (#9049 B1)
         window.__apex.careerRollover();   // archive the year, put seats on the table
       });
       await page.locator("#career").waitFor({ state: "visible" });

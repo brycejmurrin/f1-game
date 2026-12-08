@@ -11,6 +11,7 @@ import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 
@@ -262,7 +263,7 @@ test("pickers: the crew and mood picks are saved by their scene modules", () => 
     console, Math, Object, Array, Number, String, JSON, Float32Array, Uint16Array,
     Uint32Array, isFinite, parseFloat, parseInt, Date,
     Log: { info() {}, warn() {}, error() {}, debug() {}, enabled: () => false },
-    localStorage: { getItem: (k) => (saved.has(k) ? saved.get(k) : null), setItem: (k, v) => saved.set(k, String(v)) },
+    localStorage: makeStorage(saved),
   });
   withM4(ctx);
   for (const f of ["js/track/core/geom.js", "js/track/core/pit.js", "js/garage/scene-prims.js", "js/garage/scene-equipment.js",

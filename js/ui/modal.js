@@ -176,9 +176,10 @@ window.TopModal = (function () {
   // A named door wins over data-esc="none" (as in wire()'s cancel handler): #results is
   // "none" until the TT Garage route is offered, then names res-garage (#8169). No door
   // => getElementById(null) is null => nothing is pressed, the gate still swallows Escape.
+  // A missing named door hides the layer, as cancel does (#9045 R2).
   function pressDoor(layer) {
-    const btn = document.getElementById(layer.getAttribute("data-esc-close"));
-    if (btn && !btn.disabled) btn.click();    // only click when the control can run
+    const via = layer.getAttribute("data-esc-close"), btn = via && document.getElementById(via);
+    if (btn) { if (!btn.disabled) btn.click(); } else if (via) layer.hidden = true;
   }
 
   // Dock edit (dock-layout.js) is no layer but ends on Escape. synthEsc marks the
@@ -191,6 +192,29 @@ window.TopModal = (function () {
     (document.activeElement || document.body || document).dispatchEvent(ev);
     return ev.defaultPrevented;
   }
+  /* LOCAL ESCAPE CLAIMS (#7924 m8): a screen's own "Escape clears/ends this
+     first" (a typed search, a look peek) registers here instead of listening
+     itself. One window-CAPTURE listener, installed when this file loads, asks
+     the claims in registration order ahead of every door (onEscape is
+     document capture). A claim returns true when it took the key; that
+     preventDefaults it at once and every later claim is still asked (as the
+     separate window listeners they replace all ran), then a taken key is
+     stopped short of the door. Keyboard only: the back gesture (escapeTop)
+     still presses the door. Claim from code that runs after this file
+     loads (Menus.create runs from game.js). */
+  const escClaims = [];
+  function claimEscape(fn) {
+    escClaims.push(fn);
+    return () => { const i = escClaims.indexOf(fn); if (i >= 0) escClaims.splice(i, 1); };
+  }
+  function onEscapeClaim(e) {
+    if (e.key !== "Escape") return;
+    let took = 0;
+    for (const fn of [...escClaims]) if (fn(e)) took = 1, e.preventDefault();
+    if (took) e.stopPropagation();
+  }
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("keydown", onEscapeClaim, true);
+
   /* BACK WITHOUT A KEY (the browser's back gesture, js/ui/deep-link.js): the
      answer Escape gives the top layer — a nested dialog closes itself, else
      the layer's own door. True when a layer took the press. */
@@ -524,5 +548,5 @@ window.TopModal = (function () {
     document.addEventListener("DOMContentLoaded", init, { once: true });
   else init();
 
-  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, onClickShield };
+  return { scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield };
 })();

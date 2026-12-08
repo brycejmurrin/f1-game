@@ -4,6 +4,7 @@ const GameHud = (function () {
 
 const { IDLE_RPM, MAX_RPM } = PhysicsConsts;   // eval-time read: HARD_EDGES pins js/physics/consts.js first
 const clamp = M4.clamp;                       // shared scalar helper (js/core/mat4.js)
+const dep=Object.freeze({get AppearanceOpts(){return typeof AppearanceOpts!="undefined"?AppearanceOpts:null},get CamModes(){return typeof CamModes!="undefined"?CamModes:null},get HudElements(){return typeof HudElements!="undefined"?HudElements:null},get HudInputs(){return typeof HudInputs!="undefined"?HudInputs:null},get HudLayout(){return typeof HudLayout!="undefined"?HudLayout:null},get HudRelative(){return typeof HudRelative!="undefined"?HudRelative:null},get HudStrategy(){return typeof HudStrategy!="undefined"?HudStrategy:null},get I18n(){return typeof I18n!="undefined"?I18n:null}});/*7923 m8*/
 // REDUCED MOTION for the one HUD motion no stylesheet reaches — the canvas
 // minimap's armed pit-marker pulse. Share TitleFx's resolved accessibility
 // choice with game-world motion, including OFF overriding the OS.
@@ -75,10 +76,8 @@ const TYRE_WARN = 0.70;
 // Write-cached setters (Dom.writer, js/ui/dom.js, #7923): one set per GameHud, shared with sectors and the radio lane.
 const _w = Dom.writer(), { hText, hStyle, hUnstyle, hClass, hToggle, hAttr, hHidden, hData } = _w;
 /** Aria/prose through I18n when present; without it, fill {name} holes in the English default. */
-function hT(key, vars, def) {
-  if (typeof I18n !== "undefined") return I18n.t(key, vars, def);
-  return String(def).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? String(vars[n]) : m));
-}
+function hT(key, vars, def) { if (dep.I18n) return dep.I18n.t(key, vars, def);
+  return String(def).replace(/\{(\w+)\}/g, (m, n) => (vars && vars[n] != null ? String(vars[n]) : m)); }
 function replayGhost() { return GhostShare.hasGuest() ? GhostShare : Ghost; }
 let _lastRank = 0, _posFlashT = 0;   // POS box flash state, ms left (see the tick)
 // Team colours are static — compute once per team, the minimap's idiom.
@@ -129,32 +128,23 @@ const MET_LAYOUTS = ["full", "timing", "driver", "compact"];
 // control means — and with the hide rules gone from AUTO it can no longer fire
 // behind the player's back. css/hud.css keys those rules on hud-met-timing /
 // -driver / -compact, which this resolver emits ONLY for a forced name.
-function resolveMetricsLayout() {
-  const want = G.hudMetricsLayout || "auto";
-  if (want !== "auto") return want;
-  return "full";
-}
+function resolveMetricsLayout() { const want = G.hudPrefs?.hudMetricsLayout || "auto"; return want !== "auto" ? want : "full"; }
 let _hudLayoutKey = "";
-function resolveHudVis(want, autoHide) {
-  want = want || "auto";
-  if (want === "on") return false;
-  if (want === "off") return true;
-  return !!autoHide;
-}
+function resolveHudVis(want, autoHide) { return want === "on" ? false : want === "off" || !!autoHide; }   // AUTO (or unset): autoHide
 // The last inputs and outcomes, compared field by field — the same test the
 // 7-part key string made, without building that string every frame.
 const _hudVis = { map: null, gaps: null, mode: null, prof: null, hideMap: null, hideGaps: null, mapLow: null };
 function syncHudVisClasses(modeId) {
   const onboard = !!ONBOARD_IDS[modeId];
-  const prof = G.hudProfile || "standard";
+  const prof = G.hudPrefs?.hudProfile || "standard";
   // MAP AUTO: hide onboard (cockpit/hood/tcam/helmet) or MINIMAL so the view stays clear.
-  const hideMap = resolveHudVis(G.hudMapVis, onboard || prof === "minimal");
+  const hideMap = resolveHudVis(G.hudPrefs?.hudMapVis, onboard || prof === "minimal");
   // GAPS do not AUTO-hide onboard — from a cockpit you cannot see the car
   // behind you. GAPS: OFF still hides it. MINIMAL still auto-hides chrome.
-  const hideGaps = resolveHudVis(G.hudGapsVis, prof === "minimal");
+  const hideGaps = resolveHudVis(G.hudPrefs?.hudGapsVis, prof === "minimal");
   const mapLow = !hideMap && prof === "broadcast";
   const gapsLow = !hideGaps && prof === "broadcast";
-  const v = _hudVis, mapVis = G.hudMapVis || "auto", gapsVis = G.hudGapsVis || "auto";
+  const v = _hudVis, mapVis = G.hudPrefs?.hudMapVis || "auto", gapsVis = G.hudPrefs?.hudGapsVis || "auto";
   if (v.map === mapVis && v.gaps === gapsVis && v.mode === modeId && v.prof === prof
     && v.hideMap === hideMap && v.hideGaps === hideGaps && v.mapLow === mapLow) return;
   v.map = mapVis; v.gaps = gapsVis; v.mode = modeId; v.prof = prof; v.hideMap = hideMap; v.hideGaps = hideGaps; v.mapLow = mapLow;
@@ -167,7 +157,7 @@ function syncHudVisClasses(modeId) {
 }
 function syncHudLayoutClasses() {
   const resolved = resolveMetricsLayout();
-  const want = G.hudMetricsLayout || "auto";
+  const want = G.hudPrefs?.hudMetricsLayout || "auto";
   const key = resolved + "|" + want;
   if (key === _hudLayoutKey) return;
   _hudLayoutKey = key;
@@ -178,9 +168,9 @@ function syncHudLayoutClasses() {
   }
 }
 function syncHudCamClasses() {
-  const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : null;
+  const modes = dep.CamModes?.CAM_MODES || null;
   const modeId = (modes && modes[G.camMode]) ? modes[G.camMode].id : "chase";
-  const prof = G.hudProfile || "standard";
+  const prof = G.hudPrefs?.hudProfile || "standard";
   if (modeId !== _hudCamMode || prof !== _hudCamProf) {
     _hudCamMode = modeId; _hudCamProf = prof;
     const body = document.body;
@@ -190,7 +180,7 @@ function syncHudCamClasses() {
     body.classList.toggle("hud-prof-minimal", prof === "minimal");
     body.classList.toggle("hud-prof-broadcast", prof === "broadcast");
     // MOVE & SIZE keeps one layout for the cockpit cameras, one for the rest.
-    if (typeof HudLayout !== "undefined") HudLayout.setCam(modeId);
+    dep.HudLayout?.setCam?.(modeId);
   }
   // MAP/GAPS (and broadcast park) must re-run when only the setting
   // changes — camera+profile stay put, so the key above does not.
@@ -230,14 +220,14 @@ const _gapSm = [NaN, NaN], _gapWho = [null, null];
 function gapDecimals(sec) {
   // Shared with REL / tower via HudReadouts: two decimals under ~10 s on every
   // profile (Overtake unlock ~1.0 s); see HudReadouts.gapDecimals.
-  if (_ro && typeof _ro.gapDecimals === "function") return _ro.gapDecimals(G.hudProfile, sec);
-  return (G.hudProfile || "standard") === "broadcast" ? 2 : (Number.isFinite(sec) && Math.abs(sec) < 9.995 ? 2 : 1);
+  if (_ro && typeof _ro.gapDecimals === "function") return _ro.gapDecimals(G.hudPrefs?.hudProfile, sec);
+  return (G.hudPrefs?.hudProfile || "standard") === "broadcast" ? 2 : (Number.isFinite(sec) && Math.abs(sec) < 9.995 ? 2 : 1);
 }
 function gapSec(slot, who, raw) {
   if (who !== _gapWho[slot] || !isFinite(_gapSm[slot])) { _gapWho[slot] = who; _gapSm[slot] = raw; }
   else _gapSm[slot] += (raw - _gapSm[slot]) * 0.3;
   const v = _gapSm[slot];
-  if (_ro && typeof _ro.fmtGapSec === "function") return _ro.fmtGapSec(v, G.hudProfile);
+  if (_ro && typeof _ro.fmtGapSec === "function") return _ro.fmtGapSec(v, G.hudPrefs?.hudProfile);
   return v.toFixed(gapDecimals(v));
 }
 function gapForm() {
@@ -327,61 +317,14 @@ const _gapFormLong = (arrow, code, t) => arrow + " " + code + " " + t + (/\d/.te
 // the zoom by the same factor, so the next measurement returns the same number.
 const FIT_AIR = 10;              // px of daylight required between two clusters
 const ROW_AIR = 2;               // px between the tower's bottom and the sector plate's top (touch)
-let _fitTrace = "", _fitKey = "", _fitWait = 0, _fitRetry = 0, _fitClearSeq = 0, _hlEls = [];
+let _fitTrace = "", _fitKey = "", _fitWait = 0, _fitRetry = 0;
 // A ROTATION RESTARTS THE FIT'S RETRIES (#5237): a portrait race spends all 30 (no dock box). Refit at the flip and the
 // settle; a paused race runs NO HUD tick (game.js parks the loop before updateHud), so then it fits here, bounded.
 const _rotMq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(orientation: portrait)") : null, refitRot = () => { _fitRetry = 0; _fitKey = ""; _fitWait = 0; _fitPending = true;
   if (G.paused && (G.state === "race" || G.state === "count")) for (let i = 0; i < 4 && _fitPending; i++) updateHud(true); };
 if (_rotMq && typeof _rotMq.addEventListener === "function") _rotMq.addEventListener("change", () => { refitRot(); setTimeout(refitRot, VP_SETTLE_MS); });
-// THE 3 s BACKSTOP RE-FITS ONLY WHAT RESIZED, seen by a ResizeObserver (no layout read); why and the settle window: docs/notes/LIVE-INPUT-H11-2026-10-20.md.
-const FIT_SETTLE_MS = 400, FIT_SKIP_MAX = 9, _fitSeen = new WeakSet(), _fitSize = new WeakMap();
-let _fitObs = null, _fitObsDirty = true, _fitAt = 0, _fitSkips = 0;
-const _fitNow = () => (typeof performance !== "undefined" && performance.now ? performance.now() : Date.now());
-function fitWatch() {
-  if (typeof ResizeObserver !== "function" || !document.querySelectorAll) return;
-  if (!_fitObs) _fitObs = new ResizeObserver((entries) => {
-    const settling = _fitNow() - _fitAt < FIT_SETTLE_MS;
-    for (const e of entries) {
-      const b = e.borderBoxSize && e.borderBoxSize[0], s = b ? b.inlineSize + "x" + b.blockSize : e.contentRect.width + "x" + e.contentRect.height;
-      if (_fitSize.has(e.target) && _fitSize.get(e.target) !== s) settling ? setTimeout(() => _fitObsDirty = !0, FIT_SETTLE_MS) : _fitObsDirty = true;   // a change inside the settle window is re-checked one window later
-      _fitSize.set(e.target, s);
-    }
-  });
-  for (const el of document.querySelectorAll("#hud > *, #hud-dock > *, .dock > *, [data-hl]")) if (!_fitSeen.has(el)) { _fitSeen.add(el); _fitObs.observe(el); }
-}
-function fitBoxesSettled() { return !!_fitObs && !_fitObsDirty && ++_fitSkips <= FIT_SKIP_MAX; }
 let _fitPending = false;   // invalidateFit mid-tick: do not publish --hud-fit-stamp until the next fitHud
-// _fitStamped: a stamp is published and no clash has voided it since.
-// _fitClashRun: consecutive same-key ticks that re-opened the fit for a clash.
-let _fitStamped = false, _fitClashRun = 0;
-// The post-write clash probe's skip key (#2240): what decides a clash, read without layout.
-let _stampKey = "", _stampWait = 0;
-// The same bound for the stamp probe (#7239): a clash it cannot clear on key `_stampClashKey` re-ran up to 8 passes
-// of rect reads every 10 Hz tick. After FIT_CLASH_TRIES probes on one key it waits out the 3 s backstop like fitHud.
-let _stampClashKey = "", _stampClashRun = 0;
-const FIT_CLASH_TRIES = 5;
-// Track visibility and width changes of moved pieces. AERO counts down and changes mode all lap:
-// keyed on `hidden` alone it widened past the screen edge after the fit and
-// stayed there until the 3 s same-key re-measure (hud-survey 1280x720 cockpit:
-// aero right edge 1297 of 1280). textContent costs no layout; a length that
-// changes re-fits once, and the countdown only does so when a digit rolls over.
-// A chip css/track-detail.css hides (touch cockpit strip: body[data-hl-set=cockpit]:not(.desktop),
-// not player-placed) counts as hidden too: its ERS glyph / AERO countdown re-ran the full fit
-// ~0.5/s for a box nobody sees (perf hunt 8). Mirrors that selector without a layout read.
-const _HL_CSS_HID = new Set(["hud-energy", "hud-tyre", "hud-ot", "hud-aero", "hud-bb"]);
 let _blueHeld = null;
-function hlKey() {
-  const strip = typeof document !== "undefined" && document.body?.dataset?.hlSet === "cockpit" && !Dom.isDesktop();
-  let k = "";
-  for (let i = 0; i < _hlEls.length; i++) {
-    const el = _hlEls[i];
-    if (el.hidden || (strip && _HL_CSS_HID.has(el.id) && !el.hasAttribute?.("data-hl-user"))) k += "h";
-    // #hud-speed-n reserves three tabular digits for the whole 0–999 range. Only the unit can resize the plate.
-    else if (el.id === "hud-speed" && el.lastElementChild) k += "s" + el.lastElementChild.textContent + ",";
-    else k += "v" + (el.textContent || "").length + ",";
-  }
-  return k;
-}
 // THE TWO READS THE FIT MEMO NEVER COVERED. Both getComputedStyle(root) calls
 // in fitHud sat ABOVE its `_fitWait` early return, so the 3 s same-key backoff
 // paced the getBoundingClientRect pass and nothing else: these ran at the full
@@ -630,980 +573,32 @@ function phonePaintedClash(boostIn) {
   if (els.aero && !manualHud(els.aero) && !els.aero.hidden && _hitPedalSteer(els.aero.getBoundingClientRect())) return true;
   return false;
 }
-/** Phone-only: after REL/sectors/announce land, re-fit rows and publish stamp. */
-function phoneFitStampSync(scale, force) {
-  if (Dom.isDesktop()) return;
-  const root = document.documentElement;
-  const DOCK_AIR = 12;
-  if (!_hudTop) {
-    _hudTop = document.querySelector(".hud-top");
-    _hudBottom = document.querySelector(".hud-bottom");
-  }
-  pickDocks();
-  let sarPx = null;   // --sar is constant for one call: read once, not per clash pass
-  const bumpDock = () => {
-    const boost = _boostOnRightHalf();
-    if (!boost) return false;
-    const br = boost.getBoundingClientRect();
-    if (!(br.width && br.height)) return false;
-    const probe = els.hudSectors || _hudTop || els.minimap;
-    const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
-    const live = probe && probe.currentCSSZoom > 0 ? probe.currentCSSZoom : zTop;
-    const z = Math.min(zTop, live) || 1;
-    if (sarPx === null) sarPx = Dom.safeInsets(root).r;
-    const midCap = Math.max(0, (vpW() / 2) / z - 10 - sarPx / z);
-    const need = Math.min(
-      Math.max(0, (vpW() - br.left) / z - 10 - sarPx / z + DOCK_AIR / z),
-      midCap
-    );
-    setDockRW(root, need);
-    if (els.hudSectors) void els.hudSectors.offsetHeight;
-    if (_dockR) void _dockR.offsetHeight;
-    return true;
-  };
-  const shrinkSectors = () => {
-    const secEl = els.hudSectors;
-    const boost = _boostOnRightHalf();
-    if (!secEl || manualHud(secEl) || secEl.hidden || !boost) return false;
-    const br = boost.getBoundingClientRect();
-    const secR = secEl.getBoundingClientRect();
-    if (!secR.width || !_hudRectsHit(secR, br)) return false;
-    const zTop = (+root.style.getPropertyValue("--hud-z-top") || scale || 1);
-    const live = secEl.currentCSSZoom > 0 ? secEl.currentCSSZoom : zTop;
-    const z = Math.min(zTop, live) || 1;
-    const worst = secR.right - (br.left - DOCK_AIR);
-    if (!(worst > 0.5)) return false;
-    const curW = secR.width / z;
-    secEl.style.maxWidth = Math.max(48, curW - worst / z).toFixed(1) + "px";
-    void secEl.offsetHeight;
-    return true;
-  };
-  // REL's own tick already re-fit it if its key moved; fitRows writes then reads,
-  // so an unconditional call here forced a layout every phone tick (#2151).
-  if (typeof HudRelative !== "undefined") { if (HudRelative.refit) HudRelative.refit(force); else if (HudRelative.fitRows) HudRelative.fitRows(); }
-  // A steady tick (nothing that places a readout moved since the last clear verdict) skips the
-  // probe: its rect reads were one forced layout per tick after this tick's writes (#2240). Any key
-  // change, a forced sync, a voided stamp or the 3 s backstop probes as before.
-  const sk = radioPaintedKey(root) + "|" + _fitKey + "|" + (typeof HudRelative !== "undefined" && HudRelative.fitKey ? HudRelative.fitKey() : "")
-    + "|" + (els.hudSectors ? (els.hudSectors.hidden ? "h" : "v") : "-");
-  if (!force && _fitStamped && !_fitPending && sk === _stampKey && --_stampWait > 0) return;
-  // A clash that outlived FIT_CLASH_TRIES probes on this key: the stamp stays voided, the verdict and gapMir stand.
-  if (!force && !_fitPending && sk === _stampClashKey && _stampClashRun > FIT_CLASH_TRIES && --_stampWait > 0) return;
-  if (els.aero && els.aero.style.left) { els.aero.style.left = ""; els.aero.style.position = ""; }   // a stale #3272 nudge: the probe re-applies it
-  // One probe per pass: the verdict after the last pass feeds the stamp below.
-  if (root.dataset && "gapMir" in root.dataset) delete root.dataset.gapMir;   // re-derived by the probe below
-  let clash = phonePaintedClash();
-  for (let pass = 0; pass < 8 && clash; pass++, clash = phonePaintedClash()) {
-    if (gapPaintedDrop() || gapMirrorDrop()) continue;
-    if (typeof HudRelative !== "undefined" && HudRelative.fitRows) HudRelative.fitRows();
-    bumpDock();
-    shrinkSectors();
-    nudgeAero((els.aero && els.aero.currentCSSZoom) || scale || 1);
-  }
-  // A custom property written on <html> invalidates style for the whole tree and
-  // wakes sheet-shape's watchScale observer, so the 10 Hz tick must not rewrite
-  // it while nothing changed. A new stamp means "a clash cleared" (or a probe
-  // asked via syncPhoneFit, whose waiters need a fresh value each call).
-  if (!clash && !_fitPending) {
-    if (force || !_fitStamped) {
-      _fitClearSeq = (_fitClearSeq + 1) | 0;
-      hStyle(root, "--hud-fit-stamp", String(_fitClearSeq));
-      _fitStamped = true;
-    }
-  } else { hStyle(root, "--hud-fit-stamp", ""); _fitStamped = false; }
-  _stampKey = clash ? "" : sk;
-  if (!clash) { _stampClashKey = ""; _stampClashRun = 0; }
-  else if (sk === _stampClashKey) _stampClashRun++;
-  else { _stampClashKey = sk; _stampClashRun = 1; }
-  _stampWait = 30;
-}
-function fitHud() {
-  // Cinematic HUD: OFF and "any open .screen" hide #hud via display:none.
-  // Measuring then is a forced reflow on a 0×0 box (~10 Hz) that cannot
-  // change a cap — skip until the HUD is visible again (className is in
-  // the fit key, so the next tick re-fits).
-  if (document.body.classList.contains("hud-hidden")) return;
-  const root = document.documentElement;
-  // INLINE first (the player moved HUD SIZE), else the COMPUTED value — not a
-  // bare `|| 1`. The coarse-pointer default lives in the stylesheet, not in
-  // root.style, so the inline read is empty until the slider is touched: a bare
-  // fallback reports 1 while the HUD renders at whatever `@media (pointer:
-  // coarse)` says, and every `cap < scale` comparison below is then judged
-  // against the wrong number. Harmless while that default IS 1 (which
-  // tests/unit/scale-defaults.test.mjs pins), and exactly the defect that sized
-  // the dock cap 25% small when --hud-btn-scale grew a ratio — same shape, same
-  // fix. typeof-guarded for the mini-dom VM, as the btnScale read is.
-  // Both computed-root reads, once, behind a layout-free key — see
-  // _cssRootKey above for why they could not stay where they were.
-  syncComputedRootVars();
-  const scale = UiScale.env().hud || _cssScale;
-  // body.className is part of the key: cycling STEERING MODE re-parents the
-  // dock groups (layoutDocks), so the tallest column's height changes while
-  // viewport and scale do not — without it the key holds the stale dock cap for
-  // the whole 3 s backoff (measured: the steer-cycling audit cells clipped at
-  // 150% while the plain hud cell, same everything, was clean). Every mode
-  // flip toggles a body class (manual / steer-buttons / steer-touch), so the
-  // class string is exactly the re-fit trigger needed, read without layout.
-  // The gap chip's TEXT is part of the key: its width follows the live gap
-  // string ("+2.1s" -> "+14.6s" is ~15px at 150%), and with only the 3 s
-  // same-key re-measure a mid-window growth overlapped the POS tile until
-  // the next forced read (seen on a phone at HUD 152%). textContent.length
-  // is layout-free; a length change re-fits on the next tick.
-  const gapLen = (els.gapA ? els.gapA.textContent.length : 0) * 100 +
-    (els.gapB ? els.gapB.textContent.length : 0);
-  // The sector box grows from bare padding to three rows the first time
-  // HudReadouts.sectors builds its rows, and --hud-sec-h (the offset the track-limits chip hangs
-  // off) is measured from it. Nothing else in this key moves at that moment, so
-  // without the row count the published height stayed at the empty box's for
-  // the whole 3 s same-key backoff. childElementCount costs no layout.
-  const secRows = els.hudSectors ? els.hudSectors.childElementCount : 0;
-  const placedSectors = manualHud(els.hudSectors);
-  // BUTTON SIZE is independent, including its unset CSS default.
-  const mult = _cssMult;
-  const btnScale = +root.style.getPropertyValue("--hud-btn-scale") || mult;
-  // DELTA unhides inside the centred tower mid-race (first valid best lap, or a
-  // ghost in TT): it widens the tower, so it is part of the key, not left to the
-  // 3 s same-key re-measure with the tower painted over the gap strip.
-  // A MOVED piece that unhides is the same case for HudLayout.fit's on-screen
-  // clamp, which skips whatever has no box: with CORNERS (energy/tyre x-34) at
-  // 1280x720 TYRES unhid after the fit and ended at x -92 for good (survey
-  // 2026-10-04). So each data-hl element's `hidden` is in the key — a list
-  // re-read only on a full fit (HudLayout.apply invalidates it), a flag read
-  // per tick, no layout.
-  // Which dock buttons are showing is part of the key: showTouchControls hides/unhides BOOST, OT, AERO
-  // and the shifts after the first fit, and a taller column under a stale cap overflowed the top.
-  let dockSig = "";
-  for (const b of dockButtons()) dockSig += b.hidden ? "0" : "1";   // the list is cached; per tick only `.hidden`
-  const head = vpW() + "x" + vpH() + "@" + scale + "+" + btnScale + "|" + gapLen + "." + secRows + "." + dockSig + (_rx.delta && !_rx.delta.hidden ? "d" : "") + "|";
-  const tail = "|" + document.body.className;
-  const sameKey = head + hlKey() + tail === _fitKey;
-  if (sameKey && _fitWait === 1 && fitBoxesSettled()) _fitWait = 31;   // backstop due, nothing resized: wait another 3 s
-  if (sameKey && --_fitWait > 0) { if (_fitObs && !_fitObsDirty) { _fitClashRun = 0; return; } // settled: no gBCR / getComputedStyle this backoff
-    // Same-key backoff must not lock a short --dock-r-w while wrap-reverse
-    // still crawls BOOST left under load (CI oversize APEX_WORKERS=2:
-    // #hud-sectors+btn-boost after the wait already saw clearance).
-    let clash = false, boost;
-    if (!placedSectors && !Dom.isDesktop() && els.hudSectors && !els.hudSectors.hidden) {
-      const s = els.hudSectors.getBoundingClientRect();
-      boost = _boostOnRightHalf();
-      const b = boost ? boost.getBoundingClientRect() : null;
-      // Only a RIGHT-half BOOST can clash with the sectors plate's dock inset.
-      if (b && b.width && s.width && s.right > b.left - 8 && s.left < b.right + 8
-          && s.top < b.bottom && b.top < s.bottom) clash = true;
-      else {
-        const ann = typeof document !== "undefined" ? document.getElementById("announce") : null;
-        if (ann && !manualHud(ann) && !ann.hidden && !ann.hasAttribute("data-lane-collapsed")) {
-          const a = ann.getBoundingClientRect();
-          if (a.width > 0 && s.width && s.left < a.right - 0.5 && a.left < s.right - 0.5
-              && s.top < a.bottom - 0.5 && a.top < s.bottom - 0.5) clash = true;
-        }
-      }
-    }
-    if (!clash && phonePaintedClash(boost)) clash = true;
-    if (!clash) { _fitClashRun = 0; return; }
-    // A clash the fit cannot resolve (REL x BRAKE when hud-relative's cap guard
-    // refuses, S3 x BOOST at high HUD SIZE) re-opened the full fit, up to 8
-    // passes of layout reads, on every 10 Hz tick. A few tries per key, then the
-    // 3 s cadence; a changed key (below) starts over.
-    if (++_fitClashRun > FIT_CLASH_TRIES) return;
-    _fitWait = 0;
-  }
-  _hlEls = document.querySelectorAll ? document.querySelectorAll("[data-hl]") : [];
-  const key = head + hlKey() + tail;
-  // A CHANGED key (resize / hud-scale) re-fits at the next tick; the counter
-  // only paces the same-key safety re-measure: 30 ticks at the ~10 Hz HUD
-  // tick ≈ 3 s between forced layout reads while nothing changed.
-  if (key !== _fitKey) _fitClashRun = 0;
-  _fitKey = key; _fitWait = 30; _stampKey = ""; _stampWait = 0;   // a full fit ran: the next stamp tick probes (once, for a held clash)
-  _fitPending = false;
-  fitWatch(); _fitObsDirty = false; _fitAt = _fitNow(); _fitSkips = 0;
-  // CAPS AT A CANONICAL ZOOM, LENGTHS AT THE PAINTED ONE (#2882, #2941). Font metrics
-  // quantize with zoom, so caps read at the zoom on screen were path-dependent (844x390:
-  // 0.95 from HUD 100, 0.94 from 200). The cap pass reads both bands at zoom 1: one cap
-  // per viewport, min(scale, cap) monotonic. The paint pass re-measures under it, so
-  // --hud-top-h is the painted tower (667x375: 48 px painted vs 46.4 published).
-  const zWas = [root.style.getPropertyValue("--hud-z-top"), root.style.getPropertyValue("--hud-z-bot")];
-  _fitCanon = null;
-  if (fitPass(true, scale, btnScale, placedSectors)) fitPass(false, scale, btnScale, placedSectors);
-  else ["--hud-z-top", "--hud-z-bot"].forEach((p, i) => (zWas[i] ? root.style.setProperty(p, zWas[i]) : root.style.removeProperty(p)));   // nothing laid out
-}
-let _fitRectReuse = false;
-try { _fitRectReuse = !!new URLSearchParams(location.search).get("lab")?.split(",").includes("hudRectReuse"); } catch (_) { /* no URL in the VM */ }
-let _fitCanon = null;   // the cap pass's { top, bot, topMax }, consumed by the paint pass
-let _tyreRestack = null;   // the paint pass's stored limits-left TYRES restack { key, leftBot, metricsB } (#2797)
-function fitPass(canon, scale, btnScale, placedSectors) {
-  const root = document.documentElement;
-  // A band already at zoom 1 (HUD 100, uncapped) is measured as it stands: no "1" write and undo (#2797).
-  if (canon) for (const p of ["--hud-z-top", "--hud-z-bot"]) if ((+root.style.getPropertyValue(p) || scale) !== 1) root.style.setProperty(p, "1");
-  // Measure the natural plate, never the previous dock pass's wrapped output.
-  // A saved MOVE & SIZE plate belongs to HudLayout's placement pass below.
-  if (els.hudSectors && els.hudSectors.style) els.hudSectors.style.removeProperty("max-width");
-  // The dock paints at max(--hud-btn-floor, BUTTON SIZE) (css/touch-controls.css:
-  // 0.82, 0.92 on the narrow tier), so the base the cap is judged against and
-  // the divisor for its measured widths are that floor, not 1 — a flat 1 here
-  // would read a 0.82 dock as 18 % wider than it paints. Read AFTER the
-  // same-key return above: a steady tick must not pay a computed-style pass.
-  let btnFloor = 1;
-  // SINGLE SOURCE: the published band zooms, not el.currentCSSZoom, which lags --hud-z-top a frame under load
-  // (Pages 37714419183): dividing rects by it flipped the next pass between uncapped and the 0.4 floor.
-  // No currentCSSZoom on a real DOM (iOS Safari < 26.4) still paints zoom into rects:
-  // divide by pub (hud-pins F-01). Only DOM-less mini-dom harnesses fall back to 1.
-  const zTopPub = +root.style.getPropertyValue("--hud-z-top") || scale;
-  const zBotPub = +root.style.getPropertyValue("--hud-z-bot") || scale;
-  // The CSS paints min(cap, max(floor, slider)) (css/touch-controls.css): a cap a fit wrote at a larger
-  // BUTTON SIZE never paints a smaller one bigger, so measure with the same min (UI-HUNT-2-HUD).
-  let zDockPub = Math.min(+root.style.getPropertyValue("--hud-z-dock") || Infinity, Math.max(btnFloor, btnScale));
-  let zDockPubS = Math.min(+root.style.getPropertyValue("--hud-z-dock-l") || zDockPub, Math.max(btnFloor, btnScale));   // #dock-left (steer) paints at its own cap
-  const zoomDiv = (el, pub) => (el && (el.currentCSSZoom > 0 || _noCssZoom) ? (pub || 1) : 1);
-  // Width, inset and height use one rect per element before the first paint write.
-  // Each zoom gets its own snapshot. The painted clearance reads after writes stay live.
-  const fitRects = _fitRectReuse ? new Map() : null;
-  const fitRect = fitRects ? (el) => {
-    let rect = fitRects.get(el);
-    if (!rect) { rect = layoutRect(el); fitRects.set(el, rect); }
-    return rect;
-  } : layoutRect;
-  const wide = (el, pub) => {
-    if (!el || capManual(el)) return 0;
-    const r = fitRect(el);
-    if (!r.width) return 0;
-    return r.width / zoomDiv(el, pub);
-  };
-  // A child positioned OUT of the flow is not part of the cluster: landscape
-  // touch anchors #hud-tyre on the LEFT DOCK (css/hud.css @supports anchor), so
-  // counting it made the "cluster" span from the steer arrows to AERO, the bar's
-  // width budget read ~480px for a 244px cluster, and the dock cap fell to 0.70
-  // at the SHIPPED settings on 844x390 chase: 50px pedals, 38px taps in tilt
-  // (hud-mock 2026-10-14). The tyre keeps its own clearance pass below.
-  const outOfFlow = (c) => { try { const p = getComputedStyle(c).position; return p === "absolute" || p === "fixed"; } catch (_) { return false; } };
-  const span = (el, pub) => {
-    if (!el) return 0;
-    let lo = Infinity, hi = -Infinity;
-    // A seed piece HudLayout lifted out of the bottom cluster still counts toward its width.
-    const kids = el === _hudBottom && document.querySelectorAll ? [...el.children, ...document.querySelectorAll("[data-hl-bottom][data-hl-seed]")] : el.children;
-    for (const c of kids) {
-      if (capManual(c) || (c.id === "hud-tyre" && outOfFlow(c))) continue;
-      const r = fitRect(c);
-      if (!r.width) continue;
-      if (r.left < lo) lo = r.left;
-      if (r.right > hi) hi = r.right;
-    }
-    return hi > lo ? (hi - lo) / zoomDiv(el, pub) : 0;
-  };
-  if (!_hudTop) { _hudTop = document.querySelector(".hud-top"); _hudBottom = document.querySelector(".hud-bottom"); }
-  pickDocks();
-  const top = wide(_hudTop, zTopPub);
-  // menu layer: nothing laid out, measure again next tick — but BOUNDED: an
-  // unlatched key re-ran this whole rect pass (and the minimap's layout reads)
-  // 10×/s for as long as the layout stayed empty, i.e. the entire countdown.
-  // AN EMPTY TOWER IS NOT AN EMPTY HUD: with POS/LAP/TIME/BEST all switched off
-  // (HUD ELEMENTS) `.hud-top` has no width for the whole race, and returning
-  // here latched with no cap written at all — the dock's included. Only a HUD
-  // with NOTHING laid out returns; an empty tower budgets as zero and falls
-  // through, still retrying (bounded) in case it is merely not populated yet.
-  let retry = !top;
-  if (!top && !wide(els.minimap, zTopPub) && !wide(els.hudSectors, zTopPub) && !span(_hudBottom, zBotPub) && !wide(_dockL, zDockPub) && !wide(_dockR, zDockPub)) {
-    if (++_fitRetry <= 30) { _fitKey = ""; _fitPending = true; }   // nothing fitted: no --hud-fit-stamp yet
-    return false;
-  }
-  // The dock's painted floor (declared above): read past the nothing-laid-out retry, which a
-  // harness without rects takes every tick, so the bail stays free of computed-style passes.
-  try { const v = parseFloat(getComputedStyle(root).getPropertyValue("--hud-btn-floor")); if (Number.isFinite(v) && v > 0 && v <= 1) btnFloor = v; } catch (_) { /* mini-dom */ }
-  zDockPub = Math.min(+root.style.getPropertyValue("--hud-z-dock") || Infinity, Math.max(btnFloor, btnScale));   // the CSS min()
-  zDockPubS = Math.min(+root.style.getPropertyValue("--hud-z-dock-l") || zDockPub, Math.max(btnFloor, btnScale));
-  const half = vpW() / 2;
-  const map = wide(els.minimap, zTopPub), gaps = wide(els.gapA && els.gapA.parentNode, zTopPub);
-  // THE SAFE-AREA INSET IS PART OF THE BUDGET. `.hud-gaps` and `#minimap` are
-  // pushed right by `--sal` (and `#hud-sectors` left by `--sar`) in UNSCALED
-  // screen px — `calc(10px + var(--sal) / var(--hud-z))` — while `.hud-top` is
-  // centred on the raw viewport and compensates for neither. Budgeting the
-  // left cluster from a literal 10 therefore under-counted its real span by
-  // the whole inset: 59 px on a notched landscape iPhone, against FIT_AIR's
-  // 10 px of designed daylight. The cap came out ≈ 1.0, never fired, and the
-  // chips painted over the POS tile — reported from a phone, and invisible to
-  // hud-layout.spec.js, which only ever compared HUD boxes against CONTROLS.
-  // Measured off the elements themselves rather than read from env(), which is
-  // not resolvable from script: the map's own left edge is `sal + z·10`.
-  //
-  // AND A HIDDEN ANCHOR HAS NO INSET TO READ. `display:none` gives an all-zero
-  // rect, so `innerWidth - 0 - 10*sz` made `sar` the WHOLE VIEWPORT — and then
-  // `(half - sar)` is negative, `capFor` returns a negative cap, and set()'s
-  // 0.4 floor painted the entire HUD at 40 % zoom. Both profiles that hide the
-  // sector box do it: `hud-prof-minimal` and every broadcast CAMERA outside the
-  // broadcast profile (css/hud.css). That is the "the simple HUD just makes
-  // everything tiny" report — the profile removed one box and the fit maths
-  // read the removal as a viewport-wide inset. hud-layout.spec.js pins the
-  // invariant it broke: in MINIMAL, the band's zoom with the sector box hidden
-  // must not be SMALLER than with it forced back — removing a widget can only
-  // ever need less room. Guarded on the rect having a WIDTH (laid out)
-  // rather than on the class, so any future hide rule is covered too; the
-  // fallback is the other side's measurement, which is right on every phone
-  // whose notch is symmetric in landscape and never worse than 0.
-  const mmR = els.minimap && !capManual(els.minimap) ? fitRect(els.minimap) : null;
-  const scR = els.hudSectors && !capManual(els.hudSectors) ? fitRect(els.hudSectors) : null;
-  const mz = zoomDiv(els.minimap, zTopPub), sz = zoomDiv(els.hudSectors, zTopPub);
-  const salM = mmR && mmR.width ? Math.max(0, mmR.left - 10 * mz) : null;
-  // THE RIGHT INSET IS THE TOKEN WHEN IT IS READABLE. On touch #hud-sectors is pushed inboard by
-  // --dock-r-w (css/hud.css), so its right edge is the notch inset PLUS the dock stand-off: reading
-  // that as the inset charged the right half ~210 px it does not owe and fit the tower to 0.575 on a
-  // 844x390 phone (8 px POS/LAP/TIME text), and hiding the plate (SECTORS off) jumped the band back to
-  // ~1.0. --sar is a registered length on a device (announceLane reads it the same way); where it is
-  // not readable (a bare engine, the unit fixtures: "env(...)") the plate's own edge is still measured.
-  let sarTok = null;
-  { const v = Dom.safeInsets(root, NaN).r; if (Number.isFinite(v) && v >= 0) sarTok = v; }
-  const sarM = sarTok != null ? sarTok : (scR && scR.width ? Math.max(0, vpW() - scR.right - 10 * sz) : null);
-  const sal = salM != null ? salM : (sarM != null ? sarM : 0);
-  const sar = sarM != null ? sarM : (salM != null ? salM : 0);
-  // WITH the gap strip and WITHOUT it. When the band fits at the player's own
-  // HUD SIZE once the strip steps out of the row, that is the cheaper trade:
-  // move one chip rather than shrink the map and all four timing tiles on
-  // every notched phone. Only when it does not fit even without the strip
-  // does the cap actually bite.
-  const leftN = (map ? 10 + map : 0) + FIT_AIR;
-  const right = wide(els.hudSectors, zTopPub) + 10 + FIT_AIR;
-  // WHERE IS THE TOWER? The model below splits the viewport at the centre and
-  // charges each half its own cluster plus HALF the band — which is only true
-  // while `.hud-top` is `left: 50%; translateX(-50%)`. The BROADCAST profile
-  // re-anchors it to `left: calc(10px + var(--sal) ...)` (css/hud.css), i.e.
-  // into the very slot `#minimap` already occupies, and then this maths cannot
-  // even see the collision: it keeps budgeting a centred band, returns a cap
-  // near 1, never fires, and the tower paints straight over the map. Reported
-  // from a phone in broadcast + COCKPIT, and invisible to hud-layout.spec.js,
-  // which only ever exercised the DEFAULT profile on a chase camera.
-  //
-  // In broadcast the left cluster is STACKED under the tower rather than beside
-  // it, so the horizontal budget is the WIDER of the two, once, against the
-  // whole viewport less both insets — not a sum across a centre line.
-  const bcast = document.body.classList.contains("hud-prof-broadcast");
-  // PORTRAIT PHONE (max-width 500): css/hud.css stacks #minimap / .hud-gaps
-  // UNDER .hud-top, so charging the map beside the tower against half of 390 px
-  // wrote --hud-z-top ~0.65 and painted 14 px sector/tower type at 9.1 CSS px
-  // (HUD Desk 2026-10-14). Landscape / tablet portrait keep the side-by-side
-  // model. Broadcast already stacks; this is the same idea for the default
-  // centred tower.
-  const portraitPhone = !Dom.isDesktop()
-    && typeof window !== "undefined" && window.matchMedia
-    && window.matchMedia("(orientation: portrait) and (max-width: 500px)").matches;
-  const capFor = (l) => (bcast
-    ? (vpW() - sal - sar) / Math.max(Math.max(top, l) + right, 1)
-    : portraitPhone
-      ? Math.min((vpW() - sal - sar - 2 * FIT_AIR) / Math.max(top, 1),
-                 (vpW() - sar - FIT_AIR) / Math.max(right, 1))
-      : Math.min((half - sal) / Math.max(l + top / 2, 1),
-                 (half - sar) / Math.max(right + top / 2, 1)));
-  // EACH RUNG IS JUDGED AGAINST THE SPELLING IT DECIDES, NOT THE ONE ON SCREEN.
-  //
-  // Reading the RENDERED width is a feedback loop with no fixed point wherever
-  // the true fit lands between the two spellings: long does not fit -> shorten
-  // -> the short strip DOES fit -> lengthen -> ... every 10 Hz tick, with
-  // `drop` flickering along. Measured stable: 40 consecutive ticks at 640x360,
-  // both rungs held (2026-09-04).
-  //
-  // So each question is asked about a FIXED width: shorten iff the LONG
-  // spelling does not fit, drop iff the SHORT one does not fit inline either.
-  // Neither answer depends on the current state, so there is nothing to
-  // oscillate. Only the rendered spelling can be measured, so each is
-  // remembered as it is seen; until both have been, they share one number —
-  // one tick, then it converges.
-  // Canonical widths only: the paint pass's quantized ones would seed the next cap pass.
-  if (gaps && canon) _gapW["gapShort" in root.dataset ? 0 : 1] = gaps;
-  const wShort = _gapW[0] || gaps, wLong = _gapW[1] || gaps;
-  const leftFor = (w) => (map ? 10 + map + 8 + w : 0) + FIT_AIR;
-  const capLong = capFor(leftFor(wLong)), capShort = capFor(leftFor(wShort));
-  const capNo = capFor(leftN);
-  if (canon) { _gapTight = capLong < scale; _gapDrop = _gapTight && capShort < scale; }
-  const satPx = Dom.safeInsets(root).t;
-  // HUD chrome fits around independently sized camera/pause controls: the larger of the
-  // zoom clearing one sideways and the zoom clearing it from above (not the measured zoom's row).
-  let capChrome = Infinity;
-  if (!bcast && top) {
-    const tR = fitRect(_hudTop), botInt = (tR.bottom - satPx) / zoomDiv(_hudTop, zTopPub);
-    // #5179 shrank the pair to a fixed 44 px; the band keeps the footprint the old --tap-hud pair (44 x BUTTON
-    // SIZE <= 150 %) reserved, so freeing it never grows the rest of the HUD into the lifted sector plate.
-    // Landscape touch: the real 44 px pair; the plate is pinned (css/hud.css, #5256), capRow clears it.
-    const bz = vpW() > vpH() && !Dom.isDesktop() ? 1 : Math.min(1.5, Math.max(1, Math.min(+root.style.getPropertyValue("--hud-z-dock") || 99, btnScale)));
-    const pR = els.pausebtn && !els.pausebtn.hidden ? els.pausebtn.getBoundingClientRect() : null, pauseL = pR && pR.width ? pR.right - 44 * bz : Infinity;
-    for (const el of [els.btnCam, els.pausebtn]) {
-      const r = el && !el.hidden ? layoutRect(el) : null;
-      if (!(r && r.width && r.left > half)) continue;
-      const left = Math.min(r.left, el === els.pausebtn ? pauseL : pauseL - 4 - Math.max(76, r.width) * bz);
-      const zSide = (left - FIT_AIR - half) / (top / 2);
-      const zAbove = botInt > 0 ? (r.top - FIT_AIR - satPx) / botInt : -Infinity;
-      capChrome = Math.min(capChrome, Math.max(zSide, zAbove));
-    }
-  }
-  // THE TOWER MUST CLEAR THE SECTOR PLATE'S ROW ON TOUCH. There #hud-sectors sits at a fixed SCREEN
-  // y (8 + tap-hud + 4 + sat, below the pause button — its zoom cancels), while the tower's bottom
-  // scales with the band zoom: sat + z * (top offset + height). The right-half budget above only
-  // models the two side by side at the screen edge; once it stopped over-shrinking the band (the
-  // plate's dock stand-off is no longer read as a safe-area inset) the full-size tower hung 2.2 px
-  // below the plate's top and clipped its BEST tile (844x390 cockpit). Solved from the invariants
-  // (the tower's unzoomed top offset and height, the plate's screen top).
-  // A placed plate has left this row; budgeting its old anchor made the whole band hunt.
-  let capRow = Infinity;
-  if (!placedSectors && !bcast && top && scR && scR.width && !Dom.isDesktop()) {
-    const tR = fitRect(_hudTop), zd = zoomDiv(_hudTop, zTopPub);
-    const y0 = (tR.top - satPx) / zd, hInt = tR.height / zd;
-    // Only a plate that STARTS BELOW the tower's top is a row to clear; one level with it shares the
-    // tower's row and is the right-half budget's business (a vertical limit there only drives the band to the floor).
-    if (hInt > 0 && y0 + hInt > 0 && scR.top > tR.top + ROW_AIR) capRow = (scR.top - ROW_AIR - satPx) / (y0 + hInt);
-  }
-  // capTop's rung follows HUD SIZE; topMax, its slider's range, is the ceiling over all rungs (#5478).
-  let capTop = Math.min(capChrome, capRow, Math.max(_gapDrop ? 0 : (_gapTight ? capShort : capLong), Math.min(scale, capNo))), topMax = Math.min(capChrome, capRow, Math.max(capLong, capShort, capNo));
-  // THE BOTTOM BAND IS MEASURED BY ITS CHILDREN, not by its own box. `.hud-bottom`
-  // is a flex ITEM inside #hud-dock carrying `min-width: 0` ("may shrink before it
-  // pushes a dock", css/overlays.css), so its rect is the COMPRESSED width and its
-  // children overflow it. Measuring the container read ~200px narrower than the
-  // content and the cap came out permissive enough to leave #hud-gearbox and
-  // #hud-aero off-screen at 1280x800 @175% — with the cap in place and no overlap
-  // reported anywhere, which is how a wrong measurement hides.
-  const bottom = span(_hudBottom, zBotPub);
-  let capBot = bottom ? (vpW() - 2 * FIT_AIR) / bottom : Infinity;
-  // THE DOCKS GET THE SAME TREATMENT — they were the one cluster outside the
-  // fit budget (this comment block's own "bottom: one centred row" never
-  // counted them), and the dock zooms by the RAW slider, so at HUD SIZE 150%
-  // on a 390px-tall landscape phone the 2-high pedal column outgrew the
-  // viewport and BRAKE sat entirely off the top edge (measured 2026-08, the
-  // first sweep after the in-race audit cells were un-blinded: #btn-brake at
-  // y=-216, GAS 96px into the notch). Height, not width, is the binding
-  // axis: cap = the viewport height less top air over the tallest column's
-  // intrinsic (zoom-invariant) height.
-  const tall = (el, pub) => {
-    if (!el) return 0;
-    const r = fitRect(el);
-    if (!r.height) return 0;
-    return r.height / zoomDiv(el, pub);
-  };
-  // THE TOWER'S HEIGHT, for the broadcast stack. `.hud-top` and `#minimap`
-  // share --hud-z-top, so dividing the rect by that same zoom gives a length
-  // the map's own `top: calc(...)` can add without double-counting the zoom.
-  // Written unconditionally: the CSS only consumes it under .hud-prof-broadcast,
-  // and a var that is only sometimes present is a var that is sometimes 0.
-  // Same published divisor as wide() — do not re-read currentCSSZoom here.
-  const topHPub = tall(_hudTop, zTopPub);
-  const phone = !Dom.isDesktop();
-  const gapsEl = els.gapA ? els.gapA.parentNode : null;
-  // THE CAP PASS PUBLISHES ONLY ITS CAPS (#2797): the paint pass rewrites all of this at the painted zoom,
-  // so a zoom-1 copy was an A->B swap of root vars (a whole-document restyle) on every full fit.
-  if (!canon) {
-    // THE RIGHT DOCK'S WIDTH, so right-anchored chrome stands off it: #hud-limits sits BELOW #hud-sectors, where
-    // the BOOST pedal is on a touch phone. Published in the chrome's zoom space (--hud-z-top), not the dock's.
-    // THE SECTOR BOX'S HEIGHT, for the chip hanging off its bottom: a hand-computed `4.8em` held only while the
-    // box EXISTS, so MINIMAL and a broadcast camera left LIMITS floating mid-screen. Measured, it is 0 when gone.
-    const topHeight = topHPub.toFixed(1) + "px";
-    if (!_fitRectReuse) hStyle(root, "--hud-top-h", topHeight);
-    const secH = tall(els.hudSectors, zTopPub);
-    if (_fitRectReuse) hStyle(root, "--hud-top-h", topHeight);
-    hStyle(root, "--hud-sec-h", secH.toFixed(1) + "px");
-    const chromeZ = zoomDiv(_hudTop || els.minimap, zTopPub) || scale || 1;
-    // …BUT ONLY WHEN THE CHIP REACHES THE DOCK: standing off unconditionally dragged it halfway across a tall
-    // screen. The chip is `hidden` until a strike, so its box is rebuilt from its column: #pausebtn's bottom
-    // + 4 px, the sector box, --limits-drop (F-17), and CHIP_H (one line plus padding at --fs-micro).
-    const CHIP_H = 26, CHIP_DROP = _cssDrop;
-    const pauseR = els.pausebtn ? els.pausebtn.getBoundingClientRect() : null;
-    const colTop = scR && scR.height ? scR.top : (pauseR && pauseR.height ? pauseR.bottom + 4 : 0);
-    const limBot = colTop + (secH + CHIP_DROP + CHIP_H) * chromeZ;
-    const dockR = _dockR ? _dockR.getBoundingClientRect() : null;
-    const hitsRight = !!(dockR && dockR.width && limBot > dockR.top);
-    // WHEN THE RIGHT COLUMN IS FULL, GO LEFT — DO NOT WALK INTO THE MIDDLE.
-    // Standing off the dock's width is the only way to stay right-anchored, and
-    // on a phone that dock is ~150px: the chip landed a third of the way across
-    // the screen, over the track, which is the second half of the same report.
-    // The LEFT column has room the right one does not — the map ends well above
-    // the steering arrows — so the chip moves there instead, and only falls back
-    // to the horizontal stand-off when the left is full too.
-    //
-    // --hud-left-h is that column's occupied BOTTOM EDGE, measured off whatever
-    // is actually in it: the map, the gap strip, either, or neither (both have
-    // their own OFF switches, and the strip drops into that column on its own).
-    // It is a screen y over the shared --hud-z-top, which is the chip's own
-    // coordinate space, so the CSS adds its air and nothing else. The BROADCAST
-    // tower lives in this column too, so it is a floor on the same measurement.
-    const gapsR = gapsEl ? layoutRect(gapsEl) : null;
-    let leftBot = bcast && _hudTop ? layoutRect(_hudTop).bottom : 0;
-    if (mmR && mmR.width) leftBot = Math.max(leftBot, mmR.bottom);
-    if (gapsR && gapsR.width) leftBot = Math.max(leftBot, gapsR.bottom);
-    const dockL = _dockL ? _dockL.getBoundingClientRect() : null;
-    // Gaps strip alone (centre flag clears it; TYRES must not lift the flag).
-    hStyle(root, "--hud-gaps-b", ((gapsR && gapsR.width ? gapsR.bottom : 0) / chromeZ).toFixed(1) + "px");
-    // Phone landscape: when the dock-top TYRES anchor would cover the map (HUD
-    // 150% broadcast survey), stack TYRES under the left column and extend
-    // --hud-left-h so REL / STRATEGY follow. MOVE & SIZE (data-hl-user) wins.
-    const tyreEl = els.tyre;
-    // colBot: map/gaps edge only (leftBot+tyre latched into the safe area).
-    const colBot = leftBot;
-    const tyreZ = zBotPub || scale || 1;
-    let tyreStack = false, limLeft = false, metricsB = "", restacked = false;
-    // THE LIMITS-LEFT RESTACK IS DECIDED ONCE PER INPUT (#2797). Each full fit un-stacked TYRES (A), read
-    // the panel and re-stacked it (B): root writes that restyled the whole document every ~3 s for a still
-    // layout. The outcome is a function of what is read here in the stacked state, so the same read replays it.
-    const tyreFree = phone && tyreEl && !tyreEl.hidden && !(tyreEl.hasAttribute && tyreEl.hasAttribute("data-hl-user"));
-    const gmEl = typeof document !== "undefined" ? document.getElementById("game-metrics") : null;
-    const readRestackKey = (tR = tyreEl.getBoundingClientRect(), gR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null) => [colBot, tR.left, tR.top, tR.height,
-      dockL ? dockL.top + "," + dockL.width : "-", hitsRight, gR && gR.width ? gR.top + "," + gR.bottom + gmEl.dataset.pos : "-", chromeZ, tyreZ].join("|");
-    const restackKey = tyreFree && _tyreRestack ? readRestackKey() : "";
-    if (restackKey && restackKey === _tyreRestack.key) {
-      ({ leftBot, metricsB } = _tyreRestack); tyreStack = limLeft = true;   // every write below is already in place
-      document.body.classList.toggle("hud-tyre-stack", true); hStyle(root, "--hud-metrics-b", metricsB);
-      hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px"); hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
-    } else {
-      // Stack TYRES under the map/gaps edge: always when its dock-top anchor would reach that edge, and
-      // (force) when LIMITS takes the slot below. Divide by .hud-bottom zoom so painted y == minTopPx.
-      const stackTyre = (force) => {
-        const tHpx = Math.max(tyreEl.getBoundingClientRect().height, 36), minTopPx = colBot + 2;
-        const dockTopPx = dockL && dockL.height ? dockL.top : vpH(), roomPx = Math.max(0, dockTopPx - minTopPx - 2);
-        if (!(roomPx >= 12 && (force || dockTopPx - tHpx - 8 < minTopPx - 0.5))) return false;
-        hStyle(root, "--hud-tyre-top", (minTopPx / tyreZ).toFixed(1) + "px");
-        if (roomPx < tHpx - 0.5) hStyle(root, "--hud-tyre-max-h", (roomPx / tyreZ).toFixed(1) + "px");
-        else hUnstyle(root, "--hud-tyre-max-h");
-        if (tyreEl.dataset) {
-          if (roomPx < 48) tyreEl.dataset.tyreCompact = "1";
-          else delete tyreEl.dataset.tyreCompact;
-        }
-        leftBot = Math.max(leftBot, minTopPx + Math.min(tHpx, roomPx));
-        return true;
-      };
-      if (!(tyreFree && (tyreStack = stackTyre(false)))) {
-        hUnstyle(root, "--hud-tyre-top"); hUnstyle(root, "--hud-tyre-max-h");
-        if (tyreEl && tyreEl.dataset) delete tyreEl.dataset.tyreCompact;
-      }
-      if (document.body.classList) document.body.classList.toggle("hud-tyre-stack", tyreStack);
-      hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px");
-      // THE SAME EDGE IN SCREEN PIXELS. #hud-limits reads --hud-left-h from INSIDE
-      // the chrome zoom, so it wants the divided value. #game-metrics is OUTSIDE it
-      // — nothing zooms that subtree (see its own note in css/hud.css) — so handing
-      // it the zoomed number would misplace the panel at every HUD SIZE but 100%.
-      // Two vars for one edge is cheaper than one var and a unit bug.
-      hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
-      // …and the panel's OWN bottom, so the track-limits chip can stack BELOW it in
-      // left mode instead of under it. One direction only: the map decides where the
-      // panel goes, the panel decides where the chip goes. Feeding the panel's own
-      // bottom back into --hud-left-px would be a latch — a decision reading its own
-      // output — which is the defect shape this file has been bitten by before.
-      const gmR = gmEl && !gmEl.hidden ? gmEl.getBoundingClientRect() : null;
-      const gmBot = gmR && gmR.width ? gmR.bottom : 0;
-      hStyle(root, "--hud-metrics-b", metricsB = (gmBot / chromeZ).toFixed(1) + "px");
-      // The metrics panel is part of what fills this column now, so the room test
-      // measures from whichever is lower — the map/strip edge or the panel's bottom.
-      const leftFilled = Math.max(leftBot, gmBot);
-      const leftRoom = !(dockL && dockL.width && leftFilled + (8 + CHIP_H) * chromeZ > dockL.top);
-      limLeft = hitsRight && leftRoom && (typeof HudElements === "undefined" || HudElements.isOn("limits"));   // F-09: no re-stack for a chip the LIMITS toggle hides
-      // LIMITS on the left lands under --hud-left-h; a dock-top TYRES still sits
-      // in that slot at HUD ≤125% (phoneL survey: limits×tyre): stack it and re-publish so the chip hangs below.
-      if (limLeft && tyreFree && !tyreStack && stackTyre(true)) {
-        tyreStack = restacked = true;
-        document.body.classList.toggle("hud-tyre-stack", true);
-        hStyle(root, "--hud-left-h", (leftBot / chromeZ).toFixed(1) + "px");
-        hStyle(root, "--hud-left-px", leftBot.toFixed(1) + "px");
-      }
-      // Stored only when it ENDED re-stacked, keyed on that state (the next fit starts there): one read, on a miss.
-      _tyreRestack = restacked ? { key: readRestackKey(), leftBot, metricsB } : null;
-    }
-    if (limLeft !== ("limitsLeft" in root.dataset)) {
-      if (limLeft) root.dataset.limitsLeft = "1";
-      else delete root.dataset.limitsLeft;
-    }
-  }
-  // --dock-r-w is published AFTER the zoom caps below: publishing it here
-  // with the pre-cap chromeZ left the inset in z=1 space while #hud-sectors
-  // painted at the capped --hud-z-top (notched-landscape buttons: S3 on
-  // BOOST). #1191's max(anchor(left)) papered over that and then overshot
-  // into #announce.
-  // Fixed control groups are measured independently of readout content.
-  const hudDockEl = _dockL ? _dockL.parentNode : null;
-  const steerDock = _dockMir ? _dockR : _dockL;   // #dock-left wherever MIRROR paints it
-  const groups = (d) => {
-    if (!d) return { h: 0, w: 0, stack: 0 };
-    let h = 0, w = 0, stack = 0, n = 0;
-    for (const g of d.children) {
-      // Painted bounds depend on the previous fit and can oscillate at fractional zoom.
-      const width = g.offsetWidth, height = g.offsetHeight;
-      if (!width) continue;
-      h = Math.max(h, height); w += width; stack += height; n++;
-    }
-    const cs = getComputedStyle(d);
-    const gx = parseFloat(cs.columnGap) || 0, gy = parseFloat(cs.rowGap) || 0;
-    return { h, w: w + Math.max(0, n - 1) * gx, stack: stack + Math.max(0, n - 1) * gy };
-  };
-  const gL = groups(_dockL), gR = groups(_dockR);
-  const dockH = Math.max(gL.h, gR.h);
-  let capDock = Infinity, capDockS = Infinity, capKeepS = Infinity;
-  const DOCK_MIN_Z = 24 / 48;   // emergency fit floor: narrow-tier taps must still paint 24 CSS px
-  const READABLE_Z = 10 / 14;   // 10 CSS px over --fs-micro 14: the gap-chip clamp's and PR #1734's label floor
-  if (dockH) {
-    // Controls own their space: race text, panels and HUD zoom never change this budget.
-    const barR = hudDockEl ? hudDockEl.getBoundingClientRect() : null;
-    const { t: sat, b: sab } = Dom.safeInsets(root);
-    const controlsRoom = vpH() - sat - sab - 4 * FIT_AIR;
-    // Dock and CAM/PAUSE share one effective size. Solve their joint height
-    // budget so increasing BUTTON SIZE can plateau, never shrink the pedals.
-    // CAM tops out at 150%; PAUSE above the right dock can reach 200%.
-    const heightCap = (height, topMax = 1.5) => {
-      if (!height) return Infinity;
-      if (controlsRoom <= height + 44) return (controlsRoom - 44) / height;
-      if (controlsRoom <= topMax * (height + 44)) return controlsRoom / (height + 44);
-      return (controlsRoom - 44 * topMax) / height;
-    };
-    // PLAN vs THE CLUSTER at HUD 200%. #hud-tyre is anchored on the left dock,
-    // outside the centred cluster, so the viewport budget above never sees them
-    // meet (852×393 @200%: the gearbox plate sat on PLAN). The tyre's left edge
-    // is the dock anchor (it grows right); the cluster grows about its centre.
-    // Widths are divided back out of the zoom painted now, so the answer does
-    // not chase itself. Hidden TYRES (TIMING, COMPACT, cockpit) leave the cap.
-    // The unit harness has no visible #hud-tyre, so this stays a no-op there.
-    if (!Dom.isDesktop() && _hudBottom && _hudBottom.children) {
-      const zNow = zoomDiv(_hudBottom, zBotPub);
-      let lo = Infinity, hi = -Infinity;
-      const kids = _hudBottom.children;
-      for (let i = 0; i < kids.length; i++) {
-        const c = kids[i];
-        if (!c || capManual(c) || c.id === "hud-tyre") continue;
-        const r = layoutRect(c);
-        if (!r.width) continue;
-        if (r.left < lo) lo = r.left;
-        if (r.right > hi) hi = r.right;
-      }
-      const tyreEl = document.getElementById("hud-tyre");
-      const tyreR = tyreEl && !capManual(tyreEl) && !tyreEl.hidden ? layoutRect(tyreEl) : null;
-      if (hi > lo && tyreR && tyreR.width && zNow) {
-        const cW = (hi - lo) / zNow, tW = tyreR.width / zNow, cMid = (lo + hi) / 2;
-        const denom = cW / 2 + tW;
-        if (denom > 0 && cMid > tyreR.left) {
-          const zClear = (cMid - tyreR.left - FIT_AIR) / denom;
-          if (zClear > 0) capBot = Math.min(capBot, zClear);
-        }
-      }
-    }
-    const barW = barR && barR.width ? barR.width : vpW();
-    const barGap = hudDockEl ? parseFloat(getComputedStyle(hudDockEl).columnGap) || 0 : 0;
-    const controlsW = gL.w + gR.w;
-    capDock = Math.min(heightCap(gL.h), heightCap(gR.h, 2),
-      controlsW ? (barW - 2 * barGap - 2 * FIT_AIR) / controlsW : Infinity);
-    const want = Math.max(btnFloor, btnScale), dockZ = Math.min(want, Math.max(DOCK_MIN_Z, capDock));
-    // THE STEER DOCK (#dock-left) FOLLOWS BUTTON SIZE PAST THE PEDAL COLUMN'S CAP: budgeted against the other
-    // dock and its top button at their CAPS (never the slider: monotonic), >= capDock, and the gear/speed
-    // cluster keeps its SHIPPED size (or a smaller HUD SIZE): budgeting it at the 10 px floor let BUTTON 245
-    // paint SPEED at 10.1 px whatever HUD SIZE said (UI hunt #3, owner's export). Portrait: the shared cap.
-    if (vpW() > vpH()) {
-      const left = steerDock === _dockL, gS = left ? gL : gR, gO = left ? gR : gL;
-      const zO = Math.min(3, Math.max(DOCK_MIN_Z, capDock)), topZ = Math.min(left ? 1.5 : 2, Math.max(1, capDock));
-      // The cluster is budgeted at its SHIPPED size: a smaller HUD SIZE used to GROW the steer pad (#5206).
-      // capKeepS also leaves a HUD SIZE above 100 % its cluster (at the gear row's kept size, #5256 D: else BUTTON SIZE's
-      // first move budgeted the pinned HUD SIZE and cut its own range, 194 -> 174.25 % at cell A): the slider stops there.
-      const roomS = barW - gO.w * zO - 2 * barGap - 2 * FIT_AIR - bottom, hS = gS.h ? (controlsRoom - 44 * topZ) / gS.h : Infinity;
-      capDockS = Math.max(capDock, Math.min(hS, gS.w ? roomS / gS.w : Infinity));
-      capKeepS = Math.max(capDock, Math.min(hS, gS.w ? (roomS - FIT_AIR - bottom * (Math.max(1, Math.min(scale, capBot, +root.style.getPropertyValue("--hud-bot-keep") || 9)) - 1)) / gS.w : Infinity));
-    } else capDockS = capKeepS = capDock;
-    const zS = Math.min(want, Math.max(DOCK_MIN_Z, capDockS)), zDL = steerDock === _dockL ? zS : dockZ, zDR = zS + dockZ - zDL;
-    const roomL = controlsRoom - 44 * Math.min(1.5, Math.max(1, dockZ));
-    // Readouts adapt to the stable controls, never the reverse.
-    const roomW = barW - gL.w * zDL - gR.w * zDR - 2 * barGap - 2 * FIT_AIR;
-    if (bottom && roomW > 0) capBot = Math.min(capBot, roomW / bottom);
-    // Broadcast stacks its tower/map/messages above the left controls. Fit
-    // that readout column to the remaining height without resizing controls.
-    if (bcast && phone && vpW() > vpH()) {
-      const stack = [_hudTop, els.minimap, gapsEl, els.flag, els.announce, els.tyre];
-      const height = stack.reduce((sum, el) => {
-        if (!el || capManual(el) || el.hidden) return sum;
-        const r = layoutRect(el);
-        return sum + r.height / zoomDiv(el, el === els.tyre ? zBotPub : zTopPub);
-      }, 6 * FIT_AIR);
-      // Floor at 11 painted px over --fs-micro 14 (Apple HIG's 11 pt minimum; the
-      // 10 px READABLE_Z floor painted POS / LAP / TIME at 10.1 px, UI-HUNT-2-HUD).
-      const cap = Math.max(11 / 14, (roomL - gL.h * zDL) / Math.max(1, height));
-      capTop = Math.min(capTop, cap); topMax = Math.min(topMax, cap); capBot = Math.min(capBot, cap);
-    }
+// Shared lets the wide fit writes and the rest of this HUD reads. Getters so
+// HudFit (fitHud, the stamp probe, fitPass) and the radio-lane closures see one binding (#7923 m2a, m2b).
+const live = {
+  get _cssDrop() { return _cssDrop; },
+  get _dockL() { return _dockL; },
+  get _dockMir() { return _dockMir; },
+  get _dockR() { return _dockR; },
+  get _cssMult() { return _cssMult; },
+  get _cssScale() { return _cssScale; },
+  get _fitKey() { return _fitKey; }, set _fitKey(v) { _fitKey = v; },
+  get _fitPending() { return _fitPending; }, set _fitPending(v) { _fitPending = v; },
+  get _fitRetry() { return _fitRetry; }, set _fitRetry(v) { _fitRetry = v; },
+  get _fitTrace() { return _fitTrace; }, set _fitTrace(v) { _fitTrace = v; },
+  get _fitWait() { return _fitWait; }, set _fitWait(v) { _fitWait = v; },
+  get _gapDrop() { return _gapDrop; }, set _gapDrop(v) { _gapDrop = v; },
+  get _gapTight() { return _gapTight; }, set _gapTight(v) { _gapTight = v; },
+  get _hudBottom() { return _hudBottom; }, set _hudBottom(v) { _hudBottom = v; },
+  get _hudTop() { return _hudTop; }, set _hudTop(v) { _hudTop = v; },
+};
+const { fitHud, phoneFitStampSync, voidStamp } = HudFit.create(G, {
+  els, dep, live, FIT_AIR, ROW_AIR, _gapW, _noCssZoom, vpW, vpH, _rx, syncComputedRootVars,
+  manualHud, _boostOnRightHalf, _hudRectsHit, radioPaintedKey, phonePaintedClash, gapPaintedDrop, gapMirrorDrop, nudgeAero,
+  layoutRect, capManual, hStyle, hUnstyle, pickDocks, dockButtons, fitPortraitDocks,
+  setDockRW, mirrorClear, announceLane, radioTopSlot, radioPaintedCollapse, dropLaneRects,
+});
 
-  }
-  // An empty dock on a TOUCH body is "not populated yet", not "no dock" —
-  // showTouchControls lands a tick or two after the race starts, and latching
-  // the key here left the cap unwritten for the whole 3 s same-key backoff
-  // (measured: the un-blinded audit probes at ~0.6 s and saw the uncapped
-  // dock every time). Same retry-next-tick treatment as the !top guard
-  // above; a desktop body keeps the backoff, since its docks stay empty
-  // forever and re-measuring them every tick is the cost the backoff exists
-  // to avoid.
-  if (!dockH && !Dom.isDesktop()) retry = true;
-  // PORTRAIT height cap, OUTSIDE the dock block: the ladder buttons are
-  // position:fixed, so dockH is 0 and the block above never runs. The tyre
-  // rides one box above the column and the column's bottom:112px is zoomed,
-  // so HUD 200% put the tyre through CAM and ERS through AERO (393×852).
-  // It reads the TOP band's painted bottoms, so the paint pass re-applies it at the painted zoom.
-  fitPortraitDocks();
-  let capPortrait = Infinity;
-  if (!Dom.isDesktop() && _hudBottom
-      && window.matchMedia && window.matchMedia("(orientation: portrait)").matches) {
-    const zNowP = zoomDiv(_hudBottom, zBotPub) || 1;
-    const stackR = _hudBottom.getBoundingClientRect();
-    if (stackR.height) {
-      let ceilY = FIT_AIR;
-      for (const el of [els.btnCam, els.pausebtn, els.hudSectors, els.hudLimits, els.flag]) {
-        if (!el || el.hidden) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width && r.height) ceilY = Math.max(ceilY, r.bottom + FIT_AIR);
-      }
-      const sabPx = Dom.safeInsets(root).b;
-      // #5061 BUTTON SIZE: the stack and TYRES stand on the steer row, between the side buttons (1 px air).
-      const mid = vpW() / 2, phoneBtns = document.body.classList.contains("steer-buttons") && vpW() < 744;
-      let lo = mid, hi = mid, row = 0, capSide = Infinity;
-      for (const c of _hudBottom.children) {
-        const r = c && !c.hidden && !capManual(c) ? layoutRect(c) : null;
-        if (r && r.width) { lo = Math.min(lo, r.left); hi = Math.max(hi, r.right); }
-      }
-      for (const el of dockButtons()) {
-        const r = el && !el.hidden ? el.getBoundingClientRect() : null;
-        if (!r || !r.width) continue;
-        if (phoneBtns && el.classList.contains("steerbtn")) row = Math.max(row, vpH() - sabPx - r.top + 12);
-        if (r.top >= stackR.bottom - 1) continue;   // under the stack, not beside it
-        if (r.left > mid) { if (hi > mid) capSide = Math.min(capSide, (r.left - mid - 1) * zNowP / (hi - mid)); }
-        else if (lo < mid) capSide = Math.min(capSide, (mid - r.right - 1) * zNowP / (mid - lo));
-      }
-      const avail = vpH() - sabPx - ceilY, stackH = stackR.height / zNowP;
-      if (avail > 0) capPortrait = Math.min(avail / (112 + stackH + 48), row ? (avail - row) / (stackH + 48) : Infinity);
-      if (capSide > 0) capPortrait = Math.min(capPortrait, capSide);
-    }
-  }
-  capBot = Math.min(capBot, capPortrait, +root.style.getPropertyValue("--hud-bot-keep") || 9);   // the gear row's kept size (UiScale, #5256)
-  // EACH CAP IS COMPARED AGAINST THE SLIDER THAT DRIVES IT. The readout bands
-  // ride --hud-scale; the touch dock rides --hud-btn-scale (BUTTON SIZE, its
-  // own slider — css/overlays.css), which defaults to --hud-scale and is only
-  // inline once the player has moved it. Comparing the dock's cap against the
-  // wrong slider would either pin a cap that fits or drop one that does not.
-  // READABLE_Z (above) floors --hud-z-top in portrait only — landscape keeps the 0.4
-  // band floor (short phones still drop the gap strip instead).
-  const set = (prop, cap, base) => {
-    if (cap >= base) root.style.removeProperty(prop);   // fits: the player's number, untouched
-    else {
-      const floor = prop === "--hud-z-dock" ? DOCK_MIN_Z : (portraitPhone && prop === "--hud-z-top") ? READABLE_Z : 0.4;
-      // Readout bands: ceil onto a 0.01 grid (the cap pass's zoom-1 widths
-      // already make the cap independent of HUD SIZE, #2882). The dock keeps
-      // milli-rounding — heightCap already keeps BUTTON SIZE monotonic
-      // (hud-control-clearance).
-      let q = Math.round(cap * 1000) / 1000;
-      if (prop === "--hud-z-top" || prop === "--hud-z-bot") {
-        q = Math.ceil(cap * 100 - 1e-9) / 100;
-        if (q >= base) { root.style.removeProperty(prop); return; }
-      }
-      root.style.setProperty(prop, String(Math.max(floor, q)));
-    }
-  };
-  if (canon) { set("--hud-z-top", capTop, scale); set("--hud-z-bot", capBot, scale); _fitCanon = { top: capTop, bot: capBot, topMax }; return true; }
-  capTop = _fitCanon.top; topMax = _fitCanon.topMax; capBot = Math.min(_fitCanon.bot, capPortrait);
-  if (retry) { if (++_fitRetry <= 30) { _fitKey = ""; _fitPending = true; } } else _fitRetry = 0;   // pending: the dock cap is not in yet
-  set("--hud-z-top", capTop, scale);
-  set("--hud-z-bot", capBot, scale);
-  // What this window can paint: "top bot pedals steer steerKeep btnFloor" zooms, 9 = no limit (UiScale, #5206).
-  hStyle(root, "--hud-cap", [topMax, capBot, capDock, capDockS, capKeepS, btnFloor].map((n) => (n < 9 ? Math.round(n * 1000) / 1000 : 9)).join(" "));
-  // --hud-top-h is consumed in the tower's own zoom space. Re-publish AFTER
-  // the cap write so CSS sees --hud-z-top and --hud-top-h in the same pass.
-  // The paint pass measured it under the zoom the cap pass published, so it is
-  // the painted tower's length — never re-divide by a lagging currentCSSZoom
-  // (ui-redesign: mmCss 142 = 110×staleZoom/zTop).
-  if (!_fitRectReuse || !(_dockR || els.hudSectors)) {
-    if (_hudTop) void _hudTop.offsetHeight;
-    if (els.minimap) void els.minimap.offsetHeight;
-  }
-  hStyle(root, "--hud-top-h", topHPub.toFixed(1) + "px");
-  // The steer cap rides WITH the shared one (set()'s test): absent together, else explicit (never a fall-back
-  // to --hud-z-dock). New PAINTED zoom (min()-ed) refits TYRES/LIMITS once.
-  const wantDock = Math.max(btnFloor, btnScale), zSteer = Math.round(Math.min(wantDock, Math.max(DOCK_MIN_Z, capDockS)) * 1000) / 1000;
-  if (capDock < wantDock) root.style.setProperty("--hud-z-dock-l", String(zSteer));
-  else root.style.removeProperty("--hud-z-dock-l");
-  if (Math.abs(Math.min(zSteer, wantDock) - zDockPubS) > 1e-6 && capDock < wantDock) { _fitKey = ""; _fitWait = 0; _fitPending = true; }
-  // The dock paints at max(--hud-btn-floor, BUTTON SIZE) (css/touch-controls.css),
-  // so a cap between BUTTON SIZE and that floor still has to be written.
-  set("--hud-z-dock", capDock, Math.max(btnFloor, btnScale));
-  // Earlier tower/sector budgets saw the old CAM/PAUSE footprint. Refit on
-  // the next HUD tick only when their clamped, published zoom changed.
-  const dockAfter = Math.min(+root.style.getPropertyValue("--hud-z-dock") || Infinity, Math.max(btnFloor, btnScale));
-  if (Math.abs(Math.min(2, Math.max(1, zDockPub)) - Math.min(2, Math.max(1, dockAfter))) > 1e-6) {
-    _fitKey = ""; _fitWait = 0; _fitPending = true;
-  }
-  // Publish --dock-r-w in the FINAL chrome zoom, after dock/top caps land.
-  // CSS: right = 10px + sar/--hud-z + --dock-r-w (dock-r-w is NOT re-divided).
-  // Use the LEFTMOST painted right-dock control / BOOST — wrap-reverse
-  // #dock-right width can under-measure content left (Pages
-  // #hud-sectors+#announce when #1191's anchor max compensated). Flush dock +
-  // sectors so dockLeft matches the post-cap paint.
-  if (_dockR) void _dockR.offsetHeight;
-  if (els.hudSectors) void els.hudSectors.offsetHeight;
-  // Painted dock / max-width clearance only. Caps still measure with zTopPub
-  // (published). When live currentCSSZoom lags BELOW the just-written
-  // --hud-z-top, published-only inset under-clears BOOST (tilt @150%:
-  // sectors r 724 vs BOOST l 704). Prefer min(pub, live) so a low live
-  // widens --dock-r-w / shrink; never prefer live ABOVE pub (that half of
-  // the compact-minimap flip).
-  const zPaint = () => {
-    const pub = +root.style.getPropertyValue("--hud-z-top") || scale || 1;
-    const probe = _hudTop || els.minimap || els.hudSectors;
-    const live = probe && probe.currentCSSZoom > 0 ? probe.currentCSSZoom : pub;
-    return Math.min(pub, live);
-  };
-  // BOOST only anchors --dock-r-w when it sits in the RIGHT half. Tilt parks
-  // BOOST on the left column; using that left as the inset target blew midCap
-  // (CI: dockRW 907, #hud-sectors unsafe under --sal).
-  const boostRightLeft = () => {
-    const boost = typeof document !== "undefined" ? document.getElementById("btn-boost") : null;
-    if (!boost || boost.hidden) return NaN;
-    const br = boost.getBoundingClientRect();
-    if (!(br.width && br.height)) return NaN;
-    if ((br.left + br.right) / 2 < vpW() / 2) return NaN;
-    return br.left;
-  };
-  const dockLeftOf = () => {
-    let left = Infinity;
-    if (_dockR) {
-      for (const g of _dockR.children) {
-        if (g.hidden) continue;
-        const r = g.getBoundingClientRect();
-        if (r.width && r.height) left = Math.min(left, r.left);
-      }
-    }
-    // Prefer the RIGHT-dock BOOST disc — grp-taps can still be mid-wrap while
-    // the button's box has already landed (CI: dockLeft 597 vs BOOST 587).
-    const brLeft = boostRightLeft();
-    if (Number.isFinite(brLeft)) left = Math.min(left, brLeft);
-    if (!Number.isFinite(left) && _dockR) {
-      const dr = _dockR.getBoundingClientRect();
-      if (dr.width) left = dr.left;
-    }
-    return left;
-  };
-  const sarPx = Dom.safeInsets(root).r;
-  // Air is SCREEN px converted into the plate's zoom space (+AIR/z). Subtracting
-  // AIR before dividing shrank the inset (tilt @150% S3×BOOST). Zoomed +8 was
-  // only ~4px at z≈0.5 and failed CI workers=2. Keep 8px — more shoved S3 into
-  // #announce before announceLane could clip the card.
-  // 8px under-cleared BOOST by ~2px at HUD 140% on CI (sectors r 590.7 vs
-  // BOOST l 588.8). 12px screen air is still well below the midCap.
-  const DOCK_AIR = 12;
-  const insetFor = (left, z) => {
-    if (!Number.isFinite(left) || !(z > 0)) return 0;
-    const midCap = Math.max(0, (vpW() / 2) / z - 10 - sarPx / z);
-    const need = Math.max(0, (vpW() - left) / z - 10 - sarPx / z + DOCK_AIR / z);
-    // Cap so S3 cannot walk past mid into #minimap / #announce.
-    return Math.min(need, midCap);
-  };
-  // Publish from the current leftmost right-dock / BOOST edge, then at most
-  // one painted correction against a RIGHT-side BOOST only.
-  let zTop = zPaint();
-  let dockRW = insetFor(dockLeftOf(), zTop);
-  setDockRW(root, dockRW);
-  if (els.hudSectors) void els.hudSectors.offsetHeight;
-  if (_dockR) void _dockR.offsetHeight;
-  if (!placedSectors && !Dom.isDesktop() && els.hudSectors && !els.hudSectors.hidden) {
-    const secR = els.hudSectors.getBoundingClientRect();
-    const brLeft = boostRightLeft();
-    const left = Number.isFinite(brLeft) ? brLeft : dockLeftOf();
-    if (secR.width && Number.isFinite(left) && secR.right > left - DOCK_AIR + 0.5) {
-      zTop = zPaint();
-      if (zTop > 0) {
-        // Absolute clear from the right-dock edge — never stack += grow on a
-        // stale plate, and never aim at a left-column BOOST (tilt).
-        dockRW = insetFor(left, zTop);
-        setDockRW(root, dockRW);
-        void els.hudSectors.offsetHeight;
-        if (_dockR) void _dockR.offsetHeight;
-      }
-    }
-  }
-  // Refresh automatic pieces; manually owned geometry remains untouched. (mirrorClear runs once, at the end of the fit — F-15.)
-  if (typeof HudLayout !== "undefined") HudLayout.fit();
-  // fit() can undo the dock inset; shrink the sector plate before any extra
-  // inset widen (widening slides the plate left into #minimap).
-  if (!Dom.isDesktop() && els.hudSectors && _dockR && !placedSectors) {
-    const margin = DOCK_AIR;
-    const mapR = els.minimap && !els.minimap.hidden ? els.minimap.getBoundingClientRect() : null;
-    const mapClear = mapR && mapR.width ? mapR.right + margin : 0;
-    const secEl = els.hudSectors;
-    // Only automatic plates intruding from the left on shared rows can be
-    // squeezed clear. Saved plates belong to HudLayout; squeezing their split
-    // times into tall wrapped rows made the two solvers fight on later ticks.
-    const rowHit = (a, b) => a.top < b.bottom && b.top < a.bottom;
-    const intrudes = (a, b) => rowHit(a, b) && a.left < b.left && a.right > b.left - margin;
-    for (let pass = 0; pass < 4; pass++) {
-      const secR = secEl.getBoundingClientRect();
-      if (!secR.width) break;
-      let worst = 0;
-      for (const g of _dockR.children) {
-        const r = g.getBoundingClientRect();
-        if (!(r.width && r.height)) continue;
-        if (intrudes(secR, r)) worst = Math.max(worst, secR.right - (r.left - margin));
-      }
-      if (!(worst > 0.5)) break;
-      const zSec = zPaint() || 1;
-      secEl.style.maxWidth = Math.max(48, (secR.width - worst) / zSec).toFixed(1) + "px";
-    }
-    let secR = secEl.getBoundingClientRect();
-    let worst = 0;
-    for (const g of _dockR.children) {
-      const r = g.getBoundingClientRect();
-      if (!(r.width && r.height)) continue;
-      if (intrudes(secR, r)) worst = Math.max(worst, secR.right - (r.left - margin));
-    }
-    if (worst > 0.5) {
-      const brLeft = boostRightLeft();
-      const left = Number.isFinite(brLeft) ? brLeft : dockLeftOf();
-      if (Number.isFinite(left) && !(mapClear && secR.left - worst < mapClear)) {
-        zTop = zPaint();
-        if (zTop > 0) {
-          dockRW = insetFor(left, zTop);
-          setDockRW(root, dockRW);
-        }
-      }
-    }
-    secR = secEl.getBoundingClientRect();
-    let onDock = false;
-    for (const g of _dockR.children) {
-      const r = g.getBoundingClientRect();
-      if (r.width && r.height && rowHit(secR, r) && secR.right > r.left - margin && secR.left < r.right - margin) { onDock = true; break; }
-    }
-    if (!onDock && secEl.style && secEl.style.removeProperty) secEl.style.removeProperty("max-width");
-  }
-  // Radio top slot AFTER HudLayout.fit — a pre-fit slot used the shipped tower
-  // edge, then MOVE & SIZE grew/shifted .hud-top into the card (CI oversize:
-  // .hud-top+#announce with hud-radio-top on notched-landscape buttons).
-  if (els.hudSectors) void els.hudSectors.offsetHeight;
-  // THE CAUTION FLAG STEPS UNDER THE SECTOR PLATE ONLY WHEN THE PLATE REACHES ITS
-  // COLUMNS. The flag is centred and the plate right-anchored; a wide dock
-  // (BUTTON SIZE 200% on a 667px phone) pushes the plate past the flag's right
-  // edge. :root[data-flag-low] (css/hud.css) then takes the plate's bottom;
-  // otherwise the flag sits 44px under the tower, where a dropped gap strip
-  // ends — the old 74px literal paid for the plate on every phone (2026-10-14).
-  {
-    const sc = els.hudSectors && !els.hudSectors.hidden ? els.hudSectors.getBoundingClientRect() : null;
-    const fl = els.flag ? els.flag.getBoundingClientRect() : null;
-    const flagRight = fl && fl.width ? fl.right : vpW() / 2 + 80;
-    const low = !!(sc && sc.width && (sc.left < flagRight + 8 || portraitPhone));
-    if (low !== ("flagLow" in root.dataset)) { if (low) root.dataset.flagLow = "1"; else delete root.dataset.flagLow; }
-    hStyle(root, "--hud-sec-bottom", (portraitPhone && sc && sc.height ? sc.bottom : 0).toFixed(1) + "px");
-  }
-  // Fit just rewrote bands/docks — clipper boxes may have moved. Drop the lane
-  // rect cache so radioTopSlot / announceLane re-measure once, then warm it.
-  dropLaneRects();
-  radioTopSlot(root, bcast);
-  announceLane(root);
-  // Bottom cluster top (SPEED / GEAR / ERS). CSS caps #announce with
-  // cluster/z − flag-slot − 40px so a caution step cannot cover the gearbox
-  // (JS-measured room went stale when the flag was forced on after fitHud).
-  {
-    const bot = document.querySelector(".hud-bottom");
-    const br = bot && !bot.hidden ? bot.getBoundingClientRect() : null;
-    hStyle(root, "--hud-cluster-y", (br && br.height ? br.top : vpH()).toFixed(1) + "px");
-  }
-  radioPaintedCollapse(root, false);   // the remaining clearance reads flush the terminal collapse
-  mirrorClear(root);
-  if (typeof HudLayout !== "undefined" && HudLayout.clearReadouts) HudLayout.clearReadouts();
-  if (els.minimap) void els.minimap.offsetHeight;
-  // FIT TRACER, off unless `?log=ui:debug`: one line per CHANGE of the published fit, so a phone's
-  // flicker reads off the metrics overlay as a timeline instead of a guess.
-  if (Log.enabled("ui", Log.DEBUG)) {
-    const rc = (el) => { const r = el && !el.hidden ? el.getBoundingClientRect() : null; return r && r.width ? [r.left, r.top, r.width, r.height].map(Math.round).join(",") : "-"; };
-    const pv = (n) => root.style.getPropertyValue(n) || "-";
-    const line = `hudfit top=${pv("--hud-z-top")} dock=${pv("--hud-z-dock")} drw=${pv("--dock-r-w")} sec=${rc(els.hudSectors)} pause=${rc(els.pausebtn)} cam=${rc(els.btnCam)}`;
-    if (line !== _fitTrace) { _fitTrace = line; Log.debug("ui", line); }
-  }
-}
 
 // Gear, tachometer and speed — every frame (updateHud, above its 10 Hz gate).
 // The gearbox chip (gear + tach) is display:none under body.cockpit-cam
@@ -1633,7 +628,7 @@ function paintInstruments(player) {
   // pulse animation) every tick the needle hovered on the line, which is
   // exactly where a driver holding a gear sits. Enter at 92%, leave at 89%.
   _redline = player.rpm > MAX_RPM * (_redline ? 0.89 : 0.92);
-  if ((_tachOn = (typeof HudElements === "undefined" || HudElements.isOn("gear")) && !document.body.classList.contains("cockpit-cam"))) {
+  if ((_tachOn = (!dep.HudElements || dep.HudElements.isOn("gear")) && !document.body.classList.contains("cockpit-cam"))) {
     const rpmFrac = clamp((player.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM), 0, 1);
     const g = "" + player.gear;   // GEAR POP on a shift (not the first paint); none under Reduce Motion
     if (g !== _gearShown && _gearShown && !motionReduced()) hData(els.gear, "pop", (_popOdd = !_popOdd) ? "a" : "b");
@@ -1645,7 +640,7 @@ function paintInstruments(player) {
     hToggle(els.tach, "redline", _redline);
   }
   _gearShown = "" + player.gear;   // tracked while hidden too: a gear change under cockpit-cam is no pop on the way out
-  if (typeof HudElements !== "undefined" && !HudElements.isOn("speed")) return;
+  if (dep.HudElements && !dep.HudElements.isOn("speed")) return;
   const kph = Math.max(0, G.dashKph(player.speed));   // SPEED UNITS is display-only (js/ui/appearance-opts.js); >= 0 like the wheel LCD (reverse read "-26")
   // One SPD plate (HudReadouts.spdPlate): same n + MPH|KPH as the wheel LCD.
   if (_ro && typeof _ro.spdPlate === "function") {
@@ -1653,7 +648,7 @@ function paintInstruments(player) {
     hText(els.speed, "" + plate.n);
     hText(speedUnitEl(), plate.unit);
   } else {
-    hText(els.speed, "" + (typeof AppearanceOpts !== "undefined" ? AppearanceOpts.speed(kph) : Math.round(kph)));
+    hText(els.speed, "" + (dep.AppearanceOpts ? dep.AppearanceOpts.speed(kph) : Math.round(kph)));
   }
 }
 
@@ -1705,7 +700,7 @@ function speakHud(player, cars, timeTrial) {
 /** A piece HUD ELEMENTS turned off is display:none (body[data-hud-hide]): skip its per-tick JS (#7239).
  *  ARRANGE HUD lifts that hide and shows it as a ghost, so it paints while the editor is open. */
 function hudShown(id) {
-  return typeof HudElements === "undefined" || HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
+  return !dep.HudElements || dep.HudElements.isOn(id) || !!document.body.hasAttribute?.("data-hud-arrange");
 }
 function syncDriveControls(player, canService, timeTrial, showReadouts, spokenFlag) {
   // The touch dock and the pit actions remain operable when HIDE HUD is on.
@@ -1845,10 +840,10 @@ function updateHud(force, dtMs) {
   if (!paint) {
     // Camera/profile classes are intentionally not painted while hidden. Use
     // their source state so an invisible mode change still clears input history.
-    const modes = typeof CamModes !== "undefined" ? CamModes.CAM_MODES : null;
+    const modes = dep.CamModes?.CAM_MODES || null;
     const modeId = modes && modes[G.camMode] ? modes[G.camMode].id : "chase";
-    if (typeof HudInputs !== "undefined") HudInputs.frame(G, player, dtMs, false,
-      G.hudProfile === "minimal" || !!BCAM_IDS[modeId] || document.body.classList.contains("bc-on"));
+    dep.HudInputs?.frame?.(G, player, dtMs, false,
+      G.hudPrefs?.hudProfile === "minimal" || !!BCAM_IDS[modeId] || document.body.classList.contains("bc-on"));
     if (_sec) _sec.decay(dtMs);
     if (tick) {
       const spoken = speakHud(player, cars, timeTrial);
@@ -1879,7 +874,7 @@ function updateHud(force, dtMs) {
   // they dirtied the tree and the fit's first rect / viewport read forced a
   // synchronous layout on every tick on a phone. Same writes, same frame.
   if (!tick) paintDash(player);
-  if (typeof HudInputs !== "undefined") HudInputs.frame(G, player, dtMs);
+  dep.HudInputs?.frame?.(G, player, dtMs);
   if (!tick) return;
   els.pos?.parentElement?.toggleAttribute?.("data-timing-trial", !!timeTrial);
   syncHudLayoutClasses();      // before fitHud: show/hide/park changes what gets measured
@@ -1962,7 +957,7 @@ function updateHud(force, dtMs) {
     // a percentage says how worn, only laps say whether it reaches the flag.
     // An attribute read by the bar's ::after (css/hud.css), not a new node.
     const left = tyres.lapsLeft ? tyres.lapsLeft(player) : null;
-    if (typeof HudStrategy !== "undefined" && (typeof HudElements === "undefined" || HudElements.isOn("strat"))) pitReadouts = { player, spent, left };
+    if (dep.HudStrategy && (!dep.HudElements || dep.HudElements.isOn("strat"))) pitReadouts = { player, spent, left };
     const bar = els.tyreFill && els.tyreFill.parentNode;
     if (bar && bar.dataset) {
       const txt = left == null || spent >= 1 ? "" : left < 0.5 ? "<1L" : Math.min(99, Math.round(left)) + "L";
@@ -2092,8 +1087,8 @@ function updateHud(force, dtMs) {
   // over SPEED/GEAR (phoneL broadcast @150%).
   radioPaintedCollapseTick(document.documentElement, force);
   if (_sec) _sec.paintDelta(player, timeTrial);
-  if (typeof HudRelative !== "undefined") HudRelative.tick(G, player);   // opt-in RELATIVE box (js/ui/hud-relative.js)
-  if (typeof HudStrategy !== "undefined") HudStrategy.tick(G, player, pitReadouts);   // opt-in STRATEGY panel (js/ui/hud-strategy.js)
+  dep.HudRelative?.tick?.(G, player);
+  dep.HudStrategy?.tick?.(G, player, pitReadouts);
   // Sector split display (top-right): HudReadouts.sectors paints the cached rows (#6500).
   if (els.hudSectors && _sec && _sec.paint(HUD_TICK_MS) && els.hudLimits) _limitsDots = els.hudLimits.querySelector("span");
   if (els.hudLimits) {
@@ -2179,7 +1174,7 @@ let _pitSideTrack = null, _pitSide = 1;
 function resetRace() {
   if (_sec) _sec.clearFlash();
   _pitSideTrack = null; _pitSide = 1;   // per race: left set, it pinned the last pit-cue circuit across races
-  if (typeof HudInputs !== "undefined" && HudInputs.reset) HudInputs.reset();
+  dep.HudInputs?.reset?.();
   if (typeof Captions !== "undefined") Captions.clear();   // the last spotter call: #captions sits outside #hud
   _lastRank = 0; _posFlashT = 0; if (els.pos) delete els.pos.dataset.delta;
   _gearShown = "";   // the grid's first gear: no pop
@@ -2216,11 +1211,11 @@ function invalidateFit() {
   if (!_hudTop || hudPaintHidden()) return;
   const root = document.documentElement;
   hStyle(root, "--hud-fit-stamp", "");
-  _fitStamped = false;
+  voidStamp();
   radioTopSlot(root, document.body.classList.contains("hud-prof-broadcast"));
   radioPaintedCollapse(root);   // a collapse the fit just made must survive this re-pick
   mirrorClear(root);
-  if (typeof HudLayout !== "undefined" && HudLayout.clearReadouts) HudLayout.clearReadouts();
+  dep.HudLayout?.clearReadouts?.();
 }
 _invalidateFit = invalidateFit;
 // fonts-hud.css loads late (media="print" swap, index.html), so the first fit measured the gap spellings
@@ -2245,9 +1240,18 @@ return {
   laneRectMisses, resetLaneRectMisses, secFlash: _secFlashRead,   // PERF probe (hud-radio-lane.js)
 };
 }
-
+// HUD PREFS (#9198 row 4), G.hudPrefs: the one owner of the four HUD choices. Reads are coerced (unknown = shipped default, LAYOUT "full", not AUTO); a write stores the coerced value, then onChange(key) repaints the fold and the HUD (game.js).
+const VIS = ["auto", "on", "off"], HUD_CHOICE = {   // key: [choices, shipped default, saver — one literal store key per write site]
+  hudProfile: [["minimal", "standard", "broadcast"], "standard", (s, v) => s.set("hudProfile", v)], hudMapVis: [VIS, "on", (s, v) => s.set("hudMapVis", v)],
+  hudMetricsLayout: [["auto", "full", "timing", "driver", "compact"], "full", (s, v) => s.set("hudMetricsLayout", v)], hudGapsVis: [VIS, "on", (s, v) => s.set("hudGapsVis", v)] };
+function createPrefs(store, onChange) {
+  const val = {}, prefs = { choices: (k) => HUD_CHOICE[k][0] }, coerce = (k, v) => (HUD_CHOICE[k][0].indexOf(v) < 0 ? HUD_CHOICE[k][1] : v);
+  for (const k in HUD_CHOICE) { val[k] = coerce(k, store.get(k, HUD_CHOICE[k][1]));
+    Object.defineProperty(prefs, k, { enumerable: true, get: () => val[k], set: (v) => { HUD_CHOICE[k][2](store, val[k] = coerce(k, v)); onChange(k); } }); }
+  return Object.freeze(prefs);
+}
 return {
-  create, secFlash: () => (_secFlashRead ? _secFlashRead() : null),   // __apex.hudSecFlash
+  create, createPrefs, secFlash: () => (_secFlashRead ? _secFlashRead() : null),   // __apex.hudSecFlash
   shiftLeds,   // the RPM -> LED mapping (pure; tests/unit/hud-shift-leds.test.mjs)
   invalidateFit: () => { if (_invalidateFit) _invalidateFit(); },
   syncPhoneFit: () => (_syncPhoneFit ? _syncPhoneFit() : false),

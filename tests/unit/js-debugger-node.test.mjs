@@ -358,6 +358,52 @@ test("#8554 row 3a: a pause requested by debugger_control is attributed to that 
   }
 });
 
+test("#8554 row 6: a failed child attach releases waitForDebugger instead of stalling to timeoutMs", async () => {
+  const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+  const realOpen = Cdp.open.bind(Cdp);
+  let opens = 0;
+  const open = async url => {
+    opens++;
+    if (opens === 1) return realOpen(url);
+    throw new Error("CDP open failed (test stub)");
+  };
+  const started = Date.now();
+  const run = (await nodeTest({
+    file: `${FX}/spawner.fixture.mjs`, children: true, timeoutMs: 8000,
+    probes: [{ file: `${FX}/lib.fixture.cjs`, line: 4, expression: "x" }],
+  }, { open })).runs[0];
+  assert.ok(Date.now() - started < 6000, `expected a fast fail, took ${Date.now() - started} ms`);
+  assert.equal(run.timedOut, false, JSON.stringify(run));
+  assert.equal(run.processes.length, 1);
+  assert.match(run.processes[0].error, /CDP open failed/);
+});
+
+test("#8554 row 6: instrument() failure on an auto-attached child still releases waitForDebugger", async () => {
+  const { Cdp } = await import("../../tools/mcp/js-debugger-cdp.mjs");
+  const realOpen = Cdp.open.bind(Cdp);
+  let opens = 0;
+  const open = async url => {
+    opens++;
+    const cdp = await realOpen(url);
+    if (opens > 1) {
+      const send = cdp.send.bind(cdp);
+      cdp.send = async (method, ...args) => {
+        if (method === "Runtime.enable") throw new Error("instrument failed (test stub)");
+        return send(method, ...args);
+      };
+    }
+    return cdp;
+  };
+  const started = Date.now();
+  const run = (await nodeTest({
+    file: `${FX}/spawner.fixture.mjs`, children: true, timeoutMs: 8000,
+    probes: [{ file: `${FX}/lib.fixture.cjs`, line: 4, expression: "x" }],
+  }, { open })).runs[0];
+  assert.ok(Date.now() - started < 6000, `expected a fast fail, took ${Date.now() - started} ms`);
+  assert.equal(run.timedOut, false, JSON.stringify(run));
+  assert.match(run.processes[0].error, /instrument failed/);
+});
+
 test("#8554 row 1: a cancel that times out on a Node target explains the Node dispatch limit", async () => {
   const timeout = Error("Runtime.terminateExecution response timed out; execution may still be active");
   const fake = type => ({ target: { type }, pause: null, toolBusy: false, control: async () => { throw timeout; } });
@@ -367,4 +413,40 @@ test("#8554 row 1: a cancel that times out on a Node target explains the Node di
   // A page target keeps the plain error: the gap is Node's, a page is unverified here (no browser).
   const page = await callTool(fake("page"), "debugger_control", { action: "cancel" });
   assert.equal(page.structuredContent.error, timeout.message);
+});
+
+test("#8554 row 1 live: a Node debugger_run busy loop is not cancellable; cancelling program JS ends the process", async () => {
+  const { p, endpoint } = await inspectBrk(`${FX}/live.fixture.cjs`);
+  const exited = once(p, "exit");
+  const s = new DebugSession();
+  try {
+    const [{ id }] = (await s.listTargets(endpoint)).targets;
+    await s.attach(endpoint, id);
+    assert.ok(await s.waitForPause(3000));
+    await s.control("resume", s.pause.token, 0);
+    s.cdp.timeout = 1000; // the terminateExecution reply would wait the default 5 s
+    // A debugger_run expression still executing: Node dispatches no inspector command until it returns.
+    const { operationId } = await s.runTool("(() => { const t = Date.now(); while (Date.now() - t < 2500) {} return 'finished-spin'; })()");
+    await new Promise(r => setTimeout(r, 300));
+    const cancel = await callTool(s, "debugger_control", { action: "cancel" });
+    assert.equal(cancel.isError, true, JSON.stringify(cancel.structuredContent)); // the message is pinned by the row-1 test above
+    const settled = await s.waitForOperation({ operationId, timeoutMs: 5000 });
+    assert.equal(settled.outcome, "settled", JSON.stringify(settled));
+    const op = settled.operation;
+    assert.equal(op.status, "completed", JSON.stringify(op)); // ran to its end, not cancelled
+    assert.equal(op.result.result.value, "finished-spin");
+    // JS the program started (a timer's loop) is reached at once, and terminateExecution ends the process.
+    const timer = await s.runTool("setTimeout(() => { const t = Date.now(); while (Date.now() - t < 5000) {} }, 0), 1");
+    await s.waitForOperation({ operationId: timer.operationId, timeoutMs: 3000 });
+    await new Promise(r => setTimeout(r, 200));
+    const started = Date.now();
+    const ack = await callTool(s, "debugger_control", { action: "cancel" });
+    assert.notEqual(ack.isError, true, JSON.stringify(ack.structuredContent));
+    const [code] = await exited;
+    assert.equal(code, 1);
+    assert.ok(Date.now() - started < 3000, "the process ended before the 5 s loop could finish");
+  } finally {
+    await s.detach();
+    p.kill("SIGKILL");
+  }
 });

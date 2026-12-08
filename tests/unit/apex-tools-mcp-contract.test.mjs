@@ -7,7 +7,7 @@ import { spawnSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid } from "../helpers/apex-tools-mcp.mjs";
+import { ROOT, MCP, mkOutsideTemp, rpc, callCli, LOCK, jid, extrasCtx } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
 import { createHash } from "node:crypto";
@@ -77,6 +77,55 @@ test("capture-set retry planning suppresses active, successful and unresolved cl
   assert.equal(planCaptureSetRetry(report, { jobState: "failed", cleanupComplete: true }).reason, "cleanup-incomplete");
 });
 
+test("job status waits for a terminal durable browser lock to clear", async (t) => {
+  const { createExtras } = await import("../../tools/mcp/apex-extras.mjs");
+  const { lockPayload } = await import("../../tools/mcp/job-admission.mjs");
+  const root = mkTmpDir("job-wait-cleanup-");
+  const kind = "shot_survey";
+  const jobId = jid(kind, 315);
+  const jobDir = "artifacts/logs/apex-jobs";
+  const lockFile = path.join(root, "browser.lock");
+  fs.mkdirSync(path.join(root, jobDir), { recursive: true });
+  fs.writeFileSync(path.join(root, jobDir, jobId + ".json"), JSON.stringify({
+    id: jobId, kind, state: "failed", exit: 1, browser: true, durableBrowserLock: true,
+    started: Date.now(), ended: Date.now(), log: path.join(jobDir, jobId + ".log"), argv: [],
+  }));
+  fs.writeFileSync(lockFile, JSON.stringify({
+    ...lockPayload("apex_job:shot_survey"),
+    durableJob: { id: jobId, kind },
+  }));
+
+  const listeners = new Set(process.listeners("exit"));
+  const { handlers } = createExtras(extrasCtx({ ROOT: root, captureLockPath: () => lockFile }).ctx);
+  t.after(() => {
+    for (const listener of process.listeners("exit")) if (!listeners.has(listener)) process.off("exit", listener);
+  });
+  const status = { jobId, detail: "summary" };
+  const body = (reply) => JSON.parse(reply.content[0].text);
+  assert.equal(body(handlers.apex_job_status(status)).cleanupPending, true);
+
+  let settled = false;
+  const waiting = handlers.apex_job_status({ ...status, wait: 5 }).then((reply) => {
+    settled = true;
+    return body(reply);
+  });
+  await new Promise(setImmediate);
+  const settledWhileHeld = settled;
+  fs.unlinkSync(lockFile);
+  const result = await waiting;
+  assert.deepEqual([settledWhileHeld, result.state, result.cleanupPending, result.stillRunning],
+    [false, "failed", false, undefined]);
+});
+
+test("a clean capture-set worker exit is retryable once teardown is confirmed", () => {
+  const report = captureRetryReport();
+  const failed = report.cells.find(({ id }) => id === "other");
+  failed.error = "cell_worker_exited";
+  assert.deepEqual(planCaptureSetRetry(report, { jobState: "failed" }).retry.args.cells, retryCells.slice(1));
+  failed.cleanupComplete = false;
+  assert.equal(planCaptureSetRetry(report, { jobState: "failed" }).reason, "cleanup-incomplete");
+});
+
 test("older capture-set reports need trusted recipe and cleanup evidence", () => {
   const report = captureRetryReport();
   delete report.plan;
@@ -121,14 +170,16 @@ test("every tool carries title and honest MCP annotations; tool-specific outputS
     if (a.readOnlyHint) assert.equal(a.idempotentHint, true, `${t.name}: read-only implies idempotent`);
     if (/^apex_(eval|shot|agent|garage|track|ui_fit|ui_shot|hud_shot|hud_survey)$/.test(t.name)) assert.equal(a.readOnlyHint, false, `${t.name} takes the browser lock and writes artifacts`);
   }
-  assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_evidence_compare", "apex_help", "apex_hud_mock",
+  assert.deepEqual(withSchema.sort(), ["apex_agent", "apex_bump_cache_check", "apex_catalog", "apex_doctor", "apex_evidence_compare",
+    "apex_harness_issue", "apex_harness_sessions", "apex_help", "apex_hud_mock",
     "apex_hud_shot", "apex_hud_survey", "apex_job_status", "apex_pick_tests", "apex_select_specs",
     "apex_sim_trace", "apex_status", "apex_track_model_usage", "apex_viewer"], "exactly the tools with a measured result shape");
-  // 2026-11-03: no tool on this server writes to a vendor; the only destructive one stops a local job.
-  assert.deepEqual(destructive, ["apex_job_cancel"]);
-  assert.deepEqual(openWorld.sort(), ["apex_cursor_agents", "apex_harness_issue", "apex_harness_sessions"], "only external reads reach a network");
+  assert.deepEqual(destructive.sort(), ["apex_cursor_control", "apex_grok_control", "apex_harness_control", "apex_job_cancel"]);
+  assert.deepEqual(openWorld.sort(), ["apex_claude_auth", "apex_claude_cloud_control",
+    "apex_cursor_agents", "apex_cursor_control", "apex_grok_control", "apex_harness_auth",
+    "apex_harness_control", "apex_harness_inbox", "apex_harness_issue", "apex_harness_sessions"], "external routes declare network access");
   for (const n of ["apex_claude_agents", "apex_cursor_agents", "apex_harness_sessions", "apex_status", "apex_doctor", "apex_pick_tests", "apex_select_specs", "apex_bump_cache_check", "apex_job_status", "apex_frame_report", "apex_unit_test"]) assert.ok(readOnly.includes(n), `${n} is read-only`);
-  for (const n of ["apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
+  for (const n of ["apex_claude_auth", "apex_claude_cloud_control", "apex_cursor_control", "apex_grok_control", "apex_harness_auth", "apex_evidence_pack", "apex_job_start", "apex_job_cancel", "apex_sim_trace", "apex_verify_change_fast", "apex_viewer"]) assert.ok(!readOnly.includes(n), `${n} is not read-only`);
   const call = rpc([{ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "apex_status", arguments: { dryRun: true } } }])[0].result;
   assert.deepEqual(call.structuredContent, JSON.parse(call.content[0].text), "structuredContent mirrors the first text block");
 });
@@ -155,7 +206,11 @@ test("real results of the fast tree tools conform to their advertised outputSche
   const calls = [
     ["apex_status", {}], ["apex_doctor", {}], ["apex_pick_tests", {}], ["apex_select_specs", { since: "HEAD~1" }],
     ["apex_bump_cache_check", {}], ["apex_job_status", {}], ["apex_sim_trace", { op: "record", dryRun: true }],
+    ["apex_harness_sessions", { operation: "capabilities" }], ["apex_harness_issue", { issueNumber: 8679, dryRun: true }],
     ["apex_track_model_usage", { track: "monza", limit: 2 }],
+    // The race-HUD pair's real result builder (hudResult), fed the mock CLI summary: a cell with no error must
+    // omit `error` rather than send null (outputSchema types it string; null was MCP -32602 on async:false).
+    ["apex_hud_shot", { cam: "chase", async: false }], ["apex_hud_survey", { matrix: "leads", async: false }],
   ];
   const results = rpc(calls.map(([name, args], i) => ({ jsonrpc: "2.0", id: 10 + i, method: "tools/call", params: { name, arguments: args } })));
   for (const [i, [name]] of calls.entries()) {
@@ -163,6 +218,9 @@ test("real results of the fast tree tools conform to their advertised outputSche
     assert.ok(r.structuredContent && typeof r.structuredContent === "object", `${name}: structuredContent present`);
     assert.deepEqual(validate(r.structuredContent, schemaOf(name), name, []), [], `${name} conforms to its outputSchema`);
   }
+  const hudShot = results.find((m) => m.id === 10 + calls.findIndex(([n]) => n === "apex_hud_shot")).result.structuredContent;
+  assert.ok(!Object.hasOwn(hudShot, "error"), "apex_hud_shot omits error when the cell has none (never error:null)");
+  assert.ok(typeof hudShot.shot === "string" && hudShot.findings.length > 0, "the sync result still carries the shot and findings");
   for (const t of listed.filter((x) => x.outputSchema)) {
     assert.equal(t.outputSchema.additionalProperties, true, `${t.name}: a CLI may grow a key before the schema does`);
     assert.equal(t.outputSchema.required, undefined, `${t.name}: refusal and dryRun bodies share the tool, so nothing is required`);
@@ -873,6 +931,33 @@ test("evidence bundle export refuses a symlinked output root", async () => {
   assert.deepEqual(fs.readdirSync(sibling), []);
 });
 
+test("issue workflow uses scoped public GitHub REST when gh is missing", async (t) => {
+  const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
+  const repo = "brycejmurrin/f1-game";
+  const url = `https://github.com/${repo}/issues/8679`;
+  const issue = { number: 8679, html_url: url, state: "open", title: "Example", body: "Public issue" };
+  const bin = mkTmpDir("missing-gh-");
+  const curl = path.join(bin, "curl");
+  const priorPath = process.env.PATH;
+  process.env.PATH = bin;
+  t.after(() => {
+    if (priorPath === undefined) delete process.env.PATH;
+    else process.env.PATH = priorPath;
+  });
+  const setReply = (reply) => fs.writeFileSync(curl, `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args[0] !== "--disable" || args.at(-1) !== "https://api.github.com/repos/${repo}/issues/8679") process.exit(1);
+console.log(${JSON.stringify(JSON.stringify(reply))});
+`, { mode: 0o755 });
+  const deps = { root: ROOT, origin: async () => repo };
+  setReply(issue);
+  const result = await readHarnessIssue({ issueNumber: 8679 }, deps);
+  assert.equal(result.issue.url, url);
+  assert.equal(result.issue.state, "open");
+  setReply({ ...issue, pull_request: {} });
+  assert.equal((await readHarnessIssue({ issueNumber: 8679 }, deps)).error, "not_issue");
+});
+
 test("issue workflow checks scoped transcript pages and returns counts without transcript text", async () => {
   const { readHarnessIssue } = await import("../../tools/mcp/apex-harness-issue.mjs");
   const repo = "brycejmurrin/f1-game";
@@ -901,7 +986,8 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   const result = await readHarnessIssue({ ...args, cursor: "page1" }, deps);
   assert.equal(calls[0].cursor, "page1");
   assert.deepEqual(result.transcript, { provider: "codex-local", sessionId: "test", source: "test",
-    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence });
+    rowsChecked: 6, referencesOnPage: 3, roles: ["user", "assistant"], nextCursor: "page2", evidence,
+    next: { issueNumber: 8679, provider: "codex-local", sessionId: "test", cursor: "page2" } });
   for (const [overrides, expected] of [
     [{ isPull: true }, "not_issue"], [{ state: "closed" }, "issue_closed"], [{ number: 2 }, "not_issue"],
     [{ html_url: issue.html_url + "9" }, "not_issue"],
@@ -915,7 +1001,8 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   const denied = { ok: false, error: "session_out_of_scope" };
   assert.deepEqual(await readHarnessIssue(args, { ...deps, sessionRead: async () => denied }), denied);
   assert.equal((await readHarnessIssue({ ...args, runId: "older" }, deps)).error, "bad_args");
-  const historical = await readHarnessIssue({ ...args, provider: "cursor-cloud", runId: "older" }, {
+  const historical = await readHarnessIssue({ ...args, provider: "cursor-cloud",
+    sessionId: "bc-deadbeef-2222-4444-8888-000000000001", runId: "older" }, {
     ...deps, sessionRead: async (query) => {
       assert.equal(query.runId, "older");
       return { ok: true, source: "cursor-cloud-api", runId: query.runId, items: [], nextCursor: null, evidence };
@@ -924,20 +1011,54 @@ test("issue workflow checks scoped transcript pages and returns counts without t
   assert.equal(historical.transcript.runId, "older");
 });
 
+test("Grok Cloud reports unsupported for Build 1.x without calling a Cloud command", () => {
+  const dir = mkTmpDir("grok-cloud-v1-");
+  const binary = path.join(dir, "grok");
+  const calls = path.join(dir, "calls");
+  fs.writeFileSync(binary, `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.argv[2] === "--version") console.log("grok 1.0.104");
+else process.exit(1);
+`, { mode: 0o700 });
+  const invoke = (args) => {
+    const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(args)],
+      { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
+    assert.ifError(result.error);
+    return JSON.parse(result.stdout);
+  };
+  const list = invoke({ operation: "list", provider: "grok-cloud" });
+  assert.equal(list.ok, false);
+  assert.equal(list.error, "provider_unsupported");
+  assert.match(list.next, /Grok Build 2\.x/);
+  const capability = invoke({ operation: "capabilities", provider: "grok-cloud", probe: true });
+  assert.deepEqual(capability.providers[0].readiness, {
+    check: "scoped_list", state: "unsupported", error: list.error, next: list.next,
+  });
+  assert.equal(fs.readFileSync(calls, "utf8"), '["--version"]\n["--version"]\n');
+});
+
 test("Grok Cloud MCP transcript preserves bounded receipts and leaves historical claims unverified", () => {
   const dir = mkTmpDir("grok-cloud-mcp-");
   const binary = path.join(dir, "grok");
   const sessionId = "bc-11111111-1111-1111-1111-111111111111";
   const outerName = "call_mcp_tool";
   const chosenName = "mcp__f1__apex_harness_issue";
+  const issue = { number: 8679, state: "open", url: "https://github.com/brycejmurrin/f1-game/issues/8679" };
   const line = (role, item) => ({ role, message: { content: [item] } });
   const text = (role, value) => line(role, { type: "text", text: value });
-  const call = () => line("assistant", { type: "tool_use", name: outerName, input: { hidden: "private arguments" } });
+  const call = (id, name = outerName) => line("assistant", { type: "tool_use", id, name, input: { hidden: "private arguments" } });
   const receipt = (id, output) => text("tool", JSON.stringify({ tool_call_id: id, tool_name: outerName,
     tool_result: { resultType: "mcpResult", value: { selectedTool: chosenName, result: JSON.stringify(output) } } }));
-  const rows = [text("user", "Read the issue."), call(),
+  const terminal = (id, exitCode, isRunningInBackground) => text("tool", JSON.stringify({ tool_call_id: id, tool_name: "terminal",
+    tool_result: { resultType: "runTerminalCommandV2Result", value: { exitCode, isRunningInBackground } } }));
+  const rows = [text("user", `Read the issue. ${"a".repeat(4_020)} original scanned suffix`), call(),
     receipt("call-failed", { isError: false, content: [{ type: "text", text: '{"ok":false,"error":"private output"}' }] }),
-    call(), receipt("call-ok", { structuredContent: { ok: true } }),
+    call(), receipt("call-ok", { structuredContent: { ok: true, issue } }),
+    call("duplicate"), call("duplicate", "different_tool"), receipt("duplicate", { ok: true }),
+    call("terminal-finished", "terminal"), terminal("terminal-finished", 0, false),
+    call("terminal-running", "terminal"), terminal("terminal-running", 0, true),
+    call("terminal-failed", "terminal"), terminal("terminal-failed", 3, false),
     call(), call(), receipt("call-unpaired", { other: true }), text("assistant", "The issue is open."),
     text("user", "Recall the same state."), text("assistant", "The issue is open.")];
   const recent = Array.from({ length: 13 }, (_, index) => [call(), receipt(`last-${index}`, { ok: true })]).flat();
@@ -950,10 +1071,10 @@ if (verb === "get") console.log(JSON.stringify({bcId:${JSON.stringify(sessionId)
 if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(row));
 `, { mode: 0o700 });
   const args = { operation: "transcript", provider: "grok-cloud", sessionId, limit: 1 };
-  const invoke = (params) => {
+  const invoke = (params, status = 0) => {
     const result = spawnSync(process.execPath, [MCP, "call", "apex_harness_sessions", JSON.stringify(params)],
       { cwd: ROOT, encoding: "utf8", timeout: 10_000, env: { ...cleanEnv(), APEX_MCP_MOCK: "0", APEX_GROK_BIN: binary } });
-    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.status, status, result.stderr);
     return JSON.parse(result.stdout);
   };
   const first = invoke(args);
@@ -967,22 +1088,32 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   assert.ok(first.nextCursor);
   assert.equal(first.evidence.scope, "session");
   assert.equal(first.evidence.truncated, true);
+  assert.deepEqual(first.transcriptCompleteness, { state: "unknown", reason: "provider_export_has_no_completion_marker" });
+  assert.deepEqual(first.pagination, { offset: 0, exportedEntries: 6 });
   const [original, recall, capped] = first.evidence.turns;
   assert.equal(original.status, "unknown");
   assert.equal(original.toolCoverage, "partial");
   assert.deepEqual(original.toolCalls, [
     { id: "call-failed", name: chosenName, status: "failed" },
-    { id: "call-ok", name: chosenName, status: "succeeded" },
-    { id: null, name: outerName, status: "unknown" },
-    { id: null, name: outerName, status: "unknown" },
-    { id: "call-unpaired", name: chosenName, status: "unknown" },
+    { id: "call-ok", name: chosenName, status: "succeeded", issue: { ok: true, issueNumber: 8679, state: "open" } },
+    { id: "duplicate", name: null, status: "unknown", statusReason: "ambiguous" },
+    { id: "terminal-finished", name: "terminal", status: "succeeded" },
+    { id: "terminal-running", name: "terminal", status: "running" },
+    { id: "terminal-failed", name: "terminal", status: "failed" },
+    { id: null, name: outerName, status: "unknown", statusReason: "missing_receipt" },
+    { id: null, name: outerName, status: "unknown", statusReason: "missing_receipt" },
+    { id: "call-unpaired", name: chosenName, status: "unknown", statusReason: "outcome_not_recorded" },
   ]);
-  assert.deepEqual(recall, { turnId: null, status: "unknown", toolCoverage: "unknown",
+  assert.deepEqual(recall, { turnId: null, status: "unknown", statusReason: "terminal_outcome_not_recorded", toolCoverage: "unknown",
     toolActivity: "unknown", toolCalls: [] });
   assert.equal(capped.toolCoverage, "partial");
   assert.equal(capped.toolCalls.length, 12);
   assert.equal(capped.toolCalls[0].id, "last-1");
-  assert.deepEqual(invoke({ ...args, cursor: first.nextCursor }).evidence, first.evidence);
+  const second = invoke({ ...args, cursor: first.nextCursor });
+  assert.deepEqual(second.evidence, first.evidence);
+  assert.deepEqual(second.pagination, { offset: 1, exportedEntries: 6 });
+  fs.writeFileSync(binary, changedPrivatePayloads.replace("original scanned suffix", "changed scanned suffix"));
+  assert.equal(invoke({ ...args, cursor: first.nextCursor }, 1).error, "stale_cursor");
 });
 
 test("Grok CLI wire evidence separates turn completion, logical errors and tool-free recall", async () => {
@@ -996,7 +1127,8 @@ test("Grok CLI wire evidence separates turn completion, logical errors and tool-
   const parse = (...rows) => readGrokStreamEvidence(rows.map((row) => JSON.stringify(row)).join("\n"));
   const failedWith = (message, thought) => parse(modelStart, toolCall,
     update({ OkayOutput: JSON.stringify({ ok: false, error: "issue_read_failed", message }) }),
-    { type: "thought", data: thought }, { type: "text", data: "The lookup failed." }, finish);
+    { type: "thought", data: thought }, { type: "plan", entries: [] },
+    { type: "text", data: "The lookup failed." }, finish);
   const failed = failedWith("private output", "private thought");
   assert.deepEqual(failed, failedWith("different output", "different thought"));
   assert.equal(failed.evidence.turns[0].status, "completed");
@@ -1006,14 +1138,24 @@ test("Grok CLI wire evidence separates turn completion, logical errors and tool-
   assert.equal(failed.tools[0].error, "issue_read_failed");
   assert.equal(failed.tools[0].issue, undefined);
   const readIssue = (body) => parse(modelStart, toolCall, update({ OkayOutput: JSON.stringify({
-    ok: true, issue: { number: 8679, state: "open", body },
+    ok: true, issue: { number: 8679, state: "open", url: "https://github.com/brycejmurrin/f1-game/issues/8679", body },
   }) }), finish);
   const succeeded = readIssue("private output");
   assert.deepEqual(succeeded.tools[0].issue, { issueNumber: 8679, state: "open", ok: true });
   assert.deepEqual(succeeded, readIssue("different private issue body"));
   const recall = parse(modelStart, { type: "text", data: "The issue is open." }, finish);
-  assert.deepEqual(recall.evidence.turns[0], { turnId: "turn-1", status: "completed",
+  assert.deepEqual(recall.evidence.turns[0], { turnId: "turn-1", status: "completed", stopReason: "end_turn",
     toolCoverage: "complete", toolCalls: [] });
+  for (const [stopReason, status] of [["max_tokens", "limited"], ["max_turn_requests", "limited"],
+    ["refusal", "refused"], ["cancelled", "cancelled"]]) {
+    const turn = parse(modelStart, { ...finish, stopReason }).evidence.turns[0];
+    assert.equal(turn.stopReason, stopReason);
+    assert.equal(turn.status, status);
+  }
+  const conflicting = parse(modelStart, toolCall, update({ OkayOutput: { ok: true } }),
+    update({ OkayOutput: { ok: false } }), finish);
+  assert.equal(conflicting.evidence.turns[0].toolCalls.length, 1);
+  assert.equal(conflicting.evidence.turns[0].toolCalls[0].statusReason, "ambiguous");
   assert.equal(parse(modelStart, { type: "tool_call_unknown" }, finish).evidence.turns[0].toolCoverage, "unknown");
   assert.equal(parse(modelStart, { type: "tool_call", status: "pending" }, finish).evidence.turns[0].toolCoverage, "unknown");
   assert.throws(() => parse(finish), SyntaxError);

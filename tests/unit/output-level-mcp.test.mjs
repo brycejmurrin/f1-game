@@ -220,6 +220,21 @@ test('output schema local references retain their original target after adding t
   assert.equal(schema.anyOf[0].$defs.Value.type, 'string');
 });
 
+test('the published output schema includes the replay receipt for a compact paged result', async t => {
+  const code = fixture
+    .replace("required:['value'],properties:{value:{type:'string'}}",
+      "required:['value'],properties:{value:{type:'string'},page:{type:'object',properties:{rows:{type:'integer'}}}}")
+    .replace("structuredContent:{value:'fixture',args:a,calls}",
+      "structuredContent:{value:'fixture',items:[1,2,3,4],page:{rows:4},nextCursor:'fixture-next'}");
+  const h = harness(t, code);
+  const schema = (await h.request('list', 'tools/list')).result.tools[0].outputSchema;
+  const validate = new Ajv().compile(schema);
+  const response = (await h.call('preview', 'echo', {})).result.structuredContent;
+  assert.ok(validate(response), JSON.stringify(validate.errors));
+  assert.deepEqual(response.page, { rows: 4, previewRows: 4, requiresReplay: true });
+  assert.equal(response.summary.structuredContent.nextCursor, undefined);
+});
+
 test('cancellation while discovering schemas never dispatches the cancelled action', async t => {
   const code = fixture.replace("if(m.method==='tools/list') return send(", "if(m.method==='tools/list') return setTimeout(()=>send(").replace("nextCursor:'second'}});", "nextCursor:'second'}}),80);");
   const h = harness(t, code);
@@ -337,6 +352,28 @@ test('original retrieval restores saved image blocks without executing the actio
   fs.writeFileSync(path.join(h.root, artifact), ' '.repeat(8 * 1024 * 1024 + 1));
   const large = await h.call('too-large', 'output_read', { artifact, format: 'original', outputLevel: 'full' });
   assert.equal(large.error.code, -32602);
+});
+
+test('Apex evidence read shares output_read paging and full replay', async t => {
+  const code = fixture.replace(
+    "{name:'plain',inputSchema:{type:'object',properties:{}}}",
+    "{name:'apex_evidence',inputSchema:{type:'object',properties:{operation:{type:'string'},outputLevel:{type:'string'}}}}",
+  );
+  const h = harness(t, code, 'apex-tools');
+  const list = (await h.request('list-evidence', 'tools/list')).result.tools;
+  const schema = list.find(tool => tool.name === 'apex_evidence').inputSchema;
+  assert.ok(schema.properties.outputLevel);
+  assert.equal(schema.properties._outputLevel, undefined);
+  const artifact = (await h.call('save-evidence', 'echo', {})).result.structuredContent.artifact.path;
+  for (const options of [{ limit: 101 }, { format: 'original', outputLevel: 'full' }]) {
+    const old = await h.call(`old-${options.format}`, 'output_read', { artifact, ...options });
+    const current = await h.call(`new-${options.format}`, 'apex_evidence', { operation: 'read', artifact, ...options });
+    assert.ok(old.result);
+    assert.deepEqual(current.result, old.result);
+  }
+  const compare = await h.call('compare-evidence', 'apex_evidence', { operation: 'compare', outputLevel: 'full' });
+  assert.deepEqual(compare.result.structuredContent.args, { operation: 'compare' });
+  assert.equal(compare.result.structuredContent.calls, 2);
 });
 
 test('failure stderr is retained privately with an actionable artifact reference', async t => {

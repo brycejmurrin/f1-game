@@ -50,11 +50,40 @@ export function guardOwnerOnly(pyText) {
   return new Set([...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]));
 }
 
-/** This session as the steward owner string (`cloud:session_…`), or null off a cloud session. */
+/** Cursor cloud agent id (`CURSOR_CONVERSATION_ID` on this host): `bc-` plus a UUID. */
+const CURSOR_CLOUD_ID = /^bc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The comparable form of a session id or owner token: `cse_X` (the id a session reads of itself) and `session_X`
+ *  (list_sessions' id) are one session, so `cse_` becomes `session_`; a host prefix (`cloud:`) is kept (#9259 R8). Pure. */
+export function ownerKey(id) {
+  return String(id ?? "").trim().replace(/^([a-z][a-z-]*:)?cse_/i, "$1session_");
+}
+
+/** The Claude Code cloud host's spellings: `cloud:` (sessionOwner), `claude-cloud:`, `claude:` and `claude-code:` (older
+ *  bodies and fixtures), or none (a bare session id). Each names the same session when the id after it matches (#9317). */
+const CLAUDE_SESSION = /^(?:(?:claude-cloud|claude-code|claude|cloud):)?(session_[\w-]+)$/i;
+
+/** True when two owner tokens name one session: `ownerKey` equality, or the same `session_…` id (after `cse_` →
+ *  `session_`) under any Claude cloud host spelling (`claude-cloud:`, `claude:`, `claude-code:`, `cloud:`, none).
+ *  Another host (`cursor:`) or another id stays different; an empty token matches nothing. Pure. */
+export function sameOwner(a, b) {
+  const ka = ownerKey(a), kb = ownerKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  const ma = CLAUDE_SESSION.exec(ka), mb = CLAUDE_SESSION.exec(kb);
+  return !!(ma && mb && ma[1] === mb[1]);
+}
+
+/** This session as the steward owner string (`cloud:session_…` or `cursor:bc-…`), or null off a cloud session.
+ *  Claude cloud sets `CLAUDE_CODE_REMOTE_SESSION_ID`. Cursor cloud does not: it sets `CURSOR_AGENT` and
+ *  `CURSOR_CONVERSATION_ID` to the agent id. A desktop Cursor process can set `CURSOR_AGENT` without that id. */
 export function sessionOwner(env = process.env) {
   const id = env.CLAUDE_CODE_REMOTE_SESSION_ID || "";
-  if (!id) return null;
-  return `cloud:${id.replace(/^cse_/, "session_")}`;
+  if (id) return ownerKey(`cloud:${id}`);
+  const cursor = String(env.CURSOR_CONVERSATION_ID || "");
+  const agent = String(env.CURSOR_AGENT || "");
+  if (agent && agent !== "0" && agent !== "false" && CURSOR_CLOUD_ID.test(cursor)) return `cursor:${cursor}`;
+  return null;
 }
 
 /** argv → { values: {flag: value}, flags: Set, seq, error }. A value flag takes the NEXT token verbatim (a Plan line

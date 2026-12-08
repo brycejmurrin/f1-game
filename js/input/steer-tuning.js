@@ -792,10 +792,7 @@ for (const [id, key, push, label] of [
 $("advanced-inner").addEventListener("input", (e) => {
   if (e.target && e.target.id === "pm-audiocues") clearPresetFor("audioCues");
 });
-$("pm-pace").oninput = (e) => {
-  const v = clamp(+e.target.value, PACE_MIN, PACE_MAX); store.set("pace", v);
-  G.PACE = paceFromSlider(v); paintPace(v);
-};
+wireTune("pm-pace", "pace", PACE_MIN, PACE_MAX, (v) => { G.PACE = paceFromSlider(v); }, paceLabel, (id, v) => paintPace(v));
 wireTune("pm-line", "raceLine", LINE_MIN, LINE_MAX, (v) => { G.raceLineAssist = v / 5; }, lineLabel, paintTuneReadout);
 // ROOKIE also turns the throttle over to the car; that key lives in game.js,
 // so set it here and let its setting row read it back.
@@ -918,9 +915,7 @@ if (wheelAnchor && wheelAnchor.parentNode && wheelAnchor.parentNode.parentNode &
 }
 // The input mode applies from boot; Controls mounts the pedal and response rows on first open.
 if (typeof Input !== "undefined" && Input.setPedalSlide) Input.setPedalSlide(store.get("pedalSlide", "instant"));
-$("pm-tiltsimple").oninput = (e) => {
-  store.set("tiltDeg", clamp(+e.target.value, SLIDER_MIN, SLIDER_MAX)); clearPreset(); applySteerTuning();
-};
+wireTune("pm-tiltsimple", "tiltDeg", SLIDER_MIN, SLIDER_MAX, () => applySteerTuning());
 function applySteerLevel(name) {
   const L = STEER_LEVELS[name]; if (!L) return;
   for (const k in L) store.set(k, L[k]);

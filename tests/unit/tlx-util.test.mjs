@@ -7,16 +7,39 @@ import fs from "node:fs";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const rel = "js/render/three/tlx-util.js";
 const doc = { createElement: () => ({ width: 0, height: 0 }) };
-const ctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray, performance, setTimeout, document: doc });
+const store = new Map();
+const localStorage = makeStorage(store);
+const ctx = vm.createContext({ Math, WeakSet, Promise, Error, Uint8ClampedArray, performance, setTimeout, document: doc, localStorage });
 vm.runInContext(fs.readFileSync(new URL("../../" + rel, import.meta.url), "utf8") + "\nglobalThis.__u = TLXUtil;", ctx, { filename: absSrc(rel) });
 const U = ctx.__u;
 
 test("exports exactly the TLX renderer helpers", () => {
-  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "installUboRangeMerge", "pumpAnimation", "readGlCapture",
-    "releaseObject", "safeDispose", "tagDiscardOn", "texStandIn"]);
+  assert.deepEqual(Object.keys(U).sort(), ["dropRenderObject", "installUboRangeMerge", "latchOn", "latchTri", "latchUnless1",
+    "parseChunkMergeLevels", "parseCsmDither", "parseForceHw", "parseLampStatic", "parseMirMips", "parseScene11",
+    "pumpAnimation", "readGlCapture", "releaseObject", "safeDispose", "storageGet", "tagDiscardOn", "texStandIn",
+    "webkitGlLatchActive"]);
+});
+
+test("storage latches: onUnless0 / offUnless1 / triBool polarities (#7151 row 6)", () => {
+  localStorage.clear();
+  assert.equal(U.latchOn("apex26.tlxRoadSplit"), true);
+  localStorage.setItem("apex26.tlxRoadSplit", "0");
+  assert.equal(U.latchOn("apex26.tlxRoadSplit"), false);
+  assert.equal(U.latchUnless1("apex26.tlxShadowOff"), false);
+  localStorage.setItem("apex26.tlxShadowOff", "1");
+  assert.equal(U.latchUnless1("apex26.tlxShadowOff"), true);
+  assert.equal(U.latchTri("apex26.tlxWarmPlus"), null);
+  localStorage.setItem("apex26.tlxWarmPlus", "0");
+  assert.equal(U.latchTri("apex26.tlxWarmPlus"), false);
+  localStorage.setItem("apex26.tlxWarmPlus", "1");
+  assert.equal(U.latchTri("apex26.tlxWarmPlus"), true);
+  assert.equal(U.parseChunkMergeLevels(3), 3);
+  localStorage.setItem("apex26.tlxChunkMerge", "2");
+  assert.equal(U.parseChunkMergeLevels(3), 2);
 });
 
 test("pumpAnimation: parks one callback per tick and drains it once; null on a foreign renderer", () => {

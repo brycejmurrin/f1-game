@@ -200,7 +200,7 @@ const TrackBuildClient = (function () {
           if (m.type === "built" && Array.isArray(m.models) && worker === _w) for (const id of m.models) _workerModels.add(id);
           const lack = m.type === "built" ? missingModels(p.def, m.models) : [];
           if (lack.length) Log.warn("track", `build worker: ${m.id} built without ${lack.length} of its baked models the page holds (${lack.join(", ")}) — building in steps instead`);
-          else if (m.type === "built" && (isLive(p.live))) answer = m;
+          else if (m.type === "built") { if (isLive(p.live)) answer = m; }   // not live: the caller moved on, silently
           else Log.warn("track", "build worker failed: " + m.message);
         }
       } catch (err) { Log.warn("track", "build worker: reply unusable (" + (err && err.message) + ") — building in steps instead"); }
@@ -259,7 +259,7 @@ const TrackBuildClient = (function () {
     const key = [JSON.stringify(prepare), def.id, opts.night, opts.gridSlots, !!opts.chunkRibbons, !!gfx.mobileTier].join("|");
     // A live caller owns its own permit; unrelated equal-key callers retain
     // their shared request without inheriting another caller's cancellation.
-    if (!_last || _last.key !== key || _last.live !== live) _last = { key, live, p: post(idx, def, opts, gfx, sceneryFile, live) };
+    if (!_last || _last.key !== key || _last.live !== live) _last = { key, live, p: postBuild(idx, def, opts, gfx, sceneryFile, live) };
     const mine = _last;
     _inflight++;
     try { return await mine.p; } finally { _inflight--; if (_last === mine) _last = null; }
@@ -279,7 +279,28 @@ const TrackBuildClient = (function () {
     if (timedOut && _ready === r) drop("worker init gave no answer in " + ANSWER_MS / 1000 + " s");
     return up && _w && _ready === r ? _w : null;
   }
-  async function post(idx, def, opts, gfx, sceneryFile, live) {
+  // THE post path for both message kinds (#9287 m1): a pending entry, one answer timer, one send.
+  // A silent answer settles null, then runs `late` (a build drops the wedged worker; a preview
+  // keeps it, D8). `make` builds the message inside the try, so a throw there (or a structured-clone
+  // failure) drops the worker: drop() settles every pending caller in seq order, this one last.
+  function post(worker, kind, seq, entry, ms, late, make) {
+    return new Promise((resolve) => {
+      let timer = null;
+      if (typeof setTimeout === "function") timer = setTimeout(() => {
+        if (!_pending.delete(seq)) return;
+        resolve(null);
+        if (late) late();
+      }, ms);
+      const settle = entry.resolve = (m) => { if (timer != null) clearTimeout(timer); resolve(m); };
+      _pending.set(seq, entry);
+      try { worker.postMessage(make()); }
+      catch (e) {
+        if (_w === worker) drop(kind + " send " + ((e && e.message) || "failed"));
+        if (_pending.delete(seq)) settle(null);
+      }
+    });
+  }
+  async function postBuild(idx, def, opts, gfx, sceneryFile, live) {
     if (!isLive(live)) return null;
     if (opts && opts.retainGraph && !_graphNoted) { _graphNoted = true; Log.info("track", "build worker: scenery graph not retained (__apex.trackGraph is null)"); }
     const worker = await awaitWorkerReady();
@@ -288,15 +309,8 @@ const TrackBuildClient = (function () {
     // { detail, detailFeatures } (js/track/scenery/detail.js, lazy); none = the worker's level 0 (no GfxQuality there).
     let det;
     try { det = TrackDetail.config(); } catch (_) { /* detail 0 */ }
-    return new Promise((resolve) => {
-      let timer = null;
-      if (typeof setTimeout === "function") timer = setTimeout(() => {
-        if (!_pending.delete(seq)) return;
-        resolve(null);
-        if (_w === worker) drop("no answer for " + def.id + " in " + ANSWER_MS / 1000 + " s");
-      }, ANSWER_MS);
-      _pending.set(seq, { resolve: (m) => { if (timer != null) clearTimeout(timer); resolve(m); }, def, live });
-      try { worker.postMessage({
+    return post(worker, "build", seq, { def, live }, ANSWER_MS,
+      () => { if (_w === worker) drop("no answer for " + def.id + " in " + ANSWER_MS / 1000 + " s"); }, () => ({
         type: "build", seq, idx, id: def.id, checkLive: !!live,
         opts: { night: opts.night, gridSlots: opts.gridSlots, chunkRibbons: !!opts.chunkRibbons, retainGraph: false,
           // The graph cannot cross; the CPU geometry only when the dev surface will read it.
@@ -307,12 +321,7 @@ const TrackBuildClient = (function () {
         scenery: sceneryFile ? url(sceneryFile) : null, circuit: circuitUrl(def),
         team: myTeam(),
         models: pageModels(def),
-      }); } catch (e) {
-        // Includes structured-clone failures: settle through the pending
-        // wrapper so its timer is cleared and the caller can build in steps.
-        if (_w === worker) drop("build send " + ((e && e.message) || "failed"));
-      }
-    });
+      }));
   }
   // The MY TEAM entry of the PAGE's Teams.LIST (custom-team.js splices the
   // player's saved team in from localStorage), as plain data: the garage row
@@ -357,22 +366,74 @@ const TrackBuildClient = (function () {
   // becomes its handle. A message is replayed once: the first caller takes it. A ribbon the backend did not chunk is re-seated exactly as
   // tracks.js buildRibbon does it (chunks:null = a small plain mesh; chunks:[]
   // = a failed upload, retried unchunked).
-  async function replay(msg, def, gfx, budgetMs, live) {
-    if (msg.taken) return null;
-    msg.taken = true;
-    const { track, recs } = msg, real = new Array(recs.length), fallback = [], budget = budgetMs > 0 ? budgetMs : 8;
-    // The worker built with its own keepGeometry=false. Stamp the PAGE's flag
-    // (and the road/terrain always-keep rule from tracks.js) onto each geo
-    // before upload so createChunkedMesh does not null props.pos under
-    // __apex.trackGeometry(true) — montreal-foundation day→night hit that.
+  // The worker built with its own keepGeometry=false. Stamp the PAGE's flag
+  // (and the road/terrain always-keep rule from tracks.js) onto each geo
+  // before upload so createChunkedMesh does not null props.pos under
+  // __apex.trackGeometry(true) — montreal-foundation day→night hit that.
+  function keepStamper(track) {
     const keepFull = typeof Tracks !== "undefined" && typeof Tracks.keepGeometry === "function" && !!Tracks.keepGeometry();
-    const stampKeep = (args) => {
+    return (args) => {
       const geo = args && args[0];
       if (!geo || typeof geo !== "object") return args;
       if (keepFull || geo === track.roadGeo || geo === track.terrainGeo) geo._keepPositions = true;
       if (keepFull) geo._keepFullGeometry = true;
       return args;
     };
+  }
+  // Each token in track.meshes becomes its uploaded handle (`real`, by record index); a chunked
+  // record the backend did not chunk is re-seated under its plain key, an empty one re-uploaded
+  // unchunked (into `fallback`, which the caller owns until the replay succeeds).
+  function reseatMeshes(track, recs, real, fallback, gfx, stampKeep) {
+    const swap = (v) => {
+      if (Array.isArray(v)) return v.map(swap);
+      if (!v || typeof v !== "object" || typeof v.__rec !== "number") return v;
+      const h = real[v.__rec];
+      if (h && typeof h === "object") for (const k in v) if (k !== "__rec" && k !== "chunks") h[k] = v[k];
+      return h;
+    };
+    const m = track.meshes;
+    for (const k of Object.keys(m)) {
+      const tok = m[k];
+      m[k] = swap(tok);
+      if (!m[k] || !tok || typeof tok.__rec !== "number" || recs[tok.__rec].op !== "chunked") continue;
+      // A ribbon (`<key>Chunked`) or props/glass (the chunked handle under its own key, tracks.js chunkedOrPlain).
+      const h = m[k], ribbon = k.endsWith("Chunked"), base = ribbon ? k.slice(0, -"Chunked".length) : k;
+      if ((h.chunks && h.chunks.length) || (!ribbon && h.chunks == null)) continue;
+      if (h.chunks == null) m[base] = h;
+      else {
+        m[base] = gfx.createMesh(stampKeep([recs[tok.__rec].args[0]])[0]);
+        fallback.push(m[base]);
+        // The empty chunk handle is replaced, so the adopted track cannot
+        // free it later. Remove it from our ledger before releasing it.
+        if (gfx.freeChunkedMesh) { real[tok.__rec] = null; gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
+      }
+      if (ribbon) m[k] = null;
+    }
+  }
+  // A replay that failed or was cancelled owns every upload it made (the fallback meshes and the
+  // pit signs too): free them all, never letting a free's error mask the replay's.
+  function releaseReplay(track, recs, real, fallback, gfx) {
+    for (const r of recs) { r.prepared = null; if (r.args && r.args[0]) delete r.args[0]._tlxPrepared; }
+    for (let i = 0; i < real.length; i++) {
+      const h = real[i], r = recs[i];
+      if (!h) continue;
+      try {
+        if (r.op !== "mesh" && r.op !== "chunked") { if (gfx.freeInstancedBatch) gfx.freeInstancedBatch(h); }
+        else if (r.op === "chunked" && gfx.freeChunkedMesh) { gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
+        else gfx.freeMesh(h);
+      } catch (_) { /* the replay's error is the one to surface */ }
+    }
+    for (const h of fallback) {
+      try { if (h) gfx.freeMesh(h); } catch (_) { /* preserve the replay error */ }
+    }
+    try { if (typeof PitSigns !== "undefined" && PitSigns.free) PitSigns.free(gfx, track); }
+    catch (_) { /* preserve the replay error */ }
+  }
+  async function replay(msg, def, gfx, budgetMs, live) {
+    if (msg.taken) return null;
+    msg.taken = true;
+    const { track, recs } = msg, real = new Array(recs.length), fallback = [], budget = budgetMs > 0 ? budgetMs : 8;
+    const stampKeep = keepStamper(track);
     const canceled = {};
     let replayCpu = 0, mainPrepare = 0;
     const frame = () => new Promise(res => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(res) : setTimeout(res, 0)));
@@ -423,34 +484,11 @@ const TrackBuildClient = (function () {
             : r.op === "chunked" ? gfx.createChunkedMesh(...args) : gfx.createInstancedBatch(...r.args);
           replayCpu += performance.now() - opStart;
         } while (i < recs.length && performance.now() - t0 < budget);
-        if (i < recs.length) await new Promise((res) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(res) : setTimeout(res, 0)));
+        if (i < recs.length) await frame();
       }
       checkLive();
       const finishStart = performance.now();
-      const swap = (v) => {
-        if (Array.isArray(v)) return v.map(swap);
-        if (!v || typeof v !== "object" || typeof v.__rec !== "number") return v;
-        const h = real[v.__rec];
-        if (h && typeof h === "object") for (const k in v) if (k !== "__rec" && k !== "chunks") h[k] = v[k];
-        return h;
-      };
-      const m = track.meshes;
-      for (const k of Object.keys(m)) {
-        const tok = m[k];
-        m[k] = swap(tok);
-        if (!k.endsWith("Chunked") || !m[k] || !tok || typeof tok.__rec !== "number") continue;
-        const h = m[k], base = k.slice(0, -"Chunked".length);
-        if (h.chunks && h.chunks.length) continue;
-        if (h.chunks == null) m[base] = h;
-        else {
-          m[base] = gfx.createMesh(stampKeep([recs[tok.__rec].args[0]])[0]);
-          fallback.push(m[base]);
-          // The empty chunk handle is replaced, so the adopted track cannot
-          // free it later. Remove it from our ledger before releasing it.
-          if (gfx.freeChunkedMesh) { real[tok.__rec] = null; gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
-        }
-        m[k] = null;
-      }
+      reseatMeshes(track, recs, real, fallback, gfx, stampKeep);
       // The worker built against its own def copy; carry back what the build
       // derived onto it (build-worker.js), as a main-thread build would leave it.
       if (Number.isFinite(msg.sceneryShift)) def._sceneryShift = msg.sceneryShift;
@@ -476,23 +514,9 @@ const TrackBuildClient = (function () {
       checkLive();
       return track;
     } catch (e) {
-      for (const r of recs) { r.prepared = null; if (r.args && r.args[0]) delete r.args[0]._tlxPrepared; }
       // Own uploads until the entire replay succeeds, including fallback
       // meshes and surface reconstruction after the upload loop.
-      for (let i = 0; i < real.length; i++) {
-        const h = real[i], r = recs[i];
-        if (!h) continue;
-        try {
-          if (r.op === "batch" || (r.op !== "mesh" && r.op !== "chunked")) { if (gfx.freeInstancedBatch) gfx.freeInstancedBatch(h); }
-          else if (r.op === "chunked" && gfx.freeChunkedMesh) { gfx.freeChunkedMesh(h); if (gfx.flushChunkedOwnership) gfx.flushChunkedOwnership(); }
-          else gfx.freeMesh(h);
-        } catch (_) { /* the replay's error is the one to surface */ }
-      }
-      for (const h of fallback) {
-        try { if (h) gfx.freeMesh(h); } catch (_) { /* preserve the replay error */ }
-      }
-      try { if (typeof PitSigns !== "undefined" && PitSigns.free) PitSigns.free(gfx, track); }
-      catch (_) { /* preserve the replay error */ }
+      releaseReplay(track, recs, real, fallback, gfx);
       if (e === canceled) return null;
       throw e;
     }
@@ -515,21 +539,9 @@ const TrackBuildClient = (function () {
     const worker = await awaitWorkerReady();
     if (!worker || worker !== _w) return false;
     const seq = ++_seq;
-    const msg = await new Promise((resolve) => {
-      let timer = null;
-      if (typeof setTimeout === "function") timer = setTimeout(() => {
-        if (!_pending.delete(seq)) return;
-        resolve(null);
-      }, Math.min(ANSWER_MS, 8000));
-      _pending.set(seq, { resolve: (m) => { if (timer != null) clearTimeout(timer); resolve(m); }, def, live: null });
-      try { worker.postMessage({ type: "preview", seq, idx, id: def.id, banking: false, circuit: circuitUrl(def) }); }
-      catch (e) {
-        _pending.delete(seq);
-        if (timer != null) clearTimeout(timer);
-        if (_w === worker) drop("preview send " + ((e && e.message) || "failed"));
-        resolve(null);
-      }
-    });
+    // A shorter cap, and a silent preview never drops the worker (D8): the build behind it may still answer.
+    const msg = await post(worker, "preview", seq, { def, live: null }, Math.min(ANSWER_MS, 8000), null,
+      () => ({ type: "preview", seq, idx, id: def.id, banking: false, circuit: circuitUrl(def) }));
     if (!msg || msg.type !== "preview" || !msg.track) return false;
     // The adopted centreline never derives the shift here: carry the worker's (#5081).
     if (Number.isFinite(msg.sceneryShift)) def._sceneryShift = msg.sceneryShift;

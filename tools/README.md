@@ -79,6 +79,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/ai-ratings-math.mjs** | Pure Pearson / means / style zero-mean helpers for `ai-ratings.mjs` (personality dial census). | — |
 | **lib/browser-workers.mjs** | GL-aware Playwright / capture worker defaults (llvmpipe vs SwiftShader). | — |
 | **lib/bryce-phone.mjs** | Shared iPhone 15 screen and viewport sizes, native resolution, DPR, safe-area insets and saved settings. | — |
+| **lib/cap-ratchet.cjs** | One-way per-circuit count ratchet for the track audits: overCaps (gate) and lowerCaps (--update only lowers). | — |
 | **lib/census-entry.mjs** | gpu-game-check's --entry api\|menu\|menu-full and --cam A>B parsing, its menu-prep wait and its race gate. | — |
 | **lib/census-hooks.mjs** | Shared TLX census boot and the page pipeline hook the perf censuses evaluate. | renderer-debug |
 | **lib/centreline-kinks.cjs** | Centreline kink scan: nodes whose chord-to-chord turn radius is below the road half-width (#2209). | — |
@@ -101,7 +102,9 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/gate-receipt.mjs** | Gate receipts under artifacts/{merge,ready}-gate/<pr>.json: a gate writes one as a local record; no hook reads it. | steward |
 | **lib/generated-paths.mjs** | Generator outputs, one list: deploy.mjs regenerates them at merge. | — |
 | **lib/geo-trace.cjs** | Equirectangular lon/lat → metres projection and point-to-segment clamp shared by the circuit-trace tools. | new-track |
+| **lib/gh-cli.mjs** | The one `gh` CLI transport for the unprotected tools: thin wrappers over spawnSync / execFileSync / execFile. | — |
 | **lib/git-run.mjs** | Shared git helpers: gitRun {code,out,err}, gitMust (throws), gitOut (throwing stdout), gitTry ("" on failure). | — |
+| **lib/harness-receipts.mjs** | Classify harness tool result envelopes and retain verifiable issue evidence. | — |
 | **lib/harness.mjs** | Shared harness for the headless `__apex` tools: in-process static server + Chromium launch with teardown-safe shutdown. | playwright-probe |
 | **lib/hud-geometry.mjs** | In-page HUD box probe (rect, visibility, font px) + the pure overlap/safe-area rules of hud-layout.spec. | — |
 | **lib/hud-survey-matrix.mjs** | HUD survey core: cells, quick/full/exhaustive matrices, shards, expected-visible rules, findings, merge, report HTML. | — |
@@ -122,6 +125,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/proc-stat-reader.mjs** | Bound shared Linux proc-stat descriptors while reading fresh process metadata on every sample. | — |
 | **lib/process-tree.mjs** | Process-tree shutdown shared by Apex jobs and bounded diagnostic supervisors. | — |
 | **lib/proxy-fetch.mjs** | A `fetch` honouring HTTPS_PROXY (curl-backed when Node would bypass the agent proxy) for GitHub API callers in tools/. | — |
+| **lib/repo.mjs** | The deploy branch name, one constant: `import { DEPLOY_BRANCH } from "../lib/repo.mjs"`. | — |
 | **lib/road-position-checks.cjs** | Position-based road-ribbon checks (running width/advance, skirt depth+attachment, vertical continuity) for verify-track. | — |
 | **lib/run-pid.mjs** | Pidfile + tree kill behind `tooling-fast.mjs --stop` and `sync-pr.mjs --stop`; no pgrep -f, no hand-typed PID. | — |
 | **lib/screenshot-gallery.cjs** | Shared offline screenshot pages: native navigation, image expansion and responsive cards, without scripts. | — |
@@ -137,7 +141,7 @@ Shared harnesses and helpers other tools load: git, fs, process, VM and browser 
 | **lib/ui-device-profile.mjs** | Consistent device identities for UI probes; CSS viewports are never inferred from screenshot pixels. | — |
 | **lib/ui-mock-core.mjs** | Core of hud-mock/menu-mock: held rAF loop, labelled boxes, CDP capture (png\|jpeg, clip), contact sheet, cell cache. | — |
 | **lib/vm-debug-preload.cjs** | Opt-in NODE_OPTIONS=--require preload: rewrite vm filenames to absolute file:// URLs for debug/coverage. | check-changes |
-| **lib/vm-sandbox.cjs** | Shared sandbox, console stub and `runFile` for the two track VM loaders (`verify-track.cjs`, `track-build-vm.cjs`). | agent-view |
+| **lib/vm-sandbox.cjs** | Shared sandbox, console stub, `runFile`, load plan and assets default for the two track VM loaders. | agent-view |
 | **lib/vm-script-cache.cjs** | Persist vm.Script cachedData for game-vm manifest eval (content-hash keyed). | — |
 | **lib/walk-source.mjs** | `walkSource(dir, { match, skip })`: files depth-first in readdir order; replaces the copied walkJs/walkDir loops. | — |
 | **lib/webgpu-chrome-args.cjs** | Single source for WebGPU Chromium flags, shared by `harness.mjs`, `chrome-devtools-mcp.sh` and tests. | mcp-probe |
@@ -169,6 +173,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/guards-report.mjs** | Names EVERY failing guard in a `node --test` TAP log with its fix command (efficiency review 2026-10-30, finding 4). | — |
 | **ci/guards-verdict.mjs** | Commit-gate verdict cache for test:guards (#2889 slice 1). | check-changes |
 | **ci/lib/conclusions.mjs** | Named sets of GitHub Actions conclusions that count as red, one per meaning, each with its reason. | — |
+| **ci/lib/github-fetch.mjs** | Async GitHub REST client for fetch-based tools: githubHeaders and retryingFetch (retries 429/5xx). | — |
 | **ci/lib/green.mjs** | "Is this sha green?" in one place: first-attempt green over ci.yml and pages.yml runs, and a stdin CLI for shells. | — |
 | **ci/lib/guards-record.mjs** | The tooling A `apex-guards` record: the job that writes it, the line, its one parser and a stdin CLI for shell readers. | — |
 | **ci/lib/lease.mjs** | The Hand-off `owner:` lease: its parser, the seven lease states and the adopted-unleased check. | — |
@@ -190,6 +195,7 @@ The test runner and the release pipeline: what to run, how to run it in the back
 | **ci/sweep-shards.mjs** | Deterministic measured-time packing for the geometry sweep CI matrix. | — |
 | **ci/sync-pr.mjs** | Syncs a PR branch to the deploy tip (fetch, merge, verify). Without --push: no push, HEAD left on sync-pr-<branch>. | check-changes |
 | **ci/tip-alarm.mjs** | Tip alarm: a red deploy-branch Pages / nightly CI run posts ONE tip-red: on the Board; tip-green: on the next pass. | — |
+| **ci/tip-sweep.mjs** | Tip sweep planner: every 2 h, the browser groups no merge since that group's last sweep routed (#7907, D4 A on #7517). | — |
 | **ci/train-status.mjs** | Merge train status: the open or last train PR, cars, CI tally, gate, the screen job's result line, close reason. | steward |
 | **ci/twinned-specs.mjs** | Browser specs whose assertions a VM twin replays on the fast gate. `--json`; exits 1 if a twin drifted. | — |
 | **ci/vendor-doctor.mjs** | Vendor doctor, reads only: per vendor (Claude, Cursor, Codex, Grok) CLI, sign-in, key state and the next fix. | — |
@@ -601,21 +607,30 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | Tool | Does | Suggested skill |
 |---|---|---|
 | **mcp/apex-claude-agents.mjs** | Existing-server Claude tool descriptor and handler (reads only); no separate server or credential store. | — |
+| **mcp/apex-claude-auth.mjs** | Check named harness credentials and start isolated Claude, Grok or Cursor CLI approvals. | — |
+| **mcp/apex-claude-cloud-control.mjs** | Launch and message scoped Claude Code cloud sessions through the native CLI. | — |
+| **mcp/apex-cursor-control.mjs** | Manage repository-scoped Cursor Cloud agents and runs. | — |
 | **mcp/apex-evidence-compare.mjs** | Compare two saved, version-pinned job PNGs without opening a browser. | — |
 | **mcp/apex-evidence-pack.mjs** | Assemble saved job evidence links, exact read arguments and an optional contact sheet. | — |
 | **mcp/apex-extras.mjs** | Handlers for apex_track (track session), apex_job_* (background CLIs), apex_profile and apex_ui_fit / apex_ui_shot. | check-changes |
+| **mcp/apex-grok-control.mjs** | Manage registered Grok cloud agents and runs in the Apex Cloud Agents environment. | — |
+| **mcp/apex-harness-accounts.mjs** | Resolve host-configured harness account aliases without exposing credentials. | — |
+| **mcp/apex-harness-claude-export.mjs** | Register and read private operator exports of an exact Claude Code cloud session. | — |
 | **mcp/apex-harness-claude-local.mjs** | Read local Claude Code sessions and paginated transcript text through the public Agent SDK. | — |
 | **mcp/apex-harness-codex.mjs** | Read checkout-scoped Codex sessions through the local App Server. | — |
 | **mcp/apex-harness-grok-local.mjs** | Replay host-registered Grok CLI headless streams without resuming a session. | — |
 | **mcp/apex-harness-grok.mjs** | Read repository-scoped Grok Build Cloud sessions and transcript pages. | — |
+| **mcp/apex-harness-inbox.mjs** | Read paged messages from the Apex orchestrator inbox on GitHub issue #8679. | — |
 | **mcp/apex-harness-issue.mjs** | Read an open F1 issue and check one scoped transcript page for its canonical reference. | — |
 | **mcp/apex-harness-sessions.mjs** | Read repository-scoped agent sessions across harnesses through apex-tools MCP. | — |
+| **mcp/apex-harness-text.mjs** | Redact and bound inline and scanned transcript text for harness readers. | — |
 | **mcp/apex-job-browser-policy.mjs** | Classifies Apex browser jobs, cancellable runners, and external browser endpoints for shared admission. | — |
 | **mcp/apex-job-diagnosis.mjs** | Report job phases, cleanup and observed renderer evidence from a bounded status snapshot. | — |
 | **mcp/apex-report.js** | Browser paste, not a node tool: one diagnostic JSON bundle from a live page (diag, GL identity, log ring, errors). | mcp-probe |
 | **mcp/apex-sim-trace.mjs** | Record bounded Node VM simulation traces and compare SHA-256-pinned receipts offline. | agent-view |
 | **mcp/apex-tools-mcp.mjs** | Repo MCP server: wraps a pinned subset of these CLIs as `apex_*` tools; tree (no lock) vs browser (lock). | check-changes |
 | **mcp/apex-tools-mcp.sh** | Cursor / Cloud stdio entry for the `apex_*` MCP (`.mcp.json` → `serve`); `help`/`call`/`smoke` from a shell. | check-changes |
+| **mcp/apex-workflows.mjs** | Preferred Apex workflow routes backed by the existing tool handlers. | — |
 | **mcp/browser-http-up.mjs** | Keep the phone browser MCP and its public tunnel up. Reuse a live address; start one only when it is dead. | phone-browser |
 | **mcp/browser-http.mjs** | Phone-sized Chromium over streamable HTTP on 127.0.0.1. Not a .mcp.json server. | phone-browser |
 | **mcp/browserstack-mcp.sh** | Official @browserstack/mcp-server wrapper (help/status/run): `browserstack` stdio server, env credentials only. | mcp-probe |
@@ -633,6 +648,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/check-chat-contract.mjs** | Check local stdio catalogs, saved native receipts, or read-only hosted MCP canaries. | mcp-probe |
 | **mcp/chrome-devtools-mcp.sh** | Wrapper for the local `scratch/chrome-devtools-mcp` clone: `clone`/`build`/`run`/`verify`/`status`/`help`. | mcp-probe |
 | **mcp/chrome-devtools-runtime.mjs** | Version gate for chrome-devtools-mcp: materialize the Apex 1.7.0 fixes; 1.11.0 passes unpatched; else fail closed. | — |
+| **mcp/claude-code-profile.mjs** | Open Claude Code sign-in or the cloud session picker in an operator's private terminal. | — |
 | **mcp/debug-chrome.mjs** | CLI + apex_debug_chrome: start/status/stop the shared headless Chromium (CDP 9222) that debug MCPs attach to. | — |
 | **mcp/diagnostics-tools.mjs** | Typed diagnostics job schema and plan for apex_job_start (the apex_diagnostics wrap left 2026-11-03). | renderer-debug / mcp-probe |
 | **mcp/doctor-catalog.mjs** | Doctor catalog: canonical F1 environment and plugin support. | — |
@@ -662,6 +678,7 @@ MCP wrappers and daemons — the repo's own apex_* server, the Chrome DevTools b
 | **mcp/mcp-smoke.mjs** | Pokes repo MCP wrappers (apex_status, chrome-devtools status, js-debugger/apex-lsp list-tools, probe help). No Chromium. | check-changes |
 | **mcp/mcp-stdio-host.mjs** | Validate-and-respond JSON-RPC envelope shared by the three JS MCP stdio servers. | — |
 | **mcp/member-check.mjs** | apex-lsp diag APX1/APX2: a call or read of a Module.member or factory-instance member nothing defines. | — |
+| **mcp/npx-pin.sh** | Sourced by the npx MCP launchers: exec a pinned package as the stdio server, bounding only a cold download. | mcp-probe |
 | **mcp/output-level-mcp.mjs** | Wrap a stdio MCP server with bounded output levels and saved-result retrieval. | — |
 | **mcp/output-level-mcp.sh** | Agent MCP entrypoint: compact by default; outputLevel diagnostic/full and saved-result retrieval for every tool. | check-changes |
 | **mcp/playwright-mcp.sh** | Official `@playwright/mcp@0.0.79` wrapper (help/status/run): the `playwright-official` stdio server. | survey-ui-matrix / css-play / mcp-probe |
@@ -701,6 +718,7 @@ Container bootstrap: browsers and the Cursor Cloud install.
 
 | Tool | Does | Suggested skill |
 |---|---|---|
+| **env/apex-lightsail-preflight.py** | Check pinned SSH access through managed Tailscale and the two Apex worker revisions from a Cloud executor. | mcp-probe |
 | **env/apex-memory.mjs** | List, show, and retire `.claude/memory` topic files from any host; no assume-unchanged. | agent-config |
 | **env/chat-mcp-service.mjs** | Idempotent private tunnel startup, bounded restart supervision and environment readiness diagnostics. | mcp-probe |
 | **env/cloud-agent-install.sh** | Cursor Cloud dashboard `install`: best-effort mesa/vulkan/xvfb, then `install-browsers.sh`, then the MCP clones. | check-changes |
@@ -808,6 +826,7 @@ Per-agent PreToolUse hooks the agent cards wire (`hooks:` frontmatter): read-onl
 | **ci/ready-sweep.mjs** | Stale-`ready` sweep (reads only): each ready issue's `file:line` cites against the tree, and the "ready over cap" row. |
 | **ci/reuse-draft-fast.sh** | On ready_for_review, reuse a green draft fast-tier run for the same PR head SHA and base SHA. |
 | **ci/reuse-draft-selected.mjs** | Reuse a passed run's selected-spec legs when it tested the same merge tree and base (the deploy tip) and plan. |
+| **ci/revert-red.mjs** | Revert-first: a code-red pages.yml run on the deploy tip opens a revert/<sha> PR (deploy:red) that reverts the merge. |
 | **ci/run-node-group.mjs** | Run isolated Node benchmarks before the ordinary pool, forwarding npm arguments to every phase. |
 | **ci/run-playwright.mjs** | The engine behind every `npm run test:*`: a free port + port-suffixed report paths so runs never share a server. |
 | **ci/select-budget.mjs** | Can a change-aware CI job run what it selects? Bills each spec from `spec-timings.json`, else 7.5 s/test (llvmpipe). |

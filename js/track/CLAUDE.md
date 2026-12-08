@@ -22,7 +22,7 @@ tables, and `build-props.js` orchestration), and `tracks.js` at the root is
   months). Never flip a curvature sign without a rendered lap.
 - **`_sceneryShift`**: frac-keyed def tables must respect the 7a173519
   start-line rotation. Consume fracs via the compensated idiom (see
-  `bankingProfile` in mesh.js or `buildCenterline`) — a raw `def` frac read
+  `bankingProfile` in core/surface.js or `buildCenterline`) — a raw `def` frac read
   places things 2/3 of a lap away.
 - **Prefer a turn index to a lap fraction** when anchoring anything to a
   CORNER. A frac only means something against the exact centreline it was
@@ -37,7 +37,8 @@ tables, and `build-props.js` orchestration), and `tracks.js` at the root is
   deliberate contract change: update the test in the same commit.
 - **Prop families live in `scenery/landmark-kit.js`** (`api.landmarkKit`;
   Bryce `decision: rows 4 B`, #7874): farm buildings are `barn` / `farmstead`
-  / `silo`; ferris-wheel lattice members are `wheelStrut`. A new family is a
+  / `silo`; ferris-wheel lattice members are `wheelStrut`; far-horizon ridge
+  rings are `ridgeRing`. A new family is a
   kit member plus its `scenery-kits.test.mjs` case and `docs/SCENERY-API.md`
   row; adopt it at exact graph parity.
 - After ANY change here: `node tools/track/verify-track.cjs <id>` (2 s headless

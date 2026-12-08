@@ -124,7 +124,15 @@ const GLXBackend = (function () {
   // Output target (VR task 30): final FBO + viewport; null = canvas backbuffer.
   let outFBO = null, outVP = null, renderSizeOverride = null;
   const outputFBO = () => outFBO;
-  const outputViewport = (w, h) => outVP ? [outVP.x, outVP.y, outVP.w, outVP.h] : [0, 0, w, h];
+  // outputViewport/getSize/getPresentSize return SCRATCH (#9145 row 3: post.js
+  // calls them several times a frame). Every caller reads the fields at once;
+  // copy before keeping one.
+  const _ovp = [0, 0, 0, 0], _sz = { width: 0, height: 0 }, _psz = { width: 0, height: 0 };
+  const outputViewport = (w, h) => {
+    if (outVP) { _ovp[0] = outVP.x; _ovp[1] = outVP.y; _ovp[2] = outVP.w; _ovp[3] = outVP.h; }
+    else { _ovp[0] = 0; _ovp[1] = 0; _ovp[2] = w; _ovp[3] = h; }
+    return _ovp;
+  };
   function setOutput(fbo, vp) {
     outFBO = fbo || null;
     outVP = vp && vp.w > 0 && vp.h > 0 ? { x: vp.x | 0, y: vp.y | 0, w: vp.w | 0, h: vp.h | 0 } : null;
@@ -147,7 +155,7 @@ const GLXBackend = (function () {
   // Probe draw-distance cull, metres. Counted reach in docs/PERF-FINDINGS.md /
   // tools/gfx/chunk-reach.cjs. A face is 90 deg across ENV_SIZE pixels = 1.41 deg/px,
   // so a 20 m building subtends ~5.4 px at 150 m and 0.9 px at the 900 m far plane.
-  const ENV_CULL_M = 150;
+  // The cap is InstCells.ENV_CULL_M (150), read at call time in the probe pass.
   let envTex = null, envFBO = null, envDepthRB = null, envDummyTex = null;
   let _envDisabled = false;   // envInit() found the probe FBO incomplete: analytic reflections only
   let envFacesMask = 0, envReady = false, _envActive = false;
@@ -284,6 +292,7 @@ const GLXBackend = (function () {
   const ZERO3 = [0, 0, 0];
   // begin() fallbacks (hoisted so begin() does not allocate).
   const REFL_SKY_HORIZON_DEF = [0.05, 0.06, 0.09], REFL_SKY_ZENITH_DEF = [0.02, 0.025, 0.05];
+  const PARTICLE_SUN_DEF = [1, 0.98, 0.9];   // drawParticles' sun fallback (#9038)
 
   function _clearUf(o) { for (const k in o) delete o[k]; }
   function _halfTex(w, h, data, nearest) {
@@ -453,9 +462,14 @@ const GLXBackend = (function () {
   // polygon offset disabled. resetDrawState() re-syncs to those from begin()
   // ONLY — present() does not call it, so a draw issued between present() and
   // the next begin() inherits whatever cull/mask/offset the frame left behind.
+  // _cullOn mirrors CULL_FACE so a pass can save it without a synchronous
+  // gl.getParameter round trip (#9038; same stall as gpu-timer.js). Every GLX
+  // toggle routes through setCull / resetDrawState to keep it true.
+  let _cullOn = false;   // the GL default until resetDrawState() enables it
   function setCull(on) {
     if (on) gl.enable(gl.CULL_FACE);
     else gl.disable(gl.CULL_FACE);
+    _cullOn = !!on;
   }
   function setAlphaWrite(on) {
     gl.colorMask(true, true, true, on);
@@ -487,7 +501,7 @@ const GLXBackend = (function () {
   function frontCCW() { if (_frontCW) { gl.frontFace(gl.CCW); _frontCW = false; } }
   function resetDrawState() {
     gl.frontFace(gl.CCW); _frontCW = false;
-    gl.enable(gl.CULL_FACE);
+    gl.enable(gl.CULL_FACE); _cullOn = true;
     gl.colorMask(true, true, true, true);
     gl.polygonOffset(0, 0);
     gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -665,8 +679,8 @@ const GLXBackend = (function () {
       // backgrounding, and that benign transient must not disable a feature the
       // player deliberately turned on.
       if (!_bgLoss()) {
-        try { localStorage.setItem("apex26.envProbeOff", "1"); } catch (_) { /* No storage (Safari private mode) or quota full: the probe simply stays on next boot, which is the pre-existing behaviour — a failed latch must not also break the loss handler. */ }
-        try { localStorage.setItem("apex26.perChunkOff", "1"); } catch (_) { /* Same: without storage the knob stays as the player left it and the tier gate is the only defence left. Nothing here may throw — this runs inside webglcontextlost. */ }
+        try { LoopHealth.gfxLatch.hold("envProbeOff"); } catch (_) { /* No storage (Safari private mode) or quota full: the probe simply stays on next boot, which is the pre-existing behaviour — a failed latch must not also break the loss handler. */ }
+        try { LoopHealth.gfxLatch.hold("perChunkOff"); } catch (_) { /* Same: without storage the knob stays as the player left it and the tier gate is the only defence left. Nothing here may throw — this runs inside webglcontextlost. */ }
       }
       // SELF-HEAL. The restore path below reloads on "webglcontextrestored" —
       // but that event is NOT guaranteed to fire. The browser only restores a
@@ -798,6 +812,8 @@ const GLXBackend = (function () {
       IS_MOBILE,
       ctxGone,
       useProg, bindVAO, setBlend, setDepthMask, setCull, setPolyOffset,
+      // Tracked GL state, read instead of gl.getParameter (#9038).
+      activeProg: () => _activeProg, cullOn: () => _cullOn,
       compile, link, locs, beginLinks, resolveLinks,
       toF32, createMesh, litMaterial,
       // ARITY 3 ON PURPOSE — a REVERT, not an oversight (decision record).
@@ -819,8 +835,8 @@ const GLXBackend = (function () {
       // (or -1) per draw, then restore the global slot. The lit program is
       // already bound on every chunked draw path. Through ufI (#3291), not raw uniform1i.
       setLampShadowSlot: (i) => { ufI(litU.uLampShadowIdx, _litUf, "lampShadowIdx", i | 0); },
-      getSize: () => ({ width, height }),
-      getPresentSize: () => ({ width: presentW || width, height: presentH || height }),
+      getSize: () => { _sz.width = width; _sz.height = height; return _sz; },
+      getPresentSize: () => { _psz.width = presentW || width; _psz.height = presentH || height; return _psz; },
       outputFBO, outputViewport, setOutput, clearOutput,
       outputClipped: () => !!outVP,
       setRenderSizeOverride,
@@ -927,7 +943,7 @@ const GLXBackend = (function () {
       // vertex (DrivingLine.STRIDE = 7), uploaded once per circuit.
       lineVAO = gl.createVertexArray();
       gl.bindVertexArray(lineVAO);
-      lineVBO = gl.createBuffer();
+      lineVBO = gl.createBuffer(); lineCap = 0;   // a fresh buffer holds nothing (#9145 row 5)
       gl.bindBuffer(gl.ARRAY_BUFFER, lineVBO);
       const lst = 7 * 4;
       gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, lst, 0);
@@ -1020,12 +1036,7 @@ const GLXBackend = (function () {
     return spatialUpscale;
   }
   function getSpatialUpscale() { return spatialUpscale; }
-  function wantSpatialUpscale() {
-    // Fail closed: without a linked SGSR program the canvas must stay at
-    // render size (legacy bilinear stretch) — a present-size canvas with a
-    // render-size viewport letterboxes the 3D view into the corner.
-    return spatialUpscale && renderScale < 0.98 && !!(PST && PST.spatialOk && PST.spatialOk());
-  }
+  function wantSpatialUpscale() { return PostCommon.spatialUpscaleOn(spatialUpscale, renderScale, PST); }   // fails closed
   // CSS-box observation is shared; this backend still owns DPR, the driver
   // clamp and every render-target allocation below.
   let /** @type {ReturnType<typeof CanvasCssSize.create> | null} */ cssSizeCache = null;
@@ -1548,7 +1559,7 @@ const GLXBackend = (function () {
     // MIN, never an override: where the main camera is already culling tighter
     // (the tier-3 far-plane cap), the probe keeps that tighter value. A cullDist of
     // 0 means "no cull", so it is treated as unbounded rather than as zero.
-    frame.cullDist = _envSvCull > 0 ? Math.min(_envSvCull, ENV_CULL_M) : ENV_CULL_M;
+    frame.cullDist = _envSvCull > 0 ? Math.min(_envSvCull, InstCells.ENV_CULL_M) : InstCells.ENV_CULL_M;
     _envActive = true;   // begin() → env FBO + 64px viewport; env unit → dummy cube. Raised HERE, undone if begin() throws (envFaceEnd never runs then)
     try { begin(frame); } catch (e) { _envActive = false; _envFrame.viewProj = _envSvVP; _envFrame.eye = _envSvEye; _envFrame.cullDist = _envSvCull; _envFrame = null; throw e; }
     return _envInvVP;
@@ -2127,16 +2138,8 @@ const GLXBackend = (function () {
     }
     // There is one camera GPU instance buffer, so only its resident pack can be
     // a hit. The shadow path never consults or writes that cache.
-    let samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog);
-    if (samePack) {
-      let po = 0;
-      for (let pi = 0; pi < 6 && samePack; pi++) {
-        const p = planes[pi];
-        for (let k = 0; k < 4; k++, po++) {
-          if (batch._cullPlanes[po] !== p[k]) { samePack = false; break; }
-        }
-      }
-    }
+    const samePack = !shadow && !!batch._cullPlanes && InstCells.sameRadial(batch, eye, cd, fog)
+      && InstCells.samePlanes(batch, planes);
     if (samePack) { batch.visible = batch._cullN; return batch._cullN; }
     // CELL-SET KEY (ON; apex26.instCellCache=0 disables — docs/notes/PERF-FINDINGS 2c).
     // The pack is a deterministic function of the surviving cell set, so this
@@ -2474,9 +2477,11 @@ const GLXBackend = (function () {
     setDepthMask(false);
     setPolyOffset(ROAD_BIAS);
     bindVAO(lineVAO);
-    if (dirty) {
+    const nF = vertCount * 7;
+    // Same condition as drawSkidBatch: a count past the buffer uploads even when
+    // the caller did not flag dirty (#9145 row 5), so a draw never reads past it.
+    if (dirty || nF > lineCap) {
       gl.bindBuffer(gl.ARRAY_BUFFER, lineVBO);
-      const nF = vertCount * 7;
       if (nF > lineCap) {
         lineCap = nF;
         gl.bufferData(gl.ARRAY_BUFFER, lineCap * 4, gl.STATIC_DRAW);
@@ -2495,6 +2500,7 @@ const GLXBackend = (function () {
   // drawSky, before present) so the glare lands in the scene buffer and
   // participates in bloom. `str` scales halo brightness (0 disables).
   const _glowCorners = [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]];
+  const _glowLamp = new Float64Array(7);   // PostCommon.glowLamp out: [cx,cy,cz,r,g,b,brad]
   function drawGlow(lights, str) {
     if (ctxGone() || !glowProg || !lights || !lights.length || !(str > 0)) return;
     frontCCW();
@@ -2512,26 +2518,10 @@ const GLXBackend = (function () {
       // Per-lamp glare weight (record field 14): 0 = fixture-less light (edge
       // washers) that must never paint a floating halo; >1 = big soft glare
       // (heritage globes, flood banks).
-      const glareW = lights[o + 14];
-      if (!(glareW > 0)) continue;
-      const cx = lights[o], cy = lights[o + 1], cz = lights[o + 2];
-      // Lens glare is a NEAR-FIELD veiling effect. Distant sources already read
-      // as bloom on their emissive head geometry — a halo billboard out there is
-      // a detached orb hanging in the sky (elevated flood heads especially).
-      const dxE = cx - ex, dyE = cy - ey, dzE = cz - ez;
-      const dEye = Math.sqrt(dxE * dxE + dyE * dyE + dzE * dzE);
-      const fade = Math.min(1, Math.max(0, (170 - dEye) / 110));
-      if (fade <= 0) continue;
-      // Light colours carry PHYSICAL intensities (hundreds, for the inverse-square
-      // shader) — normalise to a display-scale corona colour that keeps the hue.
-      let r = lights[o + 3], g = lights[o + 4], b = lights[o + 5];
-      const rad = lights[o + 6];
-      const cm = Math.max(r, g, b) || 1;
-      const csc = Math.min(1, 3.2 / cm) * (0.5 + 0.5 * Math.min(1, cm / 40)) * fade * glareW;
-      r *= csc; g *= csc; b *= csc;
-      // Billboard size: a small LENS HALO hugging the lamp head — NOT a beam cone.
-      // Sized to the lens housing (~2 m) and scaled by the lamp's glare weight.
-      const brad = Math.min(2.2, rad * 0.10) * (0.7 + 0.6 * Math.min(glareW, 2));
+      // Skip, near-field fade, colour normalise and halo size: PostCommon.glowLamp.
+      if (!PostCommon.glowLamp(lights, o, ex, ey, ez, _glowLamp)) continue;
+      const cx = _glowLamp[0], cy = _glowLamp[1], cz = _glowLamp[2];
+      const r = _glowLamp[3], g = _glowLamp[4], b = _glowLamp[5], brad = _glowLamp[6];
       if (dirty || glowData[p + 2] !== fr(cx) || glowData[p + 3] !== fr(cy) || glowData[p + 4] !== fr(cz)
         || glowData[p + 5] !== fr(r) || glowData[p + 6] !== fr(g) || glowData[p + 7] !== fr(b) || glowData[p + 8] !== fr(brad)) {
         for (let v = 0, q = p; v < 6; v++) {
@@ -2594,7 +2584,7 @@ const GLXBackend = (function () {
     gl.uniform3fv(particleU.uEye, frameEye);
     gl.uniform1f(particleU.uAdditive, additive ? 1 : 0);
     // Lit + fogged (PARTICLE_FS): the decals' frame light and the lit pass's fog.
-    gl.uniform3fv(particleU.uSunColor, frameDecalSun || frameSunColor || [1, 0.98, 0.9]);   // keyMul-scaled, as decals + TLX
+    gl.uniform3fv(particleU.uSunColor, frameDecalSun || frameSunColor || PARTICLE_SUN_DEF);   // keyMul-scaled, as decals + TLX
     gl.uniform3fv(particleU.uAmbSky, frameAmbSky);
     gl.uniform3fv(particleU.uAmbGround, frameAmbGround);
     gl.uniform3fv(particleU.uFogColor, _particleFog.color);

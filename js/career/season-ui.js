@@ -22,6 +22,12 @@ function create(G) {
     return h;
   }
   function tick() { if (G.soundOn) GameAudio.uiTick(); }
+  function withDraft(fn) {
+    return (...args) => {
+      if (!draft) return;
+      return fn(...args);
+    };
+  }
 
   // The six weekend-rule choices are SettingRows (LABEL ‹ VALUE ›), the same
   // control as Settings. `opts` is the old chip list, same order. The select
@@ -32,12 +38,12 @@ function create(G) {
     SettingRow.wire(built.row, {
       values: opts,
       read: () => current,
-      write: (v) => {
+      write: withDraft((v) => {
         const hit = opts.find((o) => String(o[0]) === String(v));
         pick(hit ? hit[0] : v);
         tick();
         build();
-      },
+      }),
     });
     parent.appendChild(built.row);
   }
@@ -79,12 +85,12 @@ function create(G) {
         b.disabled = !on;
         b.setAttribute("aria-label", `${label} — ${t.name}`);
         if (k === 3) b.setAttribute("aria-pressed", sprintHere ? "true" : "false");
-        b.onclick = () => {
+        b.onclick = withDraft(() => {
           const row = act(); tick(); build(); focusCal(row, k);
           // build() replaced the row the player was on: say what moved (hunt #5694 I3).
           say(k < 2 ? `${t.name} — round ${row + 1}` : k === 2 ? `${t.name} removed`
             : `${t.name} — ${sprintIds().indexOf(id) >= 0 ? "sprint weekend" : "Grand Prix"}`);
-        };
+        });
         row.appendChild(b);
         btns.push(b);
       });
@@ -127,13 +133,13 @@ function create(G) {
     for (const p of SeasonCal.PRESETS) {
       const b = el("button", "sel-chip", p.label);
       b.type = "button";
-      b.onclick = () => {
+      b.onclick = withDraft(() => {
         const next = SeasonCal.preset ? SeasonCal.preset(p.id) : { trackIds: SeasonCal.presetIds(p.id) };
         Object.assign(draft, next);
         if (next.sprintIds) draft.sprintIds = next.sprintIds.slice();
         tick(); build();
         say(`${p.label} — ${draft.trackIds.length} rounds`);
-      };
+      });
       pre.appendChild(b);
     }
     for (const [label, act] of [
@@ -142,7 +148,7 @@ function create(G) {
     ]) {
       const b = el("button", "sel-chip", label);
       b.type = "button";
-      b.onclick = () => { act(); tick(); build(); say(`${label} — ${draft.trackIds.length} rounds`); };
+      b.onclick = withDraft(() => { act(); tick(); build(); say(`${label} — ${draft.trackIds.length} rounds`); });
       pre.appendChild(b);
     }
     pane.appendChild(pre);
@@ -207,7 +213,7 @@ function create(G) {
       const nm = el("span", "track-row-name", t.name);
       if (t.classic) nm.appendChild(el("span", "trb trb-classic", "CLASSIC"));
       row.append(nm, el("span", "track-row-meta", t.country || ""));
-      row.onclick = () => { draft.trackIds.push(t.id); tick(); build(); };
+      row.onclick = withDraft(() => { draft.trackIds.push(t.id); tick(); build(); });
       pane.appendChild(row);
     }
   }
@@ -240,13 +246,13 @@ function create(G) {
         const button = el("button", "sel-chip", label);
         button.type = "button";
         button.dataset.section = id;
-        button.onclick = () => {
+        button.onclick = withDraft(() => {
           section = id;
           updateSection();
           $("ss-body").scrollTop = 0;
           tick();
           if (window.ScrollFade) ScrollFade.refresh();
-        };
+        });
         nav.appendChild(button);
       }
       const summary = el("p", "sur-country");
@@ -301,13 +307,14 @@ function create(G) {
     draft = Object.assign({}, SeasonCal.config());
     draft.trackIds = draft.trackIds.slice();
     draft.sprintIds = Array.isArray(draft.sprintIds) ? draft.sprintIds.slice() : [];
+    if (typeof LazyBundles !== "undefined" && LazyBundles.ensureRouteCss) LazyBundles.ensureRouteCss("career");
     build();
-    $("season-setup").hidden = false;
+    Screens.go("season-setup");
     Log.info("ui", "SeasonUI.open");
     if (G.soundOn) GameAudio.uiSelect();
   }
   function close() {
-    $("season-setup").hidden = true;
+    Screens.go("season-setup", true);
     draft = null;
     Log.info("ui", "SeasonUI.close");
   }
@@ -334,15 +341,15 @@ function create(G) {
       + (tag ? " — " + tag.charAt(0) + tag.slice(1).toLowerCase() : ""));
   }
 
-  $("ss-back").onclick = () => {
+  $("ss-back").onclick = withDraft(() => {
     const leave = () => { close(); if (G.soundOn) GameAudio.uiSelect(); };
     // Unapplied calendar or rule edits: BACK (and Esc, its data-esc-close)
     // arms first — the garage's DISCARD EDITS? idiom. build() disarms it.
     if (draft && !SeasonCal.matchesConfig({ config: SeasonCal.config() }, draft)) G.armConfirm($("ss-back"), "DISCARD EDITS?", leave);
     else leave();
-  };
-  $("ss-apply").onclick = () => {
-    const apply = () => {
+  });
+  $("ss-apply").onclick = withDraft(() => {
+    const apply = withDraft(() => {
       Log.info("ui", "SeasonUI.apply");
       const result = SeasonCal.applyConfig(draft);
       if (!result.ok) {
@@ -372,7 +379,7 @@ function create(G) {
       G.buildSelect();
       G.refreshCareerButton();
       if (G.soundOn) GameAudio.uiSelect();
-    };
+    });
     // Changed rules restart both scored rounds and an unscored qualifying
     // session. Unchanged unfinished setups preserve either; completed seasons restart.
     // build() repaints the label and disarms any previous confirmation.
@@ -380,7 +387,7 @@ function create(G) {
       if (G.soundOn) GameAudio.uiTick();
       G.armConfirm($("ss-apply"), "RESTART? — SEASON IS LOST", apply);
     } else apply();
-  };
+  });
 
   return { open, close, build, refreshTitle };
 }

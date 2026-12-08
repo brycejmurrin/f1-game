@@ -110,13 +110,14 @@ const BUNDLES = {
     "js/career/regulations.js": () => typeof Regulations !== "undefined",
     "js/career/ai-dev.js": () => typeof CareerAiDev !== "undefined",
     "js/career/experience.js": () => typeof CareerExperience !== "undefined",
+    "js/career/career-objectives.js": () => typeof CareerObjectives !== "undefined",
   }, () => {   // mirrors career.js engage()
     if (typeof Career === "undefined" || !Career.inCareer || !Career.inCareer() || !Career.applyRegs) return;
     if (Career.applyRegs() && Career.save) Career.save({ migration: true });
   }),
   // REAL RACE (#4978 row 6): the Data Hub's JUMP IN / WATCH / HIGHLIGHTS engine. game.js holds the FULL RealRace stub;
   // the first call after this lands creates RealRaceBody once. The hub awaits it; the agent surface loads it for specs.
-  realRace: bundle("LAZY_REAL_RACE", "data", "the real-race bundle", {
+  realRace: bundle("LAZY_REAL_RACE", "data", "real-race bundle", {
     "js/race/tv-graphics.js": () => typeof TvGraphics !== "undefined",
     "js/race/replay-broadcast.js": () => typeof ReplayBroadcast !== "undefined",
     "js/ui/watch-transport.js": () => typeof WatchTransport !== "undefined",
@@ -126,12 +127,12 @@ const BUNDLES = {
   }),
   // DEBRIS (LAZY_DEBRIS, #8255): DebrisWorld's pools. DebrisWorld._load ensures it beside the Rapier import; a miss
   // fails that load, so debris stays off (retryable like a Rapier failure).
-  debrisPools: bundle("LAZY_DEBRIS", "game", "the debris pools", {
+  debrisPools: bundle("LAZY_DEBRIS", "game", "debris pools", {
     "js/physics/debris-pools.js": () => typeof DebrisPools !== "undefined",
   }),
   // DATA (LAZY_DATA): the Jolpica/OpenF1 hub, 154 KB behind ONE menu button; nothing outside reads a Data* global. hub.js
   // calls Data*.create() at EVAL time, so the roster's edges land every tab first. Its door is ensureDataHub.
-  data: bundle("LAZY_DATA", "data", "the data hub bundle", {
+  data: bundle("LAZY_DATA", "data", "data hub", {
     "js/data/api-transport.js": () => typeof F1Transport !== "undefined",
     "js/data/tab-utils.js": () => typeof DataTabUtils !== "undefined",
     "js/data/telemetry-context.js": () => typeof DataTelemetryContext !== "undefined",
@@ -156,12 +157,13 @@ const BUNDLES = {
   }),
   // PACK DECODE (LAZY_PACK_DECODE, #8014 m2): the material strips' PNG inflate / unfilter. Assets._decodeStrip awaits
   // this door (through LazyBundles.live()) before a strip; a miss decodes that strip with ImageBitmaps and retries next.
-  packDecode: bundle("LAZY_PACK_DECODE", "assets", "the pack decode module", {
+  packDecode: bundle("LAZY_PACK_DECODE", "assets", "pack", {
+    "js/render/shared/strip.js": () => self.PngStripCore,
     "js/render/shared/pack-decode.js": () => typeof PackDecode !== "undefined",
   }),
   // DEFERRED 2048 LIVERY ATLAS (LAZY_DECAL_CACHE, #8015 m1): car-draw's stub schedulePlayerHiRes opens this door on the
   // first desktop ask and draws the preview until it lands; a miss asks again after a pause.
-  decalCache: bundle("LAZY_DECAL_CACHE", "gfx", "the deferred livery atlas upgrade", {
+  decalCache: bundle("LAZY_DECAL_CACHE", "gfx", "livery atlases", {
     "js/car/decal-cache.js": () => typeof DecalCache !== "undefined",
   }),
   // Hand doors: the loaded set and ready map live on the row. The ensure* below keeps its own order.
@@ -399,11 +401,14 @@ function ensureTrackBuild() {
 // Resolves true once the closure is resident, false when it is not: the caller
 // can tell, because Tracks.build() of a circuit whose closure never landed is a
 // bare world; game.js marks it (builtTrackBare) and the next load rebuilds it
-// once a later ask lands the closure (#3570). It does not throw — a bare world is playable, a rejection at the
-// title is the red overlay. ONE fetch per ask, no in-call retry: a failed
-// script is a completed request (the track has fallback scenery, and
-// session-entry-vm holds the request to prove a start survives it); the next
-// ask fetches again, so nothing is negatively cached.
+// once a later ask lands the closure (#3570). A missing closure is not a
+// throw (a bare world is playable), but a circuit payload that cannot load
+// rejects through ensureCircuit, so callers catch it (raceAssets' title
+// prefetch does: an uncaught rejection there is the red overlay). The closure is one non-strict fetchScenery per ask, which
+// runs the loader's transient RETRY_MS retries; a script that still fails is a
+// completed request (the track has fallback scenery, and session-entry-vm holds
+// the request to prove a start survives it); the next ask fetches again, so
+// nothing is negatively cached.
 async function ensureScenery(idx) {
   // Track-build toolkit BESIDE the path/scenery fetches: one critical-path
   // round trip on a cold first build (perf hunt 2 T5).
@@ -558,8 +563,10 @@ const AUDIO_GLOBAL = {
   "js/audio/crowd.js": () => globalThis.CrowdAudio,
   "js/audio/car-sfx.js": () => globalThis.CarSfx,
   "js/audio/voice-pack.js": () => globalThis.VoicePack,
+  "js/audio/radio-squelch.js": () => globalThis.RadioSquelch,
   "js/audio/radio-voice.js": () => globalThis.RadioVoice,
   "js/audio/announcer-recorded.js": () => globalThis.RecordedAnnouncer,
+  "js/audio/announcer-script.js": () => globalThis.AnnouncerScript,
   "js/audio/announcer.js": () => globalThis.Announcer,
   "js/audio/panel.js": () => globalThis.AudioPanel,
   "js/audio/driving-cues.js": () => globalThis.DrivingCues,
@@ -681,13 +688,14 @@ function prefetchAudio() {
   for (let i = 0; i < au.files.length; i++) {
     const src = au.files[i];
     if (audioPrefetched.has(src)) continue;
-    audioPrefetched.add(src);
+    audioPrefetched.add(src);   // in flight: a second idle does not double it; a miss clears it below (#9138 M2)
     // The key inject() will ask for (content hash when deployed), so the prefetch is the hit.
     const href = typeof ScriptLoader !== "undefined" && ScriptLoader.url ? ScriptLoader.url(src) : src + "?v=" + (window.__APEX_BUILD || 0);
+    const miss = () => { audioPrefetched.delete(src); };
     try {
       fetch(href, { priority: "low", credentials: "same-origin", mode: "cors" })
-        .then((r) => r.arrayBuffer()).catch(() => {});
-    } catch (_) { /* a throwing fetch shim: the gesture load still works */ }
+        .then((r) => (r && r.ok ? r.arrayBuffer() : miss())).catch(miss);
+    } catch (_) { miss(); /* a throwing fetch shim: the gesture load still works */ }
   }
 }
 function restoreOnEngine() {
@@ -837,7 +845,9 @@ function ensureAudio() {
       }
     } catch (e) {
       Log.error("audio", "the audio ready hook threw: " + (e && e.message));
-      audioLoad = null;   // scripts landed: no fetch to cool down, the next gesture retries the part that threw (audit4 F1)
+      // Scripts landed, so a retry refetches nothing, but it re-runs and re-logs the part that threw:
+      // the gesture cooldown holds it to one retry per AUDIO_RETRY_MS (audit4 F1, #9138 M1).
+      audioLoadFailed();
       return false;
     }
     // Crowd ambience (Radio r9): bind the live G façade without touching game.js.
@@ -903,7 +913,7 @@ function loadAgentSurface() {
     // Memoised on the promise, but a FAILED load must not latch for the session:
     // METRICS / the flyby panel ask again on their next open.
     if (netOk === false || realOk === false || !agentOk || !bound) {
-      Log.warn("game", "the agent surface did not fully load — a later ask retries");
+      Log.warn("game", "the agent surface did not fully load");
       _agentLoad = null;
     }
   })().catch((e) => {
@@ -999,7 +1009,6 @@ function bootPerfRig(bind) {
   bindPerfRig();
   if (perfResumePending()) ensurePerfRig();
   else scheduleIdle(() => { ensurePerfRig(); }, 3000);
-  return _perfLoad;
 }
 
 // THE RACE PAYLOAD (LAZY_RACE in tools/manifest.cjs). NOT awaited at boot, on

@@ -29,6 +29,7 @@ import { symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), "utf8");
 const host = (v) => JSON.parse(JSON.stringify(v));   // VM-realm prototypes
@@ -48,7 +49,7 @@ function loadStore(weather, saved = null, defs = DEFS) {
     track: { def: { id: "monaco", night: false } },
     raceTimeOfDay: "dusk",
     get raceWeather() { return st.weather; },
-    state: "race", applyRaceSettings() {}, isWetRoad: () => true, initRainDrops() {},
+    state: "race", applyRaceSettings() {}, wxArc: { isWetRoad: () => true, isWetAt: () => false, seedDrizzle: () => {} },
   };
   const ctx = vm.createContext({
     window: { LightPresets: {} }, LightTune: { TUNE_DEFS: defs, LT: {} },
@@ -66,12 +67,12 @@ test("rain knobs re-seed an arriving shower on a dry road, and leave a cleared w
   const b = loadStore("dry", null, [...DEFS, { id: "rainCount", def: 360, min: 0, max: 1000, reinitRain: true }]);
   let calls = 0, rainfall = 0.2;
   b.G.viewRainfall = () => rainfall;
-  b.G.isWetRoad = () => false;
-  b.G.initRainDrops = () => { calls++; };
+  let wetRoad = false;
+  b.G.wxArc = { isWetRoad: () => wetRoad, isWetAt: () => false, seedDrizzle: () => { calls++; } };
   b.store.set("rainCount", 400);
   assert.equal(calls, 1, "rain is arriving before the road is wet");
   rainfall = 0;
-  b.G.isWetRoad = () => true;
+  wetRoad = true;
   b.store.set("rainCount", 450);
   assert.equal(calls, 1, "standing water does not re-seed falling rain");
 });
@@ -89,20 +90,33 @@ function bootTuner(weather = "wet", saved = null, extraDefs = []) {
     scrollIntoView() {}, focus() {}, setSelectionRange() {} });
   const $ = (id) => { if (!nodes.has(id)) nodes.set(id, element()); return nodes.get(id); };
   h.ctx.document = { createElement: element, getElementById: $, body: element() };
+  h.ctx.Screens = screensStub($);   // #7924 m8a
   vm.runInContext(read("js/ui/setting-row.js"), h.ctx, { filename: absSrc("js/ui/setting-row.js") });
   h.ctx.SettingRow = h.ctx.window.SettingRow;
   h.ctx.localStorage = { getItem: (k) => storage.get(k), removeItem: (k) => storage.delete(k) };
   h.ctx.PerfGov = { autoShed: () => h.tier || 0 };
   h.ctx.setTimeout = () => 1; h.ctx.clearTimeout = () => {};
   h.ctx.ApexClipboard = { write: () => Promise.resolve(true) };
-  h.ctx.ltStore = h.store; h.ctx.LT = h.LT; h.ctx.gfx = { hasPerChunkLights: true }; h.ctx._perChunkOff = false;
-  // Exercise the real game setter's rising-edge latch clearing with the real store.
+  h.ctx.ltStore = h.store; h.ctx.LT = h.LT; h.ctx.gfx = { hasPerChunkLights: true };
+  vm.runInContext("var _perChunkOff = false, _envProbeOff = false;", h.ctx,
+    { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") });
+  // Exercise the real game setter's rising-edge latch clearing with the real store and the real latch owner
+  // (LoopHealth.gfxLatch, #9288 m2).
+  vm.runInContext(read("js/perf/loop-health.js"), h.ctx, { filename: absSrc("js/perf/loop-health.js") });
   vm.runInContext(read("js/race/light-tune-edit.js"), h.ctx, { filename: absSrc("js/race/light-tune-edit.js") });
   vm.runInContext(symbolSource("function setLightTune(id, v)"), h.ctx);
   Object.assign(h.G, { $, els: {}, ltKey: h.store.key, setLightTune: h.ctx.setLightTune,
     persistLightTune: h.store.persist, applyLightTune: h.store.apply,
     copyLightTune: h.store.copyToTracks, restoreLightTune: h.store.restore,
     setTimeOfDay: () => "dusk", weather: () => h.st.weather, gfx: h.ctx.gfx });
+  for (const prop of ["perChunkOff", "envProbeOff"]) {
+    const slot = prop === "perChunkOff" ? "_perChunkOff" : "_envProbeOff";
+    Object.defineProperty(h.G, prop, {
+      configurable: true, enumerable: true,
+      get() { return vm.runInContext(`!!${slot};`, h.ctx, { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") }); },
+      set(v) { vm.runInContext(`${slot} = ${v ? "true" : "false"};`, h.ctx, { filename: absSrc("tests/unit/lighting-tuner-reset-weather.test.mjs") }); },
+    });
+  }
   h.G._ltStore = h.store.profiles;
   vm.runInContext(read("js/lighting/tuner-panel.js"), h.ctx, { filename: absSrc("js/lighting/tuner-panel.js") });
   h.panel = vm.runInContext("TunerPanel", h.ctx).create(h.G);
@@ -238,21 +252,21 @@ test("lighting-3: chunk knob edits refresh dependent notes, clear latch on risin
   assert.doesNotMatch(h.$("lt-v-roadChunkLamps").textContent, /needs/);
   h.input("perChunkLights", 0);
   assert.match(h.$("lt-v-roadChunkLamps").textContent, /needs/);
-  h.ctx._perChunkOff = true; h.storage.set("apex26.perChunkOff", "1");
+  h.G.perChunkOff = true;
   h.input("perChunkLights", 0.5);
   assert.doesNotMatch(h.$("lt-v-roadChunkLamps").textContent, /held|needs/);
-  h.ctx._perChunkOff = true; h.storage.set("apex26.perChunkOff", "1");
+  h.G.perChunkOff = true;
   h.panel.refreshLightTunePanel();
   h.input("roadChunkLamps", 0); h.input("roadChunkLamps", 1);
   assert.doesNotMatch(h.$("lt-v-perChunkLights").textContent, /held/);
   // No backend note any more: GLX, TLX and WGX all bind per-chunk lamps, so the
   // latch outranks the governor tier and is the first gate a note can name.
   h.tier = 2; h.ctx.gfx.hasPerChunkLights = false;
-  h.storage.set("apex26.perChunkOff", "1");
+  h.G.perChunkOff = true;
   h.input("perChunkLights", 0.7);
   assert.doesNotMatch(h.$("lt-v-roadChunkLamps").textContent, /not supported/);
   assert.match(h.$("lt-v-roadChunkLamps").textContent, /display reset/);
-  h.storage.delete("apex26.perChunkOff");
+  h.G.perChunkOff = false;
   h.input("perChunkLights", 0.8);
   assert.match(h.$("lt-v-roadChunkLamps").textContent, /shed two tiers/);
   assert.equal(h.$("lt-in-perChunkLights").value, "0.8", "active input is not reset");
@@ -364,8 +378,8 @@ function bootArc({ headless = false } = {}) {
     raceWeather: "dry", soundOn: false, track: {}, headlessMode: headless, frame: { wetness: 0 },
     announce() {}, simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3, netPlay: { active: () => false },
     applyRaceSettings: (b) => applied.push(b),
-    isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain",
-    initRainDrops() {}, trackWetness: () => 1,
+    wxArc: { isWetRoad: () => G.raceWeather === "wet" || G.raceWeather === "rain", isWetAt: () => false, seedDrizzle: () => {} },
+    trackWetness: () => 1,
   });
   const wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   return { G, wa, rain, applied };
@@ -429,8 +443,8 @@ function bootAtmo() {
     store: { get: (k, d) => (k in saved ? saved[k] : d), set: (k, v) => { saved[k] = JSON.parse(JSON.stringify(v)); } },
     // the atmosphere module writes these real G members (js/game.js declares them)
     _cloudBase: undefined, _ltBase: undefined, _ltFlash: 0, _ltNextT: 0, _lastFloodEmit: undefined,
-    satAdjust: (c) => c, isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet",
-    isFloodActiveSession: () => false, _nightAmbientBand: () => 0, initRainDrops: () => {},
+    satAdjust: (c) => c, wxArc: { isWetRoad: () => G.raceWeather === "rain" || G.raceWeather === "wet", isWetAt: () => false, seedDrizzle: () => {} },
+    isFloodActiveSession: () => false, _nightAmbientBand: () => 0,
     applyLightTune: (f, o) => ltStore.apply(f, o), applyRaceSettings: (b) => atmo.applyRaceSettings(b),
     frame: { ambientSky: [0.3, 0.3, 0.3], ambientGround: [0.1, 0.1, 0.1], sunDir: [0, 1, 0], sunColor: [1, 1, 1], fogColor: [0.5, 0.5, 0.5] },
     frameSky: { zenith: [0.1, 0.2, 0.5], horizon: [0.6, 0.7, 0.8], sunDir: [0, 1, 0], sunColor: [1, 1, 1] },
@@ -533,6 +547,7 @@ test("M37: floodEmit follows the TWILIGHT FLOOR / RAMP knobs (relational, no cop
 function loadLightTune() {
   const sb = { console: { log() {}, warn() {}, error() {} }, Math, JSON, Object, Array };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.createContext(sb);
   seedLog(sb);
   for (const f of ["js/render/shared/light-budget.js", "js/lighting/knobs.js", "js/lighting/track-lights.js", "js/lighting/frame-lights.js", "js/lighting/lighting.js"])
@@ -603,7 +618,7 @@ test("#5041: TIME / WEATHER preview chips stand down in a live VS FRIEND race (t
 
 test("#5066: LIGHTING DONE gives back VISUAL STUDIO (its tool page), never the HUD & CAMERA page", () => {
   const h = bootTuner("dry");
-  h.G.els.pmsettings = { hidden: false }; h.G.paused = true;
+  h.G.els.pmsettings = h.$("pmsettings"); h.G.els.pmsettings.hidden = false; h.G.paused = true;   // one node: Screens.go writes #pmsettings by id (#7924 m8a)
   h.$("pm-panel-visual").hidden = false; h.$("pm-panel-display").hidden = true;
   h.$("pm-lighting").onclick();
   assert.equal(h.G.els.pmsettings.hidden, true);
@@ -693,8 +708,14 @@ test("gateNote reads G latches and skips storage on that path", () => {
   assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), GATE_HELD);
 });
 
-test("gateNote keeps the no-G and throwing-storage fallbacks", () => {
+test("gateNote ignores storage and treats a missing or throwing G latch as off", () => {
   const h = bootTuner("wet", null, [{ id: "carEnvCube", def: 0, min: 0, max: 1 }]);
+  let reads = 0;
+  const getItem = h.ctx.localStorage.getItem;
+  h.ctx.localStorage.getItem = (key) => {
+    if (key === "apex26.perChunkOff" || key === "apex26.envProbeOff") reads += 1;
+    return getItem(key);
+  };
   delete h.G.perChunkOff;
   delete h.G.envProbeOff;
   h.storage.set("apex26.perChunkOff", "1");
@@ -703,13 +724,16 @@ test("gateNote keeps the no-G and throwing-storage fallbacks", () => {
   h.LT.carEnvCube = 1;
   h.tier = 0;
   h.panel.refreshLightTunePanel();
-  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), GATE_HELD, "no G boolean: storage still answers");
-  assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), GATE_HELD);
-  h.ctx.localStorage.getItem = () => { throw new Error("no storage"); };
-  h.panel.refreshLightTunePanel();
-  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "throwing storage reads as not latched");
+  assert.equal(reads, 0, "the tuner never reads apex26 latch keys");
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "without G booleans the note stays off");
   assert.equal(noteSuffix(h.$("lt-v-carEnvCube").textContent), "");
+  Object.defineProperty(h.G, "perChunkOff", { configurable: true, get() { throw new Error("getter blew"); } });
+  h.panel.refreshLightTunePanel();
+  assert.equal(noteSuffix(h.$("lt-v-perChunkLights").textContent), "", "a throwing getter reads as not latched");
+  delete h.G.perChunkOff;
+  h.G.perChunkOff = false;
   h.tier = 2;
   h.panel.refreshLightTunePanel();
-  assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_SHED2, "the tier lines still follow a failed storage read");
+  assert.equal(noteSuffix(h.$("lt-v-roadChunkLamps").textContent), GATE_SHED2, "governor notes still apply");
 });
+

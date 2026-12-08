@@ -19,7 +19,7 @@
     },
     "js/game.js::sum.innerHTML": {
       "count": 1,
-      "reason": "HUD fold summary: hudProfile / hudMetricsLayout are validated against HUD_PROFILES / HUD_MET_LAYOUTS at load and in the G setters; every other part is a literal.",
+      "reason": "HUD fold summary: hudProfile / hudMetricsLayout are validated against the hud-prefs owner's choice lists (js/ui/hud.js createPrefs) at load and on every write; every other part is a literal.",
       "rhs": [
         "37b1e2358754"
       ]

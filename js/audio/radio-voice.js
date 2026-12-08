@@ -255,7 +255,6 @@ var RadioVoice = (function () {
   const _radioFx = (function () { try { return GameAudioRadioFx; } catch (e) { return null; } })();
   const { RADIO_LO, RADIO_HI } = _radioFx || { RADIO_LO: 300, RADIO_HI: 3400 };
   const SQUELCH_MS_MIN = 40, SQUELCH_MS_MAX = 80;
-  const SQUELCH_POOL = 2;
 
   function hashSeed(s) {
     if (typeof s === "number" && Number.isFinite(s)) return (s >>> 0) || 1;
@@ -303,7 +302,27 @@ var RadioVoice = (function () {
     out.atClose = secs;
     return out;
   }
+  // AudioHost (#7407 item 1 c): the engine hands its record (context, sfxBus, ctxGen, now, lowTier)
+  // through registerLayer's bindHost hook; engine.js evals first in LAZY_AUDIO. A harness whose
+  // GameAudio is a plain fake (no registerLayer) keeps reading that global. The voice API itself
+  // (radioVoice, ducks, focus hold, sting) stays on GameAudio: tests and specs observe it there.
+  let host = null;
+  const voiceLayer = { order: 60, bindHost(h) { if (h) host = h; } };
+  (function publishVoiceLayer() {
+    const ga = typeof GameAudio !== "undefined" ? GameAudio : null;
+    if (ga && typeof ga.registerLayer === "function") ga.registerLayer("radio-voice", voiceLayer);
+    else if (ga && ga._stub) {   // the engine adopts the stub's queue at eval (adoptAudioLayers)
+      const q = ga._layerQueue || (ga._layerQueue = []);
+      for (let i = q.length - 1; i >= 0; i--) if (q[i] && q[i].name === "radio-voice") q.splice(i, 1);
+      q.push({ name: "radio-voice", hooks: voiceLayer });
+    }
+  })();
+  /** The engine's record once bound, else the GameAudio global (null before either exists). */
+  function audioHost() {
+    return host || (typeof GameAudio !== "undefined" && GameAudio ? GameAudio : null);
+  }
   function lowTierDevice() {
+    if (host && host.lowTier) return !!host.lowTier();
     return typeof GameAudioSignal !== "undefined" && GameAudioSignal && GameAudioSignal.lowTier ? GameAudioSignal.lowTier() : false;
   }
 
@@ -425,7 +444,7 @@ var RadioVoice = (function () {
     const synth = typeof window !== "undefined" && window.speechSynthesis;
     const Utter = typeof window !== "undefined" && window.SpeechSynthesisUtterance;
     const api = !!(synth && typeof Utter === "function");
-    const pack = typeof VoicePack !== "undefined" && typeof GameAudio !== "undefined" ? VoicePack.create(G) : null;
+    const pack = typeof VoicePack !== "undefined" && audioHost() ? VoicePack.create(G, { host: () => host }) : null;
     if (!api && !pack) { Log.info("audio", "RadioVoice: no speechSynthesis — the radio stays written"); return inert(); }
     let enabled = !!G.store.get("radioVoice", false);
     let volume = G.store.get("volRadio");
@@ -490,19 +509,12 @@ var RadioVoice = (function () {
     const unrecorded = {};   // #5991: RECORDED misses, "speaker|text" -> times; each logged once
     let lastSquelch = null, squelchOpenT = null, squelchCloseT = null;
     let squelchEpoch = 0;   // a mute invalidates even a line still waiting for its speech task
-    let noiseBuf = null, poolCtx = null, poolDest = null;
-    const squelchPool = [];   // reused bandpass+gain; BufferSource is one-shot
+    let squelchVoices = null;   // RadioSquelch.create(): the noise buffer and band-pass pool (js/audio/radio-squelch.js)
     function stopSquelch(cut) {
       if (squelchOpenT != null) { clearTimeout(squelchOpenT); squelchOpenT = null; }
       if (squelchCloseT != null) { clearTimeout(squelchCloseT); squelchCloseT = null; }
       if (lastSquelch && cut) lastSquelch.cut = true;
-      const ctx = poolCtx;
-      const t = ctx && ctx.currentTime != null ? ctx.currentTime : 0;
-      for (const v of squelchPool) {
-        try { v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(0.0001, t); } catch (e) { /* torn down */ }
-        if (v.src) { try { v.src.stop(t); } catch (e) { /* already ended */ } v.src = null; }
-        v.busyUntil = t;
-      }
+      if (squelchVoices) squelchVoices.stop();
     }
     // GameAudio's own context and SFX bus (#2189): master, limiter, SFX volume
     // and hide-time suspend all apply, on every device. No second AudioContext —
@@ -510,76 +522,25 @@ var RadioVoice = (function () {
     function audioCtx() {
       const w = typeof window !== "undefined" ? window : null;
       if (w && w.RadioSquelchCtx) return w.RadioSquelchCtx;   // unit-test hook
-      if (typeof GameAudio === "undefined" || !GameAudio || typeof GameAudio.context !== "function") return null;
-      try { return GameAudio.context() || null; } catch (e) { return null; }   // mid-teardown
+      const a = audioHost();
+      if (!a || typeof a.context !== "function") return null;
+      try { return a.context() || null; } catch (e) { return null; }   // mid-teardown
     }
     function squelchDest(ctx) {
       let bus = null;
+      const a = audioHost();
       try {
-        if (GameAudio.context() === ctx && typeof GameAudio.sfxBus === "function") bus = GameAudio.sfxBus();
+        if (a.context() === ctx && typeof a.sfxBus === "function") bus = a.sfxBus();
       } catch (e) { /* stub or hook context */ }
       return bus || ctx.destination || null;
-    }
-    function ensureSquelchPool(ctx) {
-      const dest = squelchDest(ctx);
-      if (poolCtx === ctx && poolDest === dest && squelchPool.length) return;
-      for (const v of squelchPool) {
-        try { v.g.disconnect(); } catch (e) { /* gone */ }
-        try { v.filt.disconnect(); } catch (e) { /* gone */ }
-      }
-      squelchPool.length = 0;
-      poolCtx = ctx;
-      poolDest = dest;
-      noiseBuf = null;
-      const n = lowTierDevice() ? 1 : SQUELCH_POOL;
-      for (let i = 0; i < n; i++) {
-        const filt = ctx.createBiquadFilter();
-        filt.type = "bandpass";
-        const g = ctx.createGain();
-        g.gain.value = 0.0001;
-        filt.connect(g);
-        if (dest) g.connect(dest);
-        squelchPool.push({ filt, g, src: null, busyUntil: 0 });
-      }
     }
     function playBurst(band, durS) {
       if (!(volume > 0)) return false;
       const ctx = audioCtx();
       if (!ctx || !band || !(durS > 0)) return false;
       if (ctx.state && ctx.state !== "running" && ctx.state !== "suspended") return false;
-      try { ensureSquelchPool(ctx); } catch (e) { return false; }
-      if (!squelchPool.length) return false;
-      const t = ctx.currentTime || 0;
-      let v = squelchPool[0];
-      for (let i = 1; i < squelchPool.length; i++) {
-        if (squelchPool[i].busyUntil <= t) { v = squelchPool[i]; break; }
-        if (squelchPool[i].busyUntil < v.busyUntil) v = squelchPool[i];
-      }
-      try {
-        if (!noiseBuf || noiseBuf.sampleRate !== (ctx.sampleRate || noiseBuf.sampleRate)) {
-          const sr = ctx.sampleRate || 44100;
-          const len = Math.max(1, Math.ceil(sr * 0.12));
-          noiseBuf = ctx.createBuffer(1, len, sr);
-          const d = noiseBuf.getChannelData(0);
-          for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-        }
-        v.filt.frequency.value = band.freq;
-        v.filt.Q.value = band.q;
-        if (v.src) { try { v.src.stop(); v.src.disconnect(); } catch (e) { /* reuse */ } }
-        const src = ctx.createBufferSource();
-        src.buffer = noiseBuf;
-        src.connect(v.filt);
-        const peak = 0.07 * Math.max(0.15, volume);
-        v.g.gain.cancelScheduledValues(t);
-        v.g.gain.setValueAtTime(0.0001, t);
-        v.g.gain.linearRampToValueAtTime(peak, t + 0.004);
-        v.g.gain.exponentialRampToValueAtTime(0.0001, t + durS);
-        src.start(t);
-        src.stop(t + durS + 0.02);
-        v.src = src;
-        v.busyUntil = t + durS + 0.05;
-      } catch (e) { return false; }
-      return true;
+      if (!squelchVoices) squelchVoices = RadioSquelch.create({ dest: squelchDest, lowTier: lowTierDevice });
+      return squelchVoices.burst(ctx, band, durS, volume);
     }
     function fireSquelch(lane, q) {
       if (!q || q !== lastSquelch || q.cut || !q.play || !(volume > 0)) return;
@@ -878,7 +839,8 @@ var RadioVoice = (function () {
         return false;
       }
       const u = new Utter(p.text);
-      const focusGen = GameAudio && GameAudio.ctxGen ? GameAudio.ctxGen() : null;
+      const a = audioHost();
+      const focusGen = a && a.ctxGen ? a.ctxGen() : null;
       u.voice = voiceFor(p.speaker, true);   // speakPlanned only ever carries a card line (say())
       u.rate = p.rate; u.pitch = p.pitch; u.volume = p.volume;
       // Only the LIVE line may release the duck and the deadline — see `current`.
@@ -900,7 +862,7 @@ var RadioVoice = (function () {
       u.onstart = () => {
         started++;
         if (u === current && p.squelchEpoch === squelchEpoch && canSpeak({ soundOn: audioOn(G), enabled, volume }) && u.volume > 0
-            && (!GameAudio.ctxGen || GameAudio.ctxGen() === focusGen)
+            && (!a.ctxGen || a.ctxGen() === focusGen)
             && GameAudio && GameAudio.setVoiceFocusHold) GameAudio.setVoiceFocusHold(true, u);
       };
       if (GameAudio && GameAudio.setRadioDuck) GameAudio.setRadioDuck(true);
@@ -1145,7 +1107,7 @@ var RadioVoice = (function () {
           closeMs: lastSquelch.closeMs, atOpen: lastSquelch.atOpen, atClose: lastSquelch.atClose,
           band: lastSquelch.band, seed: lastSquelch.seed, lite: lastSquelch.lite,
           events: lastSquelch.events, fired: lastSquelch.fired, cut: lastSquelch.cut,
-          pool: squelchPool.length } }),
+          pool: squelchVoices ? squelchVoices.size() : 0 } }),
     };
   }
 

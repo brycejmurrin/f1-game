@@ -44,10 +44,11 @@ import { seedClipboard } from "../helpers/seed-clipboard.mjs";
 import { bootGlx, recordingOverlay } from "../helpers/glx-mock.mjs";
 import { gameSource, symbolSource, GAME_REL } from "../helpers/game-source.mjs";
 import { bootRendererBoot } from "../helpers/renderer-boot-vm.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { mkTmpDir } from "../helpers/tmp-dir.mjs";
-import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
+import { seedTlxUtil, withTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
@@ -838,7 +839,8 @@ test("a refused WGX/TLX create does not persist WEBGL2 over the user's pick", ()
     "visible device.lost climbs the ladder through forced _wgxEscalate");
   assert.match(fnBody(wgx, "_wgxEscalate"), /_lost\s*=\s*true;\s*_rejectCapture\([^;]*;\s*_healReset\(\)/,
     "loss escalation rejects queued capture before recovery bookkeeping");
-  assert.match(fnBody(wgx, "_wgxEscalate"), /apex26\.gfxClaimFail/, "the last rung surrenders the tab to GLX via the claim-fail latch");
+  assert.match(fnBody(wgx, "_wgxEscalate"), /_surrenderTab\(\)/, "the last rung surrenders the tab to GLX");
+  assert.match(fnBody(wgx, "_surrenderTab"), /apex26\.gfxClaimFail/, "the surrender goes through the claim-fail latch first (#9038)");
   assert.doesNotMatch(lossBody, /setItem\(\s*"apex26\.gfxBackend"\s*,\s*"webgl2"\s*\)/);
   assert.match(wgx, /\bWGX_LITE\b/);
   assert.match(wgx, /\bIS_WEBKIT\b/);
@@ -978,16 +980,6 @@ test("nextBackend / prevBackend wrap both ways around webgl2 → three → webgp
   assert.equal(G.backendLabel("three"), "THREE.JS");
   assert.equal(G.backendLabel("webgpu"), "WEBGPU");
 });
-
-function makeStorage(seed) {
-  const m = new Map(Object.entries(seed || {}));
-  return {
-    getItem: (k) => (m.has(k) ? m.get(k) : null),
-    setItem: (k, v) => { m.set(k, String(v)); },
-    removeItem: (k) => { m.delete(k); },
-    _map: m,
-  };
-}
 
 test("RESET RENDERER is injected next to #pm-renderer, not written into the shell", () => {
   // The injection itself (a <button> created inside #pm-display-adv,
@@ -2627,6 +2619,7 @@ test("terminal graphics recovery works before the late menu wiring", async () =>
   seedClipboard(ctx);
   vm.runInContext(read("js/perf/gfx-escalation.js"), ctx, { filename: absSrc("js/perf/gfx-escalation.js") });
   vm.runInContext(read("js/perf/renderer-picker.js"), ctx, { filename: absSrc("js/perf/renderer-picker.js") });
+  vm.runInContext(read("js/render/shared/compatibility-recovery.js"), ctx, { filename: absSrc("js/render/shared/compatibility-recovery.js") });
   ctx.RendererPicker = vm.runInContext("RendererPicker", ctx);
   vm.runInContext(src.slice(from, to) + "\nglobalThis.__showGraphicsUnavailable = showGraphicsUnavailable;", ctx);
   ctx.__showGraphicsUnavailable();
@@ -3663,8 +3656,8 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // …and the escape hatch is OPT-IN. A pin that defaulted true would strip the
   // instanced scenery from every real GPU (48 % of all prop geometry) while
   // reading as a diagnostic switch.
-  assert.match(src, /_skipBatchesPin\s*=\s*\(function \(\) \{[\s\S]{0,200}?localStorage\.getItem\("apex26\.tlxSkipBatches"\)\s*===\s*"1"[\s\S]{0,120}?catch \(_\) \{ return false; \}/,
-    "apex26.tlxSkipBatches must be an explicit opt-in that defaults FALSE, including when storage throws");
+  assert.match(src, /_skipBatchesPin\s*=\s*\(function \(\) \{[\s\S]{0,120}?TLXUtil\.latchUnless1\("apex26\.tlxSkipBatches"\)/,
+    "apex26.tlxSkipBatches must be an explicit opt-in that defaults FALSE (latchUnless1 via TLXUtil.storageGet)");
   assert.match(fnBody(src, "isWebGPU"), /renderer\.backend[\s\S]*isWebGPUBackend/,
     "isWebGPU() must read the BOUND backend, not the adapter sniff");
   // softOutRT may early-return or ternary, but the gate must still be softGpu()
@@ -3715,7 +3708,7 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
   // switch that puts it back. softContent() must always take a part name —
   // a bare softContent() would force all the gates together and a timeout
   // would not say which path did it.
-  assert.match(src, /apex26\.tlxForceHw/,
+  assert.match(src, /TLXUtil\.parseForceHw\(\)/,
     "the per-gate hardware-path switch must stay reachable from a software run");
   // _softAdapter must classify the ADAPTER. Headless is a presentation fact —
   // headless Chromium on a real GPU is hardware — and putting it here made the
@@ -3862,7 +3855,7 @@ test("TLX software-WebGPU soft-presents like WGX (never getCurrentTexture)", () 
     "the CPU mirrors must not be freed while the env probe still has passes to compile");
   assert.doesNotMatch(src, /_envGaveUp\s*\|\|\s*!envRT/,
     "a failed env-target allocation must not free the chunk mirrors");
-  assert.match(src, /_chunkRelOptIn[\s\S]{0,200}apex26\.tlxChunkRelease"\)\s*===\s*"1"[\s\S]{0,80}return false/,
+  assert.match(src, /_chunkRelOptIn[\s\S]{0,120}TLXUtil\.latchUnless1\("apex26\.tlxChunkRelease"\)/,
     "and the chunk-release override must default OFF, reachable only by an explicit opt-in");
   // Nulling is what shipped and rendered; assigning a zero-length array instead
   // is the ONLY delta between gpu-census run 26 on macos-latest/Metal (8x
@@ -4246,14 +4239,8 @@ test("the boot canary holds across a run of frames, and no path arms it behind s
 function rendererBootRun(ls, { bindPick = true, xrPick = null, realGfx = false, calls = [], ss = new Map(), build = undefined } = {}) {
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => xrPick },
     // requestAdapter must resolve: unset default skips three.webgpu when it is null.
     navigator: { gpu: { requestAdapter: async () => ({}) } },
@@ -4282,14 +4269,8 @@ test("unset default skips three.webgpu when requestAdapter is null", async () =>
   const ss = new Map();
   const ctx = vm.createContext({
     ApexRoster: { DEFERRED: { three: ["tlx.js"], webgpu: ["wgx.js"], webgl2: ["glx.js"] } },
-    localStorage: {
-      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
-      setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); },
-    },
-    sessionStorage: {
-      getItem: (k) => (ss.has(k) ? ss.get(k) : null),
-      setItem: (k, v) => { ss.set(k, String(v)); }, removeItem: (k) => { ss.delete(k); },
-    },
+    localStorage: makeStorage(ls),
+    sessionStorage: makeStorage(ss),
     ApexXR: { bootPick: () => null },
     navigator: { gpu: { requestAdapter: async () => null } },
     location: { reload() { throw new Error("no reload expected"); } },
@@ -4506,11 +4487,12 @@ test("GLX boot waits on progress, not one fixed wall clock (#3587)", () => {
 });
 
 test("Graphics unavailable RETRY and USE WEBGL2 scrub canary state (#3587)", () => {
-  const src = code("js/perf/renderer-picker.js");
+  const src = code("js/render/shared/compatibility-recovery.js"); // the panel left renderer-picker.js (#7151 row 9)
   assert.ok(src.includes("function clearGfxBootRecovery"));
   assert.ok(/retry\.onclick[\s\S]*clearGfxBootRecovery\(\)/.test(src));
   assert.ok(/webgl\.onclick[\s\S]*clearGfxBootRecovery\(\{ webgl2Pick: true \}\)/.test(src));
-  assert.ok(src.includes("gfxProbeStrikes"));
+  assert.ok(/for \(const k of RendererPicker\.RENDERER_LS_KEYS\)/.test(src), "the scrub walks the picker's key list");
+  assert.ok(code("js/perf/renderer-picker.js").includes("gfxProbeStrikes"));
 });
 
 test("a pick that proves itself still pays off an older strike", async () => {
@@ -5093,7 +5075,7 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
   const menus = read("js/ui/select-screen.js").replace(/^[ \t]*\/\/.*$/gm, "");
   assert.doesNotMatch(game, /\n\s*scheduleFlybyTrack\(\);\s*\n\s*window\.addEventListener\("resize"/,
     "the boot builds no world for the title");
-  assert.match(raceSettings, /\$\("race-settings"\)\.hidden = false;\s*scheduleFlybyTrack\(\);/,
+  assert.match(raceSettings, /Screens\.go\("race-settings", \{ hide: \[rsReturn\] \}\);\s*scheduleFlybyTrack\(\);/,
     "opening race settings schedules the flyby of the chosen circuit (120 ms)");
   // The TIME OF DAY row's write (js/ui/setting-row.js): every write repaints the
   // screen through wireRaceSettings' `after`, so only the flyby call is pinned.
@@ -5887,12 +5869,8 @@ test("TLX binds on a phone by default, declines only on apex26.tlxMobile=0 with 
 
   // 3. The gate is an opt-OUT: only an explicit "0" declines; blocked storage
   //    falls to the chosen default (TLX), and the old opt-in is gone.
-  const optOut = tlx.match(/const _mobileOptOut = \(function \(\) \{[\s\S]*?\}\)\(\);/);
-  assert.ok(optOut, "the apex26.tlxMobile opt-out is gone");
-  assert.match(optOut[0], /localStorage\.getItem\("apex26\.tlxMobile"\) === "0"/,
-    "phones bind TLX unless the key is explicitly \"0\" — the owner's 2026-09-02 decision");
-  assert.match(optOut[0], /catch \(_\) \{ return false; \}/,
-    "blocked storage must fall to the chosen default (TLX), not decline");
+  const optOut = tlx.match(/const _mobileOptOut = TLXUtil\.storageGet\("apex26\.tlxMobile"\) === "0";/);
+  assert.ok(optOut, "the apex26.tlxMobile opt-out route is gone");
   assert.doesNotMatch(tlx, /_mobileOptIn/, "the old default-decline opt-in must not linger beside the opt-out");
   // The risk is still said out loud on every phone bind.
   assert.match(tlx, /if \(isMobile\) Log\.warn\("gfx", "TLX on a phone/, "a phone bind must log the memory risk");
@@ -5938,6 +5916,7 @@ test("the attribute packer proves its precondition instead of assuming it", () =
   const packer = (ls = {}, throws = false) => {
     const sb = { window: {}, Frustum: {}, Float32Array, Uint32Array, Uint16Array, Uint8Array, Int16Array, Int32Array, Math,
       localStorage: { getItem: (k) => { if (throws) throw new Error("blocked"); return k in ls ? ls[k] : null; } } };
+    withTlxUtil(sb);
     vm.createContext(sb);
     vm.runInContext(readFile("js/render/three/tlx-chunked.js"), sb, { filename: absSrc("js/render/three/tlx-chunked.js") });
     return sb.window.TLXShaders;
@@ -6197,9 +6176,13 @@ test("GLX spatial upscale spike: SGSR1, no textureGather, flag-gated size split"
   const glx = read("js/render/glx/glx.js");
   assert.match(glx, /apex26\.spatialUpscale/, "flag key must stay namespaced");
   assert.match(glx, /wantSpatialUpscale/, "size split must go through wantSpatialUpscale");
-  assert.match(glx, /PST\.spatialOk/,
+  // #9283 m1: the gate core is PostCommon.spatialUpscaleOn (truth table: spatial-upscale-gate.test.mjs); GLX hands it PST.
+  assert.match(glx, /PostCommon\.spatialUpscaleOn\(spatialUpscale, renderScale, PST\)/,
     "wantSpatialUpscale must require the linked SGSR program (no letterbox)");
-  assert.match(glx, /renderScale < 0\.98/,
+  const pc = vm.createContext({});
+  vm.runInContext(read("js/render/shared/post-common.js"), pc, { filename: absSrc("js/render/shared/post-common.js") });
+  const linked = { spatialOk: () => true };
+  assert.equal(vm.runInContext("PostCommon.spatialUpscaleOn", pc)(true, 0.99, linked), false,
     "upscale must not run at scale≈1 (pure waste)");
   const apex = read("js/agent/apex.js");
   assert.match(apex, /spatialUpscale\s*\(/, "__apex.spatialUpscale must exist");
@@ -7146,7 +7129,7 @@ test("lamp static map: car-only rebuilds copy the static props depth and draw th
   // reads per call (census 289: 2 s of WebGL2 spike frames inside lampCarsBegin).
   // C1 (TLX-PERF-HUNT 2026-10-11): AUTO is on for both backends; on WebGL2 it stays on only
   // when seedUnpackCache() filled three's UNPACK_* cache with writes (no sync getParameter).
-  assert.match(sh, /let lampStaticOn = true, lampStaticForced = false;/, "the depth copy defaults on (C1)");
+  assert.match(sh, /let \{ on: lampStaticOn, forced: lampStaticForced \} = TLXUtil\.parseLampStatic\(\);/, "the depth copy defaults on (C1) via parseLampStatic AUTO");
   assert.match(sh, /if \(lampStaticOn && !isWebGPU && !seedUnpackCache\(\) && !lampStaticForced\) lampStaticOn = false;/,
     "three's WebGL2 backend takes the copy only once the UNPACK_* cache is seeded (the census-289 getParameter spike)");
   // The car-only pass: copy first, then draw onto the copied depth with the clear off,
@@ -8019,11 +8002,13 @@ test("COPY DIAG copies a real payload when __apex is null, and prefers __apex.di
   const run = async (apex) => {
     const btn = { textContent: "COPY DIAG" };
     const written = [];
+    const PerfSpans = vm.runInNewContext(read("js/perf/spans.js") + ";PerfSpans", { performance: { now: () => 0 } }, { filename: absSrc("js/perf/spans.js") });
     const ctx = vm.createContext({
       __apex: apex, btn, window: {},navigator: { userAgent: "UA" },
       GLX: { backendState: () => ({ api: "webgl2" }) }, Log: { records: () => [{ level: "warn", msg: "w" }] },
       ApexClipboard: { write: (t) => { written.push(t); return Promise.resolve(true); } },
       liveBackend: () => "three", unavailableDiagnostics: () => JSON.stringify({ renderer: { stored: null } }),
+      PerfSpans,
       setTimeout() {},
     });
     vm.runInContext(fn + "\ncopyDiag(btn);", ctx, { filename: absSrc("js/perf/renderer-picker.js") });

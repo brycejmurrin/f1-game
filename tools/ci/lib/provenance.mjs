@@ -11,8 +11,7 @@
 // agent writes. Verified on this repo's events 2026-11-03 (plan §4.1 "Platform facts"). A grant is therefore a label
 // event or a `decision:` comment that passes `byOwner`; a quoted relay of his words in a PR body or comment is not.
 //
-// Readers: tools/ci/dispatch.mjs (`priority`, `dispatch:pause`, `dispatch:merge-pause`, clearing `needs-decision`)
-// and tools/ci/merge-gate.mjs (the `hold` and `config` rows). Issue events and issue comments share the fields read
+// Reader: tools/ci/merge-gate.mjs (the `hold`, `config` and `base` rows). Issue events and issue comments share the fields read
 // here: the actor (`actor` on an event, `user` on a comment) and `performed_via_github_app`.
 //   https://docs.github.com/en/rest/issues/events#list-issue-events
 //   https://docs.github.com/en/rest/issues/comments#list-issue-comments
@@ -153,8 +152,17 @@ export function scriptedShadow(evt, ctx = {}) {
   if (issue?.performed_via_github_app && made && t >= made && t - made <= SHADOW_WINDOW_MS) {
     return `the issue was created through app ${issue.performed_via_github_app.slug || "?"} at ${issue.created_at} within ${SHADOW_WINDOW_MS / 1000} s`;
   }
+  if (isTrainPr(issue)) return "a merge-train PR: its unmarked label writes are land.yml's LAND_TOKEN builder, never his click";
   return null;
 }
+
+/** The line every merge-train PR body carries (merge-train.mjs trainBody). */
+export const TRAIN_BODY_MARK = "Built by `tools/ci/merge-train.mjs --build`; nobody pushes to this branch.";
+/** Is this issue/PR row a merge train (a `train/` head ref on a pulls row, or the builder's body line on an issues
+ *  row)? The builder writes with LAND_TOKEN, an owner token with no app marker, so every owner-looking label event on a
+ *  train reads as byOwner (#8075 row 16); a train's own events grant nothing. A set `hold` still vetoes it
+ *  (merge-gate holdVerdict reads the label, whoever set it). Pure. */
+export const isTrainPr = (issue) => !!issue && (String(issue.head?.ref || "").startsWith("train/") || String(issue.body || "").includes(TRAIN_BODY_MARK));
 
 /** byOwner AND not shadowed by an agent's write (scriptedShadow). `ctx` undefined checks the events burst only (pure
  *  callers without comments); the live gate passes comments. Pure. */

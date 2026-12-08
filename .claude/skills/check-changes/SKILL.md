@@ -1,6 +1,6 @@
 ---
 name: check-changes
-description: "Use when asked did I break anything, which tests a change needs, pre-push checks, track edits, a cache version bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
+description: "Use when asked did I break anything or a test fails again locally, which tests a change needs, pre-push checks, track edits, a cache version bump, a Playwright timeout or a background run. Not for: red Actions → ci-red-triage; landing a PR → steward."
 ---
 
 # Validate changes before committing/pushing
@@ -53,8 +53,11 @@ Anything over 2 minutes is ONE background Bash task logging to `artifacts/logs/`
 never pgrep or tail a task .output: run AGENTS.md loop step 3 (it ends `--bg`), arm the `wait:` line it prints, then
 `tooling-fast --last` (verdict and FAIL blocks; exit 0/1, 2 no log, 3 running). Other waits:
 `node tools/ci/wait-for.mjs --background --timeout 45 --log-matches <log> '^= '` as the task or the `Monitor` command:
-it ENDS at the verdict. Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
+it ENDS at the verdict. A Cursor worker never uses `--background`: run `node tools/ci/wait-for.mjs --log-matches <log> '<re>' --timeout 9` in the foreground (exit 124 means run once more, then report). Never a bare `tail -f` pipe: it cannot end, expires at 30 min and wakes you for nothing. The verdict is the log's closing `= …` line
 (`= tooling-fast passed|failed (<n> files, <m> failed)`; a `test-bg` log's `= bg exit N`); never the process table.
+An edit made while a floor runs waits: never restart the floor; let it reach its verdict, then run
+`tooling-fast --changed` once for the new edits (rule 2). A UI or browser tool's exit 75 means deferred, not failed:
+a floor or a browser run holds the box; wait for that `wait:` line, then retry once.
 
 The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extensions; two calls: rule 12).
 
@@ -67,6 +70,13 @@ The commit hook guards Cursor and Codex commits too (AGENTS.md §Agent extension
   (a whole group is Bryce's opt-in), the rest named not-run: `references/engine-physics.md`.
 
 Full wrap map (every `apex_*`, never-wrap): `docs/AGENT-SURFACE.md`.
+
+## A test fails twice
+
+The same test file red after your own edit: read the FIRST failure (AGENTS.md rule 1) and check the brief's OWNED tests and FORBIDDEN list. A failure like `X is not defined`
+in a test that loads production files through a VM loader means the loader's stub list is missing the new global (note N2). Third red run of the
+same file: STOP. Do not edit production code to silence a test the brief forbids; never widen a tolerance (rule 9). Push what is verified, list the test, its
+assertion line and the loader under **Not run**, write `next: BLOCKED — <test>` in the Hand-off and end.
 
 ## Output and reading budget
 

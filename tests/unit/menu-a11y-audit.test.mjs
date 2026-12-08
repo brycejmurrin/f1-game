@@ -37,6 +37,7 @@ import { fileURLToPath } from "node:url";
 import { cssRules, decl, ruleFor } from "../helpers/css-rules.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { GAME_REL } from "../helpers/game-source.mjs";
 import { loadDom } from "../helpers/dom-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
@@ -531,7 +532,7 @@ test("TopModal.scanLayers wires every non-dialog UiLayers layer except the ones 
   const s = code("js/ui/modal.js");
   assert.match(s, /if \(selfFocus\(id\)\) continue;/, "the selfFocus DEFS flag (layer-flags-pin.test.mjs pins the list)");
   assert.match(s, /el\.tagName !== "DIALOG"\) wireLayer\(el\)/, "dialogs keep showModal()/close() focus handling");
-  assert.match(s, /return \{ scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, onClickShield \}/);
+  assert.match(s, /return \{ scan, wire, onEscape, onFocusIn, wireLayer, scanLayers, landing, keepFocus, syncMenuIsolation, escapeFirst, escapeTop, claimEscape, onEscapeClaim, onClickShield \}/);
 });
 
 test("TopModal isolates the title menu behind dialog and non-dialog sheets", () => {
@@ -660,6 +661,28 @@ test("Escape/back is one behaviour: every layer names its own door, and every do
   const tm = code("js/ui/modal.js");
   assert.match(tm, /el\.addEventListener\("cancel"[\s\S]*?getAttribute\("data-esc-close"\)[\s\S]*?btn\.click\(\)/);
   assert.match(tm, /function onEscape[\s\S]*?getAttribute\("data-esc-close"\)[\s\S]*?btn\.click\(\)/);
+});
+
+// #7151 (#6455 row 8, safe half): the shell <dialog> doors drifted between
+// `<button type="button">` and a bare `<button>`. No shell dialog holds a
+// <form>, so a bare button submits nothing and the type attribute is the only
+// difference: every door now spells it the same way.
+test("every shell <dialog>'s Escape door is a <button type=\"button\"> and no dialog holds a <form>", () => {
+  const shell = read("index.html").replace(/<!--[\s\S]*?-->/g, "");
+  const drift = [];
+  let doors = 0;
+  for (const m of shell.matchAll(/<dialog\b([^>]*)>([\s\S]*?)<\/dialog>/g)) {
+    const id = (m[1].match(/\bid="([^"]+)"/) || [])[1] || "(anonymous)";
+    if (/<form\b/.test(m[2])) drift.push(`#${id} holds a <form>`);
+    const via = m[1].match(/data-esc-close="([^"]+)"/);
+    if (!via) continue;
+    const btn = shell.match(new RegExp(`<button\\b[^>]*\\bid="${via[1]}"[^>]*>`));
+    if (!btn) drift.push(`#${id} → #${via[1]} is not a shell <button>`);
+    else if (!/\btype="button"/.test(btn[0])) drift.push(`#${via[1]} (door of #${id}) lacks type="button"`);
+    doors++;
+  }
+  assert.deepEqual(drift, []);
+  assert.ok(doors >= 19, `found ${doors} shell dialog doors`);
 });
 
 test("Learn opens a named modal and returns focus to the selected lesson after unloading", async () => {
@@ -1362,4 +1385,169 @@ test("garage camera bar and red labels clear AA over light and dark ground (#833
   for (const ground of [bg, carbon, "#24242e"]) AA(ink, ground, `--red-ink over ${ground}`);
   assert.equal(decl(cssRules(readCssSource("css/settings-controls.css")), /data-fold="off"/, "color"), "var(--red-ink)");
   assert.equal(decl(cssRules(readCssSource("css/career.css")), ".cr-nr-round", "color"), "var(--red-ink)");
+});
+
+/* ESCAPE-ORDER TABLE — the keydown-Escape table for js/ui/ and the
+ * directories ESC_DIRS adds (#7924 m8 slices 1-3, #7401 P11's evidence): every
+ * place outside the layer door that reads the Escape key, WHERE it listens,
+ * and whether it CONSUMES the key. A bare file name is js/ui/; any other row
+ * names its path under js/.
+ *
+ * Order is the behaviour. TopModal.onEscape (js/ui/modal.js) presses the top
+ * layer's data-esc-close door from a document-CAPTURE listener installed in
+ * TopModal.init, i.e. after every module's load-time listeners:
+ *   - window capture runs before it (a typed search clears instead of closing
+ *     the picker; a key capture or a peek ends first);
+ *   - document capture registered at load runs before it too, in load order;
+ *   - element handlers run only once the door stood aside.
+ * A row that moves phase, or a new Escape reader in js/ui/, fails here: add
+ * it to the table on purpose (or route it through the door), never silently.
+ * Static source pins only; behaviour lives in each screen's own unit test and
+ * the menu-keyboard spec. */
+const escSrc = (f) => fs.readFileSync(path.join(ROOT, f.includes("/") || ESC_FILES.includes(f) ? "js" : "js/ui", f), "utf8");
+// The scanned directories (non-recursive) and single files under js/; js/ui rows keep bare names.
+const ESC_DIRS = ["ui", "editor", "garage", "learn-drills", "input", "camera", "core"];
+const GAME_ESC = GAME_REL.slice("js/".length);   // no quoted path literal (source-pin-hygiene)
+const ESC_FILES = [GAME_ESC];
+const escFiles = () => ESC_DIRS.flatMap((d) => fs.readdirSync(path.join(ROOT, "js", d))
+  .filter((f) => f.endsWith(".js")).map((f) => (d === "ui" ? f : `${d}/${f}`))).concat(ESC_FILES);
+
+// phase: "claim" | "window" | "document" (both capture) | "bubble" (window/document, not capture: after the door)
+//   | "element" | "frame" (another page: controller.html or the cockpit preview iframe, no TopModal) | "none" (not a listener).
+// reads: Escape-reading source lines the row owns (default 1).
+// consumes: the site calls preventDefault + stop*Propagation on Escape.
+const ESC_TABLE = [
+  // "claim": TopModal.claimEscape (#7924 m8), asked from modal.js's one window-capture listener, ahead of the door.
+  { file: "select-screen.js", phase: "claim", consumes: true, reads: 0, why: "typed track search clears first",
+    listen: /window\.TopModal\?\.claimEscape\(\(e\) => \{[\s\S]*?t\.id !== "sel-track-search"[\s\S]*?return true;\s*\}\);/ },
+  { file: "settings-search.js", phase: "claim", consumes: true, why: "typed FIND A SETTING clears first (pad B `cancel` stays a window listener)",
+    listen: /window\.TopModal\?\.claimEscape\(onEscape\);\s*window\.addEventListener\("cancel", onEscape, true\);/ },
+  { file: "screen-looks.js", phase: "claim", consumes: true, why: "a look peek ends before any screen changes (onKey skips Escape)",
+    listen: /window\.TopModal\?\.claimEscape\(onPeekEscape\);\s*window\.addEventListener\("keydown", onKey, true\);/ },
+  { file: "key-binds.js", phase: "window", consumes: true, why: "an armed key capture cancels",
+    listen: /window\.addEventListener\("keydown", onKey, true\);/ },
+  { file: "screen-arranger.js", phase: "window", consumes: true, why: "arranger: preview off, else cancel (with arrows/undo)",
+    listen: /window\.addEventListener\("keydown", keydown, true\);/ },
+  { file: "screen-arranger.js", phase: "document", consumes: false, why: "a pending swap is dismissed",
+    listen: /document\.addEventListener\("keydown", cancelSwap, true\);/ },
+  { file: "hud-arrange.js", phase: "document", consumes: true, why: "HUD arrange closes without saving (with arrows)",
+    listen: /document\.addEventListener\("keydown", \(e\) => \{\s*if \(!editing \|\| e\.defaultPrevented\) return;[\s\S]*?requestClose\(false\);\s*\}, true\);/ },
+  { file: "dock-toolbar.js", phase: "document", consumes: true, why: "dock tools close (with arrows)",
+    listen: /document\.addEventListener\("keydown", \(e\) => \{\s*if \(!visible \|\| e\.defaultPrevented\) return;\s*if \(e\.key === "Escape"\) \{\s*e\.preventDefault\(\); e\.stopPropagation\(\); close\(false\);/ },
+  { file: "screen-regions.js", phase: "document", consumes: false, why: "backing out drops a pending arrange route",
+    listen: /document\.addEventListener\("keydown", event => \{\s*if \(!navigation\.pending \|\| event\.key !== "Escape"\) return;[\s\S]*?navigation\.pending = null;\s*\}, true\);/ },
+  { file: "pause-opts.js", phase: "document", consumes: false, why: "an armed pause confirm disarms",
+    listen: /document\.addEventListener\("keydown", onPauseKey, true\);/ },
+  { file: "select-screen.js", phase: "document", consumes: false, why: "a pending wait is flagged cancelled",
+    listen: /document\.addEventListener\("keydown", cancel, true\);/ },
+  { file: "setting-row.js", phase: "element", consumes: true, why: "a typed number field restores its value",
+    listen: /field\.onkeydown = \(event\) => \{/ },
+  { file: "title-menu.js", phase: "element", consumes: true, why: "the title HELP sheet closes before boot",
+    listen: /help\.addEventListener\("keydown", \(e\) => \{ if \(e\.key === "Escape" && !booted\(\) && !help\.hidden\) \{ e\.preventDefault\(\); close\.click\(\); \} \}\);/ },
+  { file: "platform-session.js", phase: "none", consumes: false, why: "Escape is not a user-activation gesture",
+    listen: /t === "keydown" \? k !== "Escape"/ },
+  // Slice 2 (#7924 m8): js/editor, js/garage, js/learn-drills.
+  { file: "editor/workspace.js", phase: "claim", consumes: true, why: "the open SHARE & FILES menu shuts, not the designer (pad B `cancel` stays on the menu element)",
+    listen: /window\.TopModal\?\.claimEscape\(closeMenu\);/ },
+  { file: "editor/designer.js", phase: "window", consumes: true, reads: 2, why: "a selected point or strip node lets go first (with ctrl-Z undo and pad B `cancel`)",
+    listen: /window\.addEventListener\("keydown", onBack, true\);\s*window\.addEventListener\("cancel", onBack, true\);/ },
+  { file: "editor/custom-tracks.js", phase: "document", consumes: false, why: "Escape during the TRACK DESIGNER door's lazy load cancels the open",
+    listen: /doc\.addEventListener\("keydown", cancel, true\);/ },
+  { file: "editor/canvas.js", phase: "element", consumes: false, why: "the focused map drops its selection (with arrows; preventDefault only)",
+    listen: /canvas\.addEventListener\("keydown", onKey\);/ },
+  { file: "editor/profile.js", phase: "element", consumes: false, why: "the focused height strip drops its selection (with arrows; preventDefault only)",
+    listen: /canvas\.addEventListener\("keydown", onKey\);/ },
+  { file: "garage/setup-sheet.js", phase: "window", consumes: true, why: "the paint editor cancels; registers BEFORE setup-camera and stands down while the camera panel is open (#5045)",
+    listen: /window\.addEventListener\("keydown", \(e\) => \{\s*if \(e\.key !== "Escape" \|\| !csLivCreating/ },
+  { file: "garage/setup-camera.js", phase: "window", consumes: true, why: "a setup-camera preview stops (with Space and arrows)",
+    listen: /window\.addEventListener\("keydown", \(e\) => \{\s*if \(!preview \|\| e\.target\?\.closest\?\.\("#screen-arranger"\)\) return;/ },
+  { file: "garage/setup-camera.js", phase: "window", consumes: true, why: "the camera panel shuts; stays a window listener AFTER setup-sheet's so the paint editor's listener sees the panel open and stands down (a claim would run first, shut the panel, and the editor would cancel on the same key)",
+    listen: /window\.addEventListener\("keydown", \(e\) => \{[\s\S]*?if \(e\.key === "Escape" && G\.setupPreviewOn && setupCamPanelOpen\(\)/ },
+  { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry). Not a layer, registered at show AFTER the door, so it acts only while no layer owns Escape; ahead of input.js's bubble Escape-to-pause",
+    listen: /document\.addEventListener\("keydown", onKey, true\);/ },
+  // Slice 3 (#7924 m8): js/input, js/camera, js/core, js/game.js. None takes Escape instead of a door today.
+  { file: "input/input.js", phase: "bubble", consumes: false, why: "Escape pauses only in a race with no layer open and no text field (preventDefault only); the door ran first (capture) whenever one is",
+    listen: /window\.addEventListener\("keydown", function \(e\) \{ onKey\(e, true\); \}\);/ },
+  { file: "camera/cam-picker.js", phase: "element", consumes: true, why: "the in-race camera picker (role=menu) shuts and hands focus to its trigger (with arrows, Home, End)",
+    listen: /el\.addEventListener\("keydown", \(e\) => \{\s*const items = focusItems\(\);/ },
+  { file: "camera/cockpit-preview.js", phase: "document", consumes: true, why: "the open cockpit preview closes. Registered at the lazy COCKPIT build, AFTER TopModal.init, so the Settings door runs first; a claim would let the preview alone take the key (a behaviour change, not this slice)",
+    listen: /doc\.addEventListener\("keydown", \(e\) => \{\s*if \(e\.key !== "Escape" \|\| !iframe/ },
+  { file: "camera/cockpit-preview.js", phase: "frame", consumes: false, why: "inside the preview iframe: Escape asks the host to close",
+    listen: /document\.addEventListener\("keydown", \(event\) => \{\s*if \(event\.key === "Escape" && window\.CockpitPreviewFrame\.onClose\)/ },
+  { file: "input/phone-pad-page.js", phase: "frame", consumes: false, why: "controller.html: the utilities panel shuts (bubble; preventDefault only)",
+    listen: /track\(document, "keydown", utilityKey\);/ },
+  { file: "input/phone-pad-page.js", phase: "frame", consumes: true, why: "controller.html: the layout sheet or arrange mode ends (document capture)",
+    listen: /dom\.doc\?\.addEventListener\?\.\("keydown", e => \{\s*if \(e\.key !== "Escape"/ },
+  { file: "core/lazy-bundles.js", phase: "window", consumes: false, why: "Escape is not an audio-unlock gesture (observe only)",
+    listen: /window\.addEventListener\(t, audioGestureUnlock, true\);/ },
+  { file: GAME_ESC, phase: "window", consumes: false, why: "the first-key audio kick skips Escape (observe only)",
+    listen: /window\.addEventListener\("keydown", keyKick, true\);/ },
+];
+
+const ESC_READ = /key [!=]== "Escape"|code === "Escape"|\bk [!=]== "Escape"|case "Escape"/;
+// Lines, not matches: key-binds reads `e.code === "Escape" || e.key === "Escape"` on one line.
+const escLines = (text) => text.split("\n").filter((l) => ESC_READ.test(l)).length;
+
+test("every js/ui Escape reader outside the door is in the table, one row per reading line", () => {
+  const want = {};
+  for (const row of ESC_TABLE) if (row.reads !== 0) want[row.file] = (want[row.file] || 0) + (row.reads ?? 1);
+  const have = {};
+  for (const f of escFiles()) {
+    if (f === "modal.js") continue;
+    const n = escLines(escSrc(f));
+    if (n) have[f] = n;
+  }
+  assert.deepEqual(have, want, "a new or moved Escape reader in a scanned directory: add its row (phase, consumes) or route it through the layer door");
+});
+
+test("each table row listens where the table says", () => {
+  for (const row of ESC_TABLE) assert.match(escSrc(row.file), row.listen, `${row.file}: ${row.why} (${row.phase})`);
+});
+
+test("the door itself is document capture, installed in TopModal.init (after load-time listeners)", () => {
+  const m = escSrc("modal.js");
+  assert.match(m, /function init\(\) \{[\s\S]*?document\.addEventListener\("keydown", onEscape, true\);/);
+  assert.equal(escLines(m), 2, "modal.js reads Escape in onEscape and the claim registry only");
+  assert.match(m, /window\.addEventListener\("keydown", onEscapeClaim, true\);/, "the claim registry is one window-capture listener, installed at load");
+  const claims = ESC_TABLE.filter((r) => r.phase === "claim").map((r) => r.file).sort();
+  const claimers = escFiles().filter((f) => f !== "modal.js" && /TopModal\?\.claimEscape\(/.test(escSrc(f))).sort();
+  assert.deepEqual(claimers, claims, "every claimEscape caller is a claim row");
+});
+
+test("claimEscape: claims run in order, every claim is asked, a taken key is prevented and stopped; false and non-Escape pass", () => {
+  const { TopModal } = bootTopModal(["select"]);
+  const seen = [];
+  const offA = TopModal.claimEscape((e) => { seen.push("a"); return e.take === "a"; });
+  const offB = TopModal.claimEscape((e) => { seen.push("b"); return e.take === "b"; });
+  const ev = (extra) => Object.assign({ key: "Escape", defaultPrevented: false, stopped: false,
+    preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }, extra);
+  const a = ev({ take: "a" }); TopModal.onEscapeClaim(a);
+  assert.deepEqual(seen, ["a", "b"], "a taker does not hide later claims (the window listeners they replace all ran)");
+  assert.equal(a.defaultPrevented && a.stopped, true, "a taken key never reaches the door");
+  seen.length = 0;
+  let sawPrevented = null;
+  const offC = TopModal.claimEscape((e) => { sawPrevented = e.defaultPrevented; return false; });
+  TopModal.onEscapeClaim(ev({ take: "a" }));
+  assert.equal(sawPrevented, true, "a later claim sees the earlier taker's preventDefault");
+  offC();
+  seen.length = 0;
+  const none = ev({}); TopModal.onEscapeClaim(none);
+  assert.deepEqual(seen.slice(-2), ["a", "b"], "registration order");
+  assert.equal(none.defaultPrevented || none.stopped, false, "no taker: the door gets the key");
+  seen.length = 0;
+  TopModal.onEscapeClaim(ev({ key: "Enter", take: "a" }));
+  assert.deepEqual(seen, [], "only Escape is asked");
+  offA();
+  const b = ev({ take: "a" }); TopModal.onEscapeClaim(b);
+  assert.equal(seen.includes("a"), false, "a released claim is not asked");
+  assert.equal(b.defaultPrevented, false);
+  offB();
+});
+
+test("consuming window-capture rows stop the key before the door", () => {
+  const stops = /\b(e|ev)\.preventDefault\(\);\s*\1\.stop(Immediate)?Propagation\(\)/;
+  // key-binds stays a local window listener: an armed capture owns EVERY key, Escape is one branch of it.
+  for (const row of ESC_TABLE.filter((r) => r.phase === "window" && r.consumes && r.file !== "key-binds.js")) {
+    assert.match(escSrc(row.file), stops, `${row.file} stops Escape before TopModal.onEscape`);
+  }
 });

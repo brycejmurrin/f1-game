@@ -82,7 +82,7 @@ test("post-finish TV uses the director's car and releases the spectator display 
     CamModes: camModesStub([{ id: "helmet" }, { id: "tv" }]) }, load => { loadReplay = load; });
   const player = { code: "AAA", rank: 1, lap: 3, speed: 1, prog: 2001 };
   const rival = { code: "BBB", name: "Driver B", rank: 2, lap: 2, speed: 50, prog: 1950 };
-  const G = { state: "race", session: "race", hudProfile: "minimal", lapsTarget: 2,
+  const G = { state: "race", session: "race", hudPrefs: { hudProfile: "minimal" }, lapsTarget: 2,
     track: { total: 1000 }, player, cars: [player, rival], camMode: 0,
     dashKph: speed => speed * 3.6, setCamMode(i) { G.camMode = i; },
     camVantage: () => ({ eye: [0, 5, 1], tgt: [0, 0, 0] }) };
@@ -102,7 +102,7 @@ test("post-finish TV uses the director's car and releases the spectator display 
   assert.equal(viewer.children[1].textContent, "P2  ·  Driver B");
   assert.equal(viewer.children[2].textContent, "180 KPH");
   assert.equal(tower.querySelector(".bc-gap").textContent, "FIN");
-  assert.equal(G.hudProfile, "minimal");
+  assert.equal(G.hudPrefs.hudProfile, "minimal");
   G.state = "results";
   director.tick(0.25);
   assert.equal(document.querySelector("#bc-viewer"), null);
@@ -398,7 +398,7 @@ test("a side-of-the-bend flip mid-shot pans the TV eye: a few % of the flip a fr
 test("the director ticks after the physics step, on the pose the car is drawn at", () => {
   const game = fs.readFileSync(path.join(ROOT, "js/game.js"), "utf8");
   const body = game.slice(game.indexOf("function tickBody("));
-  const step = body.indexOf("update(PHYS_DT)"), alpha = body.indexOf("renderAlpha = clamp(physAcc / PHYS_DT"),
+  const step = body.indexOf("PhysicsConsts.fixedStep("), alpha = body.indexOf("renderAlpha = clamp(physAcc / PHYS_DT"),
     tick = body.indexOf("director.tick(dt)");
   assert.ok(step > 0 && alpha > step, "fixture: the fixed-step loop, then renderAlpha");
   assert.ok(tick > alpha, "director.tick(dt) runs after the step and renderAlpha, not before the physics");

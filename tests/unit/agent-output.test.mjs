@@ -308,6 +308,22 @@ test('fenced JSON after a prose lead-in (chrome-devtools evaluate_script) is sum
   }
 });
 
+test('a paged MCP preview withholds the cursor until the original page is read', t => {
+  const root = fixture(t);
+  const items = Array.from({ length: 15 }, (_, index) => ({ role: 'user', text: `Row ${index} ${'ordinary text '.repeat(100)}` }));
+  const body = { ok: true, items, page: { rows: items.length }, nextCursor: 'fixture-next-page', lastCommentId: 125 };
+  const original = { content: [{ type: 'text', text: JSON.stringify(body) }], structuredContent: body };
+  const preview = presentMcpResult(original, { root }).structuredContent;
+  assert.deepEqual(preview.page, { rows: 15, previewRows: 3, requiresReplay: true });
+  assert.equal(preview.summary.structuredContent.nextCursor, undefined);
+  assert.equal(preview.summary.structuredContent.lastCommentId, undefined);
+  assert.equal(JSON.stringify(preview).includes(body.nextCursor), false);
+  const restored = readOriginalMcpArtifact({ root, artifact: preview.artifact.path });
+  assert.deepEqual(restored.structuredContent, body);
+  const opaque = 'a'.repeat(4096);
+  assert.equal(summarizeOutput({ transcript: { nextCursor: opaque } }).transcript.nextCursor, opaque);
+});
+
 test('row text is cut on whole lines and keeps its paging footer; mid-size answers stay native', t => {
   const root = fixture(t);
   const rows = Array.from({ length: 300 }, (_, i) => `js/track/file${i}.js:${i + 1}:5 [use] (Mod › fn${i})`);

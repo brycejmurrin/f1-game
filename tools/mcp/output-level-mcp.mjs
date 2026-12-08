@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { presentMcpResult, readOutputArtifact, readOriginalMcpArtifact, readOutputCollection, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
+import { presentMcpResult, readSavedMcpOutput, saveOutputArtifact, validateOutputLevel } from '../agent/output.mjs';
 import { EXTERNAL_BROWSER_ENDPOINTS } from './apex-job-browser-policy.mjs';
 import { lockPayload, processBirth, publishJobFileOnce, publishJobManifest, readLock, reapStaleLock } from './job-admission.mjs';
 import { killTreeAndWait, processTree as treeOf } from '../lib/process-tree.mjs';
@@ -38,7 +38,7 @@ export const SERVER_PREFACES = {
   'playwright-official': 'Host browser (browser_*): menus and HUD (owner iPhone 15: debug-chrome phone-landscape, 852x393@3x) at http://127.0.0.1:3456/ (`node tools/serve.mjs`). browser_find beats a full snapshot. browser_close or release_browser before apex_* browser tools; never beside chrome-devtools.',
   'chrome-devtools': 'Live canvas over DevTools: __apex hooks (__apex.agentHelp() lists them), console, network, traces, heap, at http://127.0.0.1:3456/ (`node tools/serve.mjs`). One browser at a time: never beside a Playwright run or the host browser_*. release_browser frees the lock (close_page keeps the last tab).',
 };
-export const GATEWAY_INSTRUCTIONS = 'Output gateway: every tool takes outputLevel=compact(default)|diagnostic|full, presentation only (the action runs once). Saved evidence: the final-page retrieval tool (output_read; underscore-prefixed on a name collision) reads structuredContent.artifact.path or _meta["apex/agent-output"].artifact.path.';
+export const GATEWAY_INSTRUCTIONS = 'Output gateway: outputLevel=compact(default)|diagnostic|full changes presentation only. The final-page tool (output_read or its underscore-prefixed name) reads structuredContent.artifact.path or _meta["apex/agent-output"].artifact.path. If page.requiresReplay, read format:original with outputLevel:full before advancing.';
 // MCP 2025-06-18 ToolAnnotations defaults; a hint equal to its default says nothing.
 const HINT_DEFAULTS = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 // annotations.title is the older display name; Tool.title, when present, takes precedence, so an equal copy is dropped too.
@@ -68,7 +68,12 @@ function relocateSchema(original, prefix) {
   return move(original);
 }
 function resultSchema(original) {
-  return { type: 'object', anyOf: [relocateSchema(original, '#/anyOf/0'), ENVELOPE] };
+  const envelope = original.properties?.page?.properties?.rows ? {
+    ...ENVELOPE,
+    properties: { ...ENVELOPE.properties, page: { type: 'object', required: ['rows', 'previewRows', 'requiresReplay'],
+      properties: { rows: { type: 'integer' }, previewRows: { type: 'integer' }, requiresReplay: { const: true } } } },
+  } : ENVELOPE;
+  return { type: 'object', anyOf: [relocateSchema(original, '#/anyOf/0'), envelope] };
 }
 
 function inputWithLevel(schema, parameter) {
@@ -298,9 +303,10 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
   const error = (request, code, message) => { if (own(request, 'id')) send({ jsonrpc: '2.0', id: request.id, error: { code, message } }); };
   function remember(tool) {
     let parameter = 'outputLevel';
+    const sharesOutputLevel = server === 'apex-tools' && tool.name === 'apex_evidence';
     // Do not reinterpret an upstream argument, including one hidden behind a schema composition.
     const serialized = JSON.stringify(tool.inputSchema ?? {});
-    while (serialized.includes(JSON.stringify(parameter))) parameter = `_${parameter}`;
+    while (!sharesOutputLevel && serialized.includes(JSON.stringify(parameter))) parameter = `_${parameter}`;
     schemas.set(tool.name, { tool, parameter });
     while (schemas.has(retrievalName)) retrievalName = `_${retrievalName}`;
   }
@@ -416,24 +422,12 @@ function runGateway({ server, command, args = [], root = process.cwd() }) {
           if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
           return;
         }
-        if (name === retrievalName) {
-          const a = message.params?.arguments ?? {};
-          const extra = Object.keys(a).filter(k => !['artifact', 'offset', 'limit', 'outputLevel', 'format', 'pointer'].includes(k));
-          if (extra.length || (a.format !== undefined && !['page', 'collection', 'original'].includes(a.format)) || (a.pointer !== undefined && (typeof a.pointer !== 'string' || a.format !== 'collection')) || typeof a.artifact !== 'string' || (a.offset !== undefined && (!Number.isInteger(a.offset) || a.offset < 0)) || (a.limit !== undefined && (!Number.isInteger(a.limit) || a.limit < 1 || a.limit > 65536))) throw new Error('Invalid output_read arguments');
-          const level = validateOutputLevel(a.outputLevel);
-          let result;
-          if (a.format === 'original') {
-            if (level !== 'full' || a.offset !== undefined || a.limit !== undefined) throw new Error('format=original requires outputLevel=full and no offset/limit; use format=page for paged JSON evidence');
-            result = readOriginalMcpArtifact({ root, artifact: a.artifact, maxBytes: 8 * 1024 * 1024 });
-          } else {
-            const page = a.format === 'collection' ? readOutputCollection({ root, artifact: a.artifact, pointer: a.pointer, offset: a.offset, limit: a.limit }) : readOutputArtifact({ root, artifact: a.artifact, offset: a.offset, limit: a.limit, level });
-            // A byte page is the artifact's own text: send it as-is after a one-line header, never re-escaped
-            // inside a JSON string (that cost ~2.1x the original, field test 2026-10-30).
-            const { text, ...meta } = page;
-            result = a.format === 'collection' || page.encoding
-              ? { content: [{ type: 'text', text: JSON.stringify(page) }], structuredContent: page }
-              : { content: [{ type: 'text', text: `${JSON.stringify(meta)}\n${text}` }], structuredContent: page };
-          }
+        const evidenceRead = server === 'apex-tools' && name === 'apex_evidence' &&
+          schemas.has(name) && args?.operation === 'read';
+        if (name === retrievalName || evidenceRead) {
+          const readArgs = { ...args };
+          if (evidenceRead) delete readArgs.operation;
+          const result = readSavedMcpOutput(readArgs, root);
           if (own(message, 'id')) send({ jsonrpc: '2.0', id: message.id, result });
           return;
         }

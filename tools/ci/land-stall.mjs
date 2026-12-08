@@ -28,6 +28,16 @@
  *   A CAR of an open train (a `train/` PR's manifest carries the PR at its head) gets neither LAND-STALL nor
  *   STALE-GATE: the train measures it and its build never reads the car's `gate` text (2026-12-03 23:47Z: 12 of 15
  *   STALE-GATE lines were cars of open train #8500). The train PR itself keeps its own LAND-STALL line.
+ *   EXCLUDED #<n> <age>: <why>         a land PR named in the newest train's "Not in this train" list for at least
+ *                                       EXCLUDE_MIN (the train's age). It replaces that PR's LAND-STALL line.
+ *   STALL-IDLE <age>: …                 no train is open and a boardable car's gate has been green (passed, parked,
+ *                                       or refused on `retest` alone) for more than STALL_IDLE_MIN since the later of
+ *                                       its first green gate on this head and the newest train close; ONE line, each
+ *                                       car with its minutes, oldest first; cars with a line above are left out
+ *                                       (#9184 row 8).
+ *   CONFIG-WAIT <k> car(s) …            ONE line: the land cars whose gate refuses on `config` (Bryce's config-ok),
+ *                                       each with the minutes since the first such refusal on its head, for one
+ *                                       Board / Needs line (#9184 row 6b).
  *   LAND-QUEUE run <id> "<job>" queued <age>   a land.yml job still queued after QUEUE_MIN.
  *
  *   node tools/ci/land-stall.mjs           # the lines, then `= land-stall none|<k> stall(s) (…)`
@@ -40,7 +50,7 @@ import { fileURLToPath } from "node:url";
 import { DEPLOY } from "./github-api.mjs";
 import { createSnapshot } from "../lib/pr-snapshot.mjs";
 import { exitIfHelp } from "../lib/cli-args.mjs";
-import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord } from "./lib/merge-status.mjs";
+import { mergeStatus, mergeLabel, mergeFlags, trainBoardable, ageWord, refusedRows } from "./lib/merge-status.mjs";
 import { trainManifest } from "./merge-train.mjs";
 
 export const UNMOVED_MIN = 60;
@@ -50,6 +60,8 @@ export const QUEUE_MIN = 10;
 /** Minutes with no train open after which a parked gate is a STALE-GATE: land.yml's sweep (cron :17/:47) re-gates a
  *  pending older than 15 min once no train rides, so a healthy park is rewritten well inside this. */
 export const PARK_IDLE_MIN = 45;
+/** Minutes a land PR may sit in the newest train's dropped list before land-stall prints EXCLUDED. */
+export const EXCLUDE_MIN = 30;
 const TRAIN = "train/";
 const isTrain = (p) => String(p?.head?.ref || "").startsWith(TRAIN);
 /** Recent pulls of any state, newest first: the latest train/ PRs (opened, closed).
@@ -74,6 +86,28 @@ export function openTrainCars(open = []) {
 /** When the newest train/ PR in `pulls` closed (merged or not), an ISO time, else null. Pure. */
 export const lastTrainClose = (pulls = []) => pulls.filter(isTrain).map((p) => p.closed_at).filter(Boolean).sort().at(-1) || null;
 
+/** `- #<n>: <why>` rows under the train body's "## Not in this train" heading. Pure. */
+export function trainDrops(body) {
+  const lines = String(body || "").split(/\r?\n/);
+  const i = lines.findIndex((l) => l.trim() === "## Not in this train");
+  if (i < 0) return [];
+  const out = [];
+  for (const l of lines.slice(i + 1)) {
+    if (l.startsWith("## ")) break;
+    const m = /^-\s+#(\d+):\s+(.+)$/.exec(l.trim());
+    if (m) out.push({ pr: Number(m[1]), why: m[2].trim() });
+  }
+  return out;
+}
+
+/** The newest train/ PR among open and recent pulls (an open row wins over a closed row with the same number). Pure. */
+export function newestTrain(open = [], recent = []) {
+  const by = new Map();
+  for (const p of recent || []) if (isTrain(p)) by.set(p.number, p);
+  for (const p of open || []) if (isTrain(p)) by.set(p.number, p);
+  return [...by.values()].sort((a, b) => (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0) || (b.number - a.number))[0] || null;
+}
+
 /** Minutes a parked gate has gone with no train open, once past PARK_IDLE_MIN; else null. Counted from the newest
  *  train close, or from the park itself when it is newer or no close is known. `openTrains` is a Set of open train/
  *  PR numbers: any open train, or an unknown list (null), never flags. Pure. */
@@ -84,7 +118,41 @@ export function staleGate(ms, { openTrains = null, trainClosedAt = null, now = D
   return m > PARK_IDLE_MIN ? m : null;
 }
 
-const names = (pr) => (pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
+/** Minutes a green car may wait with no train open before STALL-IDLE (#9184 row 8). */
+export const STALL_IDLE_MIN = 30;
+
+/** The head's `gate` statuses, newest first, kept while `keep(status)` holds: the current unbroken run. Pure. */
+function gateRun(statuses, keep) {
+  const g = (Array.isArray(statuses) ? statuses : []).filter((s) => s?.context === "gate")
+    .sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
+  const run = [];
+  for (const s of g) { if (!keep(s)) break; run.push(s); }
+  return run;
+}
+const runSince = (run) => run.length ? Date.parse(run.at(-1).created_at || "") : NaN;
+
+/** A gate that leaves the car ready to board: passed, parked for the next train, or refused on `retest` alone (the
+ *  train re-tests it on the fold, #7837 F4). Pure. */
+export const greenGate = (s) => s?.state === "success" || (s?.state === "pending" && parkedGate({ state: "waiting", description: s.description }))
+  || (s?.state === "failure" && refusedRows(s.description).join() === "retest");
+
+/** Minutes a car has been green on this head with no train open: from the later of its first green gate in the
+ *  current run and the newest train close. Null when its newest gate is not green. Pure. */
+export function idleMinutes(statuses, trainClosedAt = null, now = Date.now()) {
+  const run = gateRun(statuses, greenGate);
+  if (!run.length) return null;
+  const since = Math.max(runSince(run) || 0, Date.parse(trainClosedAt || "") || 0);
+  return since ? (now - since) / 60000 : null;
+}
+
+/** Minutes a car's gate has refused on `config` (Bryce's config-ok) on this head, from the first such refusal in the
+ *  current run. Null when its newest gate is not a config refusal. Pure. */
+export function configWaitMinutes(statuses, now = Date.now()) {
+  const since = runSince(gateRun(statuses, (s) => s?.state === "failure" && refusedRows(s.description).includes("config")));
+  return Number.isFinite(since) ? (now - since) / 60000 : null;
+}
+
+const names = (pr) =>(pr?.labels || []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
 const minsSince = (at, now) => (now - Date.parse(at || "")) / 60000;
 
 /**
@@ -123,6 +191,20 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
     const gate = ms.state === "none" ? "no merge gate posted" : `merge gate ${mergeLabel(ms, now)}${ms.rows.length ? ` (${ms.rows.map((r) => `${r}=FAIL`).join(" ")})` : ""}`;
     out.push({ kind: "land", line: `LAND-STALL #${pr.number} unmoved ${ageWord(m)}: ${gate}${pr.auto_merge ? "; armed" : ""} — ${String(pr.title || "").slice(0, 50)}` });
   }
+  const newest = newestTrain(open, recentTrains);
+  const dropAge = newest ? minsSince(newest.created_at, now) : 0;
+  const drops = Number.isFinite(Date.parse(newest?.created_at || "")) && dropAge >= EXCLUDE_MIN
+    ? new Map(trainDrops(newest.body).map((d) => [d.pr, d.why])) : new Map();
+  for (const pr of [...open].sort((a, b) => a.number - b.number)) {
+    if (!drops.has(pr.number)) continue;
+    if (out.some((s) => s.line.startsWith(`CLEAN-UNARMED #${pr.number} `) || s.line.startsWith(`EXCLUDED #${pr.number} `))) continue;
+    const l = names(pr);
+    if (pr.draft || !l.includes("land") || l.includes("hold")) continue;
+    if (boarded.has(pr.number)) continue;
+    const idx = out.findIndex((s) => s.line.startsWith(`LAND-STALL #${pr.number} `) || s.line.startsWith(`STALE-GATE #${pr.number} `));
+    if (idx >= 0) out.splice(idx, 1);
+    out.push({ kind: "excluded", line: `EXCLUDED #${pr.number} ${ageWord(dropAge)}: ${drops.get(pr.number)}` });
+  }
   const trainOpen = open.some(isTrain);
   const cars = open.filter((p) => trainBoardable({ draft: p.draft, land: names(p).includes("land"), hold: names(p).includes("hold"), armed: !!p.auto_merge, branch: p.head?.ref }));
   if (!trainOpen && cars.length >= MIN_CARS) {
@@ -133,6 +215,18 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
       out.push({ kind: "train", line: `TRAIN-IDLE ${newest ? ageWord(m) : `> ${TRAIN_IDLE_MIN}m`}: no train opened since ${newest || "the recent page"} with ${cars.length} boardable car(s) (${shown}); read land.yml train-screen logs for \`= merge-train idle\`` });
     }
   }
+  // #9184 row 8: a green car waiting with no train open. One line for every such car, each with its minutes.
+  if (!trainOpen) {
+    const named = (n) => out.some((s) => new RegExp(`^[A-Z-]+ #${n} `).test(s.line));
+    const idle = cars.filter((p) => !named(p.number))
+      .map((p) => ({ n: p.number, m: idleMinutes(statuses[p.number], trainClosedAt, now) }))
+      .filter((c) => c.m != null && c.m > STALL_IDLE_MIN).sort((a, b) => b.m - a.m || a.n - b.n);
+    if (idle.length) out.push({ kind: "idle", line: `STALL-IDLE ${ageWord(idle[0].m)}: no train open; ${idle.length} green car(s) waiting > ${STALL_IDLE_MIN}m: ${idle.map((c) => `#${c.n} ${ageWord(c.m)}`).join(", ")}` });
+  }
+  // #9184 row 6b: the cars waiting on Bryce's config-ok, for one Board / Needs line.
+  const cfg = open.filter((p) => !p.draft && names(p).includes("land") && !names(p).includes("hold"))
+    .map((p) => ({ n: p.number, m: configWaitMinutes(statuses[p.number], now) })).filter((c) => c.m != null).sort((a, b) => b.m - a.m || a.n - b.n);
+  if (cfg.length) out.push({ kind: "config", line: `CONFIG-WAIT ${cfg.length} car(s) at config=FAIL, waiting on Bryce's config-ok: ${cfg.map((c) => `#${c.n} ${ageWord(c.m)}`).join(", ")}` });
   for (const { runId, job } of landJobs) {
     if (job?.status !== "queued") continue;
     const m = minsSince(job.created_at, now);
@@ -145,7 +239,8 @@ export function stalls({ open = [], statuses = {}, mergeable = {}, deployTip = n
 export function footer(list) {
   if (!list.length) return "= land-stall none";
   const n = (k) => list.filter((s) => s.kind === k).length;
-  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${n("train") ? "train idle" : "trains ok"}, ${n("queue")} queued)`;
+  const ex = n("excluded");
+  return `= land-stall ${list.length} stall(s) (${n("land")} land unmoved, ${n("clean")} clean-unarmed, ${n("stale-gate")} stale-gate, ${ex ? `${ex} excluded, ` : ""}${n("train") ? "train idle" : "trains ok"}, ${n("idle") ? "cars idle, " : ""}${n("config") ? "config wait, " : ""}${n("queue")} queued)`;
 }
 
 /** Gather the facts (GET only) and evaluate. `request` / `snapshot` injectable for tests. */
@@ -204,6 +299,8 @@ One line per land stall (#7837 F3), then \`= land-stall none|<k> stall(s) (…)\
   CLEAN-UNARMED #<n>  gate passed, mergeable clean, unarmed > 30 min or on a moved tip
   STALE-GATE #<n>   the \`gate\` is parked behind "a train in flight" and no train has been open for ${PARK_IDLE_MIN} min
   (a car of an open train gets no LAND-STALL or STALE-GATE line: the train measures it)
+  STALL-IDLE        no train open; green car(s) waiting more than ${STALL_IDLE_MIN} min, each with its minutes (#9184)
+  CONFIG-WAIT       one line: the land cars at config=FAIL waiting on Bryce's config-ok, with minutes (#9184)
   LAND-QUEUE        a land.yml job queued more than ${QUEUE_MIN} min
 Read-only (GET). Exit 0 none, 1 a stall, 2 bad args, 3 API/token.`);
   const bad = argv.find((a) => a !== "--json");

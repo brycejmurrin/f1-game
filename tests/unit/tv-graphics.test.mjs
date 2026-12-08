@@ -36,7 +36,7 @@ function boot() {
 test("a real Broadcast hands TvGraphics the fastest-lap holder: the banner shows once script.fastest is reached", () => {
   const { ctx, dom } = boot();
   // G.ranked as the watch puppets carry it: codes and positions, no `fastest` flag anywhere.
-  const G = { hudProfile: "broadcast", state: "race", raceT: 0, lap: 3, laps: 10,
+  const G = { hudPrefs: { hudProfile: "broadcast" }, state: "race", raceT: 0, lap: 3, laps: 10,
     ranked: [{ code: "LEC", pos: 1, prog: 3000, speed: 60 }, { code: "NOR", pos: 2, prog: 2000, speed: 60 }] };
   const script = { drivers: [{ num: 16, code: "LEC" }, { num: 4, code: "NOR" }], fastest: { num: 4, t: 50 } };
   const bc = ctx.ReplayBroadcast.create(G, {});

@@ -5,17 +5,20 @@ import vm from "node:vm";
 import { seedDom } from "../helpers/seed-dom.mjs";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 
 // scan.js builds its typed failures with NetBytes.ERR at call time, so its context carries bytes.js (LAZY_NET order).
 const scanSource = (await Promise.all(["bytes", "scan"].map((name) =>
   readFile(new URL(`../../js/net/${name}.js`, import.meta.url), "utf8")))).join("\n");
-const musicSource = await readFile(new URL("../../js/audio/music-lib.js", import.meta.url), "utf8");
+const musicSource = await readFile(new URL("../../js/audio/music-db.js", import.meta.url), "utf8") + "\n" +
+  await readFile(new URL("../../js/audio/music-lib.js", import.meta.url), "utf8");
 const apiSource = (await Promise.all(["api-transport", "api"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");
 const liveSource = (await Promise.all(["tab-utils", "live"].map((name) =>
   readFile(new URL(`../../js/data/${name}.js`, import.meta.url), "utf8")))).join("\n");
 const dataCss = await readFile(new URL("../../css/data.css", import.meta.url), "utf8");
 const audioPanelSource = await readFile(new URL("../../js/audio/panel.js", import.meta.url), "utf8");
+const audioPanelToneSource = await readFile(new URL("../../js/audio/panel-tone.js", import.meta.url), "utf8");
 const menusSource = await readFile(new URL("../../js/ui/select-screen.js", import.meta.url), "utf8");
 
 test("a skipped View Transition cannot raise unhandled animation rejections or apply the screen twice", async () => {
@@ -133,8 +136,11 @@ function audioPanelHarness({ voiceUI = false } = {}) {
       setEnabled(){}, unlock(){}, stop(){}, setVolume:v=>v, preview:ch=>{calls.push('preview:'+ch);} };
     G.announcer = {available:()=>true,enabled:()=>false,stop(){},setEnabled(){},sample(){calls.push('ann-sample');}};
   }
-  const context = vm.createContext({ GameAudio, SettingRow, Log: { info() {} }, ...extras });
+  const sandbox = { GameAudio, SettingRow, Log: { info() {} }, ...extras };
+  seedGameAudioSignalBridge(sandbox);
+  const context = vm.createContext(sandbox);
   seedDom(context);   // the closed-fold summaries paint through Dom.paintFold
+  vm.runInContext(audioPanelToneSource, context, { filename: absSrc("js/audio/panel-tone.js") });
   vm.runInContext(`${audioPanelSource}\nglobalThis.__panel = AudioPanel;`, context,
     { filename: absSrc("js/audio/panel.js") });
   return { panel: context.__panel.create(G), G, nodes, calls, writes, wired, voices, tunes, GameAudio };
@@ -307,6 +313,7 @@ test("an IndexedDB open that succeeds after timeout closes its orphan handle", a
     URL: { createObjectURL() {}, revokeObjectURL() {} }, Map,
   });
   context.window = context;
+  seedGameAudioSignalBridge(context);
   seedLog(context);
   vm.runInContext(musicSource, context);
   const init = context.MusicLib.init();
@@ -371,7 +378,10 @@ function musicLibraryFixture({ failReads = 0, failWrites = 0, deferWrites = fals
     URL: { createObjectURL: () => `blob:music-${++urlCount}`, revokeObjectURL: (url) => revoked.push(url) },
     setTimeout, clearTimeout,
   });
-  context.window = context; seedLog(context); vm.runInContext(musicSource, context);
+  context.window = context;
+  seedGameAudioSignalBridge(context);
+  seedLog(context);
+  vm.runInContext(musicSource, context);
   return { lib: context.MusicLib, rows, connections, pending, playlist, revoked, reads: () => reads, urls: () => urlCount,
     loseWrite() { loseWrites = 1; }, down(on) { down = on; } };
 }

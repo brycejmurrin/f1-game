@@ -277,163 +277,12 @@ function clearRendererStorage() {
   return removed;
 }
 
-// Boot can fail before game.js wires TopModal, HELP, or the lazy Data Hub.
-// Keep the terminal screen usable without relying on any of those late paths.
-function unavailableDiagnostics() {
-  let stored = null;
-  try { stored = localStorage.getItem("apex26.gfxBackend"); } catch (_) { stored = "storage-blocked"; }
-  const valid = stored === "webgl2" || stored === "three" || stored === "webgpu";
-  return JSON.stringify({
-    renderer: { stored, requested: valid ? stored : (stored == null ? defaultBackend() : "webgl2") },
-    browser: {
-      webgl2API: typeof WebGL2RenderingContext !== "undefined",
-      webgpuAPI: typeof navigator !== "undefined" && !!navigator.gpu,
-    },
-  }, null, 2);
-}
-async function copyUnavailableDiagnostics(text) {
-  return ApexClipboard.write(text);
-}
-function closeUnavailableDialog(dialog) {
-  if (!dialog) return;
-  dialog.hidden = true;
-  if (dialog.open && typeof dialog.close === "function") {
-    try { dialog.close(); } catch (_) { /* already closed */ }
-  }
-}
-let unavailableDefaults = null;
-function setUnavailableDefaults(defs) {
-  unavailableDefaults = defs && typeof defs === "object" ? defs : null;
-}
-function mergeUnavailableOpts(opts) {
-  if (!unavailableDefaults) return opts || {};
-  return Object.assign({}, unavailableDefaults, opts || {});
-}
-function openUnavailableDialog(dialog, closeButton, returnFocus) {
-  if (!dialog) return;
-  dialog.hidden = false;
-  if (!dialog.open && typeof dialog.showModal === "function") {
-    try { dialog.showModal(); } catch (_) { /* non-dialog harness / detached node */ }
-  }
-  if (!dialog.__apexGraphicsRecoveryWired) {
-    dialog.__apexGraphicsRecoveryWired = true;
-    if (dialog.addEventListener) dialog.addEventListener("cancel", (e) => {
-      if (e && e.preventDefault) e.preventDefault();
-      if (closeButton && closeButton.click) closeButton.click();
-      else closeUnavailableDialog(dialog);
-    });
-    if (closeButton && closeButton.addEventListener) closeButton.addEventListener("click", () => {
-      queueMicrotask(() => {
-        closeUnavailableDialog(dialog);
-        if (returnFocus && returnFocus.focus) returnFocus.focus();
-      });
-    });
-  }
-  queueMicrotask(() => { if (closeButton && closeButton.focus) closeButton.focus(); });
-}
 // Shared scrub for #nogl RETRY / USE WEBGL2 — must match applyBackend's ledger
 // reset or a strike/probe left behind makes every reload hit Graphics unavailable.
 function clearCtxLostWindowName() {
   try {
     GfxEscalation.resetReloadBudget();
   } catch (_) { /* harness */ }
-}
-function clearGfxBootRecovery({ webgl2Pick = false } = {}) {
-  try {
-    for (const k of RENDERER_LS_KEYS) {
-      if (k === "apex26.gfxBackend") continue;
-      localStorage.removeItem(k);
-    }
-    if (webgl2Pick) localStorage.setItem("apex26.gfxBackend", "webgl2");
-  } catch (_) { /* blocked storage */ }
-  try {
-    for (const k of RENDERER_SS_KEYS) sessionStorage.removeItem(k);
-  } catch (_) { /* blocked storage */ }
-  clearCtxLostWindowName();
-}
-function showUnavailable(opts) {
-  opts = mergeUnavailableOpts(opts);
-  const panel = opts.panel;
-  // APEX_SURVEY_HUD=1 (#1034): keep cockpit chrome for Wave-3 shots even when
-  // gfx is dead (ctxLost / Graphics unavailable — #1033). Do not hide #hud or
-  // leave #nogl covering the survey target.
-  const survey = typeof SurveyHud !== "undefined" && SurveyHud.armed && SurveyHud.armed();
-  if (survey) {
-    if (panel) panel.hidden = true;
-    if (opts && opts.hud) { opts.hud.hidden = false; if ("inert" in opts.hud) opts.hud.inert = false; }
-    if (opts && opts.overlay) { opts.overlay.hidden = true; if ("inert" in opts.overlay) opts.overlay.inert = false; }
-    try {
-      SurveyHud.holdChrome({
-        document: typeof document !== "undefined" ? document : null,
-        els: { hud: opts && opts.hud, overlay: opts && opts.overlay, nogl: panel },
-      });
-    } catch (_) { /* holdChrome best-effort */ }
-    return;
-  }
-  if (opts && opts.hud) { opts.hud.hidden = true; opts.hud.inert = true; }
-  if (opts && opts.overlay) { opts.overlay.hidden = true; opts.overlay.inert = true; }
-  // #loading and #race-settings (a top-layer dialog) must not sit over this fallback.
-  const get = typeof document !== "undefined" && document.getElementById;
-  if (typeof get === "function") {
-    const loading = get.call(document, "loading"); if (loading) loading.hidden = true;
-    const rs = get.call(document, "race-settings"); if (rs) rs.hidden = true;
-  }
-  if (!panel) return;
-  panel.textContent = "";
-  const body = document.createElement("div");
-  const title = document.createElement("h2");
-  const detail = document.createElement("p");
-  const actions = document.createElement("div");
-  const status = document.createElement("p");
-  const buttons = ["RETRY", "USE WEBGL2", "COPY DIAGNOSTICS", "HELP", "DATA HUB"]
-    .map((label) => { const b = document.createElement("button"); b.type = "button"; b.textContent = label; return b; });
-  const [retry, webgl, diagnostics, help, data] = buttons;
-  body.setAttribute("data-gfx-recovery", ""); actions.setAttribute("data-gfx-recovery-actions", "");
-  status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
-  title.textContent = "Graphics unavailable";
-  detail.textContent = "Apex 26 could not start a compatible graphics renderer. You can retry, select the WebGL2 fallback, or use the game’s help and data tools.";
-  retry.onclick = () => {
-    clearGfxBootRecovery();
-    try { location.reload(); } catch (_) { /* embedded host */ }
-  };
-  webgl.onclick = () => {
-    clearGfxBootRecovery({ webgl2Pick: true });
-    try { location.reload(); } catch (_) { /* embedded host */ }
-  };
-  diagnostics.onclick = async () => {
-    status.textContent = await copyUnavailableDiagnostics(unavailableDiagnostics())
-      ? "Renderer diagnostics copied." : "Could not copy diagnostics.";
-  };
-  help.onclick = () => {
-    if (!opts.helpDialog) return;
-    openUnavailableDialog(opts.helpDialog, opts.helpClose, help);
-  };
-  data.onclick = async () => {
-    data.disabled = true;
-    status.textContent = "Loading Data Hub…";
-    try {
-      const ensure = typeof opts.ensureDataHub === "function" ? opts.ensureDataHub : null;
-      const open = typeof opts.openDataHub === "function" ? opts.openDataHub : null;
-      if (!ensure || !open) {
-        status.textContent = "Data Hub could not be loaded.";
-        return;
-      }
-      let ok = false;
-      try { ok = await ensure(); } catch (_) { ok = false; }
-      if (!ok) {
-        status.textContent = "Data Hub could not be loaded.";
-        return;
-      }
-      open();
-      openUnavailableDialog(opts.dataDialog, opts.dataClose, data);
-      status.textContent = "";
-    } finally {
-      data.disabled = false;
-    }
-  };
-  actions.append(...buttons); body.append(title, detail, actions, status); panel.appendChild(body);
-  panel.hidden = false;
-  retry.focus();
 }
 
 function applyBackend(next, rb) {
@@ -868,13 +717,14 @@ function initPresentControls() {
 // fills it only for localhost / ?apex / devApi), so the full snapshot is dev-only; a player gets the
 // subset the picker can read without it: bound backend + its own state, stored pick, the warn/error log.
 function playerDiag() {
-  const safe = (fn) => { try { return fn(); } catch (e) { return { error: String((e && e.message) || e) }; } };
+  // error-object: a throw is {error}, never PerfSpans.safe's fallback; an undefined result stays undefined.
+  const safe = (fn) => PerfSpans.safeError(fn);
   return {
     when: new Date().toISOString(),
     ua: safe(() => navigator.userAgent),
     backend: safe(() => liveBackend()),
     backendState: safe(() => (typeof GLX !== "undefined" && GLX && typeof GLX.backendState === "function") ? GLX.backendState() : null),
-    renderer: safe(() => JSON.parse(unavailableDiagnostics())),
+    renderer: safe(() => JSON.parse(GfxRecovery.unavailableDiagnostics())),
     log:safe(() => (typeof Log !== "undefined" && Log.records) ? Log.records({ level: "warn", limit: 40 }) : []),
   };
 }
@@ -1017,8 +867,12 @@ if (typeof document !== "undefined") {
 // BACKENDS stays module-local (stepBackend uses it). clearGfxBootRecovery stays
 // public for recovery probes.
 return { init,
+  defaultBackend, clearCtxLostWindowName,
   nextBackend, prevBackend, applyBackend, backendLabel, readBackend, liveBackend, clearRendererStorage,
-  showUnavailable, setUnavailableDefaults, clearGfxBootRecovery,
+  // The Graphics unavailable panel lives in js/render/shared/compatibility-recovery.js (#7151 row 9); these
+  // forwards keep RendererPicker's public surface for its callers.
+  showUnavailable: (o) => GfxRecovery.showUnavailable(o), setUnavailableDefaults: (d) => GfxRecovery.setUnavailableDefaults(d),
+  clearGfxBootRecovery: (o) => GfxRecovery.clearGfxBootRecovery(o),
   RENDERER_LS_KEYS, RENDERER_SS_KEYS,
   THREE_PATHS, SHOT_MODES, readThreePath, applyThreePath, threePathLabel, liveThreeApi,
   ENV_PROBES, readEnvProbe, applyEnvProbe, envProbeLabel,

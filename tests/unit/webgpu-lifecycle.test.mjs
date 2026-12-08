@@ -8,6 +8,7 @@ import { bootGlx } from "../helpers/glx-mock.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
 import path from "node:path";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const MANIFEST = (await import("node:module")).createRequire(import.meta.url)("../../tools/manifest.cjs");
 const P = MANIFEST.PATHS;
@@ -381,11 +382,7 @@ function makeGpuHarness(opts = {}) {
         addEventListener(type, fn) { windowListeners.set(type, fn); },
       } : {}),
     },
-    localStorage: stored ? {
-      getItem: (k) => (stored.has(k) ? stored.get(k) : null),
-      setItem: (k, v) => { stored.set(k, String(v)); },
-      removeItem: (k) => { stored.delete(k); },
-    } : {
+    localStorage: stored ? makeStorage(stored) : {
       // The storage-less harness is the DESKTOP ULTRA machine: WGX reads the
       // JSON-encoded GameStore preset at module scope (ULTRA → 4×, anything
       // else 1×, unset = HIGH = 1×), and the parity tests below want the full
@@ -2249,7 +2246,27 @@ test("a JS throw in begin() strikes out to GLX only at the cap, not on frame one
   assert.equal(gfx.begin({}), false, "after the cap the backend stays down for this tab");
 });
 
-test("a minimal loss with blocked sessionStorage re-arms the boot canary instead of freezing", async () => {
+test("a minimal loss with blocked sessionStorage arms the boot canary and reloads into WebGL2 (#9038)", async () => {
+  // Without the reload the tab sat on a lost WGX: a race in progress kept a
+  // dead canvas. The armed canary makes the reload safe: renderer-boot boots
+  // WebGL2 for a load that finds it (no reload loop).
+  const storage = new Map([["apex26.gfxWgxLevel", "2"]]);
+  const session = new Map();
+  let reloads = 0, probeAtReload = null;
+  const h = makeGpuHarness({ storage, session, blockSession: true,
+    onReload: () => { reloads += 1; probeAtReload = storage.get("apex26.gfxBackendProbe"); } });
+  const gfx = await h.create();
+  gfx.resize();
+  gfx.begin({});
+  gfx.present({});
+  h.loseDevice({ reason: "unknown" });
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(session.get("apex26.gfxClaimFail"), undefined, "skip write must not stick");
+  assert.equal(probeAtReload, "webgpu", "the canary is armed BEFORE the reload, so the next load boots WebGL2");
+  assert.equal(reloads, 1, "the canary hands the tab to GLX instead of leaving a dead canvas");
+});
+
+test("with both stores blocked a minimal loss does not reload (no way to stop a loop)", async () => {
   const storage = new Map([["apex26.gfxWgxLevel", "2"]]);
   const session = new Map();
   let reloads = 0;
@@ -2258,12 +2275,30 @@ test("a minimal loss with blocked sessionStorage re-arms the boot canary instead
   gfx.resize();
   gfx.begin({});
   gfx.present({});
+  h.vm.localStorage.setItem = () => { throw new Error("blocked localStorage"); };
   h.loseDevice({ reason: "unknown" });
   await new Promise((r) => setTimeout(r, 0));
-  assert.equal(session.get("apex26.gfxClaimFail"), undefined, "skip write must not stick");
-  assert.equal(reloads, 0, "no reload when the skip cannot be armed");
-  assert.equal(storage.get("apex26.gfxBackendProbe"), "webgpu",
-    "next cold start must find the canary armed and revert to WebGL2");
+  assert.equal(reloads, 0);
+});
+
+test("a first target set that cannot allocate escalates instead of a black canvas for ever (#9038)", async () => {
+  // No previous set to keep: begin() returned false before every strike/heal
+  // path, and after TARGET_RETRY_MAX the retry latched off. Now a few failures
+  // with no set climb the ladder like a device loss (default rung: slim reload).
+  const storage = new Map();
+  const session = new Map();
+  let reloads = 0;
+  const h = makeGpuHarness({ storage, session, onReload: () => { reloads += 1; } });
+  const gfx = await h.create();
+  gfx.resize();
+  h.device.createTexture = () => { throw new Error("injected target alloc failure"); };
+  for (let i = 0; i < 10 && !reloads; i++) {
+    assert.equal(gfx.begin({}), false, "no set, no frame");
+    h.advanceTime(60000);   // past every same-size cooldown
+  }
+  assert.equal(reloads, 1, "the dead first set must escalate to a reload");
+  assert.equal(storage.get("apex26.gfxWgxLevel"), "1", "climbs to the slim rung, as a device loss does");
+  assert.match(storage.get("apex26.gfxWgxFail") || "", /target alloc/);
 });
 
 test("clean sessions heal the ladder: minimal steps back to lite after a streak", async () => {
@@ -4363,7 +4398,9 @@ for (const fullPost of [false, true]) test(`capture submission releases readback
   const declaration = fullPost ? "      const _cap = _capEncode();" : "        const cap = _capEncode();";
   const handoff = between(WGX_MAIN_SOURCE, declaration, "_softDisplayFinish(disp);") + "_softDisplayFinish(disp);";
   const outerCatch = between(WGX_MAIN_SOURCE, '        _jsStrike("present", e);', "      }\n    }\n\n    // Runs BEFORE");
-  for (const failure of ["success", "main", "shadow", "submit", "submit-destroy", "copy", "map", "work-reject", "work-throw", "no-request", "deferred"]) {
+  // "range" / "map-throw" (#9038): a throw INSIDE the map success handler, or from
+  // the sync mapAsync call, must still reject the request and free the buffer.
+  for (const failure of ["success", "main", "shadow", "submit", "submit-destroy", "copy", "map", "range", "map-throw", "work-reject", "work-throw", "no-request", "deferred"]) {
     let injected = failure;
     const original = new Error(failure);
     const buffers = [];
@@ -4375,8 +4412,8 @@ for (const fullPost of [false, true]) test(`capture submission releases readback
     const device = {
       createBuffer({ size }) {
         const b = { destroys: 0, destroy() { this.destroys++; if (injected === "submit-destroy") throw new Error("destroy failed"); }, unmap() {},
-          mapAsync: () => injected === "map" ? Promise.reject(original) : Promise.resolve(),
-          getMappedRange: () => new ArrayBuffer(size) };
+          mapAsync: () => { if (injected === "map-throw") throw original; return injected === "map" ? Promise.reject(original) : Promise.resolve(); },
+          getMappedRange: () => { if (injected === "range") throw original; return new ArrayBuffer(size); } };
         buffers.push(b); return b;
       },
       queue: {

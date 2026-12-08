@@ -16,13 +16,13 @@ import {
   writeSurveyGalleryFromReports,
   writeSurveyProgress,
 } from "../lib/track-shot-survey.mjs";
-import { prepareSurveyPlans, runSurvey } from "./lib/survey-runner.mjs";
+import { prepareSurveyPlans, runSurvey, surveyBackend } from "./lib/survey-runner.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/[\\/]$/, "");
 const argv = process.argv.slice(2);
 const helpRequested = argv.includes("--help") || argv.includes("-h");
 // --help answers before anything else is parsed or loaded (a bad --designs must not break it).
-const F = helpRequested ? null : parseFlags(argv, ["--angles", "--cold-sessions", "--count", "--designs", "--dry-run", "--fracs", "--gl", "--label",
+const F = helpRequested ? null : parseFlags(argv, ["--angles", "--backend", "--cold-sessions", "--count", "--designs", "--dry-run", "--fracs", "--gl", "--label",
   "--list-locations", "--location", "--locations", "--no-index", "--no-panel", "--out", "--plan-file", "--plan-json",
   "--preset", "--profile", "--reports", "--resume", "--save-plan", "--seed", "--select", "--tod", "--track", "--tracks",
   "--weather", "--weathers"]);
@@ -33,7 +33,7 @@ let customDesigns = null;
 
 function usage(code = 2) {
   console.error(`usage: node tools/shot/shot-survey.mjs --tracks id[,id…] [--preset scenery|quick|dual_lite|night_pass|lap|dual|inspect|full|custom]
-       [--label name] [--out dir] [--resume] [--no-panel] [--no-index] [--gl llvmpipe|swiftshader]
+       [--label name] [--out dir] [--resume] [--no-panel] [--no-index] [--backend three|webgl2] [--gl llvmpipe|swiftshader]
        [--location spa/eau-rouge|monaco/turn-1 --angles overview,reverse,overhead --weathers dry,rain]
        [--profile preview|comparison --seed N --select name,name --plan-file FILE --save-plan FILE --list-locations]
        [--locations ID,ID --designs native-collection.json --cold-sessions]
@@ -72,6 +72,7 @@ const resume = has("--resume");
 const wantPanel = !has("--no-panel");
 const wantIndex = !has("--no-index");
 const gl = flag("--gl", "");
+const backend = surveyBackend(flag("--backend", "three"));
 const tod = flag("--tod", "");
 const weather = flag("--weather", "");
 const count = flag("--count", "");
@@ -120,7 +121,7 @@ const estimateMs = [...plans.values()].reduce((sum, p) => sum + estimateSurveyMs
 
 if (dryRun) {
   console.log(JSON.stringify({
-    ok: true, dryRun: true, profile, seed, source, tracks, out: outRoot, preset: plan.preset, label: plan.label,
+    ok: true, dryRun: true, profile, backend, seed, source, tracks, out: outRoot, preset: plan.preset, label: plan.label,
     shotsPerTrack: plan.shots.length, estimateMs, resume, gl: gl || undefined, shots: plan.shots,
     plans: Object.fromEntries(plans),
   }, null, 2));
@@ -155,10 +156,16 @@ function runSession(track, outDir) {
     const child = spawn(process.execPath, [
       path.join(ROOT, "tools/shot/track-session.mjs"),
       "--serve", "--track", track, "--out", outDir, "--profile", profile, "--seed", String(seed),
+      "--backend", backend,
       '--output-root', outRoot, ...(designsFile ? ['--designs', path.resolve(ROOT, designsFile)] : []),
     ], { cwd: ROOT, env: sessionEnv(), stdio: ["pipe", "pipe", "pipe"] });
     const state = { buf: "", pending: new Map(), seq: 0, ready: false, track, out: outDir };
-    const fail = (e) => { stopSessionChild(child, state).then(() => reject(e), reject); };
+    const fail = (error) => {
+      stopSessionChild(child, state).then(
+        () => reject(error),
+        (cleanupError) => reject(Object.assign(error, { cleanupError })),
+      );
+    };
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d) => {
       state.buf += d;
@@ -168,7 +175,7 @@ function runSession(track, outDir) {
         let msg; try { msg = JSON.parse(line); } catch { continue; }
         if ("ready" in msg) {
           state.ready = !!msg.ready;
-          if (!msg.ready) fail(new Error(msg.error || "track session not ready"));
+          if (!msg.ready) fail(Object.assign(new Error(msg.error || "track session not ready"), { code: msg.code }));
           else resolve({
             child, state, boot: msg,
             send(cmd, timeoutMs = 240000) {
@@ -211,8 +218,8 @@ const realHost = {
       return sess;
     }
     const switched = await sess.send({ track, out: outDir });
-    if (!switched.ok) throw new Error(switched.error || "track switch failed");
-    sess.record = { ...switched, reusedSession: true, bootMs: 0, profile, diagnostics: sess.boot.diagnostics };
+    if (!switched.ok) throw Object.assign(new Error(switched.error || "track switch failed"), { code: switched.code });
+    sess.record = { ...sess.boot, ...switched, reusedSession: true, bootMs: 0 };
     return sess;
   },
   async close() {
@@ -227,23 +234,24 @@ const host = process.env.APEX_SURVEY_HOST_MODULE
   ? (await import(pathToFileURL(path.resolve(process.env.APEX_SURVEY_HOST_MODULE)).href)).default({ outRoot })
   : realHost;
 const run = await runSurvey({
-  tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, seed, source,
+  tracks, plans, outRoot, resume, wantPanel, wantIndex, profile, backend, seed, source,
   gpu: sessionEnv().APEX_GPU, coldSessions: has("--cold-sessions"), estimateMs,
 }, host);
-const { trackResults, hardFail, compareIndex } = run;
+const { trackResults, hardFail, compareIndex, cleanupError } = run;
 
 writeSurveyProgress(outRoot, {
   state: surveyTerminalState(trackResults, hardFail), tracks, trackResults: trackResults.map((t) => ({
-    track: t.track, captured: t.captured, failed: t.failed, error: t.error,
+    track: t.track, captured: t.captured, failed: t.failed, unattempted: t.unattempted?.length, error: t.error,
   })),
-  compareIndex, estimateMs,
+  compareIndex, estimateMs, cleanupError,
 });
 
 const summary = {
   ok: !hardFail && trackResults.every((t) => !t.error && (t.captured > 0 || t.skipped)),
-  tracks, out: outRoot, preset: plan.preset, label: plan.label, source, profile, seed,
-  estimateMs, compareIndex, trackResults,
-  hint: hardFail
+  tracks, out: outRoot, preset: plan.preset, label: plan.label, source, profile, backend, seed,
+  estimateMs, compareIndex, trackResults, cleanupError,
+  hint: cleanupError ? "Confirm browser teardown before retrying. Check progress.json / findings.json."
+    : hardFail
     ? "Retry with --resume to skip finished cells; check progress.json / findings.json."
     : "Open index.html (or per-track galleries); watch progress.json during long runs.",
 };

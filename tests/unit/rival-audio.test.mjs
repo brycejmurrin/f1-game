@@ -17,12 +17,14 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 
 const LAP = 1000;
 
 function load(globals = {}) {
   const sb = { Math, Array, Object, Number, console, ...globals };
   sb.window = sb;
+  seedGameAudioSignalBridge(sb);
   const ctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
@@ -126,6 +128,7 @@ test("mobile engine voice cap keeps car→slot stable across a rank swap (BUGS M
   const sb = { Math, Array, Object, Number, console, GLX: { isMobile: true, mobileTier: true },
     GameAudio: { rivalVoiceCount: () => 2 } };
   sb.window = sb;
+  seedGameAudioSignalBridge(sb);
   const ctx = vm.createContext(sb);
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/core/mat4.js"), "utf8"), ctx, { filename: absSrc("js/core/mat4.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/physics/consts.js"), "utf8"), ctx, { filename: absSrc("js/physics/consts.js") });
@@ -387,7 +390,7 @@ const CHASE_PAN_FIXTURES = [
   { lat: -2, arc: 50, pan: 0.85 * (-2 / 53) },
 ];
 
-const ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"]
+const ENGINE_SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"]
   .map((f) => fs.readFileSync(path.join(ROOT, f), "utf8")).join("\n").replace(/^const\b/gm, "var");
 
 function bootRivalPanEngine(basisRef) {

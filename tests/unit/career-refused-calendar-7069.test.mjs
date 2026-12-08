@@ -14,6 +14,7 @@ import vm from "node:vm";
 import { i18nStub } from "../helpers/i18n-stub.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const SEASON = ["a", "b", "c", "d"].map((id) => ({ id }));
 
@@ -22,7 +23,7 @@ function boot() {
   const ctx = vm.createContext({ I18n: i18nStub(),
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise,
     isNaN, isFinite, parseInt, console, queueMicrotask, setTimeout, clearTimeout,
-    localStorage: { getItem: (k) => (disk.has(k) ? disk.get(k) : null), removeItem: (k) => disk.delete(k), setItem: (k, v) => disk.set(k, String(v)) },
+    localStorage: makeStorage(disk),
     window: { addEventListener() {} },
     Log: { warn() {}, info() {} },
     Teams: {
@@ -64,6 +65,7 @@ test("row 10: Race starts keeps each closed season's own calendar length", () =>
   const { Career, ctx } = boot();
   const c = Career.data();
   c.results = [{ p: 1 }, { p: 2 }, { p: 3 }, { p: 4 }];   // a 4-round season
+  c.season.round = Career.roundsTotal();   // rollover() archives only a finished season (#9049 B1)
   Career.rollover();
   assert.equal(Career.data().tally.seasons, 1);
   assert.equal(Career.tallyOf(Career.data()).starts, 4);

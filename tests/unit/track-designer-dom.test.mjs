@@ -845,6 +845,8 @@ test("arrow nudges coalesce into one UNDO; arrows pass to MenuNav with nothing s
   const b = bootScreen();
   const win = [];
   b.ctx.addEventListener = (type, fn, cap) => win.push({ type, fn, cap });   // window === the VM global here
+  // The file menu's Escape is a TopModal claim, asked from modal.js's one window-capture listener.
+  b.ctx.TopModal = { claimEscape: (fn) => win.push({ type: "keydown", fn, cap: true, claim: true }) };
   openGreen(b);
   const canvas = b.root.querySelector("canvas");
   const key = (k) => { const e = { type: "keydown", key: k }; b.dom.dispatch(canvas, e); return e; };
@@ -874,6 +876,7 @@ test("arrow nudges coalesce into one UNDO; arrows pass to MenuNav with nothing s
   // B on a pad arrives as `cancel` on the dialog; Escape as a keydown. Window capture runs first.
   const back = win.filter((l) => l.cap && (l.type === "cancel" || l.type === "keydown"));
   assert.equal(back.length, 3, "file-menu Escape plus canvas Escape/cancel are captured before modal dismissal");
+  assert.equal(back.filter((l) => l.claim).length, 1, "the file menu claims Escape through TopModal.claimEscape");
   const cancel = { type: "cancel", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } };
   back.find((l) => l.type === "cancel").fn(cancel);
   assert.equal(cancel.defaultPrevented, true); assert.equal(cancel.stopped, true, "the screen's close door never sees it");
@@ -1829,6 +1832,7 @@ test("elevation: presets + node height undo/redo; strip selects a point; Escape 
   const b = bootScreen();
   const win = [];
   b.ctx.addEventListener = (type, fn, cap) => win.push({ type, fn, cap });
+  b.ctx.TopModal = { claimEscape: (fn) => win.push({ type: "keydown", fn, cap: true, claim: true }) };
   const kinds = [];
   const dbg = b.ctx.Log.debug;
   b.ctx.Log.debug = (ns, msg) => { const m = /designer edit: (\S+)/.exec(String(msg)); if (m) kinds.push(m[1]); };

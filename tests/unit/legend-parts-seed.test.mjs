@@ -23,6 +23,7 @@ import vm from "node:vm";
 import { seedSaveMigrate } from "../helpers/seed-save-migrate.mjs";
 import { loadParts } from "../../tools/car/parts-sweep.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const P = loadParts();
 
@@ -50,7 +51,7 @@ function boot(sel = { teamIdx: 0, driverIdx: 0 }, over = {}) {
     getEls: () => ({}), getTeamIdx: () => sel.teamIdx, setTeamIdx() {},
     getDriverIdx: () => sel.driverIdx, setDriverIdx() {}, buildSelect() {}, buildSetup() {},
     isCarsetupVisible: () => false, hexToRgb: () => [0, 0, 0], rgbToHex: () => "#000",
-    hexToArr: () => [0, 0, 0], clamp: (v) => v,
+    clamp: (v) => v,
     getLivDraftOverride: () => null, setLivDraftOverride() {},
     ...over,
   });
@@ -180,7 +181,7 @@ test("MY TEAM preview invalidates the decal atlas as the livery changes, not onl
   const d = fakeDialog();
   let draft = null;
   const { ct, invalidated } = boot({ teamIdx: 0, driverIdx: 0 }, {
-    $: d.el, hexToRgb: (h) => h, rgbToHex: (a) => a, hexToArr: (h) => h,
+    $: d.el, hexToRgb: (h) => h, rgbToHex: (a) => a,
     DEFAULT_CUSTOM: { id: "custom", name: "My Team", short: "YOU", color: "#111111", color2: "#222222",
       drivers: [{ name: "N", code: "YOU", num: 7 }], livery: {} },
     getEls: () => ({ customize: {} }), setLivDraftOverride: (v) => { draft = v; },
@@ -209,7 +210,7 @@ test("MY TEAM preview busts the mesh only for a changed draft, and debounces the
   const d = fakeDialog();
   let busts = 0;
   const { ct, ctx } = boot({ teamIdx: 0, driverIdx: 0 }, {
-    $: d.el, hexToRgb: (h) => h, rgbToHex: (a) => a, hexToArr: (h) => h,
+    $: d.el, hexToRgb: (h) => h, rgbToHex: (a) => a,
     DEFAULT_CUSTOM: { id: "custom", name: "My Team", short: "YOU", color: "#111111", color2: "#222222",
       drivers: [{ name: "N", code: "YOU", num: 7 }], livery: {} },
     getEls: () => ({ customize: {} }), spMeshBust: () => { busts++; },
@@ -244,8 +245,7 @@ test("MY TEAM preview busts the mesh only for a changed draft, and debounces the
 // #1289 seedLegendParts reads the RAW key (a miss is a miss); strict from here.
 test("a fresh install's Legends seat 0 builds the period car, not the shipped sheet", () => {
   const disk = new Map();
-  const localStorage = { getItem: (k) => (disk.has(k) ? disk.get(k) : null), setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k), clear: () => disk.clear(), key: (i) => [...disk.keys()][i] ?? null, get length() { return disk.size; } };
+  const localStorage = makeStorage(disk);
   const ctx = vm.createContext({ console, Object, Math, Array, String, Number, JSON, Date, Map, Set, Error, localStorage,
     document: { querySelector: () => null } });
   ctx.window = ctx; ctx.globalThis = ctx;
@@ -266,7 +266,7 @@ test("a fresh install's Legends seat 0 builds the period car, not the shipped sh
     invalidateDecalTextures() {}, invalidateCustomMeshCaches() {}, spMeshBust() {},
     getSoundOn: () => false, GameAudio: { uiTick() {} }, getEls: () => ({}),
     getTeamIdx: () => 0, setTeamIdx() {}, getDriverIdx: () => 0, setDriverIdx() {}, buildSelect() {}, buildSetup() {},
-    isCarsetupVisible: () => false, hexToRgb: () => [0, 0, 0], rgbToHex: () => "#000", hexToArr: () => [0, 0, 0],
+    isCarsetupVisible: () => false, hexToRgb: () => [0, 0, 0], rgbToHex: () => "#000",
     clamp: (v) => v, getLivDraftOverride: () => null, setLivDraftOverride() {},
   });
   ct.syncLegendsTeam(0);                       // Legends seat 0 on a fresh store

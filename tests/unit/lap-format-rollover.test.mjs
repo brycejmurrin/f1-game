@@ -55,10 +55,16 @@ test("the metrics overlay clock rounds before it splits", () => {
   assert.equal(fmtTime(null), "—");
 });
 
+// The replay pair delegates to Dom.fmtLap(+t, "—", 3, true) since #9207: evaluate the module whole over a real Dom.
+function realReplayFmtLap() {
+  const ctx = seedDom(vm.createContext({ Math, isFinite, M4: { clamp: (v, a, b) => Math.max(a, Math.min(b, v)) }, PaceMath: { V_FALLBACK: 80 } }));
+  seedLog(ctx);
+  vm.runInContext(read("js/race/real-replay.js"), ctx, { filename: absSrc("js/race/real-replay.js") });
+  return vm.runInContext("RealReplay", ctx).fmtLap;
+}
+
 test("the replay's lap clock rounds before it splits", () => {
-  const line = read("js/race/real-replay.js").match(/^ *(function fmtLap\(t\) \{.*?\})(?: *\/\/.*)?$/m);   // a one-liner: fnSource would run past it
-  assert.ok(line, "real-replay.js still declares fmtLap on one line");
-  const fmtLap = evalFn(line[1]);
+  const fmtLap = realReplayFmtLap();
   assert.equal(fmtLap(119.9996), "2:00.000");
   assert.equal(fmtLap(112.263), "1:52.263");
   assert.equal(fmtLap(0), "—");
@@ -67,7 +73,8 @@ test("the replay's lap clock rounds before it splits", () => {
 test("the track designer's estimate rounds before it splits", () => {
   const line = read("js/editor/designer.js").match(/^ *const fmtLap = (.*);.*$/m);
   assert.ok(line, "designer.js still declares fmtLap on one line");
-  const fmtLap = evalFn(line[1]);
+  const ctx = seedDom(vm.createContext({ Math, isFinite }));
+  const fmtLap = vm.runInContext("(" + line[1] + "\n)", ctx, { filename: absSrc("js/editor/designer.js") });
   assert.equal(fmtLap(119.96), "2:00.0");
   assert.equal(fmtLap(81.23), "1:21.2");
   assert.equal(fmtLap(0), "—");
@@ -127,7 +134,8 @@ test("the Daily history prints laps as m:ss.mmm", () => {
   assert.equal(rows[1].text, "Day best (legacy / mixed classes): 2:00.000");
 });
 
-// #6614 gardener carve 8: Dom.fmtLap is home; real-race-script and real-replay copies stay (m: prefix under a minute, numeric strings).
+// #6614 gardener carve 8: Dom.fmtLap is home. #9207: the real-race-script and real-replay copies became
+// Dom.fmtLap(+t, "—", 3, true); their rows below are unchanged (m: prefix under a minute, numeric strings).
 const FMT_LAP_EDGE = [
   -1, -0, 0, 0.0005, 0.9995, 58.402, 59.9996, 60, 3599.9996, NaN, Infinity, null, undefined, "58.4",
 ];
@@ -146,7 +154,7 @@ test("#6614 Dom.fmtLap golden edge values (home)", () => {
 });
 
 test("#6614 real-race-script fmtLap golden edge values (copy; Infinity guard)", () => {
-  const ctx = vm.createContext({ Math, Number, String, Array, Object, isFinite, Date, SeasonCal: { REAL_2026: [] } });
+  const ctx = seedDom(vm.createContext({ Math, Number, String, Array, Object, isFinite, Date, SeasonCal: { REAL_2026: [] } }));
   evalRealRace(ctx);
   const fmtLap = (v) => { ctx.__v = v; return vm.runInContext("DataRealRaceScript.fmtLap(__v)", ctx); };
   edgeTable("DataRealRaceScript.fmtLap", fmtLap,
@@ -155,9 +163,7 @@ test("#6614 real-race-script fmtLap golden edge values (copy; Infinity guard)", 
 });
 
 test("#6614 real-replay fmtLap golden edge values (copy; Infinity guard)", () => {
-  const line = read("js/race/real-replay.js").match(/^ *(function fmtLap\(t\) \{.*?\})(?: *\/\/.*)?$/m);
-  assert.ok(line, "real-replay.js still declares fmtLap on one line");
-  const fmtLap = evalFn(line[1]);
+  const fmtLap = realReplayFmtLap();
   edgeTable("RealReplay.fmtLap", fmtLap,
     ["—", "—", "—", "0:00.001", "0:01.000", "0:58.402", "1:00.000", "1:00.000", "60:00.000",
       "—", "—", "—", "—", "0:58.400"]);

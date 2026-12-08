@@ -14,12 +14,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { withM4 } from "../helpers/mat4-vm.mjs";
 import { gameSource, GAME_REL } from "../helpers/game-source.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const read = (p) => fs.readFileSync(path.join(ROOT, p), "utf8");
 
 function stubEl(extra = {}) {
@@ -186,7 +184,8 @@ test("#7696 game.js: a garage skip ends the drive-out only; raceIntro then flies
     menuWorld: () => true, introBuild: () => false, introWarm: () => false, introGarage: () => false, studioReady() {}, sheetRelease() {},
     menuGridCars() {}, applyRaceSettings() {}, reloadFlybyShots() {}, menuKey: () => "k",
     realRace: { intro: () => null }, gfx: { warming: () => false }, DevFlags: { get: () => false },
-    RaceEntryProfile: { mark: (m) => calls.push("mark:" + m), spanAsync: (_n, fn) => fn(), softwareRaster: () => false },
+    RaceEntryProfile: { mark: (m) => calls.push("mark:" + m), spanAsync: (_n, fn) => fn() },
+    PerfGov: { softwareRaster: () => false },
     FlybySeq: { setPlayerSlot() {}, vary: () => [], DEFAULT: [], withoutSlot: (s) => s, withoutGrid: (s) => s, setDuration() {}, warm() {}, reset() {} },
     loadingInfo: () => ({}), loadingScreen: { nextFlyMs: () => 24000, run: (_info, go) => { calls.push("flyby"); c.flybyGo = go; } },
     Log: { warn() {} },

@@ -1,0 +1,91 @@
+name: Revert-first on a red tip
+
+# REVERT-FIRST (#6913 phase 4, Bryce's "A" 2026-11-26; batch #7048, umbrella #8022 PR 4). When a pages.yml tip run
+# goes red on CODE, this job reverts the merge that turned the tip red: it pushes `revert/<sha12>` (the red tip plus
+# one revert commit; a train's merge is reverted whole) and opens it as a PR carrying `deploy:red` and `land`. The
+# head contains the red sha, so merge-gate's fixer route (1) passes `base` once the PR's own CI is green, and land.yml
+# lands it like any PR. Every reverted PR (the train and each car) gets a comment with the re-land recipe.
+#
+# Every stand-down is in tools/ci/revert-red.mjs `decide` (pure, tests/unit/revert-red.test.mjs): not a code red,
+# Bryce's `dispatch:merge-pause` set, the tip moved on, a revert PR already open, no PR merge to revert, a revert of
+# a revert, or the first parent already red.
+#
+# Trigger (D-054): `workflow_run`, never `pull_request_target`. Trust: workflow_run runs the default branch's copy
+# of this file, and the job checks out the deploy branch (trusted, no PR code); no field of the finished run is
+# interpolated into a script: its id reaches the tool as an env value and the rest is read back over REST.
+#
+# Token: the push uses GITHUB_TOKEN (contents: write; only `revert/*` is pushed, never the deploy branch). A PR
+# opened with GITHUB_TOKEN starts no CI, so the PR opens through .github/actions/open-bot-pr with LAND_TOKEN (its
+# pull_request run starts); without LAND_TOKEN that action dispatches ci.yml on the branch ("workflow_dispatch and
+# repository_dispatch events always create workflow runs": https://docs.github.com/en/actions/concepts/security/github_token).
+
+on:
+  workflow_run:   # zizmor: ignore[dangerous-triggers] the default branch's file, the deploy branch's checkout, no field of the run is interpolated or run
+    workflows: ["Deploy to GitHub Pages"]
+    types: [completed]
+    branches: [claude/f1-game-project-26h3ng]
+
+permissions: {}
+
+# Serialised, never cancelled: two reds finishing together must not open two reverts.
+concurrency:
+  group: revert-red
+  cancel-in-progress: false
+
+jobs:
+  revert:
+    name: Revert the merge that turned the tip red
+    if: >-
+      github.event.workflow_run.conclusion != 'success'
+      && github.event.workflow_run.conclusion != 'cancelled'
+      && github.event.workflow_run.head_branch == 'claude/f1-game-project-26h3ng'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # LAND_TOKEN can be scoped to the deploy branch in this environment; until then the repo secret serves.
+    environment:
+      name: land
+      deployment: false
+    permissions:
+      contents: write        # push revert/<sha12>
+      pull-requests: write
+      issues: write          # the comments on the reverted PRs; open-bot-pr's fallback issue
+      actions: write         # open-bot-pr's ci.yml dispatch when LAND_TOKEN is unset
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1   # zizmor: ignore[artipacked] this job pushes revert/<sha12>
+        with:
+          ref: claude/f1-game-project-26h3ng
+          fetch-depth: 2   # the tip and its parents: `git revert -m 1` needs both trees
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Decide, then push the revert branch
+        id: revert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          DEPLOY_BRANCH: claude/f1-game-project-26h3ng
+        run: node tools/ci/revert-red.mjs --apply
+
+      - name: Open the revert PR
+        if: steps.revert.outputs.branch != ''
+        uses: ./.github/actions/open-bot-pr
+        with:
+          branch: ${{ steps.revert.outputs.branch }}
+          title: ${{ steps.revert.outputs.title }}
+          body: ${{ steps.revert.outputs.body }}
+          labels: ${{ steps.revert.outputs.labels }}
+          issue-title: "revert PR needs a hand (revert-red)"
+          what: revert-first
+          pr-token: ${{ secrets.LAND_TOKEN }}
+          github-token: ${{ github.token }}
+
+      - name: Tell the reverted PRs
+        if: steps.revert.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_BRANCH: claude/f1-game-project-26h3ng
+        run: node tools/ci/revert-red.mjs --notify

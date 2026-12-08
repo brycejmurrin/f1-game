@@ -72,9 +72,11 @@ var PitLane = (function () {
     let zone = null, zoneFor = null;
     // STRATEGY (#7883 R10) lives in js/race/pit-strategy.js: it reads the lane through the hoisted declarations
     // handed over here, and its members are this instance's (the return below), unchanged for every caller.
+    // The tyre own/pick half (ownedTyres, pickFor, aiClassFor: #9280) went with it.
     const { planFor, twoCompoundApplies, lapsToFlag, owesCompound, compoundDue, pinnedStops, setPinnedStops, lossS, lossAt,
-      planInfo, nextCode, windowOf, replan, stepBegin, stepEnd, flagNow, recommendedTread, think } = PitStrategy.create(G,
-      { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, aiClassFor, arm, toEntry, cautionLevel });
+      planInfo, nextCode, windowOf, replan, stepBegin, stepEnd, flagNow, recommendedTread, think,
+      ownedTyres, ownedRecords, pickFor, aiClassFor } = PitStrategy.create(G,
+      { z, enabled, limit, estimate, nextFor, nextSlot, refreshAiNext, setNext, arm, toEntry, cautionLevel });
 
     /** The plan's class for the stop this car is on or heading to. In the box
      *  before the fit, pitStops already counts THIS stop (slot = pitStops);
@@ -942,8 +944,8 @@ var PitLane = (function () {
       // pre-line box) lands in the final lap, and clearing it there ends in applyCompoundRule's DSQ.
       // The leader's flag is the same last lap for a lapped car still owing it: same exemption, and the
       // per-step flagNow() memo rather than a field scan per armed AI per tick.
-      if (!c.human && c.pitArmed && st === "none" && !owesCompound(c) &&
-          ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow())) clearArm(c);
+      if (!c.human && c.pitArmed && st === "none" &&
+          ((G.lapsTarget > 0 && (c.lap || 0) >= G.lapsTarget) || flagNow()) && !owesCompound(c)) clearArm(c);
       const zz = z(), L = zoneFor.total;   // zoneFor IS G.track here: enabled() above saw z() non-null (one façade read, PERF-HUNT-2 S7)
       if (st === "out" && c.pitOutT > 0) c.pitOutT = Math.max(0, c.pitOutT - dt);   // the GO chip's clock
       // Every plan is re-cut once per lap (replan): the player's reference, and
@@ -1074,102 +1076,6 @@ var PitLane = (function () {
       }
     }
 
-    // ── ALLOCATION ───────────────────────────────────────────────────────────
-    // §6's opportunity, and it needs no new system: real F1 gives each driver
-    // 13 sets to allocate across a weekend, Apex has no practice sessions to
-    // allocate across — but career already tracks WHICH PARTS YOU OWN. So a
-    // stop may fit any compound the player owns, and the career economy becomes
-    // the allocation rule for free. A player who bought only hypersofts has a
-    // fast car and no strategy; one who owns a hard and a soft has a choice.
-
-    /** The tyre rows this car may fit: everything, or what career says it owns. */
-    let tyreCat;   // the catalog row never moves after load: one find per session
-    function ownedTyres() {
-      const cat = tyreCat || (tyreCat = Parts.CATALOG.find(function (x) { return x.id === "tyres"; }));
-      const opts = (cat && cat.options) || [];
-      const team = G.player && G.player.team;
-      // Career.owned() is null outside a career, and null for another team's
-      // car, so this is already the quick-race answer: every row is available.
-      const own = team && typeof Career !== "undefined" && Career.owned
-        ? Career.owned(team.id) : null;
-      return own ? opts.filter(function (o) { return own.has(o.id); }) : opts;
-    }
-
-    // pickFor runs on every 10 Hz HUD tick (planInfo → nextCode → nextFor),
-    // and it built a record per owned row each time. Records are pure of their
-    // catalog row, so they are rebuilt only when the owned rows change; the
-    // pick itself is memoised per car on every input it reads. Callers never
-    // mutate the returned record (fit stores it as c.tyre, read-only).
-    const recMemo = { tyres: null, rows: null, recs: null }, pickMemo = new WeakMap();
-    function ownedRecords(tyres) {
-      const rows = ownedTyres(), m = recMemo;
-      let same = m.tyres === tyres && !!m.rows && m.rows.length === rows.length;
-      for (let i = 0; same && i < rows.length; i++) same = m.rows[i] === rows[i];
-      if (!same) { m.tyres = tyres; m.rows = rows.slice(); m.recs = rows.map(function (o) { return tyres.optionRecord(o); }); }
-      return m.recs;
-    }
-    /** The set a stop should fit for this car — a TyreModel record, or null. */
-    function pickFor(c) {
-      const tyres = G.tyres;
-      if (!tyres || !c) return null;
-      const want = recommendedTread(c);
-      const list = ownedRecords(tyres), log = c.tyreLog;
-      const rule = want === 0 && twoCompoundApplies() && typeof SportingRegs !== "undefined";
-      // pitStops already counts this box; until fitting, it is THIS stint.
-      const plan = c.pitPlan, cls = plan && plan.seq ? nextSlot(c, plan) : null;
-      const lapsLeft = Math.max(1, lapsToFlag(c));
-      let mask = 0;   // which sets reach the flag: the only way planLaps (level, circuit, lapsTarget) enters
-      for (let i = 0; i < list.length && i < 30; i++) if (tyres.planLaps(list[i].life, G.lapsTarget) >= lapsLeft) mask |= 1 << i;
-      const logLen = rule && log ? log.length : -1, logLast = logLen > 0 ? log[logLen - 1] && log[logLen - 1].code : null;
-      let m = pickMemo.get(c);
-      if (m && list.length <= 30 && m.recs === list && m.want === want && m.rule === rule && m.log === log && m.logLen === logLen
-        && m.logLast === logLast && m.cls === cls && m.mask === mask) return m.out;
-      const out = pickUncached(c, tyres, want, list, rule, log, cls, lapsLeft);
-      if (!m) pickMemo.set(c, m = {});
-      m.recs = list; m.want = want; m.rule = rule; m.log = log; m.logLen = logLen; m.logLast = logLast; m.cls = cls; m.mask = mask; m.out = out;
-      return out;
-    }
-    function pickUncached(c, tyres, want, list, rule, log, cls, lapsLeft) {
-      // TREAD FIRST, and it is not a preference. The wrong tread costs whole
-      // seconds a lap and no compound choice makes that up. A career save that
-      // owns no wet tyre still gets one, from the class ladder: the alternative
-      // is a player who literally cannot respond to the weather, which is the
-      // "no recourse" docs/PHYSICS.md warned about, reintroduced by an economy.
-      let right = list.filter(function (r) { return (r.tread || 0) === want; });
-      if (!right.length) {
-        const tc = TyreModel.classForTread(want);
-        return tc ? tyres.classRecord(tc) : (list[0] || null);
-      }
-      // THE RULE BEFORE THE STOPWATCH. A car that still owes its second dry
-      // compound must not be refitted with the letter it has run: "the fastest
-      // set that reaches the flag" picked a Super Soft off a Soft — "S" twice —
-      // and endRace disqualified the player for obeying AUTO. Only when a set
-      // of another letter is owned; a garage of one letter cannot comply.
-      if (rule && SportingRegs.compoundShort(log)) {
-        const ran = new Set((log || []).map(function (e) { return e && e.code; }));
-        const fresh = right.filter(function (r) { return !ran.has(r.code); });
-        if (fresh.length) right = fresh;
-      }
-      // …and THE PLAN'S LETTER, when it names one: the HUD and the engineer say
-      // "BOX L12 H", so the crew fits an H unless the rule above forbids it.
-      const code = cls && TyreModel.AI_CLASS[cls] ? TyreModel.AI_CLASS[cls].code : null;
-      const planned = code ? right.filter(function (r) { return r.code === code; }) : [];
-      if (planned.length) right = planned;
-      // Then the strategist's rule: the FASTEST set that still reaches the
-      // flag. Softer is faster and shorter-lived, so among the sets that go the
-      // distance take the shortest-lived one; if nothing reaches, take the set
-      // that gets closest and accept that there is another stop coming.
-      const lasts = right.filter(function (r) {
-        return tyres.planLaps(r.life, G.lapsTarget) >= lapsLeft;
-      });
-      const pool = lasts.length ? lasts : right;
-      return pool.reduce(function (best, r) {
-        if (!best) return r;
-        return lasts.length ? (r.life < best.life ? r : best)
-                            : (r.life > best.life ? r : best);
-      }, null);
-    }
-
     // A selected compound is a preference, not permission to fit the wrong
     // tread after the weather changes. Resolve it once for every surface that
     // names or fits the set, so the entry radio, armed cue and crew agree.
@@ -1194,7 +1100,7 @@ var PitLane = (function () {
       const next = nextFor(c), from = c.tyre ? c.tyre.id : "none";
       G.tyres.fit(c, next || (c.tyreOpt ? G.tyres.optionRecord(c.tyreOpt) : G.tyres.classRecord(c.tyreClass || "medium")));
       Log[c.local ? "info" : "debug"]("race", "Pit tyres fitted car=" + c.code + " lap=" + c.lap + " stop=" + (c.pitStops || 0) + " tyre=" + from + "->" + (c.tyre ? c.tyre.id : "none"));
-      c.pitNext = null;
+      c.pitNext = null; AiPitWall.alignPlan(c, G.lapsTarget);   // an off-plan (weather) stop joins the plan (#9139 H2)
       // No banner here: this runs as the car STOPS, and "GO GO GO" at the start
       // of the hold was a lie for the whole of it. The release says it (release).
     }
@@ -1202,22 +1108,6 @@ var PitLane = (function () {
     /** The compound this car will fit at its next stop (a TyreModel record). */
     function setNext(c, record) { if (c) c.pitNext = record || null; }
 
-    /** The AI class a stop fits. A weather stop fits what the WEATHER wants; any
-     *  other stop follows the plan. Without the first branch a car pits, fits
-     *  another slick, is still wrong, and pits again — a stop every lap. */
-    function aiClassFor(c, wantTread, wrongTread) {
-      const wetCls = TyreModel.classForTread(wantTread);
-      const lifeLaps = (cls) => G.tyres.planLaps(TyreModel.AI_CLASS[cls].life, G.lapsTarget);
-      const lapsLeft = Math.max(1, lapsToFlag(c));
-      // In the box before the fit pitStops already counts THIS stop (pickFor / nextCode's own slot).
-      const plan = c.pitPlan, planned = plan && plan.seq ? nextSlot(c, plan) : null;
-      // …and in a wet race EVERY stop fits the wet tread: the plan's classes are
-      // dry, so a planned stop on inters bolted on a slick, which was then the
-      // wrong tread, and the car pitted again a lap later.
-      return wrongTread ? (wetCls || AiStrategy.compoundFor(lapsLeft, lifeLaps))
-           : wantTread > 0 && wetCls ? wetCls
-           : (planned || AiStrategy.compoundFor(lapsLeft, lifeLaps));
-    }
     /** An armed AI whose tread stopped matching the road (wetness crossed a
      *  threshold between the arm and the box: routine in a mixed arc) is
      *  re-chosen from the AI class ladder, so serviceCar never falls back to

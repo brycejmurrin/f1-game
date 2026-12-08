@@ -423,23 +423,58 @@ const CircuitKit = (function () {
   // Far-horizon mountain shared by the circuits that spell the same closure.
   // The caller keeps rough, the forest tint and the ground rule (groundAt, or
   // raw terrainYAt with a null fallback to the anchor height). Snowline stays
-  // 2: these backdrops are woodland and pasture, not alpine.
+  // 2: these backdrops are woodland and pasture, not alpine. An optional rock
+  // tint (mosport) is passed only when given, copied fresh like forest.
   // Not a key of create(): that list is the nine facilities, and the scenery
   // wrap shifts a facility spec's frac. This uses the caller's anchor and K,
   // which are already wrapped.
   function farHill(tune) {
-    const forest = tune.forest;
+    const forest = tune.forest, rock = tune.rock;
     return function (frac, side, dist, w, h, dy) {
       const a = tune.anchor(tune.K(frac), side, dist).c;
       const y = tune.ground(a);
-      tune.mountain(a[0], a[2], y + dy, w, h, {
-        rough: tune.rough,
-        snowline: 2,
-        forest: [forest[0], forest[1], forest[2]],
-      });
+      const opts = { rough: tune.rough, snowline: 2, forest: [forest[0], forest[1], forest[2]] };
+      if (rock) opts.rock = [rock[0], rock[1], rock[2]];
+      tune.mountain(a[0], a[2], y + dy, w, h, opts);
     };
   }
 
-  return { create, farHill };
+  // Heading a few nodes ahead, for ridge() angles. All three circuits look
+  // ahead 4 nodes. Donington and Mosport call (k) and sample side 1, dist 0.
+  // Okayama calls (k, side, dist) and samples there. Not a key of create():
+  // same reason as farHill.
+  function headingAt(tune) {
+    const anchor = tune.anchor, n = tune.n;
+    return function (k, side, dist) {
+      const s = side === undefined ? 1 : side;
+      const d = dist === undefined ? 0 : dist;
+      const a = anchor(k, s, d).c;
+      const b = anchor((k + 4) % n, s, d).c;
+      return Math.atan2(b[0] - a[0], b[2] - a[2]);
+    };
+  }
+
+  // Parallel ridge. Donington and Mosport are the same spelling: skip when
+  // onTrack within 10 m, seat with groundAt's anchor fallback, sink 0.35*h,
+  // heading from headingAt(k) (the centreline), not the ridge's side.
+  // Okayama has no slopeRidge. Not a key of create().
+  function slopeRidge(tune) {
+    return function (k, side, dist, len, w, h, col) {
+      const a = tune.anchor(k, side, dist);
+      const x = a.c[0], z = a.c[2];
+      if (tune.onTrack(x, z, 10)) return;
+      const gy = tune.groundAt(x, z, { fallback: a.c[1] }); // a.c[1] off the ribbon (#7292)
+      tune.ridge(x, z, gy - h * 0.35, tune.headingAt(k), len, w, h, col);
+    };
+  }
+
+  // The authored frac that lands on the start line: 1 - def._sceneryShift at the
+  // 4 dp the fourteen sl()/SL circuits placed their props against (the
+  // unrounded value flips a few K() nodes). A plain value, not a key of create().
+  function startFrac(def) {
+    return Math.round((1 - TrackSpace.sceneryOriginDelta(def)) * 1e4) / 1e4;
+  }
+
+  return { create, farHill, headingAt, slopeRidge, startFrac };
 })();
 Object.freeze(CircuitKit);

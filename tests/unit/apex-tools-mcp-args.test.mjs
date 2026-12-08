@@ -9,7 +9,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { CONTRACT, createGateway } from "../../tools/mcp/chat-gateway.mjs";
+import { inputSchemaDigest } from "../../tools/mcp/doctor-catalog.mjs";
 import { ROOT, MCP, rpc, callCli, callTools, jid } from "../helpers/apex-tools-mcp.mjs";
 import { cleanEnv } from "../helpers/clean-env.mjs";
 
@@ -18,14 +21,24 @@ import { cleanEnv } from "../helpers/clean-env.mjs";
 // These keep every tool answerable to a minimal valid call, and every refusal self-explaining.
 const samplePng = { jobId: jid("capture_shot", 404), role: "capture", version: `sha256:${"0".repeat(64)}` };
 const MIN_ARGS = {
+  apex_capture: { mode: "track_frame", track: "monza" },
+  apex_evidence: { operation: "compare", before: samplePng, after: samplePng, heatmap: false },
+  apex_harness_control: { provider: "claude-code", operation: "list", dryRun: true },
+  apex_verify: { operation: "pick_tests" },
   apex_capture_set: { cells: [{ id: "title", surface: "menu", screen: "title" }] },
   apex_evidence_compare: { before: samplePng, after: samplePng, heatmap: false },
   apex_evidence_pack: { sources: [{ jobId: jid("capture_shot", 404), role: "capture" }], contactSheet: false },
   apex_unit_test: { file: "tests/unit/a11y-pwa-pass.test.mjs" },
   apex_cursor_agents: { verb: "digest" },
   apex_claude_agents: { verb: "capabilities" },
+  apex_claude_cloud_control: { operation: "list", dryRun: true },
+  apex_grok_control: { operation: "start", prompt: "fixture", dryRun: true },
+  apex_claude_auth: { operation: "begin", account: "work" },
+  apex_harness_auth: { operation: "status", provider: "cursor-cloud", account: "work" },
   apex_harness_sessions: { operation: "capabilities" },
   apex_harness_issue: { issueNumber: 1, dryRun: true },
+  apex_harness_inbox: { dryRun: true },
+  apex_cursor_control: { operation: "start", prompt: "Fixture-only preview", dryRun: true },
   apex_select_specs: { since: "HEAD~1" },
   apex_graph_parity: { base: "HEAD~1", id: "monza" },
   apex_sim_trace: { op: "record", dryRun: true },
@@ -115,6 +128,163 @@ test("parity and survey reject missing or conflicting selectors before dispatch"
     assert.equal(result.body.error, "bad_args");
     assert.match(result.body.message, cases[i][2]);
   }
+});
+
+test("the gateway advertises and plans five typed survey tracks without widening memory census", async t => {
+  const upstream = new Client({ name: "survey-schema-upstream", version: "1" });
+  const { command, args } = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8")).mcpServers["apex-tools"];
+  await upstream.connect(new StdioClientTransport({ command, args, cwd: ROOT, env: { ...cleanEnv(), APEX_MCP_MOCK: "1" } }));
+  const gateway = await createGateway({
+    captureWorkerUrl: "",
+    connect: async family => family === "apex-tools" ? upstream : { listTools: async () => ({ tools: [] }), close: async () => {} },
+  });
+  const client = new Client({ name: "survey-schema-client", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  t.after(async () => { await client.close(); await gateway.close(); await gateway.server.close(); });
+  await gateway.server.connect(serverTransport);
+  await client.connect(clientTransport);
+
+  const routes = (await client.listTools()).tools;
+  const jobName = "apex_tools__apex_job_start";
+  const survey = routes.find(tool => tool.name === "apex_tools__apex_shot_survey").inputSchema;
+  const job = routes.find(tool => tool.name === jobName).inputSchema;
+  const surveyTracks = job.properties.tracks.anyOf.find(branch => branch.type === "array");
+  assert.equal(surveyTracks.maxItems, 12);
+  assert.equal(surveyTracks.maxItems, survey.properties.tracks.maxItems);
+  assert.equal(survey.properties.seed.maximum, 4294967295);
+  assert.equal(job.properties.seed.maximum, survey.properties.seed.maximum);
+
+  const tracks = ["portimao", "monza", "spa", "bahrain", "suzuka"];
+  const capture = "apex_tools__apex_capture";
+  const captureSchema = routes.find(tool => tool.name === capture).inputSchema;
+  assert.equal(captureSchema.anyOf, undefined);
+  assert.equal(captureSchema.properties.tracks.maxItems, 12);
+  assert.equal(captureSchema.properties.tracks.items.type, "string");
+  assert.ok(captureSchema.properties.cells.items.properties.surface.enum.includes("race"));
+  assert.equal(captureSchema.properties.requestId.pattern, job.properties.requestId.pattern);
+  const variant = await client.callTool({ name: "apex_tools__apex_help", arguments: {
+    tool: "apex_capture", variant: "track_survey", outputLevel: "full",
+  } });
+  assert.equal(variant.structuredContent.variant, "track_survey");
+  assert.deepEqual(variant.structuredContent.inputSchema.properties.backend.enum, ["three", "webgl2"]);
+  const shotArgs = { tracks, fracs: [0.2, 0.315], cam: "park", profile: "preview",
+    backend: "webgl2", gl: "swiftshader", dryRun: true, outputLevel: "full" };
+  const unified = await client.callTool({ name: capture, arguments: { mode: "track_survey", ...shotArgs } });
+  const native = await client.callTool({ name: "apex_tools__apex_shot_survey", arguments: shotArgs });
+  assert.equal(unified.structuredContent.ok, true);
+  assert.deepEqual(unified.structuredContent, native.structuredContent);
+  assert.deepEqual(unified.structuredContent.tracks, tracks);
+  const invalid = await client.callTool({ name: capture, arguments: {
+    mode: "track_survey", ...shotArgs, options: { backend: "three" },
+  } });
+  assert.equal(invalid.structuredContent.error, "bad_args");
+  const foreignField = await client.callTool({ name: capture, arguments: {
+    mode: "track_survey", ...shotArgs, screen: "title",
+  } });
+  assert.equal(foreignField.structuredContent.error, "bad_args");
+  const durable = await client.callTool({ name: capture, arguments: {
+    mode: "durable_frame", track: "bahrain", frac: 0.2,
+    options: { view: "park", width: 320, height: 180 }, backend: "webgl2", gpu: "swiftshader",
+    requestId: "unified-capture-fixture", dryRun: true, outputLevel: "full",
+  } });
+  assert.equal(durable.structuredContent.ok, true);
+  assert.ok(durable.structuredContent.argv.includes("320"));
+  const badKind = await client.callTool({ name: capture, arguments: {
+    mode: "durable_frame", track: "bahrain", options: { kind: "verify_all" }, dryRun: true, outputLevel: "full",
+  } });
+  assert.equal(badKind.structuredContent.error, "bad_args");
+  const run = async (kind, value) => (await client.callTool({
+    name: jobName, arguments: { kind, tracks: value, dryRun: true, outputLevel: "full" },
+  })).structuredContent;
+  for (const selector of [tracks, tracks.join(",")]) {
+    const plan = await run("shot_survey", selector);
+    assert.equal(plan.ok, true, JSON.stringify(plan));
+    assert.equal(plan.argv[plan.argv.indexOf("--tracks") + 1], tracks.join(","));
+  }
+  assert.equal((await run("shot_survey", Array(13).fill("monza"))).error, "bad_args");
+  assert.equal((await run("memory_census", tracks.slice(0, 4))).ok, true);
+  const census = await run("memory_census", tracks);
+  assert.equal(census.error, "bad_args");
+  assert.match(census.message, /tracks must have 1\.\.4 items/);
+
+  const hostSchemaDigests = routes.map(({ name, inputSchema }) => ({ name, digest: inputSchemaDigest(inputSchema) }));
+  const compare = async digests => (await client.callTool({
+    name: CONTRACT, arguments: { hostSchemaDigests: digests },
+  })).structuredContent.comparison;
+  const matched = await compare(hostSchemaDigests);
+  assert.equal(matched.verdict, "match");
+  assert.equal(matched.schemasCompared, routes.length);
+  for (const change of [
+    properties => { properties.tracks.anyOf.find(branch => branch.type === "array").maxItems = 4; },
+    properties => { properties.gl.enum.pop(); },
+    properties => { properties.gl.default = "swiftshader"; },
+  ]) {
+    const changed = structuredClone(job);
+    change(changed.properties);
+    const host = inputSchemaDigest(changed);
+    const drift = await compare(hostSchemaDigests.map(row => row.name === jobName ? { name: jobName, digest: host } : row));
+    assert.equal(drift.verdict, "drift");
+    assert.deepEqual(drift.missingFromGateway.rows, []);
+    assert.deepEqual(drift.missingFromHost.rows, []);
+    assert.deepEqual(drift.schemaChanges.rows, [{ name: jobName, gateway: inputSchemaDigest(job), host }]);
+  }
+});
+
+test("workflow routes preserve native read, control, evidence, and verification validation", () => {
+  const pairs = [
+    [
+      ["apex_harness_sessions", { source: "claude-cli", operation: "capabilities", dryRun: true }],
+      ["apex_claude_agents", { verb: "capabilities", dryRun: true }],
+    ],
+    [
+      ["apex_harness_sessions", { source: "cursor-api", operation: "digest", dryRun: true }],
+      ["apex_cursor_agents", { verb: "digest", dryRun: true }],
+    ],
+    [
+      ["apex_harness_control", { provider: "grok-cloud", operation: "start", prompt: "Fixture", dryRun: true }],
+      ["apex_grok_control", { operation: "start", prompt: "Fixture", dryRun: true }],
+    ],
+    [
+      ["apex_verify", { operation: "select_specs", files: ["js/ui/hud.js"], dryRun: true }],
+      ["apex_select_specs", { files: ["js/ui/hud.js"], dryRun: true }],
+    ],
+    [
+      ["apex_evidence", { operation: "compare", before: samplePng, after: samplePng, heatmap: false, outputLevel: "full" }],
+      ["apex_evidence_compare", { before: samplePng, after: samplePng, heatmap: false }],
+    ],
+  ];
+  const responses = callTools(pairs.flat()).map(result => result.body);
+  for (let i = 0; i < responses.length; i += 2) {
+    const stable = ({ durationMs: _, ...rest }) => rest;
+    assert.deepEqual(stable(responses[i]), stable(responses[i + 1]), pairs[i / 2][0][0]);
+  }
+  const rejected = callTools([
+    ["apex_harness_control", { provider: "claude-code", operation: "cancel", dryRun: true }],
+    ["apex_harness_control", { provider: "grok-cloud", operation: "start", prompt: "Fixture", ref: "HEAD", dryRun: true }],
+    ["apex_harness_sessions", { source: "cursor-api", operation: "digest", account: "a", dryRun: true }],
+    ["apex_harness_sessions", { source: "scoped", operation: "digest", dryRun: true }],
+    ["apex_verify", { operation: "fast", since: "HEAD~1", staged: true, dryRun: true }],
+    ["apex_pick_tests", { since: "HEAD~1", staged: true, dryRun: true }],
+    ["apex_job_start", { kind: "verify_change_fast", since: "HEAD~1", staged: true, dryRun: true }],
+  ]);
+  assert.ok(rejected.every(result => result.body.error === "bad_args"));
+});
+
+test("survey dry-run reports effective session cleanup and rejects out-of-range seeds", () => {
+  const base = { track: "portimao", preset: "custom", fracs: [0.2], async: false, dryRun: true };
+  const results = callTools([
+    ["apex_shot_survey", { ...base, profile: "preview", keepSession: true }],
+    ["apex_shot_survey", { ...base, keepSession: true }],
+    ["apex_shot_survey", { ...base, closeSession: false }],
+    ["apex_shot_survey", { ...base, seed: 4294967295 }],
+    ["apex_shot_survey", { ...base, seed: 4294967296 }],
+  ]).map(result => result.body);
+  const [job, syncKeep, syncNoClose, maxSeed, invalidSeed] = results;
+  assert.deepEqual([job.asyncDefault, job.options.closeSession, job.options.keepSession], [true, true, false]);
+  assert.deepEqual([syncKeep.asyncDefault, syncKeep.options.closeSession, syncKeep.options.keepSession], [false, false, true]);
+  assert.deepEqual([syncNoClose.asyncDefault, syncNoClose.options.closeSession, syncNoClose.options.keepSession], [false, false, true]);
+  assert.equal(maxSeed.options.seed, 4294967295);
+  assert.equal(invalidSeed.error, "bad_args");
 });
 
 test("apex_ui_fit / apex_ui_shot refuse an id the audit does not know instead of ok:true, out:null", () => {
@@ -378,9 +548,12 @@ test("a misspelled key is reported with a did-you-mean before the missing requir
 // apex_verify_change_fast is ~10 min (tooling-fast on one job): past the host cap and its own 600 s. It runs as a job.
 test("apex_verify_change_fast routes to a background verify_change_fast job, pinned --fast --json, sync:true opts out", () => {
   const body = (r) => JSON.parse(r.stdout);
-  const job = body(callCli("apex_job_start", { kind: "verify_change_fast", since: "HEAD~1", staged: true, dryRun: true }));
+  const job = body(callCli("apex_job_start", { kind: "verify_change_fast", since: "HEAD~1", dryRun: true }));
   assert.equal(job.ok, true);
-  assert.deepEqual(job.argv.slice(1).map((a) => a.replace(/^.*\/tools\//, "tools/")), ["tools/ci/verify-change.mjs", "--fast", "--json", "--since", "HEAD~1", "--staged"]);
+  assert.deepEqual(job.argv.slice(1).map((a) => a.replace(/^.*\/tools\//, "tools/")), ["tools/ci/verify-change.mjs", "--fast", "--json", "--since", "HEAD~1"]);
+  const staged = body(callCli("apex_job_start", { kind: "verify_change_fast", staged: true, dryRun: true }));
+  assert.equal(staged.ok, true);
+  assert.deepEqual(staged.argv.slice(-3), ["--fast", "--json", "--staged"]);
   assert.equal(job.browser, false, "a tree job: no browser lock");
   assert.match(body(callCli("apex_job_start", { kind: "verify_change_fast", since: "--wait", dryRun: true })).message, /may not start with a CLI flag|since must be a git ref/);
   // The tool: dryRun keeps its plan; a real call routes (mock mode: no process is started).
@@ -450,7 +623,7 @@ const ARG_BASES = {
   apex_frame_report: [{ track: "monza" }],
   apex_hud_shot: [{ track: "monza" }],
   apex_hud_survey: [{}],
-  apex_shot_survey: [{ track: "monza" }],
+  apex_shot_survey: [{ track: "monza" }, { track: "monza", async: false }],
   apex_ui_fit: [{ screen: "title" }],
   apex_ui_shot: [{ screen: "title" }],
   apex_unit_test: [{ file: "tests/unit/a11y-pwa-pass.test.mjs" }],
@@ -459,7 +632,7 @@ const ARG_BASES = {
   apex_pick_tests: [{}],
   apex_viewer: [{}],
   apex_garage: [{ op: "open", team: "ferrari" }, { op: "team", team: "mercedes" }, { op: "design" }, { op: "design", design: { stripe: "#ffffff" } }, { op: "shot" }, { op: "sheet" }],   // each op reads its own keys; base only with a design
-  apex_track: [{ op: "survey", track: "monza" }, { op: "shot" }, { op: "eval" }],
+  apex_track: [{ op: "survey", track: "monza" }, { op: "survey", track: "monza", count: 1 }, { op: "shot" }, { op: "eval" }],
   apex_job_start: ["shot_survey", "flicker_gate", "livery_contrast", "survey_track", "graph_parity_all", "ui_matrix"].map((kind) => ({ kind, track: "monza" })),
 };
 const ARG_EXEMPT = {
@@ -603,10 +776,35 @@ test("Cursor transcript deduplicates tool updates and separates tool outcomes fr
   stream = visible + update("tool-call-started", { callId: "call-1" }) +
     tool("call-1", "completed", { args: { toolName: "apex_harness_issue" }, truncated: { result: true } }) + end();
   assert.deepEqual((await read()).evidence.turns, [{ ...turn, toolCoverage: "partial",
-    toolCalls: [{ id: "call-1", name: "apex_harness_issue", status: "unknown" }] }]);
+    toolCalls: [{ id: "call-1", name: "apex_harness_issue", status: "unknown", statusReason: "truncated" }] }]);
   stream = visible + update("tool-call-started", { callId: "call-1" }) + update("tool-call-completed", { callId: "call-1" }) + end();
   assert.deepEqual((await read()).evidence.turns, [{ ...turn, toolCoverage: "partial",
-    toolCalls: [{ id: "call-1", name: null, status: "unknown" }] }]);
+    toolCalls: [{ id: "call-1", name: null, status: "unknown", statusReason: "not_recorded" }] }]);
+  stream = visible + tool("anonymous", "completed", { result: { success: {} }, truncated: { args: true } }) + end();
+  const unidentified = (await read()).evidence.turns[0];
+  assert.equal(unidentified.toolCoverage, "partial");
+  assert.deepEqual(unidentified.toolCalls[0], { id: "anonymous", name: null, status: "succeeded", identityReason: "truncated" });
+  stream = visible + tool("mismatch", "running", { args: { toolName: "first_tool" } }) +
+    tool("mismatch", "completed", { args: { toolName: "other_tool" }, result: { success: {} } }) +
+    tool("clipped-error", "completed", { args: { toolName: "other_tool" },
+      result: { error: { message: privateData } }, truncated: { result: true } }) +
+    tool("logical-error", "completed", { args: { toolName: "other_tool" }, result: { success: { isError: false,
+      structuredContent: { success: false } } } }) + end();
+  assert.deepEqual((await read()).evidence.turns[0].toolCalls, [
+    { id: "mismatch", name: null, status: "unknown", statusReason: "ambiguous" },
+    { id: "clipped-error", name: "other_tool", status: "failed" },
+    { id: "logical-error", name: "other_tool", status: "failed" },
+  ]);
+  const issueUrl = "https://github.com/brycejmurrin/f1-game/issues/8679";
+  const completeFrame = frame("result", { runId, status: "FINISHED", text: issueUrl });
+  stream = visible + update("turn-ended") + frame("assistant", { text: "another turn" }) + update("turn-ended") +
+    completeFrame + frame("done", {});
+  const multiple = await read({ limit: 10 });
+  assert.deepEqual(multiple.items.map(({ text }) => text), ["first", "second", "another turn", issueUrl]);
+  assert.deepEqual(multiple.run, { id: runId, status: "FINISHED" });
+  assert.equal(multiple.evidence.run.status, "completed");
+  stream = visible + completeFrame + frame("assistant", { text: "late" }) + frame("done", {});
+  assert.deepEqual((await read()).transcriptCompleteness, { state: "partial", reason: "invalid_terminal" });
   const compositeId = `call-3\n${privateData}`;
   stream = visible + tool(compositeId, "running", { args: { toolName: "apex_harness_issue" } }) +
     tool(compositeId, "completed", { result: { error: { message: privateData } } }) +
@@ -626,12 +824,24 @@ test("Cursor transcript deduplicates tool updates and separates tool outcomes fr
   assert.deepEqual(old.evidence.turns, [{ ...noCalls, turnId: earlierRunId }]);
   assert.deepEqual(readPaths.slice(-3), [`/v1/agents/${sessionId}`, `/v1/agents/${sessionId}/runs/${earlierRunId}`,
     `/v1/agents/${sessionId}/runs/${earlierRunId}/stream`]);
+  const exact = await read({ operation: "status", runId: earlierRunId });
+  assert.deepEqual(exact.run, { id: earlierRunId, status: "UNKNOWN" });
   earlierRunAgent = "another-agent";
   assert.equal((await read({ runId: earlierRunId })).error, "run_out_of_scope");
   assert.equal(readPaths.at(-1), `/v1/agents/${sessionId}/runs/${earlierRunId}`);
   const readsBeforeInvalidSelectors = readPaths.length;
   assert.equal((await read({ runId: "../other-run" })).error, "bad_args");
-  assert.equal((await read({ runId: earlierRunId, operation: "status" })).error, "bad_args");
   assert.equal((await read({ runId: earlierRunId, provider: "grok-cloud" })).error, "bad_args");
+  assert.equal((await read({ sessionId: "unsupported-id", dryRun: true })).error, "bad_args");
   assert.equal(readPaths.length, readsBeforeInvalidSelectors);
+
+  const prefix = "A synthetic transcript sentence. ".repeat(70);
+  stream = frame("user", { text: prefix + "first bounded tail" }) + frame("assistant", { text: "reply" }) + end();
+  const anchored = await read();
+  assert.ok(anchored.nextCursor);
+  stream = frame("user", { text: prefix + "changed bounded tail" }) + frame("assistant", { text: "reply" }) + end();
+  assert.equal((await read({ cursor: anchored.nextCursor })).error, "stale_cursor");
+  stream = visible + tool("proof", "completed", { args: { toolName: "apex_harness_issue" },
+    result: { success: { structuredContent: { ok: true, issue: { number: 8679, state: "open", url: issueUrl } } } } }) + end();
+  assert.deepEqual((await read()).evidence.turns[0].toolCalls[0].issue, { ok: true, issueNumber: 8679, state: "open" });
 });

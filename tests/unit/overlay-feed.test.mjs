@@ -312,7 +312,7 @@ test("TV graphics frame carries the race-control flag and the player's lap", () 
   const dom = makeDom();
   const Tv = loadTv(dom.document);
   let level = 1;
-  const G = { hudProfile: "broadcast", ranked: cars(.4), state: "race", raceT: 4,
+  const G = { hudPrefs: { hudProfile: "broadcast" }, ranked: cars(.4), state: "race", raceT: 4,
     player: { lap: 3 }, lapsTarget: 12, cautionLevel: () => level };
   const graphics = Tv.create(G, dom.document.body);
   const yellow = graphics.tick(.25, true).frame;
@@ -357,11 +357,11 @@ test("TV graphics paint only in the broadcast HUD profile", () => {
   const dom = makeDom();
   const Tv = loadTv(dom.document);
   const ranked = cars(.4);
-  const G = { hudProfile: "standard", ranked, state: "race", raceT: 4, player: { lap: 2 }, lapsTarget: 10 };
+  const G = { hudPrefs: { hudProfile: "standard" }, ranked, state: "race", raceT: 4, player: { lap: 2 }, lapsTarget: 10 };
   const graphics = Tv.create(G, dom.document.body);
   graphics.tick(.25, true);
   assert.equal(graphics.element().hidden, true);
-  G.hudProfile = "broadcast";
+  G.hudPrefs = { ...G.hudPrefs, hudProfile: "broadcast" };
   graphics.tick(.25, true);
   assert.equal(graphics.element().hidden, false);
   assert.match(graphics.element().querySelector(".tvg-battle").textContent, /LEC.*NOR.*0\.40/);

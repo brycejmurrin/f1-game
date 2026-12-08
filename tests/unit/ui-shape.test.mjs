@@ -80,6 +80,16 @@ test("UiShape.sheetShape keeps the tall latch and its hysteresis band", () => {
     assert.equal(s.sheetShape(was, ratio, 1.05, 0.95), oldSheet(was, ratio, 1.05, 0.95));
 });
 
+test("UiShape.media returns null without matchMedia and a list with it", () => {
+  const noMm = { innerWidth: 100, innerHeight: 100, addEventListener() {} };
+  noMm.window = noMm;
+  vm.runInNewContext(src, noMm, { filename: path.join(root, "js/ui/ui-shape.js") });
+  assert.ok(noMm.UiShape.media("(pointer: coarse)") == null);
+  const withMm = load(MATRIX[0]);
+  const list = withMm.media("(pointer: coarse)");
+  assert.ok(list && typeof list.matches === "boolean");
+});
+
 test("the touch / <=500 px phone rule has one copy, in ui-shape.js", () => {
   const hits = [];
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {

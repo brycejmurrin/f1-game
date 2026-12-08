@@ -128,13 +128,13 @@ const SetupTrials = (() => {
     const groups = {};
     for (const arm of ["baseline", "control", "candidate"]) {
       const rows = run.receipts.filter(x => x.arm === arm && x.valid).map(x => x.score).sort((a, b) => a - b), n = rows.length;
-      groups[arm] = { n, median: n ? (rows[Math.floor((n - 1) / 2)] + rows[Math.floor(n / 2)]) / 2 : null, spread: n ? rows[n - 1] - rows[0] : null };
+      groups[arm] = { n, median: PerfSpans.medianMean(rows), spread: n ? rows[n - 1] - rows[0] : null };
     }
     const enough = Object.values(groups).every(g => g.n >= 3), mismatched = run.receipts.some(x => x.issues.some(i => /changed|unknown|verified/.test(i)));
     const repeatable = enough && Math.abs(groups.baseline.median - groups.control.median) <= Math.max(.01, groups.baseline.spread, groups.control.spread);
     return { teamId: run.teamId, busy: run.busy, pending: !!run.pending, reason: run.reason || "Choose three clean attempts per arm, including the identical-setup control.", groups,
       comparable: enough && !mismatched && repeatable, delta: enough && !mismatched && repeatable ? groups.candidate.median - groups.baseline.median : null,
-      changes: SetupTune.FIELDS.filter(k => run.baseline[k] !== run.candidate[k]).map(k => SetupTune.RANGE[k].label + ": " + run.baseline[k] + " → " + run.candidate[k]), receipts: copy(run.receipts) };
+      changes: SetupTune.changed(run.baseline, run.candidate).map((r) => r.label + ": " + r.before + " → " + r.after), receipts: copy(run.receipts) };
   }
   function mountPause(G) {
     if (pauseMounts.has(G)) return pauseMounts.get(G);

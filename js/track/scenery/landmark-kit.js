@@ -336,7 +336,50 @@ const LandmarkKit = (function () {
         [spec.thick, len, spec.thick], spec.color, [radial, axis, face]]);
     }
 
-    return { roof, facade, tower, stadiumSection, arch, canopy, barn, farmstead, silo, wheelStrut };
+    // Far-horizon ridge ring (#7874 m3). Thirteen circuits copied this loop.
+    // `jitter` is the `h * N` radial scatter and `skirt` is the onTrack
+    // clearance; both are required, with no default, so a migrated call keeps
+    // its exact sums. `hash`, `onTrack` and `ridge` are the caller's free
+    // names. `skip(a, extra)` runs after hash (Watkins Glen's lake gap) so
+    // the hash stream stays in the same order. The angles stay the literals
+    // 6.2832 and 1.5708: Math.PI * 2 is a different float.
+    function validRidgeRing(spec) {
+      if (!spec || !Array.isArray(spec.rings) || spec.rings.length < 1 ||
+          spec.rings.length > 8) return false;
+      if (typeof spec.ridge !== "function" || typeof spec.hash !== "function" ||
+          typeof spec.onTrack !== "function") return false;
+      if (spec.skip !== undefined && typeof spec.skip !== "function") return false;
+      const { cx, cz, rad, pyMin, jitter, skirt } = spec;
+      if (![cx, cz, rad, pyMin, jitter, skirt].every(Number.isFinite)) return false;
+      if (!(jitter > 0) || !(skirt > 0)) return false;
+      for (const ring of spec.rings) {
+        if (!Array.isArray(ring) || ring.length < 7) return false;
+        const extra = ring[0], count = ring[1], len = ring[2], w = ring[3];
+        const hMin = ring[4], hVar = ring[5], col = ring[6];
+        if (![extra, count, len, w, hMin, hVar].every(Number.isFinite)) return false;
+        if (!Number.isInteger(count) || count < 1 || count > 80) return false;
+        if (!(len > 0) || !(w > 0) || !(hMin > 0) || !(hVar >= 0)) return false;
+        if (!finiteVector(col, 3)) return false;
+      }
+      return true;
+    }
+    function ridgeRing(stage, spec) {
+      if (!validStage(stage) || !validRidgeRing(spec)) return false;
+      const { cx, cz, rad, pyMin, jitter, skirt } = spec;
+      for (const [extra, count, len, w, hMin, hVar, col] of spec.rings) {
+        for (let i = 0; i < count; i++) {
+          const a = i / count * 6.2832, h = spec.hash(i * 7 + extra);
+          if (spec.skip && spec.skip(a, extra)) continue;
+          const r = rad + extra + h * jitter;
+          const tx = cx + Math.cos(a) * r, tz = cz + Math.sin(a) * r;
+          if (spec.onTrack(tx, tz, skirt)) continue;
+          if (!emit(spec.ridge, [tx, tz, pyMin, a + 1.5708, len, w, hMin + h * hVar, col])) return false;
+        }
+      }
+      return true;
+    }
+
+    return { roof, facade, tower, stadiumSection, arch, canopy, barn, farmstead, silo, wheelStrut, ridgeRing };
   }
 
   return { create, finiteVector, boundedCount };

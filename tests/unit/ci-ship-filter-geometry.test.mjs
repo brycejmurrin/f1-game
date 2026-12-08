@@ -161,7 +161,7 @@ test("a draft push runs the fast tier with a selection plan and defers browser j
     // questions are steps that sit out a draft (ci-gate-selection pins their `if`), so their outputs are
     // empty there, and empty reads as "do not run" in both jobs.
     needs: { select: { result: "success", outputs: { any: "true", any_node: "true", driving: "true", renderer: draft ? "" : "true",
-      xr: draft ? "" : "true", geometry: "true", geometry_targeted: "" } } },
+      xr: draft ? "" : "true", geometry: "true", geometry_targeted: "" } }, "guards-a": { result: "success" } },
   });
   const budgetEnv = wf.jobs.select.steps.find((st) => st.id === "sel").env.BUDGET_MIN;
   const view = (c) => {
@@ -212,7 +212,8 @@ test("only ordinary ready PRs can exempt fixed browser jobs", () => {
   }
   const ready = context("pull_request", false, "codex/report");
   for (const browser_exempt of ["true", "false", ""]) {
-    ready.needs = { select: { outputs: { browser_exempt, driving: "true", renderer: "true", xr: "true" } } };
+    ready.needs = { select: { result: "success", outputs: { browser_exempt, driving: "true", renderer: "true", xr: "true" } },
+      "guards-a": { result: "success" } };
     for (const job of ["smoke", "staged-boot", "driving-model", "renderer-macos", "xr"]) {
       assert.equal(Boolean(evalTemplate(jobs[job].if, ready)), browser_exempt !== "true", job);
     }

@@ -33,6 +33,8 @@ import { DOM_SOURCE } from "../helpers/seed-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 // The REAL predicate from js/data/teams.js (not a hand copy that can drift from it).
 const realIsReal = (() => {
@@ -72,11 +74,7 @@ function loadHarness(options = {}) {
     Math, JSON, Object, Array, String, Number, Date, Set, Map, Promise, Blob,
     isNaN, isFinite, parseInt, console, setTimeout, clearTimeout, queueMicrotask,
     URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
-    localStorage: {
-      getItem: (k) => disk.has(k) ? disk.get(k) : null,
-      setItem: (k, v) => disk.set(k, String(v)),
-      removeItem: (k) => disk.delete(k),
-    },
+    localStorage: makeStorage(disk),
     window: {
       addEventListener: (name, fn) => listeners.set(name, fn),
       __APEX_BUILD: "test-build",
@@ -840,8 +838,8 @@ function restoreDaily(fileDaily, profileDaily, nextDay) {
   // The next day's lap through the real DailyChallenge.record → Badges.onStreak path.
   vm.runInContext(src("js/career/badges.js"), b.ctx, { filename: absSrc("js/career/badges.js") });
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
-  b.ctx.G = { store: b.store, ttDistance: 4, seed: 1, startRace() {} };
-  const daily = vm.runInContext("DailyChallenge.create(G)", b.ctx);
+  b.ctx.G = { store: b.store, seed: 1, startRace() {} };
+  const daily = vm.runInContext("DailyChallenge.create(G, { ttDistance: 4 })", b.ctx);
   assert.ok(daily.select(nextDay, "open"), "the next day's plan stages");
   daily.record(80);
   const next = JSON.parse(JSON.stringify(daily.data().streak));   // out of the vm realm
@@ -1138,8 +1136,10 @@ function bootBackupUi(options = {}) {
     PhysicsConsts: { DIFF: { EASY: 1 } },
   };
   sb.window = sb;
+  sb.Screens ??= screensStub((id) => sb.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   vm.runInNewContext(src("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
+  vm.runInNewContext(src("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInNewContext(src("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const ui = sb.CareerScreen.create(G);
   ui.openSlots();
@@ -1859,9 +1859,9 @@ test("import keeps the Daily per-class bests keyed by a JSON records context (#2
 
   vm.runInContext(src("js/race/daily-challenge.js"), b.ctx, { filename: absSrc("js/race/daily-challenge.js") });
   const d = vm.runInContext("DailyChallenge", b.ctx).create({
-    store: b.store, fmtTime: (t) => t.toFixed(3), startRace() {}, ttDistance: 3,
+    store: b.store, fmtTime: (t) => t.toFixed(3), startRace() {},
     records: { key: () => context, restoreDaily() {}, prepareDaily() {} },
-  });
+  }, { ttDistance: 3 });
   d.open("2026-10-15");
   const line = d.shareText(null);
   assert.match(line, / · 80\.000/, "the share line shows the restored lap");
@@ -2665,4 +2665,51 @@ test("RESTORE refuses a SAVES & DATA file and names LOAD FILE", async () => {
     await ui.selectBackup({ format, v: 1, sections: {} });
     assert.equal(ui.notices.at(-1), "USE LOAD FILE IN SAVES & DATA FOR THIS FILE", format);
   }
+});
+
+// #9049 D1: a slot write the quota refused (ok, not durable) stops the import there:
+// its sheets stay as they were and no later slot is written, as restore-points does.
+test("#9049 D1 a quota-refused slot write keeps that slot's sheets and stops the import", () => {
+  const h = loadHarness();
+  h.store.write("careerSetup.driver.1.haas", { wing: 3 });
+  const write = h.store.write;
+  h.store.write = function (key, value, options) {
+    const r = write.call(this, key, value, options);
+    return key === "career.driver.1" ? Object.assign({}, r, { durable: false, reason: "quota" }) : r;
+  };
+  const envelope = { format: h.CareerBackup.FORMAT, slots: [
+    { flavour: "driver", i: 1, data: save({ money: 11 }) },
+    { flavour: "driver", i: 2, data: save({ money: 22 }) }] };
+  const result = h.CareerBackup.apply(envelope, { focusFlavour: "driver" });
+  assert.equal(result.durable, false);
+  assert.deepEqual(Array.from(result.written), ["driver:1"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.store.get("careerSetup.driver.1.haas", null))), { wing: 3 });
+  assert.equal(h.store.get("career.driver.2", null), null, "no later slot is written");
+});
+
+// #9049 A2: Career.blockedSlot calls a non-object slot "damaged, kept on device";
+// import refuses it in the dry run, before any restore point or write.
+test("#9049 A2 import refuses a damaged non-object destination and captures nothing", async () => {
+  const disk = new Map([["apex26.career.driver.0", JSON.stringify("junk")]]);
+  const h = loadHarness({ disk });
+  const envelope = { format: h.CareerBackup.FORMAT, slots: [{ flavour: "driver", i: 0, data: save({ money: 5 }) }] };
+  const direct = h.CareerBackup.apply(envelope, { focusFlavour: "driver" });
+  assert.equal(direct.ok, false);
+  assert.equal(direct.reason, "damaged-destination");
+  let captures = 0;
+  h.ctx.CareerRestorePoints = { capture: async () => { captures++; return { ok: true, durable: true }; } };
+  const undo = await h.CareerBackup.applyWithUndo(envelope, { focusFlavour: "driver" });
+  assert.equal(undo.reason, "damaged-destination");
+  assert.equal(captures, 0, "no restore point for a refused import");
+  assert.equal(disk.get("apex26.career.driver.0"), JSON.stringify("junk"));
+});
+
+// #9049 A3: deleting the live slot repoints careerSlot; slot() must follow it.
+test("#9049 A3 deleting the live slot moves Career.slot() to the repointed slot", () => {
+  const h = loadHarness();
+  fillSix(h);
+  assert.deepEqual({ ...h.Career.slot() }, { flavour: "driver", i: 0 });
+  assert.equal(h.Career.deleteSlot("driver", 0).ok, true);
+  assert.equal(h.store.get("careerSlot"), "driver:1");
+  assert.deepEqual({ ...h.Career.slot() }, { flavour: "driver", i: 1 });
 });

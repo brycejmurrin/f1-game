@@ -12,11 +12,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+import { ROOT } from "../helpers/root.mjs";
 const GOV = fs.readFileSync(path.join(ROOT, "js/perf/governor.js"), "utf8");
 const QP = fs.readFileSync(path.join(ROOT, "js/perf/quality-preset.js"), "utf8");
 const SCALE_EPS = 0.02;   // GLX/TLX setRenderScale dead zone (see perf-governor.test.mjs)

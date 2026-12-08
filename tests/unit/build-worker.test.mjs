@@ -14,6 +14,7 @@ import vm from "node:vm";
 import path from "node:path";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const require = createRequire(import.meta.url);
 const { buildContext } = require("../../tools/track/verify-track.cjs");
 const MANIFEST = require("../../tools/manifest.cjs");
@@ -231,7 +232,7 @@ test("a worker error answers an error message, never a throw", async () => {
 
 test("BUILD IN BACKGROUND's write flips exactly what enabled() (and loadTrackStepped) reads", () => {
   const mem = new Map();
-  main.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  main.localStorage = makeStorage(mem);
   main.Worker = main.Worker || class {};
   main.navigator = { hardwareConcurrency: 4 };
   const C = main.TrackBuildClient;
@@ -253,7 +254,7 @@ test("turning BUILD IN BACKGROUND off terminates the worker; on spawns a fresh o
   const ctx = vm.createContext({ Promise, Map, URL, setTimeout, console,
     Log: { info() {}, warn() {}, debug() {} }, window: { __APEX_BUILD: 1 }, location: { href: "http://x/index.html" },
     document: { querySelectorAll: () => [], readyState: "loading", addEventListener() {} },
-    localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) },
+    localStorage: makeStorage(mem),
     ApexRoster: { TRACK_VM: ["js/track/core/geom.js"], TRACK_WORKER_EXTRA: [] },
     Worker: class { constructor() { this.terminated = 0; this.posted = []; made.push(this); }
       postMessage(m) { this.posted.push(m.type); } terminate() { this.terminated++; } } });
@@ -794,7 +795,7 @@ test("import evaluation errors are terminal without reexecuting a changed global
 
 test("worker prepares immutable TLX buffers after build and transfers raw fallback inputs once", async () => {
   const w = spawnWorker();
-  await w.send({ type: "init", files: ["js/track/scenery/geo-buffers.js", "js/render/shared/frustum.js", "js/render/shared/chunk-bins.js", "js/render/three/tlx-chunked.js"] });
+  await w.send({ type: "init", files: ["js/track/scenery/geo-buffers.js", "js/render/shared/frustum.js", "js/render/shared/chunk-bins.js", "js/render/three/tlx-util.js", "js/render/three/tlx-chunked.js"] });
   const config = w.ctx.TLXShaders.chunkPrepareConfig(true);
   // Real worker protocol; isolate the sealed-record boundary from track generation.
   vm.runInContext(`
@@ -842,7 +843,7 @@ test("worker profile summary counts elapsed worker CPU once and records main rep
 
 test("worker preparation admits Monaco-sized props ahead of earlier terrain within its cumulative budget",async()=>{
   const w=spawnWorker();
-  await w.send({type:"init",files:["js/track/scenery/geo-buffers.js","js/render/shared/frustum.js","js/render/shared/chunk-bins.js","js/render/three/tlx-chunked.js"]});
+  await w.send({type:"init",files:["js/track/scenery/geo-buffers.js","js/render/shared/frustum.js","js/render/shared/chunk-bins.js","js/render/three/tlx-util.js","js/render/three/tlx-chunked.js"]});
   vm.runInContext(`
     self.Tracks={LIST:[{id:"fixture"}],build(def,opts){
       const mesh=(vertices,indices)=>opts.gfx.createChunkedMesh({pos:new Float32Array(vertices*3),idx:new Uint32Array(indices)},72);
@@ -1072,4 +1073,40 @@ test("F2: a circuit-file NetworkError past the retries is not memoised; the next
   await w.send(okayamaBuild(22));
   assert.ok(attempts > tried, "the second build fetched the circuit file again");
   assert.equal(w.posted.at(-1).type, "built", w.posted.at(-1).message);
+});
+
+test("a built reply after the caller went not-live settles null without a 'build worker failed' warning (#9056)", async () => {
+  const warns = [], workers = [];
+  class Bridge {
+    constructor() { workers.push(this); }
+    postMessage(data) {
+      if (data.type === "init") queueMicrotask(() => this.onmessage({ data: { type: "ready" } }));
+      if (data.type === "build") queueMicrotask(() => this.onmessage({ data: { type: "buildReady", seq: data.seq } }));
+      if (data.type === "buildPermit" && data.live) this.permitted = data.seq;
+    }
+    terminate() { this.terminated = true; }
+  }
+  const c = smallClient({ Worker: Bridge, Log: { info() {}, warn: (_c, m) => warns.push(m) } });
+  let live = true;
+  const p = c.build(0, { id: "a" }, {}, {}, null, () => live);
+  while (workers[0]?.permitted == null) await new Promise((r) => setTimeout(r, 0));
+  live = false;   // the caller moved on while the worker was building
+  workers[0].onmessage({ data: { type: "built", seq: workers[0].permitted, id: "a", models: [] } });
+  assert.equal(await p, null, "a not-live caller gets no message");
+  assert.deepEqual(warns.filter((m) => /failed/.test(m)), [], "no false failure warning");
+  assert.equal(c.busy(), false);
+});
+
+test("a props/glass upload the backend failed (chunks:[]) is replayed as a plain mesh (#9056)", async () => {
+  const def = Tracks.LIST.find((d) => d.id === "monza");
+  worker.posted.length = 0;
+  await worker.send({ type: "build", seq: 41, idx: MANIFEST.CIRCUITS.indexOf("monza"), id: "monza", opts: { retainGraph: false } });
+  const msg = worker.posted[0];
+  const failed = recorder(), freed = [];
+  failed.gfx.createChunkedMesh = () => ({ kind: "empty", chunks: [] });
+  failed.gfx.freeChunkedMesh = (h) => freed.push(h);
+  const t = await main.TrackBuildClient.replay(msg, def, failed.gfx);
+  assert.equal(t.meshes.props.kind, "mesh", "props falls back to one plain mesh");
+  assert.equal(t.meshes.glass.kind, "mesh", "glass falls back to one plain mesh");
+  assert.ok(freed.length >= 2 && freed.every((h) => h.kind === "empty"), "the empty chunk handles are released");
 });

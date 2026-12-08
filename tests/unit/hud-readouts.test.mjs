@@ -249,6 +249,7 @@ function boot(opts = {}) {
   loadDom(sb);
   vm.runInNewContext(src("js/ui/hud-radio-lane.js"), sb, { filename: absSrc("js/ui/hud-radio-lane.js") });   // …and its HudRadioLane (#3261)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   vm.runInNewContext(src("js/race/overtake-mode.js"), sb, { filename: absSrc("js/race/overtake-mode.js") });
   const $ = (id) => dom.byId(id);
@@ -450,9 +451,9 @@ test("hud.js: the flag and the radio go through the one writer", () => {
   const sel = read("js/ui/select-screen.js");   // the SESSION ONLY warning, the fourth voice
   for (const [name, code] of [["hud.js", hud], ["game.js", game], ["hud-readouts.js", ro], ["select-screen.js", sel]]) {
     assert.doesNotMatch(code, /setTimeout\(\(\) => \{ live\.textContent =/, `${name} must not time its own #announce-live write`);
-    assert.match(code, /LiveRegion\.say\(/, `${name} speaks through LiveRegion`);
+    if (name === "hud.js") assert.match(code, /typeof LiveRegion !== "undefined"\) LiveRegion\.say\(said, "flag"\)/, "hud.js speaks flags through LiveRegion");
+    else assert.match(code, /LiveRegion\.say\(/, `${name} speaks through LiveRegion`);
   }
-  assert.match(hud, /LiveRegion\.say\(said, "flag"\)/);
   assert.match(read("js/race/announce-banner.js"), /LiveRegion\.say\(said, kind\)/);
   assert.match(ro, /LiveRegion\.say\(said, "hud"\)/);
   assert.match(sel, /LiveRegion\.say\(text, "save"\)/);
@@ -696,7 +697,7 @@ test("hud.js: hidden camera changes retain INPUTS suppression policy without pai
   assert.equal(h.dom.document.body.classList.contains("hud-bcam"), false);
   h.G.camMode = 0; h.frame(17);
   assert.deepEqual(calls.at(-1), [false, false]);
-  h.G.hudProfile = "minimal"; h.frame(17);
+  h.G.hudPrefs = { ...h.G.hudPrefs, hudProfile: "minimal" }; h.frame(17);
   assert.deepEqual(calls.at(-1), [false, true]);
 });
 
@@ -817,7 +818,7 @@ test("a hidden race HUD keeps the shared timing clock current through a rival's 
 
 test("hiding race readouts preserves the touch controls and ages sector indications", () => {
   const { $, G, dom, els, player, frame, tick, hud } = boot();
-  G.hudProfile = "standard"; G.hudMetricsLayout = "full";
+  G.hudPrefs = { ...G.hudPrefs, hudProfile: "standard", hudMetricsLayout: "full" };
   G.sectorLast[0] = G.sectorBests[0] = 30;
   els.workBtn = $("hud-pit-work"); els.endSessionBtn = $("hud-pit-end-session");
   G.timeTrial = true;

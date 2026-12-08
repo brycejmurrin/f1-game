@@ -11,7 +11,7 @@
 // arms; land.yml's `gate` judges the PR. A push or Plan edit after the gate passed: re-run this command.
 // --apply is OWNER-ONLY (Bryce, 2026-12-01 ~20:40Z, #8078): its two writes pass neither bash-guard.py nor the
 // auto-mode classifier, so it first checks that the ```handoff `owner:` line names this session
-// (write-guard sessionOwner: `cloud:session_…`; a `landing` word before it is fine, `released` is not). Not the
+// (write-guard sessionOwner: `cloud:session_…` or `cursor:bc-…`; a `landing` word before it is fine, `released` is not). Not the
 // owner, off a cloud session, or no readable owner line: exit 1, nothing written, and the two `gh api` lines are
 // printed for the lease owner to run by hand. No orchestrator or host exception. It checks the NAME only, not the
 // lease's `until` time (a lapsed lease is renewed with gh-body first). A body with two ```handoff fences is refused:
@@ -31,6 +31,7 @@
 // Exit: ready-gate's own (0 pass, 1 refused, 3 no token / API error); closing-refs, the lease and --apply's owner check refuse with 1,
 // closing-refs cannot judge with 3; --apply exits 3 when the flip or the label write fails.
 import { spawnSync } from "node:child_process";
+import { ghSpawn } from "../lib/gh-cli.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { exitIfHelp } from "../lib/cli-args.mjs";
@@ -40,7 +41,7 @@ import { api, REPO } from "./github-api.mjs";
 import { planVerdict, planBodySource, LAND_ITEM, NOW_ITEM } from "./ready-gate.mjs";
 import { getAll, labelsOf } from "./lib/gh-rows.mjs";
 import { adoptedUnleased, handoffLease, leaseWord } from "./lib/lease.mjs";
-import { sessionOwner } from "./lib/write-guard.mjs";
+import { sameOwner, sessionOwner } from "./lib/write-guard.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const USAGE = "usage: node tools/ci/ship-pr.mjs --pr <n> [--apply --unsubscribed] [--repo owner/name]\n  Runs ready-gate on the draft PR; on exit 0 prints the two `gh api` calls that land it, or with --apply makes them (flip ready, add `land`).\n  --apply is owner-only: the PR's Hand-off `owner:` line must name this cloud session, else it refuses and writes nothing.\n  --unsubscribed: you called unsubscribe_pr_activity on the PR first (your own flip and `land` would wake you for nothing); --apply refuses without it.";
@@ -99,7 +100,7 @@ export function leaseRefusal(pr, body, comments) {
 }
 
 /** --apply is owner-only: the refusal lines (the two manual `gh api` calls included) unless the Hand-off `owner:`
- *  line names `me` (sessionOwner: `cloud:session_…`) as a lease or `landing <me>`, else []. Pure. */
+ *  line names `me` (sessionOwner: `cloud:session_…` or `cursor:bc-…`) as a lease or `landing <me>`, else []. Pure. */
 export function applyOwnerRefusal(pr, body, me) {
   const { owner } = handoffLease(body);
   const word = leaseWord(owner);
@@ -109,7 +110,7 @@ export function applyOwnerRefusal(pr, body, me) {
   else if (!named) why = "the PR body has no ```handoff block with an owner: line";
   else if ((String(body).match(/```handoff\r?\n/g) || []).length > 1) why = "the PR body has more than one ```handoff block; keep only the real one";
   else if (word === "released") why = `the lease is released (owner: ${owner}); adopt it and write your lease first (skill steward §Lane 3)`;
-  else if (named !== me) why = `the Hand-off owner is ${named}, not this session (${me})`;
+  else if (!sameOwner(named, me)) why = `the Hand-off owner is ${named}, not this session (${me})`;
   if (!why) return [];
   return [`ship --apply refused #${pr}: owner-only — ${why}. Nothing written.`,
     "  the lease owner makes the two calls (after ready-gate exits 0):",
@@ -117,7 +118,7 @@ export function applyOwnerRefusal(pr, body, me) {
 }
 
 const ghFlip = (n) => {
-  const r = spawnSync("gh", ["api", "-X", "POST", `repos/${REPO}/pulls/${n}/ccr/ready_for_review`], { encoding: "utf8" });
+  const r = ghSpawn(["api", "-X", "POST", `repos/${REPO}/pulls/${n}/ccr/ready_for_review`]);
   return r.status === 0 ? { json: null } : { error: (r.stderr || r.error?.code || "gh failed").trim() };
 };
 const addLand = (n) => api(`issues/${n}/labels`, { method: "POST", body: { labels: ["land"] } });

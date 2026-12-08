@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import { makeFakeGL, installThreeGlobals } from "../helpers/fake-webgl2.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
+import { seedTlxUtil } from "../helpers/tlx-util-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -409,7 +410,7 @@ test("lampGlareHi off builds today's glow shader under today's key; on adds the 
 // ---------------------------------------------------------------------------------------------------------------
 test("cloudShadowHi is an APEX key with a Graphics details row; the map is on only at APEX, off below and on a phone", () => {
   const { Q } = quality({ ...APEX_ON });
-  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
+  assert.deepEqual({ ...Q.APEX }, { contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1, wetHi: 1 });
   assert.equal(Q.feature("cloudShadowHi"), true);
   assert.equal(Q.presetRule("cloudShadowHi"), "apex");
   assert.equal(Q.presetDefault("cloudShadowHi", "apex"), true);
@@ -428,9 +429,9 @@ test("cloudShadowHi is an APEX key with a Graphics details row; the map is on on
   assert.match(read("js/render/three/tsl-lit.js"), /GfxQuality\.feature\("cloudShadowHi"\)/);
 });
 
-async function litCloudWgsl(t, mode) {
+async function litCloudWgsl(t, mode, feat = "cloudShadowHi") {
   const prev = globalThis.GfxQuality;
-  if (mode === "on") globalThis.GfxQuality = { feature: (n) => n === "cloudShadowHi" };
+  if (mode === "on") globalThis.GfxQuality = { feature: (n) => n === feat };
   else if (mode === "off") globalThis.GfxQuality = { feature: () => false };
   else delete globalThis.GfxQuality;
   const fg = makeFakeGL(64, 64);
@@ -583,9 +584,11 @@ test("shadowUhd on the shadow system requires float32-filterable and stays off o
   const boot = ({ mobile = false, filt = false, feature = null } = {}) => {
     const renderer = { backend: { isWebGPUBackend: true }, getRenderTarget: () => null, setRenderTarget() {}, render() {}, autoClear: true,
       hasFeature: (n) => filt && n === "float32-filterable" };
-    const ctx = vm.createContext({ window: {}, localStorage: { getItem: () => null }, Log: { warn() {} },
+    const ls = { getItem: () => null };
+    const ctx = vm.createContext({ window: {}, localStorage: ls, Log: { warn() {} },
       Float32Array, Math, Array, Object, WeakMap, Map, Set, Number,
       ...(feature == null ? {} : { GfxQuality: { feature: (n) => feature && n === "shadowUhd" } }) });
+    seedTlxUtil(ctx, ls);
     vm.runInContext(read("js/render/three/tlx-shadow-math.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow-math.js") });
     vm.runInContext(read("js/render/three/tlx-shadow.js"), ctx, { filename: absSrc("js/render/three/tlx-shadow.js") });
     return ctx.window.TLXShaders.shadowSys(mk(), mk(), { renderer, isWebGPU: () => true, isMobile: mobile, softwareGL: false });
@@ -653,5 +656,38 @@ test("shadowUhd off keeps today's tap counts and shader graph; on compiles 16 bl
   assert.equal(nCompare(on.wgsl.slice(ifAt, nearAt)), 8, "8 more sun taps inside the near-LOD if");
   assert.equal(nCompare(on.wgsl.slice(farAt)), 8, "the 8 car taps follow the sun filter");
   assert.doesNotMatch(off.wgsl, /0\.0625|0\.041666666666666664/);
+  assert.notEqual(code(on.wgsl), code(off.wgsl));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// wetHi (#7919 m4, D6 A: TLX only): the film ripples, the pool is glassier, and the lit pass tags the puddle for
+// the hi composite's sharp-vs-blurred SSR. Listed, never below APEX or on a phone. Without the flag the lit graph
+// and both cache keys are today's (GLX and WGX keep today's wet road). Nothing here is a GPU pixel check.
+// ---------------------------------------------------------------------------------------------------------------
+test("wetHi is an APEX key with a Graphics details row; off below APEX and on a phone", () => {
+  const { Q } = quality({ ...APEX_ON });
+  assert.equal(Q.feature("wetHi"), true);
+  assert.equal(Q.presetRule("wetHi"), "apex");
+  assert.equal(Q.FEATURES.wetHi, undefined, "not a detail-level feature");
+  assert.equal(Q.SHED_ORDER.includes("wetHi"), false);
+  const ui = vm.createContext({});
+  vm.runInContext(read("js/ui/desktop-graphics.js") + "\nthis.D = DesktopGraphics;", ui, { filename: absSrc("js/ui/desktop-graphics.js") });
+  assert.equal(ui.D.shedText(["wetHi"]), "1 effect reduced to hold frame rate: Wet road detail.");
+  for (const preset of ["low", "medium", "high", "ultra", "extreme"]) assert.equal(quality({ gfxPreset: preset }).Q.feature("wetHi"), false, preset);
+  const phone = quality({ ...APEX_ON, gfxPhoneFeatureOverrides: { wetHi: true } }, { isMobile: true }, { "apex26.gfxx.wetHi": "1" }).Q;
+  assert.equal(phone.feature("wetHi"), false);
+  assert.equal(phone.supportsOption("wetHi"), false);
+});
+
+test("wetHi off builds today's lit shader under today's key; on ripples the film and glasses the pool under its own key", async (t) => {
+  const absent = await litCloudWgsl(t, "absent", "wetHi"), again = await litCloudWgsl(t, "absent", "wetHi");
+  const off = await litCloudWgsl(t, "off", "wetHi"), on = await litCloudWgsl(t, "on", "wetHi");
+  const code = (w) => normWgsl(w).slice(normWgsl(w).indexOf("// codes"));
+  assert.equal(normWgsl(off.wgsl), normWgsl(again.wgsl), "feature false matches a factory that never heard of the key");
+  assert.equal(code(off.wgsl), code(absent.wgsl), "the executable section matches the first build too");
+  assert.equal(off.key, "tlx-lit");
+  assert.equal(on.key, "tlx-lit+wet", "a different program never shares a cache key");
+  assert.match(on.wgsl, /0\.008\b/, "the glassier pool");
+  assert.doesNotMatch(off.wgsl, /0\.008\b/);
   assert.notEqual(code(on.wgsl), code(off.wgsl));
 });

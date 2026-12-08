@@ -7,10 +7,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cssRules, decl } from "../helpers/css-rules.mjs";
 import { ROOT } from "../helpers/root.mjs";
 
-
-
+const menus = fs.readFileSync(path.join(ROOT, "css/menus.css"), "utf8");
 const css = fs.readFileSync(path.join(ROOT, "css/menu-destinations.css"), "utf8");
 const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
 const start = css.indexOf("PHONE LANDSCAPE HOME (#5199)");
@@ -34,4 +34,12 @@ test("the door roster each row is built from", () => {
   assert.deepEqual(ids("menu-explore"), ["mb-watch", "mb-data"]);
   assert.deepEqual(ids("menu-create"), ["mb-photo", "mb-designer", "mb-visual"]);
   assert.deepEqual(ids("menu-secondary"), ["mb-settings", "mb-phonepad", "mb-help", "mb-saves"]);
+});
+
+test("Learn index reserves scroll space above BACK (#8977 item 7)", () => {
+  const rules = cssRules(menus);
+  const body = "#learn > .sheet:not([data-lesson]) > .sheet-body";
+  const foot = '#learn > .sheet:is([data-shape="tall"]):not([data-lesson]) > .sheet-foot';
+  assert.equal(decl(rules, body, "padding-bottom"), "calc(var(--tap)*2 + var(--pad))");
+  assert.equal(decl(rules, foot, "position"), "sticky");
 });

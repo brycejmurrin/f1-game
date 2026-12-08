@@ -7,9 +7,6 @@
 
    Must load BEFORE js/game.js (see index.html / tools/manifest.cjs). */
 const UiScale = (() => {
-  function media(query) {
-    try { return window.matchMedia?.(query); } catch (_) { return null; }
-  }
   // The viewport reads (phone test, short side) live in js/ui/ui-shape.js (#7259).
   const shortSide = () => UiShape.shortSide();
   /** The one phone test: UiShape.phone(). */
@@ -111,7 +108,7 @@ const UiScale = (() => {
     const PHONE_UI_DEFAULT = 70;
     const coarseUi = UiShape.coarsePointer;
     const phoneUi = UiShape.phoneUi;
-    const roomyDesktop = media("(pointer: fine) and (min-width: 1600px) and (min-height: 900px)");
+    const roomyDesktop = UiShape.media("(pointer: fine) and (min-width: 1600px) and (min-height: 900px)");
     const scaleSnap = (v, k) => {
       const n = Math.max(minFor(k), Math.min(maxFor(k), +v));
       return Math.round(n / SCALE_STEP) * SCALE_STEP;
@@ -266,7 +263,7 @@ const UiScale = (() => {
     if (btnEl) btnEl.oninput = (e) => {
       const resize = () => {
         const h = rowFor("hudScale"), c = fitCaps(), k = readScale("hudBotKeep"), b = c ? Math.min(h.value, Math.ceil(c.bot * 100 - 1e-6)) : h.value;
-        if (!(k && k.hud === h.value) && isSet("hudScale")) writeScale("hudBotKeep", b < h.value - 0.5 ? { hud: h.value, bot: b } : null);
+        if (!(k && k.hud === h.value) && isSet("hudScale")) SettingRow.saveDelta(arrangeScale, "hudBotKeep", { hud: h.value, bot: b }, !(b < h.value - 0.5));
         pinPainted("hudScale");
         writeScale("hudBtnScale", fromSlider("hudBtnScale", e.target.value));
       };
@@ -289,8 +286,8 @@ const UiScale = (() => {
     applyBtnScale();
     roomyDesktop?.addEventListener?.("change", applyUiRow);
     const refreshTouchScale = () => { applyUiRow(); applyBtnScale(); };
-    media("(pointer: coarse)")?.addEventListener?.("change", refreshTouchScale);
-    media("(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 500px)")?.addEventListener?.("change", refreshTouchScale);
+    UiShape.media("(pointer: coarse)")?.addEventListener?.("change", refreshTouchScale);
+    UiShape.media("(pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 500px)")?.addEventListener?.("change", refreshTouchScale);
     syncLayout();
     // Resize events fire per frame during a drag/rotation: coalesce syncLayout to one run per animation frame.
     let layoutRaf = 0;

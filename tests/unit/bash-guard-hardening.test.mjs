@@ -27,6 +27,7 @@ const allowed = (cmd, extra) => {
   return r;
 };
 const SUB = { agent_id: "a1", agent_type: "worker" };
+const MARK = "export APEX_SUBAGENT=1\n";   // the agent cards' first line of every subagent Bash command (#9348)
 const HP = "core." + "hooksPath";
 
 test("1. kills by name are refused in every shell spelling; listing processes and killing a pid you hold pass", () => {
@@ -92,11 +93,11 @@ test("2. a subagent never starts a browser run, by any entry point; browser-free
     "echo 'run test-bg and garage-angles'", "node tools/shot/garage-angles.mjs --help", "node tools/net/rtc-e2e.mjs --help", "grep -rn 'playwright test' tools/ci", "echo 'npm test'", "npm run gen",
   ];
   for (const cmd of browser) refused(cmd, /subagent never starts a browser run/, SUB);
-  for (const cmd of nodeOnly) allowed(cmd, SUB);
+  for (const cmd of nodeOnly) allowed(MARK + cmd, SUB);
   for (const cmd of browser.slice(0, 8)) allowed(cmd);                                   // the main session decides for itself
   allowed("node tools/check/offline-precache-check.cjs");                                // #6544 U14: refused for a subagent only
-  allowed("node tools/check/offline-precache-check.cjs --help", SUB);
-  allowed("node tools/check/offline-precache-check.cjs spa -h", SUB);
+  allowed(MARK + "node tools/check/offline-precache-check.cjs --help", SUB);
+  allowed(MARK + "node tools/check/offline-precache-check.cjs spa -h", SUB);
   // agent_type alone is the session's --agent, not a subagent: only agent_id marks one
   allowed("npm test", { agent_type: "worker" });
   allowed("npm test", { transcript_path: "/root/.claude/projects/p/s/subagents/agent-abc.jsonl" });
@@ -104,18 +105,20 @@ test("2. a subagent never starts a browser run, by any entry point; browser-free
   allowed('echo \'"agent_id": "x"\' && npm test');
 });
 
-test("2b. a subagent's node/npm/shell command carries APEX_SUBAGENT=1 (updatedInput) so the shared launcher refuses", () => {
-  const r = run("node tools/shot/agent.mjs monza info --vm", { ...SUB, tool_input: { command: "node tools/shot/agent.mjs monza info --vm", description: "d", timeout: 5000 } });
-  assert.equal(r.status, 0, r.stderr);
-  const out = JSON.parse(r.stdout).hookSpecificOutput;
-  assert.equal(out.permissionDecision, undefined, "no decision: the normal permission flow still decides");
-  assert.deepEqual(out.updatedInput, { command: "export APEX_SUBAGENT=1\nnode tools/shot/agent.mjs monza info --vm", description: "d", timeout: 5000 });
-  assert.equal(run("git status", SUB).stdout.trim(), "", "a command that runs no interpreter is left as written");
-  const rtc = JSON.parse(run("node tools/net/rtc-e2e.mjs", SUB).stdout).hookSpecificOutput.updatedInput.command;
-  assert.match(rtc, /^export APEX_SUBAGENT=1\n/, "a direct launcher script gets the marker; launchChromium refuses it");
-  assert.equal(run("node -v").stdout.trim(), "", "the main session's command is left as written");
-  const again = run("export APEX_SUBAGENT=1\nnode x.mjs", SUB);
-  assert.equal(again.stdout.trim(), "", "never prefixed twice");
+test("2b. a subagent's node/npm/shell command must carry APEX_SUBAGENT=1: refused with the resend, never rewritten", () => {
+  for (const cmd of ["node tools/shot/agent.mjs monza info --vm", "npm run gen", "bash scratch/x.sh", "python3 tools/x.py", "./tools/x.mjs",
+    "cd js && node -v", "npx eslint js"]) {
+    const r = run(cmd, SUB);
+    assert.equal(r.status, 2, `a subagent's unmarked command is refused: ${cmd}`);
+    assert.equal(r.stdout, "", "no updatedInput: the hook never changes a command");
+    assert.ok(r.stderr.endsWith("Resend it exactly as:\n" + MARK + cmd + "\n"), `the exact resend for ${cmd}:\n${r.stderr}`);
+    allowed(MARK + cmd, SUB);                                                              // the resend passes
+    allowed(cmd);                                                                          // the main session is untouched
+  }
+  refused("node tools/ci/test-bg.mjs smoke", /subagent never starts a browser run/, SUB);  // the browser rule still speaks first
+  refused(MARK + "npm test", /subagent never starts a browser run/, SUB);                  // and the marker lifts nothing
+  for (const cmd of ["git status", "ls js", "grep -rn Tracks js", "cat README.md"]) allowed(cmd, SUB);   // no interpreter: no marker
+  assert.equal(run(MARK + "node x.mjs", SUB).stdout, "", "a marked command passes as written");
   // the launcher side: launchChromium refuses with the marker set, before it touches Playwright
   const probe = spawnSync(process.execPath, ["--input-type=module", "-e",
     `import { launchChromium } from ${JSON.stringify(path.join(ROOT, "tools/lib/harness.mjs"))};
@@ -410,4 +413,41 @@ test("5d. owner-only and orchestrator-only labels are matched case-insensitively
   }
   got.push(`land → ${run("gh api -X POST repos/a/b/issues/7/labels -f 'labels[]=Land'", {}, WORKER).status}`); want.push("land → 0");
   assert.deepEqual(got, want);
+});
+
+// 6. A CI wait is subscribe_github_ci, then the turn ends. A long sleep, and a loop whose body polls, are refused.
+//    `wait <pid>` and `tail --pid` stay. Text that only mentions a loop is data.
+test("6. a long sleep and a poll loop are refused; wait and tail --pid stay", () => {
+  const POLL = /poll loop — subscribe_github_ci/;
+  for (const cmd of ["sleep 20", "sleep 20.0", "sleep 20s", "  sleep 30", "command sleep 25", "FOO=1 sleep 20"]) refused(cmd, POLL);
+  for (const cmd of ["sleep 19", "sleep 5", "sleep 0", "sleep 19.9"]) allowed(cmd);
+  for (const cmd of [
+    "while true; do sleep 1; done",
+    "while true; do node tools/ci/ci-watch.mjs --sha abc --once; done",
+    "for i in 1 2; do gh api repos/a/b/actions/runs/1; done",
+    "until false; do gh run view 1; done",
+    "while true; do node tools/ci/wait-for.mjs; done",
+    "bash -c 'while true; do sleep 1; done'",
+    "bash <<'EOF'\nwhile true; do sleep 1; done\nEOF",
+  ]) refused(cmd, POLL);
+  for (const cmd of [
+    "wait 12345",
+    "tail --pid=12345 -f /dev/null",
+    "tail --pid 12345 -f /dev/null",
+    "echo 'sleep 30'",
+    "echo 'while true; do sleep 1; done'",
+    "cat > notes <<'EOF'\nsleep 30\nwhile true; do gh api repos/a/b; done\nEOF",
+    "node tools/ci/ci-watch.mjs --sha abc --once",
+    "gh api repos/a/b/pulls/1",
+    "gh run view 1",
+    "node tools/ci/wait-for.mjs",
+    "if true; then sleep 5; fi",
+  ]) allowed(cmd);
+  refused("if true; then sleep 25; fi", POLL);
+});
+
+test("2d. no hook in .claude/hooks/ returns updatedInput: hooks allow or refuse, never change an action (#9348)", () => {
+  const dir = path.join(ROOT, ".claude/hooks");
+  const hits = fs.readdirSync(dir).filter((f) => fs.statSync(path.join(dir, f)).isFile() && fs.readFileSync(path.join(dir, f), "utf8").includes("updatedInput"));
+  assert.deepEqual(hits, [], "auto mode refuses a hook-changed action from 2027-01-15");
 });

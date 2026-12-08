@@ -148,6 +148,23 @@ const GLXChunked = (function () {
       Log.info("gfx", "GLX multi-draw " + (_mdExt ? "available" : "NOT available"));
       return !!_mdExt;
     }
+    // Per-chunk run-merge state and its flush, hoisted out of drawChunkedBody
+    // so a call builds no closure (#9145 row 3). Draws are not re-entrant.
+    // touched: a per-chunk set or slot went up, so the finally must restore the
+    // global ones; an all-culled pass uploaded nothing and skips it (#9145 row 2).
+    const _run = { F: null, off: -1, count: 0, type: 0, li: null, slot: -1, lastLi: null, lastSlot: null, touched: false };
+    function _runFlush() {
+      const R = _run, F = R.F;
+      if (R.off < 0) return;
+      if (!_sameList(R.lastLi, R.li)) {
+        R.touched = true;
+        core.uploadLightSet(F.allLights, R.li, R.li.length, F.lights, F.tailStart, F.tailCount);
+        R.lastLi = R.li;
+      }
+      if (R.slot !== R.lastSlot) { R.touched = true; core.setLampShadowSlot(R.slot); R.lastSlot = R.slot; }
+      gl.drawElements(gl.TRIANGLES, R.count, R.type, R.off);
+      R.off = -1; R.count = 0; R.li = null;
+    }
     function _mdRoom(n) {
       if (!_mdCounts || _mdCounts.length < n) { _mdCounts = new Int32Array(n + 64); _mdOffsets = new Int32Array(n + 64); }
     }
@@ -466,6 +483,8 @@ const GLXChunked = (function () {
       _mdStats.allLightsLen = F.allLights ? F.allLights.length : -1;
       if (perChunk) _mdStats.lampFrames++; else _mdStats.plainFrames++;
       if (perChunk) {
+      // Reset before the try: its finally reads _run.touched.
+      _run.F = F; _run.lastSlot = null; _run.lastLi = null; _run.touched = false;
       try {
         // uLampShadowIdx is a SLOT in the bound set, chosen against the global
         // frame.lights ordering — a per-chunk set reorders lamps, so without a
@@ -492,7 +511,7 @@ const GLXChunked = (function () {
           const o = SH.lampIdx * 15;
           shadowAllIdx = _shadowAllIdx(F.allLights, _tbl, F.lights[o], F.lights[o + 1], F.lights[o + 2]);
         }
-        let lastSlot = null, lastLi = null;
+        const R = _run;   // init-scope run state (no per-call closure, #9145 row 3)
         // RUN-MERGE, the per-chunk twin of the plain branch below. This drew
         // once per visible chunk — 128 of the frame's 129 drawElements — and
         // re-uploaded a light set per chunk even when the neighbour's set was
@@ -509,7 +528,7 @@ const GLXChunked = (function () {
         //   same list — the light set is uploaded once for the run.
         //   same slot — uLampShadowIdx is a slot in that set.
         //   contiguous + same index type — the merged draw is one range.
-        let runOff = -1, runCount = 0, runType = 0, runLi = null, runSlot = -1;
+        R.off = -1; R.count = 0; R.type = 0; R.li = null; R.slot = -1;
         // MULTI-DRAW DOES NOT GROUP BY NEIGHBOUR, IT GROUPS BY LIGHT SET.
         //
         // The first cut kept the run-merge's shape and merely let a group
@@ -544,22 +563,11 @@ const GLXChunked = (function () {
         GI.epoch = (GI.epoch | 0) + 1;
         if (md) _mdRoom(chunks.length);
         let nUsed = 0, visible = 0, consec = 0, lastVisI = -2, lastVisG = -2;
-        const flush = () => {
-          if (runOff < 0) return;
-          if (!_sameList(lastLi, runLi)) {
-            core.uploadLightSet(F.allLights, runLi, runLi.length,
-                                F.lights, F.tailStart, F.tailCount);
-            lastLi = runLi;
-          }
-          if (runSlot !== lastSlot) { core.setLampShadowSlot(runSlot); lastSlot = runSlot; }
-          gl.drawElements(gl.TRIANGLES, runCount, runType, runOff);
-          runOff = -1; runCount = 0; runLi = null;
-        };
         for (let i = 0; i < chunks.length; i++) {
           const ch = chunks[i];
           if (!Frustum.aabbInFrustum(_fcPlanes, ch.min, ch.max) ||
               Frustum.radialCulled(ch.min, ch.max, ex, ey, ez, cd, cf) ||
-              !_occVisible(mesh, i)) { if (!md) flush(); continue; }
+              !_occVisible(mesh, i)) { if (!md) _runFlush(); continue; }
           visible++;
           const g = GI.ids[i];
           if (!(lastVisI === i - 1 && lastVisG === g)) consec++;
@@ -578,14 +586,14 @@ const GLXChunked = (function () {
             for (let j = 0; j < li.length; j++) if (li[j] === shadowAllIdx) { slot = j; break; }
           }
           const stride = ch.indexType === gl.UNSIGNED_INT ? 4 : 2;
-          if (runOff >= 0 && runType === ch.indexType && runSlot === slot &&
-              _sameList(runLi, li) && runOff + runCount * stride === ch.byteOffset) {
-            runCount += ch.count;
+          if (R.off >= 0 && R.type === ch.indexType && R.slot === slot &&
+              _sameList(R.li, li) && R.off + R.count * stride === ch.byteOffset) {
+            R.count += ch.count;
             continue;
           }
-          flush();
-          runOff = ch.byteOffset; runCount = ch.count; runType = ch.indexType;
-          runLi = li; runSlot = slot;
+          _runFlush();
+          R.off = ch.byteOffset; R.count = ch.count; R.type = ch.indexType;
+          R.li = li; R.slot = slot;
         }
         _mdStats.perChunkDraws += visible;
         _mdStats.consecutiveGroups += consec;
@@ -600,12 +608,13 @@ const GLXChunked = (function () {
             if (shadowAllIdx >= 0) {
               for (let j = 0; j < li.length; j++) if (li[j] === shadowAllIdx) { slot = j; break; }
             }
-            if (!_sameList(lastLi, li)) {
+            if (!_sameList(R.lastLi, li)) {
+              R.touched = true;
               core.uploadLightSet(F.allLights, li, li.length,
                                   F.lights, F.tailStart, F.tailCount);
-              lastLi = li;
+              R.lastLi = li;
             }
-            if (slot !== lastSlot) { core.setLampShadowSlot(slot); lastSlot = slot; }
+            if (slot !== R.lastSlot) { R.touched = true; core.setLampShadowSlot(slot); R.lastSlot = slot; }
             let n = 0;
             for (let i = first; i >= 0; i = GI.next[i]) {
               const ch = chunks[i];
@@ -617,19 +626,20 @@ const GLXChunked = (function () {
           }
           _mdStats.setGroups += nUsed;
         } else {
-          flush();
+          _runFlush();
           _mdStats.setGroups += nUsed;
         }
       } finally {
         // Restore the global set and slot even when a per-chunk upload throws.
         // Nested finally: the slot restore must run if the light-set restore
         // itself throws (same class of cache/GL mismatch #3291 describes).
-        try {
+        if (_run.touched) try {
           core.uploadLightSet(F.lights, null, F.lights ? (F.lights.length / 15) | 0 : 0);
         } finally {
           // Safe when the lamp map is disarmed: uLampShadowOn gates the branch.
           core.setLampShadowSlot(core.shadow ? core.shadow.lampIdx : -1);
         }
+        _run.F = null; _run.li = null; _run.lastLi = null;   // drop the frame refs
       }
       } else if (_mdOn && _mdExt) {
         // Contiguous chunks still merge into one RANGE — a shorter list is
@@ -729,8 +739,10 @@ const GLXChunked = (function () {
       Frustum.extractPlanes(F.viewProj, _fcPlanes);
       const eye = F.eye, cd = F.cullDist, cf = F.cullFog;
       const ex = eye ? eye[0] : 0, ey = eye ? eye[1] : 0, ez = eye ? eye[2] : 0;
-      const prevProg = gl.getParameter(gl.CURRENT_PROGRAM);
-      const prevCull = !!gl.getParameter(gl.CULL_FACE);
+      // GLX's tracked state, not gl.getParameter: each uncached read is a
+      // synchronous GPU-process round trip (#9038; gpu-timer.js has the same note).
+      const prevProg = core.activeProg();
+      const prevCull = core.cullOn();
       setPolyOffset(null);   // a shadow/mark run leaves ROAD_BIAS on (useProg lifts it; this bypasses useProg)
       gl.useProgram(_occProg);
       gl.uniformMatrix4fv(_occU.vp, false, F.viewProj);

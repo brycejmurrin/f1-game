@@ -43,6 +43,8 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { loadUiShape } from "../helpers/ui-shape-load.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+// scale.js saves the kept gear-row size through SettingRow.saveDelta (#7923 m19): the stubs carry the real one.
+const saveDelta = (() => { const c = vm.createContext({ window: {} }); vm.runInContext(read("js/ui/setting-row.js"), c, { filename: absSrc("js/ui/setting-row.js") }); return c.window.SettingRow.saveDelta; })();
 
 const tokens = read("css/tokens.css");
 const scaleJs = read("js/ui/scale.js");
@@ -164,7 +166,7 @@ function bootScale(stored = {}, opts = {}) {
   const ctx = vm.createContext({
     Math, Number, String, JSON, isFinite, Object, Array,
     Log: { info() {} },
-    SettingRow: { wire() {}, paint() {}, labels: (v) => v.map((x) => [x, x]) },
+    SettingRow: { saveDelta, wire() {}, paint() {}, labels: (v) => v.map((x) => [x, x]) },
     PerfGov: { setAutoRes() {} },
     requestAnimationFrame: () => 0,
     window: viewport,
@@ -307,7 +309,7 @@ function bootRes({ coarse, iphone = false, stored = {}, scale0 = 1 }) {
   const ctx = vm.createContext({
     Math, Number, String, JSON, isFinite, Object, Array,
     Log: { info() {} },
-    SettingRow: { wire() {}, paint: (el, v) => { if (el && el.id === "pm-res") calls.painted.push(v); }, labels: (v) => v.map((x) => [x, x]) },
+    SettingRow: { saveDelta, wire() {}, paint: (el, v) => { if (el && el.id === "pm-res") calls.painted.push(v); }, labels: (v) => v.map((x) => [x, x]) },
     GfxQuality: { isIPhone: () => iphone },
     PerfGov: { setAutoRes: (on) => calls.autoRes.push(on), setResCeil: (v) => calls.ceil.push(v) },
     requestAnimationFrame: () => 0,

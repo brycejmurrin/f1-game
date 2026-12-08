@@ -21,6 +21,14 @@ import { canvasCtx } from "../helpers/canvas-ctx.mjs";
 
 const read = (name) => fs.readFileSync(path.join(ROOT, name), "utf8");
 const src = (p) => read(p).replace(/^const\b/gm, "var");
+const hudDepSlice = (hudSrc) => {
+  const start = hudSrc.search(/const dep\s*=\s*Object\.freeze\(\{/);
+  const tag = "});/*7923 m8*/";
+  const end = hudSrc.indexOf(tag, start);
+  assert.ok(start >= 0 && end > start);
+  return hudSrc.slice(start, end + tag.length) + "\n";
+};
+const HUD_DEP_SLICE = hudDepSlice(read("js/ui/hud.js"));
 
 const ALL_TOKENS = (() => {
   const t = {};
@@ -91,6 +99,7 @@ function bootFlipHarness(o = {}) {
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });   // GameHud builds its sector painter from it (#6500)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });   // fitPass (#7923 m2a)
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   vm.runInNewContext(src("js/race/overtake-mode.js"), sb, { filename: absSrc("js/race/overtake-mode.js") });
 
@@ -249,8 +258,9 @@ test("fitHud: two back-to-back fits with unchanged inputs publish identical zTop
 });
 
 test("fitHud measures top-band intrinsics from the published --hud-z-top, not currentCSSZoom", () => {
-  const hud = read("js/ui/hud.js");
-  const fit = hud.slice(hud.indexOf("function fitHud("), hud.indexOf("function paintInstruments"));
+  const fitSrc = read("js/ui/hud-fit.js");
+  const fitAt = fitSrc.indexOf("function fitPass(");
+  const fit = fitSrc.slice(fitAt, fitSrc.indexOf("\n// THE 3 s BACKSTOP", fitAt));
   assert.match(fit, /\bconst zTopPub\b/,
     "fitHud must name zTopPub as the published top-zoom measurement source");
   assert.match(fit, /wide\(els\.minimap,\s*zTopPub\)/,
@@ -295,7 +305,7 @@ test("fitHud: larger HUD SIZE never paints a smaller top band on the same phone 
     assert.ok(painted[i].w + 1e-6 >= painted[i - 1].w,
       "HUD SIZE " + painted[i - 1].scale + " -> " + painted[i].scale + " shrank the tower: " + JSON.stringify(painted));
   }
-  assert.match(read("js/ui/hud.js"), /Math\.ceil\(cap \* 100/,
+  assert.match(read("js/ui/hud-fit.js"), /Math\.ceil\(cap \* 100/,
     "top/bot caps ceil onto a 0.01 grid so cross-scale noise cannot undercut");
 });
 
@@ -422,25 +432,37 @@ test("fitHud: --hud-top-h is the PAINTED tower's height after the cap moves the 
   }
 });
 
-test("fitHud reads one natural rect per top-band box at each zoom", () => {
-  const h = bootFlipHarness({ ...PHONE, scale: 2, quant: QUANT, quantH: QUANT_H, search: "?lab=hudRectReuse" });
-  const painted = h.pub();
-  assert.ok(painted < 1, "the canonical and painted measurements must use different zooms");
-  const boxes = [h.sb.document.querySelector(".hud-top"), h.minimap, h.$("hud-sectors")];
-  const reads = boxes.map((el) => {
-    const zooms = [], rect = el.getBoundingClientRect.bind(el);
-    el.getBoundingClientRect = () => {
-      // Count natural box reads. The raw post-write rects still check painted clearance.
-      if (new Error().stack.includes("at layoutRect")) zooms.push(h.pub());
-      return rect();
-    };
-    return zooms;
+// #8348 / #7923 m14: the wide pass forces layout once per box per zoom, by default (no lab flag), on the
+// owner's iPhone 15 windows (tests/data/phone-windows.json) and the 844x390 phone.
+const WINDOWS = Object.entries(JSON.parse(read("tests/data/phone-windows.json")).windows)
+  .filter(([, w]) => w.width > w.height)   // the landscape side-by-side model; portrait stacks the band
+  .map(([id, w]) => ({ id, o: { ...PHONE, W: w.width, H: w.height, sal: w.insets.left,
+    tokens: { "--sar": w.insets.right + "px", "--sal": w.insets.left + "px", "--sat": w.insets.top + "px" } } }))
+  .concat([{ id: "w844-fixture", o: PHONE }]);
+
+for (const { id, o } of WINDOWS) {
+  test(`fitHud reads one natural rect per top-band box at each zoom (${id})`, () => {
+    const h = bootFlipHarness({ ...o, scale: 2, quant: QUANT, quantH: QUANT_H });
+    const painted = h.pub();
+    assert.ok(painted < 1, "the canonical and painted measurements must use different zooms");
+    const boxes = [h.sb.document.querySelector(".hud-top"), h.minimap, h.$("hud-sectors")];
+    const reads = boxes.map((el) => {
+      const zooms = [], rect = el.getBoundingClientRect.bind(el);
+      el.getBoundingClientRect = () => {
+        // Count natural box reads. The raw post-write rects still check painted clearance.
+        if (new Error().stack.includes("at layoutRect")) zooms.push(h.pub());
+        return rect();
+      };
+      return zooms;
+    });
+    const before = h.snap();
+    h.invalidate();
+    h.tick();
+    for (const zooms of reads) assert.deepEqual(zooms, [1, painted]);
+    assert.equal(h.pub(), painted);
+    assert.deepEqual(h.snap(), before, "a refit of an unchanged window publishes the same zooms, dock and tower height");
   });
-  h.invalidate();
-  h.tick();
-  for (const zooms of reads) assert.deepEqual(zooms, [1, painted]);
-  assert.equal(h.pub(), painted);
-});
+}
 
 test("fitHud still grows a map-only band when timing tiles are hidden", () => {
   const h = bootFlipHarness({ intrinsic: { map: 480, top: 0, sectors: 140, gaps: 84 } });
@@ -607,6 +629,7 @@ function bootOrderHarness({ events = true } = {}) {
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });   // GameHud builds its sector painter from it (#6500)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });   // fitPass (#7923 m2a)
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   vm.runInNewContext(src("js/race/overtake-mode.js"), sb, { filename: absSrc("js/race/overtake-mode.js") });
   const $ = (id) => dom.document.getElementById(id);
@@ -709,38 +732,42 @@ test("HUD viewport cache: a resize re-fits from the new size, and fit results ma
 
 
 test("publishing a changed top-control zoom requests one subsequent full fit", () => {
-  const source = read("js/ui/hud.js");
-  const start = source.indexOf('  set("--hud-z-dock", capDock, Math.max(btnFloor, btnScale));');
-  const end = source.indexOf("  // Publish --dock-r-w in the FINAL", start);
-  const publish = source.slice(start, end);
+  const fitSrc = read("js/ui/hud-fit.js");
+  const start = fitSrc.indexOf('  set("--hud-z-dock", capDock, Math.max(btnFloor, btnScale));');
+  const end = fitSrc.indexOf("  // Publish --dock-r-w in the FINAL", start);
+  const publish = fitSrc.slice(start, end);
   assert.ok(start >= 0 && end > start);
   for (const [before, requested, cap, expected] of [
     [3, 3, 1.25, true], [1.25, 3, 1.25, false], [3, 3, 2, false],
     [1.25, 3, Infinity, true], [1.25, 3, 1.2504, false], [1.6, 3, 1.8, true],
   ]) {
     let painted = String(before);
-    const ctx = vm.createContext({ Math, zDockPub: before, btnFloor: 1, btnScale: requested, capDock: cap,
-      _fitKey: "settled", _fitWait: 30, _fitPending: false,
+    // fitPass and phoneFitStampSync both reach the shared lets through `fitLets`.
+    const fitLets = { _fitKey: "settled", _fitWait: 30, _fitPending: false, _hudTop: {}, _hudBottom: {} };
+    const ctx = vm.createContext({ Math, zDockPub: before, btnFloor: 1, btnScale: requested, capDock: cap, fitLets,
+      get _fitKey() { return fitLets._fitKey; }, set _fitKey(v) { fitLets._fitKey = v; },
+      get _fitWait() { return fitLets._fitWait; }, set _fitWait(v) { fitLets._fitWait = v; },
+      get _fitPending() { return fitLets._fitPending; }, set _fitPending(v) { fitLets._fitPending = v; },
       root: { style: { getPropertyValue: () => painted } },
       set(prop, value, base) { painted = value >= base ? "" : String(Math.max(.4, Math.round(value * 1000) / 1000)); },
     });
     loadDom(ctx);
-    vm.runInContext(publish, ctx);
+    vm.runInContext(HUD_DEP_SLICE + publish, ctx);
     assert.equal(ctx._fitKey, expected ? "" : "settled", `published top zoom ${before} → ${painted || requested}`);
     assert.equal(ctx._fitWait, expected ? 0 : 30, "unchanged clamped zoom keeps steady-state backoff");
     assert.equal(ctx._fitPending, expected, "changed effective zoom keeps the full fit pending");
-    const stampStart = source.indexOf("function phoneFitStampSync(");
-    const stampEnd = source.indexOf("\nfunction fitHud()", stampStart);
+    const stampStart = fitSrc.indexOf("function phoneFitStampSync(");
+    const stampEnd = fitSrc.indexOf("\nfunction fitHud()", stampStart);
     assert.ok(stampStart >= 0 && stampEnd > stampStart);
     const styles = new Map();
     Object.assign(ctx, {
       document: { body: { classList: { contains: () => false } }, documentElement: ctx.root },
-      _hudTop: {}, _hudBottom: {}, _fitStamped: false, _fitClearSeq: 0,
+      _fitStamped: false, _fitClearSeq: 0,
       pickDocks() {}, els: {}, phonePaintedClash: () => false, radioPaintedKey: () => "", _stampKey: "", _stampWait: 0,
       _stampClashKey: "", _stampClashRun: 0, FIT_CLASH_TRIES: 5,
       hStyle(root, key, value) { styles.set(key, value); },
     });
-    vm.runInContext(source.slice(stampStart, stampEnd), ctx);
+    vm.runInContext(fitSrc.slice(stampStart, stampEnd), ctx);
     vm.runInContext("phoneFitStampSync(1)", ctx);
     assert.equal(styles.get("--hud-fit-stamp"), expected ? "" : "1",
       "clash-free geometry cannot publish settled while a full fit is pending");
@@ -850,7 +877,7 @@ test("fitHud: a steady same-key full fit writes no root custom property (#2797)"
 // getComputedStyle) on every 10 Hz tick, because a voided stamp never matched the skip key. fitHud bounds the same
 // case with FIT_CLASH_TRIES; the stamp probe now does too, and probes again on a changed key or the 3 s backstop.
 test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of times per key, the stamp stays voided (#7239)", () => {
-  const source = read("js/ui/hud.js");
+  const source = read("js/ui/hud-fit.js");   // the stamp probe lives in HudFit (#7923 m2b)
   const start = source.indexOf("function phoneFitStampSync(");
   const end = source.indexOf("\nfunction fitHud()", start);
   assert.ok(start >= 0 && end > start);
@@ -871,7 +898,8 @@ test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of t
     phonePaintedClash: () => { rects += 4; return true; },
     hStyle(el, key, value) { styles.set(key, value); },
   });
-  vm.runInContext(source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  ctx.fitLets = ctx;   // the moved probe reads the shared lets through fitLets
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud-fit.js") });
   const ticks = (n) => { const r0 = rects; for (let i = 0; i < n; i++) vm.runInContext("phoneFitStampSync(1)", ctx); return rects - r0; };
   const perProbe = 4 * 9;   // the first probe and 8 passes
   const first = ticks(20);
@@ -892,7 +920,7 @@ test("phoneFitStampSync: a clash it cannot clear is probed a bounded number of t
 
 // #7687: bumpDock read --sar through getComputedStyle once per clash pass.
 test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clash pass", () => {
-  const source = read("js/ui/hud.js");
+  const source = read("js/ui/hud-fit.js");
   const start = source.indexOf("function phoneFitStampSync("), end = source.indexOf("\nfunction fitHud()", start);
   let computed = 0, bumps = 0;
   const root = { style: { getPropertyValue: () => "" }, dataset: {} };
@@ -907,7 +935,8 @@ test("bumpDock: --sar is read once per phoneFitStampSync call, not once per clas
     setDockRW() { bumps++; }, phonePaintedClash: () => true, hStyle() {},
   });
   loadDom(ctx);   // the real Dom: safeInsets reads this context's getComputedStyle
-  vm.runInContext(source.slice(start, end), ctx, { filename: absSrc("js/ui/hud.js") });
+  ctx.fitLets = ctx;   // the moved probe reads the shared lets through fitLets
+  vm.runInContext(HUD_DEP_SLICE + source.slice(start, end), ctx, { filename: absSrc("js/ui/hud-fit.js") });
   vm.runInContext("phoneFitStampSync(1, true)", ctx);
   assert.ok(bumps >= 2, "the clash loop ran several passes (" + bumps + ")");
   assert.equal(computed, 1, "one getComputedStyle for all passes");

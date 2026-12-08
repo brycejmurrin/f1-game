@@ -24,9 +24,11 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
+import { seedDom } from "../helpers/seed-dom.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { bootDataRealRace, makeDataTabDom } from "../helpers/data-tab-dom.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, "tests/fixtures/openf1-baku-2026-race.json"), "utf8"));
 const host = (v) => JSON.parse(JSON.stringify(v));
@@ -51,7 +53,9 @@ function realCalendar() {
   return vm.runInContext(m[0] + "; REAL_2026", vm.createContext({ Object }));
 }
 
-const load = (extra = {}) => bootDataRealRace(extra, { placeLabel: true, teams: true });
+// The replay pair formats laps through Dom.fmtLap (#9207): a real Dom for the sandboxes below.
+const domFor = () => seedDom(vm.createContext({ Math, isFinite })).Dom;
+const load = (extra = {}) => bootDataRealRace({ Dom: domFor(), ...extra }, { placeLabel: true, teams: true });
 
 function rawBaku() {
   const raw = host(FIXTURE);
@@ -250,7 +254,7 @@ test("rain by lap aligns the weather samples to the leader's lap windows; an unf
   assert.equal(s.laps, 20);
   assert.equal(s.complete, false);
   const store = new Map();
-  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
+  const localStorage = makeStorage(store);
   const F1API = { OPENF1: "https://api.openf1.org/v1", forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)) };
   const { D: D2 } = load({ localStorage, F1API });
   store.set(D2.CACHE_KEY + "11377", JSON.stringify(s));
@@ -259,7 +263,7 @@ test("rain by lap aligns the weather samples to the leader's lap windows; an unf
 
 test("the script cache round-trips through localStorage and rejects a stale shape", () => {
   const store = new Map();
-  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
+  const localStorage = makeStorage(store);
   const { D, findTeam } = load({ localStorage });
   assert.equal(D.cached(11377), null);
   const s = D.build(rawBaku(), findTeam, TRACKS);
@@ -275,7 +279,7 @@ test("the script cache round-trips through localStorage and rejects a stale shap
 // expired, so post-race penalties and DSQs never reached HIGHLIGHTS.
 test("a complete script fetched within a day of the race is provisional; one fetched later is final", () => {
   const store = new Map();
-  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
+  const localStorage = makeStorage(store);
   const { D, findTeam } = load({ localStorage });
   const s = host(D.build(rawBaku(), findTeam, TRACKS));
   const H = 3600 * 1000, now = Date.now();
@@ -296,8 +300,7 @@ test("a complete script fetched within a day of the race is provisional; one fet
 // CACHE_MAX, most recently used first, and prunes any written before the index.
 test("the script cache keeps only the newest CACHE_MAX sessions, LRU by use", () => {
   const store = new Map();
-  const localStorage = { get length() { return store.size; }, key: (i) => [...store.keys()][i] ?? null,
-    getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const localStorage = makeStorage(store);
   const { D, findTeam } = load({ localStorage });
   const base = host(D.build(rawBaku(), findTeam, TRACKS));
   for (let i = 0; i < 5; i++) store.set(D.CACHE_KEY + "legacy" + i, JSON.stringify(base));   // written before the index existed
@@ -600,7 +603,7 @@ test("a WATCH load completing after leaving cannot repopulate its invalidated ta
 test("the RACE IT tab: the entry list, DRIVE AS, the race lap by lap, and JUMP IN at any lap in any seat", async () => {
   const launches = [];
   const store = new Map();
-  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const localStorage = makeStorage(store);
   const raw = rawBaku();
   const bodyFor = (url) => {
     if (url.includes("/sessions?")) return [raw.session];
@@ -787,7 +790,7 @@ test("the passes, the lap board and the race book read straight off the real tim
   assert.equal(D.fmtLap(null), "—");
   // forgetRaw drops the ten cached bodies of an unfinished race and leaves other sessions' alone.
   const store = new Map();
-  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const localStorage = makeStorage(store);
   const F1API = { OPENF1: "https://api.openf1.org/v1", forgetSession: (key, paths) => paths.forEach((x) => localStorage.removeItem("apex26.api.https://api.openf1.org/v1" + x + "session_key=" + key)) };
   const { D: D2 } = load({ localStorage, F1API });
   store.set("apex26.api.https://api.openf1.org/v1/session_result?session_key=11377", "{}");
@@ -1109,7 +1112,7 @@ test("every 2026 OpenF1 circuit_short_name resolves to its game circuit by name 
 // network is stubbed: a test never fetches.
 test("a provisional rebuild refetches the stewards' bodies; the rest stay cached; offline serves the old script", async () => {
   const store = new Map();
-  const localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const localStorage = makeStorage(store);
   const BODY = { sessions: "session", drivers: "drivers", laps: "laps", stints: "stints", pit: "pits", overtakes: "overtakes",
     race_control: "raceControl", weather: "weather", session_result: "result", position: "positions", team_radio: "teamRadio" };
   const live = rawBaku();

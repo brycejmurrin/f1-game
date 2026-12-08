@@ -139,10 +139,7 @@ if (typeof Assets !== "undefined") {
 // in a box around the camera, drawn through the alpha particle batch, depth-
 // tested in the frame. game.js decides the weather tier and hands booleans in.
 let _lastFloodEmit = 0;   // prop-emissive ramp actually used this frame (debug: lightState)
-function initRainDrops() {
-  // DRIZZLE tier: "wet" (damp track, no storm) — sparse/short/slow streaks.
-  Particles.rainSeed(!(wxArc && wxArc.arc) && isWetRoad() && !isRaining());
-}
+function initRainDrops() { wxArc.seedDrizzle(); }
 
 // ---------- settings ----------
 // Persistence lives in js/core/store.js (GameStore): the cached localStorage
@@ -247,17 +244,9 @@ let unlimitedBudget = store.get("unlimitedBudget", true); // removes credit cap 
 // not what a first-time phone player should be handed a tilt control for.
 const STEER_MODES = ["tilt", "buttons", "touch"];
 let steerMode = store.get("steerMode", "buttons"); if (!STEER_MODES.includes(steerMode)) steerMode = "buttons";   // a foreign stored value would leave Input in tilt with no motion permission
-const HUD_PROFILES = ["minimal", "standard", "broadcast"];
-const HUD_MET_LAYOUTS = ["auto", "full", "timing", "driver", "compact"];
-const HUD_VIS_MODES = ["auto", "on", "off"];
-// One coercion for each HUD choice: the boot read, the G façade setter and the chip all go through
-// storedChoice/commitHud (#7147 row 4). An unknown value is the shipped default (LAYOUT: "full", not AUTO; settings-export def).
-const HUD_CHOICE = { hudProfile: [HUD_PROFILES, "standard"], hudMetricsLayout: [HUD_MET_LAYOUTS, "full"],
-  hudMapVis: [HUD_VIS_MODES, "on"], hudGapsVis: [HUD_VIS_MODES, "on"] };
-const hudChoice = (key, v) => (HUD_CHOICE[key][0].indexOf(v) < 0 ? HUD_CHOICE[key][1] : v);
-const storedChoice = (key) => hudChoice(key, store.get(key, HUD_CHOICE[key][1]));
-let hudProfile = storedChoice("hudProfile");
-let hudMetricsLayout = storedChoice("hudMetricsLayout");
+// The four HUD choices (profile, LAYOUT, MAP, GAPS) are owned by js/ui/hud.js (GameHud.createPrefs, #9198 row 4): one
+// coercion for boot, G.hudPrefs, chip and settings import. A write repaints the fold and the HUD, whoever wrote it.
+const hudPrefs = GameHud.createPrefs(store, () => { paintHudDetailsSummary(); syncMetricsOverlayCompact(); updateHud(true); });
 // AUTO is always the full set: fitHud scales / stacks / drops gaps instead of
 // hiding a cluster. A FORCED name strips the half of the metrics the other
 // half is named for (css/hud.css) — TIMING keeps sectors+gaps, DRIVER keeps
@@ -265,20 +254,12 @@ let hudMetricsLayout = storedChoice("hudMetricsLayout");
 // The help line under the LAYOUT chips names what AUTO resolved to.
 function hudLayoutNote() {
   const base = "AUTO is the full set, scaled to fit. TIMING keeps sectors and gaps, DRIVER the car-state chips, COMPACT neither.";
-  if (hudMetricsLayout !== "auto") return base;
+  if (hudPrefs.hudMetricsLayout !== "auto") return base;
   const m = document.body.className.match(/hud-met-([a-z]+)/);
   return base + (m ? " Here AUTO is " + m[1].toUpperCase() + "." : "");
 }
-let hudMapVis = storedChoice("hudMapVis");
-let hudGapsVis = storedChoice("hudGapsVis");
-// Write one HUD choice (coerced; `set` stores it) and repaint the fold and the HUD, whoever wrote it (chip, G., settings import).
-function commitHud(key, v, set) {
-  set(hudChoice(key, v));
-  paintHudDetailsSummary();
-  syncMetricsOverlayCompact();
-  updateHud(true);
-}
 function paintHudDetailsSummary() {
+  const { hudProfile, hudMetricsLayout, hudMapVis, hudGapsVis } = hudPrefs;
   // One refresh for the whole HUD fold: the closed summary (a READOUT, so it
   // keeps its gold/red words) and the setting rows inside it (js/ui/setting-row.js).
   const on = !document.body.classList.contains("hud-hidden");
@@ -305,7 +286,7 @@ function paintHudDetailsSummary() {
 function syncMetricsOverlayCompact() {
   const metrics = document.getElementById("game-metrics");
   if (!metrics) return;
-  const compact = hudProfile === "minimal" || hudMetricsLayout === "compact";
+  const compact = hudPrefs.hudProfile === "minimal" || hudPrefs.hudMetricsLayout === "compact";
   if (compact) metrics.dataset.compact = "1";
   else delete metrics.dataset.compact;
 }
@@ -597,11 +578,11 @@ const GAME_LAPS = 3;
 const TT_LAPS = 4;          // time trial: four flying laps (a rolling start: js/race/flying-start.js)
 // Weather predicates from continuous trackWetness (TyreModel's WET_ROAD / RAIN
 // ladder, the one treadFor reads). Atmosphere profiles keep reading raceWeather enum.
-function isWetRoad() { return trackWetness() >= TyreModel.WET_ROAD; }
+function isWetRoad() { return wxArc.isWetRoad(); }
 function isRaining() { return trackWetness() >= TyreModel.RAIN; }
 // The view's own sky / surface (a local storm cell, js/race/rain-cells.js), not the lap mean: lightning, thunder and wet-car SFX follow what the player is under.
 function isRainingView() { return wxArc ? wxArc.viewRainfall() >= TyreModel.RAIN : isRaining(); }
-function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return carWet(c) >= TyreModel.WET_ROAD; }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
+function carWet(c) { return c && wxArc ? wxArc.wetnessAt(c.s, c.x) : trackWetness(); } function isWetAt(c = player) { return wxArc.isWetAt(c); }   // the surface under car c (lap mean without an arc); no argument = the player: the engine-audio wet feeds (setEngine, setSkid, grid idle, and feedReplayScrub, which calls it bare; #7252)
 // Road grip by weather AND fitted tyre (table WET_GRIP) — see docs/PHYSICS.md
 // "Weather and tyres". No car => the slick column.
 function trackWetness() { return wxArc ? wxArc.wetness() : TyreModel.wetness(raceWeather, null); } function roadWetness() { return trackWetness(); }   // the arc's lagged road state (js/race/weather-arc.js); roadWetness = alias for grip / pits / engineer
@@ -767,18 +748,10 @@ let dbgCam = null;   // debug free camera override (set via __apex.view); null =
 // ---- Photo mode: a free-fly camera launched from the LIGHTING TUNER so the
 // scene can be inspected/photographed from anywhere, not just where the menu was
 // opened. Feeds dbgCam every paused frame (see updatePhotoCam / tick()). ----
+// The held fly-cam input (keys, sticks, drag, render scale to restore) lives in
+// that module's closure (#9198).
 let photoMode = false;
-let _photoPrevScale = 1;   // render scale to restore when leaving photo mode
 const photoCam = { pos: [0, 6, 0], yaw: 0, pitch: 0, fov: 60 };
-const photoKeys = { w: false, s: false, a: false, d: false, up: false, dn: false,
-                    pu: false, pd: false, yl: false, yr: false, boost: false };
-const photoMove = { x: 0, y: 0 };   // touch move stick: x=strafe, y=forward (−1..1)
-const photoLook = { x: 0, y: 0 };   // touch look stick: x=yaw, y=pitch (−1..1)
-// pid: the ONE pointer that owns a look-drag; every other one is ignored (see
-// js/camera/photo-cam.js). null when nothing is dragging.
-const photoMouse = { dx: 0, dy: 0, drag: false, px: 0, py: 0, pid: null };
-let photoAlt = 0;                    // touch up/down buttons: +1 up, −1 down
-let photoVertT = 0;                  // how long vertical input has been held (s) — ramps the climb rate
 // Studio light rig (__apex.studio): a ring of test lamps that follows the player
 // car — inspect paint/reflection response on any track at any time of day,
 // independent of the session's real lamps. null = off.
@@ -994,7 +967,7 @@ let playerErs = { deploy: 0.5, regen: 0.5 };   // 0..1 ERS axes (see drainFor/ot
 const NEUTRAL_MODS = Object.freeze({ speed: 1, accel: 1, cornering: 1, braking: 1 });
 let lastFrame = 0, raceMessageHistory = null, /** @type {ReturnType<typeof ControllerProfileControls.create> | null} */ controllerProfileUi = null, /** @type {ReturnType<typeof RaceMixControls.create> | null} */ raceMixUi = null, /** @type {ReturnType<typeof SetupTrialSession.create> | null} */ setupTrialSession = null;
 const banner = AnnounceBanner.create({
-  els: () => els, player: () => player, state: () => state, hudProfile: () => hudProfile,
+  els: () => els, player: () => player, state: () => state, hudProfile: () => hudPrefs.hudProfile,
   camMode: () => camMode, camModes: () => CAM_MODES, radioVoice: () => radioVoice,
   history: () => raceMessageHistory,
 });
@@ -1016,6 +989,8 @@ const smp2 = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
 // ---------- helpers ----------
 const clamp = M4.clamp, lerp = M4.lerp;   // shared scalar helpers (js/core/mat4.js) — ALIASED, not called through M4, so every hot-path site keeps its old call shape
 const damp = (c, t, l, dt) => lerp(c, t, 1 - Math.exp(-l * dt));
+const _dampK = new Map();   // damp() at a LITERAL per-step rate: 1 - exp(-l * PHYS_DT) memoised per rate, the same expression (bit-identical, #9052)
+const dampS = (c, t, l, dt) => lerp(c, t, dt !== PHYS_DT ? 1 - Math.exp(-l * dt) : (_dampK.get(l) ?? _dampK.set(l, 1 - Math.exp(-l * dt)).get(l)));
 // HUD clock: two decimals and "-" when empty. Dom.fmtLap (three decimals,
 // timing-sheet style) is the other formatter on purpose; do not merge them.
 function fmtTime(t) {
@@ -2618,12 +2593,12 @@ async function startRaceBody() {
   }
   applyRaceSettings();
   rlap("settings");
-  if (isWetRoad()) {           // "rain" = storm; "wet" = the DRIZZLE tier —
-    initRainDrops();           // initRainDrops seeds sparse/short/slow streaks
-    Particles.rainShow(true);  // per the drizzle* TUNE_DEFS. Gating this on
-  } else {                     // isRaining() made the whole shipped tier (three
-    Particles.rainShow(false); // sliders + rainSeed(drizzle)) unreachable.
-  }
+  // "rain" = storm; "wet" = the DRIZZLE tier — initRainDrops seeds sparse/short/slow
+  // streaks per the drizzle* TUNE_DEFS. Gating this on isRaining() made the whole
+  // shipped tier (three sliders + rainSeed(drizzle)) unreachable.
+  const wr = isWetRoad();
+  if (wr) initRainDrops();
+  Particles.rainShow(wr);
   // Same early-return hazard as the completed-season arm above: this one only
   // self-heals because #quali is a <dialog> in the top layer, which draws over
   // the scrim. Lower it anyway rather than rely on that.
@@ -2897,15 +2872,11 @@ function layoutDocks(steerBtns, manual) {
 function netOrder(order) {
   const kept = netPlay.active() ? null : netPlay.lastResult(); if (!netPlay.active() && !kept) return order;   // kept: the host quit just after its RESULT (#2199)
   if (!kept && netPlay.ownsClassification()) {
-    // Keyed by driverId, NOT by cars.indexOf: indices are NOT stable across
-    // peers — makeCars() drops the custom team unless the local player selected
-    // it, so the two grids differ in length and order, and a guest would re-read
-    // the host's indices against its own array. A close
-    // finish is exactly when that matters and exactly when nobody would notice
-    // it had gone wrong.
+    // Keyed by driverId, NOT cars.indexOf: makeCars() drops the custom team unless the local player picked
+    // it, so the peers' grids differ in length and order; a guest would misread the host's indices.
     netPlay.reportResult(order.map((c) => ({
       // `r`: the DNF reason (0 = not retired) — each peer draws its reliability
-      // plan off its own seed, so a guest's labels must be the host's verdict.
+      // plan off its own seed, so the host's verdict rules. c.dsq here: only a WATCH's scripted DSQ (unguarded in a room).
       d: c.driverId, t: c.finishT, p: c.penalty, w: c.penaltyWhy || null, lap: c.lap, classified: c.classified, r: c.retired ? (c.dnf || "dnf") : c.dsq ? "DSQ — " + c.dsq : 0,
     })));
     return order;
@@ -3113,11 +3084,6 @@ const G = {
   closeSettings: () => closeSettings(),
   get seasonMode() { return isChampionship(); },
   set seasonMode(v) { setFlow(v ? "season" : "gp"); },
-  // The bare championship round in a season/career, else the per-session race
-  // counter. NOT armReliability()'s draw round — that is SeasonCal.drawRound(),
-  // which splits a sprint weekend in two; js/race/quali-model.js calls drawRound
-  // itself and reads this only as the fallback when SeasonCal is absent.
-  get seasonRound() { return isChampionship() && season ? season.round : raceIndex; },
   get ttNewRecord() { return lapRec.ttNewRecord; }, set ttNewRecord(v) { lapRec.ttNewRecord = v; },
   get ttSessionTs() { return lapRec.ttSessionTs; },
   get records() { return records; },
@@ -3215,14 +3181,7 @@ const G = {
   get camFov() { return camFov; }, set camFov(v) { camFov = v; },
   get camMode() { return camMode; }, set camMode(v) { camMode = v; },
   get camCutT() { return camCutT; }, set camCutT(v) { camCutT = v; },   // for js/camera/mode-switch.js
-  get hudProfile() { return hudProfile; },
-  set hudProfile(v) { commitHud("hudProfile", v, (x) => store.set("hudProfile", hudProfile = x)); },
-  get hudMetricsLayout() { return hudMetricsLayout; },
-  set hudMetricsLayout(v) { commitHud("hudMetricsLayout", v, (x) => store.set("hudMetricsLayout", hudMetricsLayout = x)); },
-  get hudMapVis() { return hudMapVis; },
-  set hudMapVis(v) { commitHud("hudMapVis", v, (x) => store.set("hudMapVis", hudMapVis = x)); },
-  get hudGapsVis() { return hudGapsVis; },
-  set hudGapsVis(v) { commitHud("hudGapsVis", v, (x) => store.set("hudGapsVis", hudGapsVis = x)); },
+  hudPrefs,   // the four HUD choices (js/ui/hud.js createPrefs); a write coerces, stores and repaints
   get camRoll() { return feel.camRoll; }, set camRoll(v) { feel.camRoll = v; },
   get camTgt() { return camTgt; }, set camTgt(v) { camTgt = v; },
   get dbgCam() { return dbgCam; }, set dbgCam(v) { dbgCam = v; },
@@ -3293,8 +3252,7 @@ const G = {
   get unlimitedBudget() { return unlimitedBudget; }, set unlimitedBudget(v) { unlimitedBudget = v; },
   get teamIdx() { return teamIdx; }, set teamIdx(v) { teamIdx = v; clampDriverIdx(); },
   // Stable helpers consumed by js/garage/setup-sheet.js.
-  arrToHex, hexToArr, getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, saveLiveryId,
-  getCustomLiveries, getLiveries,
+  getTeamParts, saveTeamParts, recomputePlayerMods, getLiveryId, getLiveries,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),   // const from CarDraw.create(G) below — defer
   // Drop every procedural body/wheel GPU cache (CarDraw). Specs that hook
   // Car3D.build call this via __apex.clearCarMeshCaches so a warm sharedTest
@@ -3309,13 +3267,10 @@ const G = {
   store, tickUi, scheduleFlybyTrack,
   ensureCircuit: (idx) => ensureCircuit(idx),
   // Same deferred-arrow trick for the garage <-> select plumbing: js/garage/setup-sheet.js is
-  // created before js/ui/select-screen.js, and openGarage/openCustomize are declared further
-  // down this file, so none of these can be referenced directly at create time.
+  // created before js/ui/select-screen.js, and openGarage is declared further down this file,
+  // so none of these can be referenced directly at create time.
   buildSetup: (...a) => buildSetup(...a),
-  setTeamPicker: (...a) => setTeamPicker(...a),
-  teamSwatch: (...a) => teamSwatch(...a),
   openGarage: (...a) => openGarage(...a),
-  openCustomize: (...a) => customTeam.openCustomize(...a),
   // Career plumbing — same deferred-arrow reason as the block above.
   openRaceSettings: (...a) => raceSettings.openRaceSettings(...a),
   // SEASON SETUP: js/ui/select-screen.js draws the button, season-ui.js owns the screen, and
@@ -3336,13 +3291,12 @@ const G = {
   careerOwned: () => Career.owned(Teams.LIST[teamIdx] && Teams.LIST[teamIdx].id),
   // Mutable state + helpers consumed by js/camera/photo-cam.js.
   get photoMode() { return photoMode; }, set photoMode(v) { photoMode = v; },
-  get _photoPrevScale() { return _photoPrevScale; }, set _photoPrevScale(v) { _photoPrevScale = v; },
-  get photoAlt() { return photoAlt; }, set photoAlt(v) { photoAlt = v; },
-  get photoVertT() { return photoVertT; }, set photoVertT(v) { photoVertT = v; },
   // The live profile object owned by js/lighting/profiles.js — js/lighting/tuner-panel.js
   // deletes a key out of it for the tuner's RESET and merges it for COPY VALUES.
   get _ltStore() { return ltStore.profiles; }, set _ltStore(v) { ltStore.profiles = v; },
-  photoCam, photoKeys, photoMouse, photoMove, photoLook,
+  get envProbeOff() { return _envProbeOff; },
+  get perChunkOff() { return _perChunkOff; },
+  photoCam,
   applyResMode: (...a) => applyResMode(...a),   // const from UiScale.create(G) below — defer
   ltKey: (...a) => ltKey(...a),
   // (setLightTune is a hoisted function, exposed as a plain shorthand below.)
@@ -3352,9 +3306,7 @@ const G = {
   clamp: (v, a, b) => clamp(v, a, b),
   satAdjust: (rgb, amt) => satAdjust(rgb, amt),
   viewRainfall: () => wxArc ? wxArc.viewRainfall() : 0,
-  isWetRoad: () => isWetRoad(),
-  isWetAt: (c) => isWetAt(c),
-  initRainDrops: () => initRainDrops(),
+  get wxArc() { return wxArc; },
   isFloodActiveSession: () => isFloodActiveSession(),
   _nightAmbientBand: () => _nightAmbientBand(),
   applyLightTune: (fromApplyRace, opts) => applyLightTune(fromApplyRace, opts),
@@ -3362,10 +3314,8 @@ const G = {
   // initialised before ApexApi.create(G) runs at the end of boot).
   smp, smp2, canvas,
   get gfx() { return gfx; },
-  // Local (s,x)↔world helpers for the incident sim's guarded handover writeback
-  // (js/physics/incident-sim.js). trackFrom is the LOCAL predictor+Newton read (never
-  // a global search — see its comment), worldFromTrack its exact inverse.
-  trackFrom: (px, pz, sp) => trackFrom(px, pz, sp),
+  // world←(s,x) for the incident sim's guarded handover writeback (js/physics/incident-sim.js);
+  // its inverse trackFrom reaches the sim through IncidentSim.create deps.
   worldFromTrack: (s, x, out) => worldFromTrack(s, x, out || smp2),   // `out` (a Tracks.sample record) keeps the sample at s
   GAME_LAPS, TT_LAPS, LONG_GRIP, COUNTDOWN_S,
   raceProfile,   // the race-entry stopwatch (startRace), read by __apex.raceProfile()
@@ -3410,7 +3360,6 @@ const G = {
   refreshLightTunePanel: (...a) => refreshLightTunePanel(...a),   // const initialised below — defer
   setCamMode: (...a) => setCamMode(...a),   // const from CamModes.create(G) below — defer
   rescuePlayer, setLightTune, snapGameCam,
-  onIncidentLineCross,
   // Live weather + time of day (js/race/weather-arc.js) — deferred, wxArc is created below.
   setWeatherLive: (w) => wxArc.setWeatherLive(w),
   setTimeOfDay: (tod, opt) => wxArc.setTimeOfDay(tod, opt),
@@ -3458,7 +3407,6 @@ const G = {
       renderFrame: _frameNo, simulationTime: raceT, renderTime: _skyT,
       warming: !!((gfx.warming && (gfx.warming() || (gfx.warmQueued && gfx.warmQueued()))) || mirrorPass.preparing()), liveTicks: PerfGov.ticks() };   // tickBody's holds; PerfGov.tick runs only on the live race frames (__apex.info())
   },
-  get ttDistance() { return TT_LAPS; },   // the time-trial distance a daily session stages (lapRec.ttLaps is the session's lap list)
   // CHANGEABLE conditions: the weather walks from the chip's start to a
   // target the host decides (wxArcPlan) — see startRace / WeatherArc.planFor.
   get raceChangeable() { return wxArc.changeable; }, set raceChangeable(v) { wxArc.changeable = !!v; dropDerivedPlan(); },   // a DERIVED plan (cached below) is dropped by every setting it reads; an assigned (host) one stays
@@ -3521,7 +3469,7 @@ let records = SessionRecords.create(G);   // LAZY_RACE_SESSION
 const coach = DrivingCoach.create(G);     // FULL — UiExperience captures this instance
 setupTrialSession = SetupTrialSession.create(G);
 let raceRadio = RaceRadio.create(G);   // LAZY_RACE_SESSION — radio
-const daily = DailyChallenge.create(G);   // the day's time-trial plan (js/race/daily-challenge.js)
+const daily = DailyChallenge.create(G, { ttDistance: TT_LAPS });   // the day's time-trial plan (js/race/daily-challenge.js)
 const realRace = RealRace.create(G);      // a real Grand Prix replayed from its timing script: the FULL stub (js/race/real-race-boot.js) until LAZY_REAL_RACE lands
 function flyingStartDeps() { return { realRace: () => realRace.isActive() || setupTrialSession?.pending() || setupTrialSession?.active() || !!drills?.active(), setPaused, recompute: recomputePlayerMods }; }   // setPaused + recompute: its RETRY LAP (js/race/lap-retry.js, #6965, #8159)
 let flyingStart = FlyingStart.create(G, flyingStartDeps());   // LAZY_RACE_SESSION; re-created in onRaceSessionReady
@@ -3542,7 +3490,10 @@ const updateHud = hud.updateHud;
 // Session atmosphere: applyRaceSettings + per-track bias (js/lighting/atmosphere.js).
 const _atmo = Atmosphere.create(G), applyRaceSettings = _atmo.applyRaceSettings;
 // CAR SETUP panel UI (js/garage/setup-sheet.js).
-const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv);
+// Deferred arrows: Menus and CustomTeam are created below (#9199 moved these off G).
+const { buildSetup, openSetup, lookRowSpecs } = SetupUI.create(G, customLiv, {
+  teamSwatch: (t) => teamSwatch(t), setTeamPicker: (open) => setTeamPicker(open),
+  openCustomize: () => customTeam.openCustomize() });
 raceMessageHistory = typeof RaceMessageHistory !== "undefined" ? RaceMessageHistory.create(G) : null;
 // Select-screen UI (js/ui/select-screen.js).
 const { buildSelect, updateTrackPreview, openTrackDetail, closeTrackDetail, setTeamPicker, teamSwatch, vt, showCtxLostNotice, restoreMenuAfterGraphicsReset } = Menus.create(G, () => raceSettings.preparePickerTrack());
@@ -3591,7 +3542,7 @@ const mirrorPass = MirrorPass.create(G, { drawWorldMeshes, drawCar: carDraw.draw
 
 // MY TEAM load/sync + customize dialog (js/career/custom-team.js).
 customTeam = CustomTeam.create({
-  $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, hexToArr, clamp,
+  $, store, Teams, DEFAULT_CUSTOM, hexToRgb, rgbToHex, clamp,
   invalidateDecalTextures: (id) => carDraw.invalidateDecalTextures(id),
   invalidateCustomMeshCaches: () => carDraw.invalidateCustomMeshCaches(),
   spMeshBust,
@@ -3619,7 +3570,10 @@ const careerUi = CareerUI.create(G);
 const seasonUi = SeasonUI.create(G);
 // QUALIFYING — the model (js/race/quali-model.js: the flying lap plus the simulated field,
 // holding the classification between session and grid) and its sheet (quali-sheet.js).
-const quali = Quali.create(G);
+// seasonRound: the bare championship round in a season/career, else the per-session race counter.
+// NOT armReliability()'s draw round — that is SeasonCal.drawRound(), which splits a sprint weekend
+// in two; quali-model calls drawRound itself and reads this only as the fallback when SeasonCal is absent.
+const quali = Quali.create(G, { seasonRound: () => (isChampionship() && season ? season.round : raceIndex) });
 qualiNet = QualiNet.create({
   $, fmtTime, isQuali,
   getPlayer: () => player,
@@ -3765,7 +3719,7 @@ function sheetRelease(hide) {
 }
 /** Cold preparation's cover: prep scrim (card hidden), unless race settings already covers it. */
 function introCover(info, n) {
-  const sheetPrep = _introSheet && typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.softwareRaster && RaceEntryProfile.softwareRaster();
+  const sheetPrep = _introSheet && PerfGov.softwareRaster();
   if (!_introSheet || sheetPrep) loadingScreen.prep(info);   // no skip before ready (studioReady): a press is ignored, not latched
 }
 /** Garage-out finished → race/session card. Every intro path ends here (strict sequence). */
@@ -4150,7 +4104,7 @@ function raceIntro(go) {
   // Players and harnesses alike: a harness-only card would test a path no player sees.
   let forceSoftwareFlyby = false;
   try { forceSoftwareFlyby = typeof DevFlags !== "undefined" && !!DevFlags.get("swFlyby"); } catch (_) { /* bench A/B */ }
-  if (typeof RaceEntryProfile !== "undefined" && RaceEntryProfile.softwareRaster && RaceEntryProfile.softwareRaster() && !forceSoftwareFlyby) info.hasWorld = false;
+  if (PerfGov.softwareRaster() && !forceSoftwareFlyby) info.hasWorld = false;
   (async () => {
     try {
       await RaceEntryProfile.spanAsync("flyby", async () => {
@@ -4231,7 +4185,8 @@ DebrisWorld.create(G);
 // flagged, fallback-guarded window (extends the sacred xPinned + (prog,x)
 // exceptions). Inert (owns() is a Set read) unless a flag is on AND the debris
 // side-world is live. DEFAULT ON per feature (apex26.r2Airborne/r3Contact/c1Pileup).
-const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); });
+const incidentSim = IncidentSim.create(G, c => { if (c.human && c.isPlayer && isQuali() && c.lap >= 1) quali.markDeletedLap(c, qualiNet.hasArmed()); },
+  { onLineCross: onIncidentLineCross, trackFrom });
 // THE RACE SCOPE (js/core/scopes.js, #6949): which transition clears what. The subsets differ ON PURPOSE —
 // a restart never resets raceCtl (redFlagRestart continues the flag machine through raceCtl.rewound()),
 // endRace clears raceCtl and hands takeovers back (#7077 K7), and quitToMenu's mid-quali IncidentSim hand-back stays a direct call before
@@ -4303,9 +4258,6 @@ RaceEntryProfile.bindGame({ state: () => G.state, loadPhase: () => loadingScreen
 const audioPanel = audioHandle(AudioPanel.create(G));   // stub at boot; the real panel is adopted onto it after ensureAudio
 
 function cssCol(c) { return "rgb(" + (c[0] * 255 | 0) + "," + (c[1] * 255 | 0) + "," + (c[2] * 255 | 0) + ")"; }
-// Convert between an <input type=color> hex string and a [r,g,b] 0..1 array.
-function hexToArr(h) { const n = parseInt(String(h).slice(1), 16) || 0; return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
-function arrToHex(a) { const f = (v) => ("0" + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2); return "#" + f(a[0]) + f(a[1]) + f(a[2]); }
 // Arm-then-confirm for destructive buttons — the career slot DELETE→DELETE?
 // pattern, lifted so the livery ✕ and a mid-season APPLY stop being the only
 // irreversible actions in the app with no confirmation. First press arms the
@@ -5362,7 +5314,7 @@ function updateCar(c, dt, ranked) {
   WallClamp.apply(c, _wallCtx);
   Damage.observe(c, dt, vT);   // damage record (js/race/damage.js); read by the HUD and opt-in DamageHandling
   c.brakeDemand = braking ? brakeLvl : 0; c.throttleDemand = onThrottle && !braking ? throttleLvl : 0; c.steerCommand = steer;
-  c.steerVis = damp(c.steerVis, steer, 10, dt);
+  c.steerVis = dampS(c.steerVis, steer, 10, dt);
   // Visual nose yaw. The player uses its REAL heading relative to the track
   // tangent, so the body visibly points where the car is actually aimed (turn-in,
   // understeer, a slide) instead of just echoing the stick. AI cars have no world
@@ -5388,7 +5340,7 @@ function updateCar(c, dt, ranked) {
   // Keep the deploy-side player-heading guard: for the player with a real
   // world heading, c.yawVis was already set to psi above — don't re-damp it
   // toward the road (that re-orients the driver to the arc). AI/no-head damp.
-  if (!(c.human && c.head != null)) c.yawVis = damp(c.yawVis, yawTarget, 6, dt);
+  if (!(c.human && c.head != null)) c.yawVis = dampS(c.yawVis, yawTarget, 6, dt);
   // Chassis pitch/roll/heave (brake dive, throttle squat, cornering lean, kerb
   // bob) now live in the C2 visual-suspension springs (js/physics/body-attitude.js),
   // advanced per car in the render loop from axEstSm/speed/yawRateCur/kCur +
@@ -5670,7 +5622,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
     const launch = c.launchOn ? AiStart.launchMul(raceT - launchT0, c.launch) : 1;
     if (c.launchOn && AiStart.launchDone(raceT - launchT0, c.launch)) { c.launchOn = false; c.calmUntil = launchT0 + AiStart.startCalmS(); }
     const a = (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : launch) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu * (state === "race" ? 1 : 0);
-    if (!c.human) c.accSm = damp(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
+    if (!c.human) c.accSm = dampS(c.accSm ?? 0, a, 6, dt);   // what this car is pulling — AiDrive.otWant reads it on the blocker
     // A ceiling that drops under the car (VSC vmax cut, limiter downshift) bleeds
     // at coast drag rather than scrubbing up to 25 m/s in one step.
     c.speed = c.speed > accelCeil ? Math.max(accelCeil, c.speed - COAST_DRAG * dt)
@@ -5782,7 +5734,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
   // grip + speed, but you can stay on it. Distinct from going off into grass.
   // Speed cut follows kerbGripSm (λ=12), not raw onKerb — that flag flickers ~20 Hz.
   // It fades in below vStd 10: flat, it beat drive from rest (#6481).
-  c.kerbGripSm = damp(c.kerbGripSm ?? 1, c.onKerb ? 0.7 : 1, 12, dt);
+  c.kerbGripSm = dampS(c.kerbGripSm ?? 1, c.onKerb ? 0.7 : 1, 12, dt);
   if (c.kerbGripSm < 0.999) { const v = Math.abs(c.speed); c.speed = Math.sign(c.speed) * Math.max(0, v - 6 * (1 - c.kerbGripSm) / 0.3 * Math.min(1, vStd(v) / 10) * dt); }
   if (c.onKerb && c.isPlayer) c.kerbCueT = KERB_CUE_HOLD;
   // The raw onKerb flag is a floor-indexed per-node lookup (TrackMesh.onKerb)
@@ -5799,7 +5751,7 @@ function updateCarLongitudinal(c, dt, ranked, S) {
 
   // Signed observed acceleration, including braking/grass, for AI lane
   // prediction. Keep the existing engine-pull accSm contract separate.
-  c.corridorAccel = damp(c.corridorAccel || 0, (c.speed - longitudinalSpeed) / Math.max(dt, 1e-6), 6, dt);
+  c.corridorAccel = dampS(c.corridorAccel || 0, (c.speed - longitudinalSpeed) / Math.max(dt, 1e-6), 6, dt);
   S.deploy = deploy; S.surfaceMu = surfaceMu; S.brakeDecel = brakeDecel; S.onThrottle = onThrottle;
 }
 function updateCarLateral(c, dt, ranked, S) {
@@ -5834,7 +5786,7 @@ function updateCarLateral(c, dt, ranked, S) {
     // the long corners). Damped, so a pass or a defence is one coherent line
     // change from entry to exit rather than a sideways push on the racing line.
     const famWant = c.passOf ? (c.passSide * -(kA >= 0 ? 1 : -1) > 0 ? 1 : -1) : (c.defendSide ? 1 : 0);
-    c.aiFam = damp(c.aiFam || 0, famWant, 1.5, dt);
+    c.aiFam = dampS(c.aiFam || 0, famWant, 1.5, dt);
     const lead = clamp(c.speed * 0.3, 8, 25);
     const follow = AiDrive.lineFollow(!!track.street, AiDrive.houseStyle(c.team, c.seat, c.houseStats).hold);
     const laneX = c.lane * (hw - 1.2);
@@ -6227,7 +6179,7 @@ function updateCarBicycle(c, dt, ranked, S) {
       : (onThrottle
           ? (ACCEL * driveTune.PACE * perfMul * (c.human ? mods.accel * throttleLvl : 1) * clamp(1 - c.speed / Math.max(vmax, 1), 0, 1) * gearMult + deploy) * surfaceMu
           : -COAST_DRAG * (1 - xCoastCut(c) * (c.aeroX || 0)));
-    c.axEstSm = damp(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
+    c.axEstSm = dampS(c.axEstSm ?? axEstTarget, axEstTarget, 10, dt);
     const wt = clamp(-c.axEstSm / LAT_MAX * WT_LONG, -0.16, 0.18);
     const loadF = FRONT_WEIGHT + wt, loadR = (1 - FRONT_WEIGHT) - wt;
     // --- road-surface grip modifiers ---
@@ -6240,7 +6192,7 @@ function updateCarBicycle(c, dt, ranked, S) {
     Tracks.sample(track, wrapS(c.s + 12), smp2);
     const kv = ((smp2.t[1] || 0) - slopeSin) / 12;
     const vtRaw = clamp(kv * c.speed * c.speed / 9.8, -0.20, 0.20);
-    c.vertLoad = damp(c.vertLoad ?? vtRaw, vtRaw, 4, dt);
+    c.vertLoad = dampS(c.vertLoad ?? vtRaw, vtRaw, 4, dt);
     const vertLoad = c.vertLoad;
     // PlayerForces (js/physics/player-forces.js): combined slip → axle µ →
     // soft tyre Fy → yaw/vLat/head. Explicit ctx bag — no new G members.
@@ -6551,8 +6503,8 @@ function updateCarAdvance(c, dt, ranked, S) {
     // ...and NOT GAINING (#6546 P3): a car pulling away across the grass from rest is under
     // the gate for seconds while it climbs, and was teleported to x = 0. ~1 s EMA of the vStd gain
     // rate, each tick's rate clamped so a teleport (rescue, reset) is not read as a surge.
-    const vs = vStd(c.speed), gs = _beachGain.get(c) || { v: vs, a: 0 }; _beachGain.set(c, gs);
-    if (dt > 0) gs.a = damp(gs.a, clamp((vs - gs.v) / dt, -20, 20), 1, dt); gs.v = vs;
+    const vs = vStd(c.speed); let gs = _beachGain.get(c); if (!gs) _beachGain.set(c, gs = { v: vs, a: 0 });   // set once, not every step (#9052)
+    if (dt > 0) gs.a = dampS(gs.a, clamp((vs - gs.v) / dt, -20, 20), 1, dt); gs.v = vs;
     const beached = beachedAt(c) && gs.a < 1;
     // A car serving a stop is not stuck: it is held in its box at 0 with the
     // throttle down (touch auto-gas holds it for you), and creep-in plus the
@@ -6766,8 +6718,8 @@ function coast(c, dt) {
   Tracks.sample(track, c.s, smp);
   const kA = Tracks.curvature(track, wrapS(c.s + 30));
   // Finished cars cruise the inside line (-sign(k)), same convention as the AI.
-  c.x = onLane ? damp(c.x, pits.laneX(c, smp.hw, c.x), 3, dt)
-               : damp(c.x, clamp(-kA * 130, -0.5, 0.5) * smp.hw, 2, dt);
+  c.x = onLane ? dampS(c.x, pits.laneX(c, smp.hw, c.x), 3, dt)
+               : dampS(c.x, clamp(-kA * 130, -0.5, 0.5) * smp.hw, 2, dt);
   // Finished cars are kinematic in (s, x). Mirror world metres or renderPosOf
   // keeps the last racing px/pz and the mesh freezes on the line while s walks
   // away (~2 s until results). Heading follows the road — nothing steers.
@@ -6850,7 +6802,7 @@ const _envLatch = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, -1], ENV_HOLD_MOVE_M = 4, 
 // context we skip the extra per-frame env-probe pass on every subsequent load so
 // the reflection feature can't keep exhausting a memory-constrained GPU.
 let _envProbeOff = false;
-try { _envProbeOff = localStorage.getItem("apex26.envProbeOff") === "1"; } catch (_) {}
+try { _envProbeOff = LoopHealth.gfxLatch.held("envProbeOff"); } catch (_) {}
 let _raceEntryEnvProbeSession = false;
 function clearRaceEntrySoften() {
   _raceEntryEnvProbeSession = false;
@@ -6861,7 +6813,7 @@ function clearRaceEntrySoften() {
 function installRaceEntrySoften() {
   if (typeof GfxEscalation === "undefined" || !GfxEscalation.registerRaceEntrySoften) return;
   GfxEscalation.registerRaceEntrySoften(() => {
-    if (typeof RaceEntryProfile === "undefined" || !RaceEntryProfile.softwareRaster || !RaceEntryProfile.softwareRaster()) return;
+    if (!PerfGov.softwareRaster()) return;
     _raceEntryEnvProbeSession = true;
   });
 }
@@ -6875,7 +6827,7 @@ function installRaceEntrySoften() {
 // the three + glx A/B: the march it skips carries a blend weight under 1/64 — small, not zero.
 const _ssrDayGate = (() => { try { return localStorage.getItem("apex26.ssrDayGate") === "1"; } catch (_) { return false; } })();
 let _perChunkOff = false;
-try { _perChunkOff = localStorage.getItem("apex26.perChunkOff") === "1"; } catch (_) { /* No storage (Safari private mode): the latch is unreadable, so the feature stays governed by the tier gate alone — the same fallback _envProbeOff takes two lines up. */ }
+try { _perChunkOff = LoopHealth.gfxLatch.held("perChunkOff"); } catch (_) { /* No storage (Safari private mode): the latch is unreadable, so the feature stays governed by the tier gate alone — the same fallback _envProbeOff takes two lines up. */ }
 // Hoisted material-option objects for drawWorldMeshes — the function runs up to
 // 2×/frame (main pass + env probe) and would otherwise allocate ~9 literals each call.
 // Pure night/wet variants are constants; the few with live-tunable fields (detail
@@ -8352,6 +8304,7 @@ function render(dt) {
   marshalPanels.update(dt);   // the posts' light panels: yellow / red / green from race control
   Particles.update(fxDt);
   Particles.draw(!_xrEyes && _carCullPlanes ? _carCullPlanes[4] : null);   // XR replays one packet for both eyes
+  if (typeof VisorOptics !== "undefined") VisorOptics.tick(paused ? 0 : dt, onboard && !photoMode, player ? vStd(player.speed) : 0, motionReduced());   // shield optics, ungated (its own off-board exit); before Droplets reads its lightField
   Droplets.tick(paused ? 0 : dt, onboard && !photoMode, underCover ? 0 : frame.rain || 0, Storm.is(raceWeather), player ? vStd(player.speed) : 0, motionReduced(), camId);   // lens/visor rain (js/fx/droplets.js)
 
   // Per-time cinematic grade + bloom. DRAMATIC = high contrast, deep shadows,
@@ -8563,6 +8516,13 @@ function render(dt) {
 
 // ---------- main loop ----------
 let physAcc = 0;                 // leftover sim time the render alpha reads
+const _physBank = { get acc() { return physAcc; }, set acc(v) { physAcc = v; } };   // fixedStep's view of physAcc (one object, not one a frame)
+// tickBody's fixed step. Render interpolates the last two poses and every rPrev* reader is render-time: only the LAST step snapshots (#9052).
+function physStep(_i, last) {
+  if (last) for (let i = 0; i < cars.length; i++) { const c = cars[i]; c.rPrevS = c.s; c.rPrevX = c.x; c.rPrevPx = c.px; c.rPrevPz = c.pz; c.rPrevYawVis = c.yawVis; c.rPrevHead = c.head; }
+  _audioParamStep = last;   // this frame's last step
+  PerfSpans.begin("update"); update(PHYS_DT); PerfSpans.end("update");
+}
 // When the local car's pose IS, on the frame clock: the end of the last physics
 // step. netPlay.tick runs BEFORE this frame's steps, so the pose it publishes is
 // last frame's — stamping it `now` made every rival draw us 16–33 ms (a metre or
@@ -8688,20 +8648,8 @@ function tickBody(now) {
   // Only where update() advances anyone — elsewhere it returns immediately.
   if (!frozen && track && (state === "race" || state === "count" || (state === "results" && RaceCeremony.get()?.playerDrives()))) {   // track: null mid stepped switch (K1)
     PerfSpans.begin("physics");
-    // PhysicsConsts.fixedStep owns the bank (cap 5, keep the sub-step remainder).
-    // The object is this frame's view of physAcc, the binding renderAlpha reads.
-    // Snapshot before each step so render interpolates the last two physics poses.
-    const physBank = { get acc() { return physAcc; }, set acc(v) { physAcc = v; } };
-    const stepped = PhysicsConsts.fixedStep(physBank, simTime, 5, (_i, last) => {
-      for (let i = 0; i < cars.length; i++) {
-        const c = cars[i]; c.rPrevS = c.s; c.rPrevX = c.x;
-        c.rPrevPx = c.px; c.rPrevPz = c.pz;   // every car interpolates world px/pz
-        c.rPrevYawVis = c.yawVis;             // orientation interpolates like position
-        c.rPrevHead = c.head;                 // world heading interpolates like position too
-      }
-      _audioParamStep = last;   // this frame's last step
-      PerfSpans.begin("update"); update(PHYS_DT); PerfSpans.end("update");
-    }, "keep");
+    // PhysicsConsts.fixedStep owns the bank (cap 5, keep the sub-step remainder); _physBank and physStep are module scope (#9052).
+    const stepped = PhysicsConsts.fixedStep(_physBank, simTime, 5, physStep, "keep");
     PerfSpans.end("physics");
     _audioParamStep = true;   // any other update() caller (the __apex step hooks) sets them
     const dropped = stepped.dropped;   // whole steps past the cap; the sub-step remainder stays in physAcc
@@ -8944,7 +8892,7 @@ const settingsNav = SettingsNav.create(store, () => { if (soundOn) GameAudio.uiS
 EditorWorkspace.init();
 SettingsSearch.registerRaceSettings(settingsNav, raceSettings);
 const revealHudRequirement = (target) => SettingsSearch.reveal(target === "rs-tyres-sel" ? $("rs-tyres-sel") : target === "pm-hudprofile-sel" ? $("pm-hudprofile-sel") : null);
-HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: hudProfile,
+HudElements.configure({ context: () => ({ state, hasPlayer: !!player, profile: hudPrefs.hudProfile,
   timeTrial: isTimeTrial(), practice: isPractice(), session, tyreWear: !!(tyres && tyres.on()), carCount: cars.length }),
   navigate: (page, target) => { if (page === "race-settings") { const row = SettingsSearch.find("tyre wear").find((r) => r.id === "tyre-wear"), opener = document.activeElement;
       settingsNav.invalidate();
@@ -8978,7 +8926,7 @@ uiExperience = UiExperience.create(G, { setupCam, curtain, coach, openPhoto: ope
   openSettingsPage: (page, fold) => { openSettings(); settingsNav.showDirect(page, true); const f = fold && $(fold); if (f) { if (f.tagName === "DETAILS") f.open = true; else if (f.parentElement.tagName === "DETAILS") f.parentElement.open = true; f.scrollIntoView({ block: "start" }); f.focus(); } },
 });
 AppearanceStudio.attach({ previewScene: (s) => uiExperience.previewScene(s), openPhoto: (trigger) => openExperiencePhoto(state === "menu" ? "home" : "race", trigger), openDisplay: () => settingsNav.show("display", true),
-  applyVisuals: (v) => { uiScale.applyUiScale(); uiScale.applyHudScale(); uiScale.applyBtnScale(); uiScale.applyBtnOpacity(); uiScale.applyPanelOpacity(); G.hudProfile = v.hudProfile; G.hudMetricsLayout = v.hudMetricsLayout; G.hudMapVis = v.hudMapVis; G.hudGapsVis = v.hudGapsVis; if (v.hudMirror) mirrorPass.setMode(v.hudMirror); paintHudDetailsSummary(); syncMetricsOverlayCompact(); },
+  applyVisuals: (v) => { uiScale.applyUiScale(); uiScale.applyHudScale(); uiScale.applyBtnScale(); uiScale.applyBtnOpacity(); uiScale.applyPanelOpacity(); for (const k of ["hudProfile", "hudMetricsLayout", "hudMapVis", "hudGapsVis"]) hudPrefs[k] = v[k]; if (v.hudMirror) mirrorPass.setMode(v.hudMirror); paintHudDetailsSummary(); syncMetricsOverlayCompact(); },
 });
 function syncSettingsAvailability() {
   const inRace = state === "race"; try { if (inRace) document.body.dataset.race = "1"; else delete document.body.dataset.race; } catch (_) { /* RendererPicker's reload buttons arm a two-tap confirm while this is set */ }
@@ -9390,7 +9338,7 @@ els.resNext.onclick = () => {
   // endRace ran with NetPlay still live, so endChangeable() KEPT the host's
   // weather plan — this solo race would have replayed the host's {to, dur}.
   wxArc.endSession();
-  if (isChampionship() && (SeasonCal.qualiNext(season) || (SeasonCal.quali() && !quali.results()))) openQuali();
+  if (isChampionship() && (SeasonCal.quali(season) || (SeasonCal.quali() && !quali.results()))) openQuali();
   else if (isChampionship()) startRaceFromSheet();   // RACE AGAIN / TRY AGAIN (one-offs, trials) stay quick restarts
   else startRaceCovered();
 };
@@ -9563,9 +9511,9 @@ SettingRow.wire("pm-gears", { values: SettingRow.labels(["auto", "manual"]), rea
 } });
 // HUD fold setting rows. Each write repaints the whole fold through
 // paintHudDetailsSummary, so the summary and the chips can never disagree.
-// The chips write through the G façade setter: one path (commitHud) for chip, agent and settings import.
+// The chips write through the hudPrefs owner: one path for chip, agent (G.hudPrefs) and settings import.
 for (const [id, key] of [["pm-hudprofile", "hudProfile"], ["pm-hudmetrics", "hudMetricsLayout"], ["pm-hudmap", "hudMapVis"], ["pm-hudgaps", "hudGapsVis"]]) {
-  SettingRow.wire(id, { values: SettingRow.labels(HUD_CHOICE[key][0]), read: () => G[key], write: (v) => { G[key] = v; } });
+  SettingRow.wire(id, { values: SettingRow.labels(hudPrefs.choices(key)), read: () => hudPrefs[key], write: (v) => { hudPrefs[key] = v; } });
 }
 SettingRow.wire("pm-hudmirror", { values: SettingRow.labels(MirrorPass.MODES), read: () => mirrorPass.mode(), write: (v) => {
   if (MirrorPass.MODES.indexOf(v) < 0) return;

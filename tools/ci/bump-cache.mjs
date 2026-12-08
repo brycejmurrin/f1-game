@@ -34,7 +34,7 @@
 // committed shell). A companion apex-lazy-integrity block carries complete
 // sha256-base64 SRI values, so a query-keyed response cannot execute newer bytes
 // after the generation check. `--check --root` verifies both blocks like tags.
-import { execFileSync } from "node:child_process";
+import { gitOut } from "../lib/git-run.mjs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -216,8 +216,7 @@ function apply() {
   const candidates = [Number(build) || 0, Number(shellBuild) || 0];
   const mergeRef = opt("--merge");
   if (mergeRef) {
-    const theirs = JSON.parse(execFileSync("git", ["show", `${mergeRef}:version.json`],
-      { cwd: ROOT, encoding: "utf8" })).build;
+    const theirs = JSON.parse(gitOut(["show", `${mergeRef}:version.json`])).build;
     candidates.push(Number(theirs) || 0);
   }
   const current = Number.isInteger(build) && build > 0 ? build : Math.max(...candidates);

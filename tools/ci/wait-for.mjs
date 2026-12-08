@@ -3,7 +3,7 @@
 //
 // Replaces hand-rolled `until pgrep …; sleep` / `timeout N bash -c 'until awk … /proc/loadavg'` loops, which
 // were killed with their worker and whose exit codes were misread (issue #2386). Run it as ONE background
-// task (AGENTS.md rule 4), never a foreground wait. Conditions combine with AND; polling is in-process.
+// task (AGENTS.md rule 4); a foreground wait up to 9 minutes is fine, longer is `--background`. Conditions combine with AND; polling is in-process.
 //
 // --timeout is in MINUTES and defaults to DEFAULT_TIMEOUT_MIN (9 = 540 s, under the 590 s foreground cap), so a
 // bare call is never refused; a longer wait is a run_in_background task and says --background:
@@ -19,15 +19,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
+import { gitRun } from "../lib/git-run.mjs";
 import { pidAlive } from "../lib/deploy-status.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
 
 /** Repo root — `--merged` must not inherit a foreign `process.cwd()` (from /tmp it
  *  falsely answered "not yet on deploy" because git had no repository). */
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** The deploy branch a `--merged` wait reads (fetched each poll). */
-export const DEPLOY_BRANCH = "claude/f1-game-project-26h3ng";
+export { DEPLOY_BRANCH };
 export const MERGED_POLL_MIN_SEC = 30;
 
 /** Bash kills a foreground command at 600 s; a waiter that outlives that is killed with a confusing exit. */
@@ -42,7 +43,7 @@ export const USAGE = `usage: node tools/ci/wait-for.mjs <condition>... [--timeou
   --file-nonempty <path>  file exists with size > 0
   --log-matches <path> <re>  a line of <path> matches the regex (the verdict line; never pgrep -f, which matches its own shell)
   --pid-gone <pid>        process <pid> no longer exists
-  --merged <sha>          <sha> is an ancestor of origin/claude/f1-game-project-26h3ng (fetched each poll, ≥ 30 s apart):
+  --merged <sha>          <sha> is an ancestor of origin/${DEPLOY_BRANCH} (fetched each poll, ≥ 30 s apart):
                           the one sanctioned merge watch — never a hand-rolled 'while … sleep' loop (AGENTS.md rules 4, 13)
   --background            this waiter IS the run_in_background task: no cap on --timeout
   a foreground --timeout over ${FOREGROUND_CAP_SEC} s exits 2 (Bash's own limit is 600 s); longer ones belong in run_in_background with --background.
@@ -59,12 +60,19 @@ export function capForeground(timeoutMin, background) {
   };
 }
 
-/** The ONE waiter line a background launcher prints (tooling-fast --bg, test-bg --spec): arm it as a run_in_background
- *  task instead of hand-rolling pgrep / tail / sleep loops (#8052 R1). `log` is repo-relative or absolute. Pure. */
+/** The ONE waiter line a launcher prints (tooling-fast --bg, test-bg --spec): arm it instead of hand-rolling
+ *  pgrep / tail / sleep loops (#8052 R1). `log` is repo-relative or absolute.
+ *  Claude arms the `--background` form as a run_in_background task. A Cursor worker (`CURSOR_AGENT` set) gets the
+ *  9-minute foreground form: its shell guard denies `--background`. Exit 124 means run that command once more, then report. */
 export function waiterCommand(log, re, { timeoutMin = 45 } = {}) {
   const rel = path.isAbsolute(log) ? path.relative(ROOT, log) || log : log;
   const q = (v) => `'${String(v).replace(/'/g, `'\\''`)}'`;
-  return `node tools/ci/wait-for.mjs --background --timeout ${timeoutMin} --log-matches ${/^[\w./-]+$/.test(rel) ? rel : q(rel)} ${q(re)}`;
+  const logArg = /^[\w./-]+$/.test(rel) ? rel : q(rel);
+  const quotedRe = q(re);
+  if (process.env.CURSOR_AGENT) {
+    return `node tools/ci/wait-for.mjs --log-matches ${logArg} ${quotedRe} --timeout 9 # exit 124: run once more, then report`;
+  }
+  return `node tools/ci/wait-for.mjs --background --timeout ${timeoutMin} --log-matches ${logArg} ${quotedRe}`;
 }
 
 export class UsageError extends Error {}
@@ -116,9 +124,9 @@ export function parseArgs(argv) {
 }
 
 /** Is `sha` on the deploy tip? Fetches first so a stale clone never answers "no" forever. */
-export function mergedOnDeploy(sha, { cwd = ROOT, run = spawnSync } = {}) {
-  run("git", ["fetch", "-q", "origin", DEPLOY_BRANCH], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  return run("git", ["merge-base", "--is-ancestor", sha, `origin/${DEPLOY_BRANCH}`], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).status === 0;
+export function mergedOnDeploy(sha, { cwd = ROOT, run } = {}) {   // run: a spawnSync stand-in (tests); git-run defaults it
+  gitRun(["fetch", "-q", "origin", DEPLOY_BRANCH], { cwd, run });
+  return gitRun(["merge-base", "--is-ancestor", sha, `origin/${DEPLOY_BRANCH}`], { cwd, run }).code === 0;
 }
 
 /** Resolve relative `--file-nonempty` / `--log-matches` paths against the repo root

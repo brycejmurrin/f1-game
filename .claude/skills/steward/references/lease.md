@@ -1,0 +1,29 @@
+# Lease, adopt and park
+
+Read when you take over a PR (`CONTINUE PR #<n>`), judge whether its owner is alive, or park one. Home of the
+ownership rules skill `steward` §Lane 3 points at.
+
+- **Adopt line.** Remove `needs-owner` and comment `adopts PR #<n> — <host>:<session id>` yourself (the launching
+  orchestrator may have done both). `ADOPT_RE` reads the owner right after the dash: a head sha goes AFTER it
+  (`adopts PR #<n> — cloud:session_x head <sha7>`), never `adopts PR #<n> at <sha> —` (a CONTINUE brief prints the
+  line on `ADOPT:`). Work from the Hand-off block and the Plan. On a PR the NEWEST adoption comment wins (stand down
+  if a newer one appears), the opposite of issue claims.
+- **Ownership is a lease**, one format for every host: the Hand-off fence carries `head:`, `next:` and
+  `owner: <host>:<id> until <ISO UTC>` (host `cloud` | `cursor` | `codex` | `grok`), at most 4 h ahead, renewed at
+  every push and Hand-off refresh. An expired lease alone does not prove the owner stopped: read the head and the
+  newest comments first.
+- **When to adopt.** Only on a hand-back (`owner: released <host>:<id>`, comment `releases PR #<n>`; a split is a
+  release, then an adopt) or a lapsed lease whose `cloud:` owner's `get_session` does not read `working`. Route
+  foreign leases to the orchestrator (the board prints `FOREIGN-LAPSED`). For Codex, the primary can take over under
+  the notice rule in [vendors.md](vendors.md). A PR with no until-time: a commit or comment under 2 h old means the
+  owner is alive.
+- **Before any push** write your own lease (`ship-pr` refuses an adoption the `owner:` line does not name yet;
+  `pr-board` flags it `adopted-unleased`), and re-read the head before every push: if someone else moved it, stand
+  down.
+- **Park:** a PR waiting on a decision (`needs-decision`) or on another PR (`blocked`) is parked; the owner
+  refreshes the Hand-off (`next:` names the wait) and may end its turn with a dependency wake route (steward §Push):
+  the lease holds while the label stays (`pr-board.mjs` LEASE reads `live | parked | lapsed | landing | released`; a
+  `land` PR or an `owner: landing …` lease reads `lapsed` at its until-time, a parked PR 24 h after it, #7837 F2,
+  #8075, which asks for a nudge, not an adopt). A park whose label still stands is never re-owned; the label's
+  removal (the answer, the awaited merge) wakes its owner. Sync a PR only as its live owner, as the last step before
+  `land`; sweeps skip parked PRs.

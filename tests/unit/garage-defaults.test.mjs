@@ -22,6 +22,8 @@ import { seedLog } from "../helpers/seed-log.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 const require = createRequire(import.meta.url);
 const DEFAULTS_SRC = path.join(ROOT, "js/data/garage-defaults.js");
@@ -32,16 +34,9 @@ const EXPORT_BODY_SRC = path.join(ROOT, "js/ui/settings-export-body.js");
 const MANIFEST = path.join(ROOT, "tools/manifest.cjs");
 
 function makeDisk(seed = {}) {
-  const m = new Map(Object.entries(seed));
-  return {
-    _m: m,
-    getItem(k) { return m.has(k) ? m.get(k) : null; },
-    setItem(k, v) { m.set(k, String(v)); },
-    removeItem(k) { m.delete(k); },
-    clear() { m.clear(); },
-    key(i) { return [...m.keys()][i] ?? null; },
-    get length() { return m.size; },
-  };
+  const disk = makeStorage(seed);
+  disk._m = disk._map;
+  return disk;
 }
 
 function load(diskSeed) {
@@ -49,6 +44,7 @@ function load(diskSeed) {
   const ctx = { console, localStorage, document: { querySelector: () => null },
     Object, Array, String, Number, JSON, Math, Date, Map, Set, Error };
   ctx.window = ctx; ctx.globalThis = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   vm.createContext(ctx);
   seedSaveMigrate(ctx);
   vm.runInContext(fs.readFileSync(SETTINGS_DEFAULTS_SRC, "utf8")
@@ -306,6 +302,7 @@ function loadPartsVm() {
   const ctx = vm.createContext({ Math, console, Object, Array, Number, String, JSON, isFinite, Map, Set });
   seedLog(ctx);
   ctx.window = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   return { ctx, ...vm.runInContext("({ Teams, Parts, M4 })", ctx) };
@@ -352,7 +349,6 @@ test("setup sheet: a swap on an over-cap build is accepted only while G.unlimite
     const G = {
       $: (id) => dom.byId(id), els: { select: dom.byId("select"), overlay: dom.byId("overlay") },
       cssCol: () => "#fff", store: { get: (k, d) => (k === "garageTab" ? catId : d), set() {} },
-      arrToHex: () => "#112233", hexToArr: () => [0.1, 0.2, 0.3],
       getTeamParts: () => build, saveTeamParts: (id, p) => saved.push([id, p[catId]]),
       getLiveryId: () => "default", saveLiveryId() {},
       getCustomLiveries: () => [], setCustomLiveries() {}, getLiveries: () => [], invalidateDecalTextures: null,
@@ -377,7 +373,7 @@ test("setup sheet: a swap on an over-cap build is accepted only while G.unlimite
       vm.runInContext(fs.readFileSync(path.join(ROOT, file), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(file) });
     const SetupUI = vm.runInContext(fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8").replace(/^const\b/gm, "var")
       + "\n;SetupUI", ctx, { filename: absSrc("js/garage/setup-sheet.js") });
-    const ui = SetupUI.create(G);
+    const ui = SetupUI.create(G, G, G);   // the stub G also carries the CustomLiveries and menu deps
     ui.openSetup();
     const rows = dom.byId("cs-options").querySelectorAll(".cs-opt")
       .filter((r) => r.getAttribute("aria-pressed") === "false");
@@ -412,6 +408,7 @@ test("a fresh garage preserves the uploaded setup sheet, including deliberate tu
     Log: { info() {}, warn() {}, debug() {}, error() {} },
   });
   ctx.window = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   for (const f of ["js/core/mat4.js", "js/physics/consts.js", "js/data/teams.js", "js/car/parts.js", "js/garage/setup-tune.js"])
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
   const S = vm.runInContext("SetupTune", ctx);

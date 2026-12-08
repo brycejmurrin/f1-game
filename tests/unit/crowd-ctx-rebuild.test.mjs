@@ -75,11 +75,27 @@ function bootCrowd() {
     track: { total: 5000, props: [] },
     player: { s: 50, pos: 5, finished: false },
   };
+  const reg = [];
+  function fire(phase, event) {
+    for (let i = 0; i < reg.length; i++) {
+      const fn = reg[i].hooks && reg[i].hooks[phase] && reg[i].hooks[phase][event];
+      if (typeof fn === "function") fn();
+    }
+  }
   const GameAudio = {
     _stub: false, enabled: () => true,
     context: () => liveCtx, sfxBus: () => liveBus,
-    setEngine() {}, stopEngine() {}, setGridIdle() {},
-    setSfxEnabled() {}, finish() {}, startEngine() {},
+    registerLayer(name, hooks) {
+      const row = { name, hooks };
+      const i = reg.findIndex((r) => r.name === name);
+      if (i >= 0) reg[i] = row; else reg.push(row);
+      return true;
+    },
+    setEngine() { fire("after", "setEngine"); },
+    stopEngine() { fire("after", "stop"); },
+    setGridIdle() { fire("after", "gridIdle"); },
+    setSfxEnabled() {}, finish() {},
+    startEngine() { fire("after", "start"); },
   };
   const sb = {
     Math, console, Object, Array, Number, String, isFinite, Float32Array, GameAudio,
@@ -159,12 +175,18 @@ test("rebuildCtx / startEngineGraph in engine.js call CrowdAudio detach+attach (
   const rebuildIdx = ENGINE.indexOf("function rebuildCtx()");
   const detachIdx = ENGINE.indexOf("CrowdAudio.detach", rebuildIdx);
   const createIdx = ENGINE.indexOf("if (!createCtx())", rebuildIdx);
-  const attachIdx = ENGINE.indexOf("CrowdAudio.attach", createIdx);
+  // The re-attach goes through attachCrowd() (binds the AudioHost record, #7407 item 1), which calls CrowdAudio.attach.
+  const ATTACH = "attachCrowd();";
+  const helper = ENGINE.indexOf("function attachCrowd()");
+  const helperCall = ENGINE.indexOf("CrowdAudio.attach()", helper);
+  assert.ok(helper > 0 && helperCall > helper && helperCall < ENGINE.indexOf("\n  }\n", helper),
+    "attachCrowd() calls CrowdAudio.attach");
+  const attachIdx = ENGINE.indexOf(ATTACH, createIdx);
   assert.ok(rebuildIdx > 0 && detachIdx > rebuildIdx && detachIdx < createIdx,
     "detach runs inside rebuildCtx before createCtx");
   assert.ok(attachIdx > createIdx, "attach runs after createCtx in rebuildCtx");
   const graphIdx = ENGINE.indexOf("function startEngineGraph()");
-  const graphAttach = ENGINE.indexOf("CrowdAudio.attach", graphIdx);
+  const graphAttach = ENGINE.indexOf(ATTACH, graphIdx);
   const stopIdx = ENGINE.indexOf("function stopEngine()", graphIdx);
   assert.ok(graphAttach > graphIdx && graphAttach < stopIdx,
     "startEngineGraph re-binds crowd after the engine body (visibility / rebuild bypass)");

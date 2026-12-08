@@ -179,7 +179,7 @@ not tabled: they move with every edit and nothing reads them.
 | `settings-` | `player-tools.css` | — |  |
 | `sf-` | `components.css` | `data.css`, `menu-destinations.css`, `photo-studio.css`, `race-setup.css`, `tuner.css` |  |
 | `shares-` | `select.css` | — | Keeps a circuit name beneath a repeated flag in the compact picker |
-| `sheet-` | `overlays.css` | `appearance-studio.css`, `career.css`, `carsetup.css`, `components.css`, `data.css`, `dialog-platform.css`, `dialogs.css`, `editor.css`, `hud.css`, `photo-studio.css`, `player-tools.css`, `race-setup.css`, `screen-arranger.css`, `select.css`, `settings.css`, `tuner.css` | the shared sheet head / body / foot |
+| `sheet-` | `overlays.css` | `appearance-studio.css`, `career.css`, `carsetup.css`, `components.css`, `data.css`, `dialog-platform.css`, `dialogs.css`, `editor.css`, `hud.css`, `menus.css`, `photo-studio.css`, `player-tools.css`, `race-setup.css`, `screen-arranger.css`, `select.css`, `settings.css`, `tuner.css` | the shared sheet head / body / foot |
 | `sp-` | `tuner.css` | — |  |
 | `steer-` | `touch-controls.css` | — |  |
 | `sur-` | `race-setup.css` | `select.css` |  |
@@ -246,12 +246,12 @@ missing class, a file that left, or a file that joined.
 - `.screen` — `carsetup` + `components` + `dialog-platform` + `dialogs` + `experience` + `hud` + `overlays` + `responsive` + `touch-controls` + `watch-transport`. The full-viewport overlay primitive.
 - `.sheet` — `career` + `career-experience` + `cockpit-preview` + `components` + `dialog-platform` + `dialogs` + `menus` + `overlays` + `race-setup` + `select` + `settings` + `settings-controls` + `tokens`
 - `.sheet-head` — `career` + `carsetup` + `components` + `data` + `dialogs` + `editor` + `overlays` + `photo-studio` + `race-setup` + `screen-arranger` + `select` + `settings`
-- `.sheet-foot` — `appearance-studio` + `career` + `carsetup` + `components` + `dialogs` + `overlays` + `photo-studio` + `race-setup` + `select` + `settings` + `tuner`. The most-shared component class in the project.
-- `.sheet-body` — `career` + `components` + `dialog-platform` + `dialogs` + `hud` + `overlays` + `player-tools`. How to Play, Career guide and Career history place the shared body on the sheet grid for the wide contents rail (`#htp-contents` / `#cg-contents` / `#ch-contents`); idle ink and wide/compact placement stay on the screen sheets.
+- `.sheet-foot` — `appearance-studio` + `career` + `carsetup` + `components` + `dialogs` + `menus` + `overlays` + `photo-studio` + `race-setup` + `select` + `settings` + `tuner`. The most-shared component class in the project.
+- `.sheet-body` — `career` + `components` + `dialog-platform` + `dialogs` + `hud` + `menus` + `overlays` + `player-tools`. How to Play, Career guide and Career history place the shared body on the sheet grid for the wide contents rail (`#htp-contents` / `#cg-contents` / `#ch-contents`); idle ink and wide/compact placement stay on the screen sheets.
 - `.pane` — `components` + `race-setup` + `select`
 - `.pair-side` / `.pair-main` — `overlays` + `race-setup`
 - `.balanced-row` — `components` + `menus` + `photo-studio` + `race-setup` + `settings-controls` + `tuner`. Flex wrap that derives its column count from `--balance-basis` / `--balance-min` instead of `repeat(N, ...)`.
-- `.bigbtn` — `career` + `carsetup` + `components` + `data` + `dialogs` + `experience` + `menu-destinations` + `menus` + `overlays` + `photo-studio` + `responsive` + `select` + `title` + `tokens`
+- `.bigbtn` — `career` + `carsetup` + `components` + `data` + `dialogs` + `experience` + `menu-destinations` + `menus` + `overlays` + `photo-studio` + `race-setup` + `responsive` + `select` + `title` + `tokens`
 - `.alt` — `career` + `components` + `dialogs` + `experience` + `menus`. Alternate `.bigbtn` look; defined on `.bigbtn.alt` in `components`, re-tinted per screen elsewhere.
 - `.minibtn` — `menus` + `responsive`
 - `.btn-ico` — `menu-destinations` + `menus` + `title`
@@ -333,7 +333,7 @@ to one logical stylesheet; extraction makes that relationship visible across
 its physical files:
 
 - `.pm-accent-swatches` / `.pm-look-h` / `.pm-pad-tools` / `.pm-replay-intro` — `settings` + `settings-controls`
-- `.season-upcoming-head` / `.sur-country` / `.sur-name` / `.sur-rnd` / `.track-group-head` / `.track-row-meta` / `.track-row-name` / `.track-row-rec` / `.trb` — `race-setup` + `select`
+- `.season-upcoming-head` / `.sur-country` / `.sur-name` / `.sur-rnd` / `.track-row-meta` / `.track-row-name` / `.track-row-rec` / `.trb` — `race-setup` + `select`
 
 **State classes** (`.active`, `.on`, `.armed`, `.desktop`, `.dim`, `.in-race`,
 `.p1`, `.you`) are shared by design and are listed here only so nobody mistakes
@@ -341,7 +341,7 @@ them for components; the test exempts this line from the file-set check.
 
 ## Dead classes
 
-- `track-group-head` styles the legacy circuit dividers. The current picker identifies each group in its filter toolbar.
+none
 
 ---
 

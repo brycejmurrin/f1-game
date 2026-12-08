@@ -22,6 +22,11 @@ import { ROOT } from "../helpers/root.mjs";
 
 const plain = (v) => JSON.parse(JSON.stringify(v));   // VM-realm arrays fail deepStrictEqual on prototype
 const src = (p) => fs.readFileSync(path.join(ROOT, p), "utf8").replace(/^const\b/gm, "var");
+const camTuneVm = {
+  GameStore: { store: { get(_k, d) { return d; }, set() { return true; }, rev: 0 } },
+  Teams: { LIST: [] },
+};
+const FC_BOOT_CORE = ["js/core/log.js", "js/core/mat4.js", "js/camera/offsets.js"];
 
 // A straight track along +Z: s metres out, lateral +right = +X. Four corners.
 const FlybySeq = {
@@ -50,9 +55,10 @@ function boot() {
     navigator: {}, FlybySeq, Tracks,
     _wl: {}, addEventListener(t, fn) { sb._wl[t] = fn; }, removeEventListener(t) { delete sb._wl[t]; },
   };
+  Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
-  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/clipboard.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
+  for (const f of [...FC_BOOT_CORE, "js/core/clipboard.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const FC = vm.runInContext("FreeCam", ctx);
   const G = {
     $: (id) => dom.byId(id), photoCam: { pos: [0, 0, 0], yaw: 0, pitch: 0, fov: 60 },
@@ -246,12 +252,12 @@ test("wired into the real photo mode: speed dial drives the fly-cam, Q rolls, EX
     location: { search: "" }, performance: { now: () => 0 }, innerWidth: 1000, innerHeight: 600,
     GameAudio: { uiSelect() {}, uiTick() {} }, PerfGov: { tier: () => 0, setAutoRes() {} }, FlybySeq, Tracks,
   };
+  Object.assign(sb, camTuneVm);
   sb.window = sb;
   const ctx = vm.createContext(sb);
-  for (const f of ["js/core/log.js", "js/core/mat4.js", "js/core/clipboard.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/free-cam.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
+  for (const f of [...FC_BOOT_CORE, "js/core/clipboard.js", "js/input/bindings.js", "js/input/pad-menu.js", "js/input/haptics.js", "js/input/pedal-travel.js", "js/input/hold-buttons.js", "js/input/input.js", "js/render/shared/driving-line.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js", "js/camera/photo-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const G = {
     $: (id) => dom.byId(id), gfx: {}, photoCam: { pos: [0, 0, 0], pitch: 0, yaw: 0, fov: 60 },
-    photoKeys: {}, photoMouse: {}, photoMove: { x: 0, y: 0 }, photoLook: { x: 0, y: 0 },
     applyResMode() {}, snapGameCam() {}, camEye: [0, 10, 0], camTgt: [0, 10, -1], camFov: 60,
     track: { total: 1000 }, paused: true, photoMode: false, dbgCam: null,
   };
@@ -362,7 +368,7 @@ test("snap to a corner on built Monza: the real planner frames it from the outsi
   const { buildContext } = createRequire(import.meta.url)(path.join(ROOT, "tools/track/verify-track.cjs"));
   const Trk = buildContext(undefined, { quiet: true });
   const ctx = Trk._vmContext;
-  for (const f of ["js/ui/track-maps.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
+  for (const f of ["js/ui/track-maps.js", "js/camera/flyby-clear.js", "js/camera/flyby-shots-data.js", "js/camera/flyby-marks.js", "js/camera/flyby-seq.js", "js/camera/photo-looks.js", "js/camera/photo-kit.js", "js/camera/free-cam.js"]) vm.runInContext(src(f), ctx, { filename: absSrc(f) });
   const FC = vm.runInContext("FreeCam", ctx), Fly = vm.runInContext("FlybySeq", ctx);
   const track = Trk.buildCenterline(Trk.LIST.find((d) => d.id === "monza"));
 

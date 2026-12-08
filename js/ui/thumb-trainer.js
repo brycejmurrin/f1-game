@@ -502,7 +502,7 @@ const ThumbTrainer = (function () {
     function drawChart() {
       const host = nodes["tt-chart"], note = nodes["tt-note"], PT = typeof PedalTravel !== "undefined" ? PedalTravel : null;
       for (const b of document.querySelectorAll("#tt-presets button")) {
-        b.setAttribute("aria-pressed", String(b.dataset.preset === preset));
+        Dom.paintPressed(b, b.dataset.preset === preset);
         b.classList.toggle("active", b.dataset.preset === preset);
       }
       if (!PT) { host.textContent = ""; note.textContent = "The pedal code did not load."; return; }

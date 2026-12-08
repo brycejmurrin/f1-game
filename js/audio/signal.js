@@ -71,20 +71,12 @@ var GameAudioSignal = (function () {
     return { start: bi * 0.1, end: (bi + w) * 0.1 };
   }
 
-  // Last create() host — CrowdAudio (LAZY_AUDIO, after engine) reads this so
-  // it can share context/bus/sfxOk without a game.js or engine.js hookup.
-  let lastHostRef = null;
-
   // noiseBurst shapes (q 1 is a fresh BiquadFilter's default), hoisted so a pop allocates none.
   const NOISE_LOWPASS = Object.freeze({ type: "lowpass", q: 1, attack: 0.005 });
   const NOISE_HISS = Object.freeze({ type: "bandpass", q: 1.4, attack: 0.008 });
   const NOISE_SCRAPE = Object.freeze({ type: "bandpass", q: 1.2, attack: 0.02 });
 
   function create(host) {
-    lastHostRef = host || null;
-    if (typeof CrowdAudio !== "undefined" && CrowdAudio && CrowdAudio.bindHost) {
-      try { CrowdAudio.bindHost(host); } catch (e) { /* optional leaf */ }
-    }
     function env(gainNode, t0, peak, attack, decay) {
       const g = gainNode.gain;
       g.cancelScheduledValues(t0);
@@ -329,10 +321,13 @@ var GameAudioSignal = (function () {
     if (o.relFloor != null && target !== 0 && d <= Math.max(1e-4, Math.abs(target) * o.relFloor)) return true;
     return false;
   }
+  /** Live GameAudio handle, or null. Read at each call — never cache across stub→real swap. */
+  function audio() {
+    return typeof GameAudio !== "undefined" && GameAudio ? GameAudio : null;
+  }
   return {
-    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim,
+    create, detectPeriod, findStableLoop, lowTier, noiseBuffer, clamp01, aim, audio,
     blipFireTotal() { return blipFireTotal; },
-    lastHost() { return lastHostRef; },
   };
 })();
 Object.freeze(GameAudioSignal);

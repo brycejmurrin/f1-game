@@ -181,7 +181,7 @@ test('cold preparation settles before the drive-out; a warm world opens on the g
   const game = readFileSync(new URL('../../js/game.js', import.meta.url), 'utf8');
   const build = game.slice(game.indexOf('function introBuild(go)'), game.indexOf('function introWarm(go)'));
   assert.match(game, /function introCover\(info, n\) \{[\s\S]*?if \(!_introSheet \|\| sheetPrep\) loadingScreen\.prep\(info\);/, 'no skip before ready: the prep cover arms none');
-  assert.match(game, /RaceEntryProfile\.softwareRaster && RaceEntryProfile\.softwareRaster\(\) && !forceSoftwareFlyby\) info\.hasWorld = false;/, 'software GL skips the loading flyby but keeps the race card (the no-world path; ?swFlyby=1 forces the flyby)');
+  assert.match(game, /PerfGov\.softwareRaster\(\) && !forceSoftwareFlyby\) info\.hasWorld = false;/, 'software GL skips the loading flyby but keeps the race card (the no-world path; ?swFlyby=1 forces the flyby)');
   assert.doesNotMatch(game, /autoHarness|loadingScreen\.isAutomation/, 'the software-GL card is not gated on navigator.webdriver: players see the card the harness sees');
   assert.match(game, /DevFlags\.get\("swFlyby"\)/, 'flyby bench override is URL-only DevFlags, not storage');
   assert.ok(build.indexOf('await introPrepare(') >= 0 && build.indexOf('await introPrepare(') < build.indexOf('studioOpen(n, info0)'), 'preparation finishes before outgoing motion');
@@ -617,7 +617,7 @@ test('START from race settings: the sheet covers preparation (PREPARING…), nev
   const thrown = await run('throw');
   assert.deepEqual(thrown.events.slice(1), [['failed'], ['sync', false, false, 'START RACE', false]], 'a throwing intro keeps the sheet available for retry');
   // The cold paths' cover: prep scrim (card hidden) only when the sheet is not already covering.
-  const cover = {}; const cv = { _introSheet: null, loadingScreen: { prep: () => { cover.card = (cover.card || 0) + 1; } }, studioSkip() {} };
+  const cover = {}; const cv = { _introSheet: null, PerfGov: PERF_GOV_STUB, loadingScreen: { prep: () => { cover.card = (cover.card || 0) + 1; } }, studioSkip() {} };
   vm.createContext(cv); vm.runInContext(helpers + ';globalThis.setSheet = (v) => { _introSheet = v; };', cv);
   cv.introCover({}, 1); assert.equal(cover.card, 1, 'Data Hub JUMP IN and the rest: prep scrim, race card still hidden');
   cv.setSheet({ sheet: {}, btn: {}, label: '' }); cv.introCover({}, 1); assert.equal(cover.card, 1, 'from race settings: no prep plate, the sheet covers so the garage leave comes before the race card');
@@ -1876,8 +1876,9 @@ test('departure wheels cache fitted layers and rotate rims while calipers remain
   let builds = 0, freed = 0;
   const draws = [];
   const c = vm.createContext({
-    Car3D: { TYRE_BAND: [null, [1,0,0]], BRAKE_CALIPER: [null, [1,1,0]],
+    Car3D: { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1,0,0]], BRAKE_CALIPER: [null, [1,1,0]],
       buildWheelLayers() { builds++; return { rotating: {}, fixed: {} }; } } });
+  vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), c, { filename: absSrc('js/garage/entrance-motion.js') });
   for (const f of ['js/core/mat4.js', 'js/car/car-wheels.js', 'js/garage/departure-wheels.js'])
     vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), c, { filename: absSrc(f) });
   const DepartureWheels = vm.runInContext('GarageDepartureWheels', c);
@@ -1921,10 +1922,11 @@ test('PREVIEW OUT CUT applies departure distance so spokes advance across 100 ms
   // DAD 2026-11-02: Race start preview at ~3.1 s held identical spoke angles across 6 frames
   // because previewPose never published pose.distance (body used poseOut, rims stayed at 0).
   const wheelsCtx = vm.createContext({
-    Car3D: { TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 1, 0]],
+    Car3D: { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 1, 0]],
       buildWheelLayers() { return { rotating: {}, fixed: {} }; } },
     GarageArrival: Arrival, GarageDepartureMotion: DepartureMotion
   });
+  vm.runInContext(readFileSync(new URL('../../js/garage/entrance-motion.js', import.meta.url), 'utf8'), wheelsCtx, { filename: absSrc('js/garage/entrance-motion.js') });
   for (const f of ['js/core/mat4.js', 'js/car/car-wheels.js', 'js/garage/departure-wheels.js'])
     vm.runInContext(readFileSync(new URL('../../' + f, import.meta.url), 'utf8'), wheelsCtx, { filename: absSrc(f) });
   const Wheels = vm.runInContext('GarageDepartureWheels', wheelsCtx);

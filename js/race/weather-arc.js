@@ -143,7 +143,7 @@ const WeatherArc = (function () {
     // layer, audio, lighting, AI grip, wetness ramp target) follows no matter who
     // initiated the change.
     function setWeatherLive(w, blend) {   // blend: true = cross-fade the lighting (the arc); omitted = cut
-      G.raceWeather = (IDS.indexOf(w) >= 0) ? w : "dry";
+      G.raceWeather = IDS.includes(w) ? w : "dry";
       // Storm rain is heavier: set the streak scale BEFORE the reseed below.
       if (typeof Particles !== "undefined" && Particles.rainIntensity && typeof Storm !== "undefined") Particles.rainIntensity(Storm.rainK(G.raceWeather));
       // The VIEW's road (viewWetness): under a local shower the rain falls where the camera is, not lap-wide.
@@ -227,7 +227,7 @@ const WeatherArc = (function () {
         ? SeasonCal.drawRound(G.season) : G.raceRound;
       // `base` is the weather the armed race STARTED on: raceWeather itself walks
       // away from it during the arc.
-      return { seed: planSeed(), round, from: base != null ? base : G.raceWeather };
+      return { seed: planSeed(), round, from: base ?? G.raceWeather };
     }
     function drawPlan(seed, round, from, laps, len) {
       const r = (k) => Career.hash(seed, round, "wx", k);
@@ -250,7 +250,7 @@ const WeatherArc = (function () {
     function previewPlan(o) {
       o = o || {};
       const i = planInputs();
-      return drawPlan(i.seed, i.round, o.from != null ? o.from : i.from, o.laps != null ? o.laps : capLaps(), o.len != null ? o.len : G.track && G.track.total);
+      return drawPlan(i.seed, i.round, o.from ?? i.from, o.laps ?? capLaps(), o.len ?? (G.track && G.track.total));
     }
     function plannedArc(from, p, len) {
       const a = { from, to: p.to, dur: Math.max(1, p.dur || 60), t: 0, w0: wetOf(from) };
@@ -260,7 +260,7 @@ const WeatherArc = (function () {
     }
     function previewArc(o) {
       o = o || {};
-      return plannedArc(o.from != null ? o.from : planInputs().from, previewPlan(o), o.len != null ? o.len : G.track && G.track.total);
+      return plannedArc(o.from ?? planInputs().from, previewPlan(o), o.len ?? (G.track && G.track.total));
     }
     function startChangeable(origin) {
       syncWetness(0, 1);   // snap, at every race start (changeable or not): the grid shows the road grip already has
@@ -330,7 +330,12 @@ const WeatherArc = (function () {
     // arc stays armed past `dur` until the road has settled on its target.
     const SETTLE = 0.005;              // |wetness - target| that ends an arc
     const RAINING = 0.72;   // the full-rain particle tier
-    const reseedRain = (vw) => { if (typeof Particles !== "undefined" && Particles.rainSeed) Particles.rainSeed(!arc && vw < RAINING); else G.initRainDrops(); };
+    const reseedRain = (vw) => { if (typeof Particles !== "undefined" && Particles.rainSeed) Particles.rainSeed(!arc && vw < RAINING); };
+    // Road wet gates: treadOf's ladder (1 inters at WET_ROAD, 2 wets at RAIN; #9198 row 5).
+    // isWetRoad is isWetAt with no car: the lap mean.
+    const isWetAt = (c) => treadOf(c ? wetnessAt(c.s, c.x) : wetness()) > 0;
+    // DRIZZLE tier on a (re)start (inter road, no arc); distinct from reseedRain.
+    const seedDrizzle = () => Particles.rainSeed(!arc && treadOf(wetness()) === 1);
     // Precipitation is independent of grip: rain can arrive on a dry road or
     // stop above standing water. Never infer falling drops from the road.
     const _vr = { w: 0, wet: false, raining: false };
@@ -385,7 +390,7 @@ const WeatherArc = (function () {
     // tabs, so two peers summing dt walked different wetness → different grip.
     // A stub G without raceT (unit VMs) runs on summed dt instead.
     let ownT = 0;
-    const now = () => (typeof G.raceT === "number" && Number.isFinite(G.raceT)) ? G.raceT : ownT;
+    const now = () => Number.isFinite(G.raceT) ? G.raceT : ownT;
 
     /** Seconds into `a` at which the road turns inter-wet (0.25): 0 if it
      *  already is, null if this arc never gets there — what the engineer's
@@ -531,7 +536,7 @@ const WeatherArc = (function () {
      *  reading "dry" can be sent back to dry. An arc armed outside a race
      *  starts at the green (raceT 0, the instant every peer zeroes). */
     function startArc(from, to, dur) {
-      if (IDS.indexOf(from) < 0 || IDS.indexOf(to) < 0) return null;
+      if (!IDS.includes(from) || !IDS.includes(to)) return null;
       const live = !!arc;
       const w0 = live ? wetness() : wetOf(from);
       const i0 = live ? intAt(arc, Math.min(1, arc.t / arc.dur)) : intOf(from);
@@ -544,7 +549,8 @@ const WeatherArc = (function () {
       // Keep a bounded snapshot of the cloud as well as the surface on a local
       // re-target, so rain does not suddenly appear over the dry sectors.
       const r0s = w0s && G.track ? Float64Array.from({ length: 128 }, (_, i) => rainfallAt(RainCells.segFrac(i, 128) * G.track.total)) : null;
-      arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, t0, _tt: 0 };
+      const temps = live && hasTM() ? TyreModel.arcTemps(arc) : null;   // air and asphalt too (#9140 H3)
+      arc = { from, to, t: 0, dur: Math.max(1, dur || 60), seq: arcSeq(from, to), w0, i0, t0, _tt: 0, ...temps };
       if (w0s) arc.w0s = w0s;
       if (r0s) arc.r0s = r0s;
       arc.wetIn = wetInOf(arc);
@@ -577,7 +583,7 @@ const WeatherArc = (function () {
       const vr = viewRain(), vw = vr.w, wet = vr.wet, raining = vr.raining;
       // A local shower's sector picture, published ON THE ARC (G.weatherArc.sectors / .where) for the engineer
       // and the forecast — refreshed every 0.5 s of arc time, not per step.
-      if (loc && !(Math.abs(arc.t - (arc._secT == null ? -1 : arc._secT)) < 0.5)) {
+      if (loc && !(Math.abs(arc.t - (arc._secT ?? -1)) < 0.5)) {
         arc._secT = arc.t; arc.sectors = rainSectors();
         arc.where = arc.sectors ? arc.sectors.filter((o) => o.raining).map((o) => o.sector) : null;
       }
@@ -672,7 +678,7 @@ const WeatherArc = (function () {
 
     return {
       setWeatherLive, setTimeOfDay, weather,
-      startArc, tick, syncWetness, wetness, wetnessAt, sectorWetness, dryLine, viewWetness, rainfallAt, viewRainfall, sheltered, rainSectors, planFor, previewPlan, previewArc, startChangeable, endChangeable, restoreBase, endSession,
+      startArc, tick, syncWetness, wetness, wetnessAt, isWetRoad: isWetAt, isWetAt, seedDrizzle, sectorWetness, dryLine, viewWetness, rainfallAt, viewRainfall, sheltered, rainSectors, planFor, previewPlan, previewArc, startChangeable, endChangeable, restoreBase, endSession,
       get arc() { return arc; }, set arc(v) { arc = v; grooveEnd = null; if (!arc) setWeatherLive(G.raceWeather); },
       get changeable() { return changeable; }, set changeable(v) { changeable = v; },
       get plan() { return plan; }, set plan(v) { plan = v; },

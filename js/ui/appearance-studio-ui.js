@@ -4,6 +4,18 @@ const AppearanceStudioBody = (function () {
   "use strict";
   const store = GameStore.store;
   const batch = (fn) => (store.batch ? store.batch(fn) : fn());   // #7924 m4: GameStore has it; injected test stores may not
+  // DEPS (#7923 m8): the one place this body asks whether a sibling is loaded (null = absent), read at
+  // call time. AppearanceStudio's eager stub, PhotoStudio and the settings UI siblings land lazily; VM harnesses drop stubs between cases.
+  const dep = Object.freeze({
+    get AppearanceStudio() { return typeof AppearanceStudio !== "undefined" ? AppearanceStudio : null; },
+    get AppearanceOpts() { return typeof AppearanceOpts !== "undefined" ? AppearanceOpts : null; },
+    get HudLayout() { return typeof HudLayout !== "undefined" ? HudLayout : null; },
+    get PauseOpts() { return typeof PauseOpts !== "undefined" ? PauseOpts : null; },
+    get PhotoStudio() { return typeof PhotoStudio !== "undefined" ? PhotoStudio : null; },
+    get ScreenLooks() { return typeof ScreenLooks !== "undefined" ? ScreenLooks : null; },
+    get TitleFx() { return typeof TitleFx !== "undefined" ? TitleFx : null; },
+    get TitleLayout() { return typeof TitleLayout !== "undefined" ? TitleLayout : null; },
+  });
   const PROFILE_KEY = "appearanceProfiles";
   // Snapshot table lives on the eager stub. Read it at call time: tests often
   // evaluate this file before AppearanceStudio exists.
@@ -36,7 +48,7 @@ const AppearanceStudioBody = (function () {
     return AppearanceStudio.normalizeSnapshot(out);
   }
   let hooks = {}, ui = null, previewPage = "home", previewShape = "desktop", scope = "global", selectedProfile = "", activePreset = "";
-  let muted = false, pending = 0, last = typeof AppearanceStudio === "undefined" ? undefined : snapshot(), previewSceneKey = "";
+  let muted = false, pending = 0, last = dep.AppearanceStudio ? snapshot() : undefined, previewSceneKey = "";
   const undoStack = [], sceneListeners = [];
   let photoRows = [], photoGeneration = 0, photoPanelVisible = false;
   function say(message) { if (ui) ui.status.textContent = message; }
@@ -51,7 +63,7 @@ const AppearanceStudioBody = (function () {
   function effectiveSceneMotion() {
     const s = scene();
     const os = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    return s.motion === "ambient" && !os && (typeof TitleFx === "undefined" || TitleFx.mode() !== "reduce") ? "ambient" : "still";
+    return s.motion === "ambient" && !os && (!dep.TitleFx || dep.TitleFx.mode() !== "reduce") ? "ambient" : "still";
   }
   function sceneChanged(force = false) {
     const value = scene(), key = value.mode + ":" + value.motion + ":" + effectiveSceneMotion() + ":" + homeCamera();
@@ -63,12 +75,12 @@ const AppearanceStudioBody = (function () {
   function onSceneChange(fn) { if (typeof fn !== "function") return () => {}; sceneListeners.push(fn); return () => { const i = sceneListeners.indexOf(fn); if (i >= 0) sceneListeners.splice(i, 1); }; }
   function remember(before) { if (JSON.stringify(before) === JSON.stringify(snapshot())) return false; undoStack.push(clone(before)); if (undoStack.length > 30) undoStack.shift(); activePreset = ""; last = snapshot(); return true; }
   function refreshOwners(values) {
-    if (typeof AppearanceOpts !== "undefined" && AppearanceOpts.restore) AppearanceOpts.restore(values);
-    if (typeof TitleFx !== "undefined") { TitleFx.apply(); TitleFx.wireRows(); }
-    if (typeof TitleLayout !== "undefined") { TitleLayout.apply(); TitleLayout.build(); }
-    if (typeof PauseOpts !== "undefined") { PauseOpts.apply(); PauseOpts.wireRows(); }
-    if (typeof ScreenLooks !== "undefined") { ScreenLooks.apply(); ScreenLooks.refresh(); }
-    if (typeof HudLayout !== "undefined") HudLayout.apply();
+    if (dep.AppearanceOpts?.restore) dep.AppearanceOpts.restore(values);
+    if (dep.TitleFx) { dep.TitleFx.apply(); dep.TitleFx.wireRows(); }
+    if (dep.TitleLayout) { dep.TitleLayout.apply(); dep.TitleLayout.build(); }
+    if (dep.PauseOpts) { dep.PauseOpts.apply(); dep.PauseOpts.wireRows(); }
+    if (dep.ScreenLooks) { dep.ScreenLooks.apply(); dep.ScreenLooks.refresh(); }
+    if (dep.HudLayout) dep.HudLayout.apply();
     invoke("applyVisuals", values);
     sceneChanged();
   }
@@ -252,8 +264,9 @@ const AppearanceStudioBody = (function () {
     ui.photoChoose.disabled = true; ui.photoSelect.disabled = true;
     ui.photoNote.textContent = "Loading saved photos…"; ui.photoBox.setAttribute("aria-busy", "true");
     try {
-      if (typeof PhotoStudio === "undefined" || typeof PhotoStudio.album !== "function") throw new Error("Photo library unavailable");
-      const rows = await PhotoStudio.album();
+      const photo = dep.PhotoStudio;
+      if (!photo || typeof photo.album !== "function") throw new Error("Photo library unavailable");
+      const rows = await photo.album();
       if (generation !== photoGeneration || !photoPickerOpen()) return;
       const seen = new Set();
       photoRows = (Array.isArray(rows) ? rows : []).filter((p) => p && typeof p.id === "string" && !seen.has(p.id)
@@ -275,7 +288,7 @@ const AppearanceStudioBody = (function () {
     const row = photoRows.find((p) => p.id === ui.photoSelect.value);
     if (!row || !photoPickerOpen() || ui.photoChoose.disabled) return;
     let saved = false;
-    try { saved = typeof PhotoStudio !== "undefined" && PhotoStudio.setBackground(row.background || row.thumb, PhotoStudio.slotFor && PhotoStudio.slotFor(row.aspect)); } catch (_) { /* Preserve the current scene on storage failure. */ }
+    try { const photo = dep.PhotoStudio; saved = !!(photo && photo.setBackground(row.background || row.thumb, photo.slotFor && photo.slotFor(row.aspect))); } catch (_) { /* Preserve the current scene on storage failure. */ }
     if (!saved) { ui.photoNote.textContent = "Background could not be saved. Your current background stays in place; try again or import through Photo Studio."; return; }
     setScene("photo"); sceneChanged(true);
     ui.photoNote.textContent = row.title + " chosen as your menu background.";
@@ -363,10 +376,10 @@ const AppearanceStudioBody = (function () {
     const menu = group(controls, "MENU CUSTOMIZATION"); menu.id = "ap-menu-customization";
     // Reuse the real editor door: its owner keeps Home-only gating, Escape
     // and focus restoration, including after the door moves out of its fold.
-    if (typeof TitleLayout !== "undefined" && TitleLayout.build) TitleLayout.build();
+    if (dep.TitleLayout?.build) dep.TitleLayout.build();
     const editMenu = adopt(layouts, "pm-tl-edit"); if (editMenu) editMenu.textContent = "Edit Home layout";
     adopt(layouts, "pm-layoutpreset-box");
-    if (typeof TitleFx !== "undefined" && TitleFx.wireRows) TitleFx.wireRows();
+    if (dep.TitleFx?.wireRows) dep.TitleFx.wireRows();
     const styleRow = adopt(menu, "pm-titlebuttonstyle"); if (styleRow) styleRow.dataset.studioHome = "title";
     adopt(menu, "pm-titlebuttonstyle-help");
     const titleScreen = adopt(menu, "pm-titlescreen"); if (titleScreen) titleScreen.dataset.studioHome = "title";
@@ -415,7 +428,7 @@ const AppearanceStudioBody = (function () {
           // Drop a pending input/store debounce so render()/sceneChanged() cannot
           // run after Appearance (or Settings) has closed.
           clearTimeout(pending); pending = 0;
-          if (typeof ScreenLooks !== "undefined") ScreenLooks.endPeek();
+          if (dep.ScreenLooks) dep.ScreenLooks.endPeek();
           return;
         }
         if (!settings || settings.hidden) return;

@@ -3,6 +3,7 @@
  * SetupTune/Parts are available. No physics model or stored key is added. */
 const SetupExperiments = (function () {
   "use strict";
+  const REFUSED = "The setup could not be saved; nothing was changed.";
   function create(G, refreshStats) {
     const { $, getTeamParts } = G;
     if (typeof SetupTrials !== "undefined") SetupTrials.mountPause(G);
@@ -111,7 +112,7 @@ const SetupExperiments = (function () {
       wrap.appendChild(reset);
       restore = document.createElement("button"); restore.type = "button"; restore.className = "cs-liv-ed-cancel";
       restore.textContent = "RESTORE PREVIOUS SETUP";
-      restore.onclick = () => { flushTune(); csTuneExperiments.delete(team.id); SetupTune.set(team.id, previous); refresh(); };
+      restore.onclick = () => { flushTune(); if (!SetupTune.set(team.id, previous)) { advice.textContent = REFUSED; return; } csTuneExperiments.delete(team.id); refresh(); };
       wrap.appendChild(restore);
 
       const coach = document.createElement("div"); coach.className = "chip-row";
@@ -139,7 +140,7 @@ const SetupExperiments = (function () {
         apply.disabled = !patch || pending; undo.disabled = !pending;
         for (let i = 0; i < chips.length; i++) { chips[i].disabled = pending; chips[i].setAttribute("aria-pressed", String(symptom === symptoms[i])); }
         advice.textContent = "Model-based starting points; test the feel on track. " + (symptom
-          ? symptom.trade + " " + (pending ? SetupTune.FIELDS.filter((k) => experiment.before[k] !== experiment.after[k]).map((k) => SetupTune.RANGE[k].label + ": " + experiment.before[k] + " → " + experiment.after[k]).join(" · ")
+          ? symptom.trade + " " + (pending ? SetupTune.changed(experiment.before, experiment.after).map((r) => r.label + ": " + r.before + " → " + r.after).join(" · ")
             : patch ? Object.keys(patch).map((k) => SetupTune.RANGE[k].label + ": " + t[k] + " → " + patch[k]).join(" · ")
             : "Already at a range limit; this experiment is unavailable.")
           : "Choose a symptom to preview one change.") + (pending ? " Experiment applied. Undo restores the setup before it; a manual edit starts a new experiment." : "");
@@ -154,13 +155,15 @@ const SetupExperiments = (function () {
         const before = SetupTune.get(team.id), patch = SetupTune.experiment(symptom.id, before);
         if (!patch) return;
         const after = SetupTune.set(team.id, patch);
+        // A refused write left the sheet as it was: no experiment to undo.
+        if (!after) { advice.textContent = REFUSED; return; }
         csTuneExperiments.set(team.id, { before, after, symptom: symptom.id }); refresh();
       };
       undo.onclick = () => {
         flushTune();
         const saved = csTuneExperiments.get(team.id);
         if (!saved) return;
-        if (sameTune(SetupTune.get(team.id), saved.after)) SetupTune.set(team.id, saved.before);
+        if (sameTune(SetupTune.get(team.id), saved.after) && !SetupTune.set(team.id, saved.before)) { advice.textContent = REFUSED; return; }
         csTuneExperiments.delete(team.id); refresh();
       };
       wrap.append(coach, advice, apply, undo);

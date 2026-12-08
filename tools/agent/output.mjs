@@ -85,6 +85,10 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
     if (budget.nodes-- <= 0) return { omitted: true, reason: 'summary node budget' };
     if (v === null || typeof v === 'boolean' || typeof v === 'number') return v;
     if (typeof v === 'string') {
+      if (key === 'nextCursor' && v.length <= 4096) {
+        budget.remaining -= v.length;
+        return v;
+      }
       const max = Math.max(0, Math.min(budget.remaining, diagnostic && /error|cause|stack|stderr|fail/i.test(key) ? 4000 : diagnostic ? 1600 : 650));
       const out = excerpt(v, max); budget.remaining -= Math.min(v.length, max); return out;
     }
@@ -157,6 +161,20 @@ export function summarizeOutput(value, { level = 'compact' } = {}) {
   return visit(value);
 }
 export const NATIVE_MAX = 8192;
+
+function previewMcpResult(result, level) {
+  const body = result.structuredContent;
+  if (!Number.isSafeInteger(body?.page?.rows) || !Array.isArray(body.items) || !Object.hasOwn(body, 'nextCursor')) {
+    return { summary: summarizeOutput(result, { level }) };
+  }
+  // The provider cursor advances over the retained page, not the preview shown to the caller.
+  const { nextCursor, lastCommentId, ...preview } = body;
+  const summary = summarizeOutput({ structuredContent: preview }, { level });
+  const items = summary.structuredContent?.items;
+  const previewRows = Array.isArray(items) ? items.at(-1)?.displayedItems ?? items.length : 0;
+  return { summary, page: { rows: body.page.rows, previewRows, requiresReplay: true } };
+}
+
 export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', level = 'compact' } = {}) {
   level = validateOutputLevel(level);
   let artifact;
@@ -172,8 +190,9 @@ export function presentMcpResult(result, { root = process.cwd(), tool = 'mcp', l
   // full: the original content untouched, plus the same artifact receipt (never clobber an inner gateway's).
   if (level === 'full') return Object.hasOwn(result._meta ?? {}, 'apex/agent-output') ? result : native;
   const toolArtifact = result.structuredContent?.artifact;
-  const receipt = toolArtifact && typeof toolArtifact === 'object' && typeof toolArtifact.path === 'string' ? toolArtifact : artifact;
-  const envelope = { outputLevel: level, summary: summarizeOutput(result, { level }), artifact: receipt };
+  const preview = previewMcpResult(result, level);
+  const receipt = !preview.page && toolArtifact && typeof toolArtifact === 'object' && typeof toolArtifact.path === 'string' ? toolArtifact : artifact;
+  const envelope = { outputLevel: level, ...preview, artifact: receipt };
   // Preserve useful small native answers and their outputSchema. The receipt
   // is transport metadata, not an extra copy of the original payload.
   // A summary no smaller than the complete original saves nothing (measured 2026-10-19: compact
@@ -246,6 +265,31 @@ export function readOriginalMcpArtifact({ root = process.cwd(), artifact, maxByt
     if (!original || !Array.isArray(original.content)) throw new Error('artifact is not an original MCP result');
     return original;
   } finally { fs.closeSync(fd); }
+}
+
+/** Read the saved MCP response without invoking or re-presenting the original tool. */
+export function readSavedMcpOutput(args, root) {
+  const { artifact, format, pointer, offset, limit, outputLevel, ...extra } = args;
+  if (Object.keys(extra).length || (format !== undefined && !['page', 'collection', 'original'].includes(format)) ||
+      (pointer !== undefined && (typeof pointer !== 'string' || format !== 'collection')) ||
+      typeof artifact !== 'string' || (offset !== undefined && (!Number.isInteger(offset) || offset < 0)) ||
+      (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 65536))) {
+    throw new Error('Invalid output_read arguments');
+  }
+  const level = validateOutputLevel(outputLevel);
+  if (format === 'original') {
+    if (level !== 'full' || offset !== undefined || limit !== undefined) {
+      throw new Error('format=original requires outputLevel=full and no offset/limit; use format=page for paged JSON evidence');
+    }
+    return readOriginalMcpArtifact({ root, artifact });
+  }
+  const page = format === 'collection'
+    ? readOutputCollection({ root, artifact, pointer, offset, limit })
+    : readOutputArtifact({ root, artifact, offset, limit, level });
+  // Send byte pages as text behind a one-line header, without re-escaping the bytes.
+  const { text, ...meta } = page;
+  const content = format === 'collection' || page.encoding ? JSON.stringify(page) : `${JSON.stringify(meta)}\n${text}`;
+  return { content: [{ type: 'text', text: content }], structuredContent: page };
 }
 
 function embeddedJson(text) {

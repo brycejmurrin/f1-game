@@ -84,21 +84,13 @@
       const CONCRETE  = [0.64, 0.64, 0.62];
       const TARMACISH = [0.30, 0.30, 0.31];
 
-      // Heading of the centreline at node k, for ridge() angles.
-      // ridge()'s `ang` is a SCALAR heading, derived from two anchor() reads.
-      const headingAt = (k) => {
-        const a = anchor(k, 1, 0).c;
-        const b = anchor((k + 4) % n, 1, 0).c;
-        return Math.atan2(b[0] - a[0], b[2] - a[2]);
-      };
-      // Lay a ridge parallel to the track at (k, side, dist).
-      const slopeRidge = (k, side, dist, len, w, h, col) => {
-        const a = anchor(k, side, dist);
-        const x = a.c[0], z = a.c[2];
-        if (onTrack(x, z, 10)) return;
-        const gy = groundAt(x, z, { fallback: a.c[1] });   // a.c[1] off the ribbon (#7292)
-        ridge(x, z, gy - h * 0.35, headingAt(k), len, w, h, col);
-      };
+      // Ridge parallel to the track. ridge()'s `ang` is a SCALAR heading,
+      // derived from two anchor() reads. Centreline sample (side 1, dist 0,
+      // four nodes ahead). Same spelling as Donington (#7151 C5c).
+      const layRidge = CircuitKit.slopeRidge({
+        anchor, onTrack, groundAt, ridge,
+        headingAt: CircuitKit.headingAt({ anchor, n }),
+      });
       // One well-spaced parkland specimen — broadleaf only, jittered so a row
       // never lines up. Used where the brief asks for OPEN ground.
       const specimen = (k, side, dist, seed) => {
@@ -202,8 +194,8 @@
       //    slope, a scatter of specimen trees. This is where the drop first
       //    shows, so nothing tall goes near the track edge.
       groundPatch(K(0.0467), 1, 22, [34, 0.16, 90], GRASS);
-      slopeRidge(K(0.0480), 1, 74, 78, 22, 6.0, GRASS);
-      slopeRidge(K(0.0900), 1, 96, 70, 18, 4.5, ROUGH);
+      layRidge(K(0.0480), 1, 74, 78, 22, 6.0, GRASS);
+      layRidge(K(0.0900), 1, 96, 70, 18, 4.5, ROUGH);
       for (let i = 0; i < 7; i++) specimen(K(0.0300 + i * 0.0150), 1, 34 + (i % 3) * 13, 100 + i * 13);
       hedge(0.0650, 0.1150, 1, 52, 2.0, HEDGE_C);
 
@@ -265,7 +257,7 @@
       // Infield stays OPEN here too — §6: the drop must read. Specimens stop
       // short of the Moss bank (0.4865) so crowns cannot fold into it.
       for (let i = 0; i < 4; i++) specimen(K(0.3750 + i * 0.0180), 1, 44 + (i % 2) * 16, 200 + i * 9);
-      slopeRidge(K(0.4150), 1, 82, 72, 20, 5.0, ROUGH);
+      layRidge(K(0.4150), 1, 82, 72, 20, 5.0, ROUGH);
 
       // 11. s 0.4817 +1 15 — MOSS CORNER (T5a/5b/5c), THE SIGNATURE
       //     Double-apex complex Stirling Moss asked for (Wikipedia / IMSA).
@@ -334,8 +326,8 @@
       //     Armco, a low ridge carrying the ground up, the wood set BACK as
       //     the trees open out (§4).
       guardrail(0.5150, 0.6000, -1, 12, ARMCO);
-      slopeRidge(K(0.5400), -1, 62, 76, 20, 6.0, GRASS);
-      slopeRidge(K(0.5800), -1, 76, 68, 18, 4.5, ROUGH);
+      layRidge(K(0.5400), -1, 62, 76, 20, 6.0, GRASS);
+      layRidge(K(0.5800), -1, 76, 68, 18, 4.5, ROUGH);
       forestEdge(0.5200, 0.6100, -1, 40, { col: LEAF, spacing: 15 });
       forestEdge(0.5400, 0.5950, -1, 58, { col: CONIF, spacing: 18 });
       marshalPost(K(0.5400), -1, 15);
@@ -362,7 +354,7 @@
       groundPatch(K(0.7800), 1, 40, [40, 0.16, 90], ROUGH);
       hedge(0.6500, 0.7900, 1, 30, 2.1, HEDGE_C);
       hedge(0.7100, 0.7700, 1, 62, 2.0, HEDGE_C);
-      slopeRidge(K(0.7400), 1, 88, 88, 24, 5.0, ROUGH);
+      layRidge(K(0.7400), 1, 88, 88, 24, 5.0, ROUGH);
       for (let i = 0; i < 8; i++) specimen(K(0.6450 + i * 0.0190), 1, 44 + (i % 3) * 18, 300 + i * 11);
       marshalPost(K(0.7400), 1, 20);
 
@@ -540,18 +532,22 @@
       // Placed off the lap by anchor() so they follow the circuit's own frame,
       // and seated on terrainYAt so they rise out of the ground rather than
       // float on it.
-      const farHill = (frac, side, dist, w, h, dy) => {
-        const a = anchor(K(frac), side, dist).c;
-        const y = terrainYAt(a[0], a[2]);   // raw on purpose / a probe, not a foot (#7874)
-        // snowline ABOVE the summit: the default is 0.62, which put snow and
-        // rock on the top 38% of hills this size — Oak Ridges moraine, mixed Ontario bush
-        // carries neither.
-        mountain(a[0], a[2], (y === null ? a[1] : y) + dy, w, h,
-          { rough: 0.20, snowline: 2, forest: [0.16, 0.30, 0.18],
-            // rock covers every zone above 34% of height on a 50-77 m hill: the default
-            // grey-brown read as a flat tan slab, so tint it wooded.
-            rock: [0.19, 0.31, 0.19] });
-      };
+      // snowline ABOVE the summit (the kit keeps 2): the default is 0.62, which put snow and
+      // rock on the top 38% of hills this size — Oak Ridges moraine, mixed Ontario bush
+      // carries neither.
+      const farHill = CircuitKit.farHill({
+        anchor, K, mountain,
+        rough: 0.20,
+        forest: [0.16, 0.30, 0.18],
+        // rock covers every zone above 34% of height on a 50-77 m hill: the default
+        // grey-brown read as a flat tan slab, so tint it wooded.
+        rock: [0.19, 0.31, 0.19],
+        // Raw on purpose / a probe, not a foot (#7874): far hills sit off the ribbon on the anchor height.
+        ground: (a) => {
+          const y = terrainYAt(a[0], a[2]);
+          return y === null ? a[1] : y;
+        },
+      });
       farHill(0.1, 1, 1178, 1967, 68, -32);
       farHill(0.3, -1, 1302, 1640, 58, -30);
       farHill(0.55, 1, 1426, 2132, 77, -35);

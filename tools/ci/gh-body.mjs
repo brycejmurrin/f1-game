@@ -11,6 +11,7 @@
 //   node tools/ci/gh-body.mjs --pr <n> --drop "<prefix>" --why "<reason>"   strike an item: `- [ ] ~~text~~ — dropped: why`
 //   node tools/ci/gh-body.mjs --pr <n> --replace "<part of one line>" --with "<new line>"   any body line, whole
 //   node tools/ci/gh-body.mjs --pr <n> --lease 4h [--owner <host:id>] --head   the Hand-off owner: until-time and head:
+//   node tools/ci/gh-body.mjs --issue <n> --prepend "**remaining:** m3, m5"   a first line (a groom's; same key replaces)
 //   add --dry-run to print the diff and write nothing; --issue <n> edits an issue body instead.
 //
 // Replaces GET + python replace + PATCH. Checklist ops read the `## Plan` section (the whole body when there is none),
@@ -20,11 +21,15 @@
 // writes nothing. --evidence / --why / --with bind to the nearest earlier --tick / --drop / --replace that lacks one,
 // else the next. An appended `[x] text` gains its `- `, and --tick repairs a `- [ ] [x] text` line. --lease is at most
 // 4h and keeps the owner on the line. The PATCH sends only `body` (never labels) and refuses a body starting
-// `decision:` (lib/write-guard.mjs, bash-guard.py parity). Exit: 0 written / dry-run, 1 refused / usage, 3 API error.
-import { execFileSync } from "node:child_process";
+// `decision:` (lib/write-guard.mjs, bash-guard.py parity), and a body under half the current one's length unless
+// --allow-shrink (#9173 F1: a hand-rolled groom PATCH read `cur.body` off api()'s `{ json }` and wiped 7 issue bodies
+// to one line; every body edit goes through this tool). An --append of an open `- [ ]` item while no `**now:**` item
+// is open warns (#9173 F14: ready-gate's plan-open row then refuses ship-pr). Exit: 0 written / dry-run, 1 refused /
+// usage, 3 API error.
+import { gitTry } from "../lib/git-run.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { api } from "./github-api.mjs";
+import { api, githubBody } from "./github-api.mjs";
 import { bodyRefusal, parseArgs } from "./lib/write-guard.mjs";
 
 const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or nothing):
@@ -34,10 +39,13 @@ const USAGE = `EXAMPLES (ops repeat and apply in argv order; one PATCH, all or n
   node tools/ci/gh-body.mjs --pr 7 --replace "wire the HUD" --with "- [ ] wire both HUD rows"   rewrite one line
   node tools/ci/gh-body.mjs --pr 7 --lease 4h --head                                      renew the lease, head: = HEAD
   node tools/ci/gh-body.mjs --pr 7 --set "next: flip ready"                               a Hand-off line
+  node tools/ci/gh-body.mjs --issue 7 --prepend "**remaining:** m3, m5"                    a groom's first line
 usage: node tools/ci/gh-body.mjs (--pr <n> | --issue <n>) [--tick <prefix> [--evidence <text>]] [--now <text>]
     [--set "<key>: <value>"] [--append <item>] [--drop <prefix> --why <reason>] [--replace <part> --with <line>]
-    [--lease <30m|4h> [--owner <host:id>]] [--head] [--dry-run]
-  Each op edits exactly one body line; 0 or 2+ matches refuse with the candidates and nothing is written.`;
+    [--lease <30m|4h> [--owner <host:id>]] [--head] [--prepend <line>] [--allow-shrink] [--dry-run]
+  Each op edits exactly one body line; 0 or 2+ matches refuse with the candidates and nothing is written.
+  --prepend puts a line first; when the first line already starts with the same **key:** it is replaced instead.
+  A result under 50% of the current body's length is refused unless --allow-shrink (never hand-PATCH a body).`;
 
 const ITEM = /^([ \t]*[-*][ \t]+)\[([ xX~])\][ \t]*(.*)$/;
 const NOW = /^(\*\*)?now:(\*\*)?\s*/i;
@@ -46,6 +54,25 @@ const BOX = /^\[[ xX~]\]\s/;                    // a checkbox typed without its 
 const DUP = /^(\[[ xX~]\][ \t]+)+/;             // the `- [ ] [x] text` damage an older --append left
 /** Most hours a lease may run ahead (skill steward §Lane 3). */
 export const LEASE_MAX_H = 4;
+/** The smallest share of the current body a write may leave without --allow-shrink (#9173 F1). */
+export const SHRINK_MIN = 0.5;
+/** A first line's key: `**remaining:**`, `remaining:`, `**Status:**` (--prepend replaces a line with the same key). */
+const LEAD_KEY = /^(\*\*)?([A-Za-z][\w -]{0,30}?):(\*\*)?/;
+
+/** The refusal for a write that leaves under SHRINK_MIN of the current body, else null. Pure. */
+export function shrinkRefusal(cur, next, min = SHRINK_MIN) {
+  const a = String(cur ?? "").length, b = String(next ?? "").length;
+  if (!a || b >= a * min) return null;
+  return `refused: the new body is ${b} chars, under ${Math.round(min * 100)}% of the current ${a} (#9173 F1: a groom wiped 7 bodies this way); pass --allow-shrink if the cut is meant`;
+}
+
+/** The warning for an appended open item while no **now:** item is open (#9173 F14), else null. Pure. */
+export function appendWarning(body, ops) {
+  const opened = (ops || []).filter((o) => o.op === "append").map((o) => String(o.value || "").trim())
+    .filter((t) => t && !/^([-*][ \t]+)?\[[xX~]\]/.test(t) && !LAND.test(t.replace(/^([-*][ \t]+)?\[ \][ \t]*/, "")));
+  if (!opened.length || openItems(body).some((x) => NOW.test(x.text))) return null;
+  return `warning: appended ${opened.length} open item(s) while no **now:** item is open (${opened.map((t) => JSON.stringify(t.slice(0, 50))).join(", ")}); ready-gate's plan-open row refuses ship-pr until each is ticked (--tick "<prefix>" --evidence "<sha: verdict>") or appended as "[x] …"`;
+}
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
@@ -197,6 +224,18 @@ export function applyOp(body, op, value, extra = {}) {
     if (/\suntil\s/.test(` ${owner} `) || !/\S:\S/.test(owner)) return { error: `lease: expected an owner like cloud:session_…, got ${JSON.stringify(owner)}` };
     return applyOp(body, "set", `owner: ${owner} until ${new Date(extra.now + mins * 60000).toISOString().slice(0, 16)}Z`);
   }
+  if (op === "prepend") {
+    const t = String(value || "").trim();
+    if (!t) return { error: "prepend: an empty line" };
+    if (/\n/.test(t)) return { error: "prepend: one line only" };
+    const k = LEAD_KEY.exec(t);
+    const first = lines.findIndex((l) => l.trim());
+    if (k && first >= 0 && !tags[first].comment && !tags[first].fence) {
+      const f = LEAD_KEY.exec(lines[first].replace(/\r$/, "").trim());
+      if (f && f[2].toLowerCase() === k[2].toLowerCase()) return done(first, t);
+    }
+    return done(0, t, true);
+  }
   if (op === "head") {
     const sha = String(extra.sha || "").trim();
     return /^[0-9a-f]{8,40}$/i.test(sha) ? applyOp(body, "set", `head: ${sha.slice(0, 8)}`) : { error: `head: git rev-parse HEAD gave ${JSON.stringify(sha)}` };
@@ -204,10 +243,10 @@ export function applyOp(body, op, value, extra = {}) {
   return { error: `unknown op ${op}` };
 }
 
-const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head"];
+const OPS = ["--set", "--tick", "--drop", "--now", "--append", "--replace", "--lease", "--head", "--prepend"];
 const ONCE = ["--now", "--lease", "--head"];
 const MODS = { "--evidence": ["--tick", "evidence"], "--why": ["--drop", "why"], "--with": ["--replace", "with"], "--owner": ["--lease", "owner"] };
-const gitHead = () => { try { return execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } };
+const gitHead = () => gitTry(["rev-parse", "HEAD"], { cwd: process.cwd() });
 
 /** parseArgs' `seq` as ops in argv order: { ops: [{ flag, op, value, extra }] } or { error }. A modifier (--evidence,
  *  --why, --with, --owner) binds to the nearest earlier op of its kind that lacks one, else to the next one. Pure. */
@@ -243,12 +282,13 @@ export function applyOps(body, ops, ctx = {}) {
   return { body, changes };
 }
 
-export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
-  patch = (kind, n, body) => api(`${kind}/${n}`, { method: "PATCH", body: { body } }), log = console.log,
+/* --allow-shrink lifts the length check, while the prepared body must still match the fresh read in api(). */
+export function main(argv, { request = api, get = (kind, n) => request(`${kind}/${n}`),
+  patch = (kind, n, body, allowShrink, expectedBody) => request(`${kind}/${n}`, { method: "PATCH", body: { body }, expectedBody, ...(allowShrink ? { allowShrink: true } : {}) }), log = console.log,
   now = () => Date.now(), head = gitHead } = {}) {
   if (argv.includes("--help") || argv.includes("-h")) { log(USAGE); return 0; }
   const mods = Object.keys(MODS);
-  const a = parseArgs(argv, { values: ["--pr", "--issue", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run"], multi: [...OPS, ...mods] });
+  const a = parseArgs(argv, { values: ["--pr", "--issue", ...OPS.filter((f) => f !== "--head"), ...mods], bools: ["--head", "--dry-run", "--allow-shrink"], multi: [...OPS, ...mods] });
   if (a.error) { log(`${a.error}\n${USAGE}`); return 1; }
   const v = a.values;
   const n = v["--pr"] ?? v["--issue"];
@@ -260,15 +300,28 @@ export function main(argv, { get = (kind, n) => api(`${kind}/${n}`),
   const kind = "--pr" in v ? "pulls" : "issues";
   const r = get(kind, n);
   if (r.error) { log(`gh-body: reading #${n} failed: ${r.error}`); return 3; }
-  const res = applyOps(String(r.json?.body ?? ""), ops, { now: now(), sha: ops.some((o) => o.op === "head") ? head() : "" });
+  const cur = githubBody(r.json);
+  if (cur === undefined) { log(`gh-body: missing or malformed body on #${n}; nothing written`); return 3; }
+  const res = applyOps(cur, ops, { now: now(), sha: ops.some((o) => o.op === "head") ? head() : "" });
   if (res.error) { log(`gh-body refused (#${n}, nothing written): ${ops.length > 1 ? `${res.at}: ` : ""}${res.error}`); (res.candidates || []).forEach((c) => log(c)); return 1; }
   const { body, changes } = res;
   const why = bodyRefusal(body);
   if (why) { log(`gh-body ${why}`); return 1; }
+  const shrink = a.flags.has("--allow-shrink") ? null : shrinkRefusal(cur, body);
+  if (shrink) { log(`gh-body ${shrink} (#${n}, nothing written)`); return 1; }
   for (const c of changes) { if (c.was !== null) log(`- ${c.was}`); log(`+ ${c.now}`); }
+  const warn = kind === "pulls" ? appendWarning(body, ops) : null;
+  if (warn) log(`gh-body ${warn}`);
   if (a.flags.has("--dry-run")) { log(`gh-body --dry-run: #${n} not written`); return 0; }
-  const w = patch(kind, n, body);
-  if (w.error) { log(`gh-body: PATCH #${n} failed: ${w.error}`); return 3; }
+  if (body === cur) { log(`gh-body: #${n} already matches the requested edit`); return 0; }
+  const w = patch(kind, n, body, a.flags.has("--allow-shrink"), cur);
+  if (w.bodyConflict || w.shrinkRefused) { log(`gh-body: PATCH #${n} refused: ${w.error}`); return 3; }
+  const saved = get(kind, n);
+  if (saved.error || githubBody(saved.json) !== body) {
+    log(`gh-body: #${n} update unverified; ${w.error || saved.error || "saved body differs from the prepared edit"}. Reconcile the live body before retrying.`);
+    return 3;
+  }
+  if (w.error) log(`gh-body: PATCH #${n} returned an error; readback confirms the requested body`);
   log(`gh-body: #${n} body updated (${changes.length} line${changes.length > 1 ? "s" : ""})`);
   return 0;
 }

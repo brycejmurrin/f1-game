@@ -252,7 +252,8 @@ Set `CAPTURE_WORKER_SSH=ubuntu@<tailnet-host>` in
    `ExitOnForwardFailure=yes`. Check the forwarded `/healthz`.
 3. Enable the pilot with
    `APEX_CAPTURE_WORKER_URL=http://127.0.0.1:13713/mcp` in the existing gateway
-   service. Check that both workers are idle before restarting the existing
+   service. Set `APEX_CAPTURE_WORKER_CHECKOUT` to the capture worker's full
+   deployed Git SHA when upgrading the worker. Check that both workers are idle before restarting the existing
    service. Keep the existing profile, app, and tunnel identity.
 4. Call `f1_pilot_health` for read-only readiness. On the debugger worker, pass
    the idle, unowned browser receipt as `ifOwner` to start debug Chrome. Take

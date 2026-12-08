@@ -149,7 +149,8 @@ test("#6577 row 6: TLX drawGlow uploads only when a packed halo moved", () => {
   const glowStream = { geo: null, ib: null, cap: 0 }, records = [];
   const ctx = { THREE, Float32Array, Math, glowStream, _instUsage: THREE.StreamDrawUsage,
     _glowCorners: JSON.parse(TLX.match(/const _glowCorners = (\[[^;]+\]);/)[1]), frameEye: [0, 0, 0], _fxFrame: {},
-    fx: { glowStr: { value: 0 }, glowMat: {} }, disposeGeometry(g) { g.dispose(); }, pushRec(...a) { records.push(a); } };
+    fx: { glowStr: { value: 0 }, glowMat: {} }, disposeGeometry(g) { g.dispose(); }, pushRec(...a) { records.push(a); },
+    PostCommon: vm.runInThisContext("PostCommon"), _glowLamp: new Float64Array(7) };
   const fns = ["function ensureGlowStream(instances, slot = glowStream) {", "function uploadStream(slot, floats) {",
     "function setRange0(attr, count) {"].map((d) => fnSource(TLX, d)).join("\n");
   const api = vm.runInNewContext(`${fns};({drawGlow:${fnSource(TLX, "drawGlow(lights, str) {").replace(/^drawGlow/, "function")}})`,
@@ -186,7 +187,7 @@ test("#6577 row 6: GLX drawGlow repacks and uploads only when a lamp's values mo
     const ctxGone = () => false, frontCCW = () => {}, useProg = () => {}, bindVAO = () => {}, setBlend = () => {},
       setDepthMask = () => {}, setCull = () => {}, setAlphaWrite = () => {};
     ${GLX.slice(at, end)}
-    ({ drawGlow, newVBO() { glowVBO = { id: 2 }; } });`, { gl, Float32Array, Math }, { filename: absSrc("js/render/glx/glx.js") });
+    ({ drawGlow, newVBO() { glowVBO = { id: 2 }; } });`, { gl, Float32Array, Math, PostCommon: vm.runInThisContext("PostCommon") }, { filename: absSrc("js/render/glx/glx.js") });
   const ups = () => calls.filter((c) => c[0] === "bufferSubData");
   state.drawGlow(glowSet([10, 20]), 1);
   assert.equal(ups().length, 1); assert.equal(ups()[0][1], 2 * 54);

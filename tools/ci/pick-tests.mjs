@@ -36,7 +36,7 @@
  * `tests/unit/test-groups.test.mjs` asserts every group named here exists in
  * package.json, so a renamed script cannot leave a rule pointing at nothing.
  */
-import { execFileSync } from "node:child_process";
+import { gitOut } from "../lib/git-run.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -581,7 +581,7 @@ export function newModuleTriggers(added, globals = []) {
 }
 
 function gitLines(args) {
-  try { return execFileSync("git", args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); }
+  try { return gitOut(args, { stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); }
   catch (_) { return []; }
 }
 

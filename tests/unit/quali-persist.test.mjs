@@ -19,6 +19,7 @@ import { gameSource, symbolSource } from "../helpers/game-source.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { createRequire } from "node:module";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const SRC = fs.readFileSync(path.join(ROOT, "js/race/quali-model.js"), "utf8");
 const GAME = gameSource();   // game.js + the modules carved from it (tests/helpers/game-source.mjs)
@@ -38,7 +39,6 @@ function loadQuali(opts = {}) {
     $: () => null,
     season: opts.season || { round: 0 },
     seasonMode: true,
-    seasonRound: 0,
     cars: opts.cars || [
       car("p1", "VER", "Verstappen", "rb", true),
       car("p2", "HAM", "Hamilton", "me", false),
@@ -89,7 +89,7 @@ function loadQuali(opts = {}) {
   vm.createContext(ctx);
   seedLog(ctx);
   vm.runInContext(SRC.replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/race/quali-model.js") });
-  return { q: ctx.Quali.create(G), G, saved, ctx };
+  return { q: ctx.Quali.create(G, { seasonRound: () => 0 }), G, saved, ctx };
 }
 
 test("clear() keeps a driven persist; clear(true) forgets it", () => {
@@ -375,6 +375,7 @@ function loadSheet({ dom = false, globals = {} } = {}) {
     Map, QualiSheet: undefined,
     Teams: { LIST: [{ id: "rb", color: [1, 0, 0] }, { id: "me", color: [0, 0, 1] }] },
     ScrollFade: { refresh() { refreshed++; } },
+    Screens: screensStub(G.$),   // open()/close() write #quali through Screens.go (#7924 m8a)
     document: { createElement: (tag) => new El(tag) },
     ...globals,
   };

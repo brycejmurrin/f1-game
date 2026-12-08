@@ -63,6 +63,7 @@ function boot() {
   vm.runInNewContext(src("js/race/race-control.js").replace(/^const RaceControl\b/m, "var RaceControl"), sb, { filename: absSrc("js/race/race-control.js") });   // flag LEVEL/LABEL/ID (#7930 m5)
   vm.runInNewContext(src("js/ui/hud-readouts.js"), sb, { filename: absSrc("js/ui/hud-readouts.js") });   // GameHud builds its sector painter from it (#6500)
   loadDom(sb);
+  vm.runInNewContext(src("js/ui/hud-fit.js"), sb, { filename: absSrc("js/ui/hud-fit.js") });
   vm.runInNewContext(src("js/ui/hud.js"), sb, { filename: absSrc("js/ui/hud.js") });
   const $ = (id) => dom.byId(id);
   const minimap = $("minimap");
@@ -85,7 +86,7 @@ function boot() {
     els, player, cars: [player], ranked: [player], timeTrial: false, state: "race",
     lapsTarget: 5, track: { map: [[0, 0], [0.5, 0.5], [1, 1]], total: 100, def: {} },
     sectorLast: [null, null, null], sectorBests: [Infinity, Infinity, Infinity], fieldSectorBests: [Infinity, Infinity, Infinity],
-    aeroZones: [{}], ttRecord: Infinity, hudProfile: "standard",
+    aeroZones: [{}], ttRecord: Infinity, hudPrefs: { hudProfile: "standard" },
     fmtTime: (t) => (isFinite(t) && t > 0 ? t.toFixed(2) : "-"),
     dashKph: (v) => v * 3.6, vTop: () => 90, otEnabled: () => true,
     cssCol: () => "#f00",
@@ -137,7 +138,7 @@ test("BROADCAST lights the same #1504 radio home as STANDARD (regression: !bcast
   assert.equal(stdSnap.corner, false);
 
   const bc = fitHarness();
-  bc.G.hudProfile = "broadcast";
+  bc.G.hudPrefs = { ...bc.G.hudPrefs, hudProfile: "broadcast" };
   bc.dom.body.classList.add("hud-prof-broadcast");
   const got = bc.refit();
   assert.ok(got.radioTop || got.corner,

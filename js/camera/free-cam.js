@@ -12,7 +12,6 @@ const ROLL_MAX = 45;                               // degrees either way
 const ROLL_RATE = 40;                              // deg/s while Q/E is held
 const WHEEL_STEP = 1.15;                           // one wheel notch of speed
 const SLIDER_MAX = 1000;
-const FOV_MIN = 20, FOV_MAX = 110;                 // photo mode's #pc-fov range
 
 const clamp = M4.clamp, num = M4.isNum;
 
@@ -34,7 +33,7 @@ function wheelSpeed(s, deltaY) {
 }
 /** Roll in DEGREES, clamped to ±ROLL_MAX; anything unparseable is level. */
 function clampRoll(deg) { return clamp(num(+deg) ? +deg : 0, -ROLL_MAX, ROLL_MAX); }
-function clampFov(f) { return clamp(num(+f) ? +f : 60, FOV_MIN, FOV_MAX); }
+function clampFov(f) { return clamp(num(+f) ? +f : 60, CamTune.FOV_MIN, CamTune.FOV_MAX); }
 
 const r2 = (n) => Math.round(n * 100) / 100;
 const v3 = (a) => "[" + r2(a[0]) + "," + r2(a[1]) + "," + r2(a[2]) + "]";
@@ -169,7 +168,7 @@ if (root) {
       mk("div", { id: "fc-shot", className: "balanced-row", hidden: true, attrs: { role: "group", "aria-label": "Use this view in the flyby" } }),
       slider("fc-speed", "SPEED", 0, SLIDER_MAX, 1, "fc-speed-val"),
       slider("fc-roll", "ROLL", -ROLL_MAX, ROLL_MAX, 1, "fc-roll-val"),
-      slider("fc-fov", "FOV", FOV_MIN, FOV_MAX, 1, "fc-fov-val"),
+      slider("fc-fov", "FOV", CamTune.FOV_MIN, CamTune.FOV_MAX, 1, "fc-fov-val"),
       mk("div", { id: "fc-snaps", className: "balanced-row", attrs: { role: "group", "aria-label": "Snap the camera" } }, [
         btn("fc-snap-car", "SNAP TO CAR", "Put the camera behind your car"),
         btn("fc-corner-prev", "‹ CORNER", "Jump to the previous corner, seen from its outside"),

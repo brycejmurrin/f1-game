@@ -74,6 +74,7 @@ function load(seasonLen, raceRules = false, onWrite = () => {}, durable = true, 
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx,
     { filename: absSrc("js/career/career.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-objectives.js"), "utf8"), ctx, { filename: absSrc("js/career/career-objectives.js") });
   return vm.runInContext(raceRules
     ? "({ Career, SeasonCal, SportingRegs, RaceControl })" : "Career", ctx);
 }
@@ -266,6 +267,65 @@ test("a DNF classified past 90 % distance still scores and is still paid its pri
   assert.ok(res.prize > 0, "a classified DNF is paid like a finisher");
 });
 
+// #9051: the "finish P<=N" brief read only the order slot, so a retirement that
+// sat inside the bar (a small field, or most of it out) collected OBJ_BONUS.
+for (const [label, fields, met] of [
+  ["a finisher", {}, true],
+  ["a classified DNF", { retired: true, classified: true, dnf: "gearbox" }, true],
+  ["an unclassified DNF", { retired: true, dnf: "engine" }, false],
+  ["a DSQ", { dsq: "one dry compound", classified: false }, false],
+]) {
+  test(`the finish brief at P1 vs ${label}: met=${met}`, () => {
+    let Career, idx = -1;
+    for (let seed = 0; seed < 200 && idx < 0; seed++) {
+      Career = load(4);
+      Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed });
+      Career.engage(true);
+      idx = Career.objectiveChoices(0).findIndex((o) => o.type === "finish");
+    }
+    assert.ok(idx >= 0, "some seed offers the finish brief at round 0");
+    assert.equal(Career.chooseObjective(idx), true);
+    const obj = Career.objective();
+    assert.equal(obj.type, "finish");
+    Career.data().season.round = 1;
+    const player = { team: { id: "haas" }, retired: false, cuts: 0, penalty: 0, gridPos: 5, ...fields };
+    const res = Career.settleRound([player], player);   // P1 of 1: inside any bar
+    assert.equal(res.pos, 1);
+    assert.ok(res.pos <= obj.value);
+    assert.equal(res.obj.done, met);
+  });
+}
+
+// #9098: "beat your team-mate" read only the two order slots, so a player out of
+// the race "beat" a mate who was also out (both retired, or a DSQ mate appended
+// after the retirements) and collected OBJ_BONUS.
+for (const [label, fields, mateFields, met] of [
+  ["a classified finisher ahead of a finishing mate", {}, {}, true],
+  ["an unclassified DNF ahead of a retired mate", { retired: true, dnf: "engine" }, { retired: true, dnf: "gearbox" }, false],
+  ["a retired player ahead of a DSQ mate", { retired: true, dnf: "engine" }, { dsq: "one dry compound", classified: false }, false],
+]) {
+  test(`the beatMate brief: ${label}: met=${met}`, () => {
+    let Career, idx = -1;
+    for (let seed = 0; seed < 200 && idx < 0; seed++) {
+      Career = load(4);
+      Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed });
+      Career.engage(true);
+      idx = Career.objectiveChoices(0).findIndex((o) => o.type === "beatMate");
+    }
+    assert.ok(idx >= 0, "some seed offers the beatMate brief at round 0");
+    assert.equal(Career.chooseObjective(idx), true);
+    assert.equal(Career.objective().type, "beatMate");
+    Career.data().season.round = 1;
+    const mk = (id, extra) => ({ team: { id }, retired: false, cuts: 0, penalty: 0, gridPos: 5, ...extra });
+    const player = mk("haas", fields);
+    const mate = mk("haas", mateFields);
+    const order = [mk("custom"), mk("custom"), player, mate];
+    const res = Career.settleRound(order, player);
+    assert.ok(res.pos < res.matePos, "the player's order slot is ahead of the mate's");
+    assert.equal(res.obj.done, met);
+  });
+}
+
 test("MY TEAM: a retired team-mate earns no matePrize (#4576)", () => {
   const { res } = settle(true);
   assert.equal(res.matePos, 5, "classified P5 in the order");
@@ -425,6 +485,7 @@ function loadDriver(ratings, opts = {}) {
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx,
     { filename: absSrc("js/career/career.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-objectives.js"), "utf8"), ctx, { filename: absSrc("js/career/career-objectives.js") });
   return vm.runInContext("Career", ctx);
 }
 
@@ -526,10 +587,12 @@ test(`rollover restores the season when durable storage refuses the winter write
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-planning.js"), "utf8"), ctx, { filename: absSrc("js/career/career-planning.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(readFileSync(join(ROOT, "js/career/career.js"), "utf8"), ctx, { filename: absSrc("js/career/career.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-objectives.js"), "utf8"), ctx, { filename: absSrc("js/career/career-objectives.js") });
   const Career = vm.runInContext("Career", ctx);
   Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
   Career.engage(true);
   const career = Career.data();
+  career.season.round = Career.roundsTotal();   // rollover() archives only a finished season (#9049 B1)
   const year = career.year;
   const money = career.money;
   assert.equal(Career.rollover(), null, "refused winter must not report success");
@@ -549,6 +612,7 @@ test("a throw mid-winter restores the pre-rollover career instead of leaving it 
   Career.engage(true);
   const career = Career.data();
   career.results.push({ r: 0, p: 3, pts: 15, obj: false, dnf: null });
+  career.season.round = Career.roundsTotal();
   const before = JSON.stringify({ year: career.year, results: career.results, offers: career.offers, round: career.season.round });
   const seasonRef = career.season;
   assert.equal(Career.rollover(), null, "a thrown winter must not report success");
@@ -672,6 +736,7 @@ function loadWithSeason(n, trackPlanningCalls = false) {
   }
   vm.runInContext(readFileSync(join(ROOT, "js/career/career-market.js"), "utf8"), ctx, { filename: absSrc("js/career/career-market.js") });
   vm.runInContext(careerSrc, ctx, { filename: absSrc("js/career/career.js") });
+  vm.runInContext(readFileSync(join(ROOT, "js/career/career-objectives.js"), "utf8"), ctx, { filename: absSrc("js/career/career-objectives.js") });
   const Career = vm.runInContext("Career", ctx);
   if (!trackPlanningCalls) return Career;
   return { Career, planCalls: () => vm.runInContext("__planCalls", ctx) };
@@ -1869,4 +1934,19 @@ test("mate pin: goal met and the race brief, absent / matePos null / ahead / beh
     assert.equal(goal(0, season), wantGoal, "goal " + name);
     assert.equal(brief(mate, matePos), wantBrief, "brief " + name);
   }
+});
+
+// #9049 B1: __apex.careerRollover reaches rollover() unguarded; a season still
+// in progress is never archived (no history row, no year bump).
+test("#9049 B1 rollover refuses a season still in progress", () => {
+  const Career = load(24);
+  Career.start({ flavour: "driver", teamId: "haas", seat: 1, seed: 7 });
+  Career.engage(true);
+  const career = Career.data();
+  career.season.round = 3;
+  const year = career.year, archived = career.history.length;
+  assert.equal(Career.rollover(), null);
+  assert.equal(career.year, year);
+  assert.equal(career.history.length, archived);
+  assert.equal(Career.conflicted(), false, "a refused partial season is not a conflict");
 });

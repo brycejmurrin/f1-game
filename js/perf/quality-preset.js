@@ -27,9 +27,9 @@ const PRESETS = [
   { id: "low",    label: "LOW",    tier: 4, mobileHigh: !1 },
   { id: "medium", label: "MEDIUM", tier: 2, mobileHigh: !1 },
   { id: "high",   label: "HIGH",   tier: 0, mobileHigh: !1 },   // !1 is false; pays the eager wall for fogVol
-  { id: "ultra",  label: "ULTRA",  tier: 0, mobileHigh: true  },
-  { id: "extreme", label: "EXTREME", tier: 0, mobileHigh: true },
-  { id: "apex", label: "APEX", tier: 0, mobileHigh: true },
+  { id: "ultra",  label: "ULTRA",  tier: 0, mobileHigh: !0 },
+  { id: "extreme", label: "EXTREME", tier: 0, mobileHigh: !0 },
+  { id: "apex", label: "APEX", tier: 0, mobileHigh: !0 },
 ];
 // DESKTOP DETAIL (docs/notes/DESKTOP-GRAPHICS-TIERS-2026-11-20.md): 0 = HIGH and below, and every phone; 1 = ULTRA;
 // 2 = EXTREME. A BOOT-TIME value (the flip reloads). FEATURES maps each extra to the level that turns it on;
@@ -38,15 +38,18 @@ const PRESETS = [
 // LOD LADDER (#6547 step 2, #7919 m10): THE table of what each tier builds. Tier rows (preset → boot DETAIL level,
 // rival reach × as FieldLod.init reads it), the band names LodSelect will pick (#6547 §2.2), and the build-time
 // scenery flags a track build reads (FEATURES level; phone: a phone may opt in, one Graphics details row each).
-// DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES are DERIVED from it;
-// tests/unit/quality-preset-phone.test.mjs pins each to its pre-table literal. Data only: no consumer reads bands or reach yet.
+// DETAIL, FEATURES's scenery rows, phoneEffects's scenery rows and TrackDetail.NAMES are DERIVED from it.
+// `car` is the FieldLod metre table (#6547 step 4): the same reference-lens cuts, plus the two car-draw
+// distances that were never on T (brake ring 40, flare 240). quality-preset-phone pins each to its old literal.
 const F = Object.freeze;
 const LodLadder = F({
   bands: F(["hero", "near", "mid", "far", "sil", "cull"]),
   tiers: F([["low", 0, 1], ["medium", 0, 1], ["high", 0, 1], ["ultra", 1, 2], ["extreme", 2, 2]].map(([id, detail, reach]) => F({ id, detail, reach }))),
-  scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map((name) => F({ name, level: 2, phone: true }))),
+  scenery: F(["crowd3d", "treesHi", "kerbProfile", "farTerrain", "density", "propsHi"].map(name => F({ name, level: 2, phone: !0 }))),
+  nearM: F([40, 45, 45]),
+  car: F({ wheel: 50, flaps: 80, flame: 60, decal: 120, far: 250, shadow: 50, mirror: 6, ring: 40, flare: 240 }),
 });
-const DETAIL = Object.fromEntries(LodLadder.tiers.filter((t) => t.detail).map((t) => [t.id, t.detail]));
+const DETAIL = Object.fromEntries(LodLadder.tiers.filter(t => t.detail).map(t => [t.id, t.detail]));
 const FEATURES = F({
   mirrorHi: 1, ssaoHi: 1, raysHi: 1, superSample: 1, liveryHi: 1, meshHi: 1,
   csm: 2, lampShadows: 2, traa: 2, gtao: 2, ssgi: 2, ssrHi: 2, hdrOut: 2, lightsHi: 2, skyAtmo: 2,
@@ -65,8 +68,9 @@ const FEATURES = F({
 // cloudsVol (#7919 m8a): TLX sky marches that same deck (tsl-sky.js). The flat grade stays (m8b).
 // lensWaterHi (#7919 m5b): rain on the lens refracts from every onboard camera (droplets.js, visor-optics.js).
 // fogVol (#7919 m7): the god-ray march adds the scene fog and, past the near sun map, the far cascades (tlx-post.js).
+// wetHi (#7919 m4, D6 A): TLX wet road: film ripples, sharp puddle mirror vs a blurred film (tsl-lit.js, tsl-post.js).
 // F, not Object.freeze: this eager file's wall has no slack.
-const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1 });
+const APEX = F({ contactSS: 1, aerialPersp: 1, rainHi: 1, lampGlareHi: 1, cloudShadowHi: 1, shadowUhd: 1, cloudsVol: 1, lensWaterHi: 1, fogVol: 1, wetHi: 1 });
 let _apex;
 function apexStored(st = gstore()) { return !!st && st.get("gfxPreset", null) === "extreme" && st.get("gfxApex", false) === true; }
 function apexPreset() { return _apex === undefined ? (_apex = apexStored()) : _apex; }
@@ -127,7 +131,7 @@ function needsBundle() {
 }
 function feature(name, building = false, ignoreShed = false) {
   if (automaticEffects.has(name)) {
-    if (phoneDetail()) return false;
+    if (phoneDetail()) return !1;
     if (tierIsAutomatic === undefined) {
       const preset = presetById(gstore()?.get("gfxPreset", "high")) || presetById("high");
       tierIsAutomatic = preset.tier === 0;
@@ -136,14 +140,14 @@ function feature(name, building = false, ignoreShed = false) {
   }
   if (optInEffects.has(name)) return option(name, false);
   if (APEX[name]) {
-    if (phoneDetail()) return false;
+    if (phoneDetail()) return !1;
     try {
       const o = gstore()?.raw("apex26.gfxx." + name);
       return o === "0" ? false : o === "1" || option(name, apexPreset());
     } catch (_) { return false; }
   }
   const need = FEATURES[name];
-  if (!need) return false;
+  if (!need) return !1;
   try { const o = gstore() && gstore().raw("apex26.gfxx." + name); if (o === "0") return false; if (o === "1") return true; } catch (_) { /* no override */ }
   const have = detail() + (_cinema && detail() >= 2 ? 1 : 0);
   if (!option(name, have >= need) || (need === 3 && !_cinema && !building)) return false;
@@ -208,7 +212,7 @@ function gfxButton() {
   return typeof document !== "undefined" ? document.getElementById("pm-gfx") : null;
 }
 
-function presetById(id) { return PRESETS.find((p) => p.id === id) || null; }
+function presetById(id) { return PRESETS.find(p => p.id === id) || null; }
 
 function current() { return presetById(curId) || PRESETS[2]; }
 
@@ -292,7 +296,7 @@ function label() { return `GRAPHICS: ${current().label}`; }
 // ULTRA stays in the list but disabled, with PHONE_ULTRA_NOTE so the cap is
 // visible in the row (SettingRow's third tuple slot).
 function gfxValues(note) {
-  return PRESETS.map((p) => {
+  return PRESETS.map(p => {
     let text = p.label;
     const phoneBlocked = isMobile && p.mobileHigh;
     if (phoneBlocked) text += PHONE_ULTRA_NOTE;
@@ -381,8 +385,8 @@ function set(id, opts = {}) {
 
 function cycle() {
   // Skip phone-blocked ULTRA so the one-button fallback matches SettingRow.
-  const live = PRESETS.filter((p) => !(isMobile && p.mobileHigh) && !(p.id === "apex" && apexBlocked()));
-  const i = live.findIndex((p) => p.id === shownId());
+  const live = PRESETS.filter(p => !(isMobile && p.mobileHigh) && !(p.id === "apex" && apexBlocked()));
+  const i = live.findIndex(p => p.id === shownId());
   return set(live[(i + 1) % live.length].id);
 }
 

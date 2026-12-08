@@ -21,6 +21,7 @@ import vm from "node:vm";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const IDS = ["albert_park", "shanghai", "suzuka", "miami", "montreal", "monaco", "catalunya", "redbull", "silverstone", "spa",
   "hungaroring", "zandvoort", "monza", "madrid", "baku", "sepang", "singapore", "cota", "mexico", "interlagos", "vegas",
@@ -30,6 +31,7 @@ function load(n = 24, realParts = false) {
   const stored = new Map();
   const ctx = vm.createContext({ I18n: i18nStub(),  Math, JSON, Object, Array, String, Number, Date, isNaN, isFinite, console, Set, Map, WeakSet, Infinity, Error });
   ctx.window = ctx;
+  ctx.Screens ??= screensStub((id) => ctx.document?.getElementById?.(id) ?? null);   // #7924 m8a
   ctx.GameStore = {
     CAREER_V: 1,
     store: {
@@ -313,7 +315,7 @@ for (const changedAfterRender of [false, true]) test(`unsupported career card ke
   h.ctx.GameStore.store.keyRevision = () => "unchanged";
   h.ctx.document = dom.document;
   h.ctx.ScrollFade = { refresh() {} };
-  for (const f of ["js/ui/dom.js", "js/career/career-setup-ui.js", "js/career/career-ui.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), h.ctx);
+  for (const f of ["js/ui/dom.js", "js/career/career-guide.js", "js/career/career-setup-ui.js", "js/career/career-ui.js"]) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), h.ctx);
   let opened = 0;
   const ui = h.run("CareerScreen").create({ $: dom.byId, els: { overlay: dom.byId("overlay") },
     openCareer() { opened++; }, announce: (msg) => messages.push(msg) });

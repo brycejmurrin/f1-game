@@ -65,80 +65,12 @@ const BenchRun = (function () {
   const BC = () => (typeof BenchCapture !== "undefined" ? BenchCapture : null);
   function log(msg) { try { Log.info("game", "BenchRun " + msg); } catch (_) { /* Log not loaded */ } }
   function store() { return typeof GameStore !== "undefined" && GameStore.store ? GameStore.store : null; }
-  function load() { try { const s = store(); const t = s ? s.raw(KEY) : localStorage.getItem(KEY); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
-  /** false: the plan is not on disk, so the run cannot cross a reload (#5006). */
-  function save(p) {
-    try { const t = JSON.stringify(p); const s = store(); if (s) return s.rawSet(KEY, t) !== false; localStorage.setItem(KEY, t); return true; }
-    catch (_) { return false; }   // blocked or full storage
-  }
-  function clear() { try { const s = store(); if (s) s.rawDel(KEY); else localStorage.removeItem(KEY); } catch (_) { /* blocked storage */ } }
+  const plan$ = PerfSpans.rawStore(KEY);
+  function load() { try { const t = plan$.get(); return t ? JSON.parse(t) : null; } catch (_) { return null; } }
+  /** false: the plan is not on disk (blocked or full storage), so the run cannot cross a reload (#5006). */
+  function save(p) { try { return plan$.set(JSON.stringify(p)); } catch (_) { return false; } }
+  function clear() { plan$.del(); }
 
-  function median(a) {
-    const v = a.filter((x) => x != null && Number.isFinite(+x)).map(Number).sort((x, y) => x - y);
-    if (!v.length) return null;
-    const m = v.length >> 1;
-    return r2(v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2);
-  }
-  // Frames over the 30 fps and 20 fps budgets: what a player sees as a hitch. Pure.
-  function overs(d) {
-    const n33 = d.filter((x) => x > 33.4).length, n50 = d.filter((x) => x > 50).length;
-    return { n33, n50, over33: d.length ? r2(100 * n33 / d.length) : null };
-  }
-  // b - a for every number both samples hold: what the edits left behind on the GPU. Pure.
-  function growth(a, b) {
-    const o = {};
-    for (const k of Object.keys(b || {})) if (a && Number.isFinite(a[k]) && Number.isFinite(b[k])) o[k] = r2(b[k] - a[k]);
-    return o;
-  }
-  // Per path: the median over its finished legs of every phase's p50/p95, the fill slope, mirror cost and entry times.
-  function summarize(legs) {
-    const out = {};
-    for (const leg of legs || []) {
-      if (!leg || leg.state !== "done" || !leg.gpuTest) continue;
-      const k = leg.api || leg.path || "current";
-      const o = out[k] || (out[k] = { legs: 0, phases: {}, fill: [], mirrorMs: [], coldMs: [], warmMs: [], links: 0, pipes: 0, gpuTimer: false });
-      o.legs++;
-      for (const ph of leg.gpuTest.phases || []) {
-        const p = o.phases[ph.id] || (o.phases[ph.id] = { p50: [], p95: [], fps: [] });
-        p.p50.push(ph.p50); p.p95.push(ph.p95); p.fps.push(ph.fps);
-        o.links += ph.links || 0; o.pipes += ph.pipes || 0;
-      }
-      o.fill.push(leg.gpuTest.fill ? leg.gpuTest.fill.msPerFullFrame : null);
-      o.mirrorMs.push(leg.gpuTest.mirrorMs);
-      // Entry = start -> race built (buildMs); goMs adds the start lights, a fixed sequence, so it is not the figure.
-      o.coldMs.push(leg.entry && leg.entry.cold ? leg.entry.cold.buildMs : null);
-      o.warmMs.push(leg.entry && leg.entry.warm ? leg.entry.warm.buildMs : null);
-      o.gpuTimer = o.gpuTimer || !!(leg.gpuTest.gpuTimer && leg.gpuTest.gpuTimer.supported);
-    }
-    for (const o of Object.values(out)) {
-      for (const id of Object.keys(o.phases)) { const p = o.phases[id]; o.phases[id] = { p50: median(p.p50), p95: median(p.p95), fps: median(p.fps), n: p.p50.length }; }
-      o.fill = median(o.fill); o.mirrorMs = median(o.mirrorMs); o.coldMs = median(o.coldMs); o.warmMs = median(o.warmMs);
-    }
-    return out;
-  }
-  // Race, lap, garage and livery legs as flat rows: one per race or lap, one per garage step or livery edit, plus
-  // the livery leg's GPU growth. Unfinished legs keep a row with their state. `time` is the lap (s) or the edit (ms).
-  const SCENE_KINDS = ["race", "lap", "garage", "livery"];
-  function scenes(legs) {
-    const rows = [];
-    for (const leg of legs || []) {
-      if (!leg || !SCENE_KINDS.includes(leg.kind)) continue;
-      if (leg.state !== "done") { rows.push({ label: leg.label, state: leg.state, reason: leg.reason || null }); continue; }
-      const coldMs = leg.entry && leg.entry.cold ? (leg.entry.cold.buildMs != null ? leg.entry.cold.buildMs : leg.entry.cold.goMs) : null;
-      const many = leg.kind === "garage" || leg.kind === "livery";
-      for (const st of leg.steps || []) {
-        rows.push({ label: many ? leg.label + " · " + st.id : leg.label, state: "done",
-          p50: st.p50, p95: st.p95, p99: st.p99, fps: st.fps, n33: st.n33, n50: st.n50, links: st.links, pipes: st.pipes, coldMs,
-          time: st.lapS != null ? st.lapS + " s" : st.editMs != null ? st.editMs + " ms" : null });
-      }
-      if (leg.kind === "livery" && leg.mem) {
-        const g = leg.mem.growth || {}, f = (k, name) => (g[k] != null ? name + " " + (g[k] > 0 ? "+" : "") + g[k] : null);
-        rows.push({ label: leg.label + " · GPU growth", state: "growth",
-          reason: [f("textures", "textures"), f("geometries", "geometries"), f("sticky", "sticky geo"), f("texMB", "texture MB"), f("flapSets", "flap sets")].filter(Boolean).join(" · ") || "no counters on this renderer" });
-      }
-    }
-    return rows;
-  }
   function newPlan(testId, prefs) {
     const t = TESTS.find((x) => x.id === testId) || TESTS[0];
     return { schema: SCHEMA, test: t.id, seed: SEED, state: "running", i: 0, startedAt: new Date().toISOString(), finishedAt: null,
@@ -270,7 +202,7 @@ const BenchRun = (function () {
     requestAnimationFrame(tick);
     return () => {
       on = false; unhook();
-      const st = Object.assign(GpuTestRun.phaseStats(d, [], counts), overs(d)), cap = BC() && BC().step();
+      const st = Object.assign(GpuTestRun.phaseStats(d, [], counts), BenchSummary.overs(d)), cap = BC() && BC().step();
       if (cap) st.cap = cap;
       return st;
     };
@@ -303,38 +235,6 @@ const BenchRun = (function () {
       PerfGov.setAutoRes(auto);
       PerfGov.setTierHold(hold);
     }
-  }
-
-  function graphicsAdvice(legs) {
-    const gains = { mirror: [], resolution: [] };
-    let comparable = 0;
-    for (const weather of ["dry", "rain"]) {
-      const scene = legs.filter((l) => l.weather === weather);
-      const usable = (l) => l.state === "done" && l.steps && l.steps[0] && l.steps[0].frames >= 30 && l.steps[0].p95 > 0;
-      const bases = scene.filter((l) => l.variant === "base" && usable(l));
-      if (bases.length !== 2) continue;
-      const [a, b] = bases.map((l) => l.steps[0]);
-      if (a.scale !== b.scale || a.mirror !== b.mirror || a.tier !== b.tier || bases[0].api !== bases[1].api) continue;
-      for (const l of scene.filter((l) => l.variant !== "base" && usable(l))) {
-        const v = l.steps[0];
-        if (v.tier !== a.tier || l.api !== bases[0].api) continue;
-        if (l.variant === "mirror" ? !a.mirror || v.mirror || v.scale !== a.scale
-          : v.scale >= a.scale || v.mirror !== a.mirror) continue;
-        comparable++;
-        const gain = Math.min(a.p95, b.p95) - v.p95;
-        // The gain must exceed both baseline drift and a 5% noise margin.
-        if (gain > Math.max(1, Math.abs(a.p95 - b.p95), a.p95 * 0.05))
-          gains[l.variant].push(gain);
-      }
-    }
-    const candidates = Object.entries(gains).filter(([, rows]) => rows.length === 2);
-    if (comparable === 0) return "Insufficient comparable samples. Try again with the game in the foreground.";
-    if (!candidates.length) return "Keep your current settings. Neither change showed a repeatable frame-time improvement across both scenes.";
-    const worstGain = (rows) => Math.min(...rows);
-    candidates.sort((a, b) => worstGain(b[1]) - worstGain(a[1]));
-    const [variant, rows] = candidates[0];
-    const setting = variant === "mirror" ? "Turn the rear-view mirror off" : "Lower Resolution by one step";
-    return setting + ". The 95th-percentile interval between rendered frames improved by " + r2(rows[0]) + " ms in dry daylight and " + r2(rows[1]) + " ms on a wet night.";
   }
 
   async function raceLeg(plan, leg) {
@@ -512,7 +412,7 @@ const BenchRun = (function () {
     steps.push(Object.assign({ id: "all edits" }, all()));
     await sleep(3000);   // the paint jobs an edit queues (atlas, flaps, hi-res swap) land before the second count
     const after = memSample();
-    leg.mem = { open, before: warm, after, growth: growth(warm, after) };
+    leg.mem = { open, before: warm, after, growth: BenchSummary.growth(warm, after) };
     const back = D.getElementById("cs-back"); if (back) back.click();
     leg.steps = steps; leg.state = "done";
     return true;
@@ -520,8 +420,8 @@ const BenchRun = (function () {
   async function finishPlan(plan, state) {
     wakeRelease();
     plan.state = state; plan.finishedAt = new Date().toISOString(); plan.show = true;
-    plan.summary = summarize(plan.legs); plan.scenes = scenes(plan.legs);
-    if (plan.test === "graphics" && state === "complete") plan.advice = graphicsAdvice(plan.legs);
+    plan.summary = BenchSummary.summarize(plan.legs); plan.scenes = BenchSummary.scenes(plan.legs);
+    if (plan.test === "graphics" && state === "complete") plan.advice = BenchSummary.graphicsAdvice(plan.legs);
     if (BC()) plan.capture = BC().budget(plan);
     if (plan.restore) { await restore(plan.restore); plan.restoreAfter = plan.restore; delete plan.restore; }
     if (plan.test !== "graphics") writePrefs(plan.prefs);
@@ -688,7 +588,7 @@ const BenchRun = (function () {
   // open / close / stillRunning / resultText stay module-local (mount, resume, paint);
   // KEY stays — tools/perf/devicefarm-*.mjs reads BenchRun.KEY across reloads.
   return {
-    KEY, SCHEMA, SCHEMAS, SEED, TESTS, median, overs, growth, summarize, scenes, graphicsAdvice, newPlan, pathPrefs,
+    KEY, SCHEMA, SCHEMAS, SEED, TESTS, newPlan, pathPrefs,
     create(G) {
       _G = G;
       const activeGraphics = () => { const p = load(); return p && p.test === "graphics" && p.state === "running"; };

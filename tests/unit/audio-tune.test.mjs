@@ -28,7 +28,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 import { CAM_MODE_IDS } from "../helpers/camera-modes.mjs";
 
 import { ROOT } from "../helpers/root.mjs";
-const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/engine.js"].map((file) =>
+const SRC = ["js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js", "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/audio/engine.js"].map((file) =>
   fs.readFileSync(path.join(ROOT, file), "utf8")).join("\n").replace(/^const\b/gm, "var");
 // A REAL device rate. The sub-octave layer derives its frequency from
 // ctx.sampleRate, so the 8 kHz stand-in this harness used to fake put it under
@@ -499,9 +499,28 @@ test("in top gear the rev-limiter chop is a burst, not a wall", async () => {
   assert.equal(A.limiterHeld(), null);
 });
 
+// The ENGINE TONE tables are split (#9274 m2): js/audio/panel-tone.js holds the
+// {k, lo, step} rows and the layer keys, in panel order; js/audio/panel.js, the
+// #pmsettings owner, holds their DOM ids in the `ids` it passes to
+// AudioPanelTone.create. This joins them back into the rows the checks below read.
+function toneTables() {
+  const leaf = fs.readFileSync(path.join(ROOT, "js/audio/panel-tone.js"), "utf8");
+  const owner = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const idMap = (name) => {
+    const at = owner.indexOf(`${name}: {`, owner.indexOf("AudioPanelTone.create("));
+    const block = owner.slice(at, owner.indexOf("}", at));
+    return Object.fromEntries([...block.matchAll(/(\w+): "([\w-]+)"/g)].map((m) => [m[1], m[2]]));
+  };
+  const toneIds = idMap("tone"), layerIds = idMap("layer");
+  const sliders = [...leaf.matchAll(/\{ k: "(\w+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)]
+    .map(([, k, lo, step]) => ({ k, id: toneIds[k], lo: Number(lo), step: Number(step) }));
+  const layers = [...leaf.matchAll(/\{ k: "(\w+)" \}/g)].map(([, k]) => ({ k, id: layerIds[k] }));
+  return { leaf, owner, sliders, layers, toneIds, layerIds };
+}
+
 test("every id the ENGINE TONE panel looks up exists in the shell", () => {
-  // js/audio/panel.js drives this section from tables, so its lookups are
-  // `$(t.id)` and `$(t.id + "-v")` — dynamic reads, which
+  // js/audio/panel-tone.js drives this section from tables (ids passed in by
+  // panel.js), so its lookups are `$(t.id)` and `$(t.id + "-v")` — dynamic reads, which
   // tools/check/shell-ids.mjs can only COUNT, never resolve. That is the whole
   // reason its ratchet exists, and raising it (43 -> 50 for this feature) buys
   // back nothing on its own. This is the check that does: the ids are literals
@@ -509,12 +528,16 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // shell — the same guarantee `$("as-mvol")` gets for free, restored for the
   // table-driven form. A typo here is otherwise a null dereference inside an
   // IIFE at the moment the player opens the panel.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const t = toneTables();
+  const panel = t.leaf;
   const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const declared = new Set([...shell.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 
-  const sliders = [...panel.matchAll(/\{ k: "\w+",\s*id: "([\w-]+)",/g)].map((m) => m[1]);
-  const layers = [...panel.matchAll(/\{ k: "\w+",\s+id: "([\w-]+)" \}/g)].map((m) => m[1]);
+  const sliders = t.sliders.map((r) => r.id);
+  const layers = t.layers.map((r) => r.id);
+  // Every key has its id and every id its key: no row without an id, no stale id.
+  assert.equal(Object.keys(t.toneIds).length, t.sliders.length, "panel.js ids.tone and the slider table name the same keys");
+  assert.equal(Object.keys(t.layerIds).length, t.layers.length, "panel.js ids.layer and the layer table name the same keys");
   // The PROFILE setting row (js/ui/setting-row.js): five pickable names plus a
   // shown-but-disabled CUSTOM; the row itself is #as-p in the shell.
   const profiles = [...panel.matchAll(/\["(team|broadcast|trackside|cockpit|v10)", "[A-Z0-9]+"\]/g)].map((m) => m[1]);
@@ -527,7 +550,7 @@ test("every id the ENGINE TONE panel looks up exists in the shell", () => {
   // Each slider owns TWO nodes: the range input and the <b> that reads its value.
   for (const id of sliders) for (const suffix of ["", "-v"]) if (!declared.has(id + suffix)) missing.push(id + suffix);
   for (const id of [...layers, "as-p", "as-p-sel", "as-t-reset", "as-p-note", "as-engine-details"]) if (!declared.has(id)) missing.push(id);
-  assert.deepEqual(missing, [], "js/audio/panel.js looks up an id that index.html does not declare");
+  assert.deepEqual(missing, [], "the ENGINE TONE section looks up an id that index.html does not declare");
 });
 
 test("every sound profile and layer the panel offers is one the engine knows", () => {
@@ -535,7 +558,8 @@ test("every sound profile and layer the panel offers is one the engine knows", (
   // strings, and GameAudio silently falls back to "team" for an unknown
   // profile — so a rename in the engine would leave a button that lights up
   // and does nothing, which is worse than one that throws.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
+  const t = toneTables();
+  const panel = t.leaf;
   const A = await_boot();
   // PROFILE_VALUES feeds the PROFILE setting row; the disabled CUSTOM entry
   // (`, true`) is a state, not a pick, and the two-field regex skips it.
@@ -546,11 +570,11 @@ test("every sound profile and layer the panel offers is one the engine knows", (
     "the panel offers a profile SOUND_PROFILES does not define");
   assert.deepEqual([...A.profiles()].filter((p) => !offered.includes(p)), [],
     "the engine defines a profile the panel gives no way to pick");
-  const layerKeys = [...panel.matchAll(/\{ k: "(\w+)",\s+id: "as-l-[\w-]+" \}/g)].map((m) => m[1]);
+  const layerKeys = t.layers.map((r) => r.k);
   const known = Object.keys(A.layerDefaults());
   assert.deepEqual(layerKeys.filter((k) => !known.includes(k)), [], "the panel switches a layer the engine does not have");
   assert.deepEqual(known.filter((k) => !layerKeys.includes(k)), [], "the engine has a layer the panel cannot switch");
-  const tuneKeys = [...panel.matchAll(/\{ k: "(\w+)",\s*id: "as-t-[\w-]+",/g)].map((m) => m[1]);
+  const tuneKeys = t.sliders.map((r) => r.k);
   const knownTune = Object.keys(A.tuneDefaults());
   assert.deepEqual(tuneKeys.filter((k) => !knownTune.includes(k)), [], "the panel drives a trim the engine does not have");
 });
@@ -720,15 +744,13 @@ test("every slider spans its trim's FULL range and can land exactly on 1.0", () 
   // one place and not the others — a slider that stops short of its trim's
   // maximum is a control the player cannot reach the end of, and one that
   // cannot hit 1.0 exactly cannot reproduce a neutral trim.
-  const panel = fs.readFileSync(path.join(ROOT, "js/audio/panel.js"), "utf8");
   const shell = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
   const A = boot().GameAudio;
   const range = A.tuneRange();
 
-  const rows = [...panel.matchAll(/\{ k: "(\w+)",\s*id: "([\w-]+)",\s*lo: ([\d.]+),\s*step: ([\d.]+) \}/g)];
+  const rows = toneTables().sliders;
   assert.equal(rows.length, 22, "expected twenty-two tuner sliders");
-  for (const [, key, id, loS, stepS] of rows) {
-    const lo = Number(loS), step = Number(stepS);
+  for (const { k: key, id, lo, step } of rows) {
     const m = shell.match(new RegExp(`<input id="${id}" type="range" min="0" max="(\\d+)" step="1" value="(\\d+)"`));
     assert.ok(m, `${id} is missing from the shell, or its attributes changed shape`);
     const max = Number(m[1]), dflt = Number(m[2]);
@@ -1770,7 +1792,7 @@ test("car SFX levels follow the car's own state, never the road's curvature", ()
   const sent = [], guns = [];
   sb.GameAudio.setCarSfx = (o) => sent.push({ ...o });
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} } };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const L = (c, v) => ({ ...S.levels(c, v) });
 
@@ -1807,7 +1829,7 @@ test("car SFX levels go out once per frame across substeps; flips and pit edges 
   const sent = [], guns = [];
   sb.GameAudio.setCarSfx = (o) => sent.push({ ...o });
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false, raceT: 10 };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, raceT: 10 };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 50, frontUtil: 1.05, pitState: "none" };
   const frame = (steps, each) => { wallMs += 16; for (let k = 0; k < steps; k++) { if (each) each(k); S.update(car); G.raceT += 1 / 240; } };
@@ -1829,7 +1851,7 @@ test("a rewind that jumps the race clock across a pit edge re-seeds wheel guns s
   const guns = [];
   sb.GameAudio.setCarSfx = () => {};
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false, raceT: 50 };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, raceT: 50 };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 10, pitState: "none" };
   S.update(car);
@@ -1859,7 +1881,7 @@ test("after a rewind the clock baseline follows the rewound raceT, so replayed s
   const guns = [];
   sb.GameAudio.setCarSfx = () => {};
   sb.GameAudio.pitGun = (t) => guns.push(t);
-  const G = { vTop: () => 100, isWetRoad: () => false, raceT: 50 };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, raceT: 50 };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 10, pitState: "none" };
   S.update(car);
@@ -2036,7 +2058,7 @@ test("pit limiter follows the lane's own predicate (the exit road too); a red fl
   sb.GameAudio.setCarSfx = () => {};
   sb.GameAudio.pitGun = (t) => guns.push(t);
   const exitRoad = new Set();
-  const G = { vTop: () => 100, isWetRoad: () => false, pits: { held: (c) => c.pitState === "lane" || exitRoad.has(c) } };
+  const G = { vTop: () => 100, wxArc: { isWetRoad: () => false, isWetAt: () => false, seedDrizzle: () => {} }, pits: { held: (c) => c.pitState === "lane" || exitRoad.has(c) } };
   const S = vm.runInContext("CarSfx", vctx).create(G);
   const car = { speed: 20, pitState: "out" };
   exitRoad.add(car);
@@ -2249,6 +2271,7 @@ async function runAudioProbe(pageErrorBrowser = 0) {
   const harness = {
     async startStaticServer() { events.push("server-open"); return { url: "http://fixture.invalid/" }; },
     pickChromium: () => null,
+    launchBrowser: (browserType, options) => browserType.launch(options),
     async shutdown() { events.push("server-close"); },
   };
   const source = fs.readFileSync(path.join(ROOT, "tools/check/audio-test.cjs"), "utf8");
@@ -2998,4 +3021,190 @@ test("synth rivals follow the player's PITCH trim (#7717)", () => {
   Z.setRivals(row);
   const want = base * (95 + 0.6 * 700 * 2) / (95 + 0.6 * 700 * X.tune().revRange);
   assert.ok(Math.abs(Z.rivalState()[0].hz / want - 1) < 0.01, "and the REV RANGE trim, like the player's synth");
+});
+
+test("GameAudioSignal.audio() reads the live global at call time", () => {
+  const signalSrc = fs.readFileSync(path.join(ROOT, "js/audio/signal.js"), "utf8");
+  function bootSignal(setup) {
+    const sb = { Math, Object, WeakMap };
+    sb.window = sb;
+    const v = vm.createContext(sb);
+    vm.runInContext(signalSrc, v, { filename: absSrc("js/audio/signal.js") });
+    if (setup) vm.runInContext(setup, v, { filename: absSrc("js/audio/signal.js") });
+    return { audio: vm.runInContext("GameAudioSignal.audio", v, { filename: absSrc("js/audio/signal.js") }), v };
+  }
+  assert.equal(bootSignal().audio(), null, "GameAudio absent");
+  const stub = bootSignal("GameAudio = { _stub: true, profile: () => 'stub' };");
+  assert.equal(stub.audio()._stub, true);
+  assert.equal(stub.audio().profile(), "stub");
+  const real = bootSignal("GameAudio = { profile: () => 'real' };");
+  assert.equal(real.audio().profile(), "real");
+  const swapped = bootSignal("GameAudio = { tag: 'a' };");
+  assert.equal(swapped.audio().tag, "a");
+  vm.runInContext("GameAudio = { tag: 'b' };", swapped.v, { filename: absSrc("js/audio/signal.js") });
+  assert.equal(swapped.audio().tag, "b", "replacement visible on next call, not cached");
+});
+
+// ---------------------------------------------------------------------------
+// Circuit reverb (#9272 m2): the venue mapping, the generated impulse response
+// and its cache, and the send/return aims. Pinned on engine.js before the venue
+// half moved out into its own module; it must pass unchanged on both sides of that
+// carve. Its own lean harness (v-prefixed) so the IR builds are observable.
+const vRead = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
+const V_ENGINE = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
+  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/audio/venue.js", "js/ui/platform-session.js"];
+const V_SR = 8000;
+
+function vParam(v) {
+  const p = { value: v, aims: [],
+    setTargetAtTime(x, t, tau) { p.aims.push([x, t, tau]); p.value = x; },
+    setValueAtTime(x) { p.value = x; }, linearRampToValueAtTime(x) { p.value = x; },
+    exponentialRampToValueAtTime(x) { p.value = x; }, cancelScheduledValues() {}, cancelAndHoldAtTime() {} };
+  return p;
+}
+function vNode(kind) {
+  const n = { kind, outs: [], connect(t) { n.outs.push(t); return t; }, disconnect() {}, start() {}, stop() {},
+    gain: vParam(1), frequency: vParam(440), detune: vParam(0), Q: vParam(1), playbackRate: vParam(1), pan: vParam(0), buffer: null };
+  return n;
+}
+
+function vBoot() {
+  const contexts = [];
+  const vMk = () => {
+    const c = { currentTime: 0, state: "running", sampleRate: V_SR, destination: vNode("dest"), convolvers: [], irBuilds: [], gains: [],
+      createGain: () => { const n = vNode("gain"); c.gains.push(n); return n; }, createBiquadFilter: () => vNode("biquad"), createOscillator: () => vNode("osc"),
+      createWaveShaper: () => vNode("shaper"), createBufferSource: () => vNode("src"), createStereoPanner: () => vNode("panner"),
+      createAnalyser: () => vNode("analyser"),
+      createConvolver: () => { const n = vNode("convolver"); c.convolvers.push(n); return n; },
+      createDynamicsCompressor: () => Object.assign(vNode("comp"), { threshold: vParam(0), knee: vParam(0), ratio: vParam(0), attack: vParam(0), release: vParam(0) }),
+      createBuffer: (ch, len, sr) => {
+        const b = { sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) };
+        if (ch === 2) c.irBuilds.push(b);   // the only stereo buffer the engine builds is a venue IR
+        return b;
+      },
+      decodeAudioData: (_ab, _res, rej) => { const e = new Error("offline"); if (rej) rej(e); return Promise.reject(e); },
+      resume: () => Promise.resolve(), suspend: () => Promise.resolve(), close: () => { c.state = "closed"; return Promise.resolve(); } };
+    contexts.push(c);
+    return c;
+  };
+  const vLayer = () => ({ attach() {}, detach() {}, setMix() {}, silence() {}, sprayAhead: () => 0, idle() {} });
+  const sb = { Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, Promise, Date, Error,
+    parseFloat, parseInt, isFinite, Float32Array, Symbol,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
+    setTimeout, clearTimeout, navigator: {}, AudioContext: function () { return vMk(); },
+    fetch: () => Promise.reject(new Error("offline")),
+    ErsLayer: vLayer(), CrowdAudio: vLayer(), RivalAudio: vLayer() };
+  sb.window = sb;
+  const v = vm.createContext(sb);
+  const files = V_ENGINE.concat(["js/audio/engine.js"]);
+  for (const f of files) vm.runInContext(vRead(f), v, { filename: absSrc(f) });
+  return { A: vm.runInContext("GameAudio", v), contexts };
+}
+const vFlush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+// revSend → convolver → revReturn: find them by the wiring the engine builds.
+function vReverb(c) {
+  const conv = c.convolvers[c.convolvers.length - 1];
+  const ret = conv && conv.outs[0];
+  const send = conv && c.gains.find((g) => g.outs.includes(conv));
+  return { conv, ret, send };
+}
+async function vStarted() {
+  const b = vBoot();
+  b.A.init(); await vFlush();
+  b.A.startEngine();
+  return b;
+}
+
+test("setVenue maps the definition to a venue before any context exists, without throwing", () => {
+  const { A, contexts } = vBoot();
+  assert.equal(A.setVenue({ street: true, theme: "green_day" }), "street", "street:true wins over theme");
+  assert.equal(A.setVenue({ theme: "green_dusk" }), "green");
+  assert.equal(A.setVenue({ theme: "desert_noon" }), "desert");
+  assert.equal(A.setVenue({ theme: "street_night" }), "street");
+  assert.equal(A.setVenue({ theme: "xgreen" }), "modern", "prefix match only");
+  assert.equal(A.setVenue({ theme: 7 }), "modern");
+  assert.equal(A.setVenue(null), "modern");
+  assert.equal(contexts.length, 0, "no context was made by setVenue");
+  assert.deepEqual({ ...A.venue() }, { name: "modern", level: 0, decay: 1.5 });
+});
+
+test("each venue's decay and its IR length, at the context's sample rate", async () => {
+  const { A, contexts } = await vStarted();
+  const c = contexts[0];
+  const want = { street: 1.9, modern: 1.5, green: 0.9, desert: 1.1 };
+  for (const [key, decay] of Object.entries(want)) {
+    const def = key === "street" ? { street: true } : { theme: key };
+    assert.equal(A.setVenue(def), key);
+    assert.equal(A.venue().name, key);
+    assert.equal(A.venue().decay, decay);
+    assert.equal(vReverb(c).conv.buffer.length, Math.max(1, Math.floor(V_SR * decay)), key + " IR length");
+    assert.equal(vReverb(c).conv.buffer.numberOfChannels, 2);
+  }
+});
+
+test("the IR is built once per venue and reused; the convolver buffer is reassigned only on a change", async () => {
+  const { A, contexts } = await vStarted();
+  const c = contexts[0];
+  const { conv } = vReverb(c);
+  const startBuilds = c.irBuilds.length;
+  assert.equal(startBuilds, 1, "startEngine built the default (modern) IR once");
+  const modernIR = conv.buffer;
+  A.setVenue({ street: true });
+  const streetIR = conv.buffer;
+  assert.notEqual(streetIR, modernIR);
+  A.setVenue({ theme: "modern" });
+  assert.equal(conv.buffer, modernIR, "modern comes back from the cache");
+  A.setVenue({ street: true });
+  assert.equal(conv.buffer, streetIR, "street comes back from the cache");
+  A.setVenue({ street: true });
+  assert.equal(c.irBuilds.length, 2, "two venues, two builds, however often they are set");
+});
+
+test("the return aims venue.level × SPACE trim × camera mix (tau 0.2) and the send opens (tau 0.05)", async () => {
+  const { A, contexts } = await vStarted();
+  const c = contexts[0];
+  const { conv, ret } = vReverb(c);
+  A.setTune({ reverb: 1 });
+  A.setVenue({ street: true });
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0.3, 0, 0.2]);
+  assert.equal(A.venue().level, 0.3);
+  A.setTune({ reverb: 2 });
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0.6, 0, 0.2]);
+  A.setVenue({ theme: "green" });
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0.2, 0, 0.2]);
+  A.setLayer("reverb", false);
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0, 0, 0.2]);
+  assert.equal(A.venue().level, 0);
+  assert.ok(conv.buffer, "the IR stays assigned while SPACE is off");
+});
+
+test("SPACE off mutes the send that feeds the convolver, and on reopens it", async () => {
+  const { A, contexts } = await vStarted();
+  const { send } = vReverb(contexts[0]);
+  assert.ok(send, "a gain feeds the convolver");
+  A.setTune({ reverb: 1 });
+  A.setVenue({ street: true });
+  assert.deepEqual(send.gain.aims.at(-1).slice(), [1, 0, 0.05]);
+  A.setLayer("reverb", false);
+  assert.deepEqual(send.gain.aims.at(-1).slice(), [0, 0, 0.05]);
+  A.setLayer("reverb", true);
+  assert.deepEqual(send.gain.aims.at(-1).slice(), [1, 0, 0.05]);
+});
+
+test("a context rebuild drops the cached IRs: the new graph builds its own", async () => {
+  const { A, contexts } = await vStarted();
+  A.setVenue({ street: true });
+  assert.equal(contexts[0].irBuilds.length, 2);
+  const now = { v: 10000 };
+  contexts[0].state = "interrupted";
+  const realNow = Date.now; Date.now = () => now.v;
+  try { A.init(); now.v += 1000; A.init(); } finally { Date.now = realNow; }
+  await vFlush();
+  assert.equal(contexts.length, 2, "exactly one rebuild");
+  const c2 = contexts[1];
+  assert.ok(c2.irBuilds.length >= 1, "the replacement context built a fresh IR");
+  assert.equal(c2.irBuilds[0].length, Math.floor(V_SR * 1.9), "for the venue still selected (street)");
+  assert.equal(vReverb(c2).conv.buffer, c2.irBuilds[0]);
+  assert.equal(A.venue().name, "street");
 });

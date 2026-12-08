@@ -30,7 +30,8 @@ export const VENDORS = Object.freeze({
     keyEnv: ["CURSOR_API_KEY"], api: "https://api.cursor.com/v1/me" },
   codex: { bins: ["codex"], version: ["--version"], login: ["login", "status"], loggedIn: /logged in using/i,
     keyEnv: ["OPENAI_API_KEY"], api: "https://api.openai.com/v1/models" },
-  grok: { bins: ["grok"], version: ["--version"], login: ["models"], loggedIn: /logged in with/i,
+  // Grok Build 1.0.x signs in with a cached login or, headless, with XAI_API_KEY ("You are using XAI_API_KEY", 2026-12-07).
+  grok: { bins: ["grok"], version: ["--version"], login: ["models"], loggedIn: /logged in with|you are using XAI_API_KEY/i,
     keyEnv: ["XAI_API_KEY", "GROK_API_KEY"], api: "https://api.x.ai/v1/models" },
 });
 
@@ -84,7 +85,9 @@ export async function checkVendor(name, { run = runBin, fetchImpl = globalThis.f
   const v = VENDORS[name];
   if (!v) throw new Error(`unknown vendor: ${name} (one of ${Object.keys(VENDORS).join(", ")})`);
   const home = name === "codex" ? codexHome(env) : null;
-  const childEnv = home !== null ? { ...env, CODEX_HOME: home } : env;
+  // The cloud environments hold the xAI key as GROK_API_KEY; the Grok CLI reads only XAI_API_KEY.
+  const grokKey = name === "grok" && !env.XAI_API_KEY && env.GROK_API_KEY ? { XAI_API_KEY: env.GROK_API_KEY } : null;
+  const childEnv = home !== null ? { ...env, CODEX_HOME: home } : grokKey ? { ...env, ...grokKey } : env;
   const row = { vendor: name, cli: null, version: null, login: false, key: null, api: null, next: [] };
   for (const bin of v.bins) {
     const r = await run(bin, v.version, { env: childEnv });

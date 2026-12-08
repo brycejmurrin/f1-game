@@ -22,6 +22,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 function load(withShade, storage, search) {
   const ctx = { console, Math, Object, Array, Float32Array, Uint16Array, Uint32Array, JSON, Number, String,
@@ -202,7 +203,7 @@ test("the switch: ON by default; storage or URL picks every car, one team, or no
   assert.equal(norm("mclaren"), "mclaren");
   assert.equal(norm("<script>"), "*", "not a team id: the default");
   const store = new Map();
-  const ls = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
+  const ls = makeStorage(store);
   const { CarShade: S } = load(true, ls);
   assert.equal(S.on("mclaren"), true, "on by default"); assert.equal(S.any(), true);
   S.set("mclaren");

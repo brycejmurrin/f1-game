@@ -26,13 +26,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { shotErrors } from "../gen/bake-flyby.mjs";
+import { MAX_SURVEY_TRACKS } from "../lib/track-shot-survey.mjs";
 import { AGENT_FRAME_COMMANDS } from "../shot/agent.mjs";
-import { saveOutputArtifact } from "../agent/output.mjs";
+import { readSavedMcpOutput, saveOutputArtifact } from "../agent/output.mjs";
 import { emptyPlaywright, PLAYWRIGHT_PS_COLUMNS, scanPlaywrightLines } from "../ci/playwright-occupancy.mjs";
 import { aliveRun } from "../ci/test-bg.mjs";
 import { CLAUDE_CATALOG, createClaudeTools } from "./apex-claude-agents.mjs";
+import { CLAUDE_CLOUD_CONTROL, controlClaudeCloud } from "./apex-claude-cloud-control.mjs";
+import { GROK_CONTROL, controlGrok } from "./apex-grok-control.mjs";
 import { HARNESS_ISSUE, readHarnessIssue } from "./apex-harness-issue.mjs";
+import { HARNESS_INBOX, readHarnessInbox } from "./apex-harness-inbox.mjs";
 import { HARNESS_CATALOG, readHarnessSessions } from "./apex-harness-sessions.mjs";
+import { CURSOR_CONTROL, controlCursor } from "./apex-cursor-control.mjs";
 import { runningEndpoint } from "./debug-chrome.mjs";
 import { CAPTURE_REQUEST_ID_SCHEMA, lockPayload, readLock, reapStaleLock as reapLockFile, writeLock } from "./job-admission.mjs";
 import { createExtras, JOB_EVIDENCE_INPUT_SCHEMA, JOB_STATUS_BATCH_MAX, JOB_KINDS, HUD_JOB_ARGV, processTree, killTreeAndWait } from "./apex-extras.mjs";
@@ -55,6 +60,8 @@ import { BRYCE_DPR } from "../lib/bryce-phone.mjs";
 import { shotTimeoutMs } from "../shot/probe-page.mjs";
 import { pathToFileURL } from "node:url";
 import { handleStdioRpc, rpcError } from "./mcp-stdio-host.mjs";
+import { DEPLOY_BRANCH } from "../lib/repo.mjs";
+import { extendHarnessSessions, preferredWorkflow, resolveWorkflow, selectHarnessRead, workflowCatalog } from "./apex-workflows.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -272,11 +279,13 @@ function reapStaleLock() {
   reapLockFile(lockPath());
 }
 
-function captureCleanupProblem(lock) {
-  if (!lock?.captureId || !lock.cleanupPending) return null;
+function browserCleanupProblem(lock) {
+  const jobId = lock?.captureId || lock?.jobId;
+  if (!jobId || !lock.cleanupPending) return null;
   const unknown = lock.cleanup === "unverified";
-  return { ok: false, error: "lock_held", reason: unknown ? "capture_cleanup_unverified" : "capture_cleanup_pending",
-    jobId: lock.captureId, message: `Browser cleanup for ${lock.captureId} is ${unknown ? "unverified" : "still pending"}.`,
+  const kind = lock.captureId ? "capture" : "job";
+  return { ok: false, error: "lock_held", reason: `${kind}_cleanup_${unknown ? "unverified" : "pending"}`,
+    jobId, message: `Browser cleanup for ${jobId} is ${unknown ? "unverified" : "still pending"}.`,
     fix: unknown
       ? "Inspect apex_job_status for this job and have the host operator verify browser teardown before clearing its lease."
       : "Wait for the recorded browser processes to exit. Check apex_status before retrying." };
@@ -286,7 +295,7 @@ function occupancyRefuse() {
   reapStaleLock();
   const lock = lockInfo();
   if (lock.held) {
-    const cleanup = captureCleanupProblem(lock);
+    const cleanup = browserCleanupProblem(lock);
     if (cleanup) return toolResult(cleanup, { isError: true });
     return refuse(
       "lock_held",
@@ -295,7 +304,7 @@ function occupancyRefuse() {
       "Wait for the other apex_* browser tool to finish, or remove the lock if that PID is gone.",
     );
   }
-  // A one-shot `call` that started a browser job dies at once, so its lock reads stale while the job's Chromium runs.
+  // Legacy manifests can still identify a browser job without a transferred lock.
   const job = extras().runningBrowserJob();
   if (job) {
     return refuse(
@@ -330,11 +339,12 @@ function occupancyRefuse() {
       bg.browserRunning.length ? "test-bg" : null,
       pw.suite ? "`playwright test`" : null,
       pw.hostBrowser ? "Playwright MCP browser (`browser_*`)" : null,
+      pw.browserUse ? "browser-use's own Chromium (`browser_exec`)" : null,
     ].filter(Boolean).join(" + ");
     return refuse(
       "playwright_live",
       `${who || "A Playwright process"} is live.`,
-      "Wait for test-bg (`node tools/ci/test-bg.mjs --status`) or close the host MCP browser (`browser_close`) before apex_* browser tools.",
+      "Wait for test-bg (`node tools/ci/test-bg.mjs --status`) or close the host MCP browser (`browser_close`) before apex_* browser tools; browser-use's own Chromium exits with its server (or start apex_debug_chrome first so browser_exec attaches to that one).",
     );
   }
   return null;
@@ -407,7 +417,7 @@ function cursorAgentsArgv(args) {
     return v;
   };
   const PR_URL = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
-  const RUN = /^[A-Za-z0-9-]{4,60}$/;
+  const RUN = /^[A-Za-z0-9_-]{4,200}$/;
   if (verb === "list") {
     flag("--limit", cursorNum(o.limit ?? 20, "limit", 1, 200));
     if (o.pr != null) flag("--pr", pat(o.pr, PR_URL, "pr"));
@@ -459,10 +469,15 @@ const CURSOR_ONLY = ["tools", "errors", "chat", "turns"];
 /** Shared HUD shot/survey cell deadline; full prose lives in apex_help. */
 const HUD_CELL_TIMEOUT_MS_PROP = { type: "integer", description: "Per-cell shot timeout ms (10k..600k); default by viewport×dpr area." };
 
+const SURVEY_TRACK_LIST = { type: "array", minItems: 1, maxItems: MAX_SURVEY_TRACKS, items: { type: "string", maxLength: 40 } };
 const CATALOG = [
   ...CLAUDE_CATALOG,
+  CLAUDE_CLOUD_CONTROL,
+  GROK_CONTROL,
   ...HARNESS_CATALOG,
   HARNESS_ISSUE,
+  HARNESS_INBOX,
+  CURSOR_CONTROL,
   {
     name: "apex_garage_plan",
     kind: "tree",
@@ -571,7 +586,10 @@ const CATALOG = [
     name: "apex_help",
     kind: "tree",
     description: "Tree — full description and full input schema (every nested property and its prose) of one apex_* tool; tools/list carries only a short form. Without tool: every tool name plus the question → tool map. Read-only, no browser.",
-    inputSchema: { type: "object", properties: { tool: { type: "string", description: "Tool name, e.g. apex_shot_survey. Omit for the list." } } },
+    inputSchema: { type: "object", properties: {
+      tool: { type: "string", description: "Tool name, e.g. apex_capture. Omit for the list." },
+      variant: { type: "string", description: "One provider, source, mode or operation, e.g. track_survey." },
+    } },
   },
   {
     name: "apex_doctor",
@@ -639,15 +657,13 @@ const CATALOG = [
         angles: { type: "array", minItems: 1, maxItems: 6, items: { type: "string", enum: ["overview","reverse","overhead","entry","apex","exit"] } },
         weathers: { type: "array", minItems: 1, maxItems: 5, items: { type: "string", enum: ["dry","wet","rain","overcast","fog"] } },
         profile: { type: "string", enum: ["preview","comparison"] },
-        seed: { type: "integer", minimum: 0 },
+        backend: { type: "string", enum: ["three", "webgl2"], description: "Pin the game renderer for survey captures (default three)." },
+        seed: { type: "integer", minimum: 0, maximum: 4294967295 },
         camera: { type: "object", additionalProperties: false, properties: { fov: {type:"number",minimum:10,maximum:120}, h:{type:"number"}, dist:{type:"number"}, az:{type:"number"}, el:{type:"number"} } },
         track: { type: "string", description: "Circuit id (or use tracks[])." },
         reports: { type: "array", minItems: 1, maxItems: 12, items: { type: "string" }, description: "Existing findings.json paths under artifacts/ or scratch/. Builds one portable HTML gallery without starting a browser; preserves custom track identities." },
         tracks: {
-          type: "array",
-          items: { type: "string" },
-          minItems: 1,
-          maxItems: 12,
+          ...SURVEY_TRACK_LIST,
           description: "Queue several circuits sequentially (one lock). Implies async job by default.",
         },
         preset: {
@@ -701,7 +717,7 @@ const CATALOG = [
         async: { type: "boolean", description: "true=jobId via shot_survey; legacy false=sync; named/profile/seed/resume surveys always use jobs for reproducible capture." },
         gl: { type: "string", enum: ["llvmpipe", "swiftshader"], description: "Software GL stack. llvmpipe needs /dev/dri (CI only); use swiftshader in a cloud container." },
         closeSession: { type: "boolean", description: "Free browser lock when done (default true; sync path)." },
-        keepSession: { type: "boolean", description: "When true, leave session open (implies closeSession false)." },
+        keepSession: { type: "boolean", description: "Leave the session open after a synchronous survey (implies closeSession false)." },
         out: { type: "string", description: "Output dir under artifacts/ or scratch/." },
         image: { type: "boolean", description: "Attach panel JPEG thumbnail (default true; sync path)." },
         dryRun: { type: "boolean" },
@@ -966,6 +982,7 @@ const CATALOG = [
       additionalProperties: false,
       properties: {
         op: { type: "string", enum: ["open", "shot", "eval", "track", "sheet", "diff", "status", "close", "survey"] },
+        backend: { type: "string", enum: ["three", "webgl2"], description: "Pin the renderer for open or survey (default three)." },
         track: { type: "string", description: "Circuit id (open; op track switches; survey requires)." },
         preset: { type: "string", enum: ["scenery", "lap", "dual", "inspect", "custom"] },
         label: { type: "string", pattern: "^[A-Za-z0-9._-]{1,80}$" },
@@ -1045,7 +1062,13 @@ const CATALOG = [
         profile: { type: "string", enum: ["preview", "comparison"] },
         seed: { type: "integer", minimum: 0, maximum: 4294967295 },
         track: { type: "string", description: "survey_track / shot_survey: circuit id." },
-        tracks: { type: "string", description: "shot_survey: comma-separated circuit ids (sequential)." },
+        tracks: {
+          anyOf: [
+            { type: "string", maxLength: 4096, description: "shot_survey: comma-separated circuit ids (sequential)." },
+            SURVEY_TRACK_LIST,
+          ],
+          description: "shot_survey: up to 12 circuit ids. memory_census: array of up to 4 circuit ids.",
+        },
         preset: { type: "string", description: "shot_survey: quick|dual_lite|night_pass|scenery|full|lap|dual|inspect|custom." },
         label: { type: "string", description: "shot_survey: shot name prefix." },
         out: { type: "string", description: "shot_survey: output dir under artifacts/ or scratch/." },
@@ -1305,7 +1328,7 @@ Object.assign(schemaFor('apex_catalog').properties, DISCOVERY_SCHEMA);
 Object.assign(schemaFor('apex_job_start').properties, CAR_FILTER_SCHEMA);
 // Diagnostic-specific constraints remain enforced by diagnosticPlan; retain
 // broader existing shot/profile job properties and admit their new typed keys.
-for (const key of ['tracks', 'visits', 'backend', 'mode', 'cycles', 'settle', 'warm', 'maxGrowthMb', 'seed', 'cam', 'mobile', 'realLink', 'lite', 'iphone']) {
+for (const key of ['visits', 'backend', 'mode', 'cycles', 'settle', 'warm', 'maxGrowthMb', 'seed', 'cam', 'mobile', 'realLink', 'lite', 'iphone']) {
   const props = schemaFor('apex_job_start').properties;
   const spec = DIAGNOSTICS_TOOL.inputSchema.properties[key];
   if (!props[key]) props[key] = spec;
@@ -1337,7 +1360,6 @@ bound('apex_job_start', 'track', { pattern: '^(?:[a-z0-9_]{2,40}|custom-[a-f0-9]
 bound('apex_shot_survey', 'locations', { maxItems: 32 });
 bound('apex_shot_survey', 'select', { maxItems: 32 });
 bound('apex_job_start', 'select', { maxItems: 32 });
-bound("apex_shot_survey", "tracks", { maxItems: 12 });
 bound("apex_shot_survey", "count", { type: "integer", minimum: 1, maximum: 32 });
 bound("apex_shot_survey", "fracs", { maxItems: 32 });
 bound("apex_shot_survey", "shots", { maxItems: 32 });
@@ -1371,6 +1393,10 @@ bound("apex_hud_survey", "matrix", { minLength: 1, maxLength: 1024 });
 bound("apex_hud_mock", "frac", { minimum: 0, maximum: 1 });
 for (const k of ["hudScale", "uiScale", "btnScale"]) bound("apex_hud_mock", k, { maxItems: 6, items: { type: "number", minimum: HUD_SCALES[k][0], maximum: HUD_SCALES[k][1] } });
 for (const k of ["devices", "cams"]) bound("apex_hud_mock", k, { maxItems: 24 });
+const harnessSessions = CATALOG.find((tool) => tool.name === "apex_harness_sessions");
+const harnessReads = extendHarnessSessions(harnessSessions.inputSchema, schemaFor, Object.keys(CURSOR_OPTIONS));
+harnessSessions.variants = harnessReads.variants;
+CATALOG.push(...workflowCatalog(schemaFor));
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const jsType = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
@@ -1495,6 +1521,14 @@ function validateArgs(tool, args) {
   }
   if (tool.name === "apex_shot_survey" && ["track", "tracks", "reports"].filter(key => Object.hasOwn(args, key)).length !== 1) {
     badArgs("apex_shot_survey needs exactly one of track, tracks or reports", 'Pass {"track":"spa"}, {"tracks":["spa","monza"]} or {"reports":["artifacts/track-survey/spa/findings.json"]}.');
+  }
+  if (tool.name === "apex_job_start" && args.kind === "memory_census" && args.tracks !== undefined) {
+    validateValue(args.tracks, DIAGNOSTICS_TOOL.inputSchema.properties.tracks, "tracks");
+  }
+  if (args.staged === true && args.since !== undefined &&
+      (tool.name === "apex_pick_tests" || tool.name === "apex_verify_change_fast" ||
+       tool.name === "apex_job_start" && args.kind === "verify_change_fast")) {
+    badArgs("Choose staged:true or since, not both.");
   }
   // These values reach CLI parsers as positional names or option values.
   // shell:false prevents shell injection; it does not prevent flag injection.
@@ -1758,7 +1792,9 @@ function hudResult(name, result, args = {}) {
   let structured, text, links;
   if (name === "apex_hud_shot") {
     const c = sum.cells[0] || {};
-    structured = { ...base, cell: c.id, shot: c.shot || null, lit: c.lit, state: c.state, error: c.error || null,
+    // `error` is typed string in HUD_RESULT_SCHEMA: omit it when the cell has none. A literal `error: null` fails
+    // the published outputSchema, so the sync (async:false) call came back as MCP -32602 with the PNG already written.
+    structured = { ...base, cell: c.id, shot: c.shot || null, lit: c.lit, state: c.state, ...(c.error ? { error: String(c.error) } : {}),
       findings: c.findings || [], measurements: c.measurements || [] };
     const fs1 = structured.findings;
     text = `${c.id}: ${fs1.length} finding(s)${c.error ? ` — cell error: ${c.error}` : ""}${c.shot ? ` — shot ${c.shot}` : ""}\n` + fs1.slice(0, 20).map(line).join("\n");
@@ -1987,7 +2023,7 @@ export function selfParity(base, root = ROOT) {
 function refuseSelfParity({ base, dryRun }) {
   if (dryRun || mockMode() || !selfParity(base)) return;
   badArgs(`apex_graph_parity: base ${JSON.stringify(String(base))} is the working tree itself (no diff under js/ or tools/manifest.cjs), so parity would compare the tree with itself and pass vacuously`,
-    'Pass the ref the change is measured against, e.g. {"base":"origin/claude/f1-game-project-26h3ng","id":"monza"}, or the parent of the commit under test.');
+    `Pass the ref the change is measured against, e.g. {"base":"origin/${DEPLOY_BRANCH}","id":"monza"}, or the parent of the commit under test.`);
 }
 
 function extraEnv(name, args) {
@@ -2171,18 +2207,21 @@ export async function withCursorVerdict(pending) {
   const first = lines[0] || "";
   const verdict = /^([A-Z_]+)\b/.exec(first)?.[1] || null;
   if (body.out === null || body.out === undefined) body.out = { verdict, lines };
-  else body.out = { verdict, ...(typeof body.out === "object" ? body.out : { value: body.out }) };
+  else body.out = { verdict, ...(lines.length || body.out.scope === "credential" ? { lines } : {}),
+    ...(typeof body.out === "object" ? body.out : { value: body.out }) };
   if (body.exit === 0) {
     body.stdout = "";
   } else {
-    const why = { 1: verdict === "BUSY" || verdict === "NOT_CANCELLABLE" ? verdict.toLowerCase() : "cli_error", 2: "no_key", 3: verdict === "TWIN" ? "twin" : "refused", 124: "still_running" }[body.exit];
+    const diagnostic = body.out.providerError;
+    const why = { 1: diagnostic?.code || (verdict === "BUSY" || verdict === "NOT_CANCELLABLE" ? verdict.toLowerCase() : "cli_error"), 2: "no_key", 3: verdict === "TWIN" ? "twin" : "refused", 124: "still_running" }[body.exit] || "cli_error";
     body.ok = false;
     body.error = why;
-    body.message = first.slice(0, 300) || `cursor-agents exited ${body.exit}`;
-    body.fix = { no_key: "Set CURSOR_API_KEY in this server's environment (never in Cursor environment secrets: it reaches every agent).", refused: "Only agents launched by this tool can be changed; check allowed.", twin: "Pass allowTwin, or use the existing agent.", still_running: "Call wait again to keep waiting.", busy: "Wait until the agent is IDLE, then retry.", not_cancellable: "The run already finished." }[why] || "See message.";
+    body.message = body.exit === 1 && diagnostic?.message ? diagnostic.message : first.slice(0, 300) || `cursor-agents exited ${body.exit}`;
+    body.fix = { no_key: "Set CURSOR_API_KEY in this server's environment (never in Cursor environment secrets: it reaches every agent).", refused: "Only agents launched by this tool can be changed; check allowed.", twin: "Pass allowTwin, or use the existing agent.", still_running: "Call wait again to keep waiting.", busy: "Wait until the agent is IDLE, then retry.", not_cancellable: "The run already finished.", provider_auth_failed: "Check the server's Cursor credential.", provider_access_denied: "Check the credential's access to this Cursor resource.", egress_blocked: "Check that the server can reach api.cursor.com through its configured proxy.", rate_limited: "Retry after the provider's rate limit clears." }[why] || "See message.";
     body.stdout = "";
   }
   result.content[0].text = JSON.stringify(body);
+  result.structuredContent = body;
   if (body.ok === false) result.isError = true;
   return result;
 }
@@ -2204,7 +2243,7 @@ function mockSuccess(name, argv, env = {}) {
 
 export function statusNext(lock, playwright, loadavg, browserJob = null, { chromePort, testBg } = {}) {
   const load = Array.isArray(loadavg) ? loadavg[0] : 0;
-  const cleanup = captureCleanupProblem(lock);
+  const cleanup = browserCleanupProblem(lock);
   if (cleanup) return { action: "wait", tool: "apex_job_status", jobId: cleanup.jobId,
     reason: cleanup.message, code: cleanup.reason, hint: cleanup.fix };
   if (browserJob) {
@@ -2262,10 +2301,31 @@ export function statusNext(lock, playwright, loadavg, browserJob = null, { chrom
 }
 /** apex_help: the uncompacted description + inputSchema that tools/list shortens (see compactTool). */
 function handleHelp(args = {}) {
-  if (args.tool === undefined) return toolResult({ ok: true, tools: CATALOG.map((c) => c.name), routes: ROUTES });
+  if (args.tool === undefined) {
+    if (args.variant !== undefined) return refuse("bad_args", "Choose a tool before requesting a help variant.");
+    const tools = CATALOG.map((entry) => entry.name);
+    return toolResult({ ok: true, tools, preferredTools: tools.filter((name) => !Object.hasOwn(preferredWorkflow, name)), routes: ROUTES });
+  }
   const t = CATALOG.find((c) => c.name === args.tool);
+  if (t && args.variant !== undefined) {
+    const variants = t.variants ?? {};
+    if (!Object.hasOwn(variants, args.variant)) {
+      return refuse("bad_args", "Unknown help variant.", Object.keys(variants).join(", ") || "This tool has one schema.");
+    }
+    return toolResult({ ok: true, tool: t.name, variant: args.variant, inputSchema: variants[args.variant] });
+  }
+  const preferredTool = Object.hasOwn(preferredWorkflow, args.tool) ? preferredWorkflow[args.tool] : undefined;
+  if (t && (t.variants || preferredTool)) {
+    const outputSchema = t.name === "apex_harness_sessions" ? toolOutputSchema(t) : undefined;
+    return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
+      ...(t.variants && { variants: t.variants }),
+      ...(preferredTool && { preferredTool }),
+      ...(outputSchema && outputSchema !== CLI_RESULT_SCHEMA && { outputSchema }) });
+  }
   if (!t) return refuse("unknown_tool", `unknown tool ${args.tool}`, `Pick one of: ${CATALOG.map((c) => c.name).join(", ")}.`);
-  return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema });
+  const outputSchema = [HARNESS_ISSUE.name, HARNESS_CATALOG[0].name].includes(t.name) ? toolOutputSchema(t) : undefined;
+  return toolResult({ ok: true, tool: t.name, description: t.description, inputSchema: t.inputSchema,
+    ...(outputSchema && { outputSchema }) });
 }
 function lowerCircuitIds(args) {
   if (!isObject(args)) return args;
@@ -2798,6 +2858,14 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   try { validateArgs(known, args); }
   catch (e) { return e.refuse || refuse("bad_args", String(e.message || e), "See the tool inputSchema."); }
 
+  const workflow = resolveWorkflow(name, args);
+  if (workflow?.error) return refuse("bad_args", workflow.error, "See apex_help for the selected mode's input schema.");
+  if (workflow?.name === "output_read") {
+    try { return readSavedMcpOutput(workflow.args, ROOT); }
+    catch (error) { return refuse("bad_args", error.message); }
+  }
+  if (workflow) return dispatch(workflow.name, workflow.args, { signal });
+
   if (name === "apex_status") return handleStatus(args);
   if (name === "apex_catalog") return handleCatalog(args);
   if (name === "apex_help") return handleHelp(args);
@@ -2856,16 +2924,41 @@ function dispatch(name, args = {}, { signal = null } = {}) {
     } catch (e) { return refusalOf(e); }
   }
 
-  if (name === "apex_claude_agents") {
+  if (name === "apex_claude_agents" || name === "apex_claude_auth" || name === "apex_harness_auth") {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    return claudeTools().handlers.apex_claude_agents(args, { signal });
+    return claudeTools().handlers[name](args, { signal });
   }
-  if (name === "apex_harness_sessions" || name === "apex_harness_issue") {
+  if (name === GROK_CONTROL.name) {
     const gate = gateTreeArgs(args);
     if (gate) return gate;
-    const read = name === "apex_harness_issue" ? readHarnessIssue : readHarnessSessions;
+    return controlGrok(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
+  if (name === CLAUDE_CLOUD_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlClaudeCloud(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
+  if (name === HARNESS_INBOX.name || name === "apex_harness_sessions" || name === "apex_harness_issue") {
+    if (name === "apex_harness_sessions") {
+      const selected = selectHarnessRead(args, harnessReads);
+      if (!selected) return refuse("bad_args", "Choose a supported operation and arguments for this session source.");
+      if (selected.name !== name) return dispatch(selected.name, selected.args, { signal });
+      args = selected.args;
+    }
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    const read = { [HARNESS_INBOX.name]: readHarnessInbox, apex_harness_issue: readHarnessIssue,
+      apex_harness_sessions: readHarnessSessions }[name];
     return read(args, { root: ROOT, signal, mock: mockMode() })
+      .then((body) => toolResult(body, { isError: !body.ok }));
+  }
+  if (name === CURSOR_CONTROL.name) {
+    const gate = gateTreeArgs(args);
+    if (gate) return gate;
+    return controlCursor(args, { root: ROOT, signal, mock: mockMode() })
       .then((body) => toolResult(body, { isError: !body.ok }));
   }
 
@@ -2971,7 +3064,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
   if (name === "apex_cursor_agents") {
     // Exits are verdicts, not crashes: 0 ok, 1 an API error or BUSY, 2 no key, 3 REFUSED, 124 still running.
     const ms = { wait: 75000, transcript: 115000, call: 115000 }[args.verb] ?? 60000;
-    return withCursorVerdict(runSpawn(argv, { timeoutMs: ms, allowExit: new Set([0, 1, 2, 3, 124]), env, signal }));
+    return withCursorVerdict(runSpawn(argv, { timeoutMs: ms, allowExit: new Set([0, 1, 2, 3, 124]), env: { ...env, APEX_CURSOR_MCP: "1" }, signal }));
   }
   const longTree = name === "apex_verify_change_fast" || name === "apex_graph_parity" || name === "apex_frame_report";
   // verify-change --fast runs the node suites serially; measured >180 s on a
@@ -3004,7 +3097,7 @@ function dispatch(name, args = {}, { signal = null } = {}) {
 const NOT_READ_ONLY = new Set(["apex_debug_chrome", "apex_job_start", "apex_job_cancel", "apex_verify_change_fast", "apex_graph_parity", "apex_viewer", "apex_sim_trace"]);
 const DESTRUCTIVE = new Set(["apex_job_cancel"]);
 // These tools can read an external provider API.
-const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue"]);
+const OPEN_WORLD = new Set(["apex_cursor_agents", "apex_harness_sessions", "apex_harness_issue", HARNESS_INBOX.name]);
 function toolAnnotations(entry) {
   if (entry.annotations) return { title: "Apex 26 · " + entry.name.replace(/^apex_/, "").replace(/_/g, " "), ...entry.annotations };
   const readOnly = toolKind(entry) === "tree" && !NOT_READ_ONLY.has(entry.name);
@@ -3070,6 +3163,17 @@ const cliOut = (properties, type = ["object", "null"]) => ({
 });
 const S = (type) => ({ type });
 const OUTPUT_SCHEMAS = {
+  apex_harness_sessions: { type: "object", additionalProperties: true, properties: {
+    ok: S("boolean"), source: S("string"), account: S("string"), items: S("array"),
+    nextCursor: S(["string", "null"]), error: S("string"), evidence: S("object"),
+    page: { type: "object", required: ["rows"], properties: {
+      rows: S("integer"), clippedRows: S("integer"), view: { enum: ["messages", "evidence"] },
+    } },
+  } },
+  apex_harness_issue: { type: "object", additionalProperties: true, properties: {
+    ok: S("boolean"), issue: S("object"), evidence: S("object"), error: S("string"),
+    transcript: { type: "object", properties: { nextCursor: S(["string", "null"]) } },
+  } },
   apex_status: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), lock: S("object"), chromeDaemon: S("object"),
     testBg: S("object"), playwright: S("object"), loadavg: S("array"), memory: S("object"), knownGap: S("object"), debugChrome: S("object"),
     browserJob: S(["object", "null"]), vmRunners: S("object") } },
@@ -3077,7 +3181,7 @@ const OUTPUT_SCHEMAS = {
     shotPresets: S("array"), hudDevices: S("array"), hudCams: S("array"), jobKinds: S("array"), uiScreens: S("array"), uiViewports: S("array"),
     hint: S("string"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_help: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), tool: S("string"), description: S("string"),
-    inputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
+    inputSchema: S("object"), outputSchema: S("object"), error: S("string"), message: S("string"), fix: S("string") } },
   apex_agent: { ...CLI_RESULT_SCHEMA, properties: { ...CLI_RESULT_SCHEMA.properties,
     mode: { type: "string", enum: ["browser", "vm"] }, renderer: { enum: ["three", null] } } },
   apex_sim_trace: { type: "object", additionalProperties: true, properties: { ok: S("boolean"), browser: S("boolean"),
@@ -3116,7 +3220,7 @@ function toolOutputSchema(entry) {
 // top level collapse to their type. apex_help {tool} returns the full text and schema. Validation always
 // uses the full CATALOG schema; only the published copy is compact.
 // Keep full help unchanged; discovery has a measured 55,000-byte total ceiling.
-const DESC_LONG = 350, DESC_KEEP = 190, PROP_KEEP = 60, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
+const DESC_LONG = 270, DESC_KEEP = 190, PROP_KEEP = 52, REQUIRED_ENUM_INLINE_MAX = 24, ENUM_INLINE_CHARS = 240;
 function cutAt(text, max) {
   if (text.length <= max) return text;
   const head = text.slice(0, max);
@@ -3124,10 +3228,28 @@ function cutAt(text, max) {
   return (stop > max / 3 ? head.slice(0, stop + 1) : head.replace(/\s+\S*$/, "") + "…");
 }
 function compactDescription(name, d) {
-  if (name === "apex_claude_agents") return 'Tree — Claude CLI auth and saved sessions.';
-  if (name === "apex_cursor_agents") return 'Tree — Cursor Cloud status and transcripts.';
-  if (name === "apex_harness_issue") return "Tree — open issue and transcript references.";
-  if (name === "apex_harness_sessions") return 'Tree — scoped sessions, messages and tool outcomes.';
+  if (Object.hasOwn(preferredWorkflow, name)) {
+    const kind = d.startsWith("Browser") ? "Browser (lock first)" : "Tree";
+    return `${kind} — compatibility route. Prefer ${preferredWorkflow[name]}. See apex_help.`;
+  }
+  if (name === "apex_claude_agents") return "Tree — Claude CLI sessions.";
+  if (name === CLAUDE_CLOUD_CONTROL.name) return "Tree — Claude CLI control.";
+  if (name === GROK_CONTROL.name) return "Tree — Grok controls.";
+  if (name === "apex_claude_auth") return 'Tree — Claude Code sign-in approval with an operator handoff.';
+  if (name === "apex_harness_auth") return "Tree — check named credentials or start CLI sign-in.";
+  if (name === "apex_cursor_agents") return "Tree — Cursor Cloud reads.";
+  if (name === "apex_harness_issue") return "Tree — issue references.";
+  if (name === HARNESS_INBOX.name) return "Tree — read orchestrator bus comments.";
+  if (name === "apex_harness_sessions") return "Tree — sessions and transcript views.";
+  if (name === CURSOR_CONTROL.name) return "Tree — Cursor controls.";
+  if (name === "apex_pick_tests") return "Tree — choose test groups for a ref, staged changes or files. Skill: check-changes.";
+  if (name === "apex_select_specs") return "Tree — rank specs and find the cheapest floor. Skill: check-changes.";
+  if (name === "apex_verify_change_fast") return "Tree — run fast checks in the background and poll apex_job_status. Set sync:true to wait. Skill: check-changes.";
+  if (name === "apex_frame_report") return "Tree — flyby framing metrics and ASCII previews for one circuit in the Node VM. Skill: playwright-probe.";
+  if (name === "apex_track_model_usage") return "Tree — count circuit model requests and placements. Skill: scenery-dress.";
+  if (name === "apex_ui_diff") return "Tree — compare two saved UI inspections with matching viewports. Skill: ui-menu-a11y.";
+  if (name === "apex_ui_mission_plan") return "Tree — plan a named UI replay with evidence paths and limits. Skill: survey-ui-matrix.";
+  if (name === "apex_garage_plan") return "Tree — plan garage angles and timing. Skill: garage-parts-livery.";
   if (name === "apex_help" || d.length <= DESC_LONG) return d;
   const skill = d.match(/\s(Skill: [^.]*\.?)\s*$/);
   const body = skill ? d.slice(0, skill.index) : d;
@@ -3166,16 +3288,38 @@ function compactOutput(schema) {
   const properties = Object.fromEntries(Object.entries(schema.properties || {}).filter(([k]) => !ENVELOPE_KEYS.includes(k)));
   return { ...schema, properties };
 }
-/** Schemas over 1.5 KB omit property prose and bounds; apex_help retains both. */
-function denseSchema(t) {
-  const plain = compactSchema(t.inputSchema);
-  return JSON.stringify(plain).length > 1500 ? compactSchema(t.inputSchema, 0, true) : plain;
-}
 // Every accepted top-level input must remain discoverable: with additionalProperties:false,
 // omitting an optional property prevents schema-aware clients from sending it at all.
 function publishedInputSchema(t) {
-  if (t.name === "apex_hud_survey") return compactSchema(t.inputSchema, 0, true);
-  const schema = denseSchema(t);
+  if (t.variants) {
+    const schema = compactSchema(t.inputSchema, 0, true);
+    for (const field of ["tracks", "cells", "viewport", "sources", "before", "after", "requestId"]) {
+      if (!Object.hasOwn(t.inputSchema.properties, field)) continue;
+      const retainShape = (spec) => {
+        if (spec.anyOf) return { anyOf: spec.anyOf.map(retainShape) };
+        if (spec.items) return { ...compactSchema(spec), items: compactSchema(spec.items, 0, true) };
+        return compactSchema(spec);
+      };
+      schema.properties[field] = retainShape(t.inputSchema.properties[field]);
+    }
+    if (t.name === "apex_harness_sessions") schema.properties.source = compactSchema(t.inputSchema.properties.source);
+    return schema;
+  }
+  // Detailed property prose and bounds are available from apex_help.
+  const schema = compactSchema(t.inputSchema, 0, true);
+  const lifecycleFields = {
+    apex_job_status: ["wait"],
+    apex_harness_auth: ["account"],
+    apex_harness_issue: ["issueNumber"],
+    apex_shot: ["frac"],
+    apex_ui_inspect: ["viewports"],
+  };
+  for (const field of lifecycleFields[t.name] ?? []) {
+    schema.properties[field] = compactSchema(t.inputSchema.properties[field]);
+  }
+  if (t.name === "apex_shot_survey" || t.name === "apex_job_start") {
+    for (const field of ["tracks", "seed"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field]);
+  }
   if (t.name === "apex_sim_trace") {
     for (const field of ["input", "before", "after"]) schema.properties[field] = compactSchema(t.inputSchema.properties[field], 0, true);
   }
@@ -3203,7 +3347,9 @@ function listTools(compact = true) {
     // The generic CLI envelope ({ok, error, message, fix, out}, additionalProperties) says nothing a
     // client can use and was 9.5k of the listing on 24 tools; only a tool-specific shape is published.
     ...(toolOutputSchema(t) === CLI_RESULT_SCHEMA ? {} : { outputSchema: compactOutput(toolOutputSchema(t)) }),
-    annotations: toolAnnotations(t),
+    // annotations.title repeats Tool.title, which takes precedence; drop the copy as the output gateway does
+    // (Bryce 2026-10-20, withoutDefaultHints) so the listing keeps its discovery byte budget.
+    annotations: (({ title: _title, ...hints }) => hints)(toolAnnotations(t)),
   }) : ({
     name: t.name,
     title: toolAnnotations(t).title,
@@ -3270,6 +3416,10 @@ async function cmdCall(name, argsJson) {
     log(`args must be JSON: ${e.message}`);
     return 2;
   }
+  if ((name === "apex_claude_auth" || (name === "apex_harness_auth" && (args?.operation === "begin" || args?.requestId))) && !mockMode() && !args?.dryRun) {
+    process.stdout.write(JSON.stringify({ ok: false, error: "persistent_mcp_required", message: "Use a persistent MCP connection for sign-in approval." }) + "\n");
+    return 1;
+  }
   let result;
   try { result = await dispatch(name, args); }
   catch (e) {   // an unexpected throw is a failed call, not a stack trace
@@ -3277,7 +3427,9 @@ async function cmdCall(name, argsJson) {
     if (garage) garageClose("call ended");
     return 1;
   }
-  const body = JSON.parse(result.content[0].text);
+  const body = name === "apex_evidence" && args?.operation === "read"
+    ? (args.format === "original" && !result.isError ? result : result.structuredContent ?? result)
+    : JSON.parse(result.content[0].text);
   process.stdout.write(JSON.stringify(body, null, 2) + "\n");
   if (garage) garageClose("call ended");   // a one-shot call cannot keep a session
   return result.isError ? 1 : 0;
@@ -3303,12 +3455,18 @@ function extras() {
 
 // Server instructions are the one per-server text every client loads before it searches (Claude Code keeps
 // 4,096 chars, code.claude.com/docs/en/mcp), so they carry the question → tool map a cold agent lacked
-// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor tools are reads only (2026-11-03): no agent
-// session starts or messages another agent through Bryce's personal logins (docs/AGENT-SURFACE.md §Per vendor).
+// (MCP-REFINE-2026-10-30: it read pick_tests' groups as specs). Vendor reads stay read-only (2026-11-03).
+// Cursor and Grok controls are scoped to this checkout's origin and dedicated host configuration.
+// Claude Cloud control uses a dedicated profile (Bryce, 2026-12-07, #9027; docs/AGENT-SURFACE.md §Per vendor).
 const ROUTE_PROSE = [
   "apex-tools: local CLI wraps (apex_*); the tools/ CLIs do the work, this server pins safe flags. Map: docs/AGENT-SURFACE.md.",
-  "VENDOR READS ONLY — scoped sessions across harnesses: apex_harness_sessions; Cursor CLI wrapper: apex_cursor_agents; Claude CLI wrapper: apex_claude_agents. " +
-    "Neither sends, launches or steers an agent; GitHub (PR body, labels, comments) is the bus.",
+  "VENDOR — apex_harness_sessions reads. Use a small limit and transcript view:messages or view:evidence. apex_cursor_control writes only for this checkout's GitHub origin: no delete, no account-wide cancel. " +
+    "apex_grok_control manages Grok Cloud Agents in the configured environment. " +
+    "apex_claude_cloud_control starts or messages F1 Claude sessions (dedicated profile). " +
+    "apex_cursor_agents stays read-only, as does apex_claude_agents. Sign-in: apex_harness_auth and apex_claude_auth. GitHub (PR body, labels, comments) is the bus.",
+  "WORKFLOWS — apex_capture chooses a capture mode, apex_verify chooses a check, and apex_evidence reads, compares or packs results. " +
+    "Use apex_harness_sessions for reads, apex_harness_auth for sign-in and apex_harness_control for Cloud control. " +
+    "apex_help returns mode schemas. Existing route names remain callable.",
   "TREE (no browser, no lock) — tests for a change: apex_pick_tests (groups) then apex_select_specs {files} (`floor` = the one cheapest routed spec; the local floor is tooling-fast --changed); " +
     "pre-push node gate: apex_verify_change_fast; one unit file: apex_unit_test; flyby framing: apex_frame_report; " +
     "structured track/game data without a browser: apex_agent {vm:true}; one __apex expr: apex_eval {vm:true}; ?v= hashes: apex_bump_cache_check; TrackGraph parity: apex_graph_parity; " +
@@ -3410,7 +3568,9 @@ export async function handleRpc(msg) {
         const ctl = new AbortController();
         inflight.set(id, ctl);
         try {
-          const body = syncStructured(await dispatch(call.name, call.arguments ?? {}, { signal: ctl.signal }));
+          const reply = await dispatch(call.name, call.arguments ?? {}, { signal: ctl.signal });
+          const originalEvidence = call.name === "apex_evidence" && call.arguments?.operation === "read";
+          const body = originalEvidence ? reply : syncStructured(reply);
           return ctl.signal.aborted ? null : result(body);
         } catch (e) {
           if (ctl.signal.aborted) return null;
@@ -3451,6 +3611,7 @@ function cmdServe() {
     garageClose("stdio closed");
     // An open apex_track session would otherwise keep the server alive, holding the browser lock.
     if (extrasInst) extrasInst.closeAll("stdio closed");
+    claudeToolsInst?.close();
     process.exitCode = 0;
   };
   rl.on("line", (line) => {

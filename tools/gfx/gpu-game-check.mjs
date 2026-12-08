@@ -47,12 +47,12 @@ import { analyse, analysePasses, analysePassKinds, analyseCpu, analyseSpikeCpu, 
 import { gpuObjectCounter, memCyclesVerdict } from "./mem-cycles-lib.mjs";
 import { WEBGPU_LAVAPE_CHROMIUM_ARGS, WEBGPU_LAVAPE_ENV } from "../lib/harness.mjs";
 import { ENTRIES, parseEntry, parseCam, parseWeather, raceArgs, WEATHERS, switchBeat, menuPrepReady, raceGate, prepTimelineStart, prepTimelineRead } from "../lib/census-entry.mjs";
-import { fullChromiumPath } from "../lib/chromium-path.mjs";
+import { fullChromiumPath, launchBrowser } from "../lib/chromium-path.mjs";
 
 function parseCensusLabs(cli, ls, tlxWebGpu) {
   const relay = "apex26.measureLabs=";
   const allowed = new Set([
-    "traaRejectEarly", "ssrReceiverEarly", "csmIndexSlot", "instCellGroups", "uboRangeMerge", "hudRectReuse",
+    "traaRejectEarly", "ssrReceiverEarly", "csmIndexSlot", "instCellGroups", "uboRangeMerge",
     "velocityStoreDiscard", "bloomUpPairs", "hdrPeakEarly", "skyCacheExactWarm", "qualiPacedBuild",
   ]);
   const values = [...cli, ...ls.filter((kv) => kv.startsWith(relay)).map((kv) => kv.slice(relay.length))];
@@ -363,9 +363,9 @@ let captureContext = null, captureVideo = null;
 let persistent = null, browser;
 if (PROFILE) {
   out.profile = { dir: PROFILE, launch: existsSync(join(PROFILE, "Default")) ? "warm" : "cold", port };
-  persistent = await chromium.launchPersistentContext(PROFILE, { ...launchOpts, viewport: { width: 1280, height: 720 } });
+  persistent = await launchBrowser(chromium, { ...launchOpts, viewport: { width: 1280, height: 720 } }, { userDataDir: PROFILE });
   browser = { close: () => persistent.close(), on: (ev, fn) => persistent.on(ev === "disconnected" ? "close" : ev, fn) };
-} else browser = await chromium.launch(launchOpts);
+} else browser = await launchBrowser(chromium, launchOpts);
 checkpoint("browser-launched");
 // ABOVE the try, deliberately. This was `const console_ = []` INSIDE the try
 // while the finally below reads it — sibling scopes, so the finally threw

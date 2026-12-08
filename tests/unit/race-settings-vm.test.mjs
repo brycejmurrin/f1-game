@@ -23,6 +23,7 @@ import { fnSource } from "../helpers/fn-source.mjs";
 import { symbolSource } from "../helpers/game-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import vm from "node:vm";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const require = createRequire(import.meta.url);
 const { createGame, settle } = require("../../tools/lib/game-vm.cjs");
@@ -142,7 +143,7 @@ function RaceSettingsPure() {
 // the store and G, which is what the next open reads.
 function sheet(o = {}) {
   const dom = makeDom();
-  const ctx = vm.createContext({ document: dom.document, Log: { info() {}, warn() {} }, queueMicrotask });
+  const ctx = vm.createContext({ document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)), Log: { info() {}, warn() {} }, queueMicrotask });
   vm.runInContext(readFileSync(new URL("../../js/race/weather-arc.js", import.meta.url), "utf8"), ctx, { filename: absSrc("js/race/weather-arc.js") });   // WeatherArc.IDS (#7883 R5)
   vm.runInContext(readFileSync(new URL("../../js/race/race-settings.js", import.meta.url), "utf8").replace(/^const RaceSettings\b/m, "var RaceSettings"), ctx);
   const disk = new Map();
@@ -162,7 +163,7 @@ function sheet(o = {}) {
   Object.assign(G, o);
   const rs = ctx.RaceSettings.create(G, {
     GameAudio: {}, Tracks: { LIST }, SettingRow: { paint() {}, disable() {}, wire() {} },
-    DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => false, qualiNext: () => false },
+    DrivingLine: { mode: () => "off" }, SeasonCal: { formatLaps: (n) => n, quali: () => false },
     qualiResults: () => null, openQuali() { qualis++; }, enableTilt() {}, getSteerMode: () => "buttons", buildStandings() {},
     raceIntro: (go) => go(),
     // game.js's predicate as game.js builds it; G.realRace stands in for the real-race session

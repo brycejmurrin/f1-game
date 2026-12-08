@@ -243,7 +243,7 @@ var RaceRadio = (function () {
     function tvLive(f) {
       if (comm === "off") return false;
       if (comm === "on" || watch) return true;   // a WATCH is a broadcast, whatever the director's shot
-      return TV_CAMS.indexOf(camId()) >= 0 || G.hudProfile === "broadcast" || !!(f && (f.finished || f.retired));
+      return TV_CAMS.indexOf(camId()) >= 0 || G.hudPrefs?.hudProfile === "broadcast" || !!(f && (f.finished || f.retired));
     }
 
     function underLoad(p) {
@@ -651,7 +651,7 @@ var RaceRadio = (function () {
           || (!traffic && t - m.eng >= GAP_S[lvl()] * (e.tier >= 3 ? 0.5 : 1) && !underLoad(p) && !(f.pitting && e.tier < 4));
         // In a TV camera an "info" card is dropped by announce() (a film shot is
         // not captioned); the commentator speaks there instead, so hold it.
-        const tvCam = TV_CAMS.indexOf(camId()) >= 0 && G.hudProfile !== "broadcast";
+        const tvCam = TV_CAMS.indexOf(camId()) >= 0 && G.hudPrefs?.hudProfile !== "broadcast";
         if (ok && !(tvCam && !urgent) && speak(e, kind)) return;
       }
       if (!tv || traffic) return;

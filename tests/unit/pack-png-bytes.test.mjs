@@ -52,7 +52,8 @@ function loader({ ls = {}, decompress = true, files = {}, stream = Decompression
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   seedLog(sandbox);
-  // PackDecode is LAZY_PACK_DECODE (#8014 m2): resident here, as after its door resolved on the page.
+  // PngStripCore then PackDecode (LAZY_PACK_DECODE, #7926 m11): resident here, as after the door.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/strip.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/strip.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(SRC, sandbox, { filename: absSrc("js/render/shared/assets.js") });
   const A = sandbox.Assets;
@@ -335,6 +336,8 @@ for (const tier of ["high", "low"]) {
       checked++;
     }
     assert.ok(checked > 0, "some layer was compared");
-    assert.ok(rgb.length < fs.statSync(path.join(PACK, v.normal)).size, "RGB is the smaller file");
+    const onDisk = fs.readFileSync(path.join(PACK, v.normal));
+    assert.equal(colourType(onDisk), 2, "shipped normal strip is RGB (colour type 2)");
+    assert.ok(onDisk.equals(rgb), "re-encoding the shipped strip is idempotent");
   });
 }

@@ -156,7 +156,7 @@ const CareerRestorePoints = (function () {
         let result = null;
         const tx = db.transaction("slots", "readwrite"), os = tx.objectStore("slots"), req = os.get(key);
         req.onsuccess = () => {
-          const items = validItems(req.result && req.result.items, flavour, LIMIT - 1, true);
+          const items = validItems(req.result && req.result.items, flavour, LIMIT - 1);
           if (items[0] && items[0].json === json && items[0].setups === setups) { result = { ok: true, durable: true, id: items[0].id, duplicate: true }; return; }
           const at = now(), id = at.toString(36) + "-" + (++sequence).toString(36) + "-" + Math.random().toString(36).slice(2, 8);
           items.unshift(setups === undefined ? { id, at, reason, json } : { id, at, reason, json, setups });
@@ -166,14 +166,16 @@ const CareerRestorePoints = (function () {
         tx.onerror = tx.onabort = (ev) => resolve(ended(tx, ev) ? LOST : refused("history-write-failed"));
       }, refused("history-unavailable"), refused("history-write-failed")));
     }
-    function validItems(items, flavour, capacity = LIMIT, strict) {
+    // Structural only: a point this build cannot read (a newer v after a downgrade) stays
+    // stored, so capture() keeps it; preview/restore refuse it through clean().
+    function validItems(items, flavour, capacity = LIMIT) {
       if (!Array.isArray(items)) return [];
       let remaining = capacity;
       return items.slice(0, LIMIT).filter((x) => {
         if (!remaining || !x || typeof x.id !== "string" || x.id.length > 96 ||
             !Number.isFinite(x.at) || typeof x.json !== "string" || x.json.length * 2 > SNAPSHOT_BYTES ||
             (x.setups !== undefined && parseSheets(x.setups) === null) ||
-            (strict ? clean(parse(x.json), flavour) : parse(x.json)) === null) return false;
+            parse(x.json) === null) return false;
         remaining--;
         return true;
       });

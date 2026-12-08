@@ -427,6 +427,7 @@ const FULL = [
   "js/xr/xr-boot.js",
   "js/ui/hud-minimap.js",    // HudMinimap: the #minimap track map GameHud draws each HUD tick (#1656)
   "js/ui/hud-radio-lane.js", // HudRadioLane: the radio card's top slot, corner and dock lane GameHud places (#3261)
+  "js/ui/hud-fit.js",     // HudFit: wide fit pass (GameHud.create calls HudFit.create)
   "js/ui/hud.js",
   "js/ui/results-story.js",
   "js/ui/results-boot.js", // GameResults stub; sheet body is LAZY_RESULTS_SHEET
@@ -642,6 +643,9 @@ const TRACK_VM = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js",
+  "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
+  "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/build-props.js",
   // The garages ARE the setup screen's bay (GarageScene.buildStatic), placed by
   // js/track/scenery/pits.js at build time; the row is Teams.LIST's. Both load
@@ -733,6 +737,7 @@ const HARD_EDGES = [
   ["js/core/store.js", "js/ui/hud-layout.js"],    // binds GameStore.store and applies the layout at eval
   ["js/ui/setting-row.js", "js/ui/hud-layout.js"], // builds the HUD editor when the document is already ready
   ["js/camera/cam-groups.js", "js/ui/hud-layout.js"], // camSet reads CamGroups.COCKPIT_LAYOUT at eval
+  ["js/ui/hud-fit.js", "js/ui/hud.js"],        // GameHud.create calls HudFit.create
   ["js/camera/cam-groups.js", "js/ui/hud.js"],      // ONBOARD_IDS = CamGroups.ONBOARD at eval
   ["js/ui/hud-tyres.js", "js/ui/hud.js"],
   ["js/ui/hud-skin.js", "js/ui/hud.js"],            // updateHud calls HudSkin.skinAccent (call time; ordered with its peers)
@@ -822,7 +827,7 @@ const HARD_EDGES = [
   ["js/track/core/geom.js", "js/track/tracks.js"],               // tracks destructures TrackGeom at eval
   ["js/track/core/spline.js", "js/track/tracks.js"],             // tracks destructures TrackSpline at eval
   ["js/track/core/geom.js", "js/track/core/mesh.js"],                 // mesh destructures TrackGeom at eval
-  ["js/track/core/spline.js", "js/track/core/mesh.js"],               // mesh destructures TrackSpline at eval
+  ["js/track/core/surface.js", "js/track/tracks.js"],                 // tracks destructures TrackSurface's banking trio at eval (#9330)
   ["js/track/core/mesh.js", "js/track/tracks.js"],               // tracks destructures TrackMesh at eval
   ["js/track/core/geom.js", "js/track/core/def.js"],             // def destructures TrackGeom.norm at eval (palettes)
   ["js/track/core/def.js", "js/track/tracks.js"],                // tracks calls TrackDef.circuitRegistry at eval (LIST = DEFS.map(fromRaw))
@@ -1024,6 +1029,7 @@ const DEFERRED = {
     "js/render/three/tsl-chunks.js",
     "js/render/three/tsl-viewport.js",
     "js/render/three/tsl-carsurf.js",   // TLX car surface detail (EXTREME carSurf): read by tsl-lit at factory time
+    "js/render/three/tsl-lamp-grid.js",   // TLXShaders.lampGrid: the per-chunk lamp uploads, read by tsl-lit at factory time
     "js/render/three/tsl-lit.js",
     "js/render/three/tsl-mat-detail-math.js",   // TLXShaders.matDetailMath: the JS twin of the matDetail weights, node tests only
     "js/render/three/tsl-sky.js",
@@ -1031,13 +1037,13 @@ const DEFERRED = {
     "js/render/three/tsl-gi.js",   // TLXShaders.gi: desktop-tier post passes + plan (read inside post(), not at eval)
     "js/render/three/tsl-post.js",
     "js/render/three/tsl-aa.js",   // TLXAA: TRAA / supersample / HDR-out maths (desktop tiers)
+    "js/render/three/tlx-util.js",   // TLXUtil: eval-time latch reads in chunked (tlxPack / tlxPad4) and call-time reads in shadow, post-discard, matpack, mirror
     "js/render/three/tlx-shadow-math.js",   // TLXShaders.csmMath: read inside shadowSys(), not at eval
     "js/render/three/tlx-shadow.js",
     "js/render/three/tlx-chunked.js",
     "js/render/three/tlx-post-discard.js",   // TLXShaders.postDiscard: read when postChain() builds a chain, not at eval
     "js/render/three/tlx-post.js",
     "js/render/three/tlx-mem.js",
-    "js/render/three/tlx-util.js",
     "js/render/three/tlx-texpool.js",
     "js/render/three/tlx-mirror.js",
     "js/render/three/tlx-matpack.js",
@@ -1120,6 +1126,7 @@ const LAZY_PERF = [
   "js/perf/gpu-test-run.js",   // GpuTestRun: PHONE TEST > GPU TEST, one-tap phase run over SoakRun
   "js/perf/phone-recorder.js", // PhoneRecorder: SETTINGS > METRICS > PHONE TEST (RECORD / SHARE soak JSON, #1633)
   "js/perf/bench-capture.js",  // BenchCapture: BENCHMARK's per-leg profiling record; bench-run.js hooks it
+  "js/perf/bench-summary.js",  // BenchSummary: BENCHMARK's pure results arithmetic (overs, medians, scene rows, advice)
   "js/perf/bench-run.js",      // BenchRun: SETTINGS > GRAPHICS > BENCHMARK (#bench), resumes across reloads
   "js/perf/metrics-panel.js",  // GameMetricsPanel: the METRICS overlay painter; GameMetrics (FULL) asks for it when ON (#4978 row 3)
 ];
@@ -1166,6 +1173,7 @@ const COMPANION_TAIL = [
   "js/ui/ui-shape.js",   // UiShape: screen-placement reads it at eval (the phone / screen-shape answer)
   "js/ui/screen-regions.js",
   "js/ui/screen-placement.js",
+  "js/ui/dom.js",        // Dom.FOCUSABLE: screen-arranger's restoreFocus fallback reads it (#9337)
   "js/ui/screen-arranger.js",
 ];
 
@@ -1279,22 +1287,29 @@ const LAZY_AUDIO = [
   "js/audio/ers-layer.js",
   "js/audio/mix-duck.js",
   "js/audio/cues.js",
+  "js/audio/venue.js",
   "js/audio/engine.js",
+  "js/audio/music-db.js",     // MusicDb: MY TRACKS' IndexedDB connection (#9274 m3)
   "js/audio/music-lib.js",
+  "js/audio/spotify-auth.js", // SpotifyAuth: token store, PKCE, token endpoint (#9274 m1)
   "js/audio/spotify.js",
   "js/audio/rivals.js",
   "js/audio/crowd.js",
   "js/audio/car-sfx.js",
   "js/audio/voice-pack.js",
   "js/audio/battle-earcon.js", // finite opt-in motifs; panel and voice cancellation share the helper
+  "js/audio/radio-squelch.js", // RadioSquelch: the engineer squelch's noise buffer + band-pass pool; radio-voice reads it at call time
   "js/audio/radio-voice.js",
   "js/data/circuit-lore.js",   // CircuitLore: the announcer's authored half (and flyby-seq's corner lines); typeof-guarded readers
   "js/audio/announcer-recorded.js",
+  "js/audio/announcer-script.js", // AnnouncerScript: the announcer's lines as pure text; announcer.js destructures it at eval
   "js/audio/announcer.js",
+  "js/audio/panel-tone.js",    // AudioPanelTone: the ENGINE TONE section the panel builds at construction (#9274 m2)
   "js/audio/panel.js",
   "js/audio/driving-cues.js",
 ];
 const LAZY_AUDIO_EDGES = [
+  ["js/audio/spotify-auth.js", "js/audio/spotify.js"], // eval-time destructure of SpotifyAuth
   ["js/audio/signal.js", "js/audio/engine.js"],
   ["js/audio/soundtrack.js", "js/audio/engine.js"],
   ["js/audio/radio-fx.js", "js/audio/engine.js"],
@@ -1302,14 +1317,19 @@ const LAZY_AUDIO_EDGES = [
   ["js/audio/ers-layer.js", "js/audio/engine.js"],
   ["js/audio/mix-duck.js", "js/audio/engine.js"],
   ["js/audio/cues.js", "js/audio/engine.js"],
+  ["js/audio/venue.js", "js/audio/engine.js"],
   ["js/audio/engine.js", "js/audio/music-lib.js"],
+  ["js/audio/music-db.js", "js/audio/music-lib.js"], // eval-time destructure of MusicDb
   ["js/audio/engine.js", "js/audio/crowd.js"],
   ["js/audio/voice-pack.js", "js/audio/radio-voice.js"],
   ["js/audio/battle-earcon.js", "js/audio/radio-voice.js"], // stop/halt cancels all owned motifs
   ["js/audio/battle-earcon.js", "js/audio/panel.js"], // creates the preview service at panel construction
+  ["js/audio/radio-squelch.js", "js/audio/radio-voice.js"],
   ["js/audio/radio-voice.js", "js/audio/announcer.js"],
   ["js/audio/announcer-recorded.js", "js/audio/announcer.js"],
+  ["js/audio/announcer-script.js", "js/audio/announcer.js"],
   ["js/audio/engine.js", "js/audio/panel.js"],
+  ["js/audio/panel-tone.js", "js/audio/panel.js"], // the panel's create() builds the tone section
   ["js/audio/radio-voice.js", "js/audio/panel.js"],
   ["js/audio/announcer.js", "js/audio/panel.js"],
 ];
@@ -1450,19 +1470,21 @@ const LAZY_CAM_EDITOR_EDGES = [];
 const LAZY_CAREER_UI = [
   "js/career/career-backup-merge.js", // CareerBackupMerge: the backup's season/badges/daily/records merges (#7879; read at call time)
   "js/career/career-backup.js", // CareerBackup: versioned six-slot export/import (reads store / SaveMigrate at call time)
+  "js/career/career-guide.js", // CareerGuide: the guide copy and its two cards, data only (#9277 m1; read at call time)
   "js/career/career-planning-ui.js", // read-only planning cards and explicit recovery
   "js/career/career-setup-ui.js", // CareerSetupUI: the NEW CAREER setup panes and the promise picker (#7879 m3; read at call time)
   "js/career/career-ui.js",   // CareerScreen
 ];
 const LAZY_CAREER_UI_EDGES = [["js/career/career-planning-ui.js", "js/career/career-ui.js"]];
 
-// Career-only bodies (15.6 KB stripped): AI winter development, era regulations, the experience ledger. No boot
+// Career-only bodies: AI winter development, era regulations, the experience ledger, the round brief. No boot
 // stub (a stub would defeat the consumers' typeof guards): ensureCareerBody() loads them at idle, at the career
 // door, at career race entry and the career garage door, then re-runs Career.applyRegs().
 const LAZY_CAREER = [
   "js/career/regulations.js",
   "js/career/ai-dev.js",
   "js/career/experience.js",
+  "js/career/career-objectives.js", // CareerObjectives: the round brief (#9277 m2); Career.create()s it at call time
 ];
 const LAZY_CAREER_EDGES = [];
 
@@ -1543,6 +1565,7 @@ const LAZY_GFX_HI_EDGES = [];
 // stateless PNG inflate / unfilter the pack strips decode through. Assets._decodeStrip awaits the `packDecode` door
 // (LazyBundles BUNDLES) before its first strip; absent or failed, that strip decodes ImageBitmaps as before.
 const LAZY_PACK_DECODE = [
+  "js/render/shared/strip.js", // PngStripCore: the one pack-strip reader (#7926 m11); before pack-decode.js
   "js/render/shared/pack-decode.js", // PackDecode: inflate + PNG unfilter, call time only (no eval-time reads)
 ];
 const LAZY_PACK_DECODE_EDGES = [];
@@ -1589,8 +1612,12 @@ const LAZY_TRACK_BUILD = [
   "js/track/scenery/api-wrap.js",
   "js/track/scenery/region.js",
   "js/track/scenery/detail.js", // TrackDetail: crowd figures, dense trees, kerb profile, far terrain for the detail tiers above ULTRA
+  "js/track/scenery/cell-grid.js", // SceneryCellGrid: the mass/barrier XZ hash build-props reads at call time (#9285 m1)
+  "js/track/scenery/lamps.js", // SceneryLamps: the lamp registries and mast fill build-props reads at call time (#9285 m3)
+  "js/track/scenery/water.js", // SceneryWater: the water block build-props reads at call time (#9285 m2)
   "js/track/scenery/build-props.js",
-  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays immediately before it
+  "js/camera/flyby-shots-data.js", // FlybyShotsData: the shipped DEFAULT shot table. Eval-time input of flyby-seq, so it stays before it
+  "js/camera/flyby-marks.js", // FlybyMarks: landmarks, bounds, corners (#9278 m1). Eval-time input of flyby-seq, so it stays immediately before it
   "js/camera/flyby-seq.js", // FlybySeq: menu flyby. FULL until #7965; ensureScenery loads it before the first frame that calls it
 ];
 const LAZY_TRACK_BUILD_EDGES = [
@@ -1615,6 +1642,7 @@ const LAZY_TRACK_BUILD_EDGES = [
   ["js/track/core/hidden-faces.js", "js/track/scenery/build-props.js"],
   ["js/track/scenery/models.js", "js/track/scenery/build-props.js"],
   ["js/camera/flyby-shots-data.js", "js/camera/flyby-seq.js"],
+  ["js/camera/flyby-marks.js", "js/camera/flyby-seq.js"],
 ];
 
 // MULTIPLAYER (js/net/*). 241 KB of WebRTC — nostr/rendezvous signalling, SDP,
@@ -1683,6 +1711,7 @@ const TRACK_WORKER_EXTRA = [
   "js/render/shared/assets.js",
   "js/render/shared/frustum.js",
   "js/render/shared/chunk-bins.js",
+  "js/render/three/tlx-util.js", // chunked reads tlxPack / tlxPad4 through TLXUtil at eval
   "js/render/three/tlx-chunked.js",
 ];
 
@@ -1768,6 +1797,11 @@ const DEFERRED_EDGES = [
   ["js/render/three/tlx-chunked.js", "js/render/three/tlx.js"],  // TLX.create invokes TLXShaders.chunked
   ["js/render/three/tsl-post.js", "js/render/three/tlx-post.js"], // postChain invokes TLXShaders.post
   ["js/render/three/tlx-post.js", "js/render/three/tlx.js"],     // TLX.create invokes TLXShaders.postChain
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-chunked.js"], // chunked reads tlxPack / tlxPad4 at eval
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-shadow.js"],   // shadowSys reads latches through TLXUtil
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-post-discard.js"], // postDiscard reads its latch through TLXUtil
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-matpack.js"],  // matpack reads tlxPackAsync through TLXUtil
+  ["js/render/three/tlx-util.js", "js/render/three/tlx-mirror.js"],   // mirror reads its latches through TLXUtil
   ["js/render/three/tlx-util.js", "js/render/three/tlx.js"],     // tlx.js destructures TLXUtil at eval
   ["js/render/three/tlx-texpool.js", "js/render/three/tlx.js"],  // tlx.js calls TLXTexPool.create at TLX.create
   ["js/render/three/tlx-debug.js", "js/render/three/tlx.js"],     // TLX.create calls TLXDebug.create for __tlx
@@ -2093,7 +2127,7 @@ const GROUP_TIERS = {
   "DEFERRED.webgl2": { tier: "boot", where: "page" },
   "DEFERRED.webgpu": { tier: "boot", where: "page" },
   // tlx-chunked.js is also in TRACK_WORKER_EXTRA, so it runs on the page AND in the build worker.
-  "DEFERRED.three": { tier: "boot", where: "page", files: { "js/render/three/tlx-chunked.js": "both" } },
+  "DEFERRED.three": { tier: "boot", where: "page", files: { "js/render/three/tlx-util.js": "both", "js/render/three/tlx-chunked.js": "both" } },
   LAZY_LEARN: { tier: "menu", where: "page" },
   LAZY_DRILL_FORK: { tier: "race", where: "page" },
   LAZY_DEBRIS: { tier: "race", where: "page" },
@@ -2386,6 +2420,7 @@ const FULL_TIERS = {
     "js/xr/xr-boot.js": "menu",
     "js/ui/hud-minimap.js": "menu",
     "js/ui/hud-radio-lane.js": "menu",
+    "js/ui/hud-fit.js": "menu",
     "js/ui/hud.js": "menu",
     "js/ui/results-story.js": "race",
     "js/ui/results-boot.js": "race",

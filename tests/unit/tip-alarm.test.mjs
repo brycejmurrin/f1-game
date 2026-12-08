@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import cp from "node:child_process";
 import { parse as parseYAML } from "yaml";
-import { decide as decideFor, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED } from "../../tools/ci/tip-alarm.mjs";
+import { decide as decideFor, timedOutClean, failingTests, openBulletins, redBody, greenBody, bulletinAuthors, BULLETIN_BOT, WATCHED } from "../../tools/ci/tip-alarm.mjs";
 
 const DEPLOY = "claude/f1-game-project-26h3ng";
 const REPO = "o/r";
@@ -97,9 +97,9 @@ test("the bulletins carry sha, job, step, test and run link, and parse back as b
   assert.equal(openBulletins([comment(1, body, "2026-11-25T01:00:00Z"), comment(2, green, "2026-11-25T02:00:00Z")])["ci.yml"].kind, "tip-green");
 });
 
-test("tip-alarm.yml: workflow_run on CI + Pages, the deploy branch only, least privilege, one tool, never red", () => {
+test("tip-alarm.yml: workflow_run on CI + Pages + Tip sweep, the deploy branch only, least privilege, one tool, never red", () => {
   const wf = parseYAML(fs.readFileSync(new URL("../../.github/workflows/tip-alarm.yml", import.meta.url), "utf8"));
-  assert.deepEqual(wf.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages"]);
+  assert.deepEqual(wf.on.workflow_run.workflows, ["CI", "Deploy to GitHub Pages", "Tip sweep"]);
   assert.deepEqual(wf.on.workflow_run.branches, [DEPLOY]);
   assert.deepEqual(wf.permissions, {});
   assert.equal(wf.concurrency["cancel-in-progress"], false);
@@ -108,7 +108,8 @@ test("tip-alarm.yml: workflow_run on CI + Pages, the deploy branch only, least p
     "&& github.event.workflow_run.head_repository.full_name == github.repository", // this repository's branch only
     "&& ((github.event.workflow_run.name == 'Deploy to GitHub Pages'", // pages.yml's own triggers only
     `&& contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event.workflow_run.event))`,
-    "|| github.event.workflow_run.event == 'schedule')"].join(" "));
+    "|| github.event.workflow_run.event == 'schedule'",
+    "|| (github.event.workflow_run.name == 'Tip sweep' && github.event.workflow_run.event == 'workflow_dispatch'))"].join(" "));
   assert.deepEqual(job.permissions, { contents: "read", issues: "write", actions: "read" });
   assert.deepEqual(job.steps.map((s) => s.run || s.uses.split("@")[0]), ["actions/checkout", "node tools/ci/tip-alarm.mjs --apply"]);
   assert.equal(job.steps[0].with["sparse-checkout"], "tools/ci/tip-alarm.mjs");
@@ -138,4 +139,42 @@ test("only this repository's runs from their own triggers, and only bulletins fr
   const botGreen = comment(7, "tip-green: pages.yml run 15 on x passed", "2026-11-25T02:00:00Z", "someone");
   const red = comment(5, "tip-red: pages.yml run 10 on x failure", "2026-11-25T01:00:00Z");
   assert.equal(decide({ run: pages({ id: 20, conclusion: "success" }), deployBranch: DEPLOY, comments: [red, botGreen] }).action, "green", "nor closes the open red");
+});
+
+test("tip-sweep.yml (#7907): the verdict is the `sweep <group>` jobs, never the run's own conclusion", () => {
+  const sweep = (o = {}) => run({ path: ".github/workflows/tip-sweep.yml", event: "schedule", conclusion: "success", ...o });
+  const job = (name, conclusion) => ({ name, conclusion });
+  const none = decide({ run: sweep(), deployBranch: DEPLOY, jobs: [job("Plan the tip sweep", "success")] });
+  assert.deepEqual([none.action, none.reason], ["none", "tip-sweep.yml run 45521203604 swept no group: not a verdict"]);
+  assert.equal(decide({ run: sweep({ conclusion: "failure" }), deployBranch: DEPLOY, jobs: [job("Plan the tip sweep", "failure")] }).action, "none",
+    "a failed plan job is the sweep's own fault, not a tip red");
+  const red = decide({ run: sweep({ conclusion: "failure" }), deployBranch: DEPLOY, jobs: [job("sweep ui", "success"), job("sweep perf-frametime", "failure")] });
+  assert.deepEqual([red.action, red.label, red.workflow], ["red", null, "tip-sweep.yml"], red.reason);
+  const open = [comment(5, "tip-red: tip-sweep.yml run 10 on dc8ebfdc failure")];
+  const green = decide({ run: sweep({ id: 20 }), deployBranch: DEPLOY, comments: open, jobs: [job("sweep perf-frametime", "success")] });
+  assert.equal(green.action, "green", green.reason);
+  assert.equal(decide({ run: sweep({ id: 21 }), deployBranch: DEPLOY, comments: open, jobs: [job("sweep a", "success"), job("sweep b", "cancelled")] }).action, "none",
+    "a sweep with a cancelled group is not a green");
+  assert.equal(decide({ run: sweep({ event: "push" }), deployBranch: DEPLOY, jobs: [job("sweep a", "failure")] }).action, "none", "schedule / dispatch only");
+});
+
+test("#9366: a sweep job that timed out with 0 failed is INCONCLUSIVE, never RED; a real failure beside it still reds", () => {
+  // Job 147188342729 (sweep circuits): GitHub concluded `failure`, the log closed on a clean timeout.
+  const LOG = ["[04:24:42] = UNFINISHED 1 (killed mid-test):", "[04:24:42] = run timedout  (121/225 done, 0 failed, 0 skipped)"].join("\n");
+  assert.equal(timedOutClean(LOG), true);
+  assert.equal(timedOutClean("[04:24:42] = run timedout  (121/225 done, 2 failed, 0 skipped)"), false, "a timeout with failures is a red");
+  assert.equal(timedOutClean("[x] x FAIL 3/9 a.spec.js › t\n= run timedout  (9/9 done, 0 failed, 0 skipped)"), false, "a FAIL row anywhere is a red");
+  assert.equal(timedOutClean("= run failed (3/9 done, 1 failed)"), false);
+  const sweep = (o = {}) => run({ path: ".github/workflows/tip-sweep.yml", event: "schedule", conclusion: "failure", ...o });
+  const job = (name, conclusion, o = {}) => ({ name, conclusion, ...o });
+  const v = decide({ run: sweep(), deployBranch: DEPLOY, jobs: [job("sweep hooks", "success"), job("sweep circuits", "failure", { timedOutClean: timedOutClean(LOG) })] });
+  assert.equal(v.action, "inconclusive", v.reason);
+  assert.equal(v.label, null);
+  assert.equal(v.reason, `INCONCLUSIVE: tip-sweep.yml run 45521203604 on ${SHA.slice(0, 8)}: sweep circuits timed out with 0 failed (not a tip verdict)`);
+  const open = [comment(5, "tip-red: tip-sweep.yml run 10 on dc8ebfdc failure")];
+  assert.equal(decide({ run: sweep({ id: 20 }), deployBranch: DEPLOY, comments: open, jobs: [job("sweep circuits", "failure", { timedOutClean: true })] }).action, "inconclusive",
+    "a clean timeout never closes an open red either");
+  const mixed = decide({ run: sweep(), deployBranch: DEPLOY, jobs: [job("sweep circuits", "failure", { timedOutClean: true }), job("sweep hooks", "failure")] });
+  assert.equal(mixed.action, "red", mixed.reason);
+  assert.equal(decide({ run: sweep(), deployBranch: DEPLOY, jobs: [job("sweep circuits", "failure")] }).action, "red", "an unread log is judged red");
 });

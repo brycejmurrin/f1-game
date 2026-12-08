@@ -348,6 +348,12 @@ window.PhysicsConsts.tyrePeakX = function tyrePeakX(rear) {
   if (typeof TyreModel === "undefined") return Math.PI / 2;
   return (rear ? TyreModel.CURVE_PEAK_X : TyreModel.CURVE_PEAK_X_F) || Math.PI / 2;
 };
+// Contact SEVERITY on the pace-normalised scale (#9202): closing speed v (m/s) at pace
+// floor k (G.pace.k = max(PACE, 0.05)), anchored at the slider default the impacts
+// were calibrated at (notch 11), so a default-pace hit scores v itself and the same
+// shunt scores the same at any OVERALL SPEED. collide.js and debris-pools.js read it.
+window.PhysicsConsts.SEV_PACE_REF = Math.pow(1.06, -3);
+window.PhysicsConsts.paceSev = (v, k) => v * (window.PhysicsConsts.SEV_PACE_REF / k);
 // The difficulty row (#7883 R6): an unknown key (an imported file) reads NORMAL.
 window.PhysicsConsts.diffRow = (key) => window.PhysicsConsts.DIFF[key] || window.PhysicsConsts.DIFF.normal;
 // The top of that ladder: the fastest pace scale ANY level reaches with its

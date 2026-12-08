@@ -1,5 +1,15 @@
 # Ceiling history — the module-size ratchet, 2026-08 → 2026-09-03
 
+## 2026-12-07 — PR #9002 (cursor/tuner-g-latches-7a7b): G envProbeOff/perChunkOff getters for lighting tuner (#7927 m4b)
+
+`js/game.js codeLines` 5580 → **5581** (+1). Deliberate raise past the absorb: read-only `envProbeOff` / `perChunkOff` getters on `G` for tuner `gateNote`.
+`js/game.js gMembers` 280 → **282** (+2). Deliberate raise past the absorb: same two façade getters.
+`js/game.js lines` 9720 → **9722** (+2). Deliberate raise past the absorb: same two façade getters.
+`(tree) assertPins` 8528 → **8529** (+1). Deliberate raise past the absorb: `light-store-perchunk-pin` pins both getters on `js/game.js`.
+`(tree) assertPinsAll` 11000 → **11001** (+1). Deliberate raise past the absorb: same pin.
+`(tree) eagerCodeBytes` 4020695 → **4020777** (+82). Deliberate raise past the absorb: the two getter lines in eager `js/game.js`.
+Fragment: `ratchets.d/cursor--tuner-g-latches-7a7b.json`.
+
 ## 2026-12-06 — PR #<n> (cursor/output-read-profile-path-54dd06): 8839 output_read profile + artifact.path
 
 `(tree) assertPins` 8520 → **8522** (+2). Deliberate raise past the absorb: unit tests for profile `output_read` and native compact `structuredContent.artifact.path`.
@@ -4366,3 +4376,9 @@ Human step: `ratchet-raise`.
 `(tree) eagerScripts` 294 → **295** (+1). The phone 150% packer moves into `js/ui/hud-layout-pack.js`, which loads before `hud-layout.js` so `HudLayout` can destructure `HudLayoutPack` at eval. eagerScripts is exact (slack 0, no absorb). Bryce, 11:10 PM PT Dec 5: "Yes, ratchet-raise eagerScripts 294 to 295 for #7923 m7" (https://github.com/brycejmurrin/f1-game/issues/7923#issuecomment-7453493025). Fragment: `ratchets.d/cursor--hud-layout-pack-146271.json`. Human step: `ratchet-raise`.
 
 `(tree) eagerCodeBytes` 4026017 → **4026601** (+584). The verbatim move's net is the IIFE wrapper. Inside the 5000-byte absorb, so this metric is not a separate raise. `js/ui/hud-layout.js` lines 1448 → 1270 (−178) in the same fragment.
+
+## 2026-12-07 — cursor/hud-fit-362b: #7923 m2a HudFit eager carve
+
+`(tree) eagerScripts` 295 → **296** (+1). The wide fit pass moves into `js/ui/hud-fit.js`, which loads before `hud.js` so `GameHud.create` can call `HudFit.create` at eval. eagerScripts is exact (slack 0, no absorb). The same carve wave already raised this slot once for HudLayoutPack (#7923 m7, Bryce 11:10 PM PT Dec 5: https://github.com/brycejmurrin/f1-game/issues/7923#issuecomment-7453493025). Fragment: `ratchets.d/cursor--hud-fit-362b.json`. Human step: `ratchet-raise`.
+
+`(tree) eagerCodeBytes` 4021411 → **4023859** (+2448). The verbatim move's net is the IIFE wrapper plus the `fitLets` prefixes a strict script needs so the shared lets stay one binding (the fit's own `const live` is the CSS zoom, so the bag cannot share that name). Inside the 5000-byte absorb, so this metric is not a separate raise. `js/ui/hud.js` lines 2258 → 1506 and codeLines 1447 → 1000 in the same fragment.

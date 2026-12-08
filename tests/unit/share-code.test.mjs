@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ensureM4 } from "../helpers/mat4-vm.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 const SRC = "js/ui/share-code.js";
 const j = (v) => JSON.parse(JSON.stringify(v));
 
@@ -107,7 +108,7 @@ test("livery encode/decode keeps colours", () => {
 
 test("a fully customized editor livery round-trips every optional paint field", () => {
   const editor = fs.readFileSync(path.join(ROOT, "js/garage/setup-sheet.js"), "utf8");
-  const ctx = vm.createContext({ hexToArr: () => [0.2, 0.4, 0.6] });
+  const ctx = vm.createContext({ hexToRgb: () => [0.2, 0.4, 0.6] });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/car/liveries.js"), "utf8"), ctx, { filename: absSrc("js/car/liveries.js") });
   vm.runInContext(editor.slice(editor.indexOf("const LIV_DRAFT_COLORS"), editor.indexOf("const LIV_ROW_HINT")) +
     editor.slice(editor.indexOf("function livDraftTo("), editor.indexOf("function csTabId(")), ctx, { filename: absSrc("js/garage/setup-sheet.js") });
@@ -641,11 +642,7 @@ test("failed completion marker leaves durable pending recovery; failed Undo mark
 test("UNDO of a setup code on an empty store leaves the key absent, not pinned to the garage default (#2191)", () => {
   const { ShareCode, sandbox } = harness();
   const disk = new Map();
-  sandbox.localStorage = {
-    getItem: (k) => (disk.has(k) ? disk.get(k) : null),
-    setItem: (k, v) => disk.set(k, String(v)),
-    removeItem: (k) => disk.delete(k),
-  };
+  sandbox.localStorage = makeStorage(disk);
   sandbox.Log = { warn() {}, info() {}, debug() {}, error() {}, enabled: () => false };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);

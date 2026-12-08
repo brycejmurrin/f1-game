@@ -10,7 +10,7 @@ import { makeFlags } from "../lib/cli-args.mjs";
 import { launchChromium, shutdown, startStaticServer } from "../lib/harness.mjs";
 import { chromiumArgsForBackend } from "../shot/probe-page.mjs";
 import { SCREENS } from "./menu-screens.mjs";
-import { loadDeferral } from "./flows/core.mjs";
+import { loadDeferral, DEFER_HINT } from "./flows/core.mjs";
 import { validateScenario } from "./explorer/core.mjs";
 import { MODE_TITLES, MISSIONS, MISSION_REPLAY_BOUNDS, missionBrief, missionReplayOutcome, missionReplayPlan, missionRunDirectory } from "./explorer/catalog.mjs";
 import { explore } from "./explorer/modes.mjs";
@@ -46,7 +46,7 @@ Flags: --device "iPhone 13" --settings FILE  # descriptor + baseline; no inferre
 --group-unmapped (summarize, or inspect --summary): list unmapped controls by stable group id (status stays unknown).
 Browser-free commands: --help, --list, brief, report, summarize, and named replay --dry-run. Native motion; isolated saves.
 Reports distinguish guided missions from exported blind Browser Use briefs.
-Exit 0: probes completed (inspect advisories); 1: failed probe; 2: invalid invocation; 75: deferred (load >= 3 or browser lock held), retry later.
+Exit 0: probes completed (inspect advisories); 1: failed probe; 2: invalid invocation; 75: deferred (load >= 3 or browser lock held: a tooling-fast floor or a browser run holds the box; wait for its \`wait:\` line, then retry once).
 `;
 const FLAGS = ["--device", "--settings", "--out", "--url", "--modes", "--scenario", "--max-shots", "--max-attempts", "--track", "--frac", "--repro", "--reference", "--mission", "--timeout-seconds", "--dry-run", "--scene-views", "--scene-backend", "--screen", "--selector", "--styles", "--viewports", "--roundtrip", "--audit", "--touch", "--boot", "--safe", "--summary", "--group-unmapped", "--list", "--help"];
 const NAMED_REPLAY_FLAGS = new Set(["--mission", "--out", "--max-shots", "--timeout-seconds", "--dry-run", "--list", "--help"]);
@@ -230,7 +230,7 @@ export async function main(argv = process.argv.slice(2)) {
   const source = opts.command === "inspect" ? await captureAuditSource(ROOT) : null;
   const busy = loadDeferral(); if (busy) throw busy;
   const { acquireLock, releaseLock } = await import("../mcp/apex-tools-mcp.mjs");
-  const refused = acquireLock("ui-explorer"); if (refused) throw deferral(`Browser occupied: ${JSON.stringify(refused)}`);
+  const refused = acquireLock("ui-explorer"); if (refused) throw deferral(`Browser occupied: ${JSON.stringify(refused)} (${DEFER_HINT})`);
   let browser;
   try {
     if (plan) {

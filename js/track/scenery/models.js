@@ -398,8 +398,8 @@ const TrackModels = (function () {
       // 30 cells 1.6 m under the hairpin). In a patch the road hit, a cell
       // must also clear the road's footprint height-blind, centre and corners.
       // A patch the road missed keeps the old per-cell test exactly.
-      const onRoad = hit === false && ctx.onRoad
-        ? (q, c) => ctx.onRoad(c[0], c[2], 0) || q.some((p) => ctx.onRoad(p[0], p[2], 0))
+      const onRoad = hit === false && ctx.onTrack
+        ? (q, c) => ctx.onTrack(c[0], c[2], 0) || q.some((p) => ctx.onTrack(p[0], p[2], 0))
         : () => false;
       const cuts = [gap];
       const rails = ctx.rails || [];
@@ -749,7 +749,8 @@ const TrackModels = (function () {
   //   Low-poly architecture reads real by silhouette and shadow-catching depth: bevel/chamfer the
   //     corners, recess the windows and give frames real depth, keep detail where it is seen
   //     (creativebloq.com how-make-low-poly-buildings-games; 80.lv tips-on-creating-stylized-3d-content).
-  const HI_NEAR = 45;
+  let HI_NEAR = 45;
+  try { const n = GfxQuality.LodLadder.nearM; if (n) HI_NEAR = n[2]; } catch (_) {}
   function propsHi(track) {
     const f = track && track._detailFeatures;
     return !!(f && f.propsHi);

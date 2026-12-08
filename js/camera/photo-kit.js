@@ -13,7 +13,7 @@ const PhotoKit = (function () {
   const MAX_MARKS = 12;        // per track
   const DEPTH_KEY = "apex26.photoDepthFocus";   // Photo Studio's Depth focus row: opt-in, default Off (#6445)
 
-  const fin = (v) => typeof v === "number" && isFinite(v);
+  const fin = M4.isNum;     // js/core/mat4.js — the shared finite-number test
   const clamp = M4.clamp;   // js/core/mat4.js — the shared one
 
   // Three finite coords or null: a NaN mark poisoned FreeCam.place (#4648).
@@ -48,7 +48,7 @@ const PhotoKit = (function () {
       name: String(mark.name || ("Mark " + (list.length + 1))).slice(0, 40),
       eye: eye,
       target: target,
-      fov: clamp(fin(+mark.fov) ? +mark.fov : 60, 20, 110),
+      fov: clamp(fin(+mark.fov) ? +mark.fov : 60, CamTune.FOV_MIN, CamTune.FOV_MAX),
       roll: clamp(fin(+mark.roll) ? +mark.roll : 0, -45, 45),
       t: Date.now(),
     };

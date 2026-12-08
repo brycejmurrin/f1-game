@@ -47,9 +47,10 @@ const KNOWN_UNOWNED = {
   ],
   "js/race/damage.js": [],
   "js/race/lap-record.js": ["live"],   // the newest bag current() hands SimState's sectorValid part: a handle, not race state
-  "js/race/pit-lane.js": ["_lastCue", "tyreCat", "zone", "zoneFor"],
+  "js/race/pit-lane.js": ["_lastCue", "zone", "zoneFor"],
   // the per-step flag/caution/tread memo moved with the STRATEGY half (#7883 R10)
-  "js/race/pit-strategy.js": ["_cautionMemo", "_flagMemo", "_flagStep", "_pitReads", "_treadMemo", "_wetLast"],
+  // …and the tyre catalog row with the own/pick half (#9280)
+  "js/race/pit-strategy.js": ["_cautionMemo", "_flagMemo", "_flagStep", "_pitReads", "_treadMemo", "_wetLast", "tyreCat"],
   "js/race/weather-arc.js": [
     "_grooveH", "_sv", "_sw", "arc", "base", "changeable", "grooveEnd", "memo", "ownT", "plan"
   ],
@@ -68,7 +69,7 @@ const KNOWN_UNOWNED = {
   ],
   "js/physics/debris-pools.js": [
     "_cap", "_carForce", "_cnx", "_cnz", "_furn", "_furnHandles", "_furnS", "_furnSortedFor", "_furnSortedN",
-    "_marbleCap", "_marbles", "_panelHandles", "_panels", "_slots", "_spallCool", "n", "sourcedTotal"
+    "_marbleCap", "_marbles", "_panelHandles", "_panels", "_slots", "_spallCool", "sourcedTotal"
   ],
   "js/physics/collide.js": [
     "_arcL", "_arcNB", "_arcWidth", "_colCbLast", "_colCbRub", "_colShifted", "_colTouched", "motion",
@@ -86,7 +87,7 @@ const KNOWN_UNOWNED = {
   "js/physics/ai-band.js": ["_mode"],
   "js/physics/aero-zones.js": ["zones"],
 };
-const UNOWNED_CEILING = 165;   // lower it when an entry goes; never raise it
+const UNOWNED_CEILING = 164;   // lower it when an entry goes; never raise it
 
 function walkNodes(node, visit, parent) {
   if (!node || typeof node.type !== "string") return;

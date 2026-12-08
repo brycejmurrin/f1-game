@@ -65,10 +65,9 @@ function load(over = {}) {
               // Promotion thresholds and the rescue floor are pace-scaled now,
               // so the façade stub carries the speed scale like the real G.
               PACE: 1, pace: { k: Math.max(1, 0.05) }, vTop: () => 72,
-              trackFrom: over.trackFrom || (() => ({ s: 100, x: 0 })),
               worldFromTrack: over.worldFromTrack || (() => ({ x: 0, z: 0 })),
               rescuePlayer: () => {}, smp: {} };
-  const sim = IncidentSim.create(G);
+  const sim = IncidentSim.create(G, null, { trackFrom: over.trackFrom || (() => ({ s: 100, x: 0 })) });
   return { sim, cars, promoted, launched, demoted, G };
 }
 
@@ -376,8 +375,8 @@ test("an AI car spun round but still sliding forwards is handed back driving for
   vm.runInContext(SRC + "\nglobalThis.IncidentSim = IncidentSim;", ctx);
   const car = { human: false, s: 500, x: 0, speed: 40, vLat: 0, yawRateCur: 0, head: 0, px: 0, pz: 500, prog: 500 };
   const G = { cars: [car], track: { total: 5000 }, smp: {}, PACE: 1, pace: { k: Math.max(1, 0.05) }, vTop: () => 72, lapsTarget: 5, raceT: 10,
-    trackFrom(px, pz) { return { s: pz, x: -px }; }, worldFromTrack(s, x) { return { x: -x, z: s }; } };
-  const IS = ctx.IncidentSim.create(G);
+    worldFromTrack(s, x) { return { x: -x, z: s }; } };
+  const IS = ctx.IncidentSim.create(G, null, { trackFrom(px, pz) { return { s: pz, x: -px }; } });
   IS.notifyWall(car, 1, 999);
   IS.preStep(1 / 60);
   assert.equal(IS.owns(car), true, "the wall strike hands the car to Rapier");
@@ -635,4 +634,75 @@ test("a world-generation handback frees the full budget for the replacement worl
   sim.preStep(1 / 60);
   assert.equal(sim.status().owned, 8);
   assert.deepEqual(promoted, Array.from({ length: 16 }, (_, i) => i));
+});
+
+// ── #9202 row 7 (Gardener #9195): characterization pins for the track-sample scratch ──
+// incident-sim samples the road at four sites (the launch heading, the in-window AI
+// tangent speed, the handback tangent and rescueAI's placement). These pin what each
+// reads off a SKEWED tangent (0.6, 0, 0.8), so moving the scratch off G.smp must place
+// and orient the car exactly as before: the rescue placement round trip and the
+// handback speed projection.
+function skewHarness() {
+  const TX = 0.6, TZ = 0.8;
+  const io = { pose: null, launched: null };
+  const ctx = { console, Math, Number, Map, Set, Array, Object, JSON, PhysicsConsts };
+  ctx.globalThis = ctx;
+  ctx.Log = { info() {}, debug() {}, warn() {} };
+  ctx.localStorage = { getItem() { return null; } };
+  vm.createContext(ctx);
+  vm.runInContext(readFileSync(join(ROOT, "js/core/mat4.js"), "utf8") + "; this.M4 = M4;", ctx, { filename: absSrc("js/core/mat4.js") });
+  ctx.Tracks = { sample(track, s, o) { o.t = [TX, 0, TZ]; o.p = [0, 0, s]; o.r = [TZ, 0, -TX]; o.hw = 7; return o; }, wallAt() { return 20; } };
+  ctx.RaceControl = { lineTransition() { return null; }, isOut: (c) => !!(c.finished || c.retired) };
+  ctx.DebrisWorld = { active: () => true, rapierReady: () => true, worldGen: () => 1,
+    promoteCarDynamic(i, lin) { io.launched = lin; return true; }, demoteCarKinematic() {}, carBodyPose() { return io.pose; } };
+  vm.runInContext(readFileSync(join(ROOT, "js/physics/contact-geometry.js"), "utf8"), ctx, { filename: absSrc("js/physics/contact-geometry.js") });
+  vm.runInContext(SRC + "\nglobalThis.IncidentSim = IncidentSim;", ctx, { filename: absSrc("js/physics/incident-sim.js") });
+  const car = { human: false, s: 500, x: 6.8, speed: 40, vLat: 0, yawRateCur: 0, head: 0, px: -6.8, pz: 500, prog: 500 };
+  const worldFromTrack = (s, x) => ({ x: -x, z: s });
+  const trackFrom = (px, pz) => ({ s: pz, x: -px });
+  const G = { cars: [car], track: { total: 5000 }, smp: {}, PACE: 1, pace: { k: 1 }, vTop: () => 72, lapsTarget: 5, raceT: 10,
+    worldFromTrack };
+  const IS = ctx.IncidentSim.create(G, null, { trackFrom });
+  return { IS, car, io, TX, TZ, worldFromTrack, trackFrom };
+}
+
+test("#9202 pin: the launch heads along the sampled tangent, not the AI's grid head", () => {
+  const { IS, car, io, TX, TZ } = skewHarness();
+  IS.notifyWall(car, 1, 999);
+  IS.preStep(1 / 60);
+  assert.equal(IS.owns(car), true);
+  const lin = io.launched;
+  assert.ok(lin && Math.abs(Math.atan2(lin.x, lin.z) - Math.atan2(TX, TZ)) < 1e-12,
+    `launch direction ${lin && Math.atan2(lin.x, lin.z)} vs tangent ${Math.atan2(TX, TZ)}`);
+});
+
+test("#9202 pin: rescueAI round trip — an inverted AI comes back inside the road, on the tangent", () => {
+  const { IS, car, io, TX, TZ, worldFromTrack, trackFrom } = skewHarness();
+  IS.notifyWall(car, 1, 999);
+  IS.preStep(1 / 60);
+  // Upside down (180 deg about X: up.y = -1), at rest where it launched.
+  for (let k = 0; k < 400 && IS.owns(car); k++) {
+    io.pose = { x: -6.8, y: 0.5, z: 500, qx: 1, qy: 0, qz: 0, qw: 0, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, sleeping: true };
+    IS.postStep(1 / 60);
+  }
+  assert.equal(IS.owns(car), false, "handed back");
+  assert.equal(car.x, 7 - 1.5, "clamped to hw - 1.5 off the sampled half-width");
+  assert.equal(car.head, Math.atan2(TX, TZ), "faces the sampled tangent");
+  assert.equal(car.speed, 14, "the pace-scaled restore floor (14 * pace.k)");
+  assert.deepEqual({ x: car.px, z: car.pz }, worldFromTrack(car.s, car.x), "posed through worldFromTrack");
+  assert.deepEqual(trackFrom(car.px, car.pz), { s: car.s, x: car.x }, "and back: the placement round-trips");
+  assert.deepEqual([car.vLat, car.yawRateCur, car.offT, car.stuckT, car.rescueT], [0, 0, 0, 0, 0]);
+});
+
+test("#9202 pin: an upright AI handback projects the body velocity on the sampled tangent", () => {
+  const { IS, car, io, TX, TZ } = skewHarness();
+  IS.notifyWall(car, 1, 999);
+  IS.preStep(1 / 60);
+  const VX = 6, VZ = 20;   // 18 + 16 = 22 m/s along the (0.6, 0.8) tangent
+  for (let k = 0; k < 400 && IS.owns(car); k++) {
+    io.pose = { x: -6.8, y: 0.5, z: 500, qx: 0, qy: 0, qz: 0, qw: 1, vx: VX, vy: 0, vz: VZ, wx: 0, wy: 0, wz: 0, sleeping: false };
+    IS.postStep(1 / 60);
+  }
+  assert.equal(IS.owns(car), false, "handed back at the window cap");
+  assert.equal(car.speed, VX * TX + VZ * TZ, "the tangent projection, inside the RETAIN band of a 40 m/s entry");
 });

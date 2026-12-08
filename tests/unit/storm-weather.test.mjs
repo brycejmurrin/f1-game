@@ -13,15 +13,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
-import { ROOT, read } from "../helpers/root.mjs";
-const run = (ctx, f) => vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+import { read } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
+const run = (ctx, f) => loadJs(ctx, f, { constToVar: true });
 
 function context(extra) {
   const rng = makeRng(0x5707);
@@ -47,8 +46,7 @@ function bootArc(hash) {
     raceWeather: "dry", soundOn: false, track: null, announce() {}, applyRaceSettings() {},
     simSeed: () => 1, raceRound: 0, lapsTarget: 3, raceLaps: 3,
     netPlay: { active: () => false },
-    isWetRoad: () => wa.wetness() >= 0.25,
-    initRainDrops: () => P.rainSeed(G.isWetRoad() && !isRaining()),
+    wxArc: { isWetRoad: () => wa.wetness() >= 0.25, isWetAt: () => false, seedDrizzle: () => P.rainSeed(G.wxArc.isWetRoad() && !isRaining()) },
   });
   wa = ctx.WeatherArc.create(G, { isTimeTrial: () => false, isQuali: () => false });
   const drops = () => { P.rainUpdate(1 / 60, [0, 1.2, 0], isRaining()); drawn = 0; P.draw(); return drawn; };
@@ -83,7 +81,7 @@ function walk(from, to, dur) {
   for (let t = 0; t < dur * 4; t += 0.1) {
     B.wa.tick(0.1);
     if (stages[stages.length - 1] !== B.G.raceWeather) stages.push(B.G.raceWeather);
-    if (B.G.isWetRoad()) peak[B.G.raceWeather] = Math.max(peak[B.G.raceWeather] || 0, B.drops());
+    if (B.G.wxArc.isWetRoad()) peak[B.G.raceWeather] = Math.max(peak[B.G.raceWeather] || 0, B.drops());
     if (!B.wa.arc) break;
   }
   return { stages, peak, B };

@@ -146,12 +146,11 @@ const Dom = (function () {
   // is not a positive finite number — null, a DNF, a string, 0 — returns
   // `empty`, which the caller chooses (results.js wants null so a missing cell
   // stays blank; telemetry.js wants "—").
-  function fmtLap(t, empty = null) {
-    if (typeof t !== "number" || !isFinite(t) || t <= 0) return empty;
-    const ms = Math.round(t * 1000), m = Math.floor(ms / 60000);   // round first: never "1:60.000"
-    const r = (ms - m * 60000) / 1000;
-    const secs = `${r < 10 ? "0" : ""}${r.toFixed(3)}`;
-    return m ? `${m}:${secs}` : r.toFixed(3);
+  function fmtLap(t, e = null, d = 3, m0 = false) {
+    if (typeof t !== "number" || !isFinite(t) || t <= 0) return e;
+    const k = 10 ** d, u = Math.round(t * k), m = Math.floor(u / 60 / k), r = (u - m * 60 * k) / k;
+    const s = (r < 10 ? "0" : "") + r.toFixed(d);
+    return m0 || m ? m + ":" + s : r.toFixed(d);
   }
 
   // A RACE-LENGTH clock: 1:32:14.530 past the hour, 59:59.999 under it (no
@@ -219,6 +218,22 @@ const Dom = (function () {
     return fallback;
   }
 
-  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf };
+  // aria-pressed from a truthy state: "true" / "false", one spelling (#6455 row 5).
+  // A plain write every call, like the copies it replaces; a null element throws.
+  function paintPressed(node, on) {
+    node.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+
+  // A tab or chip row's arrow keys (#6455 row 1): ArrowRight / ArrowLeft wrap,
+  // Home / End jump; any other key returns null and the caller lets it pass.
+  function rovingStep(key, at, count) {
+    if (key === "ArrowRight") return (at + 1) % count;
+    if (key === "ArrowLeft") return (at - 1 + count) % count;
+    if (key === "Home") return 0;
+    if (key === "End") return count - 1;
+    return null;
+  }
+
+  return { el, h, writer, paintFold, fmtLap, fmtRaceClock, fmtGap, isDesktop, safeInsets, FOCUSABLE, oneOf, paintPressed, rovingStep };
 })();
 Object.freeze(Dom);

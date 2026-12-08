@@ -184,8 +184,7 @@
       // Frame helper early: pit/S/F props use sl(); also needed so keep-outs
       // below register BEFORE the global forest pass (fold clips: Kleine
       // forestEdge crowns through the pit shed in world XZ).
-      const shift = TrackSpace.sceneryOriginDelta(api.def);
-      const sl = (f) => (f + Math.round((1 - shift) * 1e4) / 1e4) % 1;
+      const sl = (f) => (f + CircuitKit.startFrac(api.def)) % 1;
       if (typeof indexSolid === "function") {
         // Pit offices + garage row + scrutineering shed (racing-seam via sl).
         indexSolid(sl(0.955), sl(0.065), 1, 10, 28);

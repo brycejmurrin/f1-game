@@ -50,11 +50,32 @@ const LoopHealth = (() => {
   // #5899: a reload latch is stamped "<ms>:<strikes>" and lapses at boot after 3^strikes days; "0:<n>" = lapsed
   // A context-loss latch has no stamp: it is kept until RESET (renderer-picker.js clears it)
   const LATCH_KEY = "apex26.stallLatch";
+  // THE LIGHTER-RENDERER LATCH (#6454 row 3): the one owner of apex26.envProbeOff / apex26.perChunkOff. A visible
+  // context loss (GLX, TLX) and reload() hold both, game.js reads them once at boot, a slider 0 -> >0 (LightTuneEdit),
+  // __apex.envProbe() and latchLapse() release them. WGX keeps its own two writes (frozen, D-049). Storage calls stay
+  // raw: every caller keeps its own try, so blocked storage throws exactly where it did before.
+  // Each write names its key through a literal const, so save-schema-registry's scan resolves it.
+  const ENV_PROBE_KEY = "apex26.envProbeOff", PER_CHUNK_KEY = "apex26.perChunkOff";
+  const GFX_LATCH = Object.freeze({ envProbeOff: ENV_PROBE_KEY, perChunkOff: PER_CHUNK_KEY });
+  const LATCH_OPS = {
+    envProbeOff: { hold() { localStorage.setItem(ENV_PROBE_KEY, "1"); }, release() { localStorage.removeItem(ENV_PROBE_KEY); } },
+    perChunkOff: { hold() { localStorage.setItem(PER_CHUNK_KEY, "1"); }, release() { localStorage.removeItem(PER_CHUNK_KEY); } },
+  };
+  function latchKey(name) {
+    if (!Object.hasOwn(GFX_LATCH, name)) throw new Error(`LoopHealth.gfxLatch: unknown latch ${name}`);
+    return GFX_LATCH[name];
+  }
+  const gfxLatch = Object.freeze({
+    keys: GFX_LATCH,
+    held: (name) => localStorage.getItem(latchKey(name)) === "1",
+    hold: (name) => { latchKey(name); LATCH_OPS[name].hold(); },
+    release: (name) => { latchKey(name); LATCH_OPS[name].release(); },
+  });
   function latchLapse(t) {
     try {
       const m = String(localStorage.getItem(LATCH_KEY) || "").split(":"), at = +m[0], n = +m[1] || 1;
       if (!(at > 0 && t - at > 864e5 * Math.pow(3, n))) return false;
-      localStorage.removeItem("apex26.envProbeOff"); localStorage.removeItem("apex26.perChunkOff");
+      gfxLatch.release("envProbeOff"); gfxLatch.release("perChunkOff");
       localStorage.setItem(LATCH_KEY, "0:" + n);
       return true;
     } catch (_) { return false; }
@@ -113,12 +134,12 @@ const LoopHealth = (() => {
   // Race entry uses #loading; garage / race-settings sheets and MenuTeardown quit
   // cover share the relaxed reload budget (#3510 / live garage-close repro).
   function skipReloadOnSoftwareRaster() {
-    try { return typeof PerfGov !== "undefined" && PerfGov.isSoftware(); }
+    try { return typeof PerfGov !== "undefined" && PerfGov.softwareRaster(); }
     catch (_) { return false; }
   }
   function reloadAlreadyLatched() {
     try {
-      return localStorage.getItem("apex26.envProbeOff") === "1" && localStorage.getItem("apex26.perChunkOff") === "1";
+      return gfxLatch.held("envProbeOff") && gfxLatch.held("perChunkOff");
     } catch (_) { return false; }
   }
   // Countdown, pit intro and the first race presents after the loading cover drops.
@@ -170,7 +191,7 @@ const LoopHealth = (() => {
     }
     stallReloads++; stallAct = "reload";
     try {
-      localStorage.setItem("apex26.envProbeOff", "1"); localStorage.setItem("apex26.perChunkOff", "1");
+      gfxLatch.hold("envProbeOff"); gfxLatch.hold("perChunkOff");
       localStorage.setItem(LATCH_KEY, Date.now() + ":" + ((+String(localStorage.getItem(LATCH_KEY) || "").split(":")[1] || 0) + 1));
     } catch (_) { /* blocked storage: the reload still lands on the menu */ }
     Log.warn("game", `stall watchdog: still glacial after the shed (worst ${Math.round(worstMs)} ms) — reloading to the menu`);
@@ -201,6 +222,7 @@ const LoopHealth = (() => {
 
   return {
     noteSync,
+    gfxLatch,
     // A frame finished: pay the run back and stamp the heartbeat
     clean() {
       run = 0;

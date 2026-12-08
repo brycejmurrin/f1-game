@@ -45,8 +45,7 @@ function loadStore({
     get state() { return "race"; },
     get gfx() { return gfx; },
     applyRaceSettings: () => {},
-    isWetRoad: () => weather === "wet" || weather === "rain",
-    initRainDrops: () => {},
+    wxArc: { isWetRoad: () => weather === "wet" || weather === "rain", isWetAt: () => false, seedDrizzle: () => {} },
   };
   const ctx = vm.createContext({
     window: { LightPresets: presets },
@@ -163,6 +162,8 @@ test("per-chunk lamps: every half shares ONE gate, and it is autoShed", () => {
   // switching it off — off handed a struggling device the popping global set.
   assert.match(src, /_pcShed >= 1 \? Math\.min\(0\.3,/,
     "autoShed 1 caps PER-CHUNK LAMPS at 0.3 rather than turning it off");
+  assert.match(src, /get envProbeOff\(\) \{ return _envProbeOff; \}[\s\S]{0,80}get perChunkOff\(\) \{ return _perChunkOff; \}/,
+    "the lighting tuner reads these G getters, not apex26 latch keys in storage");
 
   // And the knob's own explanation has to describe the gate that actually runs.
   const tuner = readFileSync(join(ROOT, "js/lighting/tuner-panel.js"), "utf8");

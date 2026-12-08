@@ -86,7 +86,8 @@ function assetLoader(overrides = {}, { gfxHi = false } = {}) {
   vm.createContext(sandbox);
   seedLog(sandbox);
   if (gfxHi) vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/gfx-hi.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/gfx-hi.js") });
-  // PackDecode (LAZY_PACK_DECODE, #8014 m2) resident, as after its door resolved on the page.
+  // PngStripCore then PackDecode (LAZY_PACK_DECODE, #8014 m2, #7926 m11) resident, as after the door.
+  vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/strip.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/strip.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/pack-decode.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/pack-decode.js") });
   vm.runInContext(fs.readFileSync(path.join(ROOT, "js/render/shared/assets.js"), "utf8"), sandbox, { filename: absSrc("js/render/shared/assets.js") });
   return sandbox.Assets;
@@ -117,6 +118,32 @@ test("a remembered pack index starts the named model fetch before the manifest r
   releaseManifest();
   assert.equal(await pending, 0, "a body that is not an AX26 model resolves as a miss, not a throw");
   assert.equal(urls.filter((u) => u.includes("models/box.bin")).length, 1, "a matching md5 reuses the early body");
+});
+
+test("a circuit switch drops models only the circuits before the last two named (#9038)", async () => {
+  // _models kept every visited circuit's decoded arrays for the session. The
+  // last two sets stay resident (a prefetch can overlap a build); older go.
+  const md5 = "b".repeat(32);
+  const models = {};
+  for (const id of ["a1", "shared", "b1", "c1"]) models[id] = { file: "models/" + id + ".bin", md5 };
+  const assets = assetLoader({
+    fetch: (url) => String(url).endsWith("manifest.json")
+      ? Promise.resolve({ ok: true, json: async () => ({ models }) })
+      : Promise.reject(new Error("seeded models must not be fetched: " + url)),
+  });
+  const rec = () => ({ pos: new Float32Array(3), idx: new Uint16Array(3) });
+  // seedModels stands in for a decoded fetch (the worker's route), circuit by circuit.
+  assets.seedModels({ a1: rec(), shared: rec(), c1: rec() });
+  assert.equal(await assets.loadModelsFor('bakedModel("a1"); bakedModel("shared")'), 2);
+  assert.equal(assets.modelSync("c1"), null, "a model no recent circuit named is dropped");
+  assets.seedModels({ b1: rec() });
+  assert.equal(await assets.loadModelsFor('bakedModel("b1")'), 1);
+  assert.ok(assets.modelSync("a1"), "the previous circuit's set stays while the next one loads");
+  assets.seedModels({ c1: rec() });
+  assert.equal(await assets.loadModelsFor('bakedModel("c1"); bakedModel("shared")'), 2);
+  assert.equal(assets.modelSync("a1"), null, "circuit A's own model is gone two switches later");
+  assert.ok(assets.modelSync("shared"), "an id the current circuit names again stays");
+  assert.ok(assets.modelSync("b1") && assets.modelSync("c1"));
 });
 
 test("asset loader shares an in-flight manifest across boot consumers", async () => {
@@ -950,9 +977,12 @@ async function tlxPackRig(mock, { nullAsync = false, ls = {} } = {}) {
   const lit = { setMaterialMaps: (m) => calls.bound.push(m) };
   const twoD = class { constructor(w, h) { this.w = w; this.h = h; }
     getContext() { const w = this.w, h = this.h; return { clearRect() {}, drawImage() {}, getImageData: () => ({ data: new Uint8Array(w * h * 4).fill(201) }) }; } };
+  const latchLs = { getItem: (k) => (k in ls ? ls[k] : null) };
+  const latchBox = {};
+  seedTlxUtil(latchBox, latchLs);
   // eslint-disable-next-line no-new-func
-  const M = new Function("Assets", "localStorage", "OffscreenCanvas", `"use strict";\n${SRC}\nreturn TLXMatPack;`)(
-    A, { getItem: (k) => (k in ls ? ls[k] : null) }, twoD);   // TLXUtil: the real one, seeded above
+  const M = new Function("Assets", "localStorage", "OffscreenCanvas", "TLXUtil", `"use strict";\n${SRC}\nreturn TLXMatPack;`)(
+    A, latchLs, twoD, latchBox.TLXUtil);
   const gfx = M.create({ THREE, arrayNearest: false, anisotropy: () => 1, lit: () => lit });
   const place = gfx.maps;
   return { gfx, calls, place: { albedo: place.albedo, normal: place.normal } };

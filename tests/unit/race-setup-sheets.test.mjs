@@ -23,6 +23,7 @@ import { readCssSource } from "../helpers/css-source.mjs";
 import { makeDom } from "../helpers/mini-dom.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const raceCss = () => cssRules(fs.readFileSync(path.join(ROOT, "css/race-setup.css"), "utf8"));
 const menusFamily = () => cssRules(readCssSource("css/menus.css"));
@@ -44,7 +45,7 @@ const RS = RaceSettings();
 function sheet(o = {}) {
   const dom = makeDom();
   const ctx = vm.createContext({
-    document: dom.document,
+    document: dom.document, Screens: screensStub((id) => dom.document.getElementById(id)),
     Log: { info() {}, warn() {} },
     queueMicrotask,
   });
@@ -98,7 +99,7 @@ function sheet(o = {}) {
     GameAudio: {}, Tracks: { LIST },
     SettingRow: { paint() {}, disable() {}, wire() {} },
     DrivingLine: { mode: () => "off", setMode: (v) => v },
-    SeasonCal: { formatLaps: (n) => n, quali: () => false, qualiNext: () => false },
+    SeasonCal: { formatLaps: (n) => n, quali: () => false },
     qualiResults: () => null, openQuali() {}, enableTilt() {},
     getSteerMode: () => "buttons", buildStandings() {}, raceIntro: (go) => go(),
     // game.js's predicate, shaped as game.js builds it (one-off: the grid rule, not TT, not a real race)

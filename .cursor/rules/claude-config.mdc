@@ -47,11 +47,13 @@ mentions a rule never trips it; a command they cannot tokenise is refused.
   replacing a label list, a `decision:` body, merge / auto-merge, refs, contents,
   settings, and any `/actions/` write but the orchestrator's re-run, dispatch or `-X POST …/runs/<id>/cancel`, Bryce
   2026-12-01; never force-cancel); other `gh api` REST writes pass,
-  the agents' write route since the GitHub MCP retired (owner decision 2026-11-30); and for a subagent (payload `agent_id`) a browser run or a write to a guard file. It exports `APEX_SUBAGENT=1`
-  into a subagent's interpreter commands, and `launchChromium` (`tools/lib/harness.mjs`) refuses under it.
+  the agents' write route since the GitHub MCP retired (owner decision 2026-11-30); and for a subagent (payload `agent_id`) a browser run or a write to a guard file. A subagent's interpreter
+  command must start with `export APEX_SUBAGENT=1` alone on its first line (the agent cards say so), else it is refused
+  with the exact resend; the hook never rewrites a command (#9348). `launchChromium` (`tools/lib/harness.mjs`) refuses under it.
   `mcp-browser-guard.sh` judges an MCP call on its name and input (`apex_eval {vm:true}`, `debugger_node_test`,
-  a tree-kind `apex_job_start` are no browser): a subagent never drives one, and the main session opens none beside a
-  live Playwright run. `github-mcp-guard.sh` refuses a session merge or arm, an `issue_write` labels list that
+  a tree-kind `apex_job_start`, `debugger_targets` and the js-debugger read-backs are no browser): a subagent never drives
+  one, the main session opens none beside a live Playwright run, and a browser-use call waits while the browser lock is
+  held or a browser job runs (`debug-chrome.mjs occupant`). `github-mcp-guard.sh` refuses a session merge or arm, an `issue_write` labels list that
   differs from the live labels by anything but ONE name, then the same label and `decision:` body rules as
   `bash-guard.sh`, from one table (`github_rules.py`, #8360 row 9), a run cancel, re-run or
   `ci.yml` / `pages.yml` dispatch from any session but the orchestrator (skill `steward` §CI), and an unparsable guarded call (the draft→ready flip

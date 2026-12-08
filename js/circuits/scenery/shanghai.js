@@ -143,7 +143,7 @@
       // the T1-T3 snail. Pit complex, Yu lakes, snail runoff and the lotus
       // secondary stand must go through sl() or they land a sector late.
       // Engine pit complex on side +1; main stand on side -1.
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
+      const SL = CircuitKit.startFrac(api.def);
       const sl = (f) => (((f + SL) % 1) + 1) % 1;
 
       (function pitBuilding() {
@@ -573,7 +573,7 @@
         for (const alongT of [-40, -20, 0, 20, 40]) {
           for (const sideOff of [-60, -30, 0, 30, 60]) {
             const q = vadd(vadd(a0.c, a0.t, alongT), a0.r, sideOff);
-            const g = terrainYAt(q[0], q[2]);
+            const g = terrainYAt(q[0], q[2]);   // raw on purpose: 2400 m horizon pad probe, not a foot (#7874)
             if (g != null) hi = Math.max(hi, g);
           }
         }
@@ -608,7 +608,7 @@
         }
 
         const seatXZ = (p) => {
-          const g = terrainYAt(p[0], p[2]);
+          const g = terrainYAt(p[0], p[2]);   // raw on purpose: far-pad seat probe; groundAt would count falloffs (#7874)
           if (g != null) { p[1] = g; return p; }
           const g2 = groundUnder(p[0], p[2]);
           if (g2 != null) p[1] = g2;

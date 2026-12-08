@@ -1,5 +1,7 @@
 # Claude Code session adapter
 
+> Superseded 2026-12-07: Managed Agents removed (#9105).
+
 `apex_claude_agents` is an additional tool in the existing Apex MCP server. It
 uses Claude Code's authenticated CLI on that server's host. It creates no
 new server, credential store, tunnel, provider session or permission bypass. Transcript retrieval changes only a separately configured reader clone.

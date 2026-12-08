@@ -1,12 +1,18 @@
 /* PhonePadPage — the phone wheel. LCD paint and the controller.html page.
    Elements arrive from the shell; this file never looks an id up. The wire
-   format is PhonePadCodec. The transport session (PhonePad.padSession) stays in
-   phone-pad.js and is called once that file has evaluated. */
+   format is PhonePadCodec. The phone's transport session (padSession) lives here,
+   beside the page that drives it; PhonePad re-exports it for the desktop file's callers. */
 "use strict";
 
 const PhonePadPage = (function () {
   // The wire's bit sets are PhonePadCodec's; re-exported here so no caller changes name.
   const { HELD, DASH, CAM_MENU_HOLD_MS } = PhonePadCodec;
+  const {
+    PROTO, EVENTS, NAV_REPEAT, hudOf, ackOf, encodeSample, encodeEvent, encodeHello, encodeSuspend, decodeEvent,
+    EDGE_MAX_AGE_MS, NAV_MAX_AGE_MS,
+  } = PhonePadCodec;
+  const HEARTBEAT_MS = 100;        // a sample at least this often, moving or not (PhonePad's link acks at it too)
+  const MIN_SAMPLE_GAP_MS = 15;    // and at most ~66 Hz — the sensor's own rate
   const REPEAT_DELAY_MS = 380, REPEAT_RATE_MS = 110;
   const LATCH_KEY_PULSE_MS = 80;  // native keyboard/AT click (detail 0): bounded ON then OFF
 
@@ -91,6 +97,151 @@ const PhonePadPage = (function () {
       el.body.classList.toggle("menu", surface !== "drive");
       el.body.classList.toggle("camera-pad", surface === "camera");
     }
+  }
+
+  // ── phone: the transport-level half ──────────────────────────────────────
+  // Streams samples and edges over an open transport. `src` is the sensor and
+  // button state the page keeps: { roll(), thr(), brk(), held() }. Returns
+  // { sample(), event(k), pump(), close(), stats() }; the page calls sample()
+  // from deviceorientation and on every pedal change, and pump() each frame.
+  // `opts.onHud(h)` receives fresh dash packets; `opts.peerId` (hex) rides the
+  // hello so the game can recognise this page when it re-dials (host() admit).
+  function padSession(transport, src, opts) {
+    opts = opts || {};
+    const T = NetTransport;
+    const now = opts.now || (() => (typeof performance !== "undefined" ? performance.now() : Date.now()));
+    let seq = 0, lastSent = -1e9, sent = 0, haptics = 0, huds = 0, closed = false;
+    let beat = 0, helloPending = false, peerSteer = false, peerAck = false, peerCamera = false, ackAt = -1, openedAt = now();
+    let peerCalibratedPedals = false, peerDriveFence = false;
+    let lastHudSeq = -1, protoWarned = false;
+    let dirty = false;   // a coalesced move awaiting the 15 ms gap
+    const pending = [], sentTimes = new Map();
+    const EDGE_CAP = 24;
+    let expired = 0, rejected = 0, healthState = "unavailable";
+    const canVibrate = () => typeof opts.vibrate === "function" || InputHaptics.navCanVibrate();
+    function flush() {
+      if (closed || transport.status !== "open") return;
+      if (helloPending) helloPending = !transport.send(T.EVENT, encodeHello("pad", canVibrate(), true, opts.peerId, true, true, undefined, now()));
+      while (pending.length) {
+        const edge = pending[0];
+        if (now() - edge.at > (NAV_REPEAT[edge.k] ? NAV_MAX_AGE_MS : EDGE_MAX_AGE_MS)) { pending.shift(); expired++; continue; }
+        if (!transport.send(T.EVENT, encodeEvent(edge.k, edge.at))) break;
+        pending.shift();
+      }
+    }
+    // Sender-clock age of a sample the desktop acknowledged accepting. HUD
+    // receipt alone says nothing about whether the upstream input arrived.
+    function health() {
+      const age = ackAt < 0 ? now() - openedAt : now() - ackAt;
+      healthState = !peerAck ? "unavailable" : age > 1500 ? "reconnecting" : ackAt < 0 ? "waiting" : age > 400 ? "degraded" : age < 250 ? "good" : healthState === "good" ? "good" : "degraded";
+      return { state: healthState, ageMs: ackAt < 0 ? null : Math.max(0, age), touchSupported: peerSteer };
+    }
+    const vibrate = opts.vibrate || ((ms) => { InputHaptics.buzz(ms); });
+    const wireSample = { seq: 0, roll: null, thr: 0, brk: 0, held: 0, steer: undefined, calibratedPedals: undefined, driveEcho: undefined, camera: undefined };
+
+    function send(force) {
+      if (closed || transport.status !== "open") return false;
+      const t = now();
+      // A rate-limited move is COALESCED, not dropped: the next pump() (each rAF)
+      // sends the latest values once the 15 ms gap has passed (audit4 UB4).
+      if (!force && t - lastSent < MIN_SAMPLE_GAP_MS) { dirty = true; return false; }
+      lastSent = t; dirty = false;
+      const cam = peerCamera ? src.camera?.() : null;
+      wireSample.seq = seq++;
+      wireSample.thr = src.thr();
+      wireSample.brk = src.brk();
+      wireSample.held = src.held();
+      // Optional fields are set to undefined, never deleted: a delete at 66-100 Hz drops
+      // the reused object into dictionary mode, and encodeSample reads undefined as absent
+      // (#9196 I5; pinned by phone-pad-codec.test.mjs).
+      if (cam) {
+        wireSample.camera = cam;
+        wireSample.roll = wireSample.steer = wireSample.calibratedPedals = wireSample.driveEcho = undefined;
+      } else {
+        wireSample.roll = src.roll();
+        wireSample.calibratedPedals = peerCalibratedPedals ? true : undefined;
+        wireSample.steer = peerSteer && src.steer && src.steer() != null ? src.steer() : undefined;
+        wireSample.driveEcho = peerDriveFence ? lastHudSeq : undefined;
+        wireSample.camera = undefined;
+      }
+      const ok = transport.send(T.STATE, encodeSample(wireSample));
+      if (ok) { sent++; sentTimes.set(seq - 1, t); while (sentTimes.size > 128) sentTimes.delete(sentTimes.keys().next().value); }
+      return ok;
+    }
+    function event(k) {
+      if (closed || !EVENTS.includes(k) || transport.status !== "open") return false;
+      flush();
+      if (NAV_REPEAT[k] && pending.some((e) => e.k === k)) return true;
+      if (pending.length >= EDGE_CAP) { rejected++; return false; }
+      pending.push({ k, at: now() }); flush();
+      return true;
+    }
+    transport.onMessage((channel, data) => {
+      if (closed) return;
+      if (channel === T.STATE) {
+        let ack; try { ack = JSON.parse(data); } catch (_) { ack = null; }
+        const acked = ackOf(ack);
+        if (peerAck && acked !== null && sentTimes.has(acked)) { ackAt = sentTimes.get(acked); for (const key of sentTimes.keys()) if (key <= acked) sentTimes.delete(key); }
+        const h = hudOf(ack);
+        if (!h) return;
+        // The dash shares the unordered state channel. After the first ordered
+        // frame, also discard any legacy frame still in flight from negotiation.
+        const sequence = h.hudSeq ?? -1;
+        if (lastHudSeq !== -1 && sequence <= lastHudSeq) return;
+        lastHudSeq = sequence;
+        if (opts.onHud) { huds++; try { opts.onHud(h); } catch (e) { /* page's problem */ } }
+        return;
+      }
+      const ev = decodeEvent(data);
+      if (ev && ev.t === "hi" && ev.side === "host" && ev.p !== PROTO && !protoWarned) {
+        protoWarned = true;   // one line per link (#7509 Ph4)
+        Log.warn("input", "phone pad: the game speaks pad protocol " + ev.p + ", this page " + PROTO + " — reload both pages");
+      }
+      if (ev && ev.t === "hi" && ev.side === "host" && ev.p === PROTO) {
+        peerSteer = !!ev.steer; peerAck = !!ev.ack; peerCamera = !!ev.camera;
+        peerCalibratedPedals = !!ev.calibratedPedals; peerDriveFence = !!ev.driveFence;
+        if (opts.onCapabilities) opts.onCapabilities({ touchSupported: peerSteer });
+      }
+      if (ev && ev.t === "hap" && ev.ms > 0) { haptics++; vibrate(ev.ms); }
+    });
+    const close = (why) => {
+      if (closed) return;
+      closed = true; pending.length = 0; sentTimes.clear();
+      if (beat) { clearInterval(beat); beat = 0; }
+      if (opts.onClose) { try { opts.onClose(why); } catch (e) { /* page's problem */ } }
+    };
+    transport.onClose(close);
+    const armed = () => {
+      if (closed) return;
+      openedAt = now();
+      helloPending = true; flush();
+      if (opts.heartbeat !== false) {
+        beat = setInterval(() => { flush(); send(true); if (opts.onHealth) opts.onHealth(health()); }, HEARTBEAT_MS);
+        if (beat && typeof beat.unref === "function") beat.unref();   // node harness: never the thing keeping the process alive
+      }
+      if (opts.onOpen) { try { opts.onOpen(); } catch (e) { /* page's problem */ } }
+    };
+    if (transport.status === "open") armed(); else transport.onOpen(armed);
+    return {
+      // A press/release EDGE is sent at once (force); the sensor stream and a
+      // pedal slide or steer drag keep the 15 ms gap, coalesced into the next pump.
+      sample: (force) => send(!!force),
+      event,
+      // With a heartbeat running, onHealth comes from it at 100 ms, not from every
+      // rAF pump as well (audit4 UB5: one allocated object per frame).
+      pump: () => {
+        const n = transport.pump(now()); flush();
+        if (dirty) send(false);
+        if (opts.onHealth && !beat) opts.onHealth(health());
+        return n;
+      },
+      health,
+      // The page is going away (pagehide): say so on the reliable channel, so the
+      // close that follows reads as a wire loss on the game, which hosts the code again.
+      sendSuspend() { if (!closed && transport.status === "open") { try { transport.send(T.EVENT, encodeSuspend()); } catch (e) { /* closing */ } } },
+      close() { try { transport.close(); } catch (e) { /* already closed */ } close("local"); },
+      stats: () => ({ sent, haptics, huds, seq, queued: pending.length, expired, rejected, health: health(), open: !closed && transport.status === "open" }),
+    };
   }
 
   // ── phone: the whole page ─────────────────────────────────────────────────
@@ -458,7 +609,11 @@ const PhonePadPage = (function () {
       for (const el of l.els) {
         const on = l.fingers.get(el).size > 0 || (!l.hold && l.latch.active());
         el.classList.toggle("on", on);
-        if (l.hold) el.removeAttribute?.("aria-pressed"); else el.setAttribute?.("aria-pressed", String(l.latch.active()));
+        // The dash repaints every latch at ~15 Hz: write aria-pressed only when it changes (#9196 I6).
+        const pressed = l.hold ? null : String(l.latch.active());
+        if (l.aria.has(el) && l.aria.get(el) === pressed) continue;
+        l.aria.set(el, pressed);
+        if (pressed === null) el.removeAttribute?.("aria-pressed"); else el.setAttribute?.("aria-pressed", pressed);
       }
     }
     function edge(el, k, repeat) {
@@ -575,7 +730,7 @@ const PhonePadPage = (function () {
       el.addEventListener("contextmenu", (e) => e.preventDefault());
     }
     for (const k of latchButtons) {
-      latches.set(k, { latch: pressLatch(k, key => !!session && session.event(key) !== false, opts.now), els: [], fingers: new Map(), hold: false });
+      latches.set(k, { latch: pressLatch(k, key => !!session && session.event(key) !== false, opts.now), els: [], fingers: new Map(), aria: new Map(), hold: false });
       PedalTravel.watchButtonProfile(k, p => { const l = latches.get(k); l.hold = p.latch === "hold"; if (l.els.length) paintLatch(k); });
     }
     // An action may have more than one button (OT on the grip AND on the face).
@@ -1130,7 +1285,7 @@ const PhonePadPage = (function () {
         function bind() {
         const gen = ++bindGen;
         let surfaced = false;   // this session's first dash has painted the wheel / menu pad
-        const active = PhonePad.padSession(transport, src, {
+        const active = padSession(transport, src, {
           now: opts.now || null,   // test seam: the harness's stepped clock, so both wire ends agree
           peerId,
           // NO DEAD SURFACE: the game sends its dash only once it has admitted this phone
@@ -1696,6 +1851,6 @@ const PhonePadPage = (function () {
     return { get: () => normaliseLayout(cur), set, show, arrange, sizeBy: (id, f) => sizeBy(id, f, true) };
   }
 
-  return { HELD, DASH, CAM_MENU_HOLD_MS, paintHud, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout, clampN };
+  return { HELD, DASH, CAM_MENU_HOLD_MS, HEARTBEAT_MS, paintHud, padSession, pad, pressLatch, latchButtons, LAYOUT_KEYS, LAYOUT_PRESETS, ARRANGE_MIN_PX, minScale, normaliseLayout, readWheelBackup, layoutPreset, applyLayout, layout, clampN };
 })();
 Object.freeze(PhonePadPage);

@@ -272,15 +272,22 @@ const Input = (function () {
     const r = 2 * Math.PI * cutoff * dt;
     return r / (r + 1);
   }
+  // One pure step (dt > 0): writes the filtered value (x) and rate (d) into `out`, so the
+  // tilt filter and the drag filter share it without allocating per sample.
+  function oneEuroStep(prev, dPrev, x, dt, minCutoff, out) {
+    const dx = (x - prev) / dt;                         // raw rate of change
+    const d = dPrev + oeAlpha(OE_DCUTOFF, dt) * (dx - dPrev);
+    out.x = prev + oeAlpha(minCutoff + OE_BETA * Math.abs(d), dt) * (x - prev);
+    out.d = d;
+    return out;
+  }
+  const oeOut = { x: 0, d: 0 };
   function oneEuro(x, dt) {
     if (!oeInit) { oePrev = x; oeDPrev = 0; oeInit = true; return x; }
     if (dt <= 0) return oePrev;
-    const dx = (x - oePrev) / dt;                       // raw rate of change
-    const dxHat = oeDPrev + oeAlpha(OE_DCUTOFF, dt) * (dx - oeDPrev);
-    const cutoff = OE_MIN_CUTOFF + OE_BETA * Math.abs(dxHat);
-    const xHat = oePrev + oeAlpha(cutoff, dt) * (x - oePrev);
-    oePrev = xHat; oeDPrev = dxHat;
-    return xHat;
+    oneEuroStep(oePrev, oeDPrev, x, dt, OE_MIN_CUTOFF, oeOut);
+    oePrev = oeOut.x; oeDPrev = oeOut.d;
+    return oePrev;
   }
 
   function onOrient(e) {
@@ -1250,13 +1257,17 @@ const Input = (function () {
   // Read-only Controls diagnostic: share shaping/travel math with the driving
   // path, but never write latches, ramp clocks, captures or saved calibration.
   function parkedPadPreview() {
-    const pad = activePad();
+    const pads = readPads();
+    const pad = pickPad(pads, null, wheelFirst());
     if (!pad) return null;
     const axes = pad.axes || [];
     const rest = restFor(pad, false);
     const wheel = !padStd(pad) && !padAxesAreDefault();
     const stick = padStick(axes, rest, wheel);
-    const seen = Object.assign({}, padPedalSeen);
+    // THIS pad's pedal row, not the last driving pad's (#9205 I3); a pad never polled under
+    // the current mapping is unseen, exactly as selectPedalState would start it.
+    const row = padPedalSeenByDevice.get(padKey(pad, Array.prototype.indexOf.call(pads, pad)));
+    const seen = row && row.signature === padPedalSignature ? Object.assign({}, row.seen) : { throttle: false, brake: false };
     return {
       steer: analogShape(stick, wheel ? "wheel" : "pad"),
       throttle: pedalLevel(Math.max(padActVal(pad, "throttle"), padPedalAxis(axes, "throttle", seen)), padPedalDeadzone.throttle),
@@ -1517,7 +1528,6 @@ const Input = (function () {
      high enough to pass a flick untouched and only removes the micro-wobble.
      Zero smoothing (level 0) bypasses it entirely and is bit-identical to what
      shipped, which is what keeps the default honest. */
-  const DRAG_OE_DCUTOFF = 1.0;
   let dragMinCutoff = 0;          // 0 = filter OFF (shipped behaviour)
   let dragOePrev = 0, dragOeDPrev = 0, dragOeInit = false;
   function setDragSmoothing(hz) {
@@ -1532,12 +1542,9 @@ const Input = (function () {
     if (dragMinCutoff <= 0) return x;
     if (!dragOeInit) { dragOePrev = x; dragOeDPrev = 0; dragOeInit = true; return x; }
     if (dt <= 0) return dragOePrev;
-    const dx = (x - dragOePrev) / dt;
-    const dxHat = dragOeDPrev + oeAlpha(DRAG_OE_DCUTOFF, dt) * (dx - dragOeDPrev);
-    const cutoff = dragMinCutoff + OE_BETA * Math.abs(dxHat);
-    const xHat = dragOePrev + oeAlpha(cutoff, dt) * (x - dragOePrev);
-    dragOePrev = xHat; dragOeDPrev = dxHat;
-    return xHat;
+    oneEuroStep(dragOePrev, dragOeDPrev, x, dt, dragMinCutoff, oeOut);   // derivative cutoff OE_DCUTOFF, 1 Hz like the tilt's
+    dragOePrev = oeOut.x; dragOeDPrev = oeOut.d;
+    return dragOePrev;
   }
 
   // Steering and its indicator follow the same finger: the latest horizontal
@@ -1757,7 +1764,18 @@ const Input = (function () {
   // The W3C standard layout (d-pad on 12-15, right stick on 2/3). Gamepad.mapping is
   // always a string in a browser; a missing one is a bare harness pad, read as standard.
   const padStd = (p) => p.mapping == null || p.mapping === "standard";
-  function padKey(p, slot) { return (Number.isInteger(p.index) ? p.index : slot) + ":" + p.id; }
+  // index+":"+id was rebuilt 3-4 times a frame per pad (#9205 I2): keep the last key per slot,
+  // reused while that slot still reports the same id. No string is built on the hot path.
+  const PAD_KEY_SLOTS = 16, padKeyCache = [];   // slot -> { id, key }
+  function padKey(p, slot) {
+    const ix = Number.isInteger(p.index) ? p.index : slot;
+    const cacheable = Number.isInteger(ix) && ix >= 0 && ix < PAD_KEY_SLOTS;
+    const hit = cacheable ? padKeyCache[ix] : null;
+    if (hit && hit.id === p.id) return hit.key;
+    const key = ix + ":" + p.id;
+    if (cacheable) padKeyCache[ix] = { id: p.id, key };
+    return key;
+  }
   function notePadUse(pads, t) {
     if (!pads) return;
     padUseLive.clear();
@@ -2190,12 +2208,17 @@ const Input = (function () {
   // to buttons, tilt and touch. undefined = not claiming; booleans return true,
   // never false, so a quiet source cannot hide a later one.
   const DEVICE_SOURCES = ["key", "screen", "phone", "pad"];
+  // Per-channel flags, built once: readDevice runs 5-6 times a physics step and
+  // re-deriving them from the channel id was ~60 endsWith/startsWith a sample (#9205 I1).
+  const channelFlags = (id) => Object.freeze({ id, steer: id === "steer", look: id === "look", level: id.endsWith("Level"),
+    pedal: id.startsWith("throttle") ? "thr" : id.startsWith("brake") ? "brk" : "" });
+  const DEVICE_CHANNELS = Object.freeze({ steer: channelFlags("steer"), throttle: channelFlags("throttle"), brake: channelFlags("brake"),
+    throttleLevel: channelFlags("throttleLevel"), brakeLevel: channelFlags("brakeLevel"), look: channelFlags("look") });
 
-  function deviceSource(channel, source, steerKey, keyHeld) {
-    const level = channel.endsWith("Level");
-    const pedal = channel.startsWith("throttle") ? "thr" : channel.startsWith("brake") ? "brk" : "";
+  function deviceSource(ch, source, steerKey, keyHeld) {
+    const level = ch.level, pedal = ch.pedal;
     if (source === "key") {
-      if (channel === "steer") {
+      if (ch.steer) {
         if (keyHeld) return steerKey;
         // Release ramp still beats a phone while the pad is quiet. It yields
         // only to a deflected pad, so an engaged phone (now above the pad) takes that slot.
@@ -2203,7 +2226,7 @@ const Input = (function () {
         return undefined;
       }
       if (pedal) return keyDrive(pedal === "thr" ? keyThrottle : keyBrake) ? (level ? 1 : true) : undefined;
-      return channel === "look" && keyDrive(keyLookBack) ? true : undefined;
+      return ch.look && keyDrive(keyLookBack) ? true : undefined;
     }
     if (source === "screen") {
       if (pedal === "thr") {
@@ -2213,7 +2236,7 @@ const Input = (function () {
       return undefined;
     }
     if (source === "phone") {
-      if (channel === "steer") {
+      if (ch.steer) {
         // A paired phone WITH a sensor: the tilt pipeline fed by remoteSample,
         // whatever the local mode. Pedals-only phones fall through to it.
         // A centered stick, a level tilt, or a blocked phone still claims the
@@ -2226,10 +2249,10 @@ const Input = (function () {
       }
       if (pedal === "thr") return remoteThrottle() ? (level ? pedalLevel(remThr, remPedalDz) : true) : undefined;
       if (pedal === "brk") return remoteBrake() ? (level ? pedalLevel(remBrk, remPedalDz) : true) : undefined;
-      return channel === "look" && remoteDriveActive() && !!(remHeld & REMOTE_HELD.lookBack) ? true : undefined;
+      return ch.look && remoteDriveActive() && !!(remHeld & REMOTE_HELD.lookBack) ? true : undefined;
     }
     if (source !== "pad") return undefined;
-    if (channel === "steer") {
+    if (ch.steer) {
       if (!padSteerActive()) return undefined;
       // The d-pad half of padSteer is digital and already ramped — it must not
       // also be curved and speed-scaled as if it were a deflection.
@@ -2237,12 +2260,12 @@ const Input = (function () {
     }
     if (pedal === "thr") return level ? padThrottleVal : (padThrottle ? true : undefined);
     if (pedal === "brk") return level ? padBrakeVal : (padBrake ? true : undefined);
-    return channel === "look" && padLookBack ? true : undefined;
+    return ch.look && padLookBack ? true : undefined;
   }
 
-  function readDevice(channel, steerKey = 0, keyHeld = false) {
+  function readDevice(ch, steerKey = 0, keyHeld = false) {
     for (let i = 0; i < DEVICE_SOURCES.length; i++) {
-      const v = deviceSource(channel, DEVICE_SOURCES[i], steerKey, keyHeld);
+      const v = deviceSource(ch, DEVICE_SOURCES[i], steerKey, keyHeld);
       if (v !== undefined) return v;
     }
     return undefined;
@@ -2255,7 +2278,7 @@ const Input = (function () {
     // on Resume instead of carrying the angle it had under the card (#6268).
     const keyHeld = keyLeft || keyRight;
     if (keyHeld && navBlocksTouch()) { keySteerVal = 0; keySteerT = nowMs(); return 0; }
-    const picked = readDevice("steer", keyboardSteer(), keyHeld);
+    const picked = readDevice(DEVICE_CHANNELS.steer, keyboardSteer(), keyHeld);
     if (picked !== undefined) return picked;
     // On-screen buttons and the drag wheel. A friend race keeps simulating
     // under the pause menu; the pad already zeroes itself while a menu is open.
@@ -2319,9 +2342,9 @@ const Input = (function () {
   // Held keys stay held for Resume, but an open menu owns them: like the
   // on-screen pedals, they do not drive under it (#6268).
   function keyDrive(held) { return held && !navBlocksTouch(); }
-  function throttle() { return readDevice("throttle") === true; }
+  function throttle() { return readDevice(DEVICE_CHANNELS.throttle) === true; }
 
-  function braking() { return readDevice("brake") === true; }
+  function braking() { return readDevice(DEVICE_CHANNELS.brake) === true; }
 
   // 0..1 pedal travel. A key is digital, so it is full travel; a trigger and an
   // on-screen pedal report how far they actually are. Who wins is DEVICE_SOURCES.
@@ -2334,19 +2357,24 @@ const Input = (function () {
     if (level > 0 && drivingPadKey !== null && !menuOverlayOpen()) drivingPadKey = null;
   }
   function throttleLevel() {
-    const v = readDevice("throttleLevel");
+    const v = readDevice(DEVICE_CHANNELS.throttleLevel);
     return v === undefined ? 0 : v;
   }
   function brakeLevel() {
-    const v = readDevice("brakeLevel");
+    const v = readDevice(DEVICE_CHANNELS.brakeLevel);
     return v === undefined ? 0 : v;
   }
 
   // Live device, NEUTRAL_INPUT's shape plus pedal levels. Readers are the exported
   // Input methods, so a replaced throttle or steer (a tape, a harness) is what the car sees. steer(dt) runs once here.
+  // ONE reused record (#9205 I1): each call overwrites it, so a caller reads it within the step and never keeps
+  // it across calls (game.js updateCar re-assigns S.drive every step; cooldownDrive reads it locally).
+  const _sample = { steer: 0, throttle: false, brake: false, throttleLevel: 0, brakeLevel: 0 };
   function sample(stepDt) {
     const thr = Input.throttleLevel();
-    return { steer: Input.steer(stepDt), throttle: Input.throttle(), brake: Input.braking(), throttleLevel: Math.max(0, thr), brakeLevel: Input.brakeLevel() };
+    _sample.steer = Input.steer(stepDt); _sample.throttle = Input.throttle(); _sample.brake = Input.braking();
+    _sample.throttleLevel = Math.max(0, thr); _sample.brakeLevel = Input.brakeLevel();
+    return _sample;
   }
 
   function consumeBoostToggle() {
@@ -2368,7 +2396,7 @@ const Input = (function () {
      it was removed on request — the dock had grown to five buttons in one thumb
      column once PIT landed beside it, and a glance over the shoulder is the
      control that least deserves a permanent seat there. */
-  function lookingBack() { return readDevice("look") === true; }
+  function lookingBack() { return readDevice(DEVICE_CHANNELS.look) === true; }
 
   /* FREE-LOOK inputs for CamFeel. lookStick() is the latest right-stick sample
      (−1..1); consumeLookMouse() returns and clears RMB-drag pixel deltas.
@@ -3006,11 +3034,12 @@ const Input = (function () {
     consumeLookMouse,
     lockEscape, unlockEscape, lockLandscape, unlockLandscape,
     tiltActive,
-    REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD,
+    REMOTE_EDGE_NAMES: Object.freeze(Object.keys(REMOTE_EDGES)), REMOTE_HELD, DEVICE_CHANNELS,
     remoteSample, remoteEvent, remoteLost, remoteActive, remoteSteers, remoteCamera, remoteControlContext, phoneTiltAvailable, setRemoteHaptics,
     bindPhotoCamera: (camera) => { photoCamera = camera; },
     simTilt,
     simTiltReset,
+    oneEuroStep,                // pure One-Euro step behind the tilt and drag filters (tests/unit/digital-steer.test.mjs)
     steerToTilt,
     setSteerMode,
     setAdaptiveButtons,

@@ -42,6 +42,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeFlags } from "../lib/cli-args.mjs";
+import { ownerKey } from "./lib/write-guard.mjs";
 
 const KINDS = ["user", "assistant", "system", "result", "tool_progress", "control_request",
   "control_response", "rate_limit_event", "stream_event", "tool_use_summary", "keep_alive", "env_manager_log"];
@@ -428,7 +429,7 @@ export function renderCacheBreaks(ctx) {
 }
 
 // Misattribution (X3): is this page the requested session's? `session` is the saved get_session object. Pure.
-const bareId = (id) => String(id || "").replace(/^[a-z]+:/, "").replace(/^cse_/, "session_");
+const bareId = (id) => ownerKey(String(id || "").replace(/^[a-z]+:/, ""));
 export function attribution(rawEvents, session, requested = "") {
   const why = [];
   const s = session && session.ccr ? session.ccr : session || {};

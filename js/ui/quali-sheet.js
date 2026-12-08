@@ -80,14 +80,14 @@ function create(G) {
   function open(rows, startPosition) {
     Log.info("ui", "QualiSheet.open");
     build(rows, startPosition);
-    $("quali").hidden = false;
+    Screens.go("quali");
     ScrollFade.refresh();
     // Say the pole badge (see results-sheet.js sayCards).
     if (poleNew && typeof LiveRegion !== "undefined") setTimeout(() => LiveRegion.say(I18n.t("results.badgeUnlocked", null, "BADGE UNLOCKED") + " " + Badges.labelOf("pole"), "save"), 0);
   }
   function close() {
     Log.info("ui", "QualiSheet.close");
-    $("quali").hidden = true;
+    Screens.go("quali", true);
     poleNew = false;
   }
 
