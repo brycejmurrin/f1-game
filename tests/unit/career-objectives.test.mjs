@@ -21,6 +21,7 @@ import { ROOT } from "../helpers/root.mjs";
 
 const OBJECTIVES = join("js", "career", "career-objectives.js");   // joined: the module lands in the next commit
 
+let lastCtx = null;
 // One stored Map per "device": a second load() over the same Map is a reload of the page.
 function load(stored = new Map(), { objectives = true } = {}) {
   const ctx = vm.createContext({
@@ -53,6 +54,7 @@ function load(stored = new Map(), { objectives = true } = {}) {
     "js/career/career-market.js", "js/career/career.js"];
   if (objectives && existsSync(join(ROOT, OBJECTIVES))) files.push(OBJECTIVES);
   for (const f of files) vm.runInContext(readFileSync(join(ROOT, f), "utf8"), ctx, { filename: absSrc(f) });
+  lastCtx = ctx;
   return vm.runInContext("Career", ctx);
 }
 
@@ -156,6 +158,22 @@ test("settleRound pays the brief recomputed from the pick (seeded, MY TEAM)", ()
   Career.settleRound(order, player);
   const row = c.results[c.results.length - 1];
   assert.equal(JSON.stringify({ pick: i, obj: row.obj, money: c.money, rep: c.rep }), GOLDEN.settle);
+});
+
+test("a career started before the bundle lands stores its opening brief when the bundle does", () => {
+  const stored = new Map();
+  const Career = load(stored, { objectives: false });
+  Career.start({ flavour: "driver", teamId: "haas", seed: 7 });
+  assert.equal(Career.data().obj, null, "no bundle yet: nothing to draw from");
+  // The bundle lands late. As a `var`: in a node:vm context a lookup of a missing global that has already run ~10
+  // times keeps missing a top-level `const` a later script declares (a `var` is seen); a page is one realm.
+  const late = readFileSync(join(ROOT, OBJECTIVES), "utf8").replace(/^const CareerObjectives =/m, "var CareerObjectives =");
+  vm.runInContext(late, lastCtx, { filename: absSrc(OBJECTIVES) });
+  Career.engage(true);
+  assert.equal(brief(Career.objective()), GOLDEN.haas7[0].split(" ")[0]);
+  assert.equal(brief(Career.data().obj), GOLDEN.haas7[0].split(" ")[0], "start()'s write, deferred to the bundle");
+  const saved = [...stored.values()].map((v) => JSON.parse(v)).find((v) => v && v.team === "haas");
+  assert.ok(saved && saved.obj && brief(saved.obj) === GOLDEN.haas7[0].split(" ")[0], "and saved");
 });
 
 // Measured on deploy tip e6554b99, before the move.
