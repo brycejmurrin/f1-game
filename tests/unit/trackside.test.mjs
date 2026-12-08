@@ -164,3 +164,48 @@ test("Trackside rejects blocked sight lines and caches visibility while the subj
   assert.equal(casts, 2); assert.equal(track._tsFallback, false); assert.equal(shot.cut, true);
   assert.equal(shot.eye[2], 100, "clear fixed camera is restored");
 });
+
+test("sight hysteresis: a flickering ray (0.2 / 0.9 every 5 m) cuts at most once over 100 m (#9432)", () => {
+  let n = 0;
+  const TS = load({ FlybySight: { transmit: () => ({ Tdrawn: n++ % 2 ? 0.9 : 0.2 }) } });
+  const track = { total: 5000 };
+  let cuts = 0;
+  for (let z = 500; z <= 600; z += 5) if (TS.pose(track, z, 0, { carPos: [0, z] }).cut) cuts++;
+  assert.ok(cuts <= 1, "cuts=" + cuts);
+});
+
+test("sight hysteresis: leaving the road shot needs Tdrawn above 0.6, not just 0.35", () => {
+  let T = 0.1;
+  const TS = load({ FlybySight: { transmit: () => ({ Tdrawn: T }) } });
+  const track = { total: 5000 };
+  TS.pose(track, 500, 0, { carPos: [0, 500] });
+  assert.equal(track._tsFallback, true);
+  T = 0.5;
+  TS.pose(track, 505, 0, { carPos: [0, 505] });
+  assert.equal(track._tsFallback, true, "0.5 is inside the band");
+  T = 0.7;
+  TS.pose(track, 510, 0, { carPos: [0, 510] });
+  assert.equal(track._tsFallback, false);
+});
+
+test("no synchronous sight-scene build on the first pose; the test runs once the slices finish (#9433)", () => {
+  let steps = 0, tested = [], drained = false;
+  const FlybySight = {
+    sceneOf() { drained = true; },
+    *sceneSteps(track) { for (let i = 0; i < 3; i++) { steps++; yield; } track._fsScene = { built: true }; return track._fsScene; },
+    transmit(track) { tested.push(!!track._fsScene); return { Tdrawn: 0 }; },
+  };
+  const TS = load({ FlybySight });
+  const track = { total: 5000 };
+  const shot = TS.pose(track, 500, 0, { carPos: [0, 500] });
+  assert.equal(track._fsScene, undefined, "no scene on the first frame");
+  assert.equal(drained, false);
+  assert.deepEqual(tested, [], "no ray on an unbuilt scene");
+  assert.equal(track._tsFallback, false, "sight treated as clear meanwhile");
+  assert.ok(shot);
+  for (let z = 505; z <= 530 && !track._fsScene; z += 5) TS.pose(track, z, 0, { carPos: [0, z] });
+  assert.ok(track._fsScene, "slices finished");
+  TS.pose(track, 540, 0, { carPos: [0, 540] });
+  assert.deepEqual(tested, [true], "the sight test runs on the built scene");
+  assert.equal(track._tsFallback, true);
+});

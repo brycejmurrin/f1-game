@@ -12,6 +12,9 @@ const TracksideCams = (function () {
   const FOV = 42;
   const FOV_NEAR = 50;         // car filling the lens
   const FOV_FAR = 18;          // long lens so a car down the straight stays readable
+  const SIGHT_ENTER = 0.35;    // Tdrawn below this drops to the road shot (unchanged)
+  const SIGHT_LEAVE = 0.6;     // ...and it takes this much to return to the fixed post
+  const SIGHT_HOLD = 3;        // consecutive 5 m samples a later flip needs
   const FOV_SPAN = 16;         // metres of circuit the lens is framed to hold
   const _smp = { p: [0, 0, 0], t: [0, 0, 1], r: [1, 0, 0], hw: 7 };
   const _eye = [0, 0, 0], _tgt = [0, 0, 0];
@@ -126,10 +129,28 @@ const TracksideCams = (function () {
     let dist = Math.hypot(_tgt[0] - _eye[0], _tgt[1] - _eye[1], _tgt[2] - _eye[2]) || 1;
     // A previous-lap corner can be kilometres away on a long straight. Keep
     // the car readable without widening every gameplay camera's far plane.
-    const sight = track._tsSight || (track._tsSight = { index: -1, x: 0, z: 0, clear: true });
+    const sight = track._tsSight || (track._tsSight = { index: -1, x: 0, z: 0, clear: true, streak: 0, flips: 0 });
+    // The sight scene (25-35 ms cold) is never built on a frame: until it exists the
+    // sight is treated as clear and one slice is stepped per pose (#9433). A new
+    // scene forces a fresh test (sight.index = -1).
+    const FS = typeof FlybySight === "undefined" ? null : FlybySight;
+    const building = !!(FS && FS.sceneSteps && !track._fsScene);
+    if (building) {
+      if (!track._tsBuild) track._tsBuild = FS.sceneSteps(track);
+      if (track._tsBuild.next().done) { track._tsBuild = null; sight.index = -1; }
+    }
     if (sight.index !== idx || extra?.snap || Math.hypot(_tgt[0] - sight.x, _tgt[2] - sight.z) >= 5) {
+      const fresh = sight.index !== idx || !!(extra && extra.snap);
       sight.index = idx; sight.x = _tgt[0]; sight.z = _tgt[2];
-      sight.clear = dist <= 250 && (typeof FlybySight === "undefined" || FlybySight.transmit(track, _eye, _tgt).Tdrawn >= 0.35);
+      // Hysteresis (#9432): one ray against a hard threshold flipped the fixed
+      // post and the road shot several times a second behind a tree line. Enter the
+      // fallback below SIGHT_ENTER, leave above SIGHT_LEAVE; after the first flip
+      // since a fresh start, a flip needs SIGHT_HOLD consecutive samples (~15 m).
+      let want = dist <= 250;
+      if (want && !building && FS) want = FS.transmit(track, _eye, _tgt).Tdrawn >= (sight.clear || fresh ? SIGHT_ENTER : SIGHT_LEAVE);
+      if (fresh) { sight.clear = want; sight.streak = 0; sight.flips = 0; }
+      else if (want === sight.clear) sight.streak = 0;
+      else if (++sight.streak >= SIGHT_HOLD || sight.flips === 0) { sight.clear = want; sight.streak = 0; sight.flips++; }
     }
     const fallback = dist > 250 || !sight.clear;
     if (fallback) {
@@ -150,7 +171,7 @@ const TracksideCams = (function () {
   }
 
   /** A restart / seek is a CUT: forget the held cam so hysteresis cannot keep the old one. */
-  function reset(track) { if (track) { track._tsIdx = 0; track._tsSight = null; track._tsFallback = null; } }
+  function reset(track) { if (track) { track._tsIdx = 0; track._tsSight = null; track._tsFallback = null; track._tsBuild = null; } }
 
   function status(track) {
     if (!track) return { count: 0, index: 0 };
