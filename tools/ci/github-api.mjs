@@ -19,7 +19,8 @@
  * reuses the stored body — free against the primary rate limit), timeoutS, follow
  * (curl -L: a job-log 302 to blob storage; curl drops the auth header off-host),
  * retries (backoff list), sleepSync, run (spawnSync stand-in), env, gh; api() only: allowShrink (skip the
- * body shrink guard on an issues/<n> or pulls/<n> PATCH, shrinkGuard below, #9209).
+ * body size threshold on an issues/<n> or pulls/<n> PATCH, shrinkGuard below, #9209) and expectedBody (refuse
+ * when the observed body differs from the caller's original read).
  *
  * Conditional requests: https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#use-conditional-requests
  * Backoff: https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
