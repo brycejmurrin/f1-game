@@ -1129,6 +1129,27 @@ test("a later boot with a stored positive answer shows ENTER VR with zero isSess
   assert.equal(probed, 0, "boot never asks navigator.xr once the answer is stored");
 });
 
+test("a stored yes without navigator.xr is dropped to a stored no and the button stays hidden", async () => {
+  const values = new Map([["apex26.xrCaps", "1"]]);
+  const ctx = lazyXrBoot(values, undefined);
+  await ctx.ScriptLoader.create().load();
+  const caps = await ctx.ApexXR.detect();
+  assert.equal(caps.vr, false);
+  assert.equal(values.get("apex26.xrCaps"), "0");
+  assert.equal(ctx.XrSession.isSupported(), false);
+  assert.equal(ctx.XrUi.ensureButton().hidden, true);
+});
+
+test("a stored yes with a navigator.xr object is still adopted with zero asks", async () => {
+  let probed = 0;
+  const values = new Map([["apex26.xrCaps", "1"]]);
+  const ctx = lazyXrBoot(values, { isSessionSupported: async () => { probed++; return true; } });
+  await ctx.ScriptLoader.create().load();
+  assert.equal((await ctx.ApexXR.detect()).vr, true);
+  assert.equal(values.get("apex26.xrCaps"), "1");
+  assert.equal(probed, 0);
+});
+
 test("XrBoot.recheck (SETTINGS) re-asks the headset and rewrites the stored answer both ways", async () => {
   let answer = true, probed = 0;
   const values = new Map([["apex26.xrCaps", "0"]]);
