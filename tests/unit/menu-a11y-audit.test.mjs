@@ -1444,7 +1444,7 @@ const ESC_TABLE = [
   { file: "learn-drills/drill-card.js", phase: "document", consumes: true, why: "the drill result card goes back to the lesson (with R retry). Not a layer, registered at show AFTER the door, so it acts only while no layer owns Escape; ahead of input.js's bubble Escape-to-pause",
     listen: /document\.addEventListener\("keydown", onKey, true\);/ },
   // Slice 3 (#7924 m8): js/input, js/camera, js/core, js/game.js. None takes Escape instead of a door today.
-  { file: "input/input.js", phase: "bubble", consumes: true, why: "Escape pauses only in a race with no layer open; the door ran first (capture) whenever one is",
+  { file: "input/input.js", phase: "bubble", consumes: false, why: "Escape pauses only in a race with no layer open and no text field (preventDefault only); the door ran first (capture) whenever one is",
     listen: /window\.addEventListener\("keydown", function \(e\) \{ onKey\(e, true\); \}\);/ },
   { file: "camera/cam-picker.js", phase: "element", consumes: true, why: "the in-race camera picker (role=menu) shuts and hands focus to its trigger (with arrows, Home, End)",
     listen: /el\.addEventListener\("keydown", \(e\) => \{\s*const items = focusItems\(\);/ },
