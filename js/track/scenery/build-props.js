@@ -942,36 +942,11 @@ const TrackBuildProps = (function () {
     // check on the two rectangles' own axes (exact for the rectangle-vs-
     // rectangle case, unlike an AABB, which on a diagonal street over-reports
     // by metres and would delete half the skyline).
-    // One XZ spatial hash for the mass and barrier indexes (#6484 row 7): an id
-    // is bucketed in every `cell`-metre cell its rect touches; forRect visits a
-    // query rect's cells in x-then-z order and each bucket in insertion order,
-    // and stops at the first id `hit` returns true for. Both cells are 24 m
-    // (more than any canopy), as nature.js's TREE_CELL, tied by this comment.
+    // One XZ spatial hash for the mass and barrier indexes (#6484 row 7):
+    // SceneryCellGrid (cell-grid.js). Both cells are 24 m (more than any
+    // canopy), as nature.js's TREE_CELL, tied by this comment.
     const MASS_CELL = 24, BAR_CELL = 24;
-    const cellMap = (cell) => {
-      const m = new Map(), key = (cx, cz) => cx * 100003 + cz;
-      return {
-        get size() { return m.size; },
-        insertRect(x0, z0, x1, z1, id) {
-          const cx0 = Math.floor(x0 / cell), cx1 = Math.floor(x1 / cell);
-          const cz0 = Math.floor(z0 / cell), cz1 = Math.floor(z1 / cell);
-          for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
-            const k = key(cx, cz);
-            let b = m.get(k); if (!b) m.set(k, b = []);
-            b.push(id);
-          }
-        },
-        forRect(x0, z0, x1, z1, hit) {
-          const cx0 = Math.floor(x0 / cell), cx1 = Math.floor(x1 / cell);
-          const cz0 = Math.floor(z0 / cell), cz1 = Math.floor(z1 / cell);
-          for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) {
-            const b = m.get(key(cx, cz)); if (!b) continue;
-            for (let j = 0; j < b.length; j++) if (hit(b[j])) return true;
-          }
-          return false;
-        },
-      };
-    };
+    const cellMap = SceneryCellGrid.create;
     // Spatial mass index (world XZ) — same CELL pattern as barSegs below.
     // PERF-FINDINGS: flat masses made massBlocked O(buildings²); SAT stays exact,
     // only candidate gathering is culled by the grid.

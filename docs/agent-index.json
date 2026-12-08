@@ -5399,6 +5399,11 @@
       "roster": "LAZY_TRACK_BUILD"
     },
     {
+      "path": "js/track/scenery/cell-grid.js",
+      "global": "SceneryCellGrid",
+      "roster": "LAZY_TRACK_BUILD"
+    },
+    {
       "path": "js/track/scenery/circuit-kit.js",
       "global": "CircuitKit",
       "roster": "LAZY_TRACK_BUILD"
