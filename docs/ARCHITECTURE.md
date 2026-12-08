@@ -167,6 +167,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `gpu-test-run.js` | `GpuTestRun` | LAZY_PERF | GpuTestRun: the one-tap GPU TEST on a real phone (SETTINGS > METRICS > PHONE TEST > GPU TEST). |
 | `phone-recorder.js` | `PhoneRecorder` | LAZY_PERF | PhoneRecorder: a phone-only soak recorder (issue #1633). |
 | `bench-capture.js` | `BenchCapture` | LAZY_PERF | BenchCapture: the profiling record BENCHMARK (js/perf/bench-run.js) writes beside its frame stats. |
+| `bench-summary.js` | `BenchSummary` | LAZY_PERF | BenchSummary: the pure arithmetic BENCHMARK (js/perf/bench-run.js) reads its results file by. |
 | `bench-run.js` | `BenchRun` | LAZY_PERF | BenchRun: SETTINGS > GRAPHICS > BENCHMARK, a hands-free device benchmark with a results file. |
 | `metrics-panel.js` | `GameMetricsPanel` | LAZY_PERF | GameMetricsPanel: the METRICS overlay panel (snapshot + painter). |
 
@@ -377,6 +378,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `api-wrap.js` | `SceneryApiWrap` | LAZY_TRACK_BUILD | SceneryApiWrap: the scenery(api) coordinate wrap (origin shift, reverse side, authored-frame along/every). |
 | `region.js` | `TrackSceneryRegion` | LAZY_TRACK_BUILD | Optional bounded CPU scenery emission. |
 | `detail.js` | `TrackDetail` | LAZY_TRACK_BUILD | TrackDetail: the desktop DETAIL level a track build runs at (0 = today, HIGH and every phone; 1 = ULTRA; 2 = EXTREME) and the build-time geometry its EXTREME… |
+| `cell-grid.js` | `SceneryCellGrid` | LAZY_TRACK_BUILD | SceneryCellGrid: the XZ spatial hash of TrackBuildProps' mass and barrier indexes. create(cell) buckets an id in every `cell`-metre cell its rect touches;… |
 | `water.js` | `SceneryWater` | LAZY_TRACK_BUILD | SceneryWater: the water block of TrackBuildProps buildSteps — waterSurface (one grounded slab), waterField (a basin round one station) and waterBand (a lap… |
 | `build-props.js` | `TrackBuildProps` | LAZY_TRACK_BUILD | TrackBuildProps: buildProps orchestration (guards + theme dress + scenery API + lamps + pits). |
 
@@ -551,8 +553,10 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `ers-layer.js` | `ErsLayer` | LAZY_AUDIO | ErsLayer — player-car MGU-K electric layer and overtake/boost cue. |
 | `mix-duck.js` | `GameAudioMix` | LAZY_AUDIO | GameAudioMix: radio and spotter duck holds, the SFX-bus dip, and the selective focus bus. create(host) reads live context, sfx bus, sfx level and the… |
 | `cues.js` | `GameAudioCues` | LAZY_AUDIO | GameAudioCues: the assist-gated one-shot cues (brake click train, drive brake tone, corner call). create(host) reads the live blip, sfxOk and now service… |
+| `venue.js` | `GameAudioVenue` | LAZY_AUDIO | GameAudioVenue: circuit reverb — the venue a track definition maps to, its generated impulse response (cached per venue, cleared on a context rebuild) and the… |
 | `engine.js` | `GameAudio` | LAZY_AUDIO | GameAudio: WebAudio for Apex 26 — a synthesized/sample-based engine voice and race SFX, plus a streamed-MP3 soundtrack. init() must be called from a user… |
 | `music-lib.js` | `MusicLib` | LAZY_AUDIO | MusicLib — bring your own music. |
+| `spotify-auth.js` | `SpotifyAuth` | LAZY_AUDIO | SpotifyAuth — the sign-in half of SpotifyMusic (js/audio/spotify.js), carved out whole (#9274 m1): the stored token, the PKCE pieces, the token endpoint and… |
 | `spotify.js` | `SpotifyMusic` | LAZY_AUDIO | SpotifyMusic — OPTIONAL, PERSONAL-USE Spotify Premium soundtrack for Apex 26. |
 | `rivals.js` | `RivalAudio` | LAZY_AUDIO | RivalAudio — the field around you, reduced to the player's TRACK frame. |
 | `crowd.js` | `CrowdAudio` | LAZY_AUDIO | CrowdAudio — trackside crowd ambience bed. |
@@ -561,6 +565,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `battle-earcon.js` | `BattleEarcon` | LAZY_AUDIO | BattleEarcon — finite request-only gap motifs. |
 | `radio-voice.js` | `RadioVoice` | LAZY_AUDIO | The radio banner, spoken aloud by the browser's own speech synthesiser. |
 | `announcer-recorded.js` | `RecordedAnnouncer` | LAZY_AUDIO | A recorded read owns its pending load as well as its playing clips. |
+| `announcer-script.js` | `AnnouncerScript` | LAZY_AUDIO | The announcer's SCRIPT: every line it can say, as pure text (#9273 m1, from js/audio/announcer.js). |
 | `announcer.js` | `Announcer` | LAZY_AUDIO | The pre-race announcer: "Welcome to Apex 26…", read over the loading flyby. |
 | `panel.js` | `AudioPanel` | LAZY_AUDIO | MUSIC & SOUND panel — the mixer plus the master-sound plumbing. |
 | `driving-cues.js` | `DrivingCues` | LAZY_AUDIO | assist-gated audio driving cues (braking tone + L/R corner calls). |
@@ -759,6 +764,7 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `tsl-chunks.js` | `TLXShaders` | DEFERRED:three | TLXShaders.chunks: shared TSL leaves for the three.js backend. |
 | `tsl-viewport.js` | `TLXShaders` | DEFERRED:three | TLXShaders.viewport: the ONE place TLX maps a screen position to a texture position when a render target is drawn into a SUB-VIEWPORT of a fixed, larger… |
 | `tsl-carsurf.js` | `TLXCarSurf` | DEFERRED:three | TLXCarSurf: EXTREME car-surface shading detail for the TLX lit program (GfxQuality feature `carSurf`). tsl-lit.js reads GfxQuality.feature("carSurf") ONCE at… |
+| `tsl-lamp-grid.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lampGrid: the CPU side of TLX's PER-CHUNK LAMPS, carved out of tsl-lit.js (#9282 m1, #7142). tsl-lit.js owns the three fixed textures' NODES and… |
 | `tsl-lit.js` | `TLXShaders` | DEFERRED:three | TLXShaders.lit: the TSL lit-shader core for the TLX backend (M3). |
 | `tsl-mat-detail-math.js` | `TLXShaders` | DEFERRED:three | TLXShaders.matDetailMath: the plain-JS twin of the EXTREME matDetail weight maths in tsl-lit.js (mdHexGrid / mdBiW / mdVarScale), carved out of tsl-lit.js… |
 | `tsl-sky.js` | `TLXShaders` | DEFERRED:three | TLXShaders.sky: the procedural sky for the TLX backend (M5). |

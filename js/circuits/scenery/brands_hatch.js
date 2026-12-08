@@ -301,7 +301,7 @@
       // the 4 dp the props were placed against (the unrounded value flips a few
       // K() nodes, so rounding keeps the geometry while a retuned startFrac still
       // moves the props).
-      const SL = Math.round((1 - api.def._sceneryShift) * 1e4) / 1e4;
+      const SL = CircuitKit.startFrac(api.def);
       const sl = (f) => (f + SL) % 1;
 
       // Open-rake stand emitter — rows rise AWAY from the track (positive

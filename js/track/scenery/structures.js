@@ -2,6 +2,7 @@
 const SceneryStructures = (function () {
   "use strict";
 
+  /** @param {SceneryCtx} ctx */
   function create(ctx) {
     const { out, track, def, n, ds, hw, px, py, pz, NIGHT, MAT,
             indexBarrier,

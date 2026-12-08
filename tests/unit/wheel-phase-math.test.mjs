@@ -14,7 +14,7 @@ function loadCarWheels() {
   });
   // car-wheels.js only needs a stub Car3D/CarMaterials/CarShade/CarGeometry for create();
   // phaseStep / wrapPhase / WHEEL_R are defined before create() and need none of them.
-  ctx.Car3D = { TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 0, 0]], buildWheelLayers() { return { rotating: {}, fixed: {} }; } };
+  ctx.Car3D = { AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [1, 0, 0]], BRAKE_CALIPER: [null, [1, 0, 0]], buildWheelLayers() { return { rotating: {}, fixed: {} }; } };
   ctx.CarMaterials = { SURFACES: { paint: 1 }, FINISH_SURFACE: {} };
   ctx.CarShade = { any: () => false, vertexNormals() {} };
   ctx.CarGeometry = { weld: (o) => o };
@@ -95,7 +95,7 @@ test("createGarage rolls by distance/R — same R as phaseStep", () => {
   const ctx = vm.createContext({
     Math, Float32Array, Array, Object, Number, String, JSON, Map, WeakMap, Set, Infinity, console,
     Car3D: {
-      TYRE_BAND: [null, [0.9, 0.8, 0.1]], BRAKE_CALIPER: [null, [1, 0, 0]],
+      AXLES: { frontZ: 1.7, rearZ: -1.6, wheelY: 0.34 }, TYRE_BAND: [null, [0.9, 0.8, 0.1]], BRAKE_CALIPER: [null, [1, 0, 0]],
       buildWheelLayers: () => ({ rotating: { kind: "rot" }, fixed: { kind: "fix" } }),
     },
     CarMaterials: { SURFACES: { paint: 1 }, FINISH_SURFACE: {} },

@@ -11,7 +11,8 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {CONTRACT,GATEWAY_TOOLS,RELEASE,UPSTREAMS} from './chat-gateway.mjs';
 import {safeText, validateHarnessRead} from './apex-harness-sessions.mjs';
 import { isMain } from "../lib/is-main.mjs";
-import {DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
+import {compareGatewayCatalog, DIGEST_FORMAT, inputSchemaDigest, normalizeHostName, parseHostSnapshot,
+  verifyNativeGatewayReceipt} from './doctor-catalog.mjs';
 export {normalizeHostName};
 export function checkCatalog(tools,host=[]){
   const names=tools.map(t=>t.name),set=new Set(names),errors=[];
@@ -29,7 +30,11 @@ const CAPTURE_CHECKOUT_FLAG = '--expected-capture-checkout';
 const HARNESS_FLAG = '--harness-readiness';
 const HARNESS_PROVIDER_FLAG = '--harness-provider';
 const HARNESS_ACCOUNT_FLAG = '--harness-account';
+const HARNESS_TARGET_FLAG = '--harness-target';
+const POST_DEPLOY_FLAG = '--post-deploy-evidence';
+const MAX_HARNESS_TARGETS = 12;
 const EXPECTED_CHECKOUT = /^[0-9a-f]{40}$/;
+const CLOUD_VERSION = /^(?:[0-9a-f]{64}~)?cecfgver_[0-9a-f]{32}$/;
 const PROBE_TIMEOUT_MS = 10000;
 const HARNESS_TIMEOUT_MS = 45000;
 const SESSION_CLEANUP_MS = 2000;
@@ -38,6 +43,7 @@ const MAX_CATALOG_TOOLS = 512;
 const CANARY_FILE = 'js/game.js';
 const APEX_STATUS_PROBE = 'apex_tools__apex_status';
 const CAPTURE_STATUS_PROBE = 'f1_pilot_capture_worker_status';
+const BROWSER_STATUS_PROBE = 'f1_gateway_browser_status';
 const CANARY_PROBES = [
   {name: APEX_STATUS_PROBE, args: {outputLevel: 'full'}, valid: body => body?.ok === true && typeof body.lock?.held === 'boolean'},
   {name: 'apex_lsp__lsp_script_edges', args: {file: CANARY_FILE, kind: 'declared', limit: 1},
@@ -51,6 +57,7 @@ const HARNESS_ERRORS = new Set(['cli_unavailable', 'scope_required', 'issue_read
 const PROVIDER_ERRORS = new Set(['missing_credential', 'scope_required', 'runtime_unavailable', 'auth_denied', 'access_denied',
   'egress_blocked', 'transport_error', 'timeout', 'rate_limited', 'cancelled', 'read_failed', 'unsupported']);
 const PROVIDER_ACCESS = new Set(['ready', 'empty', 'empty_page']);
+const REFERENCE_STATES = new Set(['missing', 'empty', 'populated']);
 const harnessCapabilities = body => body?.ok === true && Array.isArray(body.operations) &&
   body.operations.includes('capabilities') && Array.isArray(body.providers) && body.providers.length > 0;
 
@@ -61,49 +68,57 @@ function validateHarnessProbe(provider, account) {
   if (provider === 'claude-cloud' && account === undefined) throw new Error('Pass --harness-account for a Claude Cloud reference probe.');
 }
 
-function harnessProbes(provider, account) {
+const HARNESS_READ_PROBES = [
+  {name: 'apex_tools__apex_harness_issue', args: {issueNumber: HARNESS_ISSUE}, timeout: HARNESS_TIMEOUT_MS,
+    failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
+    valid: body => {
+      const read = body?.evidence?.issueRead;
+      return body?.ok === true && body.issue?.number === HARNESS_ISSUE && body.issue.state === 'open' &&
+        read?.source === 'github.com' && read.issueNumber === HARNESS_ISSUE && read.status === 'succeeded';
+    }},
+  {name: 'apex_tools__apex_harness_inbox', args: {limit: 1}, timeout: HARNESS_TIMEOUT_MS,
+    failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
+    valid: body => body?.ok === true && body.untrustedData === true && body.issue?.number === HARNESS_ISSUE &&
+      Number.isInteger(body.scanned) && body.scanned >= 0 && body.scanned <= 1 &&
+      Array.isArray(body.items) && Array.isArray(body.malformed)},
+];
+
+function harnessSessionProbe({provider, account}) {
   const providerArgs = provider ? {provider, probe: true, ...(account !== undefined && {account})} : {};
   const readiness = body => Array.isArray(body?.providers)
     ? body.providers.find(row => row?.provider === provider && (account === undefined || row.account === account))?.readiness : undefined;
-  return [
-    {name: 'apex_tools__apex_harness_issue', args: {issueNumber: HARNESS_ISSUE}, timeout: HARNESS_TIMEOUT_MS,
-      failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
-      valid: body => {
-        const read = body?.evidence?.issueRead;
-        return body?.ok === true && body.issue?.number === HARNESS_ISSUE && body.issue.state === 'open' &&
-          read?.source === 'github.com' && read.issueNumber === HARNESS_ISSUE && read.status === 'succeeded';
-      }},
-    {name: 'apex_tools__apex_harness_inbox', args: {limit: 1}, timeout: HARNESS_TIMEOUT_MS,
-      failure: body => HARNESS_ERRORS.has(body?.error) ? body.error : null,
-      valid: body => body?.ok === true && body.untrustedData === true && body.issue?.number === HARNESS_ISSUE &&
-        Number.isInteger(body.scanned) && body.scanned >= 0 && body.scanned <= 1 &&
-        Array.isArray(body.items) && Array.isArray(body.malformed)},
-    {name: 'apex_tools__apex_harness_sessions', args: {operation: 'capabilities', ...providerArgs}, timeout: HARNESS_TIMEOUT_MS,
-      failure: body => {
-        const probe = readiness(body);
-        if (body?.ok === false && typeof body.error === 'string' && /^[a-z_]+$/.test(body.error)) return body.error;
-        if (probe?.check !== 'scoped_list' || !PROVIDER_ERRORS.has(probe.state)) return null;
-        return probe.state === 'unsupported' ? 'provider_unsupported' : probe.state;
-      },
-      recovery: body => {
-        const probe = readiness(body);
-        return probe?.state === 'unsupported' && typeof probe.next === 'string' ? safeText(probe.next, 240) : null;
-      },
-      valid: body => {
-        if (!harnessCapabilities(body)) return false;
-        if (!provider) return true;
-        const probe = readiness(body);
-        if (provider === 'claude-cloud') return probe?.check === 'registered_references' && probe.live === false
-          && ['missing', 'empty', 'populated'].includes(probe.state);
-        return probe?.check === 'scoped_list' && PROVIDER_ACCESS.has(probe.state);
-      }},
-  ];
+  return {name: 'apex_tools__apex_harness_sessions', args: {operation: 'capabilities', ...providerArgs}, timeout: HARNESS_TIMEOUT_MS,
+    target: provider && {provider, ...(account !== undefined && {account})},
+    access: provider === 'claude-cloud' ? 'registered_references' : provider ? 'scoped_list' : 'configuration',
+    observation: body => readiness(body)?.state,
+    failure: body => {
+      const probe = readiness(body);
+      if (body?.ok === false && typeof body.error === 'string' && /^[a-z_]+$/.test(body.error)) return body.error;
+      if (probe?.check !== 'scoped_list' || !PROVIDER_ERRORS.has(probe.state)) return null;
+      return probe.state === 'unsupported' ? 'provider_unsupported' : probe.state;
+    },
+    recovery: body => {
+      const probe = readiness(body);
+      return probe?.state === 'unsupported' && typeof probe.next === 'string' ? safeText(probe.next, 240) : null;
+    },
+    valid: body => {
+      if (!harnessCapabilities(body)) return false;
+      if (!provider) return true;
+      const probe = readiness(body);
+      if (provider === 'claude-cloud') return probe?.check === 'registered_references' && probe.live === false
+        && REFERENCE_STATES.has(probe.state);
+      return probe?.check === 'scoped_list' && PROVIDER_ACCESS.has(probe.state);
+    }};
 }
 
-function namedFlags(argv, keys, optional = []) {
+function namedFlags(argv, keys, optional = [], repeatable = []) {
   const args = new Map();
   for (let i = 0; i < argv.length; i += 2) {
     const [key, value] = argv.slice(i, i + 2);
+    if (repeatable.includes(key) && value && !value.startsWith('--')) {
+      args.set(key, [...(args.get(key) ?? []), value]);
+      continue;
+    }
     if ((!keys.includes(key) && !optional.includes(key)) || !value || value.startsWith('--') || args.has(key)) {
       throw new Error('Supply each flag at most once: ' + [...keys, ...optional].join(', '));
     }
@@ -112,6 +127,35 @@ function namedFlags(argv, keys, optional = []) {
   const missing = keys.filter(key => !args.has(key));
   if (missing.length) throw new Error('Missing required flags: ' + missing.join(', '));
   return args;
+}
+
+function selectHarnessTargets(targets, provider, account) {
+  validateHarnessProbe(provider, account);
+  if (targets.length > MAX_HARNESS_TARGETS) throw new Error(`Use at most ${MAX_HARNESS_TARGETS} harness targets`);
+  if (targets.length && provider !== undefined) throw new Error('Use --harness-target or --harness-provider, separately');
+  const seen = new Set();
+  for (const target of targets) {
+    if (!target?.provider) throw new Error('Pass a provider for each harness target');
+    validateHarnessProbe(target.provider, target.account);
+    const key = `${target.provider}:${target.account ?? ''}`;
+    if (seen.has(key)) throw new Error('Duplicate harness target');
+    seen.add(key);
+  }
+  return targets.length ? targets : [{provider, account}];
+}
+
+function parsePostDeployEvidence(evidence) {
+  const cloud = evidence?.cloud;
+  const source = cloud?.source_config_version_id ?? null;
+  const published = cloud?.latest_published_config_version_id ?? null;
+  if (!cloud || [source, published].some(id => id !== null && (typeof id !== 'string' || !CLOUD_VERSION.test(id)))) {
+    throw new Error('Supply valid Cloud Environment source and published version IDs');
+  }
+  if (!Array.isArray(evidence.hostToolNames) || !evidence.hostToolNames.length) {
+    throw new Error('Supply the attached App tool names in post-deploy evidence');
+  }
+  return {cloud: {source, published, status: !source || !published ? 'unverified' : source === published ? 'pass' : 'outdated'},
+    host: parseHostSnapshot({hostToolNames: evidence.hostToolNames})};
 }
 
 function verifySavedReceipt(argv) {
@@ -170,25 +214,46 @@ async function captureCanary(client, advertised, expectedCheckout) {
   return {status: 'pass', expectedCheckout, checkout, occupied};
 }
 
-/** Run a fixed set of read-only probes through the same connected MCP client. */
-export async function checkHostedCanary(client, expectedCheckout, {expectedCaptureCheckout, checkHarness = false, harnessProvider, harnessAccount} = {}) {
+async function browserCanary(client, advertised) {
+  if (!advertised) return {status: 'unavailable'};
+  try {
+    const result = await client.callTool({name: BROWSER_STATUS_PROBE, arguments: {target: 'apex'}}, undefined, {timeout: PROBE_TIMEOUT_MS});
+    const body = canaryBody(result);
+    if (body?.target !== 'apex' || !['ready', 'blocked'].includes(body.readiness) ||
+        typeof body.debuggerAttached !== 'boolean' || typeof body.host?.lockHeld !== 'boolean') {
+      return {status: 'unverified'};
+    }
+    const ownerFamily = UPSTREAMS.includes(body.owner?.family) ? body.owner.family : null;
+    const occupied = body.readiness === 'blocked' || body.owner != null || body.debuggerAttached || body.host.lockHeld;
+    return {status: 'pass', occupied, ownerFamily, debuggerAttached: body.debuggerAttached, lockHeld: body.host.lockHeld};
+  } catch { return {status: 'unverified'}; }
+}
+
+/** Run fixed read-only probes through the same connected MCP client. */
+export async function checkHostedCanary(client, expectedCheckout, {
+  expectedCaptureCheckout, checkHarness = false, harnessProvider, harnessAccount, harnessTargets = [], postDeployEvidence,
+} = {}) {
   if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
   if (expectedCaptureCheckout !== undefined && !EXPECTED_CHECKOUT.test(expectedCaptureCheckout)) {
     throw new Error('Expected capture checkout must be a full lowercase Git commit SHA');
   }
-  validateHarnessProbe(harnessProvider, harnessAccount);
+  const targets = selectHarnessTargets(harnessTargets, harnessProvider, harnessAccount);
+  const evidence = postDeployEvidence === undefined ? null : parsePostDeployEvidence(postDeployEvidence);
+  if (evidence && !expectedCaptureCheckout) throw new Error('Post-deploy checks require --expected-capture-checkout');
   let tools;
   try { tools = await canaryCatalog(client); }
-  catch { return {ok: false, expectedCheckout, stage: 'discovery', reason: 'catalog_unverified', probes: []}; }
+  catch { return {ok: false, expectedCheckout, stage: 'discovery', reason: 'catalog_unverified', probes: [],
+    ...(evidence && {postDeploy: {cloud: evidence.cloud}})}; }
 
   const entries = new Set(tools.map(tool => tool.name));
   const probes = [];
   let apexStartedAt;
-  const selectedProbes = checkHarness || harnessProvider
-    ? [...CANARY_PROBES, ...harnessProbes(harnessProvider, harnessAccount)] : CANARY_PROBES;
-  for (const {name, args, valid, failure, recovery, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
+  const selectedProbes = checkHarness || harnessProvider || harnessTargets.length || evidence
+    ? [...CANARY_PROBES, ...HARNESS_READ_PROBES, ...targets.map(harnessSessionProbe)] : CANARY_PROBES;
+  for (const {name, args, valid, failure, recovery, target, access, observation, timeout = PROBE_TIMEOUT_MS} of selectedProbes) {
+    const probe = {name, ...(target && {target}), ...(access && {access})};
     if (!entries.has(name)) {
-      probes.push({name, status: 'unavailable'});
+      probes.push({...probe, status: 'unavailable'});
       continue;
     }
     const start = performance.now();
@@ -203,10 +268,11 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
         else apexStartedAt = identity.startedAt;
       }
       const next = reason && recovery?.(body);
-      probes.push({name, status: reason ? 'fail' : 'pass', latencyMs: Math.round(performance.now() - start),
-        ...(reason && {reason}), ...(next && {next})});
+      const state = !reason && target && observation(body);
+      probes.push({...probe, status: reason ? 'fail' : 'pass', latencyMs: Math.round(performance.now() - start),
+        ...(reason && {reason}), ...(next && {next}), ...(state && {state})});
     } catch {
-      probes.push({name, status: 'fail', reason: 'request_failed', latencyMs: Math.round(performance.now() - start)});
+      probes.push({...probe, status: 'fail', reason: 'request_failed', latencyMs: Math.round(performance.now() - start)});
     }
   }
 
@@ -226,15 +292,23 @@ export async function checkHostedCanary(client, expectedCheckout, {expectedCaptu
     } catch { activation = {ok: false, reason: 'contract_unverified'}; }
   }
   const captureActivation = await captureCanary(client, entries.has(CAPTURE_STATUS_PROBE), expectedCaptureCheckout);
-  const ok = activation.ok && captureActivation.status !== 'fail' && probes.every(probe => probe.status === 'pass');
-  return {ok, expectedCheckout, toolCount: tools.length, probes, activation, captureActivation};
+  const postDeploy = evidence && {
+    cloud: evidence.cloud,
+    appCatalog: compareGatewayCatalog(tools, [], evidence.host).comparison,
+    gatewayBrowser: await browserCanary(client, entries.has(BROWSER_STATUS_PROBE)),
+  };
+  const environmentReady = !postDeploy || (postDeploy.cloud.status === 'pass' && postDeploy.appCatalog.verdict === 'match' &&
+    postDeploy.gatewayBrowser.status === 'pass');
+  const ok = environmentReady && activation.ok && captureActivation.status !== 'fail' && probes.every(probe => probe.status === 'pass');
+  return {ok, expectedCheckout, toolCount: tools.length, probes, activation, captureActivation, ...(postDeploy && {postDeploy})};
 }
 
 async function runHostedCanary(argv) {
   const flags = argv.filter(arg => arg !== HARNESS_FLAG);
   const harnessFlagCount = argv.length - flags.length;
   if (harnessFlagCount > 1) throw new Error('Supply --harness-readiness at most once');
-  const args = namedFlags(flags, HOSTED_FLAGS, [CAPTURE_CHECKOUT_FLAG, HARNESS_PROVIDER_FLAG, HARNESS_ACCOUNT_FLAG]);
+  const args = namedFlags(flags, HOSTED_FLAGS, [CAPTURE_CHECKOUT_FLAG, HARNESS_PROVIDER_FLAG, HARNESS_ACCOUNT_FLAG, POST_DEPLOY_FLAG],
+    [HARNESS_TARGET_FLAG]);
   const expectedCheckout = args.get('--expected-checkout');
   if (!EXPECTED_CHECKOUT.test(expectedCheckout)) throw new Error('Expected checkout must be a full lowercase Git commit SHA');
   const expectedCaptureCheckout = args.get(CAPTURE_CHECKOUT_FLAG);
@@ -243,7 +317,20 @@ async function runHostedCanary(argv) {
   }
   const harnessProvider = args.get(HARNESS_PROVIDER_FLAG);
   const harnessAccount = args.get(HARNESS_ACCOUNT_FLAG);
-  validateHarnessProbe(harnessProvider, harnessAccount);
+  const harnessTargets = (args.get(HARNESS_TARGET_FLAG) ?? []).map(value => {
+    const [provider, account, extra] = value.split(':');
+    if (extra !== undefined) throw new Error('Use --harness-target PROVIDER[:ALIAS]');
+    return {provider, account};
+  });
+  selectHarnessTargets(harnessTargets, harnessProvider, harnessAccount);
+  const evidencePath = args.get(POST_DEPLOY_FLAG);
+  let postDeployEvidence, evidence;
+  if (evidencePath) {
+    if (!expectedCaptureCheckout) throw new Error('Post-deploy checks require --expected-capture-checkout');
+    if (fs.statSync(evidencePath).size > 256 * 1024) throw new Error('Post-deploy evidence exceeds 256 KiB');
+    postDeployEvidence = JSON.parse(fs.readFileSync(evidencePath, 'utf8'));
+    evidence = parsePostDeployEvidence(postDeployEvidence);
+  }
   const endpoint = URL.parse(args.get('--hosted-canary'));
   const local = ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint?.hostname);
   if (!endpoint || endpoint.username || endpoint.password || endpoint.search || endpoint.hash ||
@@ -264,11 +351,11 @@ async function runHostedCanary(argv) {
     await client.connect(transport, {timeout: PROBE_TIMEOUT_MS});
     clearTimeout(connectTimer);
     return {...identity, checkedAt: new Date().toISOString(), ...await checkHostedCanary(client, expectedCheckout, {
-      expectedCaptureCheckout, checkHarness: harnessFlagCount === 1, harnessProvider, harnessAccount,
+      expectedCaptureCheckout, checkHarness: harnessFlagCount === 1, harnessProvider, harnessAccount, harnessTargets, postDeployEvidence,
     })};
   } catch {
     return {ok: false, ...identity, checkedAt: new Date().toISOString(), expectedCheckout, stage: 'connect',
-      reason: 'connection_unverified', probes: []};
+      reason: 'connection_unverified', probes: [], ...(evidence && {postDeploy: {cloud: evidence.cloud}})};
   } finally {
     clearTimeout(connectTimer);
     if (transport.sessionId !== undefined) {
@@ -297,6 +384,8 @@ async function main(argv=process.argv.slice(2)){
       '       node tools/mcp/check-chat-contract.mjs --hosted-canary https://host/mcp --expected-checkout SHA [--expected-capture-checkout SHA] [--harness-readiness] [--harness-provider NAME [--harness-account ALIAS]]',
       'Run read-only Apex, LSP, and debugger probes on one hosted Streamable HTTP MCP session. Optional bearer token: APEX_HOSTED_CANARY_TOKEN.',
       'Harness readiness reads issue #8679 and one inbox comment. A provider option also checks one scoped list for that provider.',
+      'Use repeatable --harness-target PROVIDER[:ALIAS] for multiple provider checks in one session.',
+      'Add --post-deploy-evidence FILE and --expected-capture-checkout SHA to include Cloud configuration, App tool-name parity and browser ownership.',
     ].join('\n'));
     return;
   }

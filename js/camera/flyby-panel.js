@@ -208,7 +208,7 @@ function shotErrors(list) {
     // In the slider's range, not merely finite: the flyby skips the race
     // camera's FOV cap, so a saved fov of 0 reached the projection as fovY 0.
     if (!Array.isArray(s.fov) || s.fov.length !== 2 ||
-        !s.fov.every((n) => typeof n === "number" && isFinite(n))) bad.push(at + " fov must be [from, to] numbers");
+        !s.fov.every(M4.isNum)) bad.push(at + " fov must be [from, to] numbers");
     else if (!s.fov.every((n) => n >= FOV.min && n <= FOV.max)) bad.push(at + " fov must be from " + FOV.min + " to " + FOV.max + ", not " + JSON.stringify(s.fov));
   });
   return bad;
@@ -261,8 +261,7 @@ function savedForm(list) { return { v: SHOTS_VERSION, shots: list }; }
  *  by shotErrors as before. */
 function fromSaved(saved) {
   const list = (saved && !Array.isArray(saved) && saved.v === SHOTS_VERSION) ? saved.shots : null;
-  const num = (n) => typeof n === "number" && isFinite(n);
-  return !Array.isArray(list) ? list : list.map((s) => (s && Array.isArray(s.fov) && s.fov.every(num))
+  return !Array.isArray(list) ? list : list.map((s) => (s && Array.isArray(s.fov) && s.fov.every(M4.isNum))
     ? Object.assign({}, s, { fov: s.fov.map((n) => clamp(n, FOV.min, FOV.max)) }) : s);
 }
 

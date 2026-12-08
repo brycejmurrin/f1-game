@@ -58,3 +58,20 @@ test("editor (#8338 row 9): TrackShape.wrapI is M4.wrapMod; arc seam s===L and n
   const L = 400;
   assert.equal(ctx.M4.wrapMod(L / L, 1), 0);
 });
+
+// Recorded, NOT unified (skill gardener §CARVE 1): the editor's TrackShape.wrapAngle is a full floor-mod into
+// (-π, π], while M4.wrapAngle (wrapDelta, one period) keeps -π and folds by one period only. They agree on
+// (-3π, 3π] except at -π; merging them is Bryce's choice (#7151 row #7114).
+test("editor TrackShape.wrapAngle vs M4.wrapAngle: the recorded disagreement (-π, beyond ±3π)", () => {
+  const ctx = vm.createContext({ console, Math, Object, Array, Number });
+  vm.runInContext(readFileSync(join(root, "js/core/mat4.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/core/mat4.js") });
+  vm.runInContext(readFileSync(join(root, "js/editor/shape.js"), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc("js/editor/shape.js") });
+  const PI = Math.PI, ed = ctx.TrackShape.wrapAngle, m4 = ctx.M4.wrapAngle;
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  for (const k of [-0.5, 0, 0.5, 1, 1.5, 2.5, -1.5, -2.5]) assert.ok(near(ed(k * PI), m4(k * PI)), `agree at ${k}π`);
+  for (const k of [-1, -3]) { assert.ok(near(ed(k * PI), PI)); assert.ok(near(m4(k * PI), -PI)); }
+  for (const k of [5, 7, -5, -7]) {
+    assert.ok(near(ed(k * PI), PI), `editor folds ${k}π to π`);
+    assert.ok(near(m4(k * PI), (k > 0 ? k - 2 : k + 2) * PI), `M4 folds ${k}π by one period only`);
+  }
+});

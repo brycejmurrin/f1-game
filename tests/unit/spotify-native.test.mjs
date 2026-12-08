@@ -15,6 +15,7 @@ import { ROOT } from "../helpers/root.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 
 const SPOTIFY = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
+const SPOTIFY_AUTH = readFileSync(join(ROOT, "js/audio/spotify-auth.js"), "utf8");
 
 function loadSpotify(opts = {}) {
   const disk = new Map(opts.disk || [["apex26.spotify.clientId", "client-1"]]);
@@ -60,6 +61,7 @@ function loadSpotify(opts = {}) {
   seedGameAudioSignalBridge(sandbox);
   const ctx = vm.createContext(sandbox);
   seedStore(ctx);
+  vm.runInContext(SPOTIFY_AUTH, ctx, { filename: absSrc("js/audio/spotify-auth.js") });
   vm.runInContext(SPOTIFY, ctx, { filename: absSrc("js/audio/spotify.js") });
   return sandbox.SpotifyMusic;
 }

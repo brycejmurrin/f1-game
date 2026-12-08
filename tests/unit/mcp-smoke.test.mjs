@@ -199,6 +199,69 @@ test("hosted canary verifies capture worker identity and reports occupancy separ
   ]);
 });
 
+test("post-deploy canary reports independent Cloud, App, browser, and named account observations", async () => {
+  const {tools, receipt} = hostedCanaryFixture();
+  const capture = "f1_pilot_capture_worker_status", browser = "f1_gateway_browser_status";
+  const issue = "apex_tools__apex_harness_issue", inbox = "apex_tools__apex_harness_inbox", sessions = "apex_tools__apex_harness_sessions";
+  tools.push(...[capture, browser, issue, inbox, sessions].map(name => ({name, inputSchema: {type: "object"}})));
+  const captureHead = "b".repeat(40);
+  const checks = [];
+  const client = {
+    listTools: async () => ({tools}),
+    callTool: async ({name, arguments: args}) => {
+      checks.push([name, args]);
+      const native = name === "f1_gateway_contract" && receipt();
+      if (native) {
+        native.families.find(row => row.name === "gateway").count += 2;
+        native.families.find(row => row.name === "apex-tools").count += 3;
+        return {structuredContent: native};
+      }
+      const claude = args.provider === "claude-cloud";
+      const body = {
+        [capture]: {ok: true, server: {checkout: captureHead, startedAt: CANARY_START, stale: false}, lock: {held: false}, browserJob: null},
+        [browser]: {target: "apex", readiness: "blocked", owner: {family: "playwright-official", jobId: "private job"},
+          ownerReceipt: "private receipt", debuggerAttached: false, host: {lockHeld: true}},
+        [issue]: {ok: true, issue: {number: 8679, state: "open"}, evidence: {issueRead: {source: "github.com", issueNumber: 8679, status: "succeeded"}}},
+        [inbox]: {ok: true, untrustedData: true, issue: {number: 8679}, scanned: 0, items: [], malformed: []},
+        [sessions]: {ok: true, operations: ["capabilities"], providers: [{provider: args.provider, account: args.account,
+          readiness: claude ? {check: "registered_references", state: "populated", live: false} : {check: "scoped_list", state: "empty"}}]},
+      }[name] ?? CANARY_CALLS.get(name)?.body;
+      return {structuredContent: body};
+    },
+  };
+  const version = "cecfgver_" + "a".repeat(32);
+  const cloud = {source_config_version_id: version, latest_published_config_version_id: version};
+  const hostToolNames = tools.map(({name}) => "mcp__codex_apps__f1_cloud_mcp_1_19_" + name);
+  const harnessTargets = [{provider: "cursor-cloud", account: "a"}, {provider: "claude-cloud", account: "b"}];
+  const options = {expectedCaptureCheckout: captureHead, harnessTargets, postDeployEvidence: {cloud, hostToolNames}};
+  const report = await checkHostedCanary(client, CANARY_HEAD, options);
+  assert.equal(report.ok, true);
+  assert.equal(report.captureActivation.checkout, captureHead);
+  assert.equal(report.postDeploy.cloud.status, "pass");
+  assert.equal(report.postDeploy.appCatalog.verdict, "match");
+  assert.deepEqual(report.postDeploy.gatewayBrowser,
+    {status: "pass", occupied: true, ownerFamily: "playwright-official", debuggerAttached: false, lockHeld: true});
+  assert.equal(JSON.stringify(report).includes("private"), false);
+  assert.deepEqual(report.probes.filter(row => row.name === sessions).map(({target, access, state}) => [target, access, state]), [
+    [harnessTargets[0], "scoped_list", "empty"],
+    [harnessTargets[1], "registered_references", "populated"],
+  ]);
+  assert.deepEqual(checks.filter(([name]) => [issue, inbox, sessions].includes(name)), [
+    [issue, {issueNumber: 8679}], [inbox, {limit: 1}],
+    ...harnessTargets.map(target => [sessions, {operation: "capabilities", probe: true, ...target}]),
+  ]);
+  const drift = await checkHostedCanary(client, CANARY_HEAD, {...options, postDeployEvidence: {
+    cloud: {...cloud, latest_published_config_version_id: "cecfgver_" + "b".repeat(32)}, hostToolNames: hostToolNames.slice(1),
+  }});
+  assert.equal(drift.ok, false);
+  assert.equal(drift.activation.ok, true);
+  assert.equal(drift.postDeploy.cloud.status, "outdated");
+  assert.equal(drift.postDeploy.appCatalog.verdict, "drift");
+  assert.deepEqual(drift.postDeploy.appCatalog.missingFromHost.rows, [tools[0].name]);
+  await assert.rejects(checkHostedCanary(client, CANARY_HEAD, {...options, harnessTargets: [harnessTargets[0], harnessTargets[0]]}),
+    /Duplicate harness target/);
+});
+
 test("hosted canary bounds a stalled initialized notification and releases its session", async t => {
   const server = new Server({name: "canary-stall", version: "1"}, {capabilities: {tools: {}}});
   const transport = new StreamableHTTPServerTransport({sessionIdGenerator: randomUUID, enableJsonResponse: true});
