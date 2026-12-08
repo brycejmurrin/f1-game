@@ -98,6 +98,8 @@ const STAMPED_LAZY = [
   "js/core/sim-state.js",
   "js/data/",
   "js/editor/",
+  "js/fx/visor-optics-light.js",
+  "js/fx/visor-optics-port.js",
   "js/fx/visor-optics.js",
   "js/garage/arrival-rows.js",
   "js/garage/departure-wheels.js",
@@ -825,6 +827,8 @@ async function precacheAssetLists() {
     "js/garage/arrival-rows.js",
     "js/garage/hi-prims.js",
     // LAZY_RACE_SESSION — pit/radio/reliability behind startRace (title boots stub)
+    "js/fx/visor-optics-light.js",
+    "js/fx/visor-optics-port.js",
     "js/fx/visor-optics.js",
     "js/input/touch-button-actions.js",
     "js/data/garage-departure-motion.js",

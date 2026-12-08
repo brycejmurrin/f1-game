@@ -667,6 +667,8 @@ _Module index over 34 directories, in load order. `tag` = a `<script>` in index.
 | `grade-tint.js` | `GradeTint` | tag | GradeTint: car-paint bases, the tuner scratch, and sky grade hue/sat. |
 | `skidmarks.js` | `SkidMarks` | tag | SkidMarks: the tyre-mark ring buffer and its batched draw. |
 | `car-fx.js` | `CarFx` | tag | CarFx: per-car motion effects js/game.js's render loop asks for once a car's grounded basis is built — the PLANK SPARKS a car throws when its floor bottoms… |
+| `visor-optics-light.js` | `VisorLight` | LAZY_RACE_SESSION | VisorLight: the light model on the inside of the HELMET visor (#9278 m2, carved from js/fx/visor-optics.js). |
+| `visor-optics-port.js` | `VisorPort` | LAZY_RACE_SESSION | VisorPort: the HELMET visor's eye-port geometry (#9278 m2, carved from js/fx/visor-optics.js). |
 | `visor-optics.js` | `VisorOptics` | LAZY_RACE_SESSION | VisorOptics: the HELMET camera's eye-port and the light on the inside of its shield. |
 
 **`js/camera/`**
