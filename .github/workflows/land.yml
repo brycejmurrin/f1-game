@@ -1971,6 +1971,7 @@ jobs:
           poll=${BUILD_POLL_S:-20}; tries=${BUILD_WAIT_TRIES:-24}
           # building <run id>: prints 1 while that run's screen succeeded and its build job is absent or not completed.
           building() {
+            # shellcheck disable=SC2016 # $s and $b are jq variables, not shell expansions
             gh api "repos/$R/actions/runs/$1/jobs?per_page=100" --jq '
               ([.jobs[] | select(.name == "merge train screen") | .conclusion] | first // "") as $s
               | ([.jobs[] | select(.name == "merge train") | .status] | first // "none") as $b
