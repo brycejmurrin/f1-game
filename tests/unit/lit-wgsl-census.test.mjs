@@ -3,6 +3,10 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { parse } from "yaml";
+import { ROOT } from "../helpers/root.mjs";
 import { normaliseWgsl, classify, summarise, diffSummaries } from "../../tools/perf/lit-wgsl-census.mjs";
 
 const litFs = (n, extra = "") =>
@@ -55,4 +59,17 @@ test("summarise: a module created twice is one row (capture length must not move
   assert.equal(twice.rows.length, 2);
   assert.equal(twice.familyHash, once.familyHash);
   assert.equal(twice.allHash, once.allHash);
+});
+
+// #9371: both advisory census jobs stay continue-on-error, cap a hang at 10 min (they take ~2.5 and ~5 min), and
+// end with a failure step that emits a ::warning:: so a failure or timeout is visible on a run that reads green.
+test("#9371: the advisory census jobs cap at 10 min and warn when they fail or time out", () => {
+  for (const file of ["lit-wgsl-advisory.yml", "perf-census-webgpu.yml"]) {
+    const job = parse(fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8")).jobs.census;
+    assert.equal(job["timeout-minutes"], 10, `${file}: job cap 10 min`);
+    assert.equal(job["continue-on-error"], true, `${file}: still advisory`);
+    const last = job.steps.at(-1);
+    assert.equal(last.if, "${{ failure() || cancelled() }}", `${file}: the last step runs on failure or timeout`);
+    assert.equal(last.run.split("\n")[0].startsWith("echo \"::warning title="), true, `${file}: the last step emits a warning`);
+  }
 });
