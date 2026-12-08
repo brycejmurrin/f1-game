@@ -93,6 +93,42 @@ Both are read-only and ROUTINE config paths. Neither cancels, re-runs or dispatc
 - Rows 9 and 13 are one paragraph in `.claude/skills/dispatcher/references/orchestrator-brief.md` (PLAIN).
 - The 19 `APEX_SUBAGENT` refusals are the hook working as written; each cost one resend. The agent cards say so.
 
+## Round 2 — every tool call, three lenses
+
+Bryce asked (19:10Z) for a deeper hunt with subagents. Three read-only agents re-read the same 221 pages as 5,555 tool
+calls of every kind (not only Bash), one lens each. Their scripts and outputs: `artifacts/tmp/bash-mining/{results,chains,failures}-slice/`
+(scratch, not committed). Rows the first round already holds are left out.
+
+| # | Lens | Finding | Calls | Sess | Proposal | Class | Status |
+|---|---|---|---|---|---|---|---|
+| R1 | result | `tooling-fast --last \| tail` / `\| grep FAIL` for the verdict and failing names | 76 | 25 | `tooling-fast --last --names` | ROUTINE | proposal |
+| R2 | result | `ci-watch --pr N --once \| tail`; `--failures-only` used 9 times | 37 | 25 | doc: steward wake and routines name `--once --failures-only` | PLAIN | proposal |
+| R3 | result | `gh api issues/comments/<id> [\| grep]` after a notification named it | 26 | 10 | `gh-comments --comment <id> [--grep re]` | ROUTINE | **built** |
+| R4 | result | config review: PR diff through `grep`/`awk` plus inline `isProtectedConfigPath` | 43 | 7 | `config-paths --pr N --diff` | ROUTINE | proposal |
+| R5 | result | issue body to checklist rows; `pr-board --json` re-read 3+ times | 36 | 14 | `gh-comments --issue N --rows`; `pr-board --fields` | ROUTINE | proposal |
+| C1 | chain | template `cat` → write body → `open-pr` (1-44 calls) | 30 | 26 | `open-pr --body-init <file>` | ROUTINE | proposal |
+| C2 | chain | 2-4 `gh-body` runs in one call; `--set "head: …"` and `sed -i` on the body | 36 | 21 | doc: gh-body already applies ops in one PATCH and has `--head` | PLAIN | proposal |
+| C3 | chain | unsubscribe → `ship-pr` → `owner: landing` → `brief send` → `send_message` → `delete_trigger` | 25 | 23 | `ship-pr --handoff "<note>"` writes the lease and `next:`, prints the UNOWNED args | ROUTINE | proposal |
+| C4 | chain | `ci-watch --once` and `needs-sync` in one call | 22 | 17 | `ci-watch --once --sync` | ROUTINE | proposal |
+| C5 | chain | worker start-up: session-status, then `git branch`/`log` (repeats it), then the issue by hand | 19 | 19 | `session-status --issue N [--member k]` | ROUTINE | proposal |
+| C6 | chain | green ci-watch → `gh-body --tick … --evidence` copied by hand | 20 | 18 | `gh-body --tick-ci <prefix>` | ROUTINE | proposal |
+| C7 | chain | new test: edit `groups.json` → `gen-test-groups` → `merge-hygiene --fix` | 17 | 9 | `gen-test-groups --add <file> --group <g>` | PROTECTED | proposal |
+| C8 | chain | orchestrator routine: land-stall, pr-board, ready-sweep, queue-depth, reap, each cut by `tail` | 32 | 6 | `tools/ci/routine.mjs light\|full` | new | proposal |
+| F1 | failure | `open-pr` on umbrella #8584: `--member` takes digits only, the claim parser reads comment/PR numbers as members, stale claims refuse; 4 of 5 then opened by hand | 21 | 14 | `open-pr`: letter ids, claimant age and liveness in the refusal, `--supersede <url>` | ROUTINE | proposal (bug) |
+| F2 | failure | subagent report-contract refusal names the first missing part only, cuts the row at 160 chars | 16 | 9 | `.claude/hooks/subagent-contract.py`: name the failed part, list all missing lines | PROTECTED | proposal |
+| F3 | failure | classifier denials: a write chained with a second act (3 of 10) | 10 | 6 | doc: one act per call, description cites D-064 or the grant | PLAIN | proposal |
+| F4 | failure | raw `gh api …/issues` creates in shell functions the guard cannot read | 21 | 5 | `gh-post --new-issue --title <t> [--label l] --body-file <f>` | ROUTINE | proposal |
+| F5 | failure | `sync-pr --onto-red-tip` by a non-fixer; only the classifier stopped it | 1 | 1 | `sync-pr`: refuse unless the PR carries `deploy:red` | ROUTINE | proposal |
+| F6 | failure | `ci-watch --once` exit 124 on `running` read as a timeout | 1 | 1 | usage names every exit code | ROUTINE | **built** |
+| F7 | failure | bash-guard poll-loop message names `subscribe_github_ci`, which does not exist | 23 | 13 | name `subscribe_pr_activity` (adds to row 3) | PROTECTED | proposal |
+
+Also seen: apex-lsp was called 6 times against 703 `sed`/`grep` reads (a code-nav doc question, not a script);
+`ReadNotifications` carries a fixed ~1.4 kB preamble per read and `archive_session` returns the whole record (harness,
+not repo). Pipes on already-small outputs (`session-status --summary | head -30`, `gh-body | tail -1`) are habit,
+not a size problem. Cost not in the rank: agent sessions and `LAND_TOKEN` share one user REST quota, so every hand
+`gh api` read competes with the merge train (orchestrator, 19:17Z); one call per answer (rows 1, 3, R3, C4) also
+saves quota, and per-session `gh api` volume should be measured next. Next cheapest after the two built: C2 and R2 (doc lines), F5, C4, R1.
+
 ## Limits
 
 - Page caps: the two orchestrators were read to 30 and 24 pages, several workers to 10 or 12; older turns of those
