@@ -47,6 +47,15 @@ test("particles.js holds no 3-argument Math.hypot anywhere (#7716 row 3 widens t
   assert.ok(hypotArgCounts(PARTICLES).every((n) => n < 3), "use len3(x, y, z), not Math.hypot(x, y, z)");
 });
 
+// #9520 m2 widens the pin to the visor optics (eight 3-arg sites on 45d2526b).
+for (const f of ["js/fx/visor-optics.js", "js/fx/visor-optics-light.js"]) {
+  test(`${f} holds no 3-argument Math.hypot (#9520 m2 widens the #7478 pin)`, () => {
+    const src = read(f);
+    assert.ok(hypotArgCounts(src).every((n) => n < 3), "use len3(x, y, z), not Math.hypot(x, y, z)");
+    assert.ok(hypotArgCounts(src.replace(/\blen3\(/, "Math.hypot(")).some((n) => n === 3), "the pin trips if a 3-arg hypot comes back");
+  });
+}
+
 // The base form: the same source with each len3 (sqrt of the sum of squares) in rainFill put back as Math.hypot.
 function hypotForm(src) {
   const body = rainFillBody(src);

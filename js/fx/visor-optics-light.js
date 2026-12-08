@@ -19,6 +19,7 @@ const VisorLight = (function () {
   const _stats = { msVisibility: 0, visibilityRays: 0, visibilityCandidates: 0 };
   const _tmpSun = [0, 0, 0], _glintBuf = [];
   const glintSort = (a, b) => b.k - a.k;
+  const len3 = (x, y, z) => Math.sqrt(x * x + y * y + z * z);   // V8 allocates on 3-arg Math.hypot (#7478)
   const _sunOut = { x: 0, y: 0, k: 0, r: 0, rgb: [0, 0, 0] };
   const _ghostOut = { x: 0, y: 0, k: 0, r: 0, rgb: [0, 0, 0] };
   const _raysOut = { x: 0, y: 0, k: 0, len: 0, rgb: [0, 0, 0], short: false };
@@ -224,10 +225,10 @@ const VisorLight = (function () {
   }
   const _expandedBounds = new Float64Array(6);
   function coneBox(bounds, radius, maxT) {
-    const distance = Math.hypot((bounds[0] + bounds[3]) * 0.5 - _rayOrigin[0],
+    const distance = len3((bounds[0] + bounds[3]) * 0.5 - _rayOrigin[0],
       (bounds[1] + bounds[4]) * 0.5 - _rayOrigin[1], (bounds[2] + bounds[5]) * 0.5 - _rayOrigin[2]);
-    const extent = Math.hypot(bounds[3] - bounds[0], bounds[4] - bounds[1], bounds[5] - bounds[2]) * 0.5;
-    const length = Math.hypot(_rayDirection[0], _rayDirection[1], _rayDirection[2]);
+    const extent = len3(bounds[3] - bounds[0], bounds[4] - bounds[1], bounds[5] - bounds[2]) * 0.5;
+    const length = len3(_rayDirection[0], _rayDirection[1], _rayDirection[2]);
     if (radius >= length) return true;
     const margin = radius * Math.min(maxT, (distance + extent) / Math.max(1e-6, length - radius));
     for (let i = 0; i < 3; i++) { _expandedBounds[i] = bounds[i] - margin; _expandedBounds[i + 3] = bounds[i + 3] + margin; }
@@ -260,7 +261,7 @@ const VisorLight = (function () {
     if ((!scene.occluder && !scene.track?._lightOccluders) || !possibleOcclusion(scene, dx, dy, dz, maxT, radius)) return 1;
     const started = typeof performance !== "undefined" && performance.now ? performance.now() : 0;
     const count = samples >= 9 ? 9 : samples >= 5 ? 5 : 1;
-    const d = Math.hypot(dx, dy, dz) || 1;
+    const d = len3(dx, dy, dz) || 1;
     // A perpendicular disk around the source direction, independent of camera roll.
     let rx = -dz, rz = dx;
     const rl = Math.hypot(rx, rz);
@@ -327,7 +328,7 @@ const VisorLight = (function () {
   function camBasis(eye, tgt, out, roll) {
     const o = out || { fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] };
     let fx = tgt[0] - eye[0], fy = tgt[1] - eye[1], fz = tgt[2] - eye[2];
-    const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+    const fl = len3(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
     // right = fwd × worldUp; up = right × fwd  (+Y up; a straight-down look keeps the last right)
     let rx = -fz, rz = fx;
     const rl = Math.hypot(rx, rz);
@@ -339,7 +340,7 @@ const VisorLight = (function () {
     if (sr && rl > 1e-6) {
       const ux = rx * sr, uz = rz * sr;                                  // u = worldUp + right·sin(roll)
       let sx = fy * uz - fz, sy = fz * ux - fx * uz, sz = fx - fy * ux;   // right' = fwd × u
-      const sl = Math.hypot(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
+      const sl = len3(sx, sy, sz) || 1; sx /= sl; sy /= sl; sz /= sl;
       o.right[0] = sx; o.right[1] = sy; o.right[2] = sz;
       o.up[0] = sy * fz - sz * fy; o.up[1] = sz * fx - sx * fz; o.up[2] = sx * fy - sy * fx;   // up' = right' × fwd
     }
