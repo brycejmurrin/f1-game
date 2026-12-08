@@ -13,7 +13,12 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
 import { bootGlx } from "../helpers/glx-mock.mjs";
+import { ROOT } from "../helpers/root.mjs";
+import { absSrc } from "../helpers/abs-src.mjs";
 
 const N = 2400, RING = 600, FRAMES = 48;
 
@@ -106,4 +111,91 @@ test("GLX visible set over the recorded camera path equals the pre-LodSelect tip
 
 test("the cell-set cache off (apex26.instCellCache=0) culls the same set", () => {
   assert.deepEqual(walk({ "apex26.instCellCache": "0" }), walk({}));
+});
+
+// ---- LodSelect, pure (frustum.js + inst-cells.js + lod-select.js in a VM) ----
+function loadPure() {
+  const ctx = vm.createContext({ Math, Object, Array, Number, Float32Array, Float64Array, Int8Array, Int32Array, WeakMap, Map,
+    URLSearchParams, localStorage: { getItem: () => null }, location: { search: "" } });
+  for (const f of ["js/render/shared/frustum.js", "js/render/shared/inst-cells.js", "js/render/shared/lod-select.js"])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+  return vm.runInContext("({ Frustum, InstCells, LodSelect })", ctx);
+}
+function cellsOf(Frustum) {
+  const m = instances();
+  return Frustum.bucketInstances(m, N, BOX.pos, 72, 4);
+}
+
+test("LodSelect.select with no bands is InstCells.collectVisible over the path", () => {
+  const { Frustum, InstCells, LodSelect } = loadPure();
+  const cells = cellsOf(Frustum);
+  const a = new Int32Array(cells.length), b = new Int32Array(cells.length);
+  for (let i = 0; i < FRAMES; i++) {
+    const f = framePath(i), planes = Frustum.makeFrustumPlanes(f.viewProj);
+    for (const eye of [f.eye, null]) {
+      const na = InstCells.collectVisible(planes, cells, a, Frustum.aabbInFrustum, eye, f.cullDist, f.cullFog);
+      const nb = LodSelect.select(planes, cells, b, Frustum.aabbInFrustum, eye, f.cullDist, f.cullFog);
+      assert.deepEqual(Array.from(b.subarray(0, nb)), Array.from(a.subarray(0, na)), `frame ${i} eye ${!!eye}`);
+    }
+  }
+});
+
+test("px bands: a metre cut at the reference view is the same cut in px", () => {
+  const { LodSelect } = loadPure();
+  assert.equal(LodSelect.REF.hPx, 1179, "iPhone 15 landscape, 393 CSS px at 3x");
+  assert.ok(Math.abs(LodSelect.REF.fovY - Math.PI / 3) < 1e-12, "60 deg, FieldLod's reference lens");
+  for (const [r, m] of [[6, 40], [1, 45], [2, 120], [12, 250]]) {
+    const px = LodSelect.fromMetres(r, m);
+    assert.ok(Math.abs(LodSelect.metresAt(r, px) - m) < 1e-9, `${r} m radius at ${m} m round-trips`);
+    const bands = [{ band: "near", px }, { band: "far", px: 0 }];
+    assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(r, m * 0.999)), 0, "inside the cut: near");
+    assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(r, m * 1.001)), 1, "past the cut: far");
+  }
+  // A taller view (the 2234 px MacBook panel) keeps the near band further out than the phone.
+  const px = LodSelect.fromMetres(6, 40), bands = [{ band: "near", px }, { band: "far", px: 0 }];
+  assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(6, 70, 2234)), 0);
+  assert.equal(LodSelect.bandIndex(bands, LodSelect.pxAt(6, 70)), 1);
+});
+
+test("bands hold within +-10 % of the distance (FieldLod's hysteresis)", () => {
+  const { LodSelect } = loadPure();
+  const cut = 50, px = LodSelect.fromMetres(1, cut), bands = [{ band: "near", px }, { band: "far", px: 0 }];
+  const at = (m, prev) => LodSelect.bandIndex(bands, LodSelect.pxAt(1, m), prev);
+  assert.equal(at(cut * 1.05, 0), 0, "near holds to +10 %");
+  assert.equal(at(cut * 1.12, 0), 1, "and drops past it");
+  assert.equal(at(cut * 0.95, 1), 1, "far holds to -10 %");
+  assert.equal(at(cut * 0.88, 1), 0, "and returns inside it");
+});
+
+test("a banded batch keeps only its band's cells; the band batches partition the visible set", () => {
+  const { Frustum, LodSelect } = loadPure();
+  const cells = cellsOf(Frustum), f = framePath(3), planes = Frustum.makeFrustumPlanes(f.viewProj);
+  const all = new Int32Array(cells.length);
+  const nAll = LodSelect.select(planes, cells, all, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog);
+  const bands = [{ band: "near", px: LodSelect.fromMetres(6, 120) }, { band: "far", px: 0 }];
+  const prev = new Int8Array(cells.length).fill(-1), got = [];
+  for (let band = 0; band < 2; band++) {
+    const ks = new Int32Array(cells.length);
+    const n = LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, f.eye, f.cullDist, f.cullFog, { r: 6, bands, band, prev });
+    assert.ok(n > 0 && n < nAll, `band ${band} holds some of the ${nAll} cells`);
+    got.push(...ks.subarray(0, n));
+  }
+  assert.deepEqual(got.sort((x, y) => x - y), Array.from(all.subarray(0, nAll)).sort((x, y) => x - y));
+  // A shadow cull (eye null) ignores bands: casters stay whole.
+  const ks = new Int32Array(cells.length);
+  assert.equal(LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, null, 0, null, { r: 6, bands, band: 1, prev }),
+    LodSelect.select(planes, cells, ks, Frustum.aabbInFrustum, null, 0, null));
+});
+
+test("GLX cullInstances routes its cell pick through LodSelect", () => {
+  const h = bootGlx();
+  const batch = h.GLX.createInstancedBatch(BOX, instances(), null, { cellSize: 72, radius: 4 });
+  const LS = h.sandbox.LodSelect;
+  let calls = 0;
+  const real = LS.select;
+  h.sandbox.LodSelect = Object.freeze({ ...LS, select: (...a) => { calls++; return real(...a); } });
+  const f = framePath(0);
+  h.GLX.begin(h.frame(f));
+  h.GLX.cullInstances(batch, h.GLX.makeFrustumPlanes(f.viewProj));
+  assert.equal(calls, 1);
 });
