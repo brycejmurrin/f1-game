@@ -103,7 +103,7 @@ test("the draw loop draws body + planted wheels for every procedural car", () =>
   assert.match(draw, /gfx\.draw\(body, tmpMat, sharedBody \? carDraw\.coOpt\(paint\) : paint\);[\s\S]*drawPlayerWheels\(c, _groundMat, fxDt, _wheelOpts\);/,
     "only shared bodies coalesce paint (others keep it, all keep chassis attitude), then wheels plant on the ground matrix");
   assert.match(game, /gfx\.draw\(teamMesh\(player\.team, player\), tmpMat, _ghostOpts\)/);
-  const cd = read("js/car/car-draw.js");
+  const cd = read("js/car/car-wheels.js");   // the field wheel cache: CarWheels.createRaceWheels (#9284 m3)
   assert.match(cd, /putBoundedMesh\(fieldWheelCache, fieldWheelOrder/,
     "field wheels must promote hits like every other mesh LRU");
   assert.match(cd, /BoundedCache\.clear\(fieldWheelCache, fieldWheelOrder, freeWheelPair\)/,

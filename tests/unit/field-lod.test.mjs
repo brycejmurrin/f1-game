@@ -170,7 +170,8 @@ test("FieldLod.T and the car-draw cuts equal LodLadder.car and the old literals"
     assert.equal(car[drop], metres, id + " lodDrop is the old literal");
     assert.ok(Object.isFrozen(Parts.LOD[id]));
   }
-  const cd = read("js/car/car-draw.js");
+  // The wheel drop table moved with drawPlayerWheels into CarWheels.createRaceWheels (#9284 m3).
+  const cd = read("js/car/car-draw.js") + read("js/car/car-wheels.js");
   assert.match(cd, /Parts\.LOD\[id\]\.lodDrop[\s\S]*drop\("compound", "flame"\)[\s\S]*drop\("brake_flare", "flare"\)/);
   assert.equal(/camD2 < 60 \* 60|camD2 < 120 \* 120|40 \* 40|240 \* 240/.test(cd), false);
 });
@@ -304,14 +305,14 @@ test("game.js: under FieldLod the caster is pushed AFTER the side-frustum test, 
   assert.doesNotMatch(g, /\bdrawFlaps\b/, "no flag that skips the flap draw");
   assert.equal(g.split("drawAeroFlaps(pt, aSt.val").length - 1, 1, "one race call site");
   assert.match(g, /carDraw\.drawExhaustFx\(c, tmpMat, [^\n]*FieldLod\.flame\(_lodD2, fovY\)\)/, "flame gate from the table");
-  const cd = read("js/car/car-draw.js");
+  const cd = read("js/car/car-wheels.js");   // drawPlayerWheels: CarWheels.createRaceWheels (#9284 m3)
   // BARE (the mirror / PiP, drawMirrorCar) is lite at any distance.
   assert.match(cd, /const lite = bare \|\| \(!c\.isPlayer && \(haveTier \? lodT >= 1 : FieldLod\.wheelsLite\(camD2, G\.lens && G\.lens\.fovY\)\)\)/);
   // Far / bare drop fixed+compound; lite (tier 1) keeps them (open-rim fill).
   assert.match(cd, /const dropFixed = bare \|\| \(!c\.isPlayer && haveTier && lodT >= 2\);/);
   // dropFixed: the rotating wheel draw, then only the far brake flare (a Particles
   // flare outside the pool, 40-240 m) before the wheel's other layers are skipped.
-  assert.match(cd, /if \(dropFixed\) \{[\s\S]{0,600}?Particles\.flare\([\s\S]{0,200}?continue;/,
+  assert.match(cd, /if \(dropFixed\) \{[\s\S]{0,600}?farFlare\([\s\S]{0,200}?continue;/,
     "far/bare: the rotating wheel, the far flare, then nothing else for that wheel");
 });
 
@@ -586,7 +587,7 @@ test("warm: warmCarAssets builds the caster silhouette, the field wheels and the
   assert.doesNotMatch(body, /teamMesh\(c\.team, c\);/, "no per-rival whole-car pre-build");
   // Visual-only warm: skipped headless / on an inert gfx (game-vm), where there
   // is no launch hitch to hide.
-  assert.match(body, /const lodWarm = FieldLod\.on && !G\.headlessMode/, "headless skips the FieldLod warm");
+  assert.match(body, /const lodWarm = FieldLod\.on && !V\.headlessMode/, "headless skips the FieldLod warm");
   assert.match(body, /CarMesh\.getExhaustFlame\(c\.fuelVisual && c\.fuelVisual\.fxFlame\)/, "flame quad (same key the draw uses)");
   assert.match(cd, /FieldLod\.init\(G\.store\)/, "the off-switch is read once at boot");
 });
@@ -595,7 +596,7 @@ test("warm: warmCarAssets builds the caster silhouette, the field wheels and the
 // hysteresis); the stateless wheelsLite() flipped the fixed layers every frame
 // for a rival jittering +-1.2 m around 50 m.
 test("drawPlayerWheels' lite gate follows c._lodTier (hysteresis), wheelsLite only without a tier", () => {
-  const cd = read("js/car/car-draw.js");
+  const cd = read("js/car/car-wheels.js");   // drawPlayerWheels: CarWheels.createRaceWheels (#9284 m3)
   const decl = cd.match(/const lodT = c\._lodTier, haveTier = [^\n]*\n\s*(const lite = [^\n]*;)/);
   assert.ok(decl, "the lite gate is present");
   const run = (ctx, c, camD2, bare = false) => vm.runInContext(
