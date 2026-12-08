@@ -43,9 +43,18 @@ const LOAD = trackLoadPlan(MANIFEST, { order: "wrapped" });
 const RAW_FRAME =
   /^(addBox|addCyl|addCone|addFrustum|addPrism|addPyramid|addMountain|addTube|addSphere|emit|box|prism|cylinder|seat\.[a-z]+)\b/;
 
+// Options beyond the audits' own (stackFor, assets, compact) let tools/track/verify-track.cjs build through this
+// same function (#7935 m5 row 14 PR 3) with ITS choices passed explicitly; every default below is this harness's
+// own and unchanged: `root`/`manifest` (another checkout and its load list), `order` ("wrapped"), `glx` (a GLX stub
+// in place of the capturing one; liveBufs then stays empty), `keep` (console.warn/error sink), `absFilename`
+// (false) and `instrument` (true: wrap the TrackGeom emitters and record `prims`).
 function buildContext(opts) {
   opts = opts || {};
   const stackFor = opts.stackFor || null;
+  const root = opts.root || ROOT;
+  const load = opts.manifest || opts.order
+    ? trackLoadPlan(opts.manifest || MANIFEST, { order: opts.order || "wrapped" }) : LOAD;
+  const instrument = opts.instrument !== false;
   // Buffers that actually reached a GPU mesh. TrackModels.modelGroup stages an
   // emission into a scratch buffer and can REJECT it afterwards (vertex budget,
   // invalid geometry), but the emitter wrappers below have already recorded its
@@ -60,28 +69,28 @@ function buildContext(opts) {
     if (buf) liveBufs.add(buf);
     return { verts, idxCount: buf && buf.idx ? buf.idx.length : 0, __cap: rec };
   };
-  const GLX = {
+  const GLX = opts.glx || {
     createMesh: capture,
     createChunkedMesh: (buf) => capture(buf),
   };
 
-  const sandbox = trackSandbox(GLX, consoleStub());
+  const sandbox = trackSandbox(GLX, consoleStub(opts.keep));
   // The baked asset pack, as a browser build has it. Without `Assets`,
   // bakedModel() returns false at its first line and every audit on this
   // harness was blind to all 36 models; `assets: false` restores that.
   installAssets(sandbox, opts.assets === undefined ? ASSETS_DEFAULT.trackBuildVm : opts.assets !== false);
   const ctx = vm.createContext(sandbox);
 
-  const runFile = makeRunFile(ctx, ROOT);
+  const runFile = makeRunFile(ctx, root, { absFilename: !!opts.absFilename });
 
-  for (const f of LOAD.files.slice(0, LOAD.split)) runFile(f);
+  for (const f of load.files.slice(0, load.split)) runFile(f);
 
   // Instrument the geometry emitters. Emitters called from INSIDE
   // js/track/core/geom.js (addCyl -> emit) use module-scope references and are
   // untouched, so nothing is double-counted.
   const prims = [];
   let q = 0;                      // monotonic emission sequence
-  const TG = ctx.TrackGeom;
+  const TG = instrument ? ctx.TrackGeom : {};
   for (const name of Object.keys(TG)) {
     if (typeof TG[name] !== "function") continue;
     const orig = TG[name];
@@ -125,14 +134,14 @@ function buildContext(opts) {
       return r;
     };
   }
-  ctx.__prims = prims;
+  if (instrument) ctx.__prims = prims;
   // The tail of the "wrapped" plan (vm-sandbox trackLoadPlan): circuits in
   // CIRCUITS order (not readdir: GENERATED meta.js would push picker stubs
   // alongside the full authored defs), then LAZY_SCENERY (without it every
   // circuit builds bare and every baseline quietly drops its props; order is
   // free, tracks.js reads window.TrackScenery at BUILD time), build-props.js,
   // tracks.js.
-  for (const f of LOAD.files.slice(LOAD.split)) runFile(f);
+  for (const f of load.files.slice(load.split)) runFile(f);
 
   if (!ctx.Tracks || !ctx.Tracks.LIST) throw new Error("Tracks.LIST missing");
   // EVERY `prims` record's [s,e) indexes the RAW props emission buffer, and the

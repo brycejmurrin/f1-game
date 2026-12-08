@@ -31,7 +31,8 @@
 const fs   = require("fs");
 const path = require("path");
 const vm   = require("vm");
-const { consoleStub, trackSandbox, makeRunFile, ASSETS_DEFAULT, installAssets, trackLoadPlan } = require("../lib/vm-sandbox.cjs");
+const { ASSETS_DEFAULT } = require("../lib/vm-sandbox.cjs");
+const trackBuildVm = require("../lib/track-build-vm.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
 const MANIFEST = require("../manifest.cjs");
@@ -155,25 +156,23 @@ function buildContext(rootOverride, opts) {
   // report them after its OK line. Every other method is a no-op stub.
   const captured = [];
   const keep = opts.quiet ? () => {} : (...a) => { captured.push(a.map(String).join(" ")); };
-  const sandbox = trackSandbox(GLX, consoleStub(keep));
-  // The baked asset pack, as a browser build (and tools/lib/track-build-vm.cjs)
-  // has it: without `Assets` bakedModel() returns false at its first line, so
-  // the guard built every circuit without its 36 baked models. Off by default
-  // (ASSETS_DEFAULT.verifyTrack) because ~50 suites reuse this context for numbers
-  // measured without the pack; the CLI guard itself (verifyTrack, --all, --custom) asks.
-  installAssets(sandbox, opts.assets === undefined ? ASSETS_DEFAULT.verifyTrack : !!opts.assets);
-  const ctx = vm.createContext(sandbox);
-
-  // Top-level `const` → `var` so globals land on the sandbox; absolute filename for V8 coverage.
-  const runFile = makeRunFile(ctx, root, { absFilename: true });
-
-  // The load list lives in tools/manifest.cjs (TRACK_VM) — the same source of
-  // truth the load-order test asserts index.html against. trackLoadPlan expands
-  // "@circuits" to every circuit def plus the split-out scenery closures (miss
-  // those and a circuit still builds, just bare — the failure this tool exists to
-  // see): each def pushes itself onto window.TrackDefs, which tracks.js reads at
-  // load time, so they run BEFORE it.
-  for (const f of trackLoadPlan(manifest, { order: "manifest" }).files) runFile(f);
+  // The build itself is tools/lib/track-build-vm.cjs (#7935 m5 row 14 PR 3), with
+  // THIS guard's choices passed explicitly — none of that harness's defaults:
+  // - the validating GLX stub above (and the instancing pair unless instancing: false);
+  // - assets: the baked pack off by default (ASSETS_DEFAULT.verifyTrack) because
+  //   ~50 suites reuse this context for numbers measured without the pack; the CLI
+  //   guard itself (verifyTrack, --all, --custom) asks;
+  // - order "manifest": TRACK_VM as written (trackLoadPlan), "@circuits" expanded
+  //   to every circuit def plus the split-out scenery closures (miss those and a
+  //   circuit still builds, just bare — the failure this tool exists to see);
+  // - no emitter instrumentation, the engine's own compaction (compact: true), and
+  //   absolute filenames so V8 coverage attributes each run to its source file.
+  const built = trackBuildVm.buildContext({
+    root, manifest, order: "manifest", glx: GLX, keep, absFilename: true,
+    assets: opts.assets === undefined ? ASSETS_DEFAULT.verifyTrack : !!opts.assets,
+    instrument: false, compact: true,
+  });
+  const ctx = built.sandbox;
 
   const Tracks = ctx.Tracks;
   if (!Tracks || !Tracks.LIST) {
