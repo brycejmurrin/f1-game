@@ -2,6 +2,8 @@
 // @doc Worker brief: render from a JSON spec, lint a hand-written one (STOP AT, TIP), refuse a duplicate launch.
 //
 //   node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <list_sessions.json>] [--no-dup] [--no-hold] [--allow-merged] [--quota=<state>] [--admit <n>]
+//   node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask "<Bryce's words>" [--ask-at <time>|now]] [--state "<text>"] [--out <spec.json>]
+//   node tools/ci/brief.mjs launch --issue <n> [--batch-member mK] [--ask …] --admit <N> [--sessions <file>] [render's flags] [--account <key>]
 //   node tools/ci/brief.mjs lint <brief.txt>
 //   node tools/ci/brief.mjs lint --routine <prompt.txt>   (a routine prompt or hand-off: only scratch/ paths a tracked tool writes)
 //   node tools/ci/brief.mjs dup --issue <n> | --pr <n> | --deploy-red <run id> | --task <slug> | --sync <pr> [--sessions <list_sessions.json>] [--allow-merged]
@@ -96,6 +98,12 @@
 // Board's hold: `--no-tip`, `--no-hold` or an unreadable Board skip it; a running or unread run leaves the spec's tip). AGENTS.md in OWNED needs `agentsHeadroom` (row 16: a
 // clause found the byte cap at the end of a full floor): the bytes left under tests/data/agent-config-budgets.json
 // agentsMdBytes, printed as `AGENTS.md HEADROOM:`; `lint` refuses a brief that owns AGENTS.md without that line.
+// `spec` (Bryce, 2026-12-08 23:28Z: "shouldnt we be generated briefs automatically") derives the spec from the issue
+// (lib/brief-from-issue.mjs specFromIssue): kind/number, task (title + the member row or the Done-when rows), owned
+// (the body's `Files (OWNED):` line or the member's `Files:` list, plus the tests the unit names), skills (`Skill`
+// lines), stopAndTell (`Collides:` / STOP lines, else a default), the live tip, ask/askAt from --ask. A body with no
+// OWNED line is refused (exit 1): the orchestrator writes that spec by hand. `launch` runs spec + render's checks and
+// prints the brief, then `CREATE_SESSION: {…}` (title, tags apex:issue-<n>, prompt = the sent text, env, model).
 // Exit: 0 ok, 1 refused (duplicate, or a lint finding), 2 usage (incl. a spec field of the wrong shape: a string where a
 // list is expected), 3 cannot judge (no token / API error / bad file).
 import fs from "node:fs";
@@ -113,8 +121,9 @@ import { SYNC_VERDICTS } from "./needs-sync.mjs";
 import { ownerKey } from "./lib/write-guard.mjs";
 import { fragmentName } from "../check/ratchets.mjs";
 import { DEPLOY } from "./github-api.mjs";
+import { specFromIssue, launchTitle } from "./lib/brief-from-issue.mjs";
 
-const USAGE = "usage: node tools/ci/brief.mjs render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
+const USAGE = "usage: node tools/ci/brief.mjs spec --issue <n> [--batch-member mK] [--ask <words> [--ask-at <time>|now]] [--state <text>] [--out <file>] | launch --issue <n> [--batch-member mK] [--ask <words>] --admit <n> [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--account <key>] | render --spec <spec.json> [--attended] [--sessions <file>] [--no-dup] [--no-hold] [--no-tip] [--allow-merged] [--quota=<state>] [--admit <n>] (askAt: \"now\" in the spec is stamped with the UTC clock; a missing askAt stays missing) | lint <brief.txt> | lint --routine <prompt.txt> | dup --issue <n>|--pr <n>|--deploy-red <run id>|--task <slug>|--sync <pr> [--sessions <file>] [--allow-merged] | sync <pr> --head <sha> --verdict <needs-sync verdict> [--branch <b>] | role <role> [--account <key>] | reap [--triggers <file>] [--blocks <file>] [--sessions <file>] | orchestrator [--blocks <file> | --assert-current] | lineage [--sessions <file>, default scratch/orch/sessions.json] [--blocks <file>] [--json] | send <orchestrator|session_…> <message…> [--blocks <file>] [--json]";
 /** The Board issue: rotation records (```orchestrator blocks) are comments on it (skill handoff). */
 export const ORCH_ISSUE = 1780;
 /** Where a brief tells a worker to send its reports: a command, never a session id (#8019 A1). */
@@ -302,6 +311,13 @@ export function withLiveTip(spec, live) {
 export function readTipRun({ api = ghApi } = {}) {
   const r = api(`actions/workflows/pages.yml/runs?branch=${encodeURIComponent(DEPLOY)}&per_page=1`);
   return r?.error ? null : r?.json?.workflow_runs?.[0] || null;
+}
+
+/** The newest deploy-branch pages.yml run with a verdict (`spec`: a building tip still has a last verdict); a
+ *  cancelled or skipped run is no verdict (AGENTS.md rule 8), so it is passed over. Null on an error or none. */
+export function readDoneTipRun({ api = ghApi } = {}) {
+  const r = api(`actions/workflows/pages.yml/runs?branch=${encodeURIComponent(DEPLOY)}&status=completed&per_page=10`);
+  return r?.error ? null : (r?.json?.workflow_runs || []).find((x) => ["success", "failure", "timed_out"].includes(x.conclusion)) || null;
 }
 
 /** The address id: a TASK's slug (`slug`, else `number`), every other kind's number. Pure. */
@@ -725,7 +741,7 @@ export function withHold(spec, hold) {
   return { ...spec, tip: { state: "paused", sha: spec.tip?.sha, note: `HOLD ALL (${where}): push nothing until a hold-lifted: marker${spec.tip?.note ? `; then: ${spec.tip.note}` : ""}` } };
 }
 
-export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f, "utf8"), listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env } = {}) {
+export function main(argv, { readDoneTip = null, log = console.log, read = (f) => fs.readFileSync(f, "utf8"), write = (f, t) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, t); }, listOpen = listOpenPulls, api = ghApi, readHold = () => boardHold({ get: api }), readTip = () => readTipRun({ api }), now = Date.now, env = process.env } = {}) {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "--help" || cmd === "-h") { log(USAGE); return cmd ? 0 : 2; }
   if (cmd === "lint" && rest[0] === "--routine") {
@@ -889,11 +905,67 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     log(`= brief lineage — ${rows.length} live session(s) under the block chain, ${orphans} under a predecessor (message them as the newest block's ${newest.session})`);
     return 0;
   }
+  if (cmd === "spec" || cmd === "launch") {
+    const n = flag(rest, "--issue"), member = flag(rest, "--batch-member");
+    if (!/^\d{1,7}$/.test(n || "") || (member != null && !/^m\d+$/.test(member)) || (cmd === "launch" && rest.includes("--attended"))) { log(USAGE); return 2; }
+    const issue = api(`issues/${n}`);
+    if (issue.error) { log(`= brief cannot-judge — issue #${n}: ${issue.error}`); return 3; }
+    let tip = null;
+    try { tip = liveTip((readDoneTip || (() => readDoneTipRun({ api })))()); } catch { /* unread: specFromIssue marks the tip paused */ }
+    let askAt = flag(rest, "--ask-at") || (flag(rest, "--ask") ? "now" : undefined);
+    if (askAt === "now") askAt = stampUtc(now());
+    const r = specFromIssue(issue.json, {
+      member, ask: flag(rest, "--ask"), askAt, skills: skillNames(), state: flag(rest, "--state"),
+      tip: tip && { state: tip.state, sha: tip.sha, ...(tip.state === "green" ? {} : { note: `live ${tip.why}: a DEPLOY-RED fix lands first; work on, and sync onto the tip once it does` }) },
+    });
+    if (r.error) { log(`= brief spec-refused — ${r.error}`); return r.code; }
+    r.notes.forEach((x) => log(`note: ${x}`));
+    if (cmd === "spec") {
+      const out = flag(rest, "--out"), text = `${JSON.stringify(r.spec, null, 2)}\n`;
+      if (out) { write(out, text); log(`= brief spec #${n}${member ? ` ${member}` : ""} — wrote ${out}; next: brief.mjs render --spec ${out} (or brief.mjs launch)`); }
+      else log(text.trimEnd());
+      return 0;
+    }
+    let rendered = "";
+    const code = renderChecked(r.spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: (t) => { rendered = t; } });
+    if (code) return code;
+    log(rendered);
+    log("");
+    log(`CREATE_SESSION: ${JSON.stringify(launchArgs(r.spec, launchTitle(n, issue.json.title, member), rendered, { account: flag(rest, "--account") }))}`);
+    log(`= brief launch #${n}${member ? ` ${member}` : ""} — pass CREATE_SESSION to create_session as is (prompt = the text above the LAUNCH: block)`);
+    return 0;
+  }
   if (cmd === "render") {
     const specFile = flag(rest, "--spec");
     if (!specFile) { log(USAGE); return 2; }
     let spec;
     try { spec = JSON.parse(read(specFile)); } catch (e) { log(`= brief cannot-judge — ${specFile}: ${e.message}`); return 3; }
+    return renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit: log });
+  }
+  log(USAGE);
+  return 2;
+}
+
+/** The create_session arguments for a rendered brief: title, tags, prompt (the sent text), environment, mode, model,
+ *  source and the extra allowed tools. `environment_id` comes from the fleet roles of this account (`role`). */
+export function launchArgs(spec, title, rendered, { account = "", roles } = {}) {
+  let env = null;
+  try { env = roleEnv(envRoleOf(spec), roles || loadAccount(undefined, { account: account || "" }).roles); } catch { /* unresolved: omitted */ }
+  const model = modelOf(spec, env);
+  return {
+    title, tags: [sessionTag(spec.kind, specId(spec))], prompt: splitLaunch(rendered).brief.trimEnd(),
+    ...(env?.id ? { environment_id: env.id } : {}),
+    permission_mode: spec.permissionMode || env?.permissionMode || "auto",
+    ...(model === "inherited" ? {} : { model }),
+    source_url: spec.sourceUrl || REPO_URL, ...(spec.branch ? { source_revision: spec.branch } : {}),
+    extra_allowed_tools: [...EXTRA_ALLOWED_TOOLS],
+  };
+}
+
+/** `render`'s checks and print on a parsed spec: shape, problems, attended, quota, admit, dup, hold, live tip. The
+ *  rendered brief goes to `emit`; refusals go to `log`. Returns the exit code. */
+function renderChecked(spec, rest, { log, listOpen, api, readHold, readTip, now, env, emit }) {
+  {
     const shape = specShapeProblems(spec);
     if (shape.length) { shape.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-shape — ${shape.length} field(s) of the wrong shape`); return 2; }
     spec = stampAskAt(spec, now());
@@ -901,7 +973,7 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
     if (p.length) { p.forEach((x) => log(`spec: ${x}`)); log(`= brief spec-refused — ${p.length} problem(s)`); return 1; }
     const attended = rest.includes("--attended");
     if (attended) {
-      log(renderBrief(spec, undefined, { attended }));
+      emit(renderBrief(spec, undefined, { attended }));
       return 0;
     }
     if (attendedPaths(spec.owned).length) {
@@ -938,11 +1010,9 @@ export function main(argv, { log = console.log, read = (f) => fs.readFileSync(f,
       if (r.warn) log(`warning: ${r.warn}`);
       spec = r.spec;
     }
-    log(renderBrief(spec));
+    emit(renderBrief(spec));
     return 0;
   }
-  log(USAGE);
-  return 2;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
