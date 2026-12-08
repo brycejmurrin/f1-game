@@ -14,7 +14,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { argGate, firstDiff, isMain, ROOT } from "./gen-lib.mjs";
+import { argGate, emitAll, isMain, ROOT } from "./gen-lib.mjs";
 import { splitFrontmatter } from "../lib/frontmatter.mjs";
 
 export const SRC_DIR = ".claude/rules";
@@ -120,30 +120,12 @@ export function run(argv = process.argv.slice(2)) {
     }
   }
 
-  for (const { name, rel, content } of outs) {
-    if (HAND_WRITTEN.has(`${name}.mdc`)) {
-      process.stderr.write(`gen-cursor-rules: refusing to overwrite hand-written ${rel}\n`);
-      return 2;
-    }
-    const abs = path.join(ROOT, rel);
-    const current = fs.existsSync(abs) ? fs.readFileSync(abs, "utf8") : null;
-    const bytes = Buffer.byteLength(content, "utf8");
-    if (check) {
-      if (current === content) {
-        process.stdout.write(`${rel}: up to date (${bytes} bytes)\n`);
-      } else {
-        process.stdout.write(`${rel}: STALE — regenerate with \`node tools/gen/gen-cursor-rules.mjs\`\n${firstDiff(current || "", content)}\n`);
-        code = 1;
-      }
-      continue;
-    }
-    if (current === content) {
-      process.stdout.write(`${rel}: unchanged (${bytes} bytes)\n`);
-    } else {
-      fs.writeFileSync(abs, content);
-      process.stdout.write(`${rel}: written (${bytes} bytes)\n`);
-    }
+  const handWritten = outs.find((o) => HAND_WRITTEN.has(`${o.name}.mdc`));
+  if (handWritten) {
+    process.stderr.write(`gen-cursor-rules: refusing to overwrite hand-written ${handWritten.rel}\n`);
+    return 2;
   }
+  code = Math.max(code, emitAll(outs.map((o) => [o.rel, o.content]), argv, { gate: false, gen: "tools/gen/gen-cursor-rules.mjs" }));
   return code;
 }
 

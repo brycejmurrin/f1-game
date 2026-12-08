@@ -761,6 +761,11 @@
       "presentation": "native",
       "preserve": "Library: RED / FAILED_JOB / STOPS_WAIT read-only conclusion sets and isRed; no CLI output"
     },
+    "tools/ci/lib/github-fetch.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: githubHeaders and retryingFetch return headers and Response objects; nothing is printed."
+    },
     "tools/ci/lib/green.mjs": {
       "action": "protocol-only",
       "presentation": "native",
@@ -1635,6 +1640,11 @@
       "action": "no-direct-output",
       "presentation": "native",
       "preserve": "Library: the preset object, store entries and read-back mismatches are returned, never printed."
+    },
+    "tools/lib/cap-ratchet.cjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Library: overCaps / lowerCaps return rows; the audits that call them own all printing."
     },
     "tools/lib/census-entry.mjs": {
       "action": "no-direct-output",

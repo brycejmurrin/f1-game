@@ -177,6 +177,29 @@ export async function gotoGame(page, url, waitMs = 120000) {
   }
 }
 
+/* The CLI boot-and-race path (#7935 m4, #7408 row 10), one owner for the budgets agent, apex-eval and
+ * hud-live-sample each declared. BOOT: an idle container defines __apex 10.3-12.6 s after goto (3 boots,
+ * 2026-10-02) and a fresh Chromium is slower, so 15 s failed. TRACK: a TLX monza build measures 16.6 s on
+ * SwiftShader (2026-09-21, idle box). Both waits poll on a timer, not rAF: rAF polling on a rendering page
+ * can starve the timeout itself (tools/check/wait-polling-lint.mjs measured a 3 s bound running 109 s). */
+export const APEX_BOOT_MS = 45000;
+export const APEX_TRACK_MS = 45000;
+/** Settle after info().track appears, while the meshes finish building. */
+export const APEX_SETTLE_MS = 1600;
+
+/** Wait for window.__apex (the boot half; the caller has already called page.goto). */
+export async function waitForApex(page, { bootMs = APEX_BOOT_MS } = {}) {
+  await page.waitForFunction(() => window.__apex != null, null, { timeout: bootMs, polling: 100 });
+}
+
+/** __apex.race(track, tod, weather), wait for info().track, then settle. */
+export async function raceTrack(page, track, { tod, weather, trackMs = APEX_TRACK_MS, settleMs = APEX_SETTLE_MS,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  await page.evaluate(([t, w, d]) => window.__apex.race(t, d || undefined, w || undefined), [track, weather || null, tod || null]);
+  await page.waitForFunction(() => window.__apex.info().track != null, null, { timeout: trackMs, polling: 100 });
+  if (settleMs > 0) await sleep(settleMs);
+}
+
 /** One .screen visible? Resolves false on timeout instead of throwing. */
 async function screenShown(page, id, timeout) {
   return page.waitForFunction((i) => {
