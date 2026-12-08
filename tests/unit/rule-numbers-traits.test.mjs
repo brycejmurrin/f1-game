@@ -30,7 +30,7 @@ function load(files, globals) {
 }
 
 const AI = load(["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-  "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js",
+  "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js",
   "js/race/sporting-regs.js"], ["DriverRatings", "TyreModel", "AiStrategy", "AiDrive", "SportingRegs"]);
 
 // ── 1. compoundRuleMet ─────────────────────────────────────────────────────
@@ -179,7 +179,7 @@ test("docs/PHYSICS.md §Deliberate AI / player differences: every row's home exp
   for (let i = 0; i < rows.length; i++) assert.ok(homes[i], `row names \`file\` \`Module.member\`: ${rows[i]}`);
   // Load every named file (after the base the AI modules need) and resolve each symbol on its module.
   const base = ["js/core/mat4.js", "js/core/hash32.js", "js/data/driver-ratings.js", "js/physics/consts.js",
-    "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-drive.js"];
+    "js/physics/tyre-model.js", "js/physics/ai-strategy.js", "js/physics/ai-start.js", "js/physics/ai-band.js", "js/physics/ai-drive.js"];
   const files = [...new Set([...base, ...homes.map((m) => m[1])])];
   for (const f of files) assert.ok(existsSync(join(ROOT, f)), `${f} exists`);
   const mods = load(files, [...new Set(homes.map((m) => m[2]))]);
