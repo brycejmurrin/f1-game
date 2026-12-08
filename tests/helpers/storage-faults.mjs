@@ -22,6 +22,21 @@ export function storageError(name, message = ERROR_MESSAGES[name] || name) {
 }
 
 /**
+ * The plain, fault-free Map-backed localStorage / sessionStorage fake (#9290 m3: one home for what four test files
+ * copied). `seed` is `{ key: value }`; `_map` is the backing Map for assertions. Keys are not coerced (the copies
+ * never did); values are stored as strings; setItem/removeItem return undefined like the real Storage.
+ */
+export function makeStorage(seed) {
+  const m = new Map(Object.entries(seed || {}));
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => { m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); },
+    _map: m,
+  };
+}
+
+/**
  * A localStorage-shaped adapter with independently switchable read/write
  * denial, quota and corruption.  `quotaBytes` applies to the encoded value
  * plus key, making quota tests stable across hosts.

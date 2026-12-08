@@ -42,6 +42,7 @@ import { seedStore } from "../helpers/seed-store.mjs";
 import { seedGameAudioSignalBridge } from "../helpers/game-audio-signal-bridge.mjs";
 import { absSrc } from "../helpers/abs-src.mjs";   // gfx-quality.js persists through GameStore.store's raw lane
 import { ROOT, read } from "../helpers/root.mjs";
+import { makeStorage } from "../helpers/storage-faults.mjs";
 
 // Top-level `const X = (function(){…})()` lands in the VM's lexical scope, not
 // on the sandbox object; `var` puts it where the sandbox can read it back.
@@ -421,10 +422,7 @@ test("STANDINGS title says which half of a sprint weekend it stands on, and the 
 });
 
 /* ── RendererPicker's in-race reload confirm ──────────────────────────── */
-function makeStorage() {
-  const m = new Map();
-  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), _map: m };
-}
+// makeStorage: tests/helpers/storage-faults.mjs (#9290 m3).
 
 function bootGfx() {
   // readyState "loading" defers init() to DOMContentLoaded so the DOM can be
