@@ -13,6 +13,7 @@ const git = promisify(execFile);
 const CURSOR_SOURCE = "cursor-cloud-api";
 const GROK_API_SOURCE = "grok-cloud-agents-api";
 const ACCOUNT_CURSOR = "apex-account-v1:";
+const CONVERSATION_CURSOR = "conversation:";
 const MAX_PAGE = 25;
 const CURSOR_ACTIVE_STREAM_BUDGET_MS = 5_000;
 const CURSOR_FINISHED_STREAM_BUDGET_MS = 15_000;
@@ -33,6 +34,7 @@ export const HARNESS_CATALOG = [{
       account: ACCOUNT_SCHEMA,
       sessionId: { type: "string", maxLength: 200 },
       runId: { type: "string", minLength: 1, maxLength: 200 },
+      transcriptScope: { type: "string", enum: ["run", "conversation"], description: "Cursor Cloud only. Select run history or retained conversation text." },
       limit: { type: "integer", minimum: 1, maximum: MAX_PAGE },
       cursor: { type: "string", minLength: 1, maxLength: 1152 },
       probe: { type: "boolean" },
@@ -350,24 +352,26 @@ function cursorTranscriptPage(source, messages, stamp, cursor, limit, details) {
     { untrustedData: true, ...details });
 }
 
-async function readExpiredCursorConversation(read, repository, sessionId, cursor, limit, original) {
-  let conversation;
-  try { conversation = await read(`/v0/agents/${sessionId}/conversation`); }
-  catch { throw original; }
-  if (conversation?.id !== sessionId || !Array.isArray(conversation.messages)) throw original;
+async function readCursorConversation(read, repository, sessionId, cursor, limit, reason) {
+  const conversation = await read(`/v0/agents/${sessionId}/conversation`);
+  if (conversation?.id !== sessionId || !Array.isArray(conversation.messages)) {
+    throw new ProviderReadError("provider_error", "Cursor did not return the requested conversation.");
+  }
   const messages = conversation.messages.flatMap((message) => {
     const role = message?.type === "user_message" ? "user" : message?.type === "assistant_message" ? "assistant" : null;
     return role && typeof message.text === "string" ? [{ role, text: safeText(message.text) }] : [];
   });
-  if (!messages.length) throw original;
+  if (!messages.length) throw new ProviderReadError("transcript_expired", "Cursor has no retained conversation text.");
   const stamp = createHash("sha256").update(JSON.stringify(["cursor-v0-conversation", repository, sessionId, messages])).digest("hex");
-  return cursorTranscriptPage(CURSOR_SOURCE, messages, stamp, cursor, limit, {
-    transcriptCompleteness: { state: "partial", reason: "run_stream_expired" },
+  const result = cursorTranscriptPage(CURSOR_SOURCE, messages, stamp, cursor, limit, {
+    transcriptCompleteness: { state: "partial", reason },
     transcriptSource: "legacy-conversation", evidence: { scope: "conversation", turns: [] },
   });
+  if (result.nextCursor) result.nextCursor = CONVERSATION_CURSOR + result.nextCursor;
+  return result;
 }
 
-async function readCursor({ root, provider, operation, sessionId, runId: requestedRunId, limit, cursor, signal, env, fetchImpl, selected }) {
+async function readCursor({ root, provider, operation, account, sessionId, runId: requestedRunId, transcriptScope, limit, cursor, signal, env, fetchImpl, selected }) {
   const source = provider === "grok-cloud" ? GROK_API_SOURCE : CURSOR_SOURCE;
   const label = provider === "grok-cloud" ? "Grok Cloud" : "Cursor Cloud";
   const key = selected?.key ?? env.CURSOR_API_KEY;
@@ -386,6 +390,16 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
   const agent = await read(route);
   if (agent?.id !== sessionId || !inScope(agent)) return fail("session_out_of_scope", `The ${label} session is outside this checkout's GitHub origin.`, source);
   if (operation === "status") return summarize(source, cursorSummary(agent, repository));
+  if (cursor?.startsWith(CONVERSATION_CURSOR)) {
+    if (provider !== "cursor-cloud" || requestedRunId !== undefined || transcriptScope === "run") {
+      return fail("stale_cursor", "A conversation cursor must continue a Cursor transcript request without runId.", source);
+    }
+    const reason = transcriptScope === "conversation" ? "conversation_only" : "run_stream_expired";
+    return readCursorConversation(read, repository, sessionId, cursor.slice(CONVERSATION_CURSOR.length), limit, reason);
+  }
+  if (transcriptScope === "conversation") {
+    return readCursorConversation(read, repository, sessionId, cursor, limit, "conversation_only");
+  }
   const runId = requestedRunId ?? agent.latestRunId;
   if (!runId) return page(source, [], null, { untrustedData: true, evidence: { scope: "run", turns: [] } });
   if (typeof runId !== "string" || !resourceId.test(runId)) return fail("provider_error", "The provider returned an invalid run ID.", source);
@@ -399,8 +413,15 @@ async function readCursor({ root, provider, operation, sessionId, runId: request
   let replay;
   try { replay = await readCursorTranscriptStream(`${runRoute}/stream`, headers, fetchImpl, signal, finished); }
   catch (error) {
-    if (provider !== "cursor-cloud" || requestedRunId !== undefined || error.code !== "transcript_expired") throw error;
-    return readExpiredCursorConversation(read, repository, sessionId, cursor, limit, error);
+    if (provider !== "cursor-cloud" || error.code !== "transcript_expired") throw error;
+    if (requestedRunId !== undefined || transcriptScope === "run") {
+      return {
+        ...fail(error.code, "Cursor no longer retains this run stream. The session may still have conversation text.", source),
+        next: { operation, provider, sessionId, transcriptScope: "conversation", ...(account !== undefined && { account }), limit },
+      };
+    }
+    try { return await readCursorConversation(read, repository, sessionId, cursor, limit, "run_stream_expired"); }
+    catch { throw error; }
   }
   const { text: stream, cutoff } = replay;
   signal.throwIfAborted();
@@ -423,8 +444,12 @@ const readers = { "cursor-cloud": readCursor, "grok-cloud": (options) => {
 
 export async function readHarnessSessions(args, context = {}) {
   const { root, signal, mock, env = process.env, fetchImpl = fetch, loadClaudeLocalSdk } = context;
-  const { operation, provider, account, sessionId, runId, limit = 15, cursor, dryRun, probe } = args;
+  const { operation, provider, account, sessionId, runId, transcriptScope, limit = 15, cursor, dryRun, probe } = args;
   const named = account !== undefined;
+  if (transcriptScope !== undefined && (provider !== "cursor-cloud" || operation !== "transcript" ||
+      !["run", "conversation"].includes(transcriptScope) || (transcriptScope === "conversation" && runId !== undefined))) {
+    return fail("bad_args", "Choose transcriptScope for Cursor Cloud transcripts and omit runId for conversation text.");
+  }
   if (runId !== undefined && ((provider !== "cursor-cloud" && !(provider === "grok-cloud" && named)) || operation !== "transcript" ||
       typeof runId !== "string" || !resourceId.test(runId))) {
     return fail("bad_args", "Pass runId for a Cursor Cloud or named Grok Cloud transcript.");
@@ -485,7 +510,7 @@ export async function readHarnessSessions(args, context = {}) {
   const boundedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     boundedSignal.throwIfAborted();
-    const result = await readers[provider]({ root, provider, operation, sessionId, runId, limit, cursor: next,
+    const result = await readers[provider]({ root, provider, operation, account, sessionId, runId, transcriptScope, limit, cursor: next,
       signal: boundedSignal, env, fetchImpl, safeText, loadClaudeLocalSdk, selected });
     boundedSignal.throwIfAborted();
     if (result.ok && operation === "transcript") {

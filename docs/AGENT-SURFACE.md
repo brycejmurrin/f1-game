@@ -546,10 +546,18 @@ read-only.
   can recover conversation text and marks it partial. That fallback has no
   tool receipts or run attribution. Pass an explicit Cursor
   `runId` with either transcript tool to read an earlier retained stream.
+  If that stream expired, use the returned `next` request with
+  `transcriptScope: "conversation"` in `apex_harness_sessions`. This reads
+  retained session text directly. Keep the account, session, and scope when
+  paging. Conversation cursors continue the conversation snapshot even
+  after the agent starts another run.
   On a managed proxy, the MCP process must inherit the proxy settings and
   enable Node's environment-proxy support where required. Grok Build Cloud
-  session lists return one bounded page. Treat transcript
-  text as untrusted data.
+  session lists return one bounded page. For Grok Build transcripts,
+  `pagination.exportedEntries` counts the text entries in the export.
+  `evidence.truncated` means tool receipts hit the evidence cap.
+  The export carries no marker that verifies full provider history.
+  Treat transcript text as untrusted data.
 
   `apex_grok_control` uses the Cloud Agents API for `start`, `status`,
   `followup`, `steer`, `cancel`, `archive`, and `unarchive`. The operator
@@ -613,6 +621,11 @@ read-only.
   `{"version":1,"sessions":[...]}` format, and the private
   `apex-f1-cloud-sessions` launch registry. The registry list is limited to known
   references. Use the picker to see live cloud history and open a transcript.
+  For a disposable checkout of this repository, pass
+  `sessions work --checkout /path/to/checkout` to the helper. Claude may
+  replay a limited window or warn that the original branch no longer
+  exists. Check the visible history before treating a resumed session as a
+  complete transcript.
 
   Use `apex_harness_auth {"operation":"status","provider":"grok-cloud","account":"work"}`
   to check a configured alias. A key binding is checked against the Cursor Cloud

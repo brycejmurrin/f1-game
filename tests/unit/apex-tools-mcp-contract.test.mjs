@@ -1077,6 +1077,8 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   assert.ok(first.nextCursor);
   assert.equal(first.evidence.scope, "session");
   assert.equal(first.evidence.truncated, true);
+  assert.deepEqual(first.transcriptCompleteness, { state: "unknown", reason: "provider_export_has_no_completion_marker" });
+  assert.deepEqual(first.pagination, { offset: 0, exportedEntries: 6 });
   const [original, recall, capped] = first.evidence.turns;
   assert.equal(original.status, "unknown");
   assert.equal(original.toolCoverage, "partial");
@@ -1092,7 +1094,9 @@ if (verb === "transcript") for (const row of rows) console.log(JSON.stringify(ro
   assert.equal(capped.toolCoverage, "partial");
   assert.equal(capped.toolCalls.length, 12);
   assert.equal(capped.toolCalls[0].id, "last-1");
-  assert.deepEqual(invoke({ ...args, cursor: first.nextCursor }).evidence, first.evidence);
+  const second = invoke({ ...args, cursor: first.nextCursor });
+  assert.deepEqual(second.evidence, first.evidence);
+  assert.deepEqual(second.pagination, { offset: 1, exportedEntries: 6 });
 });
 
 test("Grok CLI wire evidence separates turn completion, logical errors and tool-free recall", async () => {
