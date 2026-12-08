@@ -15,6 +15,7 @@ import { absSrc } from "../helpers/abs-src.mjs";
 const require = createRequire(import.meta.url);
 const HTML = readFileSync(join(ROOT, "index.html"), "utf8");
 const SPOTIFY = readFileSync(join(ROOT, "js/audio/spotify.js"), "utf8");
+const SPOTIFY_AUTH = readFileSync(join(ROOT, "js/audio/spotify-auth.js"), "utf8");
 const PRELOAD = readFileSync(join(ROOT, "desktop/preload.js"), "utf8");
 const MAIN = readFileSync(join(ROOT, "desktop/main.js"), "utf8");
 
@@ -239,6 +240,7 @@ function loadSpotify(opts = {}) {
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
   seedStore(ctx);
+  vm.runInContext(SPOTIFY_AUTH, ctx, { filename: absSrc("js/audio/spotify-auth.js") });
   vm.runInContext(SPOTIFY, ctx, { filename: absSrc("js/audio/spotify.js") });
   return sandbox.SpotifyMusic;
 }
