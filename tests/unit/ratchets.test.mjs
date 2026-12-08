@@ -424,6 +424,17 @@ test("assertPinsAll counts every source-pin SHAPE, loop arrays element by elemen
   assert.equal(loopRegexPins('for (const re of [/a\\]b/, "x]", [/c[\\]]/, 1], /d/g]) check(s, re);'), 3);
   assert.equal(loopRegexPins("const PINS = [/a/, /b/];\nfor (const re of PINS) check(s, re);"), 2);
   assert.equal(loopRegexPins("for (const x of [1, 2]) check(x, x);"), 0);
+  // A lone `'` in a // or /* */ comment opens no string (#9356): the count matches the
+  // comment-free array and nothing after its `]` leaks in.
+  // `${F}` keeps these fixtures out of this file's own loop-pin count. A regex in call
+  // position is skipped whole too, so its `"` or `'` opens no string either.
+  const F = "for", tail = "\nconst x = 'y'; f([/z/]);";
+  const bare = loopRegexPins(`${F} (const re of [/a/, /b/]) check(s, re);${tail}`);
+  assert.equal(bare, 2);
+  assert.equal(loopRegexPins(`${F} (const re of [\n  // the guard's marker\n  /a/, /b/]) check(s, re);${tail}`), bare);
+  assert.equal(loopRegexPins(`${F} (const re of [/a/, /* it's */ /b/]) check(s, re);${tail}`), bare);
+  assert.equal(loopRegexPins(`${F} (const re of [/a\\/*b/, /c/]) check(s, re);${tail}`), 2);
+  assert.equal(loopRegexPins(`${F} (const s of [t.match(/["']/), "q"]) check(s);${tail}`), 0);
   // assertPins is untouched: the new metric is a superset, not a redefinition.
   assert.equal(PIN_METRICS.assertPins.count(`${A}.doesNotMatch(s, /x/)`), 0);
   assert.equal(pinPatterns.ASSERT_PIN.source, /assert\.match\b|assert\.ok\(\s*!?\s*[\w$.]+\.includes\(/.source);

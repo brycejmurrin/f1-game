@@ -13,15 +13,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { seedLog } from "../helpers/seed-log.mjs";
 import { makeRng } from "../helpers/seeded-fuzz.mjs";
-import { absSrc } from "../helpers/abs-src.mjs";
 import { fakeG } from "../helpers/fake-g.mjs";
-import { ROOT, read } from "../helpers/root.mjs";
-const run = (ctx, f) => vm.runInContext(read(f).replace(/^const\b/gm, "var"), ctx, { filename: absSrc(f) });
+import { read } from "../helpers/root.mjs";
+import { loadJs } from "../../tools/lib/game-vm.cjs";
+const run = (ctx, f) => loadJs(ctx, f, { constToVar: true });
 
 function context(extra) {
   const rng = makeRng(0x5707);

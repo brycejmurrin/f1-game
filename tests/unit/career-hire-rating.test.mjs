@@ -104,6 +104,7 @@ test("the tile asks the way the race asks: with the custom team's tier, not the 
   vm.runInNewContext(DOM_SOURCE, sb, { filename: absSrc("js/ui/dom.js") });
   vm.runInNewContext(read("js/career/experience.js"), sb, { filename: absSrc("js/career/experience.js") });
   vm.runInNewContext(read("js/career/career-setup-ui.js"), sb, { filename: absSrc("js/career/career-setup-ui.js") });
+  vm.runInNewContext(read("js/career/career-guide.js"), sb, { filename: absSrc("js/career/career-guide.js") });   // CareerGuide (#9277 m1)
   vm.runInNewContext(read("js/career/career-ui.js"), sb, { filename: absSrc("js/career/career-ui.js") });
   const G = { $: (id) => dom.byId(id), els: { overlay: dom.byId("overlay") }, soundOn: false, flow: "gp", session: "race", season: null,
     store: { get: (k, d) => d, set() {} }, cssCol: () => "#fff", openCareer() {}, openGarage() {}, openRaceSettings() {},

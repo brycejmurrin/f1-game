@@ -157,8 +157,7 @@ window.ScreenArranger = (function () {
     }
     let previewing = false;
     const preview = button(actions, "Preview", () => setPreview(!previewing));
-    // Not Dom.paintPressed: overlay.html loads this file without js/ui/dom.js.
-    preview.setAttribute("aria-pressed", "false");
+    Dom.paintPressed(preview, false);
     function setPreview(active) {
       abortDrag();
       previewing = active;
@@ -166,7 +165,7 @@ window.ScreenArranger = (function () {
       setExpanded(false);
       picker.hidden = toggle.hidden = active;
       preview.textContent = active ? "End preview" : "Preview";
-      preview.setAttribute("aria-pressed", String(active));
+      Dom.paintPressed(preview, active);
       marked?.classList.toggle("arrange-selection", !active);
       heading.textContent = screen.label + " · " + side + (active ? " · Preview" : "");
     }

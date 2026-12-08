@@ -2071,6 +2071,11 @@
       "presentation": "shared-levels",
       "preserve": "Failed/cancelled/unknown distinction; locks; argv; thumbnail blocks"
     },
+    "tools/mcp/apex-harness-claude-export.mjs": {
+      "action": "no-direct-output",
+      "presentation": "native",
+      "preserve": "Operator-registered account and session scope, private redacted transcript pages, stable cursors, and partial replay coverage."
+    },
     "tools/mcp/apex-harness-claude-local.mjs": {
       "action": "no-direct-output",
       "presentation": "native",

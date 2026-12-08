@@ -65,7 +65,13 @@ const markerFor = (run) => `<!-- pr-ci-relay:${run.id}:${run.run_attempt} -->`;
 const recorded = (rows, marker) => rows.some((comment) => comment.user?.login === "github-actions[bot]"
   && comment.body?.split(/\r?\n/).includes(marker));
 
-function deliver({ get, runId, attempt, apply, clock }) {
+// One inbox read per relay() call, taken only when a candidate first needs it (#9369).
+function inboxReader(get) {
+  let rows = null;
+  return () => (rows ??= pages(get, INBOX));
+}
+
+function deliver({ get, runId, attempt, apply, clock, inbox = inboxReader(get) }) {
   const runPath = `actions/runs/${runId}`;
   const run = get(runPath);
   const skip = (reason) => ({ run: runId, action: "skip", reason });
@@ -91,7 +97,7 @@ function deliver({ get, runId, attempt, apply, clock }) {
     isCI(other) && other.head_sha === run.head_sha && Number(other.id) > runId && prNumbers(other).includes(number));
   if (superseded()) return skip("newer CI on the same PR head superseded the cancellation");
   const marker = markerFor(run);
-  if (recorded(pages(get, INBOX), marker)) return skip("receipt already posted");
+  if (recorded(inbox(), marker)) return skip("receipt already posted");
 
   const body = `GitHub Actions → ${target.name}: PR CI relay for #${number}\n\n`
     + `- Head: \`${run.head_sha}\`\n- Verdict: **${run.conclusion}** (attempt ${run.run_attempt})\n`
@@ -111,7 +117,8 @@ function deliver({ get, runId, attempt, apply, clock }) {
 }
 
 export function relay({ runId, attempt, sweep = false, apply = false, get = github, clock = Date.now }) {
-  if (!sweep) return [deliver({ get, runId, attempt, apply, clock })];
+  const inbox = inboxReader(get);
+  if (!sweep) return [deliver({ get, runId, attempt, apply, clock, inbox })];
   const at = clock();
   const cutoff = at - SWEEP_HOURS * 3600_000;
   const heads = new Set(pages(get, `pulls?state=open&base=${encodeURIComponent(DEPLOY)}`)
@@ -125,7 +132,7 @@ export function relay({ runId, attempt, sweep = false, apply = false, get = gith
     }
   }
   return [...candidates].sort(([a], [b]) => a - b)
-    .map(([runId, attempt]) => deliver({ get, runId, attempt, apply, clock }));
+    .map(([runId, attempt]) => deliver({ get, runId, attempt, apply, clock, inbox }));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) {

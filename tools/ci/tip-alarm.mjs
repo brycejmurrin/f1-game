@@ -45,6 +45,16 @@ export const BULLETIN_RE = /^(tip-red|tip-green):\s*(\S+\.ya?ml)\s+run\s+(\d+)/;
 // lib/conclusions.mjs RED, inlined: this job checks out only this file (tests/unit/ci-conclusions.test.mjs pins the copy).
 const RED = new Set(["failure", "timed_out", "startup_failure"]);
 
+/** run-playwright's closing line when the run hit Playwright's globalTimeout with nothing failed (#9366: the circuits
+ *  sweep, job 147188342729, `= run timedout  (121/225 done, 0 failed, 0 skipped)`). */
+export const CLEAN_TIMEOUT_RE = /= run timedout\s+\(\d+\/\d+ done, 0 failed\b/;
+/** Did this job log end in a timeout with zero failed tests? Pure. Such a job is red on GitHub but says nothing about
+ *  the tip: the sweep reports it INCONCLUSIVE, never RED (#9366). */
+export const timedOutClean = (log) => {
+  const lines = String(log || "").split(/\r?\n/);
+  return lines.some((l) => CLEAN_TIMEOUT_RE.test(l)) && !lines.some((l) => /= run (failed|interrupted)\b|\bx FAIL\b/.test(l));
+};
+
 export const workflowFile = (p) => String(p || "").split("/").pop();
 const sha8 = (s) => String(s || "").slice(0, 8);
 
@@ -65,8 +75,8 @@ export function openBulletins(comments, authors = [BULLETIN_BOT]) {
 /**
  * The decision, pure. `run` is the finished run (REST: id, path, event, head_branch, head_repository, head_sha,
  * conclusion, html_url); `repo` this repository ("owner/name"); `comments` the Board's comments; `labels` the Board's
- * label names.
- * @returns {{ action: "red"|"green"|"none", reason: string, label: "add"|"remove"|null, workflow: string }}
+ * label names; `jobs` the run's jobs (a sweep job marked `timedOutClean: true` timed out with 0 failed).
+ * @returns {{ action: "red"|"green"|"inconclusive"|"none", reason: string, label: "add"|"remove"|null, workflow: string }}
  */
 export function decide({ run, deployBranch, repo, comments = [], labels = [], jobs = [] }) {
   const wf = workflowFile(run?.path);
@@ -80,9 +90,17 @@ export function decide({ run, deployBranch, repo, comments = [], labels = [], jo
   const mine = open[wf];
   let conclusion = run.conclusion;
   if (spec.sweepJobs) {
-    const swept = (jobs || []).filter((j) => String(j.name || "").startsWith(spec.sweepJobs) && (RED.has(j.conclusion) || j.conclusion === "success"));
+    const named = (jobs || []).filter((j) => String(j.name || "").startsWith(spec.sweepJobs));
+    const swept = named.filter((j) => RED.has(j.conclusion) || j.conclusion === "success");
     if (!swept.length) return none(`${wf} run ${run.id} swept no group: not a verdict`);
-    conclusion = swept.some((j) => RED.has(j.conclusion)) ? "failure" : swept.length === (jobs || []).filter((j) => String(j.name || "").startsWith(spec.sweepJobs)).length ? "success" : "cancelled";
+    const red = swept.filter((j) => RED.has(j.conclusion));
+    // A job that ran out of time with 0 failed is red on GitHub but no verdict on the tip (#9366): only a real red
+    // reds the tip, and a clean timeout keeps a green from closing an open red.
+    if (red.length && red.every((j) => j.timedOutClean)) {
+      return { action: "inconclusive", label: null, workflow: wf,
+        reason: `INCONCLUSIVE: ${wf} run ${run.id} on ${sha8(run.head_sha)}: ${red.map((j) => j.name).join(", ")} timed out with 0 failed (not a tip verdict)` };
+    }
+    conclusion = red.length ? "failure" : swept.length === named.length ? "success" : "cancelled";
   }
   const hasLabel = (labels || []).includes(LABEL);
   if (RED.has(conclusion)) {
@@ -153,7 +171,14 @@ function main(argv) {
   let run, comments, labels, verdict, allJobs = null;
   try {
     run = JSON.parse(gh([`repos/${repo}/actions/runs/${runId}`]));
-    if (WATCHED[workflowFile(run.path)]?.sweepJobs) allJobs = JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
+    const sweepJobs = WATCHED[workflowFile(run.path)]?.sweepJobs;
+    if (sweepJobs) {
+      allJobs = JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
+      for (const j of allJobs) {
+        if (!String(j.name || "").startsWith(sweepJobs) || !RED.has(j.conclusion)) continue;
+        try { j.log = gh([`repos/${repo}/actions/jobs/${j.id}/logs`]); j.timedOutClean = timedOutClean(j.log); } catch { /* unreadable log: judged red */ }
+      }
+    }
     comments = JSON.parse(gh(["--paginate", "--slurp", `repos/${repo}/issues/${board}/comments?per_page=100`])).flat();
     labels = JSON.parse(gh([`repos/${repo}/issues/${board}`])).labels.map((l) => l.name);
     verdict = decide({ run, deployBranch: branch, repo, comments, labels, jobs: allJobs || [] });
@@ -167,9 +192,9 @@ function main(argv) {
     let jobs = [];
     try {
       const all = allJobs || JSON.parse(gh([`repos/${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`])).jobs || [];
-      jobs = all.filter((j) => RED.has(j.conclusion)).map((j) => {
+      jobs = all.filter((j) => RED.has(j.conclusion) && !j.timedOutClean).map((j) => {
         let tests = [];
-        try { tests = failingTests(gh([`repos/${repo}/actions/jobs/${j.id}/logs`])); } catch { /* log expired or unreadable: the bulletin says so */ }
+        try { tests = failingTests(j.log ?? gh([`repos/${repo}/actions/jobs/${j.id}/logs`])); } catch { /* log expired or unreadable: the bulletin says so */ }
         return { name: j.name, step: (j.steps || []).find((s) => RED.has(s.conclusion))?.name || "", tests };
       });
     } catch (e) { console.log(`::warning::tip-alarm: job lookup failed (${first(e)}); the bulletin names the run only`); }
