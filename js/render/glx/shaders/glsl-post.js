@@ -987,7 +987,8 @@ uniform sampler2D uDepth;    // scene depth (for wet-road screen-space reflectio
 uniform mat4 uInvProj;       // clip → view (reconstruct view position from depth)
 uniform mat4 uProj;          // view → clip  (project the marched ray to screen)
 uniform vec3 uUpVS;          // world-up in view space (pick out up-facing road)
-uniform vec2 uReflTexel;     // 1/width, 1/height
+uniform vec2 uReflTexel;     // 1/width, 1/height (LOGICAL: vignette aspect only)
+uniform vec2 uTapTexel;      // 1/allocW, 1/allocH (PHYSICAL texel: SHARPEN taps; differs under the mobile cover square)
 uniform float uReflect;      // wet-road SSR strength (0 = off)
 uniform float uSsrOk;        // 1 when depth+proj inputs are bound this frame (0 = probe-less path: skip SSR entirely)
 uniform float uCarReflect;   // car-bodywork SSR strength (CAR tuner group; default 0.05)
@@ -1100,13 +1101,13 @@ void main() {
     c = acc / wsum;
   }
 
-  // SHARPEN: unsharp mask against a 4-tap neighbour blur (uReflTexel is uploaded
-  // every frame). Recovers kerb/wire crispness FXAA softens. 0 = off.
+  // SHARPEN: unsharp mask against a 4-tap neighbour blur (uTapTexel: one
+  // physical texel of the scene target). Recovers kerb/wire crispness FXAA softens. 0 = off.
   if (uSharpen > 0.001) {
-    vec3 bl = (caScene(vUV + vec2(uReflTexel.x, 0.0))
-             + caScene(vUV - vec2(uReflTexel.x, 0.0))
-             + caScene(vUV + vec2(0.0, uReflTexel.y))
-             + caScene(vUV - vec2(0.0, uReflTexel.y))) * 0.25;
+    vec3 bl = (caScene(vUV + vec2(uTapTexel.x, 0.0))
+             + caScene(vUV - vec2(uTapTexel.x, 0.0))
+             + caScene(vUV + vec2(0.0, uTapTexel.y))
+             + caScene(vUV - vec2(0.0, uTapTexel.y))) * 0.25;
     c += (c - bl) * uSharpen * 0.9;
   }
 
