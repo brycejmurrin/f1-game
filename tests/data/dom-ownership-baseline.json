@@ -102,8 +102,7 @@
       "js/ui/hud-arrange.js",
       "js/ui/hud-layout-editor.js",
       "js/ui/hud-layout.js",
-      "js/ui/hud-radio-lane.js",
-      "js/ui/hud.js"
+      "js/ui/hud-radio-lane.js"
     ],
     "captions": [
       "js/ui/captions.js",
