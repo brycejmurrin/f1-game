@@ -3021,3 +3021,167 @@ test("GameAudioSignal.audio() reads the live global at call time", () => {
   vm.runInContext("GameAudio = { tag: 'b' };", swapped.v, { filename: absSrc("js/audio/signal.js") });
   assert.equal(swapped.audio().tag, "b", "replacement visible on next call, not cached");
 });
+
+// ---------------------------------------------------------------------------
+// Circuit reverb (#9272 m2): the venue mapping, the generated impulse response
+// and its cache, and the send/return aims. Pinned on engine.js before the venue
+// half moved out into its own module; it must pass unchanged on both sides of that
+// carve. Its own lean harness (v-prefixed) so the IR builds are observable.
+const vRead = (f) => fs.readFileSync(path.join(ROOT, f), "utf8").replace(/^const\b/gm, "var");
+const V_ENGINE = ["js/core/mat4.js", "js/audio/tone-model.js", "js/audio/signal.js", "js/audio/soundtrack.js",
+  "js/audio/radio-fx.js", "js/audio/mix-duck.js", "js/audio/cues.js", "js/ui/platform-session.js"];
+const V_SR = 8000;
+
+function vParam(v) {
+  const p = { value: v, aims: [],
+    setTargetAtTime(x, t, tau) { p.aims.push([x, t, tau]); p.value = x; },
+    setValueAtTime(x) { p.value = x; }, linearRampToValueAtTime(x) { p.value = x; },
+    exponentialRampToValueAtTime(x) { p.value = x; }, cancelScheduledValues() {}, cancelAndHoldAtTime() {} };
+  return p;
+}
+function vNode(kind) {
+  const n = { kind, outs: [], connect(t) { n.outs.push(t); return t; }, disconnect() {}, start() {}, stop() {},
+    gain: vParam(1), frequency: vParam(440), detune: vParam(0), Q: vParam(1), playbackRate: vParam(1), pan: vParam(0), buffer: null };
+  return n;
+}
+
+function vBoot() {
+  const contexts = [];
+  const vMk = () => {
+    const c = { currentTime: 0, state: "running", sampleRate: V_SR, destination: vNode("dest"), convolvers: [], irBuilds: [], gains: [],
+      createGain: () => { const n = vNode("gain"); c.gains.push(n); return n; }, createBiquadFilter: () => vNode("biquad"), createOscillator: () => vNode("osc"),
+      createWaveShaper: () => vNode("shaper"), createBufferSource: () => vNode("src"), createStereoPanner: () => vNode("panner"),
+      createAnalyser: () => vNode("analyser"),
+      createConvolver: () => { const n = vNode("convolver"); c.convolvers.push(n); return n; },
+      createDynamicsCompressor: () => Object.assign(vNode("comp"), { threshold: vParam(0), knee: vParam(0), ratio: vParam(0), attack: vParam(0), release: vParam(0) }),
+      createBuffer: (ch, len, sr) => {
+        const b = { sampleRate: sr, length: len, duration: len / sr, numberOfChannels: ch, getChannelData: () => new Float32Array(len) };
+        if (ch === 2) c.irBuilds.push(b);   // the only stereo buffer the engine builds is a venue IR
+        return b;
+      },
+      decodeAudioData: (_ab, _res, rej) => { const e = new Error("offline"); if (rej) rej(e); return Promise.reject(e); },
+      resume: () => Promise.resolve(), suspend: () => Promise.resolve(), close: () => { c.state = "closed"; return Promise.resolve(); } };
+    contexts.push(c);
+    return c;
+  };
+  const vLayer = () => ({ attach() {}, detach() {}, setMix() {}, silence() {}, sprayAhead: () => 0, idle() {} });
+  const sb = { Math, console, Object, Array, Number, String, JSON, Map, Set, WeakMap, Promise, Date, Error,
+    parseFloat, parseInt, isFinite, Float32Array, Symbol,
+    Log: { info() {}, warn() {}, debug() {}, error() {} },
+    document: { addEventListener() {}, hidden: false }, addEventListener() {}, removeEventListener() {},
+    setTimeout, clearTimeout, navigator: {}, AudioContext: function () { return vMk(); },
+    fetch: () => Promise.reject(new Error("offline")),
+    ErsLayer: vLayer(), CrowdAudio: vLayer(), RivalAudio: vLayer() };
+  sb.window = sb;
+  const v = vm.createContext(sb);
+  const files = V_ENGINE.concat(["js/audio/engine.js"]);
+  for (const f of files) vm.runInContext(vRead(f), v, { filename: absSrc(f) });
+  return { A: vm.runInContext("GameAudio", v), contexts };
+}
+const vFlush = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+// revSend → convolver → revReturn: find them by the wiring the engine builds.
+function vReverb(c) {
+  const conv = c.convolvers[c.convolvers.length - 1];
+  const ret = conv && conv.outs[0];
+  const send = conv && c.gains.find((g) => g.outs.includes(conv));
+  return { conv, ret, send };
+}
+async function vStarted() {
+  const b = vBoot();
+  b.A.init(); await vFlush();
+  b.A.startEngine();
+  return b;
+}
+
+test("setVenue maps the definition to a venue before any context exists, without throwing", () => {
+  const { A, contexts } = vBoot();
+  assert.equal(A.setVenue({ street: true, theme: "green_day" }), "street", "street:true wins over theme");
+  assert.equal(A.setVenue({ theme: "green_dusk" }), "green");
+  assert.equal(A.setVenue({ theme: "desert_noon" }), "desert");
+  assert.equal(A.setVenue({ theme: "street_night" }), "street");
+  assert.equal(A.setVenue({ theme: "xgreen" }), "modern", "prefix match only");
+  assert.equal(A.setVenue({ theme: 7 }), "modern");
+  assert.equal(A.setVenue(null), "modern");
+  assert.equal(contexts.length, 0, "no context was made by setVenue");
+  assert.deepEqual({ ...A.venue() }, { name: "modern", level: 0, decay: 1.5 });
+});
+
+test("each venue's decay and its IR length, at the context's sample rate", async () => {
+  const { A, contexts } = await vStarted();
+  const c = contexts[0];
+  const want = { street: 1.9, modern: 1.5, green: 0.9, desert: 1.1 };
+  for (const [key, decay] of Object.entries(want)) {
+    const def = key === "street" ? { street: true } : { theme: key };
+    assert.equal(A.setVenue(def), key);
+    assert.equal(A.venue().name, key);
+    assert.equal(A.venue().decay, decay);
+    assert.equal(vReverb(c).conv.buffer.length, Math.max(1, Math.floor(V_SR * decay)), key + " IR length");
+    assert.equal(vReverb(c).conv.buffer.numberOfChannels, 2);
+  }
+});
+
+test("the IR is built once per venue and reused; the convolver buffer is reassigned only on a change", async () => {
+  const { A, contexts } = await vStarted();
+  const c = contexts[0];
+  const { conv } = vReverb(c);
+  const startBuilds = c.irBuilds.length;
+  assert.equal(startBuilds, 1, "startEngine built the default (modern) IR once");
+  const modernIR = conv.buffer;
+  A.setVenue({ street: true });
+  const streetIR = conv.buffer;
+  assert.notEqual(streetIR, modernIR);
+  A.setVenue({ theme: "modern" });
+  assert.equal(conv.buffer, modernIR, "modern comes back from the cache");
+  A.setVenue({ street: true });
+  assert.equal(conv.buffer, streetIR, "street comes back from the cache");
+  A.setVenue({ street: true });
+  assert.equal(c.irBuilds.length, 2, "two venues, two builds, however often they are set");
+});
+
+test("the return aims venue.level × SPACE trim × camera mix (tau 0.2) and the send opens (tau 0.05)", async () => {
+  const { A, contexts } = await vStarted();
+  const c = contexts[0];
+  const { conv, ret } = vReverb(c);
+  A.setTune({ reverb: 1 });
+  A.setVenue({ street: true });
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0.3, 0, 0.2]);
+  assert.equal(A.venue().level, 0.3);
+  A.setTune({ reverb: 2 });
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0.6, 0, 0.2]);
+  A.setVenue({ theme: "green" });
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0.2, 0, 0.2]);
+  A.setLayer("reverb", false);
+  assert.deepEqual(ret.gain.aims.at(-1).slice(), [0, 0, 0.2]);
+  assert.equal(A.venue().level, 0);
+  assert.ok(conv.buffer, "the IR stays assigned while SPACE is off");
+});
+
+test("SPACE off mutes the send that feeds the convolver, and on reopens it", async () => {
+  const { A, contexts } = await vStarted();
+  const { send } = vReverb(contexts[0]);
+  assert.ok(send, "a gain feeds the convolver");
+  A.setTune({ reverb: 1 });
+  A.setVenue({ street: true });
+  assert.deepEqual(send.gain.aims.at(-1).slice(), [1, 0, 0.05]);
+  A.setLayer("reverb", false);
+  assert.deepEqual(send.gain.aims.at(-1).slice(), [0, 0, 0.05]);
+  A.setLayer("reverb", true);
+  assert.deepEqual(send.gain.aims.at(-1).slice(), [1, 0, 0.05]);
+});
+
+test("a context rebuild drops the cached IRs: the new graph builds its own", async () => {
+  const { A, contexts } = await vStarted();
+  A.setVenue({ street: true });
+  assert.equal(contexts[0].irBuilds.length, 2);
+  const now = { v: 10000 };
+  contexts[0].state = "interrupted";
+  const realNow = Date.now; Date.now = () => now.v;
+  try { A.init(); now.v += 1000; A.init(); } finally { Date.now = realNow; }
+  await vFlush();
+  assert.equal(contexts.length, 2, "exactly one rebuild");
+  const c2 = contexts[1];
+  assert.ok(c2.irBuilds.length >= 1, "the replacement context built a fresh IR");
+  assert.equal(c2.irBuilds[0].length, Math.floor(V_SR * 1.9), "for the venue still selected (street)");
+  assert.equal(vReverb(c2).conv.buffer, c2.irBuilds[0]);
+  assert.equal(A.venue().name, "street");
+});
