@@ -5094,7 +5094,7 @@ test("the flyby plays on the pre-race loading screen only; the picker pre-builds
   const menus = read("js/ui/select-screen.js").replace(/^[ \t]*\/\/.*$/gm, "");
   assert.doesNotMatch(game, /\n\s*scheduleFlybyTrack\(\);\s*\n\s*window\.addEventListener\("resize"/,
     "the boot builds no world for the title");
-  assert.match(raceSettings, /\$\("race-settings"\)\.hidden = false;\s*scheduleFlybyTrack\(\);/,
+  assert.match(raceSettings, /Screens\.go\("race-settings", \{ hide: \[rsReturn\] \}\);\s*scheduleFlybyTrack\(\);/,
     "opening race settings schedules the flyby of the chosen circuit (120 ms)");
   // The TIME OF DAY row's write (js/ui/setting-row.js): every write repaints the
   // screen through wireRaceSettings' `after`, so only the flyby call is pinned.

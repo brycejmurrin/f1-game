@@ -15,6 +15,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { absSrc } from "../helpers/abs-src.mjs";
 import { ROOT, read } from "../helpers/root.mjs";
+import { screensStub } from "../helpers/screens-stub.mjs";
 
 const OVERLAYS = ["#career-offers", "#career-history", "#career-guide", "#quali"];
 
@@ -124,7 +125,7 @@ test("CAREER MODES records slotsOrigin; title Esc never climbs to the hub", () =
   const back = cut('  $("cr-back").onclick = () => {', '  $("cr-garage").onclick');
   const els = { career: { hidden: true }, "cr-back": {}, overlay: { hidden: true } };
   const ctx = {
-    calls: [], Log: { info() {} }, GameAudio: { uiSelect() {} },
+    calls: [], Log: { info() {} }, GameAudio: { uiSelect() {} }, Screens: screensStub((id) => els[id] || null),
     $: (id) => els[id] || null, els: { overlay: els.overlay },
     Career: { active: () => true, slot: () => ({ flavour: "driver" }), useSlot() {} },
     SeasonCal: { load: () => null, hasProgress: () => false, rounds: () => 24 },
